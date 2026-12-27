@@ -545,7 +545,6 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
   alertToggle("agent-finished", "Agent finishes on your phone");
   alertToggle("attention", "Questions and approvals on your phone");
   alertToggle("approvals", "Answer approvals on your phone", undefined, "Off: an approval waits until you answer it on a computer. Questions still reach your phone.");
-  alertToggle("routine-result", "Routine results on your phone");
   for (const session of state.alerts?.sessions ?? []) {
     alertToggle("session." + session.id, ("Phone alerts for " + session.title).slice(0, 200));
   }

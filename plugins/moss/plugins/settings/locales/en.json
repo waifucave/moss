@@ -450,7 +450,6 @@
     "moss.settings.list.agentFinishesOnYourPhone": "Agent finishes on your phone",
     "moss.settings.list.questionsAndApprovalsOnYourPhone": "Questions and approvals on your phone",
     "moss.settings.list.answerApprovalsOnYourPhone": "Answer approvals on your phone",
-    "moss.settings.list.routineResultsOnYourPhone": "Routine results on your phone",
     "moss.settings.list.smallWindowWhileAnAgentUses": "Small window while an agent uses your screen",
     "moss.settings.list.theWindowWithItsConversationGoes": "The window with its conversation goes small in a corner, above the others, so you can follow the work and stop it. It is back at its size when the agent is done.",
     "moss.settings.list.seeAppsWhileThisMacIs": "See apps while this Mac is locked",

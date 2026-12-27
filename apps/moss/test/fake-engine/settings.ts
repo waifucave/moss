@@ -35,7 +35,6 @@ function own(name: string, level: string): FakeEntry[] {
     toggle("push.message", "notifications", "Bot replies on your phone", true),
     toggle("push.agent-finished", "notifications", "Agent finishes on your phone", false),
     toggle("push.attention", "notifications", "Questions and approvals on your phone", true),
-    toggle("push.routine-result", "notifications", "Routine results on your phone", true),
     { id: "computer.level", section: "levels", title: `${name}'s level`, apps: BOTH, kind: "choice", choices: LEVELS.map(([value, title]) => ({ value, title, ...(value === "automatic" ? { confirm: true as const } : {}) })), value: level, belongs: "computer", change: "confirm" },
   ];
 }

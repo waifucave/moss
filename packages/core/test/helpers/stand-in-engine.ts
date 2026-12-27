@@ -49,7 +49,7 @@ type Block = { type: string; text?: string; id?: string; name?: string; input?: 
 export interface Asked { body: { system?: unknown; tools?: { name: string; defer_loading?: boolean }[]; messages: { role: string; content: string | Block[] }[] }; text: string }
 /** What the stand-in answers next: words, a call, or several calls in one step. */
 type Call = { call: string; input: Record<string, unknown> };
-type Said = { say: string } | Call | { calls: Call[] };
+type Said = { say: string } | Call | { calls: Call[] } | { /** It answers with this error. */ fails: number } | { /** It refuses, with nothing said. */ refuses: true };
 /** Or what follows from what it was asked. */
 type Answer = Said | ((asked: Asked) => Said);
 
@@ -67,15 +67,16 @@ function anthropic(): { url: string; asked: Asked[]; /** What the safety reviewe
       const script = [...scripts].filter(([mark]) => text.includes(mark) && body.tools !== undefined).at(-1)?.[1];
       const judging = body.tools === undefined || body.tools.length === 0 ? text.includes('\\"verdict\\"') && stand.verdict !== undefined : false;
       const next = judging ? { say: JSON.stringify({ verdict: stand.verdict, reason: "a row" }) } : script?.shift() ?? { say: "ok" }, a = typeof next === "function" ? next({ body, text }) : next;
+      if ("fails" in a) return Response.json({ type: "error", error: { type: "permission_error", message: "Not now" } }, { status: a.fails });
       const events: [string, object][] = [
         ["message_start", { message: { id: `msg_${++n}`, type: "message", role: "assistant", model: body.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 5, output_tokens: 1 } } }],
-        ...(("say" in a ? [a] : "calls" in a ? a.calls : [a]) as (Call | { say: string })[]).flatMap((b, index): [string, object][] => [
+        ...(("say" in a ? [a] : "calls" in a ? a.calls : "refuses" in a ? [] : [a]) as (Call | { say: string })[]).flatMap((b, index): [string, object][] => [
           ["content_block_start", { index, content_block: "call" in b ? { type: "tool_use", id: `toolu_${n}${index === 0 ? "" : `_${index}`}`, name: b.call, input: {} } : { type: "text", text: "" } }],
           ...("call" in b ? [["content_block_delta", { index, delta: { type: "input_json_delta", partial_json: JSON.stringify(b.input) } }] as [string, object]]
             : (b.say.match(/[\s\S]{1,7}/g) ?? []).map((t) => ["content_block_delta", { index, delta: { type: "text_delta", text: t } }] as [string, object])),
           ["content_block_stop", { index }],
         ]),
-        ["message_delta", { delta: { stop_reason: "say" in a ? "end_turn" : "tool_use", stop_sequence: null }, usage: { output_tokens: 5 } }],
+        ["message_delta", { delta: { stop_reason: "say" in a ? "end_turn" : "refuses" in a ? "refusal" : "tool_use", stop_sequence: null }, usage: { output_tokens: 5 } }],
         ["message_stop", {}],
       ];
       return new Response(events.map(([type, d]) => `event: ${type}\ndata: ${JSON.stringify({ type, ...d })}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });

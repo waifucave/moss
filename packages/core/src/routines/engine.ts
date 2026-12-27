@@ -1086,9 +1086,6 @@ export class RoutineEngine {
       });
       const noted = this.#ended(id, run);
       if (once) ended = true;
-      // TODO(B-M2): send the result to the notifier plugins (kind "routine-result", `failed: run.outcome === "failed"`)
-      // once lane B's plugin host (B-M2) carries the core's notifier calls. No core path reaches notifiers on main yet,
-      // so until then no routine result reaches a notifier at all, failed or not.
       return noted;
     } catch (err) {
       const now = this.#o.clock.now();

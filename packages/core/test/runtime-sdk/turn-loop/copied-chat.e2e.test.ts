@@ -305,6 +305,23 @@ describe("a run that knows the conversation", () => {
     expect(head((await run(w, "beta", "thread: new\n", { say: "NOTHING" })).asked)).toEqual(head(one.asked));
   }, 120_000);
 
+  test("a report whose turn fails or is refused at the provider is in the bot's next turn, once, and nobody is shown it; its run is listed", async () => {
+    for (const how of [{ fails: 403 }, { refuses: true }] as const) {
+      const w = await engine();
+      await talk(w);
+      // (The conversation's turn on the report, and none of the run's own: those carry its instructions.)
+      w.api.answer("The blue one is there.", how);
+      const { session } = await run(w, "colours", undefined, { say: "REPORT: The blue one is there." });
+      const side = daemon!.mossParts.bots()!, ends = side.host.history(w.bot).flatMap((r) => (r.type === "turn_ended" ? [r.end.reason] : []));
+      expect([how, ends.at(-1)]).toEqual([how, "fails" in how ? "failed" : "refusal"]);
+      const next = JSON.stringify((await nextOf(w, "And row-three?")).messages);
+      expect([how, next.split("The blue one is there.").length - 1]).toEqual([how, 1]);
+      expect((await w.events(w.bot)).filter((e) => e.type === "routine_result")).toEqual([]);
+      expect(side.routines!.runs(`${ID}colours`).runs[0]).toMatchObject({ session, summary: "The blue one is there." });
+      await stopEngine();
+    }
+  }, 120_000);
+
   test("a run's question to its own bot reaches the conversation, and the conversation's answer reaches the run while it works, with the conversation or without", async () => {
     for (const more of ["thread: fork\n", "thread: new\n"]) {
       const w = await engine(), go = join(w.work, "go");

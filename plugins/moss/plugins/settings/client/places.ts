@@ -52,7 +52,6 @@ export const PLACES: Readonly<Record<string, Record<SettingsAppName, Place>>> = 
   "push.agent-finished": both("notifications"),
   "push.attention": both("notifications"),
   "push.approvals": both("notifications"),
-  "push.routine-result": both("notifications"),
   "push.session.*": code("notifications", CODING),
   "push.bot.*": moss("notifications"),
   "tools:*": both("tools"),

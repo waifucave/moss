@@ -1893,8 +1893,8 @@ export const AgentFinishedEvent = sessionEvent("agent_finished", {
   tookMs: z.number().int().nonnegative().optional(),
   ...delivered,
 });
-/** A routine run's short result, posted into the bot's main conversation (§7) when its bot could not write it up
- *  (the conversation stopped or failed, or its turn on the report failed): the one form the person is shown as it is. */
+/** A routine run's short result as it was: sent only by MOSS from before 2026-12-27, where its bot could not write it up. Now the report waits for the bot's next
+ *  turn, and nobody is shown it. */
 export const RoutineResultEvent = sessionEvent("routine_result", {
   routine: utf16(128), name: utf16(200), sideThread: SessionId, text: utf16(100_000),
   /** The run didn't finish well: an error, a timeout, a refusal, or it was stopped or cut off (lane G's notifier shows
@@ -2072,12 +2072,12 @@ export const SESSIONS_EVENTS = {
   routineResult: defineEvent({
     type: "routine_result", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: RoutineResultEvent,
     fixture: { type: "routine_result", seq: 15, sessionId: "s_alpha", ts: 1781270003000, routine: "r_morning", name: "Morning brief", sideThread: "s_side_9", text: "3 new issues, no failed deploys.", failed: false },
-    doc: "A routine run's result in the main conversation, shown as it is when its bot could not write it up.",
+    doc: "A routine run's result as it was, which MOSS from before 2026-12-27 posted where its bot could not write it up. Nothing sends it any more.",
   }),
   routineNotification: defineEvent({
     type: "routine_notification", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: RoutineNotificationEvent,
     fixture: { type: "routine_notification", seq: 21, sessionId: "s_alpha", ts: 1781270003000, routine: "r_morning", name: "Morning brief", sideThread: "s_side_9", text: "3 new issues, no failed deploys.", failed: false, at: 1781270003000 },
-    doc: "A routine run's report to its bot, not drawn: the bot writes it up for the person; a routine_result follows only when it cannot.",
+    doc: "A routine run's report to its bot, not drawn: the bot decides what to tell the person of it.",
   }),
   note: defineEvent({
     type: "note", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: NoteEvent,

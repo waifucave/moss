@@ -240,11 +240,11 @@ describe("no internet: routines", () => {
     expect(r.runs).toEqual([]);
     expect(r.records().map((x) => [x.outcome, x.summary])).toEqual(Array(2).fill(["missed", "There was no internet; the routine skips a run then."]));
   });
-  test("a routine's own turn that finds no connection asks nobody: its session waits until that is back", async () => {
+  test("a routine's turn, and the bot's on its report, that finds no connection asks nobody: its session waits until that is back", async () => {
     const c = computer();
     await c.host.deliver("b_luna", { from: "routine", routine: "r_7k2m9q4x1c8v", name: "Brief", sideThread: "t_1", text: "Done.", notify: true });
-    await until(() => c.ends("luna").length === 1, "its write-up has no way out: shown as it is, not held in his conversation");
-    expect(c.ends("luna")[0]).toMatchObject({ reason: "failed" });
+    await until(() => c.ends("luna").length === 1, "the bot's turn on the report to wait");
+    expect(c.ends("luna")[0]).toMatchObject({ reason: "interrupted", held: true });
     c.offline.hold("t_1", () => "https://api.example.com/v1");
     expect(c.offline.mayStart("t_1")).toBe(false);
     expect(c.cards).toEqual([]);

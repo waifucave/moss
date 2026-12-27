@@ -30,7 +30,7 @@ What such a run does stays in its own thread, and only its report comes back to 
 
 ## Reports and quiet runs
 
-Each run has its own thread. The bot gets the report and writes a message in your conversation. If the bot cannot write that message, you get the original result under the routine’s name.
+Each run has its own thread. The bot gets the report and decides whether it is worth a message to you. When the bot can't work at that moment, because its plan is used up for example, it has the report the next time it does. What each run did is always in its list.
 
 For a quiet run, include a condition in the instructions. Try *“Check the release notes every morning. If there’s no new version, don’t reply.”* The run then says that there is nothing to report, and the conversation doesn't hear of it. You can still open the run in the strip on the right or ask the bot what it found.
 

@@ -349,6 +349,9 @@ export interface SessionHost {
   deliver(id: string, input: DeliveredInput): Promise<{ disposition: Disposition; /** Set when an agent's report or a routine's
    *  result is held for that computer, which runs the session and is off now, until it is back (the link's outbox), or when
    *  that computer answers but hasn't taken a message yet. */ waitingFor?: string }>;
+  /** `from`, a session here, owes `to` this input: kept on disk with it before it is tried, tried again until `to` takes it, a restart included, and taken once by
+   *  its `deliveryId`. (A run's report to its bot.) */
+  owe(from: string, to: string, input: DeliveredInput & { deliveryId: string }): void;
   /** The bots whose own conversation or side thread has delivered a message to this session (the engine's own record, made as the
    *  delivery is accepted, never from anything a model wrote), for the session's life: what the reach rule reads as "that bot has
    *  messaged it first" (§9.5). A session that is not known, or has none, answers none. */

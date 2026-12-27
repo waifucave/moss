@@ -442,7 +442,6 @@
     "moss.settings.list.agentFinishesOnYourPhone": "エージェントの完了通知",
     "moss.settings.list.questionsAndApprovalsOnYourPhone": "質問と承認の通知",
     "moss.settings.list.answerApprovalsOnYourPhone": "スマートフォンで承認に回答",
-    "moss.settings.list.routineResultsOnYourPhone": "ルーチンの結果を通知",
     "moss.settings.list.smallWindowWhileAnAgentUses": "エージェントが画面を使う間は小窓にする",
     "moss.settings.list.theWindowWithItsConversationGoes": "会話を画面の隅に小窓で表示します。作業を見守ったり停止したりできます。作業が終わると元の大きさに戻ります。",
     "moss.settings.list.seeAppsWhileThisMacIs": "このMacのロック中もアプリを表示",

@@ -158,8 +158,8 @@ class LocalAwareDriver implements SessionDriver {
     if (input.from === "routine") {
       const rule = this.#d.routine(input.routine);
       if (rule === "local") return this.#answerLocally(local, input, ctl);
-      // Its result, to be written up by the bot: shown as it is instead (`BotService.#showRoutineResult`). A run that lost the connection: as it chose.
-      if (this.#ctx.kind === "bot" || rule === "skip") return { reason: "failed", failure: "error", text: "No internet." };
+      // What comes to the bot's conversation waits there for the connection. A run that lost it: by the setting.
+      if (this.#ctx.kind !== "bot" && rule === "skip") return { reason: "failed", failure: "error", text: "No internet." };
       this.#d.offline.hold(session, endpoint);
       return { reason: "interrupted", held: true };
     }

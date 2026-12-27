@@ -394,6 +394,8 @@ export interface RoutineEdit {
   instructions?: string;
   paused?: boolean;
   offline?: "wait" | "local" | "skip" | null;
+  /** Where it runs (`ROUTINE_THREADS`). */
+  thread?: "main" | "fork" | "new";
 }
 
 /** One file of a bot's memory, as the engine serves it to MOSS (`memory.list`): read only here. */

@@ -9,9 +9,8 @@
 // * **Side threads** (§6.4, §7): a routine's run gets a session of its own under the bot, with the same instructions
 //   and memory, on the computer that holds the routine; its short result is given to the bot's main conversation as
 //   a notification the person does not see (`notify`, contracts/session-host.ts), the bot takes a turn on it and
-//   writes it up in its own words, and the side thread ends. Only when the bot cannot write it up — the conversation
-//   stopped or failed, or its turn on the notification failed — is the raw result posted as it was (`routine_result`),
-//   once. A run a crash cut off says it was interrupted when its bot loads again, and ends. The routine
+//   writes it up in its own words, and the side thread ends. Where its turn fails or the conversation is closed, the report waits
+//   for the bot's next turn, once, and nobody is shown it. A run a crash cut off says it was interrupted when its bot loads again, and ends. The routine
 //   engine that decides when runs happen is M3's; `runSideThread` is its door.
 // * **Tasks** (§6.4): `Fork` gives a copy of the bot, which knows the conversation, one task beside it (`fork`), in a side thread marked `fork`. Its report comes
 //   as an agent's does.
@@ -222,24 +221,14 @@ export function routineResultId(sideThread: string): string {
   return `routine-result:${sideThread}`.slice(0, DELIVERY_ID_MAX);
 }
 
-/** The delivery id of the posted (shown) fallback for a side thread's result, when its bot could not write the
- *  notification up: its own id, so the fallback lands once beside the notification, never instead of it. */
-export function routineShownId(sideThread: string): string {
-  return `routine-shown:${sideThread}`.slice(0, DELIVERY_ID_MAX);
-}
-
-/** A side thread's finished result, as its bot's conversation is told it (`#postRoutineResult`). `note` is one plain
- *  line the notification carries beside the report: only MOSS from before 2026-12-27 wrote one, which another environment may still run. */
-interface RoutineResultNotice {
+/** A side thread's finished result, as its bot's conversation is told it. */
+interface RoutineReport {
   routine: string;
   name: string;
   sideThread: string;
   text: string;
-  /** The person's words for a run that failed; its bot reads `text`. */
-  said?: string;
   failed: boolean;
-  at?: number;
-  note?: string;
+  at: number;
   lately?: string;
   unasked?: true;
 }
@@ -382,7 +371,7 @@ const SUMMARY_PAGE = 200;
 /** The events that make a bot's last line, and who it is from. */
 const SUMMARY_FROM: Readonly<Record<string, "user" | "bot" | "note">> = {
   user_message: "user", assistant_message: "bot",
-  routine_result: "note", note: "note", plugin_message: "note",
+  note: "note", plugin_message: "note",
 };
 
 /** A message as one line for MOSS's list: line breaks and hiding characters as spaces, at most 200 characters. */
@@ -448,10 +437,6 @@ export class BotService {
   readonly #copies = new Set<string>();
   /** The level each running routine works at (`runLevel`). */
   readonly #sideLevels = new Map<string, Level>();
-  /** The routine results whose notification a turn has yet to answer (by side thread): watched until that turn ends,
-   *  so a failed write-up still shows the raw result once (`#armRoutineWatcher`). `seqs`: the notification's record
-   *  seqs (its first record, its put-backs), which a `turn_started` names when its turn takes it. */
-  readonly #routineWatchers = new Map<string, { off: () => void; seqs: Set<number> }>();
   /** Each session's merged `event` wakes, waiting for its turn to end. */
   readonly #wakes = new Map<string, PendingWakes>();
   readonly #events = new Listeners<BotServiceEvent>();
@@ -528,8 +513,6 @@ export class BotService {
     for (const finish of [...this.#copyWaits]) finish(new ContractError("bot_asleep", "the engine is stopping; the draft is kept"));
     for (const w of this.#wakes.values()) w.off();
     this.#wakes.clear();
-    for (const w of this.#routineWatchers.values()) w.off();
-    this.#routineWatchers.clear();
     this.#sideModels.clear();
     this.#sideLevels.clear();
     this.#copies.clear();
@@ -962,11 +945,9 @@ export class BotService {
     // didn't (lane G's routineFailed).
     const failed = end.reason !== "end_turn";
     const endedAt = this.#o.clock.now();
-    // The report goes to the bot's conversation as a notification it writes up itself (to the computer running the
-    // bot, wherever that is: the host forwards it, review S1); one id per side thread's result, so the restart
-    // sweep's "interrupted" for the same run is the same delivery and never lands beside the real one.
-    if (run.quiet !== true && !nothing) await this.#postRoutineResult(live.mainSession, {
-      routine: run.routine, name: run.name, sideThread: session, text, ...(said === undefined ? {} : { said }), failed, at: endedAt,
+    // One id per side thread's result, so the restart sweep's "interrupted" for the same run is the same delivery and never lands beside the real one.
+    if (run.quiet !== true && !nothing) this.#report(live.mainSession, {
+      routine: run.routine, name: run.name, sideThread: session, text, failed, at: endedAt,
       ...(run.lately === undefined || failed ? {} : { lately: run.lately() }), ...(run.unasked === true ? { unasked: true as const } : {}),
     });
     await host.stop(session, "the run ended");
@@ -992,183 +973,15 @@ export class BotService {
     return { model, ...(at === undefined ? {} : { effort: at }) };
   }
 
-  /** Gives a finished run's report to its bot's conversation: as a notification (`notify`) the bot takes a turn on
-   *  and writes up, watched until that turn ends; when the conversation is already stopped or failed, or the
-   *  delivery itself is refused (it ended meanwhile), the raw result is posted as it was instead, once. */
-  async #postRoutineResult(mainSession: string, n: RoutineResultNotice): Promise<void> {
-    const host = this.#o.host;
-    const main = host.get(mainSession);
-    if (main === undefined || main.status === "stopped" || main.status === "failed") {
-      await this.#showRoutineResult(mainSession, n);
-      return;
-    }
-    const watcher = this.#armRoutineWatcher(mainSession, n);
-    try {
-      const { seq } = await host.deliver(mainSession, {
-        from: "routine", routine: n.routine, name: n.name, sideThread: n.sideThread, text: n.text, ...(n.said === undefined ? {} : { said: n.said }), failed: n.failed,
-        notify: true, ...(n.at === undefined ? {} : { at: n.at }), ...(n.note === undefined ? {} : { note: n.note }), ...(n.lately === undefined ? {} : { lately: n.lately }), ...(n.unasked === true ? { unasked: true as const } : {}),
-        deliveryId: routineResultId(n.sideThread),
-      } as DeliveredInput);
-      // A deduped retry records nothing new: seed the watch with the first record's seq, which its turn names.
-      watcher?.seed(seq);
-    } catch (err) {
-      watcher?.cancel();
-      this.#warn(`the side thread ${n.sideThread}'s result didn't reach ${mainSession} as a notification: ${err instanceof Error ? err.message : String(err)}`);
-      await this.#showRoutineResult(mainSession, n);
-    }
+  /** A finished run's report to its bot's conversation: a notification the bot takes a turn on. The run's own session owes it, on disk, until the conversation has
+   *  it, once (`SessionHost.owe`); what the bot's turn never took comes with its next one (the host puts it back). Nothing of it is ever drawn for the person: the
+   *  bot decides what to say of it (the owner, 2026-12-27). */
+  #report(mainSession: string, n: RoutineReport): void {
+    this.#o.host.owe(n.sideThread, mainSession, {
+      from: "routine", routine: n.routine, name: n.name, sideThread: n.sideThread, text: n.text, failed: n.failed,
+      notify: true, at: n.at, ...(n.lately === undefined ? {} : { lately: n.lately }), ...(n.unasked === true ? { unasked: true as const } : {}), deliveryId: routineResultId(n.sideThread),
+    });
   }
-
-  /** Posts a run's raw result into its bot's conversation, titled with the routine's name, as it was always shown:
-   *  the fallback when the bot could not write the notification up. Its own delivery id, so it lands once. */
-  async #showRoutineResult(mainSession: string, n: RoutineResultNotice): Promise<void> {
-    try {
-      await this.#o.host.deliver(mainSession, {
-        from: "routine", routine: n.routine, name: n.name, sideThread: n.sideThread, text: n.text, ...(n.said === undefined ? {} : { said: n.said }), failed: n.failed,
-        deliveryId: routineShownId(n.sideThread),
-      } as DeliveredInput);
-    } catch (err) {
-      this.#warn(`the side thread ${n.sideThread}'s result wasn't shown in ${mainSession}: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  }
-
-  /** Watches one notification (`notify` for `n.sideThread`) until the turn that took it ends: written up
-   *  (`end_turn`) and it is done; failed, refused or stopped and the raw result is shown instead. Cut off
-   *  (`interrupted`/`cancelled`): if the host put the notification back in line it waits for its next turn
-   *  (noted, kept watching); if it never went back, the bot never got it, and the raw result is shown.
-   *  Returns its cancel (unsubscribe only) and `seed` (a deduped delivery's first seq); absent when the session
-   *  can't be watched here (it loads later: `#rearmRoutineResults` arms it then). Already armed: the seeds join
-   *  the existing watch and nothing is returned. */
-  #armRoutineWatcher(mainSession: string, n: RoutineResultNotice, seedSeqs: Iterable<number> = []): { cancel: () => void; seed: (seq: number) => void } | undefined {
-    const existing = this.#routineWatchers.get(n.sideThread);
-    if (existing !== undefined) {
-      for (const s of seedSeqs) existing.seqs.add(s);
-      return undefined;
-    }
-    const host = this.#o.host;
-    const seqs = new Set<number>(seedSeqs);
-    let took = false;
-    let settled = false;
-    let off: () => void = () => {};
-    const settle = (show: boolean): void => {
-      if (settled) return;
-      settled = true;
-      off();
-      this.#routineWatchers.delete(n.sideThread);
-      if (show) void this.#showRoutineResult(mainSession, n);
-    };
-    try {
-      off = host.subscribe(mainSession, (r) => {
-        if (settled) return;
-        if (r.type === "input" && r.input.from === "routine" && r.input.sideThread === n.sideThread && r.input.notify === true) {
-          seqs.add(r.seq);
-          if (r.requeues !== undefined) seqs.add(r.requeues);
-          if (r.disposition === "folded") took = true;
-          return;
-        }
-        if (r.type === "turn_started") {
-          const body = r as { takes?: unknown; inputSeq?: unknown };
-          const takes = Array.isArray(body.takes) ? body.takes.filter((x): x is number => typeof x === "number") : typeof body.inputSeq === "number" ? [body.inputSeq] : [];
-          if (takes.some((s) => seqs.has(s))) took = true;
-          return;
-        }
-        if (r.type === "status" && (r.status === "stopped" || r.status === "failed") && !took) {
-          settle(true);
-          return;
-        }
-        if (r.type !== "turn_ended" || !took) return;
-        took = false;
-        switch (r.end.reason) {
-          case "end_turn":
-            settle(false);
-            return;
-          case "failed":
-          case "refusal":
-          case "stopped":
-            settle(true);
-            return;
-          default: {
-            // Interrupted or cancelled: shown only when the notification never went back in line for another turn.
-            const back = host.history(mainSession).some((x) => x.type === "input" && x.requeues !== undefined && seqs.has(x.requeues));
-            if (!back) settle(true);
-          }
-        }
-      });
-    } catch {
-      return undefined;
-    }
-    this.#routineWatchers.set(n.sideThread, { off, seqs });
-    return {
-      cancel: () => {
-        if (settled) return;
-        settled = true;
-        off();
-        this.#routineWatchers.delete(n.sideThread);
-      },
-      seed: (seq: number) => { seqs.add(seq); },
-    };
-  }
-
-  /** Re-arms the watch on notifications a restart left unanswered in a bot's conversation (its write-up turn cut
-   *  off, or failed while no engine watched): a turn that already failed taking one shows its raw result now;
-   *  one still waiting (in line, or put back) is watched again; one written up is left alone. */
-  #rearmRoutineResults(live: Live): void {
-    const host = this.#o.host;
-    const pending = new Map<string, RoutineResultNotice>();
-    const seqsOf = new Map<string, Set<number>>();
-    const lastEnd = new Map<string, TurnEnd["reason"]>();
-    const requeued = new Set<number>();
-    let takes: Set<number> | undefined;
-    const addSeq = (side: string, seq: number): void => {
-      const set = seqsOf.get(side) ?? new Set<number>();
-      set.add(seq);
-      seqsOf.set(side, set);
-    };
-    for (const r of host.history(live.mainSession)) {
-      if (r.type === "input") {
-        if (r.requeues !== undefined) requeued.add(r.requeues);
-        const input = r.input;
-        if (input.from !== "routine" || input.own !== undefined) continue;
-        if (input.notify === true) {
-          if (r.requeues === undefined) pending.set(input.sideThread, {
-            routine: input.routine, name: input.name, sideThread: input.sideThread, text: input.text,
-            failed: input.failed ?? false, ...(input.at === undefined ? {} : { at: input.at }), ...(input.note === undefined ? {} : { note: input.note }),
-          });
-          else if (!pending.has(input.sideThread)) pending.set(input.sideThread, {
-            routine: input.routine, name: input.name, sideThread: input.sideThread, text: input.text,
-            failed: input.failed ?? false, ...(input.at === undefined ? {} : { at: input.at }), ...(input.note === undefined ? {} : { note: input.note }),
-          });
-          addSeq(input.sideThread, r.seq);
-          if (r.disposition === "folded") takes?.add(r.seq);
-        } else pending.delete(input.sideThread);
-        continue;
-      }
-      if (r.type === "turn_started") {
-        const body = r as { takes?: unknown; inputSeq?: unknown };
-        const list = Array.isArray(body.takes) ? body.takes.filter((x): x is number => typeof x === "number") : typeof body.inputSeq === "number" ? [body.inputSeq] : [];
-        takes = new Set(list);
-        continue;
-      }
-      if (r.type === "turn_ended" && takes !== undefined) {
-        for (const seq of takes) {
-          for (const [side, set] of seqsOf) if (set.has(seq) && pending.has(side)) lastEnd.set(side, r.end.reason);
-        }
-        takes = undefined;
-      }
-    }
-    for (const [side, notice] of pending) {
-      const end = lastEnd.get(side);
-      const back = [...(seqsOf.get(side) ?? [])].some((seq) => requeued.has(seq));
-      if (end === "failed" || end === "refusal" || end === "stopped" || ((end === "interrupted" || end === "cancelled") && !back)) {
-        this.#routineWatchers.get(side)?.off();
-        this.#routineWatchers.delete(side);
-        void this.#showRoutineResult(live.mainSession, notice);
-      } else if (end === undefined || ((end === "interrupted" || end === "cancelled") && back)) {
-        this.#armRoutineWatcher(live.mainSession, notice, seqsOf.get(side) ?? []);
-      }
-      // Answered (`end_turn`): nothing owed.
-    }
-  }
-
 
   // ── Bots as engine data (lane BT): with records as the source ────────────────────────────────────
 
@@ -1733,7 +1546,6 @@ export class BotService {
     }
     if (plugin === undefined) this.#followSummary(live);
     await this.#endCutOffRuns(bot.id, live.mainSession);
-    this.#rearmRoutineResults(live);
     this.#emitBot(live);
   }
 
@@ -1748,9 +1560,8 @@ export class BotService {
       try {
         const main = host.get(mainSession);
         if (s.routine !== undefined && !isOwnWork(s.routine) && main !== undefined) {
-          // As a finished run's report: a notification the bot writes up, or the raw result shown when it cannot
-          // (the conversation stopped or failed included, `#postRoutineResult`).
-          await this.#postRoutineResult(mainSession, {
+          // As a finished run's report.
+          this.#report(mainSession, {
             routine: s.routine, name: s.title ?? s.routine, sideThread: s.id, text: sideThreadResult({ reason: "interrupted" }), failed: true, at: s.updatedAt,
           });
         }
