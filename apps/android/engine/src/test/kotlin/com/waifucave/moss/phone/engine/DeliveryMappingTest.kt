@@ -8,6 +8,7 @@ import com.waifucave.moss.phone.model.HeldBubble
 import com.waifucave.moss.phone.model.MarkChange
 import com.waifucave.moss.phone.model.MessageRole
 import com.waifucave.moss.phone.model.ReplyLink
+import com.waifucave.moss.phone.model.Warning
 import com.waifucave.moss.phonecore.DeliveryState
 import com.waifucave.moss.phonecore.Disposition
 import com.waifucave.moss.phonecore.ItemKind
@@ -16,6 +17,7 @@ import com.waifucave.moss.phonecore.ReactionMark
 import com.waifucave.moss.phonecore.ReplyNote
 import com.waifucave.moss.phonecore.ReplySaid
 import com.waifucave.moss.phonecore.SessionItem
+import com.waifucave.moss.phonecore.WarningKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -141,6 +143,18 @@ class DeliveryMappingTest {
         assertEquals("the person pressed Walk", m.text)
         assertTrue("its chat doesn't show them", m.forBot)
         assertTrue("why a turn failed is for the person", !message(item(7, ItemKind.TurnError("No model answered.", false, false, null, null)))!!.forBot)
+    }
+
+    @Test fun whatABotCantSayItselfIsAWarningAndALineInACodingSession() {
+        val kinds = listOf(WarningKind.WAITING_FOR_INTERNET to Warning.internet, WarningKind.LOCAL_MODEL to Warning.localModel,
+            WarningKind.WAITING_FOR_ALLOWANCE to Warning.allowance, WarningKind.PLAN to Warning.plan, WarningKind.MODEL_ENDED to Warning.modelEnded)
+        for ((kind, warning) in kinds) {
+            val i = item(6, ItemKind.Warning(kind, "Said."))
+            assertEquals(warning, Typed.message(i, true) { null }!!.warning)
+            assertEquals(null to "Said.", message(i)!!.let { it.warning to it.text })
+        }
+        for ((label, bots) in listOf("Plugin stopped" to true, "Earlier on Studio" to true, "Forecast" to false))
+            assertEquals(label, bots, Typed.message(item(7, ItemKind.Note(label, "Said.", null)), true) { null }!!.forBot)
     }
 
     @Test fun anAgentTheBotStartedIsItsSessionsBlock() {

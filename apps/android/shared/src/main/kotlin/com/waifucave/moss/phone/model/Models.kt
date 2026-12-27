@@ -203,6 +203,8 @@ data class ReplyLink(val id: String, val thread: String, val said: Said? = null,
     data class Said(val mine: Boolean, val text: String, val files: List<String> = emptyList(), val takenBack: Boolean = false)
 }
 
+enum class Warning { internet, localModel, allowance, plan, modelEnded }
+
 /** One message of a conversation, already read out of the session's events by the client. */
 data class ChatMessage(
     val id: String,
@@ -228,6 +230,8 @@ data class ChatMessage(
     val retryTurn: Boolean = false,
     val failureDetails: String? = null,
     val failureCode: String? = null,
+    /** What the bot can't say itself about the connection, a plan or its model: a card like a failed turn's, orange, or red when the model has ended. */
+    val warning: Warning? = null,
     /** The person's own message: it waits for the next turn, or it was dropped. `null`: nothing is drawn. */
     val delivery: Delivery? = null,
     /** The files this reply showed (`send_file`, or its Markdown pictures): drawn under the words. */
@@ -279,6 +283,8 @@ data class ChatMessage(
     /** The page of a connector a bot sent with it. */
     val page: SentPage? = null,
 ) {
+    /** Stands in a bot's chat as a card in an answer's place. */
+    val isCard: Boolean get() = turnError || warning != null
     val rowId: String get() = row ?: id
 
     fun answers(to: ReplyLink?): ChatMessage = copy(replyTo = to?.id, thread = to?.thread, replied = to?.said, repliedOn = to?.on)

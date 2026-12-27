@@ -40,6 +40,21 @@ final class WidePictures: XCTestCase {
         }
     }
 
+    /// What a bot can't say itself: five cards, orange and one red, and at the largest letters.
+    func testWarnings() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        for look in ["light", "dark"] {
+            self.look = look
+            try open(["-screen", "conversation", "-scenario", "warnings", "-open", "alpha"], until: "chrome-composer")
+            XCTAssertEqual(app.staticTexts.matching(identifier: "warning-orange").count, 4)
+            XCTAssertEqual(app.staticTexts.matching(identifier: "warning-red").count, 1)
+            XCTAssertTrue(app.staticTexts["warning-red"].firstMatch.label.hasPrefix("Warning. "))
+            try shot("warnings")
+            try open(["-screen", "conversation", "-scenario", "warnings", "-open", "alpha", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"], until: "chrome-composer")
+            try shot("warnings-largest")
+        }
+    }
+
     func testPictures() throws {
         // Drawn on an iPad alone. On a phone there is nothing to do, and no skip: the runs count a test that says neither passed nor failed as one that hung.
         guard UIDevice.current.userInterfaceIdiom == .pad else { return }
