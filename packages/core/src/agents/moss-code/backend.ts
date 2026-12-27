@@ -334,6 +334,8 @@ const acts = (tool: unknown): boolean => typeof tool === "string" && ["execute",
 
 /** Waits while the gate says no; false when the call should not go on (the turn was cancelled or the agent stopped). */
 async function holdWhilePaused(gate: AgentPauseGate | undefined, signal: AbortSignal): Promise<boolean> {
+  // A stop can arrive while a tool waits for the pre-turn snapshot.
+  if (signal.aborted) return false;
   if (gate === undefined || gate.mayAct()) return true;
   await new Promise<void>((resolve) => {
     let off: (() => void) | undefined;

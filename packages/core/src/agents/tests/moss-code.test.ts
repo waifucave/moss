@@ -1078,6 +1078,25 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
       await s.stop();
     }
 
+    // A stop while the snapshot is pending must be seen before consulting
+    // the pause switch. A listener installed after the abort would never hear it.
+    const reading = Promise.withResolvers<void>();
+    let checked = false;
+    const pending = await bare.start({
+      sessionId: "s_reading", root: w.project, bridge: { name: BRIDGE, command: "x", args: [], env: {}, tools: [] },
+      fence: w.fence.policy(), inProcessBridge: { type: "sdk", name: BRIDGE, instance: {} },
+      readingPoint: () => reading.promise, pause: { mayAct: () => { checked = true; return true; } },
+    });
+    try {
+      checked = false;
+      const ctl = new AbortController();
+      const result = closed!.hooks!.PreToolUse![0]!.hooks[0]!({} as never, undefined, { signal: ctl.signal });
+      ctl.abort();
+      reading.resolve();
+      expect(await result).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
+      expect(checked).toBe(false);
+    } finally { reading.resolve(); await pending.stop(); }
+
     const w2 = make(spawn, { query: fakeQuery, base: { hostMessaging: {} as never } });
     await w2.manager.start({ caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" }, backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "Host", prompt: "hi", model: MODEL });
     expect(JSON.stringify(await waitFor(() => notification(w2), "the refusal"))).toContain("host messaging");
