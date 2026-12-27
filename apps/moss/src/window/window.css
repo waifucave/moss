@@ -501,7 +501,8 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .error-card .text-button:hover { text-decoration: underline; }
 .error-card :is(.muted, .composer__why) { color: inherit; opacity: 0.8; }
 .error-card details { min-width: 0; font-size: 13px; }
-.error-card summary { cursor: pointer; }
+.error-card summary { width: fit-content; border-radius: 6px; cursor: pointer; }
+.error-card summary:focus-visible { outline-color: currentColor; outline-offset: 2px; }
 .bubble-row { --bubble-y: 9px; --bubble-x: 13px; display: flex; flex-direction: column; gap: 4px; max-width: min(620px, 78%); margin-top: 6px; }
 .bubble-row--user { align-self: flex-end; align-items: flex-end; }
 .bubble-row--bot { align-self: flex-start; align-items: flex-start; }

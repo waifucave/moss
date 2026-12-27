@@ -233,6 +233,7 @@ struct ComposerView: View {
             if preset.pictures {
                 for hue in [0.58, 0.09] as [CGFloat] { if let d = Data(base64Encoded: SampleData.picture(hue)) { await model.stagePicture(d) } }
             }
+            if ProcessInfo.processInfo.arguments.contains("-attachPhotos") { for n in 1...3 { if let d = SampleData.photo("o.photo.\(n)") { await model.stagePicture(d) } } }
             if preset.focus { try? await Task.sleep(for: .milliseconds(600)); focused = true }
             if preset.picker && !twoRow { try? await Task.sleep(for: .milliseconds(900)); withAnimation(.snappy(duration: 0.25)) { isPickerPresented = true } }
             if let c = preset.controls {
@@ -797,7 +798,7 @@ struct ComposerView: View {
             HStack(spacing: 6) {
                 ForEach(model.coming) { file in comingSquare(file) }
                 ForEach(model.staged) { image in
-                    attached("picture", image.path, still: UIImage(data: image.thumbnail), remove: { model.unstage(image) }) {
+                    attached("picture", image.path, remove: { model.unstage(image) }) {
                         if let ui = UIImage(data: image.thumbnail) { Image(uiImage: ui).resizable().scaledToFill() }
                     }
                 }
@@ -818,16 +819,20 @@ struct ComposerView: View {
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .accessibilityIdentifier("attachments")
     }
+    /// The attached pictures and films, as they stand in the box.
+    private var attachedWhole: [ZoomedFile] {
+        model.staged.map { image in ZoomedFile(id: image.path, name: "picture", film: false, preview: { UIImage(data: image.thumbnail) }) { model.copy(of: image.path) } }
+            + (twoRow ? [] : model.stagedFiles.filter { ZoomedFile.kind($0.name) == .film }.map { file in ZoomedFile(id: file.path, name: file.name, film: true, preview: { nil }) { model.copy(of: file.path) } })
+    }
     private static let attachmentRadius: CGFloat = 15
     private static let attachmentShape = RoundedRectangle(cornerRadius: attachmentRadius, style: .continuous)
     private var attachmentMotion: Animation? { reduceMotion || Motion.stillForTests ? nil : .smooth(duration: 0.22) }
 
     /// A square each, a picture or a file's sign, with the cross that takes it out. A press shows it, in the system's own preview.
-    private func attached<Content: View>(_ name: String, _ path: String, still: UIImage? = nil, remove: @escaping () -> Void, @ViewBuilder content: () -> Content) -> some View {
+    private func attached<Content: View>(_ name: String, _ path: String, remove: @escaping () -> Void, @ViewBuilder content: () -> Content) -> some View {
         Button {
-            let film = ZoomedFile.kind(name) == .film
-            // A picture or a film grows out of its square; any other file opens in the system's preview.
-            if let zoom, film || still != nil { zoom.shown = ZoomedFile(id: path, name: name, film: film, preview: still) { model.copy(of: path) } }
+            // A picture or a film grows out of its square, and a swipe goes on to the next; any other file opens in the system's preview.
+            if let zoom, let file = attachedWhole.first(where: { $0.id == path }) { zoom.show(file, in: ZoomRow(files: { attachedWhole })) }
             else { shown = model.copy(of: path) }
         } label: {
             content()
@@ -851,7 +856,7 @@ struct ComposerView: View {
                 ForEach(model.staged) { image in
                     ZStack(alignment: .topTrailing) {
                         if let ui = UIImage(data: image.thumbnail) {
-                            Button { zoom?.shown = ZoomedFile(id: image.path, name: "picture", film: false, preview: ui) { model.copy(of: image.path) } } label: {
+                            Button { if let file = attachedWhole.first(where: { $0.id == image.path }) { zoom?.show(file, in: ZoomRow(files: { attachedWhole })) } } label: {
                                 Image(uiImage: ui).resizable().scaledToFill().frame(width: 56, height: 56)
                                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous)).contentShape(.rect(cornerRadius: 12))
                                     .zoomSource(image.path, radius: 12)
