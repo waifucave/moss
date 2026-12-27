@@ -141,7 +141,7 @@ internal class FakeHostSettings(name: String, now: Long) {
                         val form = r.form?.takeIf { it.type == t.getString("type") } ?: throw SettingsRefused("what starts the routine has changed meanwhile; open it again")
                         val typed = t.getJSONObject("fields")
                         val fields = (form.fields + typed.keys().asSequence().associateWith(typed::getString)).filterValues { it.isNotEmpty() }
-                        if (!Regex("(^|/)[CGUW][A-Z0-9]{6,}").containsMatchIn(fields["in"].orEmpty())) throw SettingsRefused("\u201C${fields["in"].orEmpty()}\u201D isn't one place in Slack. Slack only lets MOSS watch one channel, or one person's direct messages to the signed-in person, not a person or words everywhere")
+                        if (!Regex("(^|/)[CGUW][A-Z0-9]{6,}").containsMatchIn(fields["in"].orEmpty())) throw SettingsRefused("\u201C${fields["in"].orEmpty()}\u201D isn't one place in Slack. Slack only lets MOSS watch one channel, or one person's direct messages to the signed-in person, not a person or words everywhere.")
                         r.form = form.copy(fields = fields); r.schedule = slackWords(fields)
                     }
                     (patch.opt("name") as? String)?.let { r.name = it }

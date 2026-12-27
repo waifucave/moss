@@ -230,7 +230,7 @@ private fun Starts(model: RoutineEditModel, trigger: RoutineTrigger, fields: Tex
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(phoneText(Sealed.visible(trigger.title)), style = MossType.footnote, color = c.secondary, modifier = Modifier.semantics { heading() })
         for (f in trigger.form) OutlinedTextField(model.values[f.key].orEmpty(), { typed -> model.values = model.values + (f.key to typed.replace('\n', ' ').take(f.max ?: 4096)) },
-            label = { Text(phoneText(Sealed.visible(f.title))) }, placeholder = f.example?.let { { Text(Sealed.visible(it), color = c.quiet) } }, enabled = !model.saving, maxLines = 6,
+            label = { Text(phoneText(Sealed.visible(f.title))) }, placeholder = f.example?.let { { Text(phoneText("For example, {0}", Sealed.visible(it)), color = c.quiet) } }, enabled = !model.saving, maxLines = 6,
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false), modifier = Modifier.fillMaxWidth().testTag("routine-field-" + f.key), colors = fields)
         val says = if (model.checking) phoneText("Checking that this works. It can take two minutes. You can close this.") else model.why
         if (says != null) {

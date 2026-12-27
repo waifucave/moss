@@ -51,6 +51,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -936,6 +937,9 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         if (picture.name.startsWith("moss-bot-looks")) { compose.onNodeWithText("Conversation").performClick(); compose.waitForIdle() }
         if (picture.name == "moss-bot-looks-open") { compose.onAllNodesWithTag("looks-quiet")[1].performScrollTo().performClick(); compose.waitForIdle() }
         if (picture.name == "moss-bot-memory") { compose.onNodeWithText("Memory").performScrollTo().performClick(); compose.waitForIdle(); compose.onAllNodesWithTag("memory-file")[0].performClick(); compose.waitForIdle() }
+        // (Tansy's card is far down: at the largest letters the list hasn't made it yet.)
+        if (picture.name.startsWith("moss-65-routine-trigger")) { compose.waitUntil(10_000) { compose.onAllNodesWithTag("routines").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("routines").performScrollToNode(hasTestTag("routines-of-tansy")); compose.waitForIdle() }
         picture.path.forEach { tag ->
             if (tag == "hold-place") compose.onNodeWithTag("place-Library").performTouchInput { longClick() }
             else {

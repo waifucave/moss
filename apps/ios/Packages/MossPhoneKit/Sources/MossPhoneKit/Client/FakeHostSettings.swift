@@ -210,7 +210,7 @@ struct FakeHostSettings {
                     guard let form = routines[i].form, form.type == t["type"] as? String else { throw Refused(words: "what starts the routine has changed meanwhile; open it again") }
                     let fields = form.fields.merging(typed) { _, new in new }.filter { !$0.value.isEmpty }
                     guard fields["in"]?.range(of: "(^|/)[CGUW][A-Z0-9]{6,}", options: .regularExpression) != nil else {
-                        throw Refused(words: "\u{201C}\(fields["in"] ?? "")\u{201D} isn't one place in Slack. Slack only lets MOSS watch one channel, or one person's direct messages to the signed-in person, not a person or words everywhere")
+                        throw Refused(words: "\u{201C}\(fields["in"] ?? "")\u{201D} isn't one place in Slack. Slack only lets MOSS watch one channel, or one person's direct messages to the signed-in person, not a person or words everywhere.")
                     }
                     routines[i].form = RoutineTrigger(type: form.type, title: form.title, fields: fields, form: form.form)
                     routines[i].starts = .init(summary: SampleData.slackWords(fields), type: form.type)

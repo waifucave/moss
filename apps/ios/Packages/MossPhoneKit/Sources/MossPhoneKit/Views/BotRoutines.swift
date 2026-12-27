@@ -273,7 +273,7 @@ struct RoutineEditor: View {
                 let title = phoneText(Sealed.visible(f.title))
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title).font(.footnote).foregroundStyle(Theme.subtle).accessibilityHidden(true)
-                    TextField(title, text: value(f), prompt: Text(verbatim: f.example.map(Sealed.visible) ?? "").foregroundStyle(Theme.subtle), axis: .vertical)
+                    TextField(title, text: value(f), prompt: Text(verbatim: f.example.map { phoneText("For example, {0}", Sealed.visible($0)) } ?? "").foregroundStyle(Theme.subtle), axis: .vertical)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .accessibilityLabel(title).accessibilityIdentifier("routine-field-\(f.key)")
                 }

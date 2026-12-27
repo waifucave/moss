@@ -1036,6 +1036,9 @@
 "Folders of your existing sessions come first. A path is the folder's place on your environment." = "Folders of your existing sessions come first. A path is the folder's place on your environment.";
 "Font of code" = "Font of code";
 "Footer" = "Footer";
+"For example, {0}" = "For example, {0}";
+"For example, %@" = "For example, %1$@";
+"For example, %lld" = "For example, %1$lld";
 "For review · " = "For review · ";
 "For {0}" = "For {0}";
 "For %@" = "For %1$@";
