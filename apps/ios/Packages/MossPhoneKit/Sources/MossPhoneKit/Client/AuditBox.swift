@@ -8,7 +8,21 @@ struct AuditBox: ViewModifier {
     let page: String?
 
     func body(content: Content) -> some View {
-        if let page, page.hasPrefix("audit-box-") { box(pale: page == "audit-box-pale") } else { content }
+        if let page, page.hasPrefix("audit-box-") { box(pale: page == "audit-box-pale") }
+        else if let page, page.hasPrefix("audit-name-") { name(String(page.dropFirst("audit-name-".count))) } else { content }
+    }
+
+    /// A bot's name as it stands in the bar, for the check that measures it: on the page's plain ground (`clear`), in pale letters (`pale`), and with a line of
+    /// the chat right behind its letters and no glass between them (`line`).
+    private func name(_ way: String) -> some View {
+        ZStack {
+            Color(uiColor: .systemBackground)
+            if way == "line" { Text("like to clear the old build folder").font(.body).foregroundStyle(.primary).lineLimit(1).fixedSize().offset(x: 5, y: 7).accessibilityHidden(true) }
+            Text("Alpha").font(.body).foregroundStyle(way == "pale" ? Color(uiColor: UIColor { UIColor(white: $0.userInterfaceStyle == .dark ? 0.24 : 0.8, alpha: 1) }) : .primary)
+                .padding(.horizontal, 40).padding(.vertical, 20)
+                .accessibilityElement(children: .contain).accessibilityLabel("Alpha").accessibilityIdentifier("bot-top-name")
+        }
+        .ignoresSafeArea()
     }
 
     private func box(pale: Bool) -> some View {
