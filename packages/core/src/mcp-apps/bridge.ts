@@ -18,7 +18,7 @@
 // What a page can never do, by construction: name a server (the binding is the host's, made when the result was
 // stamped), call a tool the listing doesn't hold or one that leaves out `app`, press a card (it has no channel to one),
 // or make the host send it anything before it said `initialized`.
-import { MCP_APP_HEIGHT_MAX, MCP_APP_MESSAGE_MAX, type McpAppReply } from "@waifucave/moss-protocol";
+import { pageQuestion, type PageQuestion, MCP_APP_HEIGHT_MAX, MCP_APP_MESSAGE_MAX, type McpAppReply } from "@waifucave/moss-protocol";
 import { McpAppRefusal, MCP_APPS_SPEC_VERSION, toolVisibilityOf, UI_URI_MAX, type UiResourceContent } from "./resource";
 
 /** JSON-RPC error codes the bridge answers with. */
@@ -29,6 +29,7 @@ export interface BridgeTool { name: string; description?: string; inputSchema?: 
 /** What a binding gives its bridge: its own server's doors, already scoped to one server of one session. */
 export interface BridgeHost {
   direct?: boolean;
+  sample?(question: PageQuestion, signal: AbortSignal): Promise<Record<string, unknown>>;
   /** The product's name for the extension's `hostInfo`. */
   hostInfo: { name: string; version: string };
   /** The tool this page came with, and the arguments and result of the call it belongs to (the page's first two messages). */
@@ -161,6 +162,7 @@ export class AppBridge {
           protocolVersion: MCP_APPS_SPEC_VERSION,
           hostInfo: this.host.hostInfo,
           hostCapabilities: {
+            ...(this.host.sample && params["mossConfirmsSampling"] === true ? { sampling: {} } : {}),
             openLinks: {}, serverTools: {}, serverResources: {}, message: { text: {} },
             ...(this.host.context === undefined ? {} : { updateModelContext: { text: {}, structuredContent: {} } }),
             ...(this.host.view === undefined ? {} : { viewState: { maxBytes: VIEW_STATE_MAX } }),
@@ -202,6 +204,15 @@ export class AppBridge {
       }
       case "notifications/message":
         return;
+      case "sampling/createMessage": {
+        const rid = needId();
+        if (!this.host.sample) break;
+        if (!pressed || this.#state !== "ready") throw new McpAppRefusal("refused_by_user", "the page needs your confirmation to ask your model");
+        const question = pageQuestion(params);
+        if (!question) throw new McpAppRefusal("bad_message", "the page can ask for text only, up to 2,000 characters");
+        answer(ok(rid, await this.host.sample(question, this.#open.signal)));
+        return;
+      }
       case "ui/open-link": {
         const rid = needId();
         // THE PRESS RULE: `pressed` is the app's own word that the person's press landed in THIS view just before (never from the page).

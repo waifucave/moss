@@ -4758,6 +4758,16 @@ const webViews = new WebViews((windowId) => {
   },
   dark: () => nativeTheme.shouldUseDarkColors,
   tokens: (mount) => runtime?.tokensOf(mount),
+  ask: quiet ? undefined : async (windowId, connector, text) => {
+    const win = BrowserWindow.fromId(windowId);
+    if (!win || win.isDestroyed()) return false;
+    const choice = await dialog.showMessageBox(win, {
+      type: "question", buttons: ["Cancel", "Ask once"], cancelId: 0, defaultId: 0, noLink: true,
+      message: `Let ${connector} ask your model?`,
+      detail: `This page will receive the answer. Only the text below will be sent.\n\n${text}`,
+    });
+    return choice.response === 1;
+  },
   save: quiet ? undefined : async (windowId, name, bytes) => {
     const win = BrowserWindow.fromId(windowId);
     if (!win || win.isDestroyed()) return;

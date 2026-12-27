@@ -47,6 +47,7 @@ export interface AppSite {
 
 export interface McpAppsDeps {
   entry?(sessionId: string, id: string): AppSite | undefined;
+  sampler?(sessionId: string, plugin: string): BridgeHost["sample"];
   version: string;
   /** A connector's name as the person knows it (its plugin's); undefined: the server's own is said. */
   name?(pluginId: string): string | undefined;
@@ -257,6 +258,7 @@ export class McpAppsService {
     return {
       hostInfo: { name: site.hears === true ? "MOSS" : "MOSS Code", version: this.deps.version },
       tool, input: site.input, result: site.result,
+      sample: this.deps.sampler?.(sessionId, site.pluginId),
       listTools: () => site.listTools(),
       callTool: (name, args, signal, ticket) => site.callTool(name, args, signal, ticket),
       readResource: (uri) => site.readResource(uri),

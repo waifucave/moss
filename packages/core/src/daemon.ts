@@ -308,6 +308,7 @@ import { machineName } from "./platform/machine-name";
 import { SystemClock } from "./clock/system-clock";
 import { DispatchChildren } from "./agent/dispatch-children";
 import { SessionMessaging } from "./agent/session-messaging";
+import { samplePage } from "./mcp-apps/sample";
 import { McpAppsService, type AppSite } from "./mcp-apps/service";
 import { pageResult, type PageResult } from "./mcp-apps/bridge";
 import { KeptPages, secretParts } from "./mcp-apps/kept";
@@ -329,7 +330,7 @@ import { memoryDirFor, globalMemoryDirFor, assistantMemoryDirFor, memoryProjectK
 import { migrateMemoryStore } from "./agent/memory-migrate";
 import { internalModelFor, internalRoleEffortFor } from "./providers/manager";
 import { createInternalProviderView, staticInternalProviderView, type InternalProviderView } from "./providers/internal-view";
-import { createInternalRouter, staticInternalRouter, type InternalRouter } from "./providers/internal-router";
+import { createInternalRouter, isInternalRefusal, staticInternalRouter, type InternalRouter } from "./providers/internal-router";
 import type { Provider } from "./providers/types";
 import { QuotaManager } from "./providers/quota";
 import { RoleHealthRegistry, recordDispatchOutcome, type SubscriptionQuotaSource } from "./providers/role-health";
@@ -2976,6 +2977,22 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let connectorName = (_pluginId: string): string | undefined => undefined;
   const mcpApps = new McpAppsService({
     version: CORE_VERSION, name: (id) => connectorName(id),
+    sampler: (sid, plugin) => {
+      const current = () => {
+        const session = daemonParts?.bots?.host.get(sid);
+        if (session?.kind !== "coding") return;
+        const model = daemonParts?.agents?.manager.pageFacts(sid)?.model ?? session.model;
+        if (!model || !internalRouter?.resolveTag) return;
+        const call = internalRouter.resolveTag(model as ModelTag, settings);
+        return isInternalRefusal(call) ? undefined : call;
+      };
+      if (!current()) return;
+      return async (question, signal) => {
+        const call = current();
+        if (!call) throw new Error("the session's model isn't available");
+        return samplePage(call, plugin, question, signal);
+      };
+    },
     entry: (sid, id) => {
       const facts = daemonParts?.agents?.manager.pageFacts(sid);
       return facts && agentReach ? agentPageEntries(agentReach, facts).find((p) => p.id === id)?.site() : undefined;

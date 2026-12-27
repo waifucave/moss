@@ -75,10 +75,10 @@ function issueHtml(): string {
 :root{color-scheme:light;--ink:light-dark(#1f1f1f,#ededed);--soft:light-dark(#6b6b6b,#a3a3a3);--line:light-dark(#dcdcdc,#3d3d3d);--field:light-dark(#fff,#262626)}
 *{box-sizing:border-box}body{margin:0;padding:16px;font:14px/20px system-ui;color:var(--ink);background:var(--color-background-secondary,light-dark(#f7f7f7,#1e1e1e));border:1px solid var(--line);border-radius:12px;min-height:100vh}
 label{display:block;margin:0 0 4px;color:var(--soft)}input,textarea{display:block;width:100%;margin:0 0 12px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--field);color:inherit;font:inherit}
-textarea{height:96px;resize:none}body[data-mode=fullscreen] textarea{height:320px}body[data-mode=fullscreen] #more{display:none}.row{display:flex;gap:8px;justify-content:flex-end}
+textarea{height:96px;resize:none}body[data-mode=fullscreen] textarea{height:320px}body[data-mode=fullscreen] #more{display:none}.row{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
 button{height:32px;padding:0 14px;border:1px solid var(--line);border-radius:8px;background:var(--field);color:inherit;font:inherit}#go{background:var(--ink);color:light-dark(#fff,#1e1e1e);border-color:transparent}</style>
 <body><label for="title">Title</label><input id="title" value="The list is empty after a search"><label for="words">Description</label><textarea id="words">Search for a word with no match, clear the field: the list stays empty until the page is loaded again.</textarea>
-<div class="row"><button hidden id="save">Save</button><button id="more">Edit larger</button><button id="go">Create issue</button></div><script>
+<div class="row"><button hidden id="ask">Ask</button><button hidden id="save">Save</button><button id="more">Edit larger</button><button id="go">Create issue</button></div><script>
 const send = (m) => parent.postMessage(m, "*"), el = (id) => document.getElementById(id);
 let n = 0; const pend = {};
 const call = (method, params) => new Promise((r) => { const id = ++n; pend[id] = r; send({ jsonrpc: "2.0", id, method, params }); });
@@ -100,6 +100,13 @@ addEventListener("message", (e) => { const d = e.data; if (!d) return; if (d.id 
     const told = await call("ui/update-model-context", { content: [{ type: "text", text: "The draft's title is now: " + el("title").value }] });
     say("draft kept=" + !!kept.result + " told=" + !!told.result);
   });
+  if (r.hostCapabilities.sampling) {
+    el("ask").hidden = false;
+    el("ask").addEventListener("click", async () => {
+      const result = await call("sampling/createMessage", { maxTokens: 256, messages: [{ role: "user", content: { type: "text", text: "Suggest a title for this issue. " + el("words").value } }] });
+      say("ask cancelled=" + !!result.error);
+    });
+  }
   if (r.hostCapabilities.downloadFile) {
     el("save").hidden = false;
     el("save").addEventListener("click", async () => {
