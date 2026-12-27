@@ -7,14 +7,12 @@ public struct BotMemoryFile: Identifiable, Hashable, Sendable {
     public var id: String { name }
     public init(name: String, text: String, at: Int64) { self.name = name; self.text = text; self.at = at }
 }
-/// What a bot is looking at now: the picture of its page (base64), the page's title and address.
+/// What a bot is looking at now: the picture (base64), and in a few words what it does there.
 public struct BotScreenNow: Hashable, Sendable {
-    public var picture: String, title: String, address: String, app: String
+    public var picture: String, title: String
     /// The screen the person can take over; nil: it can only be looked at.
     public var display: ComputerDisplay?
-    public init(picture: String, title: String, address: String, app: String = "Browser", display: ComputerDisplay? = nil) { self.picture = picture; self.title = title; self.address = address; self.app = app; self.display = display }
-    /// Where it is: the app, and the page's address where there is one.
-    public var place: String { address.isEmpty ? app : app + " · " + address }
+    public init(picture: String, title: String, display: ComputerDisplay? = nil) { self.picture = picture; self.title = title; self.display = display }
 }
 
 /// Something in every tab, for looking at the whole app (`-scenario everything`).

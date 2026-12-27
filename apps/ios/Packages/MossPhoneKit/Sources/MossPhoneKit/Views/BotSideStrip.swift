@@ -52,7 +52,7 @@ struct BotSideStrip: View {
                         }
                         Text(shownFile?.file.name ?? entry.rawValue).font(.headline).lineLimit(1).truncationMode(.middle).accessibilityAddTraits(.isHeader)
                         if let looks, wideScreen {
-                            Text(verbatim: "\(looks.title) · \(looks.address.isEmpty ? looks.app : looks.address)").font(.subheadline).foregroundStyle(Theme.subtle).lineLimit(1).truncationMode(.tail).padding(.leading, 14)
+                            Text(verbatim: looks.title).font(.subheadline).foregroundStyle(Theme.subtle).lineLimit(1).truncationMode(.tail).padding(.leading, 14)
                             HStack(spacing: 6) { Circle().fill(.green).frame(width: 7, height: 7); Text("Live").font(.footnote) }.fixedSize().padding(.leading, 14)
                         }
                         Spacer(minLength: 8)

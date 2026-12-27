@@ -58,12 +58,12 @@ struct BotScreenPage: View {
                     VStack(alignment: .leading, spacing: 0) {
                         Image(uiImage: image).resizable().scaledToFit()
                             .clipShape(.rect(cornerRadius: 12, style: .continuous)).cardRim(12)
-                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        HStack(spacing: 12) {
                             Text(verbatim: now.title).font(strip ? .subheadline : .body).fadesWhenLong(wrapLines: 2).frame(maxWidth: .infinity, alignment: .leading)
-                            HStack(spacing: 6) { Circle().fill(.green).frame(width: 7, height: 7); Text("Live").font(.footnote) }.fixedSize()
+                            // What it works the screen with.
+                            Image("opensky", bundle: .module).resizable().scaledToFit().frame(width: strip ? 24 : 28, height: strip ? 24 : 28).accessibilityLabel("OpenSky")
                         }
                         .padding(.top, 12).padding(.horizontal, 4)
-                        Text(verbatim: now.place).font(.footnote).foregroundStyle(Theme.subtle).padding(.top, 2).padding(.horizontal, 4)
                         if let display = now.display {
                             Button { taken = ScreenWatchModel(display: display, client: client) } label: {
                                 Text("Take over").frame(maxWidth: .infinity, minHeight: 46).background(Theme.softButton, in: .capsule).contentShape(.capsule)
