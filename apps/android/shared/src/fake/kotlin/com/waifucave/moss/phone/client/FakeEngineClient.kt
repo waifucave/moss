@@ -137,6 +137,8 @@ class FakeEngineClient(
         noLevel,
         /** Paired; a running coding session (c1) with its reasoning rows: titled and done, done with no title, hidden, and one still thinking. */
         thinking,
+        /** Paired; a running coding session (c1) with its quiet lines: a compaction, the model out of reach, background tasks that ended, and the request that is tried again. */
+        quietLines,
         /** Paired with two separate hosts (Studio active, Workstation inactive): never merged. */
         multiHost,
         /** Files the library keeps: one that can be opened, one on an environment that is off, one deleted from the library. */
@@ -410,6 +412,12 @@ class FakeEngineClient(
             Scenario.thinking -> {
                 cardList = mutableListOf()
                 conversations["c1"] = SampleData.thinkingConversation().toMutableList()
+                statusLines["c1"] = "Working"
+            }
+            Scenario.quietLines -> {
+                cardList = mutableListOf()
+                setSessions(sessionList.map { if (it.id == "c1") it.copy(title = "Check the orchard packing lists", needsYou = null) else it })
+                conversations["c1"] = SampleData.quietLines().toMutableList()
                 statusLines["c1"] = "Working"
             }
             Scenario.shortChat -> {
@@ -1725,7 +1733,11 @@ class FakeEngineClient(
     override fun events(): Flow<EngineEvent> = callbackFlow {
         subscribers.add(channel)
         // What is true right now, so a subscriber that joins mid-turn still shows it.
-        for ((subject, line) in statusLines) trySend(EngineEvent.StatusLine(subject, line))
+        for ((subject, line) in statusLines) {
+            trySend(EngineEvent.StatusLine(subject, line))
+            // (It stands as long as anyone looks.)
+            if (scenario == Scenario.quietLines) trySend(EngineEvent.Retrying(subject, TurnRetry(3, 10, 600_000)))
+        }
         if (connection is ConnectionState.Unreachable) trySend(EngineEvent.Connection(connection))
         for (id in answeredElsewhereIDs) trySend(EngineEvent.CardResolved(id))
         awaitClose { subscribers.remove(channel) }

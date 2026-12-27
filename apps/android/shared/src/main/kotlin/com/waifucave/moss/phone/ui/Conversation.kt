@@ -524,6 +524,7 @@ fun ConversationScreen(
         destination != null
     }
     val connectorPages = rememberConnectorPages(model)
+    model.retry?.let { LaunchedEffect(it) { kotlinx.coroutines.delay(it.holds); model.retryOver(it) } }
     KeepSessions(model.messages, model.linkedSessions)
     LinkedSession(linked, cards) { linked = null }
     AsksBeforeLarge(model.keptFiles)
@@ -585,6 +586,8 @@ fun ConversationScreen(
                                 expandedActions = if (item.m.id in expandedActions) expandedActions - item.m.id else expandedActions + item.m.id
                             } else if (item.m.turnError) {
                                 TurnFailure(item.m, model, bot != null, Modifier.padding(top = item.gapAbove).testTag("transcript-" + item.m.id))
+                            } else if (bot == null && item.m.quiet != null) {
+                                QuietLineRow(item.m, model, Modifier.padding(top = item.gapAbove).testTag("transcript-" + item.m.id))
                             } else if (bot != null && item.m.question != null) Box(Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove).moves(room, after)) {
                                 val open = drawn.question?.takeIf { it.callId == item.m.question.callId && !model.gone }
                                 if (open != null) { val run = model.runOf(open); BotQuestion(run, botAccent) { a -> scope.launch { model.answer(run, a) } } }
@@ -626,7 +629,7 @@ fun ConversationScreen(
                             Item.Status -> {
                                 val afterUser = waitingCards.isEmpty() && visible.lastOrNull()?.role == MessageRole.user
                                 if (bot != null) ThinkingBubble(model.stepLine ?: phoneText("Thinking"), room, Modifier.padding(top = if (afterUser) 12.dp else 0.dp).moves(room, 0, comes = room?.makes == true))
-                                else TurnBubble(model.turnLine ?: phoneText("Session is {0}", mood.name), afterUser)
+                                else TurnBubble(model.turnLine ?: phoneText("Session is {0}", mood.name), afterUser, model.retry?.takeIf { waitingCards.isEmpty() && !model.reconnecting }, model.turnBegan)
                             }
                         }
                     }

@@ -5,6 +5,7 @@ import com.waifucave.moss.phonecore.ItemKind
 import com.waifucave.moss.phonecore.QuestionEnd
 import com.waifucave.moss.phonecore.SessionItem
 import com.waifucave.moss.phonecore.DeliveryState as CDeliveryState
+import com.waifucave.moss.phonecore.TaskEnd as CTaskEnd
 import com.waifucave.moss.phonecore.Disposition as CDisposition
 import com.waifucave.moss.phonecore.AgentBackend as CBackend
 import com.waifucave.moss.phonecore.ApprovalOutcome as COutcome
@@ -107,6 +108,16 @@ object Typed {
             .answers(n.replyTo?.let { link(it, i.session) })
     }
 
+    /** The provider is asked again for the running turn; live only. */
+    fun retry(i: SessionItem): TurnRetry? = (i.kind as? ItemKind.Retrying)?.let { TurnRetry(it.attempt.toInt(), it.most.toInt(), it.waitMs.coerceAtMost(600_000uL).toLong()) }
+
+    /** Something of an answer came: a request that was tried again got through. (A task that ends, or a note, says nothing of it.) */
+    fun answers(i: SessionItem): Boolean = i.action != null || when (val k = i.kind) {
+        is ItemKind.Assistant, is ItemKind.ReplyFiles, is ItemKind.Thinking, is ItemKind.TurnStarted, is ItemKind.TurnEnded, is ItemKind.Compacted -> true
+        is ItemKind.Other -> k.kind == "assistant_delta"
+        else -> false
+    }
+
     /** The person's words and files, or their bot's or agent's: what a page is read back to. */
     fun isSaid(i: SessionItem, bot: Boolean): Boolean {
         val m = message(i, bot) { null } ?: return false
@@ -124,6 +135,7 @@ object Typed {
             return ChatMessage(i.id, MessageRole.note, "", i.at,
                 action = ToolAction(action.callId, action.parentCallId, action.name, action.failed, page = action.page))
         }
+        fun quiet(line: QuietLine) = if (bot) null else quietLine(line, i.id, i.at)
         fun note(t: String) = t.takeIf { it.isNotBlank() }?.let { ChatMessage(i.id, MessageRole.note, it, i.at) }
         return when (val k = i.kind) {
             // A message that arrived `queued` waits for the next turn; later events change that (`DeliveryTracker`).
@@ -152,8 +164,17 @@ object Typed {
             is ItemKind.Routine -> ChatMessage.routine(i.id, k.name, k.text, k.failed, i.at)
             // A command that waited for the person carries its outcome, which the screen says in the person's words. A note is its words, without the engine's label.
             is ItemKind.Note -> {
-                k.approval?.let { ChatMessage(i.id, MessageRole.note, k.text, i.at, approval = approval(it)) } ?: note(k.text)
+                k.approval?.let { ChatMessage(i.id, MessageRole.note, k.text, i.at, approval = approval(it)) } ?: note(k.text)?.copy(reportOf = i.reportOf)
             }
+            // A coding session's quiet lines, and what they go by (`QuietLines`). A bot's conversation has none.
+            is ItemKind.TurnStarted -> quiet(QuietLine.Began)
+            is ItemKind.ConnectionProblem -> quiet(QuietLine.Connection)
+            is ItemKind.Compacted -> quiet(QuietLine.Compacted(k.tokens?.takeIf { it <= Long.MAX_VALUE.toULong() }?.toLong()))
+            is ItemKind.TaskEnded -> quiet(QuietLine.Ended(FinishedTask(k.title, when (k.end) {
+                CTaskEnd.COMPLETED -> FinishedTask.End.completed
+                CTaskEnd.FAILED -> FinishedTask.End.failed
+                CTaskEnd.STOPPED -> FinishedTask.End.stopped
+            }), k.task))
             is ItemKind.MessageGone -> ChatMessage(i.id, if (k.byPerson) MessageRole.user else MessageRole.bot, "", i.at, takenBack = true)
             is ItemKind.TurnError -> ChatMessage(i.id, MessageRole.note, k.text.ifBlank { "Something went wrong." }, i.at,
                 turnError = true, shortenChat = k.shorten, retryTurn = k.retry, failureDetails = k.details, failureCode = k.code)

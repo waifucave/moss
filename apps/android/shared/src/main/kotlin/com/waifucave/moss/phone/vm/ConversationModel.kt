@@ -61,8 +61,19 @@ class ConversationModel(
         // taken back its outline.
         val bot = source is Source.OfBot
         val last = if (bot) kept.indexOfLast { !it.forBot && (it.turnError || it.role == MessageRole.user || it.role == MessageRole.bot) } else -1
-        kept.filterIndexed { i, m -> m.id !in above && !(bot && m.forBot) && (bot || !m.takenBack) && (!bot || !m.turnError || last == i) }
+        val shown = kept.filterIndexed { i, m -> m.id !in above && !(bot && m.forBot) && (bot || !m.takenBack) && (!bot || !m.turnError || last == i) }
+        if (bot) shown else QuietLines.fold(shown, ownSession)
     }
+    /** A coding session of the person's, none that a bot or another agent began. */
+    private val ownSession: Boolean get() = (source as? Source.OfSession)?.session?.kind == "coding"
+    /** The newest message but for background tasks that ended after it: what a turn that failed can be tried again from. */
+    val newest: ChatMessage? get() = messages.lastOrNull { it.quiet !is QuietLine.Tasks }
+    /** The provider is asked again for the running turn; never read from a page. The open conversation ends it ([retryOver]) when nothing more is heard. */
+    var retry by mutableStateOf<TurnRetry?>(null)
+        private set
+    fun retryOver(of: TurnRetry) { if (retry === of) retry = null }
+    /** When the running turn began, by the environment's clock; `null`: that isn't among what is held. */
+    val turnBegan: Long? by derivedStateOf { kept.lastOrNull { it.quiet == QuietLine.Began }?.at }
     /** The turn's own line ("Alpha is thinking"), as the computer says it. */
     // Only live insertions count. Loading history or reconnecting must not announce an old answer.
     var answerRevision by mutableStateOf(0L)
@@ -239,7 +250,7 @@ class ConversationModel(
     var retriedAfter by mutableStateOf<String?>(null)
         private set
     suspend fun retryTurn(after: String) {
-        val last = messages.lastOrNull() ?: return
+        val last = newest ?: return
         if (source is Source.OfBot || !canPress || retriedAfter == after || last.id != after || !last.retryTurn) return
         pressInFlight = true
         try {
@@ -251,7 +262,7 @@ class ConversationModel(
         } finally { pressInFlight = false }
     }
     suspend fun shortenChat(after: String) {
-        val last = messages.lastOrNull() ?: return
+        val last = newest ?: return
         if (!canPress || shortenedAfter == after || last.id != after || !last.shortenChat) return
         pressInFlight = true
         try {
@@ -370,7 +381,7 @@ class ConversationModel(
                 kept = ChatMessage.named(foldQuestions(earlier + kept))
                 hasEarlier = p.hasMore
                 p.low?.let { low = it }
-                if (earlier.any { !(source is Source.OfBot && it.forBot) } || low == from) break
+                if (earlier.any { !(source is Source.OfBot && it.forBot) && it.quiet != QuietLine.Began } || low == from) break
             }
         } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = UNREACHABLE_TEXT } finally { readingEarlier = false }
     }
@@ -531,13 +542,15 @@ class ConversationModel(
                 }
                 if (m.role == MessageRole.user) refreshBox()
             }
+            is EngineEvent.Retrying -> if (event.subject == sessionID && ownSession) retry = event.retry?.takeIf { isRunning }
             is EngineEvent.EventsMissed -> {
                 runningActions = emptySet()
+                retry = null
                 reread()
                 refreshBox(asking = true)
             }
-            // Back after a failed read: read now what was missed.
-            is EngineEvent.Connection -> if (event.state == ConnectionState.Connected && (readAgain || errorText == UNREACHABLE_TEXT)) {
+            // Back after a failed read: read now what was missed. (Away, whether a request is still tried again isn't known: the next one says.)
+            is EngineEvent.Connection -> if (event.state != ConnectionState.Connected) retry = null else if (event.state == ConnectionState.Connected && (readAgain || errorText == UNREACHABLE_TEXT)) {
                 readAgain = false
                 if (kept.isEmpty()) read() else reread()
                 refreshBox(asking = true)
@@ -555,6 +568,7 @@ class ConversationModel(
                 if (event.line == null) { think { step(null, it) }; heard = false; comingEnded = true }
                 else if (!heard) { heard = true; think { step("Thinking", it) } }
                 turnLine = event.line
+                if (event.line == null) retry = null
                 // A turn starting or ending is when a tab opens or closes: every other status line leaves the tabs alone.
                 if ((event.line != null) != turnRunning) {
                     turnRunning = event.line != null

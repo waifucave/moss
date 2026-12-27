@@ -590,6 +590,11 @@ class CoreEngineClient(
             if (!i.late && end.reason != "aborted" && (bot != null) == (app == PhoneApp.moss) &&
                 feedback.turn(bot?.id ?: i.session, i.session, i.seq.toLong())) events.tryEmit(EngineEvent.AnswerFinished)
         }
+        if (!isBot(i.session)) {
+            val retry = Typed.retry(i)
+            if (retry != null) { synchronized(this) { retried.add(i.session) }; events.tryEmit(EngineEvent.Retrying(i.session, retry)) }
+            else if (Typed.answers(i) && synchronized(this) { retried.remove(i.session) }) events.tryEmit(EngineEvent.Retrying(i.session, null))
+        }
         (i.kind as? ItemKind.TurnStep)?.let { events.tryEmit(EngineEvent.TurnStep(i.session, it.text)) }
         (i.kind as? ItemKind.MessageChanged)?.let { events.tryEmit(EngineEvent.Corrected(i.session, "${i.session}#${it.of}", it.text)) }
         (i.kind as? ItemKind.MessageReaction)?.let { events.tryEmit(EngineEvent.Reacted(i.session, "${i.session}#${it.of}", it.byPerson, it.piece, it.emoji)) }
@@ -615,6 +620,9 @@ class CoreEngineClient(
         if (thinkingSaid.size > 64) thinkingSaid.remove(thinkingSaid.keys.first())
         true
     }
+
+    /** The coding sessions whose provider was last heard to be asked again, until anything of an answer comes. */
+    private val retried = HashSet<String>()
 
     /** The marks of each followed conversation's own messages (`DeliveryTracker`). */
     private val trackers = HashMap<String, DeliveryTracker>()
@@ -667,7 +675,7 @@ class CoreEngineClient(
         var session = ""
         val seq = { i: SessionItem -> i.seq.toLong() }
         // A coding session shows its calls and reasoning as well; a bot's conversation has nothing to look at without a message.
-        val drawn = { i: SessionItem -> if (bot) Typed.isSaid(i, true) else Typed.message(i, false) { null } != null }
+        val drawn = { i: SessionItem -> if (bot) Typed.isSaid(i, true) else Typed.message(i, false) { null }.let { it != null && it.quiet != QuietLine.Began } }
         val read = PageReach.read(from, back, seq, { Typed.isSaid(it, bot) }, drawn) { at -> page(at).let { session = it.session; PageReach.Read(it.items, it.hasMore, seq) } }
         return com.waifucave.moss.phonecore.MessagePage(session, read.items, read.hasMore)
     }

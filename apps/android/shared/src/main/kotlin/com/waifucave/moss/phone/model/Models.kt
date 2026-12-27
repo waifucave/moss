@@ -239,6 +239,10 @@ data class ChatMessage(
     /** A reasoning block (`role == thinking`): its row's title, state and text. */
     val thinking: ThinkingBlock? = null,
     val action: ToolAction? = null,
+    /** A coding session's quiet line, or what one goes by ([QuietLines]). */
+    val quiet: QuietLine? = null,
+    /** The background task this note of the environment's tells of, by its id. */
+    val reportOf: String? = null,
     /** For a `user` message that answers (or skips) an open question: that question's `callId`. */
     val answersQuestion: String? = null,
     /** The answered question's text when the question itself was asked before this page. */
@@ -658,6 +662,8 @@ sealed class EngineEvent {
     /** The next whole bubbles of the answer a bot is writing (`reply_bubble`); `first`: they begin it, and `answers` the message it is a reply to. */
     data class ReplyBubble(val subject: String, val text: String, val first: Boolean, val answers: ReplyLink? = null) : EngineEvent()
     data class Message(val subject: String, val message: ChatMessage) : EngineEvent()
+    /** The provider is asked again for a coding session's turn; [retry] `null`: it answers. */
+    data class Retrying(val subject: String, val retry: TurnRetry?) : EngineEvent()
     /** A message already shown changed how it stands (`message_delivery`, or a `turn_started` naming it): its mark now, `null` for none. */
     data class Delivered(val subject: String, val id: String, val mark: Delivery?) : EngineEvent()
     /** A bot corrected a message already shown (`message_changed`): its words now, or the line over files it sent without any. */
