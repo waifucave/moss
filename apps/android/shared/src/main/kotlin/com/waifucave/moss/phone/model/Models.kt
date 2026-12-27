@@ -35,12 +35,20 @@ data class PhoneRoutine(val id: String, val bot: String, val name: String, val s
     val schedules: List<String>, val nextRunAt: Long? = null, val pausedWhy: String? = null, val lastRunAt: Long? = null,
     /** The schedule it has, as the engine keeps it; null for a routine something else starts. */
     val schedule: String? = null,
-    /** Its bot made it by itself: why, in the bot's words. */
-    val own: String? = null,
     /** Its runs of the last 30 days, and how many brought something. */
-    val runs: Int? = null, val brought: Int? = null) {
+    val runs: Int? = null, val brought: Int? = null,
+    /** It runs once, at one moment. */
+    val once: Boolean = false,
+    /** Where it runs; null from a MOSS from before 2026-12-27, which has no choice of it. */
+    val thread: RoutineThread? = null,
+    /** The time zone its schedule is in, where that isn't the person's (`America/New_York`). */
+    val zone: String? = null) {
     /** What starts it, in words where it is a schedule of a plain form ("Weekdays at 9:00"), else as the engine says it. */
     val whens: List<String> get() = schedules.map { if (it == schedule) RoutineSchedule.of(it).words() else it }
+    /** Its only time passed without a run: [pausedWhy] says why. Nobody paused it, and it has nothing to resume. */
+    val didntRun: Boolean get() = once && pausedWhy != null
+    /** "New York time", where its hours are another zone's; every so often is the same everywhere. */
+    val zoneWords: String? get() = zone?.takeIf { !once && schedule?.startsWith("every ") != true }?.let { com.waifucave.moss.phone.ui.phoneText("{0} time", it.substringAfterLast('/').replace('_', ' ')) }
     /** It can be changed: not a copy with another's id, nor one whose bot is gone. */
     val editable: Boolean get() = state != "duplicate" && state != "bot-removed"
 }
@@ -304,11 +312,6 @@ data class ChatMessage(
         /** What another bot or a session wrote to it: only the bot is told. */
         fun report(id: String, title: String, text: String, at: Long) =
             ChatMessage(id, MessageRole.agent, text, at, title = title, markdownOnly = true, forBot = true)
-
-        fun routine(id: String, name: String?, text: String, failed: Boolean, at: Long): ChatMessage {
-            val title = name.orEmpty().trim().ifBlank { "Routine" } + if (failed) " failed" else ""
-            return report(id, title, text.ifBlank { "No result was returned." }, at).copy(forBot = false)
-        }
 
         /** "Codex finished", "Codex needs sign-in"; with no end (an agent's message while it works), the name alone. */
         fun agentTitle(backend: String?, end: AgentEnd?): String {

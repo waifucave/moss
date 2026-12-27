@@ -91,6 +91,8 @@ public final class RoutineEditModel: Identifiable {
     public var moment = Date.now.addingTimeInterval(3600)
     public var line = ""
     public var instructions = ""
+    /// Where it runs; none where its environment has no choice of it.
+    public var thread: RoutineThread?
     public private(set) var loaded: String?
     public private(set) var why: String?
     public private(set) var saving = false
@@ -100,13 +102,16 @@ public final class RoutineEditModel: Identifiable {
 
     public init(_ routine: PhoneRoutine, in list: RoutinesModel) {
         self.routine = routine; self.list = list; isNew = false
-        id = routine.id; name = routine.name
+        id = routine.id; name = routine.name; thread = routine.thread
         form = .at
         if let spec = routine.schedule { take(RoutineSchedule(spec)) }
     }
-    /// A new one of that bot's: every day at nine until the person says otherwise.
+    /// A new one of that bot's: every day at nine, on the side with what the chat says, until the person says otherwise.
     public init(newIn list: RoutinesModel) {
-        routine = PhoneRoutine(id: "new", bot: list.bot.id, name: "", state: "active", triggers: [.init(summary: "0 9 * * *")])
+        // (Where its environment has no choice of where it runs, none is shown.)
+        let place: RoutineThread? = list.routines?.contains { $0.thread == nil } == true ? nil : .fork
+        routine = PhoneRoutine(id: "new", bot: list.bot.id, name: "", state: "active", triggers: [.init(summary: "0 9 * * *")], thread: place)
+        thread = place
         self.list = list; isNew = true
         id = "new-\(list.bot.id)"; name = ""; form = .at; line = "0 9 * * *"
     }
@@ -128,6 +133,7 @@ public final class RoutineEditModel: Identifiable {
             // The file may have changed since the list was read: what stands there now is what is edited.
             if got.routine.name != routine.name { name = got.routine.name }
             if got.routine.schedule != routine.schedule, let spec = got.routine.schedule { take(RoutineSchedule(spec)) }
+            if got.routine.thread != routine.thread { thread = got.routine.thread }
             routine = got.routine; list.keep(got.routine)
             instructions = got.instructions.trimmingCharacters(in: .newlines); loaded = instructions
         } catch is HostSettingsNotOffered { list.mustAsk(); why = "Update MOSS on \(list.place) to edit a routine here. Until then, ask \(list.bot.name)." }
@@ -148,10 +154,13 @@ public final class RoutineEditModel: Identifiable {
         let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !typed.isEmpty, typed != routine.name { p.name = typed }
         if let had = routine.schedule, schedule.spec != had, schedule != RoutineSchedule(had) { p.schedule = schedule.spec }
+        if thread != routine.thread { p.thread = thread }
         let said = instructions.trimmingCharacters(in: .whitespacesAndNewlines)
         if let loaded, !said.isEmpty, said != loaded.trimmingCharacters(in: .whitespacesAndNewlines) { p.instructions = said }
         return p
     }
+    /// The zone its hours are in, until another time is chosen: that one is in the person's own.
+    public var zoneWords: String? { patch.schedule == nil ? routine.zoneWords : nil }
     public var canSave: Bool {
         loaded != nil && !saving && !patch.isEmpty && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (routine.schedule == nil || schedule.complete)
@@ -162,7 +171,7 @@ public final class RoutineEditModel: Identifiable {
         saving = true; why = nil; defer { saving = false }
         if isNew {
             var whole = patch
-            whole.schedule = schedule.spec
+            whole.schedule = schedule.spec; whole.thread = thread
             do { list.add(try await list.client.host(.createRoutine(bot: list.bot.id, whole))); return true }
             catch let e as SettingsRefused { why = Sealed.visible(e.words) }
             catch is HostSettingsNotOffered { why = "Update MOSS on \(list.place) to make a routine here. Until then, ask \(list.bot.name)." }

@@ -401,7 +401,6 @@ for AP in light dark; do
   shoot $AP moss $MOSS provider-words -screen conversation -scenario quiet -open alpha -settingsTab provider-words
   shoot $AP moss $MOSS provider-words-long -screen conversation -scenario quiet -open alpha -settingsTab provider-words-long
   shoot $AP moss $MOSS reply-quote -screen conversation -scenario quiet -draft "I can check that." -controls reply
-  shoot $AP moss $MOSS routine-result -screen conversation -open wren
   shoot $AP moss $MOSS conversation-top -screen conversation -scrollTop
   shoot $AP moss $MOSS conversation-top-reconnecting -screen conversation -scrollTop -reconnecting
   shoot $AP moss $MOSS conversation-midturn -screen conversation -scenario midTurn
@@ -547,7 +546,11 @@ for AP in light dark; do
   shoot $AP moss $MOSS bot-routines -screen conversation -open alpha -settingsTab routines
   shoot $AP moss $MOSS bot-routines-largest -screen conversation -open alpha -settingsTab routines -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS bot-routine-edit -screen conversation -open alpha -settingsTab routine-edit
+  shoot $AP moss $MOSS bot-routine-edit-largest -screen conversation -open alpha -settingsTab routine-edit -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS bot-routine-new -screen conversation -open alpha -settingsTab routine-new
+  # One whose time is in another zone, and one that didn't run.
+  shoot $AP moss $MOSS bot-routine-zone -screen conversation -scenario everything -open juniper -settingsTab routine-edit:juniper-prices
+  shoot $AP moss $MOSS bot-routine-didnt-run -screen conversation -scenario everything -open ember -settingsTab routine-edit:ember-cake
   shoot $AP moss $MOSS agents -screen conversation -open alpha -settingsTab agents
   shoot $AP moss $MOSS agents-largest -screen conversation -open alpha -settingsTab agents -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS films -screen conversation -scenario everything -open tansy

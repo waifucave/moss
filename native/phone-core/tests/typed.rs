@@ -97,10 +97,8 @@ fn the_protocols_fixtures_decode() {
         item("agent_finished").kind,
         ItemKind::AgentFinished { agent: Some("s_agent_1".into()), backend: Some("claude-code".into()), end: AgentEnd::EndTurn, text: "Fixed the login bug; PR #12.".into() }
     );
-    assert_eq!(item("routine_result").kind, ItemKind::Routine { name: Some("Morning brief".into()), text: "3 new issues, no failed deploys.".into(), failed: false });
-    let mut failed = fixture("routine_result");
-    failed["failed"] = json!(true);
-    assert!(matches!(engine::session_item(&failed).unwrap().kind, ItemKind::Routine { failed: true, .. }));
+    // A run's raw result isn't drawn: its bot says what matters.
+    assert!(matches!(item("routine_result").kind, ItemKind::Other { .. }));
     assert_eq!(item("session_message").kind, ItemKind::FromSession { session: Some("s_code_1".into()), text: "The API moved to v2; update the client.".into() });
     assert_eq!(item("plugin_message").kind, ItemKind::FromPlugin { text: "Render the next frame.".into() });
 }
@@ -556,14 +554,14 @@ fn session_starts_and_long_commands_carry_display_marks() {
 }
 
 #[test]
-fn a_routine_notification_has_no_visible_words_but_a_result_stays_a_reply() {
+fn what_a_routine_told_its_bot_has_no_visible_words() {
     let mut event = json!({"sessionId":"s_alpha", "seq":21, "type":"routine_notification",
         "name":"Brief", "text":"private report", "failed":false, "ts":1});
     let hidden = engine::session_item(&event).unwrap();
     assert!(matches!(hidden.kind, ItemKind::Other { .. }));
     assert!(hidden.action.is_none());
     event["type"] = json!("routine_result");
-    assert!(matches!(engine::session_item(&event).unwrap().kind, ItemKind::Routine { .. }));
+    assert!(matches!(engine::session_item(&event).unwrap().kind, ItemKind::Other { .. }));
 }
 
 #[test]

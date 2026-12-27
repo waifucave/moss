@@ -765,7 +765,8 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
                 item["triggers"].arr().mapNotNull { it["summary"].str()?.let(clean) },
                 item["nextRunAt"].long(), item["pausedWhy"].str()?.let(clean), item["lastRunAt"].long(),
                 item["triggers"].arr().firstOrNull { it["type"].str() == "schedule" }?.get("summary").str()?.let(clean),
-                item["own"].str()?.let(clean), item["lately"]["runs"].long()?.toInt(), item["lately"]["brought"].long()?.toInt())
+                item["lately"]["runs"].long()?.toInt(), item["lately"]["brought"].long()?.toInt(),
+                item["once"].bool() == true, RoutineThread.of(item["thread"].str()), item["zone"].str()?.let(clean))
         }, answer["away"].arr().mapNotNull { it.str()?.let(clean) })
     }
 

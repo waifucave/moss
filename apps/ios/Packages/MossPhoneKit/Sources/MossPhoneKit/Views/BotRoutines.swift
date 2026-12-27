@@ -31,7 +31,7 @@ struct BotRoutines: View {
     private func finds(_ r: PhoneRoutine, _ bot: Bot) -> Bool {
         looked.isEmpty || bot.name.localizedStandardContains(looked) || r.name.localizedStandardContains(looked) || r.triggers.contains { $0.words.localizedStandardContains(looked) }
     }
-    private func stands(_ r: PhoneRoutine) -> Shown { r.state == "paused" ? .paused : ["active", "waiting-for-ok"].contains(r.state) ? .active : .done }
+    private func stands(_ r: PhoneRoutine) -> Shown { r.didntRun ? .done : r.state == "paused" ? .paused : ["active", "waiting-for-ok"].contains(r.state) ? .active : .done }
 
     var body: some View {
         if own { NavigationStack { page }.tint(Theme.accent) } else { page }
@@ -74,7 +74,8 @@ struct BotRoutines: View {
         .containerBackground(plain ? Color.clear : Color.cardsPage, for: .navigation)
         .task {
             await load()
-            if opensAt == "routine-edit", editing == nil, let m = models?.first(where: { $0.bot.id == bot.id }), let first = m.routines?.first { editing = RoutineEditModel(first, in: m) }
+            if let opensAt, opensAt.hasPrefix("routine-edit"), editing == nil, let m = models?.first(where: { $0.bot.id == bot.id }),
+               let one = m.routines?.first(where: { opensAt.hasSuffix(":" + $0.id) }) ?? m.routines?.first { editing = RoutineEditModel(one, in: m) }
             if opensAt == "routine-new", editing == nil, let m = models?.first(where: { $0.bot.id == bot.id }) { editing = RoutineEditModel(newIn: m) }
         }
         .refreshable { await load() }
@@ -126,20 +127,17 @@ struct BotRoutines: View {
     private func row(_ r: PhoneRoutine, _ model: RoutinesModel) -> some View {
         let bot = model.bot, on = r.state == "active"
         return HStack(spacing: 12) {
-            MossGlyph(r.state == "paused" ? .pause : r.schedule != nil ? .clock : .bolt, size: 22).foregroundStyle(Color.primary).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 32)
+            MossGlyph(r.state == "paused" && !r.didntRun ? .pause : r.schedule != nil ? .clock : .bolt, size: 22).foregroundStyle(Color.primary).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 32)
             VStack(alignment: .leading, spacing: 2) {
                 Text(Sealed.visible(r.name)).font(plain ? .subheadline : .body).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: 5)
-                let said = [r.triggers.map { Sealed.visible($0.words) }.joined(separator: ", ")] + (on ? [] : [state(r.state)])
+                let said = [r.triggers.map { Sealed.visible($0.words) }.joined(separator: ", "), r.zoneWords ?? ""] + (on || r.didntRun ? [] : [state(r.state)])
                 // Where the two don't fit side by side the state stands on a line of its own: none begins with the dot between them.
                 ViewThatFits(in: .horizontal) {
                     Text(said.filter { !$0.isEmpty }.joined(separator: " · ")).lineLimit(1)
                     VStack(alignment: .leading, spacing: 2) { ForEach(said.filter { !$0.isEmpty }, id: \.self) { Text($0) } }
                 }
                 .font(.footnote).foregroundStyle(Theme.subtle)
-                if let own = r.own {
-                    let did = r.lately.map { phoneText(" · {0} of {1} runs brought something", $0.brought, $0.runs) } ?? ""
-                    Text(phoneText("{0}’s idea: {1}{2}", bot.name, Sealed.visible(own), did)).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("routine-own-\(r.id)")
-                }
+                if let did = r.lately { Text(phoneText("{0} of {1} runs brought something", did.brought, did.runs)).font(.footnote).foregroundStyle(Theme.subtle).accessibilityIdentifier("routine-lately-\(r.id)") }
                 if let why = r.pausedWhy { Text(Sealed.visible(why)).font(.footnote).foregroundStyle(Theme.subtle) }
                 if let note = model.notes[r.id] { Text(phoneText(note)).font(.footnote).foregroundStyle(Theme.subtle).accessibilityIdentifier("routine-note-\(r.id)") }
             }
@@ -210,7 +208,12 @@ struct RoutineEditor: View {
                     Section {
                         TextField("What it does", text: $model.instructions, axis: .vertical).lineLimit(4...).padding(.vertical, 8).accessibilityIdentifier("routine-instructions")
                     } header: { FormHeader(phoneText("What it does")) }
-                    if !model.isNew, let onNow { now(onNow); remove(onNow) }
+                    if model.thread != nil { whereItRuns }
+                    if !model.isNew, let onNow {
+                        // (One whose only time passed without a run has nothing to resume: another time starts it.)
+                        if !model.routine.didntRun { now(onNow) }
+                        remove(onNow)
+                    }
                     if let why = model.why { note(why) }
                 }
             }
@@ -251,6 +254,28 @@ struct RoutineEditor: View {
         HStack(spacing: 12) { MossGlyph(icon, size: 20); Text(words) }.foregroundStyle(model.patch.isEmpty ? Color.primary : Theme.subtle)
     }
 
+    /// The three places a routine can run, one of them chosen.
+    private var whereItRuns: some View {
+        Section {
+            ForEach(RoutineThread.allCases, id: \.self) { t in
+                let on = model.thread == t
+                Button { model.thread = t } label: {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(phoneText(t.title)).foregroundStyle(Color.primary)
+                            Text(phoneText(t.says, bot.name)).font(.footnote).foregroundStyle(Theme.subtle)
+                        }
+                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        MossGlyph(.check, size: 18).foregroundStyle(Color.primary).opacity(on ? 1 : 0).accessibilityHidden(true)
+                    }
+                    .padding(.vertical, 5).contentShape(.rect)
+                }
+                .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : []).accessibilityIdentifier("routine-thread-\(t.rawValue)")
+            }
+        } header: { FormHeader(phoneText("Where it runs")) }
+    }
+
     private func note(_ words: String) -> some View {
         Text(words).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("routine-why").cardNote()
     }
@@ -274,7 +299,8 @@ struct RoutineEditor: View {
                 TextField("every 6h, or 0 8 * * 1-5", text: $model.line).textInputAutocapitalization(.never).autocorrectionDisabled().monospaced()
             }
         } header: { FormHeader(phoneText("When")) } footer: {
-            if model.form != .written, model.schedule.complete { Text(model.schedule.words(locale: PhoneWords.current.locale)).foregroundStyle(Theme.subtle).cardNote() }
+            let said = [model.form != .written && model.schedule.complete ? model.schedule.words(locale: PhoneWords.current.locale) : nil, model.zoneWords].compactMap { $0 }
+            if !said.isEmpty { Text(said.joined(separator: " · ")).foregroundStyle(Theme.subtle).cardNote() }
         }
     }
     private var time: Binding<Date> {

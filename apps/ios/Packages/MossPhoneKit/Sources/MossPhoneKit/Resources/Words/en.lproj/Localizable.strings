@@ -34,11 +34,6 @@
 " · {0} items" = " · {0} items";
 " · %@ items" = " · %1$@ items";
 " · %lld items" = " · %1$lld items";
-" · {0} of {1} runs brought something" = " · {0} of {1} runs brought something";
-" · %@ of %@ runs brought something" = " · %1$@ of %2$@ runs brought something";
-" · %@ of %lld runs brought something" = " · %1$@ of %2$lld runs brought something";
-" · %lld of %@ runs brought something" = " · %1$lld of %2$@ runs brought something";
-" · %lld of %lld runs brought something" = " · %1$lld of %2$lld runs brought something";
 " · {0} tokens" = " · {0} tokens";
 " · %@ tokens" = " · %1$@ tokens";
 " · %lld tokens" = " · %1$lld tokens";
@@ -90,9 +85,9 @@
 "A picture that doesn’t open (%lld, %@ bytes)" = "A picture that doesn’t open (%1$lld, %2$@ bytes)";
 "A picture that doesn’t open (%lld, %lld bytes)" = "A picture that doesn’t open (%1$lld, %2$lld bytes)";
 "A request" = "A request";
-"A run that waits runs once when the connection is back. A routine can have its own choice." = "A run that waits runs once when the connection is back. A routine can have its own choice.";
 "A server of your own" = "A server of your own";
 "A session" = "A session";
+"A skipped run isn't made up for. The bot hears of it once the internet is back and decides what still matters." = "A skipped run isn't made up for. The bot hears of it once the internet is back and decides what still matters.";
 "A small model that answers when no provider is set up or there is no internet." = "A small model that answers when no provider is set up or there is no internet.";
 "A tool stopped with an error. Check what it finished before continuing." = "A tool stopped with an error. Check what it finished before continuing.";
 "A wave beside the microphone opens a talk with the session: you speak, its answer is said aloud, and one press ends it." = "A wave beside the microphone opens a talk with the session: you speak, its answer is said aloud, and one press ends it.";
@@ -1166,6 +1161,7 @@
 "In another worktree" = "In another worktree";
 "In conversations" = "In conversations";
 "In progress" = "In progress";
+"In the chat" = "In the chat";
 "In the same folder" = "In the same folder";
 "In the session list" = "In the session list";
 "In this {0}" = "In this {0}";
@@ -1640,7 +1636,6 @@
 "No relay" = "No relay";
 "No reservation made" = "No reservation made";
 "No restore points for this folder." = "No restore points for this folder.";
-"No result was returned." = "No result was returned.";
 "No results for “{0}”" = "No results for “{0}”";
 "No results for “%@”" = "No results for “%1$@”";
 "No results for “%lld”" = "No results for “%1$lld”";
@@ -1751,6 +1746,8 @@
 "On request" = "On request";
 "On the bar" = "On the bar";
 "On the linked environment" = "On the linked environment";
+"On the side, knows the chat" = "On the side, knows the chat";
+"On the side, starts fresh" = "On the side, starts fresh";
 "On this environment" = "On this environment";
 "On this phone" = "On this phone";
 "On {0}" = "On {0}";
@@ -2220,7 +2217,6 @@
 "Rotate" = "Rotate";
 "Round" = "Round";
 "Routine" = "Routine";
-"Routine results on your phone" = "Routine results on your phone";
 "Routines" = "Routines";
 "Routines with no internet" = "Routines with no internet";
 "Row" = "Row";
@@ -2525,7 +2521,9 @@
 "Started a session · %lld" = "Started a session · %1$lld";
 "Starting" = "Starting";
 "Starting a session" = "Starting a session";
+"Starts as a copy of your conversation. {0} tells you only what matters." = "Starts as a copy of your conversation. {0} tells you only what matters.";
 "Starts things by itself" = "Starts things by itself";
+"Starts with the words above alone. {0} tells you only what matters." = "Starts with the words above alone. {0} tells you only what matters.";
 "State" = "State";
 "Status" = "Status";
 "Status unknown" = "Status unknown";
@@ -3046,7 +3044,6 @@
 "Wait a moment: this card just arrived or changed." = "Wait a moment: this card just arrived or changed.";
 "Wait a moment: this card just moved." = "Wait a moment: this card just moved.";
 "Wait for the main agent to finish or stop it, then check the connection to its environment." = "Wait for the main agent to finish or stop it, then check the connection to its environment.";
-"Wait until the internet is back" = "Wait until the internet is back";
 "Waiting" = "Waiting";
 "Waiting for approval" = "Waiting for approval";
 "Waiting for microphone access" = "Waiting for microphone access";
@@ -3060,6 +3057,7 @@
 "Waiting for %lld" = "Waiting for %1$lld";
 "Waiting messages" = "Waiting messages";
 "Waits for your OK" = "Waits for your OK";
+"Wakes {0} in your conversation, as a message would." = "Wakes {0} in your conversation, as a message would.";
 "Warm" = "Warm";
 "Watch" = "Watch";
 "Watch again" = "Watch again";
@@ -3122,6 +3120,7 @@
 "When {0} uses a tool that shows its work, like the browser, you can watch it here." = "When {0} uses a tool that shows its work, like the browser, you can watch it here.";
 "When %@ uses a tool that shows its work, like the browser, you can watch it here." = "When %1$@ uses a tool that shows its work, like the browser, you can watch it here.";
 "When %lld uses a tool that shows its work, like the browser, you can watch it here." = "When %1$lld uses a tool that shows its work, like the browser, you can watch it here.";
+"Where it runs" = "Where it runs";
 "Which environment becomes the main one?" = "Which environment becomes the main one?";
 "White" = "White";
 "Whiteboard" = "Whiteboard";
@@ -3129,6 +3128,8 @@
 "Using {0}" = "Using {0}";
 "Using %@" = "Using %1$@";
 "Using %lld" = "Using %1$lld";
+"{0} of {1} runs brought something" = "{0} of {1} runs brought something";
+"{0} time" = "{0} time";
 "{0}’s screen" = "{0}’s screen";
 "%@’s screen" = "%1$@’s screen";
 "%lld’s screen" = "%1$lld’s screen";
@@ -3770,12 +3771,3 @@
 "%lld%@ of %lld tokens" = "%1$lld%2$@ of %3$lld tokens";
 "%lld%lld of %@ tokens" = "%1$lld%2$lld of %3$@ tokens";
 "%lld%lld of %lld tokens" = "%1$lld%2$lld of %3$lld tokens";
-"{0}’s idea: {1}{2}" = "{0}’s idea: {1}{2}";
-"%@’s idea: %@%@" = "%1$@’s idea: %2$@%3$@";
-"%@’s idea: %@%lld" = "%1$@’s idea: %2$@%3$lld";
-"%@’s idea: %lld%@" = "%1$@’s idea: %2$lld%3$@";
-"%@’s idea: %lld%lld" = "%1$@’s idea: %2$lld%3$lld";
-"%lld’s idea: %@%@" = "%1$lld’s idea: %2$@%3$@";
-"%lld’s idea: %@%lld" = "%1$lld’s idea: %2$@%3$lld";
-"%lld’s idea: %lld%@" = "%1$lld’s idea: %2$lld%3$@";
-"%lld’s idea: %lld%lld" = "%1$lld’s idea: %2$lld%3$lld";

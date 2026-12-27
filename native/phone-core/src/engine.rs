@@ -625,8 +625,6 @@ pub enum ItemKind {
     /// A background agent's end (`agent_finished`): its session id, its backend (`claude-code`, as the engine says it:
     /// the app names it), how it ended and its report (empty when it left none).
     AgentFinished { agent: Option<String>, backend: Option<String>, end: AgentEnd, text: String },
-    /// A routine's result (`routine_result`).
-    Routine { name: Option<String>, text: String, failed: bool },
     /// A note (`note`). `approval` is the structured outcome of a bot's command that waited for the person (the core's
     /// "Command approval" note): the apps draw it in their own words and ignore `label` and `text` then.
     Note { label: Option<String>, text: String, approval: Option<CommandApproval> },
@@ -1531,7 +1529,6 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
             end: agent_end(raw_str(v, "stopReason")),
             text: msg("text").unwrap_or_default(),
         },
-        "routine_result" => ItemKind::Routine { name: text(v, "name", 200), text: msg("text").unwrap_or_default(), failed: boolean(v, "failed").unwrap_or(false) },
         "note" => ItemKind::Note { label: text(v, "label", 200).filter(|l| !l.trim().is_empty()), text: msg("text").unwrap_or_default(), approval: command_approval(v) },
         // The model MOSS runs itself answered, for want of a connection: said in the conversation. Its other notices stay as they were.
         "continuity_warning" if matches!(raw_str(v, "warning"), Some("local_model" | "waiting_for_internet" | "model_ended")) => ItemKind::Note { label: None, text: msg("text")?, approval: None },
@@ -3423,7 +3420,6 @@ impl SessionItem {
             ItemKind::AgentFinished { agent, backend, end, text } =>
                 opt(agent) + opt(backend) + text.len() + if let AgentEnd::Other { value } = end { value.len() } else { 0 },
             ItemKind::FromBot { bot, text } => opt(bot) + text.len(),
-            ItemKind::Routine { name, text, .. } => opt(name) + text.len(),
             ItemKind::Note { label, text, approval } => opt(label) + text.len() + approval.as_ref().map_or(0, CommandApproval::size),
             ItemKind::TurnEnded { reason } => reason.len(),
             ItemKind::QuestionAsked { question } => question.size(),

@@ -361,14 +361,6 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
         return message
     }
 
-    public static func routine(id: String, name: String?, text: String, failed: Bool, at: Int64) -> ChatMessage {
-        let label = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let title = (label.isEmpty ? "Routine" : label) + (failed ? " failed" : "")
-        var result = report(id: id, title: title, text: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "No result was returned." : text, at: at)
-        result.forBot = false
-        return result
-    }
-
     public init(id: String, role: MessageRole, text: String, at: Int64, device: String? = nil, file: ChatFile? = nil,
                 question: AskedQuestion? = nil, answersQuestion: String? = nil, title: String? = nil, agent: String? = nil, backend: String? = nil,
                 approval: CommandApproval? = nil, delivery: Delivery? = nil, files: [ChatReplyFile] = [], replyCaption: String? = nil, thinking: ThinkingBlock? = nil) {
@@ -595,18 +587,29 @@ public struct PhoneRoutine: Identifiable, Decodable, Sendable {
     public let lastRunAt: Int64?
     public let nextRunAt: Int64?
     public let pausedWhy: String?
-    /// Its bot made it by itself: why, in the bot's words.
-    public let own: String?
     /// Its runs of the last 30 days, and how many brought something.
     public struct Lately: Decodable, Hashable, Sendable { public let runs, brought: Int; public init(runs: Int, brought: Int) { self.runs = runs; self.brought = brought } }
     public let lately: Lately?
+    /// It runs once, at one moment.
+    public let once: Bool?
+    /// Where it runs; none from a MOSS from before 2026-12-27, which has no choice of it.
+    public let thread: RoutineThread?
+    /// The time zone its schedule is in, where that isn't the person's (`America/New_York`).
+    public let zone: String?
+    /// Its only time passed without a run: `pausedWhy` says why. Nobody paused it, and it has nothing to resume.
+    public var didntRun: Bool { once == true && pausedWhy != nil }
+    /// "New York time", where its hours are another zone's; every so often is the same everywhere.
+    public var zoneWords: String? {
+        guard let zone, once != true, schedule?.hasPrefix("every ") != true else { return nil }
+        return phoneText("{0} time", Sealed.visible(zone.split(separator: "/").last.map(String.init) ?? zone).replacingOccurrences(of: "_", with: " "))
+    }
     /// The schedule it has, as the engine keeps it; none for a routine something else starts.
     public var schedule: String? { triggers.first { $0.type == "schedule" }?.summary }
     /// It can be changed: not a copy with another's id, nor one whose bot is gone.
     public var editable: Bool { state != "duplicate" && state != "bot-removed" }
     public init(id: String, bot: String, name: String, state: String, triggers: [Trigger], lastRunAt: Int64? = nil, nextRunAt: Int64? = nil, pausedWhy: String? = nil,
-                own: String? = nil, lately: Lately? = nil) {
-        self.own = own; self.lately = lately
+                lately: Lately? = nil, once: Bool? = nil, thread: RoutineThread? = nil, zone: String? = nil) {
+        self.lately = lately; self.once = once; self.thread = thread; self.zone = zone
         self.id = id; self.bot = bot; self.name = name; self.state = state
         self.triggers = triggers; self.lastRunAt = lastRunAt; self.nextRunAt = nextRunAt; self.pausedWhy = pausedWhy
     }

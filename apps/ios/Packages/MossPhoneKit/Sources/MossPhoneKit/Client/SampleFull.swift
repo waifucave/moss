@@ -14,17 +14,18 @@ extension SampleData {
         }
     }
     static func routines(for bot: String) -> [PhoneRoutine] {
-        func r(_ id: String, _ name: String, _ when: String, _ state: String = "active") -> PhoneRoutine {
-            PhoneRoutine(id: "\(bot)-\(id)", bot: bot, name: name, state: state, triggers: [.init(summary: when)])
+        func r(_ id: String, _ name: String, _ when: String, _ state: String = "active", _ thread: RoutineThread = .fork) -> PhoneRoutine {
+            PhoneRoutine(id: "\(bot)-\(id)", bot: bot, name: name, state: state, triggers: [.init(summary: when)], once: when.hasPrefix("at ") ? true : nil, thread: thread)
         }
         switch bot {
         case "luna": return [r("receipts", "Sort the week's receipts", "0 18 * * 5"), r("bank", "Check the bank statement", "0 8 * * 1"), r("scans", "Name new scans", "0 20 * * *", "paused")]
-        case "juniper": return [r("prices", "Watch train prices", "0 7 * * *"), r("weather", "Weather for the weekend", "0 17 * * 4"),
-                                PhoneRoutine(id: "juniper-ferry", bot: bot, name: "Ferry timetable", state: "active", triggers: [.init(summary: "every 12h")],
-                                             own: "You want to go across on the 14th, and the timetable for March isn’t out yet.", lately: .init(runs: 9, brought: 2)),
-                                r("passport", "Pick up the passport", "at \(Date(timeIntervalSinceNow: 90_000).formatted(.iso8601))")]
+        case "juniper": return [PhoneRoutine(id: "juniper-prices", bot: bot, name: "Watch train prices", state: "active", triggers: [.init(summary: "0 7 * * *")], thread: .fork, zone: "America/New_York"), r("weather", "Weather for the weekend", "0 17 * * 4"),
+                                PhoneRoutine(id: "juniper-ferry", bot: bot, name: "Ferry timetable", state: "active", triggers: [.init(summary: "every 12h")], lately: .init(runs: 9, brought: 2), thread: .new),
+                                r("passport", "Pick up the passport", "at \(Date(timeIntervalSinceNow: 90_000).formatted(.iso8601))", "active", .main)]
         case "tansy": return [r("dinner", "Plan next week's dinners", "0 10 * * 6")]
-        case "ember": return [r("calendar", "Tomorrow's calendar", "0 21 * * *"), r("birthdays", "Remind me of birthdays", "0 9 * * 1")]
+        case "ember": return [r("calendar", "Tomorrow's calendar", "0 21 * * *"), r("birthdays", "Remind me of birthdays", "0 9 * * 1"),
+                              PhoneRoutine(id: "ember-cake", bot: bot, name: "Remind them of the cake", state: "paused", triggers: [.init(summary: "at \(Date(timeIntervalSinceNow: -90_000).formatted(.iso8601))")],
+                                           pausedWhy: "It didn't run: its environment was asleep. Its bot is told as soon as it can work.", once: true, thread: .main)]
         case "pip": return [r("invites", "Answer new invitations", "0 12 * * 1-5")]
         case "wren": return [r("links", "Look for broken links", "0 6 * * 1"), r("numbers", "Weekly numbers", "0 9 * * 1")]
         default: return [r("tidy", "Tidy the downloads folder", "0 19 * * 5")]

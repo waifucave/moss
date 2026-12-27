@@ -1074,7 +1074,7 @@ public actor FakeEngineClient: EngineClient {
             // Kept with the others once they were asked for, so that what is changed on them stays changed.
             let own = withHost { host in
                 if !host.routines.contains(where: { $0.bot == bot }) {
-                    host.routines += SampleData.routines(for: bot).map { .init(id: $0.id, name: $0.name, state: $0.state, schedule: $0.schedule ?? "", text: "Do it, then tell me in one line how it went.", own: $0.own, bot: bot) }
+                    host.routines += SampleData.routines(for: bot).map { .init(id: $0.id, name: $0.name, state: $0.state, schedule: $0.schedule ?? "", text: "Do it, then tell me in one line how it went.", lately: $0.lately, bot: bot, thread: $0.thread ?? .fork, zone: $0.zone, why: $0.pausedWhy) }
                 }
                 return host.routines.filter { $0.bot == bot }.map(\.view)
             }

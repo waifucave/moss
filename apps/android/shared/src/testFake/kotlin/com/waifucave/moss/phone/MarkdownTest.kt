@@ -232,10 +232,8 @@ class MarkdownTest {
         assertEquals(listOf(said, other), ChatMessage.named(listOf(said, other)))
     }
 
-    @Test fun routineResultReadsAsOneNamedReply() {
-        val result = com.waifucave.moss.phone.client.SampleData.conversation("wren").single()
-        assertEquals("Morning brief", result.title)
-        assertEquals("Morning brief failed", ChatMessage.routine("failed", result.title, "", true, 0).title)
+    @Test fun aReportReadsAsOneNamedReply() {
+        val result = ChatMessage.report("r1", "Morning brief", com.waifucave.moss.phone.client.SampleData.conversation("wren").single().text, 0).copy(forBot = false)
         compose.setContent {
             MossTheme(false) {
                 com.waifucave.moss.phone.ui.MessageRow(result, "Wren", com.waifucave.moss.phone.ui.ReplyStyle.Bubbles)

@@ -324,7 +324,7 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
 
     fun conversation(bot: String): List<ChatMessage> = when (bot) {
         "wren" -> listOf(
-            ChatMessage.routine("wren-1", "Morning brief", "**Two updates** before the team meeting.\n\n- The release checks passed.\n- Three new issues need review.\n\nRead the [weekly report](https://example.com/report).", false, ago(240)),
+            ChatMessage("wren-1", MessageRole.bot, "**Two updates** before the team meeting.\n\n- The release checks passed.\n- Three new issues need review.\n\nRead the [weekly report](https://example.com/report).", ago(240)),
         )
         "alpha" -> listOf(
             ChatMessage("m1", MessageRole.user, "Can you ship the docs fix tonight?", ago(3900)),

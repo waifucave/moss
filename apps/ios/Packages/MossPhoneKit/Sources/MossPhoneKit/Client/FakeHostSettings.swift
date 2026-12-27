@@ -18,18 +18,22 @@ struct FakeHostSettings {
     var secrets: [(name: String, purpose: String, lastUsed: Int64?)] = []
     struct Routine {
         var id: String, name: String, state: String, schedule: String, text: String
-        var own: String?
+        var lately: PhoneRoutine.Lately?
         var bot = "alpha"
-        var view: PhoneRoutine { PhoneRoutine(id: id, bot: bot, name: name, state: state, triggers: [.init(summary: schedule)], own: own, lately: own == nil ? nil : .init(runs: 9, brought: 2)) }
+        var thread = RoutineThread.fork
+        var zone: String?, why: String?
+        private var once: Bool? { schedule.hasPrefix("at ") ? true : nil }
+        var view: PhoneRoutine { PhoneRoutine(id: id, bot: bot, name: name, state: state, triggers: [.init(summary: schedule)], pausedWhy: why, lately: lately, once: once, thread: thread, zone: zone) }
         var wire: [String: Any] {
             var o: [String: Any] = ["id": id, "bot": bot, "name": name, "state": state, "triggers": [["type": "schedule", "summary": schedule]]]
-            o["own"] = own
+            o["pausedWhy"] = why; o["once"] = once; o["thread"] = thread.rawValue; o["zone"] = zone
+            if let lately { o["lately"] = ["runs": lately.runs, "brought": lately.brought] }
             return o
         }
     }
     var routines = [
-        Routine(id: "morning", name: "Morning summary", state: "active", schedule: "0 9 * * 1-5", text: "Read my calendar and the unread mail.\nWrite five lines: what is due today and what can wait.", own: "You said the mornings are hectic."),
-        Routine(id: "weekly", name: "Weekly review", state: "paused", schedule: "0 16 * * 5", text: "Look over the week's notes and list what is still open."),
+        Routine(id: "morning", name: "Morning summary", state: "active", schedule: "0 9 * * 1-5", text: "Read my calendar and the unread mail.\nWrite five lines: what is due today and what can wait.", lately: .init(runs: 9, brought: 2)),
+        Routine(id: "weekly", name: "Weekly review", state: "paused", schedule: "0 16 * * 5", text: "Look over the week's notes and list what is still open.", thread: .main),
     ]
     /// Each bot's instructions, by its id.
     var instructions: [String: String] = ["alpha": "Plan our meals for the week and write the shopping list. We don't eat fish."]
@@ -193,14 +197,18 @@ struct FakeHostSettings {
         case "routine.create":
             guard let bot = p["bot"] as? String, let name = p["name"] as? String, let line = p["schedule"] as? String, let text = p["instructions"] as? String else { throw Refused(words: "a routine needs a name, a schedule and instructions") }
             if case .written = RoutineSchedule(line) { throw Refused(words: "the schedule \u{201C}\(line)\u{201D} doesn't read") }
-            routines.append(Routine(id: "\(bot)-made-\(routines.count)", name: name, state: "active", schedule: line, text: text, bot: bot))
+            routines.append(Routine(id: "\(bot)-made-\(routines.count)", name: name, state: "active", schedule: line, text: text, bot: bot, thread: (p["thread"] as? String).flatMap(RoutineThread.init(rawValue:)) ?? .fork))
             return .json(json(["routine": routines[routines.count - 1].wire]))
         case "routine.get", "routine.edit":
             guard let i = routines.firstIndex(where: { $0.id == id }), p["bot"] as? String == routines[i].bot else { throw Refused(words: "no routine \(id) of this bot on this environment") }
             if let patch = p["patch"] as? [String: Any] {
                 if let s = patch["schedule"] as? String, case .written = RoutineSchedule(s) { throw Refused(words: "the schedule \u{201C}\(s)\u{201D} doesn't read") }
                 if let v = patch["name"] as? String { routines[i].name = v }
-                if let v = patch["schedule"] as? String { routines[i].schedule = v }
+                if let v = patch["schedule"] as? String {
+                    routines[i].schedule = v; routines[i].zone = nil
+                    if routines[i].why != nil { routines[i].why = nil; routines[i].state = "active" }
+                }
+                if let v = (patch["thread"] as? String).flatMap(RoutineThread.init(rawValue:)) { routines[i].thread = v }
                 if let v = patch["instructions"] as? String { routines[i].text = v }
                 if let v = patch["paused"] as? Bool { routines[i].state = v ? "paused" : "active" }
                 return .json(json(["routine": routines[i].wire]))

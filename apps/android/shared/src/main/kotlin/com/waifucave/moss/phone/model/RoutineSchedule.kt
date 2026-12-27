@@ -90,11 +90,20 @@ sealed class RoutineSchedule {
     }
 }
 
+/** Where a routine runs, as the engine names it, with what the person reads: the desktop has the same words. */
+enum class RoutineThread(val title: String, val says: String) {
+    main("In the chat", "Wakes {0} in your conversation, as a message would."),
+    fork("On the side, knows the chat", "Starts as a copy of your conversation. {0} tells you only what matters."),
+    new("On the side, starts fresh", "Starts with the words above alone. {0} tells you only what matters.");
+    /** One this app doesn't know yet runs on its own. */
+    companion object { fun of(name: String?) = name?.let { n -> entries.firstOrNull { it.name == n } ?: new } }
+}
+
 /** What the person changed on a routine; only that is sent (`routine.edit`). */
-data class RoutinePatch(val name: String? = null, val schedule: String? = null, val instructions: String? = null, val paused: Boolean? = null) {
+data class RoutinePatch(val name: String? = null, val schedule: String? = null, val instructions: String? = null, val paused: Boolean? = null, val thread: RoutineThread? = null) {
     val isEmpty get() = this == RoutinePatch()
     val json: JSONObject get() = JSONObject().apply {
-        name?.let { put("name", it) }; schedule?.let { put("schedule", it) }; instructions?.let { put("instructions", it) }; paused?.let { put("paused", it) }
+        name?.let { put("name", it) }; schedule?.let { put("schedule", it) }; instructions?.let { put("instructions", it) }; paused?.let { put("paused", it) }; thread?.let { put("thread", it.name) }
     }
 }
 

@@ -126,7 +126,7 @@ object Typed {
             when (val k = i.kind) {
                 is ItemKind.TurnEnded -> return i.seq.toLong().takeIf { k.reason == "error" }
                 is ItemKind.User, is ItemKind.Assistant, is ItemKind.FromSession, is ItemKind.FromBot,
-                is ItemKind.FromPlugin, is ItemKind.Routine, is ItemKind.TurnStep -> return null
+                is ItemKind.FromPlugin, is ItemKind.TurnStep -> return null
                 else -> Unit
             }
         }
@@ -181,7 +181,6 @@ object Typed {
             is ItemKind.FromSession -> ChatMessage.report(i.id, k.session?.let { "From session $it" } ?: "From another session", k.text, i.at)
             // A plugin's words, those of a connector's page with them: plain, and only the bot is told.
             is ItemKind.FromPlugin -> note(k.text)?.copy(forBot = true)
-            is ItemKind.Routine -> ChatMessage.routine(i.id, k.name, k.text, k.failed, i.at)
             // A command that waited for the person carries its outcome, which the screen says in the person's words. A note is its words, without the engine's label.
             is ItemKind.Note -> {
                 k.approval?.let { ChatMessage(i.id, MessageRole.note, k.text, i.at, approval = approval(it)) } ?: note(k.text)?.copy(reportOf = i.reportOf)
