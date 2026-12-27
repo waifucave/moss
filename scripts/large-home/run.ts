@@ -217,6 +217,8 @@ export function checkEngine(home: string, errors: string[] = []) {
     if (phase) report("phase", phase[0]);
     const clocks = line.match(/worker clocks (\{["\w:,]+\})/);
     if (clocks) report("worker_clocks", JSON.parse(clocks[1]!));
+    const setup = line.match(/setup clocks (\{.*\})$/);
+    if (setup) report("preparation", JSON.parse(setup[1]!));
   }
   report("main_thread", blocks.lines);
   errors.push(...blocks.problems, ...lateSyncClocks(logs));
