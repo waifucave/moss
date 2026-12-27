@@ -140,6 +140,8 @@ async function boot(): Promise<void> {
       mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name: opt("--name") ?? "Studio", os: "linux" },
     },
     parts: {
+      // Its screen: the runner's own where that is wanted (`screen.ts`), else the core's stand-in for the helper, and nothing of this machine's is seen or touched.
+      screen: { helper: { spawn: botScreen.helper.spawn } },
       ...(await screen.part()),
       userHome,
       node: { terminals: { launch: () => ({ cmd: ["/bin/cat"], env: {} }) } },
@@ -151,8 +153,6 @@ async function boot(): Promise<void> {
       agents: { defaultModel: () => "winter-test/calls", backends: () => [fakeAgent(), /* chats are with MOSS's own agent */ chatAgent({ home, clock })] },
       // A tab a bot has open is watchable from a paired phone: the engine's own browser over the fake app port, and this
       // harness's app connection as the program that runs the pages (it sends the encoder's chunks).
-      // Its screen, by the core's stand-in for the helper: nothing of this machine's own is seen or touched.
-      screen: { helper: { spawn: botScreen.helper.spawn } },
       browser: { app: () => fakeApp, pagesOwnerIs: () => true, attachSocketPaths: [browser.socket] },
     },
   });
