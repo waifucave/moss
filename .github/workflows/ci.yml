@@ -1962,8 +1962,8 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   # Winter for Chrome (extensions/winter-for-chrome): the MV3 extension's typecheck and its unit tests (the CDP guard,
-  # the controller over a fake browser, the native port, the manifest and the build — which renders the icons with the
-  # workspace's resvg and fails on any call that would move the user's view). It is not a pnpm/bun package anything
+  # the controller over a fake browser, the native port, the manifest and the build — which
+  # fails on any call that would move the user's view). It is not a pnpm/bun package anything
   # imports, so it has its own job.
   test-extension:
     name: test · winter-for-chrome
