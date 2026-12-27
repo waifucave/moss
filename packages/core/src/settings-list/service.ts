@@ -16,7 +16,7 @@
 //   `secret` carries only `set`.
 import { LINK_FEATURE_SETTINGS, LINK_FEATURE_SETTINGS_ICON, SETTINGS_LIST_METHODS, SettingsEntry, SettingsRecordEntry, type SettingChange, type SettingsComputerList, type SettingValue, SETTING_RULES, SettingChoice } from "@waifucave/moss-protocol";
 import { activeCatalog } from "../runtime-sdk/model-plugins/catalog-source";
-import { bedrockPrice, locationRefusal } from "../runtime-sdk/model-plugins/bedrock";
+import { bedrockModelName, bedrockPrice, locationRefusal } from "../runtime-sdk/model-plugins/bedrock";
 import { changePolicy } from "./change-policy";
 import { z } from "zod";
 import { ContractError } from "../contracts/common";
@@ -355,7 +355,7 @@ export class SettingsList {
     }
     if (out.some((c) => String(c.value).startsWith("bedrock/"))) for (const row of bedrock.values()) {
       const off = locationRefusal(row);
-      if (off && out.length < 10_000) out.push({ value: row.key, title: row.displayName, off });
+      if (off && out.length < 10_000) out.push({ value: row.key, title: `${bedrockModelName(row)} · AWS Bedrock`, off });
     }
     return out;
   }

@@ -43,4 +43,8 @@ export async function bedrockScene({ rpc, cdp, press, key, doc, shoot, type, dum
   await type("Bedrock Claude");
   await wait(pick + " [data-value^='bedrock/']", "Claude");
   await shoot("bedrock-models");
+  await press("Find a model", pick + " input");
+  await type(" 5.6");
+  await wait(pick + " [data-value^='bedrock/']:disabled", "isn't available");
+  await shoot("bedrock-unavailable");
 }

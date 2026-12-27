@@ -354,7 +354,7 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     expect((await w.manager.offers(sessionId)).folders).toEqual(["home/Studio/docs"]);
   });
 
-  test("a routine and an accepted proposal send the picture with the opening task", async () => {
+  test("a routine, a bot, Sessions start and propose, and a staged first message send the picture with the opening task", async () => {
     const seen: unknown[] = [];
     const query = ((args: { prompt: AsyncIterable<unknown> }) => Object.assign((async function* () {
       yield { type: "system", subtype: "init", model: MODEL, permissionMode: "default" };
@@ -370,9 +370,20 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     const brief = { backend: MOSS_CODE_ID, root: "home/Studio/project1", model: MODEL, prompt: `Describe it.\n[Image #1: ${path}]` };
     await w.manager.start({ ...brief, caller: { kind: "routine", routine: "r_photo", name: "Drawing" } });
     await waitFor(() => seen.length === 1, "routine instructions");
-    await w.manager.start({ ...brief, caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() }, proposed: true });
+    const user = () => ({ kind: "user" as const, device: "d_user", clientMessageId: crypto.randomUUID() });
+    const parent = await w.manager.start({ ...brief, caller: user(), proposed: true });
     await waitFor(() => seen.length === 2, "accepted proposal");
-    for (const prompt of seen) expect(prompt).toMatchObject({ images: [{ mimeType: "image/png", data }] });
+    await w.manager.start({ ...brief, caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" } });
+    await waitFor(() => seen.length === 3, "the bot's task");
+    const nested = await w.manager.start({ ...brief, caller: user(), prompt: "", by: { session: parent.sessionId, atMost: "ask" } });
+    await w.host.deliver(nested.sessionId, { from: "session", session: parent.sessionId, text: brief.prompt });
+    await waitFor(() => seen.length >= 4, "nested session");
+    const { sessionId } = await w.manager.start({ ...brief, caller: user(), prompt: "" });
+    const staged = stageSessionImage({ sessionId, mediaType: "image/png", dataBase64: data }, { folder: join(receivedRootOf(w.mossHome), sessionId) });
+    await w.host.sendUser(sessionId, { text: "Look at [Image #1]", images: [{ n: 1, path: staged }], device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
+    const prompts = () => seen.filter((p) => typeof p === "object" && p !== null && "images" in p);
+    await waitFor(() => prompts().length === 5, "all five opening pictures");
+    for (const prompt of prompts()) expect(prompt).toMatchObject({ images: [{ mimeType: "image/png", data }] });
   });
 
   test("a picture the person sends reaches the agent: it is told where it lies", async () => {

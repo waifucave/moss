@@ -17,11 +17,12 @@ const words = {
   sourceHelp: "Choose the Region you use to connect to Amazon Bedrock.",
   place: "Where Claude runs",
   local: (city: string) => `Only in ${city}`,
+  savings: "Anywhere (about 9% less)",
   price: "Geographic and single-Region requests cost 10% more than Anywhere. Choosing Anywhere saves about 9%.",
   gov: "GovCloud requests stay in the US and cost 20% more than the global rate.",
   world: "Only global routing is available from this AWS Region.",
   missing: (name: string, place: string) => `${name} isn't available with “${place}”.`,
-  rate: (input: number, output: number) => `$${input} in · $${output} out per million tokens`,
+  rate: (input: number, output: number) => `$${input} in · $${output} out / 1M tokens`,
   elsewhere: "Choose a different AWS Region or change where Claude runs.",
 };
 
@@ -52,8 +53,12 @@ function choices(region: string): Place[] {
   return [...new Set<Place>([here, "global", ...(cities[region] ? ["local" as const] : [])])];
 }
 
-const label = (region: string, place: Place) => place === "local" && cities[region] ? words.local(cities[region]!) : places[place];
-const plain = (row: WinterModelDescriptor) => row.displayName.replace(/ \(Bedrock(?: · .*)?\)$/, "");
+function label(region: string, place: Place) {
+  if (place === "local" && cities[region]) return words.local(cities[region]);
+  if (place === "global" && geography(region) !== "global" && !region.startsWith("us-gov-")) return words.savings;
+  return places[place];
+}
+export const bedrockModelName = (row: WinterModelDescriptor) => row.displayName.replace(/ \(Bedrock(?: · .*)?\)$/, "");
 
 export function bedrockFields(fields: PluginSettingView[]): PluginSettingView[] {
   const choice = bedrockChoice(fields.find((f) => f.key === regionKey)?.value, fields.find((f) => f.key === placeKey)?.value);
@@ -90,7 +95,7 @@ export function bedrockRoute(id: string, choice: BedrockChoice): { model: string
   const selected = all().find((m) => m.upstreamId === id || m.key === id);
   if (!selected) return { model: id };
   const profile = all().find((m) => m.canonicalModelId === selected.canonicalModelId && availableFrom(m, choice));
-  if (!profile) return { refused: words.missing(plain(selected), label(choice.region, choice.place)) + " " + words.elsewhere };
+  if (!profile) return { refused: words.missing(bedrockModelName(selected), label(choice.region, choice.place)) + " " + words.elsewhere };
   return { model: profile.upstreamId, row: bedrockModelForRegion(profile, choice.region) };
 }
 

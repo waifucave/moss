@@ -23,7 +23,7 @@ test("existing connections keep their keys and new connections start in the sour
 test("Settings preselects the same place and displays the global saving on the provider page", () => {
   const view = { type: "enum", required: false, set: false, scope: "account", title: "Where" } as const;
   const fields = bedrockFields([{ ...view, key: "awsRegion", value: "eu-west-2" }, { ...view, key: "claudeLocation" }]);
-  expect(fields[1]).toMatchObject({ value: "eu", options: [{ value: "eu", title: "Only in Europe" }, { value: "global", title: "Anywhere (cheapest)" }, { value: "local", title: "Only in London" }] });
+  expect(fields[1]).toMatchObject({ value: "eu", options: [{ value: "eu", title: "Only in Europe" }, { value: "global", title: "Anywhere (about 9% less)" }, { value: "local", title: "Only in London" }] });
   expect(fields[1]?.description).toContain("9%");
 });
 
