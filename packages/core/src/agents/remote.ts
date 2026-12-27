@@ -48,6 +48,7 @@ import type { StartLook, StartPlace } from "./start-check";
 import type { AgentManager, AgentOffers, AgentPauseGate, MessageMore, PeerHostedAgent, RemoteAgentEntry } from "./manager";
 import { checkActFence, fenceParam, type ActFence } from "../tree/fencing";
 import { servesNo } from "../links/bot-relay";
+import { isFileId } from "../sessions/file-by-id";
 import { forgetPlaced } from "../deletion/agent-sessions";
 import { openerOf } from "./records";
 import { OUTBOX_OFFLINE_WINDOW_MS } from "../links/outbox";
@@ -116,6 +117,8 @@ export type PeerOpen = Omit<z.infer<typeof OpenParams>, "paused" | "epoch" | "fe
  *  folder here). Read-only but for making that work folder; it opens nothing. */
 const LookParams = z.object({ backend: z.string().min(1).max(128), bot: BotId, root: z.string().min(1).max(4096).optional(), ...Fence });
 /** B asks A, which keeps the session, for the conversation as A keeps it: for an agent that goes on without its own record of it. */
+/** Whether a file of the library was given to the agent: its conversation, kept on A, names it. */
+const GivenParams = z.object({ id: AgentId, file: z.string().refine(isFileId), ...Fence });
 const KeptParams = z.object({ id: AgentId, after: z.string().min(1).max(256).optional(), ...Fence });
 /** A has deleted the session whose agent ran here: what the runtime keeps of that agent goes too. */
 const ForgetParams = z.object({ id: AgentId, saved: z.array(z.string().min(1).max(256)).max(1_000), ...Fence });
@@ -173,6 +176,9 @@ const MessageParams = z.object({ id: AgentId, /** Left out: only the notice is a
 
 /** What an agent is told that asked for a notice of an environment whose MOSS knows none. */
 export const OLDER_NO_NOTICE = "No notice comes: MOSS on your bot's environment is older and has none. Look with ListSessions when you need to know.";
+
+/** What an agent is told whose bot's environment can't say which files it was given. */
+export const OLDER_NO_FILES = "MOSS on your bot's environment is older and can't say which files you were given. Ask your bot to send the file to this environment.";
 
 function parse<T>(schema: z.ZodType<T>, raw: unknown, what: string): T {
   const p = schema.safeParse(raw);
@@ -553,6 +559,12 @@ export class AgentPeers {
       if (!this.#driverFrom(p.id, from)) throw new ContractError("not_found", `no agent ${p.id} of yours runs there`);
       const text = this.#manager.keptOf(p.id, p.after);
       return text === undefined ? {} : { text };
+    }));
+    this.#offs.push(t.handle("agent.given", async (raw, from) => {
+      guard(from);
+      const p = parse(GivenParams, raw, "agent.given");
+      if (!this.#driverFrom(p.id, from)) throw new ContractError("not_found", `no agent ${p.id} of yours runs there`);
+      return { given: await this.#manager.wasGiven(p.id, p.file) };
     }));
     this.#offs.push(t.handle("agent.message", async (raw, from) => {
       guard(from);
@@ -1070,6 +1082,16 @@ export class AgentPeers {
   async kept(device: string, id: string, after?: string): Promise<string | undefined> {
     const r = await this.request<{ text?: unknown }>(device, "agent.kept", { id, ...(after === undefined ? {} : { after }) }).catch(() => undefined);
     return typeof r?.text === "string" ? r.text.slice(0, MAX_PROMPT / 2) : undefined;
+  }
+
+  /** Whether an agent run here for `device` was given a file: the conversation is there. */
+  async given(device: string, id: string, file: string): Promise<boolean> {
+    try {
+      return (await this.request<{ given?: unknown }>(device, "agent.given", { id, file }))?.given === true;
+    } catch (err) {
+      if (servesNo(err, "agent.given")) throw new ContractError("refused", OLDER_NO_FILES);
+      throw err;
+    }
   }
 
   /** Has `computer` delete what the runtime keeps there of an agent this one placed there (`agent.forget`). */

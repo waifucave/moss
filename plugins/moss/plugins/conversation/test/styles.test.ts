@@ -32,6 +32,7 @@ const LEAVES = [
   ".cl-conv-call__file", // A file's name in a step's row, fading at its end.
   ".cl-conv-folded__name", // Whose folded message it is, fading at its end.
   ".cl-conv-folded__after", // What that message is about, plain text, fading at its end.
+  ".cl-conv-tools__detail", // What a sent message is about, on its folded step: plain text, fading at its end.
 ];
 
 /** Out-of-flow elements inside the view: the turn strip and its preview, a copy button's label over its button,

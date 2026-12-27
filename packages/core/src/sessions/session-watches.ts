@@ -89,6 +89,8 @@ export class SessionWatches implements IdleNotices {
   /** Who asked, by the session asked about: a view changes far more often than one is asked for. */
   readonly #by = new Map<string, Set<string>>();
   readonly #telling = new Set<string>();
+  /** How far the exchange is when a watched session's end is told, by asker and session. As the depths themselves, not kept over a restart. */
+  readonly #depths = new Map<string, number>();
   /** Notices whose message is on its way. */
   readonly #sending = new Set<string>();
   /** Since when what may end a notice early has been so, by asker and session. */
@@ -127,13 +129,16 @@ export class SessionWatches implements IdleNotices {
   /** What ended while the engine was down. */
   start(): void { for (const id of [...this.#by.keys()]) this.#look(id, this.o.host.get(id)); }
 
-  /** False: that session is at rest already. */
-  watch(asking: string, session: string): boolean {
+  /** False: that session is at rest already. `depth`: how far the exchange is when it is told (`exchange-depth.ts`). */
+  watch(asking: string, session: string, depth?: number): boolean {
     const v = this.o.host.get(session);
     if (v === undefined || !atWork(v)) return false;
     const notices = new Set(this.#noticesOf(asking).map((n) => n.session));
     const plain = [...this.o.host.watchedSessions(asking).filter((s) => s !== session && !notices.has(s)), ...(notices.has(session) ? [] : [session])].slice(-HEARD_MAX);
     this.o.host.setWatchedSessions(asking, [...notices, ...plain]);
+    const key = `${asking} ${session}`, notice = this.#noticesOf(asking).find((n) => n.session === session);
+    if (notice !== undefined && depth !== undefined && depth > notice.depth) this.#keep(asking, { ...notice, depth });
+    else if (notice === undefined && depth !== undefined) this.#depths.set(key, Math.max(depth, this.#depths.get(key) ?? 0));
     this.#index(asking);
     return true;
   }
@@ -141,6 +146,7 @@ export class SessionWatches implements IdleNotices {
   unwatch(asking: string, session: string): boolean {
     const had = this.o.host.watchedSessions(asking), rest = had.filter((s) => s !== session);
     this.#since.delete(`${asking} ${session}`);
+    this.#depths.delete(`${asking} ${session}`);
     if (rest.length === had.length) return false;
     this.o.host.setWatchedSessions(asking, rest);
     return true;
@@ -317,9 +323,9 @@ export class SessionWatches implements IdleNotices {
     if (this.#telling.has(key)) return;
     this.#telling.add(key);
     const name = v.title === undefined ? v.id : `${JSON.stringify(v.title.slice(0, 120))} (${v.id})`;
-    const how = v.status === "failed" ? "has failed" : v.status === "stopped" ? "was stopped" : "is done with what it was at";
+    const how = v.status === "failed" ? "has failed" : v.status === "stopped" ? "was stopped" : "is done with what it was at", depth = this.#depths.get(key);
     try {
-      await this.o.host.deliver(asking, { from: "task", task: `session:${v.id}`, status: "event", label: "A session you watched", text: `The session ${name} ${how}. Read what it said with Sessions. You don't watch it any more.`, deliveryId: `watched:${v.id}:${v.updatedAt}` });
+      await this.o.host.deliver(asking, { from: "task", task: `session:${v.id}`, status: "event", label: "A session you watched", text: `The session ${name} ${how}. Read what it said with Sessions. You don't watch it any more.`, ...(depth === undefined ? {} : { depth }), deliveryId: `watched:${v.id}:${v.updatedAt}` });
       this.unwatch(asking, v.id);
       this.#gone(v.id, asking);
     } catch (err) {

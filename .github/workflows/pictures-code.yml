@@ -169,6 +169,9 @@ jobs:
         continue-on-error: true
         working-directory: apps/desktop
         run: bun x tsc --noEmit -p tsconfig.tools.json
+        env:
+          # A Mac runner has less memory than the lane's Linux one, and node's own limit follows it: the typecheck ran out once (scripts/ci/round.ts has the same).
+          NODE_OPTIONS: --max-old-space-size=6144
 
       - name: Prepare the two builds for a paired comparison
         if: ${{ matrix.mode == 'full-window' && contains(fromJSON('["compare-home","compare-head","compare-shared","compare-answers","compare-conversation","compare-preload","compare-checkout","compare-rest","compare-first"]'), inputs.full_window_scenes) }}
