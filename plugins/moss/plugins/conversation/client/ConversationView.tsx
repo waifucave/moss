@@ -341,6 +341,7 @@ const Row = memo(function Row({ unit, renderers, ctx, expanded, toggle, inline, 
     <div
       className="cl-conv__unit"
       data-unit={unit.type === "message" ? unit.item.kind : unit.type}
+      data-quiet={unit.type === "message" && unit.item.kind === "note" && (unit.item.variant === "connection" || unit.item.variant === "compacted" || unit.item.finished) ? "" : undefined}
       data-key={unit.key}
       data-reply={unit.type === "message" && unit.item.kind === "bot" ? unit.item.seq : undefined}
       data-pending={unit.type === "message" && unit.item.kind === "approval" && unit.item.state === "pending" ? "" : undefined}
