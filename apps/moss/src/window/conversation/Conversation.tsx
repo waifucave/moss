@@ -128,7 +128,7 @@ export function Conversation(props: { /** While the window is small: where the m
     }
     if (el) { updateGlass(el); look.current(el); }
   }, []);
-  /** A connector's page got its height: the end is followed, and over somebody who reads further down their place stays. */
+  /** A connector’s page got its height, or a line stands in its place: the end is followed, and over somebody who reads further down their place stays. */
   const pageGrew = useCallback((place: HTMLElement, by: number) => {
     const el = scroller.current;
     if (el !== null && !following.current && place.getBoundingClientRect().bottom - by <= el.getBoundingClientRect().top) { el.scrollTop += by; lastTop.current = el.scrollTop; }
