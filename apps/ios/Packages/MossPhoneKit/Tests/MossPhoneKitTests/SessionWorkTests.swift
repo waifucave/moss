@@ -3,6 +3,27 @@ import XCTest
 
 @MainActor
 final class SessionWorkTests: XCTestCase {
+    func testJapaneseDeletionTranslatesTheQuestionButNeverItsTarget() {
+        let words = PhoneWords.current
+        let previous = words.choice
+        defer { words.choose(previous) }
+        words.choose("ja")
+        var row = SessionRow(id: "Archive", computer: "Settings", title: "Delete", status: .idle, startedAt: 0, updatedAt: 1)
+        let identity = "Delete\nSettings · Archive\n\n"
+        XCTAssertTrue(row.deletionDescription.hasPrefix(identity + "実行中の作業は停止します。"))
+        XCTAssertTrue(row.deletionDescription.hasSuffix("作業フォルダ内のファイルは残ります。この操作は取り消せません。"))
+        XCTAssertEqual(row.deletionRefusal("Settings is offline, so this session can’t be deleted now."), "Settingsはオフラインのため、今はこのセッションを削除できません。")
+        XCTAssertEqual(row.deletionRefusal("Check the session in your list and try again."), "一覧でセッションを確認してから、もう一度お試しください。")
+        row.codingProject = CodingProject(id: row.id, name: "Settings")
+        XCTAssertTrue(row.deletionDescription.contains("プロジェクトも削除されます。"))
+        row.codingProject = nil
+        row.chat = true
+        XCTAssertTrue(row.deletionDescription.contains("このチャットのすべてのバージョンとチャット用フォルダが削除されます。"))
+        XCTAssertFalse(row.deletionDescription.contains("作業フォルダ内"))
+        words.choose("en")
+        XCTAssertTrue(row.deletionDescription.hasPrefix(identity + "Work will stop. Messages, attachments"))
+    }
+
     func testOnlyAConfirmedListedCodeSessionIsRemovedAndAStaleRowCannotReturn() async throws {
         let client = FakeEngineClient(scenario: .work)
         let model = SessionsListModel(client: client)

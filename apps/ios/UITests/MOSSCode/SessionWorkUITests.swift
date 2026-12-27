@@ -33,6 +33,7 @@ final class SessionWorkUITests: XCTestCase {
     }
     func testLibrarySourceSession() throws { try librarySourcePictures() }
     func testDeleteSession() throws { try deletionPictures() }
+    func testDeleteSessionJapanese() throws { try deletionPictures(looks: ["ja"]) }
     func testLiveCommand() throws { try workPictures() }
     func testProposedSessions() throws { try proposalPictures() }
     func testFindProjectFromSearch() throws { try projectSearchPictures(look: "light") }
@@ -58,24 +59,30 @@ extension XCTestCase {
         }
     }
 
-    func deletionPictures() throws {
+    func deletionPictures(looks: [String] = ["light", "dark"]) throws {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
-        for look in ["light", "dark"] {
-            app.launchArguments = ["-screen", "session", "-open", "c3", "-scenario", "work", "-stillMotion"] + (look == "dark" ? ["-dark"] : [])
+        for look in looks {
+            let japanese = look == "ja"
+            let remove = japanese ? "削除" : "Delete"
+            app.launchArguments = ["-screen", "session", "-open", "c3", "-scenario", "work", "-stillMotion",
+                                   "-moss.phone.language", japanese ? "ja" : "en"] + (look == "dark" ? ["-dark"] : [])
             app.launch()
             let menu = app.buttons["session-more"].firstMatch
             XCTAssertTrue(app.buttons["view-live-output"].firstMatch.waitForExistence(timeout: 40))
             menu.tap()
-            let action = app.buttons.matching(NSPredicate(format: "label == %@", "Delete")).firstMatch
+            let action = app.buttons.matching(NSPredicate(format: "label == %@", remove)).firstMatch
             XCTAssertTrue(action.wait(for: \.isHittable, toEqual: true, timeout: 10))
             action.tap()
-            let dialog = app.alerts["Delete?"].firstMatch
-            XCTAssertTrue(dialog.buttons["Delete"].wait(for: \.isHittable, toEqual: true, timeout: 10))
+            let dialog = app.alerts[japanese ? "削除しますか？" : "Delete?"].firstMatch
+            XCTAssertTrue(dialog.buttons[remove].wait(for: \.isHittable, toEqual: true, timeout: 10))
             let message = dialog.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Check the folder picker", "c3")).firstMatch
             XCTAssertTrue(message.exists)
+            XCTAssertTrue(message.label.contains("Studio · c3"))
+            XCTAssertTrue(message.label.contains(japanese ? "作業フォルダ内のファイルは残ります。" : "Files in your working folders will stay."))
+            XCTAssertTrue(message.label.contains(japanese ? "この操作は取り消せません。" : "This can’t be undone."))
             try workShot("delete", look: look)
-            dialog.buttons["Cancel"].tap()
+            dialog.buttons[japanese ? "キャンセル" : "Cancel"].tap()
             XCTAssertTrue(menu.wait(for: \.isHittable, toEqual: true, timeout: 10))
             app.buttons["sidebar-open"].firstMatch.tap()
             let listRow = app.buttons.matching(NSPredicate(format: "identifier == 'list-row' AND label BEGINSWITH %@", "Check the folder picker")).firstMatch
@@ -83,9 +90,10 @@ extension XCTestCase {
             listRow.swipeLeft()
             let swiped = app.buttons["session-delete-action-c3"].firstMatch
             XCTAssertTrue(swiped.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            XCTAssertEqual(swiped.label, remove)
             swiped.tap()
-            XCTAssertTrue(dialog.buttons["Delete"].wait(for: \.isHittable, toEqual: true, timeout: 10))
-            dialog.buttons["Delete"].tap()
+            XCTAssertTrue(dialog.buttons[remove].wait(for: \.isHittable, toEqual: true, timeout: 10))
+            dialog.buttons[remove].tap()
             XCTAssertTrue(listRow.waitForNonExistence(timeout: 10))
             XCTAssertTrue(app.buttons["sessions-more"].firstMatch.exists)
         }

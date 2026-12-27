@@ -8,6 +8,11 @@ final class CodePadPictures: XCTestCase {
         try deletionPictures()
     }
 
+    func testDeleteSessionJapanese() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        try deletionPictures(looks: ["ja"])
+    }
+
     func testLibrarySourceSession() throws {
         guard UIDevice.current.userInterfaceIdiom == .pad else { return }
         try librarySourcePictures()

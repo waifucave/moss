@@ -291,6 +291,24 @@ class CodePanelPicturesTest(private val dark: Boolean) {
         compose.onNodeWithTag("delete-session-name").assertTextEquals("Check the folder picker")
         compose.waitForIdle()
         captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-delete-$suffix.png")
+        if (!dark) {
+            val previous = PhoneWords.choice
+            try {
+                compose.runOnIdle { PhoneWords.choose("ja") }
+                compose.waitForIdle()
+                compose.onNodeWithText("削除しますか？").assertIsDisplayed()
+                compose.onNodeWithTag("delete-session-name").assertTextEquals("Check the folder picker")
+                compose.onNodeWithText("Studio · c3").assertIsDisplayed()
+                compose.onNodeWithText("作業フォルダ内のファイルは残ります。").assertIsDisplayed()
+                compose.onNodeWithText("この操作は取り消せません。").assertIsDisplayed()
+                compose.onNodeWithTag("delete-session-confirm").assertTextEquals("削除").assertIsEnabled()
+                compose.onNodeWithText("キャンセル").assertIsDisplayed()
+                captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-delete-ja.png")
+            } finally {
+                compose.runOnIdle { PhoneWords.choose(previous) }
+                compose.waitForIdle()
+            }
+        }
         compose.onNodeWithText("Cancel").performClick()
         compose.runOnIdle { org.junit.Assert.assertTrue(fake.deletedCodingSessions.isEmpty()) }
         ask()

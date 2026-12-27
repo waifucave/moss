@@ -1062,7 +1062,7 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                     DropdownMenuItem({ Text(phoneText("Archive"), color = c.destructive) }, leadingIcon = { Icon(MossIcon.Archive.vector, null, tint = c.destructive) },
                         onClick = { menu = false; action = CodeAction.Archive })
                     if (sessions.offersDeletion(session)) {
-                        DropdownMenuItem({ Text("Delete", color = c.destructive) }, leadingIcon = { Icon(MossIcon.Trash.vector, null, tint = c.destructive) },
+                        DropdownMenuItem({ Text(phoneText("Delete"), color = c.destructive) }, leadingIcon = { Icon(MossIcon.Trash.vector, null, tint = c.destructive) },
                             modifier = Modifier.testTag("delete-session-menu"), onClick = { menu = false; deleting = true })
                     }
                     HorizontalDivider()

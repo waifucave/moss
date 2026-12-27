@@ -128,11 +128,11 @@ struct SessionsSidebar: View {
             }
                 .navigationTitle(archived ? phoneText("Archived") : phoneText("Sessions"))
                 .modifier(ConfirmSessionDeletion(model: model, target: $deleteTarget))
-                .alert("Couldn’t archive this session", isPresented: $archiveFailed) { Button("OK") {} }
+                .alert(phoneText("Couldn’t archive this session"), isPresented: $archiveFailed) { Button(phoneText("OK")) {} }
                 .navigationDestination(item: $searchProject) { id in
                     ProjectHome(client: client, sessions: model, id: id, pick: onPick)
                 }
-                .alert("Couldn’t restore the session", isPresented: $restoreFailed) { Button("OK") {} }.navigationBarTitleDisplayMode(.inline)
+                .alert(phoneText("Couldn’t restore the session"), isPresented: $restoreFailed) { Button(phoneText("OK")) {} }.navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         Button {
@@ -452,7 +452,7 @@ struct SessionsSidebar: View {
         .modifier(SessionSwipeActions(row: row, enabled: model.offersDeletion(row), archive: {
             Task {
                 do { try await model.organize(row.id, .archived(row.archived != true)) }
-                catch { archiveFailed = true }
+                catch { if row.archived == true { restoreFailed = true } else { archiveFailed = true } }
             }
         }, remove: { deleteTarget = row }))
         .id(row.id)

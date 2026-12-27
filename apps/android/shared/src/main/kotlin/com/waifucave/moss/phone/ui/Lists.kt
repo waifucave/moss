@@ -985,7 +985,7 @@ private fun SessionRowContent(s: SessionRow, grouped: Boolean, waiting: Boolean,
                 role = Role.Button
                 customActions = buildList {
                     if (bar != null && (onBar || !bar.isFull)) add(CustomAccessibilityAction(barLabel) { barToggle(); true })
-                    if (remove != null) add(CustomAccessibilityAction("Delete") { remove(); true })
+                    if (remove != null) add(CustomAccessibilityAction(phoneText("Delete")) { remove(); true })
                 }
             }
             .heightIn(min = 50.dp).padding(start = (if (grouped) 56.dp else SIDE) + 20.dp * depth.coerceAtMost(4), end = SIDE, top = 10.dp, bottom = 10.dp),
@@ -1003,7 +1003,7 @@ private fun SessionRowContent(s: SessionRow, grouped: Boolean, waiting: Boolean,
     }
     if (bar != null || remove != null) DropdownMenu(menu, { menu = false }) {
         if (bar != null) DropdownMenuItem({ Text(barLabel) }, enabled = onBar || !bar.isFull, onClick = { menu = false; barToggle() })
-        if (remove != null) DropdownMenuItem({ Text("Delete", color = c.destructive) }, onClick = { menu = false; remove() })
+        if (remove != null) DropdownMenuItem({ Text(phoneText("Delete"), color = c.destructive) }, onClick = { menu = false; remove() })
     }
     }
 }

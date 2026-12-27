@@ -4,11 +4,24 @@ extension SessionRow {
     var canDeleteFromCode: Bool { kind == "coding" && isListed && sideOf == nil }
 
     var deletionDescription: String {
-        let name = Sealed.visible((title?.isEmpty == false ? title : nil) ?? untitled)
+        let name = Sealed.visible((title?.isEmpty == false ? title : nil) ?? phoneText(untitled))
         let identity = name + "\n" + Sealed.visible(computer) + " · " + id
-        let scope = chat ? "All versions of this chat and its chat folder will be deleted." :
-            (isProjectLead ? "This also deletes the project. " : "") + "Files in your working folders will stay."
-        return identity + "\n\nWork will stop. Messages, attachments, outputs, side chats and the agents it started will be deleted for good. " + scope + " This can’t be undone."
+        var sentences = [
+            phoneText("Work will stop."),
+            phoneText("Messages, attachments, outputs, side chats and the agents it started will be deleted for good.")
+        ]
+        if isProjectLead { sentences.append(phoneText("This also deletes the project.")) }
+        sentences.append(chat ? phoneText("All versions of this chat and its chat folder will be deleted.") :
+                             phoneText("Files in your working folders will stay."))
+        sentences.append(phoneText("This can’t be undone."))
+        return identity + "\n\n" + sentences.joined(separator: PhoneWords.current.language == "ja" ? "" : " ")
+    }
+
+    func deletionRefusal(_ reason: String) -> String {
+        if reason == computer + " is offline, so this session can’t be deleted now." {
+            return phoneText("{0} is offline, so this session can’t be deleted now.", Sealed.visible(computer))
+        }
+        return Sealed.visible(phoneText(reason))
     }
 }
 
@@ -18,18 +31,21 @@ struct ConfirmSessionDeletion: ViewModifier {
     @State private var refusal: String?
 
     func body(content: Content) -> some View {
-        content.alert("Delete?", isPresented: Binding(get: { target != nil }, set: { if !$0 { target = nil } }), presenting: target) { row in
-            Button("Delete", role: .destructive) {
+        content.alert(phoneText("Delete?"), isPresented: Binding(get: { target != nil }, set: { if !$0 { target = nil } }), presenting: target) { row in
+            Button(phoneText("Delete"), role: .destructive) {
                 Task {
                     do { _ = try await model.delete(row, confirmed: true) }
-                    catch let error as EnvironmentRefused { refusal = Sealed.visible(error.words) }
-                    catch { refusal = "The environment didn’t confirm deletion. Check your session list." }
+                    catch let error as EnvironmentRefused { refusal = row.deletionRefusal(error.words) }
+                    catch {
+                        refusal = [phoneText("The environment didn’t confirm deletion."), phoneText("Check your session list.")]
+                            .joined(separator: PhoneWords.current.language == "ja" ? "" : " ")
+                    }
                 }
             }
-            Button("Cancel", role: .cancel) {}
+            Button(phoneText("Cancel"), role: .cancel) {}
         } message: { row in Text(verbatim: row.deletionDescription) }
-        .alert("Couldn’t delete the session", isPresented: Binding(get: { refusal != nil }, set: { if !$0 { refusal = nil } })) {
-            Button("OK") { refusal = nil }
+        .alert(phoneText("Couldn’t delete the session"), isPresented: Binding(get: { refusal != nil }, set: { if !$0 { refusal = nil } })) {
+            Button(phoneText("OK")) { refusal = nil }
         } message: { Text(verbatim: refusal ?? "") }
     }
 }
@@ -44,10 +60,10 @@ struct SessionSwipeActions: ViewModifier {
     @State private var position: Int? = 0
 
     @ViewBuilder private var actions: some View {
-        Button(row.archived == true ? "Restore" : "Archive", moss: row.archived == true ? .restore : .archive) {
+        Button(row.archived == true ? phoneText("Restore") : phoneText("Archive"), moss: row.archived == true ? .restore : .archive) {
             position = 0; archive()
         }
-        Button("Delete", moss: .trash, role: .destructive) { position = 0; remove() }
+        Button(phoneText("Delete"), moss: .trash, role: .destructive) { position = 0; remove() }
             .accessibilityIdentifier("session-delete-action-" + row.id)
     }
 
