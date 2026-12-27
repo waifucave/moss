@@ -1046,10 +1046,15 @@ public actor FakeEngineClient: EngineClient {
     /// What a bot does on the screen, as a test sets it; the made-up computer's in `everything`.
     private var botScreens: [String: BotScreenNow] = [:]
     public func setBotScreen(_ now: BotScreenNow?, bot: String) { botScreens[bot] = now; emit(.botScreenChanged(bot: bot)) }
+    /// Environments that are off, and how long it takes to say so.
+    private var offPlaces = Set<String>(), offTakes: Duration = .seconds(5)
+    public func setOff(_ places: Set<String>, takes: Duration) { offPlaces = places; offTakes = takes }
     /// The numbers each ask came with, and the bots whose screen was given back.
     public private(set) var botScreenAsks: [UInt64?] = [], givenBack: [String] = []
     public func botScreen(bot: String, after: UInt64?, on: String?) async throws -> BotScreenNow? {
         try reaches(on)
+        // One that is off: the engine dials it for seconds before it says so.
+        if let on, offPlaces.contains(on) { try await Task.sleep(for: offTakes); throw Failure("not reachable") }
         botScreenAsks.append(after)
         if case .unreachable = await connectionState() { throw Failure("not reachable") }
         if var now = botScreens[bot] {

@@ -1698,11 +1698,15 @@ class FakeEngineClient(
     /** What the bots do on the screen, by bot, as a test or a picture sets it. */
     private val botScreens = mutableMapOf<String, BotScreenNow>()
     fun setBotScreen(bot: String, now: BotScreenNow?) { if (now == null) botScreens.remove(bot) else botScreens[bot] = now; emit(EngineEvent.BotScreenChanged(bot)) }
+    /** Environments that are off. */
+    val offPlaces = mutableSetOf<String>()
     /** The number each ask came with, and the bots whose screen was given back. */
     val botScreenAsks = mutableListOf<Long?>()
     val givenBack = mutableListOf<String>()
     override suspend fun botScreen(bot: String, after: Long?, on: String?): BotScreenNow? {
         reaches(on)
+        // One that is off: the engine dials it for seconds before it says so.
+        if (on != null && on in offPlaces) { kotlinx.coroutines.delay(5_000); throw Failure("not reachable") }
         botScreenAsks.add(after)
         if (connectionState() != ConnectionState.Connected) throw Failure("not reachable")
         val now = botScreens[bot] ?: return null

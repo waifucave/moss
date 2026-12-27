@@ -70,6 +70,42 @@ import UIKit
         #expect(m.read && m.away && m.now == nil)
     }
 
+    /// The bot's own environment is off, and it takes longer than this row to say so.
+    @Test func anEnvironmentThatIsOffHoldsUpNobodysAnswer() async {
+        let (c, its) = await client()
+        var bot = its
+        bot.computer = "Attic"
+        await c.setOff(["Attic"], takes: .seconds(60))
+        // At work on the connected one: shown at once.
+        await c.setBotScreen(BotScreenNow(app: "Notes"), bot: bot.id)
+        let first = BotScreenModel(bot: bot, client: c)
+        await first.look()
+        #expect(first.title == "Using Notes" && first.on == nil)
+        // At work nowhere: that is said while the one that is off is still asked, and what begins meanwhile is shown.
+        await c.setBotScreen(nil, bot: bot.id)
+        let m = BotScreenModel(bot: bot, client: c)
+        let follows = Task { await m.follow() }
+        defer { follows.cancel() }
+        await until { m.read }
+        #expect(m.read && m.now == nil && !m.away)
+        await c.setBotScreen(BotScreenNow(app: "Maps"), bot: bot.id)
+        await until { m.now != nil }
+        #expect(m.title == "Using Maps")
+    }
+
+    @Test func oneThatCouldNotBeReachedIsLetBeForAWhile() async {
+        let (c, its) = await client()
+        var bot = its
+        bot.computer = "Attic"
+        await c.setOff(["Attic"], takes: .milliseconds(10))
+        let m = BotScreenModel(bot: bot, client: c)
+        await m.look()
+        await m.look()
+        #expect(await c.placesAsked.filter { $0 == "Attic" }.count == 1)
+        #expect(await c.placesAsked.filter { $0 == "" }.count == 2)
+        #expect(m.read && !m.away)
+    }
+
     @Test func takingOverStopsTheBotBeforeThePictureShowsAndGivingBackLetsItGoOn() async throws {
         let (c, bot) = await client()
         await c.setBotScreen(BotScreenNow(app: "Notes"), bot: bot.id)
