@@ -46,6 +46,10 @@ const ALLOWED_VALUES: Record<string, string> = {
   "apps/moss/src/main/card-colours.ts #6878E4": "the card palette's iris, dark theme, on a permission card's yes answers of a bot whose own colour is iris (the owner, 2026-12-24); a bot's colour, never chrome",
   "apps/moss/src/window/conversation/bubble.ts #1981E7": "the card palette's sky, under the person's own words and Send with a bot whose own colour is sky (the design of 2026-12-24); a bot's colour, never chrome",
   "apps/moss/src/window/conversation/bubble.ts #5F70E2": "the card palette's iris, the same way",
+  "plugins/moss/plugins/opensky/runtime/src/pointer-art.mjs #1767D2": "the arrow and the sign at the top of the screen while a coding session uses an app (the owner, 2026-12-26 and 2026-12-27); drawn by OpenSky over other apps, never in MOSS's own windows",
+  "plugins/moss/plugins/opensky/runtime/src/pointer.mjs #1767D2": "the arrow and the sign at the top of the screen while a coding session uses an app (the owner, 2026-12-26 and 2026-12-27); drawn by OpenSky over other apps, never in MOSS's own windows",
+  "plugins/moss/plugins/opensky-browser/runtime/src/pointer-art.mjs #1767D2": "the arrow and the sign at the top of the screen while a coding session uses an app (the owner, 2026-12-26 and 2026-12-27); drawn by OpenSky over other apps, never in MOSS's own windows",
+  "plugins/moss/plugins/opensky-browser/runtime/src/pointer.mjs #1767D2": "the arrow and the sign at the top of the screen while a coding session uses an app (the owner, 2026-12-26 and 2026-12-27); drawn by OpenSky over other apps, never in MOSS's own windows",
   "apps/moss/mock/cards.ts #5B95E8": "the design's sample data (a dev tool, never shipped): a sample bot's own colour",
   "apps/moss/mock/world.ts #484FF6": "the design's sample data (a dev tool, never shipped): Codex's own mark",
 };
