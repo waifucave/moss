@@ -173,8 +173,11 @@ final class WidePictures: XCTestCase {
                 Thread.sleep(forTimeInterval: 2)
                 try shot("photo-row-\(kind)")
                 guard kind == "mixed" || kind == "five" else { continue }
-                let middle = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.windows.firstMatch.frame.maxX - 60, dy: first.frame.midY))
-                for _ in 0..<2 { middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: -260, dy: 0))) }
+                let was = first.frame
+                first.swipeLeft()
+                Thread.sleep(forTimeInterval: 1)
+                XCTAssertTrue(!first.exists || first.frame.minX < was.minX - 100, "\(kind): the row is swiped on")
+                if first.exists { XCTAssertEqual(first.frame.minY, was.minY, accuracy: 1, "the chat stays where it is") }
                 try shot("photo-row-\(kind)-on")
             }
         }
