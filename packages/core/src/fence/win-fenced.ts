@@ -2549,7 +2549,6 @@ export function winFencedSpawner(o: {
 
   async function runInSandbox(r: FencedRun): Promise<FencedRunResult> {
     {
-      const start = Date.now();
       point("win fence: command start");
       // The launcher's digest and the install marker, read off the event loop (the launcher is several MB; its read took seconds on a busy machine).
       const got = await installLater();
@@ -2561,14 +2560,12 @@ export function winFencedSpawner(o: {
       if (fsp !== null) return refuse(fsp);
       await startDuties();
       point("win fence: start duties");
-      const ready = Date.now();
       // Counted before the exclusions' check (the WS7 reviewer's nit): another command's check then sees this one.
       commandsActive++;
       counted.add(r);
       const readNote = await grantProfile();
       if (readNote === null) await refreshExcludes();
       point("win fence: profile grant");
-      const granted = Date.now();
       if (deps.lookAtShells !== undefined) await during("win fence: the shells looked at", () => deps.lookAtShells!());
       const { shell, exe, fellBack: fellBackToPowerShell } = shellOf(r);
       if (exe === null) return refuse(noShell(shell));
@@ -2576,7 +2573,7 @@ export function winFencedSpawner(o: {
       let leases: LeaseStore;
       try { leases = deps.leases(); } catch (e) { return refuse(e instanceof Error ? e.message : String(e)); }
       // Each phase's time, on stderr with MOSS_WIN_FENCE_TIMING=1 (the windows-fence workflow's measurement).
-      const phases: string[] = [`setup ${ready - start} ms`, `profile ${granted - ready} ms`, `shell ${Date.now() - granted} ms`];
+      const phases: string[] = [];
       let at = Date.now();
       // Each phase is also a loop-watch point (a fixed name), so a held loop is bracketed between two phases.
       const mark = (name: "seed" | "lease" | "plan" | "grant" | "denies" | "stamp" | "snapshot" | "exec" | "belt" | "revoke") => { point(`win fence: ${name}`); const now = Date.now(); phases.push(`${name} ${now - at} ms`); at = now; };
@@ -3117,7 +3114,6 @@ export function winFencedSpawner(o: {
           });
           mark("revoke");
           if (process.env.MOSS_WIN_FENCE_TIMING === "1") console.error(`[win-fence] ${lease.principal}: ${phases.join(", ")}`);
-          if (process.env.MOSS_WIN_FENCE_TIMING === "summary") console.error(`[win-fence] command: ${phases.join(", ")}`);
         }
       } finally {
         if (flight !== null) plansInFlight.delete(flight);

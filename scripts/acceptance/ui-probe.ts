@@ -58,7 +58,6 @@ function systemEnv(): Record<string, string> {
   return {
     ...of(["SystemRoot", "SYSTEMROOT", "windir", "SystemDrive", "ComSpec", "PATHEXT", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS", "OS", "ProgramData", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "CommonProgramFiles", "COMPUTERNAME", "USERNAME", "MOSS_ACCEPT_TIME_SCALE"]),
     USERPROFILE: userHome, HOMEDRIVE: userHome.slice(0, 2), HOMEPATH: userHome.slice(2), APPDATA: join(userHome, "AppData", "Roaming"), LOCALAPPDATA: join(userHome, "AppData", "Local"), TEMP: join(root, "tmp"), TMP: join(root, "tmp"),
-    ...(process.env.WALK_PART === "new-session" ? { MOSS_WIN_FENCE_TIMING: "summary" } : {}),
   };
 }
 /** Ends a child this run started and what it started: its group, on Windows its tree. */

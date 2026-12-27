@@ -4188,6 +4188,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const storeWarning = secretStoreWarning(contractSecrets.status());
   if (storeWarning) console.error(`[secrets] warning: ${storeWarning}`);
   const mossLaneHandlers: Record<string, MossHandler> = {};
+  /** Until the start of the parts has ended, however it ends: a call for a side of theirs is held on it. */
+  const partsStart = Promise.withResolvers<void>();
   const restoredList = Promise.withResolvers<void>();
   let restoredSessions: BotSide["host"] | undefined;
   let listWhileStarting: MossHandler | undefined;
@@ -5010,8 +5012,26 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const oneDoor = new OneDoor({ done: { ...startedThere({ startOptions, there: () => daemonParts?.there }), ...movesThere.done, [SESSIONS_METHODS.sessionInterrupt.name]: ({ params, answer }) => { atWork.stopped(String(params["id"]), true); return answer; } }, where: { ...movesThere.where, [SESSIONS_METHODS.sessionInterrupt.name]: (id, keeper) => keeper ?? atWork.where(id), ...pagesWhere(() => daemonParts?.there) },
     failed: { [SESSIONS_METHODS.sessionInterrupt.name]: ({ params }) => atWork.stopped(String(params["id"]), false) }, listed: (id) => daemonParts?.bots?.host.get(id) !== undefined, along: { [AGENTS_METHODS.agentFolders.name]: () => ({ recent: recentFolders({ startOptions }) }), [BROWSER_METHODS.browserStream.name]: viewersLink, [SCREEN_METHODS.screenWatch.name]: viewersLink }, there: () => daemonParts?.there, library: () => daemonParts?.keptFiles?.keeper(), environment: (word) => (word === ownDevices?.self().id ? undefined : ownDevices?.get(word)?.computer), routineHere: (id) => daemonParts?.bots?.routines?.get(id) !== undefined, projectAt: (id) => daemonParts?.projects?.at(id),
     routines: { read: () => readJsonFile(join(mossHome, "devices", "routines-there.json")), write: (lists) => writeJsonFile(join(mossHome, "devices", "routines-there.json"), lists) }, log: (line) => console.error(line), phoneMay: (device) => mayStartSessions(ownDevices?.get(device)) });
+  // The sidebar can already show the restored sessions when the agents are still
+  // starting. Wait before routing so the requested environment is known, too.
+  const startPage = new Set<string>([AGENTS_METHODS.agentRecent.name, AGENTS_METHODS.agentBackends.name,
+    AGENTS_METHODS.agentFolders.name, AGENTS_METHODS.agentOptions.name, AGENTS_METHODS.agentStart.name]);
+  let preparing = false;
   mossServer = createMossServer({
-    handlers: mossLaneHandlers, door: (method, params, caller, here, more) => oneDoor.through(method, params, caller, here, more),
+    handlers: mossLaneHandlers, door: async (method, params, caller, here, more) => {
+      if (daemonParts === undefined && caller.kind === "user" && caller.client === "app" && startPage.has(method)) {
+        const ready = Promise.race([partsStart.promise, lateDoors()]);
+        // On Windows a press can beat even the first listing. Bring the tools
+        // forward while the page opens, including those still joining the line.
+        if (process.platform === "win32" && !preparing && (method === AGENTS_METHODS.agentRecent.name || method === AGENTS_METHODS.agentStart.name)) {
+          preparing = true;
+          starts.askUntil(id => id.startsWith("mcp:"), ready);
+          void ready.then(() => { preparing = false; });
+        }
+        await ready;
+      }
+      return oneDoor.through(method, params, caller, here, more);
+    },
     // lane HS: a code window mounts the screen too only while no background host owns it.
     hostOwnsScreen: () => hostOwnsScreen(hostSupervision?.supervisor.status().state),
     // The dev copy (dev-copy.ts) draws no island: its window shows the cards, as for a host the engine gave up on.
@@ -5440,8 +5460,6 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let clientBuilds: ClientBuilds | undefined;
   let stopRegistryEvents: (() => void) | undefined;
   let partsStopping = false;
-  /** Until the start of the parts has ended, however it ends: a call for a side of theirs is held on it (`createApiRouter`). */
-  const partsStart = Promise.withResolvers<void>();
   let partsStarted = false;
   const partsStartEnded = (): void => { partsStarted = true; partsStart.resolve(); };
   const maybeStartIconSync = (): void => {
