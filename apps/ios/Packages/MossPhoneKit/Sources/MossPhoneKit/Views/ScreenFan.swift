@@ -24,6 +24,8 @@ struct ScreenFan: View {
     @State private var out: CGFloat = 0
     @State private var aim: ScreenFanAct?
     @State private var stays = false
+    /// This pull has brought it all the way out.
+    @State private var whole = false
     @Environment(\.accessibilityReduceMotion) private var still
 
     private static let radius: CGFloat = 132, side: CGFloat = 50, spread = 76.0
@@ -100,13 +102,19 @@ struct ScreenFan: View {
                 if middle == nil { middle = room(g.startLocation.y, page) }
                 guard let middle else { return }
                 let x = g.location.x, y = g.location.y - middle
-                withAnimation(.interactiveSpring(duration: 0.15)) { out = min(1, max(0, g.translation.width / 80)) }
-                // Pointed at by its direction, from the middle of the circle on.
-                guard out > 0.9, hypot(x, y) > 62, x > 4 else { aim = nil; return }
+                // Once it is out it stays so until the finger lets go: the ones at the ends lie back at the edge.
+                if !whole {
+                    let far = min(1, max(0, g.translation.width / 70))
+                    whole = far == 1
+                    withAnimation(whole ? spring : .interactiveSpring(duration: 0.15)) { out = far }
+                }
+                // Pointed at by its direction, from the middle of the circle on, however near the edge.
+                guard whole, hypot(x, y) > 56 else { aim = nil; return }
                 let to = atan2(y, x)
                 aim = acts.indices.min { abs(angle($0) - to) < abs(angle($1) - to) }.map { acts[$0] }
             }
             .onEnded { _ in
+                whole = false
                 if let aim { choose(aim) } else if out > 0.35 { withAnimation(spring) { out = 1; stays = true } } else { close() }
             }
     }

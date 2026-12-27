@@ -57,6 +57,8 @@ public struct ScreenWatchScreen: View {
     @State private var zoom = ScreenZoom()
     @State private var shot: URL?
     @State private var flash = false
+    /// The keyboard came up for the computer's search.
+    @State private var searching = false
     /// The buttons that lie over the picture's edge are there.
     @State private var buttonsOver = true
     @Environment(\.dismiss) private var dismiss
@@ -94,8 +96,8 @@ public struct ScreenWatchScreen: View {
     /// From the left edge.
     private func fan(_ act: ScreenFanAct) {
         switch act {
-        case .keyboard: typing.toggle()
-        case .search: model.press(act); typing = true
+        case .keyboard: searching = false; typing.toggle()
+        case .search: model.press(act); searching = true; typing = true
         case .screenshot:
             flash = true
             withAnimation(.easeOut(duration: 0.35)) { flash = false }
@@ -210,7 +212,11 @@ public struct ScreenWatchScreen: View {
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             .clipped()
-            .onChange(of: geo.size, initial: true) { _, size in zoom.lay(room: size, display: model.display.size) }
+            .onChange(of: geo.size, initial: true) { _, size in
+                zoom.lay(room: size, display: model.display.size)
+                // The keyboard took its room: what he writes in stays in sight, the last place he clicked or the computer's search near its top.
+                if typing { zoom.follow(searching ? CGPoint(x: model.display.width / 2, y: model.display.height * 0.2) : model.pointer.position, display: model.display.size) }
+            }
             .onChange(of: ObjectIdentifier(model)) { _, _ in
                 zoom = ScreenZoom()
                 zoom.lay(room: geo.size, display: model.display.size)
@@ -278,7 +284,7 @@ public struct ScreenWatchScreen: View {
     // MARK: The controls
 
     private var keyboardButton: some View {
-        control(typing ? .hideKeyboard : .keyboard, typing ? "Hide keyboard" : "Keyboard", "screen-keyboard") { typing.toggle() }
+        control(typing ? .hideKeyboard : .keyboard, typing ? "Hide keyboard" : "Keyboard", "screen-keyboard") { searching = false; typing.toggle() }
     }
 
     @ViewBuilder private var buttons: some View {
