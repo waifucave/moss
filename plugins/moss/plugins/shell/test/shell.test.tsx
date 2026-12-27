@@ -1420,7 +1420,7 @@ describe("the shell", () => {
       expect(line()).toBeNull();
       act(() => approvals.set([card("c-tool", { kind: "tool", session: "code-1" }), card("c-two", { kind: "tool", session: "code-0" })]));
       await settle20();
-      expect(line()!.textContent).toContain("and 1 more need you");
+      expect(line()!.textContent).toContain("and 1 more needs you");
       fireEvent.click(line()!);
       await settle20();
       expect(layer()!.hidden).toBe(true);

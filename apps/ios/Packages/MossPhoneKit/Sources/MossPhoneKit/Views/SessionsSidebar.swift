@@ -151,7 +151,7 @@ struct SessionsSidebar: View {
                             .accessibilityIdentifier("sessions-back")
                     }
                     if !plans.isEmpty && !searching {
-                        ToolbarItem(placement: .topBarTrailing) { PlanRing(readings: plans) { place = .usage } }
+                        ToolbarItem(placement: .topBarTrailing) { PlanRing(readings: plans) { place = .usage } }.sharedBackgroundVisibility(.hidden)
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         // The system's menu is lower than the screen: with three environments ten rows are all it shows without scrolling, nine in the menus within it.
@@ -494,7 +494,7 @@ struct SessionsSidebar: View {
         let attention = group.sessions.filter { waiting.contains($0.id) || $0.badge == .needsYou }.count
         let progress = group.sessions.filter { $0.badge == .running }.count
         let place = duplicate ? [group.id.computer, group.id.root].compactMap { $0 }.joined(separator: " • ") : nil
-        let info = [place, attention > 0 ? phoneText("{0} need you", attention) : nil, progress > 0 ? phoneText("{0} working", progress) : nil].compactMap { $0 }
+        let info = [place, attention > 0 ? CountWords.needYou(attention) : nil, progress > 0 ? phoneText("{0} working", progress) : nil].compactMap { $0 }
         return FolderHeading(name: group.project, detail: info.isEmpty ? nil : info.joined(separator: " · "),
                              first: first, label: phoneText("New session in ") + group.project, action: begins.map { row in { onProject(row) } },
                              folded: query.isEmpty ? closed : nil, fold: {

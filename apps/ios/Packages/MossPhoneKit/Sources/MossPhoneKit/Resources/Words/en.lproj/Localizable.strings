@@ -56,8 +56,10 @@
 "1 file" = "1 file";
 "1 more" = "1 more";
 "1 more it only read or named" = "1 more it only read or named";
+"1 needs you" = "1 needs you";
 "1 new reply" = "1 new reply";
 "1 running task" = "1 running task";
+"1 session" = "1 session";
 "1 step" = "1 step";
 "1 task completed" = "1 task completed";
 "1 task stopped" = "1 task stopped";
@@ -2326,6 +2328,7 @@
 "Send to queue" = "Send to queue";
 "Sending…" = "Sending…";
 "Sent by you" = "Sent by you";
+"Sent to 1 session" = "Sent to 1 session";
 "Sent to {0} sessions" = "Sent to {0} sessions";
 "Sent to %@ sessions" = "Sent to %1$@ sessions";
 "Sent to %lld sessions" = "Sent to %1$lld sessions";
@@ -3629,15 +3632,6 @@
 "{0} sessions" = "{0} sessions";
 "%@ sessions" = "%1$@ sessions";
 "%lld sessions" = "%1$lld sessions";
-"{0} sessions · {1} working · {2} need you" = "{0} sessions · {1} working · {2} need you";
-"%@ sessions · %@ working · %@ need you" = "%1$@ sessions · %2$@ working · %3$@ need you";
-"%@ sessions · %@ working · %lld need you" = "%1$@ sessions · %2$@ working · %3$lld need you";
-"%@ sessions · %lld working · %@ need you" = "%1$@ sessions · %2$lld working · %3$@ need you";
-"%@ sessions · %lld working · %lld need you" = "%1$@ sessions · %2$lld working · %3$lld need you";
-"%lld sessions · %@ working · %@ need you" = "%1$lld sessions · %2$@ working · %3$@ need you";
-"%lld sessions · %@ working · %lld need you" = "%1$lld sessions · %2$@ working · %3$lld need you";
-"%lld sessions · %lld working · %@ need you" = "%1$lld sessions · %2$lld working · %3$@ need you";
-"%lld sessions · %lld working · %lld need you" = "%1$lld sessions · %2$lld working · %3$lld need you";
 "{0} steps" = "{0} steps";
 "%@ steps" = "%1$@ steps";
 "%lld steps" = "%1$lld steps";
