@@ -418,7 +418,8 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
       }
       const lastUser = carriesMessage ? last : [...messages].reverse().find((m) => m.role === "user" && !(Array.isArray(m.content) && m.content.some((b) => b.type === "tool_result")));
       record.lastUserText = (carriesMessage ? lastSaid : textOf(lastUser?.content)).slice(-4000);
-      record.news = messages.slice(messages.map((m) => m.role).lastIndexOf("assistant") + 1).map((m) => textOf(m.content)).join("\n").slice(0, 20_000);
+      // (Of the request as it came: a note that waited stands in the result of the bot's own message too, which `saysAsWords` leaves out.)
+      { const came = body.messages ?? []; record.news = came.slice(came.map((m) => m.role).lastIndexOf("assistant") + 1).map((m) => textOf(m.content)).join("\n").slice(0, 20_000); }
       if (carriesMessage && lastBlocks.some((b) => b.type === "tool_result")) console.error(`acceptance fake: a user turn with ${lastBlocks.filter((b) => b.type === "tool_result").length} tool result(s) and a new message: acting on the message ${JSON.stringify(withoutNotifications(lastSaid).slice(0, 200))}`);
       const job = ownJob(textOf((body as { system?: unknown }).system));
       if (job !== undefined) record.job = job;

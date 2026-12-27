@@ -99,6 +99,9 @@ describe("what the fake records as new", () => {
         expect(news).not.toContain("first");
       }
       expect(await brought(u("old"), a(), u("A NOTE"), u("ACCEPTANCE-REPLY: next"))).toMatch(/^A NOTE\nACCEPTANCE-REPLY: next$/);
+      // In the result of the message the bot sent its person: the runtime puts a note that waited there.
+      const sent = { role: "assistant", content: [{ type: "tool_use", id: "toolu_acceptance_say_1", name: "MessagePerson", input: { text: "hi" } }] };
+      expect(await brought(u("ACCEPTANCE-REPLY: first"), sent, { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_acceptance_say_1", content: [{ type: "text", text: "Sent: message m3-abcde" }, { type: "text", text: "A NOTE" }] }] })).toContain("A NOTE");
     } finally {
       fake.close();
     }
