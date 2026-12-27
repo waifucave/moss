@@ -163,6 +163,7 @@ export interface WindowInfo {
 }
 
 export interface RuntimeOptions {
+  onThemeChange?: () => void;
   os: Os;
   platform?: NodeJS.Platform;
   safeMode?: boolean;
@@ -400,6 +401,10 @@ export class UiRuntime {
     this.changed(false);
   }
 
+  tokensOf(mount: string): Readonly<Record<string, TokenValue>> | undefined {
+    return this.mounts.get(mount)?.tokens;
+  }
+
   /** Recomputes every mount's tokens and tells each document what changed; with `respot`, every spot resolves again. */
   private changed(respot: boolean): void {
     this.tables.clear();
@@ -416,6 +421,7 @@ export class UiRuntime {
       updates.set(doc.id, u);
     }
     for (const [docId, tokens] of updates) this.post(docId, { type: "tokens", tokens });
+    if (updates.size) this.opts.onThemeChange?.();
     for (const m of this.mounts.values()) if (m.frame !== undefined) {
       this.restyle(m);
       this.restring(m);

@@ -130,6 +130,8 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
         await sleep(2_500);
         const shows = await cdp.evaluate((await form()).session, "document.documentElement.style.colorScheme");
         check(shows === scheme, `${name}: the page is ${scheme} with the window (it is ${String(shows)})`);
+        const ink = await cdp.evaluate((await form()).session, "document.documentElement.style.getPropertyValue('--color-text-primary')");
+        check(typeof ink === "string" && ink.length > 0, `${name}: the page received the window's text colour in ${scheme}`);
         await photograph(`${name}-${scheme}`);
       }
     };

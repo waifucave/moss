@@ -624,6 +624,7 @@ async function ready(): Promise<void> {
   ui.setPermissionCheckHandler((wc, permission, origin, details) => mic.check(wc, permission, origin, details));
 
   runtime = new UiRuntime({
+    onThemeChange: () => webViews.themeChanged(),
     os, platform: process.platform, safeMode, log,
     sealed,
     onHoldChange: () => unsavedReport.changed(),
@@ -4756,6 +4757,7 @@ const webViews = new WebViews((windowId) => {
     };
   },
   dark: () => nativeTheme.shouldUseDarkColors,
+  tokens: (mount) => runtime?.tokensOf(mount),
   locale: () => app.getLocale(),
   // A page's link goes the way every other address the app is asked to open goes (`show`'s url kind: the headless
   // "would open" line, http and https only). The engine accepted it only inside the person's press in that view.

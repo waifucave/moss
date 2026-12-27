@@ -84,6 +84,7 @@ export interface AppEngine {
 export type AppNote = { state: "shown"; height?: number; can?: boolean; asks?: "larger" | "back" } | { state: "unavailable"; why: string };
 
 interface AppViewRecord {
+  mount: string;
   view?: WebContentsView;
   window: BaseWindow;
   windowId: number;
@@ -124,7 +125,7 @@ export class WebViews {
   constructor(
     private readonly windowOf: (windowId: number) => BaseWindow | undefined,
     private readonly log: (line: string) => void,
-    private readonly appHooks?: { engine: () => AppEngine | undefined; openLink: (url: string) => void; dark?: () => boolean; locale?: () => string },
+    private readonly appHooks?: { engine: () => AppEngine | undefined; openLink: (url: string) => void; dark?: () => boolean; locale?: () => string; tokens?: (mount: string) => Readonly<Record<string, string | number>> | undefined },
   ) {}
 
   /** The plugin's session, hardened, with its folder served when the page is a folder page. */
@@ -211,7 +212,7 @@ export class WebViews {
       const window = this.windowOf(windowId);
       const engine = this.appHooks?.engine();
       if (window === undefined || engine === undefined) return "hidden";
-      rec = { window, windowId, session: call.session, callId: call.callId, lastInput: 0, closed: false, wanted: bounds, note, larger, can: false, maxHeight: 0 };
+      rec = { mount: key.split("|", 1)[0]!, window, windowId, session: call.session, callId: call.callId, lastInput: 0, closed: false, wanted: bounds, note, larger, can: false, maxHeight: 0 };
       this.apps.set(key, rec);
       const made = rec;
       void (async () => {
@@ -255,6 +256,7 @@ export class WebViews {
   private contextOf(rec: AppViewRecord): Record<string, unknown> {
     const locale = this.appHooks?.locale?.();
     return pageContext({
+      tokens: this.appHooks?.tokens?.(rec.mount),
       dark: this.appHooks?.dark?.() === true, larger: rec.larger, can: rec.can, width: Math.round(rec.wanted?.width ?? 0), height: Math.round(rec.wanted?.height ?? 0), maxHeight: rec.maxHeight,
       ...(locale === undefined || locale === "" ? {} : { locale }), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     });
