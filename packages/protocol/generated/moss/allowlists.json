@@ -1033,6 +1033,7 @@
       "session.connectors",
       "session.context",
       "session.createPr",
+      "session.delete",
       "session.detach",
       "session.diff",
       "session.diffLines",

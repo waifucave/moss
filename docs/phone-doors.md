@@ -210,6 +210,12 @@ isn't revoked. No plugin, bot, web page or other environment reads, makes or edi
 The engine answers `session.phoneFeatures` on a paired phone. Read it again on reconnect. An older engine that does not answer
 gets no new controls. This describes the engine, independently of which phone build has a screen for a call.
 
+With `deleteSession`, the phone asks “Delete?” and names the session, what goes with it and what stays. Only a yes sends
+`session.delete` with that ID and `confirm: true`. The current pairing is checked again. Only a listed coding session of the
+person is eligible. A private chat, a bot’s conversation, an unlisted child or a side chat cannot be selected. If another
+environment keeps the session it must confirm deletion first. The desktop’s stop and cleanup run there and the usual
+`session_removed` events drop the affected rows. Nothing runs later simply because an offline environment came back.
+
 With `talk`, check `talk.phoneReady` before offering a conversation. A press on an available session opens it with `talk.phoneOpen`.
 Only the opening connection may use `talk.phoneWrite`, `talk.phoneRead` and `talk.phoneEnd` with that ID. Each direction carries at
 most half a second of 24 kHz mono signed 16-bit little-endian PCM per call. Reads may wait two seconds for sound. A cut tells the
@@ -252,7 +258,7 @@ operation. The phone releases the watch when it leaves the picture.
 
 Remove, restore or move a bot, or edit more of it than its instructions and its entries of the settings list (above: name, model, visual answers, whether it starts things by itself); set a bot's user layer;
 pair another device or read and write the general folder tree. It can read a session's folder through `session.files`.
-Permanent session deletion, plugin logs, key renewal, main handover and the desktop browser's internal controls stay off the phone list.
+Bot deletion, plugin logs, key renewal, main handover and the desktop browser's internal controls stay off the phone list.
 The remote role's list is the whole of it, and a test fails if a call is added to or taken from it.
 
 ## A lost phone

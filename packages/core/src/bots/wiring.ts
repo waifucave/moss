@@ -240,7 +240,7 @@ export interface BotSide {
   /** `SendMessage` and `ListAgents` for one bot's session (or an agent's, through the bridge), with K's agent rows. */
   tools(sessionId: string): CoreToolDef[];
   /** Lane D's sessions methods, with K's `setAgentModel`. */
-  methods(deps: Pick<SessionsMethodsDeps, "localDevice"> & Partial<Pick<SessionsMethodsDeps, "clock" | "phoneMay" | "stageLimits" | "there" | "sentThere">> & { composer?: ComposerSources; deletion?: Pick<SessionDeletionMethodsDeps, "there" | "gone" | "placed" | "putAway"> }): Record<string, MethodHandler>;
+  methods(deps: Pick<SessionsMethodsDeps, "localDevice"> & Partial<Pick<SessionsMethodsDeps, "clock" | "phoneMay" | "stageLimits" | "there" | "sentThere">> & { composer?: ComposerSources; deletion?: Pick<SessionDeletionMethodsDeps, "there" | "gone" | "placed" | "putAway" | "phoneDeleteThere" | "phoneDeleted"> }): Record<string, MethodHandler>;
   /** The person deleted a session this computer keeps, on another of theirs (`deleteKeptHere`). */
   deleteKept(id: string): Promise<{ ok: true }>;
   /** Lets go of this environment's copies of sessions another one keeps (`PutAway`). */
@@ -731,7 +731,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
       // Bots as engine data (lane BT): `bot.move.status` always; the record methods with records as the source.
       ...botRecordMethods({ bots, host, capHome: { home: o.home, now: () => o.clock.now() }, ...(deps.phoneMay === undefined ? {} : { phoneMay: deps.phoneMay }), ...(o.pluginSettings?.views === undefined ? {} : { pluginSettingViews: o.pluginSettings.views.bind(o.pluginSettings) }) }),
       // The deletion lane: the person deletes a session or a bot's conversation (`session.delete`).
-      ...sessionDeletionMethods(deletion = { home: o.home, host, bots, computer: () => o.computer, now: () => o.clock.now(), openCard: deletionCards(o.approvals), files: deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}), ...(deps.deletion ?? {}) }),
+      ...sessionDeletionMethods(deletion = { home: o.home, host, bots, computer: () => o.computer, now: () => o.clock.now(), openCard: deletionCards(o.approvals), files: deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}), ...(deps.phoneMay ? { phoneMay: deps.phoneMay } : {}), ...(deps.deletion ?? {}) }),
       ...privateChats.methods(),
       // And a bot, listed or archived (`bot.delete`), beside the archive.
       ...botDeletionMethods({

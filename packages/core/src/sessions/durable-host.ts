@@ -3214,6 +3214,21 @@ export class DurableSessionHost implements SessionHost {
     return gone.map((s) => s.meta.id);
   }
 
+  /** An explicit withdrawal from the keeper also retires a copy whose history was opened here.
+   * Never infer deletion of a downloaded copy merely from an incomplete list. */
+  withdrawCopies(from: string, ids: readonly string[]): string[] {
+    const gone: string[] = [];
+    for (const id of ids) {
+      const s = this.#sessions.get(id);
+      if (!s?.copy || s.meta.kept?.by.toLowerCase() !== from.toLowerCase() || s.meta.arriving !== undefined ||
+          (s.meta.kind !== "coding" && s.meta.kind !== "agent")) continue;
+      this.forget(id);
+      this.#removeFiles(s.meta);
+      gone.push(id);
+    }
+    return gone;
+  }
+
   told(id: string): ToldSession {
     const { meta } = this.#must(id);
     const { title, titleBy, pinned, label, under, transcript, pins, seen, archived, archivedWhy, model, effort, level, planning, awake } = meta;

@@ -13630,12 +13630,13 @@
       }
     },
     "session.delete": {
-      "doc": "Deletes a session or a bot's conversation on this computer, with the sessions it started: its transcript, staged and received files, outputs, agent transcripts, runtime state and logs. `session_removed` follows for each.",
+      "doc": "Deletes a session with its transcript, side chats, versions, staged and received files, outputs, agent transcripts, runtime state and logs. The person confirms on the paired phone before deleting one listed coding session. A bot's conversation requires the desktop or CLI. Each deletion emits session_removed.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "change": "sensitive",
@@ -13657,6 +13658,29 @@
         "required": [
           "id"
         ]
+      },
+      "roleParams": {
+        "remote": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            },
+            "confirm": {
+              "type": "boolean",
+              "const": true
+            }
+          },
+          "required": [
+            "id",
+            "confirm"
+          ],
+          "additionalProperties": false
+        }
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",

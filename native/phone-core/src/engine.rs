@@ -2373,6 +2373,16 @@ pub async fn close_private(c: &impl Caller, session: &str) -> Result<(), CoreErr
     if boolean(&r, "ok") == Some(true) { Ok(()) } else { Err(CoreError::protocol("private chat close not confirmed")) }
 }
 
+/// Only an explicit yes on the named coding session makes a request. A pending desktop card
+/// is not a deletion receipt. Unreachable agent environments can finish cleanup later.
+pub async fn delete_coding_session(c: &impl Caller, session: &str, confirmed: bool) -> Result<Vec<String>, CoreError> {
+    need_session(session)?;
+    if !confirmed { return Err(CoreError::protocol("deletion was not confirmed")); }
+    let r = c.call_json("session.delete", json!({ "id": session, "confirm": true })).await?;
+    if boolean(&r, "applied") != Some(true) { return Err(CoreError::protocol("the environment did not confirm deletion")); }
+    Ok(arr(&r, "later").iter().take(64).filter_map(Value::as_str).map(|name| computers_words(name, 256)).collect())
+}
+
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct PhoneFileHit {
     pub path: String,

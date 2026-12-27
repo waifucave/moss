@@ -2,6 +2,7 @@
 // the engine's card) or their own terminal. The host deletes the transcript (and the sessions it started); what is kept
 // beside each goes after (`session-files.ts`); a bot's conversation then opens again, empty.
 import { SESSIONS_METHODS, type SessionView } from "@waifucave/moss-protocol";
+import type { PhoneMay } from "../rpc/phone-door";
 import { awayError } from "../links/away";
 import { ContractError } from "../contracts/common";
 import { handler, type CardOpener, type MethodHandler } from "../devices/rpc";
@@ -16,6 +17,10 @@ import { nameInLine } from "../approvals/title-name";
 
 export interface SessionDeletionMethodsDeps {
   home: string;
+  phoneMay?: PhoneMay;
+  /** The keeper must also see and check the phone's identity and confirmation. */
+  phoneDeleteThere?(computer: string, id: string, by: { device: string; client: "ios" | "android" }): Promise<void>;
+  phoneDeleted?(ids: readonly string[]): void;
   host: {
     /** The side chats beside a session, which go with it. */
     sideChats?(id: string): SessionView[];
@@ -26,6 +31,7 @@ export interface SessionDeletionMethodsDeps {
     remove(id: string): Promise<{ id: string; bot?: string; kind: string }[]>;
     /** Whether it is the copy of a session another environment keeps. */
     runsElsewhere?(id: string): boolean;
+    keptHere?(id: string): boolean;
     /** The person's session icons: a deleted session's icon record is cleared, so the other computers drop it too. */
     icons?: { set(id: string, icon: undefined): boolean };
   };
@@ -144,12 +150,58 @@ export async function letGoOfCopies(deps: SessionDeletionMethodsDeps, ids: reado
   }
 }
 
+/** Only sessions the person's Code list offers. An archived row is still on that list.
+ * The host owns the complete set of versions, side chats and children removed by a deletion. */
+function listedCodingSession(deps: SessionDeletionMethodsDeps, id: string): SessionView {
+  const row = deps.host.list?.().find((s) => s.id === id);
+  if (!row || row.kind !== "coding" || row.bot !== undefined || row.private || row.sideOf !== undefined ||
+      (row.parent !== undefined && row.under === undefined)) {
+    throw new ContractError("refused", "Only a coding session in your session list can be deleted here.");
+  }
+  return row;
+}
+
+async function phoneDelete(deps: SessionDeletionMethodsDeps, id: string, by: { device: string; client: "ios" | "android" }, carried: boolean) {
+  const row = listedCodingSession(deps, id);
+  const elsewhere = deps.host.runsElsewhere?.(id) === true;
+  if (elsewhere) {
+    const computer = row.computer;
+    if (carried || !deps.phoneDeleteThere || !deps.there || deps.there.out?.(computer) || !deps.there.up(computer)) {
+      throw new ContractError("computer_offline", computer + " is offline. Delete this session when it is back.");
+    }
+    // Never use the desktop's older unqualified delete or the remove-from-lists fallback.
+    await deps.phoneDeleteThere(computer, id, by);
+    // The keeper's removal event may have arrived with the reply.
+    if (!deps.host.get(id)) return { applied: true as const };
+    if (!deps.host.runsElsewhere?.(id) || listedCodingSession(deps, id).computer !== computer) {
+      throw new ContractError("refused", "The session moved. Check your session list.");
+    }
+  } else if (deps.host.keptHere?.(id) !== true || (deps.computer && deps.computer() !== row.computer)) {
+    throw new ContractError("refused", "Open the session on the environment that keeps it.");
+  }
+  const placed = !deps.placed || elsewhere ? [] : await placedOf(deps.home, deps.host.goesWith(id).map((s) => ({ id: s.id, ...(s.bot === undefined ? {} : { bot: s.bot }) })), deps.placed.self());
+  const ids = await deleteSession(deps, id).catch((err: unknown) => {
+    if (!elsewhere && err instanceof LeftBehind) deps.phoneDeleted?.(err.sessions);
+    throw err;
+  });
+  if (!elsewhere) deps.phoneDeleted?.(ids);
+  const later = !deps.placed || !placed.length ? [] : (await settleThere(deps.home, deps.placed, undefined, deps.log)).filter((c) => placed.some((s) => s.computer === c));
+  return { applied: true as const, ...(later.length ? { later: later.slice(0, 64) } : {}) };
+}
+
 export function sessionDeletionMethods(deps: SessionDeletionMethodsDeps): Record<string, MethodHandler> {
   const M = SESSIONS_METHODS;
   return {
     [M.sessionDelete.name]: handler(M.sessionDelete, async (p, ctx) => {
+      const { caller } = ctx;
+      if (caller.kind === "user" && (caller.client === "ios" || caller.client === "android") &&
+          caller.device && deps.phoneMay?.(caller.device) === true) {
+        if (p.confirm !== true) throw new ContractError("refused", "Confirm deletion on your phone first.");
+        return phoneDelete(deps, p.id, { device: caller.device, client: caller.client }, ctx.from !== undefined);
+      }
+      requirePerson(ctx, "delete a session");
       // (Asked of the person where they pressed it, on another of their environments.)
-      if (ctx.from !== undefined) { requirePerson(ctx, "delete a session"); return { applied: true as const, ...(await deleteKeptHere(deps, p.id)) }; }
+      if (ctx.from !== undefined) return { applied: true as const, ...(await deleteKeptHere(deps, p.id)) };
       const v = deps.host.get(p.id);
       if (!v) throw new ContractError("not_found", `no session ${p.id}`);
       const main = isMain(deps, v);

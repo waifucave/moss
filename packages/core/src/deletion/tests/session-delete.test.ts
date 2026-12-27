@@ -19,6 +19,7 @@ import { deleteSession, sessionDeletionMethods } from "../session-rpc";
 import { finishSessionDeletions, journalSessionDeletion } from "../session-files";
 import { chatFolderOf, chatsRootOf, receivedRootOf } from "../../bots/staged-files";
 import { isDeletedSession } from "../tombstones";
+import { SessionLists } from "../../sessions/kept-there";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -187,12 +188,88 @@ describe("deleting a session", () => {
   });
 });
 
+describe("confirmed deletion on a paired phone", () => {
+  const id = "c_phone11112222", other = "c_other11112222", child = "a_child1111222";
+  const device = "aaaa111122223333";
+  const phone = (client: "ios" | "android" | "web"): MethodContext => ({ caller: { kind: "user", client, device } });
+  const phoneMay = (d: string) => d === device;
+
+  for (const client of ["ios", "android"] as const) test(client + " confirms one session, stops it and removes just what it started", async () => {
+    const w = world({ computer: "Studio" }), driver = new FakeSessionDriver();
+    w.host.open({ id, kind: "coding", computer: "Studio" }, driver);
+    w.host.open({ id: child, kind: "agent", parent: id, computer: "Studio" }, new FakeSessionDriver());
+    w.host.open({ id: other, kind: "coding", computer: "Studio" }, new FakeSessionDriver());
+    const gone: string[] = [];
+    const remove = sessionDeletionMethods({ ...w.deps, phoneMay, phoneDeleted: (ids) => gone.push(...ids) })["session.delete"]!;
+    await expect(remove({ id }, phone(client))).rejects.toThrow("Confirm deletion");
+    await expect(remove({ id: child, confirm: true }, phone(client))).rejects.toThrow("Only a coding session");
+    await expect(remove({ id, confirm: true }, phone("web"))).rejects.toThrow("only the person");
+    expect(w.host.get(id)).toBeDefined();
+    expect(w.removed).toEqual([]);
+    expect(await remove({ id, confirm: true }, phone(client))).toEqual({ applied: true });
+    expect(driver.stopped).toBe(true);
+    expect(w.removed).toEqual([child, id]);
+    expect(gone).toEqual([child, id]);
+    expect(w.host.get(other)).toBeDefined();
+    expect(isDeletedSession(w.home, id)).toBe(true);
+    expect(isDeletedSession(w.home, other)).toBe(false);
+  });
+
+  test("a bot, side chat, unlisted child and private chat are not offered as deletable coding sessions", async () => {
+    const w = world({ computer: "Studio" });
+    w.host.open({ id, kind: "coding", computer: "Studio" }, new FakeSessionDriver());
+    w.host.duplicate(id, other, "Beside", { side: true });
+    expect(w.host.get(other)?.sideOf).toBe(id);
+    w.host.open({ id: child, kind: "coding", computer: "Studio", parent: id }, new FakeSessionDriver());
+    w.host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, new FakeSessionDriver());
+    w.host.open({ id: "c_private11111", kind: "coding", private: true, chat: {}, computer: "Studio" }, new FakeSessionDriver());
+    const remove = sessionDeletionMethods({ ...w.deps, phoneMay })["session.delete"]!;
+    for (const target of [other, child, "b_alpha", "c_private11111"]) {
+      await expect(remove({ id: target, confirm: true }, phone("ios"))).rejects.toThrow("Only a coding session");
+      expect(w.host.get(target)).toBeDefined();
+    }
+    expect(w.removed).toEqual([]);
+  });
+
+  test("a phone keeps the copy while the keeper is off, and only the keeper can withdraw its other copies", async () => {
+    const a = world({ computer: "Studio" }), b = world({ computer: "Laptop" }), c = world({ computer: "Desk" });
+    b.host.open({ id, kind: "coding", computer: "Laptop" }, new FakeSessionDriver());
+    const entry = b.host.toList(id);
+    for (const w of [a, c]) w.host.listAs(entry.view, entry.meta, "Laptop");
+    c.host.hasWhole(id);
+    c.host.open({ id: other, kind: "coding", computer: "Desk" }, new FakeSessionDriver());
+    const desk = new SessionLists({ host: c.host, up: () => [], offer: async () => ({}), removed: c.deps.bots.sessionRemoved });
+    const laptop = new SessionLists({ host: b.host, up: () => ["Desk"], offer: async (_, p) => desk.hear("Laptop", p) });
+    try {
+      desk.hear("Studio", { sessions: [], removed: [id, other] });
+      expect(c.host.get(id)).toBeDefined();
+      const keeper = sessionDeletionMethods({ ...b.deps, phoneMay, phoneDeleted: (ids) => laptop.withdraw(ids) })["session.delete"]!;
+      let online = false;
+      const remove = sessionDeletionMethods({
+        ...a.deps, phoneMay, computer: () => "Studio",
+        there: { up: () => online, delete: async () => { throw new Error("desktop deletion"); } },
+        phoneDeleteThere: async (computer, target, by) => {
+          expect([computer, target, by]).toEqual(["Laptop", id, { device, client: "ios" }]);
+          await keeper({ id: target, confirm: true }, { ...phone("ios"), from: { device: "studio1111222233" } });
+        },
+      })["session.delete"]!;
+      await expect(remove({ id, confirm: true }, phone("ios"))).rejects.toThrow("Laptop is offline");
+      expect(a.host.get(id)).toBeDefined();
+      expect(isDeletedSession(a.home, id)).toBe(false);
+      online = true;
+      expect(await remove({ id, confirm: true }, phone("ios"))).toEqual({ applied: true });
+      for (const w of [a, b, c]) { expect(w.host.get(id)).toBeUndefined(); expect(w.removed).toEqual([id]); }
+      expect(c.host.get(other)).toBeDefined();
+    } finally { desk.close(); laptop.close(); }
+  });
+});
+
 describe("session.delete: who may ask", () => {
   const callers: [string, unknown][] = [
     ["a bot's or an agent's session", { kind: "session", sessionId: "b_alpha" }],
     ["a plugin", { kind: "plugin", pluginId: "acme/thing" }],
     ["a peer environment", { kind: "peer", device: "x" }],
-    ["a paired phone", { kind: "user", client: "ios", device: "x" }],
+    ["a phone without a current pairing", { kind: "user", client: "ios", device: "x" }],
     ["the web page", { kind: "user", client: "web" }],
   ];
   for (const [who, caller] of callers) {

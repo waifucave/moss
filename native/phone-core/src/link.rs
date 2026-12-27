@@ -2046,6 +2046,10 @@ impl Connection {
         typed!(self, |i| crate::engine::close_private(&*i, &session))
     }
 
+    pub async fn delete_coding_session(&self, session: String, confirmed: bool) -> Result<Vec<String>, CoreError> {
+        typed!(self, |i| crate::engine::delete_coding_session(&*i, &session, confirmed))
+    }
+
     pub async fn tool_previews(&self, session: String, call: String, after: i64) -> Result<Vec<crate::engine::ToolPreview>, CoreError> {
         typed!(self, |i| crate::engine::tool_previews(&*i, &session, &call, after))
     }
