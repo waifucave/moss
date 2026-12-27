@@ -13,7 +13,7 @@ if [ "$1" = prepare ]; then
   # Same code for the loader experiment. For a product change compare against
   # the shared version that already has the measured window improvements.
   if [[ "$FULL_WINDOW_SCENES" =~ ^compare-(bundle|first)$ ]]; then
-    bun run typecheck:scripts
+    NODE_OPTIONS=--max-old-space-size=6144 bun run typecheck:scripts
     before=993df9d5d47b6db3cf7bd5f94b6252182e40411c
     after=$GITHUB_SHA
     if [ "$FULL_WINDOW_SCENES" = compare-bundle ]; then after=$before; fi
