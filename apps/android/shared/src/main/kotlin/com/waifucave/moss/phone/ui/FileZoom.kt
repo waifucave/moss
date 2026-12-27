@@ -82,6 +82,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -298,12 +299,15 @@ private fun ZoomedFiles(zoom: FileZoom) {
         // Only what lies beside it is kept.
         pages.keys.filter { it != now.file.id && it !in beside }.forEach { pages.remove(it)?.end() }
     }
-    // Near the end of what is loaded it is read on.
+    // Near the end of what is loaded it is read on. (Once its page is laid out: until then the pager knows only a number, and what comes in before it would move it.)
+    suspend fun laidOut() { snapshotFlow { pager.layoutInfo.visiblePagesInfo.isNotEmpty() }.first { it } }
     LaunchedEffect(now, files.size) {
+        laidOut()
         val at = files.indexOfFirst { it.id == now.file.id }
         if (at in 0..1) zoom.row.more?.invoke(true)
     }
     LaunchedEffect(now, files.size) {
+        laidOut()
         val at = files.indexOfFirst { it.id == now.file.id }
         if (at >= files.size - 2) zoom.row.more?.invoke(false)
     }
