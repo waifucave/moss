@@ -83,7 +83,8 @@ import { moveInputs, pendingPluginBots } from "./move";
 import { botOrderFile, readMarkFile, type BotRecordStore, type SyncedBotFields } from "./records";
 import type { BotSource } from "./source";
 import { hostOs } from "../tree/names";
-import { ENDING_QUESTION, endingOf, wantedToSay } from "../routines/ending";
+import { ENDING_QUESTION, endingOf, SMALL_ENDING, wantedToSay } from "../routines/ending";
+import { isLocalModel } from "../local-model/address";
 import type { OutboxHooks } from "../links/outbox";
 
 /** A bot as it stands now: its plugin's entry under the user layer. */
@@ -935,7 +936,7 @@ export class BotService {
     if (end.reason === "end_turn" && run.always !== true && run.lately !== undefined) {
       // What it tried to send the person and couldn't is its report, where its last message holds none: "I've told them" would lose it.
       const wanted = endingOf(end.text) === undefined ? wantedToSay(host.history(session)) : "";
-      const ending = endingOf(end.text) ?? (wanted === "" ? undefined : { report: wanted }) ?? await turn(ENDING_QUESTION).then((r) => (r.reason === "end_turn" && (r.text ?? "").trim() !== "" ? endingOf(r.text) : undefined), () => undefined);
+      const ending = endingOf(end.text) ?? (wanted === "" ? undefined : { report: wanted }) ?? await this.#shortly(session, model, () => turn(ENDING_QUESTION)).then((r) => (r?.reason === "end_turn" && (r.text ?? "").trim() !== "" ? endingOf(r.text) : undefined), () => undefined);
       if (ending !== undefined && "nothing" in ending) nothing = true;
       else if (ending !== undefined && ending.report !== "") end = { ...end, text: ending.report };
     }
@@ -958,6 +959,37 @@ export class BotService {
       routine: run.routine, session, startedAt, endedAt: this.#o.clock.now(),
       outcome: failed ? "failed" : "done", summary: nothing ? "Nothing to report." : said ?? text, ...(nothing ? { nothing: true as const } : {}),
     };
+  }
+
+  /** A run's short question on the model MOSS runs itself, held to `SMALL_ENDING`; undefined where the answer didn't come within it: the run ends then, and its
+   *  session's stop ends the turn, so the model is free for the next one. On any other model it takes what it takes. */
+  async #shortly(session: string, model: string, ask: () => Promise<TurnEnd>): Promise<TurnEnd | undefined> {
+    const { host, clock } = this.#o;
+    const small = isLocalModel(model) || host.history(session).some((r) => r.type === "driver" && r.event.type === "continuity_warning" && r.event["warning"] === "local_model");
+    if (!small) return ask();
+    const began = clock.monotonic();
+    let wrote = 0, last = began, tooMuch!: () => void;
+    const long = new Promise<"length">((resolve) => { tooMuch = () => resolve("length"); });
+    const off = host.onTransient(session, (e) => {
+      if (e.type !== "assistant_delta" || typeof e["delta"] !== "string") return;
+      wrote += e["delta"].length;
+      last = clock.monotonic();
+      if (wrote > SMALL_ENDING.characters) tooMuch();
+    });
+    let timer!: ReturnType<Clock["setTimeout"]>;
+    const late = new Promise<"time">((resolve) => { timer = clock.setTimeout(() => resolve("time"), SMALL_ENDING.ms); });
+    try {
+      const end = ask();
+      end.catch(() => {});
+      const first = await Promise.race([end, long, late]);
+      if (typeof first !== "string") return first;
+      const now = clock.monotonic();
+      this.#o.warn?.(`session ${session}: the local model's answer to the run's short question was cut at its ${first} limit after ${((now - began) / 1000).toFixed(1)} s: ${wrote} characters written, ${wrote > 0 && now - last < 3_000 ? "more was still coming" : "nothing more was coming"}; the run's own words are its report`);
+      return undefined;
+    } finally {
+      clock.clearTimeout(timer);
+      off();
+    }
   }
 
   /** A routine that runs in its bot's conversation (`thread: main`): at its time its instructions wake the bot there, after a running turn. Resolves once the
