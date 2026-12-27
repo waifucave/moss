@@ -26,11 +26,11 @@ import type { SessionMessenger, SessionMessengerWorld } from "../../contracts/se
 import type { DeliveredInput, Disposition, TurnInput } from "../../contracts/session-host";
 import { isNotDeliveredOff } from "../../links/outbox";
 import { EXCHANGE_DEPTH_LIMIT, ExchangeDepths, brakeRefusal } from "../../sessions/exchange-depth";
-import { noticeAlone, noticeRefusal, readSendMessage, sendWithNotice, type NoticeAsked, type ReportsTo } from "../../sessions/send-message";
+import { drivenElsewhere, hasEnded, noticeAlone, noticeRefusal, notDelivered, notSent, programMissingRefusal, readSendMessage, sendWithNotice, TOO_MANY, type NoticeAsked, type ReportsTo } from "../../sessions/send-message";
 import type { IdleNotices } from "../../sessions/session-watches";
 
 export { EXCHANGE_DEPTH_LIMIT };
-export { AGENT_PROGRAM_MISSING, deliveryOutcome } from "../../sessions/send-message";
+export { AGENT_PROGRAM_MISSING, deliveryOutcome, programMissingRefusal } from "../../sessions/send-message";
 
 /** What counts a session's sends: the bots' `SendLimiter` is one. */
 export interface SendSlots {
@@ -81,9 +81,6 @@ export interface EngineMessengerWorld extends Omit<SessionMessengerWorld, "deliv
   /** Whether a session's report goes to the sender anyway (`DurableSessionHost.reportsTo`). */
   reportsTo?: ReportsTo;
 }
-
-/** The refusal for a message to an agent whose program isn't installed: said at send time, never run and failed. */
-export const programMissingRefusal = (agent: string, program: string): string => `Not delivered: ${agent} can't run here: its program ${program} isn't installed on this environment`;
 
 const MAX_CHAIN = 8;
 
@@ -169,7 +166,7 @@ export class EngineSessionMessenger implements SessionMessenger {
    *  asked of where nothing was sent. */
   async send(from: string, raw: SendMessageToolInput, approve?: (target: SessionView) => Promise<string | undefined>): Promise<{ delivered: string; disposition?: Disposition; waitingFor?: string; waitingForBackend?: string; notice?: NoticeAsked } | { about: string; notice: NoticeAsked } | { refused: string }> {
     // Every send counts, the refused ones too: first, before anything is read.
-    if (!this.#slots.take(from)) return { refused: `Too many messages: at most ${SESSION_SEND_LIMIT} a minute. If you and another session are answering each other, stop.` };
+    if (!this.#slots.take(from)) return { refused: TOO_MANY };
     const input = readSendMessage(raw);
     if ("refused" in input) return input;
     const views = withBots(this.#world.sessions());
@@ -199,12 +196,11 @@ export class EngineSessionMessenger implements SessionMessenger {
       return { refused: input.to === undefined ? "The session that started you can't be messaged now." : `No session you may message is "${input.to.trim()}"; ListSessions lists the ones you may.` };
     }
     if (isEnded(target) && this.#world.resumable?.(to) !== true && !(target.status === "stopped" && this.#world.runsElsewhere?.(to) === true)) {
-      const why = this.#world.endedWhy?.(to);
-      return { refused: `${to} has ended${why === undefined ? "" : ` (${why})`}; it takes no messages.` };
+      return { refused: hasEnded(to, this.#world.endedWhy?.(to)) };
     }
     // A session an outside client drives answers MOSS's messages with a refusal: refused here, before "Sent".
     const client = input.message === undefined ? undefined : this.#world.drivenFrom?.(to);
-    if (client !== undefined) return { refused: `This session is driven from ${client}: message it there.` };
+    if (client !== undefined) return { refused: drivenElsewhere(client) };
     // The brake, after the rule has judged the target (so what it says tells nothing of a session the sender may not reach):
     // the depth of the sender's own turn, which the engine kept, and never anything the model wrote.
     const depth = this.depthOf(from);
@@ -220,7 +216,7 @@ export class EngineSessionMessenger implements SessionMessenger {
     if (input.message === undefined) return { about: to, notice: noticeAlone({ ...asking, notices: notices! }) };
     // An agent placed on a computer that is off would take it and then fail its turn: refused now, as the outbox does.
     const off = await this.#world.placedOff?.(to);
-    if (off !== undefined) return { refused: `Not delivered: ${off}.` };
+    if (off !== undefined) return { refused: notDelivered(off) };
     const noProgram = await this.#world.missingProgram?.(to);
     if (noProgram !== undefined) return { refused: programMissingRefusal(to, noProgram) };
     const refusal = await approve?.(target);
@@ -235,7 +231,7 @@ export class EngineSessionMessenger implements SessionMessenger {
       else ({ sent: answer, notice } = await sendWithNotice({ ...asking, notices }, deliver));
     } catch (err) {
       // A computer that is off: "Not delivered: Studio is off", its whole answer.
-      return { refused: isNotDeliveredOff(err) ? `${err.message}.` : `The message wasn't sent: ${err instanceof Error ? err.message : String(err)}` };
+      return { refused: notSent(err instanceof Error ? err.message : String(err), isNotDeliveredOff(err)) };
     }
     this.#world.link?.(from, to);
     const said = answer as { disposition?: unknown; waitingFor?: unknown } | undefined;

@@ -1080,6 +1080,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
               folder: async (path) => { try { const at = n.tree.resolve(path); return at.computer === here ? at.path : undefined; } catch { return undefined; } },
             },
             ...(a.suggest ? { suggest: a.suggest } : {}),
+            getFile: (sess) => getFileOf(sess)(() => false),
             ...(a.memoryFolder ? { memoryFolder: a.memoryFolder } : {}),
             depths: d.host.depths,
             ...(a.plugins?.pluginTools ? { pluginTools: a.plugins.pluginTools } : {}),

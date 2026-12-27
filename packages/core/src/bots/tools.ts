@@ -23,14 +23,14 @@
 //   other, a ring of bots, a bot and its agent, and a bot and a session the user started all stop at the limit unless the
 //   person writes to one of them, which puts that session back to 0 (the 20-a-minute limit stays beside it).
 import { messageWithFiles } from "./file-forms";
-import { isForkedTask, reachRefusal, type SessionKind, type SessionView, type WroteFirst } from "@waifucave/moss-protocol";
+import { isForkedTask, reachRefusal, SESSION_MESSAGE_MAX_CHARS, SESSION_SEND_LIMIT, SESSION_SEND_WINDOW_MS, type SessionKind, type SessionView, type WroteFirst } from "@waifucave/moss-protocol";
 import { isContractError } from "../contracts/common";
 import type { DeliveredInput, Disposition } from "../contracts/session-host";
 import type { DurableSessionHost } from "../sessions/durable-host";
 import { EXCHANGE_DEPTH_LIMIT, brakeRefusal } from "../sessions/exchange-depth";
-import { deliveredAs, programMissingRefusal } from "../agents/bridge/messenger";
+import { deliveredAs, sendSlots, type SendSlots } from "../agents/bridge/messenger";
 import { isNotDeliveredOff } from "../links/outbox";
-import { AGENT_PROGRAM_MISSING, deliveryOutcome, noticeAlone, noticeRefusal, readSendMessage, sendMessageTool, sendWithNotice, sentWords, tooLong } from "../sessions/send-message";
+import { AGENT_PROGRAM_MISSING, deliveryOutcome, drivenElsewhere, hasEnded, noticeAlone, noticeRefusal, notDelivered, notSent, programMissingRefusal, readSendMessage, sendMessageTool, sendWithNotice, sentWords, TOO_MANY, tooLong } from "../sessions/send-message";
 import type { IdleNotices } from "../sessions/session-watches";
 import { plainText, type BotService } from "./service";
 import { PLAIN_ENVIRONMENTS, type EnvironmentNames } from "../tree/environment-names";
@@ -45,34 +45,19 @@ export interface CoreToolDef {
   run(input: unknown): Promise<{ text: string; isError: boolean }>;
 }
 
-/** The longest message `SendMessage` takes. */
-export const SEND_MESSAGE_MAX_CHARS = 100_000;
 /** The most sessions `ListAgents` lists. */
 export const LIST_AGENTS_MAX = 200;
-/** How many messages one session may send in `SEND_WINDOW_MS`: enough for any real exchange, and two bots answering
+/** How many messages one session may send in `SEND_WINDOW_MS`, as every session's: enough for any real exchange, and two bots answering
  *  each other forever stop within a minute. */
-export const SEND_MESSAGE_LIMIT = 20;
-export const SEND_WINDOW_MS = 60_000;
+export const SEND_MESSAGE_LIMIT = SESSION_SEND_LIMIT;
+export const SEND_WINDOW_MS = SESSION_SEND_WINDOW_MS;
 
 /** Counts each session's sends over the last minute (shared by every session's tools). */
-export class SendLimiter {
-  readonly #now: () => number;
-  readonly #sent = new Map<string, number[]>();
-  constructor(now: () => number = Date.now) {
-    this.#now = now;
-  }
+export class SendLimiter implements SendSlots {
+  readonly #slots: SendSlots;
+  constructor(now: () => number = Date.now) { this.#slots = sendSlots(now); }
   /** Takes one send for `session`; false when it is over the limit. */
-  take(session: string): boolean {
-    const now = this.#now();
-    const recent = (this.#sent.get(session) ?? []).filter((t) => now - t < SEND_WINDOW_MS);
-    if (recent.length >= SEND_MESSAGE_LIMIT) {
-      this.#sent.set(session, recent);
-      return false;
-    }
-    recent.push(now);
-    this.#sent.set(session, recent);
-    return true;
-  }
+  take(session: string): boolean { return this.#slots.take(session); }
 }
 
 /** Lane K's background agents, as `ListAgents` lists them (the controller's ruling: one `ListAgents`, lane D's, with
@@ -209,7 +194,7 @@ export function botToolDefs(deps: BotToolsDeps, sessionId: string): CoreToolDef[
         const written = input.message;
         const message = written === undefined ? undefined : await messageWithFiles(written, host.fileChecks?.(sessionId));
         if (written !== undefined && (message === undefined || message.trim() === "")) return fail("SendMessage needs a message.");
-        if (message !== undefined && message.length > SEND_MESSAGE_MAX_CHARS) return fail(tooLong(message.length));
+        if (message !== undefined && message.length > SESSION_MESSAGE_MAX_CHARS) return fail(tooLong(message.length));
         const caller = host.callerOf(sessionId);
         if (caller.bot === undefined) return fail("SendMessage is a bot's tool; this session has no bot.");
         const names = botNames();
@@ -224,7 +209,7 @@ export function botToolDefs(deps: BotToolsDeps, sessionId: string): CoreToolDef[
         if (self !== undefined && isForkedTask(self) && target === self.parent) return fail("Not sent: your report is what reaches your conversation. Say it there, in your last message, beginning with REPORT:.");
         if (target === sessionId) return fail(sendMessageRefusal(from, { id: target, kind: "bot", bot: caller.bot }, wrote)!);
         // An agent's message reads as its own (`agent_message`); a bot's session's as the bot's.
-        if (!limiter.take(sessionId)) return fail(`You sent ${SEND_MESSAGE_LIMIT} messages in the last minute; wait before sending more. If you and another bot are answering each other, stop.`);
+        if (!limiter.take(sessionId)) return fail(TOO_MANY);
         // Every send has its place in the exchange (see above): the sender's turn depth + 1, read from the host's store (never from
         // anything in the message), carried on the delivery, and refused beyond the limit, whoever it goes to.
         const sentAt = host.depths.depthOf(sessionId) + 1;
@@ -251,24 +236,24 @@ export function botToolDefs(deps: BotToolsDeps, sessionId: string): CoreToolDef[
           if (view === undefined) return fail(`No bot or session "${to}". ListAgents shows who is running.`);
           const refused = sendMessageRefusal(from, view, wrote);
           if (refused !== undefined) return fail(refused);
-          if (isEnded(view) && deps.agents?.resumable?.(target) !== true && !(view.status === "stopped" && host.runsElsewhere?.(target) === true)) return fail(`The session ${target} has ended (${host.endedWhy?.(target) ?? view.status}); it takes no messages.`);
+          if (isEnded(view) && deps.agents?.resumable?.(target) !== true && !(view.status === "stopped" && host.runsElsewhere?.(target) === true)) return fail(hasEnded(`The session ${target}`, host.endedWhy?.(target) ?? view.status));
           // A session an outside client drives answers MOSS's messages with a refusal: refused here, before "Sent".
           const client = message === undefined ? undefined : host.drivenFrom?.(target);
-          if (client !== undefined) return fail(`This session is driven from ${client}: message it there.`);
+          if (client !== undefined) return fail(drivenElsewhere(client));
           if (sentAt > EXCHANGE_DEPTH_LIMIT) return fail(brakeRefusal(sentAt - 1));
           const who = `${target} (${view.kind}${view.bot === undefined ? "" : ` of ${names.get(view.bot) ?? view.bot}`})`, barredNotice = noNotice();
           if (barredNotice !== undefined) return fail(barredNotice);
           if (message === undefined) return only(who);
           // An agent placed on a computer that is off would take it and then fail its turn: refused now, as the outbox does.
           const off = await deps.agents?.placedOff?.(target);
-          if (off !== undefined) return fail(`Not delivered: ${off}.`);
+          if (off !== undefined) return fail(notDelivered(off));
           const noProgram = await deps.agents?.missingProgram?.(target);
           if (noProgram !== undefined) return fail(programMissingRefusal(target, noProgram));
           const { sent, notice } = await deliver(() => host.deliver(target, deliveredAs({ id: sessionId, kind: caller.sessionKind, bot: caller.bot }, view, message, sentAt, summary)));
           return { text: sentWords(who, deliveryOutcome(sent.disposition, sent.waitingFor, deps.agents?.waitingForBackend?.(target)), notice), isError: false };
         } catch (err) {
           // A computer that is off: "Not delivered: Studio is off", its whole answer.
-          return fail(isNotDeliveredOff(err) ? `${err.message}.` : `The message wasn't sent: ${errorText(err)}`);
+          return fail(isNotDeliveredOff(err) ? notSent(err.message, true) : notSent(errorText(err), false));
         }
       },
     },

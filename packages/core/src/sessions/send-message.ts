@@ -47,6 +47,16 @@ export function summaryLine(v: unknown): string | undefined {
 
 export const tooLong = (length: number): string => `The message is ${length} characters; ${NAME} takes at most ${SESSION_MESSAGE_MAX_CHARS}.`;
 
+// The refusals both tools say, in one wording.
+export const TOO_MANY = `Too many messages: you sent ${SESSION_SEND_LIMIT} in the last minute, the most there may be. If you and another session are answering each other, stop.`;
+export const hasEnded = (who: string, why?: string): string => `${who} has ended${why === undefined ? "" : ` (${why})`}; it takes no messages.`;
+export const drivenElsewhere = (client: string): string => `This session is driven from ${client}: message it there.`;
+/** `off`: that computer's own words ("Laptop is off"). */
+export const notDelivered = (off: string): string => `Not delivered: ${off}.`;
+export const programMissingRefusal = (agent: string, program: string): string => `Not delivered: ${agent} can't run here: its program ${program} isn't installed on this environment`;
+/** A delivery that threw. `off`: the environment it was for is off, and its message says so whole. */
+export const notSent = (words: string, off: boolean): string => (off ? `${words}.` : `The message wasn't sent: ${words}`);
+
 /** What a model wrote, as the tool takes it, or why it doesn't: nothing is sent then. */
 export function readSendMessage(raw: unknown): SendMessageToolInput | { refused: string } {
   const given = typeof raw === "object" && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
@@ -147,17 +157,15 @@ export async function sendWithNotice<T>(o: { notices: IdleNotices; reportsTo?: R
     held.drop();
     throw err;
   }
-  if (o.reportsTo?.(o.session, o.asking, (sent as { disposition?: Disposition } | undefined)?.disposition) === true) {
-    held.drop();
-    return { sent, notice: "reports" };
-  }
-  held.sent();
-  return { sent, notice: "set" };
+  const reports = o.reportsTo?.(o.session, o.asking, (sent as { disposition?: Disposition } | undefined)?.disposition) === true;
+  held.sent(reports);
+  return { sent, notice: reports ? "reports" : "set" };
 }
 
 /** Asks for the notice alone (`noticeRefusal` said it can be): nothing goes to that session. `depth`: what a message sent now would have. */
 export function noticeAlone(o: { notices: IdleNotices; reportsTo?: ReportsTo; asking: string; session: string; depth: number }): NoticeAsked {
   if (o.notices.atRest(o.session)) return "idle";
-  if (o.reportsTo?.(o.session, o.asking) === true) return "reports";
-  return o.notices.ask(o.asking, o.session, { depth: o.depth }) ? "set" : "idle";
+  const reports = o.reportsTo?.(o.session, o.asking) === true;
+  if (!o.notices.ask(o.asking, o.session, { depth: o.depth, reports })) return "idle";
+  return reports ? "reports" : "set";
 }

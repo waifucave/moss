@@ -107,7 +107,7 @@ import { ADAPTER_DECLINED, adapterDeclinedLine, adapterFailedLine, isAdapterBack
 import { NO_PARTS, type PluginParts, type PluginPartsSource } from "./placement";
 import { inProcessBridgeServer } from "./bridge/in-process";
 import { EXCHANGE_DEPTH_LIMIT, EngineSessionMessenger, sendSlots, type SendSlots } from "./bridge/messenger";
-import { filesNamedLine } from "../sessions/get-file-tool";
+import { filesNamedLine, GET_FILE_TOOL } from "../sessions/get-file-tool";
 import { deliveryOutcome, sentWords, type BridgeMessage } from "../sessions/send-message";
 import { brakeRefusal, type ExchangeDepths } from "../sessions/exchange-depth";
 import type { MakesRoutine, StartsSession } from "../approvals/bot-check";
@@ -231,6 +231,9 @@ export interface AgentManagerOptions {
     agent?: Pick<AgentTerminals, "open" | "stop" | "close">; treePath?(real: string): string | undefined;
   };
   /** `Suggest` (`registry/suggest.ts`), for the sessions `tellPerson.may` names. Without it none is offered it. */
+  /** `get_file` for an agent of another make, which has none of its own: a message to it names a file by its library id
+   *  (`sessions/get-file-tool.ts`). MOSS's own agent has it with its other tools (`moss-code/routing.ts`). */
+  getFile?: (session: { sessionId: string; bot?: string }) => CoreToolDef;
   suggest?: (sessionId: string, input: unknown) => Promise<{ text: string; isError: boolean }>;
   /** The user's OKs for agents with no admitted sandbox (sandbox/oks.ts): `FileAgentOks` in the daemon. */
   oks?: AgentOks;
@@ -3826,6 +3829,11 @@ export class AgentManager {
           const r = await this.#o.suggest(id, c.input);
           return { content: [{ type: "text", text: r.text }], isError: r.isError };
         }
+        const getFile = c.tool === GET_FILE_TOOL ? this.#getFileOf(e) : undefined;
+        if (getFile !== undefined) {
+          const r = await getFile.run(c.input, { signal: e.driver.currentSignal() ?? e.gone.signal });
+          return { content: [{ type: "text", text: r.text }], isError: r.isError };
+        }
         const lead = this.#o.host.get(id);
         if (projectLead(lead) && !checkTools.has(c.tool)) {
           // A MOSS lead keeps its listed plugin tools on their normal judged path, including
@@ -4006,7 +4014,13 @@ export class AgentManager {
   /** The bridge's own tools this session has on demand: `Suggest` and the window's. The one list of them: the session's facts carry it, so the
    *  bridge's list, its `Glossary` and the runtime's loading all go by it. */
   #onDemand(e: Entry): readonly BridgeToolDef[] {
-    return [...(this.#o.suggest !== undefined && this.#mayTell(e) && e.daemon.held === undefined && !projectLead(this.#o.host.get(e.id)) ? [SUGGEST] : []), ...this.#windowTools(e)];
+    return [...(this.#o.suggest !== undefined && this.#mayTell(e) && e.daemon.held === undefined && !projectLead(this.#o.host.get(e.id)) ? [SUGGEST] : []), ...((f) => (f === undefined ? [] : [{ name: f.name, description: f.description, inputSchema: f.inputSchema }]))(this.#getFileOf(e)), ...this.#windowTools(e)];
+  }
+
+  /** `get_file` for a session kept here whose agent isn't MOSS's own. A chat has a list of its own, without it. */
+  #getFileOf(e: Entry): CoreToolDef | undefined {
+    if (e.peer !== undefined || e.backend.id === MOSS_CODE_ID || e.chat === true || !mayHave(e.daemon.held, GET_FILE_TOOL, true) || projectLead(this.#o.host.get(e.id))) return undefined;
+    return this.#o.getFile?.({ sessionId: e.id, ...(e.bot === undefined ? {} : { bot: e.bot }) });
   }
 
   /** What the bridge offers a session now: its own tools, the plugins' tools in its scope as they are this moment, and

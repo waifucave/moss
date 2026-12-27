@@ -149,6 +149,19 @@ test("one the sender started reports by itself: no second notice, and the answer
   expect(w.notices("c_docs").length).toBe(1);
 });
 
+test("one that reports by itself but is deleted before it could: the sender hears that", async () => {
+  const w = await world();
+  w.session("s_agent", { kind: "agent", bot: "alpha", parent: "b_alpha", startedBy: { kind: "session", session: "b_alpha" } });
+  await w.send("b_alpha", { to: "s_agent", message: "Go on.", notifyWhenIdle: true });
+  await w.host.remove("s_agent"); await flush();
+  expect(w.notices("b_alpha").map((n) => n.text.includes("was deleted"))).toEqual([true]);
+  // One whose report came leaves nothing behind.
+  w.session("s_more", { kind: "agent", bot: "alpha", parent: "b_alpha", startedBy: { kind: "session", session: "b_alpha" } });
+  await w.send("b_alpha", { to: "s_more", message: "Go on.", notifyWhenIdle: true });
+  await w.end("s_more", { text: "Done." });
+  expect([w.host.idleNotices("b_alpha").length, w.notices("b_alpha").length]).toEqual([0, 1]);
+});
+
 test("stopped, deleted or its engine's turn cut off: the notice says which", async () => {
   const w = await world();
   w.session("c_docs");

@@ -106,6 +106,8 @@ export interface WorldOptions {
   settings?: AgentManagerOptions["settings"];
   /** `Suggest`. */
   suggest?: AgentManagerOptions["suggest"];
+  /** `get_file` for an agent of another make. */
+  getFile?: AgentManagerOptions["getFile"];
   /** The plugins' turn hooks, as the manager reads them (`AgentManagerOptions.hooks`). */
   hooks?: AgentManagerOptions["hooks"];
   /** What the pages of a session's tools told its agent (`AgentManagerOptions.pageContext`). */
@@ -312,6 +314,7 @@ export class World {
       ...(o.notices === undefined ? {} : { sessionWatches: () => (this.watches ??= new SessionWatches({ host: this.host as unknown as DurableSessionHost, clock: this.clock })) }),
       ...(o.settings === undefined ? {} : { settings: o.settings }),
       ...(o.suggest ? { suggest: o.suggest } : {}),
+      ...(o.getFile ? { getFile: o.getFile } : {}),
       ...(o.childCommandsHeld === undefined ? {} : { childCommandsHeld: o.childCommandsHeld }),
       ...(o.pathFolders === undefined ? {} : { pathFolders: o.pathFolders }),
       levelOf: () => this.level,
