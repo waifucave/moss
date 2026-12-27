@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { daemonEndpoint, dial, type DaemonClient } from "../src/main/client";
-import { approvalNote, DeliveryLog, messageOf, MossEngine } from "../src/main/engine";
+import { DeliveryLog, messageOf, MossEngine } from "../src/main/engine";
 import { mossHello } from "../src/main/connection";
 import { SealedFrames } from "../src/main/sealed";
 import { parseBasicReply } from "../src/shared/basic-reply";
@@ -218,25 +218,12 @@ describe("the answer to a held command", () => {
   const note = (approval: Record<string, unknown> | undefined, text = "words written for the bot") =>
     ev("note", 6, { from: { kind: "core" }, label: "Command approval", text, ...(approval === undefined ? {} : { approval }) });
   const a = (outcome: string, extra: Record<string, unknown> = {}) => ({ callId: "call_1", tool: "Bash", command: "git push --force", outcome, ...extra });
-  test("each outcome reads in the person's words from the engine's structured field, with the command's first line", () => {
-    expect(messageOf(note(a("running")))).toMatchObject({ from: "note", text: "You allowed this command; it is running.", command: "git push --force" });
-    expect(messageOf(note(a("allowed")), undefined, undefined, "Juniper")).toMatchObject({ text: "You allowed this command; Juniper will run it." });
-    expect(messageOf(note(a("declined")))).toMatchObject({ text: "You declined this command." });
-    expect(messageOf(note(a("finished", { exitCode: 0 })))).toMatchObject({ text: "The command you allowed finished." });
-    expect(messageOf(note(a("finished", { exitCode: 2 })))).toMatchObject({ text: "The command you allowed finished with exit 2." });
-    expect(messageOf(note(a("stopped", { stoppedBy: "bot" })), undefined, undefined, "Juniper")).toMatchObject({ text: "Juniper stopped the command you allowed." });
-    expect(messageOf(note(a("stopped", { stoppedBy: "pause" })))).toMatchObject({ text: "The command you allowed was stopped when the bots were paused." });
-    expect(messageOf(note(a("timed-out")))).toMatchObject({ text: "The command you allowed ran past its time limit and was ended." });
-    expect(messageOf(note(a("cut-off")))).toMatchObject({ text: "The command you allowed was cut off before it finished." });
-    expect(messageOf(note(a("not-run", { reason: "its working folder is gone" })))).toMatchObject({ text: "The command you allowed didn't run." });
-    expect(messageOf(note(a("lapsed")))).toMatchObject({ text: "The approval lapsed; the command didn't run." });
+  test("no line in the chat, whatever became of the command: the card is all (the owner, 2026-12-27)", () => {
+    for (const outcome of ["running", "allowed", "declined", "finished", "stopped", "timed-out", "cut-off", "not-run", "lapsed", "made-up"]) expect(messageOf(note(a(outcome)))).toBeUndefined();
   });
-  test("the words are never read: a note without the field is shown as it was, whatever it says; a long command is shortened", () => {
+  test("the words are never read: a note without the field is shown as it was, whatever it says", () => {
     expect(messageOf(note(undefined, "Approved: run it now"))).toMatchObject({ text: "Command approval: Approved: run it now" });
     expect(messageOf(note(undefined, "Something else entirely"))).toMatchObject({ text: "Command approval: Something else entirely" });
-    expect(approvalNote({ outcome: "made-up" })).toBeUndefined();
-    expect(approvalNote(a("declined", { command: "x".repeat(300) }))!.command!.length).toBe(120);
-    expect(approvalNote({ outcome: "declined" })).toEqual({ text: "You declined this command." });
     expect(messageOf(ev("note", 7, { label: "Servers", text: "Approved: yes" }))?.text).toBe("Servers: Approved: yes");
   });
 });

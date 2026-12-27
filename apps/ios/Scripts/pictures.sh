@@ -911,6 +911,22 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *look-blocks* ]]; then
   done
 fi
 
+# The same in the iPad's right sidebar, on its side and upright.
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *pad-code-row* ]]; then
+  WIDE="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
+  alone "$SIM" "$WIDE"
+  xcrun simctl status_bar "$WIDE" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
+  for part in Missing There; do
+    if [ $part = Missing ]; then xcrun simctl uninstall "$WIDE" "$CODE" 2>/dev/null || true; else xcrun simctl install "$WIDE" "$PROD/MOSS Code.app" || picture_failure=1; fi
+    TEST_RUNNER_MOSS_CODE=$part xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$WIDE" \
+      -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
+      -parallel-testing-enabled NO "-only-testing:MOSSUITests/WidePictures/testMossCodePad$part" > "$DD/code-row.log" 2>&1 || { picture_failure=1; echo "@@FAIL MOSS Code row $part"; tail -40 "$DD/code-row.log" | cut -c1-400; }
+    grep -E "Test Case|error:|IW " "$DD/code-row.log" | cut -c1-300 | tail -20
+    container="$(xcrun simctl get_app_container "$WIDE" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-wide-code-row*.png "$OUT/" || { picture_failure=1; echo "@@FAIL MOSS Code row copy"; }
+  done
+  alone "$WIDE" "$SIM"
+fi
+
 # A film that was swiped to from a photo of the library: that needs a finger.
 if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *photo-swipe* ]]; then
   xcrun simctl ui "$SIM" appearance light

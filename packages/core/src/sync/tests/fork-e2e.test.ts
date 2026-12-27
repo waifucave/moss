@@ -159,7 +159,7 @@ describe("a fork between two environments, end to end", () => {
     await Promise.all([laptop, studio].map((h) => h.settled("b_alpha")));
 
     // The studio's log: its own, then the laptop's behind the note, marked late; history only.
-    expect(texts(studio)).toEqual(busy ? ["one", "three", "four", "note:Earlier on Laptop", "two"] : ["one", "three", "note:Earlier on Laptop", "two"]);
+    expect(texts(studio)).toEqual(busy ? ["one", "three", "four", "two"] : ["one", "three", "two"]);
     const tail = studio.history("b_alpha").filter((r) => (r as { late?: boolean }).late === true);
     expect(tail.length).toBeGreaterThan(1);
     expect(studio.history("b_alpha").slice(-tail.length)).toEqual(tail);
@@ -194,11 +194,10 @@ describe("a fork between two environments, end to end", () => {
     await waitFor("one log on both", () => texts(studio).includes("two") && laptop.head("b_alpha") === studio.head("b_alpha"));
     await Promise.all([laptop, studio].map((h) => h.settled("b_alpha")));
     await waitFor("the studio's own turn there too", () => texts(laptop).includes("four"));
-    // Whichever came first (the catch-up's compare or the live push's), the laptop's "two" stands after the note, late.
+    // Whichever came first (the catch-up's compare or the live push's), the laptop's "two" stands late, and no line says so (the owner, 2026-12-27).
     const t = texts(studio);
     expect(t.slice(0, 2)).toEqual(["one", "three"]);
-    expect(t.indexOf("note:Earlier on Laptop")).toBeLessThan(t.indexOf("two"));
-    expect([...t].sort()).toEqual(["four", "note:Earlier on Laptop", "one", "three", "two"]);
+    expect([...t].sort()).toEqual(["four", "one", "three", "two"]);
     // Never "one", "two", "four" on the laptop: its copy is the studio's log.
     expect(texts(laptop)).toEqual(texts(studio));
     expect(bare(laptop.history("b_alpha"))).toEqual(bare(studio.history("b_alpha")));
@@ -224,7 +223,7 @@ describe("a fork between two environments, end to end", () => {
     // One grant on each: the shared one; no late copy of it.
     expect(grantsOn(studio)).toBe(1);
     expect(grantsOn(laptop)).toBe(1);
-    expect(texts(studio)).toEqual(["one", "three", "note:Earlier on Laptop", "two"]);
+    expect(texts(studio)).toEqual(["one", "three", "two"]);
   }, 30_000);
 
   test("a set-aside run with nothing a person would see goes nowhere: no 'Earlier on' note over nothing", async () => {

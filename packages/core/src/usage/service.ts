@@ -539,15 +539,24 @@ export class UsageService {
     return reading === undefined ? none("none") : this.judged(reading);
   }
 
+  /** This computer woke, or its network changed (the links' watch says so): a source that asked for a pause is asked once
+   *  before it ends, at the next plan read and never sooner than its own pace. */
+  networkBack(): void {
+    for (const [id, c] of this.planCache) if (c.everyMs !== undefined) { this.unpaused.add(id); delete c.everyMs; }
+  }
+  /** The sources whose pause the network ended, until their next call. */
+  private readonly unpaused = new Set<string>();
+
   private async callPlan(entry: UsageSourceEntry): Promise<void> {
     const id = entry.id;
+    const networkBack = this.unpaused.delete(id);
     const stateKey = `${PLAN_STATE_PREFIX}${id}`;
     const state = this.deps.db.sourceState(stateKey);
     let cache: PlanCache = { at: this.now(), failure: "spawn-failed" };
     try {
       const raw = await this.deps.sources!.call(entry, "plan", {
         now: this.now(), ...(this.kept(id) === undefined ? {} : { kept: this.kept(id) }), reports: this.deps.reports?.() ?? {},
-        ...(state !== undefined && "v" in state ? { state: state.v } : {}),
+        ...(state !== undefined && "v" in state ? { state: state.v } : {}), ...(networkBack ? { networkBack } : {}),
       }, PLAN_CALL_TIMEOUT_MS);
       const a = cleanPlanReply(id, raw);
       this.sayPlan(id, a.log.map((line) => [line] as const), a.failure !== undefined ? "failed" : a.reading !== undefined ? "read" : "none");
