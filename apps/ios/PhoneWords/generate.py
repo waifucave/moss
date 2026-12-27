@@ -13,36 +13,90 @@ apps = Path(__file__).resolve().parents[2]
 source = apps / 'android/shared/src/main/assets/locales/ja.json'
 words = apps / 'ios/Packages/MossPhoneKit/Sources/MossPhoneKit/Resources/Words'
 slot = re.compile(r'\{(\d+)\}')
-# Native Apple control literals are localized by SwiftUI. Compose controls need an
-# explicit lookup. Scan only their title argument, never IDs or strings sent to a bot.
-page_prompt = re.compile(r'\bPageSearch\(words:[^,]+,\s*prompt:\s*"([^"\\$\n]+)"')
-control = re.compile(
-    r'\b(phoneText|Text|Label|Toggle|Picker|FormHeader|FadingText|TextField|SecureField|Button|'
-    r'ProgressView|Section|NameText|GroupBox|navigationTitle|accessibilityLabel|accessibilityHint|'
-    r'FadingMenuTrigger|FadingDetailRow)\(\s*"([^"\\$\n]{2,})"'
+# SwiftUI localizes a literal in its native APIs. A plain String argument to a
+# custom view (or to Compose) needs phoneText, even if another view has a key.
+native_calls = {
+    'Text', 'Label', 'Toggle', 'Picker', 'TextField', 'SecureField', 'Button', 'ProgressView',
+    'Section', 'GroupBox', 'navigationTitle', 'accessibilityLabel', 'accessibilityHint',
+    'accessibilityValue', 'Link', 'DisclosureGroup', 'Stepper', 'DatePicker', 'LabeledContent',
+    'ContentUnavailableView', 'confirmationDialog', 'alert', 'Menu', 'NavigationLink',
+}
+custom_calls = {
+    'FormHeader', 'FadingText', 'NameText', 'FadingMenuTrigger', 'FadingDetailRow', 'PageRow',
+    'PlacePage', 'EmptyLine', 'SheetRow', 'CodeNote', 'SettingsLabeledRow', 'SettingsSectionHeader',
+    'CustomAccessibilityAction', 'SectionTitle', 'EmptyPage', 'WorkHeading', 'TabLink', 'PressRow',
+}
+calls = '|'.join(sorted(native_calls | custom_calls | {'phoneText'}))
+start = re.compile(
+    r'\b(?P<call>' + calls + r')\(\s*(?P<verbatim>verbatim:\s*)?'
+    r'|\b(?P<attr>contentDescription|stateDescription|onClickLabel|onLongClickLabel|accessibilityLabel|'
+    r'accessibilityHint|prompt|placeholder|closeLabel|emptyText|tooltip)\s*[:=]\s*'
+    r'|\b(?P<second>RoundButton|Icon|FootSearch)\([^,\n]{1,140},\s*'
 )
-literal_examples = {'OK', '~/Private', 'every 6h, or 0 8 * * 1-5', '© OpenStreetMap contributors'}
+# Product and file names, keyboard legends, input examples, a system acknowledgement and required attribution.
+literal_examples = {'MOSS Code', 'MOSS', 'MOSS.md', 'Ctrl', 'OK', '~/Private', 'every 6h, or 0 8 * * 1-5', '© OpenStreetMap contributors'}
+# System symbols are identifiers, not labels. The other two views are developer-only measurements.
+excluded = {'KeyboardTrace.swift', 'FrameTimes.swift', 'MossIcon.kt', 'MossIcon.swift'}
+# Nested view expressions inside a string are slots, not part of its English spelling.
+swift_expr = r'[^()"\\\n]|"[^"\n]*"'
+for _ in range(4):
+    swift_expr = r'[^()"\\\n]|"[^"\n]*"|\((?:' + swift_expr + r')*\)'
+swift_value = re.compile(r'\\\((?:' + swift_expr + r')+\)')
+kotlin_value = re.compile(r'\$\{(?:[^{}"\n]|"[^"\n]*")+\}|\$[A-Za-z_]\w*')
+
+
+def control_problems(name, text, table):
+    """Check literal titles, including interpolations and both alternatives of a choice."""
+    swift = name.endswith('.swift')
+    var = swift_value if swift else kotlin_value
+    quoted = re.compile(r'"((?:' + var.pattern + r'|\\.|[^"\\\n])*)"')
+    failures = []
+    for m in start.finditer(text):
+        header = text[text.rfind('\n', 0, m.start()) + 1:m.start()]
+        if '//' in header or header.lstrip().startswith(('*', '/*')):
+            continue
+        fn = m['call'] or m['attr'] or m['second']
+        begin = m.end()
+        # A placeholder closure creates its own Text. Scan that inner call.
+        if text.startswith(('phoneText(', '{'), begin):
+            continue
+        candidate = quoted.match(text, begin)
+        literals = [candidate] if candidate else []
+        if not literals:
+            # One line of a conditional only, never quoted routing keys on its left.
+            end = text.find('\n', begin)
+            line = text[begin:end if end >= 0 else None]
+            cond = r' \? | : | \?\? ' if swift else r'^if\s*\([^"\n]*\)\s*| else | \?: '
+            if swift and re.match(r'[^,)\n]* (?:\?|\?\?) ', line) or not swift and (line.startswith('if (') or re.match(r'[^,)\n]* \?: ', line)):
+                for left in re.finditer(cond, line):
+                    branch = quoted.match(text, begin + left.end())
+                    if branch:
+                        literals.append(branch)
+        for literal in literals:
+            indexes = itertools.count()
+            key = var.sub(lambda _: '{' + str(next(indexes)) + '}', literal[1])
+            key = key.replace(r'\"', '"').replace(r'\n', '\n')
+            # Swift embeds nonbreaking spaces and attributed Text fragments without any literal words.
+            key = key.replace(r'\u{00A0}', ' ')
+            if key in literal_examples or not re.search(r'[^\W\d_]{2,}', key):
+                continue
+            custom = text[literal.end():].lstrip().startswith((', moss:', ', menu:'))
+            automatic = swift and fn in native_calls and not m['verbatim'] and not custom
+            if key in table and (automatic or fn == 'phoneText'):
+                continue
+            line = text.count('\n', 0, literal.start()) + 1
+            failures.append(f'{name}:{line} {fn}({key!r})')
+    return failures
 
 
 def check_controls(table):
     problems = []
-    for folder, suffix in ((words.parents[1] / 'Views', 'swift'),
-                           (apps / 'android/shared/src/main/kotlin/com/waifucave/moss/phone/ui', 'kt')):
+    android = apps / 'android/shared/src/main/kotlin/com/waifucave/moss/phone'
+    for folder, suffix in ((words.parents[1] / 'Views', 'swift'), (android / 'ui', 'kt'), (android / 'browser', 'kt')):
         for path in folder.rglob('*.' + suffix):
-            # Measurement tools and icon identifiers have no app labels.
-            if path.stem in ('KeyboardTrace', 'FrameTimes', 'MossIcon'):
+            if path.name in excluded:
                 continue
-            text = path.read_text(encoding='utf-8')
-            for match in page_prompt.finditer(text):
-                problems.append(f'{path.name} PageSearch({match[1]!r})')
-            for match in control.finditer(text):
-                fn, key = match.groups()
-                if key in literal_examples or not re.search('[a-zA-Z]{2,}', key):
-                    continue
-                if key in table and (suffix == 'swift' or fn == 'phoneText'):
-                    continue
-                line = text.count('\n', 0, match.start()) + 1
-                problems.append(f'{path.name}:{line} {fn}({key!r})')
+            problems.extend(control_problems(path.name, path.read_text(encoding='utf-8'), table))
     if problems:
         raise ValueError('Missing phone words or literal control labels\n' + '\n'.join(problems))
 

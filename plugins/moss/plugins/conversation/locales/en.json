@@ -1057,6 +1057,7 @@
     "moss.conversation.failureDetails": "Details",
     "moss.conversation.shorteningChat": "Shortening chat",
     "moss.conversation.shortenedChat": "Chat shortened. Send a message to continue.",
-    "moss.conversation.shortenFailed": "MOSS couldn't shorten this chat. Send a shorter message or use a new chat."
+    "moss.conversation.shortenFailed": "MOSS couldn't shorten this chat. Send a shorter message or use a new chat.",
+    "moss.conversation.ui.correctAnswer": "Answer · {answer}"
   }
 }

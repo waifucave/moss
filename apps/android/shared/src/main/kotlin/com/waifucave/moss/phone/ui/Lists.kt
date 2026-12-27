@@ -683,7 +683,7 @@ fun SessionsScreen(
     var restoring by remember { mutableStateOf(false) }
     var library by remember { mutableStateOf(false) }
     if (library && client != null) androidx.compose.ui.window.Dialog({ library = false }, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        LibraryPage(client, emptyList(), LibraryWays({ id -> model.sessions.firstOrNull { it.id == id }?.let { library = false; onOpen(it); true } ?: false })) { RoundButton(MossIcon.ArrowLeft.vector, "Back") { library = false } }
+        LibraryPage(client, emptyList(), LibraryWays({ id -> model.sessions.firstOrNull { it.id == id }?.let { library = false; onOpen(it); true } ?: false })) { RoundButton(MossIcon.ArrowLeft.vector, phoneText("Back")) { library = false } }
     }
     val rows = (if (archived) model.rows.filter { it.isListed && it.archived == true } else model.inLists).filter { row ->
         (environment == null || row.computer == environment) && (q.isEmpty() || listOf(row.title.orEmpty(), row.project, row.branch.orEmpty(), row.codingProject?.name.orEmpty()).any { it.contains(q, true) })

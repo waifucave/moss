@@ -31,9 +31,11 @@ export function windowLanguage(): string {
 
 /** The English file also types the keys and supplies the fallback in a
  * standalone component. Keep the original spelling of English numbers. */
-export function windowWords<K extends string>(english: Readonly<Record<K, LocaleValue>>) {
+export function windowWords<K extends string>(english: Readonly<Record<K, LocaleValue>>, japanese?: Readonly<Partial<Record<K, LocaleValue>>>) {
   return (key: K, params?: Readonly<Record<string, string | number>>): string => {
-    const value = current.strings[key];
+    // A standalone plugin receives only its own namespace. Shared kit controls can
+    // still read their built-in Japanese table, never another plugin's table.
+    const value = current.strings[key] ?? (/^ja(?:-|$)/i.test(current.lang) ? japanese?.[key] : undefined);
     const lang = value === undefined ? "en" : current.fallback?.[key] ?? current.lang;
     const entry = value ?? english[key];
     if (params === undefined || !/^en(?:-|$)/i.test(lang)) return formatString(entry, lang, params);

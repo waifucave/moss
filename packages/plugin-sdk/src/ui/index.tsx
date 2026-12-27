@@ -35,6 +35,8 @@ export * from "./bridge";
 // The question mark beside a title (./HelpMark): the text a person does not need to choose, on hover, focus and press.
 export { HelpMark, type HelpMarkProps } from "./HelpMark";
 export { WEEKDAYS, weekday, momentWords, needsYouWords, routineStateWords, runTitle, runWord, scheduleWords, specOf, timeOf, useCodeRoutines, type CodeRoutineOpened, type CodeRoutineView, type RoutineEvery, type RoutineRunView, type RoutineTime } from "./code-routines";
+import { kitText } from "./kit-text";
+export { kitText };
 export { turnFailureText } from "./turn-failure";
 export { ProjectMark, PROJECT_COLOUR_WORDS, SESSION_ICONS, needsYouOf, projectStateWords, useProjects, type ProjectView, type ProjectState, type ProjectOpened, type ProjectSuggestion, type ProjectColour, type ProjectMissed, type ProjectToldAll } from "./projects";
 export { MossIcon, iconComponent, type MossIconName, type MossIconProps } from "./icons";
@@ -303,7 +305,7 @@ class PartBoundary extends Component<{ name: string; stopped?: ReactNode; childr
     if (this.state.failed) {
       return this.props.stopped !== undefined
         ? <div data-moss-stopped={this.props.name} style={{ display: "contents" }}>{this.props.stopped}</div>
-        : <div className="moss-part-stopped" role="status" data-moss-stopped={this.props.name}>This part stopped.</div>;
+        : <div className="moss-part-stopped" role="status" data-moss-stopped={this.props.name}>{kitText("moss.kit.part.stopped")}</div>;
     }
     return this.props.children;
   }
@@ -481,7 +483,7 @@ export function LayerRoot({ info }: { info: MountInfo }) {
   }), [info, tokens]);
   const component = info.component === undefined ? undefined : findComponent(mod, info.component);
   if (component === undefined) {
-    return mod === undefined && r.load !== undefined ? null : <div className="moss-part-missing" role="status">This part has no component {info.component}.</div>;
+    return mod === undefined && r.load !== undefined ? null : <div className="moss-part-missing" role="status">{kitText("moss.kit.part.missing", { name: info.component ?? "" })}</div>;
   }
   const view = <EntryView part={part} component={component} props={props} />;
   return (
@@ -754,10 +756,10 @@ function InlineItem({ item, parent, spot, spotKey, props, stopped }: { item: Ext
   const marks = { "data-moss-entry": item.ref, "data-moss-part": item.mount, "data-moss-tab": item.tab, "data-moss-styled": item.styled === true ? "" : undefined };
   if (item.layout !== undefined) {
     // A bot's tab layout is retired with the bot tab (G8): the runtime sends none, and one that still comes draws only this.
-    return <div {...marks} className="moss-part-missing" role="status">A bot's tab layout is retired with the bot tab: nothing draws it.</div>;
+    return <div {...marks} className="moss-part-missing" role="status">{kitText("moss.kit.part.retired")}</div>;
   }
   const component = findComponent(r.modules.get(item.pluginId), item.component);
-  if (component === undefined) return <div className="moss-part-missing" role="status" data-moss-entry={item.ref}>This part has no component {item.component}.</div>;
+  if (component === undefined) return <div className="moss-part-missing" role="status" data-moss-entry={item.ref}>{kitText("moss.kit.part.missing", { name: item.component })}</div>;
   return (
     <div {...marks} style={{ display: "contents", ...own }}>
       <EntryView part={part} component={component} props={props} {...(stopped !== undefined ? { stopped } : {})} />
@@ -883,14 +885,14 @@ function LayerFrame({ item, props, spot, fill: fillAsked, stopped }: { item: Ext
   if (gone !== undefined) {
     return (
       <div className="moss-part-stopped" role="status" data-moss-entry={item.ref} data-moss-gone={gone}>
-        This part stopped.{" "}
+        {kitText("moss.kit.part.stopped")}{" "}
         <button type="button" onClick={() => void r.bridge.reload(item.mount).then((next) => {
           if (next !== undefined) {
             setGone(undefined);
             setAsleep(false);
             setUrl(next);
           }
-        })}>Reload</button>
+        })}>{kitText("moss.kit.part.reload")}</button>
       </div>
     );
   }
@@ -904,7 +906,7 @@ function LayerFrame({ item, props, spot, fill: fillAsked, stopped }: { item: Ext
       key={url}
       src={url}
       // Its name, for a screen reader only: a `title` would come up as a tooltip wherever the pointer rests on the part.
-      aria-label={item.name ?? "Plugin"}
+      aria-label={item.name ?? kitText("moss.kit.part.plugin")}
       data-moss-entry={item.ref}
       data-moss-layer={item.layer}
       data-moss-mount={item.mount}
@@ -2447,7 +2449,7 @@ function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fon
     style.width = box.width ?? 0;
     style.height = box.height ?? 0;
   }
-  return <iframe ref={frame} src={src} onLoad={() => setLoaded(true)} data-moss-sealed={`${kind}:${name}`} data-moss-sealed-state={`${loaded ? "loaded" : "pending"}${box.height === undefined ? "" : byPage.current ? " said" : " fallback"}`} style={style} aria-label={kind === "field" ? "What is asked" : "An answer"} referrerPolicy="no-referrer" sandbox={undefined} />;
+  return <iframe ref={frame} src={src} onLoad={() => setLoaded(true)} data-moss-sealed={`${kind}:${name}`} data-moss-sealed-state={`${loaded ? "loaded" : "pending"}${box.height === undefined ? "" : byPage.current ? " said" : " fallback"}`} style={style} aria-label={kind === "field" ? kitText("moss.card.fieldLabel") : kitText("moss.card.answerLabel")} referrerPolicy="no-referrer" sandbox={undefined} />;
 }
 
 /** A pixel size from a `card.font.size` token ("15px"), or the stylesheet's own 14. */
@@ -2486,13 +2488,13 @@ function CardReview({ mount, cardId }: { mount: string; cardId: string }) {
       type="button"
       className="moss-card-review"
       data-moss-card-review={opened}
-      title="Opens this card in MOSS's own window, where a model can read the plugin's files and say what it finds"
+      title={kitText("moss.ok.reviewHint")}
       onClick={() => {
         setOpened("opening");
         void rt().bridge.cardPage!(mount, cardId).then((ok) => setOpened(ok ? "idle" : "no"), () => setOpened("no"));
       }}
     >
-      Review…
+      {kitText("moss.ok.reviewButton")}
     </button>
   );
 }

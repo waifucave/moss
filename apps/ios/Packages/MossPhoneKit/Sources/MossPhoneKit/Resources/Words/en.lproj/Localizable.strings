@@ -1306,6 +1306,11 @@
 "Live view of {0}'s screen" = "Live view of {0}'s screen";
 "Live view of %@'s screen" = "Live view of %1$@'s screen";
 "Live view of %lld's screen" = "Live view of %1$lld's screen";
+"Living bots · {0} · {1} + 24" = "Living bots · {0} · {1} + 24";
+"Living bots · %@ · %@ + 24" = "Living bots · %1$@ · %2$@ + 24";
+"Living bots · %@ · %lld + 24" = "Living bots · %1$@ · %2$lld + 24";
+"Living bots · %lld · %@ + 24" = "Living bots · %1$lld · %2$@ + 24";
+"Living bots · %lld · %lld + 24" = "Living bots · %1$lld · %2$lld + 24";
 "Load earlier answers" = "Load earlier answers";
 "Load earlier messages" = "Load earlier messages";
 "Load more" = "Load more";
@@ -1578,6 +1583,7 @@
 "No plugin gives your bots tools yet." = "No plugin gives your bots tools yet.";
 "No plugins" = "No plugins";
 "No positive breakdown available" = "No positive breakdown available";
+"No preview available" = "No preview available";
 "No private files yet" = "No private files yet";
 "No private files yet." = "No private files yet.";
 "No project instructions." = "No project instructions.";
@@ -1681,6 +1687,9 @@
 "Offline" = "Offline";
 "Offline now" = "Offline now";
 "Offline · " = "Offline · ";
+"Offline · {0}" = "Offline · {0}";
+"Offline · %@" = "Offline · %1$@";
+"Offline · %lld" = "Offline · %1$lld";
 "Old version" = "Old version";
 "Older conversations" = "Older conversations";
 "Oldest" = "Oldest";
@@ -1867,6 +1876,9 @@
 "Panels" = "Panels";
 "Paper" = "Paper";
 "Part" = "Part";
+"Part {0}" = "Part {0}";
+"Part %@" = "Part %1$@";
+"Part %lld" = "Part %1$lld";
 "Password for {0}" = "Password for {0}";
 "Password for %@" = "Password for %1$@";
 "Password for %lld" = "Password for %1$lld";
@@ -2830,6 +2842,9 @@
 "Type your answer" = "Type your answer";
 "Unassigned" = "Unassigned";
 "Unavailable" = "Unavailable";
+"Unavailable · {0}" = "Unavailable · {0}";
+"Unavailable · %@" = "Unavailable · %1$@";
+"Unavailable · %lld" = "Unavailable · %1$lld";
 "Undo" = "Undo";
 "Ungroup" = "Ungroup";
 "Unified" = "Unified";
@@ -3155,6 +3170,7 @@
 "environment" = "environment";
 "failed" = "failed";
 "for new line" = "for new line";
+"form" = "form";
 "green" = "green";
 "grey" = "grey";
 "idle" = "idle";
@@ -3187,6 +3203,7 @@
 "on %lld" = "on %1$lld";
 "online" = "online";
 "orange" = "orange";
+"owner/repository" = "owner/repository";
 "paused" = "paused";
 "pink" = "pink";
 "prompting" = "prompting";
@@ -3210,6 +3227,7 @@
 "teal" = "teal";
 "the bot" = "the bot";
 "this environment" = "this environment";
+"ticked" = "ticked";
 "to queue" = "to queue";
 "unknown" = "unknown";
 "use {0}{1}, whatever it is given" = "use {0}{1}, whatever it is given";

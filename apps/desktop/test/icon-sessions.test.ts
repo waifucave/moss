@@ -40,6 +40,12 @@ describe("the sessions in the icon's menu", () => {
     expect(m.rows()).toEqual([{ id: "side", title: "Oak table", news: "needs you" }]);
   });
 
+  test("only the menu's own words change language", () => {
+    const sessions = new IconSessions();
+    sessions.list([s("a", { title: undefined }), s("b", { title: "New session" })]);
+    expect(sessions.rows([], () => "新しいセッション")).toEqual([{ id: "a", title: "新しいセッション" }, { id: "b", title: "New session" }]);
+  });
+
   test("one with no title yet says New session", () => {
     expect(both([s("a", { title: undefined })]).rows()).toEqual([{ id: "a", title: "New session" }]);
   });

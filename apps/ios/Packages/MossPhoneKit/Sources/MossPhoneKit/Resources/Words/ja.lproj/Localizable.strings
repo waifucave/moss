@@ -1306,6 +1306,11 @@
 "Live view of {0}'s screen" = "{0}の画面を表示中";
 "Live view of %@'s screen" = "%1$@の画面を表示中";
 "Live view of %lld's screen" = "%1$lldの画面を表示中";
+"Living bots · {0} · {1} + 24" = "動くボット・{0}・{1} + 24";
+"Living bots · %@ · %@ + 24" = "動くボット・%1$@・%2$@ + 24";
+"Living bots · %@ · %lld + 24" = "動くボット・%1$@・%2$lld + 24";
+"Living bots · %lld · %@ + 24" = "動くボット・%1$lld・%2$@ + 24";
+"Living bots · %lld · %lld + 24" = "動くボット・%1$lld・%2$lld + 24";
 "Load earlier answers" = "以前の回答を読み込む";
 "Load earlier messages" = "以前のメッセージを読み込む";
 "Load more" = "さらに読み込む";
@@ -1578,6 +1583,7 @@
 "No plugin gives your bots tools yet." = "ツールを提供するプラグインはまだありません。";
 "No plugins" = "プラグインなし";
 "No positive breakdown available" = "正の値の内訳がありません";
+"No preview available" = "プレビューできません";
 "No private files yet" = "非公開ファイルはまだありません";
 "No private files yet." = "非公開ファイルはまだありません。";
 "No project instructions." = "プロジェクトの指示はありません。";
@@ -1681,6 +1687,9 @@
 "Offline" = "オフライン";
 "Offline now" = "現在オフライン";
 "Offline · " = "オフライン・";
+"Offline · {0}" = "オフライン・{0}";
+"Offline · %@" = "オフライン・%1$@";
+"Offline · %lld" = "オフライン・%1$lld";
 "Old version" = "旧バージョン";
 "Older conversations" = "以前の会話";
 "Oldest" = "古い順";
@@ -1867,6 +1876,9 @@
 "Panels" = "パネル";
 "Paper" = "紙色";
 "Part" = "部分";
+"Part {0}" = "パート{0}";
+"Part %@" = "パート%1$@";
+"Part %lld" = "パート%1$lld";
 "Password for {0}" = "{0}のパスワード";
 "Password for %@" = "%1$@のパスワード";
 "Password for %lld" = "%1$lldのパスワード";
@@ -2830,6 +2842,9 @@
 "Type your answer" = "回答を入力";
 "Unassigned" = "未割り当て";
 "Unavailable" = "利用不可";
+"Unavailable · {0}" = "利用できません・{0}";
+"Unavailable · %@" = "利用できません・%1$@";
+"Unavailable · %lld" = "利用できません・%1$lld";
 "Undo" = "取り消す";
 "Ungroup" = "グループを解除";
 "Unified" = "統合";
@@ -3155,6 +3170,7 @@
 "environment" = "環境";
 "failed" = "失敗";
 "for new line" = "で改行";
+"form" = "フォーム";
 "green" = "緑";
 "grey" = "グレー";
 "idle" = "待機中";
@@ -3187,6 +3203,7 @@
 "on %lld" = "%1$lld上";
 "online" = "オンライン";
 "orange" = "オレンジ";
+"owner/repository" = "所有者名/リポジトリ名";
 "paused" = "一時停止中";
 "pink" = "ピンク";
 "prompting" = "作業中";
@@ -3210,6 +3227,7 @@
 "teal" = "青緑";
 "the bot" = "ボット";
 "this environment" = "この環境";
+"ticked" = "選択済み";
 "to queue" = "でキューに追加";
 "unknown" = "不明";
 "use {0}{1}, whatever it is given" = "渡される内容にかかわらず{0}{1}を使う";
