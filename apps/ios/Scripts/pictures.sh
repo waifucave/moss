@@ -849,6 +849,16 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *tall-* ]]; then
   container="$(xcrun simctl get_app_container "$SIM" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-tall-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL tall copy"; }
 fi
 
+# A film that was swiped to from a photo of the library: that needs a finger.
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *photo-swipe* ]]; then
+  xcrun simctl ui "$SIM" appearance light
+  xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$SIM" \
+    -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
+    -parallel-testing-enabled NO -only-testing:MOSSUITests/WidePictures/testSwipe > "$DD/swipe.log" 2>&1 || { picture_failure=1; echo "@@FAIL swipe pictures"; tail -40 "$DD/swipe.log" | cut -c1-400; }
+  grep -E "Test Case|error:" "$DD/swipe.log" | cut -c1-300 | tail -20
+  container="$(xcrun simctl get_app_container "$SIM" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-*-swiped*.png "$OUT/" || { picture_failure=1; echo "@@FAIL swipe copy"; }
+fi
+
 # A report in several bubbles with one of them held, and the thread a reply to it opens: both need a finger.
 if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *report-held* ]]; then
   xcrun simctl ui "$SIM" appearance light

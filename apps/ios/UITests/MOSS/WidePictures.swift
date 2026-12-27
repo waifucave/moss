@@ -97,6 +97,29 @@ final class WidePictures: XCTestCase {
         }
     }
 
+    /// Swiped on from a photo of the library to a film, which waits for a press. On whichever device runs it.
+    func testSwipe() throws {
+        continueAfterFailure = true
+        for look in ["light", "dark"] {
+            self.look = look
+            for (name, letters) in [("swiped", []), ("swiped-largest", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])] {
+                app.launchArguments = ["-screen", "conversation", "-scenario", "keptFiles", "-open", "alpha", "-settingsTab", "library", "-libraryPhotos", "-stillMotion"] + letters + (look == "dark" ? ["-dark"] : [])
+                app.launch()
+                XCUIDevice.shared.orientation = UIDevice.current.userInterfaceIdiom == .pad ? .landscapeLeft : .portrait
+                let photo = app.buttons["library-Photo 2.jpg"]
+                XCTAssertTrue(photo.waitForExistence(timeout: 40))
+                Thread.sleep(forTimeInterval: 2)
+                photo.tap()
+                XCTAssertTrue(app.buttons["zoom-close"].waitForExistence(timeout: 10))
+                Thread.sleep(forTimeInterval: 1)
+                app.swipeLeft(velocity: .fast)
+                XCTAssertTrue(app.buttons["film-start"].waitForExistence(timeout: 10))
+                Thread.sleep(forTimeInterval: 1)
+                try shot(name)
+            }
+        }
+    }
+
     /// A thread of replies: the chat with its lines, the whole thread one opens, and what a hold on a message offers. On whichever device runs it.
     func testThreads() throws {
         continueAfterFailure = true
