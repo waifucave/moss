@@ -5,6 +5,7 @@ import com.waifucave.moss.phone.client.SampleData
 import com.waifucave.moss.phone.model.PlanAmount
 import com.waifucave.moss.phone.model.PlanRow
 import com.waifucave.moss.phone.model.PlansRead
+import com.waifucave.moss.phone.model.UsagePeriod
 import com.waifucave.moss.phone.model.planWindow
 import com.waifucave.moss.phone.ui.PhoneWords
 import org.junit.Assert.assertEquals
@@ -64,6 +65,7 @@ class PlanRowsTest {
         val before = PhoneWords.choice
         try {
             PhoneWords.choose("ja")
+            assertEquals(listOf("24時間", "7日間", "30日間", "全期間"), UsagePeriod.all.map(UsagePeriod::title))
             assertEquals("10:00時点で80%", PlansRead(emptyList(), listOf(weekly(80.0, 2 * hour))).rows(now, ZoneOffset.UTC).single().status)
         } finally { PhoneWords.choose(before) }
     }
