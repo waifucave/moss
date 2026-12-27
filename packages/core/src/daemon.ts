@@ -59,6 +59,7 @@ import { BROWSER_CHOICE_TAKES, BlockedQuestion, BrowserChoice, BusyQuestion, Fre
 import { AccessLink, callRunsOn, partsOfPeerSession, peerSession } from "./approvals/app-access-link";
 import { AtWorkList, atWorkMethods } from "./approvals/at-work";
 import { ASIDE_TAKES, AsideQuestion, asideAnswer, SCREEN_CARD, ScreenUseList, screenUseMethods, StoppedNotice, WHO_META, whoOnScreen } from "./approvals/screen-use";
+import { BotScreens, botScreenHandlers, LookNotice, screenEndedText, screenHeldLine, shrinkForLink } from "./screen/bot-screen";
 import { namesScreen, ScreenLock } from "./approvals/screen-lock";
 import { DisplayKeeper } from "./screen/display";
 import { BoxKey } from "./identity/box-key";
@@ -4370,8 +4371,17 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const screenLock = new ScreenLock({
     display, computer: accessComputer, tell: tellOfAccess, waits: waitsForUnlock, ...(screenOpener === undefined ? {} : { opener: screenOpener }), cards: unlockCards,
     key: async () => { const box = await BoxKey.loadOrCreate(contractSecrets); return { key: box.publicKeyBase64Url, open: (ask, sealed) => openPassword(box, ask, sealed) }; },
-    named: (who) => askerName(who.session, who.bot, who.agent), behind: () => seesWhileLocked() && appsWhileLockedFrom(settings), blind: (on) => daemonParts?.screen?.host.blind(on), log: (line) => console.error(line),
+    named: (who) => askerName(who.session, who.bot, who.agent), behind: () => seesWhileLocked() && appsWhileLockedFrom(settings), blind: (on) => { botScreens.blind(on); daemonParts?.screen?.host.blind(on); }, log: (line) => console.error(line),
   });
+  /** What a bot does on the screen here, for the person's phone, and the screen taken over from it (screen/bot-screen.ts). Its sessions by their own ids. */
+  const ownId = (session: string): string => partsOfPeerSession(session)?.session ?? session;
+  const botScreens = new BotScreens({
+    computer: accessComputer, viewer: (stream) => daemonParts?.screen?.host.viewer(stream), shrink: shrinkForLink,
+    changed: (bot, now) => void mossServer?.coreEvent({ type: "screen_bot_changed", bot, now }),
+    tell: async (bot, input) => { const bots = daemonParts?.bots?.bots; if (bots?.has(bot) !== true) throw new Error("it isn't on this environment"); await bots.deliverTo(bot, input); },
+    stop: (sessions) => { for (const s of sessions) pluginMcp?.endOnScreen(s, screenEndedText(accessComputer())); }, log: (line) => console.error(`[screen] ${line}`),
+  });
+  Object.assign(mossLaneHandlers, laneMethodHandlers(botScreenHandlers({ screens: botScreens, self: accessComputer })));
   /** The display, then the lock; only an act that both let through makes room for itself (`acted`). One the lock refuses ends the screen's use from before it,
    *  so no window stays small for it. */
   const readyFor = async (about: string, who: AccessAsker, waitMs?: number, works?: boolean, held?: boolean): Promise<string | undefined> => {
@@ -4388,6 +4398,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       const on = peer === undefined ? undefined : daemonParts?.node?.registry.byDevice(peer.device)?.name ?? "Another environment";
       const kind = who.bot === undefined ? "sessions" as const : "bots" as const;
       const name = (bot ?? (view?.title?.trim() || who.agent || (who.bot === undefined ? "An agent" : "A bot"))).slice(0, 200);
+      if (who.bot !== undefined) botScreens.acted(who.bot, id, q.kind === "foreground" ? { on: "screen", ...(q.app == null ? {} : { app: q.app.name }) } : { on: "app", app: q.id === APP_ACCESS_OWN_BROWSER ? "Your browser" : q.name || q.id });
       atWork.acted({ session: who.session, id, kind, ...(on === undefined ? {} : { on }), name, action: q.action, about: q });
       if (q.kind === "foreground") return screenUse.used(who.session, { session: id, kind, ...(who.bot === undefined ? {} : { bot: who.bot }), name });
     },
@@ -4395,6 +4406,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     ended: (session) => {
       atWork.ended(session);
       screenUse.ended(session);
+      botScreens.ended(ownId(session));
       pluginMcp?.screenEnded(partsOfPeerSession(session)?.session ?? session);
       const more = screenLock.turnEnded(session);
       if (!more) display.ended(session);
@@ -6166,23 +6178,28 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         notice: (said, ask) => {
           const stop = StoppedNotice.safeParse(said);
           if (stop.success) return void stoppedOnScreen(stop.data.session);
+          const look = LookNotice.safeParse(said);
+          if (look.success) return botScreens.looked(look.data.session, look.data);
           const free = FreeNotice.safeParse(said);
           if (free.success) return browserChoice.free(free.data);
           const connection = connectionSaid(said);
           if (connection !== undefined) ownBrowser.heard(connection, ask);
         },
-        gone: (sessions) => { browserChoice.gone(sessions); ownBrowser.gone(); atWork.gone(sessions); screenUse.gone(sessions); },
+        gone: (sessions) => { browserChoice.gone(sessions); ownBrowser.gone(); atWork.gone(sessions); screenUse.gone(sessions); for (const s of sessions) botScreens.ended(s); },
+        answered: ({ session, content }) => botScreens.answered(session, content),
         // The screen itself is looked at before it is asked about: the display is on, and the screen not locked, before the call begins.
         before: async ({ as, session, input }) => {
+          botScreens.began(session, (input as { title?: unknown } | undefined)?.title);
           if (!namesScreen((input as { code?: unknown } | undefined)?.code) || appAccess.refused(APP_ACCESS_FOREGROUND) || attachedPhone(session) !== undefined) return undefined;
           const who = await accessWho(as, session);
-          return who === undefined ? undefined : readyFor(APP_ACCESS_FOREGROUND, who);
+          return who === undefined ? undefined : botScreens.held(who.bot) ? screenHeldLine(accessComputer()) : readyFor(APP_ACCESS_FOREGROUND, who);
         },
         over: ({ as, session }) => {
           const key = as.kind === "peer" && accessLink?.with(as.device) === true ? peerSession(as.device, session) : session;
           atWork.callOver(key);
           if (!screenLock.callOver(key)) display.callOver(key);
           screenUse.callOver(key);
+          botScreens.callOver(session);
         },
         answer: async (question, { as, session, icon }) => {
           const aside = AsideQuestion.safeParse(question);
@@ -6205,11 +6222,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             const stopped = atWork.refusal(peerSession(as.device, session));
             if (stopped !== undefined) return { refused: stopped };
             const there = await accessWho(as, session);
+            if (botScreens.held(there?.bot)) return { refused: screenHeldLine(accessComputer()) };
             return there === undefined ? "cancel" : appAccess.ask(q.data, { ...there, icon: () => icon(q.data.id) });
           }
           // Attached to a phone, `js` runs here for its built-in browser alone: apps and the person's own browser are this environment's.
           const phone = attachedPhone(session);
           if (phone !== undefined) return { refused: phoneAccessLine(phone) };
+          if (as.kind === "session" && botScreens.held(as.bot)) return { refused: screenHeldLine(accessComputer()) };
           return appAccess.ask(q.data, { ...(await accessWho(as, session))!, icon: () => icon(q.data.id) });
         },
       },
@@ -7605,6 +7624,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         ...(p.screen !== undefined ? { screen: p.screen } : {}),
         // Plugins that start by themselves make room for it.
         screenLive: (on) => starts.live(on),
+        screenWatchEnded: (stream) => botScreens.watchEnded(stream),
         // The MOSS Browser: its tabs live in this computer's app (asked over the MOSS server's connections); the
         // bundled Browser tool reaches it through the plugin host's router. `browser: false` starts none (a test's seam).
         browser: p.browser === false ? false : {
