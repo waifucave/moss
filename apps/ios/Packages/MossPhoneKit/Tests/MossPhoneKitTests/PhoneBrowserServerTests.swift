@@ -39,6 +39,20 @@ final class PhoneBrowserServerTests: XCTestCase {
         XCTAssertEqual((list["tabs"] as? [[String: Any]])?.map { $0["id"] as? String }, ["tab_9"])
     }
 
+    func testBlankTabThenBackgroundAndBackOnTheSameLink() async throws {
+        let wire = Wire()
+        let server = server(FakePhoneBrowserBackend(), wire)
+        await server.receive(#"{"id":1,"method":"tab.open","params":{"id":"t"}}"#)
+        XCTAssertEqual((wire.messages.last?["value"] as? [String: Any])?["url"] as? String, "about:blank")
+        await server.inFront(false)
+        await server.receive(#"{"id":2,"method":"tab.list"}"#)
+        XCTAssertEqual((wire.messages.last?["error"] as? [String: Any])?["code"] as? String, "no_app")
+        await server.inFront(true)
+        await server.receive(#"{"id":3,"method":"tab.list"}"#)
+        XCTAssertEqual(wire.messages.last?["ok"] as? Bool, true)
+        XCTAssertEqual(wire.messages.compactMap { $0["ev"] as? String }, ["ready", "ready"])
+    }
+
     func testARefusedRequestAnswersAKnownErrorCode() async throws {
         let wire = Wire()
         let s = server(FakePhoneBrowserBackend(), wire)
