@@ -91,8 +91,10 @@ export function formatTurnInput(input: TurnInput, kind: "bot" | "side-thread", d
   switch (input.from) {
     case "user": {
       const parts = [deviceLine ?? "", spokenLine(input.spoken) ?? "", input.text];
-      for (const img of input.images ?? []) parts.push(`[Image #${img.n}: ${img.path}]`);
-      for (const f of input.files ?? []) parts.push(`[File #${f.n}: ${f.path}]`);
+      // (The library's id beside it: a bot sends it on by that.)
+      const id = (f: { file?: string | undefined }) => (kind === "bot" && f.file !== undefined ? ` (${f.file})` : "");
+      for (const img of input.images ?? []) parts.push(`[Image #${img.n}: ${img.path}]${id(img)}`);
+      for (const f of input.files ?? []) parts.push(`[File #${f.n}: ${f.path}]${id(f)}`);
       return parts.filter((p) => p.length > 0).join("\n");
     }
     case "reaction":

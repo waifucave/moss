@@ -105,7 +105,9 @@ import { NAMESPACE_RE } from "@waifucave/moss-plugin-sdk";
 import { GLOSSARY_TOOL_NAME, glossaryTool, type GlossaryDeps } from "./glossary";
 import { GONE_BOT_TOOLS, GONE_OWN_THREAD, GONE_BUILTINS, GONE_TWINS, goneToolsHook, notInACopyHook } from "./gone-tools";
 import { pluginLine, textInPrompt, textsWithLoad } from "./plugin-texts";
+import { withFileIds } from "../../sessions/file-by-id";
 import { GET_FILE_TOOL } from "../../sessions/get-file-tool";
+import { APP_SCREENSHOT_TOOL } from "../../bots/app-screenshot";
 import { FileFormStream, filesInWords, takeFileForms } from "../../bots/file-forms";
 import { RUN_TOOL_NAME, isRunTool, hasOtherEngine, innerOfRunTool, namedEnvironment, otherToolItems, otherToolsOf, runToolDef, withInnerArguments, type OtherTool } from "../../tree/run-tool";
 import { partsServe } from "./only-backends";
@@ -726,8 +728,6 @@ const LIVE_FOLDER_FILE_TOOLS: ReadonlySet<string> = new Set(["Read", "Write", "E
 const PROMPT_HOLD_TIMEOUT_S = Math.floor(2_147_483_647 / 1000);
 /** The most times one host turn goes on after a core tool ended the runtime's turn (`CoreToolResult.endTurn`). */
 export const MAX_CONTINUATIONS = 4;
-/** The runtime ends the turn at a hook's word, as MOSS asked for a message that is the last thing (`ends_turn`): the person is told nothing of it. */
-const ENDS_WITH_MESSAGE = "The turn ends with the message.";
 const SANDBOX_CHANGED = "MOSS continues this turn under a changed sandbox.";
 /** The most times one host turn tells the bot of files it named that were not shown. */
 const MAX_FILE_NOTES = 3;
@@ -1096,9 +1096,8 @@ export class BotSessionDriver implements SessionDriver {
   #ownThread = false;
   /** The message being written now, by its call: followed until it is sent or refused. One at a time: another one of the same round comes whole. */
   #draft: { call: string; index: number; words: WordsOfCall; begun?: boolean } | undefined;
-  /** What was sent to the person in this host turn, and the call its turn ends with. */
+  /** What was sent to the person in this host turn. */
   #sent: string[] = [];
-  #endsWith: string | undefined;
   /** The message the bot was cut off in that it has been told of. */
   #cutOffTold: string | undefined;
   /** What the bot is to be told of files that were not shown and no runtime turn has taken, and how many times it was told in this host turn. */
@@ -2243,9 +2242,7 @@ export class BotSessionDriver implements SessionDriver {
     try { this.#d.observe?.toolResult?.(this.#ctx, seenName, response, seenInput); } catch { /* an observer never fails the call */ }
     // A core tool asked for the turn to end here (`#continueWith`): the runtime stops after this round, and `turn`
     // goes on in a new runtime turn.
-    const ends = this.#endsWith !== undefined && this.#endsWith === (input.tool_use_id ?? toolUseId);
-    if (ends) this.#endsWith = undefined;
-    const stop = this.#continueWith !== undefined ? { continue: false, stopReason: SANDBOX_CHANGED } : ends ? { continue: false, stopReason: ENDS_WITH_MESSAGE } : {};
+    const stop = this.#continueWith !== undefined ? { continue: false, stopReason: SANDBOX_CHANGED } : {};
     // A command that ran here, failed, and names another computer's path: told where that path is, beside its result.
     const failedHere = !remote && name === "Bash" && typeof input.tool_response === "string" && bashFailed(input.tool_response);
     // And a command that ran in the sandbox and failed for want of a network: the one line saying it can be asked to run outside.
@@ -2589,6 +2586,7 @@ export class BotSessionDriver implements SessionDriver {
         ...(background ? {} : { displays, apps: this.#appsFor(ctx, from, server, apps) }),
         place: (tool) => this.#placeFor(server, tool),
         here: (command, signal) => this.#hereFor(ctx, from, command, signal),
+        says: (line) => (this.#namesFiles ? withFileIds(line) : line),
         ...this.#pauseEnds(),
         ...(this.#d.epoch === undefined ? {} : { epoch: () => this.#d.epoch!() }),
         ...(this.#d.mcp?.level === undefined ? {} : { level: () => this.#d.mcp?.level?.(ctx) }),
@@ -3001,6 +2999,9 @@ export class BotSessionDriver implements SessionDriver {
     await mossSessions(this.#d.home).deleteSession(this.#readState().backendSessionId).catch((err: unknown) => this.#log(`bot driver ${this.#ctx.sessionId}: its copy of the conversation stayed: ${err instanceof Error ? err.message : String(err)}`));
   }
 
+  /** What a tool saved is told with an id beside its path: the bot attaches files by their ids, and the library keeps this one. */
+  get #namesFiles(): boolean { return (this.#ownThread || this.#copied?.ownThread === true) && this.#door?.keeps === true; }
+
   #messageTools(): CoreToolDef[] {
     const messages = this.#d.messages!, session = this.#ctx.copyOf ?? this.#ctx.sessionId;
     return messageTools({
@@ -3009,18 +3010,15 @@ export class BotSessionDriver implements SessionDriver {
       answers: (given) => this.#answers(given),
       out: (text) => this.#hooks.messageOut(this.#hookSession, text),
       ready: () => this.#recordChain.catch(() => {}),
-      files: async (paths, { title, ...sent }) => {
-        if (this.#door === undefined) return { shown: 0, missed: paths.map((p) => `${p}: files can't be shown in this conversation.`), notes: [] };
-        const missed = await this.#door.showFiles(paths, title, sent);
-        return { shown: paths.length - missed.length, missed, notes: this.#door.notKeptLines() };
-      },
+      files: async (given, { title, ...sent }) => await this.#door?.showFiles(given, title, sent)
+        ?? { shown: [], notShown: given.map((f) => `${f.given}: files can't be shown in this conversation.`), ids: new Map(), names: new Map(), notKept: [] },
+      upload: async (paths) => this.#door?.uploadFiles(paths),
       sent: (text, files) => {
         this.#draft = undefined;
         this.#writing.end();
-        this.#sent.push([text, ...(files.length === 0 ? [] : [`Files: ${files.map((f) => { const id = this.#door?.keptAs(f); return id === undefined ? f : `${f} (${id})`; }).join(", ")}`])].filter((p) => p !== "").join("\n\n"));
+        this.#sent.push([text, ...(files.length === 0 ? [] : [`Files: ${files.join(", ")}`])].filter((p) => p !== "").join("\n\n"));
         if (text !== "") this.#heard(text);
       },
-      ends: (call) => { this.#endsWith = call; },
     });
   }
 
@@ -3071,7 +3069,6 @@ export class BotSessionDriver implements SessionDriver {
     if (this.#ownThread) {
       // Its own words stay with it, and what these tools did is in the conversation itself.
       if (event.type === "assistant_delta" || event.type === "assistant_message") { t.ctl.alive?.(); return; }
-      if (event.type === "hook_notice" && event["stopsTurn"] === true && String(event["text"]).endsWith(ENDS_WITH_MESSAGE)) return;
       const call = typeof event["callId"] === "string" ? event["callId"] : undefined;
       if (event.type === "tool_call" && call !== undefined && TALKING_TOOLS.has(String(event["name"]))) { this.#talking.add(call); t.ctl.alive?.(); return; }
       if (event.type === "tool_result" && call !== undefined && this.#talking.delete(call)) { if (this.#draft?.call === call) this.#dropDraft(); return; }
@@ -3110,12 +3107,16 @@ export class BotSessionDriver implements SessionDriver {
       this.#heard(taken?.text ?? text);
     }
     if (taken === undefined) return;
-    const missed: string[] = [];
+    const missed: string[] = [], notKept: string[] = [];
     for (const form of taken.forms) {
       if (form.files.length === 0) missed.push('a files block that names no file: write {"type":"files","items":["/full/path/report.pdf"]}');
-      else missed.push(...(this.#door === undefined ? form.files.map((f) => `${f}: files can't be shown in this conversation.`) : await this.#door.showFiles(form.files, form.title)));
+      else if (this.#door === undefined) missed.push(...form.files.map((f) => `${f}: files can't be shown in this conversation.`));
+      else {
+        const r = await this.#door.showFiles(form.files, form.title);
+        missed.push(...r.notShown);
+        notKept.push(...r.notKept);
+      }
     }
-    const notKept = this.#door?.notKeptLines() ?? [];
     if (missed.length > 0 || notKept.length > 0) this.#tellNotShown(t, missed, notKept);
   }
 
@@ -3645,7 +3646,6 @@ export class BotSessionDriver implements SessionDriver {
     const own = this.#ownThread, before = own && this.#readState().ownThread !== true && this.#d.messages!.wayBefore(this.#ctx.sessionId);
     if (before) lead.push(NEW_WAY);
     this.#sent = [];
-    this.#endsWith = undefined;
     const text = lead.length === 0 ? first : `${lead.join("\n\n")}\n\n${first}`;
     this.#continueWith = undefined;
     this.#continued = 0;
@@ -3697,6 +3697,8 @@ export class BotSessionDriver implements SessionDriver {
     }
     await this.#settleTurn(end);
     try { this.#d.shellGrants?.turnEnded(this.#ctx); } catch { /* the watch never fails a turn */ }
+    // A copy's report names files by their ids, and the conversation it goes to is to have them.
+    if (!own && this.#copied != null && end.text !== undefined) await this.#door?.keepNamed(end.text);
     return end.text === undefined || own ? end : { ...end, text: filesInWords(await this.#hooks.messageOut(hs, end.text).catch(() => end.text!), (path) => this.#door?.keptAs(path)) };
   }
 
@@ -3711,7 +3713,10 @@ export class BotSessionDriver implements SessionDriver {
           const id = args?.id ?? args?.task_id;
           if (typeof id === "string" && this.#children.stop(id)) return { text: `Stopped ${id}.`, isError: false };
         }
+        // A file a tool saved and named an id beside goes into the library with the first call that uses the id.
+        if (this.#namesFiles) await this.#door?.keepNamed(JSON.stringify(input ?? null));
         const r = await t.run(input, extra);
+        if (t.name === APP_SCREENSHOT_TOOL && this.#namesFiles) return { ...r, text: withFileIds(r.text) };
         if (r.endTurn !== undefined && this.#turn !== undefined && !this.#turn.ended) this.#continueWith = r.endTurn.note;
         return r;
       },

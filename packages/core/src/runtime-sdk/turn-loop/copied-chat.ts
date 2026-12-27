@@ -66,7 +66,7 @@ export const taskWords = (title: string): string => [
   `[You are the copy of yourself that you just started with ${FORK_NAME}, for the task ${JSON.stringify(title)}. Everything above is your conversation with the person up to that moment, so you know what it says; nothing you do`,
   "from here on is seen there, and it goes on without you. The person isn't here and reads nothing of this: no message and no question goes out. Don't go on with what was being talked about and answer nothing",
   "of it. Do the task yourself, to its end. Your last message is your report, beginning with REPORT:, and all that reaches your conversation, where you decide what to tell them: what you found or did, what is",
-  "still open, and the full path of each file you made. Keep it under 800 words; what is longer goes into a file you name.]",
+  "still open, and each file you made: its id where you uploaded it with UploadFiles, else its full path. Keep it under 800 words; what is longer goes into a file you name.]",
 ].join(" ");
 /** The same where no copy could be made. */
 export const TASK_WITHOUT_CHAT = "[This task was to know your conversation with the person, but it couldn't be read here. Do what the task's own words let you do, and say in your report what you would have needed. Begin your last message with REPORT:, it is all that reaches your conversation.]";

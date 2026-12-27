@@ -5,7 +5,7 @@
 // uses it. Nothing here reads a file: the stat off the link is the tree's own asynchronous one.
 import { open } from "node:fs/promises";
 import { basename, isAbsolute } from "node:path";
-import type { Caller } from "@waifucave/moss-protocol";
+import type { Caller, ReplyFile } from "@waifucave/moss-protocol";
 import { readDeniedByRuntime } from "../agent/stage-image";
 import { policyAllows, type Fence } from "../contracts/fence";
 import { personReadDenied, type PersonReadRules } from "../fence/person-reads";
@@ -13,6 +13,9 @@ import type { CoreTree } from "../tree/tree";
 import { treeToLocal } from "./reply-file-door";
 import type { ReplyFilesDeps } from "./reply-files";
 import type { KeptFiles } from "./kept-files";
+import type { Taking } from "./kept-files/store";
+import type { OutOf } from "../links/away";
+import { fileById, savedAs, type FileRecord } from "./file-by-id";
 
 export interface ReplyFilesWiring {
   tree: Pick<CoreTree, "resolve" | "toTreePath" | "toDiskPath" | "stat" | "readPart">;
@@ -23,7 +26,15 @@ export interface ReplyFilesWiring {
   userHome: string;
   self: string;
   personReads(): PersonReadRules | undefined;
+  /** The session's own conversation, for the files it names by their ids; a copy's with the one it was made from. */
+  records?(): readonly FileRecord[];
+  /** Whether an environment was one of the person's and isn't any more. */
+  out?: OutOf | undefined;
 }
+
+/** The disk path of a shown file's original, where it lies on this environment. */
+const originalHere = (w: ReplyFilesWiring, e: ReplyFile): string | undefined =>
+  e.treePath !== undefined ? treeToLocal({ computer: w.self, userHome: w.userHome, mossHome: w.mossHome }, e.treePath) : e.written !== undefined && isAbsolute(e.written) ? e.written : undefined;
 
 /** Whether this session may read `real` on this computer, or why not in plain words that never say what the
  *  file is: the person's read rules first (a person's rule always wins), then the guarded files, then — for a
@@ -58,7 +69,7 @@ export function replyFilesDepsFor(w: ReplyFilesWiring, caller: Caller, bot?: str
   const who = { ...(caller.kind === "session" ? { session: caller.sessionId } : {}), ...(bot === undefined ? {} : { bot }) };
   return {
     ...(kept === undefined ? {} : {
-      keep: (at, f) => kept.take({ name: f.name, by: "session", ...who, from: "real" in at ? { path: at.real } : {
+      keep: (at, f, o) => (o?.once === true && o.as === undefined ? kept.takeOnce.bind(kept) : (t: Taking, ms: number) => kept.take(t, ms, o?.as))({ name: f.name, by: "session", ...who, from: "real" in at ? { path: at.real } : {
         size: f.size,
         fill: async (part) => {
           const h = await open(part, "wx", 0o600);
@@ -73,6 +84,11 @@ export function replyFilesDepsFor(w: ReplyFilesWiring, caller: Caller, bot?: str
           } finally { await h.close(); }
         },
       } }, 1_200),
+      ...(caller.kind !== "session" || w.records === undefined ? {} : {
+        byId: (id: string) => fileById({ kept, session: caller.sessionId, records: w.records!, real: (e) => originalHere(w, e), out: w.out }, id),
+        promised: async (id: string) => { const path = savedAs(w.records!(), id); return path !== undefined && "none" in await kept.where(id) ? path : undefined; },
+        madeFrom: (id: string, entry: ReplyFile) => kept.madeFrom(id, entry),
+      }),
       attach: (path) => {
         const at = /^(home|disk|bots)\//.test(path) ? treeToLocal({ computer: w.self, userHome: w.userHome, mossHome: w.mossHome }, path) : isAbsolute(path) ? path : undefined;
         return at === undefined ? undefined : kept.takeBehind({ from: { path: at, refused: (real) => replyRefusal(w, caller, bot, real) }, name: basename(at), by: "person", ...who });

@@ -5,11 +5,14 @@
 // reacted to meanwhile.
 import { MESSAGE_EMOJI_MAX, MessageEmoji, MessageId, REPLY_FILE_SEND_TOOL_MAX } from "@waifucave/moss-protocol";
 import type { CoreToolDef, CoreToolResult } from "../../runtime-sdk/turn-loop/servers";
-import { replyImageTargets } from "../../sessions/reply-files";
+import { fileIdsIn } from "../../sessions/file-by-id";
+import { replyImageTargets, type SentFileOutcome } from "../../sessions/reply-files";
+import type { Given, Shown } from "../../sessions/send-file-tool";
 import { takeFileForms } from "../file-forms";
 import type { BotMessage, Untold } from "./ledger";
 import { messageLine, reactionWords, timeOf } from "./lines";
 import { messagesAround, searchMessages, type MessageLog } from "./search";
+import { uploadTool } from "./upload";
 
 export const MESSAGE_TOOL = "MessagePerson";
 /** What these tools do is in the conversation itself, as the message, the correction or the reaction: their calls aren't recorded beside it. */
@@ -51,21 +54,35 @@ export interface MessageToolsDeps {
   answers(given: string | undefined): string | undefined;
   /** What the plugins' `message.out` hooks make of the text. */
   out(text: string): Promise<string>;
-  /** Shows files at this place of the conversation: how many went, and a line for each that didn't or that the library couldn't take. */
-  files(paths: readonly string[], o: { title?: string; of?: string; replyTo?: string }): Promise<{ shown: number; missed: string[]; notes: string[] }>;
+  /** Shows files at this place of the conversation, each by the library's id or by a path. `title`: a line over them all, as messages had before. */
+  files(given: readonly Given[], o: { title?: string; of?: string; replyTo?: string }): Promise<Required<Omit<Shown, "unrecorded">>>;
+  /** Puts files into the library; undefined where it keeps nothing of this conversation. */
+  upload(paths: readonly string[]): Promise<readonly SentFileOutcome[] | undefined>;
   /** Everything before the message is in the log. */
   ready(): Promise<void>;
-  /** The message is there: its words and its files, for the turn's end and the hooks that hear it. */
+  /** The message is there: its words and its files as another session reads them, for the turn's end and the hooks that hear it. */
   sent(text: string, files: readonly string[]): void;
-  /** The turn ends with this call. */
-  ends(callId: string): void;
 }
 
 const fields = (input: unknown): Record<string, unknown> => (typeof input === "object" && input !== null && !Array.isArray(input) ? (input as Record<string, unknown>) : {});
 const said = (v: unknown): string | undefined => (typeof v === "string" && v.trim() !== "" ? v.trim() : undefined);
 /** Beside the thread the person writes in: a message of the conversation itself. */
 const BESIDE = "chat";
-/** The message a `reply_to` names, by its id, and after a space the words of it that are answered, where it has any; undefined for one beside the thread, and for
+/** A field by its name, or by the one it had before 2026-12-27: conversations, copies and runs that go on hold calls written that way, and models write after them.
+ *  `ends_turn`, from then, is passed over: a turn ends when the bot has nothing more to do. */
+const BEFORE: Readonly<Record<string, string>> = { body: "text", replyTo: "reply_to", attachmentIds: "files", takeBack: "take_back" };
+const field = (i: Record<string, unknown>, name: string): unknown => i[name] ?? i[BEFORE[name]!];
+/** What is to be attached: a library id, or a path written out of habit. Undefined: it isn't a list of either. */
+function attachments(i: Record<string, unknown>): Given[] | undefined {
+  const listed = [i["attachmentIds"], i["files"]].flatMap((l) => (l === undefined || l === null ? [] : Array.isArray(l) ? l as unknown[] : [l]));
+  if (!listed.every((f) => typeof f === "string")) return undefined;
+  const words = Array.isArray(i["attachmentTitles"]) ? i["attachmentTitles"].map(fields) : [];
+  return (listed as string[]).map((f, n) => {
+    const title = said(words[n]?.["title"]), caption = said(words[n]?.["caption"]), given = f.trim();
+    return { given: given.startsWith("file_") ? fileIdsIn(given)[0] ?? given : given, ...(title === undefined ? {} : { title }), ...(caption === undefined ? {} : { caption }) };
+  }).filter((f) => f.given !== "");
+}
+/** The message a `replyTo` names, by its id, and after a space the words of it that are answered, where it has any; undefined for one beside the thread, and for
  *  what names none. */
 export function replyIdOf(given: string): string | undefined {
   const [, id, words] = /^\[?(?:message\s+)?(m\d{1,15}-[0-9a-z]{5})\]?(?:[\s:,]+(.*))?$/is.exec(given.trim()) ?? [], said = words?.replace(/^["'\u201C]+|["'\u201D]+$/g, "").trim() ?? "";
@@ -106,29 +123,29 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
     inputSchema: {
       type: "object",
       properties: {
-        reply_to: { type: "string", description: `The id of an earlier message you answer, and after it the words you mean where it says several things ("m412-k3f9z about Friday"). Only when it isn't plain what you answer. In a thread of replies what you send goes there by itself; "${BESIDE}" puts it beside it.` },
-        text: { type: "string", description: "The message, as they read it. Each paragraph shows as a bubble of its own: one thought each, a blank line between them. A short message is one bubble. May be left out when you send files alone." },
-        files: { type: "array", items: { type: "string" }, maxItems: 4 * REPLY_FILE_SEND_TOOL_MAX, description: "Full paths of files or pictures to send with it, on the environment you work on." },
-        files_title: { type: "string", description: "One short line over the files." },
+        replyTo: { type: "string", description: `The id of an earlier message you answer, and after it the words you mean where it says several things ("m412-k3f9z about Friday"). Only when it isn't plain what you answer. In a thread of replies what you send goes there by itself; "${BESIDE}" puts it beside it.` },
+        body: { type: "string", description: "The message, as they read it. Each paragraph shows as a bubble of its own: one thought each, a blank line between them. A short message is one bubble. May be left out when you send files alone." },
+        attachmentIds: { type: "array", items: { type: "string" }, maxItems: 4 * REPLY_FILE_SEND_TOOL_MAX, description: "Library ids (file_…) of the files or pictures to send with it." },
+        attachmentTitles: { type: "array", items: { type: "object", properties: { title: { type: "string" }, caption: { type: "string" } }, additionalProperties: false }, description: "Most pictures need none. For what one doesn't say itself: in the order of attachmentIds, {} for one without." },
         page: { type: "string", description: "The id a tool's result gave for a page it drew. The page shows under your text; say in text what matters of it, for where it can't be shown." },
-        ends_turn: { type: "boolean", description: "true when this is the last thing you do now: your turn ends with it. Leave it out when you go on working or call anything after it." },
       },
       additionalProperties: false,
     },
-    async run(input, extra) {
-      const i = fields(input);
-      const given = parted(typeof i["text"] === "string" ? i["text"] : "");
-      const listed = i["files"] === undefined ? [] : typeof i["files"] === "string" ? [i["files"]] : i["files"];
-      if (!Array.isArray(listed) || !listed.every((f) => typeof f === "string")) return wrong("Not sent: files is a list of paths.");
-      const files = [...new Set([...(listed as string[]), ...given.files].map((f) => f.trim()).filter((f) => f !== ""))];
-      const title = said(i["files_title"])?.slice(0, 500) ?? given.title;
-      const asked = said(i["reply_to"]), replyTo = d.answers(asked);
+    async run(input) {
+      const i = fields(input), body = field(i, "body");
+      const written = parted(typeof body === "string" ? body : "");
+      const listed = attachments(i);
+      if (listed === undefined) return wrong("Not sent: attachmentIds is a list of library ids (file_…).");
+      const files: Given[] = [];
+      for (const f of [...listed, ...written.files.map((given): Given => ({ given }))]) if (!files.some((x) => x.given === f.given)) files.push(f);
+      const title = said(i["files_title"])?.slice(0, 500) ?? written.title;
+      const asked = said(field(i, "replyTo")), replyTo = d.answers(asked);
       const pageId = said(i["page"]);
       const from = pageId === undefined ? undefined : await d.page?.(pageId);
       if (pageId !== undefined && from === undefined) return wrong(`page is a tool call's id that drew the person a page there: ${pageId} isn't one of yours (it may be gone, or belong to another conversation).`);
       const page = from === undefined ? undefined : { callId: pageId!, from };
-      const text = given.text.trim() === "" ? "" : await d.out(given.text).catch(() => given.text);
-      if (text.trim() === "" && files.length === 0 && page === undefined) return wrong("Not sent: a message needs text or files.");
+      const text = written.text.trim() === "" ? "" : await d.out(written.text).catch(() => written.text);
+      if (text.trim() === "" && files.length === 0 && page === undefined) return wrong("Not sent: a message needs a body or attachments.");
       // Its words are what stands where the page can't show: an older MOSS, no network, a connector that is gone.
       if (text.trim() === "" && page !== undefined) return wrong("Not sent: a page needs a line of text with it, for where it can't be shown.");
       const before = messages.latest(session);
@@ -142,27 +159,24 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
         noSuch ||= r.noSuch === true;
         lines.push(`Sent: message ${id}, ${timeOf(r.message.at)}.`);
       }
-      let notes: string[] = [];
       if (files.length > 0) {
         const r = await d.files(files, { ...(title === undefined ? {} : { title }), ...(id === undefined ? {} : { of: id }), ...(id !== undefined || replyTo === undefined ? {} : { replyTo }) });
-        if (id === undefined && r.shown > 0) {
+        if (id === undefined && r.shown.length > 0) {
           const m = messages.latest(session);
           id = m?.id;
           lines.push(m === undefined ? "Sent." : `Sent: message ${m.id}, ${timeOf(m.at)}.`);
         }
-        if (r.missed.length > 0) lines.push(`Not shown to the person: ${r.missed.join("; ")}`);
-        notes = r.notes;
-        if (id === undefined) return wrong(["Not sent.", ...lines, ...notes].join("\n"));
-        d.sent(text, r.missed.length === 0 ? files : files.filter((f) => !r.missed.some((m) => m.startsWith(`${f}: `))));
-        lines.push(...notes);
-        if (r.missed.length > 0) notes = r.missed;
+        const named = (g: string): string => { const name = r.names.get(g) ?? g, file = r.ids.get(g); return file === undefined ? g : `${name} (${file})`; };
+        if (r.notShown.length > 0) lines.push(`Not shown to the person: ${r.notShown.join("; ")}`);
+        if (id === undefined) return wrong(["Not sent.", ...lines, ...r.notKept].join("\n"));
+        const uploaded = r.shown.filter((g) => r.ids.get(g) !== undefined && r.ids.get(g) !== g);
+        if (uploaded.length > 0) lines.push(`In the library: ${uploaded.map(named).join(", ")}.`);
+        lines.push(...r.notKept);
+        d.sent(text, r.shown.map(named));
       } else d.sent(text, []);
       if (noSuch) lines.push(`It went as a message of its own: ${asked} is no message here. ${ID_HELP}`);
-      const more = meanwhile();
       if (before !== undefined) lines.push(`Your message before it (${before.id}): ${seenWord(before)}.`);
-      lines.push(...more);
-      // Nothing is left to tell the bot: its turn ends with the message.
-      if (i["ends_turn"] === true && extra?.callId !== undefined && notes.length === 0 && !noSuch && more.length === 0) d.ends(extra.callId);
+      lines.push(...meanwhile());
       return { text: lines.join("\n"), isError: false };
     },
   };
@@ -173,17 +187,17 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
     inputSchema: {
       type: "object",
       properties: {
-        message: { type: "string", description: `The message's id. ${ID_HELP}` },
-        text: { type: "string", description: "The whole message as it should read now, with its paragraphs." },
-        take_back: { type: "boolean", description: "true to take the message back instead, with its files: it leaves the conversation." },
+        message: { type: "string", description: "The message's id, as m412-k3f9z." },
+        body: { type: "string", description: "The whole message as it should read now, with its paragraphs." },
+        takeBack: { type: "boolean", description: "true to take the message back instead, with its files: it leaves the conversation." },
       },
       required: ["message"],
       additionalProperties: false,
     },
     async run(input) {
-      const i = fields(input), id = idIn(i["message"]), back = i["take_back"] === true, text = said(i["text"]);
+      const i = fields(input), id = idIn(i["message"]), back = field(i, "takeBack") === true, text = said(field(i, "body"));
       if (id === undefined) return wrong(`message is the id of the message to change. ${ID_HELP}`);
-      if (back === (text !== undefined)) return wrong("Give either the new text, or take_back: true.");
+      if (back === (text !== undefined)) return wrong("Give either the new body, or takeBack: true.");
       const was = messages.message(session, id);
       const now = back ? null : await d.out(text!).catch(() => text!), had = new Set(replyImageTargets(was?.text ?? "").map((t) => t.written));
       if (now !== null && replyImageTargets(now).some((t) => !had.has(t.written))) return wrong("Not changed: a correction changes the words only. A new picture goes in a new message.");
@@ -198,7 +212,7 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
     inputSchema: {
       type: "object",
       properties: {
-        message: { type: "string", description: `The message's id. ${ID_HELP}` },
+        message: { type: "string", description: "The message's id, as m412-k3f9z." },
         emoji: { type: "string", maxLength: MESSAGE_EMOJI_MAX, description: "One emoji. Another one takes the place of the one before. Left empty: your reaction is taken back." },
       },
       required: ["message", "emoji"],
@@ -256,7 +270,7 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
     inputSchema: {
       type: "object",
       properties: {
-        message: { type: "string", description: `The message's id. ${ID_HELP}` },
+        message: { type: "string", description: "The message's id, as m412-k3f9z." },
         before: { type: "integer", minimum: 0, maximum: 40, description: "How many messages before it. Default 5." },
         after: { type: "integer", minimum: 0, maximum: 40, description: "How many after it. Default 5." },
       },
@@ -275,5 +289,5 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
       ].join("\n\n"), isError: false };
     },
   };
-  return [send, edit, react, search, read];
+  return [send, uploadTool(d.upload), edit, react, search, read];
 }

@@ -104,7 +104,7 @@ export class Model {
 
 export interface Talk { home: string; clock: FakeClock; model: Model; side: BotSide; live: { type: string; [k: string]: unknown }[]; close(): Promise<void>; page(): WireEvent[]; ended(): number; tell(text: string, answers?: string, on?: MessageReplyOn): Promise<{ seq: number }>; turnOver(n: number): Promise<void> }
 
-export async function talk(o: { home?: string; clock?: FakeClock; model?: Model; way?: "before"; deps?: Partial<BotDriverDeps>; follow?: boolean; botModel?: string } = {}): Promise<Talk> {
+export async function talk(o: { home?: string; clock?: FakeClock; model?: Model; way?: "before"; deps?: Partial<BotDriverDeps>; follow?: boolean; botModel?: string; side?: Partial<Parameters<typeof createBotSide>[0]> } = {}): Promise<Talk> {
   const home = o.home ?? tempDir("own-thread-"), clock = o.clock ?? new FakeClock(), model = o.model ?? new Model();
   const luna = writePlugin(tempDir("own-thread-plugins-"), "luna", { "moss.json": botManifest("luna", "Luna", { model: { default: o.botModel ?? "winter-test/calls" } }), "bot/instructions.md": "You are Luna." });
   const registry = new FakePluginRegistry({ catalog: catalogPointDecl, plugins: (await pluginFromFolder(luna)).inputs });
@@ -118,6 +118,7 @@ export async function talk(o: { home?: string; clock?: FakeClock; model?: Model;
   side = createBotSide({
     home, computer: "Studio", registry, drivers, clock, defaultModel: () => ({ model: "winter-test/calls" }),
     providerConsent: new BotProviderConsent({ grants: { has: () => true, held: () => false, hold: () => {}, lift: () => {}, ensure: async () => ({ allowed: true, by: "grant" }) } }),
+    ...o.side,
   });
   await side.start();
   const s = side, live: Talk["live"] = [];

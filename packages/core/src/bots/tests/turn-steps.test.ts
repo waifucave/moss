@@ -1,7 +1,7 @@
 // The line a bot's turn shows (turn-steps.ts): which step stands, and when it changes.
 import { describe, expect, test } from "bun:test";
 import type { SessionRecord } from "../../contracts/session-host";
-import { BACK_MS, THINK_AGAIN_MS, TurnSteps } from "../turn-steps";
+import { ANSWERED_MS, BACK_MS, THINK_AGAIN_MS, TurnSteps } from "../turn-steps";
 
 function follow(records: { type: string; [k: string]: unknown }[] = [], running = false) {
   let at = 1_000;
@@ -19,6 +19,7 @@ function follow(records: { type: string; [k: string]: unknown }[] = [], running 
     done: (callId: string) => steps.event({ type: "tool_result", threadId: "main", callId, output: "", isError: false }),
     write: () => steps.event({ type: "assistant_delta", threadId: "main", delta: "Do" }),
     bubble: () => steps.event({ type: "reply_bubble", text: "Done.\n\n", first: true }),
+    files: (of?: string) => steps.record(record({ type: "driver", event: { type: "reply_files", threadId: "b_cook", files: [], ...(of === undefined ? {} : { of }) } })),
     answer: () => steps.record(record({ type: "driver", event: { type: "assistant_message", threadId: "main", text: "Done." } })),
   };
 }
@@ -54,6 +55,38 @@ describe("a bot's steps", () => {
     f.write();
     f.answer();
     expect(f.said.slice(2)).toEqual(["Listing Codex's models", "Writing", "Searching the web", "Writing", null]);
+  });
+
+  test("after its message the line stays away while the bot is only closing its turn, and is back when it goes on working", () => {
+    const f = follow();
+    f.start();
+    f.answer();
+    f.think();
+    f.wait(1_500);
+    f.think("Wrapping up the chat");
+    f.wait(ANSWERED_MS - 1_501);
+    f.end();
+    f.wait(10_000);
+    expect(f.said).toEqual(["Thinking", null]);
+    // A message in the middle of the work: a tool shows at once, long thinking after a while.
+    f.start();
+    f.answer();
+    f.tool("1", "WebSearch");
+    f.done("1");
+    f.answer();
+    f.think("Comparing the prices");
+    f.wait(ANSWERED_MS);
+    f.end();
+    expect(f.said.slice(2)).toEqual(["Thinking", null, "Searching the web", null, "Comparing the prices"]);
+  });
+
+  test("a message of files alone is an answer, files under a message are part of it", () => {
+    const f = follow();
+    f.start();
+    f.files();
+    f.tool("1", "WebSearch");
+    f.files("m3-aaaaa");
+    expect(f.said).toEqual(["Thinking", null, "Searching the web"]);
   });
 
   test("a web search says what it looks for; an address in it is not said", () => {

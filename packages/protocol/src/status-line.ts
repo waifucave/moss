@@ -54,7 +54,7 @@ const OWN: Readonly<Record<string, string>> = {
   enterplanmode: "Planning the steps", exitplanmode: "Planning the steps",
   editbotinstructions: "Changing a bot's instructions", askuserquestion: "Asking you a question", requestaccess: "Asking for access",
   settingssearch: "Checking the settings", settingsget: "Checking the settings", settingsset: "Changing a setting", settingsaction: "Changing a setting",
-  secrets: "Checking the saved keys", appscreenshot: "Looking at the app", sendfile: "Attaching a file",
+  secrets: "Checking the saved keys", appscreenshot: "Looking at the app", sendfile: "Attaching a file", uploadfiles: "Attaching a file",
   croncreate: STATUS_WORDS.routine, cronlist: "Checking the routines", crondelete: "Removing a routine", schedulewakeup: "Setting a timer",
   pushnotification: "Sending a notification", readnotifications: "Checking the notifications",
   pluginvalidate: "Checking a plugin", pluginstatus: "Checking a plugin", plugininstall: "Installing a plugin",

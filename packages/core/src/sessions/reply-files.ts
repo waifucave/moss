@@ -19,6 +19,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { REPLY_FILE_SEND_MAX, REPLY_FILES_MAX, REPLY_PREVIEWS_MAX, REPLY_PREVIEW_MAX_BYTES, type ReplyFile } from "@waifucave/moss-protocol";
+import type { ById } from "./file-by-id";
 import { filmStill, isFilmName } from "./film-still";
 import { shrinkPicture } from "./picture-shrink";
 
@@ -150,6 +151,9 @@ export function writtenPlace(written: string, userHome: string = homedir()): Wri
   return { tree: written };
 }
 
+/** `as`: the id it was promised under. `once`: content given before keeps its id. */
+export interface Keeping { as?: string; once?: true }
+
 /** Where a place is and what the session may do there: the engine's own seams, made per session. */
 export interface ReplyFilesDeps {
   /** A tree path as a place: whether it is on this computer (then `path` is real), or on another (`computer`). Undefined: not a place. */
@@ -169,7 +173,13 @@ export interface ReplyFilesDeps {
   preview?(realPath: string): Promise<string | undefined>;
   /** The library's copy of a file that passed the checks, as it is now (`kept-files/`): its id, or why it isn't taken. `real`: here;
    *  `tree`: on another environment, read there as this session reads it. */
-  keep?(at: { real: string } | { tree: string }, f: { name: string; size: number }): Promise<{ id: string } | { why: "large" | "full" | "missing" }>;
+  keep?(at: { real: string } | { tree: string }, f: { name: string; size: number }, o?: Keeping): Promise<{ id: string } | { why: "large" | "full" | "missing" }>;
+  /** A file of this session's by the library's id, as it is shown again (`file-by-id.ts`). None: there is no library here. */
+  byId?(id: string): Promise<ById>;
+  /** A tool of this conversation named the id beside a file it saved, and nothing is kept under it yet: that path. */
+  promised?(id: string): Promise<string | undefined>;
+  /** A file was put into the library to be sent later: the person then opens the original while it is what was put there. */
+  madeFrom?(id: string, entry: ReplyFile): void;
   /** The same for a file or picture the person attached, by the path in their message: its id at once, or none. */
   attach?(path: string): string | undefined;
   /** The most a file may be and still be sent over the link. */
@@ -320,7 +330,7 @@ function nameOf(written: string, place: Written | undefined): string {
   }
 }
 
-const REASONS = {
+export const REASONS = {
   missing: "The file isn't there.",
   folder: "That is a folder, not a file.",
   offline: "The computer holding it can't be reached now.",
@@ -339,6 +349,8 @@ export interface ReplyCheck {
   picture: boolean;
   /** `attach`: never drawn inline, whatever the type (no preview made). Left out: by type. */
   attach?: boolean;
+  /** How the library keeps it. */
+  keeping?: Keeping;
 }
 
 export type Checked =
@@ -390,7 +402,7 @@ async function checkOne(n: number, c: ReplyCheck, deps: ReplyFilesDeps, wantPrev
     if (st === "offline") return { entry: { ...base, state: "unchecked", reason: REASONS.offline, ...common } };
     // 3. Size.
     const sendMax = deps.sendMax ?? REPLY_FILE_SEND_MAX;
-    const keeping = deps.keep?.(real !== undefined ? { real } : { tree: tree! }, { name: base.name, size: st.size }).catch(() => undefined);
+    const keeping = deps.keep?.(real !== undefined ? { real } : { tree: tree! }, { name: base.name, size: st.size }, c.keeping).catch(() => undefined);
     const kept = async (entry: ReplyFile): Promise<Checked> => {
       const k = await keeping;
       if (k === undefined || ("why" in k && k.why === "missing")) return { entry };

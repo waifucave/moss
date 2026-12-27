@@ -13,12 +13,14 @@
 //   after "Thinking" or a title only when they have stood for `THINK_AGAIN_MS`: a short answer comes without it;
 // * "Thinking", at the turn's start, and again when the bot reasons without a usable title, no tool runs and the last words
 //   have stood for `THINK_AGAIN_MS`.
-// `null`: the bot answered, and the line goes until the next step.
+// `null`: the bot answered, and the line goes until the next step. After its last message a bot is asked once more and ends its turn by itself: that it thinks
+// is said again only when it still does after `ANSWERED_MS`, so that the line doesn't come back for those moments. A tool that starts is said at once.
 import { STATUS_WORDS, stepOfTitle, stepOfTool } from "@waifucave/moss-protocol/status-line";
 import type { SessionRecord } from "../contracts/session-host";
 
 export const THINK_AGAIN_MS = 2_000;
 export const BACK_MS = 800;
+export const ANSWERED_MS = 3_000;
 const SAYS_LITTLE: ReadonlySet<string> = new Set([STATUS_WORDS.working, STATUS_WORDS.shell]);
 
 export interface TurnStepsOptions {
@@ -34,6 +36,8 @@ export class TurnSteps {
   #text: string | null = null;
   #from: "title" | "tool" | "back" | "thinking" = "thinking";
   #at = 0;
+  /** When the bot last answered in this turn. */
+  #answered = -Infinity;
   /** The tools that run, by call, in the order they started, with their words. */
   #running = new Map<string, string>();
   #live = false;
@@ -59,6 +63,7 @@ export class TurnSteps {
   record(r: SessionRecord): void {
     if (r.type === "turn_started") {
       this.#inTurn = true;
+      this.#answered = -Infinity;
       this.#running.clear();
       this.#set(STATUS_WORDS.thinking, "thinking");
     } else if (r.type === "turn_ended") {
@@ -85,14 +90,19 @@ export class TurnSteps {
       const others = [...this.#running.values()];
       if (others.length > 0) { if (!others.includes(this.#text ?? "")) this.#set(others.at(-1)!, "tool"); }
       else this.#off = this.o.later(BACK_MS, () => { this.#off = undefined; if (this.#inTurn && this.#from === "tool" && this.#running.size === 0) this.#set(STATUS_WORDS.back, "back"); });
-    } else if (e.type === "assistant_message") this.#set(null, "thinking");
+    } else if (e.type === "assistant_message" || (e.type === "reply_files" && e["of"] === undefined)) { this.#set(null, "thinking"); this.#answered = this.o.now(); }
     else if (e.type === "reply_bubble") this.#set(STATUS_WORDS.writing, "thinking");
     else if (e.type === "assistant_delta") {
       const done = this.#running.size === 0 && (this.#from === "tool" || this.#from === "back");
       if (done || this.o.now() - this.#at >= THINK_AGAIN_MS) this.#set(STATUS_WORDS.writing, "thinking");
     } else if (e.type === "thinking_delta" || e.type === "thinking_block") {
       const title = typeof e["title"] === "string" ? stepOfTitle(e["title"]) : undefined;
-      if (title !== undefined) this.#set(title, "title");
+      const wait = this.#text === null ? this.#answered + ANSWERED_MS - this.o.now() : 0;
+      if (wait > 0) {
+        if (title === undefined && this.#off !== undefined) return;
+        this.#still();
+        this.#off = this.o.later(wait, () => { this.#off = undefined; if (this.#inTurn && this.#text === null) this.#set(title ?? STATUS_WORDS.thinking, title === undefined ? "thinking" : "title"); });
+      } else if (title !== undefined) this.#set(title, "title");
       else if (e.type === "thinking_delta" && this.#running.size === 0 && (this.#text === null || this.o.now() - this.#at >= THINK_AGAIN_MS)) this.#set(STATUS_WORDS.thinking, "thinking");
     }
   }

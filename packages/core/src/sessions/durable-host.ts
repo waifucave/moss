@@ -4158,6 +4158,18 @@ export class DurableSessionHost implements SessionHost {
     return `Cut off: ${why}. ${waiting ? "The cut turn was not resumed; a message waiting for it starts its next turn." : "It was not resumed; message it to go on."}${end.text === undefined || end.text === "" ? "" : `\n\n${end.text}`}`;
   }
 
+  /** The files it showed since its last report, with their ids: whoever gets the report sends them on by those. */
+  #filesShown(s: Hosted, text: string): string {
+    const files = new Map<string, string>();
+    for (const r of this.history(s.meta.id).toReversed()) {
+      if (r.type !== "driver") continue;
+      if (r.event.type === OWED_EVENT) break;
+      if (r.event.type !== "reply_files" || !Array.isArray(r.event["files"])) continue;
+      for (const f of (r.event["files"] as ReplyFile[]).toReversed()) if (typeof f.file === "string" && !text.includes(f.file)) files.set(f.file, f.name);
+    }
+    return files.size === 0 ? "" : `\n\nFiles it showed: ${[...files].reverse().slice(0, 40).map(([id, name]) => `${name} (${id})`).join(", ")}`;
+  }
+
   /** A background agent's report to its bot (§9.3, S5 §8): to the session that started it, or its bot's main conversation
    *  when that one has ended. */
   #report(s: Hosted, stopReason: AgentStopReason, end: Partial<TurnEnd>, deliveryId: string, began?: number): Owed {
@@ -4176,7 +4188,7 @@ export class DurableSessionHost implements SessionHost {
         backend: s.meta.backend ?? "unknown",
         stopReason: stopReason === "end_turn" && end.reason === "interrupted" ? "cancelled" : stopReason,
         // Capped: an agent's report is data its bot reads, never a way to fill its context; the whole is in its transcript.
-        text: agentReportText(end.text ?? ""),
+        text: `${agentReportText(end.text ?? "")}${this.#filesShown(s, end.text ?? "")}`,
         ...(end.said === undefined ? {} : { said: agentReportText(end.said) }),
         // (A copy's work is in no file its bot reads: its report names what it left.)
         transcript: isForkedTask(s.meta) ? "" : ((path) => (away ? thereIn(this.#computer!, path) : path))(s.meta.kind === "coding" ? `agents/${s.meta.id}/acp.ndjson` : `bots/${pluginIdToSegment(bot ?? "bot")}/agents/${s.meta.id}/acp.ndjson`),
