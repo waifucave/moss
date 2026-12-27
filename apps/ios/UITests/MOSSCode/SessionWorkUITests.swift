@@ -35,7 +35,8 @@ final class SessionWorkUITests: XCTestCase {
     func testDeleteSession() throws { try deletionPictures() }
     func testLiveCommand() throws { try workPictures() }
     func testProposedSessions() throws { try proposalPictures() }
-    func testFindProjectFromSearch() throws { try projectSearchPictures() }
+    func testFindProjectFromSearch() throws { try projectSearchPictures(look: "light") }
+    func testFindProjectFromSearchDark() throws { try projectSearchPictures(look: "dark") }
 }
 
 @MainActor
@@ -117,35 +118,33 @@ extension XCTestCase {
         }
     }
 
-    func projectSearchPictures() throws {
+    func projectSearchPictures(look: String) throws {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
-        for look in ["light", "dark"] {
-            app.launchArguments = ["-screen", "sessions", "-scenario", "work", "-stillMotion"] + (look == "dark" ? ["-dark"] : [])
-            app.launch()
-            let menu = app.buttons["sessions-more"].firstMatch
-            XCTAssertTrue(menu.wait(for: \.isHittable, toEqual: true, timeout: 40))
-            menu.tap()
-            app.buttons["Search"].firstMatch.tap()
-            let search = app.searchFields.firstMatch
-            XCTAssertTrue(search.wait(for: \.isHittable, toEqual: true, timeout: 10))
-            search.tap()
-            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
-            search.typeText("shop")
-            let project = app.buttons.matching(identifier: "search-project-c3").firstMatch
-            let ready = project.wait(for: \.isHittable, toEqual: true, timeout: 10)
-            if !ready { try workShot("search-failure", look: look) }
-            XCTAssertTrue(ready, "The project is visible above the keyboard")
-            XCTAssertEqual(project.label, "Shop")
-            try workShot("search", look: look)
-            project.tap()
-            XCTAssertTrue(app.navigationBars["Shop"].firstMatch.waitForExistence(timeout: 10))
-            let context = app.segmentedControls.buttons["Context"].firstMatch
-            XCTAssertTrue(context.wait(for: \.isHittable, toEqual: true, timeout: 10))
-            context.tap()
-            XCTAssertTrue(app.buttons["Edit project"].firstMatch.waitForExistence(timeout: 10))
-            try workShot("project", look: look)
-        }
+        app.launchArguments = ["-screen", "sessions", "-scenario", "work", "-stillMotion"] + (look == "dark" ? ["-dark"] : [])
+        app.launch()
+        let menu = app.buttons["sessions-more"].firstMatch
+        XCTAssertTrue(menu.wait(for: \.isHittable, toEqual: true, timeout: 40))
+        menu.tap()
+        app.buttons["Search"].firstMatch.tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        search.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+        search.typeText("shop")
+        let project = app.buttons.matching(identifier: "search-project-c3").firstMatch
+        let ready = project.wait(for: \.isHittable, toEqual: true, timeout: 10)
+        if !ready { try workShot("search-failure", look: look) }
+        XCTAssertTrue(ready, "The project is visible above the keyboard")
+        XCTAssertEqual(project.label, "Shop")
+        try workShot("search", look: look)
+        project.tap()
+        XCTAssertTrue(app.navigationBars["Shop"].firstMatch.waitForExistence(timeout: 10))
+        let context = app.segmentedControls.buttons["Context"].firstMatch
+        XCTAssertTrue(context.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        context.tap()
+        XCTAssertTrue(app.buttons["Edit project"].firstMatch.waitForExistence(timeout: 10))
+        try workShot("project", look: look)
     }
 
     func proposalPictures() throws {
