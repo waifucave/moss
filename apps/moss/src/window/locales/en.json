@@ -121,8 +121,6 @@
     "moss.bots.you": "You",
     "moss.bots.tookThisMessageBack": "took this message back",
     "moss.bots.edited": "Edited",
-    "moss.bots.tryAgain": "Try again",
-    "moss.bots.sending": "Sending…",
     "moss.bots.theAttachmentIsStillLoadingSendAgain": "The attachment is still loading. Send again when it appears.",
     "moss.bots.mOSSCouldnTReadThisPasteTry": "MOSS couldn't read this paste. Try another copy.",
     "moss.bots.openSystemSettings": "Open System Settings",

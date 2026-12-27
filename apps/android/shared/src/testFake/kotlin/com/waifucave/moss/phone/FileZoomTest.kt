@@ -101,6 +101,8 @@ class FileZoomTest {
         compose.waitUntil(20_000) { compose.onAllNodesWithTag("conversation-list").fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
         for (back in listOf("the cross", "a drag")) {
+            // (The list stands before its messages have come.)
+            compose.waitUntil(20_000) { compose.onAllNodesWithContentDescription("Picture: Harbour.jpg").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithContentDescription("Picture: Harbour.jpg").performClick()
             compose.waitUntil(10_000) { open() }
             compose.onNodeWithContentDescription("Picture: Harbour.jpg").assertIsDisplayed()
