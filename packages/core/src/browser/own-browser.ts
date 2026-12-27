@@ -56,8 +56,8 @@ export function browserOfApp(id: string): BrowserKind | undefined {
 }
 
 export const extensionName = (b: Pick<BrowserKind, "key">): string => (b.key === "edge" ? "OpenSky for Edge" : "OpenSky for Chrome");
-/** OpenSky's logo from its plugin's folder, as `settings.icon` answers a picture (the extension's row wears it); null when it can't be read. */
-export async function extensionPicture(plugin: { folder: string; manifest?: unknown } | undefined): Promise<string | null> {
+/** OpenSky's logo from its plugin's folder, as `settings.icon` answers a picture (OpenSky's own rows and the cards that offer its extension wear it: approvals/opensky-rows.ts); null when it can't be read. */
+export async function openskyPicture(plugin: { folder: string; manifest?: unknown } | undefined): Promise<string | null> {
   const icon = manifestIconOf(plugin?.manifest);
   if (plugin === undefined || icon === undefined) return null;
   const png = await readFile(join(plugin.folder, icon)).then((b) => b.toString("base64"), () => "");

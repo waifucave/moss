@@ -16,7 +16,7 @@ import { useEffect, useRef, useState } from "react";
 import { writeNote } from "../../conversation/client/card-notes";
 import type { ConversationItem, FileEdit, ToolCall } from "../../conversation/client/types";
 import { CURRENT_MODELS } from "../../composer/gallery/current-models";
-import { APPROVAL_PENDING, APPROVAL_PENDING_CARD, BROWSER_CARDS, CHROME_ASKS, CHROME_CARD, CHROME_IN_USE, CHROME_PERMISSIONS, CHROME_PERMISSIONS_CARD, CHROME_REFUSED, CHROME_REFUSED_CARD, LONG_CARD, QUESTION_SINGLE, THIRD_CARD, WAITING_CARD, approval, at, bot, openuiBlock, tool, user } from "../../conversation/gallery/fixtures";
+import { APPROVAL_PENDING, APPROVAL_PENDING_CARD, BROWSER_CARDS, CHROME_ADD, CHROME_ADD_CARD, CHROME_ASKS, CHROME_CARD, CHROME_CONNECT, CHROME_CONNECT_CARD, CHROME_IN_USE, CHROME_PERMISSIONS, CHROME_PERMISSIONS_CARD, CHROME_REFUSED, CHROME_REFUSED_CARD, LONG_CARD, QUESTION_SINGLE, THIRD_CARD, WAITING_CARD, approval, at, bot, openuiBlock, tool, user } from "../../conversation/gallery/fixtures";
 import type { ShellStart } from "../client/Shell";
 import creativeManifest from "../../../../creative/moss.json";
 import mediaManifest from "../../../../media/moss.json";
@@ -1392,6 +1392,8 @@ export const screenStories: Story[] = [
     ["chrome-card", "One card for the person's own browser", CHROME_ASKS, CHROME_CARD],
     ["chrome-refused", "The person refused it: MOSS's browser is a button", CHROME_REFUSED, CHROME_REFUSED_CARD],
     ["chrome-permissions", "macOS's permissions are missing: the way to them, and MOSS's browser", CHROME_PERMISSIONS, CHROME_PERMISSIONS_CARD],
+    ["chrome-connect", "Connecting it is offered: OpenSky's logo", CHROME_CONNECT, CHROME_CONNECT_CARD],
+    ["chrome-add", "Its extension is still to be added", CHROME_ADD, CHROME_ADD_CARD],
     ["chrome-in-use", "The person is using it: one line, and it goes on when they stop", CHROME_IN_USE, undefined],
   ] as const).map(([id, title, items, waits]) => ({
     id: `screen/${id}-1024`, title: `${title} (1024 × 700)`, notes: "A coding agent; a bot's card is the same.", width: 1024, height: 700, desktop: true, subject: subjectOf(id),
