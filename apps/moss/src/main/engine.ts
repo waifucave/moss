@@ -180,7 +180,7 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
     const shorten = e.code === "malformed_request" || e.code === "context_overflow";
     const retry = e.code === undefined || ["server", "network", "request_conflict", "process_death", "connection_closed", "protocol_decode"].includes(String(e.code));
     const detail = (e.code === "malformed_request" || e.code === "history_still_invalid") && typeof e.detail === "string" ? e.detail.slice(0, 300) : undefined;
-    return { id, from: "note", text: e.message.trim() ? e.message.slice(0, 500) : "Something went wrong.", at, why: true, failed: true,
+    return { id, from: "note", text: e.message.trim() ? e.message.slice(0, 500) : windowText("moss.bots.failure.unknown"), at, why: true, failed: true,
       ...(detail ? { failureDetail: detail } : {}), ...(shorten ? { recovery: "shorten" } : retry ? {} : { recovery: "none" }) };
   }
   // No internet: the model MOSS runs itself answered, or the message waits.
@@ -2143,7 +2143,7 @@ export class MossEngine {
       else await client.request("session.resend", { session }, 15_000);
       return { ok: true };
     } catch (err) {
-      if (action === "shorten") return { ok: false, why: "MOSS couldn't shorten this chat. Send a shorter message or use a new chat." };
+      if (action === "shorten") return { ok: false, why: windowText("moss.bots.failure.shortenFailed") };
       return { ok: false, why: notServed(err) ? windowText("moss.bots.engine.noRetry") : windowText("moss.bots.engine.sendAgain") };
     }
   }

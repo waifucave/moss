@@ -15,7 +15,7 @@ final class MessageBoxTests: XCTestCase {
         XCTAssertEqual(m.messages.map(\.text), ["Second"])
         await m.retryTurn(after: b.id)
         let acts = await client.acts
-        XCTAssertEqual(acts, [.resend])
+        XCTAssertTrue(acts.isEmpty)
         m.apply(.message(subject: "s_alpha", ChatMessage(id: "hi", role: .user, text: "Hi", at: 3)))
         m.apply(.message(subject: "s_alpha", .interrupted(id: "stop", at: 4)))
         XCTAssertEqual(m.messages.map(\.text), ["Hi"])

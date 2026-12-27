@@ -1070,25 +1070,24 @@ function StatusLine(props: { bot: BotRow; phrase: string }) {
 }
 
 /** A file's kind from its name, in a word ("PDF", "Image", "File"). */
-/** A failed turn's note with Try again: one press sends the same words once more; the button goes once they are sent
- *  (the next message is no longer this note). */
+/** A failed turn's note: why it failed. To try again the person writes a message; only a chat that is too long offers a press, which shortens it. */
 function FailedNote(props: { text: string; detail: string | undefined; bot: string | undefined; shorten: boolean }) {
   const [state, setState] = useState<"ready" | "sending" | "shortened" | { why: string }>("ready");
-  const again = async (): Promise<void> => {
+  const shorten = async (): Promise<void> => {
     if (state !== "ready" || !props.bot) return;
     setState("sending");
     try {
-      const r = await bridge().retry(props.bot, props.shorten ? "shorten" : undefined);
-      setState(r.ok ? (props.shorten ? "shortened" : "sending") : { why: r.why });
-    } catch { setState({ why: "MOSS lost the connection. Check the chat before continuing." }); }
+      const r = await bridge().retry(props.bot, "shorten");
+      setState(r.ok ? "shortened" : { why: r.why });
+    } catch { setState({ why: windowText("moss.bots.failure.lost") }); }
   };
   return (
     <div className="error-card" data-bubble="note" data-failed>
       <MossIcon name="alert" size={18} />
-      <span role="alert" className="error-card__words">{state === "shortened" ? "Chat shortened. Send a message to continue." : props.text}</span>
-      {props.bot && state === "ready" ? <button type="button" className="text-button" data-try-again={props.shorten ? undefined : true} data-shorten={props.shorten || undefined} onClick={() => void again()}>{props.shorten ? "Shorten chat" : windowText("moss.bots.tryAgain")}</button> : null}
-      {props.detail && <details><summary>Details</summary>{props.detail}</details>}
-      {state === "sending" ? <span className="muted" data-try-again-sending>{props.shorten ? "Shortening chat" : windowText("moss.bots.sending")}</span> : null}
+      <span role="alert" className="error-card__words">{state === "shortened" ? windowText("moss.bots.failure.shortenedChat") : props.text}</span>
+      {props.bot && props.shorten && state === "ready" ? <button type="button" className="text-button" data-shorten onClick={() => void shorten()}>{windowText("moss.bots.failure.shortenChat")}</button> : null}
+      {props.detail && <details><summary>{windowText("moss.bots.failure.failureDetails")}</summary>{props.detail}</details>}
+      {state === "sending" ? <span className="muted">{windowText("moss.bots.failure.shorteningChat")}</span> : null}
       {typeof state === "object" ? <span className="composer__why" role="status">{state.why}</span> : null}
     </div>
   );

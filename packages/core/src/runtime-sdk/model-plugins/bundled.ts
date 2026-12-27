@@ -118,8 +118,11 @@ export const CODE_PLUGINS: Readonly<Record<string, CodePluginTemplate>> = {
   },
 };
 
-/** The header each generic protocol's adapter puts an API key in: Bearer for the OpenAI shapes (the default, left
- *  unsaid), `x-api-key` for Messages. */
-export function keyPlacementFor(protocol: "openai-chat" | "openai-responses" | "anthropic-messages"): { header: "x-api-key" } | undefined {
-  return protocol === "anthropic-messages" ? { header: "x-api-key" } : undefined;
+/** Messages hosts that document Bearer for a model API key, as the runtime's adapter sends it there. */
+const BEARER_MESSAGES: ReadonlySet<string> = new Set(["meta-anthropic", "zai-anthropic", "zai-coding-anthropic"]);
+
+/** The header each generic protocol's adapter puts an API key in: Bearer for the OpenAI shapes and the hosts above (the
+ *  default, left unsaid), `x-api-key` for Messages. */
+export function keyPlacementFor(provider: string, protocol: "openai-chat" | "openai-responses" | "anthropic-messages"): { header: "x-api-key" } | undefined {
+  return protocol === "anthropic-messages" && !BEARER_MESSAGES.has(provider) ? { header: "x-api-key" } : undefined;
 }

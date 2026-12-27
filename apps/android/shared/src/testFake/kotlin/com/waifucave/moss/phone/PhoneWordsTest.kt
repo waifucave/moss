@@ -24,6 +24,10 @@ class PhoneWordsTest {
         PhoneWords.bind(app, "ja-JP")
         try {
             assertEquals("設定", phoneText("Settings"))
+            assertEquals("Walksからのページ", phoneText("Page from {0}", "Walks"))
+            assertEquals("このタブを操作中です。操作を返すまでエージェントは待機します。",
+                phoneText(com.waifucave.moss.phone.vm.TabWatchModel.holdingWords))
+            assertEquals("操作を返す", phoneText("Give back"))
             assertEquals("Unknown UI word", phoneText("Unknown UI word"))
             assertEquals("100%のFolder {1}", phoneText("{0} on {1}", "Folder {1}", "100%"))
             assertEquals("Settingsにメッセージ", phoneText("Message {0}", "Settings"))
