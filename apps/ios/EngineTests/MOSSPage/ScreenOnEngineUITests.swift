@@ -55,7 +55,7 @@ final class ScreenOnEngineUITests: XCTestCase {
         }
         app.buttons["Keyboard"].firstMatch.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 20))
-        try await says(harness, "a typed letter", ["key a"]) { app.keys["a"].tap() }
+        try await says(harness, "typed letters, each once", ["key m", "key o", "key s", "key s"]) { for l in ["m", "o", "s", "s"] { app.keys[l].tap() } }
         try await says(harness, "a key only a computer has", ["key escape"]) { app.buttons["Escape"].firstMatch.tap() }
         app.buttons["Hide keyboard"].firstMatch.tap()
 
@@ -113,7 +113,7 @@ final class ScreenOnEngineUITests: XCTestCase {
         try await Task.sleep(for: .milliseconds(500))
         came += try await harness.run("screenCame") as! [String]
         print("IW screen: \(what): \(came.joined(separator: "; "))")
-        let kinds = came.map { one in wanted.first { one.hasPrefix($0) } ?? one }.reduce(into: [String]()) { all, one in if all.last != one { all.append(one) } }
+        let kinds = came.map { one in wanted.first { one.hasPrefix($0) } ?? one }.reduce(into: [String]()) { all, one in if all.last != one || !one.hasPrefix("drag") { all.append(one) } }
         XCTAssertEqual(kinds, wanted, what)
         if let near, let place = came.first?.split(separator: " ").last?.split(separator: ",").compactMap({ Double($0) }), place.count == 2 {
             XCTAssertEqual(place[0], near.x, accuracy: 12, what); XCTAssertEqual(place[1], near.y, accuracy: 12, what)

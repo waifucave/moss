@@ -937,20 +937,24 @@ private fun HardwareKeys(model: ScreenWatchModel) {
     )
 }
 
-/** What the zero-width character the hidden field always holds is; the keyboard's typing is read as changes to it. */
-private const val KEY_SENTINEL = "\u200B"
+/** The field goes on with what it holds, its caret at the end; now and then it begins anew. */
+internal fun KeyedText.after(next: TextFieldValue): TextFieldValue =
+    if (spent) begin().let { TextFieldValue(it, TextRange(it.length)) }
+    else if (next.selection == TextRange(next.text.length)) next
+    else next.copy(selection = TextRange(next.text.length))
 
 /**
  * An invisible text field that takes the soft keyboard while the person asked for it, and hands what is typed to the model:
- * text as it is committed (an IME's included), Return and Backspace as keys. The field always holds one zero-width character,
- * so a Backspace on an "empty" field still shows as a change. A hardware keyboard's keys are still sent as keys.
+ * text as it is committed (an IME's included), Return and Backspace as keys. How its changes are read: [KeyedText]. A hardware
+ * keyboard's keys are still sent as keys.
  */
 @Composable
 private fun SoftKeys(model: ScreenWatchModel) {
     val paste = pastes(model)
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
-    var value by remember { mutableStateOf(TextFieldValue(KEY_SENTINEL, TextRange(KEY_SENTINEL.length))) }
+    val keyed = remember { KeyedText() }
+    var value by remember { mutableStateOf(TextFieldValue(keyed.seen, TextRange(keyed.seen.length))) }
     LaunchedEffect(Unit) {
         withFrameNanos { }
         try { focus.requestFocus() } catch (e: Exception) {}
@@ -959,11 +963,10 @@ private fun SoftKeys(model: ScreenWatchModel) {
     BasicTextField(
         value = value,
         onValueChange = { next ->
-            val text = next.text
-            if (text.length > KEY_SENTINEL.length && text.startsWith(KEY_SENTINEL)) model.type(text.substring(KEY_SENTINEL.length))
-            else if (text.length < KEY_SENTINEL.length) model.deleteBackward()
-            else if (text != KEY_SENTINEL) model.type(text.replace(KEY_SENTINEL, ""))
-            value = TextFieldValue(KEY_SENTINEL, TextRange(KEY_SENTINEL.length))
+            val change = keyed.changed(next.text)
+            repeat(change.back) { model.deleteBackward() }
+            if (change.typed.isNotEmpty()) model.type(change.typed)
+            value = keyed.after(next)
         },
         singleLine = true,
         textStyle = TextStyle(color = Color.Transparent),
