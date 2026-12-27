@@ -40,22 +40,6 @@ extension SampleData {
         return [(name: "About you", text: "Prefers short answers. Up at seven, no messages after ten in the evening.", at: ago(3_600)),
                 (name: "People", text: "Jo likes window seats. Kim is vegetarian. The book club meets every other Thursday.", at: ago(260_000))] + more
     }
-    /// A drawn page with a timetable.
-    static let screen: BotScreenNow = {
-        let size = CGSize(width: 800, height: 540), format = UIGraphicsImageRendererFormat(); format.scale = 1
-        let data = UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.85) { c in
-            UIColor.white.setFill(); c.fill(CGRect(origin: .zero, size: size))
-            UIColor(red: 0.1, green: 0.42, blue: 0.5, alpha: 1).setFill(); c.fill(CGRect(x: 0, y: 0, width: 800, height: 92))
-            func say(_ s: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat, _ weight: UIFont.Weight, _ colour: UIColor) { (s as NSString).draw(at: CGPoint(x: x, y: y), withAttributes: [.font: UIFont.systemFont(ofSize: size, weight: weight), .foregroundColor: colour]) }
-            say("Coast Railway", 40, 28, 30, .bold, .white); say("Friday 15 January, one way, 2 people", 40, 122, 24, .semibold, .black)
-            for (i, row) in [("9:40", "11:32", "2 changes", "24.00"), ("10:10", "11:58", "direct", "31.50"), ("12:40", "14:31", "1 change", "22.00"), ("15:10", "16:57", "direct", "35.00")].enumerated() {
-                let y = 176 + CGFloat(i) * 84
-                (i == 1 ? UIColor(red: 0.88, green: 0.95, blue: 0.96, alpha: 1) : UIColor(white: 0.96, alpha: 1)).setFill(); UIBezierPath(roundedRect: CGRect(x: 40, y: y, width: 720, height: 70), cornerRadius: 12).fill()
-                say(row.0, 64, y + 20, 25, .bold, .black); say(row.1, 170, y + 20, 25, .regular, .darkGray); say(row.2, 320, y + 22, 21, .regular, .darkGray); say(row.3, 660, y + 20, 25, .semibold, .black)
-            }
-        }
-        return BotScreenNow(picture: data.base64EncodedString(), title: "Coast Railway: trains on Friday", address: "example.org/timetable")
-    }()
     /// Four seconds over a drawn picture, made when they are asked for.
     static func film() async throws -> Data {
         guard let image = Data(base64Encoded: picture(0.52)).flatMap(UIImage.init(data:)) else { return Data() }

@@ -40,7 +40,10 @@ public protocol EngineClient: AnyObject, Sendable {
     func memory(bot: String) async throws -> [BotMemoryFile]
     func memoryText(bot: String, path: String) async throws -> String
     /// What a bot is looking at now; no engine serves a phone this yet.
-    func screenNow(bot: String) async throws -> BotScreenNow?
+    /// What a bot does on an environment's screen (`on`: another one than the phone is connected to), its picture only where it isn't the one numbered `after`; nil: it uses nothing there.
+    func botScreen(bot: String, after: UInt64?, on: String?) async throws -> BotScreenNow?
+    /// The bot has the screen again that this phone took over (`ScreenWatching.takeFrom`), and goes on.
+    func giveBackScreen(bot: String, on: String?) async throws
     func botMoods() async -> [String: String]
     /// `bot.list` joined with `bot.summaries`.
     func bots() async throws -> [Bot]
@@ -322,7 +325,8 @@ public extension EngineClient {
     func looks(session: String) async throws -> OwnWorkListing { throw RepliesNotOffered() }
     func memory(bot: String) async throws -> [BotMemoryFile] { [] }
     func memoryText(bot: String, path: String) async throws -> String { "" }
-    func screenNow(bot: String) async throws -> BotScreenNow? { nil }
+    func botScreen(bot: String, after: UInt64?, on: String?) async throws -> BotScreenNow? { nil }
+    func giveBackScreen(bot: String, on: String?) async throws {}
     func searchPage(bot: String, cursor: Int64?) async throws -> (messages: [ChatMessage], next: Int64?) {
         let page = try await conversation(bot: bot, before: cursor, limit: 60)
         return (page.messages, page.hasMore ? page.messages.first?.at : nil)

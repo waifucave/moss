@@ -147,6 +147,8 @@ public protocol ScreenWatching: AnyObject, Sendable {
     func mark(_ id: UInt32)
     /// This phone's figures, for the computers' logs.
     func report(_ numbers: ScreenNumbers)
+    /// Takes the screen over from a bot, through this watch: the bot stops there until it is given back.
+    func takeFrom(bot: String) async throws
     /// Stops watching: what was queued is written, then the computer is told; `nextPiece` returns nil.
     func stop()
 }

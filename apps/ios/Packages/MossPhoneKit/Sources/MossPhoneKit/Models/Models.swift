@@ -587,6 +587,8 @@ public enum EngineEvent: Hashable, Sendable {
     case botSummaryChanged(BotSummary)
     /// The person moved, pinned or unpinned a bot, here or elsewhere.
     case botOrderChanged(BotOrder)
+    /// What a bot does on the screen changed (`screen_bot_changed`): read it again.
+    case botScreenChanged(bot: String)
     /// A turn's one status line for a bot or session; `nil` when the turn ended.
     case statusLine(subject: String, line: String?)
     /// What a bot is doing right now, in the engine's words, while its turn runs (`turn_step`); `nil`: it has answered.

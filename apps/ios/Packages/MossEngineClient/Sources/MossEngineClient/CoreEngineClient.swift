@@ -462,6 +462,7 @@ public actor CoreEngineClient: EngineClient {
             botOfSession[b.mainSession] = b
             emit(.botChanged(b))
         case .botOrderChanged(let o): emit(.botOrderChanged(o))
+        case .botScreenChanged(let bot): emit(.botScreenChanged(bot: bot))
         case .botSummaryChanged(let s):
             emit(.botSummaryChanged(s))
         case .sessionChanged(let r):
@@ -1877,6 +1878,10 @@ public actor CoreEngineClient: EngineClient {
     public func watchTab(id: String, on: String?) async throws -> TabWatching {
         try await notOfferedMapped("browser.stream") { try await link().watchTab(id: id, maxKbps: nil, on: on) }
     }
+    public func botScreen(bot: String, after: UInt64?, on: String?) async throws -> BotScreenNow? {
+        try await screenMapped { try await link().botScreen(bot: bot, after: after, on: on) }
+    }
+    public func giveBackScreen(bot: String, on: String?) async throws { try await screenMapped { try await link().giveBackScreen(bot: bot, on: on) } }
     public func computerDisplays(on: String?) async throws -> ComputerDisplays {
         try await screenMapped { try await link().screenDisplays(on: on) }
     }

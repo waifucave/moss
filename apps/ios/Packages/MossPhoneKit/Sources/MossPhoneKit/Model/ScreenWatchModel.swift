@@ -17,8 +17,16 @@ public final class ScreenDisplaysModel {
     @ObservationIgnored private let client: EngineClient
     /// Another environment than the one this phone is connected to, by its name.
     @ObservationIgnored let on: String?
+    /// The bot the screen is taken over from; nil: it is a computer's own.
+    @ObservationIgnored let bot: String?
 
-    public init(client: EngineClient, on: String? = nil) { self.client = client; self.on = on }
+    public init(client: EngineClient, on: String? = nil, bot: String? = nil) { self.client = client; self.on = on; self.bot = bot }
+
+    /// The bot goes on with its screen.
+    func giveBack() async {
+        guard let bot else { return }
+        try? await client.giveBackScreen(bot: bot, on: on)
+    }
 
     public func load() async {
         do {
@@ -46,7 +54,7 @@ public final class ScreenDisplaysModel {
     public var displays: [ComputerDisplay] { if case .loaded(let all) = state { all } else { [] } }
 
     /// The live view of one display.
-    public func watchModel(for display: ComputerDisplay) -> ScreenWatchModel { ScreenWatchModel(display: display, client: client, on: on) }
+    public func watchModel(for display: ComputerDisplay) -> ScreenWatchModel { ScreenWatchModel(display: display, client: client, on: on, bot: bot) }
 
     public static let noDisplayWords = "Your environment has no screen to share right now."
     public static let notOfferedWords = "Your environment doesn't share its screen with this phone yet. Update MOSS on the environment."
@@ -138,9 +146,11 @@ public final class ScreenWatchModel {
 
     /// Another environment than the one this phone is connected to, by its name.
     @ObservationIgnored let on: String?
+    /// The bot the screen is taken over from: it stops before the first picture shows.
+    @ObservationIgnored let bot: String?
 
-    public init(display: ComputerDisplay, client: EngineClient, on: String? = nil) {
-        self.display = display; self.client = client; self.on = on
+    public init(display: ComputerDisplay, client: EngineClient, on: String? = nil, bot: String? = nil) {
+        self.display = display; self.client = client; self.on = on; self.bot = bot
         pointer = ScreenPointer(display: display.size)
     }
 
@@ -441,6 +451,14 @@ public final class ScreenWatchModel {
             return
         }
         guard g == generation else { w.stop(); return }
+        if let bot {
+            do { try await w.takeFrom(bot: bot) } catch {
+                w.stop()
+                if g == generation { state = .failed(Self.failureWords(error)); task = nil }
+                return
+            }
+            guard g == generation else { w.stop(); return }
+        }
         watch = w
         relayed = w.relayed
         session = nil; numbers = nil; takesCopies = false
