@@ -67,7 +67,7 @@ export function UsageTab({ api, now = Date.now, onOpenDetails, hovered: initial,
                   <span className="clv-usage-bar" data-level={row.level} role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(row.fraction * 100)} aria-label={`${row.title}, ${row.side}`}>
                     <span style={{ width: `${row.fraction * 100}%` }} />
                   </span>
-                  {(hovered === row.id || row.stale) && row.detail ? <RowWords text={row.detail} /> : null}
+                  {(hovered === row.id || row.aged) && row.detail ? <RowWords text={row.detail} /> : null}
                   {hovered === row.id && row.note ? <RowWords text={row.note} /> : null}
                 </span>
               }

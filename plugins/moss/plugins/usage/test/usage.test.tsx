@@ -246,6 +246,8 @@ test("the page and the island's tab draw a window that is over and an app never 
   const tab = render(<UsageTab api={api} now={() => NOW} timeZone="UTC" />);
   await settle();
   expect(tab.container.querySelectorAll('[role="meter"]')).toHaveLength(2);
+  // Its age stands there at rest, as a stale one's does.
+  expect(tab.getByText("Resets in 3 days · Read 2 h ago")).toBeTruthy();
   expect([...tab.container.querySelectorAll('.clv-row[data-quiet="true"]')].map((r) => r.textContent)).toEqual(["Codex · Pro5-hour80% at 13:20", "AntigravityNot read yet"]);
   tab.unmount();
   const none = render(<UsageView api={memoryUsage([], [], { unread: ["codex", "antigravity"] })} now={() => NOW} />);

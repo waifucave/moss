@@ -203,6 +203,8 @@ export interface PlanRow {
   /** The source's own sentence, where it has one. */
   note?: string;
   stale: boolean;
+  /** The last known one, older than a plan is usually read: `detail` holds its age. */
+  aged: boolean;
   /** What everybody together uses (`other:everyone, …`, for whoever runs the service), not what the person has. */
   everyone: boolean;
 }
@@ -228,6 +230,7 @@ export function planRows(readings: readonly PlanReading[], now: number): PlanRow
       detail,
       ...(r.note !== undefined && !stale ? { note: r.note } : {}),
       stale,
+      aged: read !== null,
       everyone: /^other:everyone\b/i.test(r.window),
     };
   });
