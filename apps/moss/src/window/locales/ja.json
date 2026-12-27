@@ -792,6 +792,7 @@
     "moss.bots.pages.editName": "{name}を編集",
     "moss.bots.pages.hello": "{name}に挨拶してみましょう。",
     "moss.bots.pages.onEnvironment": "環境：{on}",
+    "moss.bots.pages.zoneTime": "{zone}時間",
     "moss.bots.pages.thread": "実行する場所",
     "moss.bots.pages.threadMain": "チャットの中",
     "moss.bots.pages.threadMainSays": "メッセージと同じように、会話の中で{name}を起こします。",

@@ -177,6 +177,7 @@ describe("the routine engine", () => {
     const text = readFileSync(first, "utf8"), { engine, bots } = engineOn(home, clock, { tz: "America/New_York" });
     await engine.start();
     expect(engine.list("alpha").map((r) => [r.name, r.thread, r.chat, r.level, r.nextRunAt])).toEqual([["One", "fork", true, "ask", iso("2026-12-27T07:00:00Z")], ["Two", "new", undefined, "ask", iso("2026-12-27T07:00:00Z")]]);
+    expect(engine.list("alpha").map((r) => r.zone)).toEqual(["Europe/Berlin", "Europe/Berlin"]);
     clock.advance(3_600_000);
     await flush();
     expect(bots.runs.map((r) => [r.name, r.chat, r.level, "model" in r])).toEqual([["One", true, "ask", false], ["Two", undefined, "ask", false]]);

@@ -223,6 +223,31 @@ describe("a bot's routine lives on the main environment", () => {
     g.stop();
   });
 
+  test("the main one goes away for good with one on its way: once another is picked it runs there; should the first come back with it, there is one again", async () => {
+    for (const next of ["Laptop", "Desktop"]) for (const drops of ["asked", "answered"] as const) {
+      const g = group(["Studio", "Laptop", "Desktop"]);
+      for (const n of ["Studio", "Laptop", "Desktop"]) await g.start(n);
+      g.drops = drops;
+      await g.write("Laptop");
+      await g.passes(3_000);
+      g.off.add("Studio"); g.env("Studio").stop();
+      await g.passes(HAND_AGAIN_MS);
+      const on = () => g.at().filter((n) => n !== "Studio");
+      expect([next, drops, on()]).toEqual([next, drops, []]);
+      g.main = next;
+      for (const n of ["Laptop", "Desktop"]) g.env(n).hand.soon();
+      await g.passes(3_000);
+      expect([next, drops, on(), g.env("Laptop").engine.aside()]).toEqual([next, drops, [next], []]);
+      await g.passes(HOUR);
+      expect(g.env(next).runs.length).toBe(1);
+      g.off.clear();
+      await g.start("Studio", g.env("Studio").home);
+      await g.passes(3_000);
+      expect([next, drops, g.at()]).toEqual([next, drops, [next]]);
+      g.stop();
+    }
+  });
+
   test("one that was sent to an environment that has since left the group runs here again", async () => {
     const g = group(["Studio", "Laptop"]);
     await g.start("Studio"); await g.start("Laptop");

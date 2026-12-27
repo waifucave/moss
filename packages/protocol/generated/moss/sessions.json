@@ -11753,6 +11753,11 @@
                   "type": "string",
                   "maxLength": 32
                 },
+                "zone": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
                 "chat": {
                   "type": "boolean",
                   "const": true
@@ -12083,6 +12088,11 @@
                 "type": "string",
                 "maxLength": 32
               },
+              "zone": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
               "chat": {
                 "type": "boolean",
                 "const": true
@@ -12312,6 +12322,11 @@
               "thread": {
                 "type": "string",
                 "maxLength": 32
+              },
+              "zone": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
               },
               "chat": {
                 "type": "boolean",
@@ -12553,6 +12568,11 @@
               "thread": {
                 "type": "string",
                 "maxLength": 32
+              },
+              "zone": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
               },
               "chat": {
                 "type": "boolean",

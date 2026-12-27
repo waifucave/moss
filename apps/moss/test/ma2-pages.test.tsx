@@ -1476,6 +1476,20 @@ describe("the side panel's routines", () => {
     expect(r.container.querySelector("[data-routines-away]")?.textContent).toBe("Attic can't be reached now, so its routines may be missing or out of date.");
   });
 
+  test("a time in another zone than the person's says which, until another is chosen; a skipped one says why it didn't run", async () => {
+    const { engine } = await setup();
+    const r = render(h(SidePanel, { bot: engine.view().bots.find((b) => b.id === "fern")!, onClose: () => {} }));
+    const row = (id: string) => r.container.querySelector(`[data-routine="${id}"]`)!;
+    await until(() => row("fern-notes") !== null);
+    expect(row("fern-notes").querySelector(".routine__when")!.textContent).toMatch(/^Weekdays at .+ · New York time$/);
+    expect(row("fern-birthday").querySelector(".routine__when")!.textContent).toBe("Once · Paused · It didn't run: its environment was asleep. Its bot is told as soon as it can work.");
+    await click(row("fern-notes").querySelector("[data-routine-edit]"));
+    expect(row("fern-notes").querySelector("[data-routine-zone]")?.textContent).toBe("New York time");
+    await act(async () => { fireEvent.change(row("fern-notes").querySelector("[data-routine-time]")!, { target: { value: "10:00" } }); });
+    expect(row("fern-notes").querySelector("[data-routine-zone]")).toBeNull();
+    r.unmount();
+  });
+
   test("a schedule stands in words, as on the phones; any other line stays as it is written", () => {
     for (const [line, words] of [["every 12h", "Every 12 hours"], ["every 1h", "Every hour"], ["every 15m", "Every 15 minutes"], ["0 9 * * *", /^Every day at 0?9:00/], ["30 16 * * 1-5", /^Weekdays at /],
       ["0 8 * * 0,6", /^Weekends at /], ["5 7 * * 1,3", /^Mon, Wed at /], ["0 9 1 * *", "0 9 1 * *"], ["61 9 * * *", "61 9 * * *"], ["Monday mornings", "Monday mornings"]] as const) {

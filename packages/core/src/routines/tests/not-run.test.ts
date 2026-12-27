@@ -7,6 +7,7 @@ import type { TurnInput } from "../../contracts/session-host";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { boot, removeTemps, tempDir } from "../../bots/tests/fixtures";
 import { PLUGIN_FIRES_PER_HOUR, routineFilePath, SCHEDULE_LATE_MS, TELL_MS, TRY_AGAIN_MS } from "../engine";
+import { routineToolDefs } from "../tool";
 import { notRunText, owe, WHY_NOT, type OwedRuns, type WhyNot } from "../not-run";
 
 afterEach(removeTemps);
@@ -228,6 +229,14 @@ describe("runs that didn't happen", () => {
     expect(w.b.host.history(w.main).filter((r) => r.type === "input" && r.input.from === "note")).toEqual([]);
     await w.b.shutdown();
   });
+});
+
+test("ListRoutines names the bot's routines on other environments, and why each stays there", async () => {
+  const list = routineToolDefs({ routines: { triggersOffered: () => [], webhooksAvailable: () => true, list: () => [], done: () => [] }, level: () => "ask",
+    elsewhere: async () => [{ id: "r_a", name: "Deploys", computer: "Laptop", webhook: true }, { id: "r_b", name: "News", computer: "Attic", webhook: false }] } as never, { bot: "nova" }).find((t) => t.name === "ListRoutines")!;
+  const { text } = await list.run({}) as { text: string };
+  expect(text).toContain(`- r_a · "Deploys" · on Laptop · it stays there: the service that calls it has that environment's address and key`);
+  expect(text).toContain(`- r_b · "News" · on Attic · the main environment hasn't taken it yet`);
 });
 
 test("what is owed adds up by routine, and every reason has its words", () => {

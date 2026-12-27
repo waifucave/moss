@@ -23,7 +23,7 @@ export interface RoutineToolDeps {
   /** Whether the bot may make routines by itself: its switch "Starts things by itself". */
   mayOwn?(bot: string): boolean;
   /** The bot's routines that run on another environment (`hand-over.ts`: a service calls them there, or MOSS there is older). */
-  elsewhere?(bot: string): Promise<{ id: string; name: string; computer: string }[]>;
+  elsewhere?(bot: string): Promise<{ id: string; name: string; computer: string; webhook: boolean }[]>;
   /** What a run that knows the conversation costs, where it is worth a word (`copy-cost.ts`). */
   copyCost?(bot: string, spec: WhenSpec): string | undefined;
 }
@@ -51,7 +51,7 @@ const quoted = (text: string, max: number) => JSON.stringify(text.length > max ?
 function lineOf(r: RoutineView, { routines }: RoutineToolDeps): string {
   const last = routines.runs(r.id, { limit: 1 }).runs[0], did = routines.lately(r.id), file = routines.file(r.id), didnt = routines.didntRun(r.id);
   return `- ${[
-    r.id, quoted(r.name, 200), ...r.triggers.map((t) => t.summary), didnt === undefined ? r.state : `didn't run at ${timeWords(didnt.at)}: ${didnt.why}`, `thread ${r.thread ?? "new"}`,
+    r.id, quoted(r.name, 200), ...r.triggers.map((t) => (t.type === "schedule" && r.zone !== undefined ? `${t.summary} (${r.zone} time)` : t.summary)), didnt === undefined ? r.state : `didn't run at ${timeWords(didnt.at)}: ${didnt.why}`, `thread ${r.thread ?? "new"}`,
     ...(file?.level !== undefined && file.level === r.level ? [`works at ${r.level}, below you, until it is changed`] : []),
     ...(file?.byItself === true ? ["you made it by yourself"] : []), ...(routines.running(r.id) ? ["running now"] : []),
     ...(did.runs === 0 || r.once === true ? [] : [`${did.brought} of its last ${did.runs} runs brought something`]),
@@ -182,7 +182,7 @@ export function routineToolDefs(deps: RoutineToolDeps, caller: RoutineCaller): C
         const there = await deps.elsewhere?.(caller.bot).catch(() => []) ?? [];
         const mine = routines.list(caller.bot), done = routines.done(caller.bot).slice(0, 5);
         return yes(...(mine.length === 0 ? ["You have no routine."] : mine.map((r) => lineOf(r, deps))), done.length === 0 ? undefined : `Ran once, and gone: ${done.map((d) => `${d.id} ${quoted(d.name, 100)} at ${timeWords(d.at)}`).join(", ")}`,
-          there.length === 0 ? undefined : `On other environments, where they run and where only the person changes them: ${there.map((r) => `${r.id} ${quoted(r.name, 100)} on ${r.computer}`).join(", ")}`);
+          there.length === 0 ? undefined : `On other environments, where they run and where only the person changes them:\n${there.map((r) => `- ${r.id} · ${quoted(r.name, 100)} · on ${r.computer} · ${r.webhook ? "it stays there: the service that calls it has that environment's address and key" : "the main environment hasn't taken it yet: MOSS on one of the two is older, or it can't run what starts it"}`).join("\n")}`);
       }
       const runLines = (runs: ReturnType<typeof routines.runs>["runs"]) => runs.map((r) => `- ${timeWords(r.startedAt)} · ${outcomeWord(r.outcome)} · session ${r.session}${r.summary === undefined ? "" : ` · ${quoted(r.summary, 300)}`}`).join("\n");
       const gone = routines.done(caller.bot).find((d) => d.id === id);

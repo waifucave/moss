@@ -369,6 +369,8 @@ export interface RoutineRow {
   scheduleSpec?: string;
   /** Where it runs. */
   thread: RoutineThread;
+  /** The time zone its times are in, where that isn't the person's. */
+  zone?: string;
   nextRunAt?: number;
   /** The environment it runs on, when that is another one. */
   on?: string;

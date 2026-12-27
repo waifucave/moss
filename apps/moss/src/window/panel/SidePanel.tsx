@@ -5,7 +5,7 @@ import { windowText } from "../window-text";
 // says it reached nothing (watch only) and sends nothing on. Where the screen is a bot's browser tab and main serves the
 // take-over port, the person can take it over (`TakeOverScreen.tsx`, the owner's ruling of 2026-12-10): their input goes to the
 // tab, which holds it, and "Give back" returns it. Every other picture stays watch only (a tool's screen, item 106).
-import { clockOf, dayName, onceAt, scheduleSent, scheduleShown, scheduleWords, specOf, WEEK, whenOf, type When } from "./when";
+import { clockOf, dayName, onceAt, scheduleSent, scheduleShown, scheduleWords, specOf, WEEK, whenOf, zoneName, type When } from "./when";
 import { Face } from "../faces/Face";
 import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState } from "react";
@@ -245,6 +245,8 @@ const STATE_WORDS: Record<RoutineRow["state"], string> = {
 /** Its schedule in words, and where it runs when that is another environment. */
 const whenWords = (r: RoutineRow): string => [
   r.once === true ? (r.nextRunAt === undefined ? windowText("moss.bots.named.once") : windowText("moss.bots.named.onceAt", { time: onceAt(r.nextRunAt) })) : r.schedule === r.scheduleSpec ? scheduleWords(r.schedule) : r.schedule,
+  // (Every so often is the same everywhere.)
+  r.zone === undefined || r.once === true || r.schedule.startsWith("every ") ? "" : windowText("moss.bots.pages.zoneTime", { zone: zoneName(r.zone) }),
   r.on === undefined ? "" : windowText("moss.bots.pages.onEnvironment", { on: r.on }), r.state === "active" ? "" : STATE_WORDS[r.state], r.pausedWhy ?? "",
 ].filter(Boolean).join(" · ");
 
@@ -418,6 +420,8 @@ function RoutineForm(props: { bot: string; /** The bot's name. */ name: string; 
     <form className="routine__form" data-routine-form onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <label>{windowText("moss.bots.name")}<input data-routine-name autoFocus={fresh} value={name} maxLength={200} onChange={(e) => setName(e.target.value)} /></label>
       {fresh || r.scheduleSpec !== undefined ? <WhenField spec={schedule} onSpec={setSchedule} /> : null}
+      {/* Another time is one in the person's own zone. */}
+      {r.zone !== undefined && !schedule.startsWith("every ") && schedule === scheduleShown(r.scheduleSpec ?? "") ? <small className="routine__zone" data-routine-zone>{windowText("moss.bots.pages.zoneTime", { zone: zoneName(r.zone) })}</small> : null}
       <label>{windowText("moss.bots.whatItDoes")}
         {instructions === undefined ? <span className="muted">{why === undefined ? windowText("moss.bots.reading") : ""}</span>
           : <textarea data-routine-instructions rows={4} value={instructions} onChange={(e) => setInstructions(e.target.value)} />}

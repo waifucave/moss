@@ -630,13 +630,13 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     let moves: SessionMoves | undefined;
     let there: KeptThere | undefined;
     /** A bot's routines on the other environments that can be asked now. */
-    const routinesThere = async (bot: string): Promise<{ id: string; name: string; computer: string }[]> => {
+    const routinesThere = async (bot: string): Promise<{ id: string; name: string; computer: string; webhook: boolean }[]> => {
       const at = there, method = SESSIONS_METHODS.routineList;
       if (at === undefined) return [];
       return (await Promise.all(at.others().filter((c) => at.linked(c)).map(async (computer) => {
         const late = new Promise<undefined>((r) => { (setTimeout(() => r(undefined), 3_000) as { unref?(): void }).unref?.(); });
         const said = await Promise.race([at.carry(computer, method.name, { bot }, async () => undefined).then((r) => method.result.safeParse(r).data).catch(() => undefined), late]);
-        return (said?.routines ?? []).filter((r) => r.bot === bot).map((r) => ({ id: r.id, name: r.name, computer }));
+        return (said?.routines ?? []).filter((r) => r.bot === bot).map((r) => ({ id: r.id, name: r.name, computer, webhook: r.triggers.some((t) => t.type === "webhook") }));
       }))).flat();
     };
     let place: AnyPlace | undefined;
@@ -1750,7 +1750,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
  *   triggers' arming run on the plugin host, once there is one (#277).
  * * **Push-to-talk** (§6.6, the listening half) runs on the plugin host too.
  * * **Compaction** takes the daemon's numbers; **assets**, the app's URL for a plugin's file. */
-export function botSideOptions(o: { b: DaemonBotsInput; links: DeviceLinks | null; node: ComputerNode | undefined; computer: string; outbox?: LinkOutbox; routinesThere?(bot: string): Promise<{ id: string; name: string; computer: string }[]> }): Partial<BotSideOptions> {
+export function botSideOptions(o: { b: DaemonBotsInput; links: DeviceLinks | null; node: ComputerNode | undefined; computer: string; outbox?: LinkOutbox; routinesThere?(bot: string): Promise<{ id: string; name: string; computer: string; webhook: boolean }[]> }): Partial<BotSideOptions> {
   const { b, links, node } = o;
   const host = b.pluginHost;
   const relay = links === null ? undefined : outboxRelay(linkBotRelay({

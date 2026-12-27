@@ -50,6 +50,8 @@ export const dayName = (d: number, how: "narrow" | "short" | "long"): string => 
 /** The week, from Monday. */
 export const WEEK = [1, 2, 3, 4, 5, 6, 0];
 
+/** A time zone as a person says it: `America/New_York` is New York. */
+export const zoneName = (zone: string): string => (zone.split("/").at(-1) ?? zone).replaceAll("_", " ");
 /** When a routine that runs once does: the day of the week for the days ahead, else the date. */
 export const onceAt = (at: number): string => (at - Date.now() < 6 * 86_400_000 ? shortTime(at) : new Date(at).toLocaleString(windowLanguage(), { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }));
 /** Its moment as a person writes it, by this computer's clock, and back to the moment itself; any other schedule stays as it is. */

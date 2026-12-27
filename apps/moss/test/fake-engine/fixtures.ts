@@ -96,7 +96,9 @@ export function routinesOf(bot: string, now: number): RoutineView[] {
       { ...base, id: `${bot}-ferry`, name: "Ferry to Barreiro", file: file("ferry"), triggers: [{ type: "schedule", summary: "every 12h" }], state: "active", chat: true, thread: "fork", lately: { runs: 9, brought: 2 }, nextRunAt: nextAt(now, 19, 0) },
     ];
   }
-  if (bot === "fern") return [{ ...base, id: `${bot}-notes`, name: "Meeting notes digest", file: file("notes"), triggers: [{ type: "schedule", summary: "Weekdays at 12:30" }], state: "active" }];
+  if (bot === "fern") return [{ ...base, id: `${bot}-notes`, name: "Meeting notes digest", file: file("notes"), triggers: [{ type: "schedule", summary: "30 12 * * 1-5" }], state: "active", thread: "new", zone: "America/New_York" },
+    // One that was to run while the environment slept: listed until its bot was told.
+    { ...base, id: `${bot}-birthday`, name: "Remind them of the birthday", file: file("birthday"), triggers: [{ type: "schedule", summary: `at ${new Date(nextAt(now, 9, 0) - 86_400_000).toISOString()}` }], state: "paused", once: true, thread: "main", pausedWhy: "It didn't run: its environment was asleep. Its bot is told as soon as it can work." }];
   return [];
 }
 

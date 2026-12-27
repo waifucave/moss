@@ -4,7 +4,7 @@
 // * **Set aside first.** The environment that holds it stops running it, writes that down with a copy of its file, and only then sends it. A stop anywhere after
 //   that means a run may be missed, and the bot is told where it ends up; it never runs in two places.
 // * **Taken by its id, once.** The main one writes it with its runs, its last times and what is owed, and answers. Asked again it answers the same and changes nothing.
-//   Then the first lets go; the copy stays as a backup (`<state>/moved/<id>.md`).
+//   Then the first lets go; the copy stays as a backup (`<state>/moved/<id>.md`). When the main one never comes back and another is picked, it goes there.
 // * **Where it can't go it stays.** A main one whose MOSS doesn't know this is asked nothing, one that can't take it says so, and the routine runs on where it is.
 // * **One with a webhook stays.** The service that calls it has its address and its key, and the key never leaves the environment's credential store.
 // * **Off is not another choice.** This follows the main one the person chose, not the one that runs the bots while that is off.
@@ -91,12 +91,17 @@ export class RoutineHandOver {
     // What was set aside and not answered for: whether it arrived is asked where it was sent, before anything else is done with it.
     for (const a of engine.aside()) {
       if (a.to !== undefined && !this.#o.out(a.to)) {
-        if (!this.#o.knows(a.to)) { left = true; continue; }
+        // Another one is the main now and the one it was sent to stays away (its computer may be gone): it isn't kept back for that one for ever. Should that
+        // one have taken it after all, it hands it over when it is back, and there is one again.
+        if (!this.#o.knows(a.to)) {
+          if (same(main, a.to) || this.#o.clock.now() - a.at < HAND_AGAIN_MS) { left = true; continue; }
+          await this.#on(main, a.id);
+          continue;
+        }
         const { yes } = await ask(a.to, { has: { id: a.id, at: a.at } });
         if (yes) { await engine.letGo(a.id); continue; }
       }
-      if (same(main, this.#o.self()) || !this.#o.knows(main)) await engine.bringBack(a.id);
-      else left = !(await this.#send(main, a.id)) || left;
+      left = !(await this.#on(main, a.id)) || left;
     }
     if (same(main, this.#o.self())) return left;
     const held = (id: string): boolean => { const r = this.#refused.get(id); return r !== undefined && r.main === main && this.#o.clock.now() < r.until; };
@@ -109,6 +114,13 @@ export class RoutineHandOver {
       left = !(await this.#send(main, id)) || left;
     }
     return left;
+  }
+
+  /** One that was set aside goes on to the main one, or runs here again where this is it or that can't be asked. */
+  async #on(main: string, id: string): Promise<boolean> {
+    if (!same(main, this.#o.self()) && this.#o.knows(main)) return this.#send(main, id);
+    await this.#o.engine.bringBack(id);
+    return same(main, this.#o.self());
   }
 
   async #send(main: string, id: string): Promise<boolean> {
