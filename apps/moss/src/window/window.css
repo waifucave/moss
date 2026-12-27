@@ -1224,6 +1224,8 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .file-page .side__sheet[data-player] { padding-top: 60px; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; overflow: hidden; }
 .file-page .side__sheet[data-player] :is(video, canvas, img) { width: auto; min-width: 0; max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 10px; }
 .file-page .side__sheet[data-player] audio { width: min(480px, 100%); }
+/* Even a tiny clip needs room for the play and seek controls. */
+.library-page video.cl-library__whole, .file-page .side__sheet[data-player] video { min-width: min(360px, 100%); }
 /* Open and Show in folder, at the page's upper right corner. */
 .file-page__does { position: absolute; z-index: 2; top: 14px; right: 14px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; max-width: 240px; }
 .file-page__does > .round-button { width: 36px; height: 36px; }
