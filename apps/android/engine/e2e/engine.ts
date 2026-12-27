@@ -39,6 +39,7 @@ import { join, resolve } from "node:path";
 const repo = resolve(import.meta.dir, "../../../..");
 const core = join(repo, "packages/core");
 const { startDaemon } = await import(join(core, "src/daemon"));
+const { SessionProposals } = await import(join(core, "src/sessions/proposals"));
 const { buildDevBundledPlugins } = await import(join(core, "src/registry/bundled-stage"));
 const { FileSecretStore } = await import(join(core, "src/auth/secret-store"));
 const { MossSecretStore, KeychainValues, memoryVault } = await import(join(core, "src/secrets/moss-secret-store"));
@@ -124,10 +125,14 @@ type Ctl = { record(e: { type: string; [k: string]: unknown }): void; signal: Ab
 class EchoDriver {
   readonly canFold = false;
   /** `bot`: the bot's conversation it answers in; the coding session's has none. */
-  constructor(private readonly bot?: string, private readonly reports = false) {}
+  constructor(private readonly bot?: string, private readonly reports = false, private failOnce = false) {}
   async turn(input: { from?: string; text?: string }, ctl: Ctl) {
     await Bun.sleep(300);
     if (ctl.signal.aborted) return { reason: "interrupted" as const };
+    if (this.failOnce) {
+      this.failOnce = false;
+      return { reason: "failed" as const, failure: "error" as const };
+    }
     if (this.bot !== undefined && await connectorPage.turn(input, { session: this.bot, pages: daemon.mossParts.pages(), say: (id: string, m: { text: string }) => daemon.mossParts.bots()!.host.say(id, m), record: (e) => ctl.record(e) })) return { reason: "end_turn" as const };
     if (this.reports && testCoding) {
       const host = daemon.mossParts.bots()!.host;
@@ -307,6 +312,26 @@ async function agentCoding(): Promise<string> {
   return testAgentCoding;
 }
 
+// Seed the open event on the runner. Only the paired client decides, through the daemon's session.answerProposal.
+async function propose(id: string, choice: string | null): Promise<{ proposal: string }> {
+  const host = daemon.mossParts.bots()!.host;
+  const source = host.get(id);
+  if (!source || source.kind !== "coding") throw new Error("Missing session for proposal");
+  const task = "Check how the folder picker handles keyboard focus.";
+  const title = "Review navigation";
+  if (choice === "false") {
+    // Writers today omit false. Exercise an explicit false in stored history too, without changing the protocol.
+    const proposal = crypto.randomUUID();
+    host.recordCore(id, { type: "session_proposal", threadId: id, proposal, state: "open", task, title, conversation: false });
+    return { proposal };
+  }
+  const offered = new SessionProposals({ host: () => host, start: async () => { throw new Error("The phone must answer"); } });
+  const result = offered.propose(id, { backend: source.backend, computer: source.computer, root: source.root, title,
+    ...(choice === "true" ? { copyOf: id } : {}) }, task);
+  if (result !== undefined) throw new Error(result.refused);
+  return { proposal: offered.of(id).at(-1)!.proposal };
+}
+
 async function raiseCard(target: { bot?: string; session?: string }, invented = false): Promise<string> {
   let shown: (id: string) => void = () => {};
   const id = new Promise<string>((r) => { shown = r; });
@@ -383,6 +408,13 @@ Bun.serve({
         }
         case "/bot": return json(await bot());
         case "/coding": return json({ id: await coding() });
+        case "/retry-session": {
+          const session = daemon.mossParts.bots()!.host.open({
+            kind: "coding", computer: "Studio", title: "Retry a turn", backend: "moss-code", root: "home/Studio/project1",
+          }, new EchoDriver(undefined, false, true));
+          return json({ id: session.id });
+        }
+        case "/propose": return json(await propose(u.searchParams.get("session")!, u.searchParams.get("conversation")));
         case "/browser": return json(await browser.run(u.searchParams.get("step")!,
           u.searchParams.get("app") === "moss" ? (await bot()).mainSession : await coding(), broker(), answerHere, ok));
         case "/agentcoding": return json({ id: await agentCoding() });

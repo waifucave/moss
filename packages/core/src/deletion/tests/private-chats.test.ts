@@ -130,6 +130,33 @@ test("with no window of MOSS Code left it goes after a minute; one that comes ba
   expect([t.host.get("c_private"), left(t.home)]).toEqual([undefined, []]);
 });
 
+test("a private chat stays with its phone across a reconnect and goes when that phone leaves", async () => {
+  const t = world(), device = "phone00000000000000";
+  const connect = (who: string) => ({
+    caller: { kind: "user", client: "ios", device: who } as const,
+    stream: { send() {}, follows: new Map<string, () => void>() },
+  });
+  const methods = t.chats.methods(), first = connect(device), second = connect(device), other = connect("phone00000000000001");
+  const read = methods["session.phoneFeatures"]!, close = methods["session.closePrivate"]!;
+  await read({}, first);
+  await t.start();
+  t.chats.started(device, "c_private");
+  await t.chats.close();
+  expect(await read({}, first)).toMatchObject({ privateChats: ["c_private"] });
+  expect(await read({}, other)).toMatchObject({ privateChats: [] });
+  await expect(close({ id: "c_private" }, other)).rejects.toThrow("device that opened it");
+  first.stream.follows.forEach((leave) => leave());
+  t.clock.advance(PRIVATE_KEPT_MS - 1);
+  expect(await read({}, second)).toMatchObject({ privateChats: ["c_private"] });
+  t.clock.advance(PRIVATE_KEPT_MS);
+  expect(t.host.get("c_private")?.private).toBe(true);
+  second.stream.follows.forEach((leave) => leave());
+  t.clock.advance(PRIVATE_KEPT_MS);
+  for (let n = 0; n < 200 && left(t.home).length > 0; n++) await new Promise((r) => setTimeout(r, 5));
+  expect([t.host.get("c_private"), left(t.home)]).toEqual([undefined, []]);
+  expect(t.host.get("c_open")).toBeDefined();
+});
+
 test("an engine that starts again doesn't open it, and deletes it", async () => {
   const t = world();
   await t.start();

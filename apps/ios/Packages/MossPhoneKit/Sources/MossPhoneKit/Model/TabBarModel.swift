@@ -323,20 +323,35 @@ public final class TabBarModel {
     public func stop() { loop?.cancel(); loop = nil }
 
     public func apply(_ event: EngineEvent) {
+        let reconnecting = sessions.connection != .connected
         sessions.apply(event)
         switch event {
         case .sessionChanged(let row):
             // The person's icon stays until the session says it (or says anything once the computer accepted it).
             if let o = iconOverride[row.id], (row.icon ?? "") == o || iconConfirmed.contains(row.id) { iconOverride[row.id] = nil; iconConfirmed.remove(row.id) }
         case .sessionRemoved(let id):
+            draftStore?.setDraft("", host: hostID, session: id)
+            draftStore?.setWork(nil, host: hostID, session: id)
             if storedIDs.contains(id) { storedIDs.removeAll { $0 == id }; persist() }
             iconOverride[id] = nil; iconConfirmed.remove(id)
-        // The app started before its link was up: the list is read now.
-        case .connection(.connected) where sessions.loadFailed: Task { await sessions.load(); reconcile() }
+        // A deletion on another device while the link was down has no live event to replay.
+        case .connection(.connected) where reconnecting || sessions.loadFailed:
+            refreshAfterGap()
+        case .eventsMissed: refreshAfterGap()
         default: break
         }
         for m in models.values { m.hears(event) }
         reconcile()
+    }
+
+    private func refreshAfterGap() {
+        let before = Set(sessions.sessions.filter(\.canDeleteFromCode).map(\.id))
+        Task {
+            await sessions.load()
+            guard !sessions.loadFailed, sessions.connection == .connected else { return }
+            for id in before.subtracting(sessions.sessions.map(\.id)) { apply(.sessionRemoved(id: id)) }
+            reconcile()
+        }
     }
 
     /// The app came back to the front: dial the computer now. The core follows every session again from the last event

@@ -93,6 +93,10 @@ private fun setUp(name: String, vararg path: String, scenario: Scenario = Scenar
 
 /** Every screen and state of both apps, as the iPhone's rounds pictured them. */
 val PICTURES = listOf(
+    Picture("code-work-step", true, FakeLaunch.of(Screen.session, Scenario.work, openID = "c3").still(), waitFor = "Watch folder picker tests"),
+    Picture("code-work-output", true, FakeLaunch.of(Screen.session, Scenario.work, openID = "c3").still(), waitFor = "View live output", press = "work-output"),
+    Picture("code-work-tasks", true, FakeLaunch.of(Screen.session, Scenario.work, openID = "c3").still(), waitFor = "View live output", press = "work-tasks"),
+    Picture("code-work-overview", true, FakeLaunch.of(Screen.session, Scenario.work, openID = "c3").still(), waitFor = "View live output", press = "work-overview"),
     moss("provider-words", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha")),
     moss("provider-words-long", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha")),
     host("settings"),
@@ -213,6 +217,10 @@ val PICTURES = listOf(
     Picture("code-63-shard-places", true, FakeLaunch.of(Screen.settings, scenario = Scenario.quiet).still(), press = "shard-places"),
     Picture("code-60-session-actions", true, FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2").still(), press = "Session actions"),
     Picture("code-61-list-actions", true, FakeLaunch.of(Screen.search, scenario = Scenario.longNames).still(), press = "Session list actions"),
+    Picture("code-list-menu", true, FakeLaunch.of(Screen.search, scenario = Scenario.multiHost).still(), press = "Session list actions"),
+    Picture("code-list-menu-view", true, FakeLaunch.of(Screen.search, scenario = Scenario.multiHost).still(), press = "Session list actions", path = listOf("list-menu-view")),
+    Picture("code-list-menu-more", true, FakeLaunch.of(Screen.search, scenario = Scenario.multiHost).still(), press = "Session list actions", path = listOf("list-menu-more")),
+    Picture("code-list-menu-largest", true, FakeLaunch.of(Screen.search, scenario = Scenario.multiHost).still(), fontScale = 2f, press = "Session list actions"),
     moss("daybreak-welcome", FakeLaunch.of(scenario = Scenario.unpaired), waitFor = "Get started"),
     code("daybreak-welcome", FakeLaunch.of(scenario = Scenario.unpaired), waitFor = "Get started"),
     moss("daybreak-pair", FakeLaunch.of(Screen.pairScan), waitFor = "Scan a code"),
@@ -721,6 +729,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
             check(compose.onAllNodesWithText("tool_result", substring = true).fetchSemanticsNodes().isEmpty())
             check(compose.onAllNodesWithTag("shorten-chat").fetchSemanticsNodes().size == if (picture.name.endsWith("-long")) 0 else 1)
             check(compose.onAllNodesWithTag("retry-turn").fetchSemanticsNodes().isEmpty())
+            check(compose.onAllNodesWithText("Try again").fetchSemanticsNodes().isEmpty())
         }
         if (picture.name in setOf("moss-72-jump-thinking", "moss-73-jump-answer")) {
             compose.runOnIdle { sampleClient.startTurn("s_alpha") }
@@ -728,9 +737,24 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
             if (picture.name == "moss-73-jump-answer") compose.runOnIdle { sampleClient.finishTurn("s_alpha") }
             compose.waitForIdle()
         }
+        if (picture.name == "code-67-tool-sets") {
+            val group = "step-run-c1#1"
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag(group).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag(group).performClick()
+        }
         picture.waitFor?.let { text -> compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() } }
         picture.press?.let {
             when (it) {
+                "work-output" -> {
+                    compose.onNodeWithText("View live output").performClick()
+                    compose.waitUntil(10_000) { compose.onAllNodesWithText("12 passed · 0 failed", substring = true).fetchSemanticsNodes().isNotEmpty() }
+                }
+                "work-tasks", "work-overview" -> {
+                    compose.onNodeWithContentDescription("Session actions").performClick()
+                    compose.onNodeWithText(if (it == "work-tasks") "Background tasks" else "Overview").performClick()
+                    val ready = if (it == "work-tasks") "Clear finished" else "Reorder"
+                    compose.waitUntil(10_000) { compose.onAllNodesWithText(ready).fetchSemanticsNodes().isNotEmpty() }
+                }
                 "finish-project" -> {
                     compose.onNodeWithContentDescription("Session actions").performClick()
                     compose.onNodeWithText("Finish project").performClick()

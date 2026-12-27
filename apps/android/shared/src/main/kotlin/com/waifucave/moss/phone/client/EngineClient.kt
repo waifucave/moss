@@ -8,6 +8,8 @@ data class MessagePage(
     val session: String, val messages: List<ChatMessage>, val hasMore: Boolean = false,
     /** The stretch of the log it covers, its first and last place; `null` where the client doesn't say. */
     val low: Long? = null, val high: Long? = null,
+    /** Set only on a newest page whose last turn ended in error and has no later input. */
+    val failedTurn: Long? = null,
 )
 
 /**
@@ -23,6 +25,9 @@ data class MessagePage(
  * fingerprint, face or device-credential prompt is asked for).
  */
 interface EngineClient {
+    val code: CodeTools
+    /** Bound to the current connection only. A reconnect always needs another press. */
+    suspend fun phoneTalk(): PhoneTalk? = null
     /** The computer this phone is paired with; `null` before the first pairing. */
     suspend fun pairedComputer(): PairedComputer?
     suspend fun joinSharedEnvironments() {}
@@ -90,9 +95,20 @@ interface EngineClient {
     suspend fun submitSecret(prompt: SecretPrompt, value: String): Boolean = throw UnsupportedOperationException()
 
     suspend fun organizeSession(id: String, edit: SessionEdit) { throw UnsupportedOperationException() }
+    suspend fun deleteCodingSession(id: String, confirmed: Boolean): List<String> = throw UnsupportedOperationException()
     suspend fun sessionOptions(id: String): SessionOptions = throw UnsupportedOperationException()
     suspend fun setSessionOption(id: String, change: SessionOption) { throw UnsupportedOperationException() }
     suspend fun sessionChanges(id: String): SessionChanges = throw UnsupportedOperationException()
+    suspend fun work(id: String): SessionWork = throw UnsupportedOperationException()
+    suspend fun taskPrint(id: String, task: String): TaskPrint = throw UnsupportedOperationException()
+    suspend fun taskSteps(id: String, task: String): TaskSteps = throw UnsupportedOperationException()
+    suspend fun labels(id: String, of: List<String>, make: Boolean): WorkLabels = throw UnsupportedOperationException()
+    suspend fun stopTask(id: String, task: String?): Int = throw UnsupportedOperationException()
+    suspend fun clearTasks(id: String): Unit = throw UnsupportedOperationException()
+    suspend fun answerProposal(id: String, proposal: String, start: Boolean): String? = throw UnsupportedOperationException()
+    suspend fun outputs(id: String): SessionOutputs = throw UnsupportedOperationException()
+    suspend fun pins(id: String): List<AnswerPin> = throw UnsupportedOperationException()
+    suspend fun pin(id: String, seq: Long, on: Boolean): Unit = throw UnsupportedOperationException()
     suspend fun sessionFiles(id: String, path: String, offset: Long): SessionFilePage = throw UnsupportedOperationException()
     suspend fun codeDirectory(): CodeDirectory
     /** How a session's move stands; `null` when none was begun. */

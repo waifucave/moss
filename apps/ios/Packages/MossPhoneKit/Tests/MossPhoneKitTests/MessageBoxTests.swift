@@ -25,18 +25,25 @@ final class MessageBoxTests: XCTestCase {
         XCTAssertTrue(code.messages.contains { $0.text == "No internet." && $0.warning == nil })
     }
 
-    func testOneFailureAtTheEndOfABotChatAndNoInterruptedLine() async {
+    func testABotFailureWaitsForANewMessageAndShowsNoInterruptedLine() async {
         let client = FakeEngineClient(scenario: .quiet)
         let m = ConversationModel(source: .bot(SampleData.bots[0]), client: client)
         let a = ChatMessage.turnError(id: "one", text: "First", at: 1)
         var b = ChatMessage.turnError(id: "two", text: "Second", at: 2)
-        b.retryTurn = true
+        b.failureDetails = "Network"
         await client.setConversation("s_alpha", [a, b])
         await m.load()
         XCTAssertEqual(m.messages.map(\.text), ["Second"])
-        await m.retryTurn(after: b.id)
+        XCTAssertEqual(m.messages.first?.failureDetails, "Network")
+        m.draft = "Hi"
+        let sent = await m.send()
+        XCTAssertTrue(sent)
+        let messages = await client.sent
+        XCTAssertEqual(messages.map { $0.text }, ["Hi"])
         let acts = await client.acts
+        let retries = await client.retries
         XCTAssertTrue(acts.isEmpty)
+        XCTAssertTrue(retries.isEmpty)
         m.apply(.message(subject: "s_alpha", ChatMessage(id: "hi", role: .user, text: "Hi", at: 3)))
         m.apply(.message(subject: "s_alpha", .interrupted(id: "stop", at: 4)))
         XCTAssertEqual(m.messages.map(\.text), ["Hi"])

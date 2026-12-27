@@ -1425,6 +1425,13 @@ impl Inner {
     }
 
     async fn call(&self, method: &str, params: Value) -> Result<Value, CoreError> {
+        if matches!(method, "talk.phoneReady" | "talk.phoneOpen" | "talk.phoneWrite" | "talk.phoneRead" | "talk.phoneEnd" |
+            "session.watchSimulator" | "session.simulatorFrames" | "session.stopSimulator") {
+            // Audio belongs to one live session. Never redial for a frame, or replay it after reconnecting.
+            let live = self.session.borrow().clone().ok_or_else(|| CoreError::offline("stream needs a live link"))?;
+            let timeout = if method == "session.watchSimulator" { 25 } else { 8 };
+            return live.request(method, params, Some(Duration::from_secs(timeout))).await;
+        }
         if method == "phone.push" || crate::engine::is_private(method, &params) {
             // Never wait for a dial or retry on a replacement transport.
             let live = self.session.borrow().clone().ok_or_else(|| CoreError::offline("private entry needs a live link"))?;
@@ -1962,6 +1969,9 @@ impl Connection {
         typed!(self, |i| crate::engine::secret_save(&*i, &name, &purpose, value))
     }
     /// `plugin.auth.signIn` with a key: whether the provider's key was taken. Sent once, on the live link; a failure says a fixed sentence.
+    pub async fn provider_browser(&self, plugin: String, index: u32) -> Result<Option<String>, CoreError> {
+        typed!(self, |i| crate::engine::provider_browser(&*i, &plugin, index))
+    }
     pub async fn provider_key(&self, plugin: String, index: u32, key: String) -> Result<bool, CoreError> {
         typed!(self, |i| crate::engine::provider_key(&*i, &plugin, index, key))
     }
@@ -2018,6 +2028,34 @@ impl Connection {
     /// `agent.start`: the new session's id.
     pub async fn start_session(&self, request: crate::engine::StartRequest) -> Result<crate::engine::StartedSession, CoreError> {
         typed!(self, |i| crate::engine::start_session(&*i, request))
+    }
+
+    pub async fn phone_features(&self) -> Result<crate::engine::PhoneFeatures, CoreError> {
+        typed!(self, |i| crate::engine::phone_features(&*i))
+    }
+
+    pub async fn start_private(&self, computer: String, model: Option<String>, effort: Option<String>) -> Result<String, CoreError> {
+        typed!(self, |i| crate::engine::start_private(&*i, &computer, model, effort))
+    }
+
+    pub async fn close_private(&self, session: String) -> Result<(), CoreError> {
+        typed!(self, |i| crate::engine::close_private(&*i, &session))
+    }
+
+    pub async fn delete_coding_session(&self, session: String, confirmed: bool) -> Result<Vec<String>, CoreError> {
+        typed!(self, |i| crate::engine::delete_coding_session(&*i, &session, confirmed))
+    }
+
+    pub async fn tool_previews(&self, session: String, call: String, after: i64) -> Result<Vec<crate::engine::ToolPreview>, CoreError> {
+        typed!(self, |i| crate::engine::tool_previews(&*i, &session, &call, after))
+    }
+
+    pub async fn find_files(&self, session: String, query: String, mode: String, cursor: Option<String>) -> Result<crate::engine::PhoneFileMatches, CoreError> {
+        typed!(self, |i| crate::engine::find_files(&*i, &session, &query, &mode, cursor))
+    }
+
+    pub async fn create_library_file(&self, name: String, extension: String) -> Result<crate::engine::NewLibraryFile, CoreError> {
+        typed!(self, |i| crate::engine::create_library_file(&*i, &name, &extension))
     }
 
     pub async fn start_project(&self, request: crate::engine::StartRequest, name: String) -> Result<crate::engine::StartedSession, CoreError> {

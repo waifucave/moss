@@ -7,6 +7,7 @@ import android.os.ParcelFileDescriptor
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -25,10 +26,10 @@ import kotlinx.coroutines.*
 import java.io.File
 import java.io.RandomAccessFile
 
-internal enum class CodeAction { Rename, Pin, Unpin, Archive, Changes, Files, Options, FinishProject, NestUnder, TopLevel }
+internal enum class CodeAction { Unread, Rename, Pin, Unpin, Archive, Changes, Files, Options, FinishProject, NestUnder, TopLevel }
 
 @Composable
-internal fun SessionActionPanel(row: SessionRow, sessions: SessionsListModel, action: CodeAction?, archived: () -> Unit, close: () -> Unit) {
+internal fun SessionActionPanel(row: SessionRow, sessions: SessionsListModel, action: CodeAction?, archived: () -> Unit, initialPath: String? = null, close: () -> Unit) {
     if (action == null) return
     if (action == CodeAction.FinishProject) {
         if (row.isProjectLead) FinishProjectDialog(row, sessions, close)
@@ -38,6 +39,7 @@ internal fun SessionActionPanel(row: SessionRow, sessions: SessionsListModel, ac
     var title by remember(action) { mutableStateOf(row.title.orEmpty()) }
     var edit by remember { mutableStateOf<SessionEdit?>(when (action) {
         CodeAction.Pin, CodeAction.Unpin -> SessionEdit.Pinned(action == CodeAction.Pin)
+        CodeAction.Unread -> SessionEdit.Unread
         CodeAction.Archive -> SessionEdit.Archived(true)
         CodeAction.TopLevel -> SessionEdit.Under(null)
         else -> null
@@ -51,7 +53,7 @@ internal fun SessionActionPanel(row: SessionRow, sessions: SessionsListModel, ac
             try {
                 sessions.organize(row.id, change)
                 close()
-                if (action == CodeAction.Archive) archived()
+                if (action == CodeAction.Archive || action == CodeAction.Unread) archived()
             } catch (e: CancellationException) { throw e } catch (_: Exception) { failed = true }
         }
         action == CodeAction.Rename -> AlertDialog(onDismissRequest = close, title = { Text(phoneText("Rename session")) },
@@ -60,21 +62,33 @@ internal fun SessionActionPanel(row: SessionRow, sessions: SessionsListModel, ac
             confirmButton = { TextButton(enabled = title.isNotBlank() && title.length <= 200,
                 onClick = { edit = SessionEdit.Title(title.trim()) }) { Text(phoneText("Save")) } })
         action == CodeAction.NestUnder -> NestSheet(SessionNest.places(row, sessions.rows), SessionNest.upper(row, sessions.rows)?.id, close) { edit = SessionEdit.Under(it) }
-        else -> ReadPanel(row.id, sessions, action, close)
+        else -> ReadPanel(row.id, sessions, action, initialPath, close)
     }
 }
 
 @Composable
-private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeAction, close: () -> Unit) {
-    var path by remember { mutableStateOf("") }
-    var file by remember { mutableStateOf(false) }
+private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeAction, initialPath: String?, close: () -> Unit) {
+    var path by remember { mutableStateOf(initialPath.orEmpty()) }
+    var file by remember { mutableStateOf(initialPath != null) }
+    var search by remember(id) { mutableStateOf(false) }
+    var hit by remember(id) { mutableStateOf<FolderHit?>(null) }
+    val searchState = remember(id) { FolderSearch() }
+    val canSearch = "fileSearch" in sessions.client.code.controls.collectAsState().value.features
     var patch by remember { mutableStateOf<FileChange?>(null) }
+    var base by remember { mutableStateOf<String?>(null) }
+    var target by remember { mutableStateOf<String?>(null) }
+    var preview by remember { mutableStateOf<String?>(null) }
+    val op = rememberSheetOperation()
+    val code = sessions.client.code
     var changes by remember { mutableStateOf<SessionChanges?>(null) }
     var retry by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf(false) }
     val c = MossTheme.colors
     fun back() {
         when {
+            hit != null -> hit = null
+            search -> search = false
+            preview != null -> preview = null
             patch != null -> patch = null
             path.isNotEmpty() -> { path = path.substringBeforeLast('/', ""); file = false }
             else -> close()
@@ -82,36 +96,73 @@ private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeActio
     }
     ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = c.background) {
-        BackHandler(path.isNotEmpty() || patch != null) { back() }
+        BackHandler(search || path.isNotEmpty() || patch != null) { back() }
         Column(Modifier.fillMaxWidth().fillMaxHeight(.9f).padding(horizontal = 16.dp).testTag("panel-" + action.name)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (path.isNotEmpty() || patch != null) IconButton(onClick = { back() }) { Icon(MossIcon.ArrowLeft.vector, phoneText("Back")) }
-                NameText(patch?.path ?: path.ifEmpty { phoneText(action.name) }, MossType.title, c.text, Modifier.weight(1f))
+                if (search || path.isNotEmpty() || patch != null) IconButton(onClick = { back() }) { Icon(MossIcon.ArrowLeft.vector, phoneText("Back")) }
+                NameText(hit?.path ?: (if (search) phoneText("Search all files") else null) ?: preview ?: patch?.path ?: path.ifEmpty { phoneText(action.name) }, MossType.title, c.text, Modifier.weight(1f))
+                if (action == CodeAction.Files && !search && canSearch) {
+                    TextButton({ search = true }, Modifier.testTag("find-files")) { Text(phoneText("Search all")) }
+                }
                 TextButton(onClick = close) { Text(phoneText("Done")) }
             }
             val shown = patch
             when {
+                search && hit == null -> if (canSearch) FolderResults(id, code, searchState) { picked ->
+                    if (picked.folder) { search = false; path = picked.path; file = false }
+                    else hit = picked
+                } else CodeNote(phoneText("Search is unavailable on this connection."))
+                search -> hit?.let { FilePreview(id, it.path, sessions, it.line) }
                 action == CodeAction.Files -> key(path, file) {
-                    if (file) FilePreview(id, path, sessions)
+                    if (file) {
+                        val tabs = sessions.recentFiles(id)
+                        if (tabs.size > 1) Row(Modifier.horizontalScroll(rememberScrollState())) {
+                            tabs.forEach { tab -> FilterChip(path == tab, { path = tab }, { Text(tab.substringAfterLast('/')) }) }
+                        }
+                        FilePreview(id, path, sessions)
+                    }
                     else FolderBrowser(id, path, sessions) { child, isFile -> path = child; file = isFile }
                 }
                 action == CodeAction.Options -> OptionsPanel(id, sessions)
-                shown != null -> PatchView(shown)
+                preview != null -> key(preview) { FilePreview(id, requireNotNull(preview), sessions) }
+                shown != null -> {
+                    op.Status()
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        shown.mark?.let { mark ->
+                            TextButton(enabled = !op.busy, onClick = {
+                                op.run {
+                                    code.markSeen(id, shown.sourcePath, mark, !shown.seen)
+                                    patch = shown.copy(seen = !shown.seen)
+                                    retry++
+                                }
+                            }) { Text(if (shown.seen) phoneText("Mark unseen") else phoneText("Mark seen")) }
+                        }
+                        if (shown.status != "deleted") TextButton({ preview = shown.sourcePath }) { Text(phoneText("Open file")) }
+                    }
+                    PatchView(shown, code, id, base, target)
+                }
                 else -> {
-                    LaunchedEffect(id, retry) {
+                    LaunchedEffect(id, retry, base, target) {
                         error = false
-                        try { changes = sessions.changes(id) }
+                        changes = null
+                        try { changes = code.compare(id, base, target) }
                         catch (e: CancellationException) { throw e } catch (_: Exception) { error = true }
                     }
                     val result = changes
                     if (error) RetryPanel { retry++ }
                     else if (result == null) CircularProgressIndicator()
                     else LazyColumn {
-                        result.notice?.let { item { Text(phoneText(it), color = c.secondary) } }
+                        item {
+                            if (result.bases.isNotEmpty()) AdvancedChoice(phoneText("Compare with"), result.bases, result.bases.indexOf(result.base)) { base = result.bases[it] }
+                            if (result.targets.isNotEmpty()) AdvancedChoice(phoneText("Compare"), result.targets, result.targets.indexOf(result.target)) { target = result.targets[it] }
+                            Text(phoneText("{0} files   +{1}   −{2}", result.files.size, result.files.sumOf { it.added }, result.files.sumOf { it.removed }), style = MossType.name)
+                            PullRequests(id, code)
+                        }
+                        result.notice?.let { item { Text(it, color = c.secondary) } }
                         if (result.files.isEmpty() && result.notice == null) item { Text(phoneText("No changes")) }
                         items(result.files) { change ->
                             ListItem(headlineContent = { FadingText(change.path, MossType.body, c.text, maxLines = 2) },
-                                supportingContent = { Text("${change.status}   +${change.added}   −${change.removed}") },
+                                supportingContent = { Text("${phoneText(change.status)}   +${change.added}   −${change.removed}" + if (change.seen) phoneText(" · Seen") else "") },
                                 modifier = Modifier.clickable { patch = change }.testTag("changed-file"))
                         }
                     }
@@ -162,14 +213,32 @@ private fun OptionsPanel(id: String, sessions: SessionsListModel) {
 }
 
 @Composable
-private fun PatchView(change: FileChange) {
+internal fun PatchView(change: FileChange, code: CodeTools? = null, id: String = "", base: String? = null, target: String? = null) {
     val c = MossTheme.colors
+    var split by remember { mutableStateOf(false) }
+    val gaps = remember(change.lines) { patchGaps(change.lines) }
+    if (change.lines.isNotEmpty()) TextButton({ split = !split }) { Text(if (split) phoneText("Unified") else phoneText("Side by side")) }
     LazyColumn(Modifier.fillMaxSize().testTag("file-patch")) {
         change.from?.let { item { Text(phoneText("From {0}", it), color = c.secondary) } }
         if (change.lines.isEmpty()) item {
             Text(when { change.binary -> phoneText("Binary file"); change.tooLarge -> phoneText("Too large to compare"); else -> phoneText("No line changes") })
         }
-        items(change.lines) { line ->
+        items(change.lines.size) { i ->
+            val line = change.lines[i]
+            if (code != null) gaps[i]?.let { gap -> UnchangedLines(gap, code, id, change.sourcePath, base, target) }
+            if (split && line.kind != "header") {
+                Row(Modifier.fillMaxWidth()) {
+                    for (left in listOf(true, false)) {
+                        val show = if (left) line.kind != "add" else line.kind != "del"
+                        val number = if (left) line.old else line.new
+                        val color = when { !show -> Color.Transparent; line.kind == "add" -> c.success.copy(alpha = .13f)
+                            line.kind == "del" -> c.destructive.copy(alpha = .13f); else -> Color.Transparent }
+                        Text(if (show) (number?.let { "$it  " } ?: "") + line.text else "", style = MossType.footnote.copy(fontFamily = FontFamily.Monospace),
+                            modifier = Modifier.weight(1f).background(color).padding(3.dp))
+                    }
+                }
+                return@items
+            }
             // As on the iPhone: the words in their own colour, and what came or went on a tint.
             val ground = when (line.kind) { "add" -> c.success.copy(alpha = 0.13f); "del" -> c.destructive.copy(alpha = 0.13f); else -> Color.Transparent }
             val prefix = when (line.kind) { "add" -> "+"; "del" -> "−"; "header" -> ""; else -> " " }
@@ -204,8 +273,15 @@ private fun FolderBrowser(id: String, path: String, sessions: SessionsListModel,
         } catch (e: CancellationException) { throw e } catch (_: Exception) { error = true }
         finally { loading = false }
     }
+    var filter by remember { mutableStateOf("") }
+    CodeField(phoneText("Find in this folder"), filter, "file-search") { filter = it }
     LazyColumn {
-        items(entries, key = { it.name }) { entry ->
+        if (path.isEmpty() && sessions.recentFiles(id).isNotEmpty() && filter.isEmpty()) {
+            item { WorkHeading(phoneText("Recent files")) }
+            items(sessions.recentFiles(id)) { recent -> TextButton({ open(recent, true) }) { Text(recent) } }
+            item { WorkHeading(phoneText("Folder")) }
+        }
+        items(entries.filter { it.name.contains(filter, true) }, key = { it.name }) { entry ->
             ListItem(headlineContent = { FadingText(entry.name, MossType.body, MossTheme.colors.text, maxLines = 2) },
                 leadingContent = { Icon(if (entry.folder) MossIcon.Folder.vector else MossIcon.File.vector, null) },
                 modifier = Modifier.clickable { open(childPath(path, entry.name), !entry.folder) })
@@ -222,13 +298,13 @@ private fun FolderBrowser(id: String, path: String, sessions: SessionsListModel,
 }
 
 private sealed interface Preview {
-    class TextFile(val lines: List<String>) : Preview
+    class TextFile(val lines: List<String>, val selected: Int?) : Preview
     class Picture(val bitmap: Bitmap, val pages: Int = 1) : Preview
     data object Unsupported : Preview
 }
 
 // PdfRenderer needs a seekable descriptor. Unlink the private file before writing any bytes.
-private fun render(bytes: ByteArray, cache: File, page: Int): Preview {
+private fun render(bytes: ByteArray, cache: File, page: Int, line: Int?): Preview {
     if (bytes.size >= 5 && String(bytes, 0, 5, Charsets.US_ASCII) == "%PDF-") {
         val temp = File.createTempFile("page", null, cache)
         return RandomAccessFile(temp, "rw").use { handle ->
@@ -258,11 +334,12 @@ private fun render(bytes: ByteArray, cache: File, page: Int): Preview {
     }
     if (bytes.any { it == 0.toByte() }) return Preview.Unsupported
     val text = try { bytes.decodeToString(throwOnInvalidSequence = true) } catch (_: Exception) { return Preview.Unsupported }
-    return Preview.TextFile(text.chunked(8192))
+    val (chunks, target) = textChunks(text, line)
+    return Preview.TextFile(chunks, target)
 }
 
 @Composable
-private fun FilePreview(id: String, path: String, sessions: SessionsListModel) {
+private fun FilePreview(id: String, path: String, sessions: SessionsListModel, line: Int? = null) {
     val cache = LocalContext.current.cacheDir
     var bytes by remember { mutableStateOf<ByteArray?>(null) }
     var page by remember { mutableIntStateOf(0) }
@@ -274,17 +351,36 @@ private fun FilePreview(id: String, path: String, sessions: SessionsListModel) {
         result = null; error = false
         try {
             val data = bytes ?: withContext(Dispatchers.IO) { sessions.file(id, path) }.also { bytes = it }
-            result = withContext(Dispatchers.IO) { render(data, cache, page) }
+            sessions.viewed(id, path)
+            result = withContext(Dispatchers.IO) { render(data, cache, page, line) }
         } catch (e: CancellationException) { throw e }
         catch (_: PreviewTooLarge) { tooLarge = true }
         catch (_: Exception) { error = true }
     }
+    bytes?.let { HandoffActions(path.substringAfterLast('/'), it) }
     when (val preview = result) {
         null -> if (tooLarge) Text(phoneText("Preview is limited to 32 MB")) else if (error) RetryPanel { retry++ } else CircularProgressIndicator()
-        Preview.Unsupported -> Text(phoneText("Preview supports text, pictures and PDFs"))
-        is Preview.TextFile -> LazyColumn {
-            if (preview.lines.isEmpty()) item { Text(phoneText("Empty file")) }
-            items(preview.lines) { Text(it, style = MossType.footnote.copy(fontFamily = FontFamily.Monospace)) }
+        Preview.Unsupported -> Text(phoneText("Use Open with to choose a compatible viewer."))
+        is Preview.TextFile -> {
+            var query by remember { mutableStateOf("") }
+            CodeField(phoneText("Find in file"), query, "content-search") { query = it }
+            val lines = remember(preview, query) { preview.lines.withIndex().filter { query.isEmpty() || it.value.contains(query, true) } }
+            val state = androidx.compose.foundation.lazy.rememberLazyListState()
+            LaunchedEffect(query, preview) {
+                val at = if (query.isEmpty()) preview.selected ?: 0 else 0
+                if (at in lines.indices) state.scrollToItem(at)
+            }
+            if (line != null && preview.selected == null) CodeNote(phoneText("The matching line is no longer in this file."))
+            SelectionContainer {
+                LazyColumn(state = state) {
+                    if (lines.isEmpty()) item { Text(if (query.isBlank()) phoneText("Empty file") else phoneText("No matches")) }
+                    items(lines) { chunk ->
+                        val target = chunk.index == preview.selected
+                        Text((if (target) "$line  " else "") + chunk.value, style = MossType.footnote.copy(fontFamily = FontFamily.Monospace),
+                            modifier = Modifier.fillMaxWidth().background(if (target) MossTheme.colors.softButton else Color.Transparent))
+                    }
+                }
+            }
         }
         is Preview.Picture -> Column {
             Image(preview.bitmap.asImageBitmap(), path, modifier = Modifier.fillMaxWidth().weight(1f))

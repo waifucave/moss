@@ -27,7 +27,7 @@ import { retentionCard } from "../../src/model-retention";
 import { markFresh } from "../../src/migration/old-home/choice";
 import { runOldHomeOffer } from "../../src/migration/old-home/offer";
 import { underWish, wantedBy, withWish, type Wish } from "../../src/approvals/wanted-by";
-import { pluginRegistryMethods } from "../../src/plugin-host/registry-methods";
+import { phoneIndexCard, pluginRegistryMethods } from "../../src/plugin-host/registry-methods";
 import type { OkCardBroker } from "../../src/registry/ok-cards";
 import { openPluginRegistry } from "../../src/registry/open";
 import { changeSaid, confirmChange } from "../../src/settings-list/bot-tools";
@@ -93,6 +93,7 @@ async function okCard(value: string, wish?: Wish): Promise<MossApprovalRequest> 
 async function direct(): Promise<{ site: string; card: AnyCard }[]> {
   const out: { site: string; card: AnyCard }[] = [];
   const add = (site: string, card: AnyCard) => void out.push({ site, card });
+  add("plugin-host/registry-methods.ts", raised(phoneIndexCard("https://example.org/plugins.json")));
   add("computers/rpc.ts", raised(reviewFolderCard("D:\\Work\\Spring")));
   add("approvals/bot-check.ts", await startCard("opencode", "OpenCode"));
   add("approvals/bot-check.ts", await startCard("someones-agent"));

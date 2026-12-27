@@ -6,7 +6,7 @@
     "id": "card_engine0000",
     "kind": "change",
     "computer": "Studio",
-    "session": "agent_bEidFuVhNSYA",
+    "session": "agent_LO_1uSi5yP0P",
     "bot": "alpha",
     "ownedBy": [
      "alpha"
@@ -54,7 +54,7 @@
        },
        {
         "label": "Kept in",
-        "value": "/tmp/run/moss-k-H1MCo2/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
+        "value": "/tmp/run/moss-k-al1hAv/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
        },
        {
         "label": "Plugin",
@@ -166,7 +166,7 @@
        },
        {
         "label": "Kept in",
-        "value": "/tmp/run/moss-k-H1MCo2/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
+        "value": "/tmp/run/moss-k-al1hAv/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
        },
        {
         "label": "Plugin",
@@ -204,7 +204,7 @@
     "id": "card_engine0001",
     "kind": "change",
     "computer": "Studio",
-    "session": "agent_3AjeNkNWL0sG",
+    "session": "agent_3CPS6AthjUHC",
     "origin": "user",
     "issuedAt": 1000,
     "expiresAt": null,
@@ -429,7 +429,7 @@
     "binds": {
      "computer": "Studio",
      "method": "device.answerKey.rotate",
-     "params": "86b92c73b519d77025ebde9c7c7c28f0cb8035d51c5b291bfe66f90ad5a0555a"
+     "params": "26f60c88b13a592644a154f6d37d36587c48fcfe87d65d5f910c57e80bf527dc"
     },
     "fields": {
      "title": {
@@ -445,11 +445,11 @@
       "rows": [
        {
         "label": "Current key",
-        "value": "e43b 80a2 9c65 0400 de19 7303 8d5c 02be"
+        "value": "4e4f 33f4 a773 8dbc ac3a e130 2687 5897"
        },
        {
         "label": "New key",
-        "value": "61cb ee33 423f 3f11 4363 85cd 082e 8863"
+        "value": "a8ce 45bd 8372 cf5d 4dc2 1665 3d7c 2fec"
        },
        {
         "label": "Kept in",
@@ -497,11 +497,11 @@
       "rows": [
        {
         "label": "Current key",
-        "value": "e43b 80a2 9c65 0400 de19 7303 8d5c 02be"
+        "value": "4e4f 33f4 a773 8dbc ac3a e130 2687 5897"
        },
        {
         "label": "New key",
-        "value": "61cb ee33 423f 3f11 4363 85cd 082e 8863"
+        "value": "a8ce 45bd 8372 cf5d 4dc2 1665 3d7c 2fec"
        },
        {
         "label": "Kept in",
@@ -877,7 +877,7 @@
        },
        {
         "label": "Folder",
-        "value": "/tmp/run/lane-c-escape-JeWqvk"
+        "value": "/tmp/run/lane-c-escape-HesFYa"
        }
       ]
      },
@@ -1005,7 +1005,7 @@
        },
        {
         "label": "Folder",
-        "value": "/tmp/run/lane-c-escape-JeWqvk"
+        "value": "/tmp/run/lane-c-escape-HesFYa"
        }
       ]
      }
@@ -3152,7 +3152,7 @@
      },
      "paths": {
       "type": "code",
-      "code": "/tmp/run/accept-edits-elsewhere-aJvoBF/x/y.txt"
+      "code": "/tmp/run/accept-edits-elsewhere-UNB6zQ/x/y.txt"
      },
      "computer": {
       "type": "code",
@@ -3160,7 +3160,7 @@
      },
      "reason": {
       "type": "text",
-      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-aJvoBF/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
+      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-UNB6zQ/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
      }
     },
     "options": [
@@ -3172,7 +3172,7 @@
      {
       "id": "folder",
       "kind": "approve",
-      "label": "Any file in …/accept-edits-elsewhere-aJvoBF/x"
+      "label": "Any file in …/accept-edits-elsewhere-UNB6zQ/x"
      },
      {
       "id": "deny",
@@ -3232,7 +3232,7 @@
      "label": "Why",
      "value": {
       "type": "text",
-      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-aJvoBF/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
+      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-UNB6zQ/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
      }
     },
     {
@@ -3240,7 +3240,7 @@
      "label": "Files",
      "value": {
       "type": "code",
-      "code": "/tmp/run/accept-edits-elsewhere-aJvoBF/x/y.txt"
+      "code": "/tmp/run/accept-edits-elsewhere-UNB6zQ/x/y.txt"
      }
     }
    ]
@@ -4110,7 +4110,7 @@
       "rows": [
        {
         "label": "Working folder",
-        "value": "/tmp/run/moss-d-R7IT29/scratch/alpha"
+        "value": "/tmp/run/moss-d-0CRKkZ/scratch/alpha"
        }
       ]
      },
@@ -4230,7 +4230,7 @@
       "rows": [
        {
         "label": "Working folder",
-        "value": "/tmp/run/moss-d-R7IT29/scratch/alpha"
+        "value": "/tmp/run/moss-d-0CRKkZ/scratch/alpha"
        }
       ]
      }
@@ -6218,7 +6218,7 @@
       "rows": [
        {
         "label": "Its folder",
-        "value": "/tmp/run/moss-b2-dev-EcRRy5/luna"
+        "value": "/tmp/run/moss-b2-dev-lyz1va/luna"
        }
       ]
      },
@@ -6276,7 +6276,7 @@
       "rows": [
        {
         "label": "Its folder",
-        "value": "/tmp/run/moss-b2-dev-EcRRy5/luna"
+        "value": "/tmp/run/moss-b2-dev-lyz1va/luna"
        }
       ]
      }
@@ -6311,7 +6311,7 @@
      "detail": {
       "type": "list",
       "items": [
-       "/tmp/run/moss-b2-dev-3F3Jqh/luna",
+       "/tmp/run/moss-b2-dev-yKYBb9/luna",
        "Its code runs on this environment as it is, reloading when it changes, for 24 hours unless you renew it."
       ]
      }
@@ -6360,7 +6360,7 @@
      "value": {
       "type": "list",
       "items": [
-       "/tmp/run/moss-b2-dev-3F3Jqh/luna",
+       "/tmp/run/moss-b2-dev-yKYBb9/luna",
        "Its code runs on this environment as it is, reloading when it changes, for 24 hours unless you renew it."
       ]
      }
@@ -6826,7 +6826,7 @@
        },
        {
         "label": "Key",
-        "value": "lure tasty final ahead",
+        "value": "genre pull glow echo",
         "name": true
        }
       ]
@@ -6892,7 +6892,7 @@
        },
        {
         "label": "Key",
-        "value": "lure tasty final ahead",
+        "value": "genre pull glow echo",
         "name": true
        }
       ]
@@ -7621,6 +7621,80 @@
     "origin": "user",
     "issuedAt": 1000,
     "expiresAt": null,
+    "change": "core-setting",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Add this plugin index?"
+     },
+     "detail": {
+      "type": "list",
+      "items": [
+       "https://example.org/plugins.json",
+       "Installing a plugin from this index needs its own approval."
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Add"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Not now"
+     }
+    ],
+    "say": {
+     "ask": "Add this plugin index?",
+     "labels": {
+      "title": "Request",
+      "detail": "Details"
+     },
+     "said": [
+      "title"
+     ],
+     "title": "Add a plugin index?",
+     "line": "This will save this address and check it for plugins on this environment.",
+     "acts": [
+      "detail"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Add this plugin index?"
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "list",
+      "items": [
+       "https://example.org/plugins.json",
+       "Installing a plugin from this index needs its own approval."
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "plugin-host/registry-methods.ts",
+   "card": {
+    "id": "card_engine0064",
+    "kind": "change",
+    "computer": null,
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
     "change": "plugin-index-remove",
     "fields": {
      "title": {
@@ -7687,7 +7761,7 @@
   {
    "site": "plugin-host/registry-methods.ts",
    "card": {
-    "id": "card_engine0064",
+    "id": "card_engine0065",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -7795,7 +7869,7 @@
   {
    "site": "registry/ok-cards.ts",
    "card": {
-    "id": "card_engine0065",
+    "id": "card_engine0066",
     "kind": "plugin-ok",
     "computer": null,
     "origin": "user",
@@ -7945,7 +8019,7 @@
   {
    "site": "registry/ok-cards.ts",
    "card": {
-    "id": "card_engine0066",
+    "id": "card_engine0067",
     "kind": "plugin-ok",
     "computer": null,
     "pluginId": "deck",
@@ -8051,7 +8125,7 @@
   {
    "site": "registry/ok-cards.ts",
    "card": {
-    "id": "card_engine0067",
+    "id": "card_engine0068",
     "kind": "plugin-ok",
     "computer": null,
     "origin": "user",
@@ -8134,7 +8208,7 @@
   {
    "site": "registry/ok-cards.ts",
    "card": {
-    "id": "card_engine0068",
+    "id": "card_engine0069",
     "kind": "plugin-ok",
     "computer": null,
     "pluginId": "pack",
@@ -8231,7 +8305,7 @@
   {
    "site": "runtime-sdk/plugin-auth.ts",
    "card": {
-    "id": "card_engine0069",
+    "id": "card_engine0070",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -8326,7 +8400,7 @@
   {
    "site": "runtime-sdk/turn-loop/connector-tasks.ts",
    "card": {
-    "id": "card_engine0070",
+    "id": "card_engine0071",
     "kind": "elicitation",
     "computer": null,
     "session": "s_cook",
@@ -8444,7 +8518,7 @@
   {
    "site": "settings-list/bot-tools.ts",
    "card": {
-    "id": "card_engine0071",
+    "id": "card_engine0072",
     "kind": "change",
     "computer": null,
     "session": "s_cook",
@@ -8582,7 +8656,7 @@
   {
    "site": "settings-list/bot-tools.ts",
    "card": {
-    "id": "card_engine0072",
+    "id": "card_engine0073",
     "kind": "change",
     "computer": null,
     "session": "s_cook",
@@ -8677,7 +8751,7 @@
   {
    "site": "settings-list/secrets-tool.ts",
    "card": {
-    "id": "card_engine0073",
+    "id": "card_engine0074",
     "kind": "tool",
     "computer": "Beta",
     "session": "s_cook",
@@ -8772,7 +8846,7 @@
   {
    "site": "surfaces/rpc.ts",
    "card": {
-    "id": "card_engine0074",
+    "id": "card_engine0075",
     "kind": "change",
     "computer": "Studio",
     "origin": "user",
@@ -8782,7 +8856,7 @@
     "binds": {
      "computer": "Studio",
      "method": "device.programKey.lost",
-     "params": "c7c5d1a4b3326ec1c5820cb5ce0d7cc12cfbabca977f3fae9805bed75a1681ee"
+     "params": "ba1e9dce04847dfb503f59702a55ab00a2b461e812ca6ece8149d3eb838f1c88"
     },
     "fields": {
      "title": {
@@ -8803,7 +8877,7 @@
        },
        {
         "label": "New key",
-        "value": "mango push yahoo duo"
+        "value": "film raft thorn dodge"
        }
       ]
      }
@@ -8852,7 +8926,7 @@
        },
        {
         "label": "New key",
-        "value": "mango push yahoo duo"
+        "value": "film raft thorn dodge"
        }
       ]
      }
@@ -8862,7 +8936,7 @@
   {
    "site": "surfaces/rpc.ts",
    "card": {
-    "id": "card_engine0075",
+    "id": "card_engine0076",
     "kind": "change",
     "computer": "Studio",
     "origin": "user",
@@ -8888,7 +8962,7 @@
        },
        {
         "label": "New key",
-        "value": "cargo otter crept alarm"
+        "value": "sneak edge royal chow"
        }
       ]
      }
@@ -8949,7 +9023,7 @@
        },
        {
         "label": "New key",
-        "value": "cargo otter crept alarm"
+        "value": "sneak edge royal chow"
        }
       ]
      }
@@ -8959,7 +9033,7 @@
   {
    "site": "surfaces/rpc.ts",
    "card": {
-    "id": "card_engine0076",
+    "id": "card_engine0077",
     "kind": "change",
     "computer": "Studio",
     "origin": "user",
@@ -8969,7 +9043,7 @@
     "binds": {
      "computer": "Studio",
      "method": "device.programKey.rotate",
-     "params": "351a12f5b549896bcfc89edbef68808e88184b6c272aba0fb24f15475faf7e28"
+     "params": "7771ff6bd9cb0db05d632a1a8473491a4c235e97558acedf469cfd06a4b5a2af"
     },
     "fields": {
      "title": {
@@ -8985,11 +9059,11 @@
       "rows": [
        {
         "label": "Current key",
-        "value": "084d 4d24 1eeb e201 61c8 235e af7f 056c"
+        "value": "2ffe c197 d8ab c09b 3980 6fbe 0e15 8974"
        },
        {
         "label": "New key",
-        "value": "d0d2 86ef 2bbe 19b1 dbd7 16b4 d6aa 37c6"
+        "value": "7466 519f fd05 a270 c54d f540 4425 72b7"
        },
        {
         "label": "Kept in",
@@ -9037,11 +9111,11 @@
       "rows": [
        {
         "label": "Current key",
-        "value": "084d 4d24 1eeb e201 61c8 235e af7f 056c"
+        "value": "2ffe c197 d8ab c09b 3980 6fbe 0e15 8974"
        },
        {
         "label": "New key",
-        "value": "d0d2 86ef 2bbe 19b1 dbd7 16b4 d6aa 37c6"
+        "value": "7466 519f fd05 a270 c54d f540 4425 72b7"
        },
        {
         "label": "Kept in",

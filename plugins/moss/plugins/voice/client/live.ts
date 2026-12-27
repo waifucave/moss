@@ -81,7 +81,9 @@ export function liveTalk(d: LiveTalkDeps): { tell(state: unknown): void; close()
 
   return {
     tell(state) {
-      const s = (state ?? {}) as { talk?: unknown; session?: unknown; phase?: unknown; muted?: unknown };
+      const s = (state ?? {}) as { talk?: unknown; session?: unknown; phase?: unknown; muted?: unknown; phone?: unknown };
+      // The phone holds both audio devices. Do not start a second microphone or speaker here.
+      if (s.phone === true) { if (on !== undefined) end(); return; }
       if (typeof s.talk !== "string" || typeof s.session !== "string") return;
       if (s.phase === "over") { if (on?.id === s.talk) end(); return; }
       if (on?.id !== s.talk) begin(s.talk, s.session);

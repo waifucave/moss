@@ -6,6 +6,8 @@ import com.waifucave.moss.phone.vm.RECONNECTING_TEXT
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
@@ -118,6 +120,7 @@ private sealed class Item {
     data object Status : Item()
     /** A bot's open question whose message isn't among the loaded ones. */
     data class Question(val asked: AskQuestion) : Item()
+    data class Completed(val row: WorkRow) : Item()
     /** Before the first thing that came since the person last saw the session's end. */
     data object New : Item()
 }
@@ -129,6 +132,7 @@ private fun rowKey(item: Item): String = when (item) {
     is Item.CardItem -> "c-" + item.card.id
     is Item.Private -> "private-" + item.prompt.request
     Item.Status -> "status"
+    is Item.Completed -> "finished-" + item.row.id
     is Item.Question -> "question-" + item.asked.callId
     Item.New -> "new-line"
     is Item.There -> "there"
@@ -268,7 +272,22 @@ fun ConversationScreen(
     val boxCard = boxHold.shown(asking)
     var boxed by remember(model) { mutableStateOf(boxCard != null) }
     val read = remember(drawn.messages, bot != null) { if (bot != null) readQuestions(drawn.messages) else QuestionsRead(drawn.messages, emptyMap()) }
-    val visible = remember(read, expandedActions) { visibleActions(read.messages, expandedActions) }
+    val original = model.currentSession ?: (model.source as? ConversationModel.Source.OfSession)?.session
+    val row = original?.let { current -> sessions?.sessions?.firstOrNull { it.id == current.id } ?: current }
+    val work = sessionWork(row, sessions, drawn.messages, model.reconnecting, onOpenSession)
+    val mode = model.turnInfo.mode
+    var unfolded by remember(model, mode) { mutableStateOf(emptySet<String>()) }
+    val actions = remember(read, expandedActions, mode) {
+        visibleActions(read.messages, if (mode == "all") read.messages.mapTo(mutableSetOf()) { it.id } else expandedActions)
+    }
+    val runs = remember(actions, mode, work?.list) {
+        if (bot == null) stepRuns(actions, mode).filterValues { run -> run.none { m -> m.action?.let { work?.list?.live(it.callId) } != null } }
+        else emptyMap()
+    }
+    val visible = remember(actions, runs, unfolded) {
+        val hidden = runs.filterKeys { it !in unfolded }.values.flatMap { it.drop(1) }.mapTo(hashSetOf()) { it.id }
+        if (hidden.isEmpty()) actions else actions.filterNot { it.id in hidden }
+    }
     val newestUser = model.messages.lastOrNull { it.role == MessageRole.user }?.id
     val fresh = model.fresh
     val firstNew = fresh?.shown?.line
@@ -291,6 +310,7 @@ fun ConversationScreen(
             val mark = m.delivery?.visible(model.kind, m.id == newestUser)
             add(Item.Msg(if (mark == m.delivery) m else m.copy(delivery = mark), gap))
         }
+        work?.finished?.forEach { add(Item.Completed(it)) }
         drawn.cards.forEach { add(Item.CardItem(it)) }
         there?.let { add(Item.There(it)) }
         if (writing) add(Item.Status)
@@ -457,9 +477,10 @@ fun ConversationScreen(
             }
         }
     }
+    val zoom = LocalFileZoom.current
     if (fresh != null) {
         val atEnd = positioned && following
-        val here = positioned && inFront()
+        val here = positioned && inFront() && zoom?.shown == null
         // What they saw is told once the work is done, or as they leave.
         LaunchedEffect(fresh, visible, model.hasEarlier, model.isRunning, atEnd, here) {
             fresh.look(visible, model.hasEarlier, here, atEnd)
@@ -489,8 +510,39 @@ fun ConversationScreen(
     // Code answers use the entire column, including their bubble.
     val replyStyle = ReplyStyle.of(model.kind)
     val side = if (bot == null) 24.dp else 22.dp
-    val original = model.currentSession ?: (model.source as? ConversationModel.Source.OfSession)?.session
-    val row = original?.let { current -> sessions?.sessions?.firstOrNull { it.id == current.id } ?: current }
+
+    val front = inFront() && !model.reconnecting
+    val offered = model.engine.code.controls.collectAsState().value.features
+    LaunchedEffect(model, offered) {
+        model.terminalOffered = "terminals" in offered && row?.chat == false && row.sideOf == null
+        if (!model.terminalOffered) { model.terminal = null; model.shells = emptyList() }
+    }
+    LaunchedEffect(model, row, front, drawn.messages.lastOrNull()?.id) {
+        if (row != null && sessions != null && front) {
+            if (model.isRunning) kotlinx.coroutines.delay(300)
+            workReply { model.engine.code.turnInfo(row.id) }?.let { model.turnInfo = it }
+        }
+    }
+    val appCtxForJump = LocalContext.current
+    LaunchedEffect(work?.jump) { work?.jump?.let { model.targetSeq = it; work.jump = null } }
+    LaunchedEffect(model.targetSeq, rows.firstOrNull(), rows.size, model.hasEarlier, model.firstRead) {
+        if (!model.firstRead) return@LaunchedEffect
+        val target = model.targetSeq ?: return@LaunchedEffect
+        val index = rows.indexOfFirst { it is Item.Msg && EarlierShown.seqOfMessage(it.m.id) == target }
+        if (index >= 0) {
+            following = false
+            positioned = true
+            list.scrollToItem(index + if (model.hasEarlier) 1 else 0)
+            model.targetSeq = null
+        } else if (model.hasEarlier) {
+            val first = model.messages.firstOrNull()?.id
+            model.loadEarlier()
+            if (first == model.messages.firstOrNull()?.id) model.targetSeq = null
+        } else {
+            android.widget.Toast.makeText(appCtxForJump, phoneText("Message unavailable"), android.widget.Toast.LENGTH_SHORT).show()
+            model.targetSeq = null
+        }
+    }
     // The list was read again after a gap: what another device saw meanwhile.
     LaunchedEffect(fresh, row?.seen) { fresh?.saw(row?.seen) }
     val showProject = sessions != null && row?.codingProject != null
@@ -516,7 +568,6 @@ fun ConversationScreen(
     val headerHeight = if (bot != null) BOT_TOP_HEIGHT else sessionHeaderHeight() +
         (if (showProject) projectBarHeight(row?.isProjectLead == true) else 0.dp) + (if (sideWaits != null) sideChatWaitsHeight() else 0.dp)
     val appCtx = LocalContext.current
-    val zoom = LocalFileZoom.current
     // A picture or a film grows out of its place in the message; any other file opens in an app that shows it.
     fun whole(message: ChatMessage, f: ChatReplyFile): ZoomedFile? {
         val kind = zoomKind(f.name, f.picture) ?: return null
@@ -556,7 +607,7 @@ fun ConversationScreen(
     KeepSessions(model.messages, model.linkedSessions)
     LinkedSession(linked, cards) { linked = null }
     AsksBeforeLarge(model.keptFiles)
-    CompositionLocalProvider(LocalReplyInterface provides reply, LocalKeptFiles provides model.keptFiles, LocalOpenSession provides openLinked,
+    CompositionLocalProvider(LocalWork provides work, LocalReplyInterface provides reply, LocalKeptFiles provides model.keptFiles, LocalOpenSession provides openLinked,
         // A card in a bot's conversation leads to its agent's session; one in that session is there already.
         LocalOpenCardSession provides (if (bot != null) openLinked else null), LocalLinkedSessions provides model.linkedSessions,
         LocalConnectorPages provides connectorPages, LocalAskForPage provides model::sendPress,
@@ -609,9 +660,28 @@ fun ConversationScreen(
                             is Item.Divider -> Text(item.text, style = if (bot == null) MossType.footnote else MossType.caption, color = if (bot == null) c.secondary else c.quiet,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                 modifier = Modifier.moves(room, after + 1).fillMaxWidth().then(if (bot == null) Modifier.padding(vertical = 6.dp) else Modifier.padding(top = if (item === rows.first()) 4.dp else 20.dp, bottom = 12.dp)).goesBefore(headerHeight).semantics { heading() })
-                            is Item.Msg -> if (item.m.action != null) ActionRow(item.m.action, item.m.id in expandedActions,
-                                running = !model.reconnecting && waitingCards.isEmpty() && item.m.action.callId in model.runningActions) {
-                                expandedActions = if (item.m.id in expandedActions) expandedActions - item.m.id else expandedActions + item.m.id
+                            is Item.Msg -> if (item.m.action != null) {
+                                val action = item.m.action
+                                val job = work?.list?.live(action.callId)
+                                val started = action.started?.let { id -> sessions?.rows?.firstOrNull { it.id == id } }
+                                Column {
+                                    val run = runs[item.m.id]
+                                    if (run != null) TextButton(modifier = Modifier.testTag("step-run-" + item.m.id), onClick = { unfolded = if (item.m.id in unfolded) unfolded - item.m.id else unfolded + item.m.id }) {
+                                        Text(if (item.m.id in unfolded) phoneText("Hide steps") else (if (run.size == 1) phoneText("1 step") else phoneText("{0} steps", run.size)) + " · ${run.first().action?.words}")
+                                    }
+                                    if (run == null || item.m.id in unfolded) ActionRow(action, mode == "all" || item.m.id in expandedActions,
+                                        running = !model.reconnecting && waitingCards.isEmpty() && action.callId in model.runningActions, background = job != null) {
+                                        expandedActions = if (item.m.id in expandedActions) expandedActions - item.m.id else expandedActions + item.m.id
+                                    }
+                                    if (!model.reconnecting && action.callId in model.runningActions) ElapsedStep(item.m.at)
+                                    if (work != null && "toolPreview" in offered && action.failed == false && (run == null || item.m.id in unfolded)) {
+                                        ToolPictures(work, item.m, action)
+                                    }
+                                    if (job != null && work != null && !model.reconnecting) RunningCommand(work, job)
+                                    if (started != null) TextButton(onClick = { onOpenSession(started) }) { Text(started.title ?: phoneText(started.untitled)) }
+                                }
+                            } else if (item.m.proposal != null && work != null && sessions != null) {
+                                ProposalLine(work, item.m.proposal, sessions, row?.archived == true, onOpenSession)
                             } else if (item.m.turnError) {
                                 TurnFailure(item.m, model, bot != null, Modifier.padding(top = item.gapAbove).testTag("transcript-" + item.m.id))
                             } else if (item.m.warning != null) {
@@ -632,10 +702,15 @@ fun ConversationScreen(
                                     }
                                 }
                             } else Column { MessageActions(item.m, model::replyTo, if (model.canWriteAnew(item.m)) ({ model.writeAnew(item.m) }) else null, if (model.asksBeside && (item.m.role == MessageRole.agent || item.m.role == MessageRole.bot) && item.m.text.isNotBlank()) ({ model.opens = BoxPanel.Ask(item.m.text) }) else null, if (model.canBranch(item.m)) ({ model.branch(item.m) }) else null) {
-                                MessageRow(item.m, speaker, replyStyle, answeredText, room = room, after = after, replied = replies[item.m.id], modifier = Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove), accent = botAccent, answerActions = bot == null && item.m.id == newestReply && item.m.text.isNotBlank(), onBranch = if (item.m.id == newestReply && model.canBranch(item.m)) ({ model.branch(item.m) }) else null, onOpenReplyFile = { f ->
+                                MessageRow(item.m, speaker, replyStyle, answeredText, room = room, after = after, replied = replies[item.m.id], modifier = Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove), accent = botAccent, answerActions = bot == null && item.m.role == MessageRole.agent && item.m.text.isNotBlank(), onBranch = if (item.m.id == newestReply && model.canBranch(item.m)) ({ model.branch(item.m) }) else null, onOpenReplyFile = { f ->
                                     openFile(item.m, f)
                                 })
                             }
+                                if (sessions != null) TurnChanges(model, item.m)
+                                if (model.terminalOffered && item.m.role == MessageRole.agent) RunLines(model, item.m)
+                                item.m.agent?.let { agent -> sessions?.rows?.firstOrNull { it.id == agent }?.let { child ->
+                                    TextButton({ onOpenSession(child) }) { Text(child.title ?: phoneText("Open agent conversation")) }
+                                } }
                                 versions[item.m.id]?.let { place -> VersionsLine(place) { model.opens = BoxPanel.Version(it, place.at, null) } }
                             }
                             is Item.CardItem -> CardView(item.card, item.card.id in cards.answering, cards.note(item.card),
@@ -648,6 +723,7 @@ fun ConversationScreen(
                             is Item.Private -> if (requests != null && privateClient != null && bot != null) key(item.prompt) {
                                 PrivateEntryCard(item.prompt, bot.name, privateClient, requests, entrySecure && !pickerOpen && controlsOpen == null)
                             }
+                            is Item.Completed -> if (work != null) TaskLink(work, work, item.row)
                             Item.New -> NewLine()
                             is Item.Question -> Box(Modifier.padding(top = 12.dp).moves(room, after, comes = room?.makes == true)) {
                                 val run = model.runOf(item.asked)
@@ -657,7 +733,10 @@ fun ConversationScreen(
                             Item.Status -> {
                                 val afterUser = waitingCards.isEmpty() && visible.lastOrNull()?.role == MessageRole.user
                                 if (bot != null) ThinkingBubble(model.stepLine ?: phoneText("Thinking"), room, Modifier.padding(top = if (afterUser) 12.dp else 0.dp).moves(room, 0, comes = room?.makes == true))
-                                else TurnBubble(model.turnLine ?: phoneText("Session is {0}", mood.name), afterUser)
+                                else {
+                                    TurnBubble(model.turnLine ?: phoneText("Session is {0}", mood.name), afterUser)
+                                    TurnProgress(model.turnInfo, work, drawn.messages.lastOrNull { it.role == MessageRole.user }?.at)
+                                }
                             }
                         }
                     }
@@ -685,6 +764,16 @@ fun ConversationScreen(
                             }
                         }
                     }
+                    if (bot == null && sessions != null && offered.isNotEmpty() && waitingCards.isEmpty() && (model.canRetryTurn || model.retryingTurn)) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (model.retryNotice != null || model.messages.lastOrNull()?.turnError != true) {
+                                Text(model.retryNotice?.let { phoneText(it) } ?: phoneText("The last turn failed."), style = MossType.footnote, modifier = Modifier.weight(1f))
+                            }
+                            TextButton(enabled = model.canRetryTurn, modifier = Modifier.testTag("retry-turn"),
+                                onClick = { scope.launch { model.retryTurn() } }) { Text(phoneText("Try again")) }
+                        }
+                    }
+                    if (bot == null && row != null && drawn.question == null && waitingCards.isEmpty()) QuestionReminder(row, model)
                     val q = drawn.question.takeIf { bot == null }
                     // The draft stays out of sight while a question or a permission card has the field's place.
                     if (!model.gone && (q != null || boxCard != null)) {
@@ -891,13 +980,49 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
     var menu by remember(session.id) { mutableStateOf(false) }
     val context = LocalContext.current
     var action by remember(session.id) { mutableStateOf<CodeAction?>(null) }
+    val privateChat = session.id in model.engine.code.controls.collectAsState().value.privateChats
+    var deleting by remember(session.id) { mutableStateOf(false) }
+    if (deleting && sessions != null) DeleteSessionDialog(session, sessions) { deleting = false }
+    var closing by remember(session.id) { mutableStateOf(false) }
+    val op = rememberSheetOperation()
+    if (closing) AlertDialog(onDismissRequest = { closing = false }, title = { Text(phoneText("Close and delete this private chat?")) },
+        text = { op.Status() }, confirmButton = {
+            TextButton(enabled = !op.busy, onClick = {
+                op.run(phoneText("The environment didn’t confirm closing this chat.")) {
+                    model.engine.code.closePrivate(session.id)
+                    closing = false
+                    onArchived()
+                }
+            }) { Text(phoneText("Close and delete"), color = c.destructive) }
+        }, dismissButton = { TextButton({ closing = false }) { Text(phoneText("Keep open")) } })
     var moving by remember(session.id) { mutableStateOf(false) }
     if (moving && sessions != null) MoveSheet({ sessions.moving(session) }, { model.opens = BoxPanel.Version(it, null, null) }) { moving = false }
     var foldering by remember(session.id) { mutableStateOf(false) }
     if (foldering && sessions != null) FoldersSheet({ sessions.folders(session) }) { foldering = false }
     LaunchedEffect(model.opens) { if (model.opens == BoxPanel.Changes) { model.opens = null; action = CodeAction.Changes } }
+    var requestedFile by remember(session.id) { mutableStateOf<String?>(null) }
+    val request = model.turnInfo.request?.takeIf { it.at != model.requestedPanel?.at && it.what in setOf("terminal", "file", "page", "changes", "tasks") }
+    val boardHere = LocalWork.current
     if (sessions != null) key(session.id) {
-        SessionActionPanel(session, sessions, action, onArchived) { action = null }
+        SessionActionPanel(session, sessions, action, onArchived, requestedFile) { action = null; requestedFile = null }
+        val board = LocalWork.current
+        model.page?.let { page ->
+            when (page) {
+                CodePage.Move, CodePage.Folders, CodePage.New, CodePage.Files, CodePage.Options, CodePage.Tasks, CodePage.Overview ->
+                    LaunchedEffect(page) {
+                        model.page = null
+                        when (page) {
+                            CodePage.Move -> moving = true
+                            CodePage.Folders -> foldering = true
+                            CodePage.New -> create?.invoke()
+                            CodePage.Files -> action = CodeAction.Files
+                            CodePage.Options -> action = CodeAction.Options
+                            else -> board?.open(overview = page == CodePage.Overview)
+                        }
+                    }
+                else -> key(page) { SessionTools(page, session, model, sessions, onBrowser) }
+            }
+        }
     }
     Row(Modifier.fillMaxWidth().height(sessionHeaderHeight()).background(c.background.copy(alpha = .95f))
         .padding(horizontal = 16.dp).testTag("session-top"), verticalAlignment = Alignment.CenterVertically,
@@ -906,16 +1031,41 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
         else RoundButton(MossIcon.Sidebar.vector, phoneText("Open the side panel"), onClick = onBack)
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             NameText(session.codingProject?.takeIf { session.isProjectLead }?.name ?: if (side) session.sideTitle else session.title ?: if (session.chat) phoneText(session.untitled) else phoneText("Session"), MossType.name, c.text, Modifier.testTag("session-title"))
-            NameText(if (side) phoneText("Side chat") else listOf(session.computer, session.place).filter { it.isNotBlank() }.joinToString(" • "),
+            NameText(if (privateChat) phoneText("Private chat") else if (side) phoneText("Side chat") else listOf(session.computer, session.place).filter { it.isNotBlank() }.joinToString(" • "),
                 MossType.footnote, c.secondary, Modifier.testTag("session-subtitle"))
         }
+        if (request != null && sessions != null) RoundButton(MossIcon.Panel.vector, phoneText("Review ") + request.what) {
+            when (request.what) {
+                "file" -> {
+                    requestedFile = request.path?.removePrefix(session.root.orEmpty().trimEnd('/') + "/")?.takeIf { path ->
+                        path.isNotBlank() && path.split('/').all { runCatching { childPath("", it) }.isSuccess }
+                    }
+                    action = CodeAction.Files
+                }
+                "changes" -> action = CodeAction.Changes
+                "tasks" -> boardHere?.open()
+                "terminal" -> if (model.terminalOffered) {
+                    model.terminal = null
+                    model.page = CodePage.Terminal
+                }
+                "page" -> model.page = CodePage.Browser
+            }
+            model.requestedPanel = request
+        }
+        if (sessions != null && !side && !model.reconnecting && model.engine.code.controls.collectAsState().value.offersTalk)
+            key(session.id) { TalkButton(model.engine, session.id) }
         if (model.browserTab != null) RoundButton(MossIcon.Browser.vector, phoneText("Browser"), onClick = onBrowser)
         Box {
             RoundButton(MossIcon.More.vector, phoneText("Session actions")) { menu = true }
             DropdownMenu(menu, { menu = false }) {
+                if (model.terminalOffered) DropdownMenuItem({ Text(phoneText("Terminal")) }, onClick = { menu = false; model.page = CodePage.Terminal })
+                if (privateChat) DropdownMenuItem({ Text(phoneText("Close private chat")) }, onClick = { menu = false; closing = true })
                 if (create != null) DropdownMenuItem({ Text(if (session.chat) phoneText("New chat") else phoneText("New session")) }, leadingIcon = { Icon(MossIcon.Plus.vector, null) },
                     onClick = { menu = false; create() })
                 if (sessions != null) {
+                    if (!side) DropdownMenuItem({ Text(phoneText("Mark unread")) }, onClick = { menu = false; action = CodeAction.Unread })
+                    if (!side) DropdownMenuItem({ Text(phoneText("Session tools")) }, leadingIcon = { Icon(MossIcon.Panel.vector, null) },
+                        onClick = { menu = false; model.page = CodePage.Tools })
                     DropdownMenuItem({ Text(if (session.pinned) phoneText("Unpin") else phoneText("Pin")) },
                         leadingIcon = { Icon((if (session.pinned) MossIcon.Unpin else MossIcon.Pin).vector, null) },
                         onClick = { menu = false; action = if (session.pinned) CodeAction.Unpin else CodeAction.Pin })
@@ -943,8 +1093,17 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                     })
                     DropdownMenuItem({ Text(phoneText("Archive"), color = c.destructive) }, leadingIcon = { Icon(MossIcon.Archive.vector, null, tint = c.destructive) },
                         onClick = { menu = false; action = CodeAction.Archive })
+                    if (sessions.offersDeletion(session)) {
+                        DropdownMenuItem({ Text(phoneText("Delete"), color = c.destructive) }, leadingIcon = { Icon(MossIcon.Trash.vector, null, tint = c.destructive) },
+                            modifier = Modifier.testTag("delete-session-menu"), onClick = { menu = false; deleting = true })
+                    }
                     HorizontalDivider()
                     // A chat has files of its own, and no changes to a project.
+                    val work = LocalWork.current
+                    if (work != null && work.list != null) {
+                        DropdownMenuItem({ Text(phoneText("Overview")) }, leadingIcon = { Icon(MossIcon.Panel.vector, null) }, onClick = { menu = false; work.open(overview = true) })
+                        DropdownMenuItem({ Text(phoneText("Background tasks")) }, leadingIcon = { Icon(MossIcon.Terminal.vector, null) }, onClick = { menu = false; work.open() })
+                    }
                     if (!session.chat) DropdownMenuItem({ Text(phoneText("Changes")) }, leadingIcon = { Icon(MossIcon.FileDiff.vector, null) }, onClick = { menu = false; action = CodeAction.Changes })
                     DropdownMenuItem({ Text(phoneText("Files")) }, leadingIcon = { Icon(MossIcon.Folder.vector, null) }, onClick = { menu = false; action = CodeAction.Files })
                     if (com.waifucave.moss.phone.vm.FoldersModel.can(session)) DropdownMenuItem({ Text(phoneText("Folders")) }, leadingIcon = { Icon(MossIcon.FolderOpen.vector, null) },
@@ -1080,20 +1239,30 @@ internal fun MessageRow(
                 }
                 if (answerActions) {
                     val context = LocalContext.current
-                    // The two drawings stand 27 dp apart, and each still takes the touch on a whole square of its own. With a third they stand evenly.
+                    // Keep the glyphs centred on their touch targets even when optional actions are missing.
                     // The iPhone's `Theme.answerMarks`: on dark nearer the words than the quiet grey.
                     val ink = if (c.dark) androidx.compose.ui.graphics.Color(0xFFCCCCCC) else c.secondary
-                    Row(Modifier.offset(x = (-26).dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.offset(x = (-14).dp).horizontalScroll(rememberScrollState()).testTag("answer-actions"), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = {
                             context.getSystemService(android.content.ClipboardManager::class.java)
                                 ?.setPrimaryClip(android.content.ClipData.newPlainText(phoneText("Answer"), message.text))
-                        }) { Icon(MossIcon.Copy.vector, phoneText("Copy answer"), tint = ink, modifier = Modifier.offset(x = 10.5.dp).size(20.dp)) }
+                        }) { Icon(MossIcon.Copy.vector, phoneText("Copy answer"), tint = ink, modifier = Modifier.size(20.dp)) }
                         IconButton(onClick = {
                             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message.text)
                             context.startActivity(Intent.createChooser(send, phoneText("Share answer")))
-                        }) { Icon(MossIcon.Share.vector, phoneText("Share answer"), tint = ink, modifier = Modifier.offset(x = if (onBranch != null) 0.dp else (-10.5).dp).size(20.dp)) }
-                        if (onBranch != null) IconButton(onClick = onBranch, modifier = Modifier.testTag("branch-answer")) { Icon(MossIcon.Branch.vector, Branches.TITLE, tint = ink, modifier = Modifier.offset(x = (-10.5).dp).size(20.dp)) }
-                        Text(TimeText.stamp(message.at, nowMs()), style = MossType.footnote, color = ink, modifier = Modifier.offset(x = (-13).dp))
+                        }) { Icon(MossIcon.Share.vector, phoneText("Share answer"), tint = ink, modifier = Modifier.size(20.dp)) }
+                        if (onBranch != null) IconButton(onClick = onBranch, modifier = Modifier.testTag("branch-answer")) { Icon(MossIcon.Branch.vector, Branches.TITLE, tint = ink, modifier = Modifier.size(20.dp)) }
+                        val work = LocalWork.current
+                        ReadAnswer(message.text, ink)
+                        val seq = EarlierShown.seqOfMessage(message.id)
+                        if (work != null && work.pins != null && seq != null && !EarlierShown.isShown(seq)) {
+                            val pinned = work.pins.orEmpty().any { it.seq == seq }
+                            IconButton(onClick = { work.pin(seq, !pinned) }, enabled = !work.busy) {
+                                Icon(if (pinned) MossIcon.Unpin.vector else MossIcon.Pin.vector, if (pinned) phoneText("Unpin answer") else phoneText("Pin answer"),
+                                    tint = ink, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                        Text(TimeText.stamp(message.at, nowMs()), style = MossType.footnote, color = ink, modifier = Modifier.padding(start = 4.dp))
                     }
                 }
             }
@@ -1406,7 +1575,7 @@ private fun ComposerOverlay(
 }
 
 @Composable
-private fun ActionRow(action: ToolAction, open: Boolean, running: Boolean, toggle: () -> Unit) {
+private fun ActionRow(action: ToolAction, open: Boolean, running: Boolean, background: Boolean, toggle: () -> Unit) {
     val c = MossTheme.colors
     val nested = action.childCount > 0
     Column {
@@ -1418,9 +1587,13 @@ private fun ActionRow(action: ToolAction, open: Boolean, running: Boolean, toggl
         else if (action.depth > 0) Spacer(Modifier.width(24.dp))
         ToolGlyph(remember(action.name) { toolIcon(action.name.orEmpty()) }, running && action.failed == null)
         Spacer(Modifier.width(6.dp))
-        NameText(action.name.orEmpty(), MossType.line, c.text, Modifier.weight(1f))
-        val status = when (action.failed) { true -> phoneText("Failed"); false -> phoneText("Done"); null -> phoneText("Started") }
-        Text(if (nested) "${action.childCount} · $status" else status, color = c.secondary, style = MossType.footnote)
+        if (action.starts) Text(phoneText(action.words), style = MossType.line, color = c.text, modifier = Modifier.weight(1f))
+        else {
+            if (action.longLabel) WorkName(LocalWork.current, "call:" + action.callId, action.words, Modifier.weight(1f))
+            else NameText(action.words, MossType.line, c.text, Modifier.weight(1f))
+            val status = if (background) phoneText("Running in background") else when (action.failed) { true -> phoneText("Failed"); false -> phoneText("Done"); null -> phoneText("Started") }
+            Text(if (nested) "${action.childCount} · $status" else status, color = c.secondary, style = MossType.footnote)
+        }
     }
     if (action.page) ConnectorPageRow(SentPage(action.callId, ""), LocalAskForPage.current)
     }
@@ -1428,8 +1601,23 @@ private fun ActionRow(action: ToolAction, open: Boolean, running: Boolean, toggl
 
 internal fun replyViewer(context: android.content.Context, file: java.io.File, picture: Boolean): Intent {
     val uri = FileProvider.getUriForFile(context, context.packageName + ".replyfiles", file)
-    val extension = file.extension.lowercase()
-    val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: when (extension) {
+    return Intent(Intent.ACTION_VIEW).setDataAndType(uri, replyMime(file.extension.lowercase(), picture))
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+}
+
+internal fun replyMime(extension: String, picture: Boolean): String =
+    MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)?.takeUnless { it == "application/octet-stream" } ?: when (extension) {
+        "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        "svg" -> "image/svg+xml"
+        "glb" -> "model/gltf-binary"
+        "gltf" -> "model/gltf+json"
+        "md" -> "text/markdown"
+        "mp4" -> "video/mp4"
+        "webm" -> "video/webm"
+        "mp3" -> "audio/mpeg"
+        "wav" -> "audio/wav"
         "pdf" -> "application/pdf"
         "txt", "log" -> "text/plain"
         "csv" -> "text/csv"
@@ -1438,8 +1626,6 @@ internal fun replyViewer(context: android.content.Context, file: java.io.File, p
         "zip" -> "application/zip"
         else -> if (picture) "image/*" else "application/octet-stream"
     }
-    return Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-}
 
 internal suspend fun openAttachment(context: android.content.Context, model: ConversationModel, message: ChatMessage, file: ChatReplyFile) {
     val dir = java.io.File(context.cacheDir, "reply-files")

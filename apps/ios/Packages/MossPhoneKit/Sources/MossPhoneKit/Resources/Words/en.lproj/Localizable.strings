@@ -52,7 +52,9 @@
 ", side chat" = ", side chat";
 ", unread" = ", unread";
 ". If it is yours, pair it again on the environment." = ". If it is yours, pair it again on the environment.";
+"1 agent running" = "1 agent running";
 "1 background command" = "1 background command";
+"1 command" = "1 command";
 "1 file" = "1 file";
 "1 more" = "1 more";
 "1 more it only read or named" = "1 more it only read or named";
@@ -167,6 +169,7 @@
 "All terminals" = "All terminals";
 "All tools" = "All tools";
 "All types" = "All types";
+"All versions of this chat and its chat folder will be deleted." = "All versions of this chat and its chat folder will be deleted.";
 "All {0} tools" = "All {0} tools";
 "All %@ tools" = "All %1$@ tools";
 "All %lld tools" = "All %1$lld tools";
@@ -313,6 +316,7 @@
 "Attachment" = "Attachment";
 "Attachments" = "Attachments";
 "Auto" = "Auto";
+"Auto-compact at" = "Auto-compact at";
 "Automatic" = "Automatic";
 "Automatic summary" = "Automatic summary";
 "Available" = "Available";
@@ -455,9 +459,11 @@
 "Check the connection and MOSS version. Tap to try again." = "Check the connection and MOSS version. Tap to try again.";
 "Check the plugin on your environment." = "Check the plugin on your environment.";
 "Check the routine on its environment before trying again." = "Check the routine on its environment before trying again.";
+"Check the session in your list and try again." = "Check the session in your list and try again.";
 "Check the spelling or try a new search." = "Check the spelling or try a new search.";
 "Check these words and confirm on your environment." = "Check these words and confirm on your environment.";
 "Check your changes and wait for work in this folder to finish." = "Check your changes and wait for work in this folder to finish.";
+"Check your session list." = "Check your session list.";
 "Checkbox" = "Checkbox";
 "Checking branch" = "Checking branch";
 "Checking requests" = "Checking requests";
@@ -524,7 +530,6 @@
 "Coding" = "Coding";
 "Coding agent" = "Coding agent";
 "Coding agents" = "Coding agents";
-"Coding routines" = "Coding routines";
 "Coding sessions" = "Coding sessions";
 "Collapse" = "Collapse";
 "Collapse actions" = "Collapse actions";
@@ -534,6 +539,7 @@
 "Column" = "Column";
 "Comfortable" = "Comfortable";
 "Command" = "Command";
+"Command failed" = "Command failed";
 "Commands" = "Commands";
 "Compact" = "Compact";
 "Compact session" = "Compact session";
@@ -549,6 +555,7 @@
 "Computer" = "Computer";
 "Computer use" = "Computer use";
 "Confirm" = "Confirm";
+"Confirm deletion on your phone first." = "Confirm deletion on your phone first.";
 "Connect" = "Connect";
 "Connect " = "Connect ";
 "Connect to an environment that allows shard changes." = "Connect to an environment that allows shard changes.";
@@ -605,8 +612,10 @@
 "Couldn't read this routine." = "Couldn't read this routine.";
 "Couldn't send the request." = "Couldn't send the request.";
 "Couldn't send the task to the new session" = "Couldn't send the task to the new session";
+"Couldn't start a session" = "Couldn't start a session";
 "Couldn't switch environment." = "Couldn't switch environment.";
 "Couldn’t answer. Try again." = "Couldn’t answer. Try again.";
+"Couldn’t archive this session" = "Couldn’t archive this session";
 "Couldn’t change mode." = "Couldn’t change mode.";
 "Couldn’t change the icon" = "Couldn’t change the icon";
 "Couldn’t change the icon." = "Couldn’t change the icon.";
@@ -619,6 +628,7 @@
 "Couldn’t confirm creation" = "Couldn’t confirm creation";
 "Couldn’t confirm the chat was closed" = "Couldn’t confirm the chat was closed";
 "Couldn’t confirm the save. Check the environment before trying again." = "Couldn’t confirm the save. Check the environment before trying again.";
+"Couldn’t delete the session" = "Couldn’t delete the session";
 "Couldn’t dismiss that reminder." = "Couldn’t dismiss that reminder.";
 "Couldn’t export the session." = "Couldn’t export the session.";
 "Couldn’t finish the project" = "Couldn’t finish the project";
@@ -724,6 +734,7 @@
 "Creating…" = "Creating…";
 "Creation wasn’t confirmed. Check GitHub before trying again." = "Creation wasn’t confirmed. Check GitHub before trying again.";
 "Creation wasn’t confirmed. Check the Library before trying again." = "Creation wasn’t confirmed. Check the Library before trying again.";
+"Ctrl-" = "Ctrl-";
 "Cup" = "Cup";
 "Curious" = "Curious";
 "Current MOSS Code values on the linked environment. Secret settings and device status are left out. Edit values in Settings." = "Current MOSS Code values on the linked environment. Secret settings and device status are left out. Edit values in Settings.";
@@ -767,6 +778,7 @@
 "Delete {0}?" = "Delete {0}?";
 "Delete %@?" = "Delete %1$@?";
 "Delete %lld?" = "Delete %1$lld?";
+"Delete?" = "Delete?";
 "Deleted" = "Deleted";
 "Deleted from the library" = "Deleted from the library";
 "Deleted when you close it or stay disconnected for a minute." = "Deleted when you close it or stay disconnected for a minute.";
@@ -881,6 +893,9 @@
 "Environments" = "Environments";
 "Equals" = "Equals";
 "Error. " = "Error. ";
+"Error. {0}" = "Error. {0}";
+"Error. %@" = "Error. %1$@";
+"Error. %lld" = "Error. %1$lld";
 "Every" = "Every";
 "Every day" = "Every day";
 "Every day at 9 AM" = "Every day at 9 AM";
@@ -945,6 +960,7 @@
 "Files" = "Files";
 "Files and pictures" = "Files and pictures";
 "Files can't be added here." = "Files can't be added here.";
+"Files in your working folders will stay." = "Files in your working folders will stay.";
 "Fill the window" = "Fill the window";
 "Film: " = "Film: ";
 "Filter" = "Filter";
@@ -1044,6 +1060,7 @@
 "Getting ready to move to %@" = "Getting ready to move to %1$@";
 "Getting ready to move to %lld" = "Getting ready to move to %1$lld";
 "Getting your language ready" = "Getting your language ready";
+"GitHub" = "GitHub";
 "GitHub repositories" = "GitHub repositories";
 "Give back" = "Give back";
 "Give this session another name" = "Give this session another name";
@@ -1129,7 +1146,6 @@
 "Image" = "Image";
 "Images" = "Images";
 "Import" = "Import";
-"Import conversation" = "Import conversation";
 "Import wasn’t confirmed. Check your sessions." = "Import wasn’t confirmed. Check your sessions.";
 "Import {0}?" = "Import {0}?";
 "Import %@?" = "Import %1$@?";
@@ -1401,6 +1417,7 @@
 "Message %lld" = "Message %1$lld";
 "Messages" = "Messages";
 "Messages from bots and agents on your phone" = "Messages from bots and agents on your phone";
+"Messages, attachments, outputs, side chats and the agents it started will be deleted for good." = "Messages, attachments, outputs, side chats and the agents it started will be deleted for good.";
 "Microphone muted" = "Microphone muted";
 "Microphone off" = "Microphone off";
 "Microphone on" = "Microphone on";
@@ -1684,6 +1701,7 @@
 "Notifier" = "Notifier";
 "Now" = "Now";
 "Number" = "Number";
+"OK" = "OK";
 "Observation unavailable" = "Observation unavailable";
 "Off" = "Off";
 "Off hides a tool and refuses calls to it. On demand lets bots look it up when they need it. Always on gives it to them from the start." = "Off hides a tool and refuses calls to it. On demand lets bots look it up when they need it. Always on gives it to them from the start.";
@@ -1697,7 +1715,6 @@
 "Offline · %@" = "Offline · %1$@";
 "Offline · %lld" = "Offline · %1$lld";
 "Old version" = "Old version";
-"Older conversations" = "Older conversations";
 "Oldest" = "Oldest";
 "Oldest first" = "Oldest first";
 "On" = "On";
@@ -1726,6 +1743,7 @@
 "One path per line, starting with home/ and the environment name." = "One path per line, starting with home/ and the environment name.";
 "Online" = "Online";
 "Online now" = "Online now";
+"Only a coding session in your session list can be deleted here." = "Only a coding session in your session list can be deleted here.";
 "Only named in the conversation" = "Only named in the conversation";
 "Only part of this folder was searched." = "Only part of this folder was searched.";
 "Only recent sessions were searched." = "Only recent sessions were searched.";
@@ -1773,6 +1791,7 @@
 "Open the part cut short above first." = "Open the part cut short above first.";
 "Open the plugin in Settings to finish setup." = "Open the plugin in Settings to finish setup.";
 "Open the rest first: some of this card is cut short." = "Open the rest first: some of this card is cut short.";
+"Open the session on the environment that keeps it." = "Open the session on the environment that keeps it.";
 "Open the side panel" = "Open the side panel";
 "Open the website" = "Open the website";
 "Open the {0}" = "Open the {0}";
@@ -2199,6 +2218,7 @@
 "Save or share the messages and answers as Markdown. Files and tool steps stay in the session." = "Save or share the messages and answers as Markdown. Files and tool steps stay in the session.";
 "Save project" = "Save project";
 "Save routine" = "Save routine";
+"Save the file or open it with an app that supports this format." = "Save the file or open it with an app that supports this format.";
 "Save to Files" = "Save to Files";
 "Save what {0} should do?" = "Save what {0} should do?";
 "Save what %@ should do?" = "Save what %1$@ should do?";
@@ -2464,6 +2484,7 @@
 "Started a session · %@" = "Started a session · %1$@";
 "Started a session · %lld" = "Started a session · %1$lld";
 "Starting" = "Starting";
+"Starting a session" = "Starting a session";
 "Starts things by itself" = "Starts things by itself";
 "State" = "State";
 "Status" = "Status";
@@ -2627,6 +2648,7 @@
 "The environment declined or cancelled pairing. This phone wasn’t added." = "The environment declined or cancelled pairing. This phone wasn’t added.";
 "The environment declined or ended pairing. Show a new code to try again." = "The environment declined or ended pairing. Show a new code to try again.";
 "The environment didn’t confirm closing this chat." = "The environment didn’t confirm closing this chat.";
+"The environment didn’t confirm deletion." = "The environment didn’t confirm deletion.";
 "The environment didn’t confirm the change." = "The environment didn’t confirm the change.";
 "The environment didn’t confirm the new file. Check the Library before trying again." = "The environment didn’t confirm the new file. Check the Library before trying again.";
 "The environment didn’t confirm the request. Check the project before trying again." = "The environment didn’t confirm the request. Check the project before trying again.";
@@ -2667,6 +2689,7 @@
 "The name of a font on this environment, like JetBrains Mono. Empty: MOSS Code's own." = "The name of a font on this environment, like JetBrains Mono. Empty: MOSS Code's own.";
 "The new file is saved in the linked environment’s Library. An existing file keeps its name and contents." = "The new file is saved in the linked environment’s Library. An existing file keeps its name and contents.";
 "The oldest changes are no longer available." = "The oldest changes are no longer available.";
+"The other environment did not confirm deletion." = "The other environment did not confirm deletion.";
 "The page can’t be shown now." = "The page can’t be shown now.";
 "The page isn't taking input right now." = "The page isn't taking input right now.";
 "The page isn't taking your input right now." = "The page isn't taking your input right now.";
@@ -2683,6 +2706,7 @@
 "The run isn’t available in the session list yet." = "The run isn’t available in the session list yet.";
 "The secret wasn't saved. Try again." = "The secret wasn't saved. Try again.";
 "The session list hasn’t refreshed yet." = "The session list hasn’t refreshed yet.";
+"The session moved. Check your session list." = "The session moved. Check your session list.";
 "The session was created, but its permission mode couldn’t be set. Your message wasn’t sent." = "The session was created, but its permission mode couldn’t be set. Your message wasn’t sent.";
 "The sessions on your bar stay up to date for a few minutes. Open MOSS Code to see them." = "The sessions on your bar stay up to date for a few minutes. Open MOSS Code to see them.";
 "The sign-in ended" = "The sign-in ended";
@@ -2693,6 +2717,7 @@
 "The theme's" = "The theme's";
 "The tool" = "The tool";
 "The tools" = "The tools";
+"The turn ended with an error." = "The turn ended with an error.";
 "The voice conversation ended. Check your connection and audio settings." = "The voice conversation ended. Check your connection and audio settings.";
 "The whole chat goes to {0}, with every file in its folder." = "The whole chat goes to {0}, with every file in its folder.";
 "The whole chat goes to %@, with every file in its folder." = "The whole chat goes to %1$@, with every file in its folder.";
@@ -2711,7 +2736,9 @@
 "Thinking…" = "Thinking…";
 "This agent keeps its own tools and delegates by instruction." = "This agent keeps its own tools and delegates by instruction.";
 "This agent shows its models once the session starts." = "This agent shows its models once the session starts.";
+"This also deletes the project." = "This also deletes the project.";
 "This bot was deleted on your environment." = "This bot was deleted on your environment.";
+"This can’t be undone." = "This can’t be undone.";
 "This card can't be approved. {0}" = "This card can't be approved. {0}";
 "This card can't be approved. %@" = "This card can't be approved. %1$@";
 "This card can't be approved. %lld" = "This card can't be approved. %1$lld";
@@ -2830,6 +2857,7 @@
 "Transfer main" = "Transfer main";
 "Translation" = "Translation";
 "Triangle" = "Triangle";
+"Tried to start a session" = "Tried to start a session";
 "Tried to start a session (1 stopped)" = "Tried to start a session (1 stopped)";
 "Trigger" = "Trigger";
 "Try again" = "Try again";
@@ -3067,6 +3095,7 @@
 "Work on {0}" = "Work on {0}";
 "Work on %@" = "Work on %1$@";
 "Work on %lld" = "Work on %1$lld";
+"Work will stop." = "Work will stop.";
 "Working" = "Working";
 "Working folder" = "Working folder";
 "Working folders" = "Working folders";
@@ -3180,6 +3209,7 @@
 "form" = "form";
 "green" = "green";
 "grey" = "grey";
+"https://" = "https://";
 "idle" = "idle";
 "in a moment" = "in a moment";
 "in {0}" = "in {0}";
@@ -3350,6 +3380,15 @@
 "{0} files" = "{0} files";
 "%@ files" = "%1$@ files";
 "%lld files" = "%1$lld files";
+"{0} files   +{1}   −{2}" = "{0} files   +{1}   −{2}";
+"%@ files   +%@   −%@" = "%1$@ files   +%2$@   −%3$@";
+"%@ files   +%@   −%lld" = "%1$@ files   +%2$@   −%3$lld";
+"%@ files   +%lld   −%@" = "%1$@ files   +%2$lld   −%3$@";
+"%@ files   +%lld   −%lld" = "%1$@ files   +%2$lld   −%3$lld";
+"%lld files   +%@   −%@" = "%1$lld files   +%2$@   −%3$@";
+"%lld files   +%@   −%lld" = "%1$lld files   +%2$@   −%3$lld";
+"%lld files   +%lld   −%@" = "%1$lld files   +%2$lld   −%3$@";
+"%lld files   +%lld   −%lld" = "%1$lld files   +%2$lld   −%3$lld";
 "{0} files also changed outside an agent turn." = "{0} files also changed outside an agent turn.";
 "%@ files also changed outside an agent turn." = "%1$@ files also changed outside an agent turn.";
 "%lld files also changed outside an agent turn." = "%1$lld files also changed outside an agent turn.";
@@ -3405,6 +3444,9 @@
 "{0} is offline" = "{0} is offline";
 "%@ is offline" = "%1$@ is offline";
 "%lld is offline" = "%1$lld is offline";
+"{0} is offline, so this session can’t be deleted now." = "{0} is offline, so this session can’t be deleted now.";
+"%@ is offline, so this session can’t be deleted now." = "%1$@ is offline, so this session can’t be deleted now.";
+"%lld is offline, so this session can’t be deleted now." = "%1$lld is offline, so this session can’t be deleted now.";
 "{0} is used up for now. Try again later, or choose another model." = "{0} is used up for now. Try again later, or choose another model.";
 "%@ is used up for now. Try again later, or choose another model." = "%1$@ is used up for now. Try again later, or choose another model.";
 "%lld is used up for now. Try again later, or choose another model." = "%1$lld is used up for now. Try again later, or choose another model.";

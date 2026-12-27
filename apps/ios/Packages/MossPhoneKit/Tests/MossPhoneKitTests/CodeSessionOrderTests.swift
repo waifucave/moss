@@ -2,6 +2,16 @@ import XCTest
 @testable import MossPhoneKit
 
 final class CodeSessionOrderTests: XCTestCase {
+    func testStatusLabelsSortTogetherAndUnlabelledRowsStayAvailable() {
+        var rows = Array(SampleData.sessions.prefix(3))
+        for i in rows.indices { rows[i].pinned = false }
+        rows[0].label = "Review"
+        rows[1].label = nil
+        rows[2].label = "Done"
+        let sorted = CodeSessionOrder.label.ordered(rows, waiting: [], newestFirst: true)
+        XCTAssertEqual(sorted.map(\.label), ["Done", "Review", nil])
+    }
+
     func testPinnedFirstForEveryOrderAndDirection() {
         var rows = Array(SampleData.sessions.prefix(3))
         rows[1].pinned = true

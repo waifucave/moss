@@ -1,0 +1,76 @@
+import Foundation
+
+public struct SessionMatches: Decodable, Sendable {
+    struct Hit: Decodable, Sendable { let session, text, by: String; let seq: Int64? }
+    struct Old: Decodable, Sendable { let id: String; let title: String? }
+    let hits: [Hit]
+    let old: [Old]
+    let reading, cut: Bool
+    var away: [String]?
+}
+public struct SessionArchive: Decodable, Sendable {
+    struct Row: Identifiable, Decodable, Sendable { let id: String; let title, project: String?; let messages: Int }
+    let sessions: [Row]
+    let cursor: String?
+}
+public struct ArchivedMessages: Decodable, Sendable {
+    struct Row: Decodable, Sendable { let type: String; let seq: Int64; let text: String? }
+    let events: [Row]
+    let cursor: String?
+}
+public struct OutsideSessions: Decodable, Sendable {
+    struct Row: Identifiable, Decodable, Sendable {
+        let token, folder, title: String
+        let backend: String?
+        var id: String { token }
+    }
+    let sessions: [Row]
+    let failed: [String]?
+}
+public struct PlanUsage: Decodable, Sendable {
+    struct Reading: Decodable, Sendable {
+        let source, computer, plan, window: String
+        let usedPercent: Double
+        var resetsAt: Int64?
+        var note: String?
+    }
+    let readings: [Reading]
+}
+public struct UsageTotals: Decodable, Sendable {
+    struct Total: Decodable, Sendable {
+        let key: String
+        let inputTokens, outputTokens: Int64
+        let costUsd: Double?
+    }
+    let groups: [Total]
+}
+public struct CodeUsageRows: Decodable, Sendable {
+    struct Row: Decodable, Identifiable, Sendable {
+        let id, computer, source: String
+        let at, inputTokens, outputTokens: Int64
+        let model: String?
+        let costUsd: Double?
+    }
+    let rows: [Row]
+    let next: String?
+}
+public protocol CodeDirectoryClient: Sendable {
+    func findSessions(_ query: String) async throws -> SessionMatches
+    func earlierSessions(_ query: String, cursor: String?) async throws -> SessionArchive
+    func earlierMessages(_ id: String, cursor: String?) async throws -> ArchivedMessages
+    func outsideSessions() async throws -> OutsideSessions
+    func openOutside(_ token: String) async throws -> String
+    func planUsage(on computer: String?) async throws -> PlanUsage
+    func usageTotals(on computer: String?, from: Int64, to: Int64, group: String) async throws -> UsageTotals
+    func usageRows(on computer: String?, from: Int64, to: Int64, cursor: String?) async throws -> CodeUsageRows
+}
+public extension CodeDirectoryClient {
+    func findSessions(_ query: String) async throws -> SessionMatches { throw SessionPanelUnavailable() }
+    func earlierSessions(_ query: String, cursor: String?) async throws -> SessionArchive { throw SessionPanelUnavailable() }
+    func earlierMessages(_ id: String, cursor: String?) async throws -> ArchivedMessages { throw SessionPanelUnavailable() }
+    func outsideSessions() async throws -> OutsideSessions { throw SessionPanelUnavailable() }
+    func openOutside(_ token: String) async throws -> String { throw SessionPanelUnavailable() }
+    func planUsage(on computer: String?) async throws -> PlanUsage { throw SessionPanelUnavailable() }
+    func usageTotals(on computer: String?, from: Int64, to: Int64, group: String) async throws -> UsageTotals { throw SessionPanelUnavailable() }
+    func usageRows(on computer: String?, from: Int64, to: Int64, cursor: String?) async throws -> CodeUsageRows { throw SessionPanelUnavailable() }
+}

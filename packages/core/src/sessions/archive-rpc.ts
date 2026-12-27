@@ -15,6 +15,8 @@ import { NDJSON_MAX_LINE_BYTES, SESSIONS_METHODS, type ArchivedSessionView } fro
 import { ContractError } from "../contracts/common";
 import { handler, requireUser, type MethodHandler } from "../rpc/handler";
 import type { SessionRow, SessionStore } from "./store";
+import { isPhoneCaller } from "../rpc/phone-door";
+import { capEvent, phoneViewOf } from "./history";
 
 const ARCHIVE_MODES = new Set(["code", "chat", "dispatch"]);
 const LIST_DEFAULT = 50;
@@ -46,7 +48,7 @@ export function archiveMethods(deps: ArchiveDeps): Record<string, MethodHandler>
         // The list's order: newest first, then by id. A cursor's page starts after the session it names.
         .sort((a, b) => b.updatedAt - a.updatedAt || (a.r.sessionId < b.r.sessionId ? -1 : a.r.sessionId > b.r.sessionId ? 1 : 0))
         .filter(({ r, updatedAt }) => after === undefined || updatedAt < after.updatedAt || (updatedAt === after.updatedAt && r.sessionId > after.id));
-      const n = limit ?? LIST_DEFAULT;
+      const n = isPhoneCaller(ctx.caller) ? Math.min(limit ?? LIST_DEFAULT, 20) : limit ?? LIST_DEFAULT;
       const page = rows.slice(0, n);
       const last = page.at(-1);
       const more = rows.length > n;
@@ -63,10 +65,17 @@ export function archiveMethods(deps: ArchiveDeps): Record<string, MethodHandler>
       if (row === undefined || !archived(row)) throw new ContractError("not_found", `no archived session ${id}`);
       if (cursor !== undefined && !SEQ_CURSOR.test(cursor)) throw new ContractError("invalid", "archive.history: a bad cursor");
       const after = cursor === undefined ? 0 : Number(cursor);
-      const page = deps.store.readRange(id, after, { limit: limit ?? HISTORY_DEFAULT, maxBytes: HISTORY_PAGE_BYTES, maxOne: HISTORY_EVENT_MAX_BYTES });
+      const phone = isPhoneCaller(ctx.caller);
+      const page = deps.store.readRange(id, after, { limit: limit ?? HISTORY_DEFAULT,
+        maxBytes: phone ? 256 * 1024 : HISTORY_PAGE_BYTES, maxOne: phone ? 256 * 1024 : HISTORY_EVENT_MAX_BYTES });
       // An event too long to send is named, so the view can say something is missing there, and paged past.
       const events: unknown[] = page.oversized === undefined
-        ? page.events
+        ? phone ? page.events.flatMap((e) => {
+            // Advance over all records, but draw only the conversation's words on a phone.
+            if (e.type !== "user_message" && e.type !== "assistant_message") return [];
+            const m = capEvent(phoneViewOf(e));
+            return [{ type: e.type, seq: e.seq, ts: e.ts, text: "text" in m && typeof m.text === "string" ? m.text : "" }];
+          }) : page.events
         : [{ seq: page.oversized.seq, type: "archive_omitted", reason: "too_large", bytes: page.oversized.bytes }];
       const lastSeq = page.oversized?.seq ?? page.events.at(-1)?.seq;
       return { events, ...(page.more && lastSeq !== undefined ? { cursor: String(lastSeq) } : {}) };

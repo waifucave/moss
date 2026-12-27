@@ -68,6 +68,7 @@ public final class NewSessionModel {
     func begin(chat on: Bool) {
         places?.chatLast = on
         guard on != chat, !starting, pendingID == nil else { return }
+        resetCheckout()
         // Before the agents are there, `load` settles the agent.
         guard !backends.isEmpty else { chat = on; return }
         guard !on || canChat else { return }
@@ -93,8 +94,18 @@ public final class NewSessionModel {
     }
 
     /// An explicit path takes precedence over a previously selected folder.
-    public var typedFolder = ""
-    public var pickedFolder: String?
+    public var typedFolder = "" { didSet { if oldValue != typedFolder { resetCheckout() } } }
+    public var pickedFolder: String? { didSet { if oldValue != pickedFolder { resetCheckout() } } }
+    private(set) var worktree = false
+    private(set) var base: String?
+    func resetCheckout() { worktree = false; base = nil }
+    func choose(_ directory: StartDirectory, worktree: Bool, base: String?) {
+        guard !starting, pendingID == nil, directory.parent != nil else { return }
+        begin(chat: false)
+        typedFolder = ""; pickedFolder = directory.root
+        self.worktree = !creatingProject && worktree && directory.git != nil
+        self.base = self.worktree ? base : nil
+    }
 
     @ObservationIgnored private let client: EngineClient
     @ObservationIgnored private let computer: String
@@ -192,9 +203,13 @@ public final class NewSessionModel {
                 return id
             }
             let path = Self.path(folder, on: creatingProject ? computer : environment)
-            let id = try await client.startSession(StartRequest(backend: backend, computer: creatingProject ? computer : (environment ?? computer),
-                                                            root: path, model: model, effort: effort, projectName: creatingProject ? cleanName : nil))
+            var request = StartRequest(backend: backend, computer: creatingProject ? computer : (environment ?? computer),
+                                       root: path, model: model, effort: effort, projectName: creatingProject ? cleanName : nil)
+            request.worktree = worktree
+            request.base = base
+            let id = try await client.startSession(request)
             errorText = nil
+            resetCheckout()
             return id
         } catch StartError.folderRefused {
             errorText = chat ? "Update MOSS on your environment to begin a chat from here." : creatingProject ? "Choose a folder inside your home on \(computer)." : "That folder can't be used. Choose one of your own, not MOSS's."
