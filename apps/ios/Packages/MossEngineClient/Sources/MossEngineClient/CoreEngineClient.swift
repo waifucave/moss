@@ -1620,6 +1620,13 @@ public actor CoreEngineClient: EngineClient {
     public func organize(session: String, edit: SessionEdit) async throws {
         try await link().organize(session: session, edit: edit)
     }
+    public func deleteCodingSession(_ id: String, confirmed: Bool) async throws -> [String] {
+        guard app == .code, confirmed else { throw SessionEditUnavailable() }
+        do { return try await link().deleteCodingSession(id, confirmed: confirmed) }
+        catch LinkError.rpc(let code, let words, _) where code != -32603 && !words.isEmpty {
+            throw EnvironmentRefused(words: words)
+        }
+    }
     public func options(session: String) async throws -> SessionOptions { try await link().options(session: session) }
     public func setOption(session: String, _ change: SessionOption) async throws {
         try await link().setOption(session: session, change)

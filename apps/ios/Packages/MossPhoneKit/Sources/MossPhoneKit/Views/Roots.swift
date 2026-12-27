@@ -918,6 +918,9 @@ public struct MossCodeRoot: View {
             if archived == true { path = []; sidebarOpen = true }
         }
         .environment(\.personalShard, settings.shardDesign)
+        .onChange(of: sessions.removedIDs) { _, deleted in
+            if let id = path.last?.id, deleted.contains(id) { path = []; sidebarOpen = true }
+        }
         .environment(\.codeAppearance, CodeAppearance(entries: settings.environments.first(where: \.isSelf)?.entries ?? []))
         .task {
             guard launch.cycleDrawer else { return }

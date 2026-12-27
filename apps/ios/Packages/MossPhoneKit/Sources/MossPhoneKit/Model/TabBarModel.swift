@@ -329,6 +329,8 @@ public final class TabBarModel {
             // The person's icon stays until the session says it (or says anything once the computer accepted it).
             if let o = iconOverride[row.id], (row.icon ?? "") == o || iconConfirmed.contains(row.id) { iconOverride[row.id] = nil; iconConfirmed.remove(row.id) }
         case .sessionRemoved(let id):
+            draftStore?.setDraft("", host: hostID, session: id)
+            draftStore?.setWork(nil, host: hostID, session: id)
             if storedIDs.contains(id) { storedIDs.removeAll { $0 == id }; persist() }
             iconOverride[id] = nil; iconConfirmed.remove(id)
         // The app started before its link was up: the list is read now.

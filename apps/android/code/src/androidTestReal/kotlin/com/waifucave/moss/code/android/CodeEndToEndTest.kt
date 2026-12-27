@@ -235,6 +235,18 @@ class CodeEndToEndTest {
             val chatId = client.startSession(StartRequest("moss-code", client.sessions().first { it.id == levelSession }.computer, "", chat = true))
             assertTrue(client.sessions().first { it.id == chatId }.chat)
             Log.i(TAG, "a chat was begun")
+            eventually("the phone can ask for deletion") { "deleteSession" in client.code.controls.value.features }
+            list.load()
+            val toDelete = list.rows.first { it.id == chatId }
+            assertTrue(list.offersDeletion(toDelete))
+            assertTrue(runCatching { client.deleteCodingSession(chatId, false) }.isFailure)
+            assertTrue(client.sessions().any { it.id == chatId })
+            list.delete(toDelete, true)
+            assertTrue(list.sessions.none { it.id == chatId })
+            val afterDeletion = client.sessions()
+            assertTrue(afterDeletion.none { it.id == chatId })
+            assertTrue(afterDeletion.any { it.id == sessionId })
+            Log.i(TAG, "Only the confirmed test session was removed")
 
             // Exercise the generated Kotlin binding and paired calls through the same engine as the desktop.
             val coding = client.sessions().first { it.id == levelSession }

@@ -32,6 +32,7 @@ final class SessionWorkUITests: XCTestCase {
         XCTAssertTrue(place.label.contains("shop"))
     }
     func testLibrarySourceSession() throws { try librarySourcePictures() }
+    func testDeleteSession() throws { try deletionPictures() }
     func testLiveCommand() throws { try workPictures() }
     func testProposedSessions() throws { try proposalPictures() }
     func testFindProjectFromSearch() throws { try projectSearchPictures() }
@@ -53,6 +54,39 @@ extension XCTestCase {
             var rest = Substring(data.base64EncodedString())
             while !rest.isEmpty { print("IW @@D \(rest.prefix(280))"); rest = rest.dropFirst(280) }
             print("IW @@END \(file)")
+        }
+    }
+
+    func deletionPictures() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        for look in ["light", "dark"] {
+            app.launchArguments = ["-screen", "session", "-open", "c3", "-scenario", "work", "-stillMotion"] + (look == "dark" ? ["-dark"] : [])
+            app.launch()
+            let menu = app.buttons["session-more"].firstMatch
+            XCTAssertTrue(app.buttons["view-live-output"].firstMatch.waitForExistence(timeout: 40))
+            menu.tap()
+            let action = app.buttons.matching(NSPredicate(format: "label == %@", "Delete")).firstMatch
+            XCTAssertTrue(action.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            action.tap()
+            let dialog = app.alerts["Delete?"].firstMatch
+            XCTAssertTrue(dialog.buttons["Delete"].wait(for: \.isHittable, toEqual: true, timeout: 10))
+            let message = dialog.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Check the folder picker", "c3")).firstMatch
+            XCTAssertTrue(message.exists)
+            try workShot("delete", look: look)
+            dialog.buttons["Cancel"].tap()
+            XCTAssertTrue(menu.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            app.buttons["sidebar-open"].firstMatch.tap()
+            let listRow = app.buttons.matching(NSPredicate(format: "identifier == 'list-row' AND label BEGINSWITH %@", "Check the folder picker")).firstMatch
+            XCTAssertTrue(listRow.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            listRow.swipeLeft()
+            let swiped = app.buttons["session-delete-action-c3"].firstMatch
+            XCTAssertTrue(swiped.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            swiped.tap()
+            XCTAssertTrue(dialog.buttons["Delete"].wait(for: \.isHittable, toEqual: true, timeout: 10))
+            dialog.buttons["Delete"].tap()
+            XCTAssertTrue(listRow.waitForNonExistence(timeout: 10))
+            XCTAssertTrue(app.buttons["sessions-more"].firstMatch.exists)
         }
     }
 

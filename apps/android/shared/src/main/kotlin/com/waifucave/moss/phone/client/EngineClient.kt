@@ -95,6 +95,7 @@ interface EngineClient {
     suspend fun submitSecret(prompt: SecretPrompt, value: String): Boolean = throw UnsupportedOperationException()
 
     suspend fun organizeSession(id: String, edit: SessionEdit) { throw UnsupportedOperationException() }
+    suspend fun deleteCodingSession(id: String, confirmed: Boolean): List<String> = throw UnsupportedOperationException()
     suspend fun sessionOptions(id: String): SessionOptions = throw UnsupportedOperationException()
     suspend fun setSessionOption(id: String, change: SessionOption) { throw UnsupportedOperationException() }
     suspend fun sessionChanges(id: String): SessionChanges = throw UnsupportedOperationException()

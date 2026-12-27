@@ -694,6 +694,14 @@ fun MossCodeApp(
                 val places = rememberSaveableStateHolder()
                 val browserState = remember { CodeBrowserState() }
                 val openedSessions = remember { mutableMapOf<PhoneTab, SessionRow>() }
+                LaunchedEffect(sessions.removedIDs) {
+                    val removed = sessions.removedIDs
+                    if (removed.isNotEmpty()) {
+                        openedSessions.entries.removeAll { it.value.id in removed }
+                        stack.removeAll { it is CodeDest.Session && it.session.id in removed }
+                        if (stack.isEmpty()) stack.add(CodeDest.Home)
+                    }
+                }
                 /** The page a new one begins on. */
                 fun goHome() {
                     openedSessions.remove(PhoneTab.Home)

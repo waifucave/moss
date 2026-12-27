@@ -32,6 +32,8 @@ struct SessionsSidebar: View {
     @State private var folded: Set<String> = []
     @State private var foldedFolders = Set<Project.Location>()
     @State private var restoreFailed = false
+    @State private var deleteTarget: SessionRow?
+    @State private var archiveFailed = false
     @State private var query = ""
     @State private var searching = false
     @State private var directoryProjects: [ProjectInfo] = []
@@ -125,6 +127,8 @@ struct SessionsSidebar: View {
                 } else { list }
             }
                 .navigationTitle(archived ? "Archived" : "Sessions")
+                .modifier(ConfirmSessionDeletion(model: model, target: $deleteTarget))
+                .alert("Couldn’t archive this session", isPresented: $archiveFailed) { Button("OK") {} }
                 .navigationDestination(item: $searchProject) { id in
                     ProjectHome(client: client, sessions: model, id: id, pick: onPick)
                 }
@@ -444,6 +448,12 @@ struct SessionsSidebar: View {
         .buttonStyle(.plain).padding(.horizontal, 24)
         .accessibilityAddTraits(row.id == current ? .isSelected : [])
         .accessibilityIdentifier("list-row")
+        .modifier(SessionSwipeActions(row: row, enabled: model.offersDeletion(row), archive: {
+            Task {
+                do { try await model.organize(row.id, .archived(row.archived != true)) }
+                catch { archiveFailed = true }
+            }
+        }, remove: { deleteTarget = row }))
         .id(row.id)
     }
 

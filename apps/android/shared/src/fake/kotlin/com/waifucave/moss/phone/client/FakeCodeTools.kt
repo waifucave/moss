@@ -90,7 +90,7 @@ class FakeCodeTools : CodeTools {
     override suspend fun stopRoutine(row: CodingRoutine) = saveRoutine(row.copy(running = null))
     override suspend fun deleteRoutine(row: CodingRoutine) { schedules.remove(row.id) }
 
-    override val controls = kotlinx.coroutines.flow.MutableStateFlow(PhoneControls(setOf("private", "worktree", "terminals", "archive", "plugins", "outside", "toolPreview", "fileSearch", "libraryCreate", "indexApproval")))
+    override val controls = kotlinx.coroutines.flow.MutableStateFlow(PhoneControls(setOf("private", "worktree", "terminals", "archive", "plugins", "outside", "toolPreview", "fileSearch", "libraryCreate", "indexApproval", "deleteSession")))
     var privateStart: suspend (String, String?, String?) -> String = { _, _, _ -> error("No linked environment") }
     var privateClose: (String) -> Unit = {}
     override suspend fun startPrivate(computer: String, model: String?, effort: String?): String {

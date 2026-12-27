@@ -547,6 +547,20 @@ class EngineFlowTests: XCTestCase {
             // A real paired phone, through the generated bindings and the same desktop daemon.
             let folder = try XCTUnwrap(row?.root)
             let environment = try XCTUnwrap(row?.computer)
+            let disposable = try await client.startSession(StartRequest(backend: "moss-code", computer: environment, root: "", chat: true))
+            let deletion = SessionsListModel(client: client)
+            await deletion.load()
+            let target = try XCTUnwrap(deletion.sessions.first { $0.id == disposable })
+            XCTAssertTrue(deletion.offersDeletion(target))
+            do { _ = try await client.deleteCodingSession(disposable, confirmed: false); XCTFail("Missing confirmation") } catch {}
+            let stillThere = try await client.sessions()
+            XCTAssertTrue(stillThere.contains { $0.id == disposable })
+            _ = try await deletion.delete(target, confirmed: true)
+            let afterDeletion = try await client.sessions()
+            XCTAssertFalse(afterDeletion.contains { $0.id == disposable })
+            XCTAssertFalse(deletion.sessions.contains { $0.id == disposable })
+            XCTAssertTrue(afterDeletion.contains { $0.id == sid })
+            print("IW deletion: only the confirmed test session was removed")
             // A chat begun from the phone: the environment gives it a folder of its own.
             let chatID = try await client.startSession(StartRequest(backend: "moss-code", computer: environment, root: "", chat: true))
             let withChat = try await client.sessions()

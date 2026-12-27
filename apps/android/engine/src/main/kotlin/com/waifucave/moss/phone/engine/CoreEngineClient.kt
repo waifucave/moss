@@ -1325,6 +1325,14 @@ class CoreEngineClient(
     }
 
     override suspend fun organizeSession(id: String, edit: SessionEdit) = io { calls.organizeSession(id, edit) }
+    override suspend fun deleteCodingSession(id: String, confirmed: Boolean): List<String> = io {
+        check(app == PhoneApp.code && confirmed)
+        try { c().deleteCodingSession(id, confirmed) }
+        catch (e: CoreException.Rpc) {
+            if (e.code != -32603L && e.computersWords.isNotBlank()) throw EnvironmentRefused(visibleText(e.computersWords, true))
+            throw e
+        }
+    }
     override suspend fun sessionOptions(id: String) = io { calls.sessionOptions(id) }
     override suspend fun setSessionOption(id: String, change: SessionOption) = io { calls.setSessionOption(id, change) }
     override suspend fun sessionChanges(id: String) = io { calls.sessionChanges(id) }

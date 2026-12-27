@@ -1302,7 +1302,7 @@ public actor FakeEngineClient: EngineClient {
     }
     public func phoneControls() async throws -> PhoneControls {
         guard scenario == .work else { throw SessionPanelUnavailable() }
-        return PhoneControls(features: ["private", "worktree", "archive", "outside", "terminals", "plugins", "toolPreview", "indexApproval", "fileSearch", "libraryCreate"], privateChats: privateChats)
+        return PhoneControls(features: ["private", "worktree", "archive", "outside", "terminals", "plugins", "toolPreview", "indexApproval", "fileSearch", "libraryCreate", "deleteSession"], privateChats: privateChats)
     }
     private var terminals: [String: String] = [:]
     private var readers: [String: AsyncStream<TerminalText>.Continuation] = [:]
@@ -1540,6 +1540,17 @@ public actor FakeEngineClient: EngineClient {
         case .connector(let id, let on): if let i = now.connectors.firstIndex(where: { $0.id == id }) { now.connectors[i].on = on }
         }
         optionsBySession[session] = now
+    }
+    public private(set) var deletedCodingSessions: [String] = []
+    public func deleteCodingSession(_ id: String, confirmed: Bool) async throws -> [String] {
+        try await maybeFail()
+        guard confirmed, scenario == .work, !privateChats.contains(id),
+              sessionList.contains(where: { $0.id == id && $0.canDeleteFromCode }) else { throw SessionEditUnavailable() }
+        deletedCodingSessions.append(id)
+        sessionList.removeAll { $0.id == id }
+        conversations[id] = nil
+        emit(.sessionRemoved(id: id))
+        return []
     }
     public func organize(session: String, edit: SessionEdit) async throws {
         try await maybeFail()

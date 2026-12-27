@@ -355,6 +355,7 @@ class TabBarModel(
             // The person's icon stays until the session says it (or says anything once the computer accepted it).
             iconOverride[row.id]?.let { o -> if ((row.icon ?: "") == o || row.id in iconConfirmed) { iconOverride.remove(row.id); iconConfirmed.remove(row.id) } }
         } else if (event is EngineEvent.SessionRemoved) {
+            draftStore?.setDraft("", hostID, event.id)
             iconOverride.remove(event.id)
             iconConfirmed.remove(event.id)
             if (edited && event.id in storedIDs) {

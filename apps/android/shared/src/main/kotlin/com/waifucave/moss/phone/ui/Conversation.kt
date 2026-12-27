@@ -935,6 +935,8 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
     val context = LocalContext.current
     var action by remember(session.id) { mutableStateOf<CodeAction?>(null) }
     val privateChat = session.id in model.engine.code.controls.collectAsState().value.privateChats
+    var deleting by remember(session.id) { mutableStateOf(false) }
+    if (deleting && sessions != null) DeleteSessionDialog(session, sessions) { deleting = false }
     var closing by remember(session.id) { mutableStateOf(false) }
     val op = rememberSheetOperation()
     if (closing) AlertDialog(onDismissRequest = { closing = false }, title = { Text("Close and delete this private chat?") },
@@ -1045,6 +1047,10 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                     })
                     DropdownMenuItem({ Text("Archive", color = c.destructive) }, leadingIcon = { Icon(MossIcon.Archive.vector, null, tint = c.destructive) },
                         onClick = { menu = false; action = CodeAction.Archive })
+                    if (sessions.offersDeletion(session)) {
+                        DropdownMenuItem({ Text("Delete", color = c.destructive) }, leadingIcon = { Icon(MossIcon.Trash.vector, null, tint = c.destructive) },
+                            modifier = Modifier.testTag("delete-session-menu"), onClick = { menu = false; deleting = true })
+                    }
                     HorizontalDivider()
                     // A chat has files of its own, and no changes to a project.
                     val work = LocalWork.current

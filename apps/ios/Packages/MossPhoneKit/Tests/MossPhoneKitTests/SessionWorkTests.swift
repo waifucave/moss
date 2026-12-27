@@ -3,6 +3,36 @@ import XCTest
 
 @MainActor
 final class SessionWorkTests: XCTestCase {
+    func testOnlyAConfirmedListedCodeSessionIsRemovedAndAStaleRowCannotReturn() async throws {
+        let client = FakeEngineClient(scenario: .work)
+        let model = SessionsListModel(client: client)
+        await model.load()
+        let row = try XCTUnwrap(model.rows.first { $0.id == "c3" })
+        XCTAssertTrue(model.offersDeletion(row))
+        var child = row; child.parent = "other"
+        XCTAssertFalse(child.canDeleteFromCode)
+        var side = row; side.sideOf = "other"
+        XCTAssertFalse(side.canDeleteFromCode)
+        var bot = row; bot.kind = "agent"; bot.bot = "alpha"
+        XCTAssertFalse(bot.canDeleteFromCode)
+        XCTAssertTrue(row.deletionDescription.contains(row.title ?? row.untitled))
+        XCTAssertTrue(row.deletionDescription.contains(row.id))
+        let old = SessionsListModel(client: FakeEngineClient(scenario: .quiet))
+        await old.load()
+        XCTAssertFalse(old.offersDeletion(row))
+        do { _ = try await model.delete(row, confirmed: false); XCTFail("No confirmation") } catch {}
+        let before = await client.deletedCodingSessions
+        XCTAssertTrue(before.isEmpty)
+        let others = model.rows.map(\.id).filter { $0 != row.id }
+        _ = try await model.delete(row, confirmed: true)
+        model.apply(.sessionChanged(row))
+        XCTAssertEqual(model.rows.map(\.id), others)
+        await model.load()
+        XCTAssertFalse(model.sessions.contains(where: { $0.id == row.id }))
+        let sent = await client.deletedCodingSessions
+        XCTAssertEqual(sent, [row.id])
+    }
+
     func testStandardGroupsCompletedReadsAndKeepsFailuresDistinct() {
         let rows = (1...3).flatMap { n -> [ChatMessage] in
             var start = ChatMessage(id: "c3#\(n * 2)", role: .note, text: "", at: 2)

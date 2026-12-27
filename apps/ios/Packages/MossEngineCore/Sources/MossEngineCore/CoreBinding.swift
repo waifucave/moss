@@ -713,6 +713,9 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         }
         _ = try await mapped { try await c.call(method: method, paramsJson: String(decoding: body, as: UTF8.self)) }
     }
+    func deleteCodingSession(_ id: String, confirmed: Bool) async throws -> [String] {
+        try await mapped { try await c.deleteCodingSession(session: id, confirmed: confirmed) }
+    }
     func organize(session: String, edit: SessionEdit) async throws {
         struct Request: Encodable { let id: String; let edit: SessionEdit }
         let params = String(decoding: try JSONEncoder().encode(Request(id: session, edit: edit)), as: UTF8.self)
