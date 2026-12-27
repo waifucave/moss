@@ -73,17 +73,21 @@ const out = (d) => (d.error ? "error:" + d.error.message : JSON.stringify(d.resu
 function issueHtml(): string {
   return `<!doctype html><meta charset="utf-8"><title>issue</title><style>
 :root{color-scheme:light;--ink:light-dark(#1f1f1f,#ededed);--soft:light-dark(#6b6b6b,#a3a3a3);--line:light-dark(#dcdcdc,#3d3d3d);--field:light-dark(#fff,#262626)}
-*{box-sizing:border-box}body{margin:0;padding:16px;font:14px/20px system-ui;color:var(--ink);background:light-dark(#f7f7f7,#1e1e1e);border:1px solid var(--line);border-radius:12px;min-height:100vh}
+*{box-sizing:border-box}body{margin:0;padding:16px;font:14px/20px system-ui;color:var(--ink);background:var(--color-background-secondary,light-dark(#f7f7f7,#1e1e1e));border:1px solid var(--line);border-radius:12px;min-height:100vh}
 label{display:block;margin:0 0 4px;color:var(--soft)}input,textarea{display:block;width:100%;margin:0 0 12px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--field);color:inherit;font:inherit}
-textarea{height:96px;resize:none}body[data-mode=fullscreen] textarea{height:320px}body[data-mode=fullscreen] #more{display:none}.row{display:flex;gap:8px;justify-content:flex-end}
+textarea{height:96px;resize:none}body[data-mode=fullscreen] textarea{height:320px}body[data-mode=fullscreen] #more{display:none}.row{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
 button{height:32px;padding:0 14px;border:1px solid var(--line);border-radius:8px;background:var(--field);color:inherit;font:inherit}#go{background:var(--ink);color:light-dark(#fff,#1e1e1e);border-color:transparent}</style>
 <body><label for="title">Title</label><input id="title" value="The list is empty after a search"><label for="words">Description</label><textarea id="words">Search for a word with no match, clear the field: the list stays empty until the page is loaded again.</textarea>
-<div class="row"><button id="more">Edit larger</button><button id="go">Create issue</button></div><script>
+<div class="row"><button hidden id="ask">Ask</button><button hidden id="save">Save</button><button id="more">Edit larger</button><button id="go">Create issue</button></div><script>
 const send = (m) => parent.postMessage(m, "*"), el = (id) => document.getElementById(id);
 let n = 0; const pend = {};
 const call = (method, params) => new Promise((r) => { const id = ++n; pend[id] = r; send({ jsonrpc: "2.0", id, method, params }); });
 const say = (t) => call("resources/read", { uri: "ui://acc/report/" + encodeURIComponent("issue " + t) });
-const look = (c) => { if (c.theme) document.documentElement.style.colorScheme = c.theme; if (c.displayMode) document.body.dataset.mode = c.displayMode; if (c.theme || c.displayMode) say("place " + JSON.stringify({ theme: c.theme, mode: c.displayMode })); };
+const look = (c) => {
+  const vars = c.styles?.variables;
+  if (vars) for (const [k,v] of Object.entries(vars)) document.documentElement.style.setProperty(k,v);
+  if (vars) for (const [k,v] of Object.entries({ink:"text-primary",soft:"text-tertiary",field:"background-primary",line:"border-primary"})) document.documentElement.style.setProperty("--"+k,vars["--color-"+v]);
+  if (c.theme) document.documentElement.style.colorScheme = c.theme; if (c.displayMode) document.body.dataset.mode = c.displayMode; if (c.theme || c.displayMode) say("place " + JSON.stringify({ theme: c.theme, mode: c.displayMode })); };
 addEventListener("message", (e) => { const d = e.data; if (!d) return; if (d.id !== undefined && pend[d.id]) { pend[d.id](d); delete pend[d.id]; } else if (d.method === "ui/notifications/host-context-changed") look(d.params); });
 (async () => {
   const r = (await call("ui/initialize", { protocolVersion: "2026-01-26", appInfo: { name: "issue", version: "1" }, appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] } })).result;
@@ -96,6 +100,21 @@ addEventListener("message", (e) => { const d = e.data; if (!d) return; if (d.id 
     const told = await call("ui/update-model-context", { content: [{ type: "text", text: "The draft's title is now: " + el("title").value }] });
     say("draft kept=" + !!kept.result + " told=" + !!told.result);
   });
+  el("more").hidden = !c.availableDisplayModes?.includes("fullscreen");
+  if (r.hostCapabilities.sampling) {
+    el("ask").hidden = false;
+    el("ask").addEventListener("click", async () => {
+      const result = await call("sampling/createMessage", { maxTokens: 256, messages: [{ role: "user", content: { type: "text", text: "Suggest a title for this issue. " + el("words").value } }] });
+      say("ask cancelled=" + !!result.error);
+    });
+  }
+  if (r.hostCapabilities.downloadFile) {
+    el("save").hidden = false;
+    el("save").addEventListener("click", async () => {
+      const result = await call("ui/download-file", { contents: [{ type: "resource", resource: { uri: "file:///Issue.txt", text: el("words").value } }] });
+      say("save cancelled=" + (result.result?.isError === true && Object.keys(result.result).length === 1));
+    });
+  }
   el("go").addEventListener("click", async () => { const r = await call("tools/call", { name: "Refresh", arguments: {} }); say("created " + (r.error ? "error:" + r.error.message : r.result.content[0].text)); });
   el("more").addEventListener("click", async () => { const m = await call("ui/request-display-mode", { mode: "fullscreen" }); say("asked mode=" + (m.result || {}).mode); });
 })();
@@ -163,7 +182,7 @@ export function mcpAppFixture(opts: { name: string; tools: "app" | "other" | "la
           : [
             { name: "Chart", description: "Draws a chart (the acceptance run's MCP App).", inputSchema: schema, _meta: { ui: { resourceUri: "ui://acc/chart" } } },
             { name: "Refresh", description: "Refreshes the chart; only its page may call it.", inputSchema: schema, _meta: { ui: { visibility: ["app"] } } },
-            { name: "Issue", description: "Writes an issue.", inputSchema: schema, _meta: { ui: { resourceUri: "ui://acc/issue" } } },
+            { name: "Issue", description: "Writes an issue.", inputSchema: schema, _meta: { ui: { resourceUri: "ui://acc/issue", entrypoints: [{ type: "thread" }] } } },
             { name: "Press", description: "Draws a page with a button.", inputSchema: schema, _meta: { ui: { resourceUri: "ui://acc/press" } } },
             { name: "Huge", description: "Names a page far over the size cap.", inputSchema: schema, _meta: { ui: { resourceUri: "ui://acc/huge" } } },
           ] });

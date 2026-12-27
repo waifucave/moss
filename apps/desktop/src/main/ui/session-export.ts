@@ -85,7 +85,7 @@ export function exportName(title: unknown): string {
 }
 
 /** Whole or not at all: beside the place chosen, then in its place (the dialog asked before it takes another file's). */
-async function writeWhole(path: string, body: string): Promise<void> {
+export async function writeWhole(path: string, body: string | Buffer): Promise<void> {
   const beside = join(dirname(path), `.${basename(path).slice(0, 80)}-${randomBytes(6).toString("hex")}`);
   try {
     const file = await open(beside, "wx");

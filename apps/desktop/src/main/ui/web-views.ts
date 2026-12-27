@@ -8,11 +8,13 @@
 // popups are refused, and a navigation elsewhere is too. A folder page is served on `moss-web://<layer>/`, from that
 // plugin's folder only.
 import { session as sessions, WebContentsView, type BaseWindow, type Session, type WebContents } from "electron";
+import { pageQuestion } from "@waifucave/moss-protocol";
 import type { Rect } from "./brokers";
 import { mediaType, pluginFile } from "./files";
 import type { UiPlugin } from "./model";
 import { APP_SCHEME, WEB_SCHEME, webHeaders } from "./documents";
 import { hardenSession } from "./electron";
+import { downloadFile } from "./app-download";
 import { contextChange, pageContext, saysLarger, withContext } from "./app-context";
 import { APP_RELAY_MAX, madePageOf, appNavigationAllowed, appAllowedOrigins, appRequestAllowed, HOST_SCRIPT, hostDocument, hostHeaders, pageHeaders } from "./app-page";
 import { randomBytes } from "node:crypto";
@@ -71,7 +73,7 @@ interface View {
 }
 
 /** A page as the engine gives it; `modes`: the ways it says it can be shown. */
-export interface AppPage { csp: string; html: string; prefersBorder?: boolean; maxHeight: number; modes?: readonly string[] }
+export interface AppPage { from?: string; csp: string; html: string; prefersBorder?: boolean; maxHeight: number; modes?: readonly string[] }
 
 /** What an MCP Apps view needs of the engine (`mcpApp.open`, `mcpApp.request`): the page, and the answer to one message. */
 export interface AppEngine {
@@ -84,6 +86,7 @@ export interface AppEngine {
 export type AppNote = { state: "shown"; height?: number; can?: boolean; asks?: "larger" | "back" } | { state: "unavailable"; why: string };
 
 interface AppViewRecord {
+  mount: string;
   view?: WebContentsView;
   window: BaseWindow;
   windowId: number;
@@ -124,7 +127,9 @@ export class WebViews {
   constructor(
     private readonly windowOf: (windowId: number) => BaseWindow | undefined,
     private readonly log: (line: string) => void,
-    private readonly appHooks?: { engine: () => AppEngine | undefined; openLink: (url: string) => void; dark?: () => boolean; locale?: () => string },
+    private readonly appHooks?: { engine: () => AppEngine | undefined; openLink: (url: string) => void;
+      ask?: (windowId: number, connector: string, text: string) => Promise<boolean>;
+      save?: (windowId: number, name: string, size: number) => Promise<string | undefined>; dark?: () => boolean; locale?: () => string; tokens?: (mount: string) => Readonly<Record<string, string | number>> | undefined },
   ) {}
 
   /** The plugin's session, hardened, with its folder served when the page is a folder page. */
@@ -211,7 +216,7 @@ export class WebViews {
       const window = this.windowOf(windowId);
       const engine = this.appHooks?.engine();
       if (window === undefined || engine === undefined) return "hidden";
-      rec = { window, windowId, session: call.session, callId: call.callId, lastInput: 0, closed: false, wanted: bounds, note, larger, can: false, maxHeight: 0 };
+      rec = { mount: key.split("|", 1)[0]!, window, windowId, session: call.session, callId: call.callId, lastInput: 0, closed: false, wanted: bounds, note, larger, can: false, maxHeight: 0 };
       this.apps.set(key, rec);
       const made = rec;
       void (async () => {
@@ -255,6 +260,7 @@ export class WebViews {
   private contextOf(rec: AppViewRecord): Record<string, unknown> {
     const locale = this.appHooks?.locale?.();
     return pageContext({
+      tokens: this.appHooks?.tokens?.(rec.mount),
       dark: this.appHooks?.dark?.() === true, larger: rec.larger, can: rec.can, width: Math.round(rec.wanted?.width ?? 0), height: Math.round(rec.wanted?.height ?? 0), maxHeight: rec.maxHeight,
       ...(locale === undefined || locale === "" ? {} : { locale }), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     });
@@ -324,7 +330,12 @@ export class WebViews {
         try {
           const method = isRecord(message) && !made ? message["method"] : undefined, id = isRecord(message) ? message["id"] : undefined;
           // The page starts (again): what it is told of its place counts from here.
-          if (method === "ui/initialize") { delete rec.ready; can(isRecord(message) ? message["params"] : undefined); }
+          const ask = this.appHooks?.ask;
+          if (method === "ui/initialize" && isRecord(message)) {
+            delete rec.ready;
+            can(message.params);
+            if (isRecord(message.params)) message.params.mossConfirmsSampling = !!(page.from && ask);
+          }
           if (method === "ui/request-display-mode" && (typeof id === "string" || typeof id === "number")) {
             const params = isRecord(message) ? message["params"] : undefined;
             return answer([{ jsonrpc: "2.0", id, result: { mode: await this.askMode(rec, isRecord(params) ? params["mode"] : undefined) } }]);
@@ -333,9 +344,23 @@ export class WebViews {
           // when this process saw the person's own press (a mouse down or a key down, a real input event of THIS view's
           // contents, never a page's synthetic one) within APP_LINK_WINDOW_MS, and one press pays for one such message. The
           // page can't set `pressed`: it is made here, from what the page didn't send.
-          const wantsPress = isRecord(message) && (message["method"] === "ui/message" || message["method"] === "ui/open-link");
+          const wantsPress = method === "ui/message" || method === "ui/open-link" || method === "ui/download-file" || method === "sampling/createMessage";
           const pressed = wantsPress && Date.now() - rec.lastInput <= APP_LINK_WINDOW_MS;
           if (wantsPress) rec.lastInput = 0;
+          const save = this.appHooks?.save;
+          if (method === "ui/download-file" && save && isRecord(message)) {
+            if (message.jsonrpc !== "2.0" || (typeof id !== "string" && typeof id !== "number")) return answer([]);
+            const result = await downloadFile(message.params, pressed && rec.ready === true && !rec.closed, (name, bytes) => save(rec.windowId, name, bytes));
+            return answer([{ jsonrpc: "2.0", id, result }]);
+          }
+          if (method === "sampling/createMessage") {
+            if (!isRecord(message) || message.jsonrpc !== "2.0" || (typeof id !== "string" && typeof id !== "number")) return answer([]);
+            const question = pageQuestion(message.params);
+            if (!question) return answer([{ jsonrpc: "2.0", id, error: { code: -32602, message: "Ask for text only, up to 2,000 characters." } }]);
+            if (!pressed || !rec.ready || rec.closed || !page.from || !ask || !await ask(rec.windowId, page.from, question.text) || rec.closed) {
+              return answer([{ jsonrpc: "2.0", id, error: { code: -32000, message: "The question wasn't sent." } }]);
+            }
+          }
           const reply = await engine.request(rec.session, rec.callId, message, pressed);
           if (reply.size !== undefined && reply.size.height !== rec.height) {
             rec.height = reply.size.height;
@@ -345,7 +370,7 @@ export class WebViews {
             if (pressed) this.appHooks?.openLink(reply.openLink);
             else this.log("mcp-apps: a page asked to open a link with no press just before; it didn't");
           }
-          if (method === "ui/initialize") { rec.told = this.contextOf(rec); return answer(withContext(reply.messages, id, rec.told)); }
+          if (method === "ui/initialize") { rec.told = this.contextOf(rec); return answer(withContext(reply.messages, id, rec.told, save ? { downloadFile: {} } : undefined)); }
           if (method === "ui/notifications/initialized") { rec.ready = true; this.tellApp(rec); }
           return answer(reply.messages);
         } catch (err) {

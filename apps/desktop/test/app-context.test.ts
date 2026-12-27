@@ -5,6 +5,13 @@ import { contextChange, pageContext, saysLarger, withContext, type PagePlace } f
 const at: PagePlace = { dark: false, larger: false, can: true, width: 640, height: 300, maxHeight: 1200, locale: "en-GB", timeZone: "Europe/Zurich" };
 
 describe("what a page is told of its place", () => {
+  test("the page follows the part's resolved colours, including an override without a change of appearance", () => {
+    const place = (ink: string) => pageContext({ ...at, tokens: { "color.text": ink, "color.surface": "#ffffff", "frame.inset.top": "45px" } });
+    const styles = (ink: string) => ({ variables: { "--color-text-primary": ink, "--color-background-inverse": ink, "--color-background-primary": "#ffffff" } });
+    expect(place("#222222")["styles"]).toEqual(styles("#222222"));
+    expect(contextChange(place("#222222"), place("#333333"))).toEqual({ styles: styles("#333333") });
+    expect(contextChange(place("#333333"), place("#333333"))).toBeUndefined();
+  });
   test("the theme, its size, and the ways it can be shown", () => {
     expect(pageContext(at)).toEqual({ theme: "light", displayMode: "inline", availableDisplayModes: ["inline", "fullscreen"], containerDimensions: { width: 640, maxHeight: 1200 }, locale: "en-GB", timeZone: "Europe/Zurich" });
     expect(pageContext({ ...at, dark: true, larger: true, width: 900, height: 700 })).toMatchObject({ theme: "dark", displayMode: "fullscreen", containerDimensions: { width: 900, height: 700 } });

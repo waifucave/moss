@@ -312,6 +312,7 @@ import { machineName } from "./platform/machine-name";
 import { SystemClock } from "./clock/system-clock";
 import { DispatchChildren } from "./agent/dispatch-children";
 import { SessionMessaging } from "./agent/session-messaging";
+import { samplePage } from "./mcp-apps/sample";
 import { McpAppsService, type AppSite } from "./mcp-apps/service";
 import { pageResult, type PageResult } from "./mcp-apps/bridge";
 import { KeptPages, secretParts } from "./mcp-apps/kept";
@@ -333,7 +334,7 @@ import { memoryDirFor, globalMemoryDirFor, assistantMemoryDirFor, memoryProjectK
 import { migrateMemoryStore } from "./agent/memory-migrate";
 import { internalModelFor, internalRoleEffortFor } from "./providers/manager";
 import { createInternalProviderView, staticInternalProviderView, type InternalProviderView } from "./providers/internal-view";
-import { createInternalRouter, staticInternalRouter, type InternalRouter } from "./providers/internal-router";
+import { createInternalRouter, isInternalRefusal, staticInternalRouter, type InternalRouter } from "./providers/internal-router";
 import type { Provider } from "./providers/types";
 import { QuotaManager } from "./providers/quota";
 import { RoleHealthRegistry, recordDispatchOutcome, type SubscriptionQuotaSource } from "./providers/role-health";
@@ -452,7 +453,7 @@ import { ContractError } from "./contracts/common";
 import { agentHookSource, pluginHooks, type TurnHooks } from "./runtime-sdk/turn-loop/hooks";
 import { pluginHookSpawner } from "./runtime-sdk/turn-loop/plugin-hook-spawn";
 import { MCP_FIRST_LISTING_WAIT_MS, MCP_RELIST_DEBOUNCE_MS, PluginMcp, hostServersOf, localMcpRunner, serversNamingSetting } from "./runtime-sdk/turn-loop/plugin-mcp";
-import { agentBackendOf, agentPageAgain, agentToolJudge, lateAgentPlugins, type AgentPluginReachDeps } from "./agents/plugin-reach";
+import { agentBackendOf, agentPageAgain, agentPageEntries, agentToolJudge, lateAgentPlugins, type AgentPluginReachDeps } from "./agents/plugin-reach";
 import { NET_FETCH_CROSSES_PLUGIN_HOST, NET_FETCH_GAP } from "./contracts/plugin-host";
 import { mappedNamesSeam, pinnedFetch, type PinnedFetchSeam } from "./plugin-host/pinned-fetch";
 import { HttpMcpOpener } from "./computers/http-mcp";
@@ -2981,6 +2982,26 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let connectorName = (_pluginId: string): string | undefined => undefined;
   const mcpApps = new McpAppsService({
     version: CORE_VERSION, name: (id) => connectorName(id),
+    sampler: (sid, plugin) => {
+      const current = () => {
+        const session = daemonParts?.bots?.host.get(sid);
+        if (session?.kind !== "coding") return;
+        const model = daemonParts?.agents?.manager.pageFacts(sid)?.model ?? session.model;
+        if (!model || !internalRouter?.resolveTag) return;
+        const call = internalRouter.resolveTag(model as ModelTag, settings);
+        return isInternalRefusal(call) ? undefined : call;
+      };
+      if (!current()) return;
+      return async (question, signal) => {
+        const call = current();
+        if (!call) throw new Error("the session's model isn't available");
+        return samplePage(call, plugin, question, signal);
+      };
+    },
+    entry: (sid, id) => {
+      const facts = daemonParts?.agents?.manager.pageFacts(sid);
+      return facts && agentReach ? agentPageEntries(agentReach, facts).find((p) => p.id === id)?.site() : undefined;
+    },
     deliver: async (sid, m) => {
       const host = daemonParts?.bots?.host;
       if (host === undefined) throw new Error("the sessions aren't running yet");
@@ -6485,8 +6506,14 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         }
         const hasIcon = (id: string) => connectorIcons?.of(id) !== undefined || manifestIconOf(registry.get(id)?.manifest) !== undefined;
         const items = [...waiting].map(([plugin, needSignIn]) => ({ plugin, name: plainText(registry.get(plugin)?.name ?? plugin) || plugin, needSignIn, ...(off.includes(plugin) ? { off: true as const } : {}), ...(waits.some((x) => x.plugin === plugin) ? { canSignIn: true as const } : {}), ...(hasIcon(plugin) ? { icon: true as const } : {}), ...((names) => (names.length > 0 ? { servers: names } : {}))([...new Set(listed.filter((x) => x.plugin === plugin).map((x) => x.server))].slice(0, 32)) })).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 100);
+        const facts = view.kind === "coding" ? daemonParts?.agents?.manager.pageFacts(view.id) : undefined;
+        const entries = facts && agentReach ? agentPageEntries(agentReach, facts) : [];
         const on = servers.filter((x) => !off.includes(x.plugin));
-        return { total: on.length, needSignIn: on.filter((x) => waiting.get(x.plugin) === true).length, items };
+        return { total: on.length, needSignIn: on.filter((x) => waiting.get(x.plugin) === true).length, items: items.map((item) => {
+          if (item.off || item.needSignIn) return item;
+          const pages = entries.filter((p) => p.plugin === item.plugin).slice(0, 32).map(({ id, name }) => ({ id, name: name.slice(0, 256) }));
+          return pages.length ? { ...item, pages } : item;
+        }) };
       },
       connectorTasks,
       signInConnector: async (session, plugin) => {

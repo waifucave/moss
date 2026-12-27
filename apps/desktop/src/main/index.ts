@@ -624,6 +624,7 @@ async function ready(): Promise<void> {
   ui.setPermissionCheckHandler((wc, permission, origin, details) => mic.check(wc, permission, origin, details));
 
   runtime = new UiRuntime({
+    onThemeChange: () => webViews.themeChanged(),
     os, platform: process.platform, safeMode, log,
     sealed,
     onHoldChange: () => unsavedReport.changed(),
@@ -4756,6 +4757,24 @@ const webViews = new WebViews((windowId) => {
     };
   },
   dark: () => nativeTheme.shouldUseDarkColors,
+  tokens: (mount) => runtime?.tokensOf(mount),
+  ask: quiet ? undefined : async (windowId, connector, text) => {
+    const win = BrowserWindow.fromId(windowId);
+    if (!win || win.isDestroyed()) return false;
+    const choice = await dialog.showMessageBox(win, {
+      type: "question", buttons: ["Cancel", "Ask once"], cancelId: 0, defaultId: 0, noLink: true,
+      message: `Let ${connector} ask your model?`,
+      detail: `This page will receive the answer. Only the text below will be sent.\n\n${text}`,
+    });
+    return choice.response === 1;
+  },
+  save: quiet ? undefined : async (windowId, name, bytes) => {
+    const win = BrowserWindow.fromId(windowId);
+    if (!win || win.isDestroyed()) return;
+    const label = `${name} (${bytes.toLocaleString()} ${bytes === 1 ? "byte" : "bytes"})`;
+    const choice = await dialog.showSaveDialog(win, { title: `Save ${label}`, message: label, defaultPath: name });
+    return choice.canceled ? undefined : choice.filePath;
+  },
   locale: () => app.getLocale(),
   // A page's link goes the way every other address the app is asked to open goes (`show`'s url kind: the headless
   // "would open" line, http and https only). The engine accepted it only inside the person's press in that view.

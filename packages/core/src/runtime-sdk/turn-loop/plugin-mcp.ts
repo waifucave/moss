@@ -49,7 +49,7 @@ import { handedFile, mcpToolName, parseMcpToolName, placementFields, saveHandedF
 import { isBundledMoss } from "../model-plugins/load";
 import { macPart } from "../../registry/connector-list";
 import { toolDisplayTitle } from "../tool-display";
-import { hasUiMeta, showsPages, toolVisibilityOf, uiResourceUriOf } from "../../mcp-apps/resource";
+import { hasPageEntry, hasUiMeta, showsPages, toolVisibilityOf, uiResourceUriOf } from "../../mcp-apps/resource";
 import type { BotMcpServer, BotMcpTool, McpRunner } from "./servers";
 import type { Level, ToolAvailability } from "@waifucave/moss-protocol";
 import { toolOffMessage } from "../../approvals/tool-settings";
@@ -992,7 +992,7 @@ export class PluginMcp {
           // MCP Apps: the page the tool names and who may call it (`_meta.ui`), read once here, checked, and kept small.
           const resourceUri = uiResourceUriOf(t);
           const visibility = toolVisibilityOf(t);
-          const ui = resourceUri === undefined && visibility.length === 2 ? undefined : { ...(resourceUri === undefined ? {} : { resourceUri }), visibility };
+          const ui = resourceUri === undefined && visibility.length === 2 ? undefined : { ...(resourceUri === undefined ? {} : { resourceUri }), visibility, ...(hasPageEntry(t) ? { entry: true as const } : {}) };
           // The texts a session at each level is offered (`_meta["moss/descriptionByLevel"]`): a field the engine refuses is
           // ignored for this tool (its plain description is served) and said once in the plugin's log.
           const byLevel = readDescriptionByLevel(t._meta);
@@ -1778,7 +1778,7 @@ export class PluginMcp {
    *  home; a built-in that acts on its machine's screen is marked `followsAttach` and runs where the session is attached),
    *  and no other computer's server is registered here: those are found through `Glossary` and run with `run_tool`
    *  (`remoteOnly`). */
-  servers(kind: "bot" | "side-thread" | "agent" | "coding", backend?: string, bot?: string, opts?: { keepOff?: boolean; level?: Level | undefined; oneHome?: boolean }): BotMcpServer[] {
+  servers(kind: "bot" | "side-thread" | "agent" | "coding", backend?: string, bot?: string, opts?: { keepOff?: boolean; level?: Level | undefined; oneHome?: boolean; pagesOnly?: boolean }): BotMcpServer[] {
     const out: BotMcpServer[] = [];
     const { clashes } = this.#bundledTools();
     for (const [key, l] of this.#orderedListed()) {
@@ -1789,8 +1789,8 @@ export class PluginMcp {
       const loads = l.entry.tools ?? {};
       const shared = l.bundled && this.#o.bundledServer !== undefined;
       // A tool only an MCP App's page may call (`_meta.ui.visibility` without `model`) is never offered to a model.
-      const modelTools = toolsOf(l, kind).filter((t) => t.ui === undefined || t.ui.visibility.includes("model"));
-      const offered = shared ? modelTools.filter((t) => !clashes.has(t.name)) : modelTools;
+      const candidates = toolsOf(l, kind).filter((t) => opts?.pagesOnly ? t.ui?.entry === true : t.ui === undefined || t.ui.visibility.includes("model"));
+      const offered = shared ? candidates.filter((t) => !clashes.has(t.name)) : candidates;
       if (shared && offered.length === 0) continue;
       const oneHome = opts?.oneHome === true && p.kind === "local";
       const follows = oneHome && this.#followsAttach(l.plugin);
@@ -1820,7 +1820,7 @@ export class PluginMcp {
     // lists comes under that name: taken only for a plugin this computer's registry says is bundled, and only for tool
     // names no bundled server listed here gives.
     // One home: another computer's servers are never registered (`remoteOnly` lists them for `Glossary` and `run_tool`).
-    if (opts?.oneHome === true) return out;
+    if (opts?.oneHome === true || opts?.pagesOnly) return out;
     out.push(...this.#remoteFill(kind, bot, out, opts?.keepOff === true, false));
     return out;
   }
