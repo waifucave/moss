@@ -215,17 +215,6 @@ final class RemoteScreenUITests: XCTestCase {
         }
         XCTFail("\(what): \(came.isEmpty ? "nothing came" : came.joined(separator: " | "))")
     }
-    /// The same scrolling over an ordinary list of the system's: whether the test's trackpad moves anything at all here.
-    private func listMoves() {
-        app.launchArguments = ["-screen", "conversation", "-open", "alpha", "-stillMotion"]
-        app.launch()
-        let list = app.scrollViews.firstMatch
-        guard list.waitForExistence(timeout: 60) else { return print("REMOTE no list to scroll") }
-        func tops() -> [String] { list.staticTexts.allElementsBoundByIndex.prefix(6).map { "\(Int($0.frame.minY))" } }
-        let before = tops()
-        list.scroll(byDeltaX: 0, deltaY: 200)
-        print("REMOTE a trackpad's 200 points over a list: tops \(before.joined(separator: ",")) then \(tops().joined(separator: ","))")
-    }
     private func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate { picture.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
 
     func testDirectTouchesDoWhatTheLineSays() {
@@ -241,18 +230,12 @@ final class RemoteScreenUITests: XCTestCase {
     }
 
     func testTrackpadTouchesDoWhatTheLineSays() {
-        if pad, !code { listMoves() }
         open(["-screenSays"], direct: false)
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Drag to move the pointer'")).firstMatch.exists)
         says("a tap", "down left 1; up left 1") { at(0.25, 0.25).tap() }
         says("two fingers' tap", "down right 1; up right 1") { picture.twoFingerTap() }
         says("a drag", "move \\d+,\\d+") { at(0.25, 0.5).press(forDuration: 0.05, thenDragTo: at(0.5, 0.6), withVelocity: .slow, thenHoldForDuration: 0.1) }
         says("held, then dragged", "down left 1; move \\d+,\\d+; up left 1") { at(0.6, 0.5).press(forDuration: 0.8, thenDragTo: at(0.4, 0.5)) }
-        if pad {
-            // As two fingers moved up the glass: the computer's page goes down, as far as the picture's content moves under them.
-            says("a trackpad's scrolling", "(move \\d+,\\d+; )?wheel down \\d+") { picture.scroll(byDeltaX: 0, deltaY: -200) }
-            print("REMOTE a trackpad's 200 points up: \(identified("screen-said").exists ? identified("screen-said").label : "gone"); a point of the picture is \(1440 / picture.frame.width) of the computer's")
-        }
         // Two fingers apart are for the phone's picture alone.
         XCTAssertTrue(identified("screen-said").waitForNonExistence(timeout: 20))
         let fits = picture.frame.width

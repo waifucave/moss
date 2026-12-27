@@ -468,11 +468,10 @@ struct ScreenTouchSurface: UIViewRepresentable {
         pointerDrag.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirectPointer.rawValue)]
         let scroll = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.scrolled(_:)))
         scroll.minimumNumberOfTouches = 2; scroll.maximumNumberOfTouches = 2
-        // A trackpad's or mouse's scrolling on an iPad: scroll events only. The touches are refused one by one (the delegate): with no kind of touch allowed at
-        // all it got no scrolling either.
+        // A trackpad's or mouse's scrolling on an iPad: scroll events only, no touches.
         let wheel = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.scrolled(_:)))
         wheel.allowedScrollTypesMask = .all
-        wheel.delegate = c; c.wheel = wheel
+        wheel.allowedTouchTypes = []
         let hold = UILongPressGestureRecognizer(target: c, action: #selector(Coordinator.held(_:)))
         hold.minimumPressDuration = 0.35
         // A pointer has its own buttons: held still, its right one would hold the left one down.
@@ -492,12 +491,10 @@ struct ScreenTouchSurface: UIViewRepresentable {
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var parent: ScreenTouchSurface?
-        weak var wheel: UIPanGestureRecognizer?
         /// Where the finger or the pointer's button went down.
         private var putDown: CGPoint = .zero
 
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-            if g === wheel { return false }
             if g.numberOfTouches == 0 { putDown = touch.location(in: g.view) }
             return true
         }
@@ -551,11 +548,9 @@ struct ScreenTouchSurface: UIViewRepresentable {
             }
         }
         @objc func scrolled(_ r: UIPanGestureRecognizer) {
-            // (One notch of a mouse's wheel may come with the end alone.)
-            guard r.state == .began || r.state == .changed || r.state == .ended else { return }
+            guard r.state == .began || r.state == .changed else { return }
             let t = r.translation(in: r.view)
             r.setTranslation(.zero, in: r.view)
-            guard t != .zero else { return }
             report(.scroll(at: r.location(in: r.view), delta: CGVector(dx: t.x, dy: t.y)), r.view)
         }
         private var lastPinch: CGPoint = .zero
