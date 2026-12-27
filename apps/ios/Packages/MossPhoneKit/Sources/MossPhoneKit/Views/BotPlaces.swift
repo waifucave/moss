@@ -195,7 +195,8 @@ struct BotPlacePage: View {
                 BotScreenPage(bot: bot, client: client)
             }
         }
-        .navigationTitle(place.title)
+        // The bot's own thing is called by its name; the others belong to all of MOSS.
+        .navigationTitle(place == .screen ? "\(bot.name)’s screen" : place.title)
         .navigationBarTitleDisplayMode(.inline)
     }
 }

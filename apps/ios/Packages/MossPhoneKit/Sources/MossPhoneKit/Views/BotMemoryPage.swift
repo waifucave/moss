@@ -64,6 +64,8 @@ struct BotScreenPage: View {
                             Image("opensky", bundle: .module).resizable().scaledToFit().frame(width: strip ? 24 : 28, height: strip ? 24 : 28).accessibilityLabel("OpenSky")
                         }
                         .padding(.top, 12).padding(.horizontal, 4)
+                        // In the iPad's sidebar it stays under the picture.
+                        if strip, let display = now.display { takeOver(display).padding(.top, 18) }
                     }
                     .frame(maxWidth: strip ? .infinity : ReadingColumn.width, alignment: .leading).frame(maxWidth: .infinity)
                     .padding(.leading, strip ? 0 : CardList<EmptyView>.margin).padding(.trailing, strip ? 8 : CardList<EmptyView>.margin).padding(.top, 10)
@@ -76,7 +78,7 @@ struct BotScreenPage: View {
         .background(strip ? Color.clear : Color.cardsPage)
         // Where the message box stands on the chat's page, and as large.
         .safeAreaBar(edge: .bottom, spacing: 0) {
-            if let display = now?.display, !full { if strip { takeOver(display).padding(.trailing, 8) } else { PhoneBar { takeOver(display).padding(.horizontal, 22).padding(.vertical, 8) } } }
+            if let display = now?.display, !strip { PhoneBar { takeOver(display).padding(.horizontal, 22).padding(.vertical, 8) } }
         }
         // Pictures one after the other while it is looked at; the stream begins once the person takes over.
         .task(id: bot.id) {

@@ -50,10 +50,10 @@ struct BotSideStrip: View {
                             Button { file = nil } label: { MossGlyph(.chevronLeft, size: 20).frame(width: 36, height: 44).contentShape(.rect) }
                                 .sideRow("All files", id: "side-all-files", selected: false).padding(.leading, -12)
                         }
-                        Text(shownFile?.file.name ?? entry.rawValue).font(.headline).lineLimit(1).truncationMode(.middle).accessibilityAddTraits(.isHeader)
+                        Text(shownFile?.file.name ?? (entry == .screen ? "\(bot.name)’s screen" : entry.rawValue)).font(.headline).lineLimit(1).truncationMode(.middle).accessibilityAddTraits(.isHeader)
                         if let looks, wideScreen {
                             Text(verbatim: looks.title).font(.subheadline).foregroundStyle(Theme.subtle).lineLimit(1).truncationMode(.tail).padding(.leading, 14)
-                            HStack(spacing: 6) { Circle().fill(.green).frame(width: 7, height: 7); Text("Live").font(.footnote) }.fixedSize().padding(.leading, 14)
+                            Image("opensky", bundle: .module).resizable().scaledToFit().frame(width: 24, height: 24).padding(.leading, 12).accessibilityLabel("OpenSky")
                         }
                         Spacer(minLength: 8)
                         Button { full.toggle() } label: { MossGlyph(full ? .collapse : .expand, size: 22).frame(width: 44, height: 44).contentShape(.circle) }
