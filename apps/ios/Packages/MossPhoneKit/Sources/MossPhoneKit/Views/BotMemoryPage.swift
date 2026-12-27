@@ -92,8 +92,9 @@ struct BotScreenPage: View {
 
     private func takeOver(_ display: ComputerDisplay) -> some View {
         Button { taken = ScreenWatchModel(display: display, client: client) } label: {
-            Text("Take over").foregroundStyle(Color.primary).frame(maxWidth: .infinity, minHeight: 46).contentShape(.capsule)
+            Text("Take over").foregroundStyle(Color(uiColor: .systemBackground)).frame(maxWidth: .infinity, minHeight: 46).contentShape(.capsule)
         }
-        .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule).accessibilityIdentifier("screen-take-over")
+        // White glass with black words; on a light page the other way round, where white would not be seen.
+        .buttonStyle(.plain).glassEffect(.regular.tint(Color.primary.opacity(0.92)).interactive(), in: .capsule).accessibilityIdentifier("screen-take-over")
     }
 }
