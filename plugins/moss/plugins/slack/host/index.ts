@@ -14,7 +14,7 @@ let watch: MessageWatch<SlackFields, SlackMark> | undefined;
 export function start(api: Api): void {
   watch = new MessageWatch({
     source: slackSource(),
-    read: (tool, input) => api.tools!.read("slack", tool, input),
+    read: (tool, input) => api.tools!.read!("slack", tool, input),
     now: () => Date.now(),
     after: (ms, fn) => { const t = setTimeout(fn, Math.min(ms, 2 ** 31 - 1)); return () => clearTimeout(t); },
     fire: (routine, text) => api.routines.fire(routine, "slack", text),

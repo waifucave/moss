@@ -1,11 +1,16 @@
 // What a routine that waits for a Slack message watches: ONE channel, or one person's direct messages, read by Slack's own `slack_read_channel` from the last
 // message on. Slack's search could look everywhere, but Slack has it for a person's own questions, not for looking again and again: it isn't used for that.
+//
+// Slack allows 50 reads a minute of a channel through its MCP server, and says for apps that search too: 5 a minute, and fewer when nobody asked for them
+// (docs/connectors.md). So all the routines together read twice a minute at most: the more of them, the less often each looks.
 import { asksForRest, cutMessage, holdsWords, often, readEvery, readWords, shapeOf, when, type LookFailure, type LookFound, type MessageSource, type ReadTool } from "@waifucave/moss-plugin-sdk/message-watch";
 import { channelPage, isAfter, laterTs, oneWriter, type SlackMessage } from "./answer";
 
 export const EVERY_MS = 5 * 60_000;
 export const EVERY_LEAST_MS = 2 * 60_000;
-const PAGE = 100, PAGES = 3, AHEAD_S = 600;
+const PAGE = 100, PAGES = 2, AHEAD_S = 600;
+/** Between two looks, whichever routines they are for. */
+export const BETWEEN_MS = 30_000;
 const ONE_PLACE = "Slack only lets MOSS watch one channel, or one person's direct messages to the signed-in person, not a person or words everywhere";
 const HOW = "`in` is its link or its id: C… or G… for a channel, U… for a person. Your Slack tools find it by name";
 
@@ -61,11 +66,11 @@ export function slackSource(): MessageSource<SlackFields, SlackMark> {
   };
 
   return {
-    type: "slack", service: "Slack", fields,
+    type: "slack", service: "Slack", fields, betweenMs: BETWEEN_MS,
     key: (f) => JSON.stringify([f.in, f.from, f.words]),
-    everyMs: (f) => f.everyMs,
+    everyMs: (f, watches) => Math.max(f.everyMs, Math.ceil((watches * BETWEEN_MS) / 60_000) * 60_000),
     summary: (f, label, every) => `When ${isPerson(f.in) ? `${place(f, label)} writes to you in Slack` : `${f.from === undefined ? "a message comes" : `${/^[UW][A-Z0-9]{6,}$/.test(f.from) ? "one person" : f.from} writes`} in ${place(f, label)} in Slack`}${f.words === undefined ? "" : ` (“${f.words}”)`}, looked at ${often(every)}`,
-    says: (f, label, every) => `MOSS reads ${isPerson(f.in) ? `the direct messages of ${place(f, label)}` : place(f, label)} ${often(every)}, from now on. What the signed-in person writes themself never starts it, nor what you send for them. It doesn't see: other channels or conversations, and replies inside a thread. ${ONE_PLACE}; for another place make another routine.`,
+    says: (f, label, every) => `MOSS reads ${isPerson(f.in) ? `the direct messages of ${place(f, label)}` : place(f, label)} ${often(every)}, from now on; with more routines that wait for Slack each looks less often. What the signed-in person writes themself never starts it, nor what you send for them. It doesn't see: other channels or conversations, and replies inside a thread. ${ONE_PLACE}; for another place make another routine.`,
 
     async look(f, mark, read, now): Promise<LookFound<SlackMark> | LookFailure> {
       const messages: SlackMessage[] = [];
@@ -91,7 +96,8 @@ export function slackSource(): MessageSource<SlackFields, SlackMark> {
       if (mark === undefined) return { mark: { ts: laterTs(to, `${Math.floor(now / 1000) - AHEAD_S}.000000`), ...known }, messages: [], ...called };
       const from = isPerson(f.in) ? f.in : f.from;
       const fresh = [...new Map(messages.filter((m) => isAfter(m.ts, mark.ts)).map((m) => [m.ts, m])).values()].sort((a, b) => (isAfter(a.ts, b.ts) ? 1 : -1))
-        .filter((m) => m.sentUsing !== true && (mine === undefined || m.user !== mine))
+        // Their own never counts. Where Slack doesn't say who they are, what an app sent for somebody may be theirs.
+        .filter((m) => (mine === undefined ? m.sentUsing !== true : m.user !== mine))
         .filter((m) => from === undefined || m.user === from || (!/^[UW][A-Z0-9]{6,}$/.test(from) && m.name !== undefined && holdsWords(m.name, from)))
         .filter((m) => f.words === undefined || holdsWords(m.text, f.words));
       return { mark: { ts: to, ...known }, messages: fresh.map(words), ...(cursor === undefined ? {} : { more: true as const }), ...called };

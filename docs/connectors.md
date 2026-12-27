@@ -127,9 +127,11 @@ tools need. Its server takes only apps with a secret, and Slack's pages name `lo
 Read on 2026-12-27 for the triggers of routines that wait for a message (`plugins/moss/plugins/slack/src`, `plugins/moss/plugins/google/src`).
 
 * **Slack, one place:** `slack_read_channel` takes `oldest`; reading a channel is allowed 50 times a minute and more (https://docs.slack.dev/ai/slack-mcp-server/, "Rate limits").
+  For an app that searches too, another page has 5 reads a minute of 100 messages, and that limits come quickly to calls made "outside of a user initiated action"
+  (https://docs.slack.dev/reference/methods/assistant.search.context, "Rate limiting"). So all the routines together look twice a minute at most, each look one read unless more than 100 messages came.
 * **Slack, everywhere:** only by its search, which "is intended to be used in response to user interactions", isn't real-time and has a daily limit for each person
   (https://docs.slack.dev/apis/web-api/real-time-search-api, https://docs.slack.dev/reference/methods/assistant.search.context). So nothing looks with it again and again. It is asked once, as a
-  routine is made, who wrote `from:me`: Slack's server names nobody as the signed-in person.
+  routine is made, who wrote `from:me`: Slack's server names nobody as the signed-in person. Without an answer it is asked again once a day at most.
 * **Not in Slack's pages:** the text its tools answer with, and that `channel_id` takes a person's id for their direct messages. Both were seen in other people's public code. `answer.ts` takes several forms,
   and an answer in none of them starts nothing.
 * **Gmail:** `search_threads` takes Gmail's own search, with days and not moments, and shows up to five mails of a thread; `get_thread` and `get_message` give the rest

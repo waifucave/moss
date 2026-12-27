@@ -53,15 +53,19 @@ describe("a routine that waits for a Slack message", () => {
     expect(s.asked.slice(-5).every((a) => a.tool === "slack_read_channel" && a.input["oldest"] !== undefined)).toBe(true);
   });
 
-  test("what the signed-in person wrote themself never starts it, nor what an app sent for them", async () => {
+  test("what the signed-in person wrote themself never starts it, sent by an app for them or not; what an app sent for another does", async () => {
     const s = slack();
     s.watch.arm("r_1", { in: CHANNEL });
     await s.pass(MINUTE);
     s.say(ME, "I wrote this");
-    s.say(BEN, "sent by an app\n*Sent using* <@U0APP000009|MOSS>");
+    s.say(ME, "my bot wrote this\n*Sent using* <@U0APP000009|MOSS>");
     await s.pass(HOUR);
     expect(s.runs).toEqual([]);
     expect(s.looks("slack_search_public")).toHaveLength(1);
+    s.say(BEN, "Ben's app wrote this\n*Sent using* <@U0APP000009|Other>");
+    await s.pass(5 * MINUTE);
+    expect(s.runs).toHaveLength(1);
+    expect(s.runs[0]!.text).toContain("Ben's app wrote this");
   });
 
   test("where Slack doesn't say who is signed in, a channel needs `from`; with it only that one's messages count", async () => {
@@ -105,6 +109,17 @@ describe("a routine that waits for a Slack message", () => {
     const { says } = await s.watch.check({ in: `https://example.slack.com/archives/${CHANNEL}/p1796000000000100` });
     expect(says).toContain("Slack only lets MOSS watch one channel");
     await expect(s.watch.check({ in: CHANNEL, every: "1m" })).rejects.toThrow("every 2 minutes at the closest");
+  });
+
+  test("the more routines wait for Slack, the less often each looks: two reads a minute at most, all together", async () => {
+    const s = slack();
+    for (let i = 0; i < 20; i++) s.watch.arm(`r_${i}`, { in: `C0ROOM${String(i).padStart(4, "0")}`, every: "2m" });
+    await s.pass(MINUTE);
+    const before = s.asked.length;
+    await s.pass(2 * HOUR);
+    expect(s.asked.length - before).toBeLessThanOrEqual(240);
+    expect(s.asked.length - before).toBeGreaterThan(200);
+    expect(slackSource().betweenMs).toBe(30_000);
   });
 
   test("a restart and a pause lose nothing and repeat nothing; a run that didn't start is tried again", async () => {
@@ -188,6 +203,7 @@ describe("Slack's answers", () => {
     expect(oneWriter("", { results: { messages: [{ author_user_id: ME }, { author_user_id: ME }] } })).toBe(ME);
     expect(oneWriter(JSON.stringify({ results: `From: Me (ID: ${ME})\nMessage_ts: 1.1\nFrom: Ben (ID: ${BEN})` }))).toBeUndefined();
     expect(oneWriter("nothing")).toBeUndefined();
+    expect(oneWriter(`From: Una UNDERHILL (ID: ${ME})\nMessage_ts: 1.1`)).toBe(ME);
   });
   test("the manifest names only fields the trigger reads, each with a name for the person", () => {
     const f = manifest.contributes.triggers[0]!.fields.properties;

@@ -83,7 +83,7 @@ export function channelPage(text: string, structured?: unknown): ChannelPage | u
 export function oneWriter(text: string, structured?: unknown): string | undefined {
   for (const o of [structured, jsonOf(text), text]) {
     const r = isObject(o) ? o["results"] : typeof o === "string" ? o : undefined, list = isObject(r) ? r["messages"] : r;
-    const found = Array.isArray(list) ? list.filter(isObject).map((m) => str(m["author_user_id"]) ?? str(m["user_id"])) : typeof list === "string" ? [...list.matchAll(/^from\s*:[^\n]*?\b([UW][A-Z0-9]{6,})\b/gim)].map((m) => m[1]) : [];
+    const found = Array.isArray(list) ? list.filter(isObject).map((m) => str(m["author_user_id"]) ?? str(m["user_id"])) : typeof list === "string" ? [...list.matchAll(/^from\s*:[^\n]*$/gim)].map((l) => [...l[0].matchAll(/\b([UW][A-Z0-9]{6,})\b/g)].at(-1)?.[1]) : [];
     const ids = new Set(found);
     if (found.length > 0 && ids.size === 1 && found[0] !== undefined) return found[0];
   }

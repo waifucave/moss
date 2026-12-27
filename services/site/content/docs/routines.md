@@ -121,7 +121,7 @@ Tell me in one line what she wants.
 ```
 
 - **Gmail** (`type: gmail`): `from`, words in the `subject`, or a `label`, one of them at least; together all must fit. MOSS looks every 15 minutes, `every: 10m` at the closest. Google allows only so many looks a day, so several of these look less often.
-- **Slack** (`type: slack`): `in` is one channel or one person, by its link or id; the bot finds it. In a channel, `from` names one person and `words` the words a message must have. MOSS looks every 5 minutes, `every: 2m` at the closest. Slack can't be watched as a whole, and replies inside a thread aren't seen.
+- **Slack** (`type: slack`): `in` is one channel or one person, by its link or id; the bot finds it. In a channel, `from` names one person and `words` the words a message must have. MOSS looks every 5 minutes, `every: 2m` at the closest; many of these look less often. Slack can't be watched as a whole, and replies inside a thread aren't seen.
 
 What you send yourself never starts a run. If you sign out or the sign-in ends, the bot hears it once, and after you sign in again it goes on from where it stopped. In Settings, under Tools, the connector's reading tools have to stay at **Always allow**.
 

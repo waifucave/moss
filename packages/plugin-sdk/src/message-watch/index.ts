@@ -2,9 +2,11 @@
 // seen, one run for all that came together, and what is said, once, while it can't look. What is one service's alone (its fields, its tools, how its answers
 // read) is a `MessageSource`.
 //
-// * **It looks without a model,** with the sign-in the person gave the plugin's own server (`tools.read`), one watch after another, never two at once.
+// * **It looks without a model,** with the sign-in the person gave the plugin's own server (`tools.read`), one watch after another, never two at once, and with the
+//   pause between two looks that the service's own limits ask for (`betweenMs`).
 // * **Nothing old starts a run:** the first look only notes where the service is now.
-// * **A message counts as seen once its run was started,** so one the engine didn't take is there again at the next look.
+// * **A message counts as seen once the engine took it for a run,** so one it refused is there again at the next look. (A run it took and that then can't happen, all
+//   bots paused or the plan used up, is one of those the bot is told of; the messages aren't told a second time.)
 // * **On disk stand times, ids and the names of a place, never what a message says.**
 // It reads files with `node:fs`: host halves only.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -28,6 +30,8 @@ export interface MessageSource<F, M> {
   /** What makes two sets of fields the same watch: another one starts anew. */
   key(f: F): string;
   everyMs(f: F, watches: number): number;
+  /** The pause between two looks, whichever watches they are for. */
+  betweenMs: number;
   summary(f: F, label: string | undefined, everyMs: number): string;
   /** One look. Without a mark it is the first: it answers none of the messages that are there. */
   look(f: F, mark: M | undefined, read: ReadTool, now: number): Promise<LookFound<M> | LookFailure>;
@@ -48,9 +52,6 @@ const KEPT_MS = 30 * 86_400_000;
 /** What one run is told at most, of one message and in all, in characters. */
 export const MESSAGE_CHARS = 4_000;
 export const RUN_CHARS = 56_000;
-/** Between two looks, whichever they are: a service sees a slow reader, never a burst. */
-const BETWEEN_MS = 2_000;
-
 /** What is kept of a watch, over restarts. */
 export interface KeptWatch<M> {
   key: string;
@@ -108,7 +109,8 @@ export class MessageWatch<F, M> {
   async check(raw: Record<string, unknown>): Promise<{ summary: string; says: string }> {
     const { source } = this.#o, f = source.fields(raw);
     this.#room();
-    const look = await this.#one(() => source.look(f, undefined, this.#o.read, this.#o.now()));
+    // (Somebody waits for it: it doesn't stand in the line of the looks.)
+    const look = await source.look(f, undefined, this.#o.read, this.#o.now());
     if (failed(look)) throw new Error(`${source.service} can't be watched: ${look.why}.`);
     if (look.label !== undefined) this.#labels.set(source.key(f), look.label);
     const every = source.everyMs(f, this.#watches.size + 1);
@@ -149,7 +151,7 @@ export class MessageWatch<F, M> {
   /** One after another, with a breath between. */
   #one<T>(fn: () => Promise<T>): Promise<T> {
     const run = this.#turn.then(fn);
-    this.#turn = run.catch(() => undefined).then(() => (this.#o.wait ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms))))(BETWEEN_MS));
+    this.#turn = run.catch(() => undefined).then(() => (this.#o.wait ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms))))(this.#o.source.betweenMs));
     return run;
   }
 

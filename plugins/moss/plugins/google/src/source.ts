@@ -55,7 +55,7 @@ const longThread = (t: MailThread): string => `${t.id}:${t.count ?? 0}`;
 
 export function gmailSource(): MessageSource<MailFields, MailMark> {
   return {
-    type: "gmail", service: "Gmail", fields,
+    type: "gmail", service: "Gmail", fields, betweenMs: 2_000,
     key: (f) => JSON.stringify([f.from, f.subject, f.label]),
     everyMs: (f, watches) => Math.max(f.everyMs, Math.ceil((watches * DAY_MS) / DAY_SEARCHES / 60_000) * 60_000),
     summary: (f, _label, every) => `When ${what(f)} in Gmail, looked at ${often(every)}`,
