@@ -303,7 +303,7 @@ final class BotTopUITests: XCTestCase {
         XCTAssertTrue(budget.waitForExistence(timeout: 10))
         app.buttons["All"].firstMatch.tap()
         XCTAssertTrue(app.buttons["library-Harbour.jpg"].waitForExistence(timeout: 10))
-        let field = app.textFields["library-search"]
+        let field = app.searchFields["library-search"]
         field.tap()
         field.typeText("budget")
         XCTAssertTrue(app.buttons["library-Harbour.jpg"].waitForNonExistence(timeout: 10))
@@ -326,7 +326,7 @@ final class BotTopUITests: XCTestCase {
         for _ in 0..<15 where !foot.exists || foot.frame.maxY < at { at = foot.exists ? foot.frame.maxY : .infinity; app.swipeUp() }
         XCTAssertTrue(last.exists && foot.exists)
         // (The search stands over the row of tabs since 2026-12-24.)
-        XCTAssertLessThanOrEqual(foot.frame.maxY, app.textFields["library-search"].frame.minY)
+        XCTAssertLessThanOrEqual(foot.frame.maxY, app.searchFields["library-search"].frame.minY)
         XCTAssertTrue(last.isHittable)
     }
 
