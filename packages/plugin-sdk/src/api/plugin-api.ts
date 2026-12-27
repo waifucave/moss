@@ -789,7 +789,18 @@ export interface ToolCaller {
 export interface ToolsApi {
   /** Refused outside a tool call ("not serving a tool call") and in components. */
   currentCaller(): Promise<ToolCaller>;
+  /** Calls a tool of an MCP server of this plugin's own, with the person's sign-in there, outside any session: for a trigger that looks whether something is
+   *  new. Only a bundled host half holding `tools.read`; only a tool its server marks as one that only reads, and only while the person has it at
+   *  "Always allow". Nobody is asked: where it can't be called now, the answer says why. */
+  read(server: string, tool: string, input: Record<string, unknown>): Promise<OwnToolAnswer>;
 }
+
+/** What `tools.read` answers: the tool's text (and its structured part), `failed` where the tool itself said so; or why it wasn't called, in a sentence.
+ *  `sign-in`: the person isn't signed in there, or no longer. `setting`: the person's setting for the tool, or its server doesn't mark it. `later`: the server
+ *  couldn't be reached, or refused. */
+export type OwnToolAnswer =
+  | { ok: true; text: string; structured?: unknown; failed?: true }
+  | { ok: false; why: "sign-in" | "setting" | "later"; says: string };
 
 /** A tool's live picture (spec revision 19, §3.6, G5). Reading is by kind (`picture.read.sessions`,
  *  `picture.read.bots`); `open` gives the picture's frames as a byte stream (each frame a 4-byte big-endian length and one

@@ -899,8 +899,8 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     startDue(c.id);
   };
   const offRegistry = o.registry.watch((c) => {
-    if (c.type === "entries") return;
-    changed(c);
+    if (c.type !== "entries") changed(c);
+    tellUnheld();
   });
   // A tree changed while the plugin kept running (an update applied, a workshop plugin edited in place): the registry's
   // `watch` says nothing of it, so its host half would keep running the old code.
@@ -967,8 +967,8 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   };
   const callTrigger = (t: { pluginId: string; handler: string }, method: "arm" | "disarm" | "check", args: Record<string, unknown>) =>
     host.invoke({ pluginId: t.pluginId, handler: t.handler, method, args, caller: { kind: "core" },
-      // A check that can render a page includes the plain fetch, waiting for the browser and the read itself.
-      ...(method === "check" && grantsInForce(o.registry.get(t.pluginId)).includes("browser.page") ? { timeoutMs: 120_000 } : {}),
+      // A check that can render a page includes the plain fetch, waiting for the browser and the read itself; one that asks a service, its answers.
+      ...(method === "check" && grantsInForce(o.registry.get(t.pluginId)).some((c) => c === "browser.page" || c === "tools.read") ? { timeoutMs: 120_000 } : {}),
     });
   /** What a trigger says of itself for a routine as it is armed: in words, or why it couldn't be. */
   const told = new Set<(routine: string, said: TriggerSaid) => void>();
@@ -978,6 +978,16 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
       const said = await callTrigger(t, "arm", { routine, type, fields }) as { summary?: unknown } | undefined;
       tell(routine, typeof said?.summary === "string" && said.summary.trim() !== "" ? { summary: said.summary.trim().slice(0, 300) } : {});
     } catch (err) { tell(routine, { why: (err as Error).message.slice(0, 300) }); throw err; }
+  };
+  /** Routines whose trigger no plugin that is on adds (its connector was turned off, say): their lists say so, once for each time it goes. */
+  const unheld = new Set<string>(), NOT_ADDED = "the plugin that adds its trigger isn't on here";
+  const tellUnheld = (): void => {
+    for (const [type, routines] of wanted) {
+      if (triggerOf(type) !== undefined) { unheld.delete(type); continue; }
+      if (unheld.has(type)) continue;
+      unheld.add(type);
+      for (const routine of routines.keys()) tell(routine, { why: NOT_ADDED });
+    }
   };
   const armAll = (pluginId: string): void => {
     for (const [type, routines] of wanted) {
@@ -999,6 +1009,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
       const t = triggerOf(type);
       if (t === undefined) {
         log(`[plugin-host] the routine ${routine} uses the ${type} trigger, which no plugin here adds yet; it's armed when one does`);
+        tell(routine, { why: NOT_ADDED });
         return;
       }
       const state = host.status(t.pluginId).state;

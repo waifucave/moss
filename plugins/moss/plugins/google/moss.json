@@ -1,11 +1,18 @@
 {
   "manifest": 1,
   "name": "Google",
-  "description": "Gmail, Google Calendar and Google Drive through Google's own service, with a Google app of your own. On a Mac there is a shorter way: add your Google account in System Settings › Internet Accounts, and connect Apple Mail and Apple Calendar here. Nobody has tried this with Google yet.",
+  "description": "Gmail, Google Calendar and Google Drive through Google's own service, with a Google app of your own. A routine can wait for a mail: while it does, MOSS looks in Gmail by itself, with your sign-in. On a Mac there is a shorter way: add your Google account in System Settings › Internet Accounts, and connect Apple Mail and Apple Calendar here. Nobody has tried this with Google yet.",
   "engines": {
     "moss": "^1.0.0"
   },
   "enabledByDefault": false,
+  "host": {
+    "entry": "host/index.ts",
+    "runtime": "bun"
+  },
+  "capabilities": [
+    "tools.read"
+  ],
   "guide": [
     {
       "text": "Open Google's own page for this, signed in with the Google account your bots shall use. It costs nothing, and only you can sign in with what you make there.",
@@ -37,6 +44,48 @@
     }
   },
   "contributes": {
+    "triggers": [
+      {
+        "type": "gmail",
+        "title": "When a mail comes in Gmail",
+        "fields": {
+          "type": "object",
+          "properties": {
+            "from": {
+              "type": "string",
+              "title": "From",
+              "examples": [
+                "anna@example.com"
+              ],
+              "maxLength": 200,
+              "description": "Who writes: an address, a part of one or a name. Of `from`, `subject` and `label` one at least; together all must fit."
+            },
+            "subject": {
+              "type": "string",
+              "title": "Words in the subject",
+              "maxLength": 200,
+              "description": "Words in the subject."
+            },
+            "label": {
+              "type": "string",
+              "title": "Label",
+              "maxLength": 200,
+              "description": "A label's name as Gmail shows it."
+            },
+            "every": {
+              "type": "string",
+              "title": "Looks every",
+              "examples": [
+                "15m"
+              ],
+              "maxLength": 20,
+              "description": "`<N>m`, `<N>h` or `<N>d`: 15m by default, 10m at the closest. Google allows only so many looks a day, so several of these look less often."
+            }
+          }
+        },
+        "handler": "gmail"
+      }
+    ],
     "mcpServers": {
       "gmail": {
         "type": "http",

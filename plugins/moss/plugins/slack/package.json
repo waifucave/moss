@@ -1,0 +1,22 @@
+{
+  "name": "@waifucave/moss-plugin-slack",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "moss/slack: the Slack connector, and the trigger for routines that wait for a Slack message (spec \u00a77).",
+  "type": "module",
+  "exports": {
+    ".": "./host/index.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@waifucave/moss-plugin-sdk": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.4",
+    "typescript": "5.9.3"
+  }
+}

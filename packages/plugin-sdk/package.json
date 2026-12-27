@@ -39,6 +39,8 @@
     "./streams": "./src/api/streams.ts",
     "./screen-viewer": "./src/screen-viewer/index.ts",
     "./usage-source": "./src/usage-source/index.ts",
+    "./message-watch": "./src/message-watch/index.ts",
+    "./message-watch/testing": "./src/message-watch/testing.ts",
     "./own-address": "./src/api/own-address.ts",
     "./plain": "./src/plain-text.ts",
     "./session-words": "./src/session-words.ts",

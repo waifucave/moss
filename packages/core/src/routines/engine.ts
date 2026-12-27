@@ -24,7 +24,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { appendFileSync, closeSync, constants, existsSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, watch, writeFileSync, writeSync, type FSWatcher } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { isAnyPluginId, levelAbove, pluginIdFromSegment, type HandedRoutine, type Level, type RoutineRunView, type RoutineThread, type RoutineView } from "@waifucave/moss-protocol";
+import { isAnyPluginId, levelAbove, pluginIdFromSegment, type HandedRoutine, type Level, type RoutineRunView, type RoutineThread, type RoutineTriggerForm, type RoutineView } from "@waifucave/moss-protocol";
 import type { Clock, TimerHandle } from "../contracts/clock";
 import { ContractError, Listeners, type Unsubscribe } from "../contracts/common";
 import { getOrCreateSecret, type SecretStore } from "../contracts/secret-store";
@@ -39,6 +39,7 @@ import { MOST_COUNTED, notRunText, owe, owedFrom, WHY_NOT, type Owed, type OwedR
 import { ENDING_WORDS, LOOK_WORDS } from "./ending";
 import { fixedSchedule, onceAt } from "./once";
 import { durationWords, timeWords } from "../clock/time-words";
+import { triggerForm } from "./trigger-form";
 import { isLate, untrusted, WEBHOOK_LATE_MS } from "../../../../plugins/moss/plugins/trigger-webhook/src/webhook";
 
 export { untrusted, WEBHOOK_LATE_MS };
@@ -499,7 +500,7 @@ export class RoutineEngine {
   }
 
   /** A routine of the bot with its instructions as its file has them now (`routine.get`, the person's edit view). */
-  read(id: string, bot: string): { routine: RoutineView; instructions: string } {
+  read(id: string, bot: string): { routine: RoutineView; instructions: string; trigger?: RoutineTriggerForm } {
     const l = this.#loaded.get(id);
     if (!l || l.bot !== bot) throw new ContractError("not_found", `no routine ${id} of this bot on this environment`);
     const read = readOwnFile(this.#o.home, l.path, { maxBytes: ROUTINE_FILE_MAX_BYTES, whole: true });
@@ -507,7 +508,19 @@ export class RoutineEngine {
     const parsed = parseRoutine(read.data.toString("utf8"), basename(l.path, ".md"), true);
     if (!parsed.ok) throw new ContractError("invalid", `${basename(l.path)} doesn't read: ${parsed.reason}`);
     if (parsed.routine.id !== id) throw new ContractError("conflict", `${basename(l.path)} now holds another routine (${parsed.routine.id}); list the routines again`);
-    return { routine: this.#view(l), instructions: parsed.routine.body };
+    const only = parsed.routine.triggers.length === 1 ? parsed.routine.triggers[0]! : undefined, offered = only === undefined || !("fields" in only) ? undefined : this.triggersOffered().find((t) => t.type === only.type);
+    return { routine: this.#view(l), instructions: parsed.routine.body, ...(offered === undefined || only === undefined || !("fields" in only) ? {} : { trigger: triggerForm(offered, only.fields) }) };
+  }
+
+  /** The person's change of the fields of a plugin's trigger, as the whole trigger it makes: the plugin says first whether it can work. */
+  async changedTrigger(id: string, bot: string, change: { type: string; fields: Record<string, string> }): Promise<{ type: string; fields: Record<string, unknown> }> {
+    this.read(id, bot);
+    const now = this.#must(id).routine.triggers, only = now.length === 1 ? now[0]! : undefined;
+    if (only === undefined || only.type !== change.type || !("fields" in only)) throw new ContractError("conflict", "what starts the routine has changed meanwhile; open it again");
+    const fields: Record<string, unknown> = { ...only.fields };
+    for (const [k, v] of Object.entries(change.fields)) if (v.trim() === "") delete fields[k]; else fields[k] = v.trim();
+    await this.checkTrigger(change.type, fields);
+    return { type: change.type, fields };
   }
 
   /** A new routine, the person's (`routine.create`, §7) or its bot's (`CreateRoutine`): its file in the bot's folder, then loaded. A run begins as a copy of the

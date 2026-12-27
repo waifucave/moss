@@ -1,0 +1,197 @@
+// A routine that waits for a Slack message, against a Slack of the test's own: made-up people, channels and answers, in the forms its server's answers were
+// seen in and in others. Nothing is asked of Slack.
+import { describe, expect, test } from "bun:test";
+import type { OwnToolAnswer } from "@waifucave/moss-plugin-sdk";
+import { HOUR, MINUTE, watchWorld } from "@waifucave/moss-plugin-sdk/message-watch/testing";
+import { channelPage, oneWriter } from "../src/answer";
+import { slackSource } from "../src/source";
+import manifest from "../moss.json";
+
+const ANNA = "U0ANNA00001", BEN = "U0BEN000002", ME = "U0MYSELF003", CHANNEL = "C0GENERAL01";
+const NAMES: Record<string, string> = { [ANNA]: "Anna Example", [BEN]: "Ben Sample", [ME]: "Me Myself" };
+type Said = { ts: string; user: string; text: string };
+
+const asText = (list: Said[], cursor?: string, head = "Channel: #general (C0GENERAL01)"): string => JSON.stringify({
+  messages: `${head}\n\n${list.map((m) => `=== Message from ${NAMES[m.user]} <${m.user.toLowerCase()}@example.com> (${m.user}) at 2026-12-20 10:00:00 CET === \nMessage TS: ${m.ts}\n${m.text}\n`).join("\n")}`,
+  pagination_info: cursor === undefined ? "End of results - No more pages available.\n" : `For the next page of results use cursor \`${cursor}\`\n`,
+});
+
+/** One conversation, read as Slack's tool reads it: after `oldest`, the newest first. */
+function slack(o: { knowsMe?: boolean } = {}) {
+  const said: Said[] = [], state = { answer: undefined as OwnToolAnswer | undefined };
+  const w = watchWorld(slackSource, (tool, input) => {
+    if (state.answer !== undefined) return state.answer;
+    if (tool.startsWith("slack_search")) return { ok: true, text: JSON.stringify({ results: o.knowsMe === false ? "# Search Results for: from:me\n\nNo messages found." : `# Search Results for: from:me\n\n## Messages (1 results)\n### Result 1 of 1\nChannel: #general (ID: ${CHANNEL})\nFrom: Me Myself (ID: ${ME})\nTime: 2026-12-01 10:00:00 CET\nMessage_ts: 1796000000.000100\nText:\nhello` }) };
+    const all = said.filter((m) => Number(m.ts) > Number(input["oldest"] ?? 0)).reverse(), size = Number(input["limit"]), from = Number(input["cursor"] ?? 0);
+    return { ok: true, text: asText(all.slice(from, from + size), from + size < all.length ? String(from + size).padStart(4, "0") : undefined) };
+  });
+  let n = 0;
+  const say = (user: string, text: string): string => { const ts = `${Math.floor(w.now() / 1000)}.${String(++n).padStart(6, "0")}`; said.push({ ts, user, text }); return ts; };
+  return { ...w, get watch() { return w.watch; }, say, state };
+}
+
+describe("a routine that waits for a Slack message", () => {
+  test("nothing old starts it; new messages of one look start one run with all of them, the earliest first", async () => {
+    const s = slack();
+    s.say(ANNA, "from before");
+    expect((await s.watch.check({ in: CHANNEL })).summary).toBe("When a message comes in #general in Slack, looked at every 5 minutes");
+    s.watch.arm("r_1", { in: CHANNEL });
+    await s.pass(20 * MINUTE);
+    expect(s.runs).toEqual([]);
+    s.say(ANNA, "the parcel is here");
+    await s.pass(MINUTE);
+    s.say(BEN, "thanks!");
+    await s.pass(5 * MINUTE);
+    expect(s.runs).toHaveLength(1);
+    expect(s.runs[0]!.text).toStartWith("2 new messages, the earliest first, in Slack.");
+    expect(s.runs[0]!.text.indexOf("the parcel is here")).toBeLessThan(s.runs[0]!.text.indexOf("thanks!"));
+    expect(s.runs[0]!.text).toContain(`Anna Example (${ANNA})`);
+    expect(s.runs[0]!.text).not.toContain("from before");
+    await s.pass(HOUR);
+    expect(s.runs).toHaveLength(1);
+    // While nothing is new, one short read each time and no search.
+    expect(s.asked.slice(-5).every((a) => a.tool === "slack_read_channel" && a.input["oldest"] !== undefined)).toBe(true);
+  });
+
+  test("what the signed-in person wrote themself never starts it, nor what an app sent for them", async () => {
+    const s = slack();
+    s.watch.arm("r_1", { in: CHANNEL });
+    await s.pass(MINUTE);
+    s.say(ME, "I wrote this");
+    s.say(BEN, "sent by an app\n*Sent using* <@U0APP000009|MOSS>");
+    await s.pass(HOUR);
+    expect(s.runs).toEqual([]);
+    expect(s.looks("slack_search_public")).toHaveLength(1);
+  });
+
+  test("where Slack doesn't say who is signed in, a channel needs `from`; with it only that one's messages count", async () => {
+    const s = slack({ knowsMe: false });
+    await expect(s.watch.check({ in: CHANNEL })).rejects.toThrow("Name the one person to wait for in `from`");
+    await s.watch.check({ in: CHANNEL, from: "anna" });
+    s.watch.arm("r_1", { in: CHANNEL, from: "anna" });
+    await s.pass(MINUTE);
+    s.say(BEN, "not this one");
+    s.say(ANNA, "this one");
+    await s.pass(DAY());
+    expect(s.runs).toHaveLength(1);
+    expect(s.runs[0]!.text).toContain("this one");
+    expect(s.runs[0]!.text).not.toContain("not this one");
+  });
+  const DAY = () => 20 * HOUR;
+
+  test("one person's direct messages: named by them, and only what they write counts", async () => {
+    const s = slack();
+    s.say(ANNA, "before");
+    expect((await s.watch.check({ in: `<@${ANNA}>` })).summary).toBe("When Anna Example writes to you in Slack, looked at every 5 minutes");
+    s.watch.arm("r_1", { in: ANNA, words: "parcel" });
+    await s.pass(MINUTE);
+    s.say(ME, "where is the parcel?");
+    s.say(ANNA, "good morning");
+    s.say(ANNA, "The PARCEL came");
+    await s.pass(5 * MINUTE);
+    expect(s.runs).toHaveLength(1);
+    expect(s.runs[0]!.text).toStartWith("A new message in Slack.");
+    expect(s.runs[0]!.text).toContain("The PARCEL came");
+    expect(s.runs[0]!.text).not.toContain("good morning");
+    await expect(s.watch.check({ in: ME })).rejects.toThrow("the signed-in person themself");
+  });
+
+  test("a person or words everywhere is refused with what can be watched instead", async () => {
+    const s = slack();
+    for (const fields of [{}, { words: "parcel" }, { in: "Anna" }, { in: "#general" }, { in: "https://example.com/archives/C0GENERAL01" }]) {
+      await expect(s.watch.check(fields)).rejects.toThrow("Slack only lets MOSS watch one channel, or one person's direct messages");
+    }
+    expect(s.asked).toEqual([]);
+    const { says } = await s.watch.check({ in: `https://example.slack.com/archives/${CHANNEL}/p1796000000000100` });
+    expect(says).toContain("Slack only lets MOSS watch one channel");
+    await expect(s.watch.check({ in: CHANNEL, every: "1m" })).rejects.toThrow("every 2 minutes at the closest");
+  });
+
+  test("a restart and a pause lose nothing and repeat nothing; a run that didn't start is tried again", async () => {
+    const s = slack();
+    s.watch.arm("r_1", { in: CHANNEL });
+    await s.pass(MINUTE);
+    s.say(ANNA, "while it was off");
+    s.start();
+    s.watch.arm("r_1", { in: CHANNEL });
+    await s.pass(5 * MINUTE);
+    expect(s.runs).toHaveLength(1);
+    s.watch.disarm("r_1");
+    s.say(ANNA, "while it was paused");
+    await s.pass(HOUR);
+    s.o.fire = () => { throw new Error("not now"); };
+    s.watch.arm("r_1", { in: CHANNEL });
+    await s.pass(MINUTE);
+    expect(s.runs).toHaveLength(1);
+    s.o.fire = undefined;
+    await s.pass(5 * MINUTE);
+    expect(s.runs.map((r) => r.text.includes("while it was paused"))).toEqual([false, true]);
+    // On disk: times, ids and names, never what somebody wrote.
+    expect(s.disk()).not.toContain("while it was");
+  });
+
+  test("signed out: refused as it is made; later said once, and it takes up from where it stopped", async () => {
+    const s = slack();
+    s.watch.arm("r_1", { in: CHANNEL });
+    await s.pass(MINUTE);
+    s.state.answer = { ok: false, why: "sign-in", says: "the person isn't signed in to Slack in MOSS, or their sign-in has ended" };
+    await expect(s.watch.check({ in: CHANNEL })).rejects.toThrow("isn't signed in to Slack");
+    s.say(ANNA, "in between");
+    await s.pass(12 * HOUR);
+    expect(s.runs).toHaveLength(1);
+    expect(s.runs[0]!.text).toContain("isn't signed in to Slack");
+    expect(s.runs[0]!.text).not.toContain("in between");
+    s.state.answer = undefined;
+    await s.pass(5 * MINUTE);
+    expect(s.runs).toHaveLength(2);
+    expect(s.runs[1]!.text).toContain("in between");
+  });
+
+  test("Slack asks for rest: longer pauses each time, no run", async () => {
+    const s = slack();
+    s.watch.arm("r_1", { in: CHANNEL });
+    await s.pass(MINUTE);
+    const before = s.asked.length;
+    s.state.answer = { ok: false, why: "later", says: "Slack couldn't be asked: the server answered 429" };
+    await s.pass(3 * HOUR);
+    // After 5 minutes, then 15, 30, 60 minutes, 2 hours.
+    expect(s.asked.length - before).toBe(4);
+    expect(s.runs).toEqual([]);
+  });
+
+  test("an answer in a form nobody knows starts nothing and is said by its shape alone, once", async () => {
+    const s = slack();
+    s.watch.arm("r_1", { in: CHANNEL });
+    await s.pass(MINUTE);
+    s.state.answer = { ok: true, text: JSON.stringify({ blocks: "Anna: the secret plan\nBen: the other plan\nand a third line" }) };
+    await expect(s.watch.check({ in: CHANNEL })).rejects.toThrow("blocks (text of");
+    await s.pass(24 * HOUR);
+    expect(s.runs).toHaveLength(1);
+    expect(s.runs[0]!.text).toContain("a form MOSS doesn't know");
+    expect(s.runs[0]!.text).not.toMatch(/Anna|secret|plan/);
+  });
+});
+
+describe("Slack's answers", () => {
+  test("a channel's page reads as text and as data, with its cursor", () => {
+    const page = channelPage(asText([{ ts: "1796000001.000200", user: ANNA, text: "one\nMessage TS: 1.2 is no time" }, { ts: "1796000002.000300", user: BEN, text: "two" }], "Q1VSU0="));
+    expect(page).toEqual({ cursor: "Q1VSU0=", channel: "#general", messages: [
+      { ts: "1796000001.000200", user: ANNA, name: "Anna Example", text: "one\nMessage TS: 1.2 is no time" }, { ts: "1796000002.000300", user: BEN, name: "Ben Sample", text: "two" }] });
+    expect(channelPage("", { messages: [{ ts: "1796000001.000200", user: ANNA, text: "one" }], response_metadata: { next_cursor: "abcd" } })).toEqual({ cursor: "abcd", messages: [{ ts: "1796000001.000200", user: ANNA, text: "one" }] });
+    expect(channelPage(`From: Anna Example (ID: ${ANNA})\nTime: 2026-12-20\nMessage_ts: 1796000001.000200\nhello`)?.messages).toEqual([{ ts: "1796000001.000200", user: ANNA, name: "Anna Example", text: "hello" }]);
+  });
+  test("an empty channel is none; anything else isn't read", () => {
+    for (const text of [asText([]), JSON.stringify({ messages: "Channel: #general (C0GENERAL01)\nNo messages found in this channel." }), JSON.stringify({ messages: [] })]) expect(channelPage(text)?.messages).toEqual([]);
+    for (const text of ["", "{}", "[1, 2]", JSON.stringify({ messages: "Anna wrote something\nBen did too" }), JSON.stringify({ messages: [{ said: "hello" }] }), "Message TS: 1796000001.000200\nby nobody"]) expect([text, channelPage(text)]).toEqual([text, undefined]);
+  });
+  test("the signed-in person is the one writer of all that was found, else nobody", () => {
+    expect(oneWriter("", { results: { messages: [{ author_user_id: ME }, { author_user_id: ME }] } })).toBe(ME);
+    expect(oneWriter(JSON.stringify({ results: `From: Me (ID: ${ME})\nMessage_ts: 1.1\nFrom: Ben (ID: ${BEN})` }))).toBeUndefined();
+    expect(oneWriter("nothing")).toBeUndefined();
+  });
+  test("the manifest names only fields the trigger reads, each with a name for the person", () => {
+    const f = manifest.contributes.triggers[0]!.fields.properties;
+    expect(Object.keys(f)).toEqual(["in", "from", "words", "every"]);
+    for (const x of Object.values(f)) expect(x.title.length).toBeGreaterThan(0);
+  });
+});

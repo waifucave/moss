@@ -72,6 +72,9 @@ try {
     await own.locator("[data-routine-cancel]").click();
     await own.locator("[data-routine-edit]").first().click();
     await take("routine-edit");
+    await own.locator('[data-routine="juniper-2"] [data-routine-edit]').click();
+    await own.locator("[data-routine-trigger]").scrollIntoViewIfNeeded();
+    await take("routine-trigger");
     await own.locator('.side__page input[type="search"]').fill("9:00");
     await take("routines-search");
     // The Library is as wide as the window: its list, one kind of it, and a file beside it.

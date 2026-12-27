@@ -15,6 +15,7 @@ import { join } from "node:path";
 import {
   ADD_CARD_ROW_LABELS, ADD_CARD_WORDS_LEAD, BotFaceInput, encodeLine, LineDecoder, programCardAnswerSigningInput, RELEASE_DOOR_METHODS, releaseStanding, SURFACE_MOUNTS, MOSS_ERR,
   type ActivityState, type Card, type CardPlacement, type RoutineView, type Surface,
+  type RoutineTriggerForm,
 } from "@waifucave/moss-protocol";
 import { FakeActivityFeed, FakeBotRecords, FakeCardRouter, FakeLivePictures, FakeProgramAnswerKeys, FakeToolSettings } from "@waifucave/moss-core/contracts/fakes";
 import type { Clock, TimerHandle } from "@waifucave/moss-core/contracts";
@@ -118,6 +119,8 @@ export interface FakeEngineOptions {
   signedOutWhileFile?: string;
   /** The environments whose routines can't be asked for now, and the one the first of a bot's routines runs on (default: here, on Studio). */
   routinesAway?: string[];
+  /** The plugin's trigger that starts a routine, by its id (`routine.get`'s `trigger`). */
+  routineTriggers?: Record<string, RoutineTriggerForm>;
   routineOn?: string;
   /** The lease `main.get` answers at first (default: held here, on Studio). */
   lease?: Record<string, unknown>;
@@ -298,6 +301,8 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   /** Each bot's routines, changed by `routine.edit`, and their instructions. */
   const routines = new Map<string, RoutineView[]>();
   const routineText = new Map<string, string>();
+  /** What a plugin's trigger waits for, by routine (`o.routineTriggers`). */
+  const routineTriggers = new Map(Object.entries(o.routineTriggers ?? {}));
   const routinesFor = (bot: string): RoutineView[] => {
     if (!routines.has(bot)) routines.set(bot, routinesOf(bot, now).map((r, i) => (i === 0 && o.routineOn !== undefined ? { ...r, computer: o.routineOn } : r)));
     return routines.get(bot)!;
@@ -529,7 +534,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         piece("routines", method);
         const r = routinesFor(String(params.bot)).find((x) => x.id === params.id);
         if (r === undefined) throw new RpcError(-32004, `no routine ${String(params.id)} of this bot on this environment`);
-        return { routine: r, instructions: routineText.get(r.id) ?? `What ${r.name} does.\n` };
+        return { routine: r, instructions: routineText.get(r.id) ?? `What ${r.name} does.\n`, ...(routineTriggers.has(r.id) ? { trigger: routineTriggers.get(r.id) } : {}) };
       }
       case "routine.runNow": {
         piece("routines", method);
@@ -562,7 +567,13 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         const list = routinesFor(String(params.bot));
         const i = list.findIndex((x) => x.id === params.id);
         if (i < 0) throw new RpcError(-32004, `no routine ${String(params.id)} of this bot on this environment`);
-        const patch = params.patch as { name?: string; schedule?: string; instructions?: string; paused?: boolean; thread?: string };
+        const patch = params.patch as { name?: string; schedule?: string; instructions?: string; paused?: boolean; thread?: string; trigger?: { type: string; fields: Record<string, string> } };
+        if (patch.trigger !== undefined) {
+          const had = routineTriggers.get(String(params.id));
+          if (had?.type !== patch.trigger.type) throw new RpcError(-32600, "what starts the routine has changed meanwhile; open it again");
+          if (patch.trigger.fields.every === "1m") throw new RpcError(-32602, "MOSS looks every 2 minutes at the closest, and once a day at least");
+          routineTriggers.set(String(params.id), { ...had, fields: Object.fromEntries(Object.entries({ ...had.fields, ...patch.trigger.fields }).filter(([, v]) => v !== "")) });
+        }
         if (patch.schedule !== undefined && !/^(every \d+[smhd]|in \d+[smhd]|at \S+Z|(\S+ ){4}\S+)$/.test(patch.schedule)) throw new RpcError(-32602, `the schedule doesn't read: "${patch.schedule}"`);
         const r = { ...list[i]! };
         if (patch.name !== undefined) r.name = patch.name;

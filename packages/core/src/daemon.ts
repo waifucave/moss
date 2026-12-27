@@ -74,6 +74,7 @@ import { ConnectorSignInCards } from "./approvals/connector-sign-in-card";
 import { ConnectorSignIns } from "./agent/mcp/connector-sign-in";
 import { ConnectThrough } from "./agent/mcp/connect-through";
 import { ConnectorIcons } from "./plugin-host/connector-icons";
+import { ownToolsApi } from "./plugin-host/own-tools";
 import { plainNote } from "./plugin-host/card-yes";
 import type { McpOAuthDoors } from "./agent/mcp/oauth-doors";
 import { GET_FILE_TOOL } from "./sessions/get-file-tool";
@@ -5685,6 +5686,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       ...(opts.parts?.userHome !== undefined ? { userHome: opts.parts.userHome } : isDefaultMossHome(home, profile) ? { userHome: homedir() } : {}),
       // A component's `plugins.install`: the user's install door, once the registry's methods hand it out (below).
       handlers: [notify.apiHandlers(), talkApi(() => talks), pluginsInstallApi(() => componentInstall),
+        // A plugin's trigger looks into its own service (`tools.read`): its own servers' reading tools, at Always allow.
+        ownToolsApi(() => {
+          const mcp = pluginMcp;
+          return mcp === undefined ? undefined : {
+            listing: () => mcp.toolListing(), call: mcp.call, waits: (id, server) => connectorSignIns.waits(id, server),
+            setting: (tool) => toolSettingFor(connectorPermissions, mcp.toolListing(), tool, (server, name) => toolSettings.availabilityOf(server, name)),
+            nameOf: (id) => { const n = opened.registry.get(id)?.name; return typeof n === "string" ? n : n?.en ?? id; },
+          };
+        }),
         // A plugin's `model.complete`: one call under the serving session's provider credentials, on that
         // session's provider's light model (the titles job's choice for its model) unless the plugin names a tag.
         modelApi({

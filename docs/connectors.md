@@ -122,6 +122,28 @@ new one opens filled in from an app manifest in its address (https://docs.slack.
 tools need. Its server takes only apps with a secret, and Slack's pages name `localhost` alone as a way back on one's own computer, which the agent SDK does from the version with
 `oauth.callbackHost`. Not tried with Slack yet.
 
+## What is new since: Slack and Gmail
+
+Read on 2026-12-27 for the triggers of routines that wait for a message (`plugins/moss/plugins/slack/src`, `plugins/moss/plugins/google/src`).
+
+* **Slack, one place:** `slack_read_channel` takes `oldest`; reading a channel is allowed 50 times a minute and more (https://docs.slack.dev/ai/slack-mcp-server/, "Rate limits").
+* **Slack, everywhere:** only by its search, which "is intended to be used in response to user interactions", isn't real-time and has a daily limit for each person
+  (https://docs.slack.dev/apis/web-api/real-time-search-api, https://docs.slack.dev/reference/methods/assistant.search.context). So nothing looks with it again and again. It is asked once, as a
+  routine is made, who wrote `from:me`: Slack's server names nobody as the signed-in person.
+* **Not in Slack's pages:** the text its tools answer with, and that `channel_id` takes a person's id for their direct messages. Both were seen in other people's public code. `answer.ts` takes several forms,
+  and an answer in none of them starts nothing.
+* **Gmail:** `search_threads` takes Gmail's own search, with days and not moments, and shows up to five mails of a thread; `get_thread` and `get_message` give the rest
+  (https://developers.google.com/workspace/gmail/api/reference/mcp). All are marked as reading only. A search counts as 10 of the 5,000 requests a day of the person's project
+  (https://developers.google.com/workspace/gmail/api/reference/quota).
+
+**To try once with a real Slack and a real Gmail,** since nobody has:
+
+1. Slack on and signed in, Settings, Tools: `slack_read_channel` and `slack_search_public` stand at Always allow by themselves. If they stand at Ask, Slack doesn't mark them, and the trigger refuses.
+2. "Tell me when <somebody> writes to me in Slack": the bot makes a routine, and its line names that person, not an id.
+3. That person writes, then you answer them: one message from the bot within five minutes, about theirs, none about yours.
+4. The same with a channel both of you are in, and once with your own message alone: nothing comes.
+5. "Tell me when a mail from <address> comes", then a mail from there and an answer of yours: one message within a quarter of an hour, with what the mail says. If any of it says "a form MOSS doesn't know", its words in brackets are what is needed to put it right; they hold nothing of a message.
+
 Read on 2026-12-25. No sign-in of these was begun: that takes an app or a key of the person's own, and nobody has made one for it yet; each page's steps are its manifest's `guide`:
 
 * **Canva** (`moss/canva`, https://www.canva.dev/docs/apps/quickstart/, "Canva for AI assistants"): its server takes only an app with a secret, which anybody can make in its Developer Portal at once.

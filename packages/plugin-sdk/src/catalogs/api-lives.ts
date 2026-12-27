@@ -37,5 +37,5 @@ export const API_LIVES = {
   "talks.say": "user.send", "talks.close": "talk.end", "talks.watch": "talk.list",
   "activity.list": "activity.list", "activity.watch": "activity.list", "pictures.list": "picture.list", "pictures.watch": "picture.list", "pictures.open": "picture.open", "pictures.publish": HERE,
   "downloads.status": HERE, "downloads.fetch": HERE, "downloads.list": HERE, "downloads.read": HERE, "downloads.program": HERE, "downloads.import": HERE,
-  "tools.currentCaller": HERE, "model.complete": HERE, "model.background": HERE,
+  "tools.currentCaller": HERE, "tools.read": HERE, "model.complete": HERE, "model.background": HERE,
 } as const satisfies Record<ApiCallPath, string>;
