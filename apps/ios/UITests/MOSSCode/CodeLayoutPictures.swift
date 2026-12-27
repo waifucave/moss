@@ -357,18 +357,19 @@ final class CodeLayoutPictures: XCTestCase {
         try capture("list-menu", when: item("New session"))
     }
 
-    /// What stands behind its rows.
-    func testListMenuPlaces() throws {
-        for (name, path, last) in [("view", ["View"], "Archived"), ("more", ["More"], "Account"), ("account", ["More", "Account"], "Phone apps")] {
-            try launch("sessions", scenario: "threeHosts")
-            app.buttons["sessions-more"].tap()
-            for step in path {
-                try ready(app.buttons[step].firstMatch)
-                Thread.sleep(forTimeInterval: 0.8)
-                app.buttons[step].firstMatch.tap()
-            }
-            try capture("list-menu-" + name, when: item(last))
+    /// What stands behind its rows, a test each: on iOS 27 each opening of a system menu costs the test tool a minute.
+    func testListMenuView() throws { try listMenu("view", ["View"], last: "Archived") }
+    func testListMenuMore() throws { try listMenu("more", ["More"], last: "Account") }
+    func testListMenuAccount() throws { try listMenu("account", ["More", "Account"], last: "Phone apps") }
+    private func listMenu(_ name: String, _ path: [String], last: String) throws {
+        try launch("sessions", scenario: "threeHosts")
+        app.buttons["sessions-more"].tap()
+        for step in path {
+            try ready(app.buttons[step].firstMatch)
+            Thread.sleep(forTimeInterval: 0.8)
+            app.buttons[step].firstMatch.tap()
         }
+        try capture("list-menu-" + name, when: item(last))
     }
 
     func testListMenuLargest() throws {
