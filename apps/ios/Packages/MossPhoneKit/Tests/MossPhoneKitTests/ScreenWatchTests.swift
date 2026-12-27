@@ -40,6 +40,44 @@ final class ScreenWatchTests: XCTestCase {
         XCTAssertEqual(taps.filter { $0.buttonMaskRequired != .secondary && $0.allowedTouchTypes.contains(finger) }.map(\.numberOfTouchesRequired).sorted(), [1, 2])
     }
 
+    @Observable final class Watched { var model: ScreenWatchModel; init(_ m: ScreenWatchModel) { model = m } }
+    private struct WatchedPage: View {
+        let watched: Watched
+        var body: some View {
+            NavigationStack { ScreenWatchScreen(model: watched.model, computerName: "Studio", displays: FakeScreenSamples.displays, watch: { _ in watched.model }).id(ObjectIdentifier(watched.model)) }
+        }
+    }
+
+    /// A video has one view. It is where the picture is, and as large, whatever part of the page held it before.
+    func testTheVideosViewIsOnThePageAsLargeAsThePicture() async throws {
+        let c = fake()
+        await c.setScreenScript([.config(codec: .h264, width: 160, height: 100, codecString: "avc1.42E01E")]
+            + (try TabWatchTests.encodeSamples(frames: 3, width: 160, height: 100)).map { .frame(key: $0.key, timestamp: $0.timestamp, data: $0.data) })
+        let watched = Watched(ScreenWatchModel(display: main, client: c))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        window.rootViewController = UIHostingController(rootView: WatchedPage(watched: watched))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        func placed(_ what: String, wide: ClosedRange<CGFloat>) async throws {
+            let m = watched.model
+            func right() -> Bool { m.video.window === window && wide.contains(m.video.bounds.width) && abs(m.video.bounds.width / max(1, m.video.bounds.height) - 1.6) < 0.03 }
+            await until(what) { m.seen && right() }
+            // What was there before has left the page by now, and took nothing with it.
+            try await Task.sleep(for: .milliseconds(600))
+            XCTAssertTrue(right(), "\(what): \(m.video.condition)")
+        }
+        try await placed("opened", wide: 370...402)
+        window.frame = CGRect(x: 0, y: 0, width: 874, height: 402)
+        try await placed("on its side", wide: 560...874)
+        window.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
+        try await placed("upright again", wide: 370...402)
+        watched.model.retry()
+        try await placed("after Watch again", wide: 370...402)
+        watched.model = ScreenWatchModel(display: main, client: c)
+        try await placed("after Try again", wide: 370...402)
+        watched.model.stop()
+    }
+
     /// A live model on the fake, with its watch.
     private func live(_ c: FakeEngineClient) async -> (ScreenWatchModel, FakeScreenWatch) {
         let m = ScreenWatchModel(display: main, client: c)

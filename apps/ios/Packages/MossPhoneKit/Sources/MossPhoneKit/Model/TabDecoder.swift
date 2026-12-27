@@ -206,9 +206,17 @@ public final class TabVideoView: UIView {
 
     /// Shows a picture now.
     func show(_ image: CVPixelBuffer, timestampUs: Int64) {
+        inSurface = CVPixelBufferGetIOSurface(image) != nil
         guard let sample = TabPictureSample.make(image, timestampUs: timestampUs) else { return }
         if displayLayer.status == .failed { displayLayer.flush() }
         displayLayer.enqueue(sample)
+    }
+    /// The memory the newest picture lay in.
+    private var inSurface = false
+    /// For the phone's log, where nothing can be seen although pictures came: only the layer's state, nothing of the picture.
+    var condition: String {
+        let error = displayLayer.error.map { "\(($0 as NSError).domain) \(($0 as NSError).code)" } ?? "none"
+        return "layer status \(displayLayer.status.rawValue), error \(error), pictures in \(inSurface ? "an IOSurface" : "plain memory"), size \(Int(bounds.width)) x \(Int(bounds.height)), \(window == nil ? "off the page" : "on the page")"
     }
     /// Drops what is showing (a new picture size, or a new watch).
     func clear() { displayLayer.flushAndRemoveImage() }

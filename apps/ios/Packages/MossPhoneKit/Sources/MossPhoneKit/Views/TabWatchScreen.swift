@@ -149,6 +149,27 @@ private struct SheetBar: ViewModifier {
 
 struct TabVideoRepresentable: UIViewRepresentable {
     let view: TabVideoView
-    func makeUIView(context: Context) -> TabVideoView { view }
-    func updateUIView(_ uiView: TabVideoView, context: Context) {}
+    func makeUIView(context: Context) -> Place { Place(video: view) }
+    func updateUIView(_ place: Place, context: Context) {}
+
+    /// A place on the page for the one view of a video. The place that came on the page last holds the view, at its own size; one that leaves the page
+    /// afterwards takes nothing with it.
+    final class Place: UIView {
+        private let video: TabVideoView
+        init(video: TabVideoView) {
+            self.video = video
+            super.init(frame: .zero)
+        }
+        required init?(coder: NSCoder) { fatalError("not from a nib") }
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil, video.superview !== self else { return }
+            addSubview(video)
+            setNeedsLayout()
+        }
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            if video.superview === self { video.frame = bounds }
+        }
+    }
 }

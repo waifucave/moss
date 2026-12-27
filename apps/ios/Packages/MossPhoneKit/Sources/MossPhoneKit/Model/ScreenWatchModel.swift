@@ -1,6 +1,9 @@
 import Foundation
 import Observation
 import UIKit
+import OSLog
+
+private let screenLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.waifucave.moss.phone", category: "screen")
 
 /// The displays of the person's computer this phone may watch and drive (`screen.displays`).
 @MainActor @Observable
@@ -561,7 +564,9 @@ public final class ScreenWatchModel {
         let g = generation
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(3))
-            if let self, g == self.generation { self.seen = true }
+            guard let self, g == self.generation, !self.seen else { return }
+            screenLog.error("the video layer never said that it has something to show, 3 s after the first of \(self.framesShown) pictures: \(self.video.condition, privacy: .public)")
+            self.seen = true
         }
     }
 
