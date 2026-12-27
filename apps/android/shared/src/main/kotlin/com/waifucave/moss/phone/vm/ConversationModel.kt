@@ -34,6 +34,13 @@ const val PRESS_FAILED = "Your choice wasn't sent."
 private const val PICTURES_MOST = 20
 private const val FILE_MOST = 50L * 1024 * 1024
 
+/** The cards of a bot's chat, errors and warnings alike: any message after one, the bot's or the person's, takes it away, and of each kind only the newest stands. */
+internal fun settled(all: List<ChatMessage>): List<ChatMessage> {
+    if (all.none { it.isCard }) return all
+    val said = all.indexOfLast { it.role == MessageRole.user || it.role == MessageRole.bot }
+    return all.filterIndexed { i, m -> !m.isCard || i > said && all.subList(i + 1, all.size).none { it.isCard && it.warning == m.warning } }
+}
+
 /** One conversation: a bot's single one, or a coding session's. A turn shows as ONE plain status line, never its tool calls. */
 class ConversationModel(
     val source: Source,
@@ -60,8 +67,8 @@ class ConversationModel(
         // A bot's chat leaves out what only the bot is told; an agent it started is there as its session's block, and of a message that was
         // taken back its outline.
         val bot = source is Source.OfBot
-        val last = if (bot) kept.indexOfLast { !it.forBot && (it.turnError || it.role == MessageRole.user || it.role == MessageRole.bot) } else -1
-        kept.filterIndexed { i, m -> m.id !in above && !(bot && m.forBot) && (bot || !m.takenBack) && (!bot || !m.turnError || last == i) }
+        val shown = kept.filter { m -> m.id !in above && !(bot && m.forBot) && (bot || !m.takenBack) }
+        if (bot) settled(shown) else shown
     }
     /** The turn's own line ("Alpha is thinking"), as the computer says it. */
     // Only live insertions count. Loading history or reconnecting must not announce an old answer.

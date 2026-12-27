@@ -137,7 +137,13 @@ describe("the conversation", () => {
   });
 
   test("a turn that ended in an error is the conversation's failed note; one that ended well is no message", () => {
-    expect(messageOf({ type: "continuity_warning", warning: "local_model", seq: 6, sessionId: "s", ts: 1, text: "No connection: answered by Small." })).toMatchObject({ from: "note", text: "No connection: answered by Small." });
+    expect(messageOf({ type: "continuity_warning", warning: "local_model", seq: 6, sessionId: "s", ts: 1, text: "No connection: answered by Small." })).toMatchObject({ from: "note", text: "No connection: answered by Small.", warning: "local_model" });
+    for (const warning of ["waiting_for_internet", "waiting_for_allowance", "model_ended"]) expect(messageOf({ type: "continuity_warning", warning, seq: 6, sessionId: "s", ts: 1, text: "Said." })).toMatchObject({ from: "note", text: "Said.", warning });
+    // The engine's note about the person's plan is one too, without its label; a plugin's of the same name is a note.
+    const plan = (from: object) => messageOf({ type: "note", from, label: "Paused by itself", seq: 6, sessionId: "s", ts: 1, text: "95 % is used." });
+    expect(plan({ kind: "core" })).toMatchObject({ from: "note", text: "95 % is used.", warning: "plan" });
+    expect(plan({ kind: "plugin", pluginId: "pack" })).not.toHaveProperty("warning");
+    for (const label of ["Plugin stopped", "Earlier on Studio"]) expect(messageOf({ type: "note", from: { kind: "core" }, label, seq: 6, sessionId: "s", ts: 1, text: "Said." })).toBeUndefined();
     expect(messageOf({ type: "continuity_warning", warning: "compacted", seq: 6, sessionId: "s", ts: 1, text: "Compacted." })).toBeUndefined();
     expect(messageOf({ type: "turn_completed", seq: 7, sessionId: "s", ts: 1, stopReason: "error" })).toMatchObject({ from: "note", failed: true });
     // A routine report given to the bot as a notification is not drawn at all: the bot's own reply follows it.

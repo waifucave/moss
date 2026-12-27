@@ -52,7 +52,7 @@ import { DELIVERY_ID_MAX, type DeliveredInput, type Disposition, type SessionDri
 import type { DurableSessionHost, PersonsInput } from "../sessions/durable-host";
 import type { BotGate } from "./gate";
 import { memoryBlock } from "./prompt";
-import { isOwnWork } from "./own-work";
+import { isOwnWork, PLAN_NOTE_LABEL } from "./own-work";
 import type { CopyPoint } from "../runtime-sdk/turn-loop/copied-chat";
 import { EXCHANGE_DEPTH_LIMIT } from "../sessions/exchange-depth";
 import { visualAnswersOn } from "./visual-answers";
@@ -1359,14 +1359,17 @@ export class BotService {
   #summaryOf(live: Live): BotSummary {
     const host = this.#o.host;
     const id = live.mainSession;
-    let last: BotSummary["last"];
+    let last: BotSummary["last"], saidSince = false;
     const length = host.length(id), stands = host.standing(id);
     for (let end = length, scanned = 0; end > 0 && last === undefined && scanned < SUMMARY_SCAN; end -= SUMMARY_PAGE, scanned += SUMMARY_PAGE) {
       const start = Math.max(0, end - SUMMARY_PAGE);
       const events = projectRecords(host.history(id, { afterSeq: start - 1, limit: end - start }), { kind: "bot", sealed: true, ...(stands === undefined ? {} : { stands }) });
       for (let i = events.length - 1; i >= 0 && last === undefined; i--) {
-        const e = events[i] as { type: string; text?: unknown; ts?: unknown };
+        const e = events[i] as { type: string; text?: unknown; ts?: unknown; label?: unknown };
         const from = SUMMARY_FROM[e.type];
+        // The card about the plan goes with any message after it, one with files alone or one taken back too: then it is no line here either.
+        if (e.type === "reply_files" || e.type === "message_gone") saidSince = true;
+        if (saidSince && e.type === "note" && e.label === PLAN_NOTE_LABEL) continue;
         if (from === undefined || typeof e.text !== "string" || e.text.trim() === "") continue;
         const answers = (e as { answersQuestion?: unknown }).answersQuestion;
         last = { text: summaryLine(typeof answers === "string" ? answerLine(events.slice(0, i), answers) : e.text), from, at: typeof e.ts === "number" ? e.ts : 0 };
