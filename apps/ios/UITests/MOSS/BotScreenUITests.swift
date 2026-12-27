@@ -48,7 +48,7 @@ final class BotScreenUITests: XCTestCase {
     }
 
     func testWithNothingToShowOneLineSaysSo() {
-        open(scenario: "conversation")
+        open(scenario: "quiet")
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'uses a tool that shows its work'")).firstMatch.waitForExistence(timeout: 60), app.debugDescription)
         XCTAssertFalse(app.buttons["screen-take-over"].exists)
     }
@@ -93,7 +93,7 @@ final class BotScreenUITests: XCTestCase {
                     try shot("taken-side-" + name)
                 }
             }
-            open(dark, scenario: "conversation")
+            open(dark, scenario: "quiet")
             try shot("nothing")
         }
         XCUIDevice.shared.orientation = .portrait

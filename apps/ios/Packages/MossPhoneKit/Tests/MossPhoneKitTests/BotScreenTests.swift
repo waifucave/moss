@@ -51,7 +51,7 @@ import UIKit
         await c.setBotScreen(nil, bot: bot.id)
         await m.look()
         #expect(!m.canTakeOver)
-        let none = FakeEngineClient(scenario: .conversation), other = try! await none.bots()[0], there = BotScreenModel(bot: other, client: none)
+        let none = FakeEngineClient(scenario: .quiet), other = try! await none.bots()[0], there = BotScreenModel(bot: other, client: none)
         await none.setBotScreen(BotScreenNow(app: "Notes"), bot: other.id)
         await there.look()
         try? await Task.sleep(for: .milliseconds(200))
