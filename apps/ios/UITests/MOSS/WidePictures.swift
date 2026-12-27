@@ -12,7 +12,7 @@ final class WidePictures: XCTestCase {
         // Each begins upright and is turned, as an iPad is.
         XCUIDevice.shared.orientation = .portrait
         app.launch()
-        XCTAssertTrue((id == "Settings" ? app.staticTexts[id].firstMatch : identified(id)).waitForExistence(timeout: 40), id)
+        XCTAssertTrue((["Settings", "Notifications"].contains(id) ? app.staticTexts[id].firstMatch : identified(id)).waitForExistence(timeout: 40), id)
         Thread.sleep(forTimeInterval: 2)
         XCUIDevice.shared.orientation = .landscapeLeft
         Thread.sleep(forTimeInterval: 3)
@@ -52,7 +52,7 @@ final class WidePictures: XCTestCase {
             try shot("warnings")
             try open(["-screen", "conversation", "-scenario", "warnings", "-open", "alpha", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"], until: "chrome-composer")
             try shot("warnings-largest")
-            try open(["-screen", "notices", "-scenario", "warnings"], until: "Notifications")
+            try open(["-screen", "cards", "-scenario", "warnings"], until: "Notifications")
             try shot("warnings-bell")
         }
     }

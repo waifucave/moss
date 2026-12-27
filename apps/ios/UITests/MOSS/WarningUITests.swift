@@ -22,7 +22,7 @@ final class WarningUITests: XCTestCase {
     }
 
     func testBehindTheBellALineOpensAndIsDismissed() {
-        let app = launch(["-screen", "notices", "-scenario", "warnings"])
+        let app = launch(["-screen", "cards", "-scenario", "warnings"])
         let line = app.buttons["MOSS: MOSS Cloud is used up for today"].firstMatch
         XCTAssertTrue(line.wait(for: \.isHittable, toEqual: true, timeout: 40))
         XCTAssertTrue(app.buttons["MOSS: No internet"].exists)
