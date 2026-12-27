@@ -30,6 +30,7 @@ beforeEach(() => {
     settingsCall: async (method: string, params: Record<string, unknown>) => {
       calls.push([method, params]);
       const id = String(params.id);
+      if (method === "library.preview" && /\.(webm|gif)$/.test(id)) return { ok: true, value: { picture: "AA==" } };
       return { ok: true, value: method === "library.list" ? { items: ALL, more: false, asking: false } : method === "library.space" ? { on: "Studio", bytes: 0 }
         : method === "library.read" && id.endsWith(".webm") ? { dataBase64: "AA==", mediaType: "video/webm" }
         : method === "library.read" && id.endsWith(".wav") ? { dataBase64: "AA==", mediaType: "audio/wav" }
@@ -92,6 +93,24 @@ test("a page opens in its sandbox, with Source and Open in browser still availab
   expect(r.container.querySelector(".cl-library__beside :is(iframe, script)")).toBeNull();
   await press("Open in browser");
   expect(calls.at(-1)).toEqual(["library.open", { id: "o.c1.page.html", action: "open" }]);
+});
+
+test("the grid shows small stills of a film and GIF without reading either whole file", async () => {
+  const g = globalThis as unknown as Record<string, unknown>, observer = g.IntersectionObserver;
+  g.IntersectionObserver = class {
+    constructor(private show: (entries: { isIntersecting: boolean }[]) => void) {}
+    observe() { this.show([{ isIntersecting: true }]); }
+    disconnect() {}
+  };
+  ALL.push({ id: "o.a1.Preview.webm", name: "Preview.webm", kind: "video", at: 900, computer: "Studio", session: "a1", title: "Clips" },
+    { id: "o.a1.Loop.gif", name: "Loop.gif", kind: "picture", at: 800, computer: "Studio", session: "a1", title: "Clips" });
+  try {
+    const { r } = await draw();
+    for (const name of ["Preview.webm", "Loop.gif"]) {
+      expect(r.container.querySelector(`[title="${name}"] .cl-library__picture`)?.getAttribute("src")).toBe("data:image/jpeg;base64,AA==");
+    }
+    expect(calls.some(([method]) => method === "library.read")).toBe(false);
+  } finally { ALL.splice(-2); g.IntersectionObserver = observer; }
 });
 
 test("a film and a sound have the Library's player, waiting for a press", async () => {

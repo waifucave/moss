@@ -22,6 +22,7 @@ import { daemonEndpoint } from "../../src/main/client";
 import type { CardSet } from "../../src/main/render-marker";
 import { appCardsAt, UNLOCK_KEPT, unlockCardsAt, connectCardsAt, setUpServices, agentCard, askingCard, editBotCard, startModelCard, wantedCard, BOTS, botId, cardsAt, noInternetCardAt, sealedCard, LONG_MODELS, MEMORY, MODELS, PLUGINS, README_BOTS, STRIP_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES, retentionCardAt } from "./fixtures";
 import { partPicture } from "../../../../packages/core/src/plugin-host/part-pictures";
+import { smallPreview } from "../../../../packages/core/src/sessions/picture-previews";
 import { ConnectorPage, PAGE_CALL, PAGE_FROM } from "./connector-page";
 import { MAC_PARTS } from "../../../../packages/core/src/registry/connector-list";
 import { CONNECTOR_PICTURES } from "../../../../packages/core/src/registry/connector-pictures";
@@ -38,6 +39,7 @@ const SCREEN = { id: 1, x: 0, y: 0, width: 1710, height: 1028, pixelWidth: 3420,
 /** What a session's downlink begins with: its config, a picture, and the pointer in points of the display (the frames of `screen.ts`). */
 /** The library's picture, small: a drawn one of the mockup's. */
 export const HARBOUR = readFileSync(join(import.meta.dir, "../../mock/pictures/harbour.jpg")).toString("base64");
+const TEST_FILM = join(import.meta.dir, "../../../desktop/test/fixtures/media/generated-testsrc.webm");
 
 /** Two frames, a charcoal dot on the left then on the right, a third of a second each. */
 function movingDot(): string {
@@ -780,7 +782,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
           const text = '<!doctype html><meta name="color-scheme" content="light dark"><style>body{font:16px/1.6 system-ui;margin:9%}hr{opacity:.25}</style><h1>Weekend</h1><hr><h3>Saturday</h3>Walk along the harbour<br>Lunch at the market<h3>Sunday</h3>Take the ferry to the island';
           return params.whole ? { name: "Weekend.html", dataBase64: Buffer.from(text).toString("base64"), size: text.length } : { name: "Weekend.html", text };
         }
-        if (params.id === "k.sample_1") return { name: "Test pattern.webm", mediaType: "video/webm", dataBase64: readFileSync(join(import.meta.dir, "../../../desktop/test/fixtures/media/generated-testsrc.webm")).toString("base64") };
+        if (params.id === "k.sample_1") return { name: "Test pattern.webm", mediaType: "video/webm", dataBase64: readFileSync(TEST_FILM).toString("base64") };
         if (params.id === "k.sample_2") {
           const wave = Buffer.alloc(44 + 80_000);
           wave.write("RIFF"); wave.writeUInt32LE(wave.length - 8, 4); wave.write("WAVEfmt ", 8);
@@ -792,6 +794,13 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "library.open":
         return params.id === "o.c1.Budget.xlsx" ? { name: "Budget.xlsx", why: "Laptop can't be reached." } : { name: "Trip plan.pdf", exists: true };
       case "library.preview":
+        // Use the same stills as the real Library, including the fallback when the system has no film decoder.
+        if (params.id === "k.sample_1") return { picture: await smallPreview(TEST_FILM) };
+        if (params.id === "k.sample_3") {
+          const path = join(o.home, "fake", "Dot.gif");
+          writeFileSync(path, movingDot(), "base64");
+          return { picture: await smallPreview(path) };
+        }
         return params.id === "k.file_2" ? { picture: HARBOUR } : {};
       case "bot.file": {
         const file = (params.file ?? {}) as { n?: number; path?: string; library?: string };
