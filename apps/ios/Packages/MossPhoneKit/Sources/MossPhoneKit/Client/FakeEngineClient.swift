@@ -918,6 +918,13 @@ public actor FakeEngineClient: EngineClient {
         if session == "s_ember" { Task { await answerAfterErrors(session) } }
     }
 
+    public nonisolated var offersResend: Bool { true }
+    /// The person's last message again, as a new one.
+    public func resend(session: String) async throws {
+        let said = conversations[session]?.last { $0.role == .user }?.text ?? "Open my wallpaper app and find the picture of the harbour."
+        try await send(session: session, text: said, clientMessageId: UUID().uuidString, images: [], files: [])
+    }
+
     private var errorsShown = 0
     /// Ember's sample turns: the next one fails again, for another reason; the one after answers.
     private func answerAfterErrors(_ session: String) async {

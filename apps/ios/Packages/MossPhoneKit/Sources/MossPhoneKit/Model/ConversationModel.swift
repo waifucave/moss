@@ -737,6 +737,12 @@ public final class ConversationModel {
     /// Sends the message that failed again.
     public func retry() async { await send() }
 
+    /// "Try again" on the red card of a turn that failed. False: it didn't go, and the card says so.
+    public var canTryAgain: Bool { kind == .bot && !gone && client.offersResend }
+    public func tryAgain() async -> Bool {
+        do { try await client.resend(session: sessionID); return true } catch { return false }
+    }
+
     public func stop() async {
         isInterrupting = true
         defer { isInterrupting = false }

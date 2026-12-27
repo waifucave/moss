@@ -59,6 +59,7 @@
   --error-text: #B02018;
   --error-rim: rgba(215, 38, 28, 0.5);
   --error-bg: rgba(215, 38, 28, 0.07);
+  --error-button: rgba(215, 38, 28, 0.12); --error-button-hover: rgba(215, 38, 28, 0.2);
   --live: #D2392B;
   --on-live: #FFFFFF;
   --screen-bg: #1A1A1A;
@@ -131,6 +132,7 @@
     --error-text: #FFA69E;
     --error-rim: rgba(255, 69, 58, 0.6);
     --error-bg: rgba(255, 69, 58, 0.13);
+    --error-button: rgba(255, 69, 58, 0.24); --error-button-hover: rgba(255, 69, 58, 0.36);
     --live: #D2392B;
     --screen-bg: #0A0A0A;
     --knob: #111111;
@@ -477,8 +479,8 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .error-card { align-self: flex-start; display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 4px 10px; box-sizing: border-box; width: 340px; max-width: 100%; margin-top: 10px; padding: 11px 16px; border: 1px solid var(--error-rim); border-radius: 24px; background: var(--error-bg); color: var(--error-text); font-size: var(--moss-font-size-body, 15px); line-height: 1.4; }
 .error-card > [data-moss-icon] { margin-top: 1.5px; }
 .error-card > :not([data-moss-icon], .error-card__words) { grid-column: 2; justify-self: start; }
-.error-card .text-button { padding: 0; border: 0; min-height: 0; background: none; color: inherit; font: inherit; font-weight: 600; }
-.error-card .text-button:hover { text-decoration: underline; }
+.error-card .text-button { margin: 5px 0 2px; padding: 0 12px; border: 0; height: 28px; min-height: 0; border-radius: 999px; background: var(--error-button); color: inherit; font: inherit; font-size: 13px; font-weight: 500; }
+.error-card .text-button:hover { background: var(--error-button-hover); }
 .error-card :is(.muted, .composer__why) { color: inherit; opacity: 0.8; }
 .bubble-row { --bubble-y: 9px; --bubble-x: 13px; display: flex; flex-direction: column; gap: 4px; max-width: min(620px, 78%); margin-top: 6px; }
 .bubble-row--user { align-self: flex-end; align-items: flex-end; }

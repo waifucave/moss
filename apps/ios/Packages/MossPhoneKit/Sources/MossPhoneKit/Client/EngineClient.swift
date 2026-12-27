@@ -63,6 +63,9 @@ public protocol EngineClient: AnyObject, Sendable {
     func send(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws
     /// `session.interrupt`: Stop.
     func stop(session: String) async throws
+    /// `session.resend`: the message whose turn failed is sent again. `offersResend`: the engine lets this device ask for it.
+    var offersResend: Bool { get }
+    func resend(session: String) async throws
 
     /// `card.list`, and `card.answer` with a signed answer over the card's hash. `answer` throws `CardAnswerError` when the
     /// card expired or another device answered it first.
@@ -204,6 +207,9 @@ public struct LevelNotOffered: Error, LocalizedError, Equatable, Sendable {
     public var errorDescription: String? { "Update MOSS on the environment to change this here." }
 }
 
+/// A computer whose MOSS sends no failed message again for a phone yet.
+public struct ResendNotOffered: Error, Sendable { public init() {} }
+
 /// A computer whose MOSS does not keep session icons yet.
 public struct IconsNotKept: Error, LocalizedError, Equatable, Sendable {
     public init() {}
@@ -238,6 +244,9 @@ public extension EngineClient {
     func inFront(_ front: Bool) async {}
     func keepFollowing(_ sessions: [String]) async {}
     func stopFollowing(session: String) async {}
+    /// The engine keeps this call to the computer's own app so far: no button until it lets a phone in.
+    var offersResend: Bool { false }
+    func resend(session: String) async throws { throw ResendNotOffered() }
     func send(session: String, text: String, clientMessageId: String) async throws {
         try await send(session: session, text: text, clientMessageId: clientMessageId, images: [], files: [])
     }

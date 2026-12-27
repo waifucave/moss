@@ -241,6 +241,7 @@ public struct ConversationScreen: View {
                 .padding(.horizontal, ReplyStyle.of(model.kind).sideMargin).padding(.top, 8)
                 .inReadingColumn()
                 .environment(\.replyInterface, replyInterface)
+                .environment(\.failedTurn, model.canTryAgain ? model : nil)
                 .onChange(of: replyTurnNow, initial: true) { _, now in replyTurn.now = now }
                 // MOSS Code answers run the reading width with no bubble (as on the desktop); MOSS's bots keep their bubbles.
                 .environment(\.replyStyle, ReplyStyle.of(model.kind))
@@ -1001,21 +1002,48 @@ struct FileSign: View {
 /// iPhone; on an iPad as wide as a session's card.
 struct ErrorCard: View {
     let words: String
+    /// Whom "Try again" asks; nil where there is no such button.
+    @Environment(\.failedTurn) private var turn
+    private enum Again { case ready, sending, failed }
+    @State private var again = Again.ready
     private var wide: CGFloat { UIDevice.current.userInterfaceIdiom == .phone ? .infinity : 340 }
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             MossGlyph(.alert, size: 20).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 6 }.accessibilityHidden(true)
-            Text(verbatim: words).font(.body).frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 10) {
+                Text(verbatim: words).font(.body).frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityLabel("Error: \(words)").accessibilityIdentifier("turn-error")
+                if let turn { button(turn) }
+            }
         }
         .foregroundStyle(Theme.errorInk)
         .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
         .frame(maxWidth: wide)
         .background(Theme.errorGround, in: BubbleRim.shape)
         .overlay { BubbleRim.shape.strokeBorder(Theme.errorRim, lineWidth: BubbleRim.width).allowsHitTesting(false).accessibilityHidden(true) }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Error: \(words)")
-        .accessibilityIdentifier("turn-error")
     }
+    /// The size of a card's "Details", in the card's own red.
+    private func button(_ turn: ConversationModel) -> some View {
+        HStack(spacing: 10) {
+            Button {
+                again = .sending
+                Task { if await !turn.tryAgain() { again = .failed } }
+            } label: {
+                Text(again == .sending ? "Sending…" : "Try again").font(.subheadline.weight(.medium))
+                    .padding(.horizontal, 13).frame(minHeight: 32)
+                    .background(Theme.errorButton, in: Capsule())
+                    .contentShape(Rectangle().inset(by: -6))
+            }
+            .buttonStyle(.plain).hoverEffect(.highlight).disabled(again == .sending).accessibilityIdentifier("try-again")
+            if again == .failed { Text("That didn't work.").font(.subheadline) }
+        }
+        .padding(.bottom, 3)
+    }
+}
+
+extension EnvironmentValues {
+    /// The conversation a red card can ask to try again.
+    @Entry var failedTurn: ConversationModel? = nil
 }
 
 /// A file in the conversation, as the desktop draws it: its kind's sign on a tinted square, its name, and under it its type, or why it can't
