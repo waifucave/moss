@@ -481,8 +481,8 @@ export function routineRowOf(x: RoutineView): RoutineRow {
   };
 }
 
-/** The pieces read at connect that are read again until they answer. */
 const WARNINGS: ReadonlySet<Warning> = new Set<Warning>(["waiting_for_internet", "local_model", "waiting_for_allowance", "plan", "model_ended"]);
+/** The pieces read at connect that are read again until they answer. */
 const LIST_KEYS = ["bots", "summaries", "activity", "cards", "talk", "host", "setup", "notices"] as const;
 type ListKey = (typeof LIST_KEYS)[number];
 const emptyListed = (): Record<ListKey, boolean> => ({ bots: false, summaries: false, activity: false, cards: false, talk: false, host: false, setup: false, notices: false });
