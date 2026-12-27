@@ -2495,8 +2495,8 @@ export function internalEligibleProviderIds(): ReadonlySet<string> {
     if (excluded.has(p.providerId)) continue;
     // Reached with the person's MOSS account: no slot, and its own plugin's adapter.
     if (byAccount.has(p.providerId)) { out.add(p.providerId); continue; }
-    if (!withSlots.has(p.providerId)) continue;
     const adapterId = activeCatalog().providers.find((c) => c.id === p.providerId)?.adapterId;
+    if (!withSlots.has(p.providerId) && adapterId !== "winter.bedrock-converse") continue;
     if (adapterId === undefined || !drivable.has(adapterId)) continue;
     out.add(p.providerId);
   }

@@ -2,7 +2,9 @@
 
 *Read this before you touch how a picture or a file gets into a message, or how a reply gives one back.*
 
-A model gets a **path**, never the bytes. The message's text keeps a placeholder, `[Image #1]` or `[File #1]`, and the message carries the list of what each number is. The runtime's Read tool opens the path when the model asks, and prepares a picture's size itself.
+A message keeps a placeholder such as `[Image #1]` or `[File #1]` and a list of the corresponding files. MOSS’s own coding agent and its in-process agent also take pictures directly. The phone uses the same checked message after staging. An agent without image support can ask Read to open the file.
+
+In a delegated task, an accepted Sessions proposal or a coding routine, put `[Image #1: /full/path/to/photo.png]` on a line of its own to include a picture in the working folder. MOSS uses the agent’s read rules and the existing message limits. The path remains in the task if the image cannot be included.
 
 ## What a person sends (MOSS's own protocol)
 

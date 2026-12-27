@@ -204,7 +204,7 @@ export interface InProcessAgent {
   /** The next prompt is only that turn's. */
   takeLate(): void;
   canSteer(): boolean;
-  steer(text: string): Promise<SteerOutcome>;
+  steer(text: string, images?: PromptPicture[]): Promise<SteerOutcome>;
   compact(signal: AbortSignal): Promise<{ compacted: boolean; nothing?: true }>;
   contextUsage(): Promise<SessionContextFill | null>;
   /** The model it was started on, by its key. */
@@ -659,15 +659,19 @@ export class AcpAgentSession implements AgentSession {
 
   /** The words, and where each picture lies for an agent that takes none in its prompt: it opens them with its own tools, as a
    *  bot does. One of a kind no prompt carries (an iPhone's HEIC) is named for any agent. MOSS's own agent sees the picture and is
-   *  told as well: the file may be what the person wants used, and words that join a running turn carry no picture. */
+   *  told as well: the file may be what the person wants used. */
   #withPictures(input: { text: string; images?: PromptPicture[] }): string {
     const named = (input.images ?? []).flatMap((img, i) => (this.#inProcess === undefined && this.#caps?.image && IN_PROMPT.has(img.mimeType) ? [] : [img.path === undefined ? `[Image #${img.n ?? i + 1} couldn't be put where you can open it.]` : `[Image #${img.n ?? i + 1}: ${img.path}]`]));
-    return named.length === 0 ? input.text : `${input.text}\n\n${named.join("\n")}`;
+    const extra = named.filter((line) => !input.text.includes(line));
+    return extra.length === 0 ? input.text : `${input.text}\n\n${extra.join("\n")}`;
   }
 
   async steer(input: { text: string; images?: PromptPicture[] }): Promise<SteerOutcome> {
     if (!this.canSteer()) return "refused";
-    if (this.#inProcess !== undefined) return this.#inProcess.steer(this.#withPictures(input));
+    if (this.#inProcess !== undefined) {
+      const images = this.#caps?.image ? input.images?.filter((img) => IN_PROMPT.has(img.mimeType)) : undefined;
+      return this.#inProcess.steer(this.#withPictures(input), images);
+    }
     const method = this.#quirks.turns.steering ?? STEERING;
     const blocks: Obj[] = [{ type: "text", text: this.#withPictures(input) }];
     if (this.#caps?.image) for (const img of input.images ?? []) if (IN_PROMPT.has(img.mimeType)) blocks.push({ type: "image", mimeType: img.mimeType, data: img.data });
