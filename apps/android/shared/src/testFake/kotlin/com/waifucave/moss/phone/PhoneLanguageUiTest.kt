@@ -63,8 +63,8 @@ class PhoneLanguageUiTest {
                     BrowserSurface(web, "", "example.org", false, null, true, false, {}, {})
                 }
             }
-            for (word in listOf("ブラウザ", "完了", "エージェントは待機します", "操作を返す"))
-                rule.onNodeWithText(word, substring = true).assertIsDisplayed()
+            for (word in listOf("ブラウザ", "完了", "このタブを操作中です。操作を返すまでエージェントは待機します。", "操作を返す"))
+                rule.onNodeWithText(word).assertIsDisplayed()
             rule.onRoot().captureRoboImage("build/outputs/roborazzi/phone-language-browser-ja.png")
         } finally {
             rule.runOnIdle { PhoneWords.choose("system") }
