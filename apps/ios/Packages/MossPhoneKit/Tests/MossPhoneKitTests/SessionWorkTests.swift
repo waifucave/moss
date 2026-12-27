@@ -75,6 +75,9 @@ final class SessionWorkTests: XCTestCase {
         index.tasks = [finished, failed] + index.tasks.filter(\.running)
         XCTAssertEqual(index.ended.map(\.id), previous + ["done"])
         XCTAssertEqual(index.activeCommands, 1)
+        XCTAssertEqual(index.commandCount, "1 command")
+        index.tasks = []
+        XCTAssertNil(index.commandCount)
     }
 
     func testCodeAppearanceKeepsTheSourceAndSeparatesSavedPalettes() {

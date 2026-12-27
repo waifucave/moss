@@ -156,7 +156,7 @@ struct SessionActivity: View {
             Button { board.showing = .tasks } label: {
                 let words = commands == list.running ? (commands == 1 ? "1 background command" : "\(commands) background commands") :
                     (list.running == 1 ? "1 running task" : "\(list.running) running tasks")
-                let summary = commands > 0 && commands != list.running ? words + " · \(commands) commands" : words
+                let summary = [words, commands == list.running ? nil : list.commandCount].compactMap { $0 }.joined(separator: " · ")
                 let total = board.conversation?.turnClock == nil ? row.turnTokens : nil
                 Text(total.map { summary + " · \($0) tokens" } ?? summary).font(.footnote.monospacedDigit())
                     .frame(minHeight: 44)
