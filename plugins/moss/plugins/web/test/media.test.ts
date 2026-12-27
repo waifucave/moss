@@ -538,6 +538,103 @@ describe("durations", () => {
 });
 
 describe("posts, prompts and the reader", () => {
+  test("what's this? Follow the X post's last link, then fetch the shop's main picture", async () => {
+    const url = "https://x.com/u/status/20";
+    const embed = `https://publish.x.com/oembed?url=${encodeURIComponent(url)}`;
+    const shop = "https://shop.example/items/42";
+    const photo = "https://shop.example/products/kite.svg?w=800&h=600";
+    const kite = '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><path fill="green" d="M50 0L100 40L50 95L0 40Z"/></svg>';
+    let read = "";
+    const { tools, calls } = fake({
+      [embed]: () => Response.json({ html: '<blockquote><p><a href="https://x.com/maker">@maker</a> New today! <a href="https://t.co/abc">shop.example/items/42</a></p></blockquote>' }),
+      "https://t.co/abc": () => new Response(null, { status: 302, headers: { location: shop } }),
+      [shop]: () => html(`<meta property="og:title" content="Swallow kite">
+        <meta name="twitter:image" content="/small.png">
+        <meta content='../products/kite.svg?w=800&amp;h=600' property='og:image'>`, "<p>Handmade in spring.</p>"),
+      [photo]: () => ok(kite, "image/svg+xml"),
+    }, undefined, { complete: async req => {
+      read = req.messages.map(m => m.content).join("\n");
+      return { text: "The text shows no pictures.", model: "fake/reader" };
+    } });
+    const post = await tools.call("WebFetch", { url, prompt: "What's this?" }, plain);
+    for (const result of [read, docText(post), textOf(post)]) {
+      expect(result).toContain("Post attachments: unknown (X supplied no media details).");
+      expect(result).toContain(`Linked page: ${shop}`);
+    }
+    expect(textOf(post)).toContain("Reader's answer:\nThe text shows no pictures.");
+    const link = /^Linked page: (.+)$/m.exec(textOf(post))?.[1];
+    expect(link).toBe(shop);
+    expect(calls.map(c => c.url)).toEqual([embed, "https://t.co/abc"]);
+    const page = await tools.call("WebFetch", { url: link }, plain);
+    expect(textOf(page)).toContain("Swallow kite");
+    expect(docText(page)).toContain("Handmade in spring.");
+    expect(textOf(page).match(/^Main image: .+$/gm)).toEqual([`Main image: ${photo}`]);
+    expect(calls.map(c => c.url)).toEqual([embed, "https://t.co/abc", shop]);
+    const image = await tools.call("WebFetch", { url: /^Main image: (.+)$/m.exec(textOf(page))![1] }, plain);
+    expect(readFileSync(pathOf(links(image)[0]!), "utf8")).toBe(kite);
+  });
+
+  test("a card picture in X's public answer is separate from the post's own media", async () => {
+    const url = "https://x.com/u/status/20";
+    const embed = `https://publish.x.com/oembed?url=${encodeURIComponent(url)}`;
+    const image = "https://pbs.twimg.com/card_img/42/kite.jpg";
+    const { tools, calls } = fake({
+      [embed]: () => Response.json({ html: `<blockquote><p><a href="https://shop.example/42"><img src="${image}">Kite</a></p></blockquote>` }),
+    });
+    const post = await tools.call("WebFetch", { url }, plain);
+    for (const result of [docText(post), textOf(post)]) {
+      expect(result).toContain("Post attachments: unknown");
+      expect(result).toContain(`Link preview image: ${image}`);
+      expect(result).toContain("Linked page: https://shop.example/42");
+    }
+    expect(calls.map(c => c.url)).toEqual([embed]);
+  });
+
+  test("X's media details give counts even when video saving is off", async () => {
+    const url = "https://x.com/u/status/20";
+    const { tools } = fake({
+      [`https://publish.x.com/oembed?url=${encodeURIComponent(url)}`]: () => Response.json({ html: "<blockquote><p>pic.twitter.com/example</p></blockquote>" }),
+      "https://cdn.syndication.twimg.com/tweet-result?id=20&lang=en": () => Response.json({
+        id_str: "20", mediaDetails: [{ type: "photo", media_url_https: "https://pbs.twimg.com/media/example.jpg" }, { type: "video" }],
+        card: { binding_values: { summary_photo_image_original: { image_value: { url: "https://pbs.twimg.com/card_img/42/kite.jpg" } } } },
+      }),
+    });
+    const post = await tools.call("WebFetch", { url, video: false }, plain);
+    for (const result of [docText(post), textOf(post)]) {
+      expect(result).toContain("Post attachments: 1 picture, 1 video.");
+      expect(result).toContain("Link preview image: https://pbs.twimg.com/card_img/42/kite.jpg");
+    }
+  });
+
+  test("X withholds the pictures or the entire post, neither means no attachments", async () => {
+    const url = "https://x.com/u/status/20";
+    const embed = `https://publish.x.com/oembed?url=${encodeURIComponent(url)}`;
+    const partial = fake({ [embed]: () => Response.json({ html: "<blockquote><p>pic.twitter.com/example</p></blockquote>" }) });
+    const post = await partial.tools.call("WebFetch", { url }, plain);
+    for (const result of [docText(post), textOf(post)]) expect(result).toContain("pictures without public addresses. Total unknown");
+    const missing = fake({ [embed]: () => new Response(null, { status: 404 }) });
+    const failure = await missing.tools.call("WebFetch", { url }, plain);
+    expect(failure.isError).toBe(true);
+    expect(textOf(failure)).toContain("X does not show this post");
+    expect(docLink(failure)).toBeUndefined();
+  });
+
+  test("only a usable public image is named, with Twitter as the fallback", async () => {
+    const url = "https://shop.example/item";
+    const { tools, calls } = fake({
+      [url]: () => html(`<!-- <meta property="og:image" content="/comment.jpg"> -->
+        <meta property="og:image" content="data:image/png,none">
+        <meta property="og:image" content="https://127.0.0.1/local.jpg">
+        <meta property="og:image" content="//blocked.example/a.png">
+        <META NAME="twitter:image" CONTENT="//images.example/b.jpg">`),
+      [url + "/plain"]: () => html('<meta property="og:image" content=" ">'),
+    }, undefined, { blockedDomains: () => ["blocked.example"] });
+    const page = await tools.call("WebFetch", { url, video: false }, plain);
+    expect(textOf(page).match(/^Main image: .+$/gm)).toEqual(["Main image: https://images.example/b.jpg"]);
+    expect(textOf(await tools.call("WebFetch", { url: url + "/plain" }, plain))).not.toContain("Main image:");
+    expect(calls).toHaveLength(2);
+  });
+
   test("X photo metadata to the post document and then an image file", async () => {
     const url = "https://x.com/u/status/20";
     const photo = "https://pbs.twimg.com/media/example.jpg";
@@ -550,6 +647,8 @@ describe("posts, prompts and the reader", () => {
     const post = await tools.call("WebFetch", { url }, plain);
     expect(docText(post)).toContain("Hello");
     expect(docText(post)).toContain(photo);
+    for (const result of [docText(post), textOf(post)]) expect(result).toContain("X shows 1 picture. Total unknown.");
+    expect(textOf(post)).not.toContain("Linked page:");
     expect(textOf(post)).toContain("1 image address");
     const image = await tools.call("WebFetch", { url: photo }, plain);
     expect(readFileSync(pathOf(links(image)[0]!)).length).toBe(300);
@@ -618,6 +717,7 @@ describe("posts, prompts and the reader", () => {
     expect(docText(r)).toContain("U Ser");
     expect(docText(r)).toContain("2024-03-01");
     expect(docText(r)).toContain("https://example.com/story");
+    expect(textOf(r)).toContain("Linked page: https://example.com/story");
     expect(calls.map((c) => c.url)).toEqual([oembed, "https://t.co/abc"]);
   });
 
@@ -631,6 +731,7 @@ describe("posts, prompts and the reader", () => {
     const r = await tools.call("WebFetch", { url: "https://x.com/u/status/20" }, plain);
     expect(r.isError).toBeUndefined();
     expect(docText(r)).toContain("https://x.com/u/status/20/video/1");
+    for (const result of [docText(r), textOf(r)]) expect(result).toContain("X shows 1 video. Total unknown.");
     expect(textOf(r)).toContain("aren't installed");
     expect(links(r)).toEqual([]);
   });
@@ -648,6 +749,37 @@ describe("posts, prompts and the reader", () => {
     expect(docText(r)).toContain("u/someone");
     expect(docText(r)).toContain("r/example");
     expect(docText(r)).toContain("only to a signed-in reader");
+    for (const result of [docText(r), textOf(r)]) expect(result).toContain("Post attachments: unknown");
+  });
+
+  test("Reddit's gallery, video preview and text post have different attachment counts", async () => {
+    const url = "https://www.reddit.com/r/example/comments/abc123/a_title/";
+    const jsonUrl = "https://www.reddit.com/comments/abc123.json?raw_json=1&limit=100&depth=2";
+    const signIn = { ...notAvailableYet("MOSS"), cookies: async () => { throw Error("not needed"); }, cookieFetch: async () => { throw Error("not needed"); } };
+    for (const [data, expected] of [
+      [{ is_gallery: true, media_metadata: { a: { e: "Image" }, b: { e: "Image" } } }, "2 pictures, 0 videos"],
+      [{ is_video: true, preview: { images: [{ source: { url: "https://i.redd.it/thumb.jpg" } }] } }, "0 pictures, 1 video"],
+      [{ is_self: true, is_video: false, selftext: "Hello" }, "no pictures or videos"],
+    ] as const) {
+      const { tools } = fake({ [jsonUrl]: () => Response.json([{ data: { children: [{ data }] } }, { data: { children: [] } }]) }, undefined, { video: { signIn } });
+      const post = await tools.call("WebFetch", { url }, plain);
+      for (const result of [docText(post), textOf(post)]) expect(result).toContain(`Post attachments: ${expected}.`);
+    }
+  });
+
+  test("a Bluesky reply picture and a video thumbnail are not attached pictures of the post", async () => {
+    const api = `https://public.api.bsky.app/xrpc/app.bsky.feed.getPostThread?uri=${encodeURIComponent("at://u.bsky.social/app.bsky.feed.post/3lxyz")}&depth=2&parentHeight=1`;
+    const reply = { $type: "app.bsky.feed.defs#threadViewPost", post: { embed: { $type: "app.bsky.embed.images#view", images: [{ fullsize: "https://cdn.bsky.app/reply.jpg" }] } } };
+    for (const [embed, expected] of [
+      [undefined, "no pictures or videos"],
+      [{ $type: "app.bsky.embed.video#view", playlist: "https://video.example/a.m3u8", thumbnail: "https://cdn.bsky.app/thumb.jpg" }, "0 pictures, 1 video"],
+      [{ $type: "unknown" }, "unknown (no attachment details)"],
+    ] as const) {
+      const { tools } = fake({ [api]: () => Response.json({ thread: { post: { record: { text: "hello" }, embed }, replies: [reply] } }) });
+      const post = await tools.call("WebFetch", { url: "https://bsky.app/profile/u.bsky.social/post/3lxyz", video: false }, plain);
+      expect(docText(post)).toContain("https://cdn.bsky.app/reply.jpg");
+      for (const result of [docText(post), textOf(post)]) expect(result).toContain(`Post attachments: ${expected}.`);
+    }
   });
 
   test("a Bluesky post gives its text, images as addresses and its replies", async () => {
@@ -675,6 +807,7 @@ describe("posts, prompts and the reader", () => {
     const r = await tools.call("WebFetch", { url: "https://bsky.app/profile/u.bsky.social/post/3lxyz" }, plain);
     expect(r.isError).toBeUndefined();
     expect(textOf(r)).toContain("Bluesky post");
+    for (const result of [docText(r), textOf(r)]) expect(result).toContain("Post attachments: 1 picture, 0 videos.");
     expect(textOf(r)).toContain("1 image address");
     expect(docText(r)).toContain("hello bluesky");
     expect(docText(r)).toContain("https://cdn.bsky.app/img/1.jpg");
