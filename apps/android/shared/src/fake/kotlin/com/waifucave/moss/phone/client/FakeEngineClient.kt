@@ -1585,6 +1585,8 @@ class FakeEngineClient(
         if (!screens.offered) throw ScreenNotOffered()
         maybeFail()
         if (scenario != Scenario.screenShare || screens.displays.none { it.id == display }) throw Failure("no such display")
+        screens.asked.add(display)
+        screens.refusal?.let { throw ScreenRefused(it) }
         return screens.start()
     }
     /** How often a screen was asked for as pictures alone. */

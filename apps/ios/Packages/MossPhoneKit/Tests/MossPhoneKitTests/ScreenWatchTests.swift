@@ -52,12 +52,17 @@ final class ScreenWatchTests: XCTestCase {
     // MARK: The displays
 
     func testTheDisplaysAreListedMainFirst() async {
-        let m = ScreenDisplaysModel(client: fake())
-        await m.load()
-        guard case .loaded(let displays) = m.state else { return XCTFail("not loaded: \(m.state)") }
-        XCTAssertEqual(displays.map(\.id), [1, 2])
-        XCTAssertEqual(displays[0].name, "Main display")
-        XCTAssertEqual(displays[0].sizeText, "1440 × 900")
+        let c = fake()
+        func display(_ id: UInt32, main: Bool = false) -> ComputerDisplay { ComputerDisplay(id: id, width: 1920, height: 1080, main: main) }
+        // The computer may list the main one anywhere; with none marked the first is taken.
+        for (listed, wanted) in [([display(7), display(3, main: true), display(9)], [3, 7, 9]), ([display(7), display(3)], [7, 3])] as [([ComputerDisplay], [UInt32])] {
+            await c.setScreenDisplays(listed)
+            let m = ScreenDisplaysModel(client: c)
+            await m.load()
+            XCTAssertEqual(m.displays.map(\.id), wanted)
+        }
+        let three = [display(3, main: true), display(7), display(9)]
+        XCTAssertEqual(three.map { ComputerDisplay.title($0, among: three) }, ["Main display", "Display 2", "Display 3"])
     }
 
     func testAComputerWithNoScreenSaysWhyAndAnOlderEngineSaysSo() async {
@@ -178,9 +183,10 @@ final class ScreenWatchTests: XCTestCase {
         XCTAssertTrue(m.canControl)
         m.handle(.press(.began, at: CGPoint(x: 10, y: 10), delta: .zero), in: surface)
         XCTAssertTrue(m.hardwareKey(down: true, hid: 0xE1, modifiers: [.shift]))
-        XCTAssertEqual(w.inputs.count, 2)
+        XCTAssertEqual(Array(w.inputs.prefix(2)), [.move(x: 40, y: 40), .down(.left, x: 40, y: 40, clicks: 1)], "direct touch to begin with")
+        XCTAssertEqual(w.inputs.count, 3)
         m.stop()
-        XCTAssertEqual(Array(w.inputs.suffix(2)), [.up(.left, x: 720, y: 450, clicks: 1), .keyUp(code: 56, flags: [.shift])])
+        XCTAssertEqual(Array(w.inputs.suffix(2)), [.up(.left, x: 40, y: 40, clicks: 1), .keyUp(code: 56, flags: [.shift])])
         XCTAssertTrue(w.stopped)
     }
 
@@ -586,7 +592,6 @@ final class ScreenWatchTests: XCTestCase {
 
     func testTrackpadModeMovesThePointerByTheFingerAndClicksWhereItIs() {
         var p = ScreenPointer(display: main.size)
-        XCTAssertFalse(p.direct, "trackpad mode is the default")
         XCTAssertEqual(p.position, CGPoint(x: 720, y: 450), "the pointer starts in the middle")
         let at = CGPoint(x: 5, y: 5)
         XCTAssertEqual(p.handle(.tap(at), surface: surface, now: 0), [.down(.left, x: 720, y: 450, clicks: 1), .up(.left, x: 720, y: 450, clicks: 1)])
@@ -598,6 +603,12 @@ final class ScreenWatchTests: XCTestCase {
         // Two fingers dragged down scroll the computer's view up: a positive wheel, in display points.
         XCTAssertEqual(p.handle(.scroll(at: at, delta: CGVector(dx: 0, dy: 10)), surface: surface, now: 30), [.wheel(dx: 0, dy: 40)])
         XCTAssertEqual(p.handle(.scroll(at: at, delta: .zero), surface: surface, now: 30), [])
+        // With direct touch what lies under the fingers scrolls: the pointer goes there as they begin, once.
+        var d = ScreenPointer(display: CGSize(width: 1440, height: 900))
+        d.direct = true
+        let fingers = CGPoint(x: 90, y: 100)
+        XCTAssertEqual(d.handle(.scroll(at: fingers, delta: CGVector(dx: 0, dy: 10)), surface: surface, now: 30), [.move(x: 360, y: 400), .wheel(dx: 0, dy: 40)])
+        XCTAssertEqual(d.handle(.scroll(at: CGPoint(x: 90, y: 110), delta: CGVector(dx: 0, dy: 10)), surface: surface, now: 30.1), [.wheel(dx: 0, dy: 40)])
         // Held, then dragged: the button goes down, the pointer moves with it, and it comes up at the end.
         XCTAssertEqual(p.handle(.press(.began, at: at, delta: .zero), surface: surface, now: 40), [.down(.left, x: 1440, y: 0, clicks: 1)])
         XCTAssertEqual(p.held, [.left])
@@ -811,21 +822,22 @@ final class ScreenWatchTests: XCTestCase {
 
     func testOnItsSideTheButtonsAreBesideThePictureWhereverThatCostsItNothing() {
         let mac = CGSize(width: 1440, height: 900), hd = CGSize(width: 1920, height: 1080), wide = CGSize(width: 3440, height: 1440)
-        // A phone with its camera at the left: the strip is the edge its shape keeps free at the right anyway, whatever the screen's shape.
-        let phone = CGSize(width: 874, height: 402)
-        for display in [mac, hd, wide] {
-            let s = ScreenSide(page: phone, left: 62, right: 62, cameraLeft: true, display: display)
-            XCTAssertEqual([s.left, s.right], [62, 62]); XCTAssertTrue(s.beside); XCTAssertFalse(s.onLeft)
+        // A phone whose shape keeps both sides free: the strip is what is free at the right anyway, whichever way it lies and whatever the screen's shape.
+        for phone in [CGSize(width: 874, height: 402), CGSize(width: 956, height: 440)] {
+            for display in [mac, hd, wide] {
+                let s = ScreenSide(page: phone, left: 62, right: 62, display: display)
+                XCTAssertEqual([s.left, s.right], [62, 62]); XCTAssertTrue(s.beside)
+            }
         }
-        XCTAssertTrue(ScreenSide(page: phone, left: 62, right: 62, cameraLeft: false, display: mac).onLeft)
         // One with a plain edge: beside a Mac's screen, over the edge of one that fills the phone.
-        let plain = CGSize(width: 740, height: 360)
-        let beside = ScreenSide(page: plain, left: 0, right: 0, cameraLeft: true, display: mac)
+        let beside = ScreenSide(page: CGSize(width: 740, height: 360), left: 0, right: 0, display: mac)
         XCTAssertEqual([beside.left, beside.right], [0, 60]); XCTAssertTrue(beside.beside)
         let small = CGSize(width: 667, height: 375)
-        let over = ScreenSide(page: small, left: 0, right: 0, cameraLeft: true, display: hd)
+        let over = ScreenSide(page: small, left: 0, right: 0, display: hd)
         XCTAssertEqual([over.left, over.right], [0, 0]); XCTAssertFalse(over.beside)
-        XCTAssertTrue(ScreenSide(page: small, left: 0, right: 0, cameraLeft: true, display: mac).beside)
+        XCTAssertTrue(ScreenSide(page: small, left: 0, right: 0, display: mac).beside)
+        // The free edge at the left alone: the buttons stay at the right.
+        XCTAssertEqual(ScreenSide(page: CGSize(width: 874, height: 402), left: 62, right: 0, display: mac).right, 60)
     }
 
     func testATouchInTheRoomIsOneOnThePicture() {

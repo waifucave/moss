@@ -5,14 +5,21 @@ import UIKit
 @MainActor public enum PhoneOrientation {
     public private(set) static var allowed: UIInterfaceOrientationMask = .portrait
 
-    /// A phone lies on its side only for a computer's screen, which covers the app: the pages under it stay as they were.
-    static var turnedForScreen: Bool { UIDevice.current.userInterfaceIdiom == .phone && allowed != .portrait }
+    /// A phone lies on its side only for a computer's screen, which covers the app: the pages under it stay as they were, also while it comes back upright.
+    static var turnedForScreen: Bool {
+        guard UIDevice.current.userInterfaceIdiom == .phone else { return false }
+        if allowed != .portrait { return true }
+        if comesBack, scene?.effectiveGeometry.interfaceOrientation.isPortrait != false { comesBack = false }
+        return comesBack
+    }
+    private static var comesBack = false
 
     /// Lets the phone be turned, or upright again: a phone lying on its side then comes back by itself.
     static func mayTurn(_ on: Bool) {
         let next: UIInterfaceOrientationMask = on ? .allButUpsideDown : .portrait
         guard next != allowed else { return }
         allowed = next
+        comesBack = !on && scene?.effectiveGeometry.interfaceOrientation.isLandscape == true
         ask(for: on ? nil : .portrait)
     }
 
@@ -21,9 +28,6 @@ import UIKit
         guard let scene, allowed != .portrait else { return }
         ask(for: scene.effectiveGeometry.interfaceOrientation.isPortrait ? .landscapeRight : .portrait)
     }
-
-    /// The phone's camera is at the page's left edge.
-    static var cameraLeft: Bool { scene?.effectiveGeometry.interfaceOrientation != .landscapeLeft }
 
     private static var scene: UIWindowScene? {
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }

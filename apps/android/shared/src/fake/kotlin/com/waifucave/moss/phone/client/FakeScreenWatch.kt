@@ -30,8 +30,8 @@ object FakeScreenSamples {
     }
 
     /** A config and two stills, each a keyframe. */
-    fun pieces(): List<TabPiece> = FakeDesktop.jpeg().let { still ->
-        listOf(TabPiece.Config(TabVideoCodec.jpeg, 1440, 900, "jpeg"), TabPiece.Frame(true, 1_000, still), TabPiece.Frame(true, 2_000, still))
+    fun pieces(width: Int = 1440, height: Int = 900): List<TabPiece> = FakeDesktop.jpeg(width, height).let { still ->
+        listOf(TabPiece.Config(TabVideoCodec.jpeg, width, height, "jpeg"), TabPiece.Frame(true, 1_000, still), TabPiece.Frame(true, 2_000, still))
     }
 
     /** The pointer in the middle of the main display, as an arrow. */
@@ -60,6 +60,10 @@ class FakeScreens {
     var control = true
     /** A computer whose engine doesn't offer its screen: the client's two calls throw [ScreenNotOffered]. */
     var offered = true
+    /** The computer refuses the next watches in these words. */
+    var refusal: String? = null
+    /** The displays asked for, in order. */
+    val asked = mutableListOf<Long>()
     /** The watches started, in order. */
     val watches = mutableListOf<FakeScreenWatch>()
     private var gate: CompletableDeferred<Unit>? = null

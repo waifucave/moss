@@ -34,10 +34,10 @@ public struct ComputerDisplay: Identifiable, Hashable, Sendable {
     }
     /// The size input and the cursor are measured in.
     public var size: CGSize { CGSize(width: width, height: height) }
-    /// What a list names it by.
-    public var name: String { main ? "Main display" : "Display" }
-    /// Its size in points, as a person reads it.
-    public var sizeText: String { "\(Int(width.rounded())) × \(Int(height.rounded()))" }
+    /// What it is called where one is chosen: the main one, and the others by their place in the list.
+    public static func title(_ d: ComputerDisplay, among all: [ComputerDisplay]) -> String {
+        d.main ? phoneText("Main display") : phoneText("Display {0}", (all.firstIndex { $0.id == d.id } ?? 0) + 1)
+    }
 }
 
 /// `screen.displays`' answer: the displays, and the computer's words when the list is empty for a reason.
@@ -225,6 +225,7 @@ public struct ScreenPointer: Sendable, Equatable {
     public var clickWindow: Double = 0.4
     public var clickSlop: CGFloat = 8
     private var lastClick: (button: ScreenButton, at: CGPoint, time: Double, count: Int)?
+    private var lastScroll: Double?
 
     public init(display: CGSize) {
         self.display = display
@@ -312,9 +313,12 @@ public struct ScreenPointer: Sendable, Equatable {
             return direct ? directDrag(phase, p, surface: surface, now: now) : trackpadMove(phase, d, ratio: k)
         case .press(let phase, let p, let d):
             return direct ? directDrag(phase, p, surface: surface, now: now) : trackpadDrag(phase, d, ratio: k, now: now)
-        case .scroll(_, let d):
+        case .scroll(let p, let d):
             if d.dx == 0, d.dy == 0 { return [] }
-            return [.wheel(dx: Double(d.dx * k), dy: Double(d.dy * k))]
+            // What scrolls is what lies under the pointer: with direct touch the fingers bring it there first.
+            let begins = direct && lastScroll.map { now - $0 > 0.4 } ?? true
+            lastScroll = now
+            return (direct && begins ? [moveTo(p, surface: surface)].compactMap { $0 } : []) + [.wheel(dx: Double(d.dx * k), dy: Double(d.dy * k))]
         case .hover(let p):
             guard let m = moveTo(p, surface: surface) else { return [] }
             return [m]
