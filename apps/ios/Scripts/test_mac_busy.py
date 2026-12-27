@@ -2,6 +2,7 @@ import importlib.util
 import pathlib
 import time
 import unittest
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location("mac_busy", pathlib.Path(__file__).with_name("mac-busy.py"))
 busy = importlib.util.module_from_spec(spec)
@@ -13,6 +14,18 @@ def at(clock):
 
 
 class MacBusy(unittest.TestCase):
+    def test_idle_app_is_visible_separately_from_runner_and_missing_samples(self):
+        processes = busy.programs("10 0:00.00 MOSS Code\n11 0:02.30 MOSSCodeUITests-\n12 0:00.01 MOSS")
+        self.assertEqual(busy.app_pids(processes), [10, 12])
+        look = {"for": 5, "all": 1, "top": [], "app": [10]}
+        with patch.object(busy, "out", side_effect=["(page size of 16384 bytes)\nPages free: 640.", "used = 2.50M", "", ""]):
+            line = busy.said([{**look, **busy.memory()}])
+            self.assertIn("free 10 MiB, app PID 10", line)
+            self.assertIn("swap 2 MB", line)
+            missing = busy.said([{**look, "app": [], **busy.memory()}])
+            self.assertIn("free ? MiB, app PID none", missing)
+            self.assertIn("swap ? MB", missing)
+
     def test_processor_time_is_read_in_every_shape(self):
         self.assertEqual([busy.seconds(t) for t in ("0:01.50", "12:03.00", "1:02:03.00", "2-00:00:01.00")], [1.5, 723, 3723, 172801])
 

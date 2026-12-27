@@ -16,18 +16,47 @@ END = "Test Case '-[MOSSUITests.PhoneTabRowUITests testHoldTabLensForPicture]' p
 
 
 class Simulator(unittest.TestCase):
+    def test_ui_reads_the_live_device_before_shutdown(self):
+        workflow = pathlib.Path(__file__).resolve().parents[3] / ".github/workflows/ios.yml"
+        ui = workflow.read_text().split("\n  ui:\n")[1].split("\n  quick-ui:\n")[0]
+        self.assertLess(ui.index("Scripts/simulator.py test"), ui.index("Scripts/simulator.py wallpapers"))
+        self.assertLess(ui.index("Scripts/simulator.py wallpapers"), ui.index("Scripts/simulator.py shutdown"))
+
     def setUp(self):
         self.err = io.StringIO()
         stderr = contextlib.redirect_stderr(self.err)
         stderr.__enter__()
         self.addCleanup(stderr.__exit__, None, None, None)
 
-    @patch.object(subprocess, "run")
+    @patch.object(subprocess, "check_output")
     def test_a_slow_device_listing_cannot_hold_up_the_tests(self, run):
         run.side_effect = subprocess.TimeoutExpired("list", 30)
         self.assertEqual(sim.main(["devices"]), 0)
-        run.assert_called_once_with(["xcrun", "simctl", "list", "devices", "booted"], timeout=30, check=True)
+        run.assert_called_once_with(["xcrun", "simctl", "list", "devices", "booted"], timeout=30, text=True, errors="replace")
         self.assertIn("Could not list booted simulators", self.err.getvalue())
+
+    @patch.dict("os.environ", SIM="phone")
+    @patch.object(subprocess, "check_output")
+    def test_a_failed_wallpaper_query_is_distinct_from_no_events(self, read):
+        read.side_effect = [subprocess.CalledProcessError(1, "spawn"), "", "header\nPosterBoard[1] Starting prewarm"]
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            sim.main(["wallpapers"])
+            self.assertIn("Could not read wallpaper log", self.err.getvalue())
+            self.assertEqual(out.getvalue(), "")
+            sim.main(["wallpapers"])
+            sim.main(["wallpapers"])
+        self.assertEqual(out.getvalue().splitlines(), ["WALLPAPERS DRAWN: nothing about it in the log",
+                                                       "WALLPAPERS DRAWN: PosterBoard[1] Starting prewarm"])
+        self.assertEqual(read.call_args.args[0][:6], ["xcrun", "simctl", "spawn", "phone", "log", "show"])
+        self.assertEqual(read.call_args.kwargs["timeout"], 45)
+
+    @patch.dict("os.environ", SIM="phone")
+    @patch.object(subprocess, "check_output", side_effect=subprocess.TimeoutExpired("simctl", 30))
+    def test_a_stuck_listing_leaves_time_for_shutdown_and_a_stuck_shutdown_fails(self, read):
+        self.assertEqual(sim.main(["state"]), 0)
+        self.assertNotEqual(sim.main(["shutdown"]), 0)
+        self.assertEqual([(c.args[0][2:], c.kwargs["timeout"]) for c in read.call_args_list],
+                         [(["list", "devices"], 30), (["shutdown", "phone"], 30)])
 
     @patch.object(subprocess, "run")
     def test_ui_boot_waits_for_the_keyboard_setting_on_the_chosen_phone(self, run):
