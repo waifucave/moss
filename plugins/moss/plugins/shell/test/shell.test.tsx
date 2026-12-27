@@ -1199,6 +1199,19 @@ describe("the shell", () => {
     expect([screen.queryByRole("alertdialog"), title() === "A present", asked()]).toEqual([null, false, [{ id: "own" }, { id: "own" }]]);
   });
 
+  test("the Library never receives the next page's route while it is being replaced", async () => {
+    const seen: unknown[] = [];
+    COMPONENTS.LibraryPage = ({ props }) => { seen.push(props.route); return <span>Library files</span>; };
+    try {
+      await mount({ route: { route: "library", params: {} } }, [entry("moss/panel", "main", "LibraryPage", { key: "library" })]);
+      expect(screen.queryByText("Library files")).not.toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "go plugins" }));
+      await act(() => settle(20));
+      expect(screen.queryByText("Library files")).toBeNull();
+      expect([...new Set(seen)]).toEqual(["library"]);
+    } finally { delete COMPONENTS.LibraryPage; }
+  });
+
   test("a page that edits a file asks before another one takes its place", async () => {
     await mount({ route: { route: "library", params: { title: "Library" } } }, [{ pluginId: "moss/panel", id: "library", spot: "main", key: "library", component: "Editing", source: "bundled" } as UiEntry]);
     await hold(true);

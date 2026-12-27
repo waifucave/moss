@@ -53,10 +53,26 @@ if [ "$1" = prepare ]; then
       const line = /^ +const newest = await bridge\(\)\.conversation\(id.*\);$/gm;
       if (source.match(line)?.length !== 1) throw new Error("cannot locate the conversation read");
       await Bun.write(path, source.replace(line, m => `performance.mark("moss-open-ask");\n${m}\nperformance.mark("moss-open-reply");`));
+      if (process.env.FULL_WINDOW_SCENES === "compare-conversation") {
+        const lib = "plugins/moss/plugins/panel/client/library/entry.tsx";
+        const list = / +\(core\.call\("library\.list", \{ \.\.\.ask, limit: PAGE \}\).*?\.then\(\(p\) => \{/g;
+        const file = await Bun.file(lib).text();
+        if (file.match(list)?.length !== 1) throw new Error("cannot locate the library read");
+        await Bun.write(lib, file.replace(list, m => `performance.mark("lib-ask");\n${m}\nperformance.mark("lib-reply");`));
+        const side = "plugins/moss/plugins/sidebar/client/Sidebar.tsx";
+        const start = "export function Sidebar(props: SidebarProps) {";
+        const rows = await Bun.file(side).text();
+        if (rows.split(start).length !== 2) throw new Error("cannot locate sidebar");
+        await Bun.write(side, rows.replace(start, start + `\nperformance.mark("lib-side"); useLayoutEffect(() => { performance.mark("lib-laid"); });`));
+      }
     ')
     cp scripts/large-home/*.ts "$at/scripts/large-home/"
     cp scripts/acceptance/ui-probe.ts "$at/scripts/acceptance/"
     (cd "$at" && bun install --frozen-lockfile)
+    if [ "$FULL_WINDOW_SCENES" = compare-conversation ] && [ "$side" = after ]; then
+      (cd "$at/plugins/moss/plugins/shell" && unset NODE_AUTH_TOKEN && bun run typecheck &&
+        bun test ./test/shell.test.tsx -t 'the Library never receives|a page that edits a file asks')
+    fi
     if [ "$FULL_WINDOW_SCENES" = compare-first ]; then
       echo "[pair] idle wake-ups $side"
       (cd "$at" && env -u NODE_AUTH_TOKEN bun run check:idle-wakeups)
