@@ -32,6 +32,10 @@ import "../../browser-view/client/styles.css";
 import { NewSessionSample } from "../../canvas/gallery/new-session";
 import { RoutinesSample, SAMPLE_ROUTINES, type RoutinesAt } from "../../canvas/gallery/routines";
 import { ProjectsSample, SAMPLE_PROJECTS, type ProjectsAt } from "../../canvas/gallery/projects";
+import { CanvasBar, CanvasStart } from "../../canvas/client/entry";
+import "../../canvas/client/styles.css";
+import markOnDark from "../../../../../assets/brand/moss-code/mark/shards-mark-on-dark.svg" with { type: "text" };
+import markOnLight from "../../../../../assets/brand/moss-code/mark/shards-mark-on-light.svg" with { type: "text" };
 import "../../canvas/client/new-session.css";
 import "../../canvas/client/projects.css";
 import "../../canvas/client/routines.css";
@@ -697,6 +701,29 @@ const README_SCREEN: ScreenConfig = {
     beside: { id: "moss-code", branches: "answer", sideChats: true }, answers: { "session.tasks": () => ({ tasks: [], running: 0, finished: 0 }), "session.servers": () => ({ servers: [] }),
       // No plan's name beside the person's: in the README it would read as one of MOSS's.
       "usage.plans": () => ({ readings: [{ source: "codex", computer: "Studio", window: "weekly", usedPercent: 43, resetsAt: NOW + 3 * 86_400_000, readAt: NOW }] }) },
+  },
+};
+/** The website's picture of MOSS Code's start page: the same shop, every session a block, and the one a bot started. */
+const SITE_SESSIONS: SessionView[] = [
+  ...SHOP_SESSIONS.map((s): SessionView => (s.id === "shop-prices" ? { ...s, waiting: { tasks: 1, children: 0 } } : s)),
+  { id: "s_moss", kind: "bot", bot: "moss", computer: "Studio", title: "MOSS", status: "idle", startedAt: NOW - 3_600_000, updatedAt: NOW - 60_000 },
+  { id: "site-trip", kind: "agent", bot: "moss", parent: "s_moss", startedBy: { kind: "bot", bot: "moss", session: "s_moss" }, computer: "Studio", backend: "moss-code", title: "A page for the trip", root: "home/Studio/code/website", status: "prompting", startedAt: NOW - 600_000, updatedAt: NOW - 30_000, model: "anthropic/claude-opus-5-6", effort: "medium" },
+];
+/** Where the blocks stand, as a person who dragged them would have them: the bot and what it started, and the shop, the website and the notes in rows. */
+const SITE_PLACES = Object.fromEntries(Object.entries({ "bot:moss": [38, 11], "site-trip": [300, 0], "site-header": [600, 0], "shop-orders": [0, 225], "shop-checkout": [300, 225], "shop-prices": [600, 225], "notes-export": [0, 450], "notes-sync": [300, 450], "site-links": [600, 450] }).map(([id, [x, y]]) => [id, { x, y }]));
+const mark = (svg: string) => ({ mediaType: "image/svg+xml", data: btoa(svg), at: 0 });
+const SITE_CANVAS: ScreenConfig = {
+  start: { route: { route: "start", params: {} }, tabs: ["shop-orders", "shop-checkout"], panels: [] },
+  world: {
+    ...README_SCREEN.world, extraSessions: SITE_SESSIONS, transcripts: {}, changes: undefined, beside: undefined,
+    bots: [{ id: "moss", name: "MOSS", model: "anthropic/claude-opus-5-6", effort: "medium", userLayer: [], state: "idle", computer: "Studio", mainSession: "s_moss", face: { shape: "tile", color: "coral", eyes: "round" } }],
+    settings: { places: JSON.stringify(SITE_PLACES) },
+    answers: {
+      ...README_SCREEN.world!.answers, "session.list": () => ({ sessions: SITE_SESSIONS }), "session.links": () => ({ pairs: [] }),
+      "agent.backends": () => ({ backends: [{ id: "moss-code", name: "MOSS's coding agent", icon: mark(markOnLight), iconDark: mark(markOnDark), computers: [{ computer: "Studio", installed: true }, { computer: "Laptop", installed: true }] }] }),
+      "computer.list": () => ({ computers: [{ name: "Studio", link: "self" }, { name: "Laptop", link: "lan", state: "online" }] }),
+    },
+    extra: [{ pluginId: "canvas-site", capabilities: ["sessions.read", "bots.read", "activity.read.bots", "activity.read.sessions"], entries: [{ id: "start", spot: "main", key: "start", component: "CanvasStart" }, { id: "bar", spot: "page.bar", key: "start", component: "CanvasBar" }], components: { CanvasStart, CanvasBar } as never }],
   },
 };
 const MODEL_PILL = ".cl-composer [data-model]", ADD = '.cl-composer button[aria-label="Add"]', DOTS = '[data-session-menu="session-panels"]';
@@ -1369,7 +1396,8 @@ const SMALL: { id: string; title: string; notes: string; config: ScreenConfig }[
   { id: "small-window-draft", title: "The small window with words in its box", notes: "Send takes the box's own Stop's place, and Stop stays at the top.", config: { small: true, draft: "Leave a little more room above the date", start: { route: CODE_TAB, panels: [] }, world: { sessionExtras: { "session-panels": { title: "Harbour invitation" } }, transcripts: { "session-panels": { items: SCREEN_WORK, running: true } } } } },
 ];
 
-/** Drawn alone (`?story=screen/readme`, `readme.mjs`), and in none of the gallery's lists or parts. */
+/** Drawn alone (`?story=screen/readme`, `?story=screen/site-canvas`, `readme.mjs`), and in none of the gallery's lists or parts. */
+export const siteStory: Story = { id: "screen/site-canvas", title: "The website's picture of the start page (1280 × 800)", notes: "Every session a block: services/site/public/pictures holds it, light and dark.", width: 1280, height: 800, desktop: true, subject: [".cl-sidebar", ".cv-barline"], render: () => <Screen config={SITE_CANVAS} /> };
 export const readmeStory: Story = { id: "screen/readme", title: "The README's picture (1280 × 800)", notes: "A session with its sidebar, an answer with a chart, and the changes beside it: assets/readme/ holds it, light and dark.", width: 1280, height: 800, desktop: true, subject: [".cl-sidebar", ".cl-diff"], render: () => <Screen config={README_SCREEN} /> };
 
 export const screenStories: Story[] = [

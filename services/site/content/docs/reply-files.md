@@ -19,7 +19,7 @@ A bot can attach several files to a message, even in the middle of a task. Pictu
 
 A copy of each file that you, a bot or an agent sends is kept in a library on your [main environment](/docs/computers/#the-main-environment), as it was when it was sent. So your other devices can open it too, also after the original changed or went away. If the main environment is off, the copy waits where it was made and goes over later.
 
-Find the files in **Library** in MOSS Code's sidebar, on the desktop and on the phone, or in MOSS on the phone under **Files** → **All files**. Search by name or show one type alone, open a file, or go back to the conversation it came from. In MOSS Code on the desktop you can also start a session with a file, or make a new one with **New**.
+Find the files in **Library**: in MOSS on the desktop in [the strip on the right](/docs/side-panel/), and in MOSS Code in the sidebar, on the desktop and on the phone. In MOSS on the phone they are under **Files** → **All files**. Search by name or show one type alone, open a file, or go back to the conversation it came from. In MOSS Code on the desktop you can also start a session with a file, or make a new one with **New**.
 
 Files stay until you delete them there, also when you delete their conversation. A file over 1 GB isn't copied, and neither is one that would leave the disk with less than 5 GB of room.
 

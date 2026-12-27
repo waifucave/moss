@@ -5,7 +5,7 @@ description: What a plugin is, the card that asks for your OK before one runs, a
 
 > **Not released yet.** This page describes MOSS as it is being built for the first release.
 
-A plugin is a folder of files with a `moss.json` that says what it brings. Model providers, tools, voices, coding agents, routine triggers and MCP servers all come as plugins, and so does most of MOSS Code's window, down to its canvas and its panels. Many come with MOSS; you can add more.
+A plugin is a folder of files with a `moss.json` that says what it brings. Model providers, tools, voices, coding agents, routine triggers and MCP servers all come as plugins, and so does most of MOSS Code's window, down to its canvas and its panels. Many come with MOSS; you can add more. To let your bots work with Notion, Google, Slack or your Mac's Calendar, see [Connecting your apps](/docs/connectors/).
 
 The two apps take a plugin differently. In MOSS, a plugin's tools, models and voices work right away, and parts that draw on your screen run in the background with no window of their own. MOSS's own window doesn't change. In MOSS Code, plugins can also restyle the window and add parts to it.
 
@@ -19,9 +19,9 @@ Plugins are trusted code: install the ones you trust, and read the card before y
 
 **In MOSS**, press the person button (**You**) at the foot of the strip of bots, then **Plugins**. Under **Add a plugin**, paste a link (`https://…`, or `npm:` and a package's name) and press **Add**, or press **From a folder…** or **From a file…**. Then look for its card.
 
-{{picture moss-plugins "MOSS's Plugins page: a field to add a plugin from a link or a file, which runs only after you OK its card; then the MOSS Browser plugin's tools, Click, Fill, Open and Read, each with two settings: whether bots get it (Off, On demand, Always on) and what happens when a bot uses it (Always allow, Ask, Always block)." "MOSS's Plugins page, with the browser's tools."}}
+{{picture moss-plugins "MOSS's Plugins page: a field to add a plugin from a link, a folder or a file, which runs only after you OK its card; what the two settings of a tool mean; then the MOSS Browser plugin's tools, Click, Fill, Open and Read, each with two settings: whether bots get it (Off, On demand, Always on) and what happens when a bot uses it (Always allow, Ask, Always block)." "MOSS's Plugins page, with the browser's tools."}}
 
-**In MOSS Code**, press **Plugins** in the sidebar, then **Add**, and pick where it comes from:
+**In MOSS Code**, press **Plugins** in the sidebar. Your plugins stand first, and **Popular plugins** has services to [connect](/docs/connectors/) with one press. For anything else press **Add** and pick where it comes from:
 
 - **From a folder**: a MOSS plugin, a Claude Code plugin, a skill folder or an agent file. MOSS copies the folder into its plugins folder and leaves the original as it is. Unzip a `.zip` first.
 - **From npm**: a package's name, and a version if you want one. Its files are checked against npm's own record.
@@ -49,18 +49,20 @@ Every tool a plugin gives your bots has two settings of its own: on MOSS's Plugi
 | **Bots get it** | **Off** hides the tool. **On demand** lets a bot look it up when it needs it. **Always on** puts it in every turn. The plugin's own choice is marked *default*. |
 | **When a bot uses it** | **Always allow** runs it. **Ask** follows your [approval level](/docs/approvals/). **Always block** refuses every use while the tool stays in sight. |
 
+For a [connected service](/docs/connectors/#what-a-bot-may-do-with-it), a tool that only reads starts at **Always allow**, and one that can change things at **Ask**, which there means a card each time below **Fully automatic**.
+
 *On demand* keeps a plugin with many tools from filling a bot's context: the bot finds the tool when a job calls for it.
 
 ## Tool type
 
-By default, the bot or agent calls each tool directly. Choose **Script tool** to let MOSS combine calls in JavaScript. Choose the first option to return to direct calls.
+With the first choice, the default, the bot or agent calls each tool directly. With **Script tool** it can combine several calls in a few lines of JavaScript.
 
 On macOS, Windows and Linux, choose **Tool type** in the place that matches the work.
 
 - **One bot** — In MOSS, open that bot’s settings and choose **Model**.
 - **Coding sessions** — In MOSS Code, open **Settings** → **Tool type**.
 
-On Windows the script tool isn't available yet, so tools are called directly there with either choice. The choice takes effect on the next turn. You can change one bot without changing the others or your coding sessions.
+The choice takes effect on the next turn. You can change one bot without changing the others or your coding sessions.
 
 ## A plugin on another of your environments
 
