@@ -205,9 +205,26 @@ final class RemoteScreenUITests: XCTestCase {
         XCTAssertTrue(identified("screen-said").waitForNonExistence(timeout: 20))
         touch()
         let line = identified("screen-said")
-        XCTAssertTrue(line.waitForExistence(timeout: 10), "\(what): nothing came")
-        let holds = NSPredicate { _, _ in line.exists && line.label.range(of: "^" + wanted + "$", options: .regularExpression) != nil }
-        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: holds, evaluatedWith: nil)], timeout: 5), .completed, "\(what): \(line.exists ? line.label : "nothing")")
+        // Every line that stood there is kept: each stays a few seconds only, and a red row has to say what did come.
+        var came: [String] = []
+        let end = Date().addingTimeInterval(15)
+        while Date() < end {
+            if let words = try? line.snapshot().label, came.last != words { came.append(words) }
+            if came.last?.range(of: "^" + wanted + "$", options: .regularExpression) != nil { return }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        XCTFail("\(what): \(came.isEmpty ? "nothing came" : came.joined(separator: " | "))")
+    }
+    /// The same scrolling over an ordinary list of the system's: whether the test's trackpad moves anything at all here.
+    private func listMoves() {
+        app.launchArguments = ["-screen", "conversation", "-open", "alpha", "-stillMotion"]
+        app.launch()
+        let list = app.scrollViews.firstMatch
+        guard list.waitForExistence(timeout: 60) else { return print("REMOTE no list to scroll") }
+        func tops() -> [String] { list.staticTexts.allElementsBoundByIndex.prefix(6).map { "\(Int($0.frame.minY))" } }
+        let before = tops()
+        list.scroll(byDeltaX: 0, deltaY: 200)
+        print("REMOTE a trackpad's 200 points over a list: tops \(before.joined(separator: ",")) then \(tops().joined(separator: ","))")
     }
     private func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate { picture.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
 
@@ -224,6 +241,7 @@ final class RemoteScreenUITests: XCTestCase {
     }
 
     func testTrackpadTouchesDoWhatTheLineSays() {
+        if pad, !code { listMoves() }
         open(["-screenSays"], direct: false)
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Drag to move the pointer'")).firstMatch.exists)
         says("a tap", "down left 1; up left 1") { at(0.25, 0.25).tap() }
