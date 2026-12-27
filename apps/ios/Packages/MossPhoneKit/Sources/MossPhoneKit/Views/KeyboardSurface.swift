@@ -26,6 +26,9 @@ struct TranscriptPan: UIViewRepresentable {
         private var owed: CGFloat = 0
         /// Where the conversation stood then.
         private var stood: CGFloat = 0
+        /// Whether this drag was put right, and when its finger last moved, by its own time.
+        private var righted = false
+        private var moved: TimeInterval = 0
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -84,14 +87,30 @@ struct TranscriptPan: UIViewRepresentable {
             dismissing = false
         }
 
+        /// From the conversation's top to its end.
+        private func way(_ scroll: UIScrollView) -> ClosedRange<CGFloat> {
+            let top = -scroll.adjustedContentInset.top
+            return top...max(top, scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height)
+        }
+
         @objc private func pan(_ gesture: UIPanGestureRecognizer) {
+            // (The system takes what was put right for speed, and threw the conversation on from under a finger that had come to rest.)
+            defer {
+                if gesture.state == .began || gesture.state == .changed { moved = touch.time }
+                // (Past its end it springs back by itself.)
+                else if gesture.state == .ended, righted, touch.time - moved > 0.1, let scroll = transcript, way(scroll).contains(scroll.contentOffset.y) {
+                    scroll.setContentOffset(scroll.contentOffset, animated: false)
+                }
+            }
             if gesture.state == .began {
+                righted = false
                 dismissing = keyboardVisible && gesture.velocity(in: gesture.view).y > 0
-                let moved = gesture.translation(in: nil)
-                let missing = gesture.location(in: nil).y - touch.down.y - moved.y
+                let gone = gesture.translation(in: nil)
+                let missing = gesture.location(in: nil).y - touch.down.y - gone.y
                 // (A short way is always missing, by which the system tells a drag from a press.)
                 if gesture.numberOfTouches <= 1, abs(missing) > TouchDown.slack {
-                    gesture.setTranslation(CGPoint(x: moved.x, y: moved.y + missing), in: nil)
+                    gesture.setTranslation(CGPoint(x: gone.x, y: gone.y + missing), in: nil)
+                    righted = true
                     owed = missing
                     stood = transcript?.contentOffset.y ?? 0
                 } else { owed = 0 }
@@ -102,8 +121,8 @@ struct TranscriptPan: UIViewRepresentable {
                 // The finger was up before the app had caught up, and no step of it came. At times the system goes the way as it ends.
                 defer { owed = 0 }
                 guard abs(scroll.contentOffset.y - stood) < abs(owed) / 2 else { return updateViewport() }
-                let top = -scroll.adjustedContentInset.top, end = max(top, scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height)
-                scroll.contentOffset.y = min(max(scroll.contentOffset.y - owed, top), end)
+                let way = way(scroll)
+                scroll.contentOffset.y = min(max(scroll.contentOffset.y - owed, way.lowerBound), way.upperBound)
             }
             updateViewport()
             if gesture.state != .began && gesture.state != .changed { dismissing = false }
@@ -111,12 +130,14 @@ struct TranscriptPan: UIViewRepresentable {
     }
 }
 
-/// Where a finger went down, in the window. It recognises nothing.
+/// Where a finger went down, in the window, and the time of what it did last. It recognises nothing.
 private final class TouchDown: UIGestureRecognizer {
     static let slack: CGFloat = 20
     private(set) var down = CGPoint.zero
+    private weak var finger: UITouch?
+    var time: TimeInterval { finger?.timestamp ?? 0 }
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-        if let touch = touches.first { down = touch.location(in: nil) }
+        if let touch = touches.first { down = touch.location(in: nil); finger = touch }
         state = .failed
     }
 }
