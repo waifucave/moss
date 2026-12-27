@@ -71,6 +71,7 @@ export async function run(ctx: Walk) {
   async function measure(w: Window, rpc: MossClient, i: number) {
     const { cdp } = w;
     const prompt = "ACCEPTANCE-TAG-Day" + i;
+    const first = ctx.fake.requests.length;
     const began = performance.now();
     const { session } = await time("agent_" + i, () => rpc.request<{ session: string }>("agent.start", {
       backend: "moss-code", computer, root: `home/${computer}/notes`, model: MODEL, prompt,
@@ -80,6 +81,9 @@ export async function run(ctx: Walk) {
     report("start_to_open_" + i + "_ms", millis(began));
     await until("reply " + i, async () => (await cdp.evaluate(w.page, "document.querySelector('.cl-conv__viewport')?.innerText.includes('ACCEPTANCE-REPLY-OK')")) ? true : undefined, 100);
     report("start_to_answer_" + i + "_ms", millis(began));
+    const request = ctx.fake.requests.slice(first).find(r => !r.job && r.stream && r.lastUserText.includes(prompt));
+    if (!request?.tools.length) throw new Error("the coding request or its tools were absent");
+    report("tools_" + i, request.tools.length);
     await until("session finished", async () => (await rpc.request<{ session: { status: string } }>("session.get", { id: session })).session.status === "idle" ? true : undefined);
     if (process.platform === "win32") await command({ ...ctx, rpc }, session, i);
   }
