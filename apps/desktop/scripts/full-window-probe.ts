@@ -171,7 +171,11 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
     await sleep(500);
   };
   await until("the window", 120_000, () => doc(".cl-window, .cl-sidebar, [data-moss-welcome-step]"));
-  if (await doc("[data-moss-welcome=skip]") !== undefined) await press("Skip for now", "[data-moss-welcome=skip]");
+  // The setup guide opens over the window a moment after the window's page is there.
+  if (await until("the setup guide", 30_000, () => doc("[data-moss-welcome=skip]")).catch(() => undefined) !== undefined) {
+    await press("Skip for now", "[data-moss-welcome=skip]");
+    await until("the guide closed", 30_000, async () => (await doc("[data-moss-welcome-step]") === undefined ? true : undefined));
+  } else say("no setup guide came");
   let main = await until("the window's page", 60_000, () => doc(".cl-window"));
   const page = <T>(js: string): Promise<T> => cdp.evaluate(main.session, js) as Promise<T>;
   const point = async (selector: string | undefined, text?: string) => {
@@ -213,6 +217,7 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
       await sleep(700);
       if (ready !== undefined) await ready();
       await sleep(700);
+      if (await doc("[data-moss-welcome-step]") !== undefined) throw new Error("the setup guide lies over the window");
       at = await place();
       const file = join(OUT, `${name}-${scheme}.png`);
       const p = spawnSync("screencapture", ["-x", "-t", "png", `-R${at.x},${at.y},${W},${H}`, file], { encoding: "utf8" });
