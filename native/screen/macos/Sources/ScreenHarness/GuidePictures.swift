@@ -10,7 +10,7 @@ enum GuidePictures {
     /// In a hidden folder of the home, as the engine's own copy is: macOS's commands don't know an app that lies in a temporary folder.
     private static let app = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".moss-guide-check/MOSS Screen.app")
 
-    /// The app as a release lays it out, with MOSS's own icon (`apps/moss/build/icon.icns`, from the repository this runs in): a missing icon is red.
+    /// The app as a release lays it out, with OpenSky's logo (`assets/brand/opensky/helper.icns`, from the repository this runs in): a missing icon is red.
     static func layOut(version: String = "0.0.1") {
         let helpers = app.appendingPathComponent("Contents/Helpers")
         let inside = app.appendingPathComponent("Contents/MacOS"), resources = app.appendingPathComponent("Contents/Resources")
@@ -23,7 +23,7 @@ enum GuidePictures {
             guard let here = Bundle.main.executableURL?.deletingLastPathComponent() else { exit(1) }
             try fm.copyItem(at: here.appendingPathComponent("moss-screen"), to: inside.appendingPathComponent("moss-screen"))
             try fm.copyItem(at: here.appendingPathComponent("moss-guide"), to: helpers.appendingPathComponent("moss-guide"))
-            try fm.copyItem(at: URL(fileURLWithPath: "apps/moss/build/icon.icns"), to: resources.appendingPathComponent("icon.icns"))
+            try fm.copyItem(at: URL(fileURLWithPath: "assets/brand/opensky/helper.icns"), to: resources.appendingPathComponent("icon.icns"))
             let plist: [String: Any] = ["CFBundleIdentifier": id, "CFBundleName": "MOSS Screen", "CFBundleDisplayName": "MOSS Screen", "CFBundleExecutable": "moss-screen", "CFBundleIconFile": "icon", "CFBundlePackageType": "APPL", "CFBundleShortVersionString": version, "LSUIElement": true]
             try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0).write(to: app.appendingPathComponent("Contents/Info.plist"))
         } catch { Harness.row("guide_app", "can't be laid out: \(error)"); exit(1) }

@@ -373,6 +373,17 @@ describe("the conversation entry", () => {
     expect(plain.core.calls.some((c) => c.method === "session.connectors")).toBe(false);
   });
 
+  test("a computer use step keeps its moving sign, though OpenSky has a picture among the session's connectors", async () => {
+    const { tried, stop } = picturesTried();
+    const events = [ev("user_message", { text: "go" }), ev("tool_call", { callId: "c1", name: "mcp__opensky__js", argsJson: "{}" }), ev("tool_result", { callId: "c1", output: "ok" }), ev("assistant_message", { text: "One." })];
+    const calls = { "session.pins": () => ({ pins: [] }), "session.connectors": () => ({ total: 1, needSignIn: 0, items: [{ plugin: "moss/opensky", name: "OpenSky computer use", needSignIn: false, icon: true, servers: ["opensky"] }] }) } as never;
+    mount({ kind: "coding", calls, liveHistory: async () => ({ events, hasMore: false }), props: { sessionKind: "coding" } });
+    await act(() => settle());
+    stop();
+    expect(tried).toEqual([]);
+    expect(document.querySelector(".cl-conv-tools__summary .cl-conv-tools__icon[data-icon='computer-use'] svg")).not.toBeNull();
+  });
+
   test("a question at the end shows the pill, a press finds it further back and a dismissal names only that reply", async () => {
     const scroll = HTMLElement.prototype.scrollIntoView;
     const visited: string[] = [];

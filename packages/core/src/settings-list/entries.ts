@@ -22,6 +22,9 @@ import { DESK_LEVELS, type DeskLevel } from "../notify/desk-notices";
 import { LOCAL_MODEL_LIMIT } from "../local-model/model";
 import { ROUTINES_OFFLINE, WHEN_OFFLINE, type RoutineOffline, type WhenOffline } from "../local-model/offline";
 
+/** The row of the browser extension itself, which says whether it is connected: it wears OpenSky's logo, on every device. */
+export const EXTENSION_ROW = "opensky:connect.state";
+
 /** How a setter was reached: the person's terminal on this environment, or a press that carried its confirmation. */
 export interface SetHow {
   terminal: boolean;
@@ -609,7 +612,7 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
       help: `Agents then work in ${browser.name} on ${self.name} in tabs of their own, behind your windows. Turning it on opens the page of ${browser.extension} there, where you add it.${browser.review === true ? " The extension is being reviewed: until that is done, its page there shows the version before." : ""}`,
     }, async (value) => { await s.setOwnBrowser?.(value === true); });
     if (browser.on) put({
-      id: "opensky:connect.state", section: APP_ACCESS_SECTION, title: browser.extension, apps: BOTH, kind: "state",
+      id: EXTENSION_ROW, section: APP_ACCESS_SECTION, title: browser.extension, apps: BOTH, kind: "state",
       value: browser.connected ? "Connected" : browser.review === true ? "The extension is being reviewed" : `Waiting: add it in ${browser.name} on ${self.name}`, belongs: "computer", rule: "no",
     });
   }
