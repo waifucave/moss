@@ -147,7 +147,7 @@ private struct ZoomSource: ViewModifier {
 struct PlaySign: View {
     var side: CGFloat = 52
     var body: some View {
-        MossGlyph(.play, size: side * 0.42).foregroundStyle(.white).frame(width: side, height: side)
+        MossGlyph(.play, size: side * 0.42).dynamicTypeSize(...ComposerMetrics.iconCap).foregroundStyle(.white).frame(width: side, height: side)
             .background(.black.opacity(0.45), in: .circle).accessibilityHidden(true)
     }
 }
