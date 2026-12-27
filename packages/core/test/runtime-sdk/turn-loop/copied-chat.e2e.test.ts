@@ -311,9 +311,11 @@ describe("a run that knows the conversation", () => {
       await talk(w);
       // (The conversation's turn on the report, and none of the run's own: those carry its instructions.)
       w.api.answer("The blue one is there.", how);
+      const side = daemon!.mossParts.bots()!, ends = () => side.host.history(w.bot).flatMap((r) => (r.type === "turn_ended" ? [r.end.reason] : [])), before = ends().length;
       const { session } = await run(w, "colours", undefined, { say: "REPORT: The blue one is there." });
-      const side = daemon!.mossParts.bots()!, ends = side.host.history(w.bot).flatMap((r) => (r.type === "turn_ended" ? [r.end.reason] : []));
-      expect([how, ends.at(-1)]).toEqual([how, "fails" in how ? "failed" : "refusal"]);
+      // (The run is listed as its report leaves, so the conversation may not have begun its turn yet.)
+      await w.until("the turn on the report to end", () => ends().length > before);
+      expect([how, ends().at(-1)]).toEqual([how, "fails" in how ? "failed" : "refusal"]);
       const next = JSON.stringify((await nextOf(w, "And row-three?")).messages);
       expect([how, next.split("The blue one is there.").length - 1]).toEqual([how, 1]);
       expect((await w.events(w.bot)).filter((e) => e.type === "routine_result")).toEqual([]);
