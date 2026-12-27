@@ -283,6 +283,7 @@ fun ConversationScreen(
             val gap = when {
                 prev == null -> 0.dp
                 bot != null && m.isCard && prev.role == MessageRole.user -> 12.dp
+                bot != null && m.isCard && prev.isCard -> 0.dp
                 prev.role == MessageRole.note || m.role == MessageRole.note -> 4.dp
                 (prev.role == MessageRole.user) != (m.role == MessageRole.user) -> 12.dp
                 else -> 0.dp
