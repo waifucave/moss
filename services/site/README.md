@@ -24,7 +24,7 @@ Run from this folder with the repository's Bun (`../../scripts/pinned-bun`):
 | `bun run check` | builds, then fails on a broken link or anything loaded from another host, and prints each page's weight |
 | `bun run serve` | serves `dist/` on 127.0.0.1:4321 the way the Worker does |
 | `bun test` | builds both release states, checks them, checks the facts and words the page must and mustn't say, and checks the docs' sources exist |
-| `bun scripts/render.ts --out <folder>` | pictures of every page at 390, 820 and 1440, light and dark, and contact sheets; a headless browser, never in CI |
+| `bun scripts/render.ts --out <folder>` | pictures of every page at 390, 820 and 1440, light and dark, and contact sheets; a headless browser. On GitHub: the workflow `pictures.yml` with `systems=site`, `scenes=site-pages` |
 
 ## Where things are
 

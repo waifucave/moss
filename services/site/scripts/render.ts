@@ -7,8 +7,9 @@
 //
 // It runs a headless browser, never one with a window: Chromium's headless shell (a plain program, no app bundle,
 // so nothing shows in the Dock), with a throwaway profile folder it deletes afterwards. It drives the browser over the
-// DevTools protocol on a pipe-free local port, and it stops only the browser it started. It never runs in CI: the
-// browser is found on this computer (Playwright's cache, where a lane's gallery put one) or named with --browser.
+// DevTools protocol on a pipe-free local port, and it stops only the browser it started. The browser is found on this
+// computer (Playwright's cache, where a lane's gallery put one) or named with --browser; in CI only a named one is used
+// (the workflow pictures.yml, systems=site).
 //
 // It draws into a hidden folder beside --out and puts it in --out's place only once every picture, sheet and
 // requests.json is written: a run that fails or is stopped leaves the last complete set where it was.
@@ -23,7 +24,7 @@ const arg = (name: string) => {
   const i = process.argv.indexOf(name);
   return i === -1 ? undefined : process.argv[i + 1];
 };
-if (process.env.CI !== undefined) throw new Error("render: not in CI (it runs a browser)");
+if (process.env.CI !== undefined && arg("--browser") === undefined) throw new Error("render: in CI name the browser with --browser");
 if (arg("--out") === undefined) throw new Error("usage: bun scripts/render.ts --out <folder> [--browser <path>]");
 /** Where the finished set goes, and the hidden folder beside it that this run draws into until it is complete. */
 const TARGET = resolve(arg("--out")!);
