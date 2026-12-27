@@ -281,6 +281,9 @@ for AP in light dark; do
   shoot $AP code $CODE layout-rest -screen session -open c1 -scenario codeLayout
   shoot $AP code $CODE words-in-a-sentence -screen session -open c3 -scenario codeLayout
   shoot $AP code $CODE layout-open -screen session -open c1 -scenario codeLayout -focus
+  # The plan's ring in the list's bar, nearly empty and full.
+  for used in 5 100; do shoot $AP code $CODE ring-$used -screen sessions -scenario work -planUsed $used; done
+  shoot $AP code $CODE ring-100-largest -screen sessions -scenario work -planUsed 100 -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   # After only: the rows are new to the page and to the fake.
   if [ "$LABEL" = after ]; then for name in usage usage-chart usage-bots usage-ja usage-chart-ja usage-bots-ja usage-largest usage-chart-largest usage-shares-largest; do shoot $AP code $CODE $name; done; fi
   shoot $AP code $CODE layout-projects -screen sessions -scenario codeLayout
@@ -928,11 +931,12 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *bot-screen* ]]; then
 fi
 
 # MOSS Code on an iPad (the same way).
-if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *code-ipad-* ]]; then
+if [[ "${PICTURES_ONLY:-}" == *code-ipad-ring* ]] || { [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *code-ipad-* ]]; }; then
   PAD="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
   alone "$SIM" "$PAD"
-  # The Usage page alone where only it is asked for: the whole set takes half an hour.
+  # One of them alone where only it is asked for: the whole set takes half an hour.
   pad_tests=CodePadPictures; [[ "$PICTURES_ONLY" == *code-ipad-usage* ]] && pad_tests=CodePadPictures/testUsage
+  [[ "$PICTURES_ONLY" == *code-ipad-ring* ]] && pad_tests=CodePadPictures/testPlanRing
   xcrun simctl status_bar "$PAD" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
   xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSSCode -destination "id=$PAD" \
     -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \

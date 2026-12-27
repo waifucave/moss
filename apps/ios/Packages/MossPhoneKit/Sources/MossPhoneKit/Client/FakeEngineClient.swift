@@ -1430,8 +1430,10 @@ public actor FakeEngineClient: EngineClient {
     public func planUsage(on computer: String?) async throws -> PlanUsage {
         // Codex last read two hours ago, its 5 hours over since; Claude Code just read; Antigravity never.
         let now = clock(), hour: Int64 = 3_600_000, here = computer ?? "Studio"
-        return PlanUsage(readings: [.init(source: "codex", computer: here, plan: "pro", window: "weekly", usedPercent: 46, resetsAt: now + 72 * hour, readAt: now - 2 * hour),
-                                    .init(source: "claude-code", computer: here, plan: "max", window: "five_hour", usedPercent: 23, resetsAt: now + 4 * hour, readAt: now - 120_000)],
+        // For pictures of the ring: `-planUsed 100`.
+        let said = ProcessInfo.processInfo.arguments, used = said.firstIndex(of: "-planUsed").flatMap { said.dropFirst($0 + 1).first }.flatMap { Double($0) } ?? 46
+        return PlanUsage(readings: [.init(source: "codex", computer: here, plan: "pro", window: "weekly", usedPercent: used, resetsAt: now + 72 * hour, readAt: now - 2 * hour),
+                                    .init(source: "claude-code", computer: here, plan: "max", window: "five_hour", usedPercent: min(23, used / 2), resetsAt: now + 4 * hour, readAt: now - 120_000)],
                          last: [.init(source: "codex", computer: here, plan: "pro", window: "five_hour", usedPercent: 80, resetsAt: now - hour, readAt: now - 2 * hour)],
                          unread: ["antigravity"])
     }
