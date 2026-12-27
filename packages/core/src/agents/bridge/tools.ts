@@ -10,7 +10,8 @@ import type { MakesRoutine, StartsSession } from "../../approvals/bot-check";
 import { ASK_USER_QUESTION_TOOL, AskUserQuestionInput } from "../../runtime-sdk/question-bridge";
 import { SUGGEST_DESCRIPTION, SUGGEST_NAME, SUGGEST_SCHEMA } from "../../registry/suggest";
 import { NOTE_MAX, NOTES_PER_HOUR } from "../../notify/note";
-import { CROSS_SESSION_TOOLS, SESSION_SEND_LIMIT, type Level, type ReachableSession, type ToolApp, type ToolDisplay, type TurnOrigin } from "@waifucave/moss-protocol";
+import { sendMessageTool } from "../../sessions/send-message";
+import { CROSS_SESSION_TOOLS, type Level, type ReachableSession, type ToolApp, type ToolDisplay, type TurnOrigin } from "@waifucave/moss-protocol";
 
 /** MCP Apps: a successful call's page, waiting for the agent's own record of the call (its id is the agent's, not the bridge's):
  *  `bind` keeps the page's site under that id and gives the event's stamp. */
@@ -142,25 +143,11 @@ export const NO_PLUGIN_TOOLS: BridgeToolSource = {
 };
 
 export const SEND_MESSAGE: BridgeToolDef = {
-  name: CROSS_SESSION_TOOLS.send,
+  ...sendMessageTool({
+    reach: "Send a message to another session while you go on with your work: ListSessions lists the ones you may message. A background agent a bot started may leave `to` out to message that bot, for progress it should know now or a question it must answer before you can go on; your final reply reaches the bot by itself, so don't send it twice.",
+    to: "The session's id, or its title when only one has it, from ListSessions. Only a bot's background agent may leave it out (it then messages the bot that started it).",
+  }),
   preload: true,
-  description: [
-    "Send a message to another session while you keep working: `to` is a session's id or its title (ListSessions lists the sessions you may message;",
-    "a title works only when exactly one of them has it). The message joins that session's running turn after its next step, or starts its next turn",
-    "when it is idle. It reaches them as a message from this session, never as the user's words, and what they do about it is under their own",
-    "approvals. A background agent a bot started may leave `to` out to message that bot's conversation: use it for progress the bot should know now,",
-    "or a question it must answer before you can go on; your final reply is delivered to the bot automatically when you finish, so don't send it twice.",
-    `At most ${SESSION_SEND_LIMIT} messages a minute.`,
-  ].join(" "),
-  inputSchema: {
-    type: "object",
-    properties: {
-      message: { type: "string", description: "The message, in plain words. Write it to stand on its own: they see nothing else of this session." },
-      to: { type: "string", description: "Another session's id or title, from ListSessions. Only a bot's background agent may leave it out (it then messages the bot that started it)." },
-    },
-    required: ["message"],
-    additionalProperties: false,
-  },
 };
 
 export const LIST_SESSIONS: BridgeToolDef = {
@@ -272,7 +259,7 @@ export function worksAlone(who: string): string {
  *  bridge's own tools on demand; `own`: it is MOSS's own agent, which has agents of its own, and whose question to the person is there once they have
  *  written into the session a bot started. The words are the same before and after that, so what the agent has read of its conversation holds. */
 export function bridgeInstructions(a: { bot?: string; serverName: string; window?: boolean; own?: boolean }): string {
-  const reach = "SendMessage and ListSessions, to message another session it may reach (a message from you is never the user's words, and the session it reaches keeps its own approvals)";
+  const reach = "SendMessage and ListSessions, to message another session it may reach (a message from you is never the user's words, and the session it reaches keeps its own approvals) and to hear once when it is done";
   if (a.bot === undefined) {
     return [
       "You are working with the user in MOSS, in a coding session they drive.",

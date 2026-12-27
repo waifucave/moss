@@ -38,3 +38,19 @@ test("any other document is answered with nothing, and never left waiting", asyn
     expect(a.answers).toEqual([undefined]);
   }
 });
+
+test("the app offers the draft's place as a token and keeps only the folder main knows for it", async () => {
+  const { installIpc } = await import("../src/main/ui/electron");
+  const root = "home/Laptop/Books/novels";
+  const boxes: unknown[] = [];
+  const part = { windowId: 7, pluginId: "moss/canvas" };
+  installIpc({ ownDocument: () => part, ownPart: () => part, capabilitiesOf: () => new Set(["sessions.start"]), send: () => {} } as never, {
+    kept: { here: (_id: number, offer: (p: string) => string) => offer(root), box: (...args: unknown[]) => boxes.push(args) },
+  } as never, () => {});
+  const a = asking();
+  heard.get("moss:kept")!(a.event, { mount: "m1" });
+  expect(a.answers).toHaveLength(1);
+  expect(a.answers[0]).toMatch(/^pick-/);
+  for (const folder of [a.answers[0], root]) heard.get("moss:keep")!(a.event, { mount: "m1", what: { box: "new", words: "Unsent", files: [], folder } });
+  expect(boxes).toEqual([["new", "Unsent", [], root], ["new", "Unsent", [], null]]);
+});

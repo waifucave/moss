@@ -185,6 +185,16 @@ describe("the card's inputs", () => {
 });
 
 describe("the transcript", () => {
+  test("wire lines can be read in sequence immediately, including a burst on one turn", () => {
+    const home = mkdtempSync(join(tmpdir(), "moss-k-tr-"));
+    try {
+      const t = new AgentTranscript(home, "agent_x");
+      const lines = Array.from({ length: 160 }, (_, n) => ({ ts: n, dir: "in" as const, msg: { method: "session/update", params: { n } } }));
+      for (const l of lines) t.wire(l.dir, l.msg, false, l.ts);
+      expect(readFileSync(t.wirePath, "utf8")).toEqual(lines.map(l => JSON.stringify(l) + "\n").join(""));
+    } finally { rmSync(home, { recursive: true, force: true }); }
+  });
+
   test("lives under bots/<bot>/agents/<session>, drops replays, and never writes the token", () => {
     const home = mkdtempSync(join(tmpdir(), "moss-k-tr-"));
     try {

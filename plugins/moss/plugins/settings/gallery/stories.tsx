@@ -192,7 +192,7 @@ function ListedDemo({ section }: { section: "models" | "notifications" | "privac
       "settings.choices": { choices: [{ value: "a/opus", title: "Claude Opus 5.6 · Anthropic" }, { value: "o/astra", title: "GPT-6.3 Astra · OpenAI" }] },
       "reads.list": { rules: ["Read(~/Private/**)", "Read(~/Documents/Taxes/**)"] },
     };
-    return settingsDoor(async (method, params) => (method === "settings.icon" && (params as { id?: string } | undefined)?.id === "opensky:connect.state" && logo !== undefined ? { png: logo } : answers[method] ?? {}), { changed: async () => {}, environments: [{ computer: "Studio", self: true, online: true, entries: [
+    return settingsDoor(async (method, params) => (method === "settings.icon" && ["opensky:connect", "opensky:connect.state", "opensky:locked", "opensky:unlock"].includes((params as { id?: string } | undefined)?.id ?? "") && logo !== undefined ? { png: logo } : answers[method] ?? {}), { changed: async () => {}, environments: [{ computer: "Studio", self: true, online: true, entries: [
       entry("coding.notices", "Tell me about coding sessions", "choice", "all", { help: "Your system's own notification, while the session isn't in front of you.", choices: [{ value: "all", title: "Needs me and done" }, { value: "needs", title: "Needs me" }, { value: "none", title: "None" }] }),
       entry("model.default", "Default model", "choice", "a/opus", { choicesFrom: "models", help: "What a new bot and a new session begin with." }),
       entry("model.local", "Local model", "toggle", true, { help: "A small model on this environment, for when no provider is there." }),
@@ -202,6 +202,8 @@ function ListedDemo({ section }: { section: "models" | "notifications" | "privac
       entry("computer.attachedPointer", "Show a pointer in attached apps", "toggle", true),
       entry("opensky:connect", "Connect Chrome", "toggle", true),
       entry("opensky:connect.state", "OpenSky for Chrome", "state", "Connected", { change: "no" }),
+      entry("opensky:locked", "See apps while this Mac is locked", "toggle", true),
+      entry("opensky:unlock", "Password to unlock this Mac", "choice", "kept", { choices: [{ value: "kept", title: "Kept" }, { value: "removed", title: "Delete" }] }),
       entry("opensky:foreground", "Your mouse and keyboard", "choice", "ask", { choices: APP_CHOICES }),
       entry("opensky:com.example.notebook", "Notebook", "choice", "always", { choices: APP_CHOICES }),
       entry("opensky:com.example.mail", "Mail", "choice", "refuse", { choices: APP_CHOICES }),

@@ -1258,6 +1258,7 @@ public struct MossCodeRoot: View {
         }
         .task(id: launch.screen) {
             #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-newSessionDoor") { PhoneDoors.shared.open(.newSession(words: "")) }
             if launch.handedFile {
                 let file = FileManager.default.temporaryDirectory.appending(path: "Notes.txt")
                 try? Data("Milk, eggs, bread".utf8).write(to: file)

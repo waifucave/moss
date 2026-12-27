@@ -501,7 +501,8 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .error-card .text-button:hover { text-decoration: underline; }
 .error-card :is(.muted, .composer__why) { color: inherit; opacity: 0.8; }
 .error-card details { min-width: 0; font-size: 13px; }
-.error-card summary { cursor: pointer; }
+.error-card summary { width: fit-content; border-radius: 6px; cursor: pointer; }
+.error-card summary:focus-visible { outline-color: currentColor; outline-offset: 2px; }
 .bubble-row { --bubble-y: 9px; --bubble-x: 13px; display: flex; flex-direction: column; gap: 4px; max-width: min(620px, 78%); margin-top: 6px; }
 .bubble-row--user { align-self: flex-end; align-items: flex-end; }
 .bubble-row--bot { align-self: flex-start; align-items: flex-start; }
@@ -1132,9 +1133,9 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 /* What is in it stands between the name's first letter and the button's sign. */
 :root[data-os="mac"] .window:not([data-side-full]) .side__page .screen { padding-inline: 20px 0; }
 :root[data-os="mac"] .side__head > .rail-button:last-child { width: 36px; padding-inline: 4px; margin-right: -8px; z-index: 1; }
-/* Round only where the bar and the strip meet; its other sides are the window's. */
-:root[data-os="mac"] .window > .middle { border-radius: var(--page-radius) 0 0 0; box-shadow: 0 0 0 1px var(--page-rim), 0 0 20px var(--page-shadow); }
-:root[data-os="mac"] .window[data-side] > .middle { border-radius: 0 var(--page-radius) 0 0; }
+/* Round at both ends of the side the strip stands on, the lower one as the upper; its other sides are the window's. */
+:root[data-os="mac"] .window > .middle { border-radius: var(--page-radius) 0 0 var(--page-radius); box-shadow: 0 0 0 1px var(--page-rim), 0 0 20px var(--page-shadow); }
+:root[data-os="mac"] .window[data-side] > .middle { border-radius: 0 var(--page-radius) var(--page-radius) 0; }
 :root[data-os="mac"] .window[data-side-full] > .middle { box-shadow: none; }
 /* In the bar nothing passes under a button: plain signs, no glass. */
 :root[data-os="mac"] .conversation__actions { position: fixed; top: 8px; right: 8px; z-index: 4; display: flex; gap: 4px; padding: 0; -webkit-app-region: no-drag; }

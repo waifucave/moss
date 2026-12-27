@@ -602,11 +602,15 @@ button.cl-tab--start[data-selected] {
   --cl-axis-shift: clamp(0px, 100cqi - 320px - 768px - 2 * var(--moss-space-xl), 320px);
 }
 
-/* A narrow window keeps the conversation readable: the session column gives way first, and the shift
-   with it. */
+/* With too little room for both, the panel gives way when Session is pressed. In a narrow window the column takes less than half. */
 @container (max-width: 720px) {
   .cl-window__side {
     display: none;
+  }
+
+  .cl-window:not([data-panel]) .cl-window__side {
+    display: block;
+    max-width: 45%;
   }
 
   .cl-window[data-side="open"] .cl-window__content {

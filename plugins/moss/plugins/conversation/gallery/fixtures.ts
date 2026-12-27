@@ -290,11 +290,15 @@ export const APP_ACCESS_KINDS: ConversationItem[] = [
 export const CHROME_CARD = "card-chrome";
 export const CHROME_REFUSED_CARD = "card-chrome-refused";
 export const CHROME_PERMISSIONS_CARD = "card-chrome-permissions";
+export const CHROME_CONNECT_CARD = "card-chrome-connect";
+export const CHROME_ADD_CARD = "card-chrome-add";
 const BROWSER_APPROVE = (id: string) => ({ id, kind: "approve" as const });
 export const BROWSER_CARDS: Record<string, readonly { id: string; kind: "approve" | "deny"; more?: true }[]> = {
   [CHROME_CARD]: APP_OPTIONS,
   [CHROME_REFUSED_CARD]: [BROWSER_APPROVE("builtin"), { id: "no", kind: "deny" }],
   [CHROME_PERMISSIONS_CARD]: [BROWSER_APPROVE("setup"), BROWSER_APPROVE("builtin"), { id: "no", kind: "deny", more: true }],
+  [CHROME_CONNECT_CARD]: [BROWSER_APPROVE("connect"), { id: "no", kind: "deny" }],
+  [CHROME_ADD_CARD]: [BROWSER_APPROVE("page"), BROWSER_APPROVE("builtin"), { id: "no", kind: "deny", more: true }],
 };
 const looked = (minute: number, title: string, extra: Partial<ToolCall> = {}) =>
   tool(at(0, 16, minute), { name: "mcp__opensky__js", detail: title, computer: "Studio", ...extra });
@@ -312,6 +316,8 @@ const cant = (cardId: string): ConversationItem[] => [
 ];
 export const CHROME_REFUSED: ConversationItem[] = cant(CHROME_REFUSED_CARD);
 export const CHROME_PERMISSIONS: ConversationItem[] = cant(CHROME_PERMISSIONS_CARD);
+export const CHROME_CONNECT: ConversationItem[] = cant(CHROME_CONNECT_CARD);
+export const CHROME_ADD: ConversationItem[] = cant(CHROME_ADD_CARD);
 export const CHROME_IN_USE: ConversationItem[] = [
   user(at(0, 16, 1), "Use my Chrome and see which orders in the shop's admin are still unpaid."),
   bot(at(0, 16, 1), "I'll look in your Chrome."),
@@ -374,10 +380,14 @@ export const APPROVAL_STATES: ConversationItem[] = [
   approval(at(0, 16, 22), { cardId: "card-routine", computer: "Studio", expiresAt: at(0, 16, 32) }),
 ];
 
+/** OpenSky's logo as the engine answers it (the gallery's `plugin-icons.js`); none in a test. */
+const LOGO = (globalThis as { __mossPluginIcons?: Record<string, string> }).__mossPluginIcons?.["moss/opensky/assets/icon.png"]?.split(",")[1];
+const OPENSKY = { kind: "app" as const, ...(LOGO === undefined ? {} : { icon: LOGO }) };
 /** What the stand-in runtime knows of the cards that ask about an app: the kind and the icon the system gave. */
 export const ACCESS_CARDS: Record<string, { kind: "app" | "foreground"; icon?: string }> = {
   [APP_CARD]: { kind: "app", icon: APP_ICON }, [TERMINAL_CARD]: { kind: "app" }, [MOUSE_CARD]: { kind: "foreground" },
   [CHROME_CARD]: { kind: "app", icon: APP_ICON }, [CHROME_REFUSED_CARD]: { kind: "app", icon: APP_ICON }, [CHROME_PERMISSIONS_CARD]: { kind: "app", icon: "browser" },
+  [CHROME_CONNECT_CARD]: OPENSKY, [CHROME_ADD_CARD]: OPENSKY,
 };
 
 export const SEALED_CARDS: Record<string, SealedCardData> = {
@@ -436,6 +446,8 @@ export const SEALED_CARDS: Record<string, SealedCardData> = {
   [MOUSE_CARD]: { title: "Allow Alpha to use your mouse and keyboard?", summary: "Allow Alpha to use your mouse and keyboard?" },
   [CHROME_CARD]: { title: "Allow MOSS Code to use Google Chrome?", summary: "Allow MOSS Code to use Google Chrome?" },
   [CHROME_REFUSED_CARD]: { title: "Use MOSS Code's browser instead?", summary: "Use MOSS Code's browser instead?", reason: "You don't let bots and agents use Google Chrome. You can change that in Settings." },
+  [CHROME_CONNECT_CARD]: { title: "Let agents work in Chrome behind your windows?", summary: "Let agents work in Chrome behind your windows?", reason: "They get tabs of their own and leave yours alone. It adds OpenSky for Chrome." },
+  [CHROME_ADD_CARD]: { title: "Add OpenSky for Chrome", summary: "Add OpenSky for Chrome", reason: "Google Chrome shows its page now. Everything goes on by itself once it is added." },
   [CHROME_PERMISSIONS_CARD]: { title: "Allow MOSS Code to use Google Chrome?", summary: "Allow MOSS Code to use Google Chrome?", reason: "macOS asks you for two permissions first." },
   [CONFIRM_CARD]: {
     title: "A plugin asks",

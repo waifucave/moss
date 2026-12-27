@@ -170,7 +170,7 @@ export function routineToolDef(deps: RoutineToolDeps, caller: RoutineCaller): Co
         do: { type: "string", enum: [...DOING] },
         id: { type: "string", description: "For read, change, pause and remove: its id, from list." },
         name: { type: "string", description: "For create and change: a short name; it also names the file." },
-        instructions: { type: "string", description: "For create and change: what to do when it runs, written to be understood then." },
+        instructions: { type: "string", description: "For create and change: what to do when it runs, written to be understood then. A run can't message the person, only report to you: write what it should report and when (\"report what broke and what you did\"), never \"tell the user\"." },
         schedule: { type: "string", description: "For create and change: `in <N><s|m|h|d>` or `at <YYYY-MM-DD HH:MM>` (once), `every <N><s|m|h|d>` or a 5-field cron (again and again)." },
         why: { type: "string", description: "For pause, when the person set it and didn't ask for this: what it was for is gone, in half a sentence they read in your conversation." },
         own: { type: "string", description: "For create, when the person didn't ask for it: why you make it, in one short sentence the person can read." },

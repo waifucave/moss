@@ -1,0 +1,97 @@
+import XCTest
+
+/// The check that measures the bot's name in the bar when the system's own fails it (`NameContrast`): what reads passes, what doesn't is red.
+@MainActor
+final class NameContrastUITests: XCTestCase {
+    private func launch(_ args: [String], dark: Bool, size: String?) -> XCUIApplication {
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
+        app.launchArguments = args + ["-stillMotion"] + (dark ? ["-dark"] : []) + (size.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? [])
+        app.launch()
+        return app
+    }
+    private func every(_ check: (Bool, String?, String) -> Void) {
+        for dark in [false, true] { for size in [nil, AuditRunner.largest] { check(dark, size, "\(dark ? "dark" : "light"), \(size == nil ? "normal" : "largest")") } }
+    }
+    private func sample(_ way: String, dark: Bool, size: String?, _ tag: String) -> NameContrast? {
+        let app = launch(["-screen", "home", "-scenario", "quiet", "-settingsTab", "audit-name-\(way)"], dark: dark, size: size)
+        let name = app.staticTexts["Alpha"].firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 30))
+        AuditRunner.settle(app, name: way, size: size)
+        let image = XCUIScreen.main.screenshot().image, read = NameContrast.read("Alpha", in: name.frame, size: size, of: image)
+        print("IW NAME \(way), \(tag): \(read?.words ?? "the letters weren't found")")
+        NameContrast.keep(read, "\(way) \(tag)", of: image, in: self)
+        app.terminate()
+        return read
+    }
+
+    func testANameOnPlainGroundReads() {
+        continueAfterFailure = true
+        every { dark, size, tag in XCTAssertGreaterThan(sample("clear", dark: dark, size: size, tag)?.worst ?? 0, 15, tag) }
+    }
+    func testAPaleNameIsRed() {
+        continueAfterFailure = true
+        every { dark, size, tag in
+            guard let read = sample("pale", dark: dark, size: size, tag) else { return XCTFail("its letters are found, \(tag)") }
+            XCTAssertLessThan(read.worst, NameContrast.needed, tag)
+        }
+    }
+    func testALineOfTheChatBehindTheLettersIsRed() {
+        continueAfterFailure = true
+        every { dark, size, tag in
+            guard let read = sample("line", dark: dark, size: size, tag) else { return XCTFail("its letters are found, \(tag)") }
+            XCTAssertLessThan(read.worst, NameContrast.needed, tag)
+        }
+    }
+    /// The whole way through: the system's check fails the pale name, the measurement agrees, and the audit is red.
+    func testTheAuditStaysRedForAPaleName() throws {
+        let options = XCTExpectedFailure.Options()
+        options.issueMatcher = { $0.compactDescription.contains("Contrast failed twice on audit-name-pale, default: Alpha") }
+        try XCTExpectFailure("the audit must find it", options: options) {
+            _ = try AuditRunner.run(bundleID: "com.waifucave.moss.ios", scene: ("audit-name-pale", ["-screen", "home", "-scenario", "quiet", "-settingsTab", "audit-name-pale"]), size: nil, in: self)
+        }
+    }
+    /// The bar itself, over a busy chat, whatever the system's check says of it. `look`: the bot's face there (its colour, material and shape).
+    private func bar(_ look: String? = nil, dark: Bool, size: String?, _ tag: String) {
+        let app = launch(["-screen", "conversation", "-scenario", "appAccess", "-moreOptions", "-draft", "A short note"] + (look.map { ["-alphaLook", $0] } ?? []), dark: dark, size: size)
+        let bar = app.descendants(matching: .any).matching(identifier: "bot-top-name").firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 30))
+        if let look { XCTAssertTrue((bar.value as? String ?? "").hasPrefix(look.components(separatedBy: ",")[0]), "the face wears \(look)") }
+        AuditRunner.settle(app, name: "bar", size: size)
+        let image = XCUIScreen.main.screenshot().image, frame = bar.frame
+        // The face is its upper part.
+        let read = NameContrast.read(bar.label, in: CGRect(x: frame.minX, y: frame.minY + 40, width: frame.width, height: frame.height - 40), somewhere: true, size: size, of: image)
+        print("IW NAME bar, \(tag): \(read?.words ?? "the letters weren't found") (bar \(frame))")
+        NameContrast.keep(read, "bar \(tag)", of: image, in: self)
+        if look != nil { AuditRunner.printPart("bar-\(tag)".replacingOccurrences(of: ",", with: "").replacingOccurrences(of: " ", with: "-"), frame.insetBy(dx: -24, dy: -4), of: image) }
+        XCTAssertGreaterThanOrEqual(read?.worst ?? 0, NameContrast.needed, tag)
+        app.terminate()
+    }
+    func testTheNameInTheBarReadsOverABusyChat() {
+        continueAfterFailure = true
+        every { dark, size, tag in bar(dark: dark, size: size, tag) }
+    }
+
+    /// The face shows through the glass behind its name: every colour a face can have. (A colour of one's own lies between these; next to white or black it is the neutral one.)
+    private static let colours = ["ink", "gold", "coral", "sky", "mint", "violet", "lagoon", "lime", "orchid", "ember", "iris"]
+    func testTheNameReadsBeforeEveryFaceColourInTheDark() {
+        continueAfterFailure = true
+        executionTimeAllowance = 480
+        for colour in Self.colours { bar(colour, dark: true, size: nil, "dark, \(colour)") }
+        bar("ink", dark: true, size: AuditRunner.largest, "dark, largest, ink")
+    }
+    func testTheNameReadsBeforeEveryFaceColourInTheLight() {
+        continueAfterFailure = true
+        executionTimeAllowance = 480
+        for colour in Self.colours { bar(colour, dark: false, size: nil, "light, \(colour)") }
+        bar("ink", dark: false, size: AuditRunner.largest, "light, largest, ink")
+    }
+    /// The white face is the brightest in the dark: in every material, and in every shape, since each ends elsewhere under the name.
+    func testTheNameReadsBeforeEveryMaterial() {
+        continueAfterFailure = true
+        for material in ["glow", "clay", "glass", "fold"] { bar("ink,\(material)", dark: true, size: nil, "dark, ink, \(material)") }
+    }
+    func testTheNameReadsBeforeEveryShape() {
+        continueAfterFailure = true
+        for shape in ["ball", "dome", "bowl", "pill", "loaf", "tile", "peak", "gem", "cup"] { bar("ink,flat,\(shape)", dark: true, size: nil, "dark, ink, \(shape)") }
+    }
+}

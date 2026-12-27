@@ -101,6 +101,8 @@
     "moss.panel.unpin": "Unpin: {text}",
     "moss.panel.unpinShort": "Unpin",
     "moss.panel.tasks": "Background tasks",
+    "moss.panel.tasksAway": "{environment} is off. Task status and output may be out of date.",
+    "moss.panel.lastRunning": "Last seen running",
     "moss.panel.noTasks": "Nothing runs in the background. Commands and agents that go on while you talk show here.",
     "moss.panel.running": "Running {count}",
     "moss.panel.finished": "Finished {count}",

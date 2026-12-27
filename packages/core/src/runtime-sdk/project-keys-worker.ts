@@ -4,10 +4,8 @@
 // each, so nothing is kept between starts. It says `ready` once loaded, so the engine tells a Worker that never loaded
 // (a build fault) from one that started and then failed.
 import { existsSync, readFileSync } from "node:fs";
-import { AgentTranscript, type AgentRecordFile } from "../agents/transcript";
-import { writeAgentRecord, type DaemonAgentRecord } from "../agents/records";
-import { writeJsonAtomic } from "../sessions/atomic-file";
-import { sessionMetaPath, sessionLogPath } from "../sessions/ids";
+import type { AgentRecordFile } from "../agents/transcript";
+import type { DaemonAgentRecord } from "../agents/records";
 import { compatibilityKeys } from "@waifucave/clover-agent-sdk/project-keys";
 import { repoRootFor } from "../agent/memory-dir";
 import { GitSlow } from "../platform/git-ask";
@@ -35,9 +33,13 @@ export interface ProjectKeysAnswer {
 
 declare const self: { onmessage: ((e: { data: { cwd: string } | MemberFiles }) => void) | null; postMessage(m: unknown): void };
 
-self.onmessage = (e) => {
+self.onmessage = async (e) => {
   try {
     if ("daemon" in e.data) {
+      // Only a new project member needs the record writers and the protocol schemas.
+      const [{ AgentTranscript }, { writeAgentRecord }, { writeJsonAtomic }, { sessionMetaPath, sessionLogPath }] = await Promise.all([
+        import("../agents/transcript"), import("../agents/records"), import("../sessions/atomic-file"), import("../sessions/ids"),
+      ]);
       const { home, daemon, record, meta, again } = e.data;
       const id = daemon.sessionId;
       const path = sessionMetaPath(home, undefined, id);

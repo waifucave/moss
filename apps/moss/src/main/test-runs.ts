@@ -1,6 +1,7 @@
 // Test build only (scripts/build.ts --test-build, the compile-time __MOSS_TEST_BUILD__ in index.ts).
 // The smoke and render runs are headless. Only the hosted Mac's native window check uses a visible window.
 import { awaitMenuComposite, cardFits, cardInk, cardLayout } from "./menu-card-probe";
+import { edgeStudy, watchPaint } from "./edge-cost";
 import { app, nativeTheme, type BrowserWindow, type NativeImage } from "electron";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -2031,10 +2032,12 @@ export async function runIdleMeasure(o: { win: BrowserWindow; referencePicture: 
   const workMarker = join(dirname(o.file), IDLE_WORK_FILE);
   writeFileSync(workMarker, "thinking");
   const thinkingVisible = await until(async () => await win.webContents.executeJavaScript(`["[data-bot-row=juniper]", ".conversation__head"].every((place) => document.querySelector(place + ' canvas[data-face="Juniper"][data-mood="thinking"]')) && !!document.querySelector('[data-status-line] .bubble--bot [data-step]')`) as boolean, 10_000);
+  const thinkingPaint = watchPaint(win);
   await win.webContents.executeJavaScript(`window.__mossFaceMeasure.reset()`);
   const thinkingBefore = snapshotCpu();
   await sleep(20_000);
   const thinkingCpu = diffCpu(thinkingBefore, snapshotCpu());
+  const tall = thinkingPaint();
   const thinking = await win.webContents.executeJavaScript(`window.__mossFaceMeasure.read()`) as Record<string, unknown>;
   console.log(`moss: THINKING-MEASURE ${process.platform} ${String(thinking.framesPerSec)} fps, CPU seconds ${JSON.stringify(thinkingCpu.byType)}`);
 
@@ -2048,10 +2051,14 @@ export async function runIdleMeasure(o: { win: BrowserWindow; referencePicture: 
   await sleep(1_000);
   const edge = await win.webContents.executeJavaScript(`(() => { const e = document.querySelector(".soft-edge--top"); return e !== null && getComputedStyle(e).display !== "none"; })()`).catch(() => false) as boolean;
   await win.webContents.executeJavaScript(`window.__mossFaceMeasure.reset()`);
+  const edgePaint = watchPaint(win);
   const softBefore = snapshotCpu();
   await sleep(10_000);
   const softCpu = diffCpu(softBefore, snapshotCpu());
+  const low = edgePaint();
   const longer = { ...await win.webContents.executeJavaScript(`window.__mossFaceMeasure.read()`) as Record<string, unknown>, soft: soft && edge, cpuByType: softCpu.byType };
+  const study = process.env.MOSS_EDGE_STUDY === "1" && process.env.GITHUB_ACTIONS === "true" && process.platform === "linux"
+    ? await edgeStudy(win, () => snapshotCpu().byType.GPU ?? 0) : undefined;
   win.setSize(wide, high);
   win.setMinimumSize(leastWide, leastHigh);
   await sleep(500);
@@ -2103,6 +2110,7 @@ export async function runIdleMeasure(o: { win: BrowserWindow; referencePicture: 
     hidden,
     thinking: { ...thinking, visible: thinkingVisible, cpuByType20s: thinkingCpu.byType },
     longer,
+    outputPaints: { tall, low, study },
     reference: { drawn: reference.reduce((n, r) => n + r.drawn, 0), gpuSeconds: Math.round(reference.reduce((n, r) => n + r.gpuSeconds, 0) * 1000) / 1000, parts: reference },
     working,
     log: o.logLines.slice(-80),

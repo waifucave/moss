@@ -2605,6 +2605,8 @@ button.cl-conv-diff:hover {
   color: var(--moss-color-danger);
 }
 
+.cl-conv-note summary { width: fit-content; border-radius: 6px; cursor: pointer; }
+.cl-conv-note summary:focus-visible { outline-color: currentColor; outline-offset: 2px; }
 .cl-conv-note__retry {
   flex: none;
   margin-left: 6px;

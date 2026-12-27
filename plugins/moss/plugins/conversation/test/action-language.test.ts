@@ -6,6 +6,16 @@ import ja from "../locales/ja.json" with { type: "json" };
 
 afterEach(() => setWindowStrings(EMPTY_STRINGS));
 
+test("the tool's title, the count and an interrupted step follow the window language without exposing an alias", () => {
+  const tool = { callId: "a", name: "mcp__whiteboard-__WhiteboardEdit_be4447", displayTitle: "Edit whiteboard", status: "succeeded" as const };
+  expect(toolSentence([tool])).toBe("Edited the whiteboard");
+  setWindowStrings(ja);
+  expect(toolSentence([tool, { ...tool, callId: "b" }])).toBe("Whiteboardを編集しました × 2");
+  expect(toolSentence([{ ...tool, status: "running" }])).toBe("Whiteboardを編集中");
+  expect(toolSentence([{ ...tool, status: "interrupted" }])).toBe("Whiteboard · Edit whiteboard（1件停止）");
+  expect(toolFragment("mcp__papers__find_notes", 1)).toContain("Papersのfind notes");
+});
+
 test("an existing run follows the language without changing tool names or agent messages", () => {
   const calls = ["a", "b"].map(callId => ({ callId, name: "Bash", status: "succeeded" as const }));
   expect(toolSentence(calls)).toBe("Ran 2 commands");

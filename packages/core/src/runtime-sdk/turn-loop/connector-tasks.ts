@@ -481,7 +481,7 @@ export class ConnectorTasks {
     if (h.end !== undefined || h.gone === true) return;
     h.end = { status, text: text.trim() === "" ? (status === "completed" ? "It finished and gave nothing back." : "It gave no reason.") : text };
     this.#letGo(h);
-    this.#o.host()?.taskEnded(h.session, h.id, status === "failed");
+    this.#o.host()?.taskEnded(h.session, h.id, status === "failed", status === "stopped");
     this.#tell(h);
   }
 
@@ -510,7 +510,7 @@ export class ConnectorTasks {
     h.gone = true;
     h.cancel?.();
     this.#letGo(h);
-    this.#o.host()?.taskEnded(h.session, h.id, h.end?.status === "failed");
+    this.#o.host()?.taskEnded(h.session, h.id, h.end?.status === "failed", h.end?.status === "stopped");
     this.#held.delete(h.id);
     if (h.task !== "") this.#save();
   }

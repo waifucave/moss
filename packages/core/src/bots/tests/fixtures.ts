@@ -118,6 +118,7 @@ export async function boot(opts: {
   refreshModels?: () => Promise<void>;
   movedOn?: BotSideOptions["movedOn"];
   endedName?: BotSideOptions["endedName"];
+  notices?: BotSideOptions["notices"];
   main?: MainComputer; relay?: BotRelay; compaction?: BotSideOptions["compaction"]; approvals?: BotSideOptions["approvals"];
   reattach?: BotSideOptions["reattach"];
   userHome?: string;
@@ -162,6 +163,7 @@ export async function boot(opts: {
     ...(opts.main === undefined ? {} : { main: opts.main }),
     ...(opts.ownWork === undefined ? {} : { ownWork: opts.ownWork }), ...(opts.offline === undefined ? {} : { offline: opts.offline }),
     ...(opts.relay === undefined ? {} : { relay: opts.relay }),
+    ...(opts.notices === undefined ? {} : { notices: opts.notices }),
     ...(opts.compaction === undefined ? {} : { compaction: opts.compaction }),
     ...(opts.approvals === undefined ? {} : { approvals: opts.approvals }),
     ...(opts.askProvider === true ? {} : { providerConsent: new BotProviderConsent({ grants: { has: () => true, held: () => false, hold: () => {}, lift: () => {}, ensure: async () => ({ allowed: true, by: "grant" }) } }) }),

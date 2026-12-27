@@ -3,7 +3,7 @@ import { windowText } from "../window-text";
 // answers at once from memory and says when it is still looking (`asking`), so the page asks again until it isn't.
 // `LibraryFiles` is the page itself, for MOSS Code's layer and for the bots' own window alike: each gives it its host.
 import { AppView, Spot, useCore, useKept, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
-import { useCallback, useEffect, useMemo, useRef, useState, type HTMLAttributes, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type HTMLAttributes, type ReactNode } from "react";
 import { fieldText } from "./local";
 import { Library } from "./Library";
 import { L } from "./strings";
@@ -121,9 +121,11 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
   const of = JSON.stringify(ask);
 
   // The first files, asked again while the page is open; what was scrolled to stays under them.
-  useEffect(() => {
+  // Send the asynchronous read as soon as the page mounts, before painting its frame.
+  useLayoutEffect(() => {
     if (core === undefined) return;
     let live = true, timer: ReturnType<typeof setTimeout> | undefined;
+    let emptyWait = 50;
     const read = () => {
       const again = (ms: number) => { if (live) timer = setTimeout(read, ms); };
       if (document.hidden) return again(AGAIN.open);
@@ -135,7 +137,11 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
           const first = new Set(p.items.map((i) => i.id)), known = new Map(was.items.map((i, n) => [i.id, n])), end = p.items.findLast((i) => known.has(i.id));
           return { ...was, asking: p.asking, items: [...p.items, ...was.items.slice(end === undefined ? PAGE : known.get(end.id)! + 1).filter((i) => !first.has(i.id))] };
         });
-        again(p.asking ? AGAIN.asking : AGAIN.open);
+        // The first local files can arrive long before the rest of the library.
+        if (p.asking && !p.items.length) {
+          again(Math.min(emptyWait, AGAIN.asking));
+          emptyWait *= 2;
+        } else again(p.asking ? AGAIN.asking : AGAIN.open);
       }, () => { if (live) setPage((was) => was ?? { of, items: [], more: false, asking: false }); again(AGAIN.open); });
     };
     read();

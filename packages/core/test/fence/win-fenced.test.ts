@@ -1177,18 +1177,21 @@ describe("a background command on Windows (rule B, lane WS7)", () => {
   test("the session's task reporting hears a command start (id, short label) and end, in that order and before the wake", async () => {
     const s = slow();
     const events: string[] = [];
+    let source: { step?: string; command: string; log: string } | undefined;
     const cwd = mkdtempSync(join(tmpdir(), "ws7-bg-"));
     const moss = mkdtempSync(join(tmpdir(), "ws7-moss-"));
     const caller = { kind: "session", sessionId: "bg-rep", sessionKind: "agent" } as Extract<Caller, { kind: "session" }>;
     const t = Object.fromEntries(windowsShellTools({
       spawner: s.spawner, caller, kind: "side-thread", cwd: () => cwd, userHome: "C:\\h", temp: "C:\\t", mossHome: moss, sandbox: () => ({}),
       wake: async (w) => { events.push(`wake ${w.task}`); },
-      tasks: { started: (id, label) => { events.push(`started ${id} ${label}`); }, ended: (id) => { events.push(`ended ${id}`); } },
+      tasks: { started: (id, label, from) => { source = from; events.push(`started ${id} ${label}`); }, ended: (id) => { events.push(`ended ${id}`); } },
     }).map((x) => [x.name, x]));
-    const r = await t.Bash!.run({ command: "sleep 6\nsecond line", description: "wait a bit", run_in_background: true });
+    const r = await t.Bash!.run({ command: "sleep 6\nsecond line", description: "wait a bit", run_in_background: true }, { callId: "step-2" });
     expect(r.isError).toBe(false);
     const id = idOf(r.text);
     expect(events).toEqual([`started ${id} wait a bit`]);
+    expect(source).toEqual({ step: "step-2", command: "sleep 6\nsecond line", log: join(moss, "logs", "background", "bg-rep", `${id}.log`) });
+    expect(readFileSync(source!.log, "utf8")).toBe("line one\nline two\n");
     s.release[0]!();
     for (let i = 0; i < 100 && !events.includes(`wake ${id}`); i++) await Bun.sleep(10);
     expect(events).toEqual([`started ${id} wait a bit`, `ended ${id}`, `wake ${id}`]);

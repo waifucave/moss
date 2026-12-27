@@ -309,6 +309,12 @@ function eventOf(record: SessionRecord, opts: ProjectOptions): WireEvent | undef
     case "status":
       return undefined;
     case "driver": {
+      // Old Code logs also carry successful compactions, often without a measurement. A start or a discarded attempt says nothing.
+      if (opts.kind === "coding" && record.event.type === "compaction" && record.event.phase === "ended" && record.event.outcome === "compacted") {
+        const n = record.event.preTokens;
+        return { ...envelope, threadId, type: "continuity_warning", warning: "compacted", text: "Session compacted.",
+          ...(typeof n === "number" && Number.isSafeInteger(n) && n > 0 ? { preTokens: n } : {}) };
+      }
       // The core's records of the line (core-only, never sent as they are: `inputs_dropped` holds what other sessions are owed):
       // a fresh event of how the messages they name stand now.
       // A command the person allowed, started in the background (bots/deferred-commands.ts): the person's note that it runs. The
@@ -396,11 +402,11 @@ function inputEvent(record: Extract<SessionRecord, { type: "input" }>, envelope:
         ...(typeof input.clientMessageId === "string" && input.clientMessageId.startsWith("question-") && input.clientMessageId.length > 9 && input.clientMessageId.length <= 209 ? { answersQuestion: input.clientMessageId.slice(9) } : {}),
       };
     case "bot":
-      return { type: "bot_message", ...envelope, from: input.bot, fromSession: input.session, text: input.text };
+      return { type: "bot_message", ...envelope, from: input.bot, fromSession: input.session, text: input.text, ...(input.summary === undefined ? {} : { summary: input.summary }) };
     case "agent":
-      return { type: "agent_message", ...envelope, agent: input.agent, text: input.text };
+      return { type: "agent_message", ...envelope, agent: input.agent, text: input.text, ...(input.summary === undefined ? {} : { summary: input.summary }) };
     case "session":
-      return { type: "session_message", ...envelope, fromSession: input.session, text: input.text };
+      return { type: "session_message", ...envelope, fromSession: input.session, text: input.text, ...(input.summary === undefined ? {} : { summary: input.summary }) };
     case "task-notification":
       return {
         type: "agent_finished", ...envelope, agent: input.agent, backend: input.backend, stopReason: input.stopReason,
@@ -425,12 +431,14 @@ function inputEvent(record: Extract<SessionRecord, { type: "input" }>, envelope:
         ...(input.app === undefined ? {} : { app: input.app }),
       };
     case "note":
-      return { type: "note", ...envelope, from: input.by, label: input.label, text: input.text };
+      return { type: "note", ...envelope, from: input.by, label: input.label, text: input.text,
+        ...(opts.kind === "coding" && input.by.kind === "core" && input.task && input.task.length <= 256 ? { taskId: input.task } : {}) };
     case "notice":
       return { type: "note", ...envelope, from: { kind: "core" }, label: input.label, text: input.label === PLUGIN_STOPPED_LABEL && opts.botsOwn !== true ? stoppedForPerson(input.text) : input.text, ...(input.approval === undefined ? {} : { approval: input.approval }) };
     case "task":
       return {
         type: "note", ...envelope, from: { kind: "core" }, label: input.label ?? (input.status === "event" ? "Background task event" : `Background task ${input.status}`), text: input.text,
+        ...(opts.kind === "coding" && input.status !== "event" && !input.approval && input.task && input.task.length <= 256 ? { taskId: input.task } : {}),
         ...(input.approval === undefined ? {} : { approval: input.approval }),
       };
   }

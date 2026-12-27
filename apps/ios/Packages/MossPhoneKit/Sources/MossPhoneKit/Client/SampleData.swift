@@ -21,8 +21,14 @@ public enum SampleData {
     public static let computerName = "Studio"
     public static let phoneName = "Phone"
 
+    /// Alpha's look; a test can ask for another (`-alphaLook color[,material[,shape]]`).
+    static let alphaFace: BotFaceSpec = {
+        let args = ProcessInfo.processInfo.arguments
+        let own = args.firstIndex(of: "-alphaLook").flatMap { $0 + 1 < args.count ? args[$0 + 1].split(separator: ",").map(String.init) : nil } ?? []
+        return BotFaceSpec(shape: own.count > 2 ? own[2] : "drop", color: own.first ?? "coral", eyes: "round", temper: "steady", seed: 777, material: own.count > 1 ? own[1] : nil)
+    }()
     public static let bots: [Bot] = [
-        Bot(id: "alpha", name: "Alpha", model: "fireworks/kimi-k3", effort: "medium", face: BotFaceSpec(shape: "drop", color: "coral", eyes: "round", temper: "steady", seed: 777), state: .idle, computer: computerName, mainSession: "s_alpha"),
+        Bot(id: "alpha", name: "Alpha", model: "fireworks/kimi-k3", effort: "medium", face: alphaFace, state: .idle, computer: computerName, mainSession: "s_alpha"),
         Bot(id: "luna", name: "Luna", model: "anthropic/claude-sonnet", face: nil, state: .thinking, computer: computerName, mainSession: "s_luna"),
         Bot(id: "juniper", name: "Juniper", model: "openai/gpt-5", face: nil, state: .idle, computer: computerName, mainSession: "s_juniper"),
         Bot(id: "pip", name: "Pip", face: BotFaceSpec(shape: "drop", color: "sky"), state: .idle, computer: computerName, mainSession: "s_pip"),

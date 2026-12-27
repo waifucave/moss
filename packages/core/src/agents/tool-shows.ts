@@ -8,8 +8,9 @@
 // and, of two calls of one tool, the one with the same input first. Display only: nothing here decides anything.
 import type { ToolDisplay } from "@waifucave/moss-protocol";
 import type { ToolApp } from "@waifucave/moss-protocol";
+import { bridgeLabel, connectorName } from "@waifucave/moss-plugin-sdk/plain";
 import type { AgentToolShows } from "./driver";
-import type { PendingApp } from "./bridge/tools";
+import type { BridgeToolDef, PendingApp } from "./bridge/tools";
 import { RUN_TOOL_NAME, runToolRowTitle } from "../tree/run-tool-call";
 import { toolDisplayTitle } from "../runtime-sdk/tool-display";
 
@@ -18,6 +19,35 @@ export const AGENT_DISPLAYS_MAX = 64;
 
 /** The bridge tool a call's title names: `mcp__moss_<16 hex>__<tool>` (MOSS's own agent and Claude Code), its first word. */
 const BRIDGE_TITLE = /^mcp__moss_[0-9a-f]{16}__(\S+)/;
+
+type Listed = Pick<BridgeToolDef, "name" | "full" | "displayTitle">;
+
+/** The listing knows exactly which names were shortened. Display a missing title from the original tool, even
+ *  when its bridge name had no room left for the server. Keep the bridge spelling for matching calls and pages. */
+function listedTitle(t: Listed): string | undefined {
+  const title = toolDisplayTitle(t.displayTitle);
+  if (t.full === undefined) {
+    // A real name can happen to fill the bridge's allowance and end in digits. A current listing knows that
+    // nothing was shortened, so keep its exact last word for the display too.
+    if (!title && bridgeLabel("mcp__" + t.name)) return toolDisplayTitle(t.name.replace(/^.*?__/, "").replace(/_+/g, " "));
+    return title;
+  }
+  const at = t.full.indexOf("__");
+  const words = title ?? t.full.slice(at + 2).replace(/_+/g, " ");
+  const source = connectorName(t.full.slice(0, at));
+  const same = t.name.includes("__") && connectorName(t.name.split("__")[0]!) === source;
+  return toolDisplayTitle(same ? words : `${source.slice(0, 24)} · ${words}`);
+}
+
+/** A notice compares identities, including for two tools with identical titles. Keep the old titles to name removals. */
+export function noticeTools(tools: readonly Listed[]): Map<string, string> {
+  return new Map(tools.map((t) => {
+    const full = t.full ?? t.name, at = full.indexOf("__");
+    const title = toolDisplayTitle(t.displayTitle);
+    const label = at < 0 ? title ?? full : `${title ?? full.slice(at + 2).replace(/_+/g, " ")} from ${connectorName(full.slice(0, at))}`;
+    return [full, label];
+  }));
+}
 
 /** The arguments of a call as the agent reports it: codex-acp wraps them as `{server, tool, arguments}`; any other agent gives them as they are. */
 export function argumentsOf(v: unknown): unknown {
@@ -53,8 +83,11 @@ export class AgentToolDisplays implements AgentToolShows {
   readonly #pages: { tool: string; input: string; app: PendingApp }[] = [];
 
   /** The session's bridge listing now (its plugin tools' titles). */
-  listed(tools: readonly { name: string; displayTitle?: string }[]): void {
-    this.#titles = new Map(tools.flatMap((t) => (t.displayTitle === undefined ? [] : [[t.name, t.displayTitle] as const])));
+  listed(tools: readonly Listed[]): void {
+    this.#titles = new Map(tools.flatMap((t) => {
+      const title = listedTitle(t);
+      return title === undefined ? [] : [[t.name, title] as const];
+    }));
   }
 
   /** A bridge call's successful result showed this. */

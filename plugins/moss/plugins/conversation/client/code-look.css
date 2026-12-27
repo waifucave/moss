@@ -19,8 +19,14 @@
 }
 
 /* Two rows of steps in a row sit closer than two passages do. */
-.cl-conv__unit:is([data-unit="tools"], [data-unit="thinking"], [data-unit="agent-report"], [data-unit="task-notification"]) + .cl-conv__unit:is([data-unit="tools"], [data-unit="thinking"], [data-unit="agent-report"], [data-unit="task-notification"]) {
+.cl-conv__column .cl-conv__unit:is([data-unit="tools"], [data-unit="thinking"], [data-unit="agent-report"], [data-unit="task-notification"], [data-quiet]) + .cl-conv__unit:is([data-unit="tools"], [data-unit="thinking"], [data-unit="agent-report"], [data-unit="task-notification"], [data-quiet]),
+.cl-conv__column .cl-conv__unit[data-quiet] + .cl-conv-working {
   margin-top: -4px;
+}
+
+/* With the compaction still last, leave 61 points from the working line's middle to the message box. */
+.cl-conv__column .cl-conv__unit[data-quiet]:has(.cl-conv-event-line--plain) + .cl-conv-working:not([data-phase="background"]) {
+  margin-bottom: 26px;
 }
 
 /* A step's row under words stands a little lower (40 to its middle), and so do the words under steps that are open (31 to theirs). */
@@ -314,7 +320,7 @@
 }
 
 /* Rows of steps, of thinking and of messages from others: grey words, then a small chevron. */
-.cl-conv__column :is(.cl-conv-tools__summary, .cl-conv-thinking__toggle, .cl-conv-folded__row) {
+.cl-conv__column :is(.cl-conv-tools__summary, .cl-conv-thinking__toggle, .cl-conv-folded__row, .cl-conv-event-line--plain) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -534,6 +540,39 @@
 
 .cl-conv__column .cl-conv-working__text {
   animation: none;
+}
+
+.cl-conv__column .cl-conv-event-line--plain {
+  cursor: text;
+}
+
+.cl-conv__column .cl-conv-event-line .cl-conv-folded__title {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: pre-wrap;
+}
+
+.cl-conv__column .cl-conv-event-line__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cl-conv__column .cl-conv-event-line__failed {
+  color: color-mix(in srgb, var(--moss-color-danger) 80%, var(--moss-color-text-muted));
+}
+
+.cl-conv__column .cl-conv-event-line__list {
+  margin: 0;
+  padding: 0 0 0 16px;
+  overflow-wrap: anywhere;
+}
+
+.cl-conv__column .cl-conv-event-line .cl-conv-note {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
 }
 
 button.cl-conv-working__beside {
@@ -844,9 +883,19 @@ button.cl-conv-working__beside[aria-expanded="true"] > span {
   pointer-events: none;
 }
 
-.cl-conv-folded__title,
-.cl-conv-folded__after {
+.cl-conv-folded__title {
   flex: none;
+  white-space: nowrap;
+}
+
+/* What the message is about, in its sender's words: it gives way before the name does. */
+.cl-conv-folded__after {
+  flex: 0 100 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
 

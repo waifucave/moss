@@ -224,6 +224,8 @@ val PICTURES = listOf(
     Picture("code-57-environments", true, FakeLaunch.of(scenario = Scenario.longNames).still(), press = "Environments"),
     moss("places", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More"),
     moss("places-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), fontScale = 2f, press = "tab-More"),
+    moss("places-no-code", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("open-moss-code")),
+    moss("places-no-code-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), fontScale = 2f, press = "tab-More", path = listOf("open-moss-code")),
     moss("places-menu", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("hold-place")),
     moss("place-agents", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("place-Agents")),
     moss("place-computer", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("place-Computer")),
@@ -463,6 +465,9 @@ val PICTURES = listOf(
     // Settings with multiple hosts (Hosts section at top, one settings list below), light and dark.
     moss("files-kept", FakeLaunch.of(Screen.conversation, scenario = Scenario.keptFiles, openID = "alpha")),
     moss("file-zoom", FakeLaunch.of(Screen.conversation, scenario = Scenario.keptFiles, openID = "alpha"), press = "Picture: Harbour.jpg"),
+    // Swiped on from a photo of the library to the film: it waits for a press.
+    moss("library-swiped", FakeLaunch.of(Screen.conversation, scenario = Scenario.keptFiles, openID = "alpha"), press = "swiped"),
+    moss("library-swiped-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.keptFiles, openID = "alpha"), fontScale = 2f, press = "swiped"),
     moss("library", FakeLaunch.of(Screen.conversation, scenario = Scenario.keptFiles, openID = "alpha"), press = "library"),
     moss("library-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.keptFiles, openID = "alpha"), fontScale = 2f, press = "library"),
     moss("files-kept-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.keptFiles, openID = "alpha"), fontScale = 2f),
@@ -739,6 +744,16 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     compose.onNodeWithTag("tab-Library").performClick()
                     compose.waitUntil(10_000) { compose.onAllNodesWithText("Trip plan", substring = true).fetchSemanticsNodes().isNotEmpty() }
                 }
+                "swiped" -> {
+                    compose.onNodeWithTag("tab-Library").performClick()
+                    compose.waitUntil(10_000) { compose.onAllNodesWithTag("library-small", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+                    compose.onAllNodesWithTag("library-small", useUnmergedTree = true)[0].performClick()
+                    compose.waitUntil(10_000) { compose.waitForIdle(); compose.onAllNodesWithTag("zoom-close").fetchSemanticsNodes().isNotEmpty() }
+                    // (The neighbours are laid out too: the one in the middle counts.)
+                    fun waits() = compose.onAllNodesWithTag("film-start").fetchSemanticsNodes().any { it.boundsInRoot.center.x in 100f..(compose.activity.window.decorView.width - 100f) }
+                    repeat(8) { if (!waits()) { compose.onNodeWithTag("zoom").performTouchInput { swipeLeft() }; compose.waitForIdle() } }
+                    check(waits())
+                }
                 "side-chats" -> {
                     compose.onNodeWithContentDescription("Session actions").performClick()
                     compose.onNodeWithText("Side chats").performClick()
@@ -873,7 +888,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
             compose.waitForIdle()
         }
         // The small pictures are read off the page's own thread, which idle doesn't wait for: five of them stand on the first screen.
-        if (picture.name.startsWith("moss-library")) compose.waitUntil(10_000) { compose.onAllNodesWithTag("library-small", useUnmergedTree = true).fetchSemanticsNodes().size >= if (picture.name == "moss-library") 5 else 2 }
+        if (picture.name.startsWith("moss-library") && "swiped" !in picture.name) compose.waitUntil(10_000) { compose.onAllNodesWithTag("library-small", useUnmergedTree = true).fetchSemanticsNodes().size >= if (picture.name == "moss-library") 5 else 2 }
         if (picture.name == "moss-place-screen-live") compose.waitUntil(10_000) { compose.onAllNodesWithText("Live").fetchSemanticsNodes().isNotEmpty() }
         if (picture.name in setOf("moss-search-typed", "moss-search-keyboard", "moss-search-chats-typed")) { compose.onNodeWithTag("panel-search").performTextInput("the"); compose.waitForIdle() }
         if (picture.name == "moss-search-keyboard") {

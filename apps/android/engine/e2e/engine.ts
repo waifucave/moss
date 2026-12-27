@@ -124,11 +124,20 @@ type Ctl = { record(e: { type: string; [k: string]: unknown }): void; signal: Ab
 class EchoDriver {
   readonly canFold = false;
   /** `bot`: the bot's conversation it answers in; the coding session's has none. */
-  constructor(private readonly bot?: string) {}
+  constructor(private readonly bot?: string, private readonly reports = false) {}
   async turn(input: { from?: string; text?: string }, ctl: Ctl) {
     await Bun.sleep(300);
     if (ctl.signal.aborted) return { reason: "interrupted" as const };
     if (this.bot !== undefined && await connectorPage.turn(input, { session: this.bot, pages: daemon.mossParts.pages(), say: (id: string, m: { text: string }) => daemon.mossParts.bots()!.host.say(id, m), record: (e) => ctl.record(e) })) return { reason: "end_turn" as const };
+    if (this.reports && testCoding) {
+      const host = daemon.mossParts.bots()!.host;
+      ctl.record({ type: "compaction", phase: "ended", reason: "user", outcome: "compacted" });
+      host.retrying(testCoding, { attempt: 3, maxRetries: 8, retryDelayMs: 1200, status: null, message: "network" });
+      host.taskStarted(testCoding, "baskets", { title: "Weigh the baskets", kind: "command" });
+      host.taskEnded(testCoding, "baskets", true);
+      host.compacted(testCoding, 317_842);
+      log("Sent the Code transcript events before the answer");
+    }
     ctl.record({ type: "assistant_message", threadId: "main", text: `Echo: ${input.text ?? ""}` });
     return { reason: "end_turn" as const };
   }
@@ -283,7 +292,7 @@ async function bot(): Promise<{ id: string; mainSession: string }> {
 async function coding(): Promise<string> {
   if (testCoding) return testCoding;
   const side = daemon.mossParts.bots()!;
-  const v = side.host.open({ kind: "coding", computer: "Studio", title: "Phone test session", backend: "moss-code", root: "home/Studio/project1" }, new EchoDriver());
+  const v = side.host.open({ kind: "coding", computer: "Studio", title: "Phone test session", backend: "moss-code", root: "home/Studio/project1" }, new EchoDriver(undefined, args.includes("--transcript-events")));
   testCoding = v.id as string;
   log(`coding session ${testCoding} opened`);
   return testCoding;

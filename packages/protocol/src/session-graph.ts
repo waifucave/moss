@@ -106,6 +106,9 @@ export type SessionSubagent = z.infer<typeof SessionSubagent>;
 // Links: a message from one session to another
 // -------------------------------------------------------------------------------------------------
 
+/** The longest `summary` of a message between sessions (`SendMessage`): the rest is cut. */
+export const SEND_SUMMARY_MAX = 120;
+
 /** What crossed: an ordinary message (`SendMessage`, a bot's message to its agent, the person's message), a spawn's
  *  first prompt (`spawn`: the starter's words that began the session), or a final report (`report`: a background
  *  agent's task notification to its bot, a child's last words to the session that started it). */

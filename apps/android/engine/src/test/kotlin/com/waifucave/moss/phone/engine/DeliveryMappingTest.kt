@@ -134,6 +134,15 @@ class DeliveryMappingTest {
         assertTrue("the bot is told, and says itself what the person should know", m.forBot)
     }
 
+    @Test fun aPluginsWordsAreForTheBot() {
+        // What a page's button says goes to the bot as its connector's words.
+        val m = message(item(6, ItemKind.FromPlugin("the person pressed Walk")))!!
+        assertEquals(MessageRole.note, m.role)
+        assertEquals("the person pressed Walk", m.text)
+        assertTrue("its chat doesn't show them", m.forBot)
+        assertTrue("why a turn failed is for the person", !message(item(7, ItemKind.TurnError("No model answered.", false, false, null, null)))!!.forBot)
+    }
+
     @Test fun anAgentTheBotStartedIsItsSessionsBlock() {
         val m = Typed.message(item(6, ItemKind.AgentOpened("c_abc12345", "codex", "Studio", "Say \"hello\"")), true) { null }!!
         assertEquals("c_abc12345", m.opened)

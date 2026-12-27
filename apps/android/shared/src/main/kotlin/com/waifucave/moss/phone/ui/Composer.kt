@@ -255,17 +255,22 @@ internal fun InverseCircle(size: Dp, label: String?, enabled: Boolean = true, on
     }
 }
 
+/** The attached pictures and films, as they stand in the box. */
+private fun attachedWhole(model: ConversationModel, films: Boolean = true): List<ZoomedFile> =
+    model.staged.filter { model.copy(it.path) != null }.map { image -> ZoomedFile(image.path, "picture", ZoomKind.Picture, { BitmapFactory.decodeByteArray(image.thumbnail, 0, image.thumbnail.size) }) { model.copy(image.path) } } +
+        (if (films) model.stagedFiles else emptyList()).mapNotNull { file -> zoomKind(file.name)?.takeIf { model.copy(file.path) != null }?.let { kind -> ZoomedFile(file.path, file.name, kind, { null }) { model.copy(file.path) } } }
+
 /** What goes with a bot's next message, in the box: a square each, a picture or a file's sign, with the cross that takes it out. */
 @Composable
 private fun AttachedSquares(model: ConversationModel) {
     val c = MossTheme.colors
     val shape = RoundedCornerShape(15.dp)
     val zoom = LocalFileZoom.current
-    val square: @Composable (String, String, android.graphics.Bitmap?, () -> Unit, @Composable () -> Unit) -> Unit = { name, path, small, remove, content ->
-        // A picture or a film grows out of its square.
-        val kind = zoomKind(name, picture = small != null)
-        val opens = if (zoom == null || kind == null || model.copy(path) == null) Modifier else Modifier.zoomPlace(path, 15.dp).clip(shape)
-            .clickable(role = Role.Button) { zoom.shown = ZoomedFile(path, name, kind, small) { model.copy(path) } }.semantics { contentDescription = phoneText("Show {0}", name) }
+    val square: @Composable (String, String, () -> Unit, @Composable () -> Unit) -> Unit = { name, path, remove, content ->
+        // A picture or a film grows out of its square, and a swipe goes on to the next.
+        val file = attachedWhole(model).firstOrNull { it.id == path }
+        val opens = if (zoom == null || file == null) Modifier else Modifier.zoomPlace(path, 15.dp).clip(shape)
+            .clickable(role = Role.Button) { zoom.show(file, ZoomRow({ attachedWhole(model) })) }.semantics { contentDescription = phoneText("Show {0}", name) }
         Box(Modifier.size(56.dp)) {
             Box(Modifier.fillMaxSize().then(opens).clip(shape).background(c.cardGround).bubbleRim(shape), contentAlignment = Alignment.Center) { content() }
             Box(Modifier.align(Alignment.TopEnd).size(28.dp).clip(CircleShape).clickable(role = Role.Button, onClick = remove).semantics { contentDescription = phoneText("Remove {0}", name) }, contentAlignment = Alignment.Center) {
@@ -278,11 +283,11 @@ private fun AttachedSquares(model: ConversationModel) {
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 8.dp, end = 8.dp, top = 8.dp).testTag("attachments"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         for (image in model.staged) {
             val picture = remember(image.path) { BitmapFactory.decodeByteArray(image.thumbnail, 0, image.thumbnail.size) }
-            square("picture", image.path, picture, { model.unstage(image) }) {
+            square("picture", image.path, { model.unstage(image) }) {
                 if (picture != null) Image(picture.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             }
         }
-        for (file in model.stagedFiles) square(file.name, file.path, null, { model.unstageFile(file) }) {
+        for (file in model.stagedFiles) square(file.name, file.path, { model.unstageFile(file) }) {
             // Beside the cross, not under it.
             Box(Modifier.fillMaxSize().background(c.fileGround).padding(end = 11.dp, top = 9.dp), contentAlignment = Alignment.Center) {
                 Icon(FileKind.sign(file.name).vector, null, tint = c.fileInk, modifier = Modifier.size(26.dp))
@@ -300,7 +305,7 @@ private fun StagedStrip(model: ConversationModel) {
         for (image in model.staged) {
             Box {
                 val bmp = remember(image.path) { BitmapFactory.decodeByteArray(image.thumbnail, 0, image.thumbnail.size) }
-                if (bmp != null) Image(bmp.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.size(56.dp).then(if (zoom == null || model.copy(image.path) == null) Modifier else Modifier.zoomPlace(image.path, 12.dp).clickable(role = Role.Button) { zoom.shown = ZoomedFile(image.path, "picture", ZoomKind.Picture, bmp) { model.copy(image.path) } }.semantics { contentDescription = phoneText("Show picture") }).clip(RoundedCornerShape(12.dp)))
+                if (bmp != null) Image(bmp.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.size(56.dp).then(if (zoom == null || model.copy(image.path) == null) Modifier else Modifier.zoomPlace(image.path, 12.dp).clickable(role = Role.Button) { attachedWhole(model, films = false).let { all -> all.firstOrNull { it.id == image.path }?.let { zoom.show(it, ZoomRow({ attachedWhole(model, films = false) })) } } }.semantics { contentDescription = phoneText("Show picture") }).clip(RoundedCornerShape(12.dp)))
                 else Box(Modifier.size(56.dp).background(c.softButton, RoundedCornerShape(12.dp)))
                 Box(
                     Modifier.align(Alignment.TopEnd).offset(6.dp, (-6).dp).size(24.dp).clip(CircleShape).clickable { model.unstage(image) }

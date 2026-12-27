@@ -344,6 +344,8 @@ export interface AgentReportItem extends ItemBase {
   from: { kind: "agent" | "bot" | "session" | "plugin"; id: string; name: string; backend?: string; computer?: string; /** A session this one started. */ nested?: true };
   /** A plugin's message that came from its MCP Apps page (`ui/message`): the tool call that drew the page. */
   app?: { callId: string };
+  /** What it is about, in its sender's few words: the row's one line. */
+  summary?: string;
   /** Markdown. */
   text: string;
   /** It joined a turn already running rather than starting one. */
@@ -357,6 +359,13 @@ export type NoteSource =
   | { kind: "plugin"; id: string; name: string }
   | { kind: "hook"; plugin: string };
 
+export interface FinishedTask {
+  title: string;
+  status: "failed" | "completed" | "stopped";
+  /** A host command or connector may send its report in a separate note. Always plain text. */
+  report?: string;
+}
+
 /** A quiet line: an error, a model switch, a compaction, a hook's notice, a plugin's note. */
 export interface NoteItem extends ItemBase {
   kind: "note";
@@ -365,7 +374,9 @@ export interface NoteItem extends ItemBase {
   tone?: "info" | "warning" | "error";
   from?: NoteSource;
   /** `divider` draws it across the conversation, as for a compaction. */
-  variant?: "line" | "divider";
+  variant?: "line" | "divider" | "connection" | "compacted";
+  /** Adjacent background task endings share one disclosure in Code. */
+  finished?: FinishedTask[];
   /** The error that ends the conversation's latest turn, with nothing after it: the host may offer Try again here. */
   retry?: true;
   shorten?: true;
@@ -415,7 +426,7 @@ export interface TurnState {
   /** `waiting`: held on an approval or a question. */
   phase?: "thinking" | "working" | "waiting" | "compacting" | "retrying";
   /** A provider retry: "busy, retrying 3 of 10". */
-  retry?: { attempt: number; maxRetries: number; /** Null: no answer at all. */ status?: number | null; /** It holds this long; no newer one by then means that the provider answers. */ forMs?: number };
+  retry?: { attempt: number; maxRetries: number; coding?: true; /** Null: no answer at all. */ status?: number | null; /** It holds this long; no newer one by then means that the provider answers. */ forMs?: number };
   /** When this turn began, by the shared clock; none when the transcript read doesn't reach its start. */
   startedAt?: SharedTime;
 }

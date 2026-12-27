@@ -80,6 +80,13 @@ function cutAtCode(list: Node): Node[] {
 
 const bubble = (children: Node[], ...also: string[]): Node => ({ type: "element", tagName: "div", properties: { className: ["bubble", "bubble--bot", "cl-conv-md", ...also], dataBubble: "bot" }, children });
 
+/** One line that Markdown can only turn into a single paragraph of text.
+ *  Start with a letter (no list or block marker), leave formatting, escapes,
+ *  entities, addresses, line breaks and trailing space to the full renderer. */
+export function plainParagraph(text: string): boolean {
+  return /^\p{L}[\p{L}\p{M}\p{N} .,!?'’“”‘。，、！？…—–-]*$/u.test(text) && !text.endsWith(" ") && !/www\./i.test(text);
+}
+
 const HEADING = /^h[1-6]$/, RICH = new Set(["ul", "ol", "pre"]);
 type Kind = "paragraph" | "heading" | "rich" | "quote" | "other";
 const kindOf = (n: Node): Kind => {

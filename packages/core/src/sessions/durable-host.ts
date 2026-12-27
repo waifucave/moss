@@ -62,6 +62,7 @@
 //   again.
 // * **Every session's caller names its bot** (`callerOf`): a side thread and a background agent carry their bot,
 //   from their own meta or their parent's.
+import { HEARD_MAX, isIdleNotice, type IdleNotice } from "./session-watches";
 import { isWatched, WATCHED_MAX, type WatchedPr } from "./work/watches";
 import { MOVES_KEPT, type Moved } from "./named-files";
 import { SUBAGENT_ENDED_EVENT } from "./subagent-ended";
@@ -289,6 +290,8 @@ export interface SessionMeta {
   watchedPrs?: WatchedPr[];
   /** The sessions its agent asked to hear of, once each (`session-watches.ts`). */
   watchedSessions?: string[];
+  /** Which of them it asked for with `SendMessage` (`notifyWhenIdle`), and since when: beside the ids, so that an older MOSS still tells it of each. */
+  idleNotices?: IdleNotice[];
   /** The connectors and plugins `Suggest` proposed in it and the person said no to (registry/suggest.ts), the latest last: not proposed in it again. */
   refusedSuggestions?: string[];
   /** Its proposal the person hasn't answered: the plugin waits on this environment, so it doesn't go along in a move. */
@@ -370,7 +373,7 @@ const PIN_TEXT = 160;
 
 export interface SessionHanding { to: string; move: string; /** Notes that waited for its next turn (`letGo`). */ notes?: DeliveredInput[]; copy?: string; /** It had ended already: if it stays, it isn't opened again. */ ended?: true; /** Not the person's move: its agent runs there already (`SessionMoves.settleIn`). */ quiet?: true; /** What this move adds to `SessionMeta.moved`. */ moved?: Moved }
 /** What of a session's settings goes with it when it is handed over; the rest is its computer's own. */
-export const HANDED_META = ["project", "title", "titleBy", "pinned", "label", "under", "transcript", "pins", "seen", "inputHint", "archived", "archivedWhy", "organizedAt", "backend", "model", "effort", "definition", "shellMode", "attachedComputer", "level", "planning", "chat", "pluginsOff", "workBranches", "linkedPrs", "watchedPrs", "watchedSessions", "refusedSuggestions", "tasksClearedAt", "startedBy", "reports", "branchOf", "wroteBy", "moved"] as const;
+export const HANDED_META = ["project", "title", "titleBy", "pinned", "label", "under", "transcript", "pins", "seen", "inputHint", "archived", "archivedWhy", "organizedAt", "backend", "model", "effort", "definition", "shellMode", "attachedComputer", "level", "planning", "chat", "pluginsOff", "workBranches", "linkedPrs", "watchedPrs", "watchedSessions", "idleNotices", "refusedSuggestions", "tasksClearedAt", "startedBy", "reports", "branchOf", "wroteBy", "moved"] as const;
 export type HandedMeta = Partial<Pick<SessionMeta, (typeof HANDED_META)[number]>>;
 /** What the computers that have a handed-over session tell each other of it (`kept-there.ts`); `settings` only from its keeper. */
 export interface ToldSession {
@@ -556,6 +559,8 @@ const FIRST_SIGN = /^(?:agent_(?:text|thought|tool_call)|assistant_|thinking_|to
 interface Running {
   /** Its agent has given a first sign in this turn. */
   answers?: true;
+  /** One line per outage, even if it takes several retries before the agent answers again. */
+  connectionLost?: true;
   /** What its model has written so far, in tokens. */
   written?: number;
   /** A member whose driver answered while another completion was being committed. */
@@ -658,7 +663,7 @@ interface Hosted {
   /** A turn's start the disk refused, to be tried again. */
   retry?: ReturnType<Clock["setTimeout"]>;
   /** A compaction `compact` started while the session was idle. */
-  compacting?: { reason: CompactReason; abort: AbortController; done: Promise<CompactOutcome> };
+  compacting?: { reason: CompactReason; abort: AbortController; done: Promise<CompactOutcome>; preTokens?: number };
   /** Compactions asked for while a turn ran (`full`, `user`): they run when it ends, before what waits. */
   deferredCompact: { reason: CompactReason; resolve: (outcome: CompactOutcome) => void }[];
   /** The runtime is compacting inside the running turn because the context filled (its `compaction` events). */
@@ -1178,6 +1183,7 @@ function readMeta(path: string): SessionMeta | "newer" | undefined {
   if (meta.linkedPrs !== undefined && !(Array.isArray(meta.linkedPrs) && meta.linkedPrs.length <= 50 && meta.linkedPrs.every((u) => typeof u === "string" && u.length > 0 && u.length <= 500))) delete meta.linkedPrs;
   if (meta.watchedPrs !== undefined && !(Array.isArray(meta.watchedPrs) && meta.watchedPrs.length <= WATCHED_MAX && meta.watchedPrs.every(isWatched))) delete meta.watchedPrs;
   if (meta.watchedSessions !== undefined && !(Array.isArray(meta.watchedSessions) && meta.watchedSessions.length <= 50 && meta.watchedSessions.every((x) => typeof x === "string" && x.length > 0 && x.length <= 200))) delete meta.watchedSessions;
+  if (meta.idleNotices !== undefined && !(Array.isArray(meta.idleNotices) && meta.idleNotices.length <= HEARD_MAX && meta.idleNotices.every(isIdleNotice))) delete meta.idleNotices;
   const short = (t: unknown): boolean => typeof t === "string" && t.length > 0 && t.length <= REFUSED_CHARS;
   if (meta.refusedSuggestions !== undefined && !(Array.isArray(meta.refusedSuggestions) && meta.refusedSuggestions.length <= REFUSED_MAX && meta.refusedSuggestions.every(short))) delete meta.refusedSuggestions;
   if (meta.suggestion !== undefined && !(short(meta.suggestion?.key) && short(meta.suggestion?.plugin))) delete meta.suggestion;
@@ -1839,13 +1845,41 @@ export class DurableSessionHost implements SessionHost {
     if (this.graph.has(id)) this.graph.taskStarted(id, task);
   }
 
-  /** The provider is asked again for the turn that runs: told live to whoever follows, never recorded. */
-  retrying(id: string, retry: { attempt: number; maxRetries: number; retryDelayMs: number; status: number | null; message: string }): void {
+  /** A boundary inside a turn is the runtime's own. For a host request the outcome below owns the single ending. */
+  compacted(id: string, preTokens?: number): void {
     const s = this.#sessions.get(id);
-    if (s?.running !== undefined) this.#emitLive(s, { type: "provider_retry", threadId: "main", ...retry });
+    if (s?.meta.kind !== "coding") return;
+    const measured = preTokens !== undefined && Number.isSafeInteger(preTokens) && preTokens > 0;
+    if (s.compacting !== undefined) {
+      if (measured) s.compacting.preTokens = preTokens;
+    } else if (s.running !== undefined) {
+      this.#tryRecord(s, { type: "driver", event: { type: "compaction", phase: "ended", reason: "full", outcome: "compacted", ...(measured ? { preTokens } : {}) } }, true);
+    }
   }
 
-  taskEnded(id: string, task: string, failed = false): void {
+  /** Retry timing is live only. Keep the interruption in Code without saving any provider text. */
+  retrying(id: string, retry: { attempt: number; maxRetries: number; retryDelayMs: number; status: number | null; message: string }): void {
+    const s = this.#sessions.get(id);
+    if (s?.running === undefined) return;
+    if (s.meta.kind === "coding" && retry.status === null && !s.running.connectionLost) {
+      s.running.connectionLost = true;
+      this.#tryRecord(s, { type: "driver", event: { type: "continuity_warning", warning: "connection_problem", text: "The provider did not respond. MOSS tried the request again." } }, true);
+    }
+    this.#emitLive(s, { type: "provider_retry", threadId: "main", ...retry });
+  }
+
+  taskEnded(id: string, task: string, failed = false, killed = false): void {
+    // Both a final update and a notification can arrive. Only a task that was running in the background gets a line.
+    const s = this.#sessions.get(id);
+    if (s?.meta.kind === "coding" && this.graph.has(id)) {
+      const active = this.tasks.list(id).find((t) => t.id === task && t.endedAt === undefined);
+      const title = active?.title.split(/[\r\n]/, 1)[0]?.trim().slice(0, 300);
+      if (active && !active.of && task && title) {
+        this.#tryRecord(s, { type: "driver", event: {
+          type: "bg_task_exited", taskId: task.slice(0, 256), title, exitCode: null, failed, killed,
+        } }, true);
+      }
+    }
     this.#agentEnded(id, task, failed);
     this.tasks.ended(id, task, failed);
     if (this.tasks.ofMany(id, task)) return this.#manyMoved(id);
@@ -1926,11 +1960,42 @@ export class DurableSessionHost implements SessionHost {
     return this.#sessions.get(id)?.meta.watchedSessions ?? [];
   }
 
-  setWatchedSessions(id: string, sessions: readonly string[]): void {
+  /** Those of them it asked for with `SendMessage`. */
+  idleNotices(id: string): readonly IdleNotice[] {
+    const { watchedSessions: ids = [], idleNotices: notices = [] } = this.#sessions.get(id)?.meta ?? {};
+    // (An older MOSS that had the session told it of one and took only its id away.)
+    return notices.filter((n) => ids.includes(n.session));
+  }
+
+  setWatchedSessions(id: string, sessions: readonly string[], notices: readonly IdleNotice[] = this.idleNotices(id)): void {
     const s = this.#sessions.get(id);
     if (s === undefined) return;
-    const { watchedSessions: _were, ...meta } = s.meta;
-    this.#keepMeta(s, { ...meta, ...(sessions.length === 0 ? {} : { watchedSessions: [...sessions] }) });
+    const { watchedSessions: _were, idleNotices: _asked, ...meta } = s.meta, asked = notices.filter((n) => sessions.includes(n.session));
+    this.#keepMeta(s, { ...meta, ...(sessions.length === 0 ? {} : { watchedSessions: [...sessions] }), ...(asked.length === 0 ? {} : { idleNotices: asked.map((n) => ({ ...n })) }) });
+  }
+
+  /** How the session's last turn ended, as the end of its log here says; undefined where that says nothing of it. */
+  lastEnd(id: string): TurnEnd | undefined {
+    const s = this.#sessions.get(id);
+    if (s === undefined) return undefined;
+    const log = this.#logOf(s), last = log.read(Math.max(0, log.length - 200), log.length).findLast((r) => r.type === "turn_ended");
+    return last?.type === "turn_ended" ? last.end : undefined;
+  }
+
+  /** Whether what comes of a session's work is told to `by` as its report, without being asked: of the turn it runs now, or, with the `disposition` a
+   *  message of `by`'s got there, of the turn that took it. A turn the person began in a session `by` started is between the two of them. */
+  reportsTo(id: string, by: string, disposition?: Disposition): boolean {
+    const s = this.#sessions.get(id);
+    if (s === undefined || !reports(s.meta) || this.#reportsAt(s.meta) !== by) return false;
+    if (disposition !== undefined && disposition !== "folded") return true;
+    // (What a turn on another environment began with isn't known here. Between two turns, only the person's own word would begin one of theirs.)
+    return this.#elsewhere(s) ? s.meta.kind !== "coding" : s.running === undefined || reportsTurns(s.meta, s.running.origin);
+  }
+
+  /** The session a report of this one's is for. */
+  #reportsAt(meta: SessionMeta): string {
+    const bot = meta.bot ?? (meta.parent === undefined ? undefined : this.#sessions.get(meta.parent)?.meta.bot);
+    return meta.project?.id ?? meta.parent ?? (bot !== undefined ? mainSessionIdFor(bot) : meta.startedBy?.kind === "session" ? meta.startedBy.session : "");
   }
 
   setWatchedPrs(id: string, prs: readonly WatchedPr[]): void {
@@ -3377,7 +3442,7 @@ export class DurableSessionHost implements SessionHost {
     const apart = o.upTo !== undefined || o.side === true;
     if (apart) {
       // A new session of the person's own: not its project's member, and nothing of what was done with the first one since.
-      for (const k of ["project", "reports", "archived", "archivedWhy", "organizedAt", "tasksClearedAt", "wroteBy", "linkedPrs", "watchedPrs", "watchedSessions"] as const) delete rest[k];
+      for (const k of ["project", "reports", "archived", "archivedWhy", "organizedAt", "tasksClearedAt", "wroteBy", "linkedPrs", "watchedPrs", "watchedSessions", "idleNotices"] as const) delete rest[k];
       Object.assign(rest, { startedAt: at, startedBy: { kind: "user" } });
     }
     if (o.root !== undefined) { rest.root = o.root; delete rest.workBranches; }
@@ -3597,8 +3662,9 @@ export class DurableSessionHost implements SessionHost {
       )
       .then((outcome) => {
         if (s.compacting?.abort !== abort) return settle(outcome);
+        const preTokens = s.compacting.preTokens;
         delete s.compacting;
-        this.#tryRecord(s, { type: "driver", event: { type: "compaction", phase: "ended", reason, outcome } });
+        this.#tryRecord(s, { type: "driver", event: { type: "compaction", phase: "ended", reason, outcome, ...(outcome === "compacted" && preTokens !== undefined ? { preTokens } : {}) } });
         if (!s.stopping && !isEnded(s.view.status)) {
           if (!s.releasing) this.#setStatus(s, "idle");
           this.#pump(s);
@@ -4137,7 +4203,7 @@ export class DurableSessionHost implements SessionHost {
     const main = bot !== undefined ? this.#sessions.get(mainSessionIdFor(bot)) ?? parent : by === undefined ? undefined : this.#sessions.get(by);
     const away = this.#computer !== undefined && main !== undefined && (this.#elsewhere(main) || !this.#runHere(main));
     return {
-      to: s.meta.project?.id ?? s.meta.parent ?? (bot !== undefined ? mainSessionIdFor(bot) : s.meta.startedBy?.kind === "session" ? s.meta.startedBy.session : ""),
+      to: this.#reportsAt(s.meta),
       ...(bot === undefined ? {} : { bot }),
       input: {
         from: "task-notification",
@@ -4753,6 +4819,7 @@ export class DurableSessionHost implements SessionHost {
         return;
       }
     }
+    if (running.connectionLost && own && /^(agent_text|agent_thought|agent_tool_call|assistant_message|thinking_block|tool_call)$/.test(event.type)) delete running.connectionLost;
     if (running.answers !== true && own && FIRST_SIGN.test(event.type)) {
       running.answers = true;
       this.#titleFromFirst(s);

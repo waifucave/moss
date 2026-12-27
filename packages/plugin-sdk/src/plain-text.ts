@@ -17,6 +17,20 @@ export const MARKS_MAX = 3;
 const MARK_RUN = new RegExp(`(\\p{M}{${MARKS_MAX}})\\p{M}+`, "gu");
 const SPACES = /[\s\u2028\u2029]+/g;
 
+/** A connector added by its address often has the same plugin and server name. Read that name once. */
+export function connectorName(namespace: string): string {
+  const words = (namespace.replace(/^mcp-+|-+mcp$/g, "") || namespace).replace(/^(.+)-\1$/, "$1").replace(/-+/g, " ").trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** Older coding steps sometimes hold only the bridge alias. Its short form fills exactly 34 places and ends
+ *  in 6, 8, …, 16 hex digits. Only for display, never to look up a tool. */
+export function bridgeLabel(name: string): string | undefined {
+  const raw = /^mcp__(?:moss_[0-9a-f]{16}__)?([A-Za-z0-9_-]{34})$/.exec(name)?.[1];
+  if (!raw || !/_(?:[a-f0-9]{2}){3,8}$/.test(raw)) return undefined;
+  return raw.slice(0, raw.lastIndexOf("_")).replace(/^.*?__/, "").replace(/_+/g, " ");
+}
+
 /** `raw` as one plain line of at most `max` UTF-16 units; undefined when it isn't a string or nothing is left. */
 export function displayText(raw: unknown, max: number): string | undefined {
   if (typeof raw !== "string") return undefined;

@@ -724,9 +724,9 @@ async function ready(): Promise<void> {
     },
     sessionWindow: (id, ask) => sessionWindowAsk(id, ask),
     kept: {
-      here: (id) => keptWindows().here(keptNameOf(id)),
+      here: (id, offer) => { keptReads.get(id)?.(); return keptWindows().here(keptNameOf(id), offer); },
       window: (id, state) => keptWindows().keepWindow(keptNameOf(id), state),
-      box: (box, words, files) => keptWindows().keepBox(box, words, files),
+      box: (box, words, files, folder) => keptWindows().keepBox(box, words, files, folder),
       file: (at) => { const path = "path" in at ? at.path : fileGrants.get(at.pluginId, at.token)?.path; return path === undefined ? undefined : keptWindows().placed(path); },
       files: (box) => keptWindows().files(box),
     },
@@ -2959,26 +2959,23 @@ async function loadRegistry(client: DaemonClient): Promise<void> {
   }).catch(() => undefined);
   if (pair.client !== client) return;
   const acceptSnapshot = registryReads.begin();
-  const [ui, settingsRaw, statusRaw] = await Promise.all([
+  // The list supplies source labels and the empty-answer check. It needs no result
+  // from the other three calls, and all four belong to the same snapshot.
+  const [ui, settingsRaw, statusRaw, list] = await Promise.all([
     optional.call(client, "plugin.ui"),
     optional.call(client, "ui.settings"),
     client.request<unknown>("pair.status").catch(() => undefined),
+    client.request<{ plugins?: unknown }>("plugin.list").catch(() => undefined),
   ]);
   void pluginKeys.refresh((method, params) => client.request(method, params ?? {})).catch((err) => log(`keys: reading the commands' keys failed: ${why(err)}`));
   const views = ui !== null && typeof ui === "object" && Array.isArray((ui as { plugins?: unknown }).plugins) ? (ui as { plugins: unknown[] }).plugins : [];
   const settings = UiSettings.safeParse(settingsRaw);
   if (!settings.success && settingsRaw !== undefined) log("pair: the daemon's UI settings aren't valid; the defaults apply");
   const status = statusRaw === undefined ? undefined : PairStatus.safeParse(statusRaw);
-  let extras: Record<string, UiPluginExtras> = {};
-  let listed = 0;
-  try {
-    const list = await client.request<{ plugins?: unknown }>("plugin.list");
-    const rows = Array.isArray(list?.plugins) ? (list.plugins as { id?: unknown; source?: unknown }[]) : [];
-    listed = rows.length;
-    extras = Object.fromEntries(rows.filter((p) => typeof p?.id === "string").map((p) => [p.id as string, { source: p.source === "bundled" ? "bundled" : p.source === "dev" ? "dev" : "installed" } as UiPluginExtras]));
-  } catch {
-    // An older daemon, or the fake: the view's own fields, else the defaults.
-  }
+  // An older daemon, or the fake: the view's own fields, else the defaults.
+  const rows = Array.isArray(list?.plugins) ? (list.plugins as { id?: unknown; source?: unknown }[]) : [];
+  const listed = rows.length;
+  const extras = Object.fromEntries(rows.filter((p) => typeof p?.id === "string").map((p) => [p.id as string, { source: p.source === "bundled" ? "bundled" : p.source === "dev" ? "dev" : "installed" } as UiPluginExtras]));
   // The next plugin change can finish its read while this one waits for the list.
   if (pair.client !== client || !acceptSnapshot()) return;
   // A read that didn't parse keeps the source as it is (a bad read is not the user choosing System).
@@ -3210,6 +3207,7 @@ async function requestQuit(source: string): Promise<void> {
   if (leaving) return;
   const ends = source === "os" && systemEnds(systemEndsAt, Date.now());
   if (!(await unsavedAllowed(source, ends))) { systemEndsAt = 0; return; }
+  if (program === "code" && !ends && !shuttingDown) await keepBeforeQuit();
   // lane HS: the host never quits the pair: the OS's quit (a logout) is a leave on purpose, the menu's is "stop everything".
   if (program === "host") { if (source === "tray") await hostStopEverything(); else await leaveFor(hostDeps(), "quit-everything"); return; }
   // lane HS: with a background host owning the screen, quitting MOSS Code quits this window's program alone: the engine,
@@ -3249,7 +3247,7 @@ async function requestQuit(source: string): Promise<void> {
 /** Leaves on purpose for a restart (into safe mode or out of it), telling the daemon first (§3.1). */
 async function restart(safe: boolean): Promise<void> {
   if (!(await unsavedAllowed("restart"))) return;
-  if (program === "code") await privateChats.end(pair.client);
+  if (program === "code") { await keepBeforeQuit(); await privateChats.end(pair.client); }
   await pair.exiting("restart");
   const rest = process.argv.slice(1).filter((a) => a !== "--safe-mode" && !a.startsWith("--moss-started-by="));
   app.relaunch({ args: [...rest, ...(safe ? ["--safe-mode"] : [])] });
@@ -3888,6 +3886,19 @@ if (process.type === "browser") setInterval(() => void reportPresence(), PRESENC
 const prefsFile = (): string => join(app.getPath("userData"), "prefs.json");
 /** What the windows had open and the words not sent (kept-windows.ts): read as the first window asks, written once more as the app goes. */
 let keptNow: KeptWindows | undefined;
+// app.exit does not wait for a renderer's pagehide. Ask each shell for the end of its pending batch before the engine or window goes.
+// The shell's own synchronous read follows its writes on the same connection. A window that has already gone can't hold up Quit.
+const keptReads = new Map<number, () => void>();
+async function keepBeforeQuit(): Promise<void> {
+  if (!keptNow) return;
+  await Promise.all(appWindows().map(({ id }) => new Promise<void>((done) => {
+    keptReads.get(id)?.();
+    const finish = () => { clearTimeout(limit); keptReads.delete(id); done(); };
+    const limit = setTimeout(finish, 500);
+    keptReads.set(id, finish);
+    try { runtime.rootPartMessage(id, { type: "command", name: "keep-before-quit" }); } catch { finish(); }
+  })));
+}
 const keptWindows = (): KeptWindows => (keptNow ??= new KeptWindows({ file: join(app.getPath("userData"), "windows.json"), now: () => Date.now(), log }));
 const keptNameOf = (windowId: number): string => runtime.sessionOfWindow(windowId) ?? MAIN;
 app.on?.("will-quit", () => keptNow?.flush());

@@ -99,6 +99,8 @@
     "moss.panel.unpin": "ピン留めを解除：{text}",
     "moss.panel.unpinShort": "ピン留めを解除",
     "moss.panel.tasks": "バックグラウンドタスク",
+    "moss.panel.tasksAway": "{environment}はオフラインです。タスクの状態と出力が最新でない可能性があります。",
+    "moss.panel.lastRunning": "前回の確認時は実行中",
     "moss.panel.noTasks": "バックグラウンドで実行中のものはありません。会話中も動くコマンドやエージェントがここに表示されます。",
     "moss.panel.running": "実行中 {count}件",
     "moss.panel.finished": "完了 {count}件",

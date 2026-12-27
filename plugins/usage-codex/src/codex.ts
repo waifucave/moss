@@ -210,42 +210,74 @@ export function planFromAppServer(result: unknown, at: number, now: number): Usa
 }
 
 export const CODEX_APP_SERVER_TIMEOUT_MS = 8_000;
-/** Codex prints `"id"` first, one reply to a line: the reply to `account/rateLimits/read` (id 2) starts with this. */
-const REPLY_TO_READ = "{\"id\":2,";
+const READ_METHOD = "account/rateLimits/read";
+/** In the reply to `account/rateLimits/read` (id 2) whichever way Codex prints it, one reply to a line: an answer has its id
+ *  first (`{"id":2,"result":…}`), a refusal last (`{"error":…,"id":2}`). */
+const REPLY_TO_READ = "\"id\":2";
+
+/**
+ * PURE: an error reply in words safe to log: the method, Codex's error code, and what it was about when it is one of the
+ * cases below. Codex's own text can hold an address, an account or a server's answer: it is only compared, never repeated.
+ * Codex answers -32600 to a request out of order, to one it doesn't know and to an install without a ChatGPT sign-in, and
+ * -32603 to every failed question to its service: the code alone doesn't tell a lost connection from a sign-in that ended.
+ */
+export function refusalFacts(method: string, error: unknown): string {
+  const e = (typeof error === "object" && error !== null ? error : {}) as { code?: unknown; message?: unknown };
+  const code = Number.isInteger(e.code) ? `code ${e.code as number}` : "no code";
+  const about = refusedAbout(typeof e.message === "string" ? e.message.slice(0, 2_000) : "");
+  return [method, code, ...(about === undefined ? [] : [about])].join(", ");
+}
+
+function refusedAbout(message: string): string | undefined {
+  const status = / failed: ([45]\d\d) /.exec(message)?.[1];
+  if (status !== undefined) return `http ${status}`;
+  if (message.includes("authentication required")) return "not signed in to a plan";
+  if (message.includes("no snapshots returned")) return "no limits given";
+  if (message.includes("Not initialized")) return "not initialized";
+  if (message.includes("unknown variant")) return "unknown to this version";
+  if (/error sending request|timed out|outbound proxy route/.test(message)) return "no connection";
+  return undefined;
+}
 
 /**
  * Ask the user's `codex app-server` (stdio JSON-RPC, Codex's own protocol — no `jsonrpc` field): `initialize`, the
  * `initialized` notification, `account/rateLimits/read`. Codex answers with its OWN login; this reads no Codex
  * credential. The three messages go in one piece, in order, and the input is held open (`closeInputAfter`) until the
  * reply to id 2 is printed, then closed so the program ends; the answers are read from what the program printed.
- * `undefined` reading on any failure (its time ran out and it printed no answer, an error reply, a malformed reply, no
- * program).
+ * `undefined` reading on any failure (its time ran out and it printed no answer, an error reply, a reply without a window,
+ * a malformed one, no program); `detail` then says more of it, in words safe to log.
  *
  * Seen on Codex 0.171.0: `codex app-server` answers `initialize` at once, but exits 0 about 0.5 s after its input
  * closes, BEFORE it answers `account/rateLimits/read`. With the input held open that reply comes after about 1 s, and
  * the program ends by itself 0.01 s after the input is then closed.
  */
 export async function codexPlanFromAppServer(outside: Outside, opts: { timeoutMs?: number; version?: string; now: () => number }):
-  Promise<{ reading?: UsagePlanReading; failure?: string }> {
+  Promise<{ reading?: UsagePlanReading; failure?: string; detail?: string }> {
   const input = [
     { id: 1, method: "initialize", params: { clientInfo: { name: "moss", title: "MOSS", version: opts.version ?? "0" }, capabilities: null } },
     { method: "initialized" },
-    { id: 2, method: "account/rateLimits/read", params: { excludeResetCreditDetails: true } },
+    { id: 2, method: READ_METHOD, params: { excludeResetCreditDetails: true } },
   ].map((m) => JSON.stringify(m)).join("\n") + "\n";
   const ran = await runOutside(outside, "codex", ["app-server"], { timeoutMs: opts.timeoutMs ?? CODEX_APP_SERVER_TIMEOUT_MS, input, closeInputAfter: REPLY_TO_READ });
   if (ran.kind === "not-installed" || ran.kind === "spawn-failed" || ran.kind === "too-large") return { failure: ran.kind };
+  let initialized = false;
   for (const raw of ran.stdout.split("\n")) {
     const line = raw.trim();
     if (line.length === 0) continue;
     let msg: Record<string, unknown>;
     // A line that is not JSON (a banner, a warning) is not the answer: only the replies to our ids are judged.
     try { msg = JSON.parse(line) as Record<string, unknown>; } catch { continue; }
-    if (msg.id === 1 && msg.error !== undefined) return { failure: "initialize-refused" };
+    if (msg.id === 1 && msg.error !== undefined) return { failure: "initialize-refused", detail: refusalFacts("initialize", msg.error) };
+    if (msg.id === 1) initialized = true;
     if (msg.id === 2) {
-      if (msg.error !== undefined) return { failure: "read-refused" };
+      if (msg.error !== undefined) return { failure: "read-refused", detail: refusalFacts(READ_METHOD, msg.error) };
       const reading = planFromAppServer(msg.result, opts.now(), opts.now());
-      return reading === undefined ? { failure: "malformed" } : { reading };
+      if (reading !== undefined) return { reading };
+      // Well formed and with no window in it: a plan without limits.
+      const limits = (msg.result as { rateLimits?: unknown } | null | undefined)?.rateLimits;
+      return { failure: typeof limits === "object" && limits !== null ? "no-windows" : "malformed" };
     }
   }
-  return { failure: ran.kind === "timeout" ? "timeout" : "exited" };
+  const asked = `${initialized ? READ_METHOD : "initialize"} not answered`;
+  return ran.kind === "timeout" ? { failure: "timeout", detail: asked } : { failure: "exited", detail: `${asked}, exit ${ran.code ?? "by a signal"}` };
 }

@@ -1,6 +1,6 @@
 // The conversation on the runtime: the core's events projected into the view's items, and the entry that reads them.
 import { GATHER } from "../client/live-output";
-import { bridgeCalls, card, fakeApi, fakeCore, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { bridgeCalls, card, deviceView, fakeApi, fakeCore, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { NOTE_GRACE_MS } from "../client/card-notes";
 import type { EntryComponent } from "../client/local";
 import type { CardMeta } from "@waifucave/moss-plugin-sdk";
@@ -166,6 +166,16 @@ describe("project", () => {
     expect(project(events).items[0]).toMatchObject({ from: { name: "agent_Mw" } });
   });
 
+  test("a message's own line stands on its row, at the receiver and on the sender's step; without one both are as before", () => {
+    const p = project([
+      ev("session_message", { fromSession: "c_1", text: "The API moved to v2.", summary: "API v2\nis out" }),
+      ev("bot_message", { from: "luna", text: "Done." }),
+      ev("tool_call", { callId: "s1", name: "mcp__moss_0123456789abcdef__SendMessage", argsJson: JSON.stringify({ to: "c_2", message: "Please update the client.", summary: "Update the client" }) }),
+      ev("tool_call", { callId: "s2", name: "SendMessage", argsJson: JSON.stringify({ to: "luna", message: "Hi." }) }),
+    ]);
+    expect(p.items.map((i) => (i.kind === "agent-report" ? i.summary : i.kind === "tool" ? i.call.detail : "?"))).toEqual(["API v2 is out", undefined, "Update the client", undefined]);
+  });
+
   test("questions, reports from bots, agents and plugins, finished agents, routines and notes", () => {
     const p = project([
       ev("question_asked", { callId: "q1", questions: [{ question: "Which?", header: "Pick", options: [{ label: "A" }, { label: "B", description: "the second" }], multiSelect: false }] }),
@@ -242,10 +252,11 @@ describe("the conversation entry", () => {
     } as never);
     const api = fakeApi({
       // Code sessions (`sessions.*`), as MOSS Code's window reads them.
+      devices: { list: async () => [deviceView("d1", "Studio", { isThis: true })], watch: () => () => undefined },
       sessions: {
         list: async () => (extra.sessions ?? []) as never,
         watch: () => () => undefined,
-        get: async (session: string) => ({ id: session, kind: await (extra.kind ?? "bot"), ...(extra.seen === undefined ? {} : { seen: extra.seen }) }) as never,
+        get: async (session: string) => ({ ...extra.sessions?.find((s) => s.id === session), id: session, kind: await (extra.kind ?? "bot"), ...(extra.seen === undefined ? {} : { seen: extra.seen }) }) as never,
         history: extra.liveHistory ?? (async () => ({ events: HISTORY, hasMore: false })),
         follow: extra.follow ?? ((_s, l) => {
           listener = l;
@@ -322,6 +333,20 @@ describe("the conversation entry", () => {
     await act(async () => { push(ev("user_message", { text: "and then?" })); await Bun.sleep(40); });
     expect(await says({ call: "w1", running: 3, finished: 1, tokens: 5_200 })).toEqual(["Running 4 agents (1 finished) · 5.2k tokens", "3 agents working", false]);
     expect(await says()).toEqual(["Sent off many agents", undefined, false]);
+  });
+
+  test("a remote command leads to its live output even when the viewing environment counts no local tasks", async () => {
+    const events = [ev("user_message", { text: "go" }), ev("tool_call", { callId: "c", name: "Bash", argsJson: JSON.stringify({ command: "sleep 30", run_in_background: true }) }), ev("tool_result", { callId: "c", output: "ok" })];
+    const opened: string[] = [];
+    const remote = { id: "s_alpha", kind: "coding", computer: "Laptop" };
+    mount({ kind: "coding", sessions: [remote], liveHistory: async () => ({ events, hasMore: false }),
+      calls: { "session.tasks": () => ({ tasks: [{ id: "t", step: "c", state: "running", output: true }] }) },
+      props: { sessionKind: "coding", onOpenTask: (id: string) => opened.push(id) },
+    });
+    await act(() => settle());
+    await act(async () => { await Bun.sleep(GATHER.ms + 40); await settle(); });
+    fireEvent.click(screen.getByRole("button", { name: "View live output" }));
+    expect(opened).toEqual(["t"]);
   });
 
   test("a step whose command still runs in the background says so and leads to that very task, by the keyboard too; once it is over, or where nobody names its step, it is a step like any other", async () => {
