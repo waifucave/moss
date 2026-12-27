@@ -63,6 +63,7 @@ import { DEFAULT_BOT_ID } from "./default-bot";
 import { registerBotOwnership } from "../runtime-sdk/turn-loop/only-backends";
 import { formatTurnInput, TASK_NOTIFICATION_FRAME } from "../runtime-sdk/turn-loop/input";
 import type { EnvironmentNames } from "../tree/environment-names";
+import type { IdleNotices, SessionWatches } from "../sessions/session-watches";
 import { brokerCardOpener, type CardOpener } from "../devices/rpc";
 import { deleteKeptHere, deleteSession, letGoOfCopies, sessionDeletionMethods, type SessionDeletionMethodsDeps } from "../deletion/session-rpc";
 import { botDeletionMethods } from "../deletion/bot-rpc";
@@ -145,6 +146,8 @@ export interface BotSideOptions {
   /** Lane H's lease, as main-computer.ts reads it; without it this computer always runs its bots. */
   main?: MainComputer;
   relay?: BotRelay;
+  /** What sessions and bots asked to hear of with `SendMessage` (`notifyWhenIdle`), once the engine keeps it. */
+  notices?: () => (IdleNotices & Pick<SessionWatches, "undelivered">) | undefined;
   reattach?: BotServiceOptions["reattach"];
   /** Lane K's agents over this side's host (the daemon passes `(d) => createAgents({ ...its options, host: d.host,
    *  levelOf: d.levelOf })` with its `manager.sessionHooks()`). Their hooks win over `reattach`. */
@@ -344,7 +347,7 @@ export function placedAgentMessage(host: Pick<DurableSessionHost, "get" | "runsE
  *  conversation follows the lease, here included), this host for one that runs here now, which bot's session sent a
  *  delivery (for "that bot messaged it first"), and a note in the sending session when what it was told waits won't
  *  arrive. */
-export function outboxHooks(host: DurableSessionHost, main: MainComputer, computer: string, warn?: (line: string) => void): OutboxHooks {
+export function outboxHooks(host: DurableSessionHost, main: MainComputer, computer: string, warn?: (line: string) => void, undelivered?: (sender: string, session: string) => void): OutboxHooks {
   return {
     route: (session) => {
       const v = host.get(session);
@@ -394,6 +397,7 @@ export function outboxHooks(host: DurableSessionHost, main: MainComputer, comput
       const sender = i.from === "bot" || i.from === "session" ? i.session : i.from === "agent" ? i.agent : undefined;
       const v = sender === undefined ? undefined : host.get(sender);
       if (sender === undefined || v === undefined || v.status === "stopped" || v.status === "failed") return;
+      undelivered?.(sender, entry.session);
       // The host's own words for a message that wasn't delivered (one wording for every cause), as a notice: the sender
       // hears it at once. Taken once by its id.
       host.deliver(sender, {
@@ -470,7 +474,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
     }),
     ...(o.approvals === undefined ? {} : { approvals: o.approvals }), ...(o.warn === undefined ? {} : { warn: o.warn }),
   });
-  relay?.attach?.(outboxHooks(host, main, o.computer, o.warn));
+  relay?.attach?.(outboxHooks(host, main, o.computer, o.warn, (sender, session) => o.notices?.()?.undelivered(sender, session)));
   // The lease moved (here, or away): what waits for a bot's conversation goes now, before a sender's later message can
   // land first, never only at the next backoff.
   const offRunnerKick = relay?.flush === undefined ? undefined : main.watch(() => relay.flush!());
@@ -637,7 +641,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
     ...(grants === undefined ? {} : { grants }),
     questions,
     tools: (sessionId) => {
-      const defs = botToolDefs({ host, bots, limiter, ...(o.environments === undefined ? {} : { environments: o.environments }), ...(hooks === undefined ? {} : { agents: hooks.agents }) }, sessionId);
+      const defs = botToolDefs({ host, bots, limiter, ...(o.environments === undefined ? {} : { environments: o.environments }), ...(hooks === undefined ? {} : { agents: hooks.agents }), ...(o.notices === undefined ? {} : { notices: o.notices }) }, sessionId);
       const bot = host.callerOf(sessionId).bot;
       if (routineTool !== undefined && bot !== undefined && host.get(sessionId)?.kind !== "agent") defs.push(...routineToolDefs(routineTool, { bot, level: () => bots.runLevel(sessionId), unasked: () => unaskedTurn(host, sessionId, sentOffNow(sessionId)) }));
       // A copy of the conversation has it too, as it has all of its tools; a run that knows nothing of the conversation has no use for one.

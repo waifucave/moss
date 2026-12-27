@@ -14445,6 +14445,11 @@
             "type": "string",
             "maxLength": 1000000
           },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
           "disposition": {
             "type": "string",
             "enum": [
@@ -14521,6 +14526,11 @@
           "text": {
             "type": "string",
             "maxLength": 1000000
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
           },
           "disposition": {
             "type": "string",
@@ -15102,6 +15112,11 @@
           "text": {
             "type": "string",
             "maxLength": 1000000
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
           },
           "disposition": {
             "type": "string",

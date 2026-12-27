@@ -21,7 +21,7 @@ import { z } from "zod";
 import { utf16 } from "./strings";
 import { SessionId, type SessionKind } from "./common";
 import { SessionView, type SessionStatus } from "./sessions";
-import type { SessionStarter } from "./session-graph";
+import { SEND_SUMMARY_MAX, type SessionStarter } from "./session-graph";
 
 /** The tools every agent session gets for other sessions, by these names on every backend (the bridge's own tools,
  *  in-process for MOSS's coding agent): send a message to another session, and list the sessions it may reach. */
@@ -38,13 +38,16 @@ export const SESSION_SEND_WINDOW_MS = 60_000;
 /** The most sessions `ListSessions` lists (the bots' `LIST_AGENTS_MAX`). */
 export const LIST_SESSIONS_MAX = 200;
 
-/** `SendMessage`'s input: `to` is a session's id, or its title when exactly one session it may reach has it (ignoring
- *  case). A bot's agent may leave `to` out: its bot's conversation (today's tool). An agent session the person drives
- *  must name one. */
+/** `SendMessage`'s input, one for bots and sessions. `to` is a bot's id or name (a bot's own tool), a session's id, or its title when
+ *  exactly one session it may reach has it (ignoring case). A bot's agent may leave `to` out: its bot's conversation. Without a `message` it asks
+ *  only for the notice (`notifyWhenIdle`): nothing is sent. `summary` is for the person's screens, never for a model. What a model writes is
+ *  read by `readSendMessage` (core, `sessions/send-message.ts`). */
 export const SendMessageToolInput = z.strictObject({
-  message: utf16(SESSION_MESSAGE_MAX_CHARS, 1),
   to: utf16(200, 1).optional(),
-});
+  message: utf16(SESSION_MESSAGE_MAX_CHARS, 1).optional(),
+  summary: utf16(SEND_SUMMARY_MAX, 1).optional(),
+  notifyWhenIdle: z.boolean().optional(),
+}).refine((i) => i.message !== undefined || i.notifyWhenIdle === true, "a message, unless notifyWhenIdle stands alone");
 export type SendMessageToolInput = z.infer<typeof SendMessageToolInput>;
 
 /** `ListSessions`'s input: none. It lists what `SendMessage` from this session would deliver to, and nothing else, so a

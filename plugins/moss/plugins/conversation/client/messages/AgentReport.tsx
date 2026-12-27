@@ -29,6 +29,7 @@ export function AgentReport({ item, ctx }: { item: AgentReportItem; ctx: Message
       <Folded
         title={from.nested === true ? S.messageFromNested : S.messageFrom[from.kind]}
         name={{ text: from.name, ...(openAgent ? { onOpen: () => openAgent(from.id) } : {}) }}
+        {...(item.summary === undefined ? {} : { after: item.summary })}
         facts={facts.join(" · ")}
         {...(ctx.found !== undefined && ctx.found.seq === item.seq ? { found: ctx.found.ask } : {})}
       >

@@ -68,6 +68,9 @@ export function toolHint(argsJson: string | undefined): string | undefined {
   return undefined;
 }
 
+const summaryOf = (e: { [key: string]: unknown }): { summary?: string } => { const summary = oneLine(e["summary"], 120); return summary === undefined ? {} : { summary }; };
+/** A message to another session, as each make of agent names the call. */
+const SENDS = /(^|__|[/.: ])SendMessage$/;
 /** What a project's main agent starts a session with, and the session it got. An agent of another make says the tool in its own way
  *  ("Tool: moss/ProjectCreate") and may put its arguments one step in. */
 const STARTS = /(^|__|[/.: ])ProjectCreate$/;
@@ -390,7 +393,9 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         const callId = str(e.callId) ?? key;
         const call: ToolCall = { callId, name: str(e.name) ?? "tool", status: "running" };
         Object.assign(call, toolFacts(call.name, str(e.argsJson)));
-        const hint = toolHint(str(e.argsJson));
+        // (A message's own line, where its sender gave it one.)
+        const args = SENDS.test(call.name) ? readObject(str(e.argsJson)) : undefined;
+        const hint = args === undefined ? toolHint(str(e.argsJson)) : oneLine(args["summary"] ?? inside(args["arguments"])["summary"] ?? inside(inside(args["invocation"])["arguments"])["summary"], 120);
         if (hint) call.detail = hint;
         const start = SESSIONS.test(call.name) ? startOf(readObject(str(e.argsJson))) : undefined;
         if (start) {
@@ -606,18 +611,18 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         break;
       case "bot_message": {
         const from = str(e.from) ?? "bot";
-        mark(add<AgentReportItem>({ id: `r${key}`, kind: "agent-report", at, from: { kind: "bot", id: from, name: name("bot", from) }, text: str(e.text) ?? "", folded: turn.running }), seq, e);
+        mark(add<AgentReportItem>({ id: `r${key}`, kind: "agent-report", at, from: { kind: "bot", id: from, name: name("bot", from) }, text: str(e.text) ?? "", ...summaryOf(e), folded: turn.running }), seq, e);
         break;
       }
       case "agent_message": {
         const agent = str(e.agent) ?? "agent";
-        mark(add<AgentReportItem>({ id: `r${key}`, kind: "agent-report", at, from: { kind: "agent", id: agent, name: name("agent", agent) }, text: str(e.text) ?? "", folded: turn.running }), seq, e);
+        mark(add<AgentReportItem>({ id: `r${key}`, kind: "agent-report", at, from: { kind: "agent", id: agent, name: name("agent", agent) }, text: str(e.text) ?? "", ...summaryOf(e), folded: turn.running }), seq, e);
         break;
       }
       case "session_message": {
         // Another session's message (spec §9.5), drawn like a report, never as the person's words.
         const from = str(e.fromSession) ?? "session";
-        mark(add<AgentReportItem>({ id: `r${key}`, kind: "agent-report", at, from: { kind: "session", id: from, name: name("session", from), ...(options.nested?.(from) === true ? { nested: true as const } : {}) }, text: str(e.text) ?? "", folded: turn.running }), seq, e);
+        mark(add<AgentReportItem>({ id: `r${key}`, kind: "agent-report", at, from: { kind: "session", id: from, name: name("session", from), ...(options.nested?.(from) === true ? { nested: true as const } : {}) }, text: str(e.text) ?? "", ...summaryOf(e), folded: turn.running }), seq, e);
         break;
       }
       case "plugin_message": {

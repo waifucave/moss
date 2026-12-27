@@ -39,13 +39,13 @@ import { randomBytes } from "node:crypto";
 import { closeSync, constants, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { AgentBackendOptions, BotId, FencingToken, Level, levelAbove, SESSIONS_METHODS, SessionFailure as SessionFailureSchema, SessionId, TreePath, TurnOrigin, type SessionFailure } from "@waifucave/moss-protocol";
+import { AgentBackendOptions, BotId, FencingToken, Level, levelAbove, SEND_SUMMARY_MAX, SESSIONS_METHODS, SessionFailure as SessionFailureSchema, SessionId, TreePath, TurnOrigin, type SessionFailure } from "@waifucave/moss-protocol";
 import type { Clock } from "../contracts/clock";
 import { ContractError, isContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../contracts/session-host";
 import type { StartLook, StartPlace } from "./start-check";
-import type { AgentManager, AgentOffers, AgentPauseGate, PeerHostedAgent, RemoteAgentEntry } from "./manager";
+import type { AgentManager, AgentOffers, AgentPauseGate, MessageMore, PeerHostedAgent, RemoteAgentEntry } from "./manager";
 import { checkActFence, fenceParam, type ActFence } from "../tree/fencing";
 import { servesNo } from "../links/bot-relay";
 import { forgetPlaced } from "../deletion/agent-sessions";
@@ -169,7 +169,10 @@ export function cutOffText(computer: string): string {
 /** B → A: the agent answered on its own after its last turn (an in-process agent's background work finished): its session
  *  on A starts a turn for it, whose end carries that answer. */
 const LateParams = z.object({ id: AgentId, ...Fence });
-const MessageParams = z.object({ id: AgentId, text: z.string().min(1).max(MAX_STREAM_LINE), to: SessionId.optional(), ...Fence });
+const MessageParams = z.object({ id: AgentId, /** Left out: only the notice is asked for. */ text: z.string().min(1).max(MAX_STREAM_LINE).optional(), to: SessionId.optional(), summary: z.string().min(1).max(SEND_SUMMARY_MAX).optional(), notifyWhenIdle: z.boolean().optional(), ...Fence });
+
+/** What an agent is told that asked for a notice of an environment whose MOSS knows none. */
+export const OLDER_NO_NOTICE = "No notice comes: MOSS on your bot's environment is older and has none. Look with ListSessions when you need to know.";
 
 function parse<T>(schema: z.ZodType<T>, raw: unknown, what: string): T {
   const p = schema.safeParse(raw);
@@ -559,8 +562,8 @@ export class AgentPeers {
       this.#heard(from);
       const d = this.#driverFrom(p.id, from);
       if (!d) throw new ContractError("refused", "no agent this environment placed on yours has that id");
-      await this.#manager.remoteMessage(p.id, p.text, p.to);
-      return { ok: true };
+      // (An older MOSS there reads `ok` alone.)
+      return { ok: true, ...(await this.#manager.remoteMessage(p.id, p.text, p.to, { ...(p.summary === undefined ? {} : { summary: p.summary }), ...(p.notifyWhenIdle === true ? { notifyWhenIdle: true } : {}) })) };
     }));
     this.#offs.push(t.onNotify("agent.event", (raw, from) => {
       if (!o.mayCall(from)) return;
@@ -803,10 +806,19 @@ export class AgentPeers {
     this.#report(id, run, "agent.transcript", { id, turn: run.turn, ...(run.key === undefined ? {} : { run: run.key }), file, text });
   }
 
-  /** B → A: an agent's `SendMessage`, to its bot's computer, which checks where it may go. */
-  async sendMessage(device: string, id: string, text: string, to?: string): Promise<void> {
+  /** B → A: an agent's `SendMessage`, to its bot's computer, which checks where it may go. Answers in that computer's words; an older MOSS there
+   *  sends the message and says only that it did, and knows no notice. */
+  async sendMessage(device: string, id: string, text: string | undefined, to?: string, more: MessageMore = {}): Promise<void | { said: string }> {
     const link = await this.#o.transport.connect(device);
-    await link.request("agent.message", { id, text, ...(to === undefined ? {} : { to }), ...fenceParam(this.#o.fence) });
+    let answer: { said?: unknown } | undefined;
+    try {
+      answer = await link.request<{ said?: unknown } | undefined>("agent.message", { id, ...(text === undefined ? {} : { text }), ...(to === undefined ? {} : { to }), ...more, ...fenceParam(this.#o.fence) });
+    } catch (err) {
+      if (text === undefined && err instanceof ContractError && err.code === "invalid") throw new ContractError("refused", OLDER_NO_NOTICE);
+      throw err;
+    }
+    if (typeof answer?.said === "string") return { said: answer.said };
+    return more.notifyWhenIdle === true ? { said: `Sent. ${OLDER_NO_NOTICE}` } : undefined;
   }
 
   #setPeerPaused(device: string, paused: boolean): void {

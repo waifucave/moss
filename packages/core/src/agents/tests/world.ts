@@ -12,6 +12,7 @@ import { codingRoutineRun } from "../../contracts/approval-broker";
 import { FakeApprovalBroker } from "../../contracts/fakes/approval-broker";
 import { FakeClock } from "../../contracts/fakes/clock";
 import { FakeFence } from "../../contracts/fakes/fence";
+import { SessionWatches } from "../../sessions/session-watches";
 import { DurableSessionHost, type DurableSessionHostOptions } from "../../sessions/durable-host";
 import { FakeSessionDriver, FakeSessionHost } from "../../contracts/fakes/session-host";
 import { FakeTree } from "../../contracts/fakes/tree";
@@ -100,9 +101,13 @@ export interface WorldOptions {
   proposals?: AgentManagerOptions["proposals"];
   sessionStart?: AgentManagerOptions["sessionStart"];
   workspace?: AgentManagerOptions["workspace"];
+  /** `SendMessage`'s `notifyWhenIdle` and `Sessions`' watch (`AgentManagerOptions.sessionWatches`), over a durable host: made on first use. */
+  notices?: true;
   settings?: AgentManagerOptions["settings"];
   /** `Suggest`. */
   suggest?: AgentManagerOptions["suggest"];
+  /** `get_file` for an agent of another make. */
+  getFile?: AgentManagerOptions["getFile"];
   /** The plugins' turn hooks, as the manager reads them (`AgentManagerOptions.hooks`). */
   hooks?: AgentManagerOptions["hooks"];
   /** What the pages of a session's tools told its agent (`AgentManagerOptions.pageContext`). */
@@ -202,6 +207,7 @@ export async function waitFor<T>(fn: () => T | undefined | false | Promise<T | u
 export const ALLOWS_SENDS: BridgeToolSource = { ...NO_PLUGIN_TOOLS, judge: async () => ({ allowed: true }) };
 
 export class World {
+  watches: SessionWatches | undefined;
   readonly root: string;
   readonly userHome: string;
   readonly mossHome: string;
@@ -305,8 +311,10 @@ export class World {
       ...(o.proposals === undefined ? {} : { proposals: o.proposals }),
       ...(o.sessionStart === undefined ? {} : { sessionStart: o.sessionStart }),
       ...(o.workspace === undefined ? {} : { workspace: o.workspace }),
+      ...(o.notices === undefined ? {} : { sessionWatches: () => (this.watches ??= new SessionWatches({ host: this.host as unknown as DurableSessionHost, clock: this.clock })) }),
       ...(o.settings === undefined ? {} : { settings: o.settings }),
       ...(o.suggest ? { suggest: o.suggest } : {}),
+      ...(o.getFile ? { getFile: o.getFile } : {}),
       ...(o.childCommandsHeld === undefined ? {} : { childCommandsHeld: o.childCommandsHeld }),
       ...(o.pathFolders === undefined ? {} : { pathFolders: o.pathFolders }),
       levelOf: () => this.level,

@@ -66,11 +66,11 @@ const HELD = [
   "agents/chat.ts", "fence/win-shell-tools.ts",
   "agents/bridge/group.ts", "agents/bridge/panel.ts", "agents/bridge/routines.ts", "agents/bridge/sessions.ts", "agents/bridge/settings.ts", "agents/bridge/terminal.ts", "agents/bridge/tools.ts",
   "agents/bridge/workspace.ts", "agents/tools.ts", "approvals/request-access.ts", "bots/app-screenshot.ts", "bots/edit-bot.ts", "bots/fork-tool.ts", "bots/messages/tools.ts", "bots/records-tools.ts", "bots/tools.ts", "registry/workshop.ts", "routines/tool.ts",
-  "runtime-sdk/turn-loop/glossary.ts", "sessions/get-file-tool.ts", "sessions/send-file-tool.ts", "settings-list/bot-tools.ts", "settings-list/secrets-tool.ts", "settings-list/tool-change.ts", "tree/computer-tools.ts", "tree/run-tool.ts",
+  "runtime-sdk/turn-loop/glossary.ts", "sessions/get-file-tool.ts", "sessions/send-file-tool.ts", "sessions/send-message.ts", "settings-list/bot-tools.ts", "settings-list/secrets-tool.ts", "settings-list/tool-change.ts", "tree/computer-tools.ts", "tree/run-tool.ts",
 ];
 /** Files that hand on tools made elsewhere (a plugin's, the runtime's) or put a held one on a list, and make none of their own. */
 const PASSES_ON = [
-  "agents/plugin-reach.ts", "computer-use/browser/engine.ts", "computers/mcp-listing.ts", "computers/mcp.ts", "daemon.ts", "glossary/index.ts", "local-model/profile.ts", "mcp-apps/bridge.ts",
+  "agents/manager.ts", "agents/plugin-reach.ts", "computer-use/browser/engine.ts", "computers/mcp-listing.ts", "computers/mcp.ts", "daemon.ts", "glossary/index.ts", "local-model/profile.ts", "mcp-apps/bridge.ts",
   "runtime-sdk/turn-loop/driver.ts", "runtime-sdk/turn-loop/plugin-mcp.ts", "runtime-sdk/turn-loop/servers.ts",
 ];
 

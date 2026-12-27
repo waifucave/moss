@@ -27,6 +27,7 @@ import { SignedCardAnswer } from "./approvals";
 import { NOT_A_SETTING } from "./chat-reach";
 import { LIBRARY_LINK, LIBRARY_LINK_CALLS } from "./library";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
+import { SEND_SUMMARY_MAX } from "./session-graph";
 import { CommandApprovalNote, SESSION_WORK_CALLS, SESSION_WORK_BRANCHES_MAX, SessionWork, SpokenWords, UserMessageInput } from "./sessions";
 
 /** The add card's sentence and rows (`device-add`, raised by the engine's `devices/rpc.ts`): the engine writes them and the app's sealed
@@ -267,6 +268,9 @@ export const LINK_FEATURE_APPROVAL_NOTE = "session-deliver.approval";
 /** The same for a failed report's and a failed run's `said`: the sentence the person reads in place of `text`, which the
  *  model reads. Without it the receiver words the text itself. */
 export const LINK_FEATURE_SAID = "session-deliver.said";
+
+/** The same for a session's message's `summary`: its one line on the person's screens. An older MOSS takes the message without it. */
+export const LINK_FEATURE_SUMMARY = "session-deliver.summary";
 
 export const PhonePush = z.object({
   v: z.literal(1), front: z.boolean().optional(), off: z.boolean().optional(),
@@ -519,11 +523,11 @@ export const DEVICES_METHODS = {
       input: z.discriminatedUnion("from", [
         // `depth`: how far the exchange has gone without the person (the loop brake, sessions/exchange-depth.ts); the receiver
         // reads one beyond its limit as the limit.
-        z.strictObject({ from: z.literal("bot"), bot: BotId, session: SessionId, text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional() }),
-        z.strictObject({ from: z.literal("agent"), agent: utf16(128, 1), text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional() }),
+        z.strictObject({ from: z.literal("bot"), bot: BotId, session: SessionId, text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional(), summary: utf16(SEND_SUMMARY_MAX, 1).optional() }),
+        z.strictObject({ from: z.literal("agent"), agent: utf16(128, 1), text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional(), summary: utf16(SEND_SUMMARY_MAX, 1).optional() }),
         /** Another session's `SendMessage` (§9.5): `session` is the sending session, which the receiver's own copy of it
          *  must say runs on the sending computer; the protocol's reach rule (`reachRefusal`) judges it there. */
-        z.strictObject({ from: z.literal("session"), session: SessionId, text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional() }),
+        z.strictObject({ from: z.literal("session"), session: SessionId, text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional(), summary: utf16(SEND_SUMMARY_MAX, 1).optional() }),
         /** The engine's own word to a session that runs on the receiving computer (a message it sent wasn't delivered):
          *  never the person's; it starts a turn as the engine's notice does. */
         z.strictObject({ from: z.literal("notice"), label: utf16(120, 1), text: utf16(1_000_000), approval: CommandApprovalNote.optional() }),
