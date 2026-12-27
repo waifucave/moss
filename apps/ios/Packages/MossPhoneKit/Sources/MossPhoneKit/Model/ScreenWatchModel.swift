@@ -1,9 +1,6 @@
 import Foundation
 import Observation
 import UIKit
-import OSLog
-
-private let screenLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.waifucave.moss.phone", category: "screen")
 
 /// The displays of the person's computer this phone may watch and drive (`screen.displays`).
 @MainActor @Observable
@@ -538,7 +535,7 @@ public final class ScreenWatchModel {
             if let image = await decoder.decode(annexB: data, key: key, timestampUs: timestamp) {
                 video.show(image, timestampUs: timestamp)
                 shown(timestamp, since: began)
-                look()
+                if framesShown == 1 { video.whenSeen { [weak self, generation] in if self?.generation == generation { self?.seen = true } } }
             } else if !waiting || key {
                 watch.requestKeyframe()
             }
@@ -551,22 +548,6 @@ public final class ScreenWatchModel {
             }
         case .vp8, nil:
             break
-        }
-    }
-
-    /// Whether the layer shows what it was handed: asked at each picture and when the layer says so (a screen that stands still sends one picture and no more).
-    private func look() {
-        guard !seen, framesShown > 0 else { return }
-        if video.seen { seen = true; return }
-        video.onSeen = { [weak self] in self?.look() }
-        // A layer that never says so keeps nobody waiting: what it was handed is shown anyway.
-        guard framesShown == 1 else { return }
-        let g = generation
-        Task { [weak self] in
-            try? await Task.sleep(for: .seconds(3))
-            guard let self, g == self.generation, !self.seen else { return }
-            screenLog.error("the video layer never said that it has something to show, 3 s after the first of \(self.framesShown) pictures: \(self.video.condition, privacy: .public)")
-            self.seen = true
         }
     }
 

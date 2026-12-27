@@ -1,5 +1,6 @@
 import CoreMedia
 import CoreVideo
+import SwiftUI
 import UIKit
 import VideoToolbox
 import XCTest
@@ -472,6 +473,26 @@ final class TabWatchTests: XCTestCase {
             }
         }
         XCTAssertTrue(try XCTUnwrap(picture).surface)
+    }
+
+    /// The page opens when a picture can be seen, and the video's one view is then where the picture is, as large.
+    func testAWatchedTabsVideoIsOnThePageAsLargeAsThePicture() async throws {
+        let c = fake()
+        await c.setTabScript([.config(codec: .h264, width: 160, height: 100, codecString: "avc1.42E01E")]
+            + (try Self.encodeSamples(frames: 3, width: 160, height: 100)).map { .frame(key: $0.key, timestamp: $0.timestamp, data: $0.data) })
+        let m = TabWatchModel(tab: SampleData.alphaTab, client: c)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        window.rootViewController = UIHostingController(rootView: TabWatchScreen(model: m))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        func right() -> Bool { m.video.window === window && m.video.bounds.width > 340 && abs(m.video.bounds.width / max(1, m.video.bounds.height) - 1.6) < 0.03 }
+        for what in ["opened", "after Watch again"] {
+            await until(what) { m.seen && right() }
+            try await Task.sleep(for: .milliseconds(600))
+            XCTAssertTrue(right(), "\(what): \(m.video.condition)")
+            if what == "opened" { m.retry() }
+        }
+        m.stop()
     }
 
     func testTheModelShowsH264VideoAndAcknowledgesEveryFrame() async throws {

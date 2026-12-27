@@ -76,11 +76,13 @@ public struct TabWatchScreen: View {
     @ViewBuilder private var screen: some View {
         switch model.state {
         case .failed(let words), .ended(let words):
-            if model.framesShown > 0 { picture } else {
+            if model.seen { picture } else {
                 Text(phoneText(words)).font(.callout).multilineTextAlignment(.center).foregroundStyle(Theme.subtle).padding(24)
             }
-        case .starting where model.framesShown == 0:
+        case .starting where !model.seen, .live where !model.seen:
             DaybreakConnecting(loading: phoneText("Opening the tab"), compact: true, retry: { model.retry() })
+                // The video's layer is on the page before its first picture, as a speck: it says there when it has something to show.
+                .background { if model.showsVideo { TabVideoRepresentable(view: model.video).frame(width: 2, height: 2).accessibilityHidden(true).allowsHitTesting(false) } }
         default:
             picture
         }
@@ -123,11 +125,11 @@ public struct TabWatchScreen: View {
 
     @ViewBuilder private var status: some View {
         switch model.state {
-        case .starting: Text("Connecting to your environment…").font(.footnote).foregroundStyle(Theme.subtle)
+        case .starting, .live where !model.seen: Text("Connecting to your environment…").font(.footnote).foregroundStyle(Theme.subtle)
         case .live: Label(phoneText("Live"), moss: .dot).font(.footnote).foregroundStyle(Theme.subtle)
         case .ended(let words), .failed(let words):
             VStack(spacing: 8) {
-                if model.framesShown > 0 { Text(phoneText(words)).font(.footnote).foregroundStyle(Theme.subtle) }
+                if model.seen { Text(phoneText(words)).font(.footnote).foregroundStyle(Theme.subtle) }
                 Button("Watch again") { model.retry() }
                     .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary)
                     .frame(minHeight: 44)

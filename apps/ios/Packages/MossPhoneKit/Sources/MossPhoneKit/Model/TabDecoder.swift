@@ -1,6 +1,7 @@
 import AVFoundation
 import CoreMedia
 import CoreVideo
+import OSLog
 import UIKit
 import VideoToolbox
 
@@ -185,6 +186,8 @@ enum TabPictureSample {
     }
 }
 
+private let videoLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.waifucave.moss.phone", category: "screen")
+
 /// The view that shows decoded video: a layer that draws what is enqueued to it.
 public final class TabVideoView: UIView {
     public override class var layerClass: AnyClass { AVSampleBufferDisplayLayer.self }
@@ -199,9 +202,30 @@ public final class TabVideoView: UIView {
 
     /// There is something to see: before this the layer is empty, whatever it was handed.
     var seen: Bool { displayLayer.isReadyForDisplay }
-    /// Called when `seen` may have changed.
-    var onSeen: (() -> Void)?
-    @objc nonisolated private func readyChanged() { Task { @MainActor [weak self] in self?.onSeen?() } }
+    private var waiting: (() -> Void)?
+    private var waits = 0
+    /// `done` as soon as there is something to see of what the layer was just handed; it says so itself, for what stands still sends one picture and no more. A
+    /// layer that never says so keeps nobody waiting: after 3 s it is done all the same, and the phone's log says it once.
+    func whenSeen(_ done: @escaping () -> Void) {
+        waits += 1
+        waiting = nil
+        if seen { return done() }
+        waiting = done
+        Task { [weak self, waits] in
+            try? await Task.sleep(for: .seconds(3))
+            guard let self, self.waits == waits, let done = self.waiting else { return }
+            videoLog.error("the video layer hasn't said that it has something to show, 3 s after the first picture: \(self.condition, privacy: .public)")
+            self.waiting = nil
+            done()
+        }
+    }
+    @objc nonisolated private func readyChanged() {
+        Task { @MainActor [weak self] in
+            guard let self, self.seen, let done = self.waiting else { return }
+            self.waiting = nil
+            done()
+        }
+    }
     public required init?(coder: NSCoder) { fatalError("not from a nib") }
 
     /// Shows a picture now.
