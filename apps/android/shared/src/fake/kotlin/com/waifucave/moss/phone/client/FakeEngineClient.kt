@@ -396,7 +396,10 @@ class FakeEngineClient(
                     reply("l2", SampleData.colourPicked, "Here it is:", MessageRole.agent),
                 ).toMutableList()
             }
-            Scenario.warnings -> conversations["s_alpha"] = SampleData.warningConversation().toMutableList()
+            Scenario.warnings -> {
+                conversations["s_alpha"] = SampleData.warningConversation().toMutableList()
+                noticeList = SampleData.warningNotices + SampleData.notices.takeLast(1)
+            }
             Scenario.approvals -> conversations["s_alpha"] = SampleData.approvalConversation().toMutableList()
             Scenario.delivery -> {
                 conversations["s_alpha"] = SampleData.deliveryConversation(MessageRole.bot).toMutableList()

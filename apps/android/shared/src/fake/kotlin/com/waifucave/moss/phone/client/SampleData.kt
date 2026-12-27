@@ -278,6 +278,15 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
         extra,
     )
 
+    /** The warnings behind the bell, one of each for all the bots. */
+    val warningNotices: List<EngineNotice> = listOf(
+        EngineNotice("nw1", "No internet", at = ago(100), warning = Warning.internet, said = "What you write is sent when the connection is back."),
+        EngineNotice("nw2", "MOSS Cloud is used up for today", at = ago(200), warning = Warning.allowance, said = "Your messages wait until tomorrow at 01:00, or go on now with another model: the local model, an API key or a sign-in, in Settings."),
+        EngineNotice("nw3", "95 % of your Claude plan is used", at = ago(400), warning = Warning.plan, said = "Your bots start nothing on their own until it is new (18:00). They answer you as always."),
+        EngineNotice("nw4", "The local model answers", at = ago(580), warning = Warning.localModel, said = "No internet: Gemma answers on this environment. Your own model is back when the connection is."),
+        EngineNotice("nw5", "Claude Opus 5 has ended", at = ago(590), warning = Warning.modelEnded, said = "Claude Opus 5.6 answers from now on."),
+    )
+
     /** Engine notices as the desktop would list them: one with where names, one said 3 times, one with "and 2 more", newest first. */
     val notices: List<EngineNotice> = listOf(
         EngineNotice("n3", "A folder on another environment was not checked before it was shared.", names = "\"Laptop\" · \"/Users/sam/Code/site\"", first = ago(600), at = ago(120)),

@@ -52,6 +52,8 @@ final class WidePictures: XCTestCase {
             try shot("warnings")
             try open(["-screen", "conversation", "-scenario", "warnings", "-open", "alpha", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"], until: "chrome-composer")
             try shot("warnings-largest")
+            try open(["-screen", "notices", "-scenario", "warnings"], until: "Notifications")
+            try shot("warnings-bell")
         }
     }
 

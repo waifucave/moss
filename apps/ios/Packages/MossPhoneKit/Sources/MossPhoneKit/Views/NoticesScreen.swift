@@ -35,6 +35,7 @@ struct NoticesSheet: View {
                 ForEach(model.notices) { n in
                     VStack(alignment: .leading, spacing: 6) {
                         Text(n.text).font(.body).fixedSize(horizontal: false, vertical: true)
+                        if let said = n.said { Text(said).fixedSize(horizontal: false, vertical: true) }
                         if let detail = n.detail { Text(detail).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
                         // A visible button as well as the swipe: a swipe alone is not found by everyone.
                         Button(phoneText(NoticeWords.dismiss)) { Task { await model.dismiss(n.id) } }

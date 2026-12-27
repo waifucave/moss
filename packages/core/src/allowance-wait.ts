@@ -10,6 +10,7 @@
 // A routine that is to be skipped with no internet is skipped here too. No other provider waits like this: a plan or a key of the person's own that is used
 // up is theirs to hear of at once.
 import type { DriverFactory } from "./bots/service";
+import type { SayWarning } from "./bots/warnings";
 import type { SessionRecord, TurnControl, TurnEnd, TurnInput } from "./contracts/session-host";
 import { providerOfTag } from "./default-model";
 import { accountProviders } from "./runtime-sdk/account-use";
@@ -47,6 +48,12 @@ export function usedUpText(o: { name: string; until: number; now: number; local:
   return `${o.name} is used up ${which}. This waits until ${whenWords(o.until, o.now)}, or goes on now with another model: ${o.local ? "the local model, " : ""}an API key or a sign-in, in Settings.`;
 }
 
+/** The same behind the bell. */
+export function usedUpNotice(o: { name: string; until: number; now: number; local: boolean }): { title: string; said: string } {
+  const text = usedUpText(o), at = text.indexOf(". This waits ");
+  return { title: text.slice(0, at), said: `Your messages wait ${text.slice(at + ". This waits ".length).replace(", or goes on now ", ", or go on now ")}` };
+}
+
 export interface AllowanceWaitDeps {
   /** A provider's name, as the person knows it. */
   name(provider: string): string;
@@ -59,6 +66,8 @@ export interface AllowanceWaitDeps {
   /** A session's records so far: a line that stands in them isn't said again. */
   history(session: string): readonly SessionRecord[];
   now?(): number;
+  /** Puts it behind the bell too (`bots/warnings.ts`). */
+  tell?: SayWarning;
   /** A test's: how often a change of model is looked for. */
   lookMs?: number;
 }
@@ -105,6 +114,12 @@ export class AllowanceWait {
   line(model: string, run?: "skipped" | "stopped"): string {
     const provider = providerOfTag(model) ?? "", now = this.#now();
     return usedUpText({ name: this.#d.name(provider), until: this.#until.get(provider) ?? now, now, local: this.#d.local(), ...(run === undefined ? {} : { run }) });
+  }
+
+  /** A bot's message waits: said behind the bell too. */
+  tell(model: string): void {
+    const provider = providerOfTag(model) ?? "", now = this.#now(), until = this.#until.get(provider) ?? now;
+    this.#d.tell?.({ warning: ALLOWANCE_NOTE, ...usedUpNotice({ name: this.#d.name(provider), until, now, local: this.#d.local() }), of: provider, until });
   }
 
   /** What leads the message of a session that was cut off, once. */
@@ -163,6 +178,7 @@ export function withAllowanceWait(own: DriverFactory, wait: AllowanceWait, skip:
       }
       const text = wait.hold(ctx.sessionId, model, begun, ctx.kind === "bot");
       if (text !== undefined) ctl.record({ type: "continuity_warning", threadId: ctx.sessionId, warning: ALLOWANCE_NOTE, text });
+      wait.tell(model());
       return { reason: "interrupted", held: true };
     };
     driver.turn = async (input: TurnInput, ctl: TurnControl): Promise<TurnEnd> => {

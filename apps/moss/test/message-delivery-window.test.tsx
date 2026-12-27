@@ -14,6 +14,7 @@ afterAll(async () => { await GlobalRegistrator.unregister(); });
 const { act, render, cleanup, fireEvent } = await import("@testing-library/react");
 const { createElement: h } = await import("react");
 const { Conversation } = await import("../src/window/conversation/Conversation");
+const { Bell } = await import("../src/window/Bell");
 
 afterEach(() => cleanup());
 
@@ -49,6 +50,22 @@ describe("what a bot can't say itself", () => {
     expect(cards()).toEqual([["orange", "No internet."]]);
     await act(async () => live.fn!("kite", { id: "s:10", seq: 10, at: 10, from: "bot", text: "It is." }));
     expect(cards()).toEqual([]);
+  });
+});
+
+describe("behind the bell", () => {
+  test("a warning is a line in its card's colours before what MOSS has to say otherwise; open, its sentence and Dismiss", async () => {
+    const dismissed: string[] = [];
+    window.moss = { noticesSeen: async () => true, noticesDismiss: async (id: string) => { dismissed.push(id); return true; } } as unknown as MossBridge;
+    const item = (id: string, at: number, more: object = {}) => ({ id, text: id, at, count: 1, seen: false, ...more });
+    render(h(Bell, { cards: [], bots: [], notices: { unseen: 3, items: [item("A version is ready", 3), item("No internet", 2, { warning: "waiting_for_internet", said: "It is sent later." }), item("A has ended", 1, { warning: "model_ended", said: "B answers." })] } } as never));
+    await act(async () => { fireEvent.click(document.querySelector(".bell > button")!); });
+    const lines = () => [...document.querySelectorAll<HTMLElement>(".notification")];
+    expect(lines().map((l) => [l.dataset.tint, l.querySelector(".notification__title")!.textContent])).toEqual([["orange", "No internet"], ["red", "A has ended"], [undefined, "A version is ready"]]);
+    await act(async () => { fireEvent.click(lines()[0]!.querySelector(".notification__line")!); });
+    expect(lines()[0]!.querySelector(".notification__said")!.textContent).toBe("It is sent later.");
+    await act(async () => { fireEvent.click(lines()[0]!.querySelector(".notification__dismiss")!); });
+    expect(dismissed).toEqual(["No internet"]);
   });
 });
 

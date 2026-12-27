@@ -69,6 +69,10 @@ private fun NoticeCard(n: EngineNotice, onDismiss: () -> Unit) {
     val c = MossTheme.colors
     Column(Modifier.fillMaxWidth().cardSurface(c).padding(14.dp)) {
         Text(n.text, style = MossType.body, color = c.text)
+        n.said?.let {
+            Spacer(Modifier.height(6.dp))
+            Text(it, style = MossType.body, color = c.text)
+        }
         n.detail?.let {
             Spacer(Modifier.height(6.dp))
             Text(it, style = MossType.line, color = c.secondary)

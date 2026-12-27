@@ -2431,6 +2431,9 @@ pub struct Notice {
     /// How many times it was said (1 for once).
     pub count: u32,
     pub seen: bool,
+    /// What a bot can't say itself: `text` is its few words, `said` the sentence under them.
+    pub warning: Option<WarningKind>,
+    pub said: Option<String>,
 }
 
 /// `notices.list`: the notices, newest first, and how many are unseen (counted over the notices read).
@@ -2492,7 +2495,9 @@ pub fn notice(v: &Value) -> Option<Notice> {
     let names = names.filter(|n| !n.is_empty()).map(|n| n.join(" \u{b7} "));
     let more = int(v, "more").filter(|m| *m >= 1).map(|m| m.min(u32::MAX as i64) as u32);
     let count = int(v, "count").filter(|c| *c >= 1).map_or(1, |c| c.min(u32::MAX as i64) as u32);
-    Some(Notice { id, kind, text, names, more, first, at, count, seen: boolean(v, "seen").unwrap_or(false) })
+    let warning = if raw_str(v, "warning") == Some("plan") { Some(WarningKind::Plan) } else { warning_kind(v) };
+    let said = crate::engine::text(v, "said", 500).filter(|t| !t.trim().is_empty());
+    Some(Notice { id, kind, text, names, more, first, at, count, seen: boolean(v, "seen").unwrap_or(false), warning, said })
 }
 
 /// A notice array read for display: the bad ones dropped, a repeated id kept once, at most `NOTICES_MAX`.
@@ -2550,7 +2555,7 @@ pub async fn notices_dismiss(c: &impl Caller, id: Option<String>) -> Result<u32,
 
 impl Notice {
     pub fn size(&self) -> usize {
-        self.id.len() + self.kind.len() + self.text.len() + opt(&self.names) + 5 * FIELD
+        self.id.len() + self.kind.len() + self.text.len() + opt(&self.names) + opt(&self.said) + 6 * FIELD
     }
 }
 

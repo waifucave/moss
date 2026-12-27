@@ -28,13 +28,14 @@ struct NotificationsSheet: View {
                             CardView(card: card, in: cards, accent: whose.flatMap { CardPalette.customPin($0.face?.color) ?? CardPalette.botAccent(name: $0.name, face: $0.face) }).underItsTitle()
                         }
                     }
-                    ForEach(notices.notices) { n in
-                        let id = "notice-" + n.id
-                        NotificationRow(title: n.text, whose: "MOSS", isOpen: open == id, onPress: { press(id) }) { NotificationSign(.info) } more: {
+                    ForEach(notices.notices.warningsFirst) { n in
+                        let id = "notice-" + n.id, tint = n.warning.map(CardTint.init)
+                        NotificationRow(title: n.text, whose: "MOSS", isOpen: open == id, onPress: { press(id) }, tint: tint) { NotificationSign(n.warning == nil ? .info : .alert, tint: tint) } more: {
                             VStack(alignment: .leading, spacing: 12) {
+                                if let said = n.said { Text(said).font(.body).foregroundStyle(tint?.ink ?? .primary).fixedSize(horizontal: false, vertical: true) }
                                 if let detail = n.detail { Text(detail).font(.subheadline).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true) }
-                                Button { move { Task { await notices.dismiss(n.id) } } } label: { Text(phoneText(NoticeWords.dismiss)).frame(maxWidth: .infinity).foregroundStyle(Theme.subtle) }
-                                    .buttonStyle(.bordered).tint(Theme.subtle)
+                                Button { move { Task { await notices.dismiss(n.id) } } } label: { Text(phoneText(NoticeWords.dismiss)).frame(maxWidth: .infinity).foregroundStyle(tint?.ink ?? Theme.subtle) }
+                                    .buttonStyle(.bordered).tint(tint?.ink ?? Theme.subtle)
                             }
                         }
                     }
@@ -77,6 +78,8 @@ private struct NotificationRow<Sign: View, More: View>: View {
     /// The report that the open row's title has been on screen (a card's answers wait for it).
     var titled: ((String) -> Void)?
     var seenKey = ""
+    /// A warning's colours; nil: the plain card.
+    var tint: CardTint?
     @ViewBuilder let sign: () -> Sign
     @ViewBuilder let more: () -> More
 
@@ -88,10 +91,10 @@ private struct NotificationRow<Sign: View, More: View>: View {
                     Group {
                         if isOpen { Text(title).fixedSize(horizontal: false, vertical: true) } else { Text(title).fadesWhenLong(wrapLines: 1) }
                     }
-                    .font(.body).foregroundStyle(Color.primary).multilineTextAlignment(.leading)
+                    .font(.body).foregroundStyle(tint?.ink ?? Color.primary).multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .overlay(alignment: .top) { if isOpen, let titled { Color.clear.frame(height: 12).whenSeen(titled).id(seenKey) } }
-                    MossGlyph(.chevronDown, size: 18).foregroundStyle(Theme.subtle).rotationEffect(.degrees(isOpen ? 180 : 0))
+                    MossGlyph(.chevronDown, size: 18).foregroundStyle(tint?.ink ?? Theme.subtle).rotationEffect(.degrees(isOpen ? 180 : 0))
                 }
                 .padding(.leading, 12).padding(.trailing, 16).padding(.vertical, 12)
                 .frame(minHeight: 56).contentShape(.rect)
@@ -100,19 +103,26 @@ private struct NotificationRow<Sign: View, More: View>: View {
             .accessibilityLabel("\(whose): \(title)").accessibilityValue(isOpen ? phoneText("Open") : phoneText("Closed"))
             if isOpen { more().padding(.horizontal, 16).padding(.bottom, 16).transition(.opacity) }
         }
-        .modifier(NotificationGround())
+        .modifier(NotificationGround(tint: tint))
     }
 }
 
 private struct NotificationSign: View {
     let icon: MossIcon
-    init(_ icon: MossIcon) { self.icon = icon }
-    var body: some View { MossGlyph(icon, size: 20).foregroundStyle(Theme.subtle).frame(width: 32, height: 32).background(Theme.softButton, in: Circle()) }
+    let tint: CardTint?
+    init(_ icon: MossIcon, tint: CardTint? = nil) { self.icon = icon; self.tint = tint }
+    var body: some View { MossGlyph(icon, size: 20).foregroundStyle(tint?.ink ?? Theme.subtle).frame(width: 32, height: 32).background(tint?.ground ?? Theme.softButton, in: Circle()) }
 }
 
 private struct NotificationGround: ViewModifier {
+    var tint: CardTint?
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous)
-        content.background(Color(uiColor: .secondarySystemGroupedBackground), in: shape).clipShape(shape).cardRim(ChatRhythm.radius)
+        if let tint {
+            content.background(tint.ground, in: shape).clipShape(shape)
+                .overlay { shape.strokeBorder(tint.rim, lineWidth: BubbleRim.width).allowsHitTesting(false).accessibilityHidden(true) }
+        } else {
+            content.background(Color(uiColor: .secondarySystemGroupedBackground), in: shape).clipShape(shape).cardRim(ChatRhythm.radius)
+        }
     }
 }

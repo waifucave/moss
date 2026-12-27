@@ -1,10 +1,17 @@
 import SwiftUI
 import UIKit
 
+/// The colours of a failed turn's card and of a warning's, in the chat and behind the bell.
+struct CardTint {
+    let ink: Color, rim: Color, ground: Color
+    init(red: Bool) { (ink, rim, ground) = red ? (Theme.errorInk, Theme.errorRim, Theme.errorGround) : (Theme.warningInk, Theme.warningRim, Theme.warningGround) }
+    init(_ warning: ChatMessage.Warning) { self.init(red: warning == .modelEnded) }
+}
+
 /// The card of a failed turn and of a warning, in an answer's place: the bubble's shape in a thin red, or orange, with a rim of it. As wide as the
 /// conversation on an iPhone, on an iPad as wide as a session's card.
 struct AlertCard<Words: View>: View {
-    let red: Bool
+    let tint: CardTint
     @ViewBuilder let words: () -> Words
     private var wide: CGFloat { UIDevice.current.userInterfaceIdiom == .phone ? .infinity : 340 }
 
@@ -13,11 +20,11 @@ struct AlertCard<Words: View>: View {
             MossGlyph(.alert, size: 20).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 6 }.accessibilityHidden(true)
             words()
         }
-        .font(.body).foregroundStyle(red ? Theme.errorInk : Theme.warningInk)
+        .font(.body).foregroundStyle(tint.ink)
         .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
         .frame(maxWidth: wide)
-        .background(red ? Theme.errorGround : Theme.warningGround, in: BubbleRim.shape)
-        .overlay { BubbleRim.shape.strokeBorder(red ? Theme.errorRim : Theme.warningRim, lineWidth: BubbleRim.width).allowsHitTesting(false).accessibilityHidden(true) }
+        .background(tint.ground, in: BubbleRim.shape)
+        .overlay { BubbleRim.shape.strokeBorder(tint.rim, lineWidth: BubbleRim.width).allowsHitTesting(false).accessibilityHidden(true) }
     }
 }
 
@@ -26,7 +33,7 @@ struct WarningCard: View {
     let words: String
     let red: Bool
     var body: some View {
-        AlertCard(red: red) {
+        AlertCard(tint: CardTint(red: red)) {
             Text(verbatim: words).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityLabel(phoneText("Warning. ") + words).accessibilityIdentifier(red ? "warning-red" : "warning-orange")
         }
@@ -44,7 +51,7 @@ struct TurnFailure: View {
 
     var body: some View {
         if card {
-            AlertCard(red: true) { contents }
+            AlertCard(tint: CardTint(red: true)) { contents }
         } else {
             contents.font(.footnote).foregroundStyle(Theme.subtle)
         }
