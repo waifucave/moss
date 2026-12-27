@@ -1,6 +1,14 @@
 package com.waifucave.moss.phone
 
+import android.webkit.WebView
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.onAllNodesWithTag
+import com.waifucave.moss.phone.browser.BrowserSurface
+import com.waifucave.moss.phone.client.FakeLaunch
+import com.waifucave.moss.phone.model.ChatMessage
+import com.waifucave.moss.phone.model.MessageRole
+import com.waifucave.moss.phone.ui.AppLaunch
+import com.waifucave.moss.phone.ui.MossApp
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
@@ -40,6 +48,55 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w360dp-h800dp-xxhdpi")
 class PhoneLanguageUiTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun heldTabExplainsWhoWaitsAndHowToGiveItBack() {
+        lateinit var web: WebView
+        rule.runOnUiThread {
+            rule.activity.actionBar?.hide()
+            PhoneWords.bind(rule.activity, "en")
+            PhoneWords.choose("ja")
+            web = WebView(rule.activity)
+        }
+        try {
+            rule.setContent {
+                MossTheme(dark = false) {
+                    BrowserSurface(web, "", "example.org", false, null, true, false, {}, {})
+                }
+            }
+            for (word in listOf("ブラウザ", "完了", "このタブを操作中です。操作を返すまでエージェントは待機します。", "操作を返す"))
+                rule.onNodeWithText(word).assertIsDisplayed()
+            rule.onRoot().captureRoboImage("build/outputs/roborazzi/phone-language-browser-ja.png")
+        } finally {
+            rule.runOnIdle { PhoneWords.choose("system") }
+        }
+    }
+
+    @Test fun theJapaneseRecoveryActionBelongsToTheTranslatedError() {
+        val launch = FakeLaunch.of(AppLaunch.Screen.conversation, scenario = FakeEngineClient.Scenario.quiet, openID = "alpha").still()
+        val fake = launch.client()
+        val reason = "MOSS couldn't send this chat in a format the provider accepts. Nothing was lost. Shortening the chat summarizes earlier messages so you can continue."
+        fake.setConversation("s_alpha", listOf(
+            ChatMessage("s_alpha#1", MessageRole.user, "4月分の領収書を確認してください。", SampleData.now - 20000),
+            ChatMessage("s_alpha#2", MessageRole.note, reason, SampleData.now - 10000, shortenChat = true,
+                turnError = true, failureCode = "malformed_request", failureDetails = "messages.84.content.0.tool_result")))
+        rule.runOnUiThread {
+            rule.activity.actionBar?.hide()
+            PhoneWords.bind(rule.activity, "en")
+            PhoneWords.choose("ja")
+        }
+        try {
+            rule.setContent { MossApp(fake, launch.launch, true) }
+            rule.waitUntil(10_000) { rule.onAllNodesWithTag("turn-error").fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithText("内容はすべて残っています", substring = true).assertIsDisplayed()
+            rule.onNodeWithText("チャットを要約").assertIsDisplayed()
+            rule.onRoot().captureRoboImage("build/outputs/roborazzi/phone-language-recovery-ja.png")
+            rule.onNodeWithText("詳細").performClick()
+            rule.onNodeWithText("messages.84.content.0.tool_result").assertIsDisplayed()
+            rule.onNodeWithText("詳細を隠す").performClick()
+        } finally {
+            rule.runOnIdle { PhoneWords.choose("system") }
+        }
+    }
 
     @Test fun sessionCardsAtTheLargestTextKeepTheEnvironmentAndTheTranslatedState() {
         val rows = listOf(SessionStatus.prompting, SessionStatus.idle, SessionStatus.stopped).map { status ->

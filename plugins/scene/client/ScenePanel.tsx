@@ -1,3 +1,4 @@
+import { kitText as viewText } from "@waifucave/moss-plugin-sdk/ui";
 // The 3D panel: what fills the `panel` spot keyed `scene`. The scene is a document kept by the plugin's host half
 // (shared/doc.ts); the panel asks it for the document, sends every change as an operation (shared/ops.ts) and draws what
 // comes back, so the person's edits and the bot's land the same way. The picture is three.js in a canvas (view.ts);
@@ -307,7 +308,7 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
           {SHAPES.map((s) => <option key={s} value={s}>{S.shapes[s]}</option>)}
           <option value="group">{S.group}</option>
         </select>
-        <span role="group" aria-label="Handles" className="moss-scene__modes">
+        <span role="group" aria-label={viewText("moss.kit.scene.handles")} className="moss-scene__modes">
           {MODES.map((m) => <button key={m} type="button" className="moss-scene__tool" aria-label={S.modes[m]} title={S.modes[m]} aria-pressed={mode === m} onClick={() => setMode(m)}>
             <MossIcon name={m === "translate" ? "move" : m} size={18} />
           </button>)}

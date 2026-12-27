@@ -2,6 +2,8 @@
 
 package com.waifucave.moss.phone.ui.openui
 
+import com.waifucave.moss.phone.ui.phoneText
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -522,7 +524,7 @@ fun VaSelect(name: String, options: List<VaOption>, placeholder: String? = null,
             options.forEach { o ->
                 DropdownMenuItem(
                     text = { Text(o.shown, style = MossType.body, color = if (o.value == current) accentText() else c.text) },
-                    trailingIcon = if (o.value == current) ({ Icon(MossIcon.Check.vector, "Selected", tint = accentText()) }) else null,
+                    trailingIcon = if (o.value == current) ({ Icon(MossIcon.Check.vector, phoneText("Selected"), tint = accentText()) }) else null,
                     onClick = { field.value = o.value; field.validate(); open = false },
                 )
             }

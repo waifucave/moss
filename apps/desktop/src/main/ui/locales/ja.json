@@ -209,6 +209,8 @@
     "moss.core.guide.retry": "再試行",
     "moss.core.guide.welcome": "最初のシャードです。",
     "moss.core.guide.intro": "プロバイダー、モデル、シャードの外観を選んでください。",
-    "moss.core.guide.new": "初めて使う"
+    "moss.core.guide.new": "初めて使う",
+    "moss.core.root.devices-next": "MOSS Codeの起動後に「デバイス」が開きます。",
+    "moss.core.root.settings-next": "MOSS Codeの起動後に「設定」が開きます。"
   }
 }

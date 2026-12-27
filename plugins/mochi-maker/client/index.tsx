@@ -1,3 +1,4 @@
+import { kitText as viewText } from "@waifucave/moss-plugin-sdk/ui";
 // The Mochi Maker panel: the editor in a frame of its own, on the person's files (`MossDesktop`), and the answers to the
 // host half's tool requests for this panel's session. `MochiPanel` fills the `panel` spot keyed `mochi-maker`, in coding
 // sessions (`when.session`).
@@ -104,7 +105,7 @@ export function MochiPanel({ props }: { props: MochiPanelProps }) {
       {asking !== undefined && <AskCard asking={asking} tokens={tokens} />}
       {status.state !== "ready" && (
         <div role="status" style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", padding: 16, textAlign: "center" }}>
-          {status.state === "loading" ? "Opening Mochi Maker…" : status.message}
+          {status.state === "loading" ? viewText("moss.kit.openMochi") : status.message}
         </div>
       )}
     </div>

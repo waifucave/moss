@@ -31,7 +31,7 @@ internal fun NewLine() {
     // It runs by three waves as it comes; then it lies still.
     val shift = remember { Animatable(if (still) 3f else 0f) }
     LaunchedEffect(Unit) { shift.animateTo(3f, tween(2400, easing = LinearOutSlowInEasing)) }
-    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp).testTag("new-line").clearAndSetSemantics { contentDescription = "New"; heading() },
+    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp).testTag("new-line").clearAndSetSemantics { contentDescription = phoneText("New"); heading() },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
         Wave(colour, { shift.value }, Modifier.weight(1f))
         Text(phoneText("New"), style = MossType.footnote, color = colour)

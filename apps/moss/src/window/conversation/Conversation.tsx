@@ -1,3 +1,4 @@
+import { turnFailureText, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import { windowText } from "../window-text";
 // The middle column (spec §6.10): the selected bot's ONE conversation (item 106), its latest page first; scrolling up
 // reads the pages before it from the engine (`bot.conversation`'s `before`), keeping the message under the eye in place. The person's bubbles on the right,
@@ -533,6 +534,7 @@ export function Conversation(props: { /** While the window is small: where the m
   const quiet = props.compact === true && props.cards.length === 0 && pressWhy === undefined && state !== "waiting";
   return (
     <main className="conversation" hidden={props.away} style={props.compact ? undefined : { ...conversationChrome(), /* The bubbles and the message box share their edges, as on the iPad. */ "--cl-transcript-inset": "0px", ...(accent !== undefined && accent !== "ink" ? { "--user-bg": bubbleFill(accent) ?? appearance.color, "--user-text": "#FFFFFF" } : {}) } as CSSProperties} data-floating={props.compact ? undefined : ""} data-col="conversation" aria-label={windowText("moss.bots.named.conversationWith", { name: props.bot.name })} {...(props.compact ? {} : right.on)}>
+      <TranscriptLanguage.Provider value={windowLanguage()}>
       <OwnReactions.Provider value={own}>
       {!props.compact && <UltraThinMaterial as="header" surface="bar" className="conversation__head">
         <div className="conversation__who">
@@ -573,6 +575,7 @@ export function Conversation(props: { /** While the window is small: where the m
         onReply={(by) => { const { message, on } = right.held!; lift.current = { id: message, by }; openThread(message); setAnswering({ id: message, ...(on !== undefined ? { on } : {}) }); requestAnimationFrame(() => dock.current?.querySelector("textarea")?.focus({ preventScroll: true })); }} onClose={right.let} /> : null}
       <Composer {...(props.smallStop !== undefined ? { smallStop: props.smallStop } : {})} {...(waitingCard !== undefined && !props.compact ? { card: waitingCard } : {})} small={props.away === true} {...(inThread !== undefined ? { answers: answering?.id ?? (inThread.findLast((m) => isKept(m) && m.takenBack !== true) ?? inThread.at(-1)!).id, ...(answering?.on !== undefined ? { on: answering.on } : {}), onAnswered: () => setAnswering(undefined) } : {})} {...(props.about !== undefined ? { about: props.about } : {})} {...(props.brought !== undefined ? { brought: props.brought } : {})} {...(props.onBrought !== undefined ? { onBrought: props.onBrought } : {})} dock={dock} leaving={leaving} {...(asking !== undefined ? { asking } : {})} compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onVoiceSettings !== undefined ? { onVoiceSettings: props.onVoiceSettings } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
       </OwnReactions.Provider>
+      </TranscriptLanguage.Provider>
     </main>
   );
 }
@@ -648,6 +651,9 @@ function withReplies(messages: Shown[]): Shown[] {
   const by = new Map(messages.map((m) => [m.id, m]));
   return messages.map((m) => { const to = m.replyTo === undefined ? undefined : by.get(m.replyTo); const held = to?.takenBack === true || m.replyOn?.words === undefined ? undefined : bubbleLine(m.replyOn.words); const quotes = held ?? (to !== undefined ? inALine(to) : m.replied !== undefined ? beginsWith(m.replied) : undefined); return quotes === undefined ? m : sameAs(m, { ...m, quotes }); });
 }
+// A language change repaints the cached controls and date labels without
+// replacing a message, reloading its connector page or closing its details.
+const TranscriptLanguage = createContext("en");
 /** The person's own reactions, by piece (`<message>/<piece>`). */
 const OwnReactions = createContext<{ all: Readonly<Record<string, string>>; remove: (key: string) => void }>({ all: {}, remove: () => {} });
 /** Opens the thread a message is in; none where the environment keeps no threads. */
@@ -738,6 +744,7 @@ const ThreadRow = memo(function ThreadRow({ message, asker, askerName, accent, a
  *  name greyed with "not found". One on another environment has the sign that a click gets it from there; the card says when that one
  *  is off, and when the person deleted the file from the library. */
 export const BotReplyFiles = memo(function BotReplyFiles(props: { files: Message["files"]; bot: string; seq?: number; caption?: string }) {
+  useContext(TranscriptLanguage);
   const files = props.files ?? [];
   const drag = (f: Attachment) => dragOf({ ...f, bot: props.bot, ...(props.seq !== undefined ? { seq: props.seq } : {}) });
   const open = bridge().openReplyFile;
@@ -883,12 +890,13 @@ const BotReaction = ({ name, emoji }: { name: string; emoji: string }) => <span 
 
 /** One message; drawn again only when it or its neighbours' grouping changes, so a page put in above costs only its own. */
 const Bubble = memo(function Bubble(props: { m: Shown; /** The time over it, when a stretch of messages begins here. */ begins?: string; /** A turn is running: a reply's controls wait. */ live: boolean; /** A press in a reply's interface: the person's next message. */ onAction: (text: string) => void; /** The bot whose conversation this is, for a question it asked. */ asker: string; /** The colour a card in a reply wears: the bot's own. */ accent?: ReplyAccent; askerName: string; /** The failed turn's note while it is the last thing: Try again. */ bot?: string }) {
+  useContext(TranscriptLanguage);
   const m = props.m, own = useContext(OwnReactions);
   const claimed = m.from === "bot" && m.files?.length ? galleryFiles(m.text) : undefined;
   const files = claimed?.size ? m.files?.filter(f => !(f.preview && f.kind === "image" && f.n && claimed.has(f.n))) : m.files;
   if (m.takenBack === true) return <div className={`bubble-row bubble-row--${m.from}`} data-message={m.id}><div className="bubble-gone">{m.from === "user" ? windowText("moss.bots.you") : props.askerName} {windowText("moss.bots.tookThisMessageBack")}</div></div>;
   if (m.from === "question" && m.question !== undefined) return <BotQuestion m={m} bot={props.asker} name={props.askerName} />;
-  if (m.from === "note" && (m.failed || m.why)) return <FailedNote text={m.text} detail={m.failureDetail} bot={m.recovery === "none" ? undefined : props.bot} shorten={m.recovery === "shorten"} />;
+  if (m.from === "note" && (m.failed || m.why)) return <FailedNote text={turnFailureText(m.failureCode, m.text)} detail={m.failureDetail} bot={m.recovery === "none" ? undefined : props.bot} shorten={m.recovery === "shorten"} />;
   if (m.from === "note") return <p className={`note${m.routineFailed === true ? " note--failed" : ""}`} data-bubble="note" {...(m.routineFailed === true ? { "data-routine-failed": "" } : {})}>{m.text}{m.command !== undefined ? <> <code className="note__command" data-note-command style={{ fontFamily: "ui-monospace, Menlo, Consolas, monospace", wordBreak: "break-all" }}>{m.command}</code></> : null}<DeliveryMark delivery={m.delivery} /></p>;
   return (<>
     {props.begins !== undefined ? <p className="messages__time">{props.begins}</p> : null}
@@ -911,6 +919,7 @@ const Bubble = memo(function Bubble(props: { m: Shown; /** The time over it, whe
 /** The rows of one block, rendered again only when something of it changed. A turn that starts or ends reaches only the messages that
  *  hold something to press or to draw: the words of the others are not read again. */
 const Rows = memo(function Rows({ block, asker, askerName, live, accent, onAction, last }: { block: RowBlock<Shown>; asker: string; askerName: string; live: boolean; accent: ReplyAccent | undefined; onAction: (text: string) => void; last: boolean }) {
+  useContext(TranscriptLanguage);
   const { rows, before, after } = block;
   const out: ReactNode[] = [];
   for (let i = rows.length - 1; i >= 0; i--) {

@@ -207,6 +207,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
   let failedNote: NoteItem | undefined;
   /** What the engine said about this turn's failure (the provider's reason, or MOSS's): the failed turn's one line. */
   let failedWhy: string | undefined;
+  let whyCode: string | undefined;
   let failureCode: string | undefined;
   let failureDetail: string | undefined;
   /** The messages that can carry a delivery mark, by the seq of the event each was first shown as. */
@@ -283,6 +284,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         for (const n of seqsOf(e.messages)) taken(marked.get(n));
         failedNote = undefined;
         failedWhy = undefined;
+        whyCode = undefined;
         failureCode = undefined;
         failureDetail = undefined;
         turn = { running: true, phase: "thinking" };
@@ -517,8 +519,9 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         streaming = undefined;
         for (const it of items) if (it.kind === "tool" && (it.call.status === "running" || it.call.status === "waiting")) it.call.status = "interrupted";
         // One line: the reason the engine gave just before the turn's end, or the plain one when it gave none.
-        if (e.stopReason === "error") failedNote = add<NoteItem>({ id: `n${key}`, kind: "note", at, text: failedWhy ?? windowText("moss.conversation.dynamic.endedError"), tone: "error", ...(failureDetail ? { failureDetail } : {}) });
+        if (e.stopReason === "error") failedNote = add<NoteItem>({ id: `n${key}`, kind: "note", at, text: failedWhy ?? windowText("moss.conversation.dynamic.endedError"), tone: "error", ...(whyCode ? { failureCode: whyCode } : {}), ...(failureDetail ? { failureDetail } : {}) });
         failedWhy = undefined;
+        whyCode = undefined;
         turn = { running: false };
         break;
       }
@@ -535,10 +538,12 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         failureDetail = failureCode === "malformed_request" || failureCode === "history_still_invalid" ? str(e.detail) : undefined;
         if (failedNote !== undefined && items.at(-1) === failedNote) {
           failedNote.text = words;
+          if (failureCode) failedNote.failureCode = failureCode;
+          else delete failedNote.failureCode;
           if (failureDetail) failedNote.failureDetail = failureDetail;
           else delete failedNote.failureDetail;
         }
-        else failedWhy = words;
+        else { failedWhy = words; whyCode = failureCode; }
         break;
       }
       case "hook_notice": {
@@ -548,8 +553,10 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         const whole = str(e.text)?.trim();
         const text = whole !== undefined && whole.length > 300 ? `${whole.slice(0, 300).trimEnd()}…` : whole;
         if (text === undefined || text === "" || e.level !== "notice") break;
-        if (failedNote !== undefined && items[items.length - 1] === failedNote) failedNote.text = text;
-        else failedWhy = text;
+        if (failedNote !== undefined && items[items.length - 1] === failedNote) {
+          failedNote.text = text;
+          delete failedNote.failureCode;
+        } else { failedWhy = text; whyCode = undefined; }
         break;
       }
       case "session_titled":

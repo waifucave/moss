@@ -181,6 +181,7 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
     const retry = e.code === undefined || ["server", "network", "request_conflict", "process_death", "connection_closed", "protocol_decode"].includes(String(e.code));
     const detail = (e.code === "malformed_request" || e.code === "history_still_invalid") && typeof e.detail === "string" ? e.detail.slice(0, 300) : undefined;
     return { id, from: "note", text: e.message.trim() ? e.message.slice(0, 500) : windowText("moss.bots.failure.unknown"), at, why: true, failed: true,
+      ...(typeof e.code === "string" ? { failureCode: e.code } : {}),
       ...(detail ? { failureDetail: detail } : {}), ...(shorten ? { recovery: "shorten" } : retry ? {} : { recovery: "none" }) };
   }
   // No internet: the model MOSS runs itself answered, or the message waits.

@@ -1,0 +1,105 @@
+{
+  "codes": {
+    "network": [
+      "network",
+      "localNetwork",
+      "silent"
+    ],
+    "rate_limit": [
+      "rate_limit",
+      "plan_used_up",
+      "accountLimit"
+    ],
+    "server": [
+      "server"
+    ],
+    "auth": [
+      "auth",
+      "no_key"
+    ],
+    "billing": [
+      "billing"
+    ],
+    "model_not_found": [
+      "model_not_found"
+    ],
+    "access_denied": [
+      "access_denied"
+    ],
+    "context_overflow": [
+      "context_overflow"
+    ],
+    "malformed_request": [
+      "malformed_request"
+    ],
+    "image_limit": [
+      "image_limit"
+    ],
+    "request_conflict": [
+      "request_conflict"
+    ],
+    "bad_request": [
+      "bad_request",
+      "billing"
+    ],
+    "max_output_tokens": [
+      "max_output_tokens"
+    ],
+    "max_turns": [
+      "max_turns"
+    ],
+    "max_budget": [
+      "max_budget"
+    ],
+    "structured_output_exhausted": [
+      "structured_output_exhausted"
+    ],
+    "tool_failure": [
+      "tool_failure"
+    ],
+    "unknown_error": [
+      "unknown_error"
+    ],
+    "refusal": [
+      "refusal"
+    ],
+    "pause_turn_limit": [
+      "pause_turn_limit"
+    ],
+    "data_retention": [
+      "data_retention"
+    ],
+    "aborted": [
+      "aborted"
+    ],
+    "process_death": [
+      "agentGone"
+    ],
+    "protocol_decode": [
+      "agentGone"
+    ],
+    "connection_closed": [
+      "agentGone"
+    ],
+    "store_error": [
+      "store_error"
+    ],
+    "store_lease": [
+      "store_lease"
+    ],
+    "history_still_invalid": [
+      "stillLong",
+      "stillInvalid"
+    ],
+    "retry_still_failed": [
+      "stillNetwork",
+      "stillBusy",
+      "stoppedAgain"
+    ]
+  },
+  "common": [
+    "notStarted",
+    "notReopened",
+    "not_sent"
+  ]
+}

@@ -9,6 +9,8 @@ import { WORK_WORDS } from "../../../../../packages/app-release/src/menu-work";
 
 export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
   ...kitEnglish.strings,
+  "moss.core.root.devices-next": "Devices opens as soon as MOSS Code has started.",
+  "moss.core.root.settings-next": "Settings opens as soon as MOSS Code has started.",
   "moss.core.guide.join": "Already have MOSS somewhere else? Pair it here",
   "moss.core.guide.provider": "Choose a provider",
   "moss.core.guide.check": "Check again",

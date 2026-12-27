@@ -169,7 +169,7 @@ export function PreviewPanel(_p: { props: PreviewPanelProps }) {
       }
       result = await call("boot", { udid, owner, poll: true });
     }
-    if (result?.pending) result = { ok: false, message: "The simulator is still starting. Refresh to check it again." };
+    if (result?.pending) result = { ok: false, message: t("preview.stillStarting") };
     if (!mounted.current) return;
     if (result?.ok === false) {
       setBusy(false);

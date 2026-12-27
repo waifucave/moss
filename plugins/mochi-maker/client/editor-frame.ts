@@ -1,3 +1,4 @@
+import { kitText } from "@waifucave/moss-plugin-sdk/ui";
 // Puts the editor on the page. The editor is a Vite build (module scripts and stylesheets, which the host half read from its
 // `index.html`) in this plugin's own folder (it comes with MOSS). It reads `window.mochiDesktop` as it boots, so the object must be on its window
 // first: the editor gets a window of its own, a frame with no address, the object is put on that window, and only then are
@@ -56,7 +57,7 @@ export function domFrameHost(doc: Document = document): FrameHost {
   return {
     create(parent) {
       const iframe = doc.createElement("iframe");
-      iframe.setAttribute("aria-label", "Editor");
+      iframe.setAttribute("aria-label", kitText("moss.kit.editor.nameLabel"));
       iframe.style.cssText = "border:0;width:100%;height:100%;display:block";
       (parent as HTMLElement).append(iframe);
       const win = iframe.contentWindow as (Window & FrameWindow) | null;

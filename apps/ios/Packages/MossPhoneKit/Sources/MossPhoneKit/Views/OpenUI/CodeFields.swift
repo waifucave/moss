@@ -12,7 +12,7 @@ struct CWForm: View {
 
     var body: some View {
         let _ = lines.count(buttons: buttons.buttons.count)
-        OpenUIForm(name.isEmpty ? "form" : name) { _ in
+        OpenUIForm(name.isEmpty ? phoneText("form") : name) { _ in
             VStack(alignment: .leading, spacing: 16) {
                 ForEach(fields.indices, id: \.self) { i in
                     fields[i].environment(\.visualFieldIndex, i)
@@ -22,7 +22,7 @@ struct CWForm: View {
         }
         .environment(\.visualForm, lines)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(name.isEmpty ? "form" : name)
+        .accessibilityLabel(name.isEmpty ? phoneText("form") : name)
     }
 }
 

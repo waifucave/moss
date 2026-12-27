@@ -388,6 +388,13 @@ jobs:
       - name: The rename's rules, the layout, the workspaces, the test hooks' timeouts and the CI areas
         run: bun test scripts/rename/ scripts/layout.test.ts scripts/workspaces.test.ts scripts/hook-timeouts.test.ts scripts/ci-changes.test.ts scripts/ci/test-reads.test.ts scripts/ci/queue-map.test.ts
 
+      # This job runs in the short checks even for changes confined to a phone or a standalone plugin.
+      - name: Window, plugin and phone labels have translations
+        run: |
+          bun test ./apps/desktop/test/window-words.test.ts
+          python3 -B apps/ios/PhoneWords/test_generate.py
+          python3 apps/ios/PhoneWords/generate.py --check
+
       # The headless shell's pin (lane L's, packages/core/src/browser/headless/headless-shell.pins.json) follows the app's
       # Electron: the same Chromium milestone (spec §12.1). It warns while the file doesn't exist yet.
       - name: The headless shell's pin follows Electron

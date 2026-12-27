@@ -1,3 +1,4 @@
+import { kitText as viewText } from "@waifucave/moss-plugin-sdk/ui";
 // The MOSS Editor panel: the editor's own page, served by the editor's server on this computer, in a frame beside a code
 // session, on the session's folder. `EditorPanel` fills the `panel` spot keyed `vscode`, in coding sessions
 // (`when.session`). The host half starts the server, shares it between panels and
@@ -6,7 +7,7 @@
 import { useTabTitle, useHoldAwake, usePluginApi, useTokens } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { foldedAt, lookOf } from "../shared/look";
-import { BEAT_MS, DIRTY_MS, elsewhereLine, RESTARTED_EVENT, type OpenAnswer } from "../shared/protocol";
+import { BEAT_MS, DIRTY_MS, RESTARTED_EVENT, type OpenAnswer } from "../shared/protocol";
 import { drawWhileStarting } from "./still-frame";
 
 export interface EditorPanelProps { session?: string }
@@ -172,27 +173,27 @@ export function EditorPanel({ props }: { props: EditorPanelProps }) {
       <div ref={box} style={{ position: "relative", width: "100%", height: "100%", display: "flex", flexDirection: "column" }}>
         {restarted && (
           <div role="status" data-vscode="reload-bar" style={{ display: "flex", gap: 8, alignItems: "center", padding: "6px 10px" }}>
-            <span style={{ flex: 1 }}>The editor's server was restarted.</span>
-            <button type="button" onClick={reload}>Reload</button>
+            <span style={{ flex: 1 }}>{viewText("moss.kit.vscode.restarted")}</span>
+            <button type="button" onClick={reload}>{viewText("moss.kit.part.reload")}</button>
           </div>
         )}
         {/* The server's address with the token sets its token cookie and sends the person on; the app's frames can't follow that redirect, so it
             is loaded first, out of sight, and the page the frame shows is the one it sends them to, which the cookie lets in. */}
         {!primed && <iframe key={`prime-${frameKey}`} data-vscode="prime" aria-hidden="true" tabIndex={-1} src={view.src} onLoad={() => setPrimedKey(frameKey)} style={{ position: "absolute", width: 0, height: 0, border: 0, visibility: "hidden" }} />}
-        {primed && <iframe key={frameKey} ref={page} data-vscode="frame" aria-label="MOSS Editor" src={view.page} onLoad={() => setLoadedKey(frameKey)} style={{ flex: 1, width: "100%", border: 0 }} />}
+        {primed && <iframe key={frameKey} ref={page} data-vscode="frame" aria-label={viewText("moss.kit.vscode.name")} src={view.page} onLoad={() => setLoadedKey(frameKey)} style={{ flex: 1, width: "100%", border: 0 }} />}
       </div>
     );
   }
   return (
     <div ref={box} style={{ position: "relative", width: "100%", height: "100%" }}>
       <div role="status" data-vscode={view.kind} style={centered}>
-        {view.kind === "loading" && "Opening MOSS Editor…"}
-        {view.kind === "elsewhere" && elsewhereLine(view.computer)}
-        {view.kind === "unsupported" && `MOSS Editor has no build for this computer's system (${view.system}).`}
+        {view.kind === "loading" && viewText("moss.kit.vscode.opening")}
+        {view.kind === "elsewhere" && viewText("moss.kit.vscode.elsewhere", { computer: view.computer })}
+        {view.kind === "unsupported" && viewText("moss.kit.vscode.unsupported", { system: view.system })}
         {view.kind === "failed" && (
           <div>
             <p>{view.message}</p>
-            <button type="button" onClick={reload}>Try again</button>
+            <button type="button" onClick={reload}>{viewText("moss.kit.editor.retry")}</button>
           </div>
         )}
       </div>
