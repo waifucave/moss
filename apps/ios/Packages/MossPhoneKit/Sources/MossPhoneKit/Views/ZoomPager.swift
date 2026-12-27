@@ -2,15 +2,15 @@ import SwiftUI
 import UIKit
 
 /// What the shown one stands among, for who swipes on. Read anew each time: the list may grow, be read again or lose one meanwhile.
-@MainActor struct ZoomRow {
+struct ZoomRow {
     /// Every picture and film a press would open now, in the page's order.
-    var files: () -> [ZoomedFile] = { [] }
+    var files: @MainActor () -> [ZoomedFile] = { [] }
     /// Reads on past the first (`true`) or the last of them, until another one is there; nothing further there does nothing.
-    var more: ((_ before: Bool) async -> Void)?
+    var more: (@MainActor (_ before: Bool) async -> Void)?
     /// Its place isn't on the page now: the page goes there.
-    var bring: ((ZoomedFile) async -> Void)?
+    var bring: (@MainActor (ZoomedFile) async -> Void)?
     /// The page was moved to its place, and stands at its end now or not.
-    var moved: ((_ end: Bool) -> Void)?
+    var moved: (@MainActor (_ end: Bool) -> Void)?
 }
 
 /// One of the pages: the picture or film, and how far it is. It is read when the person stands on it, not when it lies beside.

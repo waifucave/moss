@@ -157,11 +157,11 @@ public struct ConversationScreen: View {
     }
 
     /// The conversation's pictures and films, for who swipes on from one of them: past the first the earlier messages are read, and the page goes along.
-    private func photos(_ proxy: ScrollViewProxy) -> ZoomRow {
-        ZoomRow(files: { model.zoomed }, more: { before in
+    private func photos(from pressed: String, _ proxy: ScrollViewProxy) -> ZoomRow {
+        ZoomRow(files: { model.zoomed(from: pressed) }, more: { before in
             guard before, model.openThread == nil else { return }
-            let had = model.zoomed.count
-            while model.hasEarlier, model.zoomed.count == had {
+            let had = model.zoomed(from: pressed).count
+            while model.hasEarlier, model.zoomed(from: pressed).count == had {
                 let first = model.messages.first?.id
                 await model.loadEarlier { keptPlace.keep(in: edges.top.scrollView) }
                 await FrameClock.presented()
@@ -232,7 +232,7 @@ public struct ConversationScreen: View {
                                          lastAnswer: lastAnswer, now: nowOverride, day: day,
                                          open: chatQuestion.flatMap { q in block.rows.contains { $0.question?.callId == q.callId } ? q : nil }, answering: { AnyView(answering($0)) }) { f, m in
                             // A picture or a film grows out of its place in the message.
-                            if let file = model.zooms(f, in: m) { return zoom.show(file, in: photos(proxy)) }
+                            if let file = model.zooms(f, in: m) { return zoom.show(file, in: photos(from: file.id, proxy)) }
                             // Beside the conversation where there is a strip for it.
                             if docked, let show = botControls?.showFile { show(f, m); return }
                             Task { if let url = await model.fetchReplyFile(f, in: m) { openFile = url } }
