@@ -251,6 +251,7 @@ public struct MossRoot: View {
     @State private var botTab: BotTab = .chat
     /// The strip at the page's other side in a wide window, and what it shows.
     @State private var sideOpen = false
+    @Environment(\.dynamicTypeSize) private var letters
     @State private var sideEntry: BotSideStrip.Entry?
     @State private var sideFile: BotSideStrip.File?
     @State private var sideFull = false
@@ -478,7 +479,7 @@ public struct MossRoot: View {
 
     private func sideStrip(_ host: PairedComputer) -> DockedSide? {
         guard let bot = bots.rows.first(where: { $0.id == selectedID })?.bot else { return nil }
-        return DockedSide(open: sideOpen, width: BotSideStrip.width(sideEntry), full: sideFull && sideEntry != nil,
+        return DockedSide(open: sideOpen, width: BotSideStrip.width(sideEntry, letters: letters), full: sideFull && sideEntry != nil,
                           view: AnyView(BotSideStrip(bot: bot, client: client, cards: cards, hostID: host.id, drafts: drafts, entry: $sideEntry, file: $sideFile, full: $sideFull, settings: settings, onPlugin: { settingsAt = "plugins|" + $0; showSettings = true }, onSettings: { settingsBot = bot })))
     }
 
@@ -572,7 +573,7 @@ public struct MossRoot: View {
                 .environment(\.escapeCloses, sideOpen || railOpen)
                 // A sheet over the stack covers its cards (the Needs You sheet's own cards are not under it).
                 .environment(\.cardsCovered, cardsCovered)
-                .sheet(item: $environmentScreen) { EnvironmentScreenSheet(model: $0, appName: "MOSS", app: .moss, simulatedCamera: !real) }
+                .fullScreenCover(item: $environmentScreen) { EnvironmentScreenSheet(model: $0, appName: "MOSS", app: .moss, simulatedCamera: !real) }
                 .task {
                     guard let asked = launch.environmentScreen, environmentScreen == nil else { return }
                     environmentScreen = EnvironmentScreenModel(name: asked == "?" ? nil : asked, client: client) { switchToHost($0) }
@@ -1135,7 +1136,7 @@ public struct MossCodeRoot: View {
                 .sheet(isPresented: $previewShard) { NavigationStack { ShardCreator(model: settings) } }
                 // A sheet over the stack covers its cards (the Needs You sheet's own cards are not under it).
                 .environment(\.cardsCovered, cardsCovered)
-                .sheet(item: $environmentScreen) { EnvironmentScreenSheet(model: $0, appName: "MOSS Code", app: .code, simulatedCamera: !real) }
+                .fullScreenCover(item: $environmentScreen) { EnvironmentScreenSheet(model: $0, appName: "MOSS Code", app: .code, simulatedCamera: !real) }
                 .task {
                     guard let asked = launch.environmentScreen, environmentScreen == nil else { return }
                     environmentScreen = EnvironmentScreenModel(name: asked == "?" ? nil : asked, client: client) { switchToHost($0) }

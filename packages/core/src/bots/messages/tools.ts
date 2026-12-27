@@ -125,7 +125,7 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
     inputSchema: {
       type: "object",
       properties: {
-        replyTo: { type: "string", description: `The id of an earlier message you answer, and after it the words you mean where it says several things ("m412-k3f9z about Friday"). Only when it isn't plain what you answer. In a thread of replies what you send goes there by itself; "${BESIDE}" puts it beside it.` },
+        replyTo: { type: "string", description: `The id of an earlier message you answer, and after it the words you mean where it says several things ("m412-k3f9z about Friday"). Ids stand beside each message of theirs, in this tool's answers and in SearchConversation. Only when it isn't plain what you answer, as an older one or one of several questions. In a thread of replies what you send goes there by itself; "${BESIDE}" puts it beside it.` },
         body: { type: "string", description: "The message, as they read it. Each paragraph shows as a bubble of its own: one thought each, a blank line between them. A short message is one bubble. May be left out when you send files alone." },
         attachmentIds: { type: "array", items: { type: "string" }, maxItems: 4 * REPLY_FILE_SEND_TOOL_MAX, description: "Library ids (file_…) of the files or pictures to send with it." },
         attachmentTitles: { type: "array", items: { type: "object", properties: { title: { type: "string" }, caption: { type: "string" } }, additionalProperties: false }, description: "Most pictures need none. For what one doesn't say itself: in the order of attachmentIds, {} for one without." },
@@ -268,7 +268,7 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
   const read: CoreToolDef = {
     name: "ReadConversation",
     readOnly: true,
-    description: "Shows a message of your conversation with the person whole, with the messages before and after it. Without an id: the newest ones, and whether yours were seen.",
+    description: "Shows a message of your conversation with the person whole, with the messages before and after it: for one you found or are answered on, when what was said around it matters. Without an id: the newest ones, and whether yours were seen.",
     inputSchema: {
       type: "object",
       properties: {

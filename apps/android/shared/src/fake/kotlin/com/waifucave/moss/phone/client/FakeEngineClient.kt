@@ -216,6 +216,8 @@ class FakeEngineClient(
                 apps = listOf("moss", "moss-code"), kind = "toggle", value = SettingValue.Bool(true), change = SettingChange.yes),
             SettingsEntry("computer.attachedPointer", "opensky", "Show a pointer in attached apps",
                 apps = listOf("moss", "moss-code"), kind = "toggle", value = SettingValue.Bool(true), change = SettingChange.yes),
+            SettingsEntry("opensky:connect", "opensky", "Connect Chrome", apps = listOf("moss", "moss-code"), kind = "toggle", value = SettingValue.Bool(true), change = SettingChange.yes),
+            SettingsEntry("opensky:connect.state", "opensky", "OpenSky for Chrome", apps = listOf("moss", "moss-code"), kind = "state", value = SettingValue.Text("Connected")),
             app("foreground", "Your mouse and keyboard", "ask"), app("browser-extension", "Your own browser", "ask"), app("com.example.notebook", "Notebook", "always"), app("com.example.shell", "Shell", "refuse"),
             SettingsEntry("tools:moss/web", "tools", "Web", apps = listOf("moss", "moss-code"), kind = "choice", value = SettingValue.Null, belongs = SettingBelongs.Person, change = SettingChange.yes)))
     }.toMutableList()
@@ -698,6 +700,9 @@ class FakeEngineClient(
     override suspend fun botActivity(): List<BotActivity> = if (scenario == Scenario.multiHost)
         botList.mapIndexed { i, bot -> BotActivity(bot.id, BotMood.entries[i % BotMood.entries.size], SampleData.now) }
     else emptyList()
+
+    /** The bot in another face, for a test. */
+    fun wear(bot: String, face: BotFaceSpec) { botList.replaceAll { if (it.id == bot) it.copy(face = face) else it } }
 
     override suspend fun bots(): List<Bot> {
         maybeFail()
@@ -1585,6 +1590,8 @@ class FakeEngineClient(
         if (!screens.offered) throw ScreenNotOffered()
         maybeFail()
         if (scenario != Scenario.screenShare || screens.displays.none { it.id == display }) throw Failure("no such display")
+        screens.asked.add(display)
+        screens.refusal?.let { throw ScreenRefused(it) }
         return screens.start()
     }
     /** How often a screen was asked for as pictures alone. */

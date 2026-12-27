@@ -797,6 +797,9 @@
 "Dismiss reminder" = "リマインダーを閉じる";
 "Dispatch" = "ディスパッチ";
 "Display" = "ディスプレイ";
+"Display {0}" = "ディスプレイ {0}";
+"Display %@" = "ディスプレイ %1$@";
+"Display %lld" = "ディスプレイ %1$lld";
 "Distance" = "距離";
 "Do not allow" = "許可しない";
 "Document" = "文書";
@@ -1343,6 +1346,7 @@
 "Low" = "低";
 "Lozenge" = "ひし形";
 "MCP server" = "MCPサーバー";
+"MOSS Code isn’t on this iPad" = "このiPadにMOSS Codeがありません";
 "MOSS Code isn’t on this phone" = "このスマートフォンにMOSS Codeがありません";
 "MOSS Code settings" = "MOSS Codeの設定";
 "MOSS couldn't clear this folder. Check the list with moss device folders." = "このフォルダの制限を解除できませんでした。moss device folders で一覧を確認してください。";
@@ -1797,7 +1801,6 @@
 "Opened in MOSS's window: tick the boxes there." = "MOSSのウィンドウで開きました。そこで項目を選んでください。";
 "Opening" = "開いています";
 "Opening Home" = "ホームを開いています";
-"Opening displays" = "ディスプレイを開いています";
 "Opening file" = "ファイルを開いています";
 "Opening plugins" = "プラグインを開いています";
 "Opening preview" = "プレビューを開いています";
@@ -2543,6 +2546,7 @@
 "Talking" = "通話中";
 "Tall" = "縦長";
 "Tap and hold a block to pin it to the tab bar" = "ブロックを長押ししてタブバーにピン留め";
+"Tap to click, tap with two fingers to right-click, drag to drag. Drag with two fingers to scroll, pinch to zoom." = "タップでクリック、2本指でタップすると右クリック、ドラッグでそのままドラッグします。2本指のドラッグでスクロール、ピンチで拡大・縮小します。";
 "Tap to connect" = "タップして接続";
 "Tap to customize. Hold for bot settings." = "タップで外観を変更。長押しでボット設定を開きます。";
 "Task" = "タスク";
@@ -2822,7 +2826,6 @@
 "Tools loaded on demand" = "必要時に読み込むツール";
 "Total" = "合計";
 "Totals" = "合計";
-"Touch where you want to click. Drag with two fingers to scroll, pinch to zoom." = "タップしてクリック。2本指でスクロール、ピンチで拡大縮小できます。";
 "Transcript" = "文字起こし";
 "Transfer main" = "メインを移す";
 "Translation" = "翻訳";
@@ -3091,9 +3094,6 @@
 "You have reached {0}'s limit for now. Wait a moment, then try again." = "{0}の利用上限に達しました。少し待ってからもう一度お試しください。";
 "You have reached %@'s limit for now. Wait a moment, then try again." = "%1$@の利用上限に達しました。少し待ってからもう一度お試しください。";
 "You have reached %lld's limit for now. Wait a moment, then try again." = "%1$lldの利用上限に達しました。少し待ってからもう一度お試しください。";
-"You see the screen live and can control it with touches and the keyboard. Anyone at {0} sees what you do." = "画面をリアルタイムで見て、タッチやキーボードで操作できます。操作は{0}側にも見えます。";
-"You see the screen live and can control it with touches and the keyboard. Anyone at %@ sees what you do." = "画面をリアルタイムで見て、タッチやキーボードで操作できます。操作は%1$@側にも見えます。";
-"You see the screen live and can control it with touches and the keyboard. Anyone at %lld sees what you do." = "画面をリアルタイムで見て、タッチやキーボードで操作できます。操作は%1$lld側にも見えます。";
 "You to {0}" = "自分から{0}へ";
 "You to %@" = "自分から%1$@へ";
 "You to %lld" = "自分から%1$lldへ";
@@ -3120,6 +3120,9 @@
 "Your draft is kept until you answer" = "回答するまで下書きは残ります";
 "Your environment" = "自分の環境";
 "Your environment can't be reached right now." = "現在、環境に接続できません。";
+"Your environment can't share its screen: {0}" = "環境の画面を共有できません：{0}";
+"Your environment can't share its screen: %@" = "環境の画面を共有できません：%1$@";
+"Your environment can't share its screen: %lld" = "環境の画面を共有できません：%1$lld";
 "Your environment can’t be reached right now." = "現在、環境に接続できません。";
 "Your environment couldn't keep sharing its screen." = "環境で画面共有を続けられませんでした。";
 "Your environment couldn't keep showing this tab." = "環境でタブの共有を続けられませんでした。";
@@ -3580,9 +3583,6 @@
 "%@%% zoom, %lld connections" = "拡大率%1$@%%、接続%2$lld件";
 "%lld%% zoom, %@ connections" = "拡大率%1$lld%%、接続%2$@件";
 "%lld%% zoom, %lld connections" = "拡大率%1$lld%%、接続%2$lld件";
-"{0}'s own" = "{0}の既定値";
-"%@'s own" = "%1$@の既定値";
-"%lld's own" = "%1$lldの既定値";
 "{0}'s screen" = "{0}の画面";
 "%@'s screen" = "%1$@の画面";
 "%lld's screen" = "%1$lldの画面";

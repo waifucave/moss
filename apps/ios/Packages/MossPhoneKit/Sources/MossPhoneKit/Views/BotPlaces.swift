@@ -23,6 +23,22 @@ enum MossCodeApp {
     static let scheme = "mosscode"
     static let link = URL(string: scheme + "://open")!
     static func isLink(_ url: URL) -> Bool { url.scheme?.lowercased() == scheme }
+    /// What the note says without that app.
+    static func missing(pad: Bool) -> String { pad ? phoneText("MOSS Code isn’t on this iPad") : phoneText("MOSS Code isn’t on this phone") }
+}
+
+/// Brings MOSS Code to the front; without it a note says so. The iPhone's block and the iPad's row both wear it.
+struct OpensMossCode<Look: View>: View {
+    @ViewBuilder let look: () -> Look
+    @Environment(\.openURL) private var openURL
+    @State private var none = false
+    var body: some View {
+        Button { openURL(MossCodeApp.link) { if !$0 { none = true } } } label: { look() }
+            .accessibilityLabel("MOSS Code").accessibilityHint(phoneText("Opens the MOSS Code app")).accessibilityIdentifier("open-moss-code")
+            .alert(MossCodeApp.missing(pad: UIDevice.current.userInterfaceIdiom == .pad), isPresented: $none) { Button("OK", role: .cancel) {} } message: {
+                Text(phoneText("Install it to work with your coding agents from here."))
+            }
+    }
 }
 
 /// The order of the blocks and which of them stand in the bar, kept on this phone.
@@ -49,10 +65,8 @@ struct BotPlacesPage: View {
     let bar: BotPlacesBar
     @Environment(\.botControls) private var controls
     @Environment(\.accessibilityReduceMotion) private var still
-    @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var letters
     @State private var ordering = false
-    @State private var noCode = false
     @State private var dragged: BotPlace?
 
     var body: some View {
@@ -75,9 +89,8 @@ struct BotPlacesPage: View {
                 }
             }
             .padding(.horizontal, 22).padding(.top, 14)
-            Button { openURL(MossCodeApp.link) { if !$0 { noCode = true } } } label: { codeBlock }
+            OpensMossCode { codeBlock }
                 .buttonStyle(BlockPress()).disabled(ordering).opacity(ordering ? 0.35 : 1)
-                .accessibilityLabel("MOSS Code").accessibilityHint(phoneText("Opens the MOSS Code app")).accessibilityIdentifier("open-moss-code")
                 .padding(.horizontal, 22).padding(.top, 7)
             Text(ordering ? phoneText("Drag a block to move it") : phoneText("Tap and hold a block to pin it to the tab bar"))
                 .font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).padding(.top, 24).padding(.horizontal, 32)
@@ -98,7 +111,6 @@ struct BotPlacesPage: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
-        .alert(phoneText("MOSS Code isn’t on this phone"), isPresented: $noCode) { Button("OK", role: .cancel) {} } message: { Text(phoneText("Install it to work with your coding agents from here.")) }
     }
 
     /// The other app: under the bot's own blocks, as wide as two, with the sign of what leaves this app.

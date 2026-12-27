@@ -101,9 +101,10 @@ ${body}
   return { path, markerPath };
 }
 
-/** A fake `codex app-server`. Modes: ok, hang, malformed, error, banner; `late` answers the rate-limit read only about
+/** A fake `codex app-server`. Modes: ok, hang, malformed, error, banner; `refused` prints `error` as Codex does (the error
+ *  first, its id last) and runs on until its input ends; `no-windows` answers a plan without limits; `late` answers the rate-limit read only about
  *  300 ms after it read it, and ends at once when its input ends (what Codex 0.171.0 does). */
-export function fakeCodex(dir: string, mode: "ok" | "hang" | "malformed" | "error" | "banner" | "late", rate?: { primary: number; secondary: number; resetsAtSec: number }): { path: string; markerPath: string } {
+export function fakeCodex(dir: string, mode: "ok" | "hang" | "malformed" | "error" | "banner" | "late" | "refused" | "no-windows", rate?: { primary: number; secondary: number; resetsAtSec: number }, error = { code: -32603, message: "failed to fetch codex rate limits" }): { path: string; markerPath: string } {
   const result = {
     ordinaryUsageAllowed: true, accountId: "acct-should-not-matter", rateLimitUpsell: null, rateLimitResetCredits: null, rateLimitsByLimitId: null,
     rateLimits: {
@@ -125,6 +126,8 @@ else {
     else if (m.method === "account/rateLimits/read") {
       if (mode === "malformed") { log("this is not json"); process.exit(0); }
       else if (mode === "late") setTimeout(() => log({ id: m.id, result: ${JSON.stringify(result)} }), 300);
+      else if (mode === "refused") log({ error: ${JSON.stringify(error)}, id: m.id });
+      else if (mode === "no-windows") log({ id: m.id, result: { rateLimits: { limitId: "codex", primary: null, secondary: null, planType: "free" } } });
       else if (mode === "error") log({ id: m.id, error: { code: -32000, message: "not logged in" } });
       else { log({ method: "account/rateLimits/updated", params: {} }); log({ id: m.id, result: ${JSON.stringify(result)} }); }
     }

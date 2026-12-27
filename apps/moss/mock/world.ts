@@ -344,7 +344,7 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
     markRead: (bot) => engine.markRead(bot, Date.now()), placeBot: (bot, to) => engine.placeBot(bot, to), pinBot: (bot, pinned) => engine.pinBot(bot, pinned),
     routines: async (bot) => { const own = await engine.routines(bot); return "waiting" in own ? own : { away: [], rows: [...(own.rows.length > 0 ? own.rows : sampleRoutines(bot)), ...(made.get(bot) ?? []).map((m) => m.row)] }; },
     createRoutine: async (bot, r) => {
-      const all = made.get(bot) ?? [], row: RoutineRow = { id: `${bot}-made-${all.length}`, name: r.name, schedule: scheduleWords(r.schedule), scheduleSpec: r.schedule, paused: false, state: "active", ...(r.model !== undefined ? { model: r.model } : {}), ...(r.effort !== undefined ? { effort: r.effort } : {}), ...(r.offline !== undefined ? { offline: r.offline } : {}) };
+      const all = made.get(bot) ?? [], row: RoutineRow = { id: `${bot}-made-${all.length}`, name: r.name, schedule: scheduleWords(r.schedule), scheduleSpec: r.schedule, paused: false, state: "active", ...(r.offline !== undefined ? { offline: r.offline } : {}) };
       made.set(bot, [...all, { row, text: r.instructions }]);
       return { ok: true, routine: row };
     },

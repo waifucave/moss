@@ -32,7 +32,7 @@ import type { ActivityView, ComputerView, EntryProps, SessionKind, SessionView }
 type ActivityState = ActivityView["state"];
 import { DEFAULT_SHARD, OverStateContext, readShard, SHARD_KEY, ShardProvider, sessionShardState, Spot, useApprovals, useCore, useDrawing, useKept, useMenu, usePluginApi, useSpotEntries, useTokens, type ProjectToldAll } from "@waifucave/moss-plugin-sdk/ui";
 import { personColour } from "./person-colour";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { ShellApp, ShellState } from "@waifucave/moss-plugin-sdk";
 import type { PanelFloat, SessionWindowAsk, ShellAct, WaitingSession } from "@waifucave/moss-plugin-sdk/ui/bridge";
@@ -1472,6 +1472,27 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     if (panelFull) latest.current.setModel((m) => T.setFull(m, false));
   }, [props.panelEscape, panelFull]);
 
+  // Resolving a page, its bar and its panels updates the shell several times. Leave
+  // the session list in place between those replies. Presses use the latest tab,
+  // unsaved-work checks and navigation history even when the list hasn't changed.
+  const sidebarActions = { navigate, setCollapsed, closeTab, goBack, goForward, window: props.onWindow,
+    switchSide: (to: Sides["side"]) => { if (to !== shownSide) navigate(placeOn(to, sides.last, sessions)); } };
+  const sidebarNow = useRef(sidebarActions);
+  useLayoutEffect(() => { sidebarNow.current = sidebarActions; });
+  const windows = [...new Set([...(props.elsewhere ?? []), ...(pinned !== undefined ? [pinned] : [])])];
+  const sidebar = useMemo(() => <Spot name="sidebar" props={{
+    route: shown ?? { route: "start", params: {} }, collapsed: sidebarCollapsed, side: onSide, windows,
+    navigate: (...args: Parameters<typeof navigate>) => sidebarNow.current.navigate(...args),
+    onCollapsedChange: (v: boolean) => sidebarNow.current.setCollapsed(v),
+    onSide: (to: Sides["side"]) => sidebarNow.current.switchSide(to), onNotice: setSidebarCount,
+    onClose: (id: string) => sidebarNow.current.closeTab(id), onSearch: () => setSearching({}), onFinds: takeFinds,
+    ...(pinned === undefined ? { places: {
+      ...(goBack ? { back: () => sidebarNow.current.goBack?.() } : {}),
+      ...(goForward ? { forward: () => sidebarNow.current.goForward?.() } : {}),
+    } } : {}),
+    ...(props.onWindow ? { onOpenWindow: (id: string) => sidebarNow.current.window?.(pinned === id ? { op: "focus", session: id } : { op: "open", session: id }) } : {}),
+  }} />, [shown, sidebarCollapsed, onSide, JSON.stringify(windows), pinned, !!goBack, !!goForward, !!props.onWindow, takeFinds, windowLanguage()]);
+
   return (
     <OverStateContext.Provider value={overState}>
     <KnownSessions.Provider value={sessions}>
@@ -1489,7 +1510,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       onSidebarWidth={setSidebarWidth}
       safeArea={safeArea}
       controlsEnd={px(tokens["frame.window.controls.end"], 0)}
-      sidebar={<Spot name="sidebar" props={{ route: shown ?? { route: "start", params: {} }, navigate, collapsed: sidebarCollapsed, onCollapsedChange: setCollapsed, side: onSide, onSide: (to: Sides["side"]) => { if (to !== shownSide) navigate(placeOn(to, sides.last, sessions)); }, onNotice: setSidebarCount, onClose: closeTab, onSearch: () => setSearching({}), onFinds: takeFinds, ...(pinned === undefined ? { places: walkable } : {}), windows: [...new Set([...(props.elsewhere ?? []), ...(pinned !== undefined ? [pinned] : [])])], ...(props.onWindow !== undefined ? { onOpenWindow: (id: string) => props.onWindow?.(pinned === id ? { op: "focus", session: id } : { op: "open", session: id }) } : {}) }} />}
+      sidebar={sidebar}
       small={small}
       sidebarHidden={sidebarCollapsed || small}
       {...(small ? {} : { onShowSidebar: () => setCollapsed(false) })}

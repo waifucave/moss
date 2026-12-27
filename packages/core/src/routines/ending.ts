@@ -4,7 +4,7 @@
 // "nothing" is a report.
 
 /** What each run that may have nothing to say is told, at its end. */
-export const ENDING_WORDS = "[Your last message decides whether anything reaches your conversation. When there is something the person or you need to know there, begin it with REPORT: and say it. When all is as it should be, nothing is new, or what you do says to stay silent then, make it the single word NOTHING: a line like \"all looks well\" is no report.]";
+export const ENDING_WORDS = "[You can't message the person from here, also where what you do says to: your report goes to your conversation, and you tell them there. Your last message decides whether anything reaches it. When there is something the person or you need to know there, begin it with REPORT: and say it. When all is as it should be, nothing is new, or what you do says to stay silent then, make it the single word NOTHING: a line like \"all looks well\" is no report.]";
 export const ENDING_QUESTION = "[Does your conversation need to hear what you just wrote? If all is as it should be, nothing is new, or what you do says to stay silent then, answer with the single word NOTHING, and nobody is told. Otherwise answer with the single word REPORT, and it goes there as you wrote it.]";
 
 /** What the run wanted to send the person and couldn't: nothing goes out from a run, and the tool says so. Its words, the latest last; "" where it didn't try. */

@@ -320,8 +320,8 @@ export function firstSymlink(dir: string, rel = ""): string | undefined {
   return undefined;
 }
 
-/** The pauses before the second and the third try of a download (milliseconds): 2 s, then 5 s. */
-export const DOWNLOAD_PAUSES_MS: readonly number[] = [2000, 5000];
+/** The pauses between a download's tries (milliseconds): under a minute in all, as `fetchWithRetry`, so that a host unwell for a moment ends no build. */
+export const DOWNLOAD_PAUSES_MS: readonly number[] = [2000, 5000, 15_000, 30_000];
 
 export interface DownloadOptions {
   /** The pause between tries (default: a real wait). */
@@ -331,7 +331,7 @@ export interface DownloadOptions {
 }
 
 /** A pinned download, checked against its SHA-256 before anything uses it. Public URLs only: no token, no
- *  credentials of any kind. Three tries at most, with a pause between: a response that is not ok and a request that
+ *  credentials of any kind. Five tries at most, with a longer pause after each: a response that is not ok and a request that
  *  throws are tried again. Bytes that arrive ok are checked once: a wrong SHA-256 is refused at once, never fetched again. */
 export async function downloadPinned(decl: Pick<FetchDecl, "url" | "sha256">, get: typeof fetch = fetch, o: DownloadOptions = {}): Promise<Buffer> {
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));

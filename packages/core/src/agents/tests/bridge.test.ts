@@ -14,6 +14,7 @@ import { BRIDGE_ENV } from "../bridge/server";
 import { BridgeTokens } from "../bridge/tokens";
 import { BRIDGE_OWN_TOOLS } from "../bridge/tools";
 import { deliveryOutcome } from "../bridge/messenger";
+import type { BridgeMessage } from "../../sessions/send-message";
 import { waitFor } from "./world";
 
 // Real processes: generous on a loaded CI runner.
@@ -33,7 +34,7 @@ function sockPath(name: string): string {
 }
 
 function endpointWith(handlers: Partial<BridgeHandlers>, tokens: BridgeTokens, name: string) {
-  const sent: { sessionId: string; text: string; to?: string }[] = [];
+  const sent: ({ sessionId: string } & BridgeMessage)[] = [];
   const full: BridgeHandlers = {
     sessionInfo: () => ({ bot: "alpha" }),
     tools: async () => ({ tools: [...BRIDGE_OWN_TOOLS], instructions: "Use SendMessage to report." }),

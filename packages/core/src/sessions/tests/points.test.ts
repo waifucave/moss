@@ -35,6 +35,28 @@ function setup(repo = true, keepMs?: number, room?: PointsRoom) {
   return { dir, write, read, points, back, userHome, takes };
 }
 
+test("the list and shutdown wait for the newest requested point even if two answers finish together", async () => {
+  const { dir, points } = setup();
+  const held = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  const keep = points.keep.bind(points);
+  points.keep = async (id, folder, text) => { await held[Number(text)]!.promise; await keep(id, folder, text); };
+  points.begin("s_1", dir, "0");
+  const first = points.reading("s_1");
+  points.begin("s_1", dir, "1");
+  const second = points.reading("s_1");
+  let closed = false, listed = false;
+  const finish = points.finishReadings().then(() => { closed = true; });
+  const list = points.list("s_1", dir).then(items => { listed = true; return items; });
+  held[0]!.resolve();
+  await first;
+  expect(points.reading("s_1")).toBe(second);
+  expect([closed, listed]).toEqual([false, false]);
+  held[1]!.resolve();
+  await finish;
+  expect((await list)?.map(item => item.text)).toEqual(["1", "0"]);
+  expect(points.reading("s_1")).toBeUndefined();
+});
+
 test("a point in a linked worktree keeps literal names, additions and deletions without changing either index", async () => {
   const s = setup();
   const tree = join(s.userHome, "linked");

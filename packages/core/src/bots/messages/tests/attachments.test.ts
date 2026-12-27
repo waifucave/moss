@@ -31,7 +31,8 @@ async function world(self: "Studio" | "Laptop" = "Studio", o: { free?: number; p
     close.push(() => kept.close());
     return kept;
   };
-  const kept = library(self, mossHome), studio = self === "Studio" ? kept : library("Studio", join(root, "Studio", ".moss"));
+  let kept = library(self, mossHome);
+  const studio = self === "Studio" ? kept : library("Studio", join(root, "Studio", ".moss"));
   let t!: Talk;
   const wiring = {
     tree: { toTreePath: (_c: string, p: string) => (p.startsWith(`${userHome}/`) ? `home/${self}${p.slice(userHome.length)}` : undefined), toDiskPath: () => undefined, resolve: () => { throw new Error("no tree"); }, stat: async () => null, readPart: () => Promise.reject(new Error("no tree")) } as never,
@@ -41,9 +42,10 @@ async function world(self: "Studio" | "Laptop" = "Studio", o: { free?: number; p
   const tree = { directory: { self: () => self, list: () => [], get: () => undefined } as never, resolve: () => { throw new Error("unused"); }, names: () => [self] };
   const server = { server: "draw", plugin: "acme", tools: [{ name: "picture", inputSchema: { type: "object" }, load: "preload" }], computers: [self], reachable: true };
   const mcp = { servers: () => [server], runner: { run: async () => ({ result: { content: [{ type: "text", text: `Saved an image to ${o.plugin}` }] }, computer: self }) } } as never;
-  t = await talk({ deps: {
+  const opened = (before?: Talk) => talk({ ...(before === undefined ? {} : { home: before.home, clock: before.clock }), deps: {
     tree, ...(o.plugin === undefined ? {} : { mcp }), replyFiles: (ctx) => replyFilesDepsFor(wiring, ctx.caller, ctx.botId), recordReplyFiles: (id, f, caption, sent) => t.side.host.recordReplyFiles(id, f, caption, sent),
   }, side: { replyFiles: (m) => replyFilesDepsFor(wiring, { kind: "session", sessionId: m.id, sessionKind: m.kind, ...(m.bot === undefined ? {} : { bot: m.bot }) }, m.bot) } });
+  t = await opened();
   close.push(() => t.close());
   const file = (path: string, bytes: string | Buffer) => { const p = path.startsWith("/") ? path : join(userHome, path); mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, bytes); const at = new Date(t.clock.now() - 5_000); utimesSync(p, at, at); return p; };
   const named: NamedFilesDeps = { history: (id) => t.side.host.history(id) as never, mossHome, userHome, computer: self, kept: () => kept, out: undefined, open: async () => {}, session: () => ({ computer: self }), ask: () => Promise.reject(new ContractError("computer_offline", "off")) };
@@ -54,7 +56,18 @@ async function world(self: "Studio" | "Laptop" = "Studio", o: { free?: number; p
   const turn = async (run: () => Promise<void>, text = "go on") => { const n = t.ended(), seen = t.model.seen.length; await t.tell(text); await until("the bot to have it", () => t.model.seen.length > seen); await run(); t.model.ends(); await t.turnOver(n + 1); };
   const upload = async (...paths: string[]) => await t.model.call("UploadFiles", { paths });
   const send = async (input: Record<string, unknown>) => await t.model.call("MessagePerson", input);
-  return { t, named, kept, studio, off, userHome, mossHome, file, files, opens, turn, upload, send };
+  /** The bot has a plugin's tool draw a picture; what the tool said. */
+  const draw = async (): Promise<string> => {
+    const plugin = (t.model.options.mcpServers!["draw"] as { instance: { callTool(n: string, a: unknown, x?: unknown): Promise<{ content: { text: string }[] }> } }).instance;
+    const said = (await plugin.callTool("picture", {}, {})).content[0]!.text;
+    t.model.frame({ type: "assistant", message: { id: crypto.randomUUID(), role: "assistant", model: "m", content: [{ type: "tool_use", id: "draw_1", name: "mcp__draw__picture", input: {} }], stop_reason: "tool_use", usage: { input_tokens: 1, output_tokens: 1 } } });
+    t.model.frame({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "draw_1", content: said, is_error: false }] } });
+    await until("its record", () => JSON.stringify(t.side.host.history(LUNA)).includes("drawn.png"));
+    return said;
+  };
+  /** The engine ends and starts again: the conversation and the library are read from the disk. */
+  const restart = async () => { await t.close(); kept.close(); kept = library(self, mossHome); t = await opened(t); };
+  return { get t() { return t; }, get kept() { return kept; }, restart, draw, named, studio, off, userHome, mossHome, file, files, opens, turn, upload, send };
 }
 
 describe("UploadFiles", () => {
@@ -212,20 +225,31 @@ describe("attachmentIds", () => {
     const w = await world("Studio", { plugin: w0 });
     w.file(w0, PNG);
     let said = "";
-    const draw = async () => {
-      const plugin = (w.t.model.options.mcpServers!["draw"] as { instance: { callTool(n: string, a: unknown, x?: unknown): Promise<{ content: { text: string }[] }> } }).instance;
-      said = (await plugin.callTool("picture", {}, {})).content[0]!.text;
-      w.t.model.frame({ type: "assistant", message: { id: crypto.randomUUID(), role: "assistant", model: "m", content: [{ type: "tool_use", id: "draw_1", name: "mcp__draw__picture", input: {} }], stop_reason: "tool_use", usage: { input_tokens: 1, output_tokens: 1 } } });
-      w.t.model.frame({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "draw_1", content: said, is_error: false }] } });
-      await until("its record", () => JSON.stringify(w.t.side.host.history(LUNA)).includes("drawn.png"));
-    };
-    await w.turn(draw);
+    await w.turn(async () => { said = await w.draw(); });
     expect(said).toMatch(new RegExp(`^Saved an image to ${w0} \\(file_[0-9a-f]{32}\\)$`));
     expect((await w.kept.list()).files).toEqual([]);
     const id = ID.exec(said)![0];
     await w.turn(async () => { expect((await w.send({ body: "Drawn.", attachmentIds: [id] })).text).not.toContain("Not shown"); });
     expect(w.files()[0]!.files[0]).toMatchObject({ name: "drawn.png", kind: "picture", file: id });
     expect((await w.kept.list()).files.map((f) => f.id)).toEqual([id]);
+  });
+
+  test("after the engine started again a saved picture's id still stands for it, one that wasn't sent before and one that was", async () => {
+    const drawn = join(realpathSync.native(tempDir("attach-tool-")), "drawn.png"), w = await world("Studio", { plugin: drawn });
+    w.file(drawn, PNG);
+    let id = "";
+    await w.turn(async () => { id = ID.exec(await w.draw())![0]; });
+    await w.restart();
+    expect((await w.kept.list()).files).toEqual([]);
+    await w.turn(async () => { expect((await w.send({ body: "Drawn.", attachmentIds: [id] })).text).not.toContain("Not shown"); });
+    expect(w.files()[0]!.files[0]).toMatchObject({ name: "drawn.png", kind: "picture", file: id });
+    expect((await w.kept.list()).files.map((f) => f.id)).toEqual([id]);
+    await w.restart();
+    rmSync(drawn);
+    await w.turn(async () => { expect((await w.send({ attachmentIds: [id] })).text).not.toContain("Not shown"); });
+    const again = w.files()[1]!;
+    expect(again.files[0]).toMatchObject({ name: "drawn.png", file: id });
+    expect(await openNamed(w.named, LUNA, { seq: again.seq, n: 1 }, "open")).toMatchObject({ exists: true, size: PNG.length });
   });
 });
 

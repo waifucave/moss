@@ -171,9 +171,7 @@ private fun AsksRemove(name: String, onNo: () -> Unit, onYes: () -> Unit) {
         dismissButton = { TextButton(onClick = onNo) { Text(phoneText("Cancel"), color = c.text) } })
 }
 
-private fun effortLabel(level: String) = if (level == "xhigh") phoneText("Extra high") else phoneText(level.replaceFirstChar { it.uppercase() })
-
-/** A routine's name, when it runs, what it does and the model it runs on; and of one that is there, what is done with it as it stands ([onNow], the sheet closes for it). */
+/** A routine's name, when it runs and what it does; and of one that is there, what is done with it as it stands ([onNow], the sheet closes for it). */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun RoutineEditor(model: RoutineEditModel, bot: Bot, onNow: (suspend (RoutinesModel, PhoneRoutine) -> Unit) -> Unit = {}, onDone: () -> Unit) {
@@ -200,13 +198,6 @@ internal fun RoutineEditor(model: RoutineEditModel, bot: Bot, onNow: (suspend (R
                 if (model.routine.schedule != null) Schedule(model, fields)
                 else model.routine.whens.forEach { Text(it, color = c.text) }
                 OutlinedTextField(model.instructions, { model.instructions = it }, label = { Text(phoneText("What it does")) }, minLines = 4, modifier = Modifier.fillMaxWidth().testTag("routine-instructions"), colors = fields)
-                val groups = ModelGroup.groups(model.models)
-                val group = ModelGroup.groupOf(model.model, groups)
-                Picker(phoneText("Model"), group?.title ?: model.model?.let(Sealed::visible) ?: phoneText("{0}'s own", bot.name), fields,
-                    listOf<Pair<String, () -> Unit>>(phoneText("{0}'s own", bot.name) to { model.model = null }) + groups.map { g -> g.row to { model.model = g.base.id } })
-                if (group != null && group.hasModes) Picker(phoneText("Speed"), group.speedOf(model.model) ?: phoneText("Standard"), fields, group.speeds.map { sp -> sp.label to { model.model = sp.choice.id } })
-                if (model.efforts.isNotEmpty()) Picker(phoneText("Effort"), model.effort?.takeIf { it in model.efforts }?.let(::effortLabel) ?: phoneText("Default"), fields,
-                    listOf<Pair<String, () -> Unit>>(phoneText("Default") to { model.effort = null }) + model.efforts.map { e -> effortLabel(e) to { model.effort = e } })
                 if (!model.isNew) {
                     // Not while something changed isn't saved: it would be lost.
                     val free = !model.changed && !model.saving

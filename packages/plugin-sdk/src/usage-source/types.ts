@@ -69,6 +69,9 @@ export interface UsagePlanArgs {
   reports: Readonly<Record<string, readonly PlanStatusWindow[]>>;
   /** What the source gave back last time (`state`); undefined the first time. */
   state?: unknown;
+  /** The first call since this computer woke or its network changed, where the last one asked for a pause (`retryAfterMs`): a
+   *  pause made for a connection that was gone is over. */
+  networkBack?: boolean;
 }
 
 export interface UsagePlanReply {
@@ -78,13 +81,16 @@ export interface UsagePlanReply {
   keep?: boolean;
   /** The tool is not on this computer: the source has no slot at all. */
   notInstalled?: true;
-  /** Why there is no reading, in a few words safe to log (never content from another app's file). */
+  /** Why the tool gave no reading this time, in a few words safe to log (never content from another app's file); also beside
+   *  an older `reading` that stands in for it. */
   failure?: string;
-  /** Not called again for a plan reading before this many ms (a program that outlived its own timeout). */
+  /** Not called again for a plan reading before this many ms (a program that outlived its own timeout), or before this
+   *  computer wakes or its network changes (`networkBack`). */
   retryAfterMs?: number;
   /** Replaces the stored state; omitted, it stays. */
   state?: unknown;
-  /** Lines for the core's log, each a few words with no content of the tool's. */
+  /** Lines for the core's log, each a few words with no content of the tool's. The core writes the same lines once, not at
+   *  every call. */
   log?: readonly string[];
 }
 

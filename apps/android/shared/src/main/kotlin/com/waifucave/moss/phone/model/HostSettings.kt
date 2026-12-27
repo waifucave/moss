@@ -195,7 +195,7 @@ object HostCalls {
         val triggers = rows("triggers")
         fun name(key: String) = text(key) ?: throw NotSaved()
         return PhoneRoutine(name("id"), name("bot"), visible(name("name")), visible(name("state")), triggers.mapNotNull { it.text("summary")?.let(visible) }, time("nextRunAt"),
-            text("pausedWhy")?.let(visible), time("lastRunAt"), triggers.firstOrNull { it.text("type") == "schedule" }?.text("summary")?.let(visible), text("model"), text("effort"),
+            text("pausedWhy")?.let(visible), time("lastRunAt"), triggers.firstOrNull { it.text("type") == "schedule" }?.text("summary")?.let(visible),
             text("own")?.let(visible), optJSONObject("lately")?.optInt("runs"), optJSONObject("lately")?.optInt("brought"))
     }
     fun routine(id: String, bot: String) = HostRequest("routine.get", of("bot" to bot, "id" to id)) { o, visible ->

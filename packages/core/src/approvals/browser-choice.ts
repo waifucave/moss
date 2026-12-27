@@ -19,6 +19,7 @@ import { z } from "zod";
 import type { MossApprovalBroker, MossApprovalRequest } from "./broker";
 import { ACCESS_VERSION, AGENT_WAIT_MS, accessRowId, cardName, type AccessAnswer, type AccessAsker } from "./app-access";
 import { APP_ACCESS_OWN_BROWSER } from "@waifucave/moss-protocol";
+import { OPENSKY_ROWS } from "./opensky-rows";
 import { plainOf } from "./strings";
 import type { ApprovalDecision } from "../contracts/approval-broker";
 import { browserOfApp, extensionName, type OwnBrowser } from "../browser/own-browser";
@@ -32,6 +33,7 @@ export type BlockedWhy = (typeof BLOCKED_WHYS)[number];
 /** The cards of connecting it: this environment's own, never a question of OpenSky's. */
 export const CONNECT_WHYS = ["connect", "connect-instead", "adding"] as const;
 export type CardWhy = BlockedWhy | (typeof CONNECT_WHYS)[number];
+const isConnect = (why: CardWhy): boolean => (CONNECT_WHYS as readonly string[]).includes(why);
 
 const Said = { version: z.literal(ACCESS_VERSION), id: z.string().min(1).max(512), name: z.string().max(512), session: z.string().min(1).max(256) };
 export const BlockedQuestion = z.object({ ...Said, kind: z.literal("blocked"), why: z.enum(BLOCKED_WHYS) });
@@ -71,7 +73,8 @@ export function blockedRequest(q: { id: string; name: string; why: CardWhy }, wh
   return {
     kind: "tool", session: who.session, ...(who.bot === undefined ? {} : { bot: who.bot }), origin: who.waits ? "user" : "bot", computers: [computer], effect: "screen", cardAlways: true,
     // Its app wasn't looked up when macOS's permissions are missing or MOSS Screen can't run (it is then known by its name alone): the card has the browser's own mark.
-    access: { kind: "app", row: accessRowId(q.why === "permissions" || q.id === q.name ? APP_ACCESS_OWN_BROWSER : q.id), name, title },
+    // A card about its extension has OpenSky's logo: that is what is added.
+    access: { kind: "app", row: isConnect(q.why) ? OPENSKY_ROWS.connect : accessRowId(q.why === "permissions" || q.id === q.name ? APP_ACCESS_OWN_BROWSER : q.id), name, title },
     fields: { reason: { type: "text", text: plainOf(note) }, computer: { type: "text", text: plainOf(computer) } },
     options, words,
   };
@@ -237,7 +240,7 @@ export class BrowserChoice {
 
   /** Their browser is connected: every conversation with a card about that goes on there. */
   connected(): void {
-    for (const open of [...this.#open.values()]) if ((CONNECT_WHYS as readonly string[]).includes(open.q.why)) {
+    for (const open of [...this.#open.values()]) if (isConnect(open.q.why)) {
       open.tell = true;
       this.#end(open, "connected");
       // It works behind what the person does from here on: it waits no longer for them to stop.

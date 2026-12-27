@@ -19,7 +19,7 @@ import { fileSign } from "../fileSign";
 import { Memory } from "../bots/BotPanel";
 import type { Attachment } from "../../shared/view";
 import { bridge, shortTime } from "../bridge";
-import { modelRowText, type BotRow, type ModelRow, type PictureRow, type RoutineEdit, type RoutineRow } from "../../shared/view";
+import { type BotRow, type PictureRow, type RoutineEdit, type RoutineRow } from "../../shared/view";
 import { TakeOverScreen } from "./TakeOverScreen";
 import { HostSlot } from "./EnvironmentScreen";
 import { takeOverPort, type TakeOverTab } from "./takeover";
@@ -325,10 +325,8 @@ export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string
   </section>;
 }
 
-/** A routine's edit form: its name, its schedule, what it does and the model its runs go on, as its file has them
- *  now (`routine.get`), so a save never writes over words the person couldn't see. Only what changed is sent. The
- *  model rows are the bot settings' own (`BotPanel`'s ModelRows): a base model once, its faster modes as Speed,
- *  and its effort levels when it lists them; no model picked runs on the bot's own model. */
+/** A routine's edit form: its name, its schedule, what it does and what a run does with no internet, as its file has them
+ *  now (`routine.get`), so a save never writes over words the person couldn't see. Only what changed is sent. */
 /** When it runs: at a time on some days, every so often, or as the engine's own line. */
 function WhenField({ spec, onSpec }: { spec: string; onSpec: (spec: string) => void }) {
   const [when, setWhen] = useState<When>(() => whenOf(spec));
@@ -371,20 +369,7 @@ function RoutineForm(props: { bot: string; routine?: RoutineRow; busy?: boolean;
     setGoing(false);
     if (out.ok) props.onGone!(); else setWhy(out.why);
   };
-  const [models, setModels] = useState<ModelRow[] | "waiting" | undefined>(undefined);
-  const [model, setModel] = useState(r.model ?? "");
-  const [effort, setEffort] = useState(r.effort ?? "");
   const [offline, setOffline] = useState<NonNullable<RoutineRow["offline"]> | "">(r.offline ?? "");
-  useEffect(() => {
-    let live = true;
-    void bridge().models().then((m) => { if (live) setModels("waiting" in m ? "waiting" : m); });
-    return () => { live = false; };
-  }, []);
-  const listed = models === undefined || models === "waiting" ? [] : models;
-  const baseOf = (id: string): string => listed.find((m) => m.id === id)?.variantOf?.model ?? id;
-  const picked = model === "" ? undefined : listed.find((m) => m.id === model);
-  const levels = picked?.efforts ?? [];
-  const modes = model === "" ? [] : listed.filter((m) => m.variantOf?.model === baseOf(model));
   useEffect(() => {
     if (fresh) return;
     let live = true;
@@ -401,10 +386,6 @@ function RoutineForm(props: { bot: string; routine?: RoutineRow; busy?: boolean;
     if (name.trim() !== "" && name.trim() !== r.name) patch.name = name.trim();
     if (schedule.trim() !== "" && schedule.trim() !== scheduleShown(r.scheduleSpec ?? "")) patch.schedule = scheduleSent(schedule);
     if (instructions !== undefined && instructions.trim() !== "" && instructions.trim() !== (loaded ?? "").trim()) patch.instructions = instructions.trim();
-    if (model !== (r.model ?? "")) patch.model = model === "" ? null : model;
-    // An effort the picked model doesn't list goes with it, as in the bot's own model rows.
-    const finalEffort = effort !== "" && !levels.includes(effort) && models !== undefined && models !== "waiting" ? "" : effort;
-    if (finalEffort !== (r.effort ?? "")) patch.effort = finalEffort === "" ? null : finalEffort;
     if (offline !== (r.offline ?? "")) patch.offline = offline === "" ? null : offline;
     return patch;
   };
@@ -414,7 +395,7 @@ function RoutineForm(props: { bot: string; routine?: RoutineRow; busy?: boolean;
     if (fresh) {
       if (!whole || saving) return;
       setSaving(true);
-      const out = await bridge().createRoutine(props.bot, { name: name.trim(), schedule: scheduleSent(schedule), instructions: instructions!.trim(), ...(model !== "" ? { model } : {}), ...(effort !== "" && levels.includes(effort) ? { effort } : {}), ...(offline !== "" ? { offline } : {}) });
+      const out = await bridge().createRoutine(props.bot, { name: name.trim(), schedule: scheduleSent(schedule), instructions: instructions!.trim(), ...(offline !== "" ? { offline } : {}) });
       setSaving(false);
       if (out.ok) props.onDone(out.routine); else setWhy(out.why);
       return;
@@ -435,32 +416,6 @@ function RoutineForm(props: { bot: string; routine?: RoutineRow; busy?: boolean;
         {instructions === undefined ? <span className="muted">{why === undefined ? windowText("moss.bots.reading") : ""}</span>
           : <textarea data-routine-instructions rows={4} value={instructions} onChange={(e) => setInstructions(e.target.value)} />}
       </label>
-      <label>{windowText("moss.bots.model")}
-        <select data-routine-model value={model === "" ? "" : baseOf(model)} onChange={(e) => setModel(e.target.value)}>
-          <option value="">{windowText("moss.bots.theBotSOwnModel")}</option>
-          {model !== "" && !listed.some((m) => m.id === model) ? <option value={model}>{model}</option> : null}
-          {listed.filter((m) => m.variantOf === undefined).map((m) => (
-            <option key={m.id} value={m.id}>{modelRowText(m)}</option>
-          ))}
-        </select>
-      </label>
-      {modes.length > 0 ? (
-        <label>{windowText("moss.bots.speed")}
-          <select data-routine-speed value={model} onChange={(e) => setModel(e.target.value)}>
-            <option value={baseOf(model)}>{windowText("moss.bots.standard")}</option>
-            {modes.map((m) => <option key={m.id} value={m.id}>{m.variantOf!.label}</option>)}
-          </select>
-        </label>
-      ) : null}
-      {levels.length > 0 ? (
-        <label>{windowText("moss.bots.effort")}
-          <select data-routine-effort value={effort} onChange={(e) => setEffort(e.target.value)}>
-            <option value="">{picked?.defaultEffort === undefined ? windowText("moss.bots.defaultChoice") : windowText("moss.bots.named.defaultEffort", { defaultEffort: picked.defaultEffort })}</option>
-            {effort !== "" && !levels.includes(effort) ? <option value={effort}>{effort}</option> : null}
-            {levels.map((l) => <option key={l} value={l}>{l}</option>)}
-          </select>
-        </label>
-      ) : null}
       <label>{windowText("moss.bots.noInternet")}
         <select data-routine-offline value={offline} onChange={(e) => setOffline(e.target.value as typeof offline)}>
           <option value="">{windowText("moss.bots.asInSettings")}</option>

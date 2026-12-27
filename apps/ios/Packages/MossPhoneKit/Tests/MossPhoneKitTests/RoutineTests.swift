@@ -94,21 +94,16 @@ final class RoutineTests: XCTestCase {
         let saved = await e.save()
         XCTAssertTrue(saved)
         XCTAssertEqual(m.routines![0].schedule, "every 2h")
-        // A model of its own, then the bot's again.
-        let again = RoutineEditModel(m.routines![0], in: m)
-        await again.load()
-        let model = again.models[0].id
-        again.model = model
-        XCTAssertEqual(again.patch, RoutinePatch(model: .set(model)))
-        _ = await again.save()
-        XCTAssertEqual(m.routines![0].model, model)
-        let back = RoutineEditModel(m.routines![0], in: m)
-        await back.load(); back.model = nil
-        XCTAssertEqual(back.patch, RoutinePatch(model: .bots))
-        _ = await back.save()
-        XCTAssertNil(m.routines![0].model)
         let last = await fake.hostCalls.last
-        XCTAssertEqual(last?.params, #"{"bot":"alpha","id":"morning","patch":{"model":null}}"#)
+        XCTAssertEqual(last?.params, #"{"bot":"alpha","id":"morning","patch":{"instructions":"Read my calendar and the unread mail.\nWrite five lines: what is due today and what can wait.\nBe brief.","schedule":"every 2h"}}"#)
+    }
+
+    /// An environment from before 2026-12-27 still names a model on a routine: it reads as any other, and an edit sends nothing about it.
+    func testAModelAnOlderEnvironmentNamesIsPassedOver() throws {
+        let old = #"{"id":"r_old","bot":"alpha","name":"Brief","state":"active","triggers":[{"type":"schedule","summary":"every 6h"}],"model":"openai/gpt-6.2-sol","effort":"high"}"#
+        let routine = try JSONDecoder().decode(PhoneRoutine.self, from: Data(old.utf8))
+        XCTAssertEqual([routine.name, routine.schedule], ["Brief", "every 6h"])
+        XCTAssertTrue(RoutineEditModel(routine, in: RoutinesModel(bot: bot, client: FakeEngineClient(scenario: .quiet))).patch.isEmpty)
     }
 
     func testARefusedEditKeepsWhatWasTypedAndSaysWhy() async {

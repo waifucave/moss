@@ -26,6 +26,8 @@ const LABELS: Record<string, string> = {
   refuse: "Refuse",
   builtin: "Use MOSS Code's browser",
   setup: "Set up access",
+  connect: "Connect Chrome",
+  page: "Show the page again",
   no: "Not now",
 };
 

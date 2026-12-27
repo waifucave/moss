@@ -4341,7 +4341,7 @@
       }
     },
     "bridge.sendMessage": {
-      "doc": "The agent messages its bot or another session it may reach (§9.3, §9.5); it folds in like any session's message.",
+      "doc": "The agent messages its bot or another session it may reach (§9.3, §9.5); it folds in like any session's message. It may ask for one notice when that session has nothing left to do.",
       "owner": "K",
       "direction": "to-daemon",
       "roles": [
@@ -4360,11 +4360,16 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 200
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "notifyWhenIdle": {
+            "type": "boolean"
           }
-        },
-        "required": [
-          "text"
-        ]
+        }
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -4373,6 +4378,9 @@
           "ok": {
             "type": "boolean",
             "const": true
+          },
+          "said": {
+            "type": "string"
           }
         },
         "required": [

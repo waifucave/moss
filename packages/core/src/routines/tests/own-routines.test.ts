@@ -207,7 +207,7 @@ describe("what comes of a run", () => {
 });
 
 test("the line on what a run that knows the conversation costs: only for one that comes back after the cache has gone, in a long conversation", () => {
-  const prices = { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 }, line = (chat: number, spec: string, more = {}) => copyCostLine({ chat, prices, lifeMs: 5 * MIN, spec: parseWhen(spec), ownModel: true, ...more });
+  const prices = { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 }, line = (chat: number, spec: string, more = {}) => copyCostLine({ chat, prices, lifeMs: 5 * MIN, spec: parseWhen(spec), ...more });
   expect(quietCopyCost(100_000, prices)).toBeCloseTo(4.4, 1);
   expect(line(100_000, "every 6h")).toContain("a run that brings nothing costs about 4.4 times one without it, one with a report about the same");
   expect([line(100_000, "every 3m"), line(20_000, "every 6h"), line(100_000, "at 2026-12-27T08:00:00Z"), line(100_000, "every 30m", { lifeMs: HOUR }), line(100_000, "every 6h", { prices: undefined })]).toEqual(Array(5).fill(undefined));
@@ -217,6 +217,4 @@ test("the line on what a run that knows the conversation costs: only for one tha
   expect(warmReportCost(100_000, prices)).toBeLessThan(1);
   expect(line(200_000, "every 3m")).toContain("This conversation is long (about 200,000 tokens now), and every step of a run reads it again: even with a report a run costs about 1.4 times");
   expect(line(140_000, "every 3m")).toBeUndefined();
-  // On another model nothing of the conversation is read already, however often it runs.
-  expect(line(100_000, "every 3m", { ownModel: false })).toContain("one with a report is dearer too");
 });
