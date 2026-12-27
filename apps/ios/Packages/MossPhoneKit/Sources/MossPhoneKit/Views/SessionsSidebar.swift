@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// The active host supplies the sessions. Filtering its environments never changes the pairing.
 struct SessionsSidebar: View {
@@ -122,8 +123,17 @@ struct SessionsSidebar: View {
         NavigationStack {
             Group {
                 if searching {
-                    list.searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always), prompt: archived ? phoneText("Search sessions") : phoneText("Search MOSS Code"))
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    VStack(spacing: 0) {
+                        HStack(spacing: 4) {
+                            SessionListSearch(text: $query, prompt: archived ? phoneText("Search sessions") : phoneText("Search MOSS Code"))
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, minHeight: 52)
+                            Button(phoneText("Cancel")) { searching = false }
+                                .foregroundStyle(.primary).frame(minHeight: 44).layoutPriority(1)
+                                .keyboardShortcut(.cancelAction)
+                        }.padding(.leading, 8).padding(.trailing, 20)
+                        list
+                    }
                 } else { list }
             }
                 .navigationTitle(archived ? phoneText("Archived") : phoneText("Sessions"))
@@ -470,5 +480,51 @@ struct SessionsSidebar: View {
                              folded: query.isEmpty ? closed : nil, fold: {
             if closed { foldedFolders.remove(group.id) } else { foldedFolders.insert(group.id) }
         })
+    }
+}
+
+/// A navigation drawer can move the system search field to the bottom on narrow phones.
+/// Keep the native field above the scrolling results, including while typing with an IME.
+private struct SessionListSearch: UIViewRepresentable {
+    @Binding var text: String
+    let prompt: String
+
+    final class Bar: UISearchBar {
+        private var first = true
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil, first else { return }
+            first = false
+            searchTextField.becomeFirstResponder()
+        }
+    }
+
+    final class Coordinator: NSObject, UISearchBarDelegate {
+        var text: Binding<String>
+        init(_ text: Binding<String>) { self.text = text }
+        func searchBar(_ searchBar: UISearchBar, textDidChange searchText: String) {
+            text.wrappedValue = searchText
+        }
+        func searchBarSearchButtonClicked(_ searchBar: UISearchBar) {
+            searchBar.searchTextField.resignFirstResponder()
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator($text) }
+    func makeUIView(context: Context) -> Bar {
+        let bar = Bar()
+        bar.searchBarStyle = .minimal
+        bar.tintColor = .label
+        bar.autocapitalizationType = .none
+        bar.autocorrectionType = .no
+        bar.searchTextField.accessibilityIdentifier = "session-search-field"
+        bar.delegate = context.coordinator
+        return bar
+    }
+
+    func updateUIView(_ bar: Bar, context: Context) {
+        context.coordinator.text = $text
+        bar.placeholder = prompt
+        if bar.searchTextField.markedTextRange == nil && bar.text != text { bar.text = text }
     }
 }
