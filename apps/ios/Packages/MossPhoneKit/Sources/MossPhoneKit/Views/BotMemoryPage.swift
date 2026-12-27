@@ -120,10 +120,11 @@ struct BotScreenPage: View {
 
     @ViewBuilder private var atWork: some View {
         if full {
-            ScrollView {
-                VStack(spacing: 0) { picture(radius: 0); if screen.canTakeOver { takeOver.frame(maxWidth: 420).padding(.horizontal, 20).padding(.vertical, 18) } }
+            // The whole picture and the button under it, both in sight whatever the window's shape.
+            VStack(spacing: 0) {
+                picture(radius: 12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                if screen.canTakeOver { takeOver.frame(maxWidth: 420).padding(.horizontal, 20).padding(.vertical, 12) }
             }
-            .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {

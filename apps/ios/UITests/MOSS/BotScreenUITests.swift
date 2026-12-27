@@ -42,7 +42,8 @@ final class BotScreenUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(take.frame.minY, line.frame.maxY, "the button covers neither the line nor the picture")
         XCTAssertGreaterThanOrEqual(take.frame.height, 45)
         takeOver()
-        XCTAssertTrue(app.navigationBars["Juniper"].exists, "it is titled with the bot")
+        // (On its side the page is the picture alone, with the buttons.)
+        if !wide { XCTAssertTrue(app.navigationBars["Juniper"].exists, "it is titled with the bot") }
         let back = app.buttons["screen-done"].firstMatch
         XCTAssertEqual(back.label, "Give back")
         guard !pad else { back.tap(); XCTAssertTrue(app.buttons["screen-take-over"].firstMatch.waitForExistence(timeout: 20)); return }
@@ -80,6 +81,7 @@ final class BotScreenUITests: XCTestCase {
             if pad, app.buttons["side-full"].firstMatch.exists {
                 app.buttons["side-full"].firstMatch.tap()
                 try shot("page-full")
+                XCTAssertLessThanOrEqual(app.buttons["screen-take-over"].firstMatch.frame.maxY, app.frame.maxY, "the button is whole in the full window")
                 app.buttons["side-full"].firstMatch.tap()
             }
             takeOver()
