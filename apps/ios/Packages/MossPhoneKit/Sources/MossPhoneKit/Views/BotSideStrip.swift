@@ -12,9 +12,9 @@ struct BotSideStrip: View {
         var icon: MossIcon { switch self { case .screen: .monitor; case .files: .library; case .agents: .agent; case .routines: .calendar; case .environment: .laptop; case .plugins: .plugin } }
     }
     static let page: CGFloat = 304
-    /// The rail with the names.
-    static let named: CGFloat = 236
-    static func width(_ entry: Entry?) -> CGFloat { entry == nil ? named : HostRail.width + page }
+    /// The rail with the names; wider at the large letters, where they need it to stand whole.
+    static func named(_ letters: DynamicTypeSize) -> CGFloat { letters.isAccessibilitySize ? 350 : 236 }
+    static func width(_ entry: Entry?, letters: DynamicTypeSize) -> CGFloat { entry == nil ? named(letters) : HostRail.width + page }
 
     /// A file that is looked at: one of a message in the open chat, or one of the library.
     enum File: Identifiable, Equatable {
@@ -41,6 +41,7 @@ struct BotSideStrip: View {
     @State private var looks: BotScreenPage.Looks?
     @Environment(\.openEnvironmentScreen) private var openScreen
     @Environment(\.windowControls) private var windowControls
+    @Environment(\.dynamicTypeSize) private var letters
 
     var body: some View {
         HStack(spacing: 0) {
@@ -88,7 +89,7 @@ struct BotSideStrip: View {
             }
             .padding(.top, BotTopBar.buttonTop - BotTopBar.raised(windowControls))
             .padding(.horizontal, (HostRail.width - 44) / 2)
-            .frame(width: entry == nil ? Self.named : HostRail.width)
+            .frame(width: entry == nil ? Self.named(letters) : HostRail.width)
         }
         .frame(maxHeight: .infinity)
     }
