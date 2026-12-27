@@ -55,5 +55,8 @@ export class ScreenHarness {
   /** What came to the card since the last time. */
   take(): string[] { const all = this.came; this.came = []; return all; }
 
+  /** The card stands still, or moves again (the Mac's card alone knows these words): Apple's UI tests touch nothing in an app that is never at rest. */
+  still(on: boolean): boolean { return this.card?.stdin?.write(on ? "still\n" : "moving\n") ?? false; }
+
   stop(): void { this.card?.stdin?.end(); this.card = undefined; }
 }

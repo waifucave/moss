@@ -276,6 +276,8 @@ async function run(cmd: Record<string, unknown>): Promise<unknown> {
     }
     case "screenShow":
       return screen.show();
+    case "screenStill":
+      return screen.still(cmd.on === true);
     case "screenCame":
       return screen.take();
     case "phoneBrowser":

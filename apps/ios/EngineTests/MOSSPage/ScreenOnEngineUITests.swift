@@ -42,10 +42,11 @@ final class ScreenOnEngineUITests: XCTestCase {
         // Pictures that move: the card's code is another one each time, and the page counts them.
         let shape = picture.frame
         XCTAssertEqual(shape.width / shape.height, display.width / display.height, accuracy: 0.02, "the runner's own screen: \(picture.label) \(shape)")
-        let first = picture.screenshot().pngRepresentation
-        try await Task.sleep(for: .seconds(2))
-        XCTAssertNotEqual(first, picture.screenshot().pngRepresentation, "the picture stands still")
+        try await moves(shape, "the picture stands still")
         try keep("moss-screen-on-engine")
+        // A touch waits until the app is at rest, which one with a moving picture never is: the card holds still for them.
+        _ = try await harness.run("screenStill", ["on": true])
+        try await Task.sleep(for: .seconds(1))
 
         _ = try await harness.run("screenCame")
         try await says(harness, "a tap", ["down left", "up left"], near: CGPoint(x: 400, y: 100)) { on(400, 100).tap() }
@@ -63,10 +64,26 @@ final class ScreenOnEngineUITests: XCTestCase {
         app.buttons["screen-more"].firstMatch.tap()
         app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Direct touch'")).firstMatch.tap()
         try await says(harness, "two fingers' tap, like a trackpad", ["down right", "up right"]) { picture.twoFingerTap() }
+        _ = try await harness.run("screenStill", ["on": false])
+        try await Task.sleep(for: .seconds(1))
+        try await moves(shape, "the picture stands still after all that")
         try keep("moss-screen-on-engine-after")
+        _ = try await harness.run("screenStill", ["on": true])
         app.buttons["screen-done"].firstMatch.tap()
         XCTAssertTrue(picture.waitForNonExistence(timeout: 20))
         print("IW screen: watched and driven by touch, and left")
+    }
+
+    /// What it shows is another picture two seconds later. By the phone's own screen, which waits for no rest.
+    private func moves(_ frame: CGRect, _ what: String) async throws {
+        func seen() throws -> Data {
+            let whole = XCUIScreen.main.screenshot().image, k = whole.scale
+            let part = try XCTUnwrap(whole.cgImage?.cropping(to: CGRect(x: frame.minX * k, y: frame.minY * k, width: frame.width * k, height: frame.height * k)))
+            return try XCTUnwrap(UIImage(cgImage: part).pngData())
+        }
+        let first = try seen()
+        try await Task.sleep(for: .seconds(2))
+        XCTAssertNotEqual(first, try seen(), what)
     }
 
     private func openScreen() throws {
