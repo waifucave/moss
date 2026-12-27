@@ -112,7 +112,7 @@ final class PhoneBrowserServerTests: XCTestCase {
                 do { opened = .success(try await backend.openTab(html: "<title>Harbour</title>A walk")) } catch { opened = .failure(error) }
             }
             XCTAssertTrue(ThreadsWaiting.main(35) { opened != nil }, "a page loads")
-            XCTAssertNoThrow(try opened?.get(), backend.howFar)
+            if case .failure(let error) = opened { XCTFail("\(error); \(backend.howFar)") }
             ask(s, #"{"id":5,"method":"tab.command","params":{"id":"a","command":{"kind":"close"}}}"#)
             XCTAssertTrue(ThreadsWaiting.main(10) { answer(5) != nil }, "it closes")
         }
