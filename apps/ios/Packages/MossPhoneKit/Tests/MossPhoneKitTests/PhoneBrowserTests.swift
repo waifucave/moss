@@ -208,6 +208,26 @@ final class PhoneBrowserTests: XCTestCase {
         do { _ = try await devtools("Network.enable"); XCTFail("not one of the nine") } catch let e as PhoneBrowserError { XCTAssertEqual(e.code, "method_refused") }
     }
 
+    func testATabClosedWhileItsPageIsOnItsWayIsGoneAndTheNextOneOpens() async throws {
+        let backend = WebKitBrowserBackend()
+        for round in 1...8 {
+            // Closed as soon as it is there, before its page can be.
+            let opening = Task { try await backend.openTab(html: self.page) }
+            var early: String?
+            await until("the tab, round \(round)") { early = await backend.listTabs().first?.id; return early != nil }
+            try await backend.closeTab(id: XCTUnwrap(early))
+            do { _ = try await opening.value; if round > 1 { print("round \(round): the page was there before the close") } } catch { XCTAssertTrue(error is CancellationError, "\(error)") }
+            // The next one opens as if nothing had been.
+            let tab = try await backend.openTab(html: page)
+            XCTAssertEqual(tab.title, "Test page")
+            guard case .json(let read) = try await backend.run(.read(maxText: nil, maxElements: nil), in: tab.id) else { return XCTFail("no reading") }
+            XCTAssertTrue(read.contains("Press me"))
+            try await backend.closeTab(id: tab.id)
+        }
+        let left = await backend.listTabs()
+        XCTAssertTrue(left.isEmpty)
+    }
+
     func testTheBackendRefusesAnAddressThatIsNotAWebPage() async throws {
         let backend = WebKitBrowserBackend()
         do { _ = try await backend.openTab(id: nil, url: "file:///etc/hosts"); XCTFail("a file is not a web page") } catch let e as PhoneBrowserError { XCTAssertEqual(e.code, "bad_url") }
