@@ -75,7 +75,10 @@ final class PhotoSwipeUITests: XCTestCase {
         launch(["-scenario", "keptFiles", "-open", "alpha", "-chatPhotos"])
         func place(_ n: Int) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Picture: View \(n).jpg")).firstMatch }
         XCTAssertTrue(place(8).waitForExistence(timeout: 30))
-        for _ in 0..<4 where !place(8).isHittable { app.swipeDown() }
+        // Clear of the bot's name, which lies over the top of the chat.
+        let name = app.descendants(matching: .any).matching(identifier: "bot-top-name").firstMatch
+        for _ in 0..<4 where place(8).frame.minY < name.frame.maxY + 20 { app.swipeDown(velocity: .slow) }
+        AuditRunner.settle(app, name: "swipe", size: nil)
         place(8).tap()
         XCTAssertTrue(whole("Picture: View 8.jpg").waitForExistence(timeout: 10) && close.waitForExistence(timeout: 10))
         for n in [7, 6, 5] { swipe(false, to: "Picture: View \(n).jpg") }
