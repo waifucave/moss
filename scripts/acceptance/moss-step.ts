@@ -1441,19 +1441,16 @@ async function routineEditRow(s: UnitState): Promise<string> {
   await s.w.eval(`(() => { const e = document.querySelector(${JSON.stringify(`${sel} [data-routine-often]`)}); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(e, 'written'); e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
   await s.w.type(`${sel} [data-routine-schedule]`, "every 12h");
   await s.w.type(`${sel} [data-routine-instructions]`, t);
-  // Its model, from the same rows the bot's own model picker has: the last model the engine offers.
-  await s.w.waitFor("the edit form's model rows", `(() => { const e = document.querySelector(${JSON.stringify(`${sel} [data-routine-model]`)}); return e && e.options.length > 1 ? e.options.length : null; })()`, 20_000);
-  const chosenModel = await s.w.eval<string>(`(() => { const e = document.querySelector(${JSON.stringify(`${sel} [data-routine-model]`)}); return [...e.options].map((o) => o.value).filter((v) => v !== "").at(-1) ?? ""; })()`);
-  if (chosenModel === "") s.x.fail("the edit form's model rows offer no model");
-  await s.w.eval(`(() => { const e = document.querySelector(${JSON.stringify(`${sel} [data-routine-model]`)}); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(e, ${JSON.stringify(chosenModel)}); e.dispatchEvent(new Event('change', { bubbles: true })); return e.value === ${JSON.stringify(chosenModel)}; })()`);
+  // Its model is its bot's own: the form offers none, and its file holds none after the edit.
+  if (await s.w.eval<boolean>(`document.querySelector(${JSON.stringify(`${sel} [data-routine-model]`)}) !== null`)) s.x.fail("the edit form offers a model of the routine's own");
   await s.w.click(`${sel} [data-routine-save]`, "Save");
   const saved = await s.x.until("the engine's routine with the edit", 20_000, async () => {
     const v = await routineOf(s, r.id);
-    return v !== undefined && v.name === name && v.model === chosenModel && v.triggers.some((x) => x.type === "schedule" && x.summary === "every 12h") ? v : undefined;
+    return v !== undefined && v.name === name && v.triggers.some((x) => x.type === "schedule" && x.summary === "every 12h") ? v : undefined;
   }, 300).catch(async () => s.x.fail(`the edit didn't reach the routine: ${await s.w.eval<string>(`document.querySelector(${JSON.stringify(`${sel} [data-routine-said]`)})?.textContent ?? 'nothing said'`)}`));
   const text = readFileSync(routineFile(s, saved.file), "utf8");
   if (!text.includes(t) || !text.includes(`id: ${r.id}`)) s.x.fail(`its file (${saved.file}) doesn't hold the new instructions under its own id`);
-  if (!text.includes(`model: "${chosenModel}"`)) s.x.fail(`its file (${saved.file}) doesn't hold the model picked for it`);
+  if (/^model:/m.test(text.split(/^---$/m)[1] ?? "")) s.x.fail(`its file (${saved.file}) holds a model of its own`);
   const got = await s.c.request<{ instructions: string }>("routine.get", { bot: "alpha", id: r.id });
   if (!got.instructions.includes(t)) s.x.fail("routine.get doesn't give the new instructions");
   s.routine = { id: r.id, name };
@@ -1481,7 +1478,7 @@ async function routineEditRow(s: UnitState): Promise<string> {
   const waiting = (await routineOf(s, rid))?.state;
   await s.w.pressApprove(card2.id);
   await s.x.until("the edited raised routine active again", 30_000, async () => ((await routineOf(s, rid))?.state === "active" ? true : undefined), 300);
-  return `Edit on "${r.name}": the form showed its instructions as its file had them (routine.get); saved as "${name}", every 12h, new instructions on ${chosenModel}: the engine and its file (${saved.file}, id ${r.id}) have them; a hand-written routine at ${above} (above ${here.name}'s ${here.level}) raised its OK card (${card1.kind}), pressed in MOSS, active; edited in MOSS it was ${waiting ?? "?"} on a new card (${card2.kind}), pressed in MOSS, active again`;
+  return `Edit on "${r.name}": the form showed its instructions as its file had them (routine.get); saved as "${name}", every 12h, new instructions: the engine and its file (${saved.file}, id ${r.id}) have them; a hand-written routine at ${above} (above ${here.name}'s ${here.level}) raised its OK card (${card1.kind}), pressed in MOSS, active; edited in MOSS it was ${waiting ?? "?"} on a new card (${card2.kind}), pressed in MOSS, active again`;
 }
 
 async function memoryRow(s: UnitState): Promise<string> {
