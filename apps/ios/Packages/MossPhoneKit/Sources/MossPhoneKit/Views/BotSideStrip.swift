@@ -79,6 +79,9 @@ struct BotSideStrip: View {
                     }
                     .sideRow(phoneText(item.rawValue), id: "side-" + item.rawValue, selected: entry == item)
                 }
+                // The other app, under the bot's own places: the small arrow says that it leaves this one.
+                OpensMossCode { label(.code, "MOSS Code", leaves: true) }
+                    .buttonStyle(.plain).contentShape(.hoverEffect, SignMark()).hoverEffect(.highlight)
                 Spacer(minLength: 0)
                 Button(action: onSettings) { label(.controls, phoneText("Settings")) }
                     .sideRow(phoneText("Bot settings"), id: "side-settings", selected: false)
@@ -95,12 +98,13 @@ struct BotSideStrip: View {
     private var shownFile: File? { entry == .files ? file : nil }
 
     /// The icon keeps its place in the row while the name beside it comes and goes.
-    private func label(_ icon: MossIcon, _ name: String) -> some View {
+    private func label(_ icon: MossIcon, _ name: String, leaves: Bool = false) -> some View {
         HStack(spacing: 12) {
             MossGlyph(icon, size: 22).dynamicTypeSize(...ComposerMetrics.iconCap)
             if entry == nil {
                 Text(name).lineLimit(1).minimumScaleFactor(0.7).transition(.opacity)
                 Spacer(minLength: 0)
+                if leaves { MossGlyph(.arrowUpRight, size: 16).foregroundStyle(Theme.subtle).dynamicTypeSize(...ComposerMetrics.iconCap).transition(.opacity) }
             }
         }
         .foregroundStyle(.primary)

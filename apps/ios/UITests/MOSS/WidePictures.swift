@@ -136,6 +136,60 @@ final class WidePictures: XCTestCase {
         try shot("code-block-opened")
     }
 
+    /// The iPad's right sidebar with MOSS Code's row, on its side and upright.
+    private func codeRow(_ letters: [String], side: Bool) -> XCUIElement {
+        app.launchArguments = ["-screen", "conversation", "-open", "ember", "-stillMotion"] + letters + (look == "dark" ? ["-dark"] : [])
+        XCUIDevice.shared.orientation = .portrait
+        app.launch()
+        XCTAssertTrue(identified("chrome-composer").waitForExistence(timeout: 40))
+        if side { Thread.sleep(forTimeInterval: 2); XCUIDevice.shared.orientation = .landscapeLeft }
+        Thread.sleep(forTimeInterval: 3)
+        let row = app.buttons["open-moss-code"]
+        if !row.exists { app.buttons["side-open"].firstMatch.tap() }
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 1)
+        return row
+    }
+    /// Without that app: the row stands under the bot's own places, open and as a sign alone, and the press says what is missing on this iPad.
+    func testMossCodePadMissing() throws {
+        guard mossCode("Missing") else { return }
+        continueAfterFailure = true
+        for look in ["light", "dark"] {
+            self.look = look
+            for side in [true, false] {
+                for (size, letters) in [("", []), ("-largest", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])] {
+                    let name = "code-row-\(side ? "side" : "upright")\(size)", row = codeRow(letters, side: side)
+                    XCTAssertGreaterThan(row.frame.minY, app.buttons["side-Plugins"].frame.maxY - 1, "under the bot's own places")
+                    XCTAssertLessThan(row.frame.maxY, app.buttons["side-settings"].frame.minY)
+                    try shot(name)
+                    row.tap()
+                    XCTAssertTrue(app.alerts["MOSS Code isn’t on this iPad"].waitForExistence(timeout: 10), name)
+                    try shot(name + "-missing")
+                    app.alerts.buttons["OK"].tap()
+                    XCTAssertTrue(row.waitForExistence(timeout: 10) && row.isHittable)
+                    if size.isEmpty {
+                        app.buttons["side-Library"].tap()
+                        Thread.sleep(forTimeInterval: 2)
+                        XCTAssertTrue(row.isHittable, "its sign stands beside an open page")
+                        try shot(name + "-page")
+                    }
+                }
+            }
+        }
+    }
+    /// With it: it comes to the front.
+    func testMossCodePadThere() throws {
+        guard mossCode("There") else { return }
+        codeRow([], side: true).tap()
+        let code = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Open"]
+        if !code.wait(for: .runningForeground, timeout: 5), ask.exists { print("IW the system asked first"); ask.tap() }
+        XCTAssertTrue(code.wait(for: .runningForeground, timeout: 20))
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        XCTAssertTrue(code.buttons.firstMatch.waitForExistence(timeout: 30), "its first page")
+        try shot("code-row-opened")
+    }
+
     /// A thread of replies: the chat with its lines, the whole thread one opens, and what a hold on a message offers. On whichever device runs it.
     func testThreads() throws {
         continueAfterFailure = true
