@@ -279,11 +279,29 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
         return m
     }
 
-    var stands: MessageRole { error ? .bot : role }
+    /// What the bot can't say itself about the connection, a plan or its model: a card like a failed turn's, orange, or red when the model has ended.
+    public enum Warning: Sendable { case internet, localModel, allowance, plan, modelEnded }
+    public var warning: Warning?
+    public static func warning(_ warning: Warning, id: String, text: String, at: Int64) -> ChatMessage {
+        var m = ChatMessage(id: id, role: .note, text: text, at: at)
+        m.warning = warning
+        return m
+    }
+    /// An engine's or a plugin's note. An older engine still sends the person two that only its bot needs.
+    public static func note(id: String, label: String?, text: String, at: Int64) -> ChatMessage {
+        var m = ChatMessage(id: id, role: .note, text: text, at: at)
+        m.forBot = label == "Plugin stopped" || label?.hasPrefix("Earlier on ") == true
+        return m
+    }
+
+    /// Whose room it takes: an error or a warning stands where the bot's answer would.
+    var stands: MessageRole { isCard ? .bot : role }
+    var isCard: Bool { error || warning != nil }
+    /// The cards of a bot's chat, errors and warnings alike: any message after one, the bot's or the person's, takes it away, and of each kind only the newest stands.
     static func settled(_ all: [ChatMessage]) -> [ChatMessage] {
-        guard all.contains(where: \.error) else { return all }
-        let last = all.lastIndex { $0.error || $0.role == .user || $0.role == .bot }
-        return all.enumerated().filter { !$1.error || $0 == last }.map(\.element)
+        guard all.contains(where: \.isCard) else { return all }
+        let said = all.lastIndex { $0.role == .user || $0.role == .bot } ?? -1
+        return all.enumerated().filter { i, m in !m.isCard || i > said && !all[(i + 1)...].contains { $0.isCard && $0.warning == m.warning } }.map(\.element)
     }
     /// The latest explicit delivery state. A missing state does not imply the model took this message.
     public var delivery: Delivery?

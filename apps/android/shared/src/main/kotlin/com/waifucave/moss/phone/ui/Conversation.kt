@@ -292,7 +292,8 @@ fun ConversationScreen(
             if (m.rowId == firstNew) add(Item.New)
             val gap = when {
                 prev == null -> 0.dp
-                bot != null && m.turnError && prev.role == MessageRole.user -> 12.dp
+                bot != null && m.isCard && prev.role == MessageRole.user -> 12.dp
+                bot != null && m.isCard && prev.isCard -> 0.dp
                 prev.role == MessageRole.note || m.role == MessageRole.note -> 4.dp
                 (prev.role == MessageRole.user) != (m.role == MessageRole.user) -> 12.dp
                 else -> 0.dp
@@ -676,6 +677,8 @@ fun ConversationScreen(
                                 TurnFailure(item.m, model, bot != null, Modifier.padding(top = item.gapAbove).testTag("transcript-" + item.m.id))
                             } else if (bot == null && item.m.quiet != null) {
                                 QuietLineRow(item.m, model, Modifier.padding(top = item.gapAbove).testTag("transcript-" + item.m.id), work)
+                            } else if (item.m.warning != null) {
+                                WarningCard(item.m.warning, item.m.text, Modifier.padding(top = item.gapAbove))
                             } else if (bot != null && item.m.question != null) Box(Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove).moves(room, after)) {
                                 val open = drawn.question?.takeIf { it.callId == item.m.question.callId && !model.gone }
                                 if (open != null) { val run = model.runOf(open); BotQuestion(run, botAccent) { a -> scope.launch { model.answer(run, a) } } }

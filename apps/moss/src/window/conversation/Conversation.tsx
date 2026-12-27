@@ -14,8 +14,8 @@ import { windowText } from "../window-text";
 // A bot's question (`AskUserQuestion`) is drawn in the conversation where it was asked, by MOSS Code's own question card
 // (`QuestionMessage`): the header, the text, each option with its description, single or several choices, a box for the
 // person's own words. It is answered right after the person's own press; once answered, expired or withdrawn it reads so.
-import { createContext, Component, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
-import { oneFailureLine, withNewestError } from "./failureLine";
+import { createContext, Component, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { oneFailureLine, standingCards } from "./failureLine";
 import { CodeBlock, OWN } from "./CodeBlock";
 import { MarkdownText } from "../../../../../plugins/moss/plugins/conversation/client/Markdown";
 import { Link } from "../../../../../plugins/moss/plugins/conversation/client/Link";
@@ -501,7 +501,7 @@ export function Conversation(props: { /** While the window is small: where the m
   }, [all, inIt]);
   // The menu bar panel is a place to SEND from: the face, the name and the composer, no messages (the owner, 12-20).
   // An answer lights the menu bar dot; the panel's own button opens the conversation.
-  const shown = props.compact ? [] : withNewestError(all);
+  const shown = props.compact ? [] : standingCards(all);
   const asking = messages.findLast((m) => m.from === "question" && m.question?.state === "pending")?.question;
   const turnLive = turnLiveOf(props.bot, props.cards.length > 0);
   // A card in this bot's reply wears the bot's face colour: the faces kit's own bot for its name and pinned traits (the
@@ -801,6 +801,7 @@ const Bubble = memo(function Bubble(props: { m: Shown; /** The time over it, whe
   if (m.takenBack === true) return <div className={`bubble-row bubble-row--${m.from}`} data-message={m.id}><div className="bubble-gone">{m.from === "user" ? windowText("moss.bots.you") : props.askerName} {windowText("moss.bots.tookThisMessageBack")}</div></div>;
   if (m.from === "question" && m.question !== undefined) return <BotQuestion m={m} bot={props.asker} name={props.askerName} />;
   if (m.from === "note" && (m.failed || m.why)) return <FailedNote text={turnFailureText(m.failureCode, m.text)} detail={m.failureDetail} bot={m.recovery === "none" ? undefined : props.bot} shorten={m.recovery === "shorten"} />;
+  if (m.warning !== undefined) return <WarningCard text={m.text} red={m.warning === "model_ended"} />;
   if (m.from === "note") return <p className="note" data-bubble="note">{m.text}<DeliveryMark delivery={m.delivery} /></p>;
   return (<>
     {props.begins !== undefined ? <p className="messages__time">{props.begins}</p> : null}
@@ -993,6 +994,14 @@ function StatusLine(props: { bot: BotRow; phrase: string }) {
 }
 
 /** A file's kind from its name, in a word ("PDF", "Image", "File"). */
+/** What the bot can't say itself: no internet, an allowance or a plan used up, and in red a model that has ended. */
+const WarningCard = ({ text, red }: { text: string; red: boolean }) => (
+  <div className={`error-card${red ? "" : " error-card--orange"}`} data-bubble="note" data-warning={red ? "red" : "orange"}>
+    <MossIcon name="alert" size={18} />
+    <span role="status" className="error-card__words">{text}</span>
+  </div>
+);
+
 /** A failed turn's note: why it failed. To try again the person writes a message; only a chat that is too long offers a press, which shortens it. */
 function FailedNote(props: { text: string; detail: string | undefined; bot: string | undefined; shorten: boolean }) {
   const [state, setState] = useState<"ready" | "sending" | "shortened" | { why: string }>("ready");

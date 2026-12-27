@@ -531,7 +531,7 @@ public final class ConversationModel {
             think { $0.step(text, at: $1) }
         case .replyBubble(let subject, let text, let first, let answers) where subject == sessionID:
             // Bubbles of a turn that ended without its answer (it runs again): the new turn's begin anew.
-            if first, kind == .bot { held.removeAll(where: \.error) }
+            if first, kind == .bot { held.removeAll(where: \.isCard) }
             if first, comingEnded { held.removeAll(where: \.coming) }
             comingEnded = false
             if let i = held.lastIndex(where: \.coming) {
@@ -601,7 +601,8 @@ public final class ConversationModel {
     /// What the conversation shows. A bot's chat leaves out what only the bot is told; a started agent is there as its session's card.
     private func shown(_ all: [ChatMessage]) -> [ChatMessage] {
         if kind == .bot { return ChatMessage.settled(all.filter { !$0.forBot }) }
-        return AgentReport.named(all)
+        // A coding session keeps them as lines.
+        return AgentReport.named(all.contains { $0.warning != nil } ? all.map { var m = $0; m.warning = nil; return m } : all)
     }
 
     /// A message that comes while the person is here: where its first bubbles stand already, it takes their place.

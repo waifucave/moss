@@ -13,6 +13,7 @@ import com.waifucave.moss.phonecore.ApprovalOutcome as COutcome
 import com.waifucave.moss.phonecore.CommandApproval as CApproval
 import com.waifucave.moss.phonecore.AgentEnd as CEnd
 import com.waifucave.moss.phonecore.VariantOf as CVariant
+import com.waifucave.moss.phonecore.WarningKind as CWarning
 import com.waifucave.moss.phonecore.AskQuestion as CQuestion
 import com.waifucave.moss.phonecore.BackendOptions as COptions
 import com.waifucave.moss.phonecore.Bot as CBot
@@ -183,8 +184,13 @@ object Typed {
             is ItemKind.FromPlugin -> note(k.text)?.copy(forBot = true)
             // A command that waited for the person carries its outcome, which the screen says in the person's words. A note is its words, without the engine's label.
             is ItemKind.Note -> {
-                k.approval?.let { ChatMessage(i.id, MessageRole.note, k.text, i.at, approval = approval(it)) } ?: note(k.text)?.copy(reportOf = i.reportOf)
+                k.approval?.let { ChatMessage(i.id, MessageRole.note, k.text, i.at, approval = approval(it)) } ?: note(k.text)?.copy(reportOf = i.reportOf)?.let {
+                    // An older engine still sends the person two that only its bot needs.
+                    if (bot && (k.label == "Plugin stopped" || k.label?.startsWith("Earlier on ") == true)) it.copy(forBot = true) else it
+                }
             }
+            // A card in a bot's chat; a coding session keeps its line.
+            is ItemKind.Warning -> note(k.text)?.let { if (bot) it.copy(warning = warning(k.warning)) else it }
             // A coding session's quiet lines, and what they go by (`QuietLines`). A bot's conversation has none.
             is ItemKind.TurnStarted -> quiet(QuietLine.Began)
             is ItemKind.ConnectionProblem -> quiet(QuietLine.Connection)
@@ -272,6 +278,14 @@ object Typed {
             CDeliveryState.TAKEN_BACK -> DeliveryChange.takenBack
         }, k.why, i.seq.toLong())
         else -> emptyList()
+    }
+
+    fun warning(w: CWarning): Warning = when (w) {
+        CWarning.WAITING_FOR_INTERNET -> Warning.internet
+        CWarning.LOCAL_MODEL -> Warning.localModel
+        CWarning.WAITING_FOR_ALLOWANCE -> Warning.allowance
+        CWarning.PLAN -> Warning.plan
+        CWarning.MODEL_ENDED -> Warning.modelEnded
     }
 
     /** How an agent ended, as the core read it; an end it didn't know reads "ended", never "finished". */

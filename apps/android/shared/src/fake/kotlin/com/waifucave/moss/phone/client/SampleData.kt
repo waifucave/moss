@@ -203,6 +203,20 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
     private fun fenced(program: String) = "```openui-lang\n$program\n```"
 
     /** A conversation whose replies draw interface; `role` is the replies' (a bot's or a coding agent's). */
+    /** Every warning there is, in the engine's words. */
+    fun warningConversation(): List<ChatMessage> {
+        fun card(id: String, at: Long, warning: Warning, text: String) = ChatMessage(id, MessageRole.note, text, at, warning = warning)
+        return listOf(
+            ChatMessage("w1", MessageRole.bot, "The 9:40 leaves from platform 3.", ago(900)),
+            ChatMessage("w2", MessageRole.user, "Is it still on time?", ago(600)),
+            card("w3", ago(590), Warning.modelEnded, "Claude Opus 5 has ended. Claude Opus 5.6 answers from now on."),
+            card("w4", ago(580), Warning.localModel, "No internet: answered by Gemma on this environment. Your own model is back when the connection is."),
+            card("w5", ago(400), Warning.plan, "95 % of your Claude plan is used, so your bots start nothing on their own until it is new (18:00). They answer you as always."),
+            card("w6", ago(200), Warning.allowance, "MOSS Cloud is used up for today. This waits until tomorrow at 01:00, or goes on now with another model: the local model, an API key or a sign-in, in Settings."),
+            card("w7", ago(100), Warning.internet, "No internet. This is sent when the connection is back."),
+        )
+    }
+
     /**
      * Four "Command approval" notes as the engine's log has them (the structured `approval`; the label and words are the ones
      * written for the bot, which the phone doesn't show): allowed, finished with exit 0, finished with exit 2, declined.

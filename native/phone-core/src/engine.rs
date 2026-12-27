@@ -597,6 +597,25 @@ fn agent_end(reason: Option<&str>) -> AgentEnd {
     }
 }
 
+/// What a bot can't say itself: no internet (the message waits, or the model MOSS runs answered), an allowance or a plan used up, a model that has ended.
+#[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
+pub enum WarningKind { WaitingForInternet, LocalModel, WaitingForAllowance, Plan, ModelEnded }
+
+fn warning_kind(v: &Value) -> Option<WarningKind> {
+    Some(match raw_str(v, "warning")? {
+        "waiting_for_internet" => WarningKind::WaitingForInternet,
+        "local_model" => WarningKind::LocalModel,
+        "waiting_for_allowance" => WarningKind::WaitingForAllowance,
+        "model_ended" => WarningKind::ModelEnded,
+        _ => return None,
+    })
+}
+
+/// The engine's own note that the person's plan is nearly used up.
+fn is_plan_note(v: &Value) -> bool {
+    raw_str(v, "label") == Some("Paused by itself") && get(v, "from").and_then(|f| raw_str(f, "kind")) == Some("core")
+}
+
 /// What one event of a session's log is, for a conversation. Kinds a conversation doesn't draw (tool calls, deltas,
 /// status records) are `Other` with their type, never dropped silently.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
@@ -628,6 +647,8 @@ pub enum ItemKind {
     /// A note (`note`). `approval` is the structured outcome of a bot's command that waited for the person (the core's
     /// "Command approval" note): the apps draw it in their own words and ignore `label` and `text` then.
     Note { label: Option<String>, text: String, approval: Option<CommandApproval> },
+    /// `continuity_warning` of a kind the person should know, or the engine's note about their plan: a card in a bot's conversation, a line in a coding session.
+    Warning { warning: WarningKind, text: String },
     /// Something went wrong in the turn (`agent_error`).
     TurnError { text: String, shorten: bool, details: Option<String>, code: Option<String> },
     /// A turn ended (`turn_completed`): `end_turn`, `aborted`, `error`.
@@ -1529,9 +1550,9 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
             end: agent_end(raw_str(v, "stopReason")),
             text: msg("text").unwrap_or_default(),
         },
+        "note" if is_plan_note(v) => ItemKind::Warning { warning: WarningKind::Plan, text: msg("text")? },
         "note" => ItemKind::Note { label: text(v, "label", 200).filter(|l| !l.trim().is_empty()), text: msg("text").unwrap_or_default(), approval: command_approval(v) },
-        // The model MOSS runs itself answered, for want of a connection: said in the conversation. Its other notices stay as they were.
-        "continuity_warning" if matches!(raw_str(v, "warning"), Some("local_model" | "waiting_for_internet" | "model_ended")) => ItemKind::Note { label: None, text: msg("text")?, approval: None },
+        "continuity_warning" if warning_kind(v).is_some() => ItemKind::Warning { warning: warning_kind(v)?, text: msg("text")? },
         "continuity_warning" if raw_str(v, "warning") == Some("connection_problem") => ItemKind::ConnectionProblem,
         "continuity_warning" if raw_str(v, "warning") == Some("compacted") => ItemKind::Compacted { tokens: int(v, "preTokens").filter(|n| *n > 0).map(|n| n as u64) },
         "bg_task_exited" => match task_ended(v) {
@@ -3413,7 +3434,7 @@ impl SessionItem {
                 proposal.len() + state.len() + title.len() + opt(task) + opt(root) + opt(session) + 1,
             ItemKind::User { text, device, answers_question, disposition, files } =>
                 text.len() + files.iter().map(|f| f.name.len()).sum::<usize>() + opt(device) + opt(answers_question) + if let Some(Disposition::Other { value }) = disposition { value.len() } else { 0 },
-            ItemKind::Assistant { text, .. } | ItemKind::FromPlugin { text } | ItemKind::TurnError { text, .. } => text.len(),
+            ItemKind::Assistant { text, .. } | ItemKind::FromPlugin { text } | ItemKind::TurnError { text, .. } | ItemKind::Warning { text, .. } => text.len(),
             ItemKind::ReplyFiles { files, .. } => files.iter().map(|f| f.name.len() + f.preview.as_ref().map_or(0, String::len) + opt(&f.title) + opt(&f.caption)).sum::<usize>(),
             ItemKind::FromSession { session, text } => opt(session) + text.len(),
             ItemKind::Agent { agent, text } => opt(agent) + text.len(),

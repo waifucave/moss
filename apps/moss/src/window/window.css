@@ -59,6 +59,9 @@
   --error-text: #B02018;
   --error-rim: rgba(215, 38, 28, 0.5);
   --error-bg: rgba(215, 38, 28, 0.07);
+  --warning-text: #8F4A00;
+  --warning-rim: rgba(217, 122, 0, 0.55);
+  --warning-bg: rgba(230, 130, 0, 0.09);
   --live: #D2392B;
   --on-live: #FFFFFF;
   --screen-bg: #1A1A1A;
@@ -145,6 +148,9 @@
     --error-text: #FFA69E;
     --error-rim: rgba(255, 69, 58, 0.6);
     --error-bg: rgba(255, 69, 58, 0.13);
+    --warning-text: #FFC88A;
+    --warning-rim: rgba(255, 159, 10, 0.55);
+    --warning-bg: rgba(255, 159, 10, 0.12);
     --live: #D2392B;
     --screen-bg: #0A0A0A;
     --knob: #111111;
@@ -494,6 +500,8 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .messages__block { flex: none; display: flex; flex-direction: column; gap: 4px; contain: layout style; }
 .messages__note, .note { align-self: center; margin: 10px 0; color: var(--muted); font-size: 13px; }
 .error-card { align-self: flex-start; display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 4px 10px; box-sizing: border-box; width: 340px; max-width: 100%; margin-top: 10px; padding: 11px 16px; border: 1px solid var(--error-rim); border-radius: 24px; background: var(--error-bg); color: var(--error-text); font-size: var(--moss-font-size-body, 15px); line-height: 1.4; overflow-wrap: anywhere; }
+.error-card--orange { border-color: var(--warning-rim); background: var(--warning-bg); color: var(--warning-text); }
+.error-card + .error-card { margin-top: 0; }
 .error-card > [data-moss-icon] { margin-top: 1.5px; }
 .error-card > :not([data-moss-icon], .error-card__words) { grid-column: 2; justify-self: start; }
 .error-card .text-button { padding: 0; border: 0; min-height: 0; background: none; color: inherit; font: inherit; font-weight: 600; }
