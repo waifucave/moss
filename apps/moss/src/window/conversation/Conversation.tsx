@@ -27,7 +27,7 @@ import { ThreadMotion } from "./threadMotion";
 import { answeredIn, beginsWith, bubbleLine, inALine, isKept, rootOf, threadOf, wholeThread } from "./threads";
 import { draws, rowBlocks, type RowBlock } from "./rowBlocks";
 import { knownSite, knownSites } from "./knownSites";
-import { replyPieces } from "./replyPieces";
+import { plainParagraph, replyPieces } from "./replyPieces";
 import { followCorners } from "./corners";
 import { followTables, wholeTable } from "./replyTables";
 import { openUIFence } from "../../../../../plugins/moss/plugins/conversation/client/openui/Block";
@@ -35,8 +35,7 @@ import { AccentContext } from "../../../../../plugins/moss/plugins/conversation/
 import { faceAccent, type ReplyAccent } from "../../../../../plugins/moss/plugins/conversation/client/openui/palette";
 import { KeyCap, ReturnSign } from "../ReturnSign";
 import { fileSign } from "../fileSign";
-import { dragOf, FILE, FilesOf } from "../drags";
-import { FilePreview } from "../SideStrip";
+import { dragOf, FILE, FilePreview, FilesOf } from "../drags";
 import { bubbleFill } from "./bubble";
 import { calm, JumpToEnd } from "./JumpToEnd";
 import { conversationChrome, ConversationEdge, MossIcon, UltraThinMaterial, useConversationDock } from "@waifucave/moss-plugin-sdk/ui";
@@ -98,14 +97,24 @@ class Before extends Component<{ take: () => void; children: ReactNode }> {
 // Keep full blur only where there is transcript content behind the glass.
 // CSS changes only at an edge, without scheduling a React render per scroll.
 function updateGlass(el: HTMLDivElement) {
+  // The empty frame between bots isn't a short conversation. Keep the current
+  // edges until the new page has something to lay out, or answers empty.
+  if (el.hasAttribute("data-reading-page") && el.hasAttribute("data-at-end")) return;
   el.toggleAttribute("data-at-start", el.scrollTop <= 0);
   el.toggleAttribute("data-at-end", el.scrollHeight - el.clientHeight - el.scrollTop <= 1);
 }
 
 export function Conversation(props: { /** While the window is small: where the message box puts its Stop, for the button at the window's top. */ smallStop?: { current: (() => void) | undefined }; /** Opens the page with the bot's look and its name. */ onCustomize?: () => void; /** What stands at the top right: the bell. */ corner?: ReactNode; /** A file is in front of it (its tab): only its message box shows, small. */ away?: boolean; /** That file. */ about?: ShownFile; /** Files dropped for this bot, on their way into the message box. */ brought?: { items: readonly Attached[]; why?: string }; onBrought?: () => void; pairing?: MossView["pairing"]; onFiles?: (value: { bot: string; files: NonNullable<Message["files"]> }) => void; /** The model MOSS runs itself, when it answers for want of a provider. */ localModel?: string; /** Why it doesn't answer yet: its files are still to come. */ localNotHere?: string; onNeedModel?: () => void; /** A message to stand at, found by the search; a new object asks again. */ seek?: { message: string }; compact?: boolean; bot: BotRow; cards: CardRow[]; strip?: ReactNode; panelOpen: boolean; onPanel: () => void; talk?: MossView["talk"]; /** Opens the bot's own settings (its panel). */ onSettings?: () => void; /** Opens Settings at who writes down what is said. */ onVoiceSettings?: () => void; /** Called when the person starts or stops typing or speaking to this bot. */ onListening?: (listening: boolean) => void }) {
-  const [messages, setMessages] = useState<Shown[]>([]);
-  const [state, setState] = useState<"loading" | "ready" | "waiting">("loading");
-  const [older, setOlder] = useState<"idle" | "loading" | "start">("idle");
+  const [pageBot, setPageBot] = useState(props.bot.id);
+  const [pageMessages, setMessages] = useState<Shown[]>([]);
+  const [pageState, setState] = useState<"loading" | "ready" | "waiting">("loading");
+  const [olderState, setOlder] = useState<"idle" | "loading" | "start">("idle");
+  // The composer stays mounted when the person switches bots. The old page's
+  // rows must never be rendered again with the new bot's name and callbacks.
+  const switching = pageBot !== props.bot.id;
+  const messages = switching ? [] : pageMessages;
+  const state = switching ? "loading" : pageState;
+  const older = switching ? "idle" : olderState;
   /** How many times the engine said this conversation must be read again whole (its log was set back on this computer). */
   const [rereads, setRereads] = useState(0);
   // A scroll event records the reader's position before a later render changes scrollHeight.
@@ -197,7 +206,8 @@ export function Conversation(props: { /** While the window is small: where the m
   }, [id]);
   useEffect(() => bridge().onConversationReset?.((bot) => { if (bot === id) setRereads((n) => n + 1); }), [id]);
   const readFor = useRef<{ id: string; rereads: number } | undefined>(undefined);
-  useEffect(() => {
+  // Start the read and follow the live replies in the same commit, before paint.
+  useLayoutEffect(() => {
     let live = true;
     // Read again (the same bot, its log set back): what is shown stays until the new read replaces it whole, so nothing
     // leaves the person's view meanwhile.
@@ -207,9 +217,10 @@ export function Conversation(props: { /** While the window is small: where the m
     more.current = { hasMore: false, loading: false, gen };
     anchor.current = undefined;
     if (!again) {
+      setPageBot(id);
       setState("loading");
       setOlder("idle");
-      setMessages([]);
+      setMessages(was => was.length ? [] : was);
       setPressWhy(undefined);
     }
     // The bot record can arrive before its conversation is served. Keep the
@@ -334,8 +345,8 @@ export function Conversation(props: { /** While the window is small: where the m
     const el = scroller.current;
     if (!stayInPlace()) followEnd();
     // A first page too short to scroll can't be scrolled up: the next one is read at once.
-    if (el !== null && el.clientHeight > 0 && el.scrollHeight <= el.clientHeight + OLDER_AT && more.current.hasMore) void loadOlder();
-  }, [messages, followEnd]);
+    if (more.current.hasMore && el !== null && el.clientHeight > 0 && el.scrollHeight <= el.clientHeight + OLDER_AT) void loadOlder();
+  }, [messages, state, followEnd]);
   // The line above the messages comes, goes or changes with no message beside it.
   useLayoutEffect(() => { stayInPlace(); }, [older]);
   useLayoutEffect(followEnd, [props.cards.length, followEnd]);
@@ -343,7 +354,7 @@ export function Conversation(props: { /** While the window is small: where the m
   const sought = useRef<unknown>(undefined);
   useLayoutEffect(() => {
     const seek = props.seek, el = scroller.current;
-    // Right after another bot was opened the messages are still the last one's: it isn't looked for among those.
+    // Find only in the page belonging to the selected bot.
     if (seek === undefined || seek === sought.current || el === null || messages.length === 0 || readFor.current?.id !== id) return;
     const row = el.querySelector(`[data-message="${CSS.escape(seek.message)}"]`);
     if (row === null) { if (more.current.hasMore) void loadOlder(); else sought.current = seek; return; }
@@ -548,7 +559,7 @@ export function Conversation(props: { /** While the window is small: where the m
         </div>
       </UltraThinMaterial>}
       {props.strip}
-      <div className="messages" inert={inThread !== undefined} data-moss-transcript={props.compact ? undefined : ""} role="log" aria-live="polite" ref={scroller} onScroll={onScroll} onLoadCapture={followEnd} data-older={older} data-count={messages.length} {...(quiet ? { style: { display: "none" }, "aria-hidden": true } : {})}>
+      <div className="messages" inert={inThread !== undefined} data-moss-transcript={props.compact ? undefined : ""} role="log" aria-live="polite" ref={scroller} onScroll={onScroll} onLoadCapture={followEnd} data-older={older} data-count={messages.length} data-reading-page={state === "loading" && !messages.length && !props.cards.length || undefined} {...(quiet ? { style: { display: "none" }, "aria-hidden": true } : {})}>
         {older === "loading" ? <p className="messages__note" data-older-loading>{windowText("moss.bots.readingEarlierMessages")}</p> : null}
         {older === "start" && messages.length > 0 ? <p className="messages__note" data-conversation-start>{windowText("moss.bots.firstMessage", { name: props.bot.name })}</p> : null}
         {state === "waiting" ? <p role="status" className="messages__note">{windowText("moss.bots.waitingConversation", { name: props.bot.name })}</p> : null}
@@ -903,7 +914,9 @@ const Bubble = memo(function Bubble(props: { m: Shown; /** The time over it, whe
     <div className={`bubble-row bubble-row--${m.from}`} data-message={m.id} data-live={m.live || undefined} data-sent={m.sent || undefined}>
       {m.quotes !== undefined ? <ReplyLine of={m.id}>{m.quotes}</ReplyLine> : null}
       {m.from !== "bot" && m.files !== undefined && m.files.length > 0 ? <SentFiles files={m.files} {...(m.text === "" && m.reaction !== undefined ? { reaction: <BotReaction name={props.askerName} emoji={m.reaction} /> } : {})} /> : null}
-      {m.text !== "" && m.from === "bot"
+      {m.from === "bot" && plainParagraph(m.text)
+        ? <div className="bubble bubble--bot cl-conv-md" data-bubble="bot"><p>{m.text}</p></div>
+        : m.text !== "" && m.from === "bot"
         ? <AccentContext.Provider value={props.accent}><MarkdownText text={wholeTable(m.text)} rehypePlugins={PIECES} onOpenLink={openLink} renderFence={fence => fence.language === "moss-bot" ? <BasicReply fence={fence} message={m} bot={props.asker} /> : fence.language?.startsWith(OWN) ? <CodeBlock fence={fence} /> : openUIFence(fence)} onAction={props.onAction} streaming={props.live} /></AccentContext.Provider>
         : m.text !== "" && m.from === "user" && m.quoted !== undefined ? <PersonAnswer m={m} />
         : m.text !== "" ? <div className={`bubble bubble--${m.from}`} data-bubble={m.from} data-reaction={m.reaction}>{m.from === "user" ? <OwnWords text={m.text} /> : m.text}{m.reaction !== undefined ? <BotReaction name={props.askerName} emoji={m.reaction} /> : null}</div> : null}

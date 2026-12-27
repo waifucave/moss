@@ -76,10 +76,12 @@ export async function outputsHere(home: string, id: string): Promise<Made[]> {
   let dir: string, names: string[];
   try { dir = outdirPath(home, id); names = await readdir(dir); } catch { return []; }
   const out: Made[] = [];
-  for (const name of names) {
-    if (name.startsWith(".") || name.length > 255) continue;
-    const st = await stat(join(dir, name)).catch(() => undefined);
-    if (st?.isFile()) out.push({ name, at: st.mtimeMs, size: st.size });
+  for (let i = 0; i < names.length; i += 16) {
+    await Promise.all(names.slice(i, i + 16).map(async name => {
+      if (name.startsWith(".") || name.length > 255) return;
+      const st = await stat(join(dir, name)).catch(() => undefined);
+      if (st?.isFile()) out.push({ name, at: st.mtimeMs, size: st.size });
+    }));
   }
   return out.sort((a, b) => b.at - a.at || a.name.localeCompare(b.name)).slice(0, OUTPUTS_MAX);
 }
@@ -138,7 +140,7 @@ export class Library {
     const words = (q.query ?? "").toLowerCase().split(/\s+/).filter((w) => w !== "");
     const kinds = q.kinds === undefined || q.kinds.length === 0 ? undefined : new Set(q.kinds);
     const after = q.cursor === undefined ? undefined : /^(-?[\d.e+]+) (.+)$/s.exec(q.cursor);
-    const by = ORDERS[q.sort ?? "newest"], rows = q.sort === undefined || q.sort === "newest" ? this.#sorted() : [...this.#sorted()].sort(by);
+    const by = ORDERS[q.sort ?? "newest"], rows = q.sort === undefined || q.sort === "newest" ? this.#sorted(views) : [...this.#sorted(views)].sort(by);
     // Where the last answer ended; by name, that file's name as it is listed now.
     const from = after == null ? undefined : { at: Number(after[1]), id: after[2]!, low: q.sort === "name" ? rows.find((r) => r.id === after[2])?.low ?? "" : "" };
     const limit = q.limit ?? 60, items: LibraryItem[] = [];
@@ -216,7 +218,14 @@ export class Library {
     const views = this.o.host.list();
     const there = new Set(views.map((v) => v.id));
     for (const id of [...this.#known.keys()]) if (!there.has(id)) this.forget(id);
-    if (this.o.own !== undefined) this.#ownAt(this.o.self(), await ownFiles(this.o.own.dir));
+    // The main environment may be away. Publish the local folders as they arrive,
+    // and keep asking true until every source has had its say.
+    const reads = await Promise.allSettled([this.#sessionFiles(views), this.#keptFiles(),
+      this.o.own === undefined ? undefined : ownFiles(this.o.own.dir).then(files => this.#ownAt(this.o.self(), files))]);
+    for (const result of reads) if (result.status === "rejected") throw result.reason;
+  }
+
+  async #keptFiles(): Promise<void> {
     if (this.o.kept !== undefined && this.#now() - this.#keptAt >= (this.o.waits?.askMs ?? 30_000)) {
       this.#keptAt = this.#now();
       const got = await this.o.kept.list();
@@ -224,24 +233,36 @@ export class Library {
       this.#kept = got.away === true && this.#kept !== undefined ? { ...this.#kept, files: [...new Map([...this.#kept.files, ...got.files].map((f) => [f.id, f])).values()] } : got;
       this.#rows = undefined;
     }
+  }
+
+  async #sessionFiles(views: SessionView[]): Promise<void> {
     const away = new Map<string, string[]>();
     const others = this.o.others?.() ?? [];
     // An environment that isn't the person's any more.
     for (const c of [...this.#own.keys()]) if (!same(c, this.o.self()) && !others.some((x) => same(x, c))) { this.#own.delete(c); this.#changed(); }
     for (const c of others) away.set(c, []);
-    for (const v of views) {
-      if (this.#closed) return;
-      // (A routine has a session for each run, and most are long over: one that was read since it ended isn't looked at again.)
-      if (v.kind === "side-thread" && (v.status === "idle" || v.status === "stopped" || v.status === "failed") && this.#over.get(v.id) === v.updatedAt) continue;
-      const grew = await this.#record(v);
-      if (v.kind === "side-thread") this.#over.set(v.id, v.updatedAt);
-      if (!hasPage(v)) continue;
-      if (this.o.host.runsElsewhere(v.id)) {
-        if (grew) this.#asked.delete(v.id);
-        await this.#leftHere(v.id);
-        away.set(v.computer, [...(away.get(v.computer) ?? []), v.id]);
-      } else await this.#folder(v.id, grew);
-    }
+    // Let other sessions' files appear even while a long transcript is being read.
+    // Keep at most four log readers and a bounded number of file stats in flight.
+    const recent = [...views].sort((a, b) => b.updatedAt - a.updatedAt);
+    let next = 0;
+    const scan = async () => {
+      while (next < recent.length) {
+        if (this.#closed) return;
+        const v = recent[next++]!;
+        // A finished routine read since it ended has no new files.
+        if (v.kind === "side-thread" && (v.status === "idle" || v.status === "stopped" || v.status === "failed") && this.#over.get(v.id) === v.updatedAt) continue;
+        const grew = await this.#record(v);
+        if (v.kind === "side-thread") this.#over.set(v.id, v.updatedAt);
+        if (!hasPage(v)) continue;
+        if (this.o.host.runsElsewhere(v.id)) {
+          if (grew) this.#asked.delete(v.id);
+          await this.#leftHere(v.id);
+          away.set(v.computer, [...(away.get(v.computer) ?? []), v.id]);
+        } else await this.#folder(v.id, grew);
+      }
+    };
+    const scans = await Promise.allSettled(Array.from({ length: Math.min(4, recent.length) }, scan));
+    for (const result of scans) if (result.status === "rejected") throw result.reason;
     await Promise.all([...away].map(async ([computer, ids]) => {
       const isDue = (id: string) => this.#now() - (this.#asked.get(id) ?? -Infinity) >= (this.o.waits?.askMs ?? 60_000);
       const due = ids.filter(isDue), own = this.o.own !== undefined && others.includes(computer) && isDue(ownId(computer, ""));
@@ -315,7 +336,7 @@ export class Library {
         this.#changed();
       }
       let at = k.read.to, rest: Buffer[] = [], found = false;
-      const buf = Buffer.alloc(CHUNK);
+      const buf = Buffer.allocUnsafe(Math.min(CHUNK, size - at));
       while (at < size && !this.#closed) {
         const { bytesRead } = await h.read(buf, 0, Math.min(CHUNK, size - at), at);
         if (bytesRead === 0) break;
@@ -370,33 +391,33 @@ export class Library {
     return placesOf(s, r.shown.seq, r.shown.path, r.shown.on).map((p) => p.computer);
   }
 
-  #sorted(): Row[] {
+  #sorted(snapshot?: ReadonlyMap<string, SessionView>): Row[] {
     if (this.#rows !== undefined) return this.#rows;
     const rows: Row[] = [];
-    const views = new Map(this.o.host.list().map((v) => [v.id, v]));
+    const views = snapshot ?? new Map(this.o.host.list().map((v) => [v.id, v]));
     const row = (id: string, session: string, f: { name: string; at: number; size?: number }, shown?: Shown): void => {
       const bot = this.#bot(views.get(session)?.bot);
       rows.push({ id, session, ...(bot === undefined ? {} : { bot }), name: f.name, low: f.name.toLowerCase(), kind: libraryKind(f.name), at: f.at, ...(f.size === undefined ? {} : { size: f.size }), ...(shown === undefined ? {} : { shown }) });
     };
     // What a chat's other version shares with the one it was made from is that one's (`SessionView.chat.version`).
-    const from = new Map([...views.values()].flatMap((v) => (v.chat?.version === undefined ? [] : [[v.id, v.chat.version.at] as const])));
     for (const [id, k] of this.#known) {
+      const v = views.get(id), from = v?.chat?.version?.at ?? 0;
       const outputs = k.outputs ?? this.#stayed.get(id) ?? [], made = new Set(outputs.map((m) => `/outputs/${id}/${m.name}`));
       for (const m of outputs) row(outputId(id, m.name), id, m);
       // (What a bot sent since the library keeps files is there as the kept one: deleted, it is gone.)
-      const v = views.get(id), bots = v !== undefined && !hasPage(v);
-      for (const s of k.shown) if ((!bots || s.file === undefined) && s.seq >= (from.get(id) ?? 0) && !made.has(s.path.replace(/\\/g, "/").split("/").slice(-3).map((p) => `/${p}`).join(""))) row(`s.${id}.${s.seq}.${s.n}`, id, s, s);
+      const bots = v !== undefined && !hasPage(v);
+      for (const s of k.shown) if ((!bots || s.file === undefined) && s.seq >= from && !made.has(s.path.replace(/\\/g, "/").split("/").slice(-3).map((p) => `/${p}`).join(""))) row(`s.${id}.${s.seq}.${s.n}`, id, s, s);
     }
-    this.#withKept(rows);
+    this.#withKept(rows, views);
     for (const [on, files] of this.#own) for (const f of files) rows.push({ id: ownId(on, f.name), on, name: f.name, low: f.name.toLowerCase(), kind: libraryKind(f.name), at: f.at, size: f.size });
     return this.#rows = rows.sort(order);
   }
 
   /** What the library keeps: with the row it is shown as, or a row of its own (a bot's, the person's, one whose conversation is gone). */
-  #withKept(rows: Row[]): void {
+  #withKept(rows: Row[], views: ReadonlyMap<string, SessionView>): void {
     if (this.#kept === undefined) return;
     const shown = new Map(rows.flatMap((r) => (r.shown?.file === undefined ? [] : [[r.shown.file, r] as const])));
-    const views = new Map(this.o.host.list().map((v) => [v.id, v])), groups = new Map<string, Row>();
+    const groups = new Map<string, Row>();
     for (const k of [...this.#kept.files].sort((a, b) => b.at - a.at)) {
       // Earlier senders used "agent". Only an explicit "person" marks a personal attachment.
       const key = `${k.session ?? ""} ${k.sha} ${k.by} ${k.name}`, one = groups.get(key);

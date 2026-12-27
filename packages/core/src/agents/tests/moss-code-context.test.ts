@@ -30,6 +30,20 @@ function fakeQuery(results: Record<string, unknown>[]): MossCodeDeps["query"] {
 }
 
 describe("MOSS's own agent's context", () => {
+  test("a burst lets the engine answer while every streamed word arrives in order", async () => {
+    const words = Array.from({ length: 64 }, (_, n) => ({ type: "stream_event", n }));
+    async function* all() { yield* words; }
+    const read: unknown[] = [];
+    let heard: number | undefined;
+    for await (const m of reportingContext(all() as never, () => undefined) as AsyncIterable<unknown>) {
+      read.push(m);
+      if (read.length === 1) setImmediate(() => { heard = read.length; });
+    }
+    expect(heard).toBeGreaterThan(0);
+    expect(heard).toBeLessThan(words.length);
+    expect(read).toEqual(words);
+  });
+
   test("each turn's end carries the runtime's context_tokens; a turn whose runtime counts none carries none", async () => {
     const fence = new FakeFence({ home: root, mossHome: join(root, ".moss") });
     const backend = new MossCodeBackend({

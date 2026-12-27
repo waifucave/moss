@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { chmodSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
+import { threadThatLoads } from "../loaded-thread";
 
 // The usage DB (`docs/claude/usage.md`): `<MOSS_HOME>/usage/usage.db`, a file of its own — NEVER a table in
 // `runtime-state.db`, whose schema version other branches move. Its own tiny schema (`PRAGMA user_version`).
@@ -154,6 +155,27 @@ export interface Subscription {
 }
 
 const n = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+
+const DAILY = `SELECT model, (at / 86400000) AS d, SUM(input + output + cache_read + cache_write) AS a, SUM(input + output) AS io
+  FROM usage_records WHERE source = ? AND synthetic = 0 AND at >= ? AND at < ? GROUP BY model, d`;
+type DayRow = { model: string; d: number; a: number; io: number };
+const daysOf = (rows: DayRow[]) => rows.map(r => ({ model: String(r.model), day: new Date(n(r.d) * 86_400_000).toISOString().slice(0, 10), all: n(r.a), io: n(r.io) }));
+
+// A one-shot reader. Only the small grouped answer crosses back. The same query runs on
+// a consistent WAL snapshot without keeping a transaction open on the engine's connection.
+const DAY_READER = `
+  import { Database } from "bun:sqlite";
+  self.onmessage = ({ data: { path, source } }) => {
+    const db = new Database(path, { readonly: true });
+    let rows;
+    try {
+      db.run("PRAGMA busy_timeout = 2000");
+      rows = db.query(${JSON.stringify(DAILY)}).all(source, 0, Number.MAX_SAFE_INTEGER);
+    } finally { db.close(); }
+    self.postMessage(rows);
+  };
+  self.postMessage("ready");
+`;
 
 export class UsageDb {
   readonly db: Database;
@@ -372,9 +394,29 @@ export class UsageDb {
   /** Non-synthetic token totals of `source` per model per UTC day (`YYYY-MM-DD`) with `at` in [fromMs, toMs): `all` = the
    *  four kinds, `io` = input + output only. */
   dailyRealTotals(source: UsageSource, fromMs: number, toMs = Number.MAX_SAFE_INTEGER): Array<{ model: string; day: string; all: number; io: number }> {
-    const rows = this.db.query(`SELECT model, (at / 86400000) AS d, SUM(input + output + cache_read + cache_write) AS a, SUM(input + output) AS io
-      FROM usage_records WHERE source = ? AND synthetic = 0 AND at >= ? AND at < ? GROUP BY model, d`).all(source, fromMs, toMs) as Array<Record<string, unknown>>;
-    return rows.map((r) => ({ model: String(r.model), day: new Date(n(r.d) * 86_400_000).toISOString().slice(0, 10), all: n(r.a), io: n(r.io) }));
+    return daysOf(this.db.query(DAILY).all(source, fromMs, toMs) as DayRow[]);
+  }
+
+  /** Source ingestion asks for every day since the beginning. Keep small reads here
+   *  (a bounded look in the source/synthetic/time index), do large ones off the loop. */
+  async daysForIngest(source: UsageSource) {
+    const large = this.db.query("SELECT 1 FROM usage_records WHERE source = ? AND synthetic = 0 AND at >= 0 LIMIT 1 OFFSET 4096").get(source);
+    if (!large || this.path === ":memory:" || this.path === "") return this.dailyRealTotals(source, 0);
+    const url = URL.createObjectURL(new Blob([DAY_READER], { type: "application/javascript" }));
+    try {
+      const worker = threadThatLoads(() => new Worker(url), { loaded: m => m === "ready" });
+      try {
+        const rows = await new Promise<DayRow[]>((resolve, reject) => {
+          const failed = () => reject(new Error("The daily usage totals could not be read."));
+          worker.onmessage = e => { if (e.data !== "ready") resolve(e.data as DayRow[]); };
+          worker.onerror = failed;
+          worker.addEventListener("close", failed);
+          worker.addEventListener("messageerror", failed);
+          worker.postMessage({ path: this.path, source });
+        });
+        return daysOf(rows);
+      } finally { worker.terminate(); }
+    } finally { URL.revokeObjectURL(url); }
   }
 
   syntheticRows(source: UsageSource): SyntheticRow[] {

@@ -424,7 +424,7 @@ export class UsageService {
     const id = entry.id;
     const db = this.deps.db;
     const row = this.stateRow(id);
-    const days = db.dailyRealTotals(id, 0);
+    const days = await db.daysForIngest(id);
     const firstAt = db.earliestReal(id);
     const raw = await this.deps.sources!.call(entry, "ingest", {
       now: this.now(), ...("state" in row ? { state: row.state } : {}),

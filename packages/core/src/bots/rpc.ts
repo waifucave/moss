@@ -138,6 +138,13 @@ const STEPS_BEHIND = 200;
 /** How many records `session.attach` reads at a time while it replays. */
 const REPLAY_PAGE = 500;
 
+/** Listing needs only the restored host. A phone that doesn't show side chats isn't told of one. */
+export function sessionListMethod(host: Pick<DurableSessionHost, "list">): MethodHandler {
+  return handler(SESSIONS_METHODS.sessionList, async ({ kinds, bot }, ctx) => ({
+    sessions: host.list(bot === undefined ? {} : { bot }).filter((s) => (kinds === undefined || kinds.includes(s.kind)) && (s.sideOf === undefined || !isPhoneCaller(ctx.caller) || ctx.features?.includes(SIDE_CHATS_FEATURE) === true)),
+  }));
+}
+
 export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, MethodHandler> {
   const { bots, host } = deps;
   const M = SESSIONS_METHODS;
@@ -471,10 +478,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
 
     [M.botSetUserLayer.name]: handler(M.botSetUserLayer, async ({ id, patch }, ctx): Promise<ChangeResult> => bots.setUserLayer(id, patch, ctx.caller)),
 
-    [M.sessionList.name]: handler(M.sessionList, async ({ kinds, bot }, ctx) => ({
-      // A phone app that doesn't show side chats isn't told of one (`session_changed` neither, ipc/core-events.ts).
-      sessions: host.list(bot === undefined ? {} : { bot }).filter((s) => (kinds === undefined || kinds.includes(s.kind)) && (s.sideOf === undefined || !isPhoneCaller(ctx.caller) || ctx.features?.includes(SIDE_CHATS_FEATURE) === true)),
-    })),
+    [M.sessionList.name]: sessionListMethod(host),
 
     [M.sessionGet.name]: handler(M.sessionGet, async ({ id }) => ({
       // A bot listed from its record while its conversation's copy is on the way: shown from what is known here.

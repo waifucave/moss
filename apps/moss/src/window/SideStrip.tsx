@@ -3,7 +3,7 @@ import { windowText } from "./window-text";
 // routines, a computer's screen, the plugins, its settings). It takes the bots' place: while it stands open the bots are away. It
 // starts wide enough for each entry's name beside its icon; an entry that shows something widens it and leaves the icons. What it shows
 // can take the whole window (`wide`), and comes back.
-import { createContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import * as T from "../../../../plugins/moss/plugins/shell/client/panel-tabs";
 import { Library, usePreview } from "./Library";
@@ -23,9 +23,6 @@ const ENTRIES: { id: SideEntry; name: string; icon: "monitor" | "library" | "age
   { id: "environment", get name() { return windowText("moss.bots.dynamic.environment"); }, icon: "laptop" },
   { id: "plugins", get name() { return windowText("moss.bots.dynamic.plugins"); }, icon: "plugin" },
 ];
-
-/** Shows a file a reply sent in the strip beside the conversation; none where there is no strip (the menu bar's panel). */
-export const FilePreview = createContext<((file: Attachment) => void) | undefined>(undefined);
 
 /** As long as the strip slides away (window.css, `.window`). */
 const AWAY_MS = 320;
