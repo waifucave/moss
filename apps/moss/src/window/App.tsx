@@ -250,9 +250,8 @@ export function App() {
   // initiating chat, or keep it in the window strip when that chat is away.
   const inConversation = bot === undefined ? [] : shownView.cards.filter(c =>
     (c.place === "conversation" && c.bot === bot.id) || (c.own && view.pairing?.bot === bot.id));
-  // The strip: every card the router placed in this window that this conversation doesn't draw.
-  // On the Mac another bot's stands behind the bell, as on the iPad.
-  const stripCards = shownView.cards.filter((c) => !inConversation.includes(c) && !(MAC && c.bot !== undefined && c.own !== true));
+  // Every bot's waiting cards go behind the bell. Keep the person's own confirmations in reach, even without a chat.
+  const stripCards = shownView.cards.filter((c) => !inConversation.includes(c) && (c.own === true || c.bot === undefined || (MAC && bot === undefined)));
   // The bell has what waits and stands nowhere on the page: not the card in the message box, which asks one at a time.
   const boxed = inConversation.find((c) => c.own !== true);
   const bellCards = shownView.cards.filter((c) => c !== boxed && c.own !== true && !stripCards.includes(c));
@@ -312,7 +311,7 @@ export function App() {
   const corner = small ? <>
     <button type="button" className="small-stop" onClick={() => smallStop.current?.()}><MossIcon name="stop" size={14} selected />{windowText("moss.bots.stop")}</button>
     <button type="button" className="icon-button" aria-label={windowText("moss.bots.makeTheWindowLargeAgain")} title={windowText("moss.bots.makeTheWindowLargeAgain")} onClick={() => bridge().enlarge?.()}><MossIcon name="expand" size={17} /></button>
-  </> : <><Bell notices={shownView.notices} cards={bellCards} bots={shownView.bots} /><SideButton open={side.open} onOpen={() => setSide((s) => ({ open: !s.open }))} /></>;
+  </> : <><Bell notices={shownView.notices} cards={bellCards} bots={shownView.bots} />{bot !== undefined && <SideButton open={side.open} onOpen={() => setSide((s) => ({ open: !s.open }))} />}</>;
   if (typeof __MOSS_TEST_BUILD__ === "string" && menuScene) {
     return <MenuPreview key={menuScene} scene={menuScene} />;
   }
@@ -323,9 +322,10 @@ export function App() {
       if (e.target instanceof Element && e.target.closest(".rail-button, .round-button, .top-tab__close, .row") !== null) e.preventDefault();
     }} data-keys={keysHeld ? "" : undefined} data-small={small ? "" : undefined} data-side={bot !== undefined && side.open ? side.at === undefined ? "thin" : "wide" : undefined} data-side-full={side.open && (side.wide === true || library) ? "" : undefined} className={`window${panelShown ? " has-panel" : ""}`} style={edges.style} data-resizing={edges.resizing || undefined}>
       {edges.handles(panelShown)}
+      {!MAC && <div className="conversation__actions">{corner}</div>}
       <BotList {...(asked !== undefined ? { asked } : {})} view={listView} page={settings !== undefined ? { page: "settings" } : shown ?? { page: "plugins" }} onPage={openPage} newAsked={newAsked} onFound={(id, message) => { setSeek({ bot: id, message }); }} onBotSettings={(id) => { setSettings(undefined); setBotPanel(id); }} />
       <div className="middle">
-        <FileTabs tabs={tabs} />
+        {MAC && <FileTabs tabs={tabs} />}
         {!waiting && banner !== "" ? <p className="banner" role="status">{shownView.connection.reason ?? banner}</p> : null}
         {/* The default model's provider is signed out and the guide isn't up (skipped before): one plain line, with the way in. */}
         {shownView.setup?.signedOut !== undefined && guide !== "open" ? <div className="banner" data-signed-out-banner><SignedOutLine tag={shownView.setup.signedOut} notRunning={shownView.setup.signedOutWhy === "not-running"} {...(shownView.setup.localNotHere !== undefined ? { localNotHere: shownView.setup.localNotHere } : {})} onSignIn={() => { setGuideStep("providers"); setGuide("open"); }} /></div> : null}
@@ -334,7 +334,7 @@ export function App() {
         {front !== undefined ? <FilePage key={front.key} open={front} {...(bot !== undefined ? { corner } : {})} strip={strip} /> : null}
         {shown !== undefined && "page" in shown && shown.page === "plugins" ? front !== undefined ? null : <PluginsPage strip={strip} />
           : bot !== undefined ? <>
-            <FilePreview.Provider value={openFile}><FilesOf.Provider value={bot.id}><Conversation {...(small ? { smallStop } : {})} onCustomize={() => setLook(bot.id)} away={front !== undefined} {...(front?.bot === bot.id ? { about: shownFile(front) } : {})} {...(brought?.bot === bot.id ? { brought } : {})} onBrought={() => setBrought(undefined)} corner={corner}
+            <FilePreview.Provider value={openFile}><FilesOf.Provider value={bot.id}><Conversation {...(small ? { smallStop } : {})} onCustomize={() => setLook(bot.id)} away={front !== undefined} {...(front?.bot === bot.id ? { about: shownFile(front) } : {})} {...(brought?.bot === bot.id ? { brought } : {})} onBrought={() => setBrought(undefined)} corner={MAC ? corner : undefined}
             pairing={pairing}
             {...(seek?.bot === bot.id ? { seek } : {})} onFiles={setReplyFiles} bot={bot} onNeedModel={guide !== "open" && shownView.setup?.ready === false && bot.id === defaultBot?.id && !shownView.setup.signedOut ?
             () => { setGuideStep("providers"); setGuide("open"); } : undefined} {...(shownView.setup?.localModel !== undefined ? { localModel: shownView.setup.localModel.name } : {})} {...(shownView.setup?.localNotHere !== undefined ? { localNotHere: shownView.setup.localNotHere } : {})} cards={inConversation} strip={strip} onVoiceSettings={() => setSettings({ section: "voice" })} panelOpen={side.open} onPanel={() => setSide((s) => ({ open: !s.open }))} onSettings={() => setBotPanel(bot.id)} onListening={onListening} {...(shownView.talk !== undefined ? { talk: shownView.talk } : {})} /></FilesOf.Provider></FilePreview.Provider>
@@ -409,8 +409,8 @@ export function App() {
 const root = document.getElementById("moss");
 // MOSS's thin scroll bars where the OS draws classic ones (Linux, Windows; window.css holds the rule): every list, page and panel here.
 markThinBars(document.documentElement, navigator.platform);
-// Only on a Mac do the window's own buttons stand on our page (at the strip's top); Windows and Linux have a title bar of their own.
-document.documentElement.dataset.os = navigator.platform.startsWith("Mac") ? "mac" : "other";
+// Native caption controls can be on either side. Their free rectangle changes with DPI, maximization and full screen.
+document.documentElement.dataset.os = MAC ? "mac" : navigator.platform.startsWith("Win") ? "windows" : "linux";
 if (root !== null) {
   const menu = window.location.hash === "#menu";
   if (menu) {

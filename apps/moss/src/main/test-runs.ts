@@ -617,8 +617,8 @@ const BELL_CHECK = (whose = ""): string => `(async () => {
     if (r.height < 40 || r.bottom > s.bottom + 1) throw new Error("the card's foot (" + r.bottom + ") is out of the list's reach (" + s.bottom + ")");
   }
 })()`;
-/** Waiting cards of other bots: behind the bell on a Mac, in the window's strip elsewhere. */
-const WAITING = (strip: string, whose?: string): string => `(async () => { await (document.documentElement.dataset.os === "mac" ? ${BELL_CHECK(whose)} : ${strip}); })()`;
+/** Other bots' cards wait behind the bell. A surface without a bell uses the strip. */
+const WAITING = (strip: string, whose?: string): string => `(async () => { await (document.querySelector(".bell") ? ${BELL_CHECK(whose)} : ${strip}); })()`;
 
 /** A composer of about six lines (the textarea is stretched and holds six lines of words), as a long message typed while cards wait would make it. */
 const COMPOSER_SIX = `(() => {

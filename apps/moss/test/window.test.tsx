@@ -899,19 +899,23 @@ describe("MOSS's window", () => {
     } finally { frameOf = undefined; }
   });
 
-  // The design of 2026-12-24: a permission card stands in the message box, one at a time, and what else waits is behind the bell. (Another bot's keeps
-  // the strip over the conversation on Windows and Linux, as here; on a Mac it is behind the bell too.)
+  // One permission card in the message box. Other bots' cards and the rest of this bot's wait behind the bell.
   test("a card of the bot shown stands in its message box, one at a time; what else waits for it is behind the bell", async () => {
     const r = await draw(view({ cards: [{ id: "card_a1b2c3", bot: "juniper", kind: "tool", place: "conversation" }, { id: "card_b2c3d4", bot: "juniper", kind: "tool", place: "conversation" }, { id: "card_d4e5f6", bot: "kite", kind: "tool", place: "strip" }] }), { bot: "juniper", hasMore: false, messages: [] });
     expect([...r.container.querySelectorAll(".composer__box [data-card]")].map((c) => c.getAttribute("data-card"))).toEqual(["card_a1b2c3"]);
     expect(r.container.querySelector(".composer__box textarea")).toBeNull();
-    expect(r.container.querySelector(".strip [data-card=card_d4e5f6]")).not.toBeNull();
-    expect(r.container.querySelector(".strip")?.textContent).toContain("Kite needs you");
+    expect(r.container.querySelector(".strip")).toBeNull();
     const bell = r.container.querySelector<HTMLElement>(".bell > button")!;
-    expect([bell.getAttribute("aria-label"), bell.querySelector("[data-new]") !== null]).toEqual(["Notifications, 1 new", true]);
+    expect([bell.getAttribute("aria-label"), bell.querySelector("[data-new]") !== null]).toEqual(["Notifications, 2 new", true]);
     await act(async () => { bell.click(); });
     await act(async () => { r.container.querySelector<HTMLElement>(".notification__line")!.click(); await new Promise((res) => setTimeout(res, 10)); });
     expect([...r.container.querySelectorAll(".notification [data-card]")].map((c) => c.getAttribute("data-card"))).toEqual(["card_b2c3d4"]);
+    const other = r.container.querySelector<HTMLButtonElement>('.notification__line[aria-label^="Kite:"]')!;
+    await act(async () => { other.click(); other.focus(); });
+    expect([...r.container.querySelectorAll(".notification [data-card]")].map((c) => c.getAttribute("data-card"))).toEqual(["card_d4e5f6"]);
+    await act(async () => { fireEvent.keyDown(other, { key: "Escape" }); });
+    expect(r.container.querySelector(".bell__list")).toBeNull();
+    expect(document.activeElement === bell).toBe(true);
     expect(r.container.querySelector("[data-card-away]")).toBeNull();
     r.unmount();
     const away = await draw(view({ cards: [{ id: "card_a1b2c3", bot: "juniper", kind: "agent-permission", place: "conversation", away: "Laptop" }] }), { bot: "juniper", hasMore: false, messages: [] });
@@ -938,7 +942,9 @@ describe("MOSS's window", () => {
     Object.defineProperty(window, "innerHeight", { configurable: true, value: 820 });
     heightTo = [];
     try {
-      const r = await draw(view({ cards: [{ id: "card_s1", bot: "juniper", kind: "tool", place: "strip" }, { id: "card_s2", bot: "kite", kind: "tool", place: "strip" }] }), { bot: "maple", hasMore: false, messages: [] });
+      const { Strip } = await import("../src/window/cards/CardFrame");
+      (await draw(view(), { bot: "maple", hasMore: false, messages: [] })).unmount();
+      const r = render(<Strip cards={[{ id: "card_s1", bot: "juniper", kind: "tool", place: "strip" }, { id: "card_s2", bot: "kite", kind: "tool", place: "strip" }]} botName={(id) => id === "kite" ? "Kite" : "Juniper"} onOpen={() => {}} />);
       const items = () => [...r.container.querySelectorAll(".strip__item")];
       // Heights not reported yet: every card is drawn (that is how a frame reports one).
       expect(items().map((e) => e.hasAttribute("data-folded"))).toEqual([false, false]);
@@ -965,10 +971,11 @@ describe("MOSS's window", () => {
   test("a change the person made themselves (a device added) stands in the strip with no \"needs you\" over it", async () => {
     const r = await draw(view({ cards: [{ id: "card_own1", kind: "change", own: true, place: "strip" }, { id: "card_d4e5f6", bot: "kite", kind: "tool", place: "strip" }] }), { bot: "juniper", hasMore: false, messages: [] });
     const items = [...r.container.querySelectorAll(".strip__item")];
-    expect(items).toHaveLength(2);
+    expect(items).toHaveLength(1);
     expect(items[0]!.querySelector("[data-card=card_own1]")).not.toBeNull();
     expect(items[0]!.textContent).not.toContain("needs you");
-    expect(items[1]!.textContent).toContain("Kite needs you");
+    await act(async () => { r.container.querySelector<HTMLButtonElement>(".bell > button")!.click(); });
+    expect(r.container.querySelector(".notification__line")?.getAttribute("aria-label")).toStartWith("Kite: ");
     r.unmount();
   });
 });
@@ -1721,6 +1728,8 @@ describe("OpenUI Lang in MOSS's conversation (2026-12-10)", () => {
     const ids: string[] = [];
     let opens = false;
     window.moss!.openCodingSession = async id => { ids.push(id); return opens; };
+    await act(async () => { r.container.querySelector<HTMLButtonElement>(".bell > button")!.click(); });
+    await act(async () => { r.container.querySelector<HTMLButtonElement>(".notification__line")!.click(); });
     const line = () => r.container.querySelector<HTMLButtonElement>(".card__session")!;
     expect(line().textContent).toBe("Open its session");
     await realPress(line());
@@ -1731,6 +1740,8 @@ describe("OpenUI Lang in MOSS's conversation (2026-12-10)", () => {
     expect(r.container.querySelector("[data-card=card_s1]")).not.toBeNull();
     r.unmount();
     const own = await draw(view({ cards: [{ id: "card_s2", bot: "juniper", kind: "tool", place: "strip" }] }), { bot: "maple", hasMore: false, messages: [] });
+    await act(async () => { own.container.querySelector<HTMLButtonElement>(".bell > button")!.click(); });
+    await act(async () => { own.container.querySelector<HTMLButtonElement>(".notification__line")!.click(); });
     expect(own.container.querySelector("[data-card=card_s2]")).not.toBeNull();
     expect(own.container.querySelector(".card__session")).toBeNull();
     own.unmount();
