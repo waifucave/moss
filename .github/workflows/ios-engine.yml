@@ -344,15 +344,6 @@ jobs:
           TEST_RUNNER_MOSS_IW_ENGINE: "1"
         run: |
           xcodebuild test-without-building -xctestrun "$(ls "$RUNNER_TEMP"/built/MOSSCodeEngineTests_*.xctestrun)" -destination "id=$SIM" -resultBundlePath "$RUNNER_TEMP/code.xcresult" 2>&1 | grep -E "Test Case|error|XCTAssert|skipped|Executed|TEST (SUCC|FAIL)|IW |VISUAL " | cut -c1-400 ; test ${PIPESTATUS[0]} -eq 0
-      # A simulator just started keeps the whole Mac busy for minutes (a load of 500): the engine then stood still for 18 s, and the pairing ended as the
-      # phone's silence. The row starts once that is over, six minutes at most, and says what it started at.
-      - name: The simulator's start is over
-        if: matrix.part == 'page'
-        run: |
-          for _ in $(seq 1 36); do
-            load=$(sysctl -n vm.loadavg | awk '{print int($2)}'); [ "$load" -lt 100 ] && break; sleep 10
-          done
-          echo "load $(sysctl -n vm.loadavg)"
       # The app a person runs, driven from outside: the page's button takes a touch.
       - name: A bot's message with a connector's page, drawn and used (UI test)
         if: matrix.part == 'page'
