@@ -68,7 +68,7 @@ test("what a model writes is read one way: another tool's names are understood, 
   expect(readSendMessage({ to: "luna", notifyWhenIdle: true, summary: "no message, no line" })).toEqual({ to: "luna", notifyWhenIdle: true });
   expect((readSendMessage({ message: "x", summary: "s".repeat(500) }) as { summary: string }).summary).toHaveLength(120);
   for (const none of [{ to: "luna" }, { to: "luna", message: "  " }, undefined]) expect(readSendMessage(none)).toEqual({ refused: "SendMessage needs a message." });
-  expect((readSendMessage({ to: "luna", message: "hi", attachmentIds: [] }) as { refused: string }).refused).toContain('has no "attachmentIds"');
+  expect((readSendMessage({ to: "luna", message: "hi", attachmentIds: [] }) as { refused: string }).refused).toContain('and no "attachmentIds". A file goes as its library id');
 });
 
 test("a bot asks another bot, and a session another session: one notice when that turn is over, which wakes the sender, and none after", async () => {
@@ -266,6 +266,15 @@ test("a message that can't be sent leaves no notice, and the one asked for befor
   expect(before()).toEqual(["c_tests"]);
   await w.end("c_tests");
   expect(w.notices("c_docs").length).toBe(1);
+});
+
+test("a message that turns out not to have arrived ends its notice: the sender hears that instead; one about work that still runs stands", async () => {
+  const w = await world();
+  w.session("c_docs"); w.session("c_far"); w.session("c_busy");
+  for (const to of ["c_far", "c_busy"]) w.box.watches!.expect("c_docs", to, { depth: 2 });
+  await w.person("c_busy");
+  for (const to of ["c_far", "c_busy"]) w.box.watches!.undelivered("c_docs", to);
+  expect(w.host.idleNotices("c_docs").map((n) => n.session)).toEqual(["c_busy"]);
 });
 
 test("a file goes as its library id in the words: whoever gets the message is given it, all four ways", async () => {

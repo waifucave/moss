@@ -54,7 +54,7 @@ export function readSendMessage(raw: unknown): SendMessageToolInput | { refused:
   for (const [k, v] of Object.entries(given)) {
     if (v === undefined || v === null) continue;
     const name = ALSO[k] ?? k;
-    if (!FIELDS.has(name)) return { refused: `Not sent: ${NAME} has no ${JSON.stringify(k.slice(0, 60))}. It takes to, message, summary and notifyWhenIdle; a file goes as its library id (file_…) in the message.` };
+    if (!FIELDS.has(name)) return { refused: `Not sent: ${NAME} takes to, message, summary and notifyWhenIdle, and no ${JSON.stringify(k.slice(0, 60))}. A file goes as its library id (file_…) in the message.` };
     if (i[name] === undefined || k === name) i[name] = v;
   }
   const to = typeof i["to"] === "string" ? i["to"].trim() : undefined;

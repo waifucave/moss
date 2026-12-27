@@ -20,6 +20,9 @@ import { relayUserMessage } from "../relay";
 import { mountPeerUserMessageDoor, peerSessionMethods, sessionsMethods } from "../../bots/rpc";
 import { allowedMethods, SESSIONS_METHODS, type Caller } from "@waifucave/moss-protocol";
 import { readdirSync } from "node:fs";
+import { givenTo } from "../../sessions/get-file-tool";
+import { sendWithNotice } from "../../sessions/send-message";
+import { HELD_MS, SessionWatches, SETTLES_MS } from "../../sessions/session-watches";
 import { projectRecords } from "../../sessions/wire";
 import { botToolDefs } from "../../bots/tools";
 import { makeLinkCluster } from "../testing";
@@ -115,6 +118,43 @@ const answerOf = (err: unknown) => (err instanceof ContractError ? { code: err.c
 const fromAlpha = (text: string): DeliveredInput => ({ from: "session", session: "b_alpha", text, depth: 1 });
 
 describe("a session's message to a session another environment runs", () => {
+  test("a file's library id arrives with it, both ways between a bot and a session; its one line stays behind where the MOSS there names no place for it", async () => {
+    const w = await twoComputers();
+    const id = `file_${"a1".repeat(16)}`, back = `file_${"b2".repeat(16)}`;
+    await w.laptop.host.deliver("c_project1", { ...fromAlpha(`Read ${id}`), summary: "The plan" } as DeliveredInput);
+    await flush();
+    expect(givenTo(w.studio.host.history("c_project1"), id)).toBe(true);
+    expect(w.driver.turns[0]!.input).toMatchObject({ from: "session", text: `Read ${id}`, depth: 1 });
+    expect(w.driver.turns[0]!.input).not.toHaveProperty("summary");
+    // The bot wrote first, so the session may answer it there.
+    await w.studio.host.deliver("b_alpha", { from: "session", session: "c_project1", text: `Here is ${back}`, depth: 2 });
+    await until(() => givenTo(w.laptop.host.history("b_alpha"), back));
+    expect(givenTo(w.laptop.host.history("b_alpha"), back)).toBe(true);
+  });
+
+  test("the notice of a session there comes once its copy here has rested from the turn that took the message, whatever the MOSS there knows of notices", async () => {
+    const w = await twoComputers();
+    const notices = new SessionWatches({ host: w.laptop.host, clock: w.clock });
+    stops.push(() => notices.close());
+    // Its view as the sessions' sync brings it.
+    const seen = async () => { w.laptop.host.ingest(w.studio.host.get("c_project1")!, w.studio.host.history("c_project1"), { from: w.studio.dev.id, late: false }); await flush(); };
+    const told = () => w.laptop.host.history("b_alpha").flatMap((r) => (r.type === "input" && r.input.from === "task" ? [r.input] : []));
+    const { notice } = await sendWithNotice({ notices, reportsTo: (s, by, d) => w.laptop.host.reportsTo(s, by, d), asking: "b_alpha", session: "c_project1", depth: 1 }, () => w.laptop.host.deliver("c_project1", fromAlpha("please run the tests")));
+    expect(notice).toBe("set");
+    // The copy hasn't heard of the turn yet: that it rests there says nothing.
+    w.clock.advance(SETTLES_MS * 2); await flush();
+    expect(told()).toEqual([]);
+    await seen();
+    expect(w.laptop.host.get("c_project1")!.status).toBe("prompting");
+    w.clock.advance(1_000);
+    w.driver.end(); await flush(); await seen();
+    expect(told()).toEqual([]);
+    w.clock.advance(SETTLES_MS); await flush();
+    expect(told().map((n) => [n.task, n.status, n.depth])).toEqual([["session:c_project1", "completed", 2]]);
+    w.clock.advance(HELD_MS); await flush();
+    expect(told()).toHaveLength(1);
+  });
+
   test("a bot's message to a coding session on the other environment starts its turn there, once", async () => {
     const w = await twoComputers();
     const r = await w.laptop.host.deliver("c_project1", fromAlpha("please run the tests"));

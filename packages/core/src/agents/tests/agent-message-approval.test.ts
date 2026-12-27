@@ -31,10 +31,18 @@ function judgeAt(levels: Record<string, Level>, target: { own: boolean; computer
   });
   const judge = agentToolJudge(check);
   const asked = (): Promise<"card" | "none"> => new Promise((resolve) => { const off = broker.watch((e) => { if (e.type === "requested") { off(); resolve("card"); } }); setTimeout(() => { off?.(); resolve("none"); }, 150); });
-  return { broker, send: () => judge(FACTS, CTX, { served: "SendMessage", input: { to: "s_alpha", message: "hi" }, callId: "c1" }), asked };
+  return { broker, judge, send: () => judge(FACTS, CTX, { served: "SendMessage", input: { to: "s_alpha", message: "hi" }, callId: "c1" }), asked };
 }
 
 describe("a bot's agent's SendMessage by the environment's level", () => {
+  test("asking only for the notice sends nothing, so it asks nothing, as looking at ListAgents doesn't", async () => {
+    for (const level of LEVELS) {
+      const { broker, judge } = judgeAt({ Studio: level }, { own: false, computer: "Studio" });
+      expect([level, (await judge(FACTS, CTX, { served: "SendMessage", input: { to: "s_other", notifyWhenIdle: true }, callId: "c1" })).allowed]).toEqual([level, true]);
+      expect(broker.pending()).toEqual([]);
+    }
+  });
+
   for (const [level, expected] of [["read-only", "refused"], ["ask", "card"], ["ask-risky", "allowed"], ["accept-edits", "allowed"], ["automatic", "allowed"]] as const) {
     test(`to the bot's own session at ${level}: ${expected}`, async () => {
       expect(LEVELS).toContain(level);

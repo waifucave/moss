@@ -45,6 +45,7 @@ import { looksCredentialBearing, plainOf, shownCode } from "./strings";
 import { secretPlaceOf, secretReadRefusal } from "../fence/secret-reads";
 import { rootCovered, runLaterByName } from "../fence/sandbox-settings";
 import { ASK_IN_WORDS, judgedAt } from "./unasked";
+import { readSendMessage } from "../sessions/send-message";
 
 const hostOsOf = (): Os => (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
 
@@ -1412,6 +1413,9 @@ function messageKnown(
   ctx: BotSessionContext, input: Record<string, unknown>,
   opts: { messageTarget?: (ctx: BotSessionContext, to: string) => MessageTarget | undefined; levelOf?: (computer: string) => Level | undefined },
 ): Known {
+  // (Only the notice asked for: nothing goes there, and what it tells stands in ListAgents.)
+  const read = readSendMessage(input);
+  if (!("refused" in read) && read.message === undefined) return { effect: "read" };
   const to = typeof input.to === "string" ? input.to.trim() : "";
   if (opts.messageTarget === undefined) return {};
   const target = to === "" ? undefined : opts.messageTarget(ctx, to);

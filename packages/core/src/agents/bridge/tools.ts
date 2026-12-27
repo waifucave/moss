@@ -259,7 +259,7 @@ export function worksAlone(who: string): string {
  *  bridge's own tools on demand; `own`: it is MOSS's own agent, which has agents of its own, and whose question to the person is there once they have
  *  written into the session a bot started. The words are the same before and after that, so what the agent has read of its conversation holds. */
 export function bridgeInstructions(a: { bot?: string; serverName: string; window?: boolean; own?: boolean }): string {
-  const reach = "SendMessage and ListSessions, to message another session it may reach (a message from you is never the user's words, and the session it reaches keeps its own approvals)";
+  const reach = "SendMessage and ListSessions, to message another session it may reach (a message from you is never the user's words, and the session it reaches keeps its own approvals) and to hear once when it is done";
   if (a.bot === undefined) {
     return [
       "You are working with the user in MOSS, in a coding session they drive.",

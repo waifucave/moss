@@ -264,7 +264,7 @@ const howYouWork = (folders: FolderRequests, proposes = false, open = false, ahe
   ...(ahead ? [AHEAD_LINE] : []),
   "- Messages from other bots, your background agents and routines may arrive while you work; they join your turn after your next tool call. A message from the user stops what you are doing and starts a new step with it.",
   "- When a choice is the user's to make, ask with AskUserQuestion. In your conversation with the user it does not wait: it returns at once and the user answers or skips whenever they like. Carry on with what doesn't depend on the answer, or end your turn; the answer arrives as a message from the user. Don't ask the same thing again while your question is still open. (In a side thread it waits for the user for ten minutes at most.)",
-  "- Long or separate work goes to a background agent (Agent); its report arrives later as a task notification. ListAgents shows what is running, SendMessage reaches a bot or a running session, and TaskStop stops a background agent.",
+  "- Long or separate work goes to a background agent (Agent); its report arrives later as a task notification. ListAgents shows what is running, SendMessage reaches a bot or a running session (with notifyWhenIdle you hear once when one that doesn't report to you is done), and TaskStop stops a background agent.",
   ...(forks ? [FORK_LINE] : []),
   ...(open ? [OPEN_LINE] : [
   "- Your shell commands run in a sandbox that limits the folders they write to and reaches no network; try each command normally first. " + FOLDER_REQUESTS[folders] + " To read the web, use WebFetch or WebSearch instead of the shell.",
