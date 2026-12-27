@@ -1,3 +1,4 @@
+import { windowText } from "../window-text";
 // One bot in the strip: its living face with its dots. Its name, what it is doing, and whether it is unread are the button's own
 // words, for a screen reader; the eye finds them in the card beside a face (BotTip.tsx).
 import type { MouseEvent } from "react";
@@ -23,8 +24,8 @@ export function BotItem(props: { bot: BotRow; selected: boolean; waiting: boolea
       <span className="visually-hidden">
         <span className="row__name">{b.name}</span>{", "}
         <Doing bot={b} waiting={props.waiting} />
-        {b.unread ? ", unread" : null}
-        {b.pinned === true ? ", pinned" : null}
+        {b.unread ? windowText("moss.bots.unread") : null}
+        {b.pinned === true ? windowText("moss.bots.pinned") : null}
       </span>
     </button>
   );

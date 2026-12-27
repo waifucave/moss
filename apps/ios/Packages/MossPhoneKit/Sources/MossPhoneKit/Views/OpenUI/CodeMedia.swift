@@ -84,7 +84,7 @@ private struct CodeImage: View {
             }
             Text(verbatim: alt).font(.subheadline)
             if image == nil || item != nil {
-                PhotosPicker(image == nil ? "Choose image" : "Change image", selection: $item, matching: .images)
+                PhotosPicker(image == nil ? phoneText("Choose image") : phoneText("Change image"), selection: $item, matching: .images)
             }
             if failed {
                 Text("Preview unavailable").font(.footnote)
@@ -174,7 +174,7 @@ struct CWVideo: View {
             Text(verbatim: title).font(.headline)
             if let player { VideoPlayer(player: player).frame(height: 220) }
             Button("Choose local video") { choosing = true }.buttonStyle(.bordered).disabled(block.live)
-            CodeLink(url: source, label: "Open video")
+            CodeLink(url: source, label: phoneText("Open video"))
             if failed { Text("Playback unavailable") }
             VisualFlow {
                 ForEach((seconds ?? []).filter { (0...864000).contains($0) }, id: \.self) { t in

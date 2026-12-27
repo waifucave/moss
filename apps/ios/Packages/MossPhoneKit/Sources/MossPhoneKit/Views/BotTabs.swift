@@ -35,7 +35,7 @@ struct BotTabs: View {
     /// The ones with a tab of their own. A wide window has all of them in its right sidebar, so its bar stays as it was.
     private var pinned: [BotPlace] { docked ? [.routines, .library] : bar.pinned }
     private var items: [(BotTab, String, MossIcon)] {
-        [(.chat, "Chat", .chat)] + pinned.map { (.place($0), $0.title, $0.icon) } + (docked ? [] : [(.more, "More", .grid)])
+        [(.chat, phoneText("Chat"), .chat)] + pinned.map { (.place($0), phoneText($0.title), $0.icon) } + (docked ? [] : [(.more, phoneText("More"), .grid)])
     }
 
     var body: some View {
@@ -54,7 +54,7 @@ struct BotTabs: View {
                                 ToolbarItem(placement: .topBarTrailing) { SideStripButton() } }
                     }
                     .toolbarVisibility(.hidden, for: .tabBar)
-                } label: { MossGlyph(place.icon, size: 22).accessibilityLabel(place.title) }
+                } label: { MossGlyph(place.icon, size: 22).accessibilityLabel(phoneText(place.title)) }
             }
             if !docked {
                 Tab(value: BotTab.more) {

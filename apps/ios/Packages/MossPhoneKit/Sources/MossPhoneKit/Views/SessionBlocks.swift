@@ -126,10 +126,10 @@ struct SessionBlock: View {
     @State private var failed = false
 
     static func line(_ row: SessionRow?, known: SessionsListModel?, failed: Bool) -> String? {
-        if let known, known.loaded, row == nil { return known.loadFailed ? "Can’t be reached." : "Can’t be found." }
-        if failed { return "Couldn’t open it." }
+        if let known, known.loaded, row == nil { return known.loadFailed ? phoneText("Can’t be reached.") : phoneText("Can’t be found.") }
+        if failed { return phoneText("Couldn’t open it.") }
         guard let row else { return nil }
-        let said = [row.computer, row.word ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        let said = [row.computer, row.word.map { phoneText($0) } ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
         return said.isEmpty ? nil : said
     }
 
@@ -163,7 +163,7 @@ struct SessionBlock: View {
                             HStack(spacing: 0) {
                                 if let row, !failed, let word = row.word {
                                     Text(verbatim: row.computer).fadesWhenLong()
-                                    Text(verbatim: (row.computer.isEmpty ? "" : " · ") + word).lineLimit(1).fixedSize().layoutPriority(1)
+                                    Text(verbatim: (row.computer.isEmpty ? "" : " · ") + phoneText(word)).lineLimit(1).fixedSize().layoutPriority(1)
                                 } else { Text(verbatim: line ?? " ").fadesWhenLong() }
                             }
                             .font(.footnote).foregroundStyle(Theme.subtle)
@@ -182,7 +182,7 @@ struct SessionBlock: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([name, row.flatMap { $0.isTask ? nil : AgentLook.of($0.backend).name }, line].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(.isButton)
-        .accessibilityHint(missing || row?.isTask == true ? "" : "Opens the session")
+        .accessibilityHint(missing || row?.isTask == true ? "" : phoneText("Opens the session"))
         .accessibilityIdentifier("session-block")
     }
 

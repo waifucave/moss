@@ -21,7 +21,7 @@ struct NotificationsSheet: View {
                     // In the order they came: a new one never moves the list under the person's finger.
                     ForEach(cards.cards) { card in
                         let whose = bot(card), id = "card-" + card.id
-                        NotificationRow(title: Sealed.visible(card.about?.question ?? card.heading), whose: whose?.name ?? "A bot", isOpen: open == id, onPress: { press(id) },
+                        NotificationRow(title: Sealed.visible(card.about?.question ?? card.heading), whose: whose?.name ?? phoneText("A bot"), isOpen: open == id, onPress: { press(id) },
                                         titled: { cards.sighted(card, on: $0) }, seenKey: card.hash) {
                             if let whose { BotFaceView(name: whose.name, face: whose.face, mood: .idle, size: 30) } else { NotificationSign(.hand) }
                         } more: {
@@ -33,7 +33,7 @@ struct NotificationsSheet: View {
                         NotificationRow(title: n.text, whose: "MOSS", isOpen: open == id, onPress: { press(id) }) { NotificationSign(.info) } more: {
                             VStack(alignment: .leading, spacing: 12) {
                                 if let detail = n.detail { Text(detail).font(.subheadline).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true) }
-                                Button { move { Task { await notices.dismiss(n.id) } } } label: { Text(NoticeWords.dismiss).frame(maxWidth: .infinity).foregroundStyle(Theme.subtle) }
+                                Button { move { Task { await notices.dismiss(n.id) } } } label: { Text(phoneText(NoticeWords.dismiss)).frame(maxWidth: .infinity).foregroundStyle(Theme.subtle) }
                                     .buttonStyle(.bordered).tint(Theme.subtle)
                             }
                         }
@@ -45,9 +45,9 @@ struct NotificationsSheet: View {
             .cardViewport(cards)
             .background(Theme.drawer)
             .overlay {
-                if !cards.loaded { DaybreakConnecting(loading: "Checking requests", retry: { await cards.load() }) }
+                if !cards.loaded { DaybreakConnecting(loading: phoneText("Checking requests"), retry: { await cards.load() }) }
                 else if cards.cards.isEmpty, notices.notices.isEmpty, !cards.loadFailed {
-                    EmptyLine("When a bot needs your answer, it shows up here.")
+                    EmptyLine(phoneText("When a bot needs your answer, it shows up here."))
                 }
             }
             .navigationTitle("Notifications")
@@ -97,7 +97,7 @@ private struct NotificationRow<Sign: View, More: View>: View {
                 .frame(minHeight: 56).contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("\(whose): \(title)").accessibilityValue(isOpen ? "Open" : "Closed")
+            .accessibilityLabel("\(whose): \(title)").accessibilityValue(isOpen ? phoneText("Open") : phoneText("Closed"))
             if isOpen { more().padding(.horizontal, 16).padding(.bottom, 16).transition(.opacity) }
         }
         .modifier(NotificationGround())

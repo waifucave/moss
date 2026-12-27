@@ -1,3 +1,4 @@
+import { windowText } from "../window-text";
 // A block of code in a bot's answer: a bubble of its own (replyPieces.ts) with the rim, its language and the button that copies it
 // above, the code below in its colours. A long line runs on under the edge: the code moves sideways by itself. The phones hold the
 // same rules (`CodeColours`, `CodeBubble`), and bubble-cases.json (`code`) is the table all three are read against.
@@ -18,7 +19,7 @@ for (const [name, tags] of Object.entries({
 })) for (const tag of tags.split(" ")) NAMES[tag] = name;
 
 /** The language as a person writes it; one that isn't known as the bot wrote it, and none is just code. */
-export const languageName = (language: string): string => language === "" ? "Code" : NAMES[language.toLowerCase()] ?? language;
+export const languageName = (language: string): string => language === "" ? windowText("moss.bots.dynamic.code") : NAMES[language.toLowerCase()] ?? language;
 
 const DATA = /^(?:jsonc?|ya?ml|toml)$/i, SHELL = /^(?:bash|sh|shell|zsh|fish)$/i;
 /** A shell command as the phones cut it: each command's own word, quoted text, variables, numbers and the shell's words; what else a command is given stays
@@ -55,7 +56,7 @@ export function CodeBlock({ fence }: { fence: FenceBlock }) {
   return <>
     <div className="code-block__bar">
       <MossIcon name="code" size={16} /><bdi>{languageName(language)}</bdi>
-      <CopyButton text={code} label="Copy code" />
+      <CopyButton text={code} label={windowText("moss.bots.copyCode")} />
     </div>
     <pre className="code-block__lines" tabIndex={0}><code>{drawn.map((p, i) => p.is === undefined ? p.text : <span key={i} data-code={p.is}>{p.text}</span>)}{"\n"}</code></pre>
   </>;

@@ -1,3 +1,4 @@
+import { windowText } from "./window-text";
 // The sidebar (the `sidebar` spot, spec §5.5), laid out the way a desktop agent app's is: room for the
 // window's controls at the top, then New, Search, Outputs, Plugins and More, then the code sessions grouped
 // by project folder (MOSS Code's window has no bots, spec §9.4), banners for safe mode, the pause switch and the link to the main computer, and the
@@ -42,7 +43,7 @@ import { AccountMenu, PlanRing, planName } from "./AccountMenu";
 import { Recents, SideSwitch } from "./Recents";
 import { OutsideList } from "./OutsideList";
 import { SessionMenu } from "./SessionMenu";
-import { S } from "./strings";
+import { labelText, S } from "./strings";
 import { needsYouCount } from "./types";
 import type { AgentStatus, AppUpdate, SidebarApp, SidebarProject, SidebarProps, SidebarRoute, SidebarSession, TranscriptView } from "./types";
 
@@ -159,7 +160,7 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
   const mood = session.mood ?? derived.mood;
   const reminder = session.inputQuestion && !derived.attention && !fold?.waits;
   const attention = derived.attention ?? (fold?.waits || reminder ? "needs-you" as const : undefined);
-  const backend = session.look ?? { id: session.backend ?? "agent", name: session.backend ?? "Agent" };
+  const backend = session.look ?? { id: session.backend ?? "agent", name: session.backend ?? windowText("moss.sidebar.dynamic.agent") };
   const unread = session.unread === true && attention === undefined && !selected && mood !== "thinking" && mood !== "working";
   const statusLabel = [backend.name, session.computer, attention ? S.agentStatus[attention] : unread ? S.unread : mood].filter(Boolean).join(", ");
   // In a window of its own: a small mark, and a click brings that window forward (the shell's navigate does it).
@@ -214,7 +215,7 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
           </small>}
           {session.why !== undefined && <small className="cl-sidebar__why" title={session.why}><Fade className="cl-sidebar__title">{session.why}</Fade></small>}
         </span>
-        {session.label && <Fade className="cl-sidebar__row-label">{session.label}</Fade>}
+        {session.label && <Fade className="cl-sidebar__row-label">{labelText(session.label)}</Fade>}
         {fold !== undefined && <span className="cl-sidebar__fold-room" aria-hidden="true" />}
         {session.elsewhere !== undefined && <span className="cl-sidebar__elsewhere" role="img" aria-label={S.onEnvironment(session.elsewhere)} title={S.onEnvironment(session.elsewhere)}><IconElsewhere /></span>}
         {own && (

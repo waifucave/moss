@@ -1,5 +1,7 @@
 package com.waifucave.moss.phone.ui.openui
 
+import com.waifucave.moss.phone.ui.phoneText
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -100,16 +102,16 @@ private fun CodePhoto(p: CwPicture, preview: String?, original: (() -> Unit)?, l
                 if (original != null && local == null) original() else expanded = true
             })
             if (expanded) Dialog(onDismissRequest = { expanded = false }) {
-                Surface { CodeGroup { Image(bitmap, p.alt, Modifier.fillMaxWidth()); TextButton(onClick = { expanded = false }) { Text("Done") } } }
+                Surface { CodeGroup { Image(bitmap, p.alt, Modifier.fillMaxWidth()); TextButton(onClick = { expanded = false }) { Text(phoneText("Done")) } } }
             }
         }
         Text(p.alt, style = MossType.footnote)
         if (failed) {
-            Text("Preview unavailable")
-            if (original != null) TextButton(enabled = !LocalVisualBlock.current.live, onClick = original) { Text("Open original") }
+            Text(phoneText("Preview unavailable"))
+            if (original != null) TextButton(enabled = !LocalVisualBlock.current.live, onClick = original) { Text(phoneText("Open original")) }
         }
         if (picture == null || local != null) OutlinedButton(onClick = { picker.launch("image/*") }, enabled = !LocalVisualBlock.current.live) {
-            Text(if (local == null) "Choose image" else "Change image")
+            Text(if (local == null) phoneText("Choose image") else phoneText("Change image"))
         }
         if (local == null) CodeLink(p.source)
     }
@@ -167,8 +169,8 @@ fun CwPronounce(phrase: String, language: String, cue: String) {
                     else { failed = true; speaker?.shutdown(); speaker = null }
                 }
             }
-        }) { Text("Listen") }
-        if (failed) Text("Local voice unavailable")
+        }) { Text(phoneText("Listen")) }
+        if (failed) Text(phoneText("Local voice unavailable"))
     }
 }
 
@@ -198,9 +200,9 @@ fun CwVideo(title: String, source: String? = null, seconds: List<Double>? = null
                 }, modifier = Modifier.fillMaxWidth().height(220.dp))
             }
         }
-        OutlinedButton(onClick = { picker.launch("video/*") }, enabled = !LocalVisualBlock.current.live) { Text("Choose local video") }
-        CodeLink(source, "Open video")
-        if (failed) Text("Playback unavailable")
+        OutlinedButton(onClick = { picker.launch("video/*") }, enabled = !LocalVisualBlock.current.live) { Text(phoneText("Choose local video")) }
+        CodeLink(source, phoneText("Open video"))
+        if (failed) Text(phoneText("Playback unavailable"))
         FlowRow {
             seconds.orEmpty().filter { it in 0.0..864000.0 }.forEach { t ->
                 TextButton(enabled = view != null && !failed && !LocalVisualBlock.current.live, onClick = { view?.seekTo((t * 1000).toInt()) }) {
@@ -208,6 +210,6 @@ fun CwVideo(title: String, source: String? = null, seconds: List<Double>? = null
                 }
             }
         }
-        transcript?.let { CwHelp("Transcript", it) }
+        transcript?.let { CwHelp(phoneText("Transcript"), it) }
     }
 }

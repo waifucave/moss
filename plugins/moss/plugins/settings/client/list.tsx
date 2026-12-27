@@ -1,3 +1,4 @@
+import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 // What Settings draws from the engine's settings list and its neighbours, for both apps: one row per entry with the control its
 // kind takes, the searchable pick for a long list, a plugin's own page, another environment's page, the private files and the
 // saved secrets. The entry gives the words, the choices and the value; places.ts says which page an entry is on.
@@ -156,7 +157,7 @@ export function EntryRow({ entry, computer, door, item, label }: { entry: Listed
   );
   const failed = change.state.failed ? <span className="cl-settings__save-failed" role="alert">{S.choiceFailed(title)}</span> : null;
   if (!open || entry.kind === "state") {
-    const shown = entry.kind === "toggle" ? (value === true ? "On" : "Off") : entry.choices?.find((c) => c.value === value)?.title ?? (value === null || value === undefined || value === "" ? S.notSet : String(value));
+    const shown = entry.kind === "toggle" ? (value === true ? S.on : S.off) : entry.choices?.find((c) => c.value === value)?.title ?? (value === null || value === undefined || value === "" ? S.notSet : String(value));
     return row(<span className="cl-settings__value">{shown}</span>);
   }
   switch (entry.kind) {
@@ -379,7 +380,7 @@ export function SavedSecrets({ door }: { door: SettingsDoor | undefined }) {
     <section aria-label={S.secrets} data-item="secrets">
       <Subhead title={S.secrets} help={S.secretsHelp} />
       {rows.map((r) => editing === r.name ? <SecretForm key={r.name} row={r} onKeep={keep} onCancel={() => setEditing(undefined)} /> : (
-        <Row key={r.name} label={r.name} detail={[r.purpose, r.lastUsedHere !== null ? S.secretUsed(new Date(r.lastUsedHere).toLocaleDateString(undefined, { dateStyle: "medium" })) : ""].filter(Boolean).join(" · ")}>
+        <Row key={r.name} label={r.name} detail={[r.purpose, r.lastUsedHere !== null ? S.secretUsed(new Date(r.lastUsedHere).toLocaleDateString(windowLanguage(), { dateStyle: "medium" })) : ""].filter(Boolean).join(" · ")}>
           <button type="button" className="cl-settings__button" aria-label={`${S.secretReplace} ${r.name}`} onClick={() => setEditing(r.name)}>{S.secretReplace}</button>
           <Sure label={S.removeLabel} name={`${S.removeLabel} ${r.name}`} onYes={() => change.run(async () => { setRows(await store.remove(r.name)); })} />
         </Row>

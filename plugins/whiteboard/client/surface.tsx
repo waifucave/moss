@@ -4,10 +4,10 @@ import { readFromPage, writeFromPage } from "../../creative/client/large";
 import { align, alignments, board, bounds, center, colors, emptyBoard, family, group, make, move, overlap, remove, stroke, uid, type Board, type Box, type Item, type Kind, type Point } from "../shared/board";
 import { drawings, paints, svg } from "../shared/drawing";
 import { base, bytesOf, CHANNEL, extension, picture } from "../shared/files";
-import { L } from "../locales/en";
+import { L } from "../locales/words";
 import { usePage, type Props } from "./page";
 
-const format = { ext: "whiteboard", title: L.whiteboard, untitled: L.untitled, empty: emptyBoard, parse: board };
+const format = { ext: "whiteboard", get title() { return L.whiteboard; }, get untitled() { return L.untitled; }, empty: emptyBoard, parse: board };
 const tools = { choose: "pointer", pan: "hand", note: "note", rect: "square", ellipse: "ellipse", diamond: "shape-diamond", arrow: "arrow-up-right", pen: "pencil", text: "type", image: "image", frame: "frame" } as const;
 type Tool = keyof typeof tools;
 const shortcuts: Record<string, Tool> = { v: "choose", h: "pan", n: "note", r: "rect", o: "ellipse", d: "diamond", a: "arrow", p: "pen", t: "text", f: "frame" };

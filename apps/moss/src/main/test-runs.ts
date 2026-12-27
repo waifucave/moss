@@ -16,6 +16,24 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export async function nativeDay(win: BrowserWindow, home: string): Promise<void> {
   if (process.platform !== "darwin" || process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_ENVIRONMENT !== "github-hosted") return;
   const mark = (name: string) => join(home, "native-" + name);
+  const picture = process.env.MOSS_PROVIDER_PICTURE;
+  if (picture === "light" || picture === "dark") {
+    const long = process.env.MOSS_PROVIDER_LONG === "1";
+    if (!await until(() => win.webContents.executeJavaScript("Boolean(window.__mossTest && !document.querySelector('.start-page') && document.querySelector('[data-bot-row]'))").catch(() => false), 30_000)) return;
+    win.setBounds({ x: 0, y: 33, width: 1512, height: 949 });
+    await win.webContents.executeJavaScript('window.__mossTest.go({ bot: "luna", panel: false })');
+    if (!await until(async () => nativeTheme.shouldUseDarkColors === (picture === "dark") && await win.webContents.executeJavaScript(`(() => {
+      const b = document.querySelector('${long ? ".error-card__words" : "[data-shorten]"}'), r = b?.getBoundingClientRect();
+      return !document.querySelector('.start-page') && r && r.width > 0 && b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+        && document.querySelectorAll(".error-card").length === 1 && document.querySelector(".error-card").getBoundingClientRect().width === 340
+        && document.querySelectorAll(".error-card [role=alert]").length === 1
+        && document.body.innerText.includes("${long ? "monthly spending limit" : "Nothing was lost"}") && !document.body.innerText.includes("tool_result") && devicePixelRatio === 2;
+    })()`), 20_000)) return;
+    await win.webContents.executeJavaScript("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))");
+    await win.webContents.capturePage();
+    writeFileSync(mark("words"), JSON.stringify(win.getBounds()));
+    return;
+  }
   if (!await until(() => existsSync(mark("start")), 120_000)) return;
   const entered = new Promise<void>(resolve => win.once("enter-full-screen", () => resolve()));
   win.setFullScreen(true);

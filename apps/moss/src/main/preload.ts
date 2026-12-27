@@ -171,7 +171,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     eraseEverything: () => ipcRenderer.invoke("moss:erase-everything"),
     archivedBots: () => ipcRenderer.invoke("moss:archived-bots"),
     restoreBot: (id) => ipcRenderer.invoke("moss:restore-bot", { id }),
-    retry: (bot) => ipcRenderer.invoke("moss:retry", { bot }),
+    retry: (bot, action) => ipcRenderer.invoke("moss:retry", { bot, action }),
     answer: (bot, callId, answers, notes) => ipcRenderer.invoke("moss:answer", { bot, callId, answers, ...(notes !== undefined ? { notes } : {}) }),
     skipQuestion: (bot, callId) => ipcRenderer.invoke("moss:skip-question", { bot, callId }),
     stop: (bot) => ipcRenderer.invoke("moss:stop", { bot }),

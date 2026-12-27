@@ -108,14 +108,14 @@ struct BotTopBar: View {
                 .accessibilityAddTraits([.isHeader, .isButton])
                 .accessibilityHint("Tap to customize. Hold for bot settings.")
                 .accessibilityAction { controls?.look() }
-                .accessibilityAction(named: "Bot settings") { controls?.settings() }
+                .accessibilityAction(named: phoneText("Bot settings")) { controls?.settings() }
                 .accessibilityIdentifier("bot-top-name")
                 .padding(.horizontal, onBrowser == nil ? 52 : 100)
             }
 
             HStack(spacing: 8) {
                 if let controls, !docked {
-                    RoundButton(icon: RailChevrons.icon(open: panelOpen), label: "Open the side panel", size: RailChevrons.size, action: controls.open)
+                    RoundButton(icon: RailChevrons.icon(open: panelOpen), label: phoneText("Open the side panel"), size: RailChevrons.size, action: controls.open)
                         .accessibilityIdentifier("drawer-open")
                         // An iPad's window has its own buttons in this corner: ours stands beside them.
                         .padding(.leading, windowControls.width > 0 ? max(0, windowControls.width - 12 + 8) : 0)
@@ -129,12 +129,12 @@ struct BotTopBar: View {
                         .accessibilityIdentifier("browser-button")
                 }
                 if let controls {
-                    RoundButton(icon: .bell, label: controls.count > 0 ? "\(controls.count) need you" : "Notices",
+                    RoundButton(icon: .bell, label: controls.count > 0 ? phoneText("{0} need you", controls.count) : phoneText("Notices"),
                                 dot: controls.count > 0, action: controls.bell)
                         .accessibilityIdentifier("bell")
                         .contextMenu { if controls.hasNotices { Button("Notices", action: controls.notices) } }
                     if docked, let side = controls.side {
-                        RoundButton(icon: .panel, label: "Sidebar", action: side).accessibilityIdentifier("side-open")
+                        RoundButton(icon: .panel, label: phoneText("Sidebar"), action: side).accessibilityIdentifier("side-open")
                     }
                 }
             }

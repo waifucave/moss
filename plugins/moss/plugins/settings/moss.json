@@ -72,6 +72,7 @@
     }
   },
   "contributes": {
+    "locales": [{ "lang": "en", "file": "locales/en.json" }, { "lang": "ja", "file": "locales/ja.json" }],
     "ui": [
       {
         "spot": "main",

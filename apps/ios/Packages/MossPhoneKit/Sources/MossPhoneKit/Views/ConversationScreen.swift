@@ -89,7 +89,7 @@ public struct ConversationScreen: View {
         var out: [String: (end: BubblePlace, top: BubblePlace)] = [:]
         if writing {
             place.after = 1
-            below = (room.heights[ChatRoom.thinking] ?? 0) + ChatRhythm.sameSpeaker + ChatRhythm.extra(after: messages.last?.role, before: .bot)
+            below = (room.heights[ChatRoom.thinking] ?? 0) + ChatRhythm.sameSpeaker + ChatRhythm.extra(after: messages.last?.stands, before: .bot)
         }
         for i in messages.indices.reversed() where below < sight {
             let m = messages[i]
@@ -102,7 +102,7 @@ public struct ConversationScreen: View {
             if i == messages.count - 1 { sight = room.sight + below + 80 }
             out[m.rowID] = (end, place)
             if let day = room.heights["day/" + m.rowID] { below += day + ChatRhythm.sameSpeaker }
-            else if i > 0 { below += ChatRhythm.extra(after: messages[i - 1].role, before: m.role) }
+            else if i > 0 { below += ChatRhythm.extra(after: messages[i - 1].stands, before: m.stands) }
         }
         return out
     }
@@ -171,7 +171,7 @@ public struct ConversationScreen: View {
             if model.initialLoadFailed && privateRequests.isEmpty {
                 DaybreakConnecting(failed: true, retry: { await model.load(); await cards.load() })
             } else if !(model.loaded && cards.loaded) {
-                DaybreakConnecting(loading: "Opening the conversation", retry: { await model.load(); await cards.load() })
+                DaybreakConnecting(loading: phoneText("Opening the conversation"), retry: { await model.load(); await cards.load() })
             } else {
             ScrollView {
                 // Not lazy, on purpose: a lazy stack re-places itself as it measures rows, and a card's heading counted as
@@ -209,10 +209,11 @@ public struct ConversationScreen: View {
                             Task { if let url = await model.fetchReplyFile(f, in: m) { openFile = url } }
                         }).equatable()
                     }
+
                     // A question whose message isn't among the loaded ones stands at the end.
                     if let q = chatQuestion, !messages.contains(where: { $0.question?.callId == q.callId }) {
                         HStack { answering(q); Spacer(minLength: 0) }
-                            .padding(.top, ChatRhythm.extra(after: messages.last?.role, before: .bot))
+                            .padding(.top, ChatRhythm.extra(after: messages.last?.stands, before: .bot))
                     }
                     if cards.loaded, let place = AnswerThere.place(of: sessionControls?.row, linked: linkedEnvironment, cards: cards.cards) { AnswerThere(environment: place) }
                     if let topBot {
@@ -221,7 +222,7 @@ public struct ConversationScreen: View {
                     if writing {
                         HStack {
                             if topBot != nil {
-                                ThinkingBubble(step: model.stepLine ?? "Thinking", room: room)
+                                ThinkingBubble(step: model.stepLine ?? phoneText("Thinking"), room: room)
                                     .modifier(Arrives(room.awake && !reduceMotion && !Motion.stillForTests))
                                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.measured(ChatRoom.thinking, $0) }
                                     .onAppear { room.thinks = true }.onDisappear { room.thinks = false }
@@ -232,14 +233,14 @@ public struct ConversationScreen: View {
                             } else {
                                 TurnBubble(tool: waitingCards.isEmpty && !model.reconnecting ? model.activeTool : nil)
                                     .accessibilityElement(children: .ignore)
-                                    .accessibilityLabel(model.turnLine ?? "\(speaker) is \(botMood.rawValue)")
+                                    .accessibilityLabel(model.turnLine ?? phoneText("{0} is {1}", speaker, botMood.rawValue))
                                     .accessibilityAddTraits(.updatesFrequently)
                                     .accessibilityIdentifier("session-turn-dots")
                             }
                             Spacer(minLength: 0)
                         }
                         .transition(.identity)
-                        .padding(.top, ChatRhythm.extra(after: messages.last?.role, before: .bot))
+                        .padding(.top, ChatRhythm.extra(after: topBot == nil ? messages.last?.role : messages.last?.stands, before: .bot))
                         .id("status")
                     }
                     // The newest row ends just above the composer (the system's edge effect softens only what passes under it).
@@ -415,7 +416,7 @@ public struct ConversationScreen: View {
                 if model.openThread != nil {
                     let thread = model.thread
                     ThreadOver(messages: thread.messages, given: thread.given, speaker: speaker, context: replyInterface, now: nowOverride, model: model,
-                               step: writing && thread.messages.last?.role == .user ? model.stepLine ?? "Thinking" : nil)
+                               step: writing && thread.messages.last?.role == .user ? model.stepLine ?? phoneText("Thinking") : nil)
                         .id(model.openThread).transition(.identity)
                 }
             }
@@ -441,7 +442,7 @@ public struct ConversationScreen: View {
                             if let e = model.errorText {
                                 HStack(spacing: 8) {
                                     MossGlyph(.alert, size: 19).accessibilityHidden(true).foregroundStyle(Theme.subtle)
-                                    Text(e).font(.footnote).foregroundStyle(Theme.subtle)
+                                    Text(phoneText(e)).font(.footnote).foregroundStyle(Theme.subtle)
                                     Spacer(minLength: 0)
                                     if model.failedSend != nil {
                                         // The button's own ink, not the line's grey: it is the thing to press.
@@ -472,7 +473,7 @@ public struct ConversationScreen: View {
                                     // A new question is a new view: nothing picked for one is ever shown, or sent, for another.
                                     .id(q.callId)
                             } else {
-                                ComposerView(model: model, placeholder: model.openThread != nil ? "Reply" : topBot.map { "Message " + $0.name } ?? model.placeholder,
+                                ComposerView(model: model, placeholder: model.openThread != nil ? phoneText("Reply") : topBot.map { phoneText("Message {0}", $0.name) } ?? phoneText(model.placeholder),
                                              accent: topBot.flatMap { CardPalette.botAccent(name: $0.name, face: $0.face) }, asking: asking, cards: cards, onCardTouch: { [hold] in hold.touched($0) })
                                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { room.field = $0 }
                             }
@@ -574,8 +575,8 @@ public struct ConversationScreen: View {
     }
 
     private var emptyText: String {
-        if case .bot(let b) = model.source { return "This is the start of your conversation with \(b.name)." }
-        return "Nothing has been said in this session yet."
+        if case .bot(let b) = model.source { return phoneText("This is the start of your conversation with {0}.", b.name) }
+        return phoneText("Nothing has been said in this session yet.")
     }
 }
 
@@ -663,7 +664,7 @@ struct JumpToEnd: View {
     var replies = 0
     let action: () -> Void
     private var colour: Color? { session && kind == .thinking ? PersonColour.line(for: design) : nil }
-    private var words: String { replies == 1 ? "1 new reply" : "\(replies) new replies" }
+    private var words: String { replies == 1 ? phoneText("1 new reply") : phoneText("{0} new replies", replies) }
     var body: some View {
         Button(action: action) {
             Group {
@@ -691,7 +692,7 @@ struct JumpToEnd: View {
         .buttonStyle(.plain)
         .animation(reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.2), value: kind)
         .animation(reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.26), value: replies)
-        .accessibilityLabel(replies > 0 ? words : kind == .answer ? "Answer ready, go to the end" : kind == .thinking ? "Thinking, go to the end" : "Go to the end")
+        .accessibilityLabel(replies > 0 ? words : kind == .answer ? phoneText("Answer ready, go to the end") : kind == .thinking ? phoneText("Thinking, go to the end") : phoneText("Go to the end"))
         .accessibilityIdentifier("jump-to-end")
     }
 }
@@ -1024,7 +1025,7 @@ struct MessageRow: View, Equatable {
                 // Several questions stand in the bubble, each over its answer: only one is named above it.
                 if let id = message.answersQuestion, (message.answers?.count ?? 1) == 1 {
                     // The person's answer to (or skip of) a question asked above: the question small above it.
-                    Text(answered[id] ?? message.answersQuestionText ?? "Answer to a question")
+                    Text(answered[id] ?? message.answersQuestionText ?? phoneText("Answer to a question"))
                         .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }
                 if let quote = parts.quote { ReplyLine(words: quote) {}.disabled(true) }
@@ -1044,7 +1045,7 @@ struct MessageRow: View, Equatable {
             }
 
             .accessibilityElement(children: .combine)
-            .accessibilityLabel((parts.quote.map { "Replying to \($0). " } ?? "") + (message.answersQuestion == nil ? "You: \(parts.body)" : "Your answer: \(parts.body)") + (mark.map { ". \($0.label)" } ?? ""))
+            .accessibilityLabel((parts.quote.map { phoneText("Replying to {0}. ", $0) } ?? "") + (message.answersQuestion == nil ? phoneText("You: {0}", parts.body) : phoneText("Your answer: {0}", parts.body)) + (mark.map { ". \($0.label)" } ?? ""))
             if !message.files.isEmpty {
                 ReplyFilesRow(message: message, onOpen: onOpenReplyFile).padding(.leading, 44)
                 if parts.body.isEmpty, let theirs = message.reaction { ReactionMark(emoji: theirs, yours: false) }
@@ -1072,7 +1073,7 @@ struct MessageRow: View, Equatable {
                 .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous))
                 .accessibilityElement(children: .combine)
             } else {
-                Text(message.text).font(.footnote).foregroundStyle(Theme.subtle)
+                Text(message.text).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .center)
             }
         case .question:
@@ -1115,7 +1116,7 @@ struct FileSign: View {
     var radius: CGFloat = 13
     static func kind(_ name: String) -> String {
         let end = (name as NSString).pathExtension
-        return AttachmentSymbol.forName(name) == .image ? "Image" : end.isEmpty ? "File" : end.uppercased()
+        return AttachmentSymbol.forName(name) == .image ? phoneText("Image") : end.isEmpty ? phoneText("File") : end.uppercased()
     }
     /// The name without its type, for where the type stands under it.
     static func short(_ name: String) -> String { let s = (name as NSString).deletingPathExtension; return s.isEmpty ? name : s }
@@ -1159,7 +1160,7 @@ struct FileBlock: View {
         .bubbleRim()
         .contentShape(BubbleRim.shape)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("File: \(name), \(under)")
+        .accessibilityLabel(phoneText("File: {0}, {1}", name, under))
     }
 }
 
@@ -1222,7 +1223,7 @@ struct ReplyFilesRow: View {
                         }
                     }
                     .disabled(shut)
-                    .accessibilityLabel((coming == nil ? "Picture: " : "Stop getting ") + said)
+                    .accessibilityLabel((coming == nil ? phoneText("Picture: ") : phoneText("Stop getting ")) + said)
                 } else {
                     Button { if coming != nil { kept.stop(key) } else if !shut { onOpen?(f) } } label: {
                         FileBlock(name: f.name, line: line, shut: shut, coming: coming, away: !shut && f.file.map(kept.here.contains) != true)
@@ -1231,7 +1232,7 @@ struct ReplyFilesRow: View {
                     .buttonStyle(UndimmedButtonStyle())
                     // Why it can't be opened stays readable: a press does nothing, and nothing is dimmed.
                     .disabled(f.state == "too_large" && shut).allowsHitTesting(!shut || coming != nil)
-                    .accessibilityLabel((coming == nil ? "File: " : "Stop getting ") + said).accessibilityRemoveTraits(shut && f.state != "too_large" ? .isButton : [])
+                    .accessibilityLabel((coming == nil ? phoneText("File: ") : phoneText("Stop getting ")) + said).accessibilityRemoveTraits(shut && f.state != "too_large" ? .isButton : [])
                     .holds().environment(\.heldPiece, HeldPiece(message, "f\(f.n)", words: f.name, inReply: f.name))
                     .layoutValue(key: FileStack.IsCard.self, value: true)
                 }
@@ -1351,7 +1352,7 @@ struct AskedQuestionRow: View {
                         // The plugin's id, small and as plain text.
                         if let d = s.detail { Text(verbatim: d).font(.caption2).lineLimit(1).truncationMode(.middle) }
                     }
-                } else { Label("Waiting for your answer below", moss: .question).font(.footnote) }
+                } else { Label(phoneText("Waiting for your answer below"), moss: .question).font(.footnote) }
             }
             .foregroundStyle(Theme.subtle)
             .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
@@ -1363,7 +1364,7 @@ struct AskedQuestionRow: View {
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.primary.opacity(0.12), lineWidth: 0.5))
         .contentShape(.rect).onTapGesture { whole.toggle() }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(asker) asked: \(question.parts.map(\.text).joined(separator: " ")). \(question.state.status.map { s in s.detail.map { "\(s.title): \($0)" } ?? s.title } ?? "Waiting for your answer")")
+        .accessibilityLabel(phoneText("{0} asked: {1}. {2}", asker, question.parts.map(\.text).joined(separator: " "), question.state.status.map { s in s.detail.map { "\(s.title): \($0)" } ?? s.title } ?? "Waiting for your answer"))
     }
 }
 
@@ -1378,15 +1379,15 @@ struct AnsweredQuestionRow: View {
     @State private var whole = false
 
     private var parts: [AskedQuestion.Part] { question.parts.isEmpty ? given.map { .init(text: $0.question, options: []) } : question.parts }
-    private var ended: String { question.state.status?.title ?? "Closed" }
+    private var ended: String { question.state.status.map { phoneText($0.title) } ?? phoneText("Closed") }
     private func answer(_ part: AskedQuestion.Part) -> String? {
         given.first { $0.question == part.text && !$0.answer.isEmpty }.map { part.given($0.answer) }
     }
     /// Why there is none: at each question left out of an answer, or once under the last.
     private func none(_ i: Int) -> String? {
         if answer(parts[i]) != nil { return nil }
-        if parts[i].plan != nil { return "Not started" }
-        if parts.contains(where: { answer($0) != nil }) { return "Skipped" }
+        if parts[i].plan != nil { return phoneText("Not started") }
+        if parts.contains(where: { answer($0) != nil }) { return phoneText("Skipped") }
         return i == parts.count - 1 ? ended : nil
     }
     private var spoken: String {
@@ -1417,7 +1418,7 @@ struct AnsweredQuestionRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(.rect).onTapGesture { whole.toggle() }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(asker) asked: \(spoken)")
+        .accessibilityLabel(phoneText("{0} asked: {1}", asker, spoken))
         .accessibilityIdentifier("answered-question")
     }
 

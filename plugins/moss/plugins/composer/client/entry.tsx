@@ -1,3 +1,4 @@
+import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 // The composer on the runtime: the `composer` entry, for a session's live tab (MOSS Code's window has no bot's tab, spec
 // §9.4: the session is a code session, read with `sessions.read`). It sends the user's
 // message through `useUserSend` (the app counts it as the user's only from a real key press or click, §5.5),
@@ -261,7 +262,7 @@ export function lastAnswer(events: readonly Record<string, unknown>[]): string |
 /** When a message was said, short: the time today, else the day. */
 const shortTime = (at: number): string => {
   const d = new Date(at);
-  return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : d.toLocaleDateString([], { day: "numeric", month: "short" });
+  return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString(windowLanguage(), { hour: "2-digit", minute: "2-digit" }) : d.toLocaleDateString(windowLanguage(), { day: "numeric", month: "short" });
 };
 
 /** Why a send didn't go, for the person: the engine's own sentence when the app marked one (a computer that is off, an older MOSS…), else

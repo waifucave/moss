@@ -1,22 +1,27 @@
+import { windowWords } from "@waifucave/moss-plugin-sdk/ui";
+import en from "../locales/en.json" with { type: "json" };
+
+const t = windowWords(en.strings);
+
 // The avatar plugin's words: its panel, its window on the screen and its Settings section.
 export const S = {
-  noFigure: "No figure to show yet. Add an avatar pack in Plugins.",
-  noRenderer: (format: string) => `Nothing here draws ${format} figures. Add a plugin that does, or turn it on.`,
-  settingsDetail: "One figure at a time, beside your sessions and, if you like, on your screen. Figures come from avatar packs.",
-  pick: "Figure",
-  none: "No avatar packs are installed yet. Find one in Plugins.",
-  from: (by: string) => `From ${by}`,
-  own: "Your own model",
-  notDrawn: (format: string) => `Nothing draws ${format} figures now`,
-  onScreen: "Show it on the screen",
-  onScreenDetail: "The figure stands over your other windows while MOSS runs.",
-  followBots: "Follow my bots too",
-  yours: "Your own models",
-  yoursDetail: "A model of yours, from a folder or a file: a copy is kept with this plugin, only for you.",
-  addFolder: "Add a model folder…",
-  addFile: "Add a model file…",
-  remove: (name: string) => `Remove ${name}`,
-  adding: "Copying your model…",
-  added: (name: string) => `${name} was added.`,
-  license: "Licence",
+  get noFigure() { return t("moss.character.noFigure"); },
+  noRenderer: (format: string) => t("moss.character.noRenderer", { format }),
+  get settingsDetail() { return t("moss.character.settingsDetail"); },
+  get pick() { return t("moss.character.pick"); },
+  get none() { return t("moss.character.none"); },
+  from: (by: string) => t("moss.character.from", { by }),
+  get own() { return t("moss.character.own"); },
+  notDrawn: (format: string) => t("moss.character.notDrawn", { format }),
+  get onScreen() { return t("moss.character.onScreen"); },
+  get onScreenDetail() { return t("moss.character.onScreenDetail"); },
+  get followBots() { return t("moss.character.followBots"); },
+  get yours() { return t("moss.character.yours"); },
+  get yoursDetail() { return t("moss.character.yoursDetail"); },
+  get addFolder() { return t("moss.character.addFolder"); },
+  get addFile() { return t("moss.character.addFile"); },
+  remove: (name: string) => t("moss.character.remove", { name }),
+  get adding() { return t("moss.character.adding"); },
+  added: (name: string) => t("moss.character.added", { name }),
+  get license() { return t("moss.character.license"); },
 } as const;

@@ -32,7 +32,7 @@
     }
   },
   "contributes": {
-    "locales": [{ "lang": "en", "file": "locales/en.json" }],
+    "locales": [{ "lang": "en", "file": "locales/en.json" }, { "lang": "ja", "file": "locales/ja.json" }],
     "notifiers": [
       { "id": "desktop", "name": "Desktop notifications", "handler": "notifier", "runsOn": "each" }
     ]
