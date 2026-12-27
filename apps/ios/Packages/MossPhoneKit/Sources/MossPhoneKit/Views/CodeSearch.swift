@@ -162,16 +162,36 @@ struct PlanRing: View {
     let show: () -> Void
     var body: some View {
         if let plan = readings.filter({ $0.usedPercent.isFinite }).max(by: { $0.usedPercent < $1.usedPercent }) {
-            let percent = max(0, min(100, plan.usedPercent))
+            let percent = max(0, min(100, plan.usedPercent.rounded()))
+            // In a glass circle of its own, as the app's other round buttons: the bar's shared glass has no room to give all around.
             Button(action: show) {
-                Gauge(value: percent, in: 0...100) {
-                    Text("Plan usage")
-                } currentValueLabel: { Text("\(Int(percent))%").font(.caption.monospacedDigit()) }
-                    .gaugeStyle(.accessoryCircularCapacity)
-                    .tint(Color.primary)
+                Gauge(value: percent, in: 0...100) { Text("Plan usage") } currentValueLabel: { Text(verbatim: "\(Int(percent))%") }
+                    .gaugeStyle(BarRing())
+                    .frame(width: 44, height: 44)
+                    .glassEffect(.regular.interactive(), in: .circle)
+                    .contentShape(.hoverEffect, .circle).hoverEffect(.highlight)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
             .accessibilityLabel(phoneText("Plan usage, ") + plan.title)
             .accessibilityValue(phoneText("{0}% used", Int(percent)))
+            // A bar's buttons keep their size: held, the system shows it large.
+            .accessibilityShowsLargeContentViewer { Text(verbatim: plan.title + "\n" + phoneText("{0}% used", Int(percent))) }
         }
+    }
+}
+
+/// A gauge that fits a bar's button: the system's own round ones are larger than it.
+struct BarRing: GaugeStyle {
+    static let side: CGFloat = 34, line: CGFloat = 3
+    func makeBody(configuration: Configuration) -> some View {
+        ZStack {
+            Circle().stroke(Color.primary.opacity(0.2), lineWidth: Self.line)
+            Circle().trim(from: 0, to: configuration.value).stroke(Color.primary, style: StrokeStyle(lineWidth: Self.line, lineCap: .round)).rotationEffect(.degrees(-90))
+            configuration.currentValueLabel
+                .font(.system(size: 10, weight: .medium).monospacedDigit()).foregroundStyle(Color.primary)
+                .lineLimit(1).minimumScaleFactor(0.8).frame(width: Self.side - 3 * Self.line)
+        }
+        .padding(Self.line / 2).frame(width: Self.side, height: Self.side)
     }
 }

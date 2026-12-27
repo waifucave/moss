@@ -34,4 +34,9 @@ final class PhoneWordsTests: XCTestCase {
         XCTAssertEqual(words.text("{0} on {1}", ["Folder {1}", "100%"]), "Folder {1} on 100%")
         XCTAssertEqual(words.text("Settings"), "Settings")
     }
+
+    func testOneHasItsOwnWords() {
+        XCTAssertEqual([0, 1, 2].map(CountWords.needYou), ["0 need you", "1 needs you", "2 need you"])
+        XCTAssertEqual([1, 3].map(CountWords.sessions), ["1 session", "3 sessions"])
+    }
 }

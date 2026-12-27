@@ -61,8 +61,10 @@
 "1 file" = "ファイル1件";
 "1 more" = "ほか1件";
 "1 more it only read or named" = "読み取りまたは参照のみ、ほか1件";
+"1 needs you" = "確認待ち1件";
 "1 new reply" = "新しい返信1件";
 "1 running task" = "実行中のタスク1件";
+"1 session" = "セッション1件";
 "1 step" = "1ステップ";
 "1 task completed" = "タスク1件が完了";
 "1 task stopped" = "タスク1件が停止";
@@ -2330,6 +2332,7 @@
 "Send to queue" = "キューに追加";
 "Sending…" = "送信中…";
 "Sent by you" = "自分が送信";
+"Sent to 1 session" = "1件のセッションに送信しました";
 "Sent to {0} sessions" = "{0}件のセッションに送信しました";
 "Sent to %@ sessions" = "%1$@件のセッションに送信しました";
 "Sent to %lld sessions" = "%1$lld件のセッションに送信しました";
@@ -3629,15 +3632,6 @@
 "{0} sessions" = "セッション{0}件";
 "%@ sessions" = "セッション%1$@件";
 "%lld sessions" = "セッション%1$lld件";
-"{0} sessions · {1} working · {2} need you" = "セッション{0}件・作業中{1}件・確認待ち{2}件";
-"%@ sessions · %@ working · %@ need you" = "セッション%1$@件・作業中%2$@件・確認待ち%3$@件";
-"%@ sessions · %@ working · %lld need you" = "セッション%1$@件・作業中%2$@件・確認待ち%3$lld件";
-"%@ sessions · %lld working · %@ need you" = "セッション%1$@件・作業中%2$lld件・確認待ち%3$@件";
-"%@ sessions · %lld working · %lld need you" = "セッション%1$@件・作業中%2$lld件・確認待ち%3$lld件";
-"%lld sessions · %@ working · %@ need you" = "セッション%1$lld件・作業中%2$@件・確認待ち%3$@件";
-"%lld sessions · %@ working · %lld need you" = "セッション%1$lld件・作業中%2$@件・確認待ち%3$lld件";
-"%lld sessions · %lld working · %@ need you" = "セッション%1$lld件・作業中%2$lld件・確認待ち%3$@件";
-"%lld sessions · %lld working · %lld need you" = "セッション%1$lld件・作業中%2$lld件・確認待ち%3$lld件";
 "{0} steps" = "{0}ステップ";
 "%@ steps" = "%1$@ステップ";
 "%lld steps" = "%1$lldステップ";
