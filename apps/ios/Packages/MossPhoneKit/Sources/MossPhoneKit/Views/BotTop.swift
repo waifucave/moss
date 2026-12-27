@@ -61,8 +61,6 @@ struct BotTopBar: View {
     @Environment(\.botControls) private var controls
     @Environment(\.colorScheme) private var scheme
     static let faceSize: CGFloat = 64
-    /// How far the face stands behind the name's capsule, and how much of it shows through the glass there in the dark look.
-    private static let tuck: CGFloat = 10, glowInTheDark = 0.35
     /// The free room under the name's capsule, part of the bar.
     static let foot: CGFloat = 14
     /// The face starts this far above the safe area; the round buttons beside it are level with its middle.
@@ -80,20 +78,9 @@ struct BotTopBar: View {
         }
     }
 
-    /// The face whole, and weaker where the name's glass lies over it: white letters stand right in front of its glow there.
-    private var underName: some View {
-        let shown = scheme == .dark ? Self.glowInTheDark : 1
-        // The face draws a little past its frame.
-        return VStack(spacing: 0) {
-            Color.black.padding(.top, -Self.tuck).padding(.horizontal, -Self.tuck)
-            LinearGradient(colors: [.black, .black.opacity(shown)], startPoint: .top, endPoint: .bottom).padding(.horizontal, -Self.tuck).frame(height: 3)
-            Color.black.opacity(shown).padding(.bottom, -Self.tuck).padding(.horizontal, -Self.tuck).frame(height: Self.tuck - 3)
-        }
-    }
-
-    /// And its shade on the glass, over what of the glow still spreads there: the white face is the brightest.
+    /// The face's shade on the glass of its name, where its glow spreads behind the letters: the white face is the brightest.
     private var faceShade: some View {
-        let dark = Color.black.opacity(0.17)
+        let dark = Color.black.opacity(0.3)
         return Capsule().fill(LinearGradient(stops: [.init(color: dark, location: 0), .init(color: dark, location: 0.45), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
             .allowsHitTesting(false)
     }
@@ -101,10 +88,9 @@ struct BotTopBar: View {
     private var botHeader: some View {
         ZStack(alignment: .top) {
             if let bot {
-                VStack(spacing: -Self.tuck) {
+                VStack(spacing: -10) {
                     BotFaceView(name: bot.name, face: bot.face, mood: mood, size: Self.faceSize, tracksScroll: false)
                         .prepared(portrait)
-                        .mask { underName }
                     // The chevron says that a press opens something: the bot's look and its name.
                     HStack(spacing: 2) {
                         Text(bot.name)
