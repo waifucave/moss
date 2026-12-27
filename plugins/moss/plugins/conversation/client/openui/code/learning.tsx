@@ -25,7 +25,7 @@ function Quiz({ props }: RenderProps) {
       <input type="radio" name={id} disabled={live || graded} checked={choice === picked} onChange={() => choose(choice)} />{choice}
     </label>)}
     {!!q.hint && <details><summary>{windowText("moss.conversation.ui.hint")}</summary>{words(q.hint)}</details>}
-    {graded && <output>{results[index] ? windowText("moss.conversation.ui.correctOther") : "Answer · " + words(q.answer)} {words(q.explanation)}</output>}
+    {graded && <output>{results[index] ? windowText("moss.conversation.ui.correctOther") : windowText("moss.conversation.ui.correctAnswer", { answer: words(q.answer) })} {words(q.explanation)}</output>}
     <div className={row}>{graded ?
       <button type="button" className={button} disabled={live} onClick={() => { go(index+1); choose(""); }}>{index+1 === questions.length ? windowText("moss.conversation.ui.finish") : windowText("moss.conversation.ui.nextQuestion")}</button> :
       <button type="button" className={button} disabled={live || !picked} onClick={() => set([...results, picked === q.answer])}>{windowText("moss.conversation.ui.checkAnswer")}</button>}

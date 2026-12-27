@@ -370,7 +370,7 @@ public struct CardView: View {
                     .modifier(BoxSeen(active: opened.contains(name) && kids.count > Card.Cut.items, long: line.count > Card.Cut.checkboxLabel, key: card.hash) { onBoxSeen(kid.id, $0) })
                     .disabled(busy || note != nil)
                     .accessibilityLabel(line)
-                    .accessibilityValue(on ? "ticked" : phoneText("not ticked"))
+                    .accessibilityValue(on ? phoneText("ticked") : phoneText("not ticked"))
                     .accessibilityAddTraits(on ? .isSelected : [])
                     .accessibilityIdentifier("child-\(kid.id)")
                 }

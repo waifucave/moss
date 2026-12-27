@@ -57,6 +57,7 @@ export const PLACES: Readonly<Record<string, Record<SettingsAppName, Place>>> = 
   "push.bot.*": moss("notifications"),
   "tools:*": both("tools"),
   "computer.smallWindow": both("opensky"),
+  "computer.attachedPointer": both("opensky"),
   "opensky:*": both("opensky"),
   "talks.enabled": code("voice", "The wave stands in the box of a session, in MOSS Code."),
   "computer.level": both("levels"),

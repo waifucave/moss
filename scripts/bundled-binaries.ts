@@ -143,8 +143,8 @@ export function screenBinPathArgs(): string[] {
   return ["swift", "build", "-c", "release", "--arch", "arm64", "--package-path", SCREEN_PACKAGE, "--show-bin-path"];
 }
 
-/** MOSS's own icon: the person looks for it in System Settings' lists, and drags it there from the guide. */
-export const SCREEN_ICON = "apps/moss/build/icon.icns";
+/** OpenSky's logo (scripts/opensky-logo.ts): the person looks for it in System Settings' lists, and drags it there from the guide. */
+export const SCREEN_ICON = "assets/brand/opensky/helper.icns";
 
 /** Lays the app out at `app` around the two built programs, replacing whatever was there: `Contents/MacOS/moss-screen`, `Contents/Helpers/moss-guide`,
  *  `Contents/Info.plist` and, given one, `Contents/Resources/icon.icns`. */

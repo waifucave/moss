@@ -141,7 +141,7 @@ export function buildInternalProvider(cfg: {
   const { providerId } = cfg;
   const account = internalCredentialAccountFor(providerId);
   const byAccount = accountProviders().has(providerId);
-  if (account === undefined && !byAccount) {
+  if (account === undefined && !byAccount && providerId !== "bedrock") {
     return { refusal: { code: "provider-unsupported", detail: `${providerId} has no credential slot on this daemon` } };
   }
   const adapter = internalAdapterFor(providerId, cfg.testBackendUrl === undefined ? {} : { tokenUrl: `${cfg.testBackendUrl}/oauth/token` });
@@ -158,7 +158,7 @@ export function buildInternalProvider(cfg: {
   // (`catalogApiEndpointFor`'s doc). It is a REFUSAL only for a multi-provider family, which has no
   // default to fall back to: sending a request to whatever such an adapter would have guessed is worse
   // than saying the provider is unusable.
-  if (baseUrl === undefined && catalogApiEndpointRawFor(providerId) === undefined) {
+  if (baseUrl === undefined && catalogApiEndpointRawFor(providerId) === undefined && adapter.id !== "winter.bedrock-converse") {
     return { refusal: { code: "provider-unsupported", detail: `the pinned catalog ships no API endpoint for ${providerId}` } };
   }
   // `local: true` ONLY for an endpoint the USER entered (`providers.<id>.baseUrl`) or the loopback test

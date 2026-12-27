@@ -25,8 +25,9 @@ import org.junit.Test
 class DeliveryMappingTest {
     @Test fun onlyAHistoryFailureOffersShortening() {
         for (shorten in listOf(true, false)) {
-            val m = message(item(5, ItemKind.TurnError("Chat", shorten, !shorten, null)))!!
+            val m = message(item(5, ItemKind.TurnError("Chat", shorten, !shorten, null, if (shorten) "context_overflow" else "network")))!!
             assertTrue(m.turnError)
+            assertEquals(if (shorten) "context_overflow" else "network", m.failureCode)
             assertEquals(!shorten, m.retryTurn)
             assertEquals(MessageRole.note, m.role)
             assertEquals(shorten, m.shortenChat)

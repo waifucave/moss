@@ -12,6 +12,8 @@ final class OpenPageModel: NSObject {
     enum State { case waiting, shown, gone }
     private(set) var state = State.waiting
     private(set) var height: CGFloat
+    /// The system's web view is up: it ran our document and asked for the page. What comes after is ours and the page's.
+    private(set) var up = false
     /// Whose page it is, once it opened.
     var from: String { page?.from ?? "" }
     @ObservationIgnored private(set) var web: PressedWebView?
@@ -29,7 +31,7 @@ final class OpenPageModel: NSObject {
     init(height: CGFloat = 96, read: @escaping () async throws -> ConnectorPage, ask: @escaping (String, Bool) async throws -> ConnectorPageReply) { self.height = height; self.read = read; self.ask = ask }
 
     /// Its web view goes; its place and height stay.
-    func close() { web?.stopLoading(); web = nil; started = false; begun = false; if state == .shown { state = .waiting } }
+    func close() { web?.stopLoading(); web = nil; started = false; begun = false; up = false; if state == .shown { state = .waiting } }
 
     func start(dark: Bool) async {
         self.dark = dark
@@ -116,6 +118,7 @@ extension OpenPageModel: WKURLSchemeHandler {
     func webView(_ w: WKWebView, start task: any WKURLSchemeTask) {
         guard let url = task.request.url, url.host == id, let page, url.path == "/" || url.path == "/view" else { return task.didFailWithError(URLError(.fileDoesNotExist)) }
         let outer = url.path == "/"
+        if !outer { up = true }
         steps.notice("the web view asks for \(outer ? "our document" : "the page", privacy: .public)")
         var headers = PageRules.headers
         headers["Content-Type"] = "text/html; charset=utf-8"
@@ -201,7 +204,7 @@ struct ConnectorPageView: View {
             } else {
                 Group { if let web = model?.web { Web(view: web) } else { Color(uiColor: UIColor(Theme.botBubble)) } }
                     .frame(maxWidth: .infinity).frame(height: model?.height ?? 96).clipShape(BubbleRim.shape).bubbleRim()
-                    .accessibilityElement(children: .contain).accessibilityLabel(phoneText("Page from {0}", from)).accessibilityIdentifier("connector-page")
+                    .accessibilityElement(children: .contain).accessibilityLabel(phoneText("Page from {0}", from)).accessibilityIdentifier(model?.up == true ? "connector-page-up" : "connector-page")
             }
             if !from.isEmpty { Text(from).font(.caption).foregroundStyle(.secondary).fadesWhenLong().padding(.leading, 6).accessibilityIdentifier("connector-page-from") }
         }

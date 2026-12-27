@@ -3,6 +3,7 @@ import { readdirSync, realpathSync } from "node:fs";
 import { sessionScratchDir } from "../bots/paths";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { pluginLoadFoldersOf } from "./plugin-load-folders";
+import { scriptWorkerAvailable } from "./script-worker";
 import { agentConfigPaths, pluginLoadDenies } from "../contracts/fence";
 import { autoRunEntriesNow, runLaterExtras } from "../fence/run-later";
 import { passOnSlow } from "../platform/git-ask";
@@ -1447,8 +1448,7 @@ export function disallowedToolsFor(
   const out = Object.entries(capabilityTools)
     .filter(([, v]) => !v.modes.includes(mode))
     .map(([name, v]) => v.plainName ?? name);
-  // A workflow worker runs only under the macOS sandbox or the Linux confinement; on Windows every call would be refused, so the model is not offered it.
-  if (platform === "win32") out.push("Workflow");
+  if (!scriptWorkerAvailable(platform)) out.push("Workflow");
   const allowed = toolsFor(mode, exposure);
   if (allowed !== undefined) out.push(...KNOWN_RUNTIME_BUILTINS.filter((name) => !allowed.includes(name)));
   return [...new Set(out)].sort();

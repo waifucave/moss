@@ -121,15 +121,14 @@ describe("a session with many agents on", () => {
     const on = await session(), off = await session({});
     const tools = (x: typeof on) => x.rt.options().tools as string[];
     try {
-      const windows = process.platform === "win32"; // Its ordinary helpers do it there.
-      expect([tools(on).includes("Workflow"), on.rt.options().workflowAgents?.atOnce]).toEqual(windows ? [false, undefined] : [true, 7]);
+      expect([tools(on).includes("Workflow"), on.rt.options().workflowAgents?.atOnce]).toEqual([true, 7]);
       expect(JSON.stringify(on.rt.options().systemPrompt)).toContain("up to 7 at once");
       expect([tools(off).includes("Workflow"), off.rt.options().workflowAgents]).toEqual([false, undefined]);
       expect(JSON.stringify(off.rt.options().systemPrompt ?? "")).not.toContain("Many agents");
     } finally { await on.s.stop(); await off.s.stop(); }
   });
 
-  test.skipIf(process.platform === "win32")("the question is a card in the session; Go on starts the agent, Stop and a skip don't", async () => {
+  test("the question is a card in the session; Go on starts the agent, Stop and a skip don't", async () => {
     const { host, questions, rt, s } = await session({ many: true, percent: 93 });
     try {
       const ask = manyQuestion({ why: "plan", percent: 93 }).questions[0]!;

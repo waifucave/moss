@@ -877,7 +877,7 @@ private struct SettingsChoicePickerScreen: View {
         }
         .navigationTitle(phoneText(currentEntry.title))
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, prompt: "Search")
+        .searchable(text: $query, prompt: Text(phoneText("Search")))
         .task { await model.loadChoices(for: currentEntry) }
         .tint(Theme.accent)
     }
@@ -1056,7 +1056,7 @@ private struct AppIconPickerRow: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("App icon").font(.body)
             Button { select(nil) } label: {
-                Label("Auto", moss: selected == nil ? .checkCircle : .circle)
+                Label(phoneText("Auto"), moss: selected == nil ? .checkCircle : .circle)
                     .frame(minHeight: 44)
             }
             .buttonStyle(.plain)
@@ -1104,6 +1104,6 @@ private struct FootSearch: ViewModifier {
                         .padding(.horizontal, 22).padding(.vertical, 8).frame(maxWidth: ReadingColumn.width)
                 }
                 .scrollDismissesKeyboard(.interactively)
-        } else { content.searchable(text: $words, prompt: "Find a setting") }
+        } else { content.searchable(text: $words, prompt: Text(phoneText("Find a setting"))) }
     }
 }

@@ -292,7 +292,7 @@ private struct MaterialSheet: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            Text("Living bots · \(mood) · \(Int(size)) + 24").font(.headline)
+            Text(phoneText("Living bots · {0} · {1} + 24", mood, Int(size))).font(.headline)
             ForEach(choices) { choice in
                 HStack(spacing: 6) {
                     Text(choice.title).font(.caption).frame(width: 40, alignment: .leading)

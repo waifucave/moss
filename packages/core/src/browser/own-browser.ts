@@ -14,8 +14,9 @@ import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/pro
 import { existsSync, readFileSync } from "node:fs";
 import { join, posix, win32 } from "node:path";
 import { z } from "zod";
-import { writeOwnerOnly } from "../approvals/app-access";
+import { iconBytes, writeOwnerOnly } from "../approvals/app-access";
 import type { UserRegistry } from "../platform/user-registry";
+import { manifestIconOf } from "../plugin-host/ui";
 
 /** How far the version that speaks to MOSS is: `review` in the release before it is handed in, `published` once the owner has published it. */
 export type ExtensionStage = "none" | "review" | "published";
@@ -55,6 +56,13 @@ export function browserOfApp(id: string): BrowserKind | undefined {
 }
 
 export const extensionName = (b: Pick<BrowserKind, "key">): string => (b.key === "edge" ? "OpenSky for Edge" : "OpenSky for Chrome");
+/** OpenSky's logo from its plugin's folder, as `settings.icon` answers a picture (the extension's row wears it); null when it can't be read. */
+export async function extensionPicture(plugin: { folder: string; manifest?: unknown } | undefined): Promise<string | null> {
+  const icon = manifestIconOf(plugin?.manifest);
+  if (plugin === undefined || icon === undefined) return null;
+  const png = await readFile(join(plugin.folder, icon)).then((b) => b.toString("base64"), () => "");
+  return iconBytes(png) === undefined ? null : png;
+}
 export const storePage = (b: Pick<BrowserKind, "key">): string =>
   b.key === "edge" ? `https://microsoftedge.microsoft.com/addons/detail/${EDGE_ID}` : `https://chromewebstore.google.com/detail/${CHROME_ID}`;
 

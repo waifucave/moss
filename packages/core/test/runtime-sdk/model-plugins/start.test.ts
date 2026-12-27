@@ -6,7 +6,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadCatalog } from "@waifucave/clover-provider-catalog";
 import type { ProviderEvent } from "@waifucave/clover-provider-runtime";
-import { codexFake, openaiResponsesFake, type FakeServer } from "@waifucave/clover-provider-conformance/fakes";
+import { bedrockFake, codexFake, openaiResponsesFake, type FakeServer } from "@waifucave/clover-provider-conformance/fakes";
 import { catalogPointDecl } from "../../../../plugin-sdk/src/catalogs/index";
 import type { SecretStore } from "../../../src/auth/secret-store";
 import { pluginFromFolder, removeTemps, tempDir } from "../../../src/bots/tests/fixtures";
@@ -15,6 +15,9 @@ import { FakePluginHost } from "../../../src/contracts/fakes/plugin-host";
 import { FakePluginRegistry, type FakePluginInput } from "../../../src/contracts/fakes/plugin-registry";
 import { MemorySecretStore } from "../../../src/contracts/fakes/secret-store";
 import type { HostModule } from "../../../src/contracts/sdk-types";
+import { memoryPluginSettings, PluginSettings } from "../../../src/plugin-host/api/settings";
+import { internalEligibleProviderIds } from "../../../src/settings";
+import { credentialPresenceFrom, credentialRefFor } from "../../../src/runtime-sdk/keychain";
 import { internalAdapterFor } from "../../../src/providers/internal-adapters";
 import { BUNDLED_CHILDREN_DIR, CODE_PLUGINS, modelPluginId } from "../../../src/runtime-sdk/model-plugins/bundled";
 import { activeCatalog, installedModelPlugins } from "../../../src/runtime-sdk/model-plugins/index";
@@ -152,6 +155,50 @@ async function text(events: AsyncIterable<ProviderEvent>): Promise<string> {
 }
 
 describe("startModelPlugins", () => {
+  test("Bedrock helpers and sessions use the chosen profile on the signed request, and the key stays in the plugin", async () => {
+    const respond = () => bedrockFake.eventStreamResponse(bedrockFake.textTurnFrames("hello"));
+    const fake = await bedrockFake.startBedrockFake({ scenarios: {
+      "eu.anthropic.claude-haiku-5-5": respond, "global.anthropic.claude-haiku-5-5": respond,
+    } });
+    try {
+      const registry = registryOf(), host = new FakePluginHost({ clock: new FakeClock() });
+      const id = modelPluginId("bedrock"), record = registry.get(id)!;
+      host.define(id, (await import(join(record.folder, record.manifest!.host!.entry))) as HostModule, { source: "bundled", runtime: "bun", process: "own" });
+      const settings = new PluginSettings({ registry, backend: memoryPluginSettings() });
+      settings.set(id, "awsRegion", "eu-west-1");
+      expect((await settings.views(id)).find((v) => v.key === "claudeLocation")?.value).toBe("eu");
+      const store = new DaemonStore();
+      const material = { kind: "aws", accessKeyId: bedrockFake.FAKE_ACCESS_KEY_ID, secretAccessKey: bedrockFake.FAKE_SECRET_ACCESS_KEY };
+      store.values.set("bedrock:default", JSON.stringify({ kind: "api-key", key: JSON.stringify(material) }));
+      const api = serveApiHandlers(host, registry);
+      started = await startModelPlugins({ registry, host, settings, home: tempDir("moss-bedrock-"), secrets: store,
+        addApiHandlers: (h) => api.addApiHandlers(h),
+        fetch: async (url, init) => {
+          const u = new URL(url);
+          if (u.host !== "bedrock-runtime.eu-west-1.amazonaws.com") throw new Error("unexpected Region");
+          const headers = new Headers(init.headers);
+          headers.set("host", u.host);
+          return globalThis.fetch(fake.url + u.pathname, { ...init, headers });
+        },
+      });
+      await started.settled;
+      expect((await credentialPresenceFrom(store)).byProvider.bedrock).toBe("keychain");
+      expect(credentialRefFor("bedrock")).toBeUndefined();
+      expect(internalEligibleProviderIds().has("bedrock")).toBe(true);
+      const turn = async () => text(internalAdapterFor("bedrock")!.streamTurn({ model: "global.anthropic.claude-haiku-5-5", messages: [{ role: "user", content: "hi" }] }, {
+        connection: { providerId: "bedrock" }, credentials: { get: async () => null, set: async () => {}, delete: async () => {} }, authRef: { kind: "none" }, stallTimeoutMs: 5000, log: () => {},
+      }));
+      expect(await turn()).toBe("hello");
+      const before = started.plugins.providerKey("bedrock");
+      settings.set(id, "claudeLocation", "global");
+      await started.plugins.refresh();
+      expect(started.plugins.providerKey("bedrock")).not.toBe(before);
+      expect(await turn()).toBe("hello");
+      expect(fake.requests.map((r) => r.path)).toEqual(["/model/eu.anthropic.claude-haiku-5-5/converse-stream", "/model/global.anthropic.claude-haiku-5-5/converse-stream"]);
+      expect(fake.signatures.every((s) => s.verified && s.region === "eu-west-1")).toBe(true);
+    } finally { await fake.close(); }
+  }, 30_000);
+
   test("a first load that fails rolls back (no handlers, nothing installed); a clean stop leaves the router as it was", async () => {
     const registry = registryOf();
     const host = new FakePluginHost({ clock: new FakeClock() });

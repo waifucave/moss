@@ -56,6 +56,24 @@ function engineSays(core: string, version: string): void {
   }
 }
 
+/** Use the installed executable as the bot's script worker, with the same launcher and bridge as a packaged session. */
+function checkWindowsScriptWorker(engine: string, product: string): void {
+  const home = mkdtempSync(join(tmpdir(), "moss-installed-worker-"));
+  try {
+    const env = { ...process.env, MOSS_HOME: home };
+    const bare = spawnSync(engine, ["__runtime-workflow-worker", "--bridge"], { encoding: "utf8", windowsHide: true, env });
+    must(`${product}'s script worker refuses a bare start`, bare.status === 77 && bare.stdout === "", bare.stderr);
+    const worker = spawnSync(process.execPath, ["test", "test/fence/win-driver.e2e.test.ts"], {
+      cwd: join(import.meta.dir, "..", "..", "packages", "core"), encoding: "utf8", windowsHide: true,
+      env: { ...env, MOSS_WIN_RUNTIME_E2E: "1", MOSS_TEST_INSTALLED_CORE: engine },
+    });
+    const out = `${worker.stdout ?? ""}\n${worker.stderr ?? ""}`;
+    must(`${product}'s installed script worker reads both files inside the AppContainer`, worker.status === 0 && out.includes(`Installed script worker read both files from ${engine}`), out);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+}
+
 export function checkMac(dist: string, version: string): void {
   const work = mkdtempSync(join(tmpdir(), "moss-install-check-mac-"));
   try {
@@ -128,7 +146,9 @@ export function checkWin(dist: string, version: string): void {
     for (let i = 0; i < 60 && !existsSync(exePath); i++) Bun.sleepSync(1000);
     must(`${app.product} is installed in ${dirs[key]}`, existsSync(exePath), whereIs(local, app.product));
     must(`${app.product} carries the engine and the bundled tree`, existsSync(join(dirs[key], "resources", "daemon", engineFile("win"))) && existsSync(join(dirs[key], "resources", "plugins", "moss", "moss.json")));
-    engineSays(join(dirs[key], "resources", "daemon", engineFile("win")), version);
+    const engine = join(dirs[key], "resources", "daemon", engineFile("win"));
+    engineSays(engine, version);
+    checkWindowsScriptWorker(engine, app.product);
     // The sandbox's launcher, beside the engine, with the digest the engine's launches check: what the first-run setup copies to the protected folder.
     const launcher = join(dirs[key], "resources", "daemon", "srt-win.exe");
     must(`${app.product} carries the sandbox's launcher (resources/daemon/srt-win.exe) with the pinned digest`, launcherProblem(launcher, "x64") === null, launcherProblem(launcher, "x64") ?? "");

@@ -16,6 +16,7 @@ export class CodePanel {
   private closePanel?: () => void;
   private blurred = 0;
   design?: string;
+  language: () => string = () => "en";
   /** Who uses this computer now, and the person's Stop for one of them (index.ts). */
   atWork: AtWorkRow[] = [];
   stopWork: (session: string) => void = () => {};
@@ -96,7 +97,7 @@ export class CodePanel {
         if (!client) throw new Error("Offline");
         const result = await client.request<{ sessions: Parameters<typeof recentCode>[0] }>("session.list", { kinds: ["coding"] }, 5000);
         rows = recentCode(result.sessions);
-        return { sessions: rows, design: this.design, atWork: this.atWork };
+        return { sessions: rows, language: this.language(), design: this.design, atWork: this.atWork };
       }
       if ((a.action !== "open" && a.action !== "stop") || a.active !== true || !win.isFocused()) return false;
       if (a.action === "stop" ? !this.atWork.some(w => w.session === a.id) : a.id !== undefined && !rows.some(row => row.id === a.id)) return false;

@@ -8,8 +8,9 @@ import XCTest
 final class MessageNoteMappingTests: XCTestCase {
     func testOnlyAHistoryFailureOffersShortening() {
         for shorten in [true, false] {
-            guard case .message(let m) = item(1, .turnError(text: "Chat", shorten: shorten, retry: !shorten, details: nil)) else { return XCTFail() }
+            guard case .message(let m) = item(1, .turnError(text: "Chat", shorten: shorten, retry: !shorten, details: nil, code: shorten ? "context_overflow" : "network")) else { return XCTFail() }
             XCTAssertTrue(m.error)
+            XCTAssertEqual(m.failureCode, shorten ? "context_overflow" : "network")
             XCTAssertEqual(m.retryTurn, !shorten)
             XCTAssertEqual(m.shortenChat, shorten)
             XCTAssertEqual(m.role, .note)
@@ -31,14 +32,17 @@ final class MessageNoteMappingTests: XCTestCase {
 
     func testWhatAMessageAnswersItsReactionsAndThatItWasCorrected() throws {
         let note = MessageNote(message: "m5-aaaaa", replyTo: to, person: [ReactionMark(piece: "1", emoji: "👍")], bot: "✅", edited: 9, withMessage: false)
-        guard case .message(let m) = item(5, .assistant(text: "At nine.", files: []), note) else { return XCTFail() }
+        guard case .message(let m) = item(5, .assistant(text: "At nine.", files: [], page: nil), note) else { return XCTFail() }
         XCTAssertEqual([m.message, m.replyTo, m.thread, m.reaction], ["m5-aaaaa", "b#3", "b#1", "✅"])
         XCTAssertEqual(m.replied, link.said)
         XCTAssertEqual(m.reactions, ["1": "👍"])
         XCTAssertTrue(m.edited)
         // An older MOSS says none of it.
-        guard case .message(let plain) = item(5, .assistant(text: "At nine.", files: [])) else { return XCTFail() }
+        guard case .message(let plain) = item(5, .assistant(text: "At nine.", files: [], page: nil)) else { return XCTFail() }
         XCTAssertEqual(plain, ChatMessage(id: "b#5", role: .agent, text: "At nine.", at: 1_000))
+        // The connector's page it was sent with.
+        guard case .message(let walks) = item(6, .assistant(text: "35 km.", files: [], page: MossPhoneCore.SentPage(call: "call-1", from: "walks"))) else { return XCTFail() }
+        XCTAssertEqual(walks.page, MossPhoneKit.SentPage(call: "call-1", from: "walks"))
     }
 
     func testBubblesReactionsAndAMessageTakenBack() throws {

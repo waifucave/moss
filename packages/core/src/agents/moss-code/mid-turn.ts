@@ -9,7 +9,7 @@
 //   (`takeOwn`) sends no prompt; any other prompt goes to the runtime beside it, and the one ACP turn covers both. So it does when the
 //   runtime begins it with a prompt already on its way: that prompt's turn comes after it, and its result is the one that ends the ACP turn.
 // * **Stopped** (`interrupt`): what the model has not taken is cleared first and answered `refused`, so the session host keeps it.
-import type { ContextUsage } from "@waifucave/clover-agent-sdk";
+import type { ContextUsage, PromptImage, PromptInput } from "@waifucave/clover-agent-sdk";
 import type { AcpQuery } from "@waifucave/clover-agent-sdk/acp";
 import type { SteerOutcome } from "../../contracts/agent-backend";
 import { clearQueuedInput, hostInputFoldedCount } from "../../runtime-sdk/fold";
@@ -25,7 +25,7 @@ type Controls = { interrupt?: () => Promise<void>; compact?: () => Promise<{ ret
 
 export class MidTurn {
   #q: (AcpQuery & Controls) | undefined;
-  #push: ((text: string) => void) | undefined;
+  #push: ((text: PromptInput) => void) | undefined;
   /** Pushed and not yet taken by the model, oldest first. */
   #waiting: Said[] = [];
   /** The tokens of the results held back: the ACP turn's own end counts them too. */
@@ -155,7 +155,10 @@ export class MidTurn {
     own?.over();
   }
 
-  #sent(p: unknown): void { if (typeof p === "string" && p.includes(NOTICE)) this.#marked.add(p); }
+  #sent(p: unknown): void {
+    const text = typeof p === "string" ? p : (p as { text?: unknown } | null)?.text;
+    if (typeof text === "string" && text.includes(NOTICE)) this.#marked.add(text);
+  }
 
   onLate(fn: () => void): () => void { this.#late.add(fn); return () => { this.#late.delete(fn); }; }
   hasLate(): boolean { return this.#own !== undefined; }
@@ -168,12 +171,12 @@ export class MidTurn {
   get can(): boolean { return this.#push !== undefined && typeof this.#q?.clearQueuedInput === "function"; }
 
   /** The person's words into the running turn; answers once the model has them, or hasn't. */
-  steer(text: string): Promise<SteerOutcome> {
+  steer(text: string, images?: readonly PromptImage[]): Promise<SteerOutcome> {
     const push = this.#push;
     if (push === undefined || !this.can) return Promise.resolve("refused");
     return new Promise((settle) => {
       this.#waiting.push({ text, settle });
-      push(text);
+      push(images?.length ? { text, images } : text);
     });
   }
 

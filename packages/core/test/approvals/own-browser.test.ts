@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { splitOptions, type Card } from "@waifucave/moss-protocol";
 import { MossApprovalBroker } from "../../src/approvals/broker";
 import { BlockedQuestion, BrowserChoice, BusyQuestion } from "../../src/approvals/browser-choice";
-import { BROWSERS, EXTENSION_ORIGINS, HOST_NAME, OwnBrowser, browserOfApp, connectionSaid, fileOwnBrowserStore, launcherText, storePage, type OwnBrowserOptions } from "../../src/browser/own-browser";
+import { BROWSERS, EXTENSION_ORIGINS, HOST_NAME, OwnBrowser, browserOfApp, connectionSaid, extensionPicture, fileOwnBrowserStore, launcherText, storePage, type OwnBrowserOptions } from "../../src/browser/own-browser";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 
 const temps: string[] = [];
@@ -35,6 +35,17 @@ function world(o: Partial<OwnBrowserOptions> & { browsers?: string[] } = {}) {
   const manifest = (dir: string) => join(under, dir, "NativeMessagingHosts", `${HOST_NAME}.json`);
   return { own, home, mossHome, opened, asked, ask, changes, manifest };
 }
+test("the extension's row wears OpenSky's logo, from the plugin's own folder on every system; none where it isn't there or isn't a small picture", async () => {
+  for (const name of ["opensky", "opensky-browser"]) {
+    const folder = join(import.meta.dir, "../../../../plugins/moss/plugins", name), manifest = JSON.parse(readFileSync(join(folder, "moss.json"), "utf8"));
+    expect(await extensionPicture({ folder, manifest })).toBe(readFileSync(join(folder, "assets", "icon.png")).toString("base64"));
+  }
+  const folder = temp();
+  writeFileSync(join(folder, "words.png"), "no picture");
+  for (const icon of [undefined, "words.png", "gone.png"]) expect(await extensionPicture({ folder, manifest: { icon } })).toBeNull();
+  expect(await extensionPicture(undefined)).toBeNull();
+});
+
 const OPEN = { open: true, connected: false, extension: null, browser: null };
 const CLOSED = { ...OPEN, open: false };
 

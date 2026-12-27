@@ -5,6 +5,194 @@
   "engines": {
     "moss": "^1.0.0"
   },
+  "settings": {
+    "awsRegion": {
+      "type": "enum",
+      "title": "AWS Region",
+      "description": "Choose the Region you use to connect to Amazon Bedrock.",
+      "options": [
+        {
+          "value": "us-east-1",
+          "title": "us-east-1"
+        },
+        {
+          "value": "us-east-2",
+          "title": "us-east-2"
+        },
+        {
+          "value": "us-west-1",
+          "title": "us-west-1"
+        },
+        {
+          "value": "us-west-2",
+          "title": "us-west-2"
+        },
+        {
+          "value": "us-gov-east-1",
+          "title": "us-gov-east-1"
+        },
+        {
+          "value": "us-gov-west-1",
+          "title": "us-gov-west-1"
+        },
+        {
+          "value": "ca-central-1",
+          "title": "ca-central-1"
+        },
+        {
+          "value": "ca-west-1",
+          "title": "ca-west-1"
+        },
+        {
+          "value": "mx-central-1",
+          "title": "mx-central-1"
+        },
+        {
+          "value": "sa-east-1",
+          "title": "sa-east-1"
+        },
+        {
+          "value": "eu-central-1",
+          "title": "eu-central-1"
+        },
+        {
+          "value": "eu-central-2",
+          "title": "eu-central-2"
+        },
+        {
+          "value": "eu-west-1",
+          "title": "eu-west-1"
+        },
+        {
+          "value": "eu-west-2",
+          "title": "eu-west-2"
+        },
+        {
+          "value": "eu-west-3",
+          "title": "eu-west-3"
+        },
+        {
+          "value": "eu-north-1",
+          "title": "eu-north-1"
+        },
+        {
+          "value": "eu-south-1",
+          "title": "eu-south-1"
+        },
+        {
+          "value": "eu-south-2",
+          "title": "eu-south-2"
+        },
+        {
+          "value": "ap-east-2",
+          "title": "ap-east-2"
+        },
+        {
+          "value": "ap-northeast-1",
+          "title": "ap-northeast-1"
+        },
+        {
+          "value": "ap-northeast-2",
+          "title": "ap-northeast-2"
+        },
+        {
+          "value": "ap-northeast-3",
+          "title": "ap-northeast-3"
+        },
+        {
+          "value": "ap-south-1",
+          "title": "ap-south-1"
+        },
+        {
+          "value": "ap-south-2",
+          "title": "ap-south-2"
+        },
+        {
+          "value": "ap-southeast-1",
+          "title": "ap-southeast-1"
+        },
+        {
+          "value": "ap-southeast-2",
+          "title": "ap-southeast-2"
+        },
+        {
+          "value": "ap-southeast-3",
+          "title": "ap-southeast-3"
+        },
+        {
+          "value": "ap-southeast-4",
+          "title": "ap-southeast-4"
+        },
+        {
+          "value": "ap-southeast-5",
+          "title": "ap-southeast-5"
+        },
+        {
+          "value": "ap-southeast-6",
+          "title": "ap-southeast-6"
+        },
+        {
+          "value": "ap-southeast-7",
+          "title": "ap-southeast-7"
+        },
+        {
+          "value": "me-central-1",
+          "title": "me-central-1"
+        },
+        {
+          "value": "me-south-1",
+          "title": "me-south-1"
+        },
+        {
+          "value": "il-central-1",
+          "title": "il-central-1"
+        },
+        {
+          "value": "af-south-1",
+          "title": "af-south-1"
+        }
+      ]
+    },
+    "claudeLocation": {
+      "type": "enum",
+      "title": "Where Claude runs",
+      "description": "Geographic and single-Region requests cost 10% more than Anywhere. Choosing Anywhere saves about 9%.",
+      "options": [
+        {
+          "value": "global",
+          "title": "Anywhere (cheapest)"
+        },
+        {
+          "value": "eu",
+          "title": "Only in Europe"
+        },
+        {
+          "value": "us",
+          "title": "Only in the US"
+        },
+        {
+          "value": "ca",
+          "title": "Only in Canada"
+        },
+        {
+          "value": "jp",
+          "title": "Only in Japan"
+        },
+        {
+          "value": "au",
+          "title": "Only in Australia"
+        },
+        {
+          "value": "in",
+          "title": "Only in India"
+        },
+        {
+          "value": "local",
+          "title": "Only in this AWS Region"
+        }
+      ]
+    }
+  },
   "host": {
     "entry": "host/index.ts",
     "runtime": "bun",
@@ -69,6 +257,8 @@
     "network:bedrock.ap-southeast-4.amazonaws.com",
     "network:bedrock-runtime.ap-southeast-5.amazonaws.com",
     "network:bedrock.ap-southeast-5.amazonaws.com",
+    "network:bedrock-runtime.ap-southeast-6.amazonaws.com",
+    "network:bedrock.ap-southeast-6.amazonaws.com",
     "network:bedrock-runtime.ap-southeast-7.amazonaws.com",
     "network:bedrock.ap-southeast-7.amazonaws.com",
     "network:bedrock-runtime.me-central-1.amazonaws.com",

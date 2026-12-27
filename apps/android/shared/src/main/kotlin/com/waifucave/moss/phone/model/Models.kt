@@ -229,6 +229,7 @@ data class ChatMessage(
     val turnError: Boolean = false,
     val retryTurn: Boolean = false,
     val failureDetails: String? = null,
+    val failureCode: String? = null,
     /** The person's own message: it waits for the next turn, or it was dropped. `null`: nothing is drawn. */
     val delivery: Delivery? = null,
     /** The files this reply showed (`send_file`, or its Markdown pictures): drawn under the words. */
