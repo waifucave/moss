@@ -80,16 +80,16 @@ export function sampleRows(days = 30, seed = 7): UsageRow[] {
 export const LAST_KNOWN: PlansRead = {
   readings: [
     { source: "codex", computer: "Studio", plan: "Pro", window: "weekly", usedPercent: 46, resetsAt: NOW + 3 * DAY, readAt: NOW - 2 * HOUR },
-    { source: "claude-code", computer: "Studio", plan: "Max", window: "5h", usedPercent: 23, resetsAt: NOW + 4 * HOUR, readAt: NOW - 2 * 60_000 },
+    { source: "claude-code", computer: "Studio", plan: "Max", window: "five_hour", usedPercent: 23, resetsAt: NOW + 4 * HOUR, readAt: NOW - 2 * 60_000 },
   ],
-  last: [{ source: "codex", computer: "Studio", plan: "Pro", window: "5h", usedPercent: 80, resetsAt: NOW - HOUR, readAt: NOW - 2 * HOUR }],
+  last: [{ source: "codex", computer: "Studio", plan: "Pro", window: "five_hour", usedPercent: 80, resetsAt: NOW - HOUR, readAt: NOW - 2 * HOUR }],
   unread: ["antigravity"],
 };
 
 export const SAMPLE_PLANS: PlanReading[] = [
-  { source: "codex", computer: "Studio", plan: "Pro", window: "5h", usedPercent: 81, resetsAt: NOW + 2 * HOUR + 14 * 60_000, readAt: NOW - 4 * 60_000 },
+  { source: "codex", computer: "Studio", plan: "Pro", window: "five_hour", usedPercent: 81, resetsAt: NOW + 2 * HOUR + 14 * 60_000, readAt: NOW - 4 * 60_000 },
   { source: "codex", computer: "Studio", plan: "Pro", window: "weekly", usedPercent: 46, resetsAt: NOW + 3 * DAY, readAt: NOW - 4 * 60_000 },
-  { source: "claude-code", computer: "Studio", plan: "Max", window: "5h", usedPercent: 23, resetsAt: NOW + 4 * HOUR, readAt: NOW - 2 * 60_000 },
+  { source: "claude-code", computer: "Studio", plan: "Max", window: "five_hour", usedPercent: 23, resetsAt: NOW + 4 * HOUR, readAt: NOW - 2 * 60_000 },
   { source: "claude-code", computer: "Studio", plan: "Max", window: "weekly", usedPercent: 94, resetsAt: NOW + 26 * HOUR, readAt: NOW - 2 * 60_000 },
-  { source: "antigravity", computer: "Studio", plan: "Free", window: "daily", usedPercent: 100, resetsAt: NOW + 9 * HOUR, readAt: NOW - 9 * HOUR },
+  { source: "antigravity", computer: "Studio", plan: "Free", window: "other@1440", usedPercent: 100, resetsAt: NOW + 9 * HOUR, readAt: NOW - 9 * HOUR },
 ];

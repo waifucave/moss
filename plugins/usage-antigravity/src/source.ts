@@ -4,7 +4,7 @@ import { AGY_TIMEOUT_BACKOFF_MS, antigravityPlanFromCli } from "./antigravity";
 
 // The Antigravity source's `plan` (spec §12 "Usage sources"): `agy`'s own `/usage`, no other rung. What it remembers
 // between calls, kept by the core: the binary latch (a `/usage` that once reached the model loop is not asked again
-// until `agy` changes) and the timeout back-off (a run that outlived even its own `--print-timeout` waits hours).
+// until `agy` changes) and the timeout back-off (a run that outlived even its own `--print-timeout` waits an hour, or until the network is back).
 
 interface PlanState {
   /** `agy`'s version when its `/usage` once reached the model loop; asked again only when it changes. */
@@ -35,6 +35,8 @@ export async function plan(args: UsagePlanArgs, ctx: Pick<HandlerContext, "api">
   const state = stateOf(args.state);
   const log: string[] = [];
   const backoffMs = o.backoffMs ?? AGY_TIMEOUT_BACKOFF_MS;
+  // Out of time is mostly a connection that was gone: once the network is back it is asked again before the pause ends.
+  if (args.networkBack === true) delete state.timedOutAt;
   if (state.timedOutAt !== undefined && args.now - state.timedOutAt < backoffMs) {
     return { failure: "backoff", retryAfterMs: backoffMs - (args.now - state.timedOutAt) };
   }
@@ -51,7 +53,7 @@ export async function plan(args: UsagePlanArgs, ctx: Pick<HandlerContext, "api">
   } else if (r.failure === "timeout") {
     state.timedOutAt = args.now;
     retryAfterMs = backoffMs;
-    log.push("agy /usage outlived its own --print-timeout; not asked again for hours");
+    log.push("agy /usage outlived its own --print-timeout; not asked again for an hour, or until the network is back");
   } else if (r.failure !== undefined) {
     log.push(`agy /usage gave no plan reading: ${r.failure}`);
   }

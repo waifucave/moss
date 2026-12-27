@@ -66,7 +66,7 @@ export const ISLAND_TAB_STORIES: TabStory[] = [
       <IslandDesktop shape={NOTCH} width={640} height={220}>
         <Strip shape={NOTCH} counts={{ waiting: 0, working: 1 }} />
         <OpenIsland shape={NOTCH} tabs={tabState(ISLAND_TABS, USAGE_INDEX)}>
-          <UsageTab api={memoryUsage(ROWS, SAMPLE_PLANS)} now={now} hovered="Studio:codex:Pro:5h" />
+          <UsageTab api={memoryUsage(ROWS, SAMPLE_PLANS)} now={now} hovered="Studio:codex:Pro:five_hour" />
         </OpenIsland>
       </IslandDesktop>
     ),

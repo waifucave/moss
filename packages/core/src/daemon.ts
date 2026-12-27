@@ -7440,6 +7440,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // Until the parts are up, a paired computer's call to what they serve (the folder tree, terminals, holds, agents) is
       // told this computer is still starting, never that it serves no such method.
       startingUntil: partsBroker,
+      onNetwork: () => usage?.service.networkBack(),
       onRegistry: (r) => {
         ownDevices = r;
         r.watch(change => {
