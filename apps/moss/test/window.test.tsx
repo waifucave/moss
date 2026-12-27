@@ -79,6 +79,31 @@ async function draw(v: MossView, page: ConversationPage | { waiting: true }) {
   return r;
 }
 
+test("the whole window takes the first language and changes it with the same error still open", async () => {
+  const text = "This chat is too long for the model. Shorten it to make room.";
+  const r = await draw(view({ language: "ja" }), { bot: "juniper", hasMore: false, messages: [{
+    id: "why", from: "note", text, failed: true, why: true, recovery: "shorten", failureCode: "context_overflow", failureDetail: "tool_result", at: 1,
+  }] });
+  try {
+    const find = r.container.querySelector("[data-find-open]");
+    const button = r.container.querySelector("[data-shorten]");
+    const detail = r.container.querySelector("details")!;
+    expect(document.documentElement.lang).toBe("ja");
+    expect(find?.getAttribute("aria-label")).toBe("ボットを検索");
+    expect(button?.textContent).toBe("チャットを要約");
+    expect(r.container.querySelector(".error-card__words")?.textContent).toContain("モデル");
+    detail.open = true;
+    await act(async () => { viewTo.at(-1)!(view({ language: "en" })); });
+    expect(document.documentElement.lang).toBe("en");
+    expect(find?.getAttribute("aria-label")).toBe("Search bots");
+    expect(button?.textContent).toBe("Shorten chat");
+    expect(r.container.querySelector(".error-card__words")?.textContent).toBe(text);
+    expect(r.container.querySelector("details")).toBe(detail);
+    expect(detail.open).toBe(true);
+    expect(detail.textContent).toContain("tool_result");
+  } finally { r.unmount(); }
+});
+
 test("the first view arriving late cannot hide a bot just added by another window", async () => {
   const first = Promise.withResolvers<MossView>();
   const api = stub(view(), { bot: "juniper", messages: [], hasMore: false });
