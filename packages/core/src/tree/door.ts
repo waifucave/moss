@@ -479,16 +479,19 @@ export class TreeDoor {
   keptAs(path: string): string | undefined { return this.#keptAs.get(path); }
 
   /** The files a bot named in its message (`bots/file-forms.ts`), or sent with one (`sent`: that message, or the one the files answer), shown as `send_file`
-   *  shows them; of one content only one id. */
-  async showFiles(givens: readonly (string | Given)[], caption?: string, sent?: { of?: string; replyTo?: string }): Promise<Required<Omit<Shown, "unrecorded">>> {
-    const files = this.#files(sent), all = { shown: [] as string[], notShown: [] as string[], ids: new Map<string, string>(), names: new Map<string, string>(), notKept: [] as string[] };
+   *  shows them; of one content only one id. An event holds ten: files without words are one message all the same, those after the first ten are said to
+   *  belong to it (`first`: the message just recorded). */
+  async showFiles(givens: readonly (string | Given)[], caption?: string, sent?: { of?: string; replyTo?: string; first?(): string | undefined }): Promise<Required<Omit<Shown, "unrecorded">>> {
+    let { first, ...at } = sent ?? {}, files = this.#files(sent === undefined ? undefined : at);
+    const all = { shown: [] as string[], notShown: [] as string[], ids: new Map<string, string>(), names: new Map<string, string>(), notKept: [] as string[] };
     const given = (g: string | Given) => (typeof g === "string" ? g : g.given);
     if (files === undefined) return { ...all, notShown: givens.map((g) => `${given(g)}: files can't be shown in this conversation.`) };
     for (let i = 0; i < givens.length; i += REPLY_FILE_SEND_TOOL_MAX) {
       const some = givens.slice(i, i + REPLY_FILE_SEND_TOOL_MAX);
-      const r = await showFiles(files, some, i === 0 ? caption : undefined, undefined, { once: true });
+      const r = await showFiles(files, some, all.shown.length === 0 ? caption : undefined, undefined, { once: true });
       if (r.unrecorded !== undefined) { all.notShown.push(...some.map((g) => `${given(g)}: it could not be shown right now.`)); continue; }
       all.shown.push(...r.shown);
+      if (first !== undefined && at.of === undefined && r.shown.length > 0) { const of = first(); if (of !== undefined) { at = { of }; files = this.#files(at) ?? files; } }
       all.notShown.push(...r.notShown);
       all.notKept.push(...(r.notKept ?? []));
       for (const [g, id] of r.ids ?? []) { all.ids.set(g, id); this.#keptAs.set(g, id); }

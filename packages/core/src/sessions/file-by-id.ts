@@ -8,7 +8,7 @@ import { stat } from "node:fs/promises";
 import { REPLY_FILE_SEND_MAX, ReplyFile } from "@waifucave/moss-protocol";
 import { awayWords, type OutOf } from "../links/away";
 import { isFilmName } from "./film-still";
-import type { KeptFiles } from "./kept-files";
+import type { KeptFiles, Where } from "./kept-files";
 import { newKeptId } from "./kept-files/store";
 import { isPictureName, makePreview, REASONS } from "./reply-files";
 
@@ -61,6 +61,9 @@ export function savedAs(records: readonly FileRecord[], id: string): string | un
   return undefined;
 }
 
+/** As far as can be said now, the library never had it: neither held nor deleted. (An environment that is off might have it: then it is the same file again.) */
+export const nothingKept = (w: Where): boolean => !("file" in w) && !("gone" in w);
+
 export interface ByIdDeps {
   kept: KeptFiles;
   session: string;
@@ -77,7 +80,7 @@ const shown = ({ n: _n, title: _t, caption: _c, ...entry }: ReplyFile): Omit<Rep
 export async function fileById(d: ByIdDeps, id: string): Promise<ById> {
   const records = d.records(), given = givenAs(records, id), w = await d.kept.where(id);
   if (given === undefined && !("file" in w && w.file.session === d.session)) {
-    const path = savedAs(records, id);
+    const path = nothingKept(w) ? savedAs(records, id) : undefined;
     return path === undefined ? { refused: "it isn't a file of this conversation" } : { path, as: id };
   }
   if ("gone" in w) return { refused: "the person deleted it from the library" };

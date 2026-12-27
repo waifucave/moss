@@ -3010,7 +3010,7 @@ export class BotSessionDriver implements SessionDriver {
       answers: (given) => this.#answers(given),
       out: (text) => this.#hooks.messageOut(this.#hookSession, text),
       ready: () => this.#recordChain.catch(() => {}),
-      files: async (given, { title, ...sent }) => await this.#door?.showFiles(given, title, sent)
+      files: async (given, { title, ...sent }) => await this.#door?.showFiles(given, title, { ...sent, first: () => messages.latest(session)?.id })
         ?? { shown: [], notShown: given.map((f) => `${f.given}: files can't be shown in this conversation.`), ids: new Map(), names: new Map(), notKept: [] },
       upload: async (paths) => this.#door?.uploadFiles(paths),
       sent: (text, files) => {
@@ -3837,7 +3837,7 @@ export class BotSessionDriver implements SessionDriver {
     // What it does by itself is the engine's own text, whole (`bots/own-work.ts`).
     if (input.from === "routine" && input.own !== undefined) return input.text;
     if (this.#ownThread && input.from === "routine" && input.notify === true) return formatTurnInput(input, this.#ctx.kind, line, about).replace(ROUTINE_REPORT_FRAME, () => ROUTINE_REPORT_OWN);
-    if (small === undefined || input.from !== "user" || input.images === undefined || input.images.length === 0) return formatTurnInput(input, this.#ctx.kind, line, about);
+    if (small === undefined || input.from !== "user" || input.images === undefined || input.images.length === 0) return formatTurnInput(input, this.#ctx.kind, line, about, this.#ownThread);
     const { images, ...rest } = input;
     return [formatTurnInput(rest, this.#ctx.kind, line), ...images.map((img) => small.picture(img.n, img.path))].join("\n");
   }

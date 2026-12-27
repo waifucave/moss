@@ -3,12 +3,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { ReplyFile } from "@waifucave/moss-protocol";
+import { ReplyFilesEvent, type ReplyFile } from "@waifucave/moss-protocol";
 import { ContractError } from "../../../contracts/common";
 import { MossFence } from "../../../fence/fence";
 import { getFileTool, givenTo } from "../../../sessions/get-file-tool";
 import { KeptFiles } from "../../../sessions/kept-files";
-import { findFile, pieceOf, type NamedFilesDeps } from "../../../sessions/named-files";
+import { findFile, openNamed, pieceOf, type NamedFilesDeps } from "../../../sessions/named-files";
 import { replyFilesDepsFor } from "../../../sessions/reply-files-deps";
 import { tempDir } from "../../tests/fixtures";
 import { LUNA, talk, until, type Talk } from "./scripted";
@@ -54,7 +54,7 @@ async function world(self: "Studio" | "Laptop" = "Studio", o: { free?: number; p
   const turn = async (run: () => Promise<void>, text = "go on") => { const n = t.ended(), seen = t.model.seen.length; await t.tell(text); await until("the bot to have it", () => t.model.seen.length > seen); await run(); t.model.ends(); await t.turnOver(n + 1); };
   const upload = async (...paths: string[]) => await t.model.call("UploadFiles", { paths });
   const send = async (input: Record<string, unknown>) => await t.model.call("MessagePerson", input);
-  return { t, kept, studio, off, userHome, mossHome, file, files, opens, turn, upload, send };
+  return { t, named, kept, studio, off, userHome, mossHome, file, files, opens, turn, upload, send };
 }
 
 describe("UploadFiles", () => {
@@ -126,6 +126,28 @@ describe("attachmentIds", () => {
     expect(await w.opens(e!.seq, 3)).toEqual({ from: plan, text: "the plan" });
     writeFileSync(plan, "written over");
     expect(await w.opens(e!.seq, 3)).toEqual({ from: "the library", text: "the plan" });
+    // Sent on now, the card stands for the library's copy alone, and opens as any.
+    await w.turn(async () => { await w.send({ attachmentIds: [ids[2]] }); });
+    const again = w.files()[1]!;
+    expect(again.files[0]).toMatchObject({ name: "plan.txt", written: ids[2] });
+    expect(await openNamed(w.named, LUNA, { seq: again.seq, n: 1 }, "open")).toMatchObject({ name: "plan.txt", exists: true, size: 8 });
+  });
+
+  test("twelve pictures alone are one message: taken back they go together, and an app that doesn't know which belong together shows them all the same", async () => {
+    const w = await world(), paths = Array.from({ length: 12 }, (_, i) => w.file(`p${i}.png`, Buffer.concat([PNG, Buffer.from([i])])));
+    let answer = "";
+    await w.turn(async () => {
+      answer = (await w.send({ attachmentIds: (await w.upload(...paths)).text.match(IDS)! })).text;
+      await w.send({ body: "All of them." });
+    });
+    const id = /^Sent: message (m\d+-\w{5})/.exec(answer)![1]!, [a, b] = w.t.page().filter((e) => e.type === "reply_files");
+    expect([a!["message"], a!["of"], b!["message"], b!["of"]]).toEqual([id, undefined, id, id]);
+    expect(w.files().map((e) => e.files.length)).toEqual([10, 2]);
+    expect(answer).not.toContain("Not shown");
+    for (const e of [a, b]) { const { message: _m, of: _of, ...older } = e!; expect(ReplyFilesEvent.safeParse(older).success).toBe(true); }
+    expect((await w.t.model.call("SearchConversation", { by: "me", query: "" })).text).toContain("p11.png");
+    await w.turn(async () => { expect((await w.t.model.call("EditMessage", { message: id, takeBack: true })).isError).toBe(false); });
+    expect(w.files()).toEqual([]);
   });
 
   test("a file changed after its upload goes as it was uploaded", async () => {
@@ -144,8 +166,8 @@ describe("attachmentIds", () => {
     const n = w.t.ended();
     await w.t.side.host.sendUser(LUNA, { text: "look [Image #1]", device: "d_1", sentAt: w.t.clock.now(), clientMessageId: crypto.randomUUID(), images: [{ n: 1, path: photo, mimeType: "image/png" }] } as never);
     await until("the bot to have it", () => w.t.model.seen.length === 1);
-    const mine = ID.exec(w.t.model.seen[0]!)?.[0];
-    expect(w.t.model.seen[0]).toContain(`photo.png] (${mine})`);
+    const mine = /\[In the library: Image #1 is (file_[0-9a-f]{32})\]/.exec(w.t.model.seen[0]!)?.[1];
+    expect(w.t.model.seen[0]).toContain("photo.png]\n[In the library: ");
     expect((await w.send({ body: "Yours again.", attachmentIds: [mine] })).isError).toBe(false);
     expect((await w.send({ attachmentIds: [theirs] })).text).toContain("isn't a file of this conversation");
     w.t.model.ends();
@@ -153,7 +175,8 @@ describe("attachmentIds", () => {
     w.t.side.host.deliver(LUNA, { from: "task-notification", agent: "s_agent", backend: "codex", stopReason: "end_turn", text: `Done. report.txt (${theirs})`, transcript: "" } as never);
     await until("the report", () => w.t.model.seen.length === 2);
     expect((await w.send({ body: "The agent's report.", attachmentIds: [theirs] })).isError).toBe(false);
-    expect((await w.send({ body: "And once more.", attachmentIds: [theirs, theirs] })).isError).toBe(false);
+    // (As our answers write it, with the file's name.)
+    expect((await w.send({ body: "And once more.", attachmentIds: [`report.txt (${theirs})`, theirs] })).isError).toBe(false);
     expect((await w.t.model.call("SearchConversation", { query: "once more" })).text).toContain(`[Files: report.txt (${theirs})]`);
     w.t.model.ends();
     await w.t.turnOver(n + 2);
@@ -200,7 +223,7 @@ describe("attachmentIds", () => {
     expect(said).toMatch(new RegExp(`^Saved an image to ${w0} \\(file_[0-9a-f]{32}\\)$`));
     expect((await w.kept.list()).files).toEqual([]);
     const id = ID.exec(said)![0];
-    await w.turn(async () => { expect((await w.send({ body: "Drawn.", attachmentIds: [id] })).isError).toBe(false); });
+    await w.turn(async () => { expect((await w.send({ body: "Drawn.", attachmentIds: [id] })).text).not.toContain("Not shown"); });
     expect(w.files()[0]!.files[0]).toMatchObject({ name: "drawn.png", kind: "picture", file: id });
     expect((await w.kept.list()).files.map((f) => f.id)).toEqual([id]);
   });

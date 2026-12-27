@@ -235,6 +235,11 @@ describe("the phone's view and caps", () => {
     expect((view as { files: ReplyFile[] }).files[0]!.written).toBeUndefined();
   });
 
+  test("the words said with a file reach a phone whole, in a page and as it happens", () => {
+    const e = ev([{ n: 1, written: "/ok/a.png", name: "a.png", kind: "picture", state: "ok", preview: "A".repeat(80_000), title: "t".repeat(200), caption: "c".repeat(500) }]);
+    expect((capEvent(phoneViewOf(e)) as { files: ReplyFile[] }).files[0]).toMatchObject({ title: "t".repeat(200), caption: "c".repeat(500), preview: "A".repeat(80_000) });
+  });
+
   test("a preview is kept whole or left out, never cut in half", () => {
     const big = "A".repeat(87_000);
     const one = capEvent(ev([{ n: 1, written: "/ok/a.png", name: "a.png", kind: "picture", state: "ok", preview: big }]));

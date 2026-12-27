@@ -15,7 +15,7 @@ import type { ReplyFilesDeps } from "./reply-files";
 import type { KeptFiles } from "./kept-files";
 import type { Taking } from "./kept-files/store";
 import type { OutOf } from "../links/away";
-import { fileById, savedAs, type FileRecord } from "./file-by-id";
+import { fileById, nothingKept, savedAs, type FileRecord } from "./file-by-id";
 
 export interface ReplyFilesWiring {
   tree: Pick<CoreTree, "resolve" | "toTreePath" | "toDiskPath" | "stat" | "readPart">;
@@ -86,7 +86,7 @@ export function replyFilesDepsFor(w: ReplyFilesWiring, caller: Caller, bot?: str
       } }, 1_200),
       ...(caller.kind !== "session" || w.records === undefined ? {} : {
         byId: (id: string) => fileById({ kept, session: caller.sessionId, records: w.records!, real: (e) => originalHere(w, e), out: w.out }, id),
-        promised: async (id: string) => { const path = savedAs(w.records!(), id); return path !== undefined && "none" in await kept.where(id) ? path : undefined; },
+        promised: async (id: string) => { const path = savedAs(w.records!(), id); return path !== undefined && nothingKept(await kept.where(id)) ? path : undefined; },
         madeFrom: (id: string, entry: ReplyFile) => kept.madeFrom(id, entry),
       }),
       attach: (path) => {
