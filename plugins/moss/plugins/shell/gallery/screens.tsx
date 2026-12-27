@@ -710,7 +710,7 @@ const SITE_SESSIONS: SessionView[] = [
   { id: "site-trip", kind: "agent", bot: "moss", parent: "s_moss", startedBy: { kind: "bot", bot: "moss", session: "s_moss" }, computer: "Studio", backend: "moss-code", title: "A page for the trip", root: "home/Studio/code/website", status: "prompting", startedAt: NOW - 600_000, updatedAt: NOW - 30_000, model: "anthropic/claude-opus-5-6", effort: "medium" },
 ];
 /** Where the blocks stand, as a person who dragged them would have them: the bot and what it started, and the shop, the website and the notes in rows. */
-const SITE_PLACES = Object.fromEntries(Object.entries({ "bot:moss": [38, 11], "site-trip": [300, 0], "site-header": [600, 0], "shop-orders": [0, 170], "shop-checkout": [300, 170], "shop-prices": [600, 170], "notes-export": [0, 340], "notes-sync": [300, 340], "site-links": [600, 340] }).map(([id, [x, y]]) => [id, { x, y }]));
+const SITE_PLACES = Object.fromEntries(Object.entries({ "bot:moss": [38, 11], "site-trip": [300, 0], "site-header": [600, 0], "shop-orders": [0, 225], "shop-checkout": [300, 225], "shop-prices": [600, 225], "notes-export": [0, 450], "notes-sync": [300, 450], "site-links": [600, 450] }).map(([id, [x, y]]) => [id, { x, y }]));
 const mark = (svg: string) => ({ mediaType: "image/svg+xml", data: btoa(svg), at: 0 });
 const SITE_CANVAS: ScreenConfig = {
   start: { route: { route: "start", params: {} }, tabs: ["shop-orders", "shop-checkout"], panels: [] },

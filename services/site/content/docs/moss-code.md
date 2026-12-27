@@ -1,6 +1,6 @@
 ---
 title: MOSS Code and coding agents
-description: MOSS Code runs the coding agents you already use, each in a session of its own, side by side on one canvas. This page covers starting a session, chats, side chats, commands, search, the library, routines, the canvas, the cards, and adding an agent.
+description: MOSS Code runs the coding agents you already use, each in a session of its own, side by side on one canvas. This page covers starting a session, chats, side chats, commands, running a command from an answer, search, the library, routines, the canvas, the cards, and adding an agent.
 ---
 
 > **Not released yet.** This page describes MOSS Code as it is being built for the first release.
@@ -87,6 +87,14 @@ Type `/` in the message box for the commands of MOSS, the session's agent and yo
 
 A command a session can't use is left out of the menu, or says why.
 
+## Run a command from an answer
+
+Sometimes it's you who should run a command, for example because it asks for your password. The agent then writes it in a block of its own, and beside **Copy** stands **Run in the terminal**, a small triangle. Nothing runs until you press it.
+
+One press runs exactly the line you see, in a terminal of the session, on the environment and in the folder it works in. What it prints shows under the block. If it asks you something, **Type in the terminal** takes you there. The agent can read what came out, so you don't have to paste it.
+
+Only a single line marked as a shell command has the button. On the phone you can copy it.
+
 ## Search
 
 **⌘K**, or **Ctrl+K** on Windows and Linux, opens one search window over your sessions and what was said in them, your projects, files, routines and settings, and what the window can do. What was said on an environment that is off may be missing; the window says so.
@@ -158,7 +166,7 @@ MOSS Code's start page is a canvas of all your sessions, each one a block with i
 - When a bot in MOSS starts a coding session, the bot has a block of its own, joined to each session it started. Pressing it offers **Open in MOSS**.
 - When one session sends another a message, the line between them lights up.
 
-Click a block to write to that session without leaving the canvas, or open it in its tab. A control in a tab's corner switches between the tab and the canvas.
+Click a block to write to that session without leaving the canvas, or open it in its tab. The first tab at the top, **Start page**, brings the canvas back. [The canvas](/docs/canvas/) has more.
 
 ## The cards
 

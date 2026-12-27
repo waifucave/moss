@@ -113,7 +113,7 @@ What the service sends reaches the bot marked as outside text it shouldn't take 
 
 ## With no internet
 
-A run that can't reach its model because the environment has no connection never asks you. It waits, and runs once when the connection is back. You can choose otherwise for all of them in MOSS's **Settings**, **Models**, **Routines with no internet**, or for one routine under **Edit**: run on the [small model MOSS brings](/docs/setup/#the-small-model-moss-brings), or skip the run.
+A run that can't reach its model because the environment has no connection never asks you. It waits, and runs once when the connection is back. You can choose otherwise for all of them in MOSS's **Settings**, **Models**, **Routines with no internet**, or for one routine where you change it: run on the [small model MOSS brings](/docs/setup/#the-small-model-moss-brings), or skip the run.
 
 ## Its approval level
 
