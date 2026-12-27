@@ -54,6 +54,15 @@ export function owe(to: OwedRuns, bot: string, id: string, o: { name: string; ru
   };
 }
 
+/** What another environment says is owed for a routine it hands over; undefined where it doesn't read. */
+export function owedFrom(v: unknown): Owed | undefined {
+  const o = v as Partial<Owed> | null | undefined;
+  if (typeof o !== "object" || o === null || typeof o.name !== "string" || typeof o.does !== "string" || !Number.isFinite(o.last) || !Number.isInteger(o.runs) || !Array.isArray(o.why)) return undefined;
+  const why = o.why.filter((w): w is WhyNot => typeof w === "string" && Object.hasOwn(WHY_NOT, w));
+  if (why.length === 0) return undefined;
+  return { name: o.name.slice(0, 200), runs: Math.max(0, Math.min(o.runs!, MOST_COUNTED)), last: o.last!, why, does: cut(o.does, ONCE_DOES_MOST), ...(typeof o.said === "string" ? { said: o.said.slice(0, SAID_MOST) } : {}), ...(o.once === true ? { once: true } : {}) };
+}
+
 const runsOf = (o: Owed): string => (o.runs >= MOST_COUNTED ? `${MOST_COUNTED} runs or more` : o.runs === 1 ? "1 run" : `${o.runs} runs`);
 const line = (id: string, o: Owed): string => [
   `- ${JSON.stringify(o.name)} (${id})`, ...(o.runs === 0 ? [] : [`${runsOf(o)}, ${o.runs === 1 ? "" : "the last "}at ${timeWords(o.last)}`]),

@@ -21,6 +21,8 @@ export interface RoutineToolDeps {
   level(): Level;
   /** Whether the bot may make routines by itself: its switch "Starts things by itself". */
   mayOwn?(bot: string): boolean;
+  /** The bot's routines that run on another environment (`hand-over.ts`: a service calls them there, or MOSS there is older). */
+  elsewhere?(bot: string): Promise<{ id: string; name: string; computer: string }[]>;
   /** What a run that knows the conversation costs, where it is worth a word (`copy-cost.ts`). */
   copyCost?(bot: string, spec: WhenSpec): string | undefined;
 }
@@ -176,8 +178,10 @@ export function routineToolDefs(deps: RoutineToolDeps, caller: RoutineCaller): C
     def("ListRoutines", "Your routines, with when each runs next and how it went lately. With `id`, that one whole: what each run is told and its last runs.", { id: { type: "string" } }, [], async (_i, words) => {
       const id = words("id");
       if (id === "") {
+        const there = await deps.elsewhere?.(caller.bot).catch(() => []) ?? [];
         const mine = routines.list(caller.bot), done = routines.done(caller.bot).slice(0, 5);
-        return yes(...(mine.length === 0 ? ["You have no routine."] : mine.map((r) => lineOf(r, deps))), done.length === 0 ? undefined : `Ran once, and gone: ${done.map((d) => `${d.id} ${quoted(d.name, 100)} at ${timeWords(d.at)}`).join(", ")}`);
+        return yes(...(mine.length === 0 ? ["You have no routine."] : mine.map((r) => lineOf(r, deps))), done.length === 0 ? undefined : `Ran once, and gone: ${done.map((d) => `${d.id} ${quoted(d.name, 100)} at ${timeWords(d.at)}`).join(", ")}`,
+          there.length === 0 ? undefined : `On other environments, where they run and where only the person changes them: ${there.map((r) => `${r.id} ${quoted(r.name, 100)} on ${r.computer}`).join(", ")}`);
       }
       const runLines = (runs: ReturnType<typeof routines.runs>["runs"]) => runs.map((r) => `- ${timeWords(r.startedAt)} · ${outcomeWord(r.outcome)} · session ${r.session}${r.summary === undefined ? "" : ` · ${quoted(r.summary, 300)}`}`).join("\n");
       const gone = routines.done(caller.bot).find((d) => d.id === id);

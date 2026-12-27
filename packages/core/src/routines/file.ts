@@ -378,6 +378,13 @@ export function withPaused(text: string): string {
   return joinFrontmatter({ ...doc, lines: [...doc.lines.filter((l) => !/^paused\s*:/.test(l)), "paused: true"] });
 }
 
+/** The text with the time zone its schedule is read in. */
+export function withZone(text: string, zone: string): string {
+  const doc = splitFrontmatter(text);
+  if (!doc) return text;
+  return joinFrontmatter({ ...doc, lines: [...doc.lines.filter((l) => !/^timezone\s*:/.test(l)), `timezone: ${q(zone)}`] });
+}
+
 /** The text with the moment its one run began. */
 export function withRan(text: string, at: string): string {
   const doc = splitFrontmatter(text);

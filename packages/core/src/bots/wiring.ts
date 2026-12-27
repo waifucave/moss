@@ -161,7 +161,7 @@ export interface BotSideOptions {
   /** What the bots do by themselves (own-work.ts), where the routines run; absent: nothing, and every new bot opens with its written greeting. */
   ownWork?: Pick<OwnWorkDeps, "plans" | "random" | "lightOf" | "onAccount" | "usedUp">;
   /** This computer's routines (§7): the engine runs when given. */
-  routines?: Pick<RoutineEngineOptions, "userTimeZone" | "secrets" | "webhookBase" | "pluginTriggers" | "watchFiles" | "watchSleep"> & {
+  routines?: Pick<RoutineEngineOptions, "userTimeZone" | "secrets" | "webhookBase" | "pluginTriggers" | "watchFiles" | "watchSleep"> & Pick<RoutineToolDeps, "elsewhere"> & {
     /** The `webhook.ingress` entries and the plugin host that runs them (lane I's forwarder): webhooks.ts. */
     ingress?: Pick<WebhookIngressOptions, "registry" | "host"> & { poll?: boolean };
     /** The plugin registry's `triggers` entries: which plugin may fire which trigger type (`RoutineEngine.fire`). */
@@ -615,7 +615,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
   // So do the bots' questions still waiting for an answer: a restart would drop them.
   const offQuestions = updates?.register({ name: "bot-questions", count: () => questions.broker.pendingCount() });
   const routineTool = routines === undefined || o.routines === undefined ? undefined : {
-    routines, level: computerLevel,
+    routines, level: computerLevel, ...(o.routines?.elsewhere === undefined ? {} : { elsewhere: o.routines.elsewhere }),
     copyCost: (bot: string, spec: WhenSpec) => {
       const mine = bots.effective(bot).model, p = rowForTag(mine)?.pricing?.value;
       return copyCostLine({

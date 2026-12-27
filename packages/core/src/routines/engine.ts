@@ -24,7 +24,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { appendFileSync, closeSync, constants, existsSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, watch, writeFileSync, writeSync, type FSWatcher } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { isAnyPluginId, levelAbove, pluginIdFromSegment, type Level, type RoutineRunView, type RoutineThread, type RoutineView } from "@waifucave/moss-protocol";
+import { isAnyPluginId, levelAbove, pluginIdFromSegment, type HandedRoutine, type Level, type RoutineRunView, type RoutineThread, type RoutineView } from "@waifucave/moss-protocol";
 import type { Clock, TimerHandle } from "../contracts/clock";
 import { ContractError, Listeners, type Unsubscribe } from "../contracts/common";
 import { getOrCreateSecret, type SecretStore } from "../contracts/secret-store";
@@ -32,10 +32,10 @@ import { readJson, writeJsonAtomic } from "../sessions/atomic-file";
 import { botSegment, transcriptsDir } from "../sessions/ids";
 import type { SideThreadRun } from "../bots/service";
 import { readOwnFile } from "../bots/own-file";
-import { mintRoutineId, onceOf, parseRoutine, patchRoutine, serializeRoutine, withRan, routineFileName, routineHash, triggerSummary, withId, withPaused, ROUTINE_FILE_MAX_BYTES, type RoutineFile, type RoutinePatch, type RoutineTrigger } from "./file";
+import { mintRoutineId, onceOf, parseRoutine, patchRoutine, serializeRoutine, withRan, routineFileName, routineHash, triggerSummary, withId, withPaused, withZone, ROUTINE_FILE_MAX_BYTES, type RoutineFile, type RoutinePatch, type RoutineTrigger } from "./file";
 import { firesBetween, nextRunInZone } from "./zone";
 import { callsText, howMany, withCall, type WaitingCalls } from "./calls";
-import { MOST_COUNTED, notRunText, owe, WHY_NOT, type Owed, type OwedRuns, type WhyNot } from "./not-run";
+import { MOST_COUNTED, notRunText, owe, owedFrom, WHY_NOT, type Owed, type OwedRuns, type WhyNot } from "./not-run";
 import { ENDING_WORDS } from "./ending";
 import { fixedSchedule, onceAt } from "./once";
 import { durationWords, timeWords } from "../clock/time-words";
@@ -251,6 +251,10 @@ interface EngineState {
   notRun?: OwedRuns;
   /** Runs that couldn't begin at their time and are tried again for a few minutes, by routine: their time and why. */
   trying?: Record<string, { at: number; why: WhyNot; said?: string }>;
+  /** Bots' routines set aside for the main environment (`hand-over.ts`): the file's name, since when, and where it was sent. They run nowhere here. */
+  moving?: Record<string, { bot: string; name: string; at: number; to?: string }>;
+  /** The ones taken from another environment: by id, when that one set it aside. */
+  taken?: Record<string, number>;
   /** When a bot was last told that a routine's time comes while its run is still going: once a day is enough. */
   goingTold?: Record<string, number>;
   /** What came for a routine while its run was going (`calls.ts`): the run after it has them. */
@@ -820,6 +824,7 @@ export class RoutineEngine {
             this.#warn(`${path} isn't loaded: ${refused}`);
             continue;
           }
+          if (this.#state.moving?.[parsed.routine.id] !== undefined) continue;
           if (parsed.minted) {
             text = withId(text, parsed.routine.id);
             replaceFile(path, text);
@@ -960,6 +965,124 @@ export class RoutineEngine {
     this.#saveState();
     // (One with another trigger as well stays for that one.)
     if (l.routine.triggers.length === 1) { rmSync(l.path, { force: true }); await this.rescan(); }
+  }
+
+  // ---- Handing over to the main environment (`hand-over.ts`) ----
+
+  /** The bots' routines here that can go now: none whose run is going, none that is a second file of one id, and none a service calls. */
+  toHand(): string[] {
+    return [...this.#loaded].filter(([key, l]) => !key.includes("@") && this.#ofBot(l) && (l.state === "active" || l.state === "paused") && !this.#running.has(key) && this.#state.trying?.[key] === undefined && l.routine.ran === undefined
+      && this.#state.notRun?.telling?.[l.bot]?.runs[key] === undefined && !l.routine.triggers.some((t) => t.type === "webhook")).map(([key]) => key);
+  }
+
+  #asideFile(id: string): string { return join(this.#kept(), "moved", `${id}.md`); }
+
+  /** Stops running it here, with a copy of its file and a word in the state that it is so, before the file goes. False: it can't go now. */
+  async setAside(id: string): Promise<boolean> {
+    const l = this.#loaded.get(id);
+    if (l === undefined || !this.toHand().includes(id)) return false;
+    const read = readOwnFile(this.#o.home, l.path, { maxBytes: ROUTINE_FILE_MAX_BYTES, whole: true });
+    if (!read.ok) return false;
+    mkdirSync(join(this.#kept(), "moved"), { recursive: true });
+    replaceFile(this.#asideFile(id), read.data.toString("utf8"));
+    (this.#state.moving ??= {})[id] = { bot: l.bot, name: basename(l.path, ".md"), at: this.#o.clock.now() };
+    this.#saveState();
+    this.#disarm(l);
+    this.#loaded.delete(id);
+    rmSync(l.path, { force: true });
+    this.#changes.emit({ bot: l.bot });
+    return true;
+  }
+
+  /** What stands set aside, and where it was sent. */
+  aside(): { id: string; at: number; to?: string }[] {
+    return Object.entries(this.#state.moving ?? {}).map(([id, m]) => ({ id, at: m.at, ...(m.to === undefined ? {} : { to: m.to }) }));
+  }
+
+  /** One that was set aside as it goes to `to`: that it may be there from now on is written down first. */
+  sentAside(id: string, to: string): HandedRoutine | undefined {
+    const m = this.#state.moving?.[id];
+    if (m === undefined || !existsSync(this.#asideFile(id))) return undefined;
+    m.to = to;
+    this.#saveState();
+    const owed = this.#state.notRun?.due[m.bot]?.[id];
+    return {
+      id, bot: m.bot, at: m.at, name: m.name, text: readFileSync(this.#asideFile(id), "utf8"), runs: this.#readRuns(id).slice(-200), zone: this.#o.userTimeZone?.() ?? "UTC",
+      fires: Object.fromEntries(Object.entries(this.#state.fires).filter(([key]) => key.startsWith(`${id}#`))), ...(owed === undefined ? {} : { owed }),
+    };
+  }
+
+  /** It arrived: nothing of it is due here any more. The copy stays. */
+  async letGo(id: string): Promise<void> {
+    const m = this.#state.moving?.[id];
+    if (m === undefined) return;
+    // (A stop between setting it aside and taking its file away leaves the file: it goes now, before anything reads it.)
+    const left = join(this.#files(), botSegment(m.bot), `${m.name}.md`);
+    if (existsSync(left)) { const p = parseRoutine(readFileSync(left, "utf8"), m.name, true); if (p.ok && p.routine.id === id) rmSync(left, { force: true }); }
+    delete this.#state.moving![id];
+    for (const key of Object.keys(this.#state.fires)) if (key.startsWith(`${id}#`)) delete this.#state.fires[key];
+    if (this.#state.notRun?.due[m.bot] !== undefined) delete this.#state.notRun.due[m.bot]![id];
+    this.#dropCalls(id);
+    this.#saveState();
+    this.#changes.emit({ bot: m.bot });
+  }
+
+  /** It didn't go: its file is back, and it runs here on. */
+  async bringBack(id: string): Promise<void> {
+    const m = this.#state.moving?.[id];
+    if (m === undefined) return;
+    if (existsSync(this.#asideFile(id))) this.#putFile(m.bot, m.name, readFileSync(this.#asideFile(id), "utf8"));
+    delete this.#state.moving![id];
+    this.#saveState();
+    await this.rescan();
+  }
+
+  /** Whether this handing over arrived here, whatever became of the routine since. */
+  took(q: { id: string; at: number }): boolean { return this.#state.taken?.[q.id] === q.at; }
+
+  /** One another environment hands over, taken by its id. False: it can't run here, so it stays where it is. */
+  async take(h: HandedRoutine): Promise<boolean> {
+    if (this.took(h) || this.#loaded.has(h.id)) return true;
+    let text = h.text;
+    const parsed = parseRoutine(text, h.name, true);
+    if (!parsed.ok || parsed.routine.id !== h.id || parsed.routine.agent !== undefined || !this.#o.bots.has(h.bot)) return false;
+    // Something that happens starts it, and nothing here knows that: it would never run.
+    for (const t of parsed.routine.triggers) if (t.type !== "schedule" && t.type !== "webhook" && this.#o.triggerOwners !== undefined && this.#o.triggerOwners(t.type).length === 0) return false;
+    // Its times stay what they were where the two environments' clocks are in different zones.
+    if (parsed.routine.timezone === undefined && h.zone !== (this.#o.userTimeZone?.() ?? "UTC")) text = withZone(text, h.zone);
+    if (h.runs.length > 0 && !existsSync(this.#runsFile(h.id))) {
+      mkdirSync(join(this.#kept(), "runs"), { recursive: true });
+      writeFileSync(this.#runsFile(h.id), `${h.runs.map((r) => JSON.stringify({ ...r, routine: h.id })).join("\n")}\n`);
+    }
+    for (const [key, at] of Object.entries(h.fires)) if (key.startsWith(`${h.id}#`)) this.#state.fires[key] = at;
+    const last = h.runs.at(-1)?.startedAt;
+    if (last !== undefined) this.#state.lastRunAt[h.id] = last;
+    const owed = owedFrom(h.owed);
+    if (owed !== undefined) ((this.#state.notRun ??= { due: {} }).due[h.bot] ??= {})[h.id] = owed;
+    // (It went from here once, and comes back.)
+    if (this.#state.moving?.[h.id] !== undefined) delete this.#state.moving[h.id];
+    this.#saveState();
+    const path = this.#putFile(h.bot, h.name, text);
+    await this.rescan({ catchUp: true });
+    // It isn't both here and there.
+    if (!this.#loaded.has(h.id)) { rmSync(path, { force: true }); return false; }
+    // (Once it is here: a stop before this and the file says so by itself.)
+    (this.#state.taken ??= {})[h.id] = h.at;
+    this.#saveState();
+    if (owed !== undefined) this.#tellSoon();
+    return true;
+  }
+
+  /** A routine's file under its name in the bot's folder, or the next free one. */
+  #putFile(bot: string, name: string, text: string): string {
+    const base = /^[a-z0-9][a-z0-9-]{0,120}$/.test(name) ? name : "routine";
+    let path = join(this.#files(), botSegment(bot), `${base}.md`);
+    // (There already: a stop came between this and the word that it is.)
+    if (existsSync(path) && readFileSync(path, "utf8") === text) return path;
+    for (let n = 2; existsSync(path); n++) path = join(this.#files(), botSegment(bot), `${base}-${n}.md`);
+    mkdirSync(dirname(path), { recursive: true });
+    replaceFile(path, text);
+    return path;
   }
 
   /** Its file says its one run began, and nothing of it runs here: the engine stopped meanwhile (its bot is told as of any run cut off), or it ran elsewhere. */
@@ -1128,6 +1251,8 @@ export class RoutineEngine {
     if (owed.telling?.[bot] === undefined) {
       const due = owed.due[bot] ?? {}, runs: Record<string, Owed> = {};
       for (const [id, o] of Object.entries(due)) {
+        // (On its way to the main environment, and what is owed goes with it.)
+        if (this.#state.moving?.[id] !== undefined) continue;
         const l = this.#loaded.get(id), often = o.why.includes("often"), going = o.why.every((w) => w === "going");
         // Paused or taken away since, or MOSS's own pause taken back: there is nothing to say of it.
         // (A one-time one that got a new moment runs then.)

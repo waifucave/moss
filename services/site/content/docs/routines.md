@@ -43,6 +43,10 @@ Open the strip with the button at the top right of the bot's conversation. **Rou
 - **Pause** and **Resume** stop and restart its triggers.
 - **Edit** changes its name, its schedule and what it does. **Remove**, at its foot, takes the routine away for good after asking (on a phone it's in the same menu as Edit). What its runs did stays.
 
+## Where they run
+
+Your bots' routines run on your [main environment](/docs/computers/#the-main-environment). One that's on another goes there by itself, and when you choose another main environment they follow. A copy of the file stays behind as a backup. While the main environment is off, its routines wait there, and the bot hears [what didn't run](#when-a-run-cant-happen). A routine with a webhook stays where it is, since the service that calls it has its address and key.
+
 ## A routine is a file
 
 Each routine is a Markdown file on the environment that runs it, in `~/.moss/routines/` under a folder named for its bot. The bot can edit it, and so can you, with any editor: MOSS notices a new, changed or deleted file at once.
