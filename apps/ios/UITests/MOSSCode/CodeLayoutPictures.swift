@@ -57,9 +57,6 @@ final class CodeLayoutPictures: XCTestCase {
     func testScreen() throws {
         app.launchArguments = ["-screen", "environments", "-scenario", "screenShare", "-environmentScreen", "Studio", "-stillMotion"]
         app.launch()
-        let display = identified("screen-display-1")
-        try ready(display)
-        display.tap()
         let picture = identified("screen-picture"), keyboard = app.buttons["Keyboard"]
         try capture("screen-watch-upright", when: keyboard)
         XCTAssertTrue(app.buttons["Display"].exists, "the environment has two displays")
@@ -73,12 +70,12 @@ final class CodeLayoutPictures: XCTestCase {
         try capture("screen-watch-side-keys", when: app.buttons["Hide keyboard"])
         app.buttons["Hide keyboard"].tap()
         try ready(keyboard)
-        // The list under it has a Done of its own.
+        // Done leaves the screen altogether.
         app.buttons["screen-done"].tap()
         let upright = NSPredicate { _, _ in self.app.frame.width < self.app.frame.height }
         XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: upright, evaluatedWith: nil)], timeout: 15), .completed)
-        try ready(display)
-        display.tap()
+        XCTAssertTrue(picture.waitForNonExistence(timeout: 15))
+        app.launch()
         try ready(keyboard)
         let fits = picture.frame.width
         picture.pinch(withScale: 2.5, velocity: 2)

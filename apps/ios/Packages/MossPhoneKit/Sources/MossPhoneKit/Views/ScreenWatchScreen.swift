@@ -5,53 +5,40 @@ extension ScreenWatchModel: Identifiable {
     nonisolated public var id: ObjectIdentifier { ObjectIdentifier(self) }
 }
 
-/// The computer's displays; choosing one opens its live view.
+/// A computer's screen: its main display at once. Another display is chosen there; only what went wrong stands here.
 public struct ScreenDisplaysScreen: View {
     @State private var model: ScreenDisplaysModel
     @State private var watching: ScreenWatchModel?
-    /// With one display, its live view opens by itself, once.
-    @State private var opensOnly: Bool
-    @State private var closesAfter = false
     @Environment(\.dismiss) private var dismiss
     let computerName: String
+    /// It has the page to itself, so it brings its own Done.
+    let whole: Bool
 
-    public init(model: ScreenDisplaysModel, computerName: String, opensOnlyDisplay: Bool = false) {
-        _model = State(initialValue: model); self.computerName = computerName; _opensOnly = State(initialValue: opensOnlyDisplay)
+    public init(model: ScreenDisplaysModel, computerName: String, whole: Bool = false) {
+        _model = State(initialValue: model); self.computerName = computerName; self.whole = whole
     }
 
     public var body: some View {
-        Form {
-            switch model.state {
-            case .loading:
-                DaybreakConnecting(loading: "Opening displays", compact: true, retry: { await model.load() })
-            case .loaded(let displays):
-                Section {
-                    ForEach(displays) { d in
-                        Button { watching = model.watchModel(for: d) } label: {
-                            LabeledContent(d.name, value: d.sizeText).foregroundStyle(.primary)
-                        }
-                        .accessibilityIdentifier("screen-display-\(d.id)")
+        if let watching {
+            ScreenWatchScreen(model: watching, computerName: computerName, displays: model.displays, watch: { model.watchModel(for: $0) })
+                .navigationBarBackButtonHidden()
+        } else {
+            Group {
+                switch model.state {
+                case .loading, .loaded:
+                    DaybreakConnecting(loading: "Opening the screen", retry: { await model.load() })
+                case .empty(let words), .failed(let words):
+                    ContentUnavailableView { Label(words, moss: .monitor, size: 48) } actions: {
+                        Button("Try again") { Task { await model.load() } }.buttonStyle(.bordered).controlSize(.large).padding(.top, 12)
                     }
-                } footer: {
-                    Text("You see the screen live and can control it with touches and the keyboard. Anyone at \(computerName) sees what you do.")
-                        .foregroundStyle(Theme.subtle)
                 }
-            case .empty(let words), .failed(let words):
-                Text(words).foregroundStyle(Theme.subtle)
-                Button("Try again") { Task { await model.load() } }
             }
-        }
-        .navigationTitle("Screen")
-        .navigationBarTitleDisplayMode(.inline)
-        .task { await model.load() }
-        .onChange(of: model.state) { _, state in
-            guard opensOnly, case .loaded(let displays) = state else { return }
-            opensOnly = false
-            if displays.count == 1 { closesAfter = true; watching = model.watchModel(for: displays[0]) }
-        }
-        // Its only display was all there is to see here.
-        .fullScreenCover(item: $watching, onDismiss: { if closesAfter { dismiss() } }) { m in
-            NavigationStack { ScreenWatchScreen(model: m, computerName: computerName, displays: model.displays, watch: { model.watchModel(for: $0) }) }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .navigationTitle(computerName)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { if whole { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.accessibilityIdentifier("environment-screen-done") } } }
+            .task { await model.load() }
+            .onChange(of: model.state) { if let first = model.displays.first { watching = model.watchModel(for: first) } }
         }
     }
 }

@@ -44,17 +44,21 @@ struct EnvironmentScreenSheet: View {
         } else {
             NavigationStack {
                 content
-                    .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.accessibilityIdentifier("environment-screen-done") } }
+                    .toolbar { if !opened { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.accessibilityIdentifier("environment-screen-done") } } }
             }
             .task { await model.start() }
         }
     }
+
+    /// The screen's own page has its Done.
+    private var opened: Bool { if case .displays = model.step { true } else { false } }
 
     @ViewBuilder private var content: some View {
         let name = model.name ?? ""
         switch model.step {
         case .opening:
             DaybreakConnecting(loading: "Opening the screen", retry: { await model.start() })
+                .frame(maxWidth: .infinity, maxHeight: .infinity).navigationTitle(name).navigationBarTitleDisplayMode(.inline)
         case .choosing(let names):
             PhoneList {
                 ForEach(names, id: \.self) { name in
@@ -68,7 +72,7 @@ struct EnvironmentScreenSheet: View {
             }
             .navigationTitle("Screen").navigationBarTitleDisplayMode(.inline)
         case .displays(let displays):
-            ScreenDisplaysScreen(model: displays, computerName: name, opensOnlyDisplay: true).id(ObjectIdentifier(displays))
+            ScreenDisplaysScreen(model: displays, computerName: name, whole: true).id(ObjectIdentifier(displays))
         case .unpaired:
             ContentUnavailableView {
                 Label("This phone isn't paired with \(name) yet.", moss: .monitor, size: 48)
