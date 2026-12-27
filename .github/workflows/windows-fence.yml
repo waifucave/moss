@@ -362,6 +362,8 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: packages/core
         run: |
+          bun test test/runtime-sdk/embedded.test.ts -t "where the engine keeps the sessions"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           bun test src/agents/tests/many-agents.test.ts test/runtime-sdk/workflow-platform.test.ts
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           bun test test/settings-list/service.test.ts -t "script choice|without the worker"
