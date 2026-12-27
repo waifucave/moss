@@ -288,6 +288,7 @@ class CodePanelPicturesTest(private val dark: Boolean) {
             compose.onNodeWithText(phoneText("Usage")).performScrollTo().performClick()
             compose.waitUntil(10_000) { compose.onAllNodesWithTag("usage-plan").fetchSemanticsNodes().size == 4 }
             compose.waitForIdle()
+            compose.onNodeWithText(phoneText("Usage")).assertIsDisplayed()
             captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-usage-$look.png")
             compose.onNodeWithText(phoneText("Done")).performClick()
             compose.waitUntil(10_000) { compose.onAllNodesWithTag("usage-plan").fetchSemanticsNodes().isEmpty() }
