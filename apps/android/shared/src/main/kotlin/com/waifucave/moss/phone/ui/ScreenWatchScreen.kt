@@ -469,7 +469,9 @@ private fun ScreenPictureArea(model: ScreenWatchModel, computerName: String) {
 @Composable
 private fun ScreenPicture(model: ScreenWatchModel, computerName: String) {
     if (model.showsVideo) {
-        ScreenSurface(model)
+        // (A video says nothing of itself: read out as the still pictures are.)
+        val named = phoneText("Live view of {0}'s screen", computerName)
+        ScreenSurface(model, Modifier.semantics { contentDescription = named })
     } else {
         model.picture?.image?.let { image ->
             Image(bitmap = image, contentDescription = phoneText("Live view of {0}'s screen", computerName), contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
@@ -482,9 +484,9 @@ private fun ScreenPicture(model: ScreenWatchModel, computerName: String) {
  * it loses it (the app went to the background) everything held is let go.
  */
 @Composable
-private fun ScreenSurface(model: ScreenWatchModel) {
+private fun ScreenSurface(model: ScreenWatchModel, named: Modifier) {
     AndroidView(
-        modifier = Modifier.fillMaxSize(),
+        modifier = named.fillMaxSize(),
         factory = { context ->
             SurfaceView(context).apply {
                 holder.addCallback(object : SurfaceHolder.Callback {
