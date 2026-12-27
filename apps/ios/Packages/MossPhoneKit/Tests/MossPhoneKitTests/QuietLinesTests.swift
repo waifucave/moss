@@ -68,6 +68,8 @@ final class QuietLinesTests: XCTestCase {
         XCTAssertEqual(line.quiet, .connection)
         XCTAssertEqual(line.id, end.id, "the turn that is tried again")
         XCTAssertEqual(line.rowID, first.id, "and the same line on the screen")
+        XCTAssertEqual(TurnFailure.words(line), TurnFailure.words(failure("network")), "it opens to the reason")
+        XCTAssertNotEqual(TurnFailure.words(line), TurnFailure.words(turnFailed))
         XCTAssertTrue(board.canRetry(line))
         await board.retry(line)
         let retries = await client.retries
