@@ -3,6 +3,7 @@ package com.waifucave.moss.phone
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.SampleData
+import com.waifucave.moss.phone.model.HostCalls
 import com.waifucave.moss.phone.model.RoutinePatch
 import com.waifucave.moss.phone.model.RoutineSchedule
 import com.waifucave.moss.phone.ui.RoutineKind
@@ -128,19 +129,14 @@ class RoutineTest {
         assertEquals(RoutinePatch(schedule = "every 2h", instructions = "$said\nBe brief."), e.patch)
         assertTrue(e.save())
         assertEquals("every 2h", m.routines!![0].schedule)
-        // A model of its own, then the bot's again.
-        val again = RoutineEditModel(m.routines!![0], m).also { it.load() }
-        val model = again.models.first().id
-        again.model = model
-        assertEquals(RoutinePatch(model = RoutinePatch.Pick(model)), again.patch)
-        assertTrue(again.save())
-        assertEquals(model, m.routines!![0].model)
-        val back = RoutineEditModel(m.routines!![0], m).also { it.load() }
-        back.model = null
-        assertEquals(RoutinePatch(model = RoutinePatch.Pick(null)), back.patch)
-        assertEquals("""{"model":null}""", back.patch.json.toString())
-        assertTrue(back.save())
-        assertNull(m.routines!![0].model)
+    }
+
+    /** An environment from before 2026-12-27 still names a model on a routine: it reads as any other, and an edit sends nothing about it. */
+    @Test fun aModelAnOlderEnvironmentNamesIsPassedOver() {
+        val old = """{"routine":{"id":"r_old","bot":"alpha","name":"Brief","state":"active","triggers":[{"type":"schedule","summary":"every 6h"}],"model":"openai/gpt-6.2-sol","effort":"high"}}"""
+        val routine = HostCalls.editRoutine("r_old", "alpha", RoutinePatch(paused = false)).answer(old) { it }
+        assertEquals(listOf("Brief", "every 6h"), listOf(routine.name, routine.schedule))
+        assertTrue(RoutineEditModel(routine, RoutinesModel(bot, FakeEngineClient(Scenario.quiet))).patch.isEmpty)
     }
 
     @Test fun aRefusedEditKeepsWhatWasTypedAndSaysWhy() = runTest {

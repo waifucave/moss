@@ -204,9 +204,6 @@ export function botToolDefs(deps: BotToolsDeps, sessionId: string): CoreToolDef[
         const target = resolved.session;
         const from = { sessionId, bot: caller.bot, kind: caller.sessionKind };
         const wrote = wroteTo(host, sessionId);
-        // Of a copy's task its conversation hears the report alone.
-        const self = host.get(sessionId);
-        if (self !== undefined && isForkedTask(self) && target === self.parent) return fail("Not sent: your report is what reaches your conversation. Say it there, in your last message, beginning with REPORT:.");
         if (target === sessionId) return fail(sendMessageRefusal(from, { id: target, kind: "bot", bot: caller.bot }, wrote)!);
         // An agent's message reads as its own (`agent_message`); a bot's session's as the bot's.
         if (!limiter.take(sessionId)) return fail(TOO_MANY);

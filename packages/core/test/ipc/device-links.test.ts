@@ -23,16 +23,17 @@ async function boot(net: MemoryNetwork, name: string) {
   const handlers: Record<string, MossHandler> = {};
   const dispatched: Array<{ method: string; caller: unknown; role: string }> = [];
   let netChange: ((why: "addresses" | "wake") => void) | undefined;
+  let told = 0;
   const d = await startDaemonLinks({
     home, store, clock, self: { name, os: "macos" }, handlers, binary: null,
     // Nothing leaves the machine: no handshake, no public time.
     handshake: null, publicTime: null, mainComputer: { watchSleep: false },
     wire: (key) => net.endpoint(key.publicKey),
     dispatch: async (method, _params, caller, role) => { dispatched.push({ method, caller, role }); return { ok: true }; },
-    watch: (fn) => { netChange = fn; return () => {}; },
+    watch: (fn) => { netChange = fn; return () => {}; }, onNetwork: () => { told++; },
   });
   stops.push(() => d.close());
-  return { d, home, store, handlers, dispatched, netChange: () => netChange?.("addresses") };
+  return { d, home, store, handlers, dispatched, netChange: () => netChange?.("addresses"), told: () => told };
 }
 
 describe("the daemon's links (H-M1 wiring)", () => {
@@ -92,6 +93,7 @@ describe("the daemon's links (H-M1 wiring)", () => {
     expect(r).toEqual({ result: { ok: true } });
     expect(a.dispatched[0]).toMatchObject({ method: "session.list", role: "remote", caller: { kind: "peer", device: lb.key.id } });
     a.netChange(); // no throw; the transport re-dials
+    expect(a.told()).toBe(1);
   }, 30_000);
 
   // Lane I's account settings (#258): the default handshake, the account and short codes' rendezvous all come from

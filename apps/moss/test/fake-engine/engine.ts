@@ -547,12 +547,12 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       }
       case "routine.create": {
         piece("routines", method);
-        const p = params as { bot: string; name: string; schedule: string; instructions: string; model?: string; effort?: string; offline?: "wait" | "local" | "skip" }, list = routinesFor(p.bot);
+        const p = params as { bot: string; name: string; schedule: string; instructions: string; offline?: "wait" | "local" | "skip" }, list = routinesFor(p.bot);
         if (!/^(every \d+[smhd]|in \d+[smhd]|at \S+Z|(\S+ ){4}\S+)$/.test(p.schedule)) throw new RpcError(-32602, `the schedule doesn't read: "${p.schedule}"`);
         const id = `${p.bot}-made-${list.length}`;
         const r = { ...list[0]!, id, name: p.name, state: "active" as const, triggers: [{ type: "schedule", summary: p.schedule }] };
-        for (const k of ["own", "lately", "once", "nextRunAt", "pausedWhy", "model", "effort", "offline"] as const) delete (r as Record<string, unknown>)[k];
-        Object.assign(r, { ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }), ...(p.offline === undefined ? {} : { offline: p.offline }) });
+        for (const k of ["own", "lately", "once", "nextRunAt", "pausedWhy", "offline"] as const) delete (r as Record<string, unknown>)[k];
+        Object.assign(r, p.offline === undefined ? {} : { offline: p.offline });
         list.push(r);
         routineText.set(id, `${p.instructions}\n`);
         return { routine: r };
@@ -562,16 +562,12 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         const list = routinesFor(String(params.bot));
         const i = list.findIndex((x) => x.id === params.id);
         if (i < 0) throw new RpcError(-32004, `no routine ${String(params.id)} of this bot on this environment`);
-        const patch = params.patch as { name?: string; schedule?: string; instructions?: string; paused?: boolean; model?: string | null; effort?: string | null };
+        const patch = params.patch as { name?: string; schedule?: string; instructions?: string; paused?: boolean };
         if (patch.schedule !== undefined && !/^(every \d+[smhd]|in \d+[smhd]|at \S+Z|(\S+ ){4}\S+)$/.test(patch.schedule)) throw new RpcError(-32602, `the schedule doesn't read: "${patch.schedule}"`);
         const r = { ...list[i]! };
         if (patch.name !== undefined) r.name = patch.name;
         if (patch.schedule !== undefined) r.triggers = [{ type: "schedule", summary: patch.schedule }, ...r.triggers.filter((t) => t.type !== "schedule")];
         if (patch.instructions !== undefined) routineText.set(r.id, `${patch.instructions}\n`);
-        if (patch.model === null) delete r.model;
-        else if (patch.model !== undefined) r.model = patch.model;
-        if (patch.effort === null) delete r.effort;
-        else if (patch.effort !== undefined) r.effort = patch.effort;
         if (patch.paused === true) r.state = "paused";
         if (patch.paused === false && r.state === "paused") r.state = "active";
         list[i] = r;

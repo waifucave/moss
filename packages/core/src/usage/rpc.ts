@@ -78,6 +78,8 @@ async function planAnswer(deps: { readers: PlanReaders; computer(): string; now?
       // a window that is over, so it is told apart rather than as now (the reader's verdict, and again at this
       // moment, since a kept reading ages).
       const over = w.stale || staleness(readAt, w.windowMinutes, w.resetsAt, now()).stale;
+      // Without a time of its own nobody can say when it was so: that one is left out.
+      if (over && r.at === undefined) continue;
       (over ? last : readings).push({
         source: r.provider,
         computer,

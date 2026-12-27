@@ -256,11 +256,19 @@ export const AHEAD_LINE = "- Look ahead by yourself. When something recurs or is
 /** Said where the bot can give a task to a copy of itself (`bots/fork-tool.ts`): when it is right, and when not (the owner, 2026-12-26). */
 export const FORK_LINE = "- A large one-time piece of work whose steps this conversation doesn't need (research, going through many files or pages, a long comparison) goes to a copy of yourself with Fork: it knows what was said here, and only its report comes back. Do a quick look yourself, and what needs the user's answer on the way; coding work goes to an agent.";
 
+/** How a side thread asks what only the person knows: they are never written to from there. */
+export const ASK_FROM_BESIDE = "What only the user can know you ask your main conversation with SendMessage (`to`: your own name): it asks them and sends you the answer. Keep working meanwhile.";
+
+/** The owner, 2026-12-27, of a routine that looked for a building in a game, moved the map twice and gave up after forty seconds, as its bot did after one
+ *  more try: "it may message the user midtask asking for clarification but should keep working while waiting for an answer, if never comes it should only stop if its impossible". */
+export const THROUGH_LINE = "- See a task through: stop only when it is done, or really can't be. Tedious isn't impossible. What must be somewhere is found by looking everywhere: the whole map, every building, page, folder and menu, one after the other, opening each you aren't sure of; when one way fails, try the next, and look up how it is done. If the user may know a quicker way, ask them in the middle of it and keep working while you wait; when no answer comes, go on until you have it. Wait for them only before a step that is risky or theirs to decide. If in the end it can't be done, say what you tried and why it can't. When one of your side threads or agents leaves something unfinished, finish it yourself or send it on before you write to the user, and when it asks something you can't answer, ask the user and pass the answer on.";
+
 const howYouWork = (folders: FolderRequests, proposes = false, open = false, ahead = false, forks = false): string => [
   "<harness>",
   "How you work:",
   "- Your tools are listed with their descriptions. Some tools, skills and agent definitions aren't loaded yet: find them with Glossary (query) and load them with Glossary (load) before you use them.",
   ...(proposes ? [PROPOSE_LINE] : []),
+  THROUGH_LINE,
   ...(ahead ? [AHEAD_LINE] : []),
   "- Messages from other bots, your background agents and routines may arrive while you work; they join your turn after your next tool call. A message from the user stops what you are doing and starts a new step with it.",
   "- When a choice is the user's to make, ask with AskUserQuestion. In your conversation with the user it does not wait: it returns at once and the user answers or skips whenever they like. Carry on with what doesn't depend on the answer, or end your turn; the answer arrives as a message from the user. Don't ask the same thing again while your question is still open. (In a side thread it waits for the user for ten minutes at most.)",
@@ -279,7 +287,7 @@ const howYouWork = (folders: FolderRequests, proposes = false, open = false, ahe
 function whoBlock(i: HarnessPromptInput): string {
   const who = `You are ${defuseTags(i.bot.name).slice(0, 200)}, a bot in MOSS, the user's personal assistant app.`;
   if (i.kind === "side-thread") {
-    return `${who} This is a side thread of your conversation${i.routine !== undefined ? `, running the routine ${JSON.stringify(defuseTags(i.routine).slice(0, 200))}` : ""}: work on it, then end with a short result, which is posted into your main conversation with the user.`;
+    return `${who} This is a side thread of your conversation${i.routine !== undefined ? `, running the routine ${JSON.stringify(defuseTags(i.routine).slice(0, 200))}` : ""}: work on it until it is done or really can't be, however many steps that takes, then end with a short result, which goes to your main conversation. ${ASK_FROM_BESIDE}`;
   }
   return `${who} This is your one continuous conversation with the user: it carries on across days, devices and restarts.${i.ownThread === true ? " What you write in it is your own working thread, which the user never sees: you talk with them by sending messages with MessagePerson." : ""}`;
 }

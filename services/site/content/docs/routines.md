@@ -35,7 +35,7 @@ Open the strip with the button at the top right of the bot's conversation. **Rou
 
 - **Run now** starts it at once. A quiet run can finish without a message.
 - **Pause** and **Resume** stop and restart its triggers.
-- **Edit** changes its name, its schedule, what it does, the model its runs go on, and what a run does [with no internet](#with-no-internet). **Remove**, at its foot, takes the routine away for good after asking (on a phone it's in the same menu as Edit). What its runs did stays.
+- **Edit** changes its name, its schedule, what it does, and what a run does [with no internet](#with-no-internet). **Remove**, at its foot, takes the routine away for good after asking (on a phone it's in the same menu as Edit). What its runs did stays.
 
 ## A routine is a file
 
@@ -47,7 +47,6 @@ name: Morning brief
 triggers:
   - schedule: "0 8 * * 1-5"
 missed: run-once
-model: anthropic/claude-sonnet-5-5
 ---
 Read my inbox and post a short brief.
 ```
@@ -57,11 +56,12 @@ Read my inbox and post a short brief.
 - `level` is optional: the routine's own [approval level](/docs/approvals/), one of `read-only`, `ask`, `ask-risky`, `accept-edits` or `automatic` (below).
 - `timezone` is optional, such as `Europe/London`: the zone its schedule is read in.
 - `missed` is what happens to runs missed while the environment was off: `run-once` (the default) runs one of them when it's back, `skip` drops them.
-- `model` and `effort` are optional. By default, the routine uses the bot’s model and effort. To use a different model for this job, choose it under **Edit** or put its full ID in `model`. If it’s unavailable, the run uses the bot’s model and the report says so.
 - `chat` is `true` when each run starts as a copy of your conversation. Without it, a run knows the instructions alone.
 - `own` is there when the bot made it by itself, and says why.
 - `offline` is optional: `wait`, `local` or `skip` ([with no internet](#with-no-internet)).
 - Everything after the second `---` is the instructions.
+
+A run always uses its bot's own model and effort, so it can reuse what that model has already read. A `model` or `effort` in an older file is ignored.
 
 MOSS adds an `id` line when it first reads a file without one. Keys never go in the file.
 

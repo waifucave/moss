@@ -50,21 +50,48 @@ final class NameContrastUITests: XCTestCase {
             _ = try AuditRunner.run(bundleID: "com.waifucave.moss.ios", scene: ("audit-name-pale", ["-screen", "home", "-scenario", "quiet", "-settingsTab", "audit-name-pale"]), size: nil, in: self)
         }
     }
-    /// The bar itself, over a busy chat, whatever the system's check says of it.
+    /// The bar itself, over a busy chat, whatever the system's check says of it. `look`: the bot's face there (its colour, material and shape).
+    private func bar(_ look: String? = nil, dark: Bool, size: String?, _ tag: String) {
+        let app = launch(["-screen", "conversation", "-scenario", "appAccess", "-moreOptions", "-draft", "A short note"] + (look.map { ["-alphaLook", $0] } ?? []), dark: dark, size: size)
+        let bar = app.descendants(matching: .any).matching(identifier: "bot-top-name").firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 30))
+        if let look { XCTAssertTrue((bar.value as? String ?? "").hasPrefix(look.components(separatedBy: ",")[0]), "the face wears \(look)") }
+        AuditRunner.settle(app, name: "bar", size: size)
+        let image = XCUIScreen.main.screenshot().image, frame = bar.frame
+        // The face is its upper part.
+        let read = NameContrast.read(bar.label, in: CGRect(x: frame.minX, y: frame.minY + 40, width: frame.width, height: frame.height - 40), somewhere: true, size: size, of: image)
+        print("IW NAME bar, \(tag): \(read?.words ?? "the letters weren't found") (bar \(frame))")
+        NameContrast.keep(read, "bar \(tag)", of: image, in: self)
+        if look != nil { AuditRunner.printPart("bar-\(tag)".replacingOccurrences(of: ",", with: "").replacingOccurrences(of: " ", with: "-"), frame.insetBy(dx: -24, dy: -4), of: image) }
+        XCTAssertGreaterThanOrEqual(read?.worst ?? 0, NameContrast.needed, tag)
+        app.terminate()
+    }
     func testTheNameInTheBarReadsOverABusyChat() {
         continueAfterFailure = true
-        every { dark, size, tag in
-            let app = launch(["-screen", "conversation", "-scenario", "appAccess", "-moreOptions", "-draft", "A short note"], dark: dark, size: size)
-            let bar = app.descendants(matching: .any).matching(identifier: "bot-top-name").firstMatch
-            XCTAssertTrue(bar.waitForExistence(timeout: 30))
-            AuditRunner.settle(app, name: "bar", size: size)
-            let image = XCUIScreen.main.screenshot().image, frame = bar.frame
-            // The face is its upper part.
-            let read = NameContrast.read(bar.label, in: CGRect(x: frame.minX, y: frame.minY + 40, width: frame.width, height: frame.height - 40), somewhere: true, size: size, of: image)
-            print("IW NAME bar, \(tag): \(read?.words ?? "the letters weren't found") (bar \(frame))")
-            NameContrast.keep(read, "bar \(tag)", of: image, in: self)
-            XCTAssertGreaterThanOrEqual(read?.worst ?? 0, NameContrast.needed, tag)
-            app.terminate()
-        }
+        every { dark, size, tag in bar(dark: dark, size: size, tag) }
+    }
+
+    /// The face shows through the glass behind its name: every colour a face can have. (A colour of one's own lies between these; next to white or black it is the neutral one.)
+    private static let colours = ["ink", "gold", "coral", "sky", "mint", "violet", "lagoon", "lime", "orchid", "ember", "iris"]
+    func testTheNameReadsBeforeEveryFaceColourInTheDark() {
+        continueAfterFailure = true
+        executionTimeAllowance = 480
+        for colour in Self.colours { bar(colour, dark: true, size: nil, "dark, \(colour)") }
+        bar("ink", dark: true, size: AuditRunner.largest, "dark, largest, ink")
+    }
+    func testTheNameReadsBeforeEveryFaceColourInTheLight() {
+        continueAfterFailure = true
+        executionTimeAllowance = 480
+        for colour in Self.colours { bar(colour, dark: false, size: nil, "light, \(colour)") }
+        bar("ink", dark: false, size: AuditRunner.largest, "light, largest, ink")
+    }
+    /// The white face is the brightest in the dark: in every material, and in every shape, since each ends elsewhere under the name.
+    func testTheNameReadsBeforeEveryMaterial() {
+        continueAfterFailure = true
+        for material in ["glow", "clay", "glass", "fold"] { bar("ink,\(material)", dark: true, size: nil, "dark, ink, \(material)") }
+    }
+    func testTheNameReadsBeforeEveryShape() {
+        continueAfterFailure = true
+        for shape in ["ball", "dome", "bowl", "pill", "loaf", "tile", "peak", "gem", "cup"] { bar("ink,flat,\(shape)", dark: true, size: nil, "dark, ink, \(shape)") }
     }
 }
