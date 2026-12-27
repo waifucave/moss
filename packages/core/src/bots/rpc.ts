@@ -555,6 +555,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
         const steps = new TurnSteps({
           session: id,
           now: () => deps.clock.now(),
+          later: (ms, fn) => { const t = setTimeout(fn, ms); t.unref?.(); return () => clearTimeout(t); },
           say: (text) => stream!.send({ type: "turn_step", text, seq: Math.max(0, host.length(id) - 1), sessionId: id, ts: deps.clock.now() }),
         });
         const status = host.get(id)?.status;
@@ -566,6 +567,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
           offTransient();
           offStepRecords();
           offStepEvents();
+          steps.close();
           offFollows();
         };
       };

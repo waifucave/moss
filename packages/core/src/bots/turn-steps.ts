@@ -11,16 +11,21 @@
 //   after "Thinking" or a title only when they have stood for `THINK_AGAIN_MS`: a short answer comes without it;
 // * "Thinking", at the turn's start, and again when the bot reasons without a usable title, no tool runs and the last words
 //   have stood for `THINK_AGAIN_MS`.
-// `null`: the bot answered, and the line goes until the next step.
+// `null`: the bot answered, and the line goes until the next step. After its last message a bot is asked once more and ends its turn by itself: that it thinks
+// is said again only when it still does after `ANSWERED_MS`, so that the line doesn't come back for those moments. A tool that starts is said at once.
 import { STATUS_WORDS, stepOfTitle, stepOfTool } from "@waifucave/moss-protocol/status-line";
 import type { SessionRecord } from "../contracts/session-host";
 
 export const THINK_AGAIN_MS = 2_000;
+/** How long thinking after an answer waits before it is said: the one wait there is, no words come between two steps. */
+export const ANSWERED_MS = 3_000;
 const SAYS_LITTLE: ReadonlySet<string> = new Set([STATUS_WORDS.working, STATUS_WORDS.shell]);
 
 export interface TurnStepsOptions {
   session: string;
   now(): number;
+  /** Runs `fn` after `ms`; what it returns takes that back. */
+  later(ms: number, fn: () => void): () => void;
   say(text: string | null): void;
 }
 
@@ -29,6 +34,10 @@ export class TurnSteps {
   #text: string | null = null;
   #from: "title" | "tool" | "thinking" = "thinking";
   #at = 0;
+  /** When the bot last answered in this turn. */
+  #answered = -Infinity;
+  /** Takes back the thinking that waits to be said. */
+  #off: (() => void) | undefined;
   /** The tools that run, by call, in the order they started, with their words. */
   #running = new Map<string, string>();
   #live = false;
@@ -45,13 +54,18 @@ export class TurnSteps {
     if (this.#inTurn) this.o.say(this.#text);
   }
 
+  /** Nobody follows any more. */
+  close(): void { this.#still(); }
+
   record(r: SessionRecord): void {
     if (r.type === "turn_started") {
       this.#inTurn = true;
+      this.#answered = -Infinity;
       this.#running.clear();
       this.#set(STATUS_WORDS.thinking, "thinking");
     } else if (r.type === "turn_ended") {
       // The turn's own end tells the clients.
+      this.#still();
       this.#inTurn = false;
       this.#running.clear();
       this.#text = null;
@@ -71,19 +85,27 @@ export class TurnSteps {
       if (!this.#running.delete(call) || this.#from !== "tool") return;
       const others = [...this.#running.values()];
       if (others.length > 0 && !others.includes(this.#text ?? "")) this.#set(others.at(-1)!, "tool");
-    } else if (e.type === "assistant_message") this.#set(null, "thinking");
+    } else if (e.type === "assistant_message" || (e.type === "reply_files" && e["of"] === undefined)) { this.#set(null, "thinking"); this.#answered = this.o.now(); }
     else if (e.type === "reply_bubble") this.#set(STATUS_WORDS.writing, "thinking");
     else if (e.type === "assistant_delta") {
       const done = this.#running.size === 0 && this.#from === "tool";
       if (done || this.o.now() - this.#at >= THINK_AGAIN_MS) this.#set(STATUS_WORDS.writing, "thinking");
     } else if (e.type === "thinking_delta" || e.type === "thinking_block") {
       const title = typeof e["title"] === "string" ? stepOfTitle(e["title"]) : undefined;
-      if (title !== undefined) this.#set(title, "title");
+      const wait = this.#text === null ? this.#answered + ANSWERED_MS - this.o.now() : 0;
+      if (wait > 0) {
+        if (title === undefined && this.#off !== undefined) return;
+        this.#still();
+        this.#off = this.o.later(wait, () => { this.#off = undefined; if (this.#inTurn && this.#text === null) this.#set(title ?? STATUS_WORDS.thinking, title === undefined ? "thinking" : "title"); });
+      } else if (title !== undefined) this.#set(title, "title");
       else if (e.type === "thinking_delta" && this.#running.size === 0 && (this.#text === null || this.o.now() - this.#at >= THINK_AGAIN_MS)) this.#set(STATUS_WORDS.thinking, "thinking");
     }
   }
 
+  #still(): void { this.#off?.(); this.#off = undefined; }
+
   #set(text: string | null, from: "title" | "tool" | "thinking"): void {
+    this.#still();
     this.#from = from;
     if (this.#text === text) return;
     this.#text = text;

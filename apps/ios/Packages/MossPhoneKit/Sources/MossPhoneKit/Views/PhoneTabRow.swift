@@ -435,6 +435,8 @@ private struct EndsAtTabs: ViewModifier {
     @State private var end: CGFloat = 0
     func body(content: Content) -> some View {
         content
+            // Its bar draws the fade (`fadesInto`). With the system's own over it a text half behind the bar was too pale to read.
+            .scrollEdgeEffectHidden(tabTop != nil, for: .bottom)
             .padding(.bottom, tabTop.map { min(PhoneTabMetrics.room, max(0, end - $0)) } ?? 0)
             .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxY }) { end = $0 }
             .ignoresSafeArea(.container, edges: tabTop == nil ? [] : .bottom)

@@ -35,8 +35,8 @@ const daemonRun = async (_w: World, id: string) => ({ session: await daemon!.mos
 const bare = (v: unknown): unknown => JSON.parse(JSON.stringify(v, (k, x) => (k === "cache_control" ? undefined : x)));
 const head = (b: Sent) => { const { messages: _m, diagnostics: _d, ...rest } = b; return bare(rest); };
 const talk = async (w: World): Promise<void> => {
-  await w.turn(w.bot, "Hello row-one", { call: "Read", input: { file_path: join(w.work, "none.txt") } }, { call: "mcp__moss_core__MessagePerson", input: { text: "Hello to you" } }, { say: "" });
-  await w.turn(w.bot, "Tell me about row-two", { call: "mcp__moss_core__MessagePerson", input: { text: "It is a row" } }, { say: "" });
+  await w.turn(w.bot, "Hello row-one", { call: "Read", input: { file_path: join(w.work, "none.txt") } }, { call: "mcp__moss_core__MessagePerson", input: { body: "Hello to you" } }, { say: "" });
+  await w.turn(w.bot, "Tell me about row-two", { call: "mcp__moss_core__MessagePerson", input: { body: "It is a row" } }, { say: "" });
 };
 
 const nextOf = async (w: World, text: string): Promise<Sent> => {
@@ -364,7 +364,7 @@ describe("a run that knows the conversation", () => {
   test("its report comes back to the bot alone, and what it did stays beside; it reaches the person from there with nothing and asks nothing", async () => {
     const w = await engine();
     await talk(w);
-    const { all, session } = await run(w, "beta", undefined, { call: "mcp__moss_core__MessagePerson", input: { text: "Straight to you" } }, { call: "Bash", input: { command: "echo inner-work" } }, { say: "REPORT: The parcel is there." });
+    const { all, session } = await run(w, "beta", undefined, { call: "mcp__moss_core__MessagePerson", input: { body: "Straight to you" } }, { call: "Bash", input: { command: "echo inner-work" } }, { say: "REPORT: The parcel is there." });
     expect(JSON.stringify(all.at(-1)!.messages)).toContain("nothing goes out to the person from here");
     const next = await nextOf(w, "And row-three?"), text = JSON.stringify(next.messages);
     expect([text.includes("The parcel is there."), text.includes("inner-work"), text.includes("Straight to you")]).toEqual([true, false, false]);
@@ -443,7 +443,7 @@ describe("a run that knows the conversation", () => {
   test("what a run wanted to send the person is never lost: the tool says it wasn't sent and where to write it, and a run that ends without repeating it has it as its report", async () => {
     const w = await engine();
     await talk(w);
-    const say = { call: "mcp__moss_core__MessagePerson", input: { text: "The parcel comes at four." } };
+    const say = { call: "mcp__moss_core__MessagePerson", input: { body: "The parcel comes at four." } };
     const { all } = await run(w, "alpha", undefined, say, { say: "Nothing to add." });
     const refused = JSON.stringify(all.at(-1)!.messages);
     for (const words of ["Not sent, and nobody has read it", "write there, in full, what you wanted to say, beginning with REPORT:"]) expect(refused).toContain(words);
