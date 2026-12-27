@@ -1304,6 +1304,7 @@
 "Lilac" = "ライラック";
 "Lime" = "ライム";
 "Limit" = "上限";
+"Limit reached" = "上限に達しました";
 "Line" = "折れ線";
 "Link" = "リンク";
 "Linked" = "連携済み";
@@ -1601,6 +1602,7 @@
 "No network connection" = "ネットワーク接続なし";
 "No output" = "出力なし";
 "No picture previews." = "画像のプレビューはありません。";
+"No plans read yet" = "プランをまだ取得していません";
 "No plugin gives your bots tools yet." = "ツールを提供するプラグインはまだありません。";
 "No plugins" = "プラグインなし";
 "No positive breakdown available" = "正の値の内訳がありません";
@@ -1667,6 +1669,7 @@
 "Not offered" = "提供なし";
 "Not paired" = "未ペアリング";
 "Not reachable now" = "現在接続できません";
+"Not read yet" = "まだ取得していません";
 "Not ready yet — press again." = "準備中です。もう一度押してください。";
 "Not run" = "未実行";
 "Not saved" = "未保存";
@@ -2050,6 +2053,9 @@
 "Read files?" = "複数のファイルを読み取りますか？";
 "Read only" = "読み取り専用";
 "Read web pages?" = "複数のウェブページを読み取りますか？";
+"Read {0}" = "{0}に取得";
+"Read %@" = "%1$@に取得";
+"Read %lld" = "%1$lldに取得";
 "Reading" = "読み取り中";
 "Reading the conversation" = "会話を読み込み中";
 "Reading the folder" = "フォルダを読み込み中";
@@ -2137,6 +2143,9 @@
 "Reset" = "リセット";
 "Reset order" = "順序をリセット";
 "Reset view" = "表示をリセット";
+"Resets {0}" = "{0}にリセット";
+"Resets %@" = "%1$@にリセット";
+"Resets %lld" = "%1$lldにリセット";
 "Restart" = "最初から";
 "Restless" = "活発";
 "Restore" = "復元";
@@ -3617,6 +3626,11 @@
 "{0} · Off" = "{0}・オフ";
 "%@ · Off" = "%1$@・オフ";
 "%lld · Off" = "%1$lld・オフ";
+"{0}% at {1}" = "{1}時点で{0}%";
+"%@%% at %@" = "%2$@時点で%1$@%%";
+"%@%% at %lld" = "%2$lld時点で%1$@%%";
+"%lld%% at %@" = "%2$@時点で%1$lld%%";
+"%lld%% at %lld" = "%2$lld時点で%1$lld%%";
 "{0}% used" = "{0}%使用";
 "%@%% used" = "%1$@%%使用";
 "%lld%% used" = "%1$lld%%使用";
@@ -3676,6 +3690,9 @@
 "%lld, %@ pieces, %lld" = "%1$lld、%2$@個のピース、%3$lld";
 "%lld, %lld pieces, %@" = "%1$lld、%2$lld個のピース、%3$@";
 "%lld, %lld pieces, %lld" = "%1$lld、%2$lld個のピース、%3$lld";
+"{0}-hour" = "{0}時間";
+"%@-hour" = "%1$@時間";
+"%lld-hour" = "%1$lld時間";
 "{0}: all {1} tools" = "{0}：全{1}ツール";
 "%@: all %@ tools" = "%1$@：全%2$@ツール";
 "%@: all %lld tools" = "%1$@：全%2$lldツール";

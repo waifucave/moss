@@ -14,6 +14,7 @@ import com.waifucave.moss.phone.vm.*
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.Alignment
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 @Composable
 internal fun SearchAcross(model: SessionsListModel, query: String, environment: String?, open: (SessionRow, Long?) -> Unit,
@@ -116,16 +117,10 @@ internal fun UsagePanel(sessions: SessionsListModel) {
         val to = remember { System.currentTimeMillis() }
         val from = to - days * 86_400_000L
         CodeRead(host, { code.plans(host) }) { plans ->
-            plans.forEach { plan ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(progress = { (plan.percent / 100).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.size(32.dp))
-                    Column(Modifier.weight(1f).padding(10.dp)) {
-                        Text(plan.title)
-                        Text(phoneText("{0}% used", plan.percent) + (plan.reset?.let { phoneText(" · Resets {0}", java.util.Date(it)) } ?: ""))
-                        plan.note?.let { CodeNote(it) }
-                    }
-                }
-            }
+            val lines = plans.rows(LocalNow.current ?: to)
+            if (lines.isNotEmpty() || plans.unread.isNotEmpty()) WorkHeading(phoneText("Plans"))
+            if (lines.isEmpty() && plans.unread.isNotEmpty()) CodeNote(phoneText("No plans read yet"))
+            lines.forEach { PlanLine(it) }
         }
         CodeRead(group, { code.usage(host, from, to, group) }) { totals ->
             WorkHeading(phoneText("Totals"))
@@ -146,6 +141,22 @@ internal fun UsagePanel(sessions: SessionsListModel) {
 }
 
 @Composable
+private fun PlanLine(row: PlanRow) {
+    val c = MossTheme.colors
+    Row(Modifier.testTag("usage-plan"), verticalAlignment = Alignment.CenterVertically) {
+        // What has no bar keeps its place, so the names stand under each other.
+        Box(Modifier.size(32.dp)) {
+            row.part?.let { part -> CircularProgressIndicator(progress = { part.toFloat() }, modifier = Modifier.fillMaxSize(), color = if (row.quiet) c.secondary else c.text, trackColor = c.softButton) }
+        }
+        Column(Modifier.weight(1f).padding(10.dp)) {
+            Text(row.title, color = if (row.quiet) c.secondary else c.text)
+            Text(listOf(row.status, row.detail).filter { it.isNotEmpty() }.joinToString(" · "), style = MossType.footnote, color = c.secondary)
+            row.note?.let { CodeNote(it) }
+        }
+    }
+}
+
+@Composable
 private fun UsageLine(amount: TokenAmount) {
     Column(Modifier.padding(10.dp)) {
         Text(amount.title + (amount.at?.let { " · ${java.util.Date(it)}" } ?: ""))
@@ -159,7 +170,7 @@ internal fun AccountActions(sessions: SessionsListModel, visible: Boolean, usage
     val context = LocalContext.current
     var plan by remember(sessions) { mutableStateOf<PlanAmount?>(null) }
     LaunchedEffect(visible, sessions.connection) {
-        if (visible) plan = workReply { sessions.client.code.plans(null).firstOrNull() }
+        if (visible) plan = workReply { sessions.client.code.plans(null).readings.firstOrNull() }
     }
     fun visit(address: String) {
         menu = false
@@ -176,7 +187,7 @@ internal fun AccountActions(sessions: SessionsListModel, visible: Boolean, usage
         }
         DropdownMenu(menu, { menu = false }) {
             DropdownMenuItem({ Text(phoneText("Settings")) }, { menu = false; settings() })
-            DropdownMenuItem({ Text(plan?.let { phoneText("Usage · {0}% used", it.percent) } ?: phoneText("Usage")) }, { menu = false; usage() })
+            DropdownMenuItem({ Text(plan?.let { phoneText("Usage · {0}% used", it.percent.roundToInt()) } ?: phoneText("Usage")) }, { menu = false; usage() })
             DropdownMenuItem({ Text(phoneText("Help")) }, { visit("https://moss.waifucave.com/docs/") })
             DropdownMenuItem({ Text(phoneText("Feedback")) }, { visit("https://github.com/waifucave/moss/issues") })
         }

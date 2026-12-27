@@ -1380,7 +1380,12 @@ public actor FakeEngineClient: EngineClient {
     }
     public func openOutside(_ token: String) async throws -> String { "c3" }
     public func planUsage(on computer: String?) async throws -> PlanUsage {
-        PlanUsage(readings: [.init(source: "MOSS Code", computer: computer ?? "Studio", plan: "Weekly", window: "7 days", usedPercent: 25)])
+        // Codex last read two hours ago, its 5 hours over since; Claude Code just read; Antigravity never.
+        let now = clock(), hour: Int64 = 3_600_000, here = computer ?? "Studio"
+        return PlanUsage(readings: [.init(source: "codex", computer: here, plan: "pro", window: "weekly", usedPercent: 46, resetsAt: now + 72 * hour, readAt: now - 2 * hour),
+                                    .init(source: "claude-code", computer: here, plan: "max", window: "five_hour", usedPercent: 23, resetsAt: now + 4 * hour, readAt: now - 120_000)],
+                         last: [.init(source: "codex", computer: here, plan: "pro", window: "five_hour", usedPercent: 80, resetsAt: now - hour, readAt: now - 2 * hour)],
+                         unread: ["antigravity"])
     }
     public func usageTotals(on computer: String?, from: Int64, to: Int64, group: String) async throws -> UsageTotals {
         UsageTotals(groups: [.init(key: "MOSS Code", inputTokens: 14000, outputTokens: 1200, costUsd: nil)])

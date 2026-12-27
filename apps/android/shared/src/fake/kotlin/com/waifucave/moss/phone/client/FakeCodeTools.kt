@@ -61,7 +61,13 @@ class FakeCodeTools : CodeTools {
     override suspend fun archivedMessages(id: String, cursor: String?) = OlderPage(listOf(OlderRow("1", "You", "Review the garden plan.")), null)
     override suspend fun outside() = OutsideChoices(listOf(OlderRow("sample", "Review notes", "Garden")), emptyList())
     override suspend fun adopt(choice: String) = "c1"
-    override suspend fun plans(computer: String?) = listOf(PlanAmount("Weekly plan", 48.0, null, null))
+    /** Codex last read two hours ago, its 5 hours over since; Claude Code just read; Antigravity never. */
+    var plansRead = SampleData.now.let { now ->
+        PlansRead(listOf(PlanAmount("codex", "pro", "weekly", 46.0, now + 3 * 86_400_000L, now - 2 * 3_600_000L),
+                         PlanAmount("claude-code", "max", "five_hour", 23.0, now + 4 * 3_600_000L, now - 120_000)),
+                  listOf(PlanAmount("codex", "pro", "five_hour", 80.0, now - 3_600_000L, now - 2 * 3_600_000L)), listOf("antigravity"))
+    }
+    override suspend fun plans(computer: String?) = plansRead
     override suspend fun usage(computer: String?, from: Long, to: Long, by: String) = listOf(TokenAmount("MOSS", 2400, 530, null))
     override suspend fun usageRows(computer: String?, from: Long, to: Long, cursor: String?) = UsagePage(usage(computer, from, to, "model"), null)
 

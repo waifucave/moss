@@ -352,9 +352,13 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     }
     override suspend fun adopt(choice: String) = requireNotNull(call("agent.adoptOutside", p("token" to choice))["session"].str())
     private fun decimal(o: JsonElement?) = (o as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()?.takeIf { it.isFinite() }
-    override suspend fun plans(computer: String?) = call("usage.plans", p("computer" to computer))["readings"].arr().mapNotNull { r ->
-        PlanAmount(clean(listOfNotNull(r["source"].str(), r["plan"].str(), r["window"].str()).joinToString(" · ")),
-            decimal(r["usedPercent"]) ?: return@mapNotNull null, r["resetsAt"].long(), r["note"].str()?.let(clean))
+    override suspend fun plans(computer: String?): PlansRead {
+        val o = call("usage.plans", p("computer" to computer))
+        fun read(rows: JsonElement?) = rows.arr().mapNotNull { r ->
+            PlanAmount(clean(r["source"].str().orEmpty()), clean(r["plan"].str().orEmpty()), clean(r["window"].str().orEmpty()),
+                decimal(r["usedPercent"]) ?: return@mapNotNull null, r["resetsAt"].long(), r["readAt"].long(), r["note"].str()?.let(clean))
+        }
+        return PlansRead(read(o["readings"]), read(o["last"]), o["unread"].arr().mapNotNull { it.str()?.let(clean) })
     }
     private fun amounts(rows: JsonElement?) = rows.arr().map { r ->
         TokenAmount(clean(r["key"].str() ?: r["model"].str() ?: r["source"].str().orEmpty()), r["inputTokens"].long() ?: 0,

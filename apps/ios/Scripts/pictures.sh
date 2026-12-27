@@ -90,6 +90,7 @@ shoot() { # appearance, prefix, bundle, name, args...
       layout-changes) test=testChanges ;;
       layout-files) test=testFiles ;;
       layout-options) test=testOptions ;;
+      usage) test=testUsage ;;
       composer-picker) test=testCompactPicker ;;
       composer-plus) test=testExpandedPicker ;;
       model-menu|model-menu-other) test=testModelMenu ;;
@@ -275,6 +276,8 @@ for AP in light dark; do
   shoot $AP code $CODE layout-rest -screen session -open c1 -scenario codeLayout
   shoot $AP code $CODE words-in-a-sentence -screen session -open c3 -scenario codeLayout
   shoot $AP code $CODE layout-open -screen session -open c1 -scenario codeLayout -focus
+  # After only: the rows are new to the page and to the fake.
+  if [ "$LABEL" = after ]; then shoot $AP code $CODE usage; fi
   shoot $AP code $CODE layout-projects -screen sessions -scenario codeLayout
   if [ -f UITests/MOSSCode/CodeLayoutPictures.swift ]; then
     shoot $AP code $CODE layout-plus

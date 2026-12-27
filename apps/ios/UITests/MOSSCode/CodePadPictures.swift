@@ -33,6 +33,21 @@ final class CodePadPictures: XCTestCase {
         try proposalPictures()
     }
 
+    func testUsage() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        for look in ["light", "dark"] {
+            app.launchArguments = ["-screen", "sessions", "-scenario", "codeLayout", "-stillMotion"] + (look == "dark" ? ["-dark"] : [])
+            app.launch()
+            let ring = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Plan usage'")).firstMatch
+            XCTAssertTrue(ring.wait(for: \.isHittable, toEqual: true, timeout: 40))
+            ring.tap()
+            XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "usage-plan-unread-antigravity").firstMatch.wait(for: \.isHittable, toEqual: true, timeout: 20))
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("code-ipad-usage-\(look).png")
+            try XCUIScreen.main.screenshot().pngRepresentation.write(to: url, options: .atomic)
+        }
+    }
+
     func testWork() throws {
         guard UIDevice.current.userInterfaceIdiom == .pad else { return }
         try workPictures()

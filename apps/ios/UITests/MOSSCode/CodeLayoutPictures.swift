@@ -335,6 +335,15 @@ final class CodeLayoutPictures: XCTestCase {
         XCTAssertTrue(identified("connector-calendar").exists)
     }
 
+    /// The Usage page: the plans running now, the last known one, the one never read.
+    func testUsage() throws {
+        try launch("sessions")
+        let ring = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Plan usage'")).firstMatch
+        try ready(ring)
+        ring.tap()
+        try capture("usage", when: identified("usage-plan-unread-antigravity"))
+    }
+
     func testProjects() throws {
         try launch("sessions")
         try capture("layout-projects", when: app.buttons["New session in moss"])

@@ -32,9 +32,14 @@ public struct PlanUsage: Decodable, Sendable {
         let source, computer, plan, window: String
         let usedPercent: Double
         var resetsAt: Int64?
+        var readAt: Int64?
         var note: String?
     }
+    /// The windows running now.
     let readings: [Reading]
+    /// The last known windows that are over, and the apps that are there and whose plan was never read. An environment from before them tells neither.
+    var last: [Reading]?
+    var unread: [String]?
 }
 public struct UsageTotals: Decodable, Sendable {
     struct Total: Decodable, Sendable {

@@ -56,4 +56,5 @@ An alarm belongs to one window of one plan and a percentage. It fires once, on t
 - `usage.db` has a schema number of its own (`USAGE_DB_SCHEMA_VERSION`), apart from the engine's database.
 - A source's text and paths can name the person's projects. Store a hash, never the path; log fixed words, never what a program printed.
 - `settings.usage` switches each program off, live. Off means nothing of it is read and nothing is run.
+- MOSS Code on the phones shows the plans by the page's rules, written again for each (`PlanRows.swift`, `PlanRows.kt`): a change of the page's `planRows` or `quietRows` changes them too.
 - The old sources of a test are real plugin handlers with fake programs: `packages/core/test/usage/sources-harness.ts`.

@@ -265,6 +265,39 @@ class CodePanelPicturesTest(private val dark: Boolean) {
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
     fun phoneProposal() = proposal("phone", true)
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun phoneUsage() = usage("phone")
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun phoneUsageLargest() = usage("phone-largest", 2f)
+    @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
+    fun tabletUsage() = usage("tablet")
+
+    /** The Usage page: the plans running now, the last known one, the one never read. */
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun usage(device: String, letters: Float = 1f) {
+        compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        val launch = FakeLaunch.of(Screen.search, scenario = Scenario.work).still()
+        val fake = launch.client()
+        val previous = PhoneWords.choice
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
+                Themed(dark, letters) { MossCodeApp(fake, launch.launch, dark) }
+            }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Session list actions").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Session list actions").performClick()
+        compose.onNodeWithText("Usage").performScrollTo().performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("usage-plan").fetchSemanticsNodes().size == 4 }
+        compose.waitForIdle()
+        captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-usage-${if (dark) "dark" else "light"}.png")
+        if (dark) return
+        try {
+            compose.runOnIdle { PhoneWords.choose("ja") }
+            compose.waitForIdle()
+            captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-usage-ja.png")
+        } finally { compose.runOnIdle { PhoneWords.choose(previous) } }
+    }
+
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
     fun phoneDelete() = deletion("phone")
     @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
     fun tabletDelete() = deletion("tablet")

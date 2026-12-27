@@ -220,6 +220,7 @@ private struct UsageList: View {
     @State private var group = "model"
     @State private var amounts: UsageTotals?
     @State private var plans: PlanUsage?
+    @Environment(\.nowMs) private var now
     @State private var rows: [CodeUsageRows.Row] = []
     @State private var cursor: String?
     @State private var next: String?
@@ -244,16 +245,21 @@ private struct UsageList: View {
                     }
                 }
             }
-            if let plans, !plans.readings.isEmpty {
-                Section("Plans") {
-                    ForEach(plans.readings.indices, id: \.self) { index in
-                        let plan = plans.readings[index]
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(verbatim: Sealed.visible([plan.source, plan.plan, plan.window].filter { !$0.isEmpty }.joined(separator: " · ")))
-                            ProgressView(value: min(100, plan.usedPercent), total: 100)
-                            Text(phoneText("{0}% used", Int(plan.usedPercent))).font(.footnote)
-                            if let reset = plan.resetsAt { Text(Date(timeIntervalSince1970: Double(reset) / 1000), format: .dateTime.month().day().hour().minute()).font(.footnote) }
-                            if let note = plan.note { Text(Sealed.visible(note)).font(.footnote) }
+            if let plans {
+                let lines = plans.rows(now: now ?? until)
+                if !lines.isEmpty || plans.unread?.isEmpty == false {
+                    Section("Plans") {
+                        if lines.isEmpty { Text("No plans read yet").foregroundStyle(Theme.subtle) }
+                        ForEach(lines) { line in
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(verbatim: line.title).foregroundStyle(line.quiet ? Theme.subtle : Color.primary)
+                                if let part = line.part { ProgressView(value: part).tint(line.quiet ? Theme.subtle : Color.primary) }
+                                ForEach([line.status, line.detail, line.note ?? ""].filter { !$0.isEmpty }, id: \.self) {
+                                    Text(verbatim: $0).font(.footnote).foregroundStyle(Theme.subtle)
+                                }
+                            }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("usage-plan-\(line.id)")
                         }
                     }
                 }

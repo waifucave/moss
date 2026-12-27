@@ -1304,6 +1304,7 @@
 "Lilac" = "Lilac";
 "Lime" = "Lime";
 "Limit" = "Limit";
+"Limit reached" = "Limit reached";
 "Line" = "Line";
 "Link" = "Link";
 "Linked" = "Linked";
@@ -1601,6 +1602,7 @@
 "No network connection" = "No network connection";
 "No output" = "No output";
 "No picture previews." = "No picture previews.";
+"No plans read yet" = "No plans read yet";
 "No plugin gives your bots tools yet." = "No plugin gives your bots tools yet.";
 "No plugins" = "No plugins";
 "No positive breakdown available" = "No positive breakdown available";
@@ -1667,6 +1669,7 @@
 "Not offered" = "Not offered";
 "Not paired" = "Not paired";
 "Not reachable now" = "Not reachable now";
+"Not read yet" = "Not read yet";
 "Not ready yet — press again." = "Not ready yet — press again.";
 "Not run" = "Not run";
 "Not saved" = "Not saved";
@@ -2050,6 +2053,9 @@
 "Read files?" = "Read files?";
 "Read only" = "Read only";
 "Read web pages?" = "Read web pages?";
+"Read {0}" = "Read {0}";
+"Read %@" = "Read %1$@";
+"Read %lld" = "Read %1$lld";
 "Reading" = "Reading";
 "Reading the conversation" = "Reading the conversation";
 "Reading the folder" = "Reading the folder";
@@ -2137,6 +2143,9 @@
 "Reset" = "Reset";
 "Reset order" = "Reset order";
 "Reset view" = "Reset view";
+"Resets {0}" = "Resets {0}";
+"Resets %@" = "Resets %1$@";
+"Resets %lld" = "Resets %1$lld";
 "Restart" = "Restart";
 "Restless" = "Restless";
 "Restore" = "Restore";
@@ -3617,6 +3626,11 @@
 "{0} · Off" = "{0} · Off";
 "%@ · Off" = "%1$@ · Off";
 "%lld · Off" = "%1$lld · Off";
+"{0}% at {1}" = "{0}% at {1}";
+"%@%% at %@" = "%1$@%% at %2$@";
+"%@%% at %lld" = "%1$@%% at %2$lld";
+"%lld%% at %@" = "%1$lld%% at %2$@";
+"%lld%% at %lld" = "%1$lld%% at %2$lld";
 "{0}% used" = "{0}% used";
 "%@%% used" = "%1$@%% used";
 "%lld%% used" = "%1$lld%% used";
@@ -3676,6 +3690,9 @@
 "%lld, %@ pieces, %lld" = "%1$lld, %2$@ pieces, %3$lld";
 "%lld, %lld pieces, %@" = "%1$lld, %2$lld pieces, %3$@";
 "%lld, %lld pieces, %lld" = "%1$lld, %2$lld pieces, %3$lld";
+"{0}-hour" = "{0}-hour";
+"%@-hour" = "%1$@-hour";
+"%lld-hour" = "%1$lld-hour";
 "{0}: all {1} tools" = "{0}: all {1} tools";
 "%@: all %@ tools" = "%1$@: all %2$@ tools";
 "%@: all %lld tools" = "%1$@: all %2$lld tools";
