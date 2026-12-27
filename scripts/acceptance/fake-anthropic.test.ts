@@ -83,6 +83,28 @@ describe("what the fake records as offered", () => {
   });
 });
 
+describe("what the fake records as new", () => {
+  test("a note beside the answer to a load, one beside a tool's result and one before the message are each in `news`; what the model read before isn't", async () => {
+    const fake = startFakeAnthropic({ key: "dummy-key", writePath: "/nonexistent/lane-b", writeContent: "x" });
+    try {
+      const brought = async (...messages: unknown[]) => {
+        await (await fetch(`${fake.url}/v1/messages`, { method: "POST", headers: { "x-api-key": "dummy-key", "content-type": "application/json" }, body: JSON.stringify({ model: "claude-sonnet-5", max_tokens: 10, messages }) })).text();
+        return fake.requests.at(-1)!.news;
+      };
+      const used = (id: string) => ({ role: "assistant", content: [{ type: "tool_use", id, name: "Echo", input: {} }] });
+      const back = (id: string, note: string) => ({ role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "loaded" }, { type: "text", text: note }] });
+      for (const id of ["toolu_acceptance_load_1", "toolu_1"]) {
+        const news = await brought(u("ACCEPTANCE-REPLY: first"), used(id), back(id, "A NOTE"));
+        expect(news).toContain("A NOTE");
+        expect(news).not.toContain("first");
+      }
+      expect(await brought(u("old"), a(), u("A NOTE"), u("ACCEPTANCE-REPLY: next"))).toMatch(/^A NOTE\nACCEPTANCE-REPLY: next$/);
+    } finally {
+      fake.close();
+    }
+  });
+});
+
 describe("what the fake acts on: the newest directive in the user text", () => {
   test("a rejected history and a temporary conflict have distinct remedies", async () => {
     const fake = startFakeAnthropic({ key: "dummy-key", writePath: "/nonexistent/moss", writeContent: "x" });

@@ -3764,8 +3764,8 @@ async function main(): Promise<void> {
       const chat = JSON.stringify((await history(c, botSession)).filter((e) => (e.seq ?? 0) > before));
       const noteAsked = fake?.requests ?? [];
       for (const note of ["ACCEPTANCE-POINTS-NOTE", "ACCEPTANCE-POINTS-PAGE-NOTE"]) {
-        // (One that comes while she works stands behind a tool's result, not in the message.)
-        if (!noteAsked.some((r) => r.lastUserText.includes(note) || r.afterResults?.includes(note) === true)) wrong.push(`${note} never reached Alpha's model (${noteAsked.length} requests since; their messages: ${noteAsked.map((r) => JSON.stringify((r.afterResults ?? r.lastUserText).slice(-90))).join(", ").slice(0, 1500)})`);
+        // (One that comes while she works stands beside a tool's result, not in the message.)
+        if (!noteAsked.some((r) => r.news?.includes(note) === true)) wrong.push(`${note} never reached Alpha's model (${noteAsked.length} requests; what the last ones brought: ${noteAsked.slice(-10).map((r) => JSON.stringify((r.news ?? "").slice(-160))).join(", ")})`);
         if (chat.includes(note)) wrong.push(`${note} is drawn in Alpha's chat, and it is for her alone`);
       }
       await c.request("session.compact", { id: botSession }, 120_000).catch((err: unknown) => wrong.push(`session.compact failed: ${why(err)}`));
