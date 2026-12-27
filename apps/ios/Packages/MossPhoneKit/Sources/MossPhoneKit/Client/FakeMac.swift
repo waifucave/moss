@@ -26,7 +26,7 @@ import UIKit
     }
     enum Page: Equatable { case trains, seats(Int), booked(Int), found(String) }
     enum Focus { case none, note, terminal, address }
-    enum Act: Hashable { case desk, dock(App), front(App), title(App), corner(App), close(App), small(App), large(App), train(Int), seat(Int), book, back, address, result, note(Int), newNote, noteText, file(Int), nextPicture(Int), menu(Int), menuItem(String), nothing }
+    enum Act: Hashable { case desk, dock(App), front(App), title(App), corner(App), close(App), small(App), large(App), train(Int), seat(Int), book, back, address, result, note(Int), newNote, noteText, file(Int), nextPicture(Int), spread(App), seek(App), menu(Int), menuItem(String), nothing }
     struct Window { var app: App; var rect: CGRect; var before: CGRect? }
     struct Train { let from, to, way, price: String }
 
@@ -47,6 +47,13 @@ import UIKit
     private var openMenu: Int?
     /// Where the menu of a right-click stands.
     private var asked: CGPoint?
+    private var copied = ""
+    private var before: [[String]] = []
+    /// All windows beside each other, to pick one.
+    private var spread = false
+    /// What is written in the search over the desktop; nil while it is closed.
+    private var sought: String?
+    private var foundApps: [App] { let s = sought ?? ""; return App.allCases.filter { s.isEmpty || $0.rawValue.lowercased().hasPrefix(s.lowercased()) } }
     private var sceneNight = false
     private var scrolled: [App: CGFloat] = [:]
     private var longest: [App: CGFloat] = [:]
@@ -126,6 +133,8 @@ import UIKit
     private func press(_ act: Act, clicks: Int = 1) {
         let menu = openMenu
         asked = nil
+        if spread { spread = false; if case .spread(let app) = act { raise(app) }; changed(); return }
+        if sought != nil { sought = nil; if case .seek(let app) = act { open(app) }; changed(); return }
         if case .menuItem = act {} else { openMenu = nil }
         switch act {
         case .desk: focus = .none; picked = nil
@@ -154,7 +163,7 @@ import UIKit
         case .nextPicture(let by): raise(.pictures); picture = (picture + by + Self.drawn.count) % Self.drawn.count
         case .menu(let n): openMenu = menu == n ? nil : n
         case .menuItem(let what): openMenu = nil; choose(what)
-        case .nothing: break
+        case .nothing, .spread, .seek: break
         }
         changed()
     }
@@ -184,6 +193,8 @@ import UIKit
         changed()
     }
     private func write(_ words: String) {
+        if sought != nil { sought? += words; changed(); return }
+        if focus == .note { before.append(notes) }
         switch focus {
         case .note: notes[note] += words
         case .terminal: command += words
@@ -194,20 +205,28 @@ import UIKit
     }
     private func key(_ code: UInt16, _ flags: [ScreenModifier]) {
         if flags.contains(.command) {
-            switch Self.keys[code]?.0 { case "w": choose("Close window"); case "n": choose("New note"); default: break }
+            switch Self.keys[code]?.0 { case "w": choose("Close window"); case "n": choose("New note")
+            case "c": copied = focus == .note ? notes[note] : focus == .terminal ? command : "coastrailway.example"
+            case "v": write(copied)
+            case "z": if let was = before.popLast() { notes = was; note = min(note, was.count - 1); open(.notes); changed() }
+            case " ": spread = false; sought = sought == nil ? "" : nil; changed()
+            default: break }
             return
         }
+        if flags.contains(.control), code == ScreenKeys.up { sought = nil; spread.toggle(); changed(); return }
+        if sought != nil, code == ScreenKeys.returnKey { let first = foundApps.first; sought = nil; if let first { open(first) }; changed(); return }
+        if sought != nil, code == ScreenKeys.delete { _ = sought?.popLast(); changed(); return }
         switch code {
         case ScreenKeys.returnKey:
             if focus == .terminal { run() } else if focus == .address { page = .found(address.isEmpty ? "trains" : address); focus = .none; scrolled[.browser] = 0 } else { write("\n") }
         case ScreenKeys.delete:
             switch focus {
-            case .note: _ = notes[note].popLast()
+            case .note: before.append(notes); _ = notes[note].popLast()
             case .terminal: _ = command.popLast()
             case .address: _ = address.popLast()
             case .none: return
             }
-        case ScreenKeys.escape: openMenu = nil; asked = nil; focus = .none
+        case ScreenKeys.escape: openMenu = nil; asked = nil; spread = false; sought = nil; focus = .none
         case ScreenKeys.left: if windows.last?.app == .pictures { press(.nextPicture(-1)) }
         case ScreenKeys.right: if windows.last?.app == .pictures { press(.nextPicture(1)) }
         // A keyboard at the phone sends its keys, not words.
@@ -319,8 +338,34 @@ import UIKit
         ink = context; spots = []; clip = CGRect(origin: .zero, size: Self.size)
         wallpaper()
         spot(clip, .desk)
-        for w in windows { window(w, front: w.app == windows.last?.app) }
+        if spread { beside() } else { for w in windows { window(w, front: w.app == windows.last?.app) } }
         dock(); menus()
+        if sought != nil { search() }
+    }
+
+    private func beside() {
+        box(clip, 0, 0.28); spots = [(clip, .spread(windows.last?.app ?? .files), "arrow")]
+        let across = windows.count > 2 ? (windows.count + 1) / 2 : max(1, windows.count), rows = windows.count > 2 ? 2 : 1, wide = 1360 / CGFloat(across), high = 730 / CGFloat(rows)
+        for (i, w) in windows.enumerated() {
+            let slot = CGRect(x: 40 + CGFloat(i % across) * wide, y: 60 + CGFloat(i / across) * high, width: wide, height: high).insetBy(dx: 24, dy: 20)
+            let k = min(slot.width / w.rect.width, slot.height / w.rect.height, 0.9), at = CGPoint(x: slot.midX - w.rect.width * k / 2, y: slot.midY - w.rect.height * k / 2), had = spots, was = clip
+            ink.saveGState(); ink.translateBy(x: at.x - w.rect.minX * k, y: at.y - w.rect.minY * k); ink.scaleBy(x: k, y: k); clip = .infinite; window(w, front: true); clip = was; ink.restoreGState()
+            spots = had; spot(CGRect(origin: at, size: CGSize(width: w.rect.width * k, height: w.rect.height * k)), .spread(w.app), "hand")
+        }
+    }
+    private func search() {
+        let apps = foundApps, r = CGRect(x: 420, y: 210, width: 600, height: 64 + CGFloat(apps.count) * 50 + (apps.isEmpty ? 0 : 14))
+        ink.saveGState(); ink.setShadow(offset: CGSize(width: 0, height: 18), blur: 50, color: color(0, 0.45).cgColor); box(r, 0xF7F7FA, round: 22); ink.restoreGState(); rim(r, 0, 0.12, round: 22)
+        spot(r, .nothing); icon(.search, CGRect(x: r.minX + 20, y: r.minY + 18, width: 28, height: 28), 0x5A5A62, 1.8)
+        let w = say(sought ?? "", r.minX + 62, r.minY + 18, 24)
+        if sought?.isEmpty == true { say("Search", r.minX + 66, r.minY + 18, 24, .regular, 0xA9A9B0) }
+        box(CGRect(x: r.minX + 63 + w, y: r.minY + 18, width: 2, height: 29), 0x3B82D6)
+        for (i, app) in apps.enumerated() {
+            let line = CGRect(x: r.minX + 10, y: r.minY + 66 + CGFloat(i) * 50, width: r.width - 20, height: 46), b = CGRect(x: line.minX + 10, y: line.minY + 6, width: 34, height: 34)
+            if i == 0 { box(line, 0x3B82D6, 0.16, round: 12) }
+            inside(b, round: 9) { fade(b, app.ground.0, app.ground.1) }; icon(app.icon, b.insetBy(dx: 7, dy: 7), 0xFFFFFF, 1.8)
+            say(app.rawValue, line.minX + 58, line.minY + 13, 17, .medium); spot(line, .seek(app))
+        }
     }
 
     private func wallpaper() {

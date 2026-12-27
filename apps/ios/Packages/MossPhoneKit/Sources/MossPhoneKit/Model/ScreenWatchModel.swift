@@ -77,7 +77,7 @@ public final class ScreenWatchModel {
     public private(set) var relayed = false
     public private(set) var framesShown = 0
     /// Touches put the pointer where the finger is, instead of moving it like a trackpad.
-    public var directTouch = false { didSet { pointer.direct = directTouch } }
+    public var directTouch = true { didSet { pointer.direct = directTouch } }
     /// The computer's pointer, in display points, once it said where; and its shape's picture, once it sent it.
     public private(set) var cursor: CGPoint?
     public private(set) var cursorShape: CursorShape?
@@ -107,6 +107,7 @@ public final class ScreenWatchModel {
     public init(display: ComputerDisplay, client: EngineClient) {
         self.display = display; self.client = client
         pointer = ScreenPointer(display: display.size)
+        pointer.direct = directTouch
     }
 
     /// Starts watching (once). Safe to call again after `stop`.

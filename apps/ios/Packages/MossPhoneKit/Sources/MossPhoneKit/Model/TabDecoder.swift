@@ -192,12 +192,21 @@ public final class TabVideoView: UIView {
     }
     public required init?(coder: NSCoder) { fatalError("not from a nib") }
 
+    private var last: CVPixelBuffer?
+    /// What is showing, as a picture of its own.
+    var still: UIImage? {
+        guard let last else { return nil }
+        let image = CIImage(cvPixelBuffer: last)
+        return CIContext().createCGImage(image, from: image.extent).map { UIImage(cgImage: $0) }
+    }
+
     /// Shows a picture now.
     func show(_ image: CVPixelBuffer, timestampUs: Int64) {
+        last = image
         guard let sample = TabPictureSample.make(image, timestampUs: timestampUs) else { return }
         if displayLayer.status == .failed { displayLayer.flush() }
         displayLayer.enqueue(sample)
     }
     /// Drops what is showing (a new picture size, or a new watch).
-    func clear() { displayLayer.flushAndRemoveImage() }
+    func clear() { last = nil; displayLayer.flushAndRemoveImage() }
 }

@@ -55,6 +55,8 @@ public struct ScreenWatchScreen: View {
     let done: String?
     @State private var typing: Bool
     @State private var zoom = ScreenZoom()
+    @State private var shot: URL?
+    @State private var flash = false
     /// The buttons that lie over the picture's edge are there.
     @State private var buttonsOver = true
     @Environment(\.dismiss) private var dismiss
@@ -70,9 +72,12 @@ public struct ScreenWatchScreen: View {
             Group {
                 if wide { lying(page) } else { upright(page.size) }
             }
+            .overlay { if model.canControl { ScreenFan(acts: ScreenFanAct.allCases, act: fan).ignoresSafeArea() } }
+            .overlay { Color.white.opacity(flash ? 0.85 : 0).ignoresSafeArea().allowsHitTesting(false) }
             .toolbar(wide ? .hidden : .visible, for: .navigationBar)
             .statusBarHidden(wide)
         }
+        .sheet(isPresented: Binding(get: { shot != nil }, set: { if !$0 { shot = nil } })) { if let shot { ShareSheet(url: shot).presentationDetents([.medium, .large]) } }
         .navigationTitle(computerName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -84,6 +89,19 @@ public struct ScreenWatchScreen: View {
         .onChange(of: scenePhase) { _, phase in if phase == .active { model.resume() } }
         .onAppear { PhoneOrientation.mayTurn(true) }
         .onDisappear { model.stop(); PhoneOrientation.mayTurn(false) }
+    }
+
+    /// From the left edge.
+    private func fan(_ act: ScreenFanAct) {
+        switch act {
+        case .keyboard: typing.toggle()
+        case .search: model.press(act); typing = true
+        case .screenshot:
+            flash = true
+            withAnimation(.easeOut(duration: 0.35)) { flash = false }
+            shot = model.screenshot()
+        default: model.press(act)
+        }
     }
 
     /// The picture alone near the top, as high as it is, with its buttons under it; made larger it takes what height there is.
@@ -138,7 +156,7 @@ public struct ScreenWatchScreen: View {
             control(.close, done ?? "Done", "screen-done") { dismiss() }
             if model.canControl { keyboardButton }
             Spacer(minLength: 0)
-            if model.canControl, !typing { turnButton; moreButton(displaysToo: true) }
+            if model.canControl, !typing { moreButton(displaysToo: true) }
         }
         .padding(.vertical, 22)
         .frame(maxHeight: .infinity)
@@ -163,8 +181,8 @@ public struct ScreenWatchScreen: View {
     }
 
     private var help: String {
-        model.directTouch ? "Touch where you want to click. Drag with two fingers to scroll, pinch to zoom."
-            : "Drag to move the pointer, tap to click, tap with two fingers to right-click. Drag with two fingers to scroll, pinch to zoom. Hold, then drag, to drag."
+        model.directTouch ? "Touch where you want to click. Drag with two fingers to scroll, pinch to zoom. Swipe in from the left edge for more."
+            : "Drag to move the pointer, tap to click, tap with two fingers to right-click. Drag with two fingers to scroll, pinch to zoom. Hold, then drag, to drag. Swipe in from the left edge for more."
     }
 
     // MARK: The picture
@@ -264,15 +282,12 @@ public struct ScreenWatchScreen: View {
     }
 
     @ViewBuilder private var buttons: some View {
-        turnButton
         if displays.count > 1 {
             Menu { displayPicker } label: { MossGlyph(.monitor, size: 20).frame(width: 30, height: 30) }
                 .buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel("Display").accessibilityIdentifier("screen-displays")
         }
         moreButton(displaysToo: false)
     }
-
-    private var turnButton: some View { control(.rotateDevice, "Turn the picture", "screen-turn") { PhoneOrientation.turn() } }
 
     private var displayPicker: some View {
         Picker("Display", selection: Binding(get: { model.display.id }, set: { show($0) })) {
@@ -283,6 +298,7 @@ public struct ScreenWatchScreen: View {
     /// `displaysToo`: the other displays are chosen here, where there is no room for a button of their own.
     private func moreButton(displaysToo: Bool) -> some View {
         Menu {
+            Button { PhoneOrientation.turn() } label: { Label("Turn the picture", moss: .rotateDevice) }.accessibilityIdentifier("screen-turn")
             if displaysToo, displays.count > 1 { displayPicker }
             Toggle("Direct touch", isOn: Bindable(model).directTouch).accessibilityIdentifier("screen-direct-touch")
         } label: { MossGlyph(.more, size: 20).frame(width: 30, height: 30) }
