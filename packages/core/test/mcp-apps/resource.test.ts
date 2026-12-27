@@ -1,12 +1,19 @@
 // MCP Apps' reader (`mcp-apps/resource.ts`): a server's page, read as untrusted data.
 import { describe, expect, test } from "bun:test";
 import { MCP_APP_HTML_MAX } from "@waifucave/moss-protocol";
-import { cspSourceOf, isUiUri, McpAppRefusal, parseUiCsp, parseUiResource, toolVisibilityOf, UI_MIME, uiCspHeader, uiResourceUriOf } from "../../src/mcp-apps/resource";
+import { hasPageEntry, cspSourceOf, isUiUri, McpAppRefusal, parseUiCsp, parseUiResource, toolVisibilityOf, UI_MIME, uiCspHeader, uiResourceUriOf } from "../../src/mcp-apps/resource";
 
 const page = (over: Record<string, unknown> = {}) => [{ uri: "ui://x/y", mimeType: UI_MIME, text: "<!doctype html><p>hi</p>", ...over }];
 const refusal = (fn: () => unknown): string | undefined => { try { fn(); return undefined; } catch (e) { return e instanceof McpAppRefusal ? e.code : `other:${String(e)}`; } };
 
 describe("which tool names a page", () => {
+  test("a direct entry requires a page and a recognised way to open it", () => {
+    const entry = (entrypoints: unknown) => hasPageEntry({ _meta: { ui: { resourceUri: "ui://a/b", entrypoints } } });
+    expect(entry([{ type: "global" }])).toBe(true);
+    expect(entry([null, { type: "future" }, { type: "thread" }])).toBe(true);
+    expect(entry([{ type: "future" }, "global"])).toBe(false);
+    expect(hasPageEntry({ _meta: { ui: { entrypoints: [{ type: "global" }] } } })).toBe(false);
+  });
   test("_meta.ui.resourceUri, and the deprecated flat key", () => {
     expect(uiResourceUriOf({ _meta: { ui: { resourceUri: "ui://a/b" } } })).toBe("ui://a/b");
     expect(uiResourceUriOf({ _meta: { "ui/resourceUri": "ui://a/c" } })).toBe("ui://a/c");

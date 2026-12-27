@@ -28,6 +28,7 @@ export interface BridgeTool { name: string; description?: string; inputSchema?: 
 
 /** What a binding gives its bridge: its own server's doors, already scoped to one server of one session. */
 export interface BridgeHost {
+  direct?: boolean;
   /** The product's name for the extension's `hostInfo`. */
   hostInfo: { name: string; version: string };
   /** The tool this page came with, and the arguments and result of the call it belongs to (the page's first two messages). */
@@ -178,6 +179,7 @@ export class AppBridge {
         if (this.#state !== "initializing" || this.#sent) return;
         this.#state = "ready";
         this.#sent = true;
+        if (this.host.direct) return; // No tool ran when the person opened the page.
         answer({ jsonrpc: "2.0", method: "ui/notifications/tool-input", params: { arguments: this.host.input } });
         answer({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: this.host.result });
         return;

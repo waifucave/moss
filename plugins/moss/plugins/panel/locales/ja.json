@@ -15,6 +15,7 @@
     "moss.panel.expand": "{title}を拡大",
     "moss.panel.panel": "パネル",
     "moss.panel.empty": "{title}を表示するプラグインはまだありません",
+    "moss.panel.pageUnavailable": "このコネクタのページを開けませんでした。",
     "moss.panel.emptyDetail": "パネルごとにプラグインが必要です。対応するプラグインをインストールするとここに表示されます。",
     "moss.panel.findPlugin": "プラグインを探す",
     "moss.panel.projectSessions": "このプロジェクトのセッション",

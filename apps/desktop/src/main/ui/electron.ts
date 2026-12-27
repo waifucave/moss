@@ -865,7 +865,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     const r = a.rect === null ? undefined : rect(a.rect);
     if (r === undefined) {
       appSeq.delete(key);
-      if (a.gone === true && madePageOf(callId) !== undefined && hooks.appGone !== undefined) { hooks.appGone(key); return { state: "hidden" }; }
+      if (a.gone === true && (madePageOf(callId) !== undefined || /^entry-[a-f0-9]{64}$/.test(callId)) && hooks.appGone !== undefined) { hooks.appGone(key); return { state: "hidden" }; }
       return placed(undefined, s.windowId);
     }
     const place = runtime.placeOf(s.frame);

@@ -179,6 +179,24 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
     await sleep(1_500);
     await inPlace("back in the conversation", "[data-moss-app-view]");
 
+    // The connector also advertises its form in the session panel. The page itself reports its start.
+    const before = app.seen.filter((m) => m === "tools/call:Issue").length;
+    const started = reports().filter((r) => r.startsWith("issue start")).length;
+    await size(1512, 949);
+    if (!await doc(".cl-session__connector")) await press("the session panel", "button.cl-panel-toggle[aria-label=Session]");
+    const section = '[data-section="connectors"]';
+    await until("the connectors section", 20_000, () => doc(section));
+    if (!await doc(".cl-session__entry") && await doc(section + " .cl-session__more")) await press("all connectors", section + " .cl-session__more");
+    const panel = await until("the direct page button", 20_000, () => doc(".cl-session__entry"));
+    await cdp.evaluate(panel.session, "document.querySelector('.cl-session__entry').scrollIntoView({block:'center'})");
+    await both("connectors");
+    await press("open the form", ".cl-session__entry", "Issue");
+    await until("the form in the panel", 30_000, async () => reports().filter((r) => r.startsWith("issue start")).length > started ? true : undefined);
+    check(app.seen.filter((m) => m === "tools/call:Issue").length === before, "the page opened from Connectors without calling its tool");
+    await both("direct");
+    await press("close the form", ".cl-session--page button");
+    await press("close the session panel", "button.cl-panel-toggle[aria-label=Session]");
+
     // MOSS closed and opened again: nothing is left of the page but what was kept of it.
     const calls = app.seen.filter((m) => m === "tools/call:Issue").length, said = app.reports().length;
     const starts = app.seen.filter((m) => m === "initialize").length;

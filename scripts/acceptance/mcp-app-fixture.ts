@@ -167,7 +167,7 @@ export function mcpAppFixture(opts: { name: string; tools: "app" | "other" | "la
           : [
             { name: "Chart", description: "Draws a chart (the acceptance run's MCP App).", inputSchema: schema, _meta: { ui: { resourceUri: "ui://acc/chart" } } },
             { name: "Refresh", description: "Refreshes the chart; only its page may call it.", inputSchema: schema, _meta: { ui: { visibility: ["app"] } } },
-            { name: "Issue", description: "Writes an issue.", inputSchema: schema, _meta: { ui: { resourceUri: "ui://acc/issue" } } },
+            { name: "Issue", description: "Writes an issue.", inputSchema: schema, _meta: { ui: { resourceUri: "ui://acc/issue", entrypoints: [{ type: "thread" }] } } },
             { name: "Press", description: "Draws a page with a button.", inputSchema: schema, _meta: { ui: { resourceUri: "ui://acc/press" } } },
             { name: "Huge", description: "Names a page far over the size cap.", inputSchema: schema, _meta: { ui: { resourceUri: "ui://acc/huge" } } },
           ] });
