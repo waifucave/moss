@@ -170,7 +170,7 @@ function approvals(): Html {
 <div class="split__side">
 ${picture({ name: "moss-card", alt: "A card in MOSS. Submit the booking form? Juniper wants to click Book on the airline's site. Press Book: 8:05 nonstop to Lisbon, seat 14A, $312.40. A button for the details, and the answers Book it and Not now.", caption: "A card, as MOSS draws it." })}
 <div class="fact"><h3>A sandbox when you want one</h3><p>At the default level a bot's commands run as your own would. At the two strictest levels they run in a sandbox: they can write only to the bot's own folders and the temporary folder, and can't reach the network.</p></div>
-<div class="fact"><h3>The card finds you</h3><p>It takes the place of the message box when you're in that conversation, stands behind the bell when you're in another, and shows on a small island at the top of your screen when you're in another app. When the phone apps are out, it reaches your phone too.</p></div>
+<div class="fact"><h3>The card finds you</h3><p>It takes the place of the message box when you're in that conversation, waits at the top of the window when you're in another, and shows on a small island at the top of your screen when you're in another app. When the phone apps are out, it reaches your phone too.</p></div>
 </div>
 <div class="levels">
 <h3>You choose how much it does alone</h3>
