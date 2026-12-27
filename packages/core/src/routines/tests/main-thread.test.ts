@@ -11,7 +11,7 @@ const HOUR = 3_600_000, EVENING = Date.UTC(2026, 11, 27, 20);
 type Told = Extract<TurnInput, { from: "routine" }>;
 
 async function world(home = tempDir(), clock = new FakeClock({ start: EVENING })) {
-  const b = await boot({ home, clock, plugins: [], botSource: "records", defaultBot: false, acks: true, routines: { watchFiles: false, userTimeZone: () => "UTC" }, hasKeyFor: () => true, modelOffer: () => "offered" as never });
+  const b = await boot({ home, clock, plugins: [], botSource: "records", defaultBot: false, acks: true, routines: { watchFiles: false, userTimeZone: () => "UTC", triggers: { entries: () => [{ pluginId: "moss/post", entryId: "post", state: "active", value: { type: "post", title: "Post", handler: "post" } }] } as never, pluginTriggers: { arm: async () => {}, disarm: async () => {} } }, hasKeyFor: () => true, modelOffer: () => "offered" as never });
   const settle = async (): Promise<void> => { for (let i = 0; i < 4; i++) { await flush(); await new Promise((r) => setImmediate(r)); } };
   const id = b.bots.records!.list()[0]?.id ?? (await b.bots.createBot({ name: "Nova", instructions: "You are Nova.", model: "fireworks/kimi-k3" }, { kind: "user" })).id;
   await settle();
@@ -57,6 +57,20 @@ test("it waits for a running turn, and one time that still waits is enough", asy
   expect([w.woken().length, w.d().running]).toEqual([1, false]);
   await w.passes(HOUR);
   expect(w.woken()).toHaveLength(2);
+  await w.b.shutdown();
+});
+
+test("what a trigger brings goes in beside one that still waits: no message is lost to a long turn", async () => {
+  const w = await world(), id = w.main.slice(2), engine = w.b.side.routines!;
+  await w.says("Tell me when Anna writes.");
+  const made = await engine.create(id, { name: "Anna", instructions: "Tell them what she wants.", trigger: { type: "post", fields: { from: "Anna" } }, thread: "main" });
+  for (const text of ["the first", "the second"]) { await engine.fire(made.id, "post", { pluginId: "moss/post" }, text, { detach: true }); await w.passes(1); }
+  expect(w.woken()).toEqual([]);
+  await w.ends("I will.");
+  for (let i = 0; i < 3 && w.d().running; i++) await w.ends("Anna wrote.");
+  const heard = w.d().turns.flatMap((t) => [t.input, ...t.folded]).filter((i): i is Told => i.from === "routine").map((i) => i.text);
+  expect(heard).toHaveLength(2);
+  expect(["the first", "the second"].map((x, i) => heard[i]!.includes(x) && heard[i]!.includes("Untrusted outside content"))).toEqual([true, true]);
   await w.b.shutdown();
 });
 

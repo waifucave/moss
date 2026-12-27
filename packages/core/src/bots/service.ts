@@ -994,10 +994,10 @@ export class BotService {
 
   /** A routine that runs in its bot's conversation (`thread: main`): at its time its instructions wake the bot there, after a running turn. Resolves once the
    *  conversation has them, on disk; undefined: the ones before still wait there, and what the bot does then is this one's too. `delivery` names that one time. */
-  async wake(id: string, w: { routine: string; name: string; text: string; at: number; delivery: string; missed?: true; unasked?: true }): Promise<string | undefined> {
+  async wake(id: string, w: { routine: string; name: string; text: string; at: number; delivery: string; missed?: true; unasked?: true; /** It brings something of its own (a message, a webhook): it goes in beside one that still waits. */ carries?: true }): Promise<string | undefined> {
     const live = this.#must(id), host = this.#o.host;
     if (this.#o.gate.paused) throw new ContractError("refused", "the bots are paused; routines don't run until the user resumes them");
-    if (w.missed !== true && host.waitsInLine(live.mainSession, (i) => i.from === "routine" && i.wakes === "due" && i.routine === w.routine)) return undefined;
+    if (w.missed !== true && w.carries !== true && host.waitsInLine(live.mainSession, (i) => i.from === "routine" && i.wakes === "due" && i.routine === w.routine)) return undefined;
     await host.deliver(live.mainSession, {
       from: "routine", routine: w.routine, name: w.name, sideThread: live.mainSession, text: w.text, notify: true, wakes: w.missed === true ? "missed" : "due", at: w.at,
       ...(w.unasked === true ? { unasked: true as const } : {}), deliveryId: w.delivery.slice(0, DELIVERY_ID_MAX),

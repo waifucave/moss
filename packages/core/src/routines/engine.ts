@@ -167,7 +167,7 @@ export interface RoutineEngineOptions {
     has(id: string): boolean;
     runSideThread(id: string, run: SideThreadRun): Promise<RoutineRunView>;
     /** Gives the bot's conversation what wakes it there (`BotService.wake`). Absent: there is none (the coding routines). */
-    wake?(id: string, w: { routine: string; name: string; text: string; at: number; delivery: string; missed?: true; unasked?: true }): Promise<string | undefined>;
+    wake?(id: string, w: { routine: string; name: string; text: string; at: number; delivery: string; missed?: true; unasked?: true; carries?: true }): Promise<string | undefined>;
     onEvent?(fn: (event: { type: string }) => void): Unsubscribe;
   };
   /** This computer's approval level (lane J's registry). */
@@ -1322,7 +1322,7 @@ export class RoutineEngine {
       if (l.routine.thread === "main" && this.#o.bots.wake !== undefined) {
         const at = this.#o.clock.now(), begun = await this.#o.bots.wake(l.bot, {
           routine: id, name: l.routine.name, text: [wakeWords(l.routine.name), l.routine.body.trim(), ...(extra === undefined ? [] : [extra])].join("\n\n"), at, delivery: `routine-wake:${id}:${at}`,
-          ...(l.routine.unasked === true ? { unasked: true as const } : {}),
+          ...(l.routine.unasked === true ? { unasked: true as const } : {}), ...(extra === undefined ? {} : { carries: true as const }),
         });
         if (begun === undefined) return { routine: id, session: "none", startedAt: at, endedAt: at, outcome: "skipped", summary: "Its last time still waits in the conversation." };
         opened(begun);
