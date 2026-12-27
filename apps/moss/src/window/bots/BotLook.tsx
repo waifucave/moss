@@ -6,24 +6,33 @@ import { bridge } from "../bridge";
 import { Face } from "../faces/Face";
 import { KeyCap } from "../ReturnSign";
 import { FacePicker } from "./BotPanel";
-import type { BotEdit, BotRecordRow, BotRow } from "../../shared/view";
+import type { BotEdit, BotFace, BotRecordRow, BotRow } from "../../shared/view";
 
 export function BotLook({ bot, rev, aside, onClose }: { bot: BotRow; /** Moves when a setting changed anywhere. */ rev: number; aside?: boolean; onClose: () => void }) {
   const [rec, setRec] = useState<BotRecordRow | "waiting">();
   const [name, setName] = useState(bot.name);
   const [failed, setFailed] = useState(false);
+  // The look as last picked, until the engine's record has it: the next pick changes that one, however soon it comes.
+  const [picked, setPicked] = useState<BotFace>();
+  const picks = useRef(0);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => { box.current?.focus(); }, []);
   const load = (): Promise<void> => bridge().botRecord(bot.id).then((r) => setRec("waiting" in r ? "waiting" : r));
   useEffect(() => { void load(); }, [bot.id, rev]);
   const known = rec === undefined || rec === "waiting" ? undefined : rec;
-  const now = known?.name ?? bot.name, face = known?.face ?? bot.face;
+  const now = known?.name ?? bot.name, face = picked ?? known?.face ?? bot.face;
   useEffect(() => { setName(now); }, [now]);
   const edit = async (patch: BotEdit): Promise<boolean> => {
     const ok = await bridge().editBot(bot.id, patch).catch(() => false);
     setFailed(!ok);
     if (ok) await load();
     return ok;
+  };
+  const wear = async (look: BotFace): Promise<void> => {
+    const n = ++picks.current;
+    setPicked(look);
+    await edit({ face: look });
+    if (n === picks.current) setPicked(undefined);
   };
   const renamed = name.trim() !== "" && name.trim() !== now;
   const done = async (): Promise<void> => { if (!renamed || await edit({ name: name.trim() })) onClose(); };
@@ -46,7 +55,7 @@ export function BotLook({ bot, rev, aside, onClose }: { bot: BotRow; /** Moves w
           <Face name={now} {...(face !== undefined ? { face } : {})} mood={bot.mood} size={96} surface="page" />
           <input className="bot-look__name" value={name} maxLength={80} aria-label={windowText("moss.bots.theBotSName")} onChange={(e) => setName(e.target.value)} />
           {rec === "waiting" ? <p role="status">{windowText("moss.bots.itsLookShowsOnceYourEnvironmentAnswers")}</p>
-            : <FacePicker name={now} {...(face !== undefined ? { face } : {})} onPick={(f) => void edit({ face: f })} />}
+            : <FacePicker name={now} {...(face !== undefined ? { face } : {})} onPick={(f) => void wear(f)} />}
           {failed ? <p role="alert">{windowText("moss.bots.itCouldnTBeSavedTryAgain")}</p> : null}
         </div>
       </div>
