@@ -302,11 +302,11 @@
 "At a time" = "時刻を指定";
 "At fully automatic another maker's agent works in its own mode that asks nothing: your read rules and Always block then hold for MOSS's own tools alone." = "「全自動」では他社のエージェントも確認なしで動作します。読み取りルールと「常にブロック」はMOSSのツールにだけ適用されます。";
 "At intervals" = "一定間隔";
-"At {0} of {1}" = "{1}中{0}";
-"At %@ of %@" = "%2$@中%1$@";
-"At %@ of %lld" = "%2$lld中%1$@";
-"At %lld of %@" = "%2$@中%1$lld";
-"At %lld of %lld" = "%2$lld中%1$lld";
+"At {0} of {1}" = "全体 {1}、再生位置 {0}";
+"At %@ of %@" = "全体 %2$@、再生位置 %1$@";
+"At %@ of %lld" = "全体 %2$lld、再生位置 %1$@";
+"At %lld of %@" = "全体 %2$@、再生位置 %1$lld";
+"At %lld of %lld" = "全体 %2$lld、再生位置 %1$lld";
 "Attached" = "接続先";
 "Attached: an agent works on one environment at a time and moves when it attaches to another. By folder (Beta 1): each command runs on the environment whose folder it names." = "「接続先」では一度に1つの環境で作業し、別の環境に接続すると作業場所が移ります。「フォルダ別（ベータ1）」では、指定したフォルダがある環境で各コマンドを実行します。";
 "Attachment" = "添付ファイル";
@@ -436,7 +436,7 @@
 "Chart" = "グラフ";
 "Chat" = "チャット";
 "Chat or folder" = "チャットまたはフォルダ";
-"Chat shortened. Send a message to continue." = "チャットを短くしました。続けるにはメッセージを送ってください。";
+"Chat shortened. Send a message to continue." = "チャットを要約しました。続けるにはメッセージを送信してください。";
 "Chats" = "チャット";
 "Check GitHub before trying again." = "再試行の前にGitHubを確認してください。";
 "Check Wi-Fi or mobile data." = "Wi-Fiかモバイル通信を確認してください。";
@@ -2285,7 +2285,7 @@
 "Short: the answers" = "短く：回答のみ";
 "Shortcut" = "ショートカット";
 "Shortcuts" = "ショートカット";
-"Shorten chat" = "チャットを短くする";
+"Shorten chat" = "チャットを要約";
 "Shortened here. Show everything to see all of it before you decide." = "ここでは省略しています。判断する前にすべて表示して確認してください。";
 "Show" = "表示";
 "Show actions" = "操作を表示";
