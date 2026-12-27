@@ -6,6 +6,9 @@ import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.view.SurfaceView
+import android.view.View
+import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
@@ -36,6 +39,8 @@ import com.waifucave.moss.phone.model.ScreenCursorEvent
 import com.waifucave.moss.phone.model.ScreenInput
 import com.waifucave.moss.phone.model.ScreenKeys
 import com.waifucave.moss.phone.model.TabEndReason
+import com.waifucave.moss.phone.model.TabPiece
+import com.waifucave.moss.phone.model.TabVideoCodec
 import com.waifucave.moss.phone.ui.LocalStill
 import com.waifucave.moss.phone.ui.MossTheme
 import com.waifucave.moss.phone.ui.ScreenClipboard
@@ -81,6 +86,15 @@ class ScreenWatchViewTest {
     private fun picture(name: String) = rule.onRoot().captureRoboImage("build/outputs/roborazzi/screen-watch-$name.png")
 
     private val width get() = rule.onNodeWithTag("screen-picture").fetchSemanticsNode().size.width
+
+    /** What a real computer sends: a video. Its surface is there while the page still opens, for the decoder to begin with. */
+    @Test fun aVideoHasItsSurfaceBeforeTheFirstPicture() {
+        client.screens.script = listOf(TabPiece.Config(TabVideoCodec.h264, 1440, 900, "avc1.42001f"), TabPiece.Frame(true, 1, byteArrayOf(0, 0, 0, 1)))
+        start()
+        fun surface(v: View): Boolean = v is SurfaceView || v is ViewGroup && (0 until v.childCount).any { surface(v.getChildAt(it)) }
+        rule.waitUntil(10_000) { surface(rule.activity.window.decorView) }
+        assertFalse("nothing was drawn yet", rule.onNodeWithContentDescription("Keyboard").isShown())
+    }
 
     @Test fun twoFingersMakeThePictureLargerAndNothingIsSentForIt() {
         open()

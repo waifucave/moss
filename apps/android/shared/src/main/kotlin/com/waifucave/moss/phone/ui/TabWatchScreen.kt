@@ -144,9 +144,11 @@ private fun TabPictureArea(model: TabWatchModel) {
     when (val s = model.state) {
         is TabWatchModel.State.Failed -> if (model.framesShown > 0) TabPictureView(model) else said(s.words)
         is TabWatchModel.State.Ended -> if (model.framesShown > 0) TabPictureView(model) else said(s.words)
-        TabWatchModel.State.Starting -> if (model.framesShown == 0) {
-            Connecting(loading = phoneText("Opening the tab"), retry = { model.retry() })
-        } else TabPictureView(model)
+        TabWatchModel.State.Starting -> {
+            // A video is decoded onto its surface: that is there before the first picture, or none would ever come.
+            if (model.showsVideo || model.framesShown > 0) TabPictureView(model)
+            if (model.framesShown == 0) Box(Modifier.fillMaxSize().background(c.background), contentAlignment = Alignment.Center) { Connecting(loading = phoneText("Opening the tab"), retry = { model.retry() }) }
+        }
         TabWatchModel.State.Live -> TabPictureView(model)
     }
 }

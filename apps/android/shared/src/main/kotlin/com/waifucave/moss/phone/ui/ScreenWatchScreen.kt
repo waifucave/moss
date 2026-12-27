@@ -245,7 +245,8 @@ fun ScreenWatchScreen(model: ScreenWatchModel, computerName: String, displays: L
         WholePhone(wide && !opening)
         // The picture keeps its place in the page when the phone is turned, so its surface and the keyboard stay.
         val scale = remember(model) { mutableDoubleStateOf(1.0) }
-        val room = remember(model) { movableContentOf<Boolean, Color, () -> Unit> { keys, ground, onWork -> ScreenRoom(model, computerName, keys, ground, onWork) { scale.doubleValue = it } } }
+        val underOpening by rememberUpdatedState(opening)
+        val room = remember(model) { movableContentOf<Boolean, Color, () -> Unit> { keys, ground, onWork -> ScreenRoom(model, computerName, underOpening, keys, ground, onWork) { scale.doubleValue = it } } }
         val display = model.display.size
         if (wide) MossTheme(dark = true) {
             // The buttons that lie over the picture's edge are there.
@@ -413,10 +414,10 @@ private fun WholePhone(on: Boolean) {
 
 /**
  * The room for the picture, and in it the picture as large as the person made it. The whole room takes touches, beside the picture too; [onWork] hears of each,
- * and [onScale] of how much larger the picture is than it fits.
+ * and [onScale] of how much larger the picture is than it fits. [opening]: the page that only opens lies over it and says so.
  */
 @Composable
-private fun ScreenRoom(model: ScreenWatchModel, computerName: String, typing: Boolean, ground: Color, onWork: () -> Unit, onScale: (Double) -> Unit) {
+private fun ScreenRoom(model: ScreenWatchModel, computerName: String, opening: Boolean, typing: Boolean, ground: Color, onWork: () -> Unit, onScale: (Double) -> Unit) {
     var zoom by remember { mutableStateOf(ScreenZoom()) }
     val types by rememberUpdatedState(typing)
     val margin = with(LocalDensity.current) { 80.dp.toPx() }.toDouble()
@@ -433,7 +434,7 @@ private fun ScreenRoom(model: ScreenWatchModel, computerName: String, typing: Bo
             }.background(Color.Black).testTag("screen-picture"),
             contentAlignment = Alignment.Center,
         ) {
-            ScreenPictureArea(model, computerName)
+            ScreenPictureArea(model, computerName, opening)
             ScreenCursor(model)
         }
         ScreenTouchSurface(model.canControl, model.framesShown > 0, Modifier.fillMaxSize().testTag("screen-touches"), { factor, at, by ->
@@ -452,16 +453,20 @@ private fun ScreenRoom(model: ScreenWatchModel, computerName: String, typing: Bo
 }
 
 @Composable
-private fun ScreenPictureArea(model: ScreenWatchModel, computerName: String) {
+private fun ScreenPictureArea(model: ScreenWatchModel, computerName: String, opening: Boolean) {
     @Composable fun said(words: String) {
         Text(phoneText(words), style = MossType.line, color = Color.White, textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp))
     }
     when (val s = model.state) {
         is ScreenWatchModel.State.Failed -> if (model.framesShown > 0) ScreenPicture(model, computerName) else said(s.words)
         is ScreenWatchModel.State.Ended -> if (model.framesShown > 0) ScreenPicture(model, computerName) else said(s.words)
-        ScreenWatchModel.State.Starting -> if (model.framesShown == 0) {
-            MossTheme(dark = true) { Connecting(loading = phoneText("Opening the screen"), retry = { model.retry() }) }
-        } else ScreenPicture(model, computerName)
+        ScreenWatchModel.State.Starting -> {
+            // A video is decoded onto its surface: that is there before the first picture, or none would ever come.
+            if (model.showsVideo || model.framesShown > 0) ScreenPicture(model, computerName)
+            if (model.framesShown == 0 && !opening) MossTheme(dark = true) {
+                Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) { Connecting(loading = phoneText("Opening the screen"), retry = { model.retry() }) }
+            }
+        }
         ScreenWatchModel.State.Live -> ScreenPicture(model, computerName)
     }
 }
