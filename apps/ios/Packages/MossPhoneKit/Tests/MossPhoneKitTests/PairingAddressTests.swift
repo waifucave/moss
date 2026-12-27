@@ -34,7 +34,7 @@ final class PairingAddressTests: XCTestCase {
         XCTAssertTrue(MossCodeApp.isLink(URL(string: "MOSSCODE://open")!))
         XCTAssertFalse(MossCodeApp.isLink(URL(string: link("code", raw))!))
         XCTAssertFalse(MossCodeApp.isLink(URL(fileURLWithPath: "/tmp/a.txt")))
-        for app in [PhoneApp.moss, .code] { XCTAssertEqual(PairingAddress.resolve("mosscode://pair/code#\(raw)", for: app), .unreadable) }
+        for app in [PhoneApp.moss, .code] { XCTAssertEqual(PairingAddress.resolveOpened("mosscode://pair/code#\(raw)", for: app), .unreadable) }
     }
 
     func testARawCodeFromAnOlderComputerStillReadsAsItIs() {
