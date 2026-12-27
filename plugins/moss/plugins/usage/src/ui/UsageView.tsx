@@ -12,6 +12,7 @@ import {
   dayBars,
   formatCost,
   planRows,
+  quietRows,
   rangeOf,
   RANGES,
   totals,
@@ -131,7 +132,8 @@ export function UsageView(props: UsageViewProps): ReactElement {
   const bars = dayBars(days, period.from, period.to, drawn, timeZone);
   const max = Math.max(...bars.map((b) => b.value), 0);
   const rows = breakdown(groups, by, drawn);
-  const plansShown = planRows(plans, at);
+  const plansShown = planRows(plans.readings, at);
+  const quiet = quietRows(plans, at, timeZone);
   const amount = (b: (typeof bars)[number]) => (drawn === "tokens" ? t("moss.usage.tokens", { count: compactCount(b.value) }) : b.costUsd === 0 ? costWords(b) : formatCost(b.value));
   const hero = metric === "cost" ? costWords(sum) : t("moss.usage.tokens", { count: compactCount(sum.inputTokens + sum.outputTokens) });
 
@@ -209,7 +211,7 @@ export function UsageView(props: UsageViewProps): ReactElement {
 
       <section aria-label={t("moss.usage.plans")}>
         <h4 className="cl-usage__subhead">{t("moss.usage.plans")}</h4>
-        {plansShown.length === 0 ? <p className="cl-usage__empty">{t("moss.usage.noPlans")}</p> : null}
+        {plansShown.length + quiet.length === 0 ? <p className="cl-usage__empty">{t("moss.usage.noPlans")}</p> : null}
         <div className="cl-usage__plans">
           {plansShown.map((row) => (
             <div key={row.id} className="cl-usage__plan" data-stale={row.stale || undefined}>
@@ -225,6 +227,14 @@ export function UsageView(props: UsageViewProps): ReactElement {
               </span>
               {row.detail ? <span className="cl-usage__muted">{row.detail}</span> : null}
               {row.note ? <span className="cl-usage__muted" data-plan-note>{row.note}</span> : null}
+            </div>
+          ))}
+          {quiet.map((row) => (
+            <div key={row.id} className="cl-usage__plan" data-stale="true" data-quiet="true">
+              <span>
+                {row.title}{row.side === undefined ? null : <> <span className="cl-usage__muted">· {row.side}</span></>}
+              </span>
+              <span className="cl-usage__status">{row.status}</span>
             </div>
           ))}
         </div>

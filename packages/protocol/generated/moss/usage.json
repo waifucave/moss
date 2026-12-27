@@ -178,7 +178,7 @@
       }
     },
     "usage.plans": {
-      "doc": "The latest plan reading of each of the user's apps on one environment.",
+      "doc": "The latest plan reading of each of the user's apps on one environment, and apart from it what was last known of a window that is over.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
@@ -257,6 +257,69 @@
                 "readAt"
               ],
               "additionalProperties": false
+            }
+          },
+          "last": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "computer": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 63,
+                  "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                },
+                "plan": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "window": {
+                  "type": "string",
+                  "maxLength": 32
+                },
+                "usedPercent": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1000
+                },
+                "resetsAt": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "readAt": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "note": {
+                  "type": "string",
+                  "maxLength": 200
+                }
+              },
+              "required": [
+                "source",
+                "computer",
+                "plan",
+                "window",
+                "usedPercent",
+                "readAt"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "unread": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
             }
           }
         },

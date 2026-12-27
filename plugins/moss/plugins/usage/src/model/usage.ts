@@ -44,6 +44,16 @@ export interface PlanReading {
   note?: string;
 }
 
+/** `usage.plans`' answer. An engine from before the last two gives neither. */
+export interface PlansRead {
+  /** The windows running now. */
+  readings: readonly PlanReading[];
+  /** The last known windows that are over: how full each was when it was read. */
+  last?: readonly PlanReading[];
+  /** The apps that are here and whose plan was never read. */
+  unread?: readonly string[];
+}
+
 export type GroupBy = "source" | "model" | "bot" | "computer" | "day" | "session" | "kind";
 
 export interface UsageGroup {
@@ -57,7 +67,7 @@ export interface UsageGroup {
 /** `usage.read`, as lane B's plugin API gives it (`UsageApi`). */
 export interface UsageApi {
   rows(query: { since: number; until?: number; computer?: string; source?: UsageSource; bot?: string; session?: string; cursor?: string; limit?: number }): Promise<{ rows: UsageRow[]; next?: string }>;
-  plans(): Promise<PlanReading[]>;
+  plans(): Promise<PlansRead>;
   summary(query: { from: number; to: number; groupBy: GroupBy; bot?: string; session?: string; timeZone?: string }): Promise<UsageGroup[]>;
   /** New rows arrived; views re-read from `since`. */
   watch(listener: (since: number) => void): () => void;
@@ -139,6 +149,8 @@ export function planLevel(usedPercent: number): PlanLevel {
 
 /** A reading older than this is shown quieter, with its age. */
 export const STALE_AFTER = 6 * HOUR;
+/** Plans are read every half hour and whenever somebody looks: an older reading is the last known one, and says its age. */
+export const AGED_AFTER = HOUR;
 
 export function windowTitle(window: string): string {
   const w = window.toLowerCase();
@@ -186,7 +198,7 @@ export interface PlanRow {
   level: PlanLevel;
   /** "62% used". */
   status: string;
-  /** "Resets in 2 h 14 min", or "Read 7 h ago" for a stale one. */
+  /** "Resets in 2 h 14 min", with "Read 3 h ago" after it for the last known one, or that alone for a stale one. */
   detail: string | null;
   /** The source's own sentence, where it has one. */
   note?: string;
@@ -203,9 +215,9 @@ export function planRows(readings: readonly PlanReading[], now: number): PlanRow
     const level = planLevel(r.usedPercent);
     const used = Math.round(r.usedPercent);
     const status = level === "out" ? t("moss.usage.limitReached") : t("moss.usage.used", { percent: used });
-    let detail: string | null = null;
-    if (stale) detail = t("moss.usage.read", { ago: agoWords(r.readAt, now) });
-    else if (r.resetsAt !== undefined && r.resetsAt > now) detail = t("moss.usage.resets", { when: inWords(r.resetsAt, now) });
+    const read = now - r.readAt > AGED_AFTER ? t("moss.usage.read", { ago: agoWords(r.readAt, now) }) : null;
+    const resets = !stale && r.resetsAt !== undefined && r.resetsAt > now ? t("moss.usage.resets", { when: inWords(r.resetsAt, now) }) : null;
+    const detail = [resets, read].filter((w) => w !== null).join(" · ") || null;
     return {
       id: `${r.computer}:${r.source}:${r.plan}:${r.window}`,
       title: `${sourceTitle(r.source)} · ${r.plan}`,
@@ -220,6 +232,48 @@ export function planRows(readings: readonly PlanReading[], now: number): PlanRow
     };
   });
   return rows.sort((a, b) => Number(a.stale) - Number(b.stale) || Number(a.everyone) - Number(b.everyone) || b.fraction - a.fraction || a.title.localeCompare(b.title));
+}
+
+/** A line without a bar, under the plans: a window that is over, as it was last read, or an app never read. */
+export interface QuietRow {
+  id: string;
+  title: string;
+  side?: string;
+  /** "80% at 23:10", "Not read yet". */
+  status: string;
+}
+
+/** When something was read, as the user's language writes it: the time, and the day when it was not today. */
+function clockWords(at: number, now: number, timeZone?: string): { today: boolean; time: string } {
+  const lang = isEnglish() ? "en-US" : language();
+  const zone = timeZone === undefined ? {} : { timeZone };
+  const day = (ms: number) => new Date(ms).toLocaleDateString("en-CA", zone);
+  const today = day(at) === day(now);
+  const form: Intl.DateTimeFormatOptions = { ...(today ? {} : { month: "short", day: "numeric" }), hour: "2-digit", minute: "2-digit", hourCycle: "h23", ...zone };
+  try {
+    return { today, time: new Date(at).toLocaleString(lang, form) };
+  } catch {
+    return { today, time: new Date(at).toLocaleString("en-US", form) };
+  }
+}
+
+/** What there is to say beside the running windows, the latest read first, then the apps never read. */
+export function quietRows(plans: PlansRead, now: number, timeZone?: string): QuietRow[] {
+  const last = [...(plans.last ?? [])].sort((a, b) => b.readAt - a.readAt);
+  const computers = new Set([...plans.readings, ...last].map((r) => r.computer));
+  const rows = last.map((r): QuietRow => {
+    const { today, time } = clockWords(r.readAt, now, timeZone);
+    const percent = Math.round(r.usedPercent);
+    return {
+      id: `last:${r.computer}:${r.source}:${r.plan}:${r.window}`,
+      title: `${sourceTitle(r.source)} · ${r.plan}`,
+      side: computers.size > 1 ? `${windowTitle(r.window)} · ${r.computer}` : windowTitle(r.window),
+      status: today ? t("moss.usage.lastAt", { percent, time }) : t("moss.usage.lastOn", { percent, time }),
+    };
+  });
+  // Nothing read at all is one line for all of them, the page's own.
+  if (plans.readings.length === 0 && last.length === 0) return [];
+  return [...rows, ...(plans.unread ?? []).map((source): QuietRow => ({ id: `unread:${source}`, title: sourceTitle(source), status: t("moss.usage.unread") }))];
 }
 
 export type UsageRange = "day" | "week" | "month" | "all";

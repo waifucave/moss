@@ -68,8 +68,15 @@ export const USAGE_METHODS = {
   }),
   usagePlans: defineMethod({
     name: "usage.plans", owner: "D", ...Read,
-    params: z.object({ /** Another environment's own; without it, this one's. */ computer: ComputerName.optional() }), result: z.object({ readings: z.array(PlanReading) }),
-    doc: "The latest plan reading of each of the user's apps on one environment.",
+    params: z.object({ /** Another environment's own; without it, this one's. */ computer: ComputerName.optional() }), result: z.object({
+      /** The windows running now. */
+      readings: z.array(PlanReading),
+      /** The last known windows that are over: how full each was when it was read (`readAt`), never how full it is. */
+      last: z.array(PlanReading).optional(),
+      /** The apps that are here and whose plan was never read, by their `usage.sources` entry. */
+      unread: z.array(utf16(64, 1)).optional(),
+    }),
+    doc: "The latest plan reading of each of the user's apps on one environment, and apart from it what was last known of a window that is over.",
   }),
   usageSummary: defineMethod({
     name: "usage.summary", owner: "D", roles: ["app", "cli", "remote", "layer"], capability: "usage.read",

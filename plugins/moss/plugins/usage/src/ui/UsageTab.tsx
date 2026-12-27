@@ -5,7 +5,7 @@
 import { useState, type ReactElement } from "react";
 import { GroupTitle, LiftRow, RowWords, StatusWord, type StatusMark } from "./kit/rows";
 import { EmptyTab, TabScroll } from "./kit/tab";
-import { amountWords, planRows, sourceTitle, startOfDay, tokensOf, totals, type PlanLevel, type UsageApi } from "../model/usage";
+import { amountWords, planRows, quietRows, sourceTitle, startOfDay, tokensOf, totals, type PlanLevel, type UsageApi } from "../model/usage";
 import { t } from "../strings";
 import { useUsageRead } from "./data";
 import { useUsageStyles } from "./styles";
@@ -24,9 +24,11 @@ export interface UsageTabProps {
   onOpenDetails?: () => void;
   /** The gallery's: a row shown as under the pointer. */
   hovered?: string;
+  /** Whose clock a last reading's time is told by; without it, that of the computer the island is on. */
+  timeZone?: string;
 }
 
-export function UsageTab({ api, now = Date.now, onOpenDetails, hovered: initial }: UsageTabProps): ReactElement {
+export function UsageTab({ api, now = Date.now, onOpenDetails, hovered: initial, timeZone }: UsageTabProps): ReactElement {
   useUsageStyles();
   const [hovered, setHovered] = useState<string | null>(initial ?? null);
   const state = useUsageRead(
@@ -40,14 +42,15 @@ export function UsageTab({ api, now = Date.now, onOpenDetails, hovered: initial 
   );
   if (!state.data) return <EmptyTab line={t(state.error ? "moss.usage.failed" : "moss.usage.loading")} />;
   const { plans, today, at } = state.data;
-  if (plans.length === 0 && today.length === 0) return <EmptyTab line={t("moss.usage.none")} />;
-  const rows = planRows(plans, at);
+  const rows = planRows(plans.readings, at);
+  const quiet = quietRows(plans, at, timeZone);
+  if (rows.length + quiet.length === 0 && today.length === 0) return <EmptyTab line={t("moss.usage.none")} />;
   const sources = [...today].sort((a, b) => tokensOf(b) - tokensOf(a));
   const hover = (id: string) => (on: boolean) => setHovered(on ? id : null);
   return (
     <TabScroll>
       <div className="clv-rows">
-        {rows.length > 0 ? <GroupTitle title={t("moss.usage.plans")} /> : null}
+        {rows.length + quiet.length > 0 ? <GroupTitle title={t("moss.usage.plans")} /> : null}
         {rows.map((row) => {
           const mark: StatusMark = { kind: "dot", color: LEVEL_COLOR[row.level] };
           return (
@@ -71,6 +74,7 @@ export function UsageTab({ api, now = Date.now, onOpenDetails, hovered: initial 
             />
           );
         })}
+        {quiet.map((row) => <LiftRow key={row.id} title={row.title} side={row.side} quiet trailing={<span className="clv-status-word">{row.status}</span>} />)}
         <GroupTitle title={t("moss.usage.today")} meta={sources.length > 0 ? amountWords(totals(sources)) : undefined} />
         {sources.length === 0 ? <RowWords text={t("moss.usage.noneToday")} /> : null}
         {sources.map((g) => (
