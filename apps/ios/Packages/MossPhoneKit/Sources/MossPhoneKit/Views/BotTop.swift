@@ -92,7 +92,8 @@ struct BotTopBar: View {
                         MossGlyph(.chevronRight, size: 14).foregroundStyle(Theme.subtle)
                     }
                         .padding(.leading, 16).padding(.trailing, 9).padding(.vertical, 6)
-                        .background { TranscriptGlass(interaction: edge.top) }
+                        // A line of the chat is soft before it passes under the name's edge, so that the name is read alone.
+                        .background { TranscriptGlass(interaction: edge.top, reach: Self.foot).padding(.bottom, -Self.foot) }
                 }
                 // One element named for the bot: the face and the capsule are its picture.
                 .accessibilityElement(children: .ignore)
@@ -168,9 +169,17 @@ extension EnvironmentValues {
 struct TranscriptGlass: UIViewRepresentable {
     let interaction: UIScrollEdgeElementContainerInteraction
     var radius: CGFloat? = nil
+    /// So far under the glass the conversation goes soft as it does behind it: this view is that much taller than its glass, and the system's soft edge
+    /// goes by the view.
+    var reach: CGFloat = 0
 
     final class Container: UIView {
         let glass = UIVisualEffectView(effect: nil)
+        var reach: CGFloat = 0
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            glass.frame = CGRect(x: 0, y: 0, width: bounds.width, height: max(0, bounds.height - reach))
+        }
     }
 
     func makeUIView(context: Context) -> Container {
@@ -178,8 +187,7 @@ struct TranscriptGlass: UIViewRepresentable {
         let effect = UIGlassEffect(style: .regular)
         effect.isInteractive = interaction.edge == .bottom
         container.glass.effect = effect
-        container.glass.frame = container.bounds
-        container.glass.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        container.reach = reach
         container.addSubview(container.glass)
         container.isUserInteractionEnabled = false
         container.addInteraction(interaction)
