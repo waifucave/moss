@@ -245,9 +245,12 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          # (Without its own video decoder, which goes through to the runner's machine and took the emulator down with it when the computer's screen came:
+          # the phone's pictures are decoded by Android's own.)
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -feature -HardwareDecoder
           working-directory: apps/android
-          script: gradle --no-daemon --stacktrace --continue $VERIFY_ARGS ${{ inputs.only == 'screen' && '-Pandroid.testInstrumentationRunnerArguments.class=com.waifucave.moss.phone.screen.ScreenOnEngineTest :moss:connectedRealDebugAndroidTest :code:connectedRealDebugAndroidTest' || ':moss:connectedRealDebugAndroidTest :code:connectedRealDebugAndroidTest :moss:connectedFakeDebugAndroidTest' }} ; status=$? ; adb logcat -d -s MossE2E:V CodeE2E:V MossPage:V MossEngine:V TestRunner:V AndroidRuntime:E '*:F' > "$RUNNER_TEMP/logcat.txt" ; exit $status
+          # (What the phone says is also kept as it comes, and nothing waits for an emulator that has gone.)
+          script: (adb logcat -s MossE2E:V TestRunner:V AndroidRuntime:E MediaCodec:I CCodec:I DEBUG:V '*:F' > "$RUNNER_TEMP/logcat-live.txt" 2>&1 &) ; gradle --no-daemon --stacktrace --continue $VERIFY_ARGS ${{ inputs.only == 'screen' && '-Pandroid.testInstrumentationRunnerArguments.class=com.waifucave.moss.phone.screen.ScreenOnEngineTest :moss:connectedRealDebugAndroidTest :code:connectedRealDebugAndroidTest' || ':moss:connectedRealDebugAndroidTest :code:connectedRealDebugAndroidTest :moss:connectedFakeDebugAndroidTest' }} ; status=$? ; timeout 60 adb logcat -d -s MossE2E:V CodeE2E:V MossPage:V MossEngine:V TestRunner:V AndroidRuntime:E '*:F' > "$RUNNER_TEMP/logcat.txt" ; exit $status
       - name: Both apps watched and drove the runner's screen
         if: ${{ !cancelled() }}
         run: |
@@ -369,6 +372,7 @@ jobs:
           echo "--- relay engine"; cat "$RUNNER_TEMP/engine-relay.log" || true
           echo "--- keep-alive timing"; grep -h "KEEPALIVE" "$RUNNER_TEMP/logcat.txt" || true
           echo "--- logcat"; cat "$RUNNER_TEMP/logcat.txt" || true
+          [ "${{ inputs.only }}" = screen ] && { echo "--- as it came"; tail -400 "$RUNNER_TEMP/logcat-live.txt"; } || true
           find apps/android -path '*androidTest-results*' -name '*.xml' -exec cat {} \; 2>/dev/null | head -400 || true
       # A by-hand run that writes the checksums: also resolve what android.yml's tests and pictures use (Robolectric and
       # Roborazzi) and the build's own plugins, so one file covers both workflows. Their results don't matter here.
