@@ -1,5 +1,8 @@
 package com.waifucave.moss.phone.model
 
+/** The active task's transcript call, distinct from its id in session.tasks. */
+data class AgentProgress(val call: String, val running: Long, val finished: Long, val tokens: Long?)
+
 data class WorkRow(
     val id: String, val kind: String, val title: String, val state: String, val startedAt: Long,
     val endedAt: Long? = null, val failed: Int = 0, val canStop: Boolean = false, val session: String? = null,

@@ -466,6 +466,8 @@ data class SessionRow(
     /** The session whose agent started it: it stands under that one until the person puts it elsewhere. */
     val startedBy: String? = null,
     val inputQuestion: InputQuestion? = null,
+    val manyAgents: AgentProgress? = null,
+    val pinsAt: Long? = null,
 ) {
     /** What it is called while it has no title. */
     val untitled: String get() = if (chat) "New chat" else "Untitled"

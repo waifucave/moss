@@ -339,6 +339,8 @@ for AP in light dark; do
     shoot $AP code $CODE side-ask-slash-off -screen session -open c5 -scenario branches -draft /bt -focus
   fi
   shoot $AP code $CODE sent-messages -screen session -open c3 -scenario quiet -sentMessages
+  shoot $AP code $CODE agents-step -screen session -open c3 -scenario work -agentGroup
+  shoot $AP code $CODE agents-step-largest -screen session -open c3 -scenario work -agentGroup -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE sent-messages-largest -screen session -open c3 -scenario quiet -sentMessages -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   # The session list's menu with three environments, and the list's foot behind the message field and the tabs.
   if [ "$LABEL" = after ] || grep -q 'func testListMenu(' UITests/MOSSCode/CodeLayoutPictures.swift; then

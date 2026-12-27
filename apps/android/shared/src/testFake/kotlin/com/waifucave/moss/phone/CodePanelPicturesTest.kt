@@ -49,6 +49,31 @@ class CodePanelPicturesTest(private val dark: Boolean) {
 
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
     fun phone() = picture("phone", false)
+
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun agents() = agentPictures(1f)
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun agentsLargest() = agentPictures(2f)
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun agentPictures(scale: Float) {
+        compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        val launch = FakeLaunch.of(Screen.session, scenario = Scenario.work, openID = "c3").still()
+        val fake = launch.client().apply { showAgentGroup() }
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
+                Themed(dark, scale) { MossCodeApp(fake, launch.launch, dark) }
+            }
+        }
+        fun capture(part: String) {
+            compose.waitForIdle()
+            val suffix = (if (scale > 1f) "largest-" else "") + if (dark) "dark" else "light"
+            captureScreenRoboImage("build/outputs/roborazzi/code-agents-$part-$suffix.png")
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Workflow", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        capture("step")
+    }
+
     @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
     fun tablet() = picture("tablet", false)
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
