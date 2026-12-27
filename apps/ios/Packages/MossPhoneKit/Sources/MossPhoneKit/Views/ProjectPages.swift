@@ -24,7 +24,7 @@ struct CodeProjects: View {
                                 if row.offline == true { Text("Offline").font(.footnote) }
                                 else if row.finishedAt != nil { Text("Finished").font(.footnote) }
                                 else if let state = row.state {
-                                    Text(phoneText("{0} sessions · {1} working · {2} need you", state.sessions, state.working, state.needsYou)).font(.footnote)
+                                    Text([CountWords.sessions(state.sessions), phoneText("{0} working", state.working), CountWords.needYou(state.needsYou)].joined(separator: " · ")).font(.footnote)
                                 }
                             }
                             if row.pinned == true { MossGlyph(.pin, size: 18).accessibilityLabel("Pinned") }
@@ -164,7 +164,7 @@ struct ProjectHome: View {
                     }
                 }.disabled(busy || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || page.project.offline == true)
                 if let report {
-                    Text(phoneText("Sent to {0} sessions", report.told))
+                    Text(report.told == 1 ? phoneText("Sent to 1 session") : phoneText("Sent to {0} sessions", report.told))
                     ForEach(report.missed, id: \.session) { row in
                         Text(Sealed.visible([row.title ?? row.session, row.environment, row.words ?? row.why].joined(separator: " · ")))
                             .font(.footnote)

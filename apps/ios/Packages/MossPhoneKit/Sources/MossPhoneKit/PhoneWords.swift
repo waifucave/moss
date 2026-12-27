@@ -52,6 +52,12 @@ final class PhoneWords {
     }
 }
 
+/// Counts that have a word of their own for one.
+enum CountWords {
+    static func needYou(_ count: Int) -> String { count == 1 ? phoneText("1 needs you") : phoneText("{0} need you", count) }
+    static func sessions(_ count: Int) -> String { count == 1 ? phoneText("1 session") : phoneText("{0} sessions", count) }
+}
+
 func phoneText(_ english: String, _ arguments: Any...) -> String {
     PhoneWords.current.text(english, arguments)
 }

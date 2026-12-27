@@ -144,7 +144,7 @@ struct BotTopBar: View {
                         .accessibilityIdentifier("browser-button")
                 }
                 if let controls {
-                    RoundButton(icon: .bell, label: controls.count > 0 ? phoneText("{0} need you", controls.count) : phoneText("Notices"),
+                    RoundButton(icon: .bell, label: controls.count > 0 ? CountWords.needYou(controls.count) : phoneText("Notices"),
                                 dot: controls.count > 0, action: controls.bell)
                         .accessibilityIdentifier("bell")
                         .contextMenu { if controls.hasNotices { Button("Notices", action: controls.notices) } }

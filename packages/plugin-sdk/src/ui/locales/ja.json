@@ -282,7 +282,9 @@
     "moss.ok.reviewButton": "確認…",
     "moss.kit.guide.before": "利用前の準備",
     "moss.kit.guide.open": "ページを開く",
-    "moss.kit.wait.others": "と他{count}件が確認待ちです",
+    "moss.kit.wait.others": {
+      "other": "と他{count}件が確認待ちです"
+    },
     "moss.kit.wait.one": "が確認待ちです",
     "moss.kit.wait.show": "表示",
     "moss.kit.editor.made": "{app}で{name}を作成しました。",

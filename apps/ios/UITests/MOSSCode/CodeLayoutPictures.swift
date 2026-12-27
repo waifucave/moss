@@ -441,6 +441,7 @@ extension XCTestCase {
     @MainActor func openUsage(_ app: XCUIApplication, japanese: Bool = false) throws {
         let ring = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", japanese ? "プランの使用状況" : "Plan usage")).firstMatch
         XCTAssertTrue(ring.wait(for: \.isHittable, toEqual: true, timeout: 40))
+        XCTAssertGreaterThanOrEqual(min(ring.frame.width, ring.frame.height), 44)
         ring.tap()
         XCTAssertTrue(app.navigationBars[japanese ? "使用状況" : "Usage"].firstMatch.waitForExistence(timeout: 10))
     }
