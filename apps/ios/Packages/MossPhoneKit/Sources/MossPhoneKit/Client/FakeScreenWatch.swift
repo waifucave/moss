@@ -116,18 +116,24 @@ public final class FakeScreenWatch: ScreenWatching, @unchecked Sendable {
     }
     private var telling: [String] = []
     private var toldAt = 0.0
+    /// How far the run of wheel steps went, in the computer's points.
+    private var rolled = (x: 0.0, y: 0.0)
     /// What came in one go, in few words: a run of moves or wheel steps is one of them.
     private func told(_ input: ScreenInput) -> String {
         lock.withLock {
             let now = ProcessInfo.processInfo.systemUptime
             if now - toldAt > 1 { telling = [] }
+            if telling.last?.hasPrefix("wheel") != true { rolled = (0, 0) }
             toldAt = now
             let one: String
             switch input {
             case .move(let x, let y): one = "move \(Int(x)),\(Int(y))"
             case .down(let b, _, _, let n): one = "down \(b.rawValue) \(n)"
             case .up(let b, _, _, let n): one = "up \(b.rawValue) \(n)"
-            case .wheel(let dx, let dy): one = abs(dy) >= abs(dx) ? (dy > 0 ? "wheel up" : "wheel down") : (dx > 0 ? "wheel left" : "wheel right")
+            case .wheel(let dx, let dy):
+                rolled.x += dx; rolled.y += dy
+                let up = abs(rolled.y) >= abs(rolled.x)
+                one = (up ? (rolled.y > 0 ? "wheel up" : "wheel down") : (rolled.x > 0 ? "wheel left" : "wheel right")) + " \(Int(abs(up ? rolled.y : rolled.x).rounded()))"
             case .keyDown(let code, let flags): one = "key \(code)" + flags.map { " " + $0.rawValue }.joined()
             case .keyUp: return telling.joined(separator: "; ")
             case .text(let t): one = "text \(t)"
