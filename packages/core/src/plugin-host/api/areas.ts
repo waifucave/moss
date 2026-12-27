@@ -28,6 +28,7 @@ import type { grantFiles } from "../../fence/plugin-grants";
 import { foldTitle, ROUTINE_FIRE_PAYLOAD_MAX } from "@waifucave/moss-plugin-sdk";
 import { dataKindOfSession, topPluginIdOf, USAGE_METHODS, type BotView, type DataKind, type Caller, type DeviceView, type PlanReading, type SessionView } from "@waifucave/moss-protocol";
 import type { UsageLedger } from "../../usage/ledger";
+import { cameFrom } from "../../routines/not-run";
 import { listMemory, readMemory } from "../../bots/memory";
 import { botPaths } from "../../bots/paths";
 import { existsSync } from "node:fs";
@@ -394,10 +395,12 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
       const type = stringArg(args, 1, "the trigger type", 64);
       const payload = args[2];
       if (payload !== undefined && (typeof payload !== "string" || payload.length > ROUTINE_FIRE_PAYLOAD_MAX)) throw new ContractError("invalid", `a trigger's payload is a string of at most ${ROUTINE_FIRE_PAYLOAD_MAX} characters`);
+      const came = args[3] === undefined || args[3] === null ? undefined : cameFrom(args[3]);
+      if (args[3] !== undefined && args[3] !== null && came === undefined) throw new ContractError("invalid", "what came is a number of messages, and where they stand");
       const engine = side().routines ?? notRunning("the routines");
       const named = ctx.record.name as string | { en?: string } | undefined;
       const name = typeof named === "string" ? named : named?.en;
-      await engine.fire(routine, type, { pluginId: ctx.pluginId, ...(name ? { name } : {}) }, payload, { detach: true });
+      await engine.fire(routine, type, { pluginId: ctx.pluginId, ...(name ? { name } : {}) }, payload, { detach: true, ...(came === undefined ? {} : { came }) });
       return null;
     },
     "bots.list": () => side().bots.list(),

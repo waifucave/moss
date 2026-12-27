@@ -1,0 +1,22 @@
+{
+  "name": "@waifucave/moss-plugin-google",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "moss/google: the Gmail, Google Calendar and Google Drive connectors, and the trigger for routines that wait for a mail (spec \u00a77).",
+  "type": "module",
+  "exports": {
+    ".": "./host/index.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@waifucave/moss-plugin-sdk": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.4",
+    "typescript": "5.9.3"
+  }
+}

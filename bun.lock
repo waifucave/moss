@@ -494,6 +494,17 @@
         "typescript": "5.9.3",
       },
     },
+    "plugins/moss/plugins/google": {
+      "name": "@waifucave/moss-plugin-google",
+      "version": "0.0.0",
+      "dependencies": {
+        "@waifucave/moss-plugin-sdk": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "1.4.4",
+        "typescript": "5.9.3",
+      },
+    },
     "plugins/moss/plugins/island": {
       "name": "@waifucave/moss-plugin-island",
       "version": "0.0.0",
@@ -943,6 +954,17 @@
       "devDependencies": {
         "@types/bun": "1.4.4",
         "@waifucave/moss-plugin-sdk": "workspace:*",
+        "typescript": "5.9.3",
+      },
+    },
+    "plugins/moss/plugins/slack": {
+      "name": "@waifucave/moss-plugin-slack",
+      "version": "0.0.0",
+      "dependencies": {
+        "@waifucave/moss-plugin-sdk": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "1.4.4",
         "typescript": "5.9.3",
       },
     },
@@ -1823,6 +1845,8 @@
 
     "@waifucave/moss-plugin-forwarder": ["@waifucave/moss-plugin-forwarder@workspace:plugins/moss/plugins/forwarder"],
 
+    "@waifucave/moss-plugin-google": ["@waifucave/moss-plugin-google@workspace:plugins/moss/plugins/google"],
+
     "@waifucave/moss-plugin-island": ["@waifucave/moss-plugin-island@workspace:plugins/moss/plugins/island"],
 
     "@waifucave/moss-plugin-live2d": ["@waifucave/moss-plugin-live2d@workspace:plugins/moss/plugins/live2d"],
@@ -1900,6 +1924,8 @@
     "@waifucave/moss-plugin-sidebar": ["@waifucave/moss-plugin-sidebar@workspace:plugins/moss/plugins/sidebar"],
 
     "@waifucave/moss-plugin-sign-in": ["@waifucave/moss-plugin-sign-in@workspace:plugins/moss/plugins/sign-in"],
+
+    "@waifucave/moss-plugin-slack": ["@waifucave/moss-plugin-slack@workspace:plugins/moss/plugins/slack"],
 
     "@waifucave/moss-plugin-system-voice": ["@waifucave/moss-plugin-system-voice@workspace:plugins/moss/plugins/system-voice"],
 

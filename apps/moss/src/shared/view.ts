@@ -396,10 +396,20 @@ export interface RoutineNew {
   thread?: RoutineThread;
 }
 
+/** What starts a routine where a plugin's trigger does (`routine.get`): its values, and the fields to change them in, as the plugin describes them. */
+export interface RoutineTrigger {
+  type: string;
+  title: string;
+  fields: Record<string, string>;
+  form: { key: string; title: string; required?: true; example?: string; max?: number }[];
+}
+
 /** What the person changes on a routine (`routine.edit`): its file is rewritten by the engine. */
 export interface RoutineEdit {
   name?: string;
   schedule?: string;
+  /** Other values for its trigger's fields; an empty one takes the field out. */
+  trigger?: { type: string; fields: Record<string, string> };
   instructions?: string;
   paused?: boolean;
   thread?: RoutineThread;
@@ -644,8 +654,8 @@ export interface MossBridge {
   pinBot(bot: string, pinned: boolean): void;
   /** The bot's routines on every environment; `away`: those that can't be reached now, so theirs aren't among them. */
   routines(bot: string): Promise<{ rows: RoutineRow[]; away: string[] } | { waiting: true }>;
-  /** A routine's instructions as its file has them now (`routine.get`), for the edit form. */
-  routineInstructions(bot: string, id: string): Promise<{ text: string } | { ok: false; why: string }>;
+  /** A routine's instructions as its file has them now (`routine.get`), for the edit form, with what starts it where a plugin's trigger does. */
+  routineInstructions(bot: string, id: string): Promise<{ text: string; trigger?: RoutineTrigger } | { ok: false; why: string }>;
   /** Runs a routine now (`routine.runNow`), after the person's own press. */
   runRoutine(id: string): Promise<{ ok: true } | { ok: false; why: string }>;
   /** Makes a routine of the person's own (`routine.create`), after their own press; the engine's why on a refusal. */

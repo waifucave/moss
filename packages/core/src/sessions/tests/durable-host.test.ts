@@ -51,6 +51,7 @@ runSessionHostConformance((opts): SessionHostHarness => {
     botsThatWrote: (id) => host.botsThatWrote(id),
     personWrote: (id) => host.personWrote(id),
     waitsInLine: (...of) => host.waitsInLine(...of),
+    rewordWaiting: (...of) => host.rewordWaiting(...of),
     owe: (...of) => host.owe(...of),
   };
 });

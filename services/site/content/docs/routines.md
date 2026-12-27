@@ -108,6 +108,25 @@ Some sites load the ticket list only after the page opens. If scripts supply the
 
 MOSS checks the page while the bot makes the routine and tells it how often it will look. It needs a public page without a sign-in. If the page needs scripts and the built-in browser is unavailable, the bot hears why it can't set up the watch. A page that can't be read later wakes the bot once after six hours, or after a day for a lost connection. One environment watches up to 30 pages, and only while it's on.
 
+## When a message comes
+
+Ask *"Tell me when Anna writes"* and your bot can wait for a mail or a Slack message. It needs the *Google* or *Slack* connector, turned on and signed in. MOSS looks by itself without using an AI model, and the bot wakes only when something new is there, with the messages themselves.
+
+```markdown
+---
+name: Anna's mails
+triggers:
+  - type: gmail
+    from: anna@example.com
+---
+Tell me in one line what she wants.
+```
+
+- **Gmail** (`type: gmail`): `from`, words in the `subject`, or a `label`, one of them at least; together all must fit. MOSS looks every 15 minutes, `every: 10m` at the closest. Google allows only so many looks a day, so several of these look less often.
+- **Slack** (`type: slack`): `in` is one channel or one person, by its link or id; the bot finds it. In a channel, `from` names one person and `words` the words a message must have. MOSS looks every 15 minutes, `every: 10m` at the closest; many of these look less often. Slack may slow down your sign-in, or your workspace, if it is read too often. Slack can't be watched as a whole, and replies inside a thread aren't seen.
+
+What you send yourself never starts a run. If you sign out or the sign-in ends, the bot hears it once, and after you sign in again it goes on from where it stopped. In Settings, under Tools, the connector's reading tools have to stay at **Always allow**.
+
 ## Webhooks
 
 A routine with `webhook: true` among its triggers has an address a service can call, such as GitHub when you push or a monitoring service when something breaks. The bot gives you the address when it makes the routine. The routine's key is kept in your system's secret store, never in the file.

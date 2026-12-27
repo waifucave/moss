@@ -19,7 +19,7 @@ import { fileSign } from "../fileSign";
 import { Memory } from "../bots/BotPanel";
 import type { Attachment } from "../../shared/view";
 import { bridge, shortTime } from "../bridge";
-import { type BotRow, type PictureRow, type RoutineEdit, type RoutineRow, type RoutineThread } from "../../shared/view";
+import { type BotRow, type PictureRow, type RoutineEdit, type RoutineRow, type RoutineThread, type RoutineTrigger } from "../../shared/view";
 import { TakeOverScreen } from "./TakeOverScreen";
 import { HostSlot } from "./EnvironmentScreen";
 import { takeOverPort, type TakeOverTab } from "./takeover";
@@ -354,6 +354,15 @@ function WhenField({ spec, onSpec }: { spec: string; onSpec: (spec: string) => v
   </div>;
 }
 
+/** What starts it where a plugin's trigger does: its fields, as the plugin describes them. */
+function TriggerField({ trigger, values, onChange }: { trigger: RoutineTrigger; values: Record<string, string>; onChange: (values: Record<string, string>) => void }) {
+  return <fieldset className="routine__trigger" data-routine-trigger={trigger.type}>
+    <legend>{trigger.title}</legend>
+    {trigger.form.map((f) => <label key={f.key}>{f.title}<input data-routine-field={f.key} value={values[f.key] ?? ""} required={f.required === true} maxLength={f.max ?? 4096} {...(f.example === undefined ? {} : { placeholder: f.example })}
+      onChange={(e) => onChange({ ...values, [f.key]: e.target.value })} /></label>)}
+  </fieldset>;
+}
+
 const NEW_ROUTINE: RoutineRow = { id: "", name: "", schedule: "", scheduleSpec: "0 9 * * *", paused: false, state: "active", thread: "fork" };
 
 /** Where a run goes, each with what it means in a line. */
@@ -371,6 +380,8 @@ function RoutineForm(props: { bot: string; /** The bot's name. */ name: string; 
   const [schedule, setSchedule] = useState(scheduleShown(r.scheduleSpec ?? ""));
   const [instructions, setInstructions] = useState<string | undefined>(fresh ? "" : undefined);
   const [loaded, setLoaded] = useState<string | undefined>(undefined);
+  const [trigger, setTrigger] = useState<RoutineTrigger | undefined>(undefined);
+  const [values, setValues] = useState<Record<string, string>>({});
   const [why, setWhy] = useState<string | undefined>(undefined);
   const [saving, setSaving] = useState(false);
   /** Asked once more before it goes. */
@@ -388,11 +399,12 @@ function RoutineForm(props: { bot: string; /** The bot's name. */ name: string; 
     let live = true;
     void bridge().routineInstructions(props.bot, r.id).then((got) => {
       if (!live) return;
-      if ("text" in got) { setInstructions(got.text.trimEnd()); setLoaded(got.text.trimEnd()); } else setWhy(got.why);
+      if ("text" in got) { setInstructions(got.text.trimEnd()); setLoaded(got.text.trimEnd()); setTrigger(got.trigger); setValues(got.trigger?.fields ?? {}); } else setWhy(got.why);
     });
     return () => { live = false; };
   }, [props.bot, r.id, fresh]);
-  const whole = name.trim() !== "" && instructions !== undefined && instructions.trim() !== "" && (schedule.trim() !== "" || (!fresh && r.scheduleSpec === undefined));
+  const whole = name.trim() !== "" && instructions !== undefined && instructions.trim() !== "" && (schedule.trim() !== "" || (!fresh && r.scheduleSpec === undefined))
+    && (trigger?.form.every((f) => f.required !== true || (values[f.key] ?? "").trim() !== "") ?? true);
   /** What the person changed. */
   const patchOf = (): RoutineEdit => {
     const patch: RoutineEdit = {};
@@ -400,6 +412,8 @@ function RoutineForm(props: { bot: string; /** The bot's name. */ name: string; 
     if (schedule.trim() !== "" && schedule.trim() !== scheduleShown(r.scheduleSpec ?? "")) patch.schedule = scheduleSent(schedule);
     if (instructions !== undefined && instructions.trim() !== "" && instructions.trim() !== (loaded ?? "").trim()) patch.instructions = instructions.trim();
     if (thread !== r.thread) patch.thread = thread;
+    const changed = trigger?.form.filter((f) => (values[f.key] ?? "").trim() !== (trigger.fields[f.key] ?? "").trim()).map((f) => [f.key, (values[f.key] ?? "").trim()]) ?? [];
+    if (changed.length > 0) patch.trigger = { type: trigger!.type, fields: Object.fromEntries(changed) as Record<string, string> };
     return patch;
   };
   // Run now and Pause wait while something changed isn't saved: they would lose it.
@@ -425,6 +439,7 @@ function RoutineForm(props: { bot: string; /** The bot's name. */ name: string; 
     <form className="routine__form" data-routine-form onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <label>{windowText("moss.bots.name")}<input data-routine-name autoFocus={fresh} value={name} maxLength={200} onChange={(e) => setName(e.target.value)} /></label>
       {fresh || r.scheduleSpec !== undefined ? <WhenField spec={schedule} onSpec={setSchedule} /> : null}
+      {trigger !== undefined ? <TriggerField trigger={trigger} values={values} onChange={setValues} /> : null}
       {/* Another time is one in the person's own zone. */}
       {r.zone !== undefined && !/^(every|at) /.test(schedule) && schedule === scheduleShown(r.scheduleSpec ?? "") ? <small className="routine__zone" data-routine-zone>{windowText("moss.bots.pages.zoneTime", { zone: zoneName(r.zone) })}</small> : null}
       <label>{windowText("moss.bots.whatItDoes")}

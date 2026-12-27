@@ -4263,6 +4263,22 @@ export class DurableSessionHost implements SessionHost {
     return s !== undefined && [...s.queue, ...s.pending].some((i) => is(i.input));
   }
 
+  async rewordWaiting(id: string, is: (input: DeliveredInput) => boolean, to: (input: DeliveredInput) => DeliveredInput): Promise<boolean> {
+    const s = this.#sessions.get(id);
+    if (s === undefined || s.meta.handing !== undefined || this.#elsewhere(s) || !this.#runHere(s)) return false;
+    for (const line of [s.queue, s.pending]) {
+      const at = line.findLastIndex((q) => q.input.from !== "user" && is(q.input)), was = line[at];
+      if (was === undefined) continue;
+      const input = to(was.input as DeliveredInput), order = orderOf(was);
+      // One record, the one of an input put back in line: a restart finds the new words in the old one's place.
+      const { seq } = this.#record(s, { type: "input", input, disposition: line === s.pending ? "note" : "queued", requeues: order });
+      line[at] = { ...was, seq, input, order };
+      await this.#kept(s);
+      return true;
+    }
+    return false;
+  }
+
   owe(from: string, to: string, input: DeliveredInput & { deliveryId: string }): void {
     const s = this.#sessions.get(from);
     if (s === undefined) throw new ContractError("not_found", `no session ${from}`);

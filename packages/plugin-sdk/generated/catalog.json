@@ -279,6 +279,12 @@
       "warns": true
     },
     {
+      "name": "tools.read",
+      "lets": "Call the tools of its own servers that only read, by itself, with the user's sign-in there, while they are at Always allow. Bundled host halves only",
+      "ok": "looks for something new in its own service by itself, with your sign-in, while a routine waits for it",
+      "warns": false
+    },
+    {
       "name": "call:<plugin-id>",
       "lets": "Run that plugin's commands",
       "ok": "runs commands of {plugin}",
@@ -4003,6 +4009,10 @@
     },
     "tools.currentCaller": {
       "where": "host"
+    },
+    "tools.read": {
+      "capability": "tools.read",
+      "where": "moss"
     },
     "model.complete": {
       "where": "host"

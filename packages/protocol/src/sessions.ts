@@ -476,6 +476,17 @@ export const RoutineView = z.object({
 });
 export type RoutineView = z.infer<typeof RoutineView>;
 
+/** What starts a routine where a plugin's trigger does, for the person's edit: its fields as its file has them, and the form they are changed in, from the
+ *  plugin's manifest. Text fields alone; any other stays as it is in the file. */
+export const RoutineTriggerForm = z.object({
+  type: utf16(64, 1),
+  /** The trigger's own title ("When a web page changes"). */
+  title: utf16(200),
+  fields: z.record(utf16(64, 1), utf16(4096)),
+  form: z.array(z.object({ key: utf16(64, 1), title: utf16(200), required: z.literal(true).optional(), /** What it may look like, to show while it is empty. */ example: utf16(200).optional(), max: z.number().int().positive().optional() })).max(16),
+});
+export type RoutineTriggerForm = z.infer<typeof RoutineTriggerForm>;
+
 export const RoutineRunView = z.object({
   routine: utf16(128),
   session: SessionId,
@@ -1701,8 +1712,8 @@ export const SESSIONS_METHODS = {
     name: "routine.get", owner: "D", roles: ["app", "remote"], userOnly: true, windowOnly: true,
     chat: "reads",
     params: z.object({ bot: BotId, id: utf16(128, 1) }),
-    result: z.object({ routine: RoutineView, instructions: z.string() }),
-    doc: "One routine of the bot on this computer with its instructions, read from its file as it is now, for the person's edit (`routine.edit`), so an edit never writes over text the person couldn't see. The person's window and their paired phone only.",
+    result: z.object({ routine: RoutineView, instructions: z.string(), /** Where a plugin's trigger alone starts it and that plugin is on. Absent on an environment from before 2026-12-28. */ trigger: RoutineTriggerForm.optional() }),
+    doc: "One routine of the bot on this computer with its instructions and what starts it, read from its file as it is now, for the person's edit (`routine.edit`), so an edit never writes over text the person couldn't see. The person's window and their paired phone only.",
   }),
   routineRemove: defineMethod({
     name: "routine.remove", owner: "D", roles: ["app", "remote"], userOnly: true, windowOnly: true,
@@ -1737,6 +1748,9 @@ export const SESSIONS_METHODS = {
         name: utf16(200, 1).optional(),
         /** Replaces its schedule trigger (`every <N><s|m|h|d>`, a 5-field cron, or `in <N><s|m|h|d>` or `at <YYYY-MM-DD HH:MM>` for once); its other triggers stay. */
         schedule: utf16(200, 1).optional(),
+        /** Other values for the fields of the plugin's trigger it has (`routine.get`'s `trigger`): an empty one takes the field out, one not named stays. The
+         *  plugin is asked first whether that can work, and its why is the refusal's. */
+        trigger: z.object({ type: utf16(64, 1), fields: z.record(utf16(64, 1), utf16(4096)) }).strict().optional(),
         /** The instructions, the file's body. */
         instructions: utf16(60_000, 1).optional(),
         /** `paused: true` in its file, or taken out (resume). */

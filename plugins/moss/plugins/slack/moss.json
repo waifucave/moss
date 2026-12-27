@@ -1,11 +1,18 @@
 {
   "manifest": 1,
   "name": "Slack",
-  "description": "Your channels, direct messages and searches in Slack, through Slack's own service, with a Slack app of your own workspace. Its secret is kept in the keychain of your own environments. Nobody has tried this with Slack yet.",
+  "description": "Your channels, direct messages and searches in Slack, through Slack's own service, with a Slack app of your own workspace. Its secret is kept in the keychain of your own environments. A routine can wait for a message in one channel or from one person: while it does, MOSS looks there by itself, with your sign-in. Nobody has tried this with Slack yet.",
   "engines": {
     "moss": "^1.0.0"
   },
   "enabledByDefault": false,
+  "host": {
+    "entry": "host/index.ts",
+    "runtime": "bun"
+  },
+  "capabilities": [
+    "tools.read"
+  ],
   "guide": [
     {
       "text": "Open Slack's page for a new app, signed in to Slack. It is filled in already: choose your workspace, then press Next and Create. Some workspaces want an admin to approve it first.",
@@ -32,6 +39,51 @@
     }
   },
   "contributes": {
+    "triggers": [
+      {
+        "type": "slack",
+        "title": "When a Slack message comes",
+        "fields": {
+          "type": "object",
+          "required": [
+            "in"
+          ],
+          "properties": {
+            "in": {
+              "type": "string",
+              "title": "Channel or person",
+              "examples": [
+                "https://example.slack.com/archives/C0123456789"
+              ],
+              "maxLength": 200,
+              "description": "The ONE place to watch, by its link or id from your Slack tools: a channel (C…, G…), or a person (U…) for their direct messages to the person. Slack can't watch a person or words everywhere: offer this instead. Replies inside threads aren't seen."
+            },
+            "from": {
+              "type": "string",
+              "title": "From",
+              "maxLength": 200,
+              "description": "In a channel: only this one's messages, by id or name."
+            },
+            "words": {
+              "type": "string",
+              "title": "With the words",
+              "maxLength": 200,
+              "description": "Only messages with all of these words."
+            },
+            "every": {
+              "type": "string",
+              "title": "Looks every",
+              "examples": [
+                "30m"
+              ],
+              "maxLength": 20,
+              "description": "`<N>m`, `<N>h` or `<N>d`: 15m by default, 10m at the closest. Slack may slow down your sign-in, or your workspace, if MOSS reads too often."
+            }
+          }
+        },
+        "handler": "slack"
+      }
+    ],
     "mcpServers": {
       "slack": {
         "type": "http",

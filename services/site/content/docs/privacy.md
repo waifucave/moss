@@ -80,6 +80,10 @@ When a bot [watches a web page](/docs/routines/#when-a-web-page-changes), your e
 
 If the text needs scripts, MOSS opens the page in a temporary tab in the built-in browser, at most every 30 minutes and only on external power. The page can load scripts and data from other public sites, which also see your IP address. MOSS skips images, fonts and media. The tab starts without your cookies or sign-ins and closes after each check. Turn off the *Page trigger* plugin to stop all page watches.
 
+## Watched messages
+
+While a routine [waits for a message](/docs/routines/#when-a-message-comes), your environment asks Google or Slack for new ones with your own sign-in, usually every 15 minutes. Nothing goes through WaifuCave. MOSS keeps the time and the ids of what it saw, not the messages. A new message goes to your bot, so also to the company whose model it runs on. Pause or remove the routine to stop it.
+
 ## Updates come from GitHub
 
 Both apps check MOSS releases on GitHub when they start and every 4 hours, download a new version on their own, and install it when MOSS has nothing running. There is no setting to turn this off. GitHub sees your IP address, and from the files asked for, the version you have.

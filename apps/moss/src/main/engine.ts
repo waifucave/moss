@@ -30,7 +30,7 @@ import { sessionKey } from "../shared/basic-reply";
 import { SETTINGS_CALLS } from "./settings-calls";
 import type { FileName } from "./shown-files";
 import type {
-  Attachment, Warning, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, BotLookRow, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineNew, RoutineRow, ToolRow,
+  Attachment, Warning, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, BotLookRow, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineTrigger, RoutineNew, RoutineRow, ToolRow,
 } from "../shared/view";
 
 /** The notifier plugin, whose own fields hold the notification switches. */
@@ -432,6 +432,17 @@ export function scheduleOf(r: Pick<RoutineView, "triggers">): string {
   return words.length === 0 ? windowText("moss.bots.report.noTrigger") : words.join(" · ").slice(0, 200);
 }
 
+/** How long a change of what starts a routine may take: the plugin looks first whether it can work. */
+const TRIGGER_CHECK_MS = 120_000;
+
+/** The changed values of a trigger's fields, kept to text and to what `routine.edit` takes. */
+function triggerEditOf(v: unknown): RoutineEdit["trigger"] {
+  const t = v as { type?: unknown; fields?: unknown } | null | undefined;
+  if (typeof t?.type !== "string" || t.type === "" || t.type.length > 64 || typeof t.fields !== "object" || t.fields === null || Array.isArray(t.fields)) return undefined;
+  const fields = Object.entries(t.fields).filter((e): e is [string, string] => e[0] !== "" && e[0].length <= 64 && typeof e[1] === "string").slice(0, 16).map(([k, x]) => [k, x.trim().slice(0, 4096)]);
+  return fields.length === 0 ? undefined : { type: t.type, fields: Object.fromEntries(fields) as Record<string, string> };
+}
+
 /** The window's routine change, kept to the fields `routine.edit` takes and their sizes; undefined when nothing is left. */
 export function routineEditOf(v: unknown): RoutineEdit | undefined {
   if (v === null || typeof v !== "object") return undefined;
@@ -444,6 +455,8 @@ export function routineEditOf(v: unknown): RoutineEdit | undefined {
   if (name !== undefined) out.name = name;
   if (schedule !== undefined) out.schedule = schedule;
   if (instructions !== undefined) out.instructions = instructions;
+  const trigger = triggerEditOf(p.trigger);
+  if (trigger !== undefined) out.trigger = trigger;
   if (typeof p.paused === "boolean") out.paused = p.paused;
   if (p.thread === "main" || p.thread === "fork" || p.thread === "new") out.thread = p.thread;
   return Object.keys(out).length === 0 ? undefined : out;
@@ -1593,9 +1606,9 @@ export class MossEngine {
     return { rows: r.routines.filter((x) => x.bot === bot).map((x) => ({ ...routineRowOf(x), ...(here === undefined || x.computer === here ? {} : { on: x.computer }) })), away: r.away ?? [] };
   }
 
-  async routineInstructions(bot: string, id: string): Promise<{ text: string } | { ok: false; why: string }> {
-    const r = await this.act<{ instructions: string }>("routine.get", { bot, id }, windowText("moss.bots.actions.routineRead"));
-    return r.ok ? { text: r.value.instructions } : r;
+  async routineInstructions(bot: string, id: string): Promise<{ text: string; trigger?: RoutineTrigger } | { ok: false; why: string }> {
+    const r = await this.act<{ instructions: string; trigger?: RoutineTrigger }>("routine.get", { bot, id }, windowText("moss.bots.actions.routineRead"));
+    return r.ok ? { text: r.value.instructions, ...(r.value.trigger === undefined ? {} : { trigger: r.value.trigger }) } : r;
   }
 
   async runRoutine(id: string): Promise<{ ok: true } | { ok: false; why: string }> {
@@ -1609,7 +1622,7 @@ export class MossEngine {
   }
 
   async editRoutine(bot: string, id: string, patch: RoutineEdit): Promise<{ ok: true; routine: RoutineRow } | { ok: false; why: string }> {
-    const r = await this.act<{ routine: RoutineView }>("routine.edit", { bot, id, patch }, windowText("moss.bots.actions.routineChange"), 15_000);
+    const r = await this.act<{ routine: RoutineView }>("routine.edit", { bot, id, patch }, windowText("moss.bots.actions.routineChange"), patch.trigger === undefined ? 15_000 : TRIGGER_CHECK_MS);
     return r.ok ? { ok: true, routine: routineRowOf(r.value.routine) } : r;
   }
 
