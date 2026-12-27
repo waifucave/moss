@@ -221,16 +221,29 @@ final class RemoteScreenUITests: XCTestCase {
         }
         XCTFail("\(what): \(came.isEmpty ? "nothing came" : came.joined(separator: " | "))")
     }
-    /// The same scrolling over an ordinary list of the system's: whether the test's trackpad moves anything at all here.
-    private func listMoves() {
-        app.launchArguments = ["-screen", "conversation", "-open", "alpha", "-stillMotion"]
-        app.launch()
-        let list = app.scrollViews.firstMatch
-        guard list.waitForExistence(timeout: 60) else { return print("REMOTE no list to scroll") }
-        func tops() -> String { list.staticTexts.allElementsBoundByIndex.prefix(6).map { "\($0.label.prefix(12)) \(Int($0.frame.minY))" }.joined(separator: ", ") }
-        let before = tops()
-        list.scroll(byDeltaX: 0, deltaY: 200)
-        print("REMOTE a trackpad's 200 points over a list: \(before) | then \(tops())")
+    /// How far an ordinary list of the system's moves its content for the same scrolling: down is more than nothing. What the computer's page does is held against it.
+    private func listMoves(_ points: CGFloat) -> CGFloat {
+        XCTAssertTrue(app.scrollViews.firstMatch.waitForExistence(timeout: 60), app.debugDescription)
+        // The largest on the page: beside it stands the list of bots.
+        func area(_ e: XCUIElement) -> CGFloat { e.frame.width * e.frame.height }
+        let all = app.scrollViews.allElementsBoundByIndex + app.collectionViews.allElementsBoundByIndex
+        guard let list = all.max(by: { area($0) < area($1) }) else { return 0 }
+        func places() -> [String: CGFloat] {
+            var all: [String: CGFloat] = [:], twice: Set<String> = []
+            func look(_ e: XCUIElementSnapshot) {
+                if !e.label.isEmpty, e.frame.height > 0, all.updateValue(e.frame.minY, forKey: e.label) != nil { twice.insert(e.label) }
+                e.children.forEach(look)
+            }
+            if let page = try? list.snapshot() { look(page) }
+            return all.filter { !twice.contains($0.key) }
+        }
+        let before = places()
+        list.scroll(byDeltaX: 0, deltaY: points)
+        Thread.sleep(forTimeInterval: 1.5)
+        let after = places()
+        let moved = before.compactMap { name, y in after[name].map { $0 - y } }.sorted()
+        print("REMOTE a trackpad's \(Int(points)) points over a list: \(before.count) places, \(moved.count) still there, moved \(moved.map { "\(Int($0))" }.joined(separator: " "))")
+        return moved.isEmpty ? 0 : moved[moved.count / 2]
     }
     private func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate { picture.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
 
@@ -247,7 +260,14 @@ final class RemoteScreenUITests: XCTestCase {
     }
 
     func testTrackpadTouchesDoWhatTheLineSays() {
-        if pad, !code { listMoves() }
+        var list: CGFloat = 0
+        if pad, !code {
+            // A conversation opens at its end: there is something above it.
+            app.launchArguments = ["-screen", "conversation", "-open", "alpha", "-stillMotion"]
+            app.launch()
+            list = listMoves(-200)
+            _ = listMoves(200)
+        }
         open(["-screenSays"], direct: false)
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Drag to move the pointer'")).firstMatch.exists)
         says("a tap", "down left 1; up left 1") { at(0.25, 0.25).tap() }
@@ -255,9 +275,10 @@ final class RemoteScreenUITests: XCTestCase {
         says("a drag", "move \\d+,\\d+") { at(0.25, 0.5).press(forDuration: 0.05, thenDragTo: at(0.5, 0.6), withVelocity: .slow, thenHoldForDuration: 0.1) }
         says("held, then dragged", "down left 1; move \\d+,\\d+; up left 1") { at(0.6, 0.5).press(forDuration: 0.8, thenDragTo: at(0.4, 0.5)) }
         if pad {
-            // As two fingers moved up the glass: the computer's page goes down, as far as the picture's content moves under them.
-            says("a trackpad's scrolling", "(move \\d+,\\d+; )?wheel down \\d+") { picture.scroll(byDeltaX: 0, deltaY: -200) }
-            print("REMOTE a trackpad's 200 points up: \(said()?.words ?? "nothing"); a point of the picture is \(1440 / picture.frame.width) of the computer's")
+            // The computer's page goes the way an ordinary list goes: its content down is the wheel's "up".
+            if !code { XCTAssertGreaterThan(list, 0, "the list's own way") }
+            says("a trackpad's scrolling", "(move \\d+,\\d+; )?wheel up \\d+(; move \\d+,\\d+)?") { picture.scroll(byDeltaX: 0, deltaY: -200) }
+            print("REMOTE a trackpad's -200 points over the picture: \(said()?.words ?? "nothing"); a point of the picture is \(1440 / picture.frame.width) of the computer's; the list moved \(Int(list))")
         }
         // Two fingers apart are for the phone's picture alone.
         Thread.sleep(forTimeInterval: 1.5)
