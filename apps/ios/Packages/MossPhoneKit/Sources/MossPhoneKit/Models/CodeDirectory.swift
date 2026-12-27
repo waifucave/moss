@@ -32,9 +32,14 @@ public struct PlanUsage: Decodable, Sendable {
         let source, computer, plan, window: String
         let usedPercent: Double
         var resetsAt: Int64?
+        var readAt: Int64?
         var note: String?
     }
+    /// The windows running now.
     let readings: [Reading]
+    /// The last known windows that are over, and the apps that are there and whose plan was never read. An environment from before them tells neither.
+    var last: [Reading]?
+    var unread: [String]?
 }
 public struct UsageTotals: Decodable, Sendable {
     struct Total: Decodable, Sendable {
@@ -61,7 +66,7 @@ public protocol CodeDirectoryClient: Sendable {
     func outsideSessions() async throws -> OutsideSessions
     func openOutside(_ token: String) async throws -> String
     func planUsage(on computer: String?) async throws -> PlanUsage
-    func usageTotals(on computer: String?, from: Int64, to: Int64, group: String) async throws -> UsageTotals
+    func usageTotals(on computer: String?, from: Int64, to: Int64, group: String, bot: String?) async throws -> UsageTotals
     func usageRows(on computer: String?, from: Int64, to: Int64, cursor: String?) async throws -> CodeUsageRows
 }
 public extension CodeDirectoryClient {
@@ -71,6 +76,6 @@ public extension CodeDirectoryClient {
     func outsideSessions() async throws -> OutsideSessions { throw SessionPanelUnavailable() }
     func openOutside(_ token: String) async throws -> String { throw SessionPanelUnavailable() }
     func planUsage(on computer: String?) async throws -> PlanUsage { throw SessionPanelUnavailable() }
-    func usageTotals(on computer: String?, from: Int64, to: Int64, group: String) async throws -> UsageTotals { throw SessionPanelUnavailable() }
+    func usageTotals(on computer: String?, from: Int64, to: Int64, group: String, bot: String?) async throws -> UsageTotals { throw SessionPanelUnavailable() }
     func usageRows(on computer: String?, from: Int64, to: Int64, cursor: String?) async throws -> CodeUsageRows { throw SessionPanelUnavailable() }
 }

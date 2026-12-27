@@ -1410,10 +1410,29 @@ public actor FakeEngineClient: EngineClient {
     }
     public func openOutside(_ token: String) async throws -> String { "c3" }
     public func planUsage(on computer: String?) async throws -> PlanUsage {
-        PlanUsage(readings: [.init(source: "MOSS Code", computer: computer ?? "Studio", plan: "Weekly", window: "7 days", usedPercent: 25)])
+        // Codex last read two hours ago, its 5 hours over since; Claude Code just read; Antigravity never.
+        let now = clock(), hour: Int64 = 3_600_000, here = computer ?? "Studio"
+        return PlanUsage(readings: [.init(source: "codex", computer: here, plan: "pro", window: "weekly", usedPercent: 46, resetsAt: now + 72 * hour, readAt: now - 2 * hour),
+                                    .init(source: "claude-code", computer: here, plan: "max", window: "five_hour", usedPercent: 23, resetsAt: now + 4 * hour, readAt: now - 120_000)],
+                         last: [.init(source: "codex", computer: here, plan: "pro", window: "five_hour", usedPercent: 80, resetsAt: now - hour, readAt: now - 2 * hour)],
+                         unread: ["antigravity"])
     }
-    public func usageTotals(on computer: String?, from: Int64, to: Int64, group: String) async throws -> UsageTotals {
-        UsageTotals(groups: [.init(key: "MOSS Code", inputTokens: 14000, outputTokens: 1200, costUsd: nil)])
+    public func usageTotals(on computer: String?, from: Int64, to: Int64, group: String, bot: String?) async throws -> UsageTotals {
+        // A longer period has more of it.
+        let part = from == 0 ? 6 : Double(to - from) / 604_800_000
+        func of(_ key: String, _ input: Double, _ output: Double, _ cost: Double?) -> UsageTotals.Total {
+            .init(key: key, inputTokens: Int64(input * part), outputTokens: Int64(output * part), costUsd: cost.map { $0 * part })
+        }
+        switch group {
+        case "source": return UsageTotals(groups: [of("claude-code", 758_000, 74_000, nil), of("codex", 535_000, 41_000, nil), of("moss", 2_040_000, 208_000, 5.41), of("opencode", 117_000, 7000, 0.04)])
+        case "model": return UsageTotals(groups: [of("anthropic/claude-opus", 1_400_000, 151_000, 4.62), of("moss-cloud/haiku", 640_000, 57_000, 0), of("unknown", 535_000, 41_000, nil)])
+        case "bot": return UsageTotals(groups: [of("-", 1_375_000, 129_000, 2.35), of("alpha", 1_200_000, 120_000, 3.1), of("luna", 90_000, 8000, 0)])
+        case "computer": return UsageTotals(groups: [of("Laptop", 275_000, 28_000, 0.4), of("Studio", 2_300_000, 221_000, 5.05)])
+        case "day": return UsageTotals(groups: [of("2026-11-24", 900_000, 80_000, 1.9), of("2026-11-25", 1_675_000, 169_000, 3.55)])
+        case "session": return UsageTotals(groups: [of("-", 40_000, 3000, nil), of("c1", 1_200_000, 120_000, 3.1)])
+        case "kind" where bot == "alpha": return UsageTotals(groups: [of("-", 960_000, 100_000, 2.6), of("own", 240_000, 20_000, 0.5)])
+        default: return UsageTotals(groups: [])
+        }
     }
     public func usageRows(on computer: String?, from: Int64, to: Int64, cursor: String?) async throws -> CodeUsageRows {
         CodeUsageRows(rows: [.init(id: "row", computer: computer ?? "Studio", source: "MOSS Code", at: to - 60000,

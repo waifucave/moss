@@ -1,0 +1,94 @@
+import Foundation
+
+// What was used, on the Usage page in the desktop's words and by its rules (plugins/moss/plugins/usage/src/model/usage.ts), as Android's
+// `UsageLines.kt`: over a period, all together and by what it was for.
+
+/// What the page adds up by. The desktop's four first; a day's and a session's are the phones' own.
+enum UsageSplit: String, CaseIterable, Sendable {
+    case source, model, bot, computer, day, session
+    var title: String { self == .computer ? phoneText("Environment") : phoneText(rawValue.capitalized) }
+}
+
+/// The periods, in days; 0 is all there is.
+enum UsagePeriod {
+    static let all = [1, 7, 30, 0]
+    static func title(_ days: Int) -> String { days == 0 ? phoneText("All time") : days == 1 ? phoneText("24 hours") : phoneText("{0} days", days) }
+    static func from(_ days: Int, until: Int64) -> Int64 { days == 0 ? 0 : max(0, until - Int64(days) * 86_400_000) }
+}
+
+/// One line of it.
+struct UsageLine: Identifiable, Equatable, Sendable {
+    var id: String
+    var title: String
+    var words: String
+    /// What a bot did by itself, under the bot's own line.
+    var own = false
+}
+
+extension UsageTotals.Total {
+    private var tokens: Int64 { inputTokens + outputTokens }
+    /// "1.2M in · 34k out".
+    var tokenWords: String { phoneText("{0} in · {1} out", UsageWords.compact(inputTokens), UsageWords.compact(outputTokens)) }
+    /// A sum, that it was free, or that nobody knows its price.
+    var costWords: String { costUsd == 0 && tokens > 0 ? phoneText("Free of charge") : costUsd.map(UsageWords.money) ?? phoneText("Not priced") }
+    var words: String { tokenWords + " · " + costWords }
+    fileprivate static func larger(_ a: Self, _ b: Self) -> Bool { (b.costUsd ?? 0, b.tokens, a.key) < (a.costUsd ?? 0, a.tokens, b.key) }
+}
+
+extension UsageTotals {
+    /// All together. `partly`: some of it has no known price, so the cost is at least this.
+    var sum: (total: Total, partly: Bool) { Self.together(groups, key: "") }
+
+    private static func together(_ groups: [Total], key: String) -> (total: Total, partly: Bool) {
+        let priced = groups.compactMap(\.costUsd), unpriced = groups.count > priced.count
+        var cost: Double? = priced.isEmpty ? nil : priced.reduce(0, +)
+        // Free use beside use without a price: 0 would say it was all free.
+        if cost == 0, unpriced { cost = nil }
+        return (Total(key: key, inputTokens: groups.reduce(0) { $0 + $1.inputTokens }, outputTokens: groups.reduce(0) { $0 + $1.outputTokens }, costUsd: cost), cost != nil && unpriced)
+    }
+
+    /// The largest first (by cost, by tokens where it was free), a day's latest first; the rest past the limit as one line. `names`: the bots' or the
+    /// sessions' names by their ids. `own`: what each bot did by itself.
+    func lines(by split: UsageSplit, names: [String: String] = [:], own: [String: Total] = [:]) -> [UsageLine] {
+        let limit = split == .day ? 60 : 8
+        let sorted = groups.sorted { split == .day ? $0.key > $1.key : Total.larger($0, $1) }
+        let shown = sorted.count > limit ? Array(sorted[..<(limit - 1)]) : sorted
+        var lines = shown.flatMap { total -> [UsageLine] in
+            let line = UsageLine(id: total.key, title: Self.title(total.key, split, names), words: total.words)
+            guard split == .bot, let mine = own[total.key] else { return [line] }
+            return [line, UsageLine(id: total.key + "\u{0}own", title: phoneText("On its own"), words: mine.words, own: true)]
+        }
+        if sorted.count > limit {
+            let rest = Array(sorted[(limit - 1)...])
+            lines.append(UsageLine(id: "\u{0}rest", title: phoneText("{0} others", rest.count), words: Self.together(rest, key: "").total.words))
+        }
+        return lines
+    }
+
+    private static func title(_ key: String, _ split: UsageSplit, _ names: [String: String]) -> String {
+        switch split {
+        case .source: return PlanWords.source(key)
+        case .bot: return key == "-" ? phoneText("No bot") : Sealed.visible(names[key] ?? key)
+        case .session: return key == "-" ? phoneText("No session") : key == "private-chats" ? phoneText("Private chats") : Sealed.visible(names[key] ?? key)
+        default: return key == "-" || key == "unknown" ? phoneText("Unknown") : Sealed.visible(key)
+        }
+    }
+}
+
+enum UsageWords {
+    /// 950, 1.2k, 34k, 1.2M; in Japanese by ten thousands. Cut down, never up.
+    static func compact(_ n: Int64, language: String = PhoneWords.current.language) -> String {
+        let units: [(Double, String)] = language == "ja" ? [(1e12, "兆"), (1e8, "億"), (1e4, "万")] : [(1e9, "B"), (1e6, "M"), (1e3, "k")]
+        let v = Double(max(0, n))
+        guard let (size, unit) = units.first(where: { v >= $0.0 }) else { return String(max(0, n)) }
+        let tenths = Int((v / size * 10).rounded(.down))
+        return (tenths >= 100 || tenths % 10 == 0 ? String(tenths / 10) : "\(tenths / 10).\(tenths % 10)") + unit
+    }
+
+    /// $0.42, <$0.01, $1,234: US dollars, which is what the providers price in.
+    static func money(_ usd: Double) -> String {
+        if usd == 0 { return "$0" }
+        if usd < 0.01 { return "<$0.01" }
+        return "$" + usd.formatted(.number.locale(Locale(identifier: "en_US")).precision(.fractionLength(usd < 1000 ? 2 : 0)))
+    }
+}

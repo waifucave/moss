@@ -172,6 +172,7 @@
 "All tasks (%@)" = "All tasks (%1$@)";
 "All tasks (%lld)" = "All tasks (%1$lld)";
 "All terminals" = "All terminals";
+"All time" = "All time";
 "All tools" = "All tools";
 "All types" = "All types";
 "All versions of this chat and its chat folder will be deleted." = "All versions of this chat and its chat folder will be deleted.";
@@ -1043,6 +1044,7 @@
 "Forward" = "Forward";
 "Frame" = "Frame";
 "Free" = "Free";
+"Free of charge" = "Free of charge";
 "Free up context by turning the conversation so far into a summary" = "Free up context by turning the conversation so far into a summary";
 "From" = "From";
 "From MOSS" = "From MOSS";
@@ -1315,6 +1317,7 @@
 "Lilac" = "Lilac";
 "Lime" = "Lime";
 "Limit" = "Limit";
+"Limit reached" = "Limit reached";
 "Line" = "Line";
 "Link" = "Link";
 "Linked" = "Linked";
@@ -1575,6 +1578,7 @@
 "No apps yet" = "No apps yet";
 "No archived sessions" = "No archived sessions";
 "No background tasks" = "No background tasks";
+"No bot" = "No bot";
 "No bots yet" = "No bots yet";
 "No bots yet." = "No bots yet.";
 "No branches in this folder." = "No branches in this folder.";
@@ -1619,6 +1623,7 @@
 "No network connection" = "No network connection";
 "No output" = "No output";
 "No picture previews." = "No picture previews.";
+"No plans read yet" = "No plans read yet";
 "No plugin gives your bots tools yet." = "No plugin gives your bots tools yet.";
 "No plugins" = "No plugins";
 "No positive breakdown available" = "No positive breakdown available";
@@ -1645,6 +1650,7 @@
 "No running simulators. Link to the Mac running this session, enable Device Preview and start a simulator there." = "No running simulators. Link to the Mac running this session, enable Device Preview and start a simulator there.";
 "No saved edits for this turn." = "No saved edits for this turn.";
 "No saved sessions" = "No saved sessions";
+"No session" = "No session";
 "No session matches." = "No session matches.";
 "No session open" = "No session open";
 "No sessions" = "No sessions";
@@ -1684,7 +1690,9 @@
 "Not now" = "Not now";
 "Not offered" = "Not offered";
 "Not paired" = "Not paired";
+"Not priced" = "Not priced";
 "Not reachable now" = "Not reachable now";
+"Not read yet" = "Not read yet";
 "Not ready yet — press again." = "Not ready yet — press again.";
 "Not run" = "Not run";
 "Not saved" = "Not saved";
@@ -1739,6 +1747,7 @@
 "On a schedule" = "On a schedule";
 "On demand" = "On demand";
 "On hold" = "On hold";
+"On its own" = "On its own";
 "On request" = "On request";
 "On the bar" = "On the bar";
 "On the linked environment" = "On the linked environment";
@@ -2002,6 +2011,7 @@
 "Priority" = "Priority";
 "Private" = "Private";
 "Private chat" = "Private chat";
+"Private chats" = "Private chats";
 "Private entry" = "Private entry";
 "Private files" = "Private files";
 "Private request" = "Private request";
@@ -2067,6 +2077,9 @@
 "Read files?" = "Read files?";
 "Read only" = "Read only";
 "Read web pages?" = "Read web pages?";
+"Read {0}" = "Read {0}";
+"Read %@" = "Read %1$@";
+"Read %lld" = "Read %1$lld";
 "Reading" = "Reading";
 "Reading the conversation" = "Reading the conversation";
 "Reading the folder" = "Reading the folder";
@@ -2159,6 +2172,9 @@
 "Reset" = "Reset";
 "Reset order" = "Reset order";
 "Reset view" = "Reset view";
+"Resets {0}" = "Resets {0}";
+"Resets %@" = "Resets %1$@";
+"Resets %lld" = "Resets %1$lld";
 "Restart" = "Restart";
 "Restless" = "Restless";
 "Restore" = "Restore";
@@ -2462,6 +2478,7 @@
 "Some earlier conversations weren’t searched." = "Some earlier conversations weren’t searched.";
 "Some files were too large to search or couldn’t be read." = "Some files were too large to search or couldn’t be read.";
 "Some messages couldn’t be searched." = "Some messages couldn’t be searched.";
+"Some of it is not priced: the cost is at least this" = "Some of it is not priced: the cost is at least this";
 "Some of this card is cut short. Open each \"Show all\" above to allow." = "Some of this card is cut short. Open each \"Show all\" above to allow.";
 "Some of this card is cut short. Open each “Show all” above to allow." = "Some of this card is cut short. Open each “Show all” above to allow.";
 "Something else" = "Something else";
@@ -3256,7 +3273,6 @@
 "in %@ minutes" = "in %1$@ minutes";
 "in %lld minutes" = "in %1$lld minutes";
 "just now" = "just now";
-"kind" = "kind";
 "macOS asks on {0}. Connect it there: MOSS, Settings, Plugins." = "macOS asks on {0}. Connect it there: MOSS, Settings, Plugins.";
 "macOS asks on %@. Connect it there: MOSS, Settings, Plugins." = "macOS asks on %1$@. Connect it there: MOSS, Settings, Plugins.";
 "macOS asks on %lld. Connect it there: MOSS, Settings, Plugins." = "macOS asks on %1$lld. Connect it there: MOSS, Settings, Plugins.";
@@ -3285,7 +3301,6 @@
 "said %@ times" = "said %1$@ times";
 "said %lld times" = "said %1$lld times";
 "session" = "session";
-"source" = "source";
 "start {0}{1}" = "start {0}{1}";
 "start %@%@" = "start %1$@%2$@";
 "start %@%lld" = "start %1$@%2$lld";
@@ -3583,6 +3598,9 @@
 "%@ on %lld" = "%1$@ on %2$lld";
 "%lld on %@" = "%1$lld on %2$@";
 "%lld on %lld" = "%1$lld on %2$lld";
+"{0} others" = "{0} others";
+"%@ others" = "%1$@ others";
+"%lld others" = "%1$lld others";
 "{0} remaining" = "{0} remaining";
 "%@ remaining" = "%1$@ remaining";
 "%lld remaining" = "%1$lld remaining";
@@ -3659,6 +3677,11 @@
 "{0} · Off" = "{0} · Off";
 "%@ · Off" = "%1$@ · Off";
 "%lld · Off" = "%1$lld · Off";
+"{0}% at {1}" = "{0}% at {1}";
+"%@%% at %@" = "%1$@%% at %2$@";
+"%@%% at %lld" = "%1$@%% at %2$lld";
+"%lld%% at %@" = "%1$lld%% at %2$@";
+"%lld%% at %lld" = "%1$lld%% at %2$lld";
 "{0}% used" = "{0}% used";
 "%@%% used" = "%1$@%% used";
 "%lld%% used" = "%1$lld%% used";
@@ -3724,6 +3747,9 @@
 "%lld, %@ pieces, %lld" = "%1$lld, %2$@ pieces, %3$lld";
 "%lld, %lld pieces, %@" = "%1$lld, %2$lld pieces, %3$@";
 "%lld, %lld pieces, %lld" = "%1$lld, %2$lld pieces, %3$lld";
+"{0}-hour" = "{0}-hour";
+"%@-hour" = "%1$@-hour";
+"%lld-hour" = "%1$lld-hour";
 "{0}: all {1} tools" = "{0}: all {1} tools";
 "%@: all %@ tools" = "%1$@: all %2$@ tools";
 "%@: all %lld tools" = "%1$@: all %2$lld tools";

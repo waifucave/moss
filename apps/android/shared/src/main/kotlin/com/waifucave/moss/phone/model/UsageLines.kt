@@ -1,0 +1,79 @@
+package com.waifucave.moss.phone.model
+
+import com.waifucave.moss.phone.ui.PhoneWords
+import com.waifucave.moss.phone.ui.phoneText
+import java.util.Locale
+
+// What was used, on the Usage page in the desktop's words and by its rules (plugins/moss/plugins/usage/src/model/usage.ts), as the iPhone's
+// `UsageLines.swift`: over a period, all together and by what it was for.
+
+/** What the page adds up by. The desktop's four first; a day's and a session's are the phones' own. */
+internal enum class UsageSplit(val key: String, private val word: String) {
+    Source("source", "Source"), Model("model", "Model"), Bot("bot", "Bot"), Environment("computer", "Environment"), Day("day", "Day"), Session("session", "Session");
+    val title: String get() = phoneText(word)
+}
+
+/** The periods, in days; 0 is all there is. */
+internal object UsagePeriod {
+    val all = listOf(1, 7, 30, 0)
+    fun title(days: Int) = if (days == 0) phoneText("All time") else if (days == 1) phoneText("24 hours") else phoneText("{0} days", days)
+    fun from(days: Int, until: Long) = if (days == 0) 0L else maxOf(0L, until - days * 86_400_000L)
+}
+
+/** One line of it. [own]: what a bot did by itself, under the bot's own line. */
+internal data class UsageLine(val title: String, val words: String, val own: Boolean = false)
+
+private val TokenAmount.tokens get() = input + output
+/** "1.2M in · 34k out". */
+internal val TokenAmount.tokenWords get() = phoneText("{0} in · {1} out", UsageWords.compact(input), UsageWords.compact(output))
+/** A sum, that it was free, or that nobody knows its price. */
+internal val TokenAmount.costWords get() = if (usd == 0.0 && tokens > 0) phoneText("Free of charge") else usd?.let { UsageWords.money(it) } ?: phoneText("Not priced")
+internal val TokenAmount.words get() = "$tokenWords · $costWords"
+
+/** All together, and whether some of it has no known price: then the cost is at least this. */
+internal fun List<TokenAmount>.sum(): Pair<TokenAmount, Boolean> {
+    val priced = mapNotNull { it.usd }
+    val unpriced = size > priced.size
+    // Free use beside use without a price: 0 would say it was all free.
+    val cost = if (priced.isEmpty()) null else priced.sum().takeUnless { it == 0.0 && unpriced }
+    return TokenAmount("", sumOf { it.input }, sumOf { it.output }, cost) to (cost != null && unpriced)
+}
+
+/** The largest first (by cost, by tokens where it was free), a day's latest first; the rest past the limit as one line. [names]: the bots' or the
+ *  sessions' names by their ids. [own]: what each bot did by itself. */
+internal fun List<TokenAmount>.lines(split: UsageSplit, names: Map<String, String> = emptyMap(), own: Map<String, TokenAmount> = emptyMap()): List<UsageLine> {
+    val limit = if (split == UsageSplit.Day) 60 else 8
+    val sorted = if (split == UsageSplit.Day) sortedByDescending { it.title }
+        else sortedWith(compareByDescending<TokenAmount> { it.usd ?: 0.0 }.thenByDescending { it.input + it.output }.thenBy { it.title })
+    fun title(key: String) = when (split) {
+        UsageSplit.Source -> planSource(key)
+        UsageSplit.Bot -> if (key == "-") phoneText("No bot") else names[key] ?: key
+        UsageSplit.Session -> if (key == "-") phoneText("No session") else if (key == "private-chats") phoneText("Private chats") else names[key] ?: key
+        else -> if (key == "-" || key == "unknown") phoneText("Unknown") else key
+    }
+    val shown = if (sorted.size > limit) sorted.take(limit - 1) else sorted
+    val lines = shown.flatMap { a ->
+        listOfNotNull(UsageLine(title(a.title), a.words), own[a.title]?.takeIf { split == UsageSplit.Bot }?.let { UsageLine(phoneText("On its own"), it.words, true) })
+    }
+    val rest = sorted.drop(shown.size)
+    return if (rest.isEmpty()) lines else lines + UsageLine(phoneText("{0} others", rest.size), rest.sum().first.words)
+}
+
+internal object UsageWords {
+    /** 950, 1.2k, 34k, 1.2M; in Japanese by ten thousands. Cut down, never up. */
+    fun compact(n: Long, language: String = PhoneWords.language): String {
+        val units = if (language == "ja") listOf(1_000_000_000_000L to "兆", 100_000_000L to "億", 10_000L to "万") else listOf(1_000_000_000L to "B", 1_000_000L to "M", 1_000L to "k")
+        val v = maxOf(0, n)
+        val (size, unit) = units.firstOrNull { v >= it.first } ?: return v.toString()
+        val tenths = v / (size / 10)
+        return (if (tenths >= 100 || tenths % 10 == 0L) "${tenths / 10}" else "${tenths / 10}.${tenths % 10}") + unit
+    }
+
+    /** $0.42, <$0.01, $1,234: US dollars, which is what the providers price in. */
+    fun money(usd: Double): String = when {
+        usd == 0.0 -> "$0"
+        usd < 0.01 -> "<$0.01"
+        usd < 1000 -> "$" + "%.2f".format(Locale.US, usd)
+        else -> "$" + "%,.0f".format(Locale.US, usd)
+    }
+}

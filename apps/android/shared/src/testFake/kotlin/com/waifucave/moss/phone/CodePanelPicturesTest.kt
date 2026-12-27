@@ -12,6 +12,7 @@ import com.waifucave.moss.phone.client.FakeLaunch
 import com.waifucave.moss.phone.client.SampleData
 import com.waifucave.moss.phone.client.KeptFileSamples
 import com.waifucave.moss.phone.ui.PhoneWords
+import com.waifucave.moss.phone.ui.phoneText
 import com.waifucave.moss.phone.model.ChatMessage
 import com.waifucave.moss.phone.model.MessageRole
 import com.waifucave.moss.phone.model.TerminalText
@@ -274,6 +275,62 @@ class CodePanelPicturesTest(private val dark: Boolean) {
 
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
     fun phoneProposal() = proposal("phone", true)
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun phoneUsage() = usage("phone")
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun phoneUsageLargest() = usage("phone-largest", 2f)
+    @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
+    fun tabletUsage() = usage("tablet")
+
+    /** The Usage page: the plans running now, the last known one, the one never read; then all time by bot, with what a bot did by itself. */
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun usage(device: String, letters: Float = 1f) {
+        compose.runOnUiThread {
+            compose.activity.actionBar?.hide()
+            // A sheet is a window of its own: its letters are the activity's, not those handed down to the page under it.
+            val resources = compose.activity.resources
+            @Suppress("DEPRECATION")
+            resources.updateConfiguration(android.content.res.Configuration(resources.configuration).apply { fontScale = letters }, resources.displayMetrics)
+        }
+        val launch = FakeLaunch.of(Screen.search, scenario = Scenario.work).still()
+        val fake = launch.client()
+        val previous = PhoneWords.choice
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
+                Themed(dark, letters) { MossCodeApp(fake, launch.launch, dark) }
+            }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Session list actions").fetchSemanticsNodes().isNotEmpty() }
+        fun choose(row: String, name: String) {
+            compose.onNodeWithTag("advanced-" + phoneText(row).lowercase()).performScrollTo().performClick()
+            compose.onNodeWithText(phoneText(name)).performClick()
+            compose.waitForIdle()
+        }
+        fun draw(look: String) {
+            compose.onNodeWithText(phoneText("Account")).performClick()
+            compose.onNodeWithText(phoneText("Usage · {0}% used", 46)).performClick()
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("usage-plan").fetchSemanticsNodes().size == 4 }
+            compose.waitForIdle()
+            compose.onNodeWithText(phoneText("Usage")).assertIsDisplayed()
+            captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-usage-$look.png")
+            choose("Group by", "Bot")
+            choose("Period", "All time")
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("usage-own").fetchSemanticsNodes().size == 1 }
+            compose.onNodeWithText("Luna").performScrollTo()
+            compose.waitForIdle()
+            captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-usage-bots-$look.png")
+            compose.onNodeWithText(phoneText("Done")).performClick()
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("usage-plan").fetchSemanticsNodes().isEmpty() }
+        }
+        draw(if (dark) "dark" else "light")
+        if (dark) return
+        try {
+            compose.runOnIdle { PhoneWords.choose("ja") }
+            compose.waitForIdle()
+            draw("ja")
+        } finally { compose.runOnIdle { PhoneWords.choose(previous) } }
+    }
+
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
     fun phoneDelete() = deletion("phone")
     @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")

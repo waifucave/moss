@@ -172,6 +172,7 @@
 "All tasks (%@)" = "すべてのタスク（%1$@）";
 "All tasks (%lld)" = "すべてのタスク（%1$lld）";
 "All terminals" = "すべてのターミナル";
+"All time" = "全期間";
 "All tools" = "すべてのツール";
 "All types" = "すべての種類";
 "All versions of this chat and its chat folder will be deleted." = "このチャットのすべてのバージョンとチャット用フォルダが削除されます。";
@@ -1043,6 +1044,7 @@
 "Forward" = "進む";
 "Frame" = "フレーム";
 "Free" = "空き";
+"Free of charge" = "無料";
 "Free up context by turning the conversation so far into a summary" = "これまでの会話を要約してコンテキストに空きを作る";
 "From" = "送信元";
 "From MOSS" = "MOSSから";
@@ -1315,6 +1317,7 @@
 "Lilac" = "ライラック";
 "Lime" = "ライム";
 "Limit" = "上限";
+"Limit reached" = "上限に達しました";
 "Line" = "折れ線";
 "Link" = "リンク";
 "Linked" = "連携済み";
@@ -1575,6 +1578,7 @@
 "No apps yet" = "アプリはまだありません";
 "No archived sessions" = "アーカイブ済みセッションはありません";
 "No background tasks" = "バックグラウンドタスクはありません";
+"No bot" = "ボットなし";
 "No bots yet" = "ボットはまだありません";
 "No bots yet." = "ボットはまだありません。";
 "No branches in this folder." = "このフォルダにはブランチがありません。";
@@ -1619,6 +1623,7 @@
 "No network connection" = "ネットワーク接続なし";
 "No output" = "出力なし";
 "No picture previews." = "画像のプレビューはありません。";
+"No plans read yet" = "プランをまだ取得していません";
 "No plugin gives your bots tools yet." = "ツールを提供するプラグインはまだありません。";
 "No plugins" = "プラグインなし";
 "No positive breakdown available" = "正の値の内訳がありません";
@@ -1645,6 +1650,7 @@
 "No running simulators. Link to the Mac running this session, enable Device Preview and start a simulator there." = "実行中のシミュレータがありません。このセッションを実行しているMacに接続し、デバイスプレビューをオンにしてシミュレータを起動してください。";
 "No saved edits for this turn." = "このターンの編集は保存されていません。";
 "No saved sessions" = "保存済みセッションなし";
+"No session" = "セッションなし";
 "No session matches." = "該当するセッションはありません。";
 "No session open" = "セッションが開いていません";
 "No sessions" = "セッションなし";
@@ -1684,7 +1690,9 @@
 "Not now" = "今はしない";
 "Not offered" = "提供なし";
 "Not paired" = "未ペアリング";
+"Not priced" = "料金不明";
 "Not reachable now" = "現在接続できません";
+"Not read yet" = "まだ取得していません";
 "Not ready yet — press again." = "準備中です。もう一度押してください。";
 "Not run" = "未実行";
 "Not saved" = "未保存";
@@ -1739,6 +1747,7 @@
 "On a schedule" = "スケジュールで実行";
 "On demand" = "必要時";
 "On hold" = "保留中";
+"On its own" = "自分で作業";
 "On request" = "リクエスト時";
 "On the bar" = "バーに表示中";
 "On the linked environment" = "連携中の環境";
@@ -2002,6 +2011,7 @@
 "Priority" = "優先度";
 "Private" = "プライベート";
 "Private chat" = "プライベートチャット";
+"Private chats" = "プライベートチャット";
 "Private entry" = "非公開で入力";
 "Private files" = "非公開ファイル";
 "Private request" = "非公開のリクエスト";
@@ -2067,6 +2077,9 @@
 "Read files?" = "複数のファイルを読み取りますか？";
 "Read only" = "読み取り専用";
 "Read web pages?" = "複数のウェブページを読み取りますか？";
+"Read {0}" = "{0}に取得";
+"Read %@" = "%1$@に取得";
+"Read %lld" = "%1$lldに取得";
 "Reading" = "読み取り中";
 "Reading the conversation" = "会話を読み込み中";
 "Reading the folder" = "フォルダを読み込み中";
@@ -2159,6 +2172,9 @@
 "Reset" = "リセット";
 "Reset order" = "順序をリセット";
 "Reset view" = "表示をリセット";
+"Resets {0}" = "{0}にリセット";
+"Resets %@" = "%1$@にリセット";
+"Resets %lld" = "%1$lldにリセット";
 "Restart" = "最初から";
 "Restless" = "活発";
 "Restore" = "復元";
@@ -2462,6 +2478,7 @@
 "Some earlier conversations weren’t searched." = "一部の過去の会話は検索されませんでした。";
 "Some files were too large to search or couldn’t be read." = "一部のファイルはサイズが大きすぎるか、読み込めなかったため検索できませんでした。";
 "Some messages couldn’t be searched." = "一部のメッセージを検索できませんでした。";
+"Some of it is not priced: the cost is at least this" = "一部の料金が不明なため、実際の費用はこの金額以上です";
 "Some of this card is cut short. Open each \"Show all\" above to allow." = "このカードには省略された箇所があります。許可するには上の「すべて表示」をすべて開いてください。";
 "Some of this card is cut short. Open each “Show all” above to allow." = "このカードには省略された箇所があります。許可するには上の「すべて表示」をすべて開いてください。";
 "Something else" = "その他";
@@ -2471,7 +2488,7 @@
 "Sort by name" = "名前順";
 "Sound" = "サウンド";
 "Sounds" = "サウンド";
-"Source" = "出典";
+"Source" = "ソース";
 "Sources" = "ソース";
 "Sources updated." = "ソースを更新しました。";
 "Speak" = "読み上げる";
@@ -3256,7 +3273,6 @@
 "in %@ minutes" = "%1$@分後";
 "in %lld minutes" = "%1$lld分後";
 "just now" = "たった今";
-"kind" = "種類";
 "macOS asks on {0}. Connect it there: MOSS, Settings, Plugins." = "{0}でmacOSが許可を求めます。そちらのMOSSで「設定」→「プラグイン」から接続してください。";
 "macOS asks on %@. Connect it there: MOSS, Settings, Plugins." = "%1$@でmacOSが許可を求めます。そちらのMOSSで「設定」→「プラグイン」から接続してください。";
 "macOS asks on %lld. Connect it there: MOSS, Settings, Plugins." = "%1$lldでmacOSが許可を求めます。そちらのMOSSで「設定」→「プラグイン」から接続してください。";
@@ -3285,7 +3301,6 @@
 "said %@ times" = "%1$@回通知";
 "said %lld times" = "%1$lld回通知";
 "session" = "セッション";
-"source" = "出典";
 "start {0}{1}" = "{0}{1}を開始";
 "start %@%@" = "%1$@%2$@を開始";
 "start %@%lld" = "%1$@%2$lldを開始";
@@ -3583,6 +3598,9 @@
 "%@ on %lld" = "%2$lldの%1$@";
 "%lld on %@" = "%2$@の%1$lld";
 "%lld on %lld" = "%2$lldの%1$lld";
+"{0} others" = "他{0}件";
+"%@ others" = "他%1$@件";
+"%lld others" = "他%1$lld件";
 "{0} remaining" = "残り{0}件";
 "%@ remaining" = "残り%1$@件";
 "%lld remaining" = "残り%1$lld件";
@@ -3659,6 +3677,11 @@
 "{0} · Off" = "{0}・オフ";
 "%@ · Off" = "%1$@・オフ";
 "%lld · Off" = "%1$lld・オフ";
+"{0}% at {1}" = "{1}時点で{0}%";
+"%@%% at %@" = "%2$@時点で%1$@%%";
+"%@%% at %lld" = "%2$lld時点で%1$@%%";
+"%lld%% at %@" = "%2$@時点で%1$lld%%";
+"%lld%% at %lld" = "%2$lld時点で%1$lld%%";
 "{0}% used" = "{0}%使用";
 "%@%% used" = "%1$@%%使用";
 "%lld%% used" = "%1$lld%%使用";
@@ -3724,6 +3747,9 @@
 "%lld, %@ pieces, %lld" = "%1$lld、%2$@個のピース、%3$lld";
 "%lld, %lld pieces, %@" = "%1$lld、%2$lld個のピース、%3$@";
 "%lld, %lld pieces, %lld" = "%1$lld、%2$lld個のピース、%3$lld";
+"{0}-hour" = "{0}時間";
+"%@-hour" = "%1$@時間";
+"%lld-hour" = "%1$lld時間";
 "{0}: all {1} tools" = "{0}：全{1}ツール";
 "%@: all %@ tools" = "%1$@：全%2$@ツール";
 "%@: all %lld tools" = "%1$@：全%2$lldツール";

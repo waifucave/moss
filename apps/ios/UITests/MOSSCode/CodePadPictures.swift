@@ -62,6 +62,18 @@ final class CodePadPictures: XCTestCase {
         try proposalPictures()
     }
 
+    func testUsage() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        for dark in [false, true] {
+            try usagePictures(dark: dark) { name, element in
+                XCTAssertTrue(element.wait(for: \.isHittable, toEqual: true, timeout: 20), name)
+                let look = name.hasSuffix("-ja") ? "" : dark ? "-dark" : "-light"
+                let url = FileManager.default.temporaryDirectory.appendingPathComponent("code-ipad-\(name)\(look).png")
+                try XCUIScreen.main.screenshot().pngRepresentation.write(to: url, options: .atomic)
+            }
+        }
+    }
+
     func testWork() throws {
         guard UIDevice.current.userInterfaceIdiom == .pad else { return }
         try workPictures()

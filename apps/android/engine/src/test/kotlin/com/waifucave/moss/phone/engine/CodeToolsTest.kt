@@ -255,4 +255,30 @@ class CodeToolsTest {
         assertEquals("shown topic", list.branches.single().title)
         assertEquals("c1", calls.startWorktree(StartRequest("agent", "Studio", list.here.root, worktree = Worktree(list.branches.single().id))))
     }
+
+    @Test fun plansAreReadWithAndWithoutTheLastKnownOnes() = runBlocking {
+        val weekly = """{"source":"codex","computer":"Studio","plan":"pro","window":"weekly","usedPercent":46,"resetsAt":9000,"readAt":5000}"""
+        suspend fun read(rest: String) = EngineCalls({ method, _ ->
+            assertEquals("usage.plans", method)
+            Decode.parse("""{"readings":[$weekly]$rest}""")
+        }) { it }.plans(null)
+        val now = PlanAmount("codex", "pro", "weekly", 46.0, 9000, 5000)
+        // An environment from before the two fields tells neither.
+        assertEquals(PlansRead(listOf(now)), read(""))
+        val over = """{"source":"codex","computer":"Studio","plan":"pro","window":"five_hour","usedPercent":80,"resetsAt":6000,"readAt":5000}"""
+        assertEquals(PlansRead(listOf(now), listOf(PlanAmount("codex", "pro", "five_hour", 80.0, 6000, 5000)), listOf("antigravity")),
+            read(""","last":[$over],"unread":["antigravity"]"""))
+    }
+
+    @Test fun usageIsAskedForOneBotOnlyWhereOneIsNamed() = runBlocking {
+        val asked = mutableListOf<String>()
+        val calls = EngineCalls({ method, params ->
+            assertEquals("usage.summary", method)
+            asked += params.toString()
+            Decode.parse("""{"groups":[{"key":"own","inputTokens":5,"outputTokens":2}]}""")
+        }) { it }
+        assertEquals(listOf(TokenAmount("own", 5, 2, null)), calls.usage(null, 0, 9, "kind", "alpha"))
+        calls.usage(null, 0, 9, "computer")
+        assertEquals(listOf("""{"from":0,"to":9,"groupBy":"kind","bot":"alpha"}""", """{"from":0,"to":9,"groupBy":"computer"}"""), asked)
+    }
 }

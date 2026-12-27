@@ -8,12 +8,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalContext
 import com.waifucave.moss.phone.vm.*
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.Alignment
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 @Composable
 internal fun SearchAcross(model: SessionsListModel, query: String, environment: String?, open: (SessionRow, Long?) -> Unit,
@@ -105,39 +109,49 @@ internal fun UsagePanel(sessions: SessionsListModel) {
     val code = sessions.client.code
     var host by remember { mutableStateOf<String?>(null) }
     var days by remember { mutableIntStateOf(7) }
-    var group by remember { mutableStateOf("source") }
+    var group by remember { mutableStateOf(UsageSplit.Source) }
     val hosts = sessions.rows.map { it.computer }.distinct()
-    val groups = listOf("source", "model", "day", "session", "kind")
-    val spans = listOf(1, 7, 30)
     AdvancedChoice(phoneText("Environment"), listOf(phoneText("Linked")) + hosts, hosts.indexOf(host) + 1) { host = hosts.getOrNull(it - 1) }
-    AdvancedChoice(phoneText("Period"), listOf(phoneText("24 hours"), phoneText("7 days"), phoneText("30 days")), spans.indexOf(days)) { days = spans[it] }
-    AdvancedChoice(phoneText("Group by"), groups.map { phoneText(it) }, groups.indexOf(group)) { group = groups[it] }
+    AdvancedChoice(phoneText("Period"), UsagePeriod.all.map(UsagePeriod::title), UsagePeriod.all.indexOf(days)) { days = UsagePeriod.all[it] }
+    AdvancedChoice(phoneText("Group by"), UsageSplit.entries.map { it.title }, group.ordinal) { group = UsageSplit.entries[it] }
     key(host, days) {
         val to = remember { System.currentTimeMillis() }
-        val from = to - days * 86_400_000L
+        val from = UsagePeriod.from(days, to)
         CodeRead(host, { code.plans(host) }) { plans ->
-            plans.forEach { plan ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(progress = { (plan.percent / 100).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.size(32.dp))
-                    Column(Modifier.weight(1f).padding(10.dp)) {
-                        Text(plan.title)
-                        Text(phoneText("{0}% used", plan.percent) + (plan.reset?.let { phoneText(" · Resets {0}", java.util.Date(it)) } ?: ""))
-                        plan.note?.let { CodeNote(it) }
-                    }
-                }
-            }
+            val lines = plans.rows(LocalNow.current ?: to)
+            if (lines.isNotEmpty() || plans.unread.isNotEmpty()) WorkHeading(phoneText("Plans"))
+            if (lines.isEmpty() && plans.unread.isNotEmpty()) CodeNote(phoneText("No plans read yet"))
+            lines.forEach { PlanLine(it) }
         }
-        CodeRead(group, { code.usage(host, from, to, group) }) { totals ->
+        CodeRead(group, {
+            val totals = code.usage(host, from, to, group.key)
+            // Whose lines they are, and how much of each was the bot's own doing, for the first twenty as on the desktop. Neither coming leaves the lines as they are.
+            val names = when (group) {
+                UsageSplit.Bot -> workReply { sessions.client.bots() }.orEmpty().associate { it.id to it.name }
+                UsageSplit.Session -> sessions.rows.associate { it.id to (it.title ?: phoneText(it.untitled)) }
+                else -> emptyMap()
+            }
+            val own = if (group != UsageSplit.Bot) emptyMap() else coroutineScope {
+                totals.map { it.title }.filter { it != "-" }.take(20).map { id ->
+                    async { id to workReply { code.usage(host, from, to, "kind", id) }?.firstOrNull { it.title == "own" } }
+                }.awaitAll().mapNotNull { (id, part) -> part?.let { id to it } }.toMap()
+            }
+            totals to totals.lines(group, names, own)
+        }) { (totals, lines) ->
             WorkHeading(phoneText("Totals"))
             if (totals.isEmpty()) CodeNote(phoneText("No usage in this period."))
-            totals.forEach { UsageLine(it) }
+            else {
+                val (all, partly) = totals.sum()
+                AmountLine(all.costWords, all.tokenWords, note = phoneText("Some of it is not priced: the cost is at least this").takeIf { partly })
+            }
+            lines.forEach { AmountLine(it.title, it.words, it.own) }
         }
         var show by remember { mutableStateOf(false) }
         TextButton({ show = !show }) { Text(if (show) phoneText("Hide entries") else phoneText("Show entries")) }
         if (show) {
             var cursor by remember { mutableStateOf<String?>(null) }
             CodeRead(cursor, { code.usageRows(host, from, to, cursor) }) { page ->
-                page.rows.forEach { UsageLine(it) }
+                page.rows.forEach { row -> AmountLine(planSource(row.title) + (row.at?.let { " · " + TimeText.divider(it, LocalNow.current ?: to) } ?: ""), row.words) }
                 page.next?.let { TextButton({ cursor = it }) { Text(phoneText("Next entries")) } }
                 if (cursor != null) TextButton({ cursor = null }) { Text(phoneText("First entries")) }
             }
@@ -146,10 +160,29 @@ internal fun UsagePanel(sessions: SessionsListModel) {
 }
 
 @Composable
-private fun UsageLine(amount: TokenAmount) {
-    Column(Modifier.padding(10.dp)) {
-        Text(amount.title + (amount.at?.let { " · ${java.util.Date(it)}" } ?: ""))
-        Text(phoneText("{0} in · {1} out", amount.input, amount.output) + (amount.usd?.let { " · USD %.4f".format(it) } ?: ""), style = MossType.footnote)
+private fun PlanLine(row: PlanRow) {
+    val c = MossTheme.colors
+    Row(Modifier.testTag("usage-plan").padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        // What has no bar keeps its place, so the names stand under each other.
+        Box(Modifier.size(32.dp)) {
+            row.part?.let { part -> CircularProgressIndicator(progress = { part.toFloat() }, modifier = Modifier.fillMaxSize(), color = if (row.quiet) c.secondary else c.text, trackColor = c.softButton) }
+        }
+        Column(Modifier.weight(1f).padding(10.dp)) {
+            Text(row.title, color = if (row.quiet) c.secondary else c.text)
+            Text(listOf(row.status, row.detail).filter { it.isNotEmpty() }.joinToString(" · "), style = MossType.footnote, color = c.secondary)
+            row.note?.let { CodeNote(it) }
+        }
+    }
+}
+
+/** What something used; [own]: the part a bot did by itself, set in under the bot's line. */
+@Composable
+private fun AmountLine(title: String, words: String, own: Boolean = false, note: String? = null) {
+    val c = MossTheme.colors
+    Column(Modifier.testTag(if (own) "usage-own" else "usage-line").padding(start = if (own) 32.dp else 16.dp, end = 16.dp, top = 10.dp, bottom = 10.dp)) {
+        Text(title, color = if (own) c.secondary else c.text)
+        Text(words, style = MossType.footnote, color = c.secondary)
+        note?.let { Text(it, style = MossType.footnote, color = c.secondary) }
     }
 }
 
@@ -159,7 +192,7 @@ internal fun AccountActions(sessions: SessionsListModel, visible: Boolean, usage
     val context = LocalContext.current
     var plan by remember(sessions) { mutableStateOf<PlanAmount?>(null) }
     LaunchedEffect(visible, sessions.connection) {
-        if (visible) plan = workReply { sessions.client.code.plans(null).firstOrNull() }
+        if (visible) plan = workReply { sessions.client.code.plans(null).readings.firstOrNull() }
     }
     fun visit(address: String) {
         menu = false
@@ -176,7 +209,7 @@ internal fun AccountActions(sessions: SessionsListModel, visible: Boolean, usage
         }
         DropdownMenu(menu, { menu = false }) {
             DropdownMenuItem({ Text(phoneText("Settings")) }, { menu = false; settings() })
-            DropdownMenuItem({ Text(plan?.let { phoneText("Usage · {0}% used", it.percent) } ?: phoneText("Usage")) }, { menu = false; usage() })
+            DropdownMenuItem({ Text(plan?.let { phoneText("Usage · {0}% used", it.percent.roundToInt()) } ?: phoneText("Usage")) }, { menu = false; usage() })
             DropdownMenuItem({ Text(phoneText("Help")) }, { visit("https://moss.waifucave.com/docs/") })
             DropdownMenuItem({ Text(phoneText("Feedback")) }, { visit("https://github.com/waifucave/moss/issues") })
         }

@@ -61,8 +61,28 @@ class FakeCodeTools : CodeTools {
     override suspend fun archivedMessages(id: String, cursor: String?) = OlderPage(listOf(OlderRow("1", "You", "Review the garden plan.")), null)
     override suspend fun outside() = OutsideChoices(listOf(OlderRow("sample", "Review notes", "Garden")), emptyList())
     override suspend fun adopt(choice: String) = "c1"
-    override suspend fun plans(computer: String?) = listOf(PlanAmount("Weekly plan", 48.0, null, null))
-    override suspend fun usage(computer: String?, from: Long, to: Long, by: String) = listOf(TokenAmount("MOSS", 2400, 530, null))
+    /** Codex last read two hours ago, its 5 hours over since; Claude Code just read; Antigravity never. */
+    var plansRead = SampleData.now.let { now ->
+        PlansRead(listOf(PlanAmount("codex", "pro", "weekly", 46.0, now + 3 * 86_400_000L, now - 2 * 3_600_000L),
+                         PlanAmount("claude-code", "max", "five_hour", 23.0, now + 4 * 3_600_000L, now - 120_000)),
+                  listOf(PlanAmount("codex", "pro", "five_hour", 80.0, now - 3_600_000L, now - 2 * 3_600_000L)), listOf("antigravity"))
+    }
+    override suspend fun plans(computer: String?) = plansRead
+    override suspend fun usage(computer: String?, from: Long, to: Long, by: String, bot: String?): List<TokenAmount> {
+        // A longer period has more of it.
+        val part = if (from == 0L) 6.0 else (to - from) / 604_800_000.0
+        fun of(key: String, input: Int, output: Int, usd: Double?) = TokenAmount(key, (input * part).toLong(), (output * part).toLong(), usd?.times(part))
+        return when (by) {
+            "source" -> listOf(of("claude-code", 758_000, 74_000, null), of("codex", 535_000, 41_000, null), of("moss", 2_040_000, 208_000, 5.41), of("opencode", 117_000, 7000, 0.04))
+            "model" -> listOf(of("anthropic/claude-opus", 1_400_000, 151_000, 4.62), of("moss-cloud/haiku", 640_000, 57_000, 0.0), of("unknown", 535_000, 41_000, null))
+            "bot" -> listOf(of("-", 1_375_000, 129_000, 2.35), of("alpha", 1_200_000, 120_000, 3.1), of("luna", 90_000, 8000, 0.0))
+            "computer" -> listOf(of("Laptop", 275_000, 28_000, 0.4), of("Studio", 2_300_000, 221_000, 5.05))
+            "day" -> listOf(of("2026-11-24", 900_000, 80_000, 1.9), of("2026-11-25", 1_675_000, 169_000, 3.55))
+            "session" -> listOf(of("-", 40_000, 3000, null), of("c1", 1_200_000, 120_000, 3.1))
+            "kind" -> if (bot == "alpha") listOf(of("-", 960_000, 100_000, 2.6), of("own", 240_000, 20_000, 0.5)) else emptyList()
+            else -> emptyList()
+        }
+    }
     override suspend fun usageRows(computer: String?, from: Long, to: Long, cursor: String?) = UsagePage(usage(computer, from, to, "model"), null)
 
     val projectRows = mutableMapOf("c1" to ProjectInfo("c1", "Garden", "Studio", "home/Studio/Garden"))

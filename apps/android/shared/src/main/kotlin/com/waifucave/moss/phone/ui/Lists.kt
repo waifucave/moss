@@ -735,7 +735,7 @@ fun SessionsScreen(
     val reconnecting = LocalReconnecting.current
 
     workspace?.let { destination ->
-        BottomSheet(destination.title, "workspace-" + destination.name, { workspace = null; selectedRoutine = null }) {
+        BottomSheet(phoneText(destination.title), "workspace-" + destination.name, { workspace = null; selectedRoutine = null }) {
             WorkspacePage(destination, model, null, { id ->
                 model.rows.firstOrNull { it.id == id }?.let { row ->
                     workspace = null

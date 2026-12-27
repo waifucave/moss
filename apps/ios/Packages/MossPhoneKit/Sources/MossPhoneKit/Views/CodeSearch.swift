@@ -170,7 +170,7 @@ struct PlanRing: View {
                     .gaugeStyle(.accessoryCircularCapacity)
                     .tint(Color.primary)
             }
-            .accessibilityLabel("Plan usage, " + Sealed.visible([plan.source, plan.plan, plan.window].filter { !$0.isEmpty }.joined(separator: ", ")))
+            .accessibilityLabel(phoneText("Plan usage, ") + plan.title)
             .accessibilityValue(phoneText("{0}% used", Int(percent)))
         }
     }
