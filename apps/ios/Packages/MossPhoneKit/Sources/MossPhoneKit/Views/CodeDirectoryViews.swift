@@ -150,11 +150,6 @@ private struct EarlierMessages: View {
             else if let cursor { Button("Show more") { next = cursor } }
             else if messages.isEmpty { Text("No messages") }
         }
-        .task(id: [computer ?? "", String(days)]) {
-            perDay = nil
-            let found = try? await client.usageTotals(on: computer, from: since, to: until, group: UsageSplit.day.rawValue, bot: nil)
-            if !Task.isCancelled { perDay = found }
-        }
         .task(id: next) {
             loading = true
             do {
@@ -318,6 +313,11 @@ private struct UsageList: View {
             failed = total == nil || first == nil; loading = false
             if group == .session { names = Dictionary(sessions.rows.map { ($0.id, $0.title ?? $0.untitled) }, uniquingKeysWith: { a, _ in a }) }
             if group == .bot, let total { await tellBots(total) }
+        }
+        .task(id: [computer ?? "", String(days)]) {
+            perDay = nil
+            let found = try? await client.usageTotals(on: computer, from: since, to: until, group: UsageSplit.day.rawValue, bot: nil)
+            if !Task.isCancelled { perDay = found }
         }
         .task(id: next) {
             guard let next else { return }

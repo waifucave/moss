@@ -50,7 +50,7 @@ struct UsageLine: Identifiable, Equatable, Sendable {
 }
 
 extension UsageTotals.Total {
-    private var tokens: Int64 { inputTokens + outputTokens }
+    fileprivate var tokens: Int64 { inputTokens + outputTokens }
     /// "1.2M in · 34k out".
     var tokenWords: String { phoneText("{0} in · {1} out", UsageWords.compact(inputTokens), UsageWords.compact(outputTokens)) }
     /// A sum, that it was free, or that nobody knows its price.
