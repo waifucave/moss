@@ -124,10 +124,10 @@ const results = (end: { text?: string }) => JSON.parse(end.text ?? "[]") as { na
       writeFileSync(join(paths.scratch, "first.txt"), "spring");
       writeFileSync(join(paths.scratch, "second.txt"), "ocean");
       const code = 'text(await tools.read_file({path: "first.txt"})); text(await tools.read_file({path: "second.txt"}));';
-      const script = results(await driver.turn(user(`CALL exec ${JSON.stringify({ code })}`), control())).find((r) => r.name === "exec");
-      expect(script?.content).toContain("spring");
-      expect(script?.content).toContain("ocean");
-      expect(script?.isError).toBe(false);
+      // The scripted provider sees the model's name. MOSS records that same call as exec.
+      const endScript = await driver.turn(user(`CALL functions__exec ${JSON.stringify({ code })}`), control());
+      expect(endScript.reason).toBe("end_turn");
+      expect(results(endScript)).toEqual([{ name: "functions__exec", isError: false, content: expect.stringMatching(/spring[\s\S]*ocean/) }]);
       if (host) console.log(`Installed script worker read both files from ${installed}`);
     } finally {
       try { await driver.stop(); }

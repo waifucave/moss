@@ -109,13 +109,16 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
         return sdkQuery(args);
       },
     });
+    writeFileSync(join(w.project, "script-check.txt"), "a note from the project");
+    const code = 'text(await tools.read_file({path: "script-check.txt"}));';
     const { sessionId } = await w.manager.start({
       caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() },
-      backend: MOSS_CODE_ID, root: "home/Studio/project1", prompt: "hello", model: MODEL,
+      backend: MOSS_CODE_ID, root: "home/Studio/project1", prompt: `CALL functions__exec ${JSON.stringify({ code })}`, model: MODEL,
     });
     const ended = () => w.host.history(sessionId).filter((r) => r.type === "turn_ended");
     await waitFor(() => ended().length === 1, "first turn");
     expect(opened).toEqual([true]);
+    expect(ended()[0]!.end.text).toContain("a note from the project");
     script = false;
     await w.host.sendUser(sessionId, { text: "again", device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
     await waitFor(() => ended().length === 2, "second turn");
