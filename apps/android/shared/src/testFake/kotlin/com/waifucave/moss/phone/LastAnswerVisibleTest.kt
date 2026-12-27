@@ -7,14 +7,20 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.Density
+import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.FakeLaunch
 import com.waifucave.moss.phone.client.SampleData
+import com.waifucave.moss.phone.model.ChatMessage
+import com.waifucave.moss.phone.model.ConnectorPage
+import com.waifucave.moss.phone.model.MessageRole
 import com.waifucave.moss.phone.model.PhoneApp
+import com.waifucave.moss.phone.model.SentPage
 import com.waifucave.moss.phone.ui.ConversationScreen
 import com.waifucave.moss.phone.ui.AppLaunch.Screen
 import com.waifucave.moss.phone.ui.LocalStill
@@ -22,6 +28,7 @@ import com.waifucave.moss.phone.ui.MossCodeApp
 import com.waifucave.moss.phone.ui.MossTheme
 import com.waifucave.moss.phone.vm.CardsModel
 import com.waifucave.moss.phone.vm.ConversationModel
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -80,6 +87,34 @@ class LastAnswerVisibleTest {
 
     @Test fun aBotsLastAnswerIsClearOfTheComposerAtTheLargestText() =
         check({ ConversationModel.Source.OfBot(SampleData.bots[0]) }, 2f)
+
+    /** A connector's page at the end, read a moment after its row came: with the name under it the row is higher than it was. */
+    @Test fun aPageThatGrowsAfterItCameIsClearOfTheComposer() {
+        val fake = FakeEngineClient(Scenario.quiet)
+        val read = CompletableDeferred<Unit>()
+        val client = object : EngineClient by fake {
+            override suspend fun openPage(session: String, call: String): ConnectorPage { read.await(); return fake.openPage(session, call) }
+        }
+        val model = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots[0]), client)
+        val cards = CardsModel(client, PhoneApp.moss, now = { SampleData.now })
+        compose.setContent { CompositionLocalProvider(LocalStill provides true) { MossTheme(false) { ConversationScreen(model, cards, onBack = {}) } } }
+        compose.waitUntil(10_000) { model.messages.isNotEmpty() }
+        val walks = (1..12).joinToString("\n\n") { "Walk $it went along the river and back over the hill." }
+        fake.hear("s_alpha", ChatMessage("walks-page", MessageRole.bot, walks, SampleData.now + 1_000, page = SentPage("call_walks", "")))
+        fun drawn(tag: String) = compose.waitUntil(20_000) { compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        fun clear(at: String) {
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(1_500)
+            compose.waitForIdle()
+            val (last, composer) = lastItemAndComposer()
+            assertTrue("$at: the last item ends at ${last.bottom}, the composer starts at ${composer.top}", last.bottom <= composer.top + 1f)
+        }
+        drawn("connector-page")
+        clear("as it came")
+        read.complete(Unit)
+        drawn("connector-page-from")
+        clear("with its connector's name")
+    }
 }
 
 /**
