@@ -286,7 +286,7 @@ internal fun BotAtWork(screen: BotScreenModel) {
             }
         }
         Row(Modifier.fillMaxWidth().padding(top = 12.dp, start = 4.dp, end = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            FadingText(screen.title, MossType.body, c.text, Modifier.weight(1f), maxLines = if (LocalDensity.current.fontScale > 1.3f) 2 else 1)
+            FadingText(screen.title, MossType.body, c.text, Modifier.weight(1f).testTag("bot-screen-line"), maxLines = if (LocalDensity.current.fontScale > 1.3f) 2 else 1)
             // What it works the screen with.
             Image(painterResource(R.drawable.opensky), "OpenSky", Modifier.size(28.dp))
         }

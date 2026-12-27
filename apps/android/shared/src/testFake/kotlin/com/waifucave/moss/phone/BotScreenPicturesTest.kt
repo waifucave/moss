@@ -1,27 +1,27 @@
 package com.waifucave.moss.phone
 
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
-import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
+import com.waifucave.moss.phone.client.FakeLaunch
 import com.waifucave.moss.phone.client.FakeScreenSamples
 import com.waifucave.moss.phone.model.BotScreenNow
 import com.waifucave.moss.phone.model.Pt
 import com.waifucave.moss.phone.model.TabPiece
 import com.waifucave.moss.phone.ui.*
-import com.waifucave.moss.phone.vm.BotScreenModel
+import com.waifucave.moss.phone.ui.AppLaunch.Screen
 import com.waifucave.moss.phone.vm.ScreenDisplaysModel
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -44,22 +44,29 @@ abstract class BotScreenPictures(private val kind: String, private val dark: Boo
     @OptIn(ExperimentalRoborazziApi::class)
     @Test fun picture() {
         compose.runOnUiThread { compose.activity.actionBar?.hide() }
-        val client = FakeEngineClient(Scenario.screenShare)
-        val still = (FakeScreenSamples.pieces()[1] as TabPiece.Frame).data
+        // The page stands in the whole app, with its heading and the tabs; the screen that was taken over fills the window.
+        val launch = FakeLaunch.of(Screen.conversation, scenario = if (kind == "nothing") Scenario.quiet else Scenario.screenShare).still()
+        val client = launch.client()
         val bot = runBlocking { client.bots()[0] }
-        client.setBotScreen(bot.id, BotScreenNow(whole = true, app = "Notes", doing = if (kind == "long") "Choosing two seats beside each other on the train to the coast" else "Writing in Notes", number = 1, picture = still, pointer = Pt(0.42, 0.55)))
+        val still = (FakeScreenSamples.pieces()[1] as TabPiece.Frame).data
+        val doing = if (kind == "long") "Choosing two seats beside each other on the train to the coast" else "Writing in Notes"
+        if (kind != "nothing") client.setBotScreen(bot.id, BotScreenNow(whole = true, app = "Notes", doing = doing, number = 1, picture = still, pointer = Pt(0.42, 0.55)))
         compose.setContent {
             Themed(dark, if (largest) 2f else 1f) {
-                if (kind != "taken") {
-                    val screen = remember { BotScreenModel(bot, client) }
-                    LaunchedEffect(screen) { screen.look(); screen.learn() }
-                    Column(Modifier.fillMaxSize().background(MossTheme.colors.background).padding(horizontal = 19.dp, vertical = 40.dp)) { BotAtWork(screen); Spacer(Modifier.weight(1f)); if (screen.canTakeOver) TakeOver {} }
-                } else ScreenFlow(remember { ScreenDisplaysModel(client, null, bot.id) }, bot.name, leave = "Give back") {}
+                if (kind == "taken") MossTheme(dark) { ScreenFlow(remember { ScreenDisplaysModel(client, null, bot.id) }, bot.name, leave = "Give back") {} }
+                else MossApp(client, launch.launch, dark)
             }
         }
-        compose.waitUntil(15_000) {
-            compose.waitForIdle()
-            (if (kind != "taken") compose.onAllNodesWithTag("screen-take-over") else compose.onAllNodesWithContentDescription("Keyboard")).fetchSemanticsNodes().isNotEmpty()
+        fun thereIs(tag: String) = compose.waitUntil(15_000) { compose.waitForIdle(); compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+        if (kind == "taken") compose.waitUntil(15_000) { compose.waitForIdle(); compose.onAllNodesWithContentDescription("Keyboard").fetchSemanticsNodes().isNotEmpty() }
+        else {
+            for (tag in listOf("tab-More", "place-Screen")) { thereIs(tag); compose.onNodeWithTag(tag).performClick() }
+            if (kind == "nothing") compose.waitUntil(15_000) { compose.waitForIdle(); compose.onAllNodesWithText("uses a tool that shows its work", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            else {
+                thereIs("screen-take-over")
+                val foot = compose.onNodeWithTag("screen-take-over").getUnclippedBoundsInRoot().top
+                if (!largest) assertTrue("the button covers neither the picture nor the line", compose.onNodeWithTag("bot-screen-line").getUnclippedBoundsInRoot().bottom <= foot)
+            }
         }
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
@@ -73,7 +80,7 @@ private fun all(kinds: List<String>): List<Array<Any>> = kinds.flatMap { k -> li
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w412dp-h915dp-xxhdpi")
 class BotScreenPicturesUprightTest(kind: String, dark: Boolean, largest: Boolean) : BotScreenPictures(kind, dark, largest, "upright") {
-    companion object { @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{index}") fun pictures() = all(listOf("page", "long", "taken")) }
+    companion object { @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{index}") fun pictures() = all(listOf("page", "long", "nothing", "taken")) }
 }
 
 @RunWith(ParameterizedRobolectricTestRunner::class)
@@ -87,5 +94,5 @@ class BotScreenPicturesSideTest(kind: String, dark: Boolean, largest: Boolean) :
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w320dp-h568dp-xhdpi")
 class BotScreenPicturesSmallTest(kind: String, dark: Boolean, largest: Boolean) : BotScreenPictures(kind, dark, largest, "small") {
-    companion object { @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{index}") fun pictures() = all(listOf("page")) }
+    companion object { @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{index}") fun pictures() = all(listOf("page", "long")) }
 }
