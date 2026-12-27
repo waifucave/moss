@@ -13,6 +13,7 @@ import { timeWords } from "../clock/time-words";
 import { WEBHOOKS_UNAVAILABLE, type RoutineEngine } from "./engine";
 import { parseWhen, type WhenSpec } from "./once";
 import { outcomeWord } from "./outcome-word";
+import { ROUTINE_AGAIN, ROUTINE_ID, ROUTINE_LEARNS, ROUTINE_LIST, ROUTINE_NAME, ROUTINE_NOT_FOR_WAITING, ROUTINE_TOLD } from "./tool-words";
 import { firesBetween } from "./zone";
 
 export interface RoutineToolDeps {
@@ -72,7 +73,7 @@ function tooOften(schedule: string, deps: RoutineToolDeps): string | undefined {
     if (spec.kind === "interval") close = spec.ms < OWN_EVERY_MS;
     else if (spec.kind === "cron") { const now = Date.now(), fires = firesBetween(spec, now, now + 8 * 24 * 3_600_000, "UTC", 200); close = fires.some((at, n) => n > 0 && at - fires[n - 1]! < OWN_EVERY_MS); }
   } catch { return undefined; }
-  return close ? `One you make by yourself runs every ${OWN_EVERY_MS / 60_000} minutes at most. To wait for a command, a build or a page to change, run a command in the background instead: its end wakes you.` : undefined;
+  return close ? `One you make by yourself runs every ${OWN_EVERY_MS / 60_000} minutes at most. ${ROUTINE_NOT_FOR_WAITING}` : undefined;
 }
 
 /** The triggers plugins add, in their own words. */
@@ -85,10 +86,10 @@ function offeredWords(offered: ReturnType<RoutineEngine["triggersOffered"]>): st
 
 export function routineToolDefs(deps: RoutineToolDeps, caller: RoutineCaller): CoreToolDef[] {
   const { routines } = deps, offered = routines.triggersOffered(), hooks = routines.webhooksAvailable(), types = [...offered.map((t) => t.type), ...(hooks ? ["webhook"] : [])];
-  const SCHEDULE = "Once: `in <N><s|m|h|d>` or `at <YYYY-MM-DD HH:MM>`. Again and again: `every <N><s|m|h|d>` or a cron of five fields such as `0 8 * * 1-5`. In the person's time zone.";
-  const INSTRUCTIONS = "What to do when it runs, written to be understood then: how the thing is found or done too, not only what. On `new` a run knows nothing else. On `fork` and `new` it can't message the person, only report to you: write what it should report and when (\"report what broke and what you did\"), never \"tell the user\".";
+  const SCHEDULE = `Once: \`in <N><m|h|d>\` or \`at <YYYY-MM-DD HH:MM>\`. Again and again: ${ROUTINE_AGAIN}. In the person's time zone.`;
+  const INSTRUCTIONS = `${ROUTINE_TOLD} On \`new\` a run knows nothing else. On \`fork\` and \`new\` it can't message the person, only report to you: write what it should report and when ("report what broke and what you did"), never "tell the user".`;
   const given = {
-    name: { type: "string", description: "A short name." },
+    name: { type: "string", description: ROUTINE_NAME },
     instructions: { type: "string", description: INSTRUCTIONS },
     schedule: { type: "string", description: SCHEDULE },
     ...(types.length === 0 ? {} : { trigger: { type: "object", description: `Instead of a schedule: something that happens. It costs nothing until it does.${offered.length === 0 ? "" : `\n${offeredWords(offered)}`}${hooks ? "\nA call of its own web address, which you get back: `{ \"type\": \"webhook\" }`." : ""}`, properties: { type: { type: "string", enum: types } }, required: ["type"], additionalProperties: true } }),
@@ -154,8 +155,8 @@ export function routineToolDefs(deps: RoutineToolDeps, caller: RoutineCaller): C
       });
       return yes(`Created.\n${lineOf(made, deps)}`, ...start.says, await address(made.id), ownModel(i), costOf(deps, caller.bot, made.id));
     }),
-    def("EditRoutine", "Changes one of your routines, also one the person asked for: only what you name changes. When a run struggled, or found out how something is done, put that into its instructions, so that the next one doesn't search again. `paused` stops it and starts it again.",
-      { id: { type: "string", description: "Its id, from ListRoutines." }, ...given, thread: { ...given.thread, description: "`main`: in your conversation. `fork`: beside it, as a copy that knows it. `new`: beside it, knowing only the instructions." }, paused: { type: "boolean" } }, ["id"], async (i, words) => {
+    def("EditRoutine", `Changes one of your routines, also one the person asked for: only what you name changes. ${ROUTINE_LEARNS}`,
+      { id: { type: "string", description: ROUTINE_ID }, ...given, thread: { ...given.thread, description: "`main`: in your conversation. `fork`: beside it, as a copy that knows it. `new`: beside it, knowing only the instructions." }, paused: { type: "boolean" } }, ["id"], async (i, words) => {
         const id = words("id"), schedule = words("schedule"), thread = threadOf(i), { routine } = routines.read(id, caller.bot), unasked = caller.unasked?.() === true, mine = caller.level?.();
         if (i["thread"] !== undefined && thread === undefined) return no("thread is main, fork or new.");
         if (schedule !== "" && i["trigger"] !== undefined) return no(oneStart);
@@ -175,7 +176,7 @@ export function routineToolDefs(deps: RoutineToolDeps, caller: RoutineCaller): C
         const changed = await routines.edit(id, caller.bot, { ...patch, ...(unasked ? { unasked: true as const } : {}), ...(mine !== undefined && levelAbove(deps.level(), mine) ? { heldAt: mine } : {}) });
         return yes(`Changed.\n${lineOf(changed, deps)}`, ...start.says, start.trigger === undefined ? undefined : await address(id), ownModel(i), schedule !== "" || thread !== undefined ? costOf(deps, caller.bot, id) : undefined);
       }),
-    def("ListRoutines", "Your routines, with when each runs next and how it went lately. With `id`, that one whole: what each run is told and its last runs.", { id: { type: "string" } }, [], async (_i, words) => {
+    def("ListRoutines", `Your routines, ${ROUTINE_LIST}`, { id: { type: "string" } }, [], async (_i, words) => {
       const id = words("id");
       if (id === "") {
         const there = await deps.elsewhere?.(caller.bot).catch(() => []) ?? [];
@@ -190,7 +191,7 @@ export function routineToolDefs(deps: RoutineToolDeps, caller: RoutineCaller): C
       return yes([lineOf(routine, deps), `What each run is told:\n${instructions.trim()}`, runs.length === 0 ? (routines.running(id) ? "Its first run is going on now." : "It hasn't run yet.")
         : `Its runs, the latest first:\n${runLines(runs)}${next === undefined ? "" : "\n(older runs are not shown)"}`].join("\n\n"));
     }),
-    def("DeleteRoutine", "Takes one of your routines away for good, also one the person asked for. Do it as soon as nobody needs it any more.", { id: { type: "string", description: "Its id, from ListRoutines." } }, ["id"], async (_i, words) => {
+    def("DeleteRoutine", "Takes one of your routines away for good, also one the person asked for. Do it as soon as nobody needs it any more.", { id: { type: "string", description: ROUTINE_ID } }, ["id"], async (_i, words) => {
       const { routine } = routines.read(words("id"), caller.bot);
       await routines.remove(routine.id);
       return yes(`Deleted the routine ${routine.id} (${quoted(routine.name, 200)}).`);
