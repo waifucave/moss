@@ -30,7 +30,7 @@ import com.waifucave.moss.phone.vm.LocalKeptFiles
 
 /**
  * The pictures of one message stand in one row, however they came: a message sent with files is an event for its words and one for every ten files
- * (`withMessage`), and until 2026-12-27 a bot could name its pictures in a `photos` block of its words. Only how they are drawn: old conversations show it
+ * (`withMessage`; the first of a message without words is the message itself), and until 2026-12-27 a bot could name its pictures in a `photos` block of its words. Only how they are drawn: old conversations show it
  * too. The desktop's `photoRows.ts` and the iPhone's `PhotoRows.swift` hold the same rules.
  */
 internal object PhotoRows {
@@ -62,7 +62,7 @@ internal object PhotoRows {
 
     /** The conversation with each message's pictures in the first of its files' events, under the titles its words give them. Other files stay where they came. */
     fun joined(all: List<ChatMessage>): List<ChatMessage> {
-        val sent = all.filter { it.withMessage && it.message != null && it.role == MessageRole.bot && !it.takenBack && it.files.any { f -> f.picture } }.groupBy { it.message!! }
+        val sent = all.filter { (it.withMessage || it.text.isEmpty()) && it.message != null && it.role == MessageRole.bot && !it.takenBack && it.files.any { f -> f.picture } }.groupBy { it.message!! }
         if (sent.isEmpty()) return all
         val titles = all.filter { it.message in sent && it.role == MessageRole.bot && !it.withMessage && "moss-bot" in it.text && it.files.none { f -> f.picture } }
             .associate { it.message!! to blocks(it.text).flatten() }

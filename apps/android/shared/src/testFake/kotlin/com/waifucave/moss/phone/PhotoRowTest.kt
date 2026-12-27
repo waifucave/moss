@@ -98,6 +98,16 @@ class PhotoRowTest {
         assertEquals("read once more it is the same", got.map(::names), PhotoRows.joined(got + all[3]).map(::names))
     }
 
+    /** Twelve sent without words are two events, and the first is the message itself: still one row, each opened from its own event. */
+    @Test fun twelveSentWithoutWordsAreOneRow() {
+        val first = said("s#1", "", (1..10).map { file(it, "$it.jpg") }).copy(withMessage = false)
+        val got = PhotoRows.joined(listOf(first, said("s#2", "", listOf(file(1, "11.jpg"), file(2, "12.jpg")))))
+        assertEquals(listOf((1..12).map { "$it.jpg" }), got.map(::names))
+        assertEquals((1..10).map { "s#1/$it" } + listOf("s#2/1", "s#2/2"), got[0].files.map { KeptFiles.key(it, got[0]) })
+        // Taken back, it is the line that says so.
+        assertEquals(listOf("s#1"), PhotoRows.joined(listOf(first.copy(takenBack = true, files = emptyList()))).map { it.id })
+    }
+
     @Test fun aBlockGivesTheFilesSentWithItItsTitlesAndItsOwnPicturesAreOneRow() {
         val got = PhotoRows.joined(listOf(said("s#1", "Look.\n\n" + block("""{"file":2,"title":"Beach","caption":"At dusk"}""")), said("s#2", "", listOf(file(1, "plan.pdf", false), file(2, "a.jpg"), file(3, "b.jpg")))))
         assertTrue(got[0].photosBelow)

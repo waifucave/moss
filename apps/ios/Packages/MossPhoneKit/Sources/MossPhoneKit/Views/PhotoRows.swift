@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The pictures of one message stand in one row, however they came: a message sent with files is an event for its words and one for every ten files
-/// (`withMessage`), and until 2026-12-27 a bot could name its pictures in a `photos` block of its words. Only how they are drawn: old conversations
+/// (`withMessage`; the first of a message without words is the message itself), and until 2026-12-27 a bot could name its pictures in a `photos` block of its words. Only how they are drawn: old conversations
 /// show it too. The desktop's `photoRows.ts` holds the same rules.
 enum PhotoRows {
     /// The `photos` blocks of a reply, in order.
@@ -37,7 +37,7 @@ enum PhotoRows {
     /// The conversation with each message's pictures in the first of its files' events, under the titles its words give them. Other files stay where they came.
     static func joined(_ all: [ChatMessage]) -> [ChatMessage] {
         var sent: [String: [Int]] = [:]
-        for (i, m) in all.enumerated() where m.withMessage && m.role == .bot && !m.takenBack && m.files.contains(where: \.picture) {
+        for (i, m) in all.enumerated() where (m.withMessage || m.text.isEmpty) && m.role == .bot && !m.takenBack && m.files.contains(where: \.picture) {
             if let id = m.message { sent[id, default: []].append(i) }
         }
         if sent.isEmpty { return all }

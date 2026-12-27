@@ -35,6 +35,18 @@ final class PhotoRowTests: XCTestCase {
         XCTAssertEqual(PhotoRows.holder(of: "s#4", in: RowBlocks().of(all, whole: false))?.row, "s#2")
     }
 
+    /// Twelve sent without words are two events, and the first is the message itself: still one row, each opened from its own event.
+    func testTwelveSentWithoutWordsAreOneRow() {
+        var first = said("s#1", "", (1...10).map { file($0, "\($0).jpg") })
+        first.withMessage = false
+        let got = PhotoRows.joined([first, said("s#2", "", [file(1, "11.jpg"), file(2, "12.jpg")])])
+        XCTAssertEqual(got.map(names), [(1...12).map { "\($0).jpg" }])
+        XCTAssertEqual(got[0].files.map { KeptFiles.key($0, got[0]) }, (1...10).map { "s#1/\($0)" } + ["s#2/1", "s#2/2"])
+        // Taken back, it is the line that says so.
+        first.takenBack = true; first.files = []
+        XCTAssertEqual(PhotoRows.joined([first]).map(\.id), ["s#1"])
+    }
+
     func testABlockAboutTheFilesSentWithItGivesThemItsTitles() {
         let got = PhotoRows.joined([said("s#1", "Look.\n\n" + block(#"{"file":2,"title":"Beach","caption":"At dusk"}"#)), said("s#2", "", [file(1, "plan.pdf", picture: false), file(2, "a.jpg"), file(3, "b.jpg")])])
         XCTAssertTrue(got[0].photosBelow)
