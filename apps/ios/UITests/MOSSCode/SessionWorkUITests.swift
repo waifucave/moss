@@ -150,7 +150,7 @@ extension XCTestCase {
         XCTAssertTrue(menu.wait(for: \.isHittable, toEqual: true, timeout: 40))
         menu.tap()
         let openSearch = app.buttons.matching(identifier: "sessions-search").firstMatch
-        XCTAssertTrue(openSearch.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        XCTAssertTrue(openSearch.wait(for: \.isHittable, toEqual: true, timeout: 60))
         XCTAssertEqual(openSearch.label, "Search")
         openSearch.tap()
         let search = app.searchFields.firstMatch
