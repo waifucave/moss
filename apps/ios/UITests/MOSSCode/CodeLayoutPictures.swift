@@ -341,9 +341,15 @@ final class CodeLayoutPictures: XCTestCase {
         let never = identified("usage-plan-unread-antigravity")
         for _ in 0..<6 where !(never.exists && never.isHittable) { app.swipeUp() }
         try capture("usage-largest", when: never)
-        let chart = identified("usage-chart")
-        for _ in 0..<6 where !(chart.exists && chart.isHittable) { app.swipeUp(velocity: .slow) }
+        // Up to where the bars, and then a line with its share, stand whole on the screen: at these letters their tops come long before.
+        func whole(_ part: XCUIElement) -> Bool { part.exists && part.isHittable && part.frame.maxY < app.frame.maxY - 40 }
+        let chart = identified("usage-chart"), line = identified("usage-line")
+        for _ in 0..<8 where !whole(chart) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(whole(chart))
         try capture("usage-chart-largest", when: chart)
+        for _ in 0..<8 where !whole(line) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(whole(line))
+        try capture("usage-shares-largest", when: line)
     }
 
     func testProjects() throws {
