@@ -256,15 +256,13 @@ val PICTURES = listOf(
     moss("70-message-menu", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true), press = "hold-message"),
     moss("65-routines", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "Routines"),
     Picture("moss-65-routine-edit", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet).still(), press = "Routines", path = listOf("routine-morning")),
-    // Where a routine runs, one whose time is in another zone, one that didn't run, and a new one; and the same at the largest letters.
-    Picture("moss-65-routine-thread", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet).still(), press = "Routines", path = listOf("routine-morning", "routine-thread-new"), show = true),
+    // One whose time is in another zone, one that didn't run, and a new one; and the same at the largest letters.
     Picture("moss-65-routine-zone", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "juniper").still(), press = "Routines", path = listOf("routine-fares")),
-    Picture("moss-65-routines-didnt-run", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "juniper").still(), press = "Routines", path = listOf("routine-passport"), show = true),
     Picture("moss-65-routine-didnt-run", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "juniper").still(), press = "Routines", path = listOf("routine-passport")),
     Picture("moss-65-routine-new", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet).still(), press = "Routines", path = listOf("routine-new-alpha")),
     Picture("moss-65-routines-largest", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "juniper").still(), fontScale = 2f, press = "Routines", path = listOf("routine-passport"), show = true),
-    Picture("moss-65-routine-edit-largest", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet).still(), fontScale = 2f, press = "Routines", path = listOf("routine-morning")),
-    Picture("moss-65-routine-thread-largest", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet).still(), fontScale = 2f, press = "Routines", path = listOf("routine-morning", "routine-thread-new"), show = true),
+    Picture("moss-65-routine-edit-largest", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "juniper").still(), fontScale = 2f, press = "Routines", path = listOf("routine-fares")),
+    Picture("moss-65-routine-thread-largest", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "juniper").still(), fontScale = 2f, press = "Routines", path = listOf("routine-fares", "routine-thread-new"), show = true),
     moss("66-bot-settings", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "hold-face"),
     moss("customize", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "press-name"),
     moss("71-jump-arrow", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true)),
