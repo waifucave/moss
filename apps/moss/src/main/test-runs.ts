@@ -1019,9 +1019,13 @@ export const SCENES: readonly Scene[] = [
   { name: "polish-list-width", go: { bot: "juniper", panel: false, strip: false }, run: POLISH_WIDTH },
   // The README's pictures (MOSS_RENDER_SCENES=readme-, the fake engine's README world): light, the usual size, `<scene>.png`
   // with the words of every frame beside it in `<scene>.txt`. A run with no prefix leaves them out.
-  // The website's pictures of the setup guide (MOSS_RENDER_SCENES=site-setup-, a fake engine that serves the guide).
-  { name: "site-setup-provider", go: { bot: "juniper", panel: false, strip: false, guide: "providers" }, run: `(async () => { await new Promise((r) => setTimeout(r, 1500)); if (!/Anthropic/.test(document.querySelector(".setup")?.textContent ?? "")) throw new Error("the guide lists no provider"); })()` },
-  { name: "site-setup-model", go: { bot: "juniper", panel: false, strip: false, guide: "model" }, run: `(async () => { await new Promise((r) => setTimeout(r, 1500)); if (!/Claude Opus 5\\.6/.test(document.querySelector(".setup")?.textContent ?? "")) throw new Error("the guide shows no default model"); })()` },
+  // The website's pictures (MOSS_RENDER_SCENES=site-, the README's world with a fake engine that serves the setup guide too): the window, the card
+  // and the Plugins page, and the guide's first two steps. Both themes, the usual and the narrow size, at double pixels.
+  { name: "site-window", cards: "readme", go: { bot: "moss", panel: false, strip: false, guide: false }, run: README_CHAT },
+  { name: "site-card", cards: "readme", go: { bot: "juniper", panel: false, strip: false, guide: false }, run: README_APPROVAL },
+  { name: "site-plugins", cards: "none", go: { page: "plugins", strip: false, guide: false }, run: `new Promise((r) => setTimeout(r, 1200))` },
+  { name: "site-setup-provider", cards: "none", go: { bot: "juniper", panel: false, strip: false, guide: "providers" }, run: `(async () => { await new Promise((r) => setTimeout(r, 1500)); if (!/Anthropic/.test(document.querySelector(".setup")?.textContent ?? "")) throw new Error("the guide lists no provider"); })()` },
+  { name: "site-setup-model", cards: "none", go: { bot: "juniper", panel: false, strip: false, guide: "model" }, run: `(async () => { await new Promise((r) => setTimeout(r, 1500)); if (!/Claude Opus 5\\.6/.test(document.querySelector(".setup")?.textContent ?? "")) throw new Error("the guide shows no default model"); })()` },
   // MOSS Cloud (MOSS_RENDER_SCENES=cloud-): its choice in the guide with nobody signed in to an account and with one signed in, its row in
   // Settings off and on with what is left today, and the line under a message once the day is used up.
   { name: "cloud-guide-out", cards: "cloud-out", go: { bot: "juniper", panel: false, strip: false, guide: "providers" }, run: CLOUD_GUIDE },
@@ -1417,6 +1421,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
     // MOSS_RENDER_SCENES: a prefix to draw only some scenes (`ma2-`); the README's (`readme-`) are light and the usual size only.
     const only = process.env.MOSS_RENDER_SCENES;
     const readme = only !== undefined && only.startsWith("readme-");
+    const website = only?.startsWith("site-") === true;
     /** A real press (the window's own input events, as a person's click) on the first element that matches `selector`, brought into view; false when there is none. */
     // Cross-process frames do not receive Electron's sendInputEvent mouse
     // path. Use Chromium input only on the offscreen unpackaged fixture.
@@ -1462,7 +1467,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
       // sets it back to the engine's (the fake's "system", light on a runner), which drew every scene after one of those light.
       renderTheme.held = theme;
       nativeTheme.themeSource = theme;
-      for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : only === "paste-picture" || only === "photo-row" ? [{ name: "usual", width: 1512, height: 949 } as const] : readme ? SIZES.slice(0, 1) : SIZES) {
+      for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : only === "paste-picture" || only === "photo-row" ? [{ name: "usual", width: 1512, height: 949 } as const] : readme ? SIZES.slice(0, 1) : website ? SIZES.slice(0, 2) : SIZES) {
         win.setContentSize(size.width, size.height);
         const scenes = partOf(scenesFor(only), process.env.MOSS_RENDER_PART).flatMap(scene => scene.name === "menu-bar-card" && only === "menu-bar-card" && size.name === "usual"
           ? [1, 2, 3].map(n => ({ ...scene, name: scene.name + "-" + n, go: { ...scene.go, menu: "juniper-" + n } })) : [scene]);
@@ -1879,7 +1884,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
               await sleep(300);
             }
           }
-          if (scene.name.startsWith("readme-")) {
+          if (/^(readme|site)-/.test(scene.name)) {
             // The words of every frame (the sealed card's too) beside the picture, and none of them may be a leak.
             const parts: string[] = [];
             for (const [i, f] of win.webContents.mainFrame.framesInSubtree.entries()) {

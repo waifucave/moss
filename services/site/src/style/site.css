@@ -237,7 +237,6 @@ h3 { font-size: 1.0625rem; line-height: 1.35; font-weight: 650; letter-spacing: 
 
 .pic { display: grid; gap: 12px; }
 .pic img { width: auto; max-width: 100%; height: auto; border-radius: var(--radius); border: 1px solid var(--line); background: var(--list-bg); }
-.pic--bare img { border: 0; border-radius: 0; background: none; }
 figcaption { font-size: 0.875rem; color: var(--muted); }
 
 .moods { display: grid; gap: 18px; }

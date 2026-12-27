@@ -1,4 +1,4 @@
-// The README's picture of MOSS Code (the gallery's `screen/readme`), light and dark, at double pixels: `node readme.mjs <site> <out>`. CI only, on a Mac,
+// The README's picture of MOSS Code (the gallery's `screen/readme`) and the website's of its start page (`screen/site-canvas`), light and dark, at double pixels: `node readme.mjs <site> <out>`. CI only, on a Mac,
 // so the window's letters are the ones the app has there. Fails when the page logs an error. With MOSS_README_PAGE (an address), the README as GitHub
 // draws it there too, light and dark, on a wide screen and on a phone.
 import { mkdirSync } from "node:fs";
@@ -9,23 +9,24 @@ import { holdStill } from "./still.mjs";
 
 if (process.env.GITHUB_ACTIONS !== "true") throw new Error("readme.mjs: renders in CI only (GITHUB_ACTIONS=true), since it runs Chromium");
 const [site, out] = process.argv.slice(2);
-const STORY = "screen/readme";
+/** Each story, and how its picture is named. */
+const STORIES = [["screen/readme", "code"], ["screen/site-canvas", "site-canvas"]];
 mkdirSync(out, { recursive: true });
 const browser = await chromium.launch();
 const problems = [];
-for (const theme of ["light", "dark"]) {
+for (const [STORY, name] of STORIES) for (const theme of ["light", "dark"]) {
   const page = await browser.newPage({ viewport: { width: 1600, height: 1100 }, deviceScaleFactor: 2, locale: "en-US", timezoneId: "UTC", colorScheme: theme, reducedMotion: "reduce" });
-  page.on("pageerror", (e) => problems.push(`${theme}: ${e.message}`));
+  page.on("pageerror", (e) => problems.push(`${name} ${theme}: ${e.message}`));
   const url = pathToFileURL(join(resolve(site), "index.html"));
   for (const [k, v] of [["shoot", "1"], ["story", STORY], ["theme", theme]]) url.searchParams.set(k, v);
   await page.goto(url.href);
   await page.waitForSelector("[data-gallery-ready]", { timeout: 30_000 });
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(1_500);
-  await page.locator(`[data-story="${STORY}"] .cl-conv__viewport`).first().evaluate((e) => { e.scrollTop = e.scrollHeight; });
+  await page.evaluate((story) => { const e = document.querySelector(`[data-story="${story}"] .cl-conv__viewport`); if (e) e.scrollTop = e.scrollHeight; }, STORY);
   await page.waitForTimeout(500);
   await holdStill(page);
-  await page.locator(`[data-story="${STORY}"] .g-frame`).screenshot({ path: join(out, `code-${theme}.png`), caret: "hide" });
+  await page.locator(`[data-story="${STORY}"] .g-frame`).screenshot({ path: join(out, `${name}-${theme}.png`), caret: "hide" });
   await page.close();
 }
 if (process.env.MOSS_README_PAGE) {

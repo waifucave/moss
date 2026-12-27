@@ -221,6 +221,32 @@ final class RemoteScreenUITests: XCTestCase {
         }
         XCTFail("\(what): \(came.isEmpty ? "nothing came" : came.joined(separator: " | "))")
     }
+    /// How many messages further up a long conversation, an ordinary list of the system's, stands after the same scrolling. (How far it goes differs from one
+    /// time to the next, and it glides on: only the way it goes is held against the computer's page.)
+    private func listGoesUp(_ points: CGFloat) -> Int {
+        app.launchArguments = ["-screen", "conversation", "-open", "alpha", "-scenario", "botStepsLong", "-messages", "240", "-numbered", "YES"]
+        app.launch()
+        let list = app.scrollViews["conversation-transcript"]
+        XCTAssertTrue(list.waitForExistence(timeout: 60), app.debugDescription)
+        Thread.sleep(forTimeInterval: 4)
+        // The first of the numbered messages on the page.
+        func first() -> Int? {
+            guard let page = try? app.snapshot() else { return nil }
+            var all: [Int] = []
+            func look(_ e: any XCUIElementSnapshot) {
+                if page.frame.intersects(e.frame), let r = e.label.range(of: "Message ", options: .backwards), let n = Int(e.label[r.upperBound...].prefix { $0.isNumber }) { all.append(n) }
+                e.children.forEach(look)
+            }
+            look(page)
+            return all.min()
+        }
+        let before = first()
+        list.scroll(byDeltaX: 0, deltaY: points)
+        Thread.sleep(forTimeInterval: 2)
+        guard let before, let after = first() else { XCTFail("no numbered message on the page"); return 0 }
+        print("REMOTE a trackpad's \(Int(points)) points over a list: from message \(before) to \(after)")
+        return before - after
+    }
     private func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate { picture.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
 
     func testDirectTouchesDoWhatTheLineSays() {
@@ -236,12 +262,17 @@ final class RemoteScreenUITests: XCTestCase {
     }
 
     func testTrackpadTouchesDoWhatTheLineSays() {
+        // The computer's page goes the way an ordinary list goes: further up is the wheel's "up".
+        if pad, !code { XCTAssertGreaterThan(listGoesUp(-200), 0, "the list's own way") }
         open(["-screenSays"], direct: false)
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Drag to move the pointer'")).firstMatch.exists)
         says("a tap", "down left 1; up left 1") { at(0.25, 0.25).tap() }
         says("two fingers' tap", "down right 1; up right 1") { picture.twoFingerTap() }
         says("a drag", "move \\d+,\\d+") { at(0.25, 0.5).press(forDuration: 0.05, thenDragTo: at(0.5, 0.6), withVelocity: .slow, thenHoldForDuration: 0.1) }
         says("held, then dragged", "down left 1; move \\d+,\\d+; up left 1") { at(0.6, 0.5).press(forDuration: 0.8, thenDragTo: at(0.4, 0.5)) }
+        if pad {
+            says("a trackpad's scrolling", "(move \\d+,\\d+; )?wheel up \\d+(; move \\d+,\\d+)?") { picture.scroll(byDeltaX: 0, deltaY: -200) }
+        }
         // Two fingers apart are for the phone's picture alone.
         Thread.sleep(forTimeInterval: 1.5)
         let before = said()?.go ?? 0

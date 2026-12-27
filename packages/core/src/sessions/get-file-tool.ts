@@ -28,7 +28,8 @@ export interface GetFileDeps {
   kept(): KeptFiles | undefined;
   /** Whether an environment was one of the person's and isn't any more. */
   out: OutOf | undefined;
-  given(id: string): boolean;
+  /** Whether the session was given it: its conversation says so, here or, of an agent placed here, on its bot's environment. */
+  given(id: string): boolean | Promise<boolean>;
   session: string;
   /** The session's own folder for what comes to it, here. */
   folder: string;
@@ -45,8 +46,11 @@ export function getFileTool(d: GetFileDeps): CoreToolDef {
     async run(input, extra) {
       const id = String((input as { id?: unknown } | null)?.id ?? "").trim(), kept = d.kept();
       if (!isFileId(id)) return fail("get_file takes id: a file_… id as a message has it.");
-      const given = kept !== undefined && d.given(id), w = await kept?.where(id);
-      if (kept === undefined || w === undefined || (!given && !("file" in w && w.file.session === d.session))) return fail(`${id} isn't a file of this conversation.`);
+      const w = await kept?.where(id);
+      if (kept === undefined || w === undefined) return fail(`${id} isn't a file of this conversation.`);
+      try {
+        if (!("file" in w && w.file.session === d.session) && !(await d.given(id))) return fail(`${id} isn't a file of this conversation.`);
+      } catch (err) { return fail(`${id} couldn't be looked up: ${err instanceof ContractError ? err.message : "try again in a moment."}`); }
       if ("gone" in w) return fail("The person deleted that file from the library.");
       if ("away" in w) return fail(awayWords(w.away, { out: d.out, there: "that file is there" }));
       if ("none" in w) return fail("The library doesn't have that file.");

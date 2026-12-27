@@ -37,11 +37,13 @@ For a quiet run, include a condition in the instructions. Try *“Check the rele
 
 ## In the strip on the right
 
-Open the strip with the button at the top right of the bot's conversation. **Routines** lists each one with its schedule and its state: *On* or *Paused*. A one-time routine that didn't run says why. A routine copied to a second environment with the same id shows *A copy: paused* there, and MOSS asks you which one runs.
+Open the strip with the button at the top right of a conversation. **Routines** has the routines of all your bots, each with when it runs, or *Paused*. A one-time routine that didn't run says why. A routine copied to a second environment with the same id shows *A copy: paused* there, and MOSS asks you which one runs.
+
+Press one to open it, or the **+** beside a bot's name to make a new one yourself.
 
 - **Run now** starts it at once. A quiet run can finish without a message.
 - **Pause** and **Resume** stop and restart its triggers.
-- **Edit** changes its name, its schedule, what it does and where it runs. **Remove**, at its foot, takes the routine away for good after asking. What its runs did stays.
+- Its name, when it runs, what it does and where it runs can be changed there. **Remove**, at the foot, takes the routine away for good after asking. What its runs did stays.
 
 ## Where they run
 

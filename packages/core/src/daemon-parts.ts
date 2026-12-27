@@ -696,7 +696,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     }
     /** `get_file` of a session: into its bot's scratch, or the folder beside MOSS's home where what comes to it lies. */
     const getFileOf = (sess: { sessionId: string; bot?: string; copyOf?: string }) => (elsewhere: () => boolean) => getFileTool({
-      kept: () => keptFiles, out: outOf, session: sess.sessionId, given: (id) => { const h = side?.host; return [sess.sessionId, ...(sess.copyOf === undefined ? [] : [sess.copyOf])].some((s) => h?.get(s) !== undefined && givenTo(h.history(s), id)); },
+      kept: () => keptFiles, out: outOf, session: sess.sessionId, given: (id) => { const h = side?.host; return [sess.sessionId, ...(sess.copyOf === undefined ? [] : [sess.copyOf])].some((s) => h?.get(s) !== undefined && givenTo(h.history(s), id)) || (h?.get(sess.sessionId) === undefined && (agents?.manager.wasGiven(sess.sessionId, id) ?? false)); },
       folder: sess.bot === undefined ? join(sentRootOf(input.mossHome, sess.sessionId), sess.sessionId) : join(botPaths(input.mossHome, sess.bot).scratch, "attachments"),
       said: (path) => (elsewhere() ? homeTreePath({ userHome: input.userHome, computer: here, dir: path }) ?? path : path),
     });
