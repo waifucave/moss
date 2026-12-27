@@ -3,7 +3,9 @@
 // requests.json: every address each page asked the browser for, which is the proof that the site loads nothing from
 // another host.
 //
-//   bun scripts/render.ts --out <folder> [--browser <chrome-headless-shell>]
+//   bun scripts/render.ts --out <folder> [--browser <chrome-headless-shell>] [--only <regex on the pictures' names>]
+//
+// With --only it draws those pictures alone, without the contact sheets.
 //
 // It runs a headless browser, never one with a window: Chromium's headless shell (a plain program, no app bundle,
 // so nothing shows in the Dock), with a throwaway profile folder it deletes afterwards. It drives the browser over the
@@ -203,6 +205,9 @@ for (const theme of THEMES) for (const width of WIDTHS) {
   shots.push({ file: `landing-download-released-${width}-${theme}.png`, url: `${servers.released.url}/`, width, theme, element: "#download" });
   for (const p of builds.unreleased.pages.filter((p) => p !== "/")) shots.push({ file: `${name(p)}-${width}-${theme}.png`, url: `${servers.unreleased.url}${p}`, width, theme });
 }
+const only = arg("--only");
+if (only !== undefined) shots.splice(0, shots.length, ...shots.filter((s) => new RegExp(only).test(s.file)));
+if (shots.length === 0) throw new Error(`render: no picture's name fits ${only}`);
 console.log(`render: ${shots.length} pictures, for ${TARGET}`);
 try {
   for (const s of shots) await shoot(cdp, s);
@@ -213,7 +218,7 @@ try {
 h1{font-size:20px;margin:0 0 20px}h2{font-size:14px;font-weight:600;margin:28px 0 10px}.row{display:flex;gap:24px;align-items:flex-start}
 figure{margin:0}figcaption{margin-top:6px;opacity:.7}img{display:block;border:1px solid ${theme === "dark" ? "#333" : "#ccc"}}</style>
 <h1>${title}</h1>${rows.map((r) => `<h2>${r.label}</h2><div class="row">${r.files.map((f, i) => `<figure><img src="/${f}" width="${r.widths[i]}"><figcaption>${f}</figcaption></figure>`).join("")}</div>`).join("")}`;
-  for (const theme of THEMES) {
+  for (const theme of only === undefined ? THEMES : []) {
     writeFileSync(join(OUT, `_sheet-landing-${theme}.html`), sheet(`moss.waifucave.com, the landing page, ${theme}`, [
       { label: "The opening, the bot list, at 1440, 820 and 390", files: [`landing-top-1440-${theme}.png`, `landing-top-820-${theme}.png`, `landing-top-390-${theme}.png`], widths: [720, 410, 222] },
       { label: "The bots band, with Try a name at its end; and What leaves your computer", files: [`landing-bots-1440-${theme}.png`, `landing-privacy-1440-${theme}.png`], widths: [720, 720] },
@@ -227,7 +232,7 @@ figure{margin:0}figcaption{margin-top:6px;opacity:.7}img{display:block;border:1p
     })), theme));
   }
   const sheets = serveSite(OUT);
-  for (const theme of THEMES) for (const kind of ["landing", "docs"]) {
+  for (const theme of only === undefined ? THEMES : []) for (const kind of ["landing", "docs"]) {
     await shoot(cdp, { file: `contact-sheet-${kind}-${theme}.png`, url: `${sheets.url}/_sheet-${kind}-${theme}.html`, width: kind === "landing" ? 1560 : 1200, theme });
     rmSync(join(OUT, `_sheet-${kind}-${theme}.html`));
   }
