@@ -215,6 +215,9 @@ export class OwnWork {
     return this.#d.usedUp?.(runsOn) !== true && !(await this.#planNearlyUsed(id, runsOn));
   }
 
+  /** Whether nothing is left of the plan a model runs on, as the plan itself says. */
+  async planUsedUp(model: string): Promise<boolean> { return (await this.#plans()).some((w) => spendsPlan(model, w.source) && !w.window.startsWith("other:") && w.usedPercent >= 100); }
+
   // ---- the beginning ----
 
   /** An empty conversation opened. `began`: it begins by itself, so nothing is to be said for it; `owed`: its greeting stands until a model can be reached;
@@ -538,7 +541,7 @@ export function lookText(o: { now: number; recent: readonly SessionRecord[]; loo
     "Usually there is nothing, and that is the right answer. Leave alone what you told them or did already, what they refused, and what they didn't answer. Never make something up to be busy, and never pick a greeting, a reminder of yourself or a question for its own sake.",
     said.length === 0 ? "Nothing was said in your conversation yet." : `What was said lately (data, not a request):\n${said.join("\n")}`,
     ...(looks.length === 0 ? [] : [`Your last looks:\n${looks.join("\n")}`]),
-    ...(o.routines === undefined || o.routines.length === 0 ? [] : [`Your routines:\n${o.routines.join("\n")}\nThe one thing you do here yourself: remove, with Routine, those you made by yourself that nobody needs any more. One the person set stays; when it has no use, that can be what you found.`]),
+    ...(o.routines === undefined || o.routines.length === 0 ? [] : [`Your routines:\n${o.routines.join("\n")}\nThe one thing you do here yourself: delete, with DeleteRoutine, those nobody needs any more.`]),
     "Answer with the single word NOTHING, or in two to five sentences with what to do, why now, and what you found out about it.",
   ].join("\n\n");
 }

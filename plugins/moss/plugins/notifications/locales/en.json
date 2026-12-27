@@ -20,8 +20,6 @@
     "moss.notifications.setting.needsYou.detail": "An approval or a question waiting for your answer.",
     "moss.notifications.setting.agentDone": "When an agent finishes",
     "moss.notifications.setting.agentDone.detail": "An agent a bot started has finished its work.",
-    "moss.notifications.setting.routineFailed": "When a routine fails",
-    "moss.notifications.setting.routineFailed.detail": "A routine that ran on its own didn't finish.",
     "moss.notifications.setting.sounds": "Play sounds",
     "moss.notifications.setting.sounds.detail": "Let your environment play its notification sound. Off, the banners show silently."
   }

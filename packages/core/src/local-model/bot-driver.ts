@@ -4,7 +4,7 @@
 //   * the bot's model IS the local one (picked, or nothing else is set up): the small driver answers;
 //   * there is no connection: what the person decided for that (`offline.ts`: the card, or their setting). Either the small driver answers this turn,
 //     and the conversation says so in a few words, or the message waits in line. The person's model stays what it is, on disk and everywhere; once
-//     there is a way out it answers again, told what was said meanwhile. A routine's turn asks nobody: its own choice holds;
+//     there is a way out it answers again, told what was said meanwhile. A routine's turn asks nobody: the setting holds;
 //   * anything else, a wrong key, an empty account, a busy provider: the bot's own driver's answer stands. Another model
 //     never steps in for a problem the person should hear of.
 //
@@ -15,7 +15,7 @@ import type { BotSessionContext, DriverFactory } from "../bots/service";
 import { ContractError } from "../contracts/common";
 import { isLocalModel, localModelGone, type LocalModelPresence } from "./address";
 import { caughtUp, type Meanwhile } from "./meanwhile";
-import { WAITING_NOTE, WAITING_TEXT, type Offline, type RoutineOffline } from "./offline";
+import { WAITING_NOTE, WAITING_TEXT, type Offline } from "./offline";
 
 /** The record that says a turn was answered by the local model, and why (`continuity_warning`'s `warning`). */
 export const LOCAL_MODEL_NOTE = "local_model";
@@ -38,8 +38,8 @@ export interface LocalAwareDeps {
   /** What was said on the local model since the bot's own last answered, kept over a restart (`meanwhile.ts`). */
   meanwhile(sessionId: string): Meanwhile;
   offline: Pick<Offline, "likely" | "none" | "decide" | "hold">;
-  /** What a routine's turns do then: its own choice, else the setting. */
-  routine(id: string): RoutineOffline;
+  /** Whether a routine's turns go on the local model then, by the setting. */
+  routinesLocally(): boolean;
   /** A test's: how long the provider may stay silent. */
   silentMs?: number;
   log?(line: string): void;
@@ -156,10 +156,8 @@ class LocalAwareDriver implements SessionDriver {
     const session = this.#ctx.sessionId;
     const endpoint = () => this.#d.endpointOf(this.#ctx.current().model);
     if (input.from === "routine") {
-      const rule = this.#d.routine(input.routine);
-      if (rule === "local") return this.#answerLocally(local, input, ctl);
-      // Its result, to be written up by the bot: shown as it is instead (`BotService.#showRoutineResult`). A run that lost the connection: as it chose.
-      if (this.#ctx.kind === "bot" || rule === "skip") return { reason: "failed", failure: "error", text: "No internet." };
+      if (this.#d.routinesLocally()) return this.#answerLocally(local, input, ctl);
+      // A run that lost its connection goes on once it is back, and what came to the bot's conversation waits there. (One due without a connection never begins.)
       this.#d.offline.hold(session, endpoint);
       return { reason: "interrupted", held: true };
     }

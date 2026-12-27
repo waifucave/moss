@@ -814,6 +814,9 @@ function senderOf(input: TurnInput): string | undefined {
   }
 }
 
+/** A routine's report to its bot, or its instructions that wake it. */
+const isReport = (i: QueueItem | undefined): boolean => i?.input.from === "routine" && i.input.notify === true && i.input.own === undefined;
+
 /** Whether a cut-off turn's starting input goes back in line: a bot's conversation's or a side thread's, never an agent's
  *  or a coding session's, which are never resumed by themselves. */
 function startGoesBack(kind: SessionKind): boolean {
@@ -1724,10 +1727,7 @@ export class DurableSessionHost implements SessionHost {
       }
     }
     // A stopped synced copy of a session another computer keeps is that computer's to answer (resume it, or refuse with its reason).
-    // One exception: a posted routine result (no `notify`) is the person's fallback when its bot could not write it up,
-    // so it is recorded in the conversation's log even once that conversation has stopped or failed, to be shown as it is.
-    const postedResult = input.from === "routine" && input.notify !== true && known.meta.kind === "bot" && isEnded(known.view.status);
-    const s = known.view.status === "stopped" && this.#elsewhere(known) ? known : postedResult ? known : this.#live(id);
+    const s = known.view.status === "stopped" && this.#elsewhere(known) ? known : this.#live(id);
     // Sent on as it was sent (no id inside the input, which the link's own form doesn't carry); the id rides beside it.
     const sendOn = () => {
       const { deliveryId: _id, ...bare } = structuredClone(input) as DeliveredInput & { deliveryId?: string };
@@ -1742,9 +1742,8 @@ export class DurableSessionHost implements SessionHost {
       return sendOn();
     }
     const copy = structuredClone(input);
-    // A routine result given as a notification (`notify`) is accepted like any other message: it starts the bot's
-    // turn (or folds into the running one), where the bot writes it up; a posted one (the fallback, and results
-    // written before the flag) waits for a turn and is shown as it is.
+    // A routine's report (`notify`) is accepted like any other message: it starts the bot's turn, or folds into the running one. One without the flag (an
+    // environment whose MOSS is older posts it, where its bot could not write it up) waits for a turn.
     const posts = copy.from === "note" || (copy.from === "routine" && s.meta.kind === "bot" && copy.notify !== true);
     const accepted = posts ? this.#post(s, copy) : this.#accept(s, copy);
     if (deliveryId !== undefined) rememberDeliveryId(s.deliveryIds, deliveryId, accepted);
@@ -3724,7 +3723,7 @@ export class DurableSessionHost implements SessionHost {
       this.#pump(s);
       return { disposition, seq: record.seq };
     }
-    if (input.from !== "user" && s.driver?.canFold) {
+    if (input.from !== "user" && s.driver?.canFold && !(input.from === "routine" && input.wakes !== undefined)) {
       const record = this.#record(s, { type: "input", input, disposition: "folded" });
       this.depths.folded(s.meta.id, input);
       this.#fold(s, s.running, { seq: record.seq, input });
@@ -4051,7 +4050,8 @@ export class DurableSessionHost implements SessionHost {
     // (Without that word, one its agent was handed counts as taken; one whose turn still waited for the drive was never handed to anyone.)
     if (!running.acks && running.begun === true) return held;
     // Never an agent's or a coding session's: one cut off is never resumed by itself (its report says so).
-    const start = o.start === true || (end.reason === "interrupted" && startGoesBack(s.meta.kind)) ? running.start : undefined;
+    // A routine's report goes back however the turn ended that didn't take it: it waits for the bot's next one (`#ended`).
+    const start = o.start === true || (end.reason === "interrupted" && startGoesBack(s.meta.kind)) || isReport(running.start) ? running.start : undefined;
     const all = [start, ...running.folds.handed(), ...held];
     return all.slice(running.taken).filter((i): i is QueueItem => i !== undefined);
   }
@@ -4106,7 +4106,9 @@ export class DurableSessionHost implements SessionHost {
     this.#closeOpenCalls(s, running.openCalls);
     // What the turn didn't take goes back in line before its end is recorded: a crash between the two leaves the turn
     // running in the log, and the next start puts back only what isn't back yet.
-    this.#putBack(s, back, { wait: stopped && s.driver?.canFold === true });
+    const waits = (i: QueueItem): boolean => stopped && s.driver?.canFold === true || end.reason !== "interrupted" && isReport(i) && i === running.start;
+    this.#putBack(s, back.filter((i) => !waits(i)));
+    this.#putBack(s, back.filter(waits), { wait: true });
     this.#putBack(s, running.notes?.splice(0) ?? [], { wait: true });
     // The person's own messages of it the model never took: recorded not run, so the conversation says so.
     if (stopped) this.#dropItems(s, untaken.filter((i) => i.input.from === "user"), STOPPED_BEFORE_RUN_WHY);
@@ -4235,6 +4237,18 @@ export class DurableSessionHost implements SessionHost {
         deliveryId: deliveryId.slice(0, DELIVERY_ID_MAX),
       },
     };
+  }
+
+  waitsInLine(id: string, is: (input: TurnInput) => boolean): boolean {
+    const s = this.#sessions.get(id);
+    return s !== undefined && [...s.queue, ...s.pending].some((i) => is(i.input));
+  }
+
+  owe(from: string, to: string, input: DeliveredInput & { deliveryId: string }): void {
+    const s = this.#sessions.get(from);
+    if (s === undefined) throw new ContractError("not_found", `no session ${from}`);
+    this.#owe(s, { to, ...(s.meta.bot === undefined ? {} : { bot: s.meta.bot }), input });
+    this.#settleOwed(s);
   }
 
   /** Records a delivery the session owes (durably, before it is tried); `#settleOwed` tries it. One already owed is kept. */

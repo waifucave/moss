@@ -4,7 +4,7 @@
 //
 // One item per thing that happened, in the order the computer running the bot placed it (spec §8.5).
 // `kind` mirrors the `conversation.message` spot's keys (spec §5.5) — user, bot, tool, approval,
-// question, routine-result, task-notification, agent-report, note — plus `thinking`, which the view
+// question, task-notification, agent-report, note — plus `thinking`, which the view
 // draws itself (its titles moved to the conversation view, spec §12) and which is not a spot key.
 
 /** Epoch milliseconds on the shared clock (spec §6.4): every device sees the same time. */
@@ -305,21 +305,6 @@ export interface QuestionItem extends ItemBase {
   withdrawnBy?: "interrupt" | "turn-end";
 }
 
-/** A routine's run happened in a side thread and posted this short result (spec §7). */
-export interface RoutineResultItem extends ItemBase {
-  kind: "routine-result";
-  routine: { id: string; name: string; computer: string };
-  /** What fired it, as the routine engine describes it: "Every weekday at 9:00". */
-  trigger?: string;
-  status: "succeeded" | "failed";
-  /** Markdown. */
-  summary: string;
-  /** The side thread, for "Open run". */
-  threadId: string;
-  durationMs?: number;
-  delivery?: Delivery;
-}
-
 /** A background agent or a background command finished (spec §9.3). */
 export interface TaskNotificationItem extends ItemBase {
   kind: "task-notification";
@@ -407,7 +392,6 @@ export type ConversationItem =
   | ToolItem
   | ApprovalItem
   | QuestionItem
-  | RoutineResultItem
   | TaskNotificationItem
   | AgentReportItem
   | NoteItem;
@@ -419,7 +403,7 @@ export type ConversationItemKind = ConversationItem["kind"];
 export type MessageKind = Exclude<ConversationItemKind, "thinking" | "files" | "proposal">;
 
 export const MESSAGE_KINDS: readonly MessageKind[] = [
-  "user", "bot", "tool", "approval", "question", "routine-result", "task-notification", "agent-report", "note",
+  "user", "bot", "tool", "approval", "question", "task-notification", "agent-report", "note",
 ];
 
 /** What the bot's main conversation is doing now. Side threads and background agents never show

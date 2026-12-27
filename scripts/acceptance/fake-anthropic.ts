@@ -36,7 +36,7 @@
 //   ACCEPTANCE-SHELL-NETWORK <host> → `RequestAccess` for the network host <host>
 //   ACCEPTANCE-NETCMD <url> → a `Bash` that needs the network (`netCommand(url)`), in the sandbox
 //   ACCEPTANCE-NETCMD-OUTSIDE <url> → the same `Bash` with `dangerouslyDisableSandbox: true` (it asks to leave the sandbox)
-//   ACCEPTANCE-ROUTINE-NETCMD <url> → a `Routine` (name `Outside probe`, a once-a-year schedule) whose instructions are
+//   ACCEPTANCE-ROUTINE-NETCMD <url> → a `CreateRoutine` (name `Outside probe`, a once-a-year schedule) whose instructions are
 //                       `ACCEPTANCE-NETCMD-OUTSIDE <url>`: its side thread makes the flagged call (`routine.runNow`)
 //   ACCEPTANCE-AGENT-NETCMD <root> <url> → an `Agent`: Alpha's study-buddy on moss-code in <root>, with the brief
 //                       `ACCEPTANCE-NETCMD-OUTSIDE <url>`: the child agent makes the flagged call
@@ -261,7 +261,7 @@ export function netCommand(url: string): string {
  *  and its input, or undefined for any other text. Checked longest name first. */
 export function netCommandCall(said: string): { tool: string; input: Record<string, unknown> } | undefined {
   const routine = /ACCEPTANCE-ROUTINE-NETCMD (\S+)/.exec(said);
-  if (routine !== null) return { tool: "Routine", input: { name: "Outside probe", instructions: `ACCEPTANCE-NETCMD-OUTSIDE ${routine[1]}`, schedule: "0 3 1 1 *" } };
+  if (routine !== null) return { tool: "CreateRoutine", input: { name: "Outside probe", instructions: `ACCEPTANCE-NETCMD-OUTSIDE ${routine[1]}`, schedule: "0 3 1 1 *", thread: "fork" } };
   const agent = /ACCEPTANCE-AGENT-NETCMD (\S+) (\S+)/.exec(said);
   if (agent !== null) return { tool: "Agent", input: { agent: "alpha:study-buddy", worker: "moss-code", root: agent[1], description: "Outside probe", prompt: `ACCEPTANCE-NETCMD-OUTSIDE ${agent[2]}` } };
   const outside = /ACCEPTANCE-NETCMD-OUTSIDE (\S+)/.exec(said);

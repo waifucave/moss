@@ -188,7 +188,7 @@ A page's bar over the tab row (the Library's search, the message box) never stan
 
 ## Routines (all devices, the owner's word, 2026-12-25)
 
-Every bot's, a card for each bot in the order they stand beside the chat, as Agents: the bot's small face and name, then its routines, each a clock, its name and in grey when it runs; a paused one says so and has the pause sign in the clock's place; it isn't greyed. A bot without any has a card with its name alone, for its plus (on the page under All alone). The edit sign at a row's end (the owner, 2026-12-25; it was three dots with a menu) opens the routine, as a press on the row does (the Mac: under the row; the iPad and the iPhone: a sheet). "Run now" and "Pause" (or "Resume") stand in there, under the fields, and wait while a change isn't saved. The page on the iPhone and the iPad's bottom tab have "All, Active, Paused, Completed" over the cards, All first and picked (the owner, 2026-12-25), and stand in the reading column on a wide iPad, fading into the page behind the tab row (Agents too); the sidebars show all. A long name stands on one line. New for the engine: nothing, the list is asked for bot by bot.
+Every bot's, a card for each bot in the order they stand beside the chat, as Agents: the bot's small face and name, then its routines, each a clock, its name and in grey when it runs; a paused one says so and has the pause sign in the clock's place; it isn't greyed. One that runs once and didn't run keeps the clock and says why in its line, with no "Paused": nobody paused it, and it has nothing to resume. A bot without any has a card with its name alone, for its plus (on the page under All alone). The edit sign at a row's end (the owner, 2026-12-25; it was three dots with a menu) opens the routine, as a press on the row does (the Mac: under the row; the iPad and the iPhone: a sheet). "Run now" and "Pause" (or "Resume") stand in there, under the fields, and wait while a change isn't saved. The page on the iPhone and the iPad's bottom tab have "All, Active, Paused, Completed" over the cards, All first and picked (the owner, 2026-12-25), and stand in the reading column on a wide iPad, fading into the page behind the tab row (Agents too); the sidebars show all. A long name stands on one line. New for the engine: nothing, the list is asked for bot by bot.
 
 ## Pictures and files the person sends (the owner's word, 2026-12-24)
 
@@ -336,9 +336,9 @@ Routines are cards (corner 24, the rim): a clock, the name, when it runs, the ed
 
 A search stands at the foot, as the Library's and on every device (the owner, 2026-12-25): "Search routines", by a routine's name, when it runs or its bot (a bot's name shows all of its own); with the tabs, among what the picked one shows. "Nothing found." where nothing is.
 
-A plus at the end of each bot's name makes a routine by hand (the owner, 2026-12-25). The iPad and the iPhone: a sheet, "New routine", "New for Juniper", with Cancel and Create; the Mac: the same form in the card, under the name. Its fields: the name, when (at a time on picked days, every so often, or the engine's own line; begins at every day, 9:00), what it does, on the Mac also what happens without internet. Create wakes once there are a name, a time and what it does. The plus at the page's top that led to the chat is gone. The Mac's edit form has the same "When" instead of the bare line (`panel/when.ts`, as `RoutineSchedule.swift`).
+A plus at the end of each bot's name makes a routine by hand (the owner, 2026-12-25). The iPad and the iPhone: a sheet, "New routine", "New for Juniper", with Cancel and Create; the Mac: the same form in the card, under the name. Its fields: the name, when (at a time on picked days, every so often, once on a day at a time, or, for what these can't say, the engine's own line; begins at every day, 9:00), what it does, and where it runs: "In the chat", "On the side, knows the chat", "On the side, starts fresh", each with a line of what that means (the owner, 2026-12-27; no choice for no internet any more). Create wakes once there are a name, a time and what it does. The plus at the page's top that led to the chat is gone. The Mac's edit form has the same "When" instead of the bare line (`panel/when.ts`, as `RoutineSchedule.swift`).
 
-To build in the engine: `routine.create { bot, name, schedule, instructions, offline? }`, answering `{ routine }`, for the person's window and their paired phone only, as `routine.edit`. The apps call it already; until it is there they say so in the form.
+`routine.create { bot, name, schedule, instructions, thread? }` answers `{ routine }`, for the person's window and their paired phone only, as `routine.edit`.
 
 ## Agents (all devices, the owner's word, 2026-12-24)
 
@@ -449,7 +449,6 @@ The words of every card (the owner: "the title line is something short, the next
 | a plugin | Turn on a plugin? | Alpha wants to turn on Notes, which adds notes and keeps them. |
 | a bot | Make a new bot? / Delete a bot? | Alpha wants to make Scout, a bot that finds things. / Alpha wants to delete Fern for good. It can't be undone. |
 | a setting | Change a setting? | Alpha wants to change Appearance to Dark. |
-| a routine's level | Let a routine do more? | Alpha wants Morning to run fully automatic. |
 | a device | Remove a device? | Studio wants to remove Old phone from your devices. |
 | no internet | Use the local model? | There's no internet. LFM3-VL 2B answers until it's back. |
 

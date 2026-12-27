@@ -20,7 +20,7 @@ const SENTENCE = "MOSS Cloud is used up for now. Try again later, or choose anot
 /** The runtime's words for the service's refusal, 1 hour 29 minutes and 40 seconds before 23:00. */
 const SPENT = "your plan's usage limit is reached: HTTP 429 — usage limit reached — resets in 90 min";
 
-function computer(o: { skip?: boolean; /** The turn's end names no reason: the record alone does. */ silent?: boolean } = {}) {
+function computer(o: { /** The turn's end names no reason: the record alone does. */ silent?: boolean } = {}) {
   const s = { now: NOW, spent: true, models: { luna: "free/ember", wren: "free/ember" } as Record<string, string>, works: false };
   const asked: { bot: string; text: string }[] = [];
   const wait: AllowanceWait = new AllowanceWait({ name: () => "MOSS Cloud", local: () => true, resume: () => host.resume(), stillWaits: (id) => host.waiting(id) > 0 || host.turnOrigin(id) !== undefined, history: (id) => host.history(id), now: () => s.now, lookMs: 10 });
@@ -36,7 +36,7 @@ function computer(o: { skip?: boolean; /** The turn's end names no reason: the r
       return { reason: "failed", failure: "error", ...(o.silent === true ? {} : { text: SPENT }), said: SENTENCE };
     },
   });
-  const driver = withAllowanceWait(scripted, wait, () => o.skip === true);
+  const driver = withAllowanceWait(scripted, wait);
   const contexts = Object.fromEntries(["luna", "wren"].map((bot) => [bot, { sessionId: `b_${bot}`, botId: bot, kind: "bot", current: () => ({ id: bot, model: s.models[bot] }) } as unknown as BotSessionContext]));
   for (const bot of ["luna", "wren"]) host.open({ id: `b_${bot}`, kind: "bot", bot, computer: "Studio" }, driver(contexts[bot]!));
   cleanUpWith(() => { wait.close(); return host.close?.(); });
@@ -117,15 +117,10 @@ describe("the allowance is used up", () => {
     expect([c.ends("luna")[0]!.reason, c.records("luna", "agent_error").length]).toEqual(["failed", 1]);
   });
 
-  test("a routine that doesn't wait says its run was skipped, or stopped where it had begun, and that it runs again", async () => {
-    for (const works of [false, true]) {
-      const c = computer({ skip: true });
-      c.s.works = works;
-      const said = `MOSS Cloud is used up for today. This run ${works ? "stopped before it was finished" : "was skipped"}; the routine runs again at its next time.`;
-      const end = await c.driver.turn({ from: "routine", routine: "r", name: "Morning", sideThread: "s", text: "go" } as never, { signal: new AbortController().signal, record: () => {} } as unknown as TurnControl);
-      expect(end).toMatchObject({ reason: "failed", text: said, said });
-    }
-    expect(usedUpText({ name: "MOSS Cloud", until: new Date(2027, 0, 1).getTime(), now: NOW, local: false, run: "skipped" })).toBe("MOSS Cloud is used up for this month, by everybody together. This run was skipped; the routine runs again at its next time.");
+  test("a routine's run that was going when it was used up waits and goes on, like any turn", async () => {
+    const c = computer();
+    const end = await c.driver.turn({ from: "routine", routine: "r", name: "Morning", sideThread: "s", text: "go" } as never, { signal: new AbortController().signal, record: () => {} } as unknown as TurnControl);
+    expect(end).toMatchObject({ reason: "interrupted", held: true });
   });
 });
 

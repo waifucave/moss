@@ -308,8 +308,6 @@ export interface Message {
   recovery?: "shorten" | "none";
   failureCode?: string;
   failureDetail?: string;
-  /** A routine's run that failed: its note says why, marked as a failure. */
-  routineFailed?: true;
   /** The coding session this message says the bot started: its block stands here, and not again where the bot names it. */
   opened?: string;
   /** The `seq` of the event this message was first shown as, which a later delivery change names. */
@@ -354,6 +352,9 @@ export interface ConversationPage {
   before?: number;
 }
 
+/** Where a routine runs (`ROUTINE_THREADS`): in the conversation, or beside it, as a copy of it or with its instructions alone. */
+export type RoutineThread = "main" | "fork" | "new";
+
 export interface RoutineRow {
   id: string;
   name: string;
@@ -367,16 +368,14 @@ export interface RoutineRow {
   pausedWhy?: string;
   /** It runs once, then goes from the list. */
   once?: true;
-  /** Its bot made it by itself: why, in the bot's words. */
-  own?: string;
   /** Its runs of the last 30 days, and how many brought something. */
   lately?: { runs: number; brought: number };
   /** Its schedule trigger as written (`every 6h`, `0 8 * * 1-5`), for the edit form; none when it has no schedule. */
   scheduleSpec?: string;
-  /** What a run does with no internet; absent: as Settings says. */
-  offline?: "wait" | "local" | "skip";
-  /** A run of it waits for the internet now. */
-  waitsForInternet?: true;
+  /** Where it runs. */
+  thread: RoutineThread;
+  /** The time zone its times are in, where that isn't the person's. */
+  zone?: string;
   nextRunAt?: number;
   /** The environment it runs on, when that is another one. */
   on?: string;
@@ -387,16 +386,16 @@ export interface RoutineNew {
   name: string;
   schedule: string;
   instructions: string;
-  offline?: "wait" | "local" | "skip";
+  thread?: RoutineThread;
 }
 
-/** What the person changes on a routine (`routine.edit`): its file is rewritten by the engine. `offline: null`: as Settings says. */
+/** What the person changes on a routine (`routine.edit`): its file is rewritten by the engine. */
 export interface RoutineEdit {
   name?: string;
   schedule?: string;
   instructions?: string;
   paused?: boolean;
-  offline?: "wait" | "local" | "skip" | null;
+  thread?: RoutineThread;
 }
 
 /** One file of a bot's memory, as the engine serves it to MOSS (`memory.list`): read only here. */
@@ -548,7 +547,7 @@ export interface Attached { id: string; name: string; kind: "image" | "file"; no
 export type ShowWhat = { bot: string } | { page: "settings"; section?: string; item?: string } | { page: "new-bot" };
 
 /** The notifier's switches, by its own field names. */
-export const NOTIFICATION_KEYS = ["needsYou", "agentDone", "routineFailed", "sounds"] as const;
+export const NOTIFICATION_KEYS = ["needsYou", "agentDone", "sounds"] as const;
 export type NotificationKey = (typeof NOTIFICATION_KEYS)[number];
 export type NotificationSwitches = Record<NotificationKey, boolean>;
 

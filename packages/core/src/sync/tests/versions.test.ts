@@ -89,7 +89,7 @@ test("a routine edit leaves new frontmatter and triggers in place and an unfamil
   const edit = patchRoutine(text, "file", { name: "Again" });
   expect(edit.ok && edit.text).toContain("extra: later\ntriggers:\n  - type: later\n    next: 3");
   const next = patchRoutine(text.replace("extra: later", "missed: later\noffline: later"), "file", { name: "Again" });
-  expect(next.ok && next.routine).toMatchObject({ missed: "skip", offline: "wait" });
+  expect(next.ok && next.routine).toMatchObject({ missed: "skip", thread: "new" });
   expect(next.ok && next.text).toContain("missed: later\noffline: later");
   expect(parseRoutine(text.replace("extra: later", "level: later"), "file", true).ok).toBe(false);
 });

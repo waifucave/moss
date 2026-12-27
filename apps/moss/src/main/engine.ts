@@ -191,17 +191,6 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
   if (e.type === "continuity_warning" && (e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended") && typeof e.text === "string") return { id, from: "note", text: e.text.slice(0, 500), at };
   // A turn that ended in an error: the conversation's note, with Try again while it is the last thing there.
   if (e.type === "turn_completed" && e.stopReason === "error") return { id: `${id}:failed`, from: "note", text: windowText("moss.bots.engine.errorTurn"), at, failed: true };
-  // A routine's raw result, shown only when its bot could not write its notification up (§7): a note naming the
-  // routine. The notification itself (`routine_notification`) is never drawn here: the bot's own reply follows it.
-  if (e.type === "routine_result" && typeof e.text === "string") {
-    const name = typeof e.name === "string" ? e.name.slice(0, 200) : windowText("moss.bots.report.routineName");
-    // A failed run says so and why (the engine's words: "The run failed (<why>): …"); a run that ended with no words still says it failed.
-    const said = e.text.trim();
-    const text = e.failed === true
-      ? (said === "" ? windowText("moss.bots.report.routineFailed", { name }) : /^The run /.test(said) ? windowText("moss.bots.report.routine", { name, said }) : windowText("moss.bots.report.routineWhy", { name, said }))
-      : windowText("moss.bots.report.routine", { name, said });
-    return { id, from: "note", text: text.slice(0, 2_200), at, ...(e.failed === true ? { routineFailed: true as const } : {}) };
-  }
   // What other hands put in the conversation: a coding agent's report, another bot's, a session's or a plugin's message, a note.
   // Never a tool call. The sender's name is the engine's own word for it, shortened; a text can be empty (the card still says it).
   const body = typeof e.text === "string" ? e.text.slice(0, 20_000) : "";
@@ -450,7 +439,7 @@ export function routineEditOf(v: unknown): RoutineEdit | undefined {
   if (schedule !== undefined) out.schedule = schedule;
   if (instructions !== undefined) out.instructions = instructions;
   if (typeof p.paused === "boolean") out.paused = p.paused;
-  if (p.offline === null || p.offline === "wait" || p.offline === "local" || p.offline === "skip") out.offline = p.offline;
+  if (p.thread === "main" || p.thread === "fork" || p.thread === "new") out.thread = p.thread;
   return Object.keys(out).length === 0 ? undefined : out;
 }
 
@@ -458,7 +447,7 @@ export function routineEditOf(v: unknown): RoutineEdit | undefined {
 export function routineNewOf(v: unknown): RoutineNew | undefined {
   const e = routineEditOf(v);
   if (e?.name === undefined || e.schedule === undefined || e.instructions === undefined) return undefined;
-  return { name: e.name, schedule: e.schedule, instructions: e.instructions, ...(e.offline != null ? { offline: e.offline } : {}) };
+  return { name: e.name, schedule: e.schedule, instructions: e.instructions, ...(e.thread !== undefined ? { thread: e.thread } : {}) };
 }
 
 /** What MOSS says when the engine gave up starting the background host (MOSS Code's `host-down`, MOSS's own words). */
@@ -470,9 +459,9 @@ export function routineRowOf(x: RoutineView): RoutineRow {
   return {
     id: x.id, name: x.name, schedule: scheduleOf(x), paused: x.state !== "active", state: x.state,
     ...(x.pausedWhy !== undefined ? { pausedWhy: x.pausedWhy } : {}), ...(x.once === true ? { once: true as const } : {}),
-    ...(x.own !== undefined ? { own: x.own } : {}), ...(x.lately !== undefined ? { lately: x.lately } : {}),
-    ...(x.offline !== undefined ? { offline: x.offline } : {}),
-    ...(x.waitsForInternet === true ? { waitsForInternet: true as const } : {}),
+    // (An environment whose MOSS is older says only whether it knows the conversation.)
+    thread: x.thread === "main" || x.thread === "fork" ? x.thread : x.thread === undefined && x.chat === true ? "fork" : "new",
+    ...(x.zone !== undefined ? { zone: x.zone } : {}), ...(x.lately !== undefined ? { lately: x.lately } : {}),
     ...(spec !== undefined ? { scheduleSpec: spec } : {}),
     ...(x.nextRunAt !== undefined ? { nextRunAt: x.nextRunAt } : {}),
   };
@@ -1927,7 +1916,7 @@ export class MossEngine {
     const r = await this.act<{ settings: { key: string; value?: unknown }[] }>("plugin.settings.get", { id: NOTIFIER }, windowText("moss.bots.actions.noticeList"));
     if (!r.ok) return { waiting: true };
     const value = (k: NotificationKey): boolean => { const f = r.value.settings.find((s) => s.key === k); return typeof f?.value === "boolean" ? f.value : true; };
-    return { needsYou: value("needsYou"), agentDone: value("agentDone"), routineFailed: value("routineFailed"), sounds: value("sounds") };
+    return { needsYou: value("needsYou"), agentDone: value("agentDone"), sounds: value("sounds") };
   }
 
   /** Keeps one switch in the notifier's own field. A change the engine puts on a card isn't kept yet: it says so. */

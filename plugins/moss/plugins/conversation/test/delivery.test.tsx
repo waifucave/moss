@@ -22,7 +22,6 @@ const MESSAGES: { type: string; extra: CoreEvent }[] = [
   { type: "session_message", extra: { fromSession: "s_other", text: "A word from another session." } },
   { type: "agent_message", extra: { agent: "a_1", text: "Half way." } },
   { type: "agent_finished", extra: { agent: "a_1", backend: "codex", stopReason: "end_turn", text: "Done.", transcript: "bots/alpha/agents/a_1" } },
-  { type: "routine_result", extra: { routine: "r_1", name: "Brief", text: "Done: 3 mails.", failed: false, sideThread: "t_1" } },
   { type: "note", extra: { from: { kind: "core" }, label: "Servers", text: "Two servers were added." } },
   { type: "plugin_message", extra: { from: { kind: "plugin", pluginId: "blender" }, text: "Render the next frame." } },
 ];
@@ -52,7 +51,7 @@ describe("a queued message", () => {
   });
 
   test("a turn that names other messages leaves it queued; one that names it with others clears only it", () => {
-    const events = [queued(MESSAGES[0]!, 2), queued(MESSAGES[6]!, 3)];
+    const events = [queued(MESSAGES[0]!, 2), queued(MESSAGES[5]!, 3)];
     expect(deliveryOf([...events, ev("turn_started", 4, { messages: [9] })], 2)).toEqual({ state: "queued" });
     const both = [...events, ev("turn_started", 4, { messages: [2] })];
     expect(deliveryOf(both, 2)).toBeUndefined();

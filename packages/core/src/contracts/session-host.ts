@@ -109,6 +109,9 @@ type DeliveredBody =
       own?: "begin" | "look";
       /** With `notify`: how the routine did lately and what else its bot has running, for the bot alone. */
       lately?: string;
+      /** With `notify`: no report, but what wakes the bot in its conversation (§7): a routine's instructions when it is time (`thread: main`), or the word that
+       *  routines didn't run. It is a turn of its own, after a running one. An environment whose MOSS is older gets it without this, and reads its text. */
+      wakes?: "due" | "missed";
       /** Of a routine its bot made in a turn nobody asked for, which the person hasn't seen yet: its turns are judged as such (`bots/unasked.ts`). */
       unasked?: true;
       /** The person's words for a run that failed, drawn in place of `text`, which its bot reads. Over a link as a report's. */ said?: string }
@@ -349,6 +352,11 @@ export interface SessionHost {
   deliver(id: string, input: DeliveredInput): Promise<{ disposition: Disposition; /** Set when an agent's report or a routine's
    *  result is held for that computer, which runs the session and is off now, until it is back (the link's outbox), or when
    *  that computer answers but hasn't taken a message yet. */ waitingFor?: string }>;
+  /** Whether an input that `is` one of these waits in the session's line, taken by no turn yet. */
+  waitsInLine(id: string, is: (input: TurnInput) => boolean): boolean;
+  /** `from`, a session here, owes `to` this input: kept on disk with it before it is tried, tried again until `to` takes it, a restart included, and taken once by
+   *  its `deliveryId`. (A run's report to its bot.) */
+  owe(from: string, to: string, input: DeliveredInput & { deliveryId: string }): void;
   /** The bots whose own conversation or side thread has delivered a message to this session (the engine's own record, made as the
    *  delivery is accepted, never from anything a model wrote), for the session's life: what the reach rule reads as "that bot has
    *  messaged it first" (§9.5). A session that is not known, or has none, answers none. */
