@@ -63,6 +63,8 @@ roborazzi {
 }
 
 dependencies {
+    // Per-owner profiles and an isolated script world for the built-in browser.
+    implementation("androidx.webkit:webkit:1.16.0")
     implementation(libs.androidx.core.ktx)
     api(libs.androidx.activity.compose)
     api(platform(libs.compose.bom))

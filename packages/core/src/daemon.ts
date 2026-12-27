@@ -7628,7 +7628,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             broker: () => daemonParts?.broker,
             setting: browserSetting,
             levelOf: (session) => daemonParts?.bots?.host.get(session)?.level as Level | undefined,
-            computer: computerNameFor(defaultDeviceName(machineName())) || "Computer",
+            computer: thisComputer,
             scratch: mossHome,
           }),
           browserDrives,

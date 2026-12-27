@@ -17,6 +17,14 @@ public actor PhoneBrowserServer {
     private var partsOf = 0
     private var partChars = 0
     private var eventTask: Task<Void, Never>?
+    private var foreground = true
+
+    /// The link can outlive the window. Ask the engine to check tab.list again when that changes.
+    public func inFront(_ front: Bool) {
+        guard foreground != front else { return }
+        foreground = front
+        reply(["ev": "ready", "v": 1])
+    }
 
     /// `send` writes one message (a JSON object) to the computer; `computer` is the name the tabs carry (the phone's own).
     public init(backend: PhoneBrowserBackend, computer: String = "phone", send: @escaping @Sendable (String) throws -> Void) {
@@ -53,6 +61,10 @@ public actor PhoneBrowserServer {
             return
         }
         guard let id = (msg["id"] as? NSNumber)?.intValue, let method = msg["method"] as? String else { return }
+        guard foreground else {
+            reply(["id": id, "ok": false, "error": ["code": "no_app", "message": "Bring the app to the front on the phone to use its browser."]], id: id)
+            return
+        }
         let params = msg["params"] as? [String: Any] ?? [:]
         do {
             let value = try await serve(method, params)
@@ -88,6 +100,7 @@ public actor PhoneBrowserServer {
     /// The computer's stream is over, or a newer one replaced it: the engine forgets the tabs its bot opened here, so they
     /// are closed, except one the person is holding, which stays as theirs until they close it.
     public func streamEnded() async {
+        parts = []; partsOf = 0; partChars = 0
         let ids = Array(owners.keys)
         owners = [:]
         await backend.abandon(tabs: ids)
@@ -156,7 +169,7 @@ public actor PhoneBrowserServer {
     private func view(_ t: PhoneTab) async -> [String: Any] {
         let held = await backend.isHeld(tab: t.id)
         return [
-            "id": t.id, "computer": computer, "owner": owners[t.id] ?? ["kind": "user"], "partition": "phone", "url": t.url, "title": t.title,
+            "id": t.id, "computer": computer, "owner": owners[t.id] ?? ["kind": "user"], "partition": "phone", "url": t.url.isEmpty ? "about:blank" : t.url, "title": t.title,
             "place": "headless", "viewport": ["width": Int(WebKitBrowserBackend.defaultSize.width), "height": Int(WebKitBrowserBackend.defaultSize.height)],
             "loading": t.loading, "heldByUser": held,
         ]
