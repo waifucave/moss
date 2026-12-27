@@ -64,12 +64,6 @@ struct BotScreenPage: View {
                             Image("opensky", bundle: .module).resizable().scaledToFit().frame(width: strip ? 24 : 28, height: strip ? 24 : 28).accessibilityLabel("OpenSky")
                         }
                         .padding(.top, 12).padding(.horizontal, 4)
-                        if let display = now.display {
-                            Button { taken = ScreenWatchModel(display: display, client: client) } label: {
-                                Text("Take over").frame(maxWidth: .infinity, minHeight: 46).background(Theme.softButton, in: .capsule).contentShape(.capsule)
-                            }
-                            .buttonStyle(.plain).hoverEffect(.highlight).padding(.top, 18).accessibilityIdentifier("screen-take-over")
-                        }
                     }
                     .frame(maxWidth: strip ? .infinity : ReadingColumn.width, alignment: .leading).frame(maxWidth: .infinity)
                     .padding(.leading, strip ? 0 : CardList<EmptyView>.margin).padding(.trailing, strip ? 8 : CardList<EmptyView>.margin).padding(.top, 10)
@@ -80,6 +74,10 @@ struct BotScreenPage: View {
             } else { Color.clear }
         }
         .background(strip ? Color.clear : Color.cardsPage)
+        // Where the message box stands on the chat's page, and as large.
+        .safeAreaBar(edge: .bottom, spacing: 0) {
+            if let display = now?.display, !full { if strip { takeOver(display).padding(.trailing, 8) } else { PhoneBar { takeOver(display).padding(.horizontal, 22).padding(.vertical, 8) } } }
+        }
         // Pictures one after the other while it is looked at; the stream begins once the person takes over.
         .task(id: bot.id) {
             repeat {
@@ -90,5 +88,12 @@ struct BotScreenPage: View {
         .fullScreenCover(item: $taken) { m in
             NavigationStack { ScreenWatchScreen(model: m, computerName: bot.name, displays: [m.display], watch: { ScreenWatchModel(display: $0, client: client) }, done: "Give back") }
         }
+    }
+
+    private func takeOver(_ display: ComputerDisplay) -> some View {
+        Button { taken = ScreenWatchModel(display: display, client: client) } label: {
+            Text("Take over").foregroundStyle(Color.primary).frame(maxWidth: .infinity, minHeight: 46).contentShape(.capsule)
+        }
+        .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule).accessibilityIdentifier("screen-take-over")
     }
 }
