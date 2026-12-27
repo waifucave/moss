@@ -213,9 +213,10 @@ public struct ScreenWatchScreen: View {
         } else if let leave {
             Button { dismiss() } label: {
                 Text(verbatim: leave).font(.footnote.weight(.semibold)).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8)
-                    .dynamicTypeSize(...DynamicTypeSize.xLarge).frame(width: 44).frame(minHeight: 40)
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge).frame(width: 50).frame(minHeight: 48).contentShape(.rect(cornerRadius: 18))
             }
-            .buttonStyle(.glass).buttonBorderShape(.roundedRectangle(radius: 18)).controlSize(.mini)
+            // (The system's glass button adds room of its own, and then it is wider than its strip.)
+            .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .rect(cornerRadius: 18))
             .accessibilityShowsLargeContentViewer { Text(verbatim: leave) }.accessibilityLabel(leave).accessibilityIdentifier("screen-done")
         } else { control(.close, phoneText("Done"), "screen-done") { dismiss() } }
     }
