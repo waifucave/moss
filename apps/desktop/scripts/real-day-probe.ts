@@ -244,16 +244,21 @@ export async function run(ctx: Day): Promise<void> {
   };
   const allow = async () => {
     const button = ".seal-button[data-kind=approve]:not([data-remember]):not(:disabled)";
-    const find = async () => {
-      for (const d of await cdp.documents()) {
-        if (!d.url.startsWith("moss-sealed://card/")) continue;
+    const find = async (seen?: string) => {
+      // When the fallback window opens, the covered window's documents can stop answering.
+      // Ask the visible card itself. Never hold its press behind an inventory of every window and iframe.
+      const cards = [...cdp.frames.values()].filter(f => f.url.startsWith("moss-sealed://card/"));
+      const front = cards.filter(f => f.type === "page");
+      const candidates = front.length ? front : cards.filter(f => f.type === "iframe");
+      if (seen) candidates.sort((a, b) => Number(b.session === seen) - Number(a.session === seen));
+      for (const d of candidates) {
         const c = await cdp.centerOf(d.session, button).catch(() => undefined);
         if (c) return { ...c, doc: d.session };
       }
     };
-    await until("Allow once", find, 90_000);
+    const first = await until("Allow once", find, 90_000);
     await sleep(1500);
-    const at = await until("the visible approval button", find);
+    const at = await until("the visible approval button", () => find(first.doc));
     await cdp.click(at.doc, at.x, at.y);
   };
   try {
@@ -262,7 +267,15 @@ export async function run(ctx: Day): Promise<void> {
     await rpc.request("plugin.auth.signIn", { id, index: auth.auth.find((a) => a.method === "api-key")!.index, key: ctx.dummyKey });
     await findWindow();
     if (part === "session-permission") return await sessionPermission();
-    if (part === "transcript-events") await transcriptEvents();
+    if (part === "transcript-events") {
+      try { await transcriptEvents(); }
+      catch (err) {
+        if (process.env.PROBE_REAL_WINDOW === "1" && process.env.RUNNER_ENVIRONMENT === "github-hosted" && process.platform === "darwin") {
+          execFileSync("screencapture", ["-x", "-t", "png", "-R0,0,1512,982", join(output, "zz-transcript-window.png")]);
+        }
+        throw err;
+      }
+    }
     else if (part === "folders") await draftFolders();
     else if (part === "labels") await labels();
     else if (part === "turns") await messages();
