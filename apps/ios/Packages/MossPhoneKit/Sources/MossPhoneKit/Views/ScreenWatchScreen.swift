@@ -211,6 +211,8 @@ public struct ScreenWatchScreen: View {
         if let words = model.said {
             Text(phoneText(words)).font(.footnote).multilineTextAlignment(.center).padding(.horizontal, 14).padding(.vertical, 8)
                 .glassEffect(.regular, in: .rect(cornerRadius: 16, style: .continuous)).padding(8)
+                // What lies under it is the computer's screen all the same.
+                .allowsHitTesting(false)
                 .transition(.opacity).accessibilityIdentifier("screen-said")
                 .onAppear { AccessibilityNotification.Announcement(words).post() }
                 .id(words)

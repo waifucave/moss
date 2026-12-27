@@ -199,18 +199,24 @@ final class RemoteScreenUITests: XCTestCase {
 
     // MARK: The touches
 
-    /// What the sample computer said last came to it.
+    /// What the sample computer says last came to it, and which go it was ("3: down left 1; up left 1"). It stands there until something else comes.
+    private func said() -> (go: Int, words: String)? {
+        guard let line = try? identified("screen-said").snapshot().label, let colon = line.range(of: ": "), let go = Int(line[..<colon.lowerBound]) else { return nil }
+        return (go, String(line[colon.upperBound...]))
+    }
     private func says(_ what: String, _ wanted: String, _ touch: () -> Void) {
-        // Apart from the one before: its line has gone, and no double click.
-        XCTAssertTrue(identified("screen-said").waitForNonExistence(timeout: 20))
+        // Apart from the one before: another go, and no double click.
+        Thread.sleep(forTimeInterval: 1.5)
+        let before = said()?.go ?? 0
         touch()
-        let line = identified("screen-said")
-        // Every line that stood there is kept: each stays a few seconds only, and a red row has to say what did come.
+        // All that came is kept: a red row has to say it.
         var came: [String] = []
         let end = Date().addingTimeInterval(15)
         while Date() < end {
-            if let words = try? line.snapshot().label, came.last != words { came.append(words) }
-            if came.last?.range(of: "^" + wanted + "$", options: .regularExpression) != nil { return }
+            if let now = said(), now.go > before {
+                if came.last != now.words { came.append(now.words) }
+                if now.words.range(of: "^" + wanted + "$", options: .regularExpression) != nil { return }
+            }
             Thread.sleep(forTimeInterval: 0.1)
         }
         XCTFail("\(what): \(came.isEmpty ? "nothing came" : came.joined(separator: " | "))")
@@ -237,11 +243,14 @@ final class RemoteScreenUITests: XCTestCase {
         says("a drag", "move \\d+,\\d+") { at(0.25, 0.5).press(forDuration: 0.05, thenDragTo: at(0.5, 0.6), withVelocity: .slow, thenHoldForDuration: 0.1) }
         says("held, then dragged", "down left 1; move \\d+,\\d+; up left 1") { at(0.6, 0.5).press(forDuration: 0.8, thenDragTo: at(0.4, 0.5)) }
         // Two fingers apart are for the phone's picture alone.
-        XCTAssertTrue(identified("screen-said").waitForNonExistence(timeout: 20))
+        Thread.sleep(forTimeInterval: 1.5)
+        let before = said()?.go ?? 0
+        XCTAssertGreaterThan(before, 0)
         let fits = picture.frame.width
         picture.pinch(withScale: 2, velocity: 2)
         XCTAssertGreaterThan(picture.frame.width, fits * 1.3)
-        XCTAssertFalse(identified("screen-said").exists, identified("screen-said").exists ? identified("screen-said").label : "")
+        Thread.sleep(forTimeInterval: 1.5)
+        XCTAssertEqual(said()?.go, before, said()?.words ?? "")
     }
 
     /// The phone's keyboard, and over it the keys only a computer has.
