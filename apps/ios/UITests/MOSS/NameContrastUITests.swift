@@ -94,4 +94,34 @@ final class NameContrastUITests: XCTestCase {
         continueAfterFailure = true
         for shape in ["ball", "dome", "bowl", "pill", "loaf", "tile", "peak", "gem", "cup"] { bar("ink,flat,\(shape)", dark: true, size: nil, "dark, ink, \(shape)") }
     }
+    /// The iPad's bar, upright: the chat with the page to itself, and beside the sidebar with one of its pages open, where the bar is narrowest.
+    func testOnTheIPad() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("the iPad's") }
+        continueAfterFailure = true
+        XCUIDevice.shared.orientation = .portrait
+        for (look, dark) in [("ink", true), ("ink,flat,tile", true), ("ink", false), ("coral", false)] {
+            for side in [false, true] {
+                let tag = "ipad \(dark ? "dark" : "light") \(look.replacingOccurrences(of: ",", with: " "))\(side ? " sidebar" : "")"
+                let app = launch(["-screen", "conversation", "-scenario", "appAccess", "-moreOptions", "-draft", "A short note", "-alphaLook", look], dark: dark, size: nil)
+                let bar = app.descendants(matching: .any).matching(identifier: "bot-top-name").firstMatch
+                XCTAssertTrue(bar.waitForExistence(timeout: 40), tag)
+                if side {
+                    app.buttons["side-open"].firstMatch.tap()
+                    let page = app.buttons["side-Library"].firstMatch
+                    let stands = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in page.exists && page.isHittable }, object: nil)
+                    XCTAssertEqual(XCTWaiter.wait(for: [stands], timeout: 10), .completed, "the sidebar opens")
+                    page.tap()
+                    XCTAssertTrue(app.buttons["side-full"].waitForExistence(timeout: 10))
+                }
+                AuditRunner.settle(app, name: "bar", size: nil)
+                let image = XCUIScreen.main.screenshot().image, frame = bar.frame
+                let read = NameContrast.read(bar.label, in: CGRect(x: frame.minX, y: frame.minY + 40, width: frame.width, height: frame.height - 40), somewhere: true, size: nil, of: image)
+                print("IW NAME bar, \(tag): \(read?.words ?? "the letters weren't found") (bar \(frame), window \(app.windows.firstMatch.frame.size))")
+                AuditRunner.printPart("bar-" + tag.replacingOccurrences(of: " ", with: "-"), frame.insetBy(dx: -60, dy: -4), of: image)
+                AuditRunner.printScreen("screen-" + tag.replacingOccurrences(of: " ", with: "-"), header: nil)
+                XCTAssertGreaterThanOrEqual(read?.worst ?? 0, NameContrast.needed, tag)
+                app.terminate()
+            }
+        }
+    }
 }

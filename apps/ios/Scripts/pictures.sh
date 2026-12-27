@@ -864,6 +864,17 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *look-blocks* ]]; then
   done
 fi
 
+# The bot's name before its face, measured on the iPad.
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *pad-name* ]]; then
+  WIDE="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
+  alone "$SIM" "$WIDE"
+  xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$WIDE" \
+    -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
+    -parallel-testing-enabled NO "-only-testing:MOSSUITests/NameContrastUITests/testOnTheIPad" > "$DD/pad-name.log" 2>&1 || { picture_failure=1; echo "@@FAIL the name on the iPad"; tail -40 "$DD/pad-name.log" | cut -c1-400; }
+  grep -E "Test Case|error:|IW " "$DD/pad-name.log"
+  alone "$WIDE" "$SIM"
+fi
+
 # A report in several bubbles with one of them held, and the thread a reply to it opens: both need a finger.
 if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *report-held* ]]; then
   xcrun simctl ui "$SIM" appearance light
