@@ -5,8 +5,6 @@
 // A bot's conversation (`sessionKind: "bot"`, the MOSS phones' pushes):
 // * a bot's turn the user didn't start ends normally having said something (its origin is `bot`, `agent`, `plugin`,
 //   `peer`, `routine` or `task-notification` — a routine's or an agent's report the bot wrote up)       -> `message`
-// * a routine's raw result is posted into the bot's conversation (a posted `routine` input, the fallback when
-//   its bot could not write it up; `failed` as it says)                                                  -> `routine-result`
 // * a card or a question now waits in a conversation (`needsYou` went up)                                -> `card`, `question`
 // * the user answers in it (their message, a card or a question taken off)                              -> `answered`: the count
 //   starts again and the notifiers' banners go.
@@ -194,11 +192,7 @@ export class CoreNotices {
       case "input": {
         const input = record.input;
         if (input.from === "user") this.o.sink.answered(f.key);
-        // A bot's conversation hears a routine's result; a coding session or an agent isn't told of it. (An agent's report is the bot's alone.)
-        else if (f.as !== "bot") return;
-        // A routine report given as a notification is the bot's to write up (its turn's end is the message above);
-        // a posted result — the fallback, or one written before the flag — is the person's in the conversation.
-        else if (input.from === "routine" && input.notify !== true) this.#announce({ kind: "routine-result", ...this.#named(f, id), ...(input.failed === undefined ? {} : { failed: input.failed }) });
+        // (A routine's report and an agent's are the bot's alone: its own message about it is what the person hears of.)
         return;
       }
       case "driver": {

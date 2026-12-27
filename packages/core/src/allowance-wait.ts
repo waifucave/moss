@@ -7,7 +7,7 @@
 //     message of the person's that waits, since the next message takes the card away;
 //   * another session's turn on that provider isn't sent at all meanwhile. A restart asks once more and hears the same.
 //
-// A routine that is to be skipped with no internet is skipped here too. No other provider waits like this: a plan or a key of the person's own that is used
+// A routine due meanwhile never begins (`routines/not-run.ts`); a run that was going when it was used up goes on like any turn. No other provider waits like this: a plan or a key of the person's own that is used
 // up is theirs to hear of at once.
 import type { DriverFactory } from "./bots/service";
 import type { SayWarning } from "./bots/warnings";
@@ -40,11 +40,9 @@ export function whenWords(until: number, now: number): string {
   return `${at.getDate()} ${at.toLocaleString("en-GB", { month: "long" })}`;
 }
 
-/** `run`: a routine's that doesn't wait, never begun or cut off. */
-export function usedUpText(o: { name: string; until: number; now: number; local: boolean; run?: "skipped" | "stopped" }): string {
+export function usedUpText(o: { name: string; until: number; now: number; local: boolean }): string {
   // A person's own share is new each day; only everybody's month ends later than that.
   const which = o.until - o.now > DAY ? "for this month, by everybody together" : "for today";
-  if (o.run !== undefined) return `${o.name} is used up ${which}. This run ${o.run === "skipped" ? "was skipped" : "stopped before it was finished"}; the routine runs again at its next time.`;
   return `${o.name} is used up ${which}. This waits until ${whenWords(o.until, o.now)}, or goes on now with another model: ${o.local ? "the local model, " : ""}an API key or a sign-in, in Settings.`;
 }
 
@@ -111,9 +109,9 @@ export class AllowanceWait {
     return (each ? all.slice(all.findLastIndex((r) => r.type === "input" && r.input.from === "user" && r.requeues === undefined) + 1) : all).some((r) => r.type === "driver" && r.event["warning"] === ALLOWANCE_NOTE && r.event["text"] === text) ? undefined : text;
   }
 
-  line(model: string, run?: "skipped" | "stopped"): string {
+  line(model: string): string {
     const provider = providerOfTag(model) ?? "", now = this.#now();
-    return usedUpText({ name: this.#d.name(provider), until: this.#until.get(provider) ?? now, now, local: this.#d.local(), ...(run === undefined ? {} : { run }) });
+    return usedUpText({ name: this.#d.name(provider), until: this.#until.get(provider) ?? now, now, local: this.#d.local() });
   }
 
   /** A bot's message waits: said behind the bell too. */
@@ -165,17 +163,13 @@ export class AllowanceWait {
 export const ledBy = <T extends object>(input: T, line: string | undefined): T =>
   line === undefined || !("text" in input) || typeof input.text !== "string" ? input : { ...input, text: `${line}\n\n${input.text}` };
 
-/** A bot's driver whose message waits while its provider's allowance is used up. `skip`: a routine's turn that doesn't wait. */
-export function withAllowanceWait(own: DriverFactory, wait: AllowanceWait, skip: (routine: string) => boolean): DriverFactory {
+/** A bot's driver whose message waits while its provider's allowance is used up. */
+export function withAllowanceWait(own: DriverFactory, wait: AllowanceWait): DriverFactory {
   return (ctx) => {
     const driver = own(ctx);
     const turn = driver.turn.bind(driver);
     const model = () => ctx.current().model;
     const held = (input: TurnInput, ctl: TurnControl, begun: boolean): TurnEnd => {
-      if (input.from === "routine" && skip(input.routine)) {
-        const text = wait.line(model(), begun ? "stopped" : "skipped");
-        return { reason: "failed", failure: "error", text, said: text };
-      }
       const text = wait.hold(ctx.sessionId, model, begun, ctx.kind === "bot");
       if (text !== undefined) ctl.record({ type: "continuity_warning", threadId: ctx.sessionId, warning: ALLOWANCE_NOTE, text });
       wait.tell(model());

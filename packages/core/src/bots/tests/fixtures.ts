@@ -83,8 +83,10 @@ export function botManifest(id: string | undefined, name: string, extra: Record<
 /** Drivers the bot service made, by session, newest last, and what each was told about its bot. */
 export class Drivers {
   readonly made: { ctx: BotSessionContext; driver: FakeSessionDriver }[] = [];
+  /** `acks`: each says what its model took. */
+  constructor(readonly acks = false) {}
   readonly factory = (ctx: BotSessionContext) => {
-    const driver = new FakeSessionDriver({ canFold: true });
+    const driver = new FakeSessionDriver({ canFold: true, ...(this.acks ? { acks: true } : {}) });
     this.made.push({ ctx, driver });
     return driver;
   };
@@ -121,6 +123,8 @@ export async function boot(opts: {
   main?: MainComputer; relay?: BotRelay; compaction?: BotSideOptions["compaction"]; approvals?: BotSideOptions["approvals"];
   reattach?: BotSideOptions["reattach"];
   userHome?: string;
+  /** The drivers say what their model took, as the real one does. */
+  acks?: boolean;
   agents?: BotSideOptions["agents"];
   levelOf?: BotSideOptions["levelOf"];
   routines?: BotSideOptions["routines"];
@@ -144,7 +148,7 @@ export async function boot(opts: {
   const clock = opts.clock ?? new FakeClock();
   const warnings: string[] = [];
   const registry = new FakePluginRegistry({ catalog: catalogPointDecl, plugins: opts.plugins });
-  const drivers = new Drivers();
+  const drivers = new Drivers(opts.acks);
   const side = createBotSide({
     home: opts.home, computer: opts.computer ?? "Studio", registry, drivers: drivers.factory, clock,
     defaultModel: () => ({ model: "fireworks/kimi-k3" }),

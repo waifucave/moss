@@ -5,6 +5,10 @@
 // deprecation notice (§14.2 item 22). Each format below is read in every version the app has shipped, and a newer one
 // is refused with "needs a newer MOSS".
 
+// What goes with the next major version, and why it is kept until then:
+//   * the message kind `routine-result` (`MESSAGE_KINDS`, catalogs/spots.ts) and the notifier update of that kind with its `failed` (api/plugin-api.ts): since
+//     2026-12-27 a routine's report is its bot's alone, so none is drawn or sent. A plugin that names either still loads.
+
 /** The plugin API this SDK describes. */
 export const PLUGIN_API_VERSION = "1.0.0";
 

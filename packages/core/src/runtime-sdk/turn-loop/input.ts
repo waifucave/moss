@@ -118,7 +118,8 @@ export function formatTurnInput(input: TurnInput, kind: "bot" | "side-thread", d
       }, "result", `${input.text}${filesNamedLine(input.text)}`);
     }
     case "routine":
-      if (kind === "side-thread") return wrap("routine", { name: input.name, id: input.routine }, input.text);
+      if (kind === "side-thread" || input.wakes === "due") return wrap("routine", { name: input.name, id: input.routine }, input.text);
+      if (input.wakes === "missed") return wrap("routine", { name: input.name }, input.text);
       // A notification: the frame tells the bot to write it up for the person. A posted result folded in here
       // (the shown fallback, or one written before the flag) is already the person's to see, so it reads as it is.
       return wrap("routine-result", {

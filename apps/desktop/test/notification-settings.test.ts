@@ -10,7 +10,7 @@ test("saved notification choices move once, defaults stay unset and a failed tra
       const legacy = id === "moss/settings";
       const store = legacy ? old : current;
       if (method === "plugin.settings.get") {
-        const keys = ["needsYou", "agentDone", "routineFailed", "sounds"].map((k) => legacy ? "notifications." + k : k);
+        const keys = ["needsYou", "agentDone", "sounds"].map((k) => legacy ? "notifications." + k : k);
         return { settings: keys.map((k) => ({ key: k, set: store.has(k), value: store.get(k) ?? true })) } as T;
       }
       if (refuse && key === "agentDone") throw new Error("disconnected");

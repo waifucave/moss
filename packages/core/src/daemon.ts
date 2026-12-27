@@ -4092,10 +4092,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   });
   const routineEndpoint = (bot: string): string | undefined => endpointOfModel(offlineParts?.side()?.bots.effective(bot).model ?? "");
   const internetForRoutines: NonNullable<BotSideOptions["offline"]>["routines"] = {
-    rule: () => routinesOfflineFrom(settings),
-    local: () => localModel() !== undefined,
+    local: () => localModel() !== undefined && routinesOfflineFrom(settings) === "local",
     none: (bot) => offline.none(routineEndpoint(bot)),
-    whenBack: (bot, fn) => offline.whenBack(routineEndpoint(bot), fn),
   };
   // What a bot, a session or MOSS's agent with no model of its own runs on: the default model, else the one MOSS runs
   // itself. Computed at each read, never written: once a provider is added, its model is the default again by itself. A
@@ -7225,12 +7223,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           own: withAllowanceWait(botDriverFactory({ ...botDeps, kept: (ctx) => keptConversation(recordsAsTheyStand(side()?.host.history(ctx.sessionId) ?? [], side()?.host.standing(ctx.sessionId))),
             // A bot's own thread (spec §6.4): what it writes stays its own, and it messages the person. The small model below stays with the way before: five more
             // tools and a choice at every turn are too much for it.
-            messages: personMessages(() => { const s = side(); if (s === undefined) throw new ContractError("not_yet", "MOSS is still starting."); return s; }) }), allowance, (id) => (side()?.routines?.offlineRule(id) ?? routinesOfflineFrom(settings)) === "skip"),
+            messages: personMessages(() => { const s = side(); if (s === undefined) throw new ContractError("not_yet", "MOSS is still starting."); return s; }) }), allowance),
           small: botDriverFactory({ ...botDeps, small: smallSession({ home: mossHome, os: hostOs(), records: (id) => side()?.host.history(id) ?? [] }) }),
           local: localModel,
           endpointOf: endpointOfModel,
           offline,
-          routine: (id) => side()?.routines?.offlineRule(id) ?? routinesOfflineFrom(settings),
+          routinesLocally: () => internetForRoutines.local(),
           meanwhile: (id) => keptMeanwhile(mossHome, id),
           tell: botWarnings.say,
           log: (line) => console.error(`[local-model] ${line}`),

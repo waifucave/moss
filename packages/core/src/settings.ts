@@ -675,8 +675,8 @@ export const Settings = z.object({
     files: z.enum(MODEL_FILES_CHOICES).optional(),
     /** With no internet: ask on a card (the default), always answer on the local model, or never (`local-model/offline.ts`). */
     whenOffline: z.enum(WHEN_OFFLINE).optional(),
-    /** What a routine does then, unless its own file says (`offline:`): wait for the connection (the default), run on the local model, skip the run. */
-    routines: z.enum(ROUTINES_OFFLINE).optional(),
+    /** What a routine does then (`ROUTINES_OFFLINE`). `wait`, from before 2026-12-27, reads as `skip`. */
+    routines: z.enum([...ROUTINES_OFFLINE, "wait"]).optional(),
   }).optional(),
   /** Coding sessions: what the branches MOSS names start with (none written: `moss/`), and how much of its work a new one shows (none written: the usual). */
   coding: z.object({ statusLabels: z.boolean().optional(), branchPrefix: z.string().max(60).optional(), transcript: z.enum(["short", "all"]).optional(),
@@ -1595,7 +1595,7 @@ export const appsWhileLockedFrom = (s: Settings | null | undefined): boolean => 
 export const localModelEnabledFrom = (s: Settings | null | undefined): boolean => s?.localModel?.enabled !== false;
 /** What a turn does with no internet, and a routine with no choice of its own. The ONE reader of each. */
 export const whenOfflineFrom = (s: Settings | null | undefined): WhenOffline => s?.localModel?.whenOffline ?? "ask";
-export const routinesOfflineFrom = (s: Settings | null | undefined): RoutineOffline => s?.localModel?.routines ?? "wait";
+export const routinesOfflineFrom = (s: Settings | null | undefined): RoutineOffline => (s?.localModel?.routines === "local" ? "local" : "skip");
 
 /** The tool surface is independent of the recorded environment routing mode. */
 export function toolTypeFrom(s: Settings | null | undefined, bot?: string): "normal" | "script" {

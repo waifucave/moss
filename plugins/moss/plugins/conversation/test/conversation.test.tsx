@@ -112,7 +112,6 @@ describe("the view", () => {
     const items: ConversationItem[] = [
       user(at(-1, 9, 0), "hi"),
       bot(at(-1, 9, 0), "hello"),
-      ...EVENTS.slice(0, 1),
       ...NOTES.slice(2, 3),
       ...APPROVAL_STATES.slice(0, 1),
       QUESTION_SINGLE,
@@ -123,7 +122,7 @@ describe("the view", () => {
     ];
     const { container } = renderView({ items });
     expect(units(container)).toEqual([
-      "user", "bot", "routine-result", "note", "approval", "question", "tools", "thinking", "agent-report", "task-notification",
+      "user", "bot", "note", "approval", "question", "tools", "thinking", "agent-report", "task-notification",
     ]);
     expect([...container.querySelectorAll(".cl-conv-day")].map((d) => d.textContent)).toEqual(["Yesterday", "Today"]);
   });
@@ -1514,17 +1513,12 @@ describe("a coding agent's question", () => {
 });
 
 describe("events and notes", () => {
-  test("routine results open their side thread; agents open their tab and transcript", () => {
-    const onOpenThread = mock((_id: string) => undefined);
+  test("agents open their tab and transcript", () => {
     const onOpenAgent = mock((_id: string) => undefined);
     const onOpenFile = mock((_p: string) => undefined);
-    renderView({ items: EVENTS, onOpenThread, onOpenAgent, onOpenFile });
-    expect(screen.getByText("Morning brief")).toBeTruthy();
+    renderView({ items: EVENTS, onOpenAgent, onOpenFile });
     expect(screen.getByRole("button", { name: "Message from agent OpenCode" })).toBeTruthy();
     for (const row of document.querySelectorAll(".cl-conv-folded__toggle")) fireEvent.click(row);
-    expect(screen.getByText("Every weekday at 9:00")).toBeTruthy();
-    fireEvent.click(screen.getAllByRole("button", { name: "Open run" })[0]!);
-    expect(onOpenThread).toHaveBeenCalledWith("side-1");
     expect(screen.getByRole("button", { name: /^Agent finished OpenCode took \d+ (min|h)/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Agent stopped making progress Codex" })).toBeTruthy();
     expect(screen.getByText("Background command finished")).toBeTruthy();

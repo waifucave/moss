@@ -146,12 +146,6 @@ describe("the conversation", () => {
     for (const label of ["Plugin stopped", "Earlier on Studio"]) expect(messageOf({ type: "note", from: { kind: "core" }, label, seq: 6, sessionId: "s", ts: 1, text: "Said." })).toBeUndefined();
     expect(messageOf({ type: "continuity_warning", warning: "compacted", seq: 6, sessionId: "s", ts: 1, text: "Compacted." })).toBeUndefined();
     expect(messageOf({ type: "turn_completed", seq: 7, sessionId: "s", ts: 1, stopReason: "error" })).toMatchObject({ from: "note", failed: true });
-    // A routine's result in the conversation: a note naming it, its failure said.
-    expect(messageOf({ type: "routine_result", seq: 8, sessionId: "s", ts: 1, routine: "r_x", name: "Brief", sideThread: "t_1", text: "Done: 3 mails.", failed: false })).toMatchObject({ from: "note", text: 'Routine "Brief": Done: 3 mails.' });
-    expect(messageOf({ type: "routine_result", seq: 9, sessionId: "s", ts: 1, routine: "r_x", name: "Brief", sideThread: "t_1", text: "No inbox.", failed: true })?.text).toBe('Routine "Brief" failed: No inbox.');
-    // The engine's own words for a failure carry its why; with no words at all it still says it failed.
-    expect(messageOf({ type: "routine_result", seq: 10, sessionId: "s", ts: 1, routine: "r_x", name: "Brief", sideThread: "t_1", text: "The run failed (provider): the model refused the key.", failed: true })).toMatchObject({ from: "note", routineFailed: true, text: 'Routine "Brief": The run failed (provider): the model refused the key.' });
-    expect(messageOf({ type: "routine_result", seq: 11, sessionId: "s", ts: 1, routine: "r_x", name: "Brief", sideThread: "t_1", text: "  ", failed: true })?.text).toBe('Routine "Brief" failed, and said nothing about why.');
     // A routine report given to the bot as a notification is not drawn at all: the bot's own reply follows it.
     expect(messageOf({ type: "routine_notification", seq: 12, sessionId: "s", ts: 1, routine: "r_x", name: "Brief", sideThread: "t_1", text: "Done: 3 mails.", failed: false, at: 1 })).toBeUndefined();
     expect(messageOf({ type: "turn_completed", seq: 8, sessionId: "s", ts: 1, stopReason: "end_turn" })).toBeUndefined();

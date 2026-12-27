@@ -42,7 +42,7 @@ function setup(frontmatter: string, extra: { watchSleep?: (onWake: () => void) =
 }
 
 const ID = "r_wakewake";
-const hourly = (missed: "skip" | "run-once") => `id: ${ID}\nmissed: ${missed}\ntriggers:\n  - schedule: every 1h`;
+const hourly = (missed: "skip" | "run-once") => `id: ${ID}\n${missed === "run-once" ? "agent: moss-code\nfolder: home/Studio/shop\n" : ""}missed: ${missed}\ntriggers:\n  - schedule: every 1h`;
 
 describe("a routine's schedule after the environment sleeps", () => {
   test("wake: a skip routine whose time passed during the sleep does not run and is recorded missed", async () => {
@@ -75,7 +75,7 @@ describe("a routine's schedule after the environment sleeps", () => {
   });
 
   test("a cron routine that slept through several slots runs once", async () => {
-    const t = setup(`id: ${ID}\ntriggers:\n  - schedule: "*/10 * * * *"`);
+    const t = setup(`id: ${ID}\nagent: moss-code\nfolder: home/Studio/shop\ntriggers:\n  - schedule: "*/10 * * * *"`);
     await t.engine.start();
     t.clock.stall(2 * HOUR);
     t.clock.advance(0);

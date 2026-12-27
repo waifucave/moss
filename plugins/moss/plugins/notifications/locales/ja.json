@@ -19,8 +19,6 @@
     "moss.notifications.setting.needsYou.detail": "承認や質問への回答が必要です。",
     "moss.notifications.setting.agentDone": "エージェントが終了したとき",
     "moss.notifications.setting.agentDone.detail": "ボットが起動したエージェントが作業を終えました。",
-    "moss.notifications.setting.routineFailed": "ルーチンが失敗したとき",
-    "moss.notifications.setting.routineFailed.detail": "自動実行のルーチンが完了しませんでした。",
     "moss.notifications.setting.sounds": "サウンドを再生",
     "moss.notifications.setting.sounds.detail": "この環境の通知音を鳴らします。オフではバナーだけを表示します。"
   }

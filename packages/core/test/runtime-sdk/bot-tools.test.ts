@@ -141,8 +141,8 @@ test.skipIf(process.platform === "win32")("a coding session finds Terminal and r
   expect(said("tidy-up")[7]).toContain("show-it-to-me");
   expect(said("tidy-up")[8]).toContain('title "Two and forty"');
   // `Workspace` and `Settings` beside those: each reaches the engine's own parts.
-  const [around, own, timed] = ["Workspace", "Settings", "Routines"].map((n) => name.replace("Terminal", n)) as [string, string, string];
-  w.api.answer("look-around", { call: "Glossary", input: { load: "Workspace" } }, { call: "Glossary", input: { load: ["Settings", "Routines"] } }, { call: around, input: { do: "pulls" } }, { call: around, input: { do: "worktrees" } }, { call: own, input: { do: "search", query: "level" } }, { call: own, input: { do: "set", id: "computer.level", value: "automatic" } }, { call: timed, input: { do: "list" } });
+  const [around, own, timed] = ["Workspace", "Settings", "ListRoutines"].map((n) => name.replace("Terminal", n)) as [string, string, string];
+  w.api.answer("look-around", { call: "Glossary", input: { load: "Workspace" } }, { call: "Glossary", input: { load: ["Settings", "ListRoutines"] } }, { call: around, input: { do: "pulls" } }, { call: around, input: { do: "worktrees" } }, { call: own, input: { do: "search", query: "level" } }, { call: own, input: { do: "set", id: "computer.level", value: "automatic" } }, { call: timed, input: {} });
   await w.ask(sessionId, "look-around");
   await w.until("its answers", () => said("look-around").length === 16);
   expect(said("look-around").slice(11)).toEqual([expect.stringContaining("No pull request of this session is known"), expect.stringContaining("no worktree that is still here"), expect.stringContaining("computer.level"), expect.stringContaining("Only the person raises a level"), expect.stringContaining("There is no routine.")]);

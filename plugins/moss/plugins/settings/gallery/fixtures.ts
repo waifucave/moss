@@ -5,7 +5,7 @@ export const VALUES: SettingsValues = {
   account: { name: "Sam", main: "Studio" },
   appearance: { theme: "system", textSize: "default", appIcon: "auto" },
   language: { id: "en-US", name: "English (United States)" },
-  notifications: { needsYou: true, agentDone: true, routineFailed: true, sounds: false },
+  notifications: { needsYou: true, agentDone: true, sounds: false },
   plugins: [
     { id: "moss", name: "MOSS", source: "Bundled", state: "running", enabled: true, oks: ["Reads your bots and conversations", "Answers cards", "Uses your environments' files"] },
     { id: "tarot-panel", name: "Tarot panel", source: "From the plugin index", state: "running", enabled: true, oks: ["Reads conversations"] },

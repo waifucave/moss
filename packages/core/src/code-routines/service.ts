@@ -91,7 +91,7 @@ export class CodeRoutines {
       else this.#other.set(id, raw);
     }
     this.#engine = new RoutineEngine({
-      home: o.home, computer: o.self(), clock: o.clock, computerLevel: () => o.level(), places: { files: this.#folder, state: this.#kept }, refuse, levelOnlyLowers: true,
+      home: o.home, computer: o.self(), clock: o.clock, computerLevel: () => o.level(), places: { files: this.#folder, state: this.#kept }, refuse,
       bots: { has: (id) => id === OWNER, runSideThread: (_owner, run) => this.#run(run.routine, run.name, run.onSession) },
       webhooksAvailable: () => false, passed: () => this.#changed(),
       ...(o.userTimeZone === undefined ? {} : { userTimeZone: () => o.userTimeZone!() }),

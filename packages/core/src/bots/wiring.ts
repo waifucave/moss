@@ -12,11 +12,11 @@ import type { AgentOffers } from "../agents/manager";
 import { homedir } from "node:os";
 import { composerOffersMethods, type ComposerOffersDeps } from "../sessions/composer-offers";
 import { stageTargetOf } from "./staged-files";
-import { BOTS_METHODS, BUNDLED_ROOT_PLUGIN, isForkedTask, isUserTurn, topPluginIdOf, type Level, type SessionView } from "@waifucave/moss-protocol";
+import { BOTS_METHODS, BUNDLED_ROOT_PLUGIN, isForkedTask, topPluginIdOf, type Level, type SessionView } from "@waifucave/moss-protocol";
 import type { ApprovalBroker } from "../contracts/approval-broker";
 import type { Clock } from "../contracts/clock";
 import { ContractError } from "../contracts/common";
-import { DELIVERY_ID_MAX, originOf, type DeliveredInput } from "../contracts/session-host";
+import { DELIVERY_ID_MAX, type DeliveredInput } from "../contracts/session-host";
 import { grantsInForce, type PluginRegistry } from "../contracts/plugin-registry";
 import type { PluginHost } from "../contracts/plugin-host";
 import { userSendMethods } from "../pill/rpc";
@@ -43,7 +43,7 @@ import { turnMayStart, type UpdateGateLike } from "./update-gate";
 import { RoutineEngine, type RoutineEngineOptions } from "../routines/engine";
 import type { Offline } from "../local-model/offline";
 import { routineMethods } from "../routines/rpc";
-import { routineToolDef, type RoutineToolDeps } from "../routines/tool";
+import { routineToolDefs, type RoutineToolDeps } from "../routines/tool";
 import { forkToolDef } from "./fork-tool";
 import { WebhookIngress, type WebhookIngressOptions } from "../routines/webhooks";
 import { readUiSettings } from "../plugin-host/ui-settings";
@@ -161,7 +161,7 @@ export interface BotSideOptions {
   /** What the bots do by themselves (own-work.ts), where the routines run; absent: nothing, and every new bot opens with its written greeting. */
   ownWork?: Pick<OwnWorkDeps, "plans" | "random" | "lightOf" | "onAccount" | "usedUp" | "tell">;
   /** This computer's routines (§7): the engine runs when given. */
-  routines?: Pick<RoutineEngineOptions, "userTimeZone" | "secrets" | "webhookBase" | "pluginTriggers" | "watchFiles" | "watchSleep"> & Partial<Pick<RoutineToolDeps, "computers" | "writeRemote">> & {
+  routines?: Pick<RoutineEngineOptions, "userTimeZone" | "secrets" | "webhookBase" | "pluginTriggers" | "watchFiles" | "watchSleep"> & Pick<RoutineToolDeps, "elsewhere"> & {
     /** The `webhook.ingress` entries and the plugin host that runs them (lane I's forwarder): webhooks.ts. */
     ingress?: Pick<WebhookIngressOptions, "registry" | "host"> & { poll?: boolean };
     /** The plugin registry's `triggers` entries: which plugin may fire which trigger type (`RoutineEngine.fire`). */
@@ -175,8 +175,9 @@ export interface BotSideOptions {
   /** Lane M's update gate (`RunningDaemon.updateGate`, #198): its turns are a busy source, and none starts while an
    *  update closes it (update-gate.ts). */
   updateGate?: UpdateGateLike;
-  /** What holds a session's messages while there is no internet (`local-model/offline.ts`), and the routines' part in it. */
-  offline?: Pick<Offline, "mayStart"> & { waits?: Offline["waits"]; routines: RoutineEngineOptions["internet"] };
+  /** What holds a session's messages while there is no internet (`local-model/offline.ts`). `routines`: whether they run on the local model then, and whether a
+   *  bot's own model can't be reached now. */
+  offline?: Pick<Offline, "mayStart"> & { waits?: Offline["waits"]; routines: { local(): boolean; none(bot: string): Promise<boolean> } };
   userHome?: string;
   approvals?: DurableSessionHostOptions["approvals"] & Partial<Pick<ApprovalBroker, "request">>;
   /** The engine's titles of code sessions (§9.5 "Titles"): the session host titles one after a turn of it ends. */
@@ -542,15 +543,18 @@ export function createBotSide(o: BotSideOptions): BotSide {
   let ingress: WebhookIngress | undefined;
   const routines: RoutineEngine | undefined = o.routines === undefined ? undefined : new RoutineEngine({
     home: o.home, computer: o.computer, clock: o.clock, computerLevel,
-    // A routine MOSS paused gets one note of MOSS's in its bot's conversation (it starts no turn).
     bots: {
-      has: (id) => bots.has(id), runSideThread: (id, run) => bots.runSideThread(id, run), onEvent: (fn) => bots.onEvent(fn),
-      note: async (id, label, text) => { await bots.deliverTo(id, { from: "note", label, text, by: { kind: "core" } }); },
+      has: (id) => bots.has(id), runSideThread: (id, run) => bots.runSideThread(id, run), wake: (id, w) => bots.wake(id, w), onEvent: (fn) => bots.onEvent(fn),
     },
-    ...(o.offline?.routines === undefined ? {} : { internet: o.offline.routines }),
+    // Every reason that holds for all of a bot's routines alike; a new one goes here, and has its words in `routines/not-run.ts`.
+    cannot: async (id) => {
+      if (gate.paused) return "bots";
+      const { model } = bots.effective(id), net = o.offline?.routines;
+      if (o.ownWork?.usedUp?.(model) === true || await ownWork?.planUsedUp(model) === true) return "plan";
+      return net !== undefined && !net.local() && await net.none(id) ? "internet" : undefined;
+    },
     mayRunOwn: async (id) => (await ownWork?.mayRunOwn(id)) ?? ownWorkOn(records?.get(id)),
     ownOff: (id) => (records?.get(id) === undefined || ownWorkOn(records.get(id)) ? undefined : "\"Starts things by itself\" is off for this bot"),
-    ...(o.approvals?.request === undefined ? {} : { approvals: { request: o.approvals.request.bind(o.approvals) } }),
     ...(o.routines.userTimeZone === undefined ? {} : { userTimeZone: o.routines.userTimeZone }),
     ...(o.routines.secrets === undefined ? {} : { secrets: o.routines.secrets }),
     ...(o.routines.webhookBase === undefined ? {} : { webhookBase: o.routines.webhookBase }),
@@ -580,7 +584,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
       bots: {
         list: () => records.list(), modelOf: (id) => bots.effective(id).model, mainSession: (id) => bots.mainSession(id),
         runSideThread: (id, run) => bots.runSideThread(id, run),
-        routines: (id) => routines.list(id).filter((r) => r.state === "active").slice(0, 20).map((r) => `- ${r.id} ${JSON.stringify(r.name)} · ${r.triggers.map((t) => t.summary).join(", ")}${r.own === undefined ? " · the person set it" : ` · yours: ${r.own}`}${r.lately === undefined ? "" : ` · ${r.lately.brought} of its last ${r.lately.runs} runs brought something`}`),
+        routines: (id) => routines.list(id).filter((r) => r.state === "active").slice(0, 20).map((r) => `- ${r.id} ${JSON.stringify(r.name)} · ${r.triggers.map((t) => t.summary).join(", ")}${routines.file(r.id)?.byItself === true ? " · you made it by yourself" : ""}${r.lately === undefined ? "" : ` · ${r.lately.brought} of its last ${r.lately.runs} runs brought something`}`),
         waitsForPerson: (id) => { const s = bots.mainSession(id), needs = host.get(s)?.needsYou; return host.openQuestions(s).length > 0 || (needs !== undefined && needs.cards + needs.questions > 0); },
       },
       clear: async (session) => { if (deletion === undefined) throw new ContractError("refused", "this environment isn't ready yet"); await deleteSession(deletion, session); },
@@ -612,7 +616,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
   // So do the bots' questions still waiting for an answer: a restart would drop them.
   const offQuestions = updates?.register({ name: "bot-questions", count: () => questions.broker.pendingCount() });
   const routineTool = routines === undefined || o.routines === undefined ? undefined : {
-    home: o.home, computer: o.computer, routines, ...(o.environments === undefined ? {} : { environments: o.environments }),
+    routines, level: computerLevel, ...(o.routines?.elsewhere === undefined ? {} : { elsewhere: o.routines.elsewhere }),
     copyCost: (bot: string, spec: WhenSpec) => {
       const mine = bots.effective(bot).model, p = rowForTag(mine)?.pricing?.value;
       return copyCostLine({
@@ -621,8 +625,6 @@ export function createBotSide(o: BotSideOptions): BotSide {
       });
     },
     mayOwn: (bot: string) => ownWorkOn(records?.get(bot)),
-    computers: o.routines.computers ?? (() => [{ name: o.computer, level: computerLevel() }]),
-    ...(o.routines.writeRemote === undefined ? {} : { writeRemote: o.routines.writeRemote }),
   };
   // Lane J's terminals close with their session.
   const ended = new Set<string>();
@@ -647,10 +649,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
     tools: (sessionId) => {
       const defs = botToolDefs({ host, bots, limiter, ...(o.environments === undefined ? {} : { environments: o.environments }), ...(hooks === undefined ? {} : { agents: hooks.agents }), ...(o.notices === undefined ? {} : { notices: o.notices }) }, sessionId);
       const bot = host.callerOf(sessionId).bot;
-      if (routineTool !== undefined && bot !== undefined && host.get(sessionId)?.kind !== "agent") defs.push(routineToolDef(routineTool, {
-        bot, level: () => bots.runLevel(sessionId), unasked: () => unaskedTurn(host, sessionId, sentOffNow(sessionId)),
-        person: () => host.turnInputs(sessionId, sentOffNow(sessionId)).some((i) => isUserTurn(originOf(i))),
-      }));
+      if (routineTool !== undefined && bot !== undefined && host.get(sessionId)?.kind !== "agent") defs.push(...routineToolDefs(routineTool, { bot, level: () => bots.runLevel(sessionId), unasked: () => unaskedTurn(host, sessionId, sentOffNow(sessionId)) }));
       // A copy of the conversation has it too, as it has all of its tools; a run that knows nothing of the conversation has no use for one.
       if (bot !== undefined && (host.get(sessionId)?.kind === "bot" || bots.isCopy(sessionId))) defs.push(forkToolDef(bots, sessionId));
       // The plugin workshop's tools: a bot's own sessions (its conversation and side threads), never an agent's.

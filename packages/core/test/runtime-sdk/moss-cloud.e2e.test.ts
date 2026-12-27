@@ -177,7 +177,7 @@ describeWithEmbeddedRuntime("MOSS Cloud, from MOSS's engine to the upstream and 
     // One answer that uses the whole day and more, with a tool call after which the turn wants to go on.
     cloud.plan({ toolCall: { id: "call_2", name: "Bash", arguments: JSON.stringify({ command: "true" }) }, usage: { input: 0, output: 400_000 } });
     const wait = new AllowanceWait({ name: () => "MOSS Cloud", local: () => false, resume: () => {}, stillWaits: () => true, history: () => [] });
-    const driver = withAllowanceWait((ctx) => driverFor(spawn, ctx), wait, () => false)(context());
+    const driver = withAllowanceWait((ctx) => driverFor(spawn, ctx), wait)(context());
     const said: { type: string; [k: string]: unknown }[] = [];
     try {
       const before = cloud.sent().length;
