@@ -2526,8 +2526,12 @@
 "Starting" = "開始中";
 "Starting a session" = "セッションを開始中";
 "Starts as a copy of your conversation. {0} tells you only what matters." = "会話のコピーから始めます。大事なことだけ{0}が伝えます。";
+"Starts as a copy of your conversation. %@ tells you only what matters." = "会話のコピーから始めます。大事なことだけ%1$@が伝えます。";
+"Starts as a copy of your conversation. %lld tells you only what matters." = "会話のコピーから始めます。大事なことだけ%1$lldが伝えます。";
 "Starts things by itself" = "自分で作業を始める";
 "Starts with the words above alone. {0} tells you only what matters." = "上の内容だけで始めます。大事なことだけ{0}が伝えます。";
+"Starts with the words above alone. %@ tells you only what matters." = "上の内容だけで始めます。大事なことだけ%1$@が伝えます。";
+"Starts with the words above alone. %lld tells you only what matters." = "上の内容だけで始めます。大事なことだけ%1$lldが伝えます。";
 "State" = "状態";
 "Status" = "状態";
 "Status unknown" = "状態不明";
@@ -3067,6 +3071,8 @@
 "Waiting messages" = "送信待ちメッセージ";
 "Waits for your OK" = "承認待ち";
 "Wakes {0} in your conversation, as a message would." = "メッセージと同じように、会話の中で{0}を起こします。";
+"Wakes %@ in your conversation, as a message would." = "メッセージと同じように、会話の中で%1$@を起こします。";
+"Wakes %lld in your conversation, as a message would." = "メッセージと同じように、会話の中で%1$lldを起こします。";
 "Warm" = "暖色";
 "Warning. " = "警告。";
 "Watch" = "見る";
@@ -3591,6 +3597,10 @@
 "%lld of %@ correct" = "%2$@問中%1$lld問正解";
 "%lld of %lld correct" = "%2$lld問中%1$lld問正解";
 "{0} of {1} runs brought something" = "{1}回中{0}回で結果あり";
+"%@ of %@ runs brought something" = "%2$@回中%1$@回で結果あり";
+"%@ of %lld runs brought something" = "%2$lld回中%1$@回で結果あり";
+"%lld of %@ runs brought something" = "%2$@回中%1$lld回で結果あり";
+"%lld of %lld runs brought something" = "%2$lld回中%1$lld回で結果あり";
 "{0} of {1} tokens" = "{0}/{1}トークン";
 "%@ of %@ tokens" = "%1$@/%2$@トークン";
 "%@ of %lld tokens" = "%1$@/%2$lldトークン";
@@ -3654,6 +3664,8 @@
 "%@ things need you" = "確認待ちが%1$@件あります";
 "%lld things need you" = "確認待ちが%1$lld件あります";
 "{0} time" = "{0}時間";
+"%@ time" = "%1$@時間";
+"%lld time" = "%1$lld時間";
 "{0} tokens" = "{0}トークン";
 "%@ tokens" = "%1$@トークン";
 "%lld tokens" = "%1$lldトークン";
