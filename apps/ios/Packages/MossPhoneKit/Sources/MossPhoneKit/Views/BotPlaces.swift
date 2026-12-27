@@ -18,6 +18,13 @@ enum BotPlace: String, CaseIterable, Identifiable {
     }
 }
 
+/// The other app on this device. Its link only brings it to the front: it carries nothing.
+enum MossCodeApp {
+    static let scheme = "mosscode"
+    static let link = URL(string: scheme + "://open")!
+    static func isLink(_ url: URL) -> Bool { url.scheme?.lowercased() == scheme }
+}
+
 /// The order of the blocks and which of them stand in the bar, kept on this phone.
 @MainActor @Observable final class BotPlacesBar {
     /// With the chat and the blocks' own tab, five is what the bar holds.
@@ -42,12 +49,16 @@ struct BotPlacesPage: View {
     let bar: BotPlacesBar
     @Environment(\.botControls) private var controls
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var letters
     @State private var ordering = false
+    @State private var noCode = false
     @State private var dragged: BotPlace?
 
     var body: some View {
         ScrollView {
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 15), GridItem(.flexible())], spacing: 15) {
+            // (One in a row at the accessibility sizes: beside each other their names broke in the middle of a word.)
+            LazyVGrid(columns: letters.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.flexible(), spacing: 15), GridItem(.flexible())], spacing: 15) {
                 ForEach(bar.order) { place in
                     if ordering {
                         block(place)
@@ -64,6 +75,10 @@ struct BotPlacesPage: View {
                 }
             }
             .padding(.horizontal, 22).padding(.top, 14)
+            Button { openURL(MossCodeApp.link) { if !$0 { noCode = true } } } label: { codeBlock }
+                .buttonStyle(BlockPress()).disabled(ordering).opacity(ordering ? 0.35 : 1)
+                .accessibilityLabel("MOSS Code").accessibilityHint(phoneText("Opens the MOSS Code app")).accessibilityIdentifier("open-moss-code")
+                .padding(.horizontal, 22).padding(.top, 7)
             Text(ordering ? phoneText("Drag a block to move it") : phoneText("Tap and hold a block to pin it to the tab bar"))
                 .font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).padding(.top, 24).padding(.horizontal, 32)
         }
@@ -83,6 +98,24 @@ struct BotPlacesPage: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
+        .alert(phoneText("MOSS Code isn’t on this phone"), isPresented: $noCode) { Button("OK", role: .cancel) {} } message: { Text(phoneText("Install it to work with your coding agents from here.")) }
+    }
+
+    /// The other app: under the bot's own blocks, as wide as two, with the sign of what leaves this app.
+    private var codeBlock: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("MOSS Code").font(.body.weight(.medium)).foregroundStyle(Color.primary)
+                Spacer(minLength: 8)
+                MossGlyph(.arrowUpRight, size: 18).foregroundStyle(Theme.subtle).dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            }
+            Spacer(minLength: 12)
+            MossGlyph(.code, size: 26).foregroundStyle(Color.primary)
+        }
+        .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
+        .padding(19)
+        .background(Theme.botBubble, in: .rect(cornerRadius: 26, style: .continuous))
+        .contentShape(.rect(cornerRadius: 26, style: .continuous))
     }
 
     private func block(_ place: BotPlace) -> some View {
@@ -130,7 +163,7 @@ private struct SearchPill: View {
     var body: some View {
         Button(action: open) {
             Text("Search").foregroundStyle(Theme.subtle).frame(maxWidth: .infinity, minHeight: 46)
-                .overlay(alignment: .leading) { MossGlyph(.search, size: 22).foregroundStyle(Color.primary).padding(.leading, 14) }
+                .overlay(alignment: .leading) { MossGlyph(.search, size: 22).foregroundStyle(Color.primary).dynamicTypeSize(...ComposerMetrics.iconCap).padding(.leading, 14) }
                 .contentShape(.capsule)
         }
         .buttonStyle(.plain)

@@ -27,6 +27,16 @@ final class PairingAddressTests: XCTestCase {
         XCTAssertEqual(PairingAddress.resolve(link("moss", raw), for: .code), .otherApp(.moss))
     }
 
+    /// MOSS opens MOSS Code with a link of its own, which carries nothing: pairing never hears it, whatever is written behind it.
+    func testTheLinkThatOpensMossCodeIsNoPairingLink() {
+        XCTAssertEqual(MossCodeApp.link.absoluteString, "mosscode://open")
+        XCTAssertTrue(MossCodeApp.isLink(MossCodeApp.link))
+        XCTAssertTrue(MossCodeApp.isLink(URL(string: "MOSSCODE://open")!))
+        XCTAssertFalse(MossCodeApp.isLink(URL(string: link("code", raw))!))
+        XCTAssertFalse(MossCodeApp.isLink(URL(fileURLWithPath: "/tmp/a.txt")))
+        for app in [PhoneApp.moss, .code] { XCTAssertEqual(PairingAddress.resolveOpened("mosscode://pair/code#\(raw)", for: app), .unreadable) }
+    }
+
     func testARawCodeFromAnOlderComputerStillReadsAsItIs() {
         XCTAssertEqual(PairingAddress.resolve(raw, for: .moss), .code(raw))
         XCTAssertEqual(PairingAddress.resolve(raw, for: .code), .code(raw))
