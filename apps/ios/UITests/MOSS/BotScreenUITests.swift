@@ -11,10 +11,19 @@ final class BotScreenUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: NSPredicate { _, _ in holds() }, evaluatedWith: nil)], timeout: time), .completed, what)
     }
 
+    /// The bot's page, reached as a person does: its block on the last tab; on an iPad the sidebar's entry.
     private func open(_ more: [String] = [], scenario: String = "everything") {
-        XCUIDevice.shared.orientation = .portrait
-        app.launchArguments = ["-screen", "conversation", "-scenario", scenario, "-open", "juniper", "-settingsTab", "screen", "-stillMotion", "-moss.phone.screen.directTouch", "YES"] + more
+        XCUIDevice.shared.orientation = pad ? .landscapeLeft : .portrait
+        app.launchArguments = ["-screen", "conversation", "-scenario", scenario, "-open", "juniper", "-settingsTab", "more", "-stillMotion", "-moss.phone.screen.directTouch", "YES"] + more
         app.launch()
+        let entry = pad ? identified("side-Screen") : app.buttons["place-screen"].firstMatch
+        if pad {
+            XCTAssertTrue(app.buttons["side-open"].firstMatch.waitForExistence(timeout: 60), app.debugDescription)
+            if !entry.exists { app.buttons["side-open"].firstMatch.tap() }
+        }
+        XCTAssertTrue(entry.waitForExistence(timeout: 60), "no way to the page")
+        for _ in 0..<4 where !entry.isHittable { app.swipeUp() }
+        entry.tap()
     }
     private func takeOver() {
         let take = app.buttons["screen-take-over"].firstMatch
