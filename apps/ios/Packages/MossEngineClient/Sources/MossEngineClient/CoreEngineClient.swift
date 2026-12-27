@@ -524,6 +524,9 @@ public actor CoreEngineClient: EngineClient {
         case .toolActivity(let callId, let icon, let row):
             emit(.toolActivity(subject: session, callId: callId, icon: icon))
             if app == .code, bot == nil, let row { emit(.message(subject: session, row)) }
+        case .drew(let m):
+            emit(.toolActivity(subject: session, callId: m.page?.call ?? "", icon: nil))
+            if bot == nil { emit(.message(subject: session, m)) }
         case .message(let m) where m.role == .thinking:
             // A bot's conversation has no reasoning rows; a coding session's live ones are told only when they change.
             guard bot == nil, let t = m.thinking, thinkingChanged(m.id, t) else { return }
@@ -634,6 +637,7 @@ public actor CoreEngineClient: EngineClient {
             case .toolActivity(_, _, let row?) where !botSession && app == .code: note = row
             case .turnFailed(let m) where !botSession && app == .code: note = m
             case .message(let m), .turnAborted(let m): note = m
+            case .drew(let m) where !botSession: note = m
             default: return nil
             }
             // A bot's conversation has no reasoning rows.
@@ -1405,7 +1409,7 @@ public actor CoreEngineClient: EngineClient {
         if botSession { return isSaid(item, botSession: true) }
         switch item {
         case .message(let m): return !m.takenBack
-        case .turnAborted, .turnFailed: return true
+        case .turnAborted, .turnFailed, .drew: return true
         default: return false
         }
     }
@@ -1635,6 +1639,8 @@ public actor CoreEngineClient: EngineClient {
         let c = try await link()
         do { try await c.react(session: session, message: message, piece: piece, emoji: emoji, words: words) } catch let e as LinkError where e.isNotOffered { throw RepliesNotOffered() }
     }
+    public func openPage(session: String, call: String) async throws -> ConnectorPage { try await link().openPage(session: session, call: call) }
+    public func pageMessage(session: String, call: String, message: String, pressed: Bool) async throws -> ConnectorPageReply { try await link().pageMessage(session: session, call: call, message: message, pressed: pressed) }
     public func thread(session: String, message: String) async throws -> MessagePage {
         let c = try await link()
         let p: LinkPage
@@ -2281,6 +2287,7 @@ public actor CoreEngineClient: EngineClient {
 
     public func filePiece(_ at: FileAt, offset: Int64) async throws -> FilePiece { try await fileWords { try await link().filePiece(at, offset: offset) } }
     public func libraryPreview(_ id: String) async throws -> Data? { try await link().libraryPreview(id) }
+    public func library(_ ask: LibraryAsk, cursor: String?) async throws -> LibraryPage { try await link().library(ask, cursor: cursor) }
     public func library(_ query: String, cursor: String?) async throws -> LibraryPage { try await link().library(query, cursor: cursor) }
     public func library(_ query: String, cursor: String?, scope: LibraryScope) async throws -> LibraryPage {
         try await link().library(query, cursor: cursor, scope: scope)

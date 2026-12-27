@@ -13,6 +13,9 @@ data class ToolAction(
     val started: String? = null,
     val unsent: Boolean = false,
     val stopped: Boolean = false,
+    /** Its result drew a page the engine holds for this call. */
+    val page: Boolean = false,
+    val edited: Boolean = false,
 ) {
     val words: String get() = when {
         !starts -> name.orEmpty()
@@ -71,21 +74,22 @@ internal fun visibleActions(messages: List<ChatMessage>, expanded: Set<String>):
                 val nested = children[message.id].orEmpty()
                 val result = results[message.id]
                 add(message.copy(action = action.copy(depth = depth, childCount = nested.size, failed = result?.failed,
-                    started = result?.started?.takeIf { action.starts }, unsent = result?.unsent == true, stopped = result?.stopped == true)))
+                    started = result?.started?.takeIf { action.starts }, unsent = result?.unsent == true, stopped = result?.stopped == true,
+                    page = result?.page == true, edited = result?.edited == true)))
                 if (message.id in expanded) nested.asReversed().forEach { stack.addLast(it to depth + 1) }
             }
         }
     }
 }
 
-/** Completed steps can fold together. A failure, a running call or a session start always stands on its own. */
+/** Completed steps can fold together. A failure, a running call, a page or a session start always stands on its own. */
 internal fun stepRuns(messages: List<ChatMessage>, mode: String): Map<String, List<ChatMessage>> {
     if (mode == "all") return emptyMap()
     val runs = mutableMapOf<String, List<ChatMessage>>()
     var start = 0
     for (i in 0..messages.size) {
         val a = messages.getOrNull(i)?.action
-        if (a != null && a.failed == false && !a.starts && a.depth == 0 && a.childCount == 0) continue
+        if (a != null && a.failed == false && !a.starts && !a.page && a.depth == 0 && a.childCount == 0) continue
         if (i - start >= (if (mode == "short") 1 else 2)) runs[messages[start].id] = messages.subList(start, i)
         start = i + 1
     }

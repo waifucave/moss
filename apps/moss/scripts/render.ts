@@ -47,10 +47,17 @@ if (built.status !== 0) {
   console.error(built.stderr);
   process.exit(1);
 }
+// The day uses the same headless test build and pictures job, with a source engine on its own home.
+if (process.env.MOSS_RENDER_SCENES === "real-day") {
+  const { realDay } = await import("../test/real-day");
+  await realDay(root, electron, resolve(out));
+  process.exit(0);
+}
 const home = mkdtempSync(join(tmpdir(), "mr-"));
 let pid: number | undefined;
 // MOSS_RENDER_SCENES=readme-: the README's pictures, in a world of their own (natural words, the catalog's models, one card).
 const basic = process.env.MOSS_RENDER_SCENES === "bot-blocks";
+const connectorPage = process.env.MOSS_RENDER_SCENES === "bot-page";
 const visual = process.env.MOSS_RENDER_SCENES === "openui-transcript";
 const tables = process.env.MOSS_RENDER_SCENES === "bot-tables";
 const screens = tables || process.env.MOSS_RENDER_SCENES?.startsWith("environment-screen") === true;
@@ -197,6 +204,8 @@ if (readme) {
     engine.say("fern", { type: "question_resolved", callId: "call_render_withdrawn", answers: {}, by: "aborted" });
   }
   ask("onyx", "call_render_lines", [{ question: "Before I resume on Monday, three things are unclear.\n\n1. Should the weekly report still go to the whole team?\n2. Do you want the numbers in euros or dollars?\n3. Is the old archive folder still in use?\n\nWhich of these should I settle first?", header: "Resume", multiSelect: false, options: opts("The report's recipients", "The currency", "The archive folder") }]);
+  // A file she sent, over her question (the scene that opens one at the top of the window).
+  engine.say("ada", { type: "reply_files", files: [{ n: 1, name: "Reading list.pdf", kind: "file", state: "ok", size: 310_000 }] });
   ask("ada", "call_render_long", [{ question: "How should I update the reading list?", header: "Update", multiSelect: false, options: [{ label: "Add the three new books to the end of the list, keep the order I gave you, and mark each one with the month I should start it so that nothing is read twice or skipped", description: "A long label, to see it wrap." }, { label: "Leave it", description: "No change." }] }]);
   ask("brook", "call_render_skipped", [{ question: "Should I archive last year's photos to the backup drive?", header: "Archive", multiSelect: false, options: [{ label: "Yes, archive", description: "Move them now." }, { label: "Leave them", description: "Keep them where they are." }] }]);
   engine.say("brook", { type: "question_resolved", callId: "call_render_skipped", answers: {}, by: "user", skipped: true, toBot: true });
@@ -260,6 +269,15 @@ if (visual || neutral) {
     'extras = FormControl("Along the way", CheckBoxGroup("extras", [Option("coffee", "Coffee stop"), Option("park", "Park")]))',
     "```",
   ].join("\n") });
+}
+if (connectorPage) {
+  // A connector's page in a bot's message (MCP Apps): one that shows, with an answer after it, and one whose connector is gone.
+  for (const [bot, gone] of [["fern", undefined], ["cobalt", true]] as const) {
+    engine.setTalk(bot, []);
+    engine.say(bot, { type: "user_message", text: "How far did I walk this week?", clientName: "MOSS" });
+    engine.sendPage(bot, "35 km in all. Saturday was the longest, with 8 km.", gone);
+  }
+  engine.say("fern", { type: "user_message", text: "Nice, more than last week", clientName: "MOSS" });
 }
 if (basic) {
   const scenes = [
@@ -374,5 +392,7 @@ clearInterval(cardSetWatch);
 await engine.close();
 rmSync(home, { recursive: true, force: true });
 const run = JSON.parse(readFileSync(join(dir, "render-run.json"), "utf8")) as { ok: boolean; written: string[] };
-console.log(`render: ${run.ok ? "ok" : "failed"}, ${run.written.length} pictures in ${dir} (exit ${code})`);
-process.exit(run.ok && code === 0 ? 0 : 1);
+// Scenes asked for by name that draw nothing are a wrong name, not a good run.
+const none = run.written.length === 0 && process.env.MOSS_RENDER_SCENES && process.env.MOSS_RENDER_MEASURE !== "1";
+console.log(`render: ${run.ok && !none ? "ok" : "failed"}, ${run.written.length} pictures in ${dir} (exit ${code})${none ? `: no scene is named ${process.env.MOSS_RENDER_SCENES}` : ""}`);
+process.exit(run.ok && !none && code === 0 ? 0 : 1);

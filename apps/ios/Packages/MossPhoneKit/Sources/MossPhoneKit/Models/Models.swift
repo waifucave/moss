@@ -230,6 +230,8 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     public var device: String?
     /// A file the message carries, drawn as its own card.
     public var file: ChatFile?
+    /// A connector's page a bot sent with it (`ConnectorPageView`).
+    public var page: SentPage? = nil
     /// A question asked here (`role == .question`), with how it ended.
     public var question: AskedQuestion?
     /// The person's message is their answer to (or skip of) this question (its `callId`).

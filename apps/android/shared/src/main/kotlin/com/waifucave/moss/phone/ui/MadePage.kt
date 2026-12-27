@@ -114,9 +114,7 @@ internal fun NewLibraryItem(client: EngineClient, model: LibraryModel, close: ()
                 val title = name.trim()
                 op.run("Creation wasn’t confirmed. Check the Library before trying again.") {
                     made = client.code.createFile(title, kind)
-                    model.query = ""
-                    model.computer = null
-                    model.sort = "newest"
+                    model.ask = com.waifucave.moss.phone.model.LibraryAsk()
                     model.load()
                 }
             }) { Text("Create") }

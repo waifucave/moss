@@ -249,8 +249,10 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         return LibraryPage(requireNotNull(o["items"] as? JsonArray).mapNotNull { item ->
             LibraryItem(item["id"].str() ?: return@mapNotNull null, clean(item["name"].str() ?: return@mapNotNull null),
                 item["kind"].str().orEmpty(), item["at"].long() ?: 0, item["size"].long(), clean(item["computer"].str().orEmpty()),
-                item["off"].bool() == true, item["title"].str()?.let(clean), item["kept"]["attached"].bool() == true,
-                item["own"] != null, item["kept"]["files"].arr().mapNotNull { it.str() }, item["session"].str())
+                item["off"].bool() == true, item["title"].str()?.let(clean),
+                session = item["session"].str(), chat = item["chat"].bool() == true, bot = item["bot"]["id"].str(),
+                attached = item["kept"]["attached"].bool() == true, own = item["own"] != null,
+                kept = item["kept"]["files"].arr().mapNotNull { it.str() })
         }, o["cursor"].str(), o["asking"].bool() == true)
     }
 

@@ -688,16 +688,20 @@ fun SessionsScreen(
     var archived by remember { mutableStateOf(false) }
     var restoreFailed by remember { mutableStateOf(false) }
     var restoring by remember { mutableStateOf(false) }
+    val drawer = rememberDrawerState(if (startOpen || conversation == null) DrawerValue.Open else DrawerValue.Closed)
     var library by remember { mutableStateOf(false) }
     var workspace by remember { mutableStateOf<CodePage?>(null) }
     var selectedRoutine by remember { mutableStateOf<com.waifucave.moss.phone.model.CodingRoutine?>(null) }
     if (library && client != null) androidx.compose.ui.window.Dialog({ library = false }, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        val context = androidx.compose.ui.platform.LocalContext.current
-        LibraryScreen(client, hosts.map { it.name }, source = { id ->
-            val owner = model.rows.firstOrNull { it.id == id && it.archived != true }
-            if (owner == null) android.widget.Toast.makeText(context, "Conversation unavailable in MOSS Code.", android.widget.Toast.LENGTH_SHORT).show()
-            else { library = false; onOpen(owner) }
-        }) { library = false }
+        LibraryPage(client, emptyList(), LibraryWays({ id ->
+            model.sessions.firstOrNull { it.id == id && it.archived != true }?.let {
+                library = false
+                scope.launch { drawer.close() }
+                onOpen(it)
+                true
+            } ?: false
+        }), nav = { RoundButton(MossIcon.ArrowLeft.vector, "Back") { library = false } },
+            computers = (hosts.map { it.name } + model.sessions.map { it.computer }).distinct())
     }
     val rows = (if (archived) model.rows.filter { it.isListed && it.archived == true } else model.inLists).filter { row ->
         (environment == null || row.computer == environment) && (q.isEmpty() || listOf(row.title.orEmpty(), row.project, row.branch.orEmpty(), row.codingProject?.name.orEmpty(), details[row.id]?.turn?.label.orEmpty()).any { it.contains(q, true) })
@@ -723,7 +727,6 @@ fun SessionsScreen(
     val since = (model.connection as? ConnectionState.Unreachable)?.since
     val reconnecting = LocalReconnecting.current
 
-    val drawer = rememberDrawerState(if (startOpen || conversation == null) DrawerValue.Open else DrawerValue.Closed)
     workspace?.let { destination ->
         BottomSheet(destination.title, "workspace-" + destination.name, { workspace = null; selectedRoutine = null }) {
             WorkspacePage(destination, model, null, { id ->

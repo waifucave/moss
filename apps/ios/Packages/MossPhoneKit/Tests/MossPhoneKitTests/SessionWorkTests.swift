@@ -157,6 +157,21 @@ final class SessionWorkTests: XCTestCase {
         XCTAssertNil(report.reportSource(in: [task], current: "p"))
     }
 
+    func testConnectorResultFinishesItsCallAndAlwaysShowsItsPage() {
+        var call = ChatMessage(id: "c", role: .note, text: "", at: 1)
+        call.step = WorkStep(call: "one", name: "Walks")
+        var result = ChatMessage(id: "r", role: .agent, text: "", at: 2)
+        result.step = WorkStep(call: "one", name: nil, failed: false, edited: true)
+        result.page = SentPage(call: "one", from: "")
+        for style in ["standard", "all", "short"] {
+            let rows = workRows([call, result], style: style)
+            XCTAssertEqual(rows.compactMap(\.page).map(\.call), ["one"])
+            XCTAssertEqual(rows.last?.changedCalls, ["one"])
+            XCTAssertNil(rows.last?.step)
+            if style != "short" { XCTAssertEqual(rows.first?.step?.failed, false) }
+        }
+    }
+
     func testLibraryFiltersAndSortsOnTheEnvironmentBeforePaging() async {
         let client = FakeEngineClient(scenario: .keptFiles)
         let files = (1...65).map { n in

@@ -10,7 +10,7 @@ sealed interface FileAt {
     data class Library(val id: String) : FileAt
 }
 
-/** One file of the library's list (`library.list`): what the person's sessions made and what was sent, over all their environments. */
+/** One file of the library's list (`library.list`): what the person's bots, sessions and agents made and what was sent, over all their environments. */
 data class LibraryItem(
     val id: String,
     val name: String,
@@ -23,12 +23,23 @@ data class LibraryItem(
     val off: Boolean = false,
     /** What it is of: a session's title or a bot's name. */
     val of: String? = null,
+    /** The session it leads to, a chat or not; and the bot whose conversation or agent it is of. */
+    val session: String? = null,
+    val chat: Boolean = false,
+    val bot: String? = null,
     val attached: Boolean = false,
     val own: Boolean = false,
     /** Its ids among the files the library keeps: only such a one is deleted here. */
     val kept: List<String> = emptyList(),
-    val source: String? = null,
 )
+/** What of the library is asked for: words of a name, the engine's kinds (none: all), whose, one bot's by its id, and the order. */
+data class LibraryAsk(val words: String = "", val kinds: List<String> = emptyList(), val by: By? = null, val bot: String? = null, val sort: Sort = Sort.newest,
+    val session: String? = null, val computer: String? = null, val origin: String? = null) {
+    /** From the bots' conversations and routines, from sessions and agents, or what the person sent and made. */
+    enum class By(val title: String) { bots("From your bots"), sessions("From sessions"), person("Yours") }
+    /** [asked]: as the engine names it; the newest first is its own. */
+    enum class Sort(val title: String, val asked: String?) { newest("Newest first", null), oldest("Oldest first", "oldest"), byName("By name", "name") }
+}
 /** [asking]: the list is brought up to date meanwhile: asked again in a moment, it may have more. */
 data class LibraryPage(val items: List<LibraryItem>, val next: String?, val asking: Boolean = false)
 

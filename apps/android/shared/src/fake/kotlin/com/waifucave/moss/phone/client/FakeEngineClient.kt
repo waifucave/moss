@@ -23,7 +23,7 @@ class FakeEngineClient(
     var voice: PhoneTalk? = null
     override suspend fun phoneTalk() = voice
     override val code = FakeCodeTools().also { tools ->
-        tools.readLibrary = { query, cursor -> library(query, cursor) }
+        tools.readLibrary = { ask, cursor -> library(ask, cursor) }
         tools.createInLibrary = ::makeLibraryFile
         tools.privateStart = { computer, model, effort -> startSession(StartRequest("moss-code", computer, "", model, effort, chat = true)) }
         tools.privateClose = { id -> removePrivate(id) }
@@ -54,6 +54,10 @@ class FakeEngineClient(
         messageBox,
         /** Paired, and nothing waits for the person (no cards): the plain list. */
         quiet,
+        /** The same; a connector's page stands in Alpha's chat and in the coding session c2. */
+        connectorPage,
+        /** The same, its connector gone since. */
+        connectorPageGone,
         /** Paired, and Alpha's turn is running (status line, Stop showing). */
         midTurn,
         /** Not paired yet. */
@@ -290,6 +294,15 @@ class FakeEngineClient(
                 sessionList.addAll(SampleNewReplies.sessions(works))
                 conversations["c1"] = SampleNewReplies.messages.toMutableList()
                 if (works) statusLines["c1"] = "Working"
+            }
+            Scenario.connectorPageGone -> {
+                cardList = mutableListOf()
+                conversations["s_alpha"] = ConnectorPageSample.gone.toMutableList()
+            }
+            Scenario.connectorPage -> {
+                cardList = mutableListOf()
+                conversations["s_alpha"] = ConnectorPageSample.chat.toMutableList()
+                conversations["c2"] = ConnectorPageSample.session.toMutableList()
             }
             Scenario.messageBox -> {
                 cardList = mutableListOf()
@@ -686,7 +699,7 @@ class FakeEngineClient(
     var routinesAway = emptyList<String>()
     override suspend fun routines(bot: String): com.waifucave.moss.phone.model.RoutineListing {
         maybeFail()
-        return com.waifucave.moss.phone.model.RoutineListing(hostState.routines.map { it.view(bot) }, routinesAway)
+        return com.waifucave.moss.phone.model.RoutineListing(hostState.routines.filter { it.bot == bot }.map { it.view(bot) }, routinesAway)
     }
 
     override suspend fun looks(session: String): com.waifucave.moss.phone.model.OwnWorkListing {
@@ -1104,6 +1117,8 @@ class FakeEngineClient(
         conversations[session]?.replaceAll { if (it.id == m.id) it.reacted(true, piece, emoji) else it }
         emit(EngineEvent.Reacted(session, m.id, true, piece, emoji))
     }
+    override suspend fun openPage(session: String, call: String): ConnectorPage { maybeFail(); return ConnectorPageSample.open(call) }
+    override suspend fun pageMessage(session: String, call: String, message: String, pressed: Boolean): ConnectorPageReply { maybeFail(); return ConnectorPageSample.reply(message, pressed) }
     override suspend fun thread(session: String, message: String): MessagePage {
         maybeFail()
         val m = at(session, message) ?: throw Failure("no such message")
@@ -1315,11 +1330,16 @@ class FakeEngineClient(
     val removed = mutableListOf<List<String>>()
     /** The next so many answers come before the list was made: nothing in them, and it is still looked for. */
     var libraryLooks = 0
-    override suspend fun library(query: String, cursor: String?): com.waifucave.moss.phone.model.LibraryPage {
+    override suspend fun library(ask: com.waifucave.moss.phone.model.LibraryAsk, cursor: String?): com.waifucave.moss.phone.model.LibraryPage {
         maybeFail()
         if (libraryLooks > 0) { libraryLooks--; return com.waifucave.moss.phone.model.LibraryPage(emptyList(), null, asking = true) }
-        val words = query.lowercase().split(" ").filter { it.isNotEmpty() }
-        val all = libraryItems.filter { i -> words.all { it in i.name.lowercase() } }; val from = cursor?.toInt() ?: 0
+        val words = ask.words.lowercase().split(" ").filter { it.isNotEmpty() }
+        fun by(i: com.waifucave.moss.phone.model.LibraryItem) = if (i.attached || i.own) com.waifucave.moss.phone.model.LibraryAsk.By.person else if (i.session == null && i.bot != null) com.waifucave.moss.phone.model.LibraryAsk.By.bots else com.waifucave.moss.phone.model.LibraryAsk.By.sessions
+        val found = libraryItems.filter { i ->
+            (ask.session == null || ask.session == i.session) && (ask.computer == null || ask.computer == i.on) &&
+                (ask.origin == null || (ask.origin == "own") == i.own) && words.all { it in i.name.lowercase() } && (ask.kinds.isEmpty() || i.kind in ask.kinds) && (ask.by == null || ask.by == by(i)) && (ask.bot == null || ask.bot == i.bot)
+        }
+        val all = when (ask.sort) { com.waifucave.moss.phone.model.LibraryAsk.Sort.newest -> found; com.waifucave.moss.phone.model.LibraryAsk.Sort.oldest -> found.sortedBy { it.at }; else -> found.sortedBy { it.name.lowercase() } }; val from = cursor?.toInt() ?: 0
         return com.waifucave.moss.phone.model.LibraryPage(all.drop(from).take(60), (from + 60).takeIf { it < all.size }?.toString())
     }
     override suspend fun librarySpace(): com.waifucave.moss.phone.model.LibrarySpace { maybeFail(); return com.waifucave.moss.phone.model.LibrarySpace("Studio", 1_240_000_000, 2) }

@@ -55,7 +55,7 @@ function stub(v: MossView, page: ConversationPage | { waiting: true }): MossBrid
     retryEngine: async () => {}, view: async () => v, onHanded: (fn) => { handTo = fn; return () => {}; }, onView: (fn) => { viewTo.push(fn); return () => {}; }, showing: () => {}, pendingShow: async () => pendingBot, onShow: (fn) => { showTo.push(fn); return () => {}; }, conversation: async () => page, onMessage: (fn) => { messageTo.push(fn); return () => {}; },
     send: async (bot, text) => { sent.push({ bot, text }); return { ok: true }; }, pickAttachments: async () => [], dropAttachments: async () => [], releaseAttachments: () => {}, createBot: async () => ({ ok: false, why: "no" }), markRead: () => {}, placeBot: (bot, to) => { placed.push({ bot, ...to }); }, pinBot: (bot, pinned) => { placed.push({ bot, pinned }); },
     routines: async () => ({ rows: [], away: [] }), routineInstructions: async () => ({ ok: false, why: "no" }), runRoutine: async () => ({ ok: false, why: "no" }),
-    editRoutine: async () => ({ ok: false, why: "no" }), botHome: async () => ({ entries: [] }), memory: async () => ({ waiting: true }), memoryFile: async () => ({ ok: false, why: "no" }),
+    createRoutine: async () => ({ ok: false, why: "no" }), editRoutine: async () => ({ ok: false, why: "no" }), memory: async () => ({ waiting: true }), memoryFile: async () => ({ ok: false, why: "no" }),
     pictures: async () => [], openPicture: async () => false, closePicture: () => {}, onPictureFrame: none,
     cardFrame: async (id) => frameOf?.(id), onCardHeight: (fn) => { heightTo.push(fn); return () => {}; }, onCardSaid: (fn) => { saidTo.push(fn); return () => {}; }, talk: () => {}, plugins: async () => [], setAvailability: async () => false,
     addPlugin: async () => ({ ok: false, why: "no" }), settings: async () => ({ account: "waiting", signIns: "waiting", computers: "waiting", devices: "waiting" }),
@@ -78,6 +78,29 @@ async function draw(v: MossView, page: ConversationPage | { waiting: true }) {
   await act(async () => { await new Promise((res) => setTimeout(res, 30)); });
   return r;
 }
+
+test("the first view arriving late cannot hide a bot just added by another window", async () => {
+  const first = Promise.withResolvers<MossView>();
+  const api = stub(view(), { bot: "juniper", messages: [], hasMore: false });
+  api.view = () => first.promise;
+  window.moss = api;
+  const r = render(h(App));
+  await act(async () => { viewTo.at(-1)!(view()); });
+  await act(async () => first.resolve(view({ bots: view().bots.slice(0, 1) })));
+  expect(r.container.querySelectorAll("[data-bot-row]")).toHaveLength(2);
+  r.unmount();
+});
+
+test("removing a bot while its look is open closes the editor even after Bring back", async () => {
+  const r = await draw(view(), { bot: "juniper", messages: [], hasMore: false });
+  await act(async () => { fireEvent.click(r.container.querySelector("[data-bot-row=juniper]")!); });
+  await act(async () => { fireEvent.click(r.container.querySelector(".conversation__capsule")!); });
+  expect(r.container.querySelectorAll("[data-bot-look=juniper]")).toHaveLength(1);
+  await act(async () => { viewTo.at(-1)!(view({ bots: view().bots.slice(1) })); });
+  await act(async () => { viewTo.at(-1)!(view()); });
+  expect(r.container.querySelectorAll("[data-bot-look]")).toHaveLength(0);
+  r.unmount();
+});
 
 describe("the person's order of the bots", () => {
   const four = () => view({ bots: [

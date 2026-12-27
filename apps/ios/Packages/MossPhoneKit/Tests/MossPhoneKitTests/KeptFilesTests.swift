@@ -281,6 +281,20 @@ final class KeptFilesTests: XCTestCase {
         XCTAssertEqual(model.items.map(\.name), ["Budget 2027.xlsx"])
     }
 
+    /// A kind, whose, one bot's and the order are asked of the environment; each file knows where it leads.
+    func testTheLibraryIsNarrowedAndOrdered() async {
+        let client = FakeEngineClient(scenario: .keptFiles), model = LibraryModel(client: client)
+        func names(_ ask: LibraryAsk) async -> [String] { model.ask = ask; await model.load(); return model.items.map(\.name) }
+        let bots = await names(LibraryAsk(by: .bots)), sessions = await names(LibraryAsk(by: .sessions)), person = await names(LibraryAsk(by: .person))
+        XCTAssertEqual(bots, ["Trip plan.pdf", "Photos.zip"])
+        XCTAssertEqual(sessions, ["Budget 2027.xlsx", "Walkthrough.mp4", "Notes from the call.md"])
+        XCTAssertEqual(person, ["Harbour.jpg"])
+        let sheets = await names(LibraryAsk(kinds: ["sheet"])), one = await names(LibraryAsk(bot: "alpha", sort: .name))
+        XCTAssertEqual(sheets, ["Budget 2027.xlsx"])
+        XCTAssertEqual(one, ["Harbour.jpg", "Photos.zip", "Trip plan.pdf"])
+        XCTAssertEqual(model.items.map(\.bot), ["alpha", "alpha", "alpha"])
+    }
+
     /// The library couldn't take it when it was sent: its card says so, and no press waits for it. A reply's opens from its place.
     func testAFileTheLibraryHasNotSaysItWasNotKept() async {
         let kept = KeptFiles(client: FakeEngineClient(scenario: .keptFiles)), id = "file_" + String(repeating: "9", count: 32)

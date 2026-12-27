@@ -103,7 +103,8 @@ import { copyEditLines, EDIT_LINES_EVENT, keepEditLines } from "../diffs/edit-li
 import { fileNameOf, pictureReadBy, shownSize, smallPreview } from "./picture-previews";
 import { finalReplyText, hasLocalFileTargets, isPictureName, replyFilesOf, type ReplyFilesDeps } from "./reply-files";
 import { thereIn } from "../agents/transcript";
-import { mainSessionIdFor, mintSessionId, SESSION_ID_PREFIX, sessionLogPath, sessionMetaPath, transcriptsDir } from "./ids";
+import { mainSessionIdFor, mintSessionId, SESSION_ID_PREFIX, sessionFileStem, sessionLogPath, sessionMetaPath, transcriptsDir } from "./ids";
+import { copiedFields } from "./copied-fields";
 import { ExchangeDepths } from "./exchange-depth";
 import { EngineSessionGraph, derivedStarter } from "./session-graph";
 import { SessionIcons, sessionIconsPath } from "./session-icons";
@@ -175,7 +176,7 @@ export const PUMP_RETRY_MS = 5_000;
 /** How long the user's message waits for a compaction the runtime started inside a turn before it interrupts anyway:
  *  a runtime that said "started" and never "ended" can't hold the user back. */
 export const COMPACTION_HOLD_MAX_MS = 120_000;
-/** The meta format this host writes; a newer one stops the start. */
+/** The meta format this host writes. Other formats stay on disk, unopened. */
 export const SESSION_META_VERSION = 1;
 /** How far back from a log's end `catchUp` looks for the turn the computer before it never ended. */
 export const CATCH_UP_SCAN_MAX = 20_000;
@@ -254,6 +255,8 @@ const REFUSED_MAX = 200, REFUSED_CHARS = 2_000;
 
 export interface SessionMeta {
   meta: 1;
+  /** Opaque fields of a copied view, for transcript sync alone. */
+  copiedFields?: Record<string, unknown>;
   project?: SessionView["project"];
   id: string;
   kind: SessionKind;
@@ -951,6 +954,7 @@ class Replay {
         this.ranFolds = [];
         break;
       case "status":
+        if (!SessionViewSchema.shape.status.safeParse(r.status).success) break;
         this.status = r.status;
         // A status that carries no failure clears one (a turn that ended well after a failed one); an ended one keeps its own.
         if (r.failure !== undefined) this.failure = r.failure;
@@ -1154,12 +1158,11 @@ function isGrantRecord(r: Partial<SessionRecord>): boolean {
   return r.type === "driver" && (r.event?.type === "session_grant" || r.event?.type === COPIED_GRANT_EVENT_TYPE);
 }
 
-function readMeta(path: string): SessionMeta | undefined {
+function readMeta(path: string): SessionMeta | "newer" | undefined {
   const v = readJson(path) as Partial<SessionMeta> | undefined;
-  if (v !== undefined && typeof v.meta === "number" && v.meta > SESSION_META_VERSION) {
-    throw new ContractError("conflict", `${path} was written by a newer MOSS (meta ${v.meta}); start that version, since this one would lose what it can't read`);
-  }
-  if (v === undefined || v.meta !== SESSION_META_VERSION || typeof v.id !== "string" || typeof v.kind !== "string" || typeof v.computer !== "string" || typeof v.startedAt !== "number") return undefined;
+  if (typeof v?.meta === "number" && v.meta > SESSION_META_VERSION) return "newer";
+  if (v?.meta !== SESSION_META_VERSION || typeof v.id !== "string" || typeof v.kind !== "string" || typeof v.computer !== "string" || typeof v.startedAt !== "number") return undefined;
+  if (!Object.hasOwn(SESSION_ID_PREFIX, v.kind)) return "newer";
   const meta = v as SessionMeta;
   // How its calls pick their computer: a short plain string, kept as it is (a value a later release wrote stays); anything
   // else is dropped, which reads as by-folder (a view never carries what it can't parse).
@@ -1212,6 +1215,13 @@ export class DurableSessionHost implements SessionHost {
   readonly #warn: (message: string) => void;
   readonly #log: (message: string) => void;
   readonly #sessions = new Map<string, Hosted>();
+  // Reserve the filename, even if a future format no longer has an id field. Neither a
+  // local reattach nor a copy from another environment may replace the files in its place.
+  readonly #newer = new Set<string>();
+
+  #checkFormat(id: string): void {
+    if (this.#newer.has(sessionFileStem(id))) throw new ContractError("conflict", `session ${id} needs a newer MOSS`);
+  }
   #projectEnds: Promise<void> = Promise.resolve();
   /** `close` ran: nothing owed is delivered after it. */
   #closed = false;
@@ -1296,6 +1306,7 @@ export class DurableSessionHost implements SessionHost {
   /** Opens a new session, or reattaches a restored one (the same id, kind, bot and parent) with this driver. */
   open(spec: SessionSpec, driver: SessionDriver): SessionView {
     const id = spec.id ?? mintSessionId(spec.kind, { home: this.#home });
+    this.#checkFormat(id);
     let existing = this.#sessions.get(id);
     if (!existing && existsSync(sessionLogPath(this.#home, spec.bot, id))) {
       // A log whose meta was lost or unreadable: it is this session's, so it is picked up, never written over.
@@ -1347,6 +1358,7 @@ export class DurableSessionHost implements SessionHost {
   }
 
   #newMeta(spec: SessionSpec, id: string): SessionMeta {
+    this.#checkFormat(id);
     const now = this.#clock.now();
     const meta: SessionMeta = { meta: SESSION_META_VERSION, id, kind: spec.kind, startedAt: now, ...specPatchOf(spec) };
     if (spec.bot !== undefined) meta.bot = spec.bot;
@@ -1438,6 +1450,11 @@ export class DurableSessionHost implements SessionHost {
 
   clearStatusLabels(): void {
     for (const s of this.#sessions.values()) if (!s.copy && s.statusLabel) this.statusLabel(s.meta.id, undefined);
+  }
+
+  viewForSync(view: SessionView): SessionView {
+    const fields = this.#sessions.get(view.id)?.meta.copiedFields;
+    return fields ? { ...copiedFields(fields), ...view } : view;
   }
 
   #inputQuestions = true;
@@ -2705,6 +2722,8 @@ export class DurableSessionHost implements SessionHost {
    *  one running it is refused, unless it is a bot's main conversation whose lease is elsewhere (review S1). */
   /** `handed`: a coding session handed over, or an agent another environment keeps: it has the id its agent was started under. */
   #checkCopiedView(view: SessionView, handed = false): void {
+    // The active view must name a valid state. Historical status records
+    // remain in the log even when replay does not understand them.
     const parsed = SessionViewSchema.safeParse(view);
     if (!parsed.success) throw new ContractError("invalid", `a copied session's view doesn't parse: ${parsed.error.issues[0]?.message ?? "invalid"}`);
     if (!view.id.startsWith(SESSION_ID_PREFIX[view.kind]) && !(handed && (view.kind === "coding" || view.kind === "agent") && view.id.startsWith("agent_"))) throw new ContractError("invalid", `session ${view.id} isn't a ${view.kind}'s id`);
@@ -3020,6 +3039,7 @@ export class DurableSessionHost implements SessionHost {
    *  are kept as a restart would read them, so a takeover runs what waits and catches the open turn up. A known
    *  session's runner follows `view`. */
   ingest(view: SessionView, records: SessionRecord[], opts: { from: string; late: boolean; arriving?: true }): void {
+    this.#checkFormat(view.id);
     let s = this.#sessions.get(view.id);
     this.#checkCopiedView(view, opts.arriving === true || s?.meta.kept !== undefined);
     if (s !== undefined && (s.meta.kind !== view.kind || s.meta.bot !== view.bot || s.meta.parent !== view.parent)) {
@@ -3043,9 +3063,11 @@ export class DurableSessionHost implements SessionHost {
       if (r.seq > next) throw new ContractError("invalid", `session ${view.id}: a gap before seq ${r.seq} (this environment holds up to ${next - 1}); the history comes first`);
       next++;
     }
+    const fields = copiedFields(view);
     if (s === undefined) {
       const meta: SessionMeta = {
         meta: SESSION_META_VERSION, id: view.id, kind: view.kind, startedAt: view.startedAt, computer: view.computer,
+        ...(Object.keys(fields).length ? { copiedFields: fields } : {}),
         ...(view.project ? { project: { ...view.project } } : {}),
         ...(view.bot === undefined ? {} : { bot: view.bot }), ...(view.parent === undefined ? {} : { parent: view.parent }),
         ...(view.sideOf === undefined ? {} : { sideOf: view.sideOf }), ...(view.branchOf === undefined ? {} : { branchOf: view.branchOf }),
@@ -3067,9 +3089,14 @@ export class DurableSessionHost implements SessionHost {
       s.copy = true;
       this.#sessions.set(meta.id, s);
       this.#graphAdd(s);
-    } else if (view.computer !== s.meta.computer) {
-      this.#patchMeta(s, { computer: view.computer });
-      s.view = { ...s.view, computer: view.computer };
+    } else {
+      if (Object.keys(fields).length && !Bun.deepEquals(fields, s.meta.copiedFields)) {
+        this.#writeMeta(s, { copiedFields: { ...s.meta.copiedFields, ...fields } });
+      }
+      if (view.computer !== s.meta.computer) {
+        this.#patchMeta(s, { computer: view.computer });
+        s.view = { ...s.view, computer: view.computer };
+      }
     }
     // The computer the session acts on, as the computer running it last said (a copy only: where it runs here, its own
     // attach is the truth).
@@ -3342,6 +3369,7 @@ export class DurableSessionHost implements SessionHost {
   duplicate(id: string, as: string, title: string | undefined, o: { upTo?: number; root?: string; side?: true; version?: NonNullable<SessionView["chat"]>["version"] } = {}): void {
     const s = this.#must(id);
     if (s.meta.private === true) throw new ContractError("refused", "A private chat has no side chats, copies or other versions.");
+    this.#checkFormat(as);
     if (this.#computer === undefined || this.#sessions.has(as)) throw new ContractError("conflict", `session ${as} is there already`);
     const { kept: _k, handing: _h, arriving: _a, earlier: _e, owes: _o, ended: _n, pinned: _p, label: _l, under: _r, title: _t, titleBy: _b, awake: _w, unread: _u, seen: _s, suggestion: _g, ...rest } = structuredClone(s.meta);
     const at = this.#clock.now();
@@ -4491,6 +4519,11 @@ export class DurableSessionHost implements SessionHost {
         if (!file.endsWith(".meta.json")) continue;
         const path = join(root, folder.name, file);
         const meta = readMeta(path);
+        if (meta === "newer") {
+          this.#newer.add(file.slice(0, -".meta.json".length));
+          this.#warn(`skipped ${path}: this session needs a newer MOSS`);
+          continue;
+        }
         if (!meta) {
           this.#warn(`skipped ${path}: not a session's meta`);
           continue;
@@ -4897,7 +4930,7 @@ export class DurableSessionHost implements SessionHost {
 
   /** A bot's message to the person, sent with its tool: in the conversation at once and durable, after the pictures its words show were looked at. A long one
    *  of several bubbles comes bubble by bubble, unless it was followed as it was written. `why`: not sent, the turn is over or the person wrote. */
-  async say(id: string, m: { text: string; replyTo?: string }): Promise<{ message: BotMessage; noSuch?: true } | { why: string }> {
+  async say(id: string, m: { text: string; replyTo?: string; page?: { callId: string; from: string } }): Promise<{ message: BotMessage; noSuch?: true } | { why: string }> {
     const s = this.#botTalk(id), running = s.running;
     const over = (): { why: string } | undefined => (running === undefined || s.running !== running || running.abort.signal.aborted ? { why: "the person wrote meanwhile, or your turn is over" } : undefined);
     if (running === undefined) return over()!;
@@ -4912,7 +4945,7 @@ export class DurableSessionHost implements SessionHost {
     const text = s.reply?.logged(m.text) ?? m.text;
     running!.times?.answered();
     const record = this.#record(s, { type: "driver", event: {
-      type: "assistant_message", threadId: "main", text, sent: true, ...(files === undefined || files.length === 0 ? {} : { files }),
+      type: "assistant_message", threadId: "main", text, sent: true, ...(files === undefined || files.length === 0 ? {} : { files }), ...(m.page === undefined ? {} : { page: m.page }),
       ...(reply === undefined ? {} : { replyTo: { message: reply.message, thread: reply.thread, ...(reply.on === undefined ? {} : { on: reply.on }) } }),
     } }, true);
     if (!(await this.settled(id))) return { why: "it couldn't be saved on this environment" };
@@ -5234,7 +5267,7 @@ function viewOfMeta(meta: SessionMeta, status: SessionStatus, updatedAt: number,
     ...(meta.pinned === undefined ? {} : { pinned: meta.pinned }),
     ...(meta.label === undefined ? {} : { label: meta.label }),
     ...(meta.under === undefined ? {} : { under: meta.under }),
-    ...(meta.transcript === undefined ? {} : { transcript: meta.transcript }),
+    ...(meta.transcript === "short" || meta.transcript === "all" ? { transcript: meta.transcript } : {}),
     ...(meta.pins === undefined ? {} : { pins: meta.organizedAt?.pins ?? 0 }),
     ...(meta.unread === undefined ? {} : { unread: meta.unread }),
     ...(meta.seen === undefined ? {} : { seen: meta.seen }),

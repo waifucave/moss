@@ -403,6 +403,9 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
     const source = r.source === "bundled" || r.source === "index" || r.source === "npm" || r.source === "wrapped" ? r.source : "local";
     const by = p.by === "user-app" || p.by === "user-terminal" || p.by === "bot" || p.by === "plugin" ? p.by : undefined;
     return {
+      // Rebuild every known field, especially approvals. Only additions this build
+      // doesn't interpret ride through a switch change or a new tree verbatim.
+      ...Object.fromEntries(Object.entries(prev ?? {}).filter(([k]) => !Object.hasOwn(SyncedPluginSchema.shape, k))),
       v: 1, source, enabled: r.enabled, rank,
       // The manifest's own version, never the registry's stand-in for one it leaves out (an install checks it).
       ...(source !== "bundled" && typeof ownVersion === "string" && SemverVersion.safeParse(ownVersion).success ? { version: ownVersion } : {}),
@@ -425,6 +428,7 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
   #keep(id: string, e: SyncedListFile["plugins"][string]): SyncedListFile["plugins"][string] {
     const was = this.#file.plugins[id];
     return {
+      ...Object.fromEntries(Object.entries(was ?? {}).filter(([k]) => !["value", "here", "heldAt", "from", "writer", "okFrom"].includes(k))),
       ...e,
       ...(was?.from !== undefined ? { from: was.from } : {}),
       ...(was?.writer !== undefined ? { writer: was.writer } : {}),

@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.model.FileAt
+import com.waifucave.moss.phone.model.LibraryAsk
 import com.waifucave.moss.phone.model.LibraryItem
 import com.waifucave.moss.phone.model.LibrarySpace
 import com.waifucave.moss.phone.model.byteCount
@@ -14,14 +15,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /** The library's list as the phone shows it, and what is done with a file of it. */
-class LibraryModel(private val client: EngineClient, private val code: Boolean = false) {
-    var computer by mutableStateOf<String?>(null)
-    var sort by mutableStateOf("newest")
-    private val request get() = Triple(query, computer, sort)
-    private suspend fun page(cursor: String?) = if (code) client.code.projectLibrary(null, query.take(200), sort, computer, cursor)
-        else client.library(query, cursor)
+class LibraryModel(private val client: EngineClient) {
     val kept = KeptFiles(client)
-    var query by mutableStateOf("")
+    /** What of the library is asked for. */
+    var ask by mutableStateOf(LibraryAsk())
+    var query: String
+        get() = ask.words
+        set(words) { ask = ask.copy(words = words) }
     var items by mutableStateOf(emptyList<LibraryItem>()); private set
     var space by mutableStateOf<LibrarySpace?>(null); private set
     var loaded by mutableStateOf(false); private set
@@ -33,7 +33,7 @@ class LibraryModel(private val client: EngineClient, private val code: Boolean =
     private var paging = false
 
     /** What the list shown was asked for. */
-    private var of: Triple<String, String?, String>? = null
+    private var of: LibraryAsk? = null
     /** Deleted here: out of the list at once, also while the environment's still has it. */
     private val gone = mutableSetOf<String>()
 
@@ -41,14 +41,14 @@ class LibraryModel(private val client: EngineClient, private val code: Boolean =
     suspend fun follow() { while (true) delay(if (load()) AGAIN_ASKING_MS else AGAIN_OPEN_MS) }
     /** Whether the environment is still looking. */
     suspend fun load(): Boolean {
-        val asked = request
-        val page = try { page(null) } catch (e: CancellationException) { throw e } catch (_: Exception) {
-            if (asked != request) return false
+        val asked = ask
+        val page = try { client.library(asked.copy(words = asked.words.trim()), null) } catch (e: CancellationException) { throw e } catch (_: Exception) {
+            if (asked != ask) return false
             if (of != asked) { items = emptyList(); next = null; of = asked }
             failed = true; loaded = true
             return false
         }
-        if (asked != request) return false
+        if (asked != ask) return false
         val first = page.items.filter { it.id !in gone }
         if (of != asked || items.size <= PAGE) { items = first; next = page.next } else {
             // What was scrolled to stays under them, after the last one both know.
@@ -66,11 +66,11 @@ class LibraryModel(private val client: EngineClient, private val code: Boolean =
     /** The last one shown came into view. */
     suspend fun more(after: LibraryItem) {
         val from = next
-        if (after.id != items.lastOrNull()?.id || from == null || paging) return
+        if (after.id != items.lastOrNull()?.id || from == null || paging || of != ask) return
         paging = true
         try {
-            val asked = request; val page = page(from)
-            if (asked != request) return
+            val asked = ask; val page = client.library(asked.copy(words = asked.words.trim()), from)
+            if (asked != ask || next != from || of != asked) return
             val have = gone + items.map { it.id }; val new = page.items.filter { it.id !in have }
             items = items + new; next = page.next
             kept.ask(new.mapNotNull { it.kept.firstOrNull() })

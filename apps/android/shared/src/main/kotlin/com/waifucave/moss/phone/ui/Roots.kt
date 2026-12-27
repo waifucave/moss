@@ -437,8 +437,15 @@ fun MossApp(
                                         holder.SaveableStateProvider(shown.name) {
                                             when (shown) {
                                                 PhoneTab.More -> BotPlacesPage(currentBot, places, open, onSettings = { reopenSettings = true; stack.add(MossDest.Settings) }, onSearch = { stack.add(MossDest.Search) }) { place = it }
-                                                PhoneTab.Routines -> BotRoutines(currentBot, client, nav) { tab = PhoneTab.Chat }
-                                                PhoneTab.Library -> LibraryPage(client, nav)
+                                                PhoneTab.Routines -> BotRoutines(currentBot, (bots.pinned + bots.others).map { it.bot }, client, nav) { tab = PhoneTab.Chat }
+                                                PhoneTab.Library -> {
+                                                    var opened by remember { mutableStateOf<ConversationModel?>(null) }
+                                                    LibraryPage(client, (bots.pinned + bots.others).map { it.bot }, LibraryWays({ id -> opened = model.linkedConversation(id); opened != null }) { id ->
+                                                        tab = PhoneTab.Chat
+                                                        if (id != dest.bot.id) bots.rows.firstOrNull { it.id == id }?.let { stack[stack.lastIndex] = MossDest.Conversation(it.bot) }
+                                                    }, nav)
+                                                    LinkedSession(opened, cards) { opened = null }
+                                                }
                                                 PhoneTab.Agents -> AgentsPage(client, cards, hostID, draftStore, nav)
                                                 PhoneTab.Computer -> ComputersPage(settings, nav)
                                                 PhoneTab.Screen -> BotScreenPage(currentBot, model, nav)

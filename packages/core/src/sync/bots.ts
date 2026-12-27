@@ -37,7 +37,8 @@
 import { existsSync, lstatSync, mkdirSync, openSync, readdirSync, rmSync, writeSync, closeSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { BotRecord, BotId, type Text } from "@waifucave/moss-protocol";
+import { BotId, type Text } from "@waifucave/moss-protocol";
+import { StoredBot } from "../bots/stored-record";
 import type { Unsubscribe } from "../contracts/common";
 import type { DeviceChange, DeviceRecord } from "../contracts/device-registry";
 import type { LinkTransport } from "../contracts/link-transport";
@@ -68,7 +69,7 @@ export const KEPT_MAX = 5;
 
 /** A definition as it arrives: the record's fields and the instructions, loose — a field a newer build adds is
  *  kept and passed on, never a reason to skip the bot. */
-export const SyncedBot = BotRecord.omit({ record: true, id: true, createdAt: true }).extend({ instructions: z.string().max(INSTRUCTIONS_MAX_CHARS) }).loose();
+export const SyncedBot = StoredBot.omit({ record: true, id: true, createdAt: true }).extend({ instructions: z.string().max(INSTRUCTIONS_MAX_CHARS) }).loose();
 
 /** The value's canonical text: keys sorted at every level, nothing undefined. */
 export function canonicalBot(value: unknown): string {
@@ -96,7 +97,7 @@ export interface BotSyncPort {
 export interface BotSyncDeps {
   home: string;
   /** This computer's records (the bot side's store). */
-  records: Pick<BotRecordStore, "list" | "record" | "get" | "syncedInstructions" | "watch">;
+  records: Pick<BotRecordStore, "list" | "record" | "storedRecord" | "get" | "syncedInstructions" | "watch">;
   bots: BotSyncPort;
   /** This computer's device id and its link key (signs its versions). */
   self: string;
@@ -161,7 +162,7 @@ export function botDefinitionSource(
   return {
     list: () => d.records.list().map((v) => v.id),
     read: (id) => {
-      const record = d.records.record(id);
+      const record = d.records.storedRecord(id);
       if (record === undefined) return undefined;
       // Throws on an instructions file that can't be read: the stream leaves the bot as it is.
       const instructions = d.records.syncedInstructions(id);

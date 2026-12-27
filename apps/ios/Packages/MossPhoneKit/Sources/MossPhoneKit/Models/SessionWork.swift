@@ -86,6 +86,12 @@ func workRows(_ messages: [ChatMessage], style: String = "standard") -> [ChatMes
                     if rows[index].step?.starts == true { rows[index].step?.mark = step.mark ?? .starting }
                     rows[index].step?.failed = step.failed
                 }
+                // A connector result retires the call and leaves its page visible, even with short steps.
+                if m.page != nil {
+                    var page = m
+                    page.step = nil
+                    rows.append(page)
+                }
                 continue
             }
             guard style == "all" || step.starts || step.command || step.mark == .longLabel || completed.contains(step.call) else { continue }

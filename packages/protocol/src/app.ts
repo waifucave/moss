@@ -12,6 +12,7 @@ import { utf16 } from "./strings";
 import { AnyPluginId, BotId, CardId, ChangeResult, Empty, Ok, SessionId, Text, Timestamp } from "./common";
 import { NOT_A_SETTING } from "./chat-reach";
 import { MessageId, MessageReplyOn } from "./messages";
+import { USER_SEND_PICTURES_MAX } from "./raster-picture";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { WindowProgram } from "./surfaces";
 
@@ -270,6 +271,8 @@ export const McpAppOpen = z.strictObject({
   /** The ways the page says it can be shown; it is in no other. Absent: it didn't say it here (it may as it starts). */
   modes: z.array(z.enum(["inline", "fullscreen", "pip"])).max(3).optional(),
   maxHeight: z.number().int().positive().max(MCP_APP_HEIGHT_MAX),
+  /** Whose page it is: its connector's name (absent from an older MOSS). */
+  from: utf16(255, 1).optional(),
 });
 export type McpAppOpen = z.infer<typeof McpAppOpen>;
 export const McpAppReply = z.strictObject({
@@ -284,14 +287,14 @@ export type McpAppReply = z.infer<typeof McpAppReply>;
 
 export const APP_METHODS = {
   mcpAppOpen: defineMethod({
-    name: "mcpApp.open", owner: "E", roles: ["app"], userOnly: true, windowOnly: true,
+    name: "mcpApp.open", owner: "E", roles: ["app", "remote"], userOnly: true, windowOnly: true,
     chat: NOT_A_SETTING.opens,
     params: z.strictObject({ session: SessionId, callId: utf16(128, 1) }),
     result: McpAppOpen,
     doc: "The page an MCP tool's result names (its `ui://` resource, read from its own server), with the content policy its declared domains allow, for the window's isolated view.",
   }),
   mcpAppRequest: defineMethod({
-    name: "mcpApp.request", owner: "E", roles: ["app"], userOnly: true, windowOnly: true,
+    name: "mcpApp.request", owner: "E", roles: ["app", "remote"], userOnly: true, windowOnly: true,
     chat: NOT_A_SETTING.programs,
     params: z.strictObject({
       session: SessionId, callId: utf16(128, 1), message: z.unknown(),
@@ -442,7 +445,7 @@ export const APP_METHODS = {
       /** With `replyTo`: the bubble of it that was held (`UserMessageInput.replyOn`). */
       replyOn: MessageReplyOn.optional(),
       /** Pictures the user made or chose (an annotated screenshot from the browser view's strip), base64. */
-      images: z.array(z.object({ mediaType: z.enum(["image/png", "image/jpeg", "image/webp"]), data: utf16(10_000_000, 1) })).max(4).optional(),
+      images: z.array(z.object({ mediaType: z.enum(["image/png", "image/jpeg", "image/webp"]), data: utf16(10_000_000, 1) })).max(USER_SEND_PICTURES_MAX).optional(),
       /** Files the user chose or dropped, for a BOT's conversation only (§6, §8.5 "other attachments are passed as folder-tree
        *  paths"): each is an absolute path on the computer the app runs on, picked by the app's own dialog or drop, never
        *  by a script. The file stays where it is and the bot is given its folder-tree path; one outside the user's home

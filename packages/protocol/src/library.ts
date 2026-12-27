@@ -1,13 +1,18 @@
-// The library: what the coding sessions made, over all of them (the engine's `sessions/library/`). Part of the sessions area.
+// The library: what the person's bots, sessions and agents made and sent, what the person sent, and what they made in it (the engine's
+// `sessions/library/`). Part of the sessions area.
 import { z } from "zod";
 import { NOT_A_SETTING } from "./chat-reach";
-import { ComputerName, KeptFileId, Ok, SessionId, Timestamp } from "./common";
+import { BotId, ComputerName, KeptFileId, Ok, SessionId, Timestamp } from "./common";
 import { defineMethod } from "./rpc";
 import { utf16 } from "./strings";
 
 export const LIBRARY_KINDS = ["page", "document", "sheet", "slides", "picture", "video", "sound", "file"] as const;
 export const LibraryKind = z.enum(LIBRARY_KINDS);
 export type LibraryKind = z.infer<typeof LibraryKind>;
+/** Whose files: from the bots' conversations and their routines' runs; from coding sessions, chats and agents, a bot's agents too; or the person's own: what
+ *  they sent, and what they made here. */
+export const LIBRARY_BY = ["bots", "sessions", "person"] as const;
+export type LibraryBy = (typeof LIBRARY_BY)[number];
 export const LIBRARY_LIST_MAX = 100;
 /** The most of a file `library.read` answers; a text is cut there, any other file larger than it isn't shown. */
 export const LIBRARY_READ_MAX = 12 * 1024 * 1024;
@@ -33,10 +38,12 @@ export type KeptFileState = z.infer<typeof KeptFileState>;
 const LibraryId = utf16(700, 1);
 export const LibraryItem = z.object({
   id: LibraryId, name: utf16(255, 1), kind: LibraryKind, at: Timestamp, size: z.number().int().nonnegative().optional(),
-  /** The session that made it; none for the person's own (`own`). And the environment it lies on. */
+  /** The coding session, chat or agent that made it; none for the person's own (`own`), nor for one of a bot's conversation (`bot`). And the environment it lies on. */
   session: SessionId.optional(), title: utf16(400, 1).optional(), computer: ComputerName,
   /** That session is a chat (`SessionView.chat`). */
   chat: z.literal(true).optional(),
+  /** The bot it is of: of its conversation or a routine's run, where there is no `session`; or its agent's. */
+  bot: z.object({ id: BotId, name: utf16(200, 1) }).optional(),
   /** The person made it here in the library, with no session. */
   own: z.object({
     /** Its folder as the page names it, from the home on. */
@@ -62,13 +69,17 @@ export const LIBRARY_METHODS = {
       query: utf16(200).optional(), kinds: z.array(LibraryKind).max(LIBRARY_KINDS.length).optional(),
       /** Only what sessions made, or only the person's own. */
       from: z.enum(["sessions", "own"]).optional(),
+      /** Only whose. An older engine knows neither this nor `bot`, and answers with everybody's. */
+      by: z.enum(LIBRARY_BY).optional(),
+      /** Only this bot's: what it and its agents made, its routines' runs, and what the person sent it. */
+      bot: BotId.optional(),
       /** Absent: newest first. */
       sort: z.enum(["newest", "oldest", "name"]).optional(),
       session: SessionId.optional(), project: utf16(256, 1).optional(), computer: ComputerName.optional(),
       limit: z.number().int().min(1).max(LIBRARY_LIST_MAX).optional(), cursor: utf16(800, 1).optional(),
     }),
     result: z.object({ items: z.array(LibraryItem).max(LIBRARY_LIST_MAX), more: z.boolean(), cursor: utf16(800, 1).optional(), asking: z.boolean() }),
-    doc: "What the person's coding sessions made, newest first unless `sort` says otherwise: the files in a session's outputs folder those shown in its conversation, and those the person made in the library itself, never their content. Answered from memory; `asking` while the list is still being brought up to date.",
+    doc: "Every file of the person's, newest first unless `sort` says otherwise: what their bots, routines, coding sessions, chats and agents made or showed, on every environment, what the person sent, and what they made in the library itself, never their content. Answered from memory; `asking` while the list is still being brought up to date.",
   }),
   libraryPreview: defineMethod({
     name: "library.preview", owner: "D", roles: ["app", "remote"], userOnly: true, capability: "conversation.*", chat: NOT_A_SETTING.session,

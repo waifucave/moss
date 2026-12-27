@@ -47,10 +47,19 @@ final class WidePictures: XCTestCase {
             try open(["-screen", "conversation", "-open", "alpha"], until: "chrome-composer")
             app.buttons["side-open"].firstMatch.tap()
             try shot("strip")
-            for entry in ["Library", "Routines"] {
+            // The strip's pages beside the chat, and each with the whole window.
+            for entry in ["Library", "Routines", "Agents", "Screen"] {
                 let row = identified("side-\(entry)")
-                if row.waitForExistence(timeout: 5) { row.tap(); try shot("strip-\(entry.lowercased())") }
+                XCTAssertTrue(row.waitForExistence(timeout: 5), entry)
+                row.tap()
+                try shot("strip-\(entry.lowercased())")
+                identified("side-full").tap()
+                try shot("strip-\(entry.lowercased())-full")
+                identified("side-full").tap()
             }
+            identified("side-settings").tap()
+            Thread.sleep(forTimeInterval: 1)
+            try shot("bot-settings")
         }
     }
 

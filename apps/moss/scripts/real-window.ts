@@ -3,7 +3,7 @@
 //
 //   bun run scripts/real-window.ts <out dir>
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -27,7 +27,7 @@ for (const theme of ["light", "dark"] as const) {
   let pid: number | undefined;
   // MOSS as a person opens it: nothing drives the window (a shown one takes no debugging port), the look is the one the engine keeps.
   const engine = await startFakeEngine({ home, world: "strip", appearance: theme, noCards: true, peerPid: () => pid });
-  const env: NodeJS.ProcessEnv = { ...process.env, MOSS_HOME: home, MOSS_USER_DATA: join(home, "user-data") };
+  const env: NodeJS.ProcessEnv = { ...process.env, MOSS_HOME: home, MOSS_USER_DATA: join(home, "user-data"), MOSS_RENDER_SCENES: "native-day" };
   delete env.MOSS_PROFILE;
   delete env.ELECTRON_RUN_AS_NODE;
   const child = spawn(electron, [root, "--use-mock-keychain", "--mute-audio"], { env, stdio: ["ignore", "inherit", "inherit"] });
@@ -42,6 +42,18 @@ for (const theme of ["light", "dark"] as const) {
     await sleep(10_000);
     const shot = spawnSync("screencapture", ["-x", join(out, `real-window-${theme}.png`)], { encoding: "utf8", timeout: 30_000 });
     if (shot.status !== 0) throw new Error(`screencapture: ${shot.stderr}`);
+    const mark = (name: string) => join(home, "native-" + name);
+    writeFileSync(mark("start"), "");
+    for (const name of ["full", "large"]) {
+      const end = Date.now() + 30_000;
+      while (!existsSync(mark(name)) && Date.now() < end) await sleep(200);
+      if (!existsSync(mark(name))) throw new Error("No full-screen confirmation for " + name);
+      const fit = readFileSync(mark(name), "utf8");
+      const result = spawnSync("screencapture", ["-x", join(out, "real-window-" + theme + "-" + name + ".png")], { encoding: "utf8", timeout: 15_000 });
+      writeFileSync(mark(name + "-taken"), "");
+      console.log("real-window: " + theme + " " + name + " " + fit);
+      if (result.status !== 0 || fit !== "fits") bad++;
+    }
   } catch (err) {
     bad++;
     console.error(`real-window: ${theme}: ${String(err)}`);

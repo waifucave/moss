@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { HTMLAttributes, ReactNode } from "react";
 
 export type LibraryKind = "page" | "document" | "sheet" | "slides" | "picture" | "video" | "sound" | "file";
 /** One file, as the engine lists it (`library.list`). */
@@ -6,6 +6,8 @@ export interface LibraryItem {
   id: string; name: string; kind: LibraryKind; at: number; size?: number;
   /** `chat`: that session is a chat. */
   session?: string; title?: string; chat?: true; computer: string; project?: { id: string; name: string };
+  /** The bot it is of: of its conversation or a routine's run (no `session` then), or its agent's. */
+  bot?: { id: string; name: string };
   /** The person made it here, with no session: its folder as it is named, and its tree path where it can be changed. */
   own?: { folder: string; path?: string };
   /** On an environment that can't be reached now, and nowhere else. */
@@ -14,8 +16,9 @@ export interface LibraryItem {
   kept?: { files: readonly string[]; attached?: true; bot?: string };
 }
 export type LibraryFilter = "all" | "page" | "document" | "sheet" | "slides" | "picture" | "video" | "other";
-/** Everything, what the sessions made, or the person's own. */
-export type LibraryFrom = "all" | "sessions" | "own";
+/** Everything, what the sessions made, or the person's own. In the bots' app the bots' and the sessions' stand apart, and what the person sent is theirs. */
+export type LibraryFrom = "all" | "sessions" | "own" | LibraryBy;
+export type LibraryBy = "by.bots" | "by.sessions" | "by.person";
 export type LibrarySort = "newest" | "oldest" | "name";
 export type LibraryLook = "grid" | "list";
 export interface LibraryPreview { picture?: string; text?: string }
@@ -38,6 +41,8 @@ export interface LibraryProps {
   leaving?: { onStay(): void; onLeave(): void; /** Saved first, then left. */ onSave(): void; saving?: boolean };
   /** A session in the folder of the person's own files, about this one. */
   onStart?(item: LibraryItem): void;
+  /** What makes a file one to drag out of the window. */
+  drag?(item: LibraryItem): HTMLAttributes<HTMLElement>;
   /** What shows the picked file in place of its text or picture: a plugin's viewer, or the page itself. */
   viewer?: ReactNode;
   /** For a page: whether its source shows instead, and the change of it. */
@@ -53,6 +58,10 @@ export interface LibraryProps {
   onFilter(f: LibraryFilter): void;
   from: LibraryFrom;
   onFrom(f: LibraryFrom): void;
+  /** Whose files can be asked for; none: everything, the sessions', the person's own. */
+  whose?: readonly LibraryFrom[];
+  /** One bot's files alone, where the bots are at hand. */
+  bots?: { all: readonly { id: string; name: string }[]; on?: string; onPick(id: string | undefined): void };
   sort: LibrarySort;
   onSort(s: LibrarySort): void;
   look: LibraryLook;
@@ -72,5 +81,9 @@ export interface LibraryProps {
   /** Why it wasn't opened. */
   problem?: string;
   onSession(id: string): void;
+  /** To the conversation of the bot a file is of. */
+  onBot?(id: string): void;
+  /** What an empty library says. */
+  none?: string;
   now: number;
 }

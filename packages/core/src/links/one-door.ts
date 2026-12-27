@@ -26,8 +26,8 @@ import type { KeptAct, KeptThere } from "../sessions/kept-there";
 const M = SESSIONS_METHODS, A = AGENTS_METHODS;
 type User = Extract<Caller, { kind: "user" }>;
 /** What the engine says of a start it makes for an agent, and whether a call was made in MOSS Code's window (`MethodContext`). */
-type With = Pick<MethodContext, "by" | "named" | "window">;
-type There = Pick<KeptThere, "acts" | "act" | "settled" | "others" | "linked"> & Partial<Pick<KeptThere, "botAt">>;
+type With = Pick<MethodContext, "by" | "named" | "window" | "pages">;
+type There = Pick<KeptThere, "acts" | "act" | "settled" | "others" | "linked"> & Partial<Pick<KeptThere, "botAt" | "runsBot">>;
 
 export interface OneDoorOptions {
   /** Which of the person's environments keeps a session, once the sessions are up. */
@@ -147,7 +147,7 @@ export class OneDoor {
     if (lives.all === true) return this.#all(there, method, params, caller, here);
     const id = lives.key === undefined ? undefined : (params as Record<string, unknown> | undefined)?.[lives.key];
     let keeper = lives.of === "library" ? this.o.library?.() : typeof id !== "string" ? undefined : lives.of === "environment" ? there.others().find((c) => c.toLowerCase() === (this.o.environment?.(id) ?? id).toLowerCase())
-      : lives.of === "routine" ? await this.#routineAt(there, id) : lives.of === "project" ? await this.#projectAt(there, id) : lives.bot === true ? there.botAt?.(id) : await this.#sessionAt(there, id);
+      : lives.of === "routine" ? await this.#routineAt(there, id) : lives.of === "project" ? await this.#projectAt(there, id) : lives.of === "bot" ? there.runsBot?.(id) : lives.bot === true ? there.botAt?.(id) : await this.#sessionAt(there, id);
     if (typeof id === "string" && this.o.where?.[method] !== undefined) keeper = this.o.where[method]!(id, keeper);
     if (keeper === undefined) return here();
     let shown: unknown;
@@ -229,11 +229,15 @@ export class OneDoor {
 
 const PHONES = ["ios", "android", "web"] as const;
 /** The call as it goes there: a phone's says which phone, for that environment's own record of it. */
-export const asked = (method: string, params: unknown, caller: User, { by, named, window }: With = {}): KeptAct => {
+export const asked = (method: string, params: unknown, caller: User, { by, named, window, pages }: With = {}): KeptAct => {
   const client = PHONES.find((c) => c === caller.client);
   return {
     method, params: (params ?? {}) as Record<string, unknown>, ...(isPhoneCaller(caller) ? { phone: true as const } : {}),
     ...(isPhoneCaller(caller) && client !== undefined && caller.device !== undefined ? { by: { device: caller.device, client } } : {}),
-    ...(by === undefined ? {} : { startedBy: by }), ...(named === undefined ? {} : { named }), ...(window === undefined ? {} : { window }),
+    ...(by === undefined ? {} : { startedBy: by }), ...(named === undefined ? {} : { named }), ...(window === undefined ? {} : { window }), ...(pages === undefined ? {} : { pages }),
   };
 };
+
+/** A page in a bot's conversation is open where the bot runs (`where`, for the two calls a page's place makes). */
+export const pagesWhere = (there: () => Pick<There, "botAt"> | undefined): Record<string, (id: string, keeper: string | undefined) => string | undefined> =>
+  Object.fromEntries(["mcpApp.open", "mcpApp.request"].map((m) => [m, (id: string, keeper: string | undefined) => keeper ?? there()?.botAt?.(id)]));

@@ -226,7 +226,7 @@ struct SessionsSidebar: View {
                 }
                 .sheet(isPresented: $showLibrary) {
                     NavigationStack {
-                        LibraryScreen(client: client, sessions: model.rows) { row in
+                        LibraryScreen(client: client, sessions: model.sessions) { row in
                             showLibrary = false
                             onPick(row)
                         }

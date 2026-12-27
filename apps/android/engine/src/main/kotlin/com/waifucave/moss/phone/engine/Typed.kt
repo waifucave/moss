@@ -139,7 +139,8 @@ object Typed {
             return ChatMessage(i.id, MessageRole.note, "", i.at,
                 action = ToolAction(action.callId, action.parentCallId, action.name, action.failed,
                     longLabel = action.work is WorkMark.LongLabel, starts = action.work is WorkMark.Starting,
-                    started = (action.work as? WorkMark.Started)?.session, unsent = action.work is WorkMark.Unsent, stopped = action.work is WorkMark.Stopped))
+                    started = (action.work as? WorkMark.Started)?.session, unsent = action.work is WorkMark.Unsent, stopped = action.work is WorkMark.Stopped,
+                    page = action.page, edited = action.edited))
         }
         fun note(t: String) = t.takeIf { it.isNotBlank() }?.let { ChatMessage(i.id, MessageRole.note, it, i.at) }
         return when (val k = i.kind) {
@@ -156,7 +157,7 @@ object Typed {
             is ItemKind.Assistant -> {
                 val files = k.files.map { replyFile(it) }
                 if (k.text.isEmpty() && files.isEmpty()) null
-                else ChatMessage(i.id, if (bot) MessageRole.bot else MessageRole.agent, k.text, i.at, files = files)
+                else ChatMessage(i.id, if (bot) MessageRole.bot else MessageRole.agent, k.text, i.at, files = files, page = k.page?.let { SentPage(it.call, it.from) })
             }
             is ItemKind.ReplyFiles -> k.files.takeIf { it.isNotEmpty() }?.let {
                 ChatMessage(i.id, if (bot) MessageRole.bot else MessageRole.agent, "", i.at, files = it.map { f -> replyFile(f) }, replyCaption = k.caption)
@@ -168,10 +169,9 @@ object Typed {
             is ItemKind.FromSession -> ChatMessage.report(i.id, k.session?.let { "From session $it" } ?: "From another session", k.text, i.at)
             is ItemKind.FromPlugin -> note(k.text)
             is ItemKind.Routine -> ChatMessage.routine(i.id, k.name, k.text, k.failed, i.at)
-            // A command that waited for the person carries its outcome: the screen says it in the person's words; the label and words stay for a note it can't read.
+            // A command that waited for the person carries its outcome, which the screen says in the person's words. A note is its words, without the engine's label.
             is ItemKind.Note -> {
-                val words = listOfNotNull(k.label?.takeIf { it.isNotBlank() }, k.text).joinToString(": ")
-                k.approval?.let { ChatMessage(i.id, MessageRole.note, words, i.at, approval = approval(it)) } ?: note(words)
+                k.approval?.let { ChatMessage(i.id, MessageRole.note, k.text, i.at, approval = approval(it)) } ?: note(k.text)
             }
             is ItemKind.MessageGone -> ChatMessage(i.id, if (k.byPerson) MessageRole.user else MessageRole.bot, "", i.at, takenBack = true)
             is ItemKind.TurnError -> note(k.text)

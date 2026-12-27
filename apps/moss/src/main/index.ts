@@ -38,11 +38,13 @@ import { daemonEndpoint, dial, type DaemonClient } from "./client";
 import { bundlePathOf, carriesHost, runningFolderOf, writeOwnRecord } from "./install-record";
 import { EngineConnection, locateEngine, tokenPath, type ConnectionState } from "./connection";
 import { asksAgain, mossInstallGateDeps, releaseBanner, releaseChoice } from "./release";
-import { MossEngine, routineEditOf } from "./engine";
+import { MossEngine, routineEditOf, routineNewOf } from "./engine";
 import { BotTabTakeOver } from "./take-over";
 import { RemoteScreens } from "@waifucave/moss-app-release/remote-screen";
 import { startAccountSignIn } from "./account-sign-in";
+import { PAGE_SCHEME, PageFrames } from "./page-frames";
 import { PickedAttachments, STORE_FILES_MAX, type Taken } from "./attachments";
+import { USER_SEND_PICTURES_MAX } from "@waifucave/moss-protocol/raster-picture";
 import { canShow, DragsOut, fileNameOf, lookAt } from "./shown-files";
 import { appMenuTemplate, runAppShortcut } from "./app-menu";
 import { tellQuit, windowsClosedQuits } from "./quit";
@@ -69,7 +71,7 @@ import { thinBarsOn } from "@waifucave/moss-plugin-sdk/scroll-bars";
 import { alwaysSentence, summarize as summarizeCard } from "./card-summary";
 import { isTalkKey, Talk } from "./voice";
 import { CLEAR_BACKING, materialOf, materialOptions, type Material } from "./window-plan";
-import { runSmoke, runRender, runIdleMeasure, renderTheme } from "./test-runs";
+import { runSmoke, runRender, runIdleMeasure, renderTheme, nativeDay } from "./test-runs";
 import { referencePicture } from "./reference-picture";
 
 declare const __MOSS_TEST_BUILD__: string | false;
@@ -193,7 +195,9 @@ if (headless) {
 
 const APP_SCHEME = "moss-app";
 const SEALED_SCHEME = "moss-sealed";
-protocol.registerSchemesAsPrivileged([APP_SCHEME, SEALED_SCHEME].map((scheme) => ({ scheme, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } })));
+/** The connectors' pages open in the window (MCP Apps). */
+const pageFrames = new PageFrames();
+protocol.registerSchemesAsPrivileged([APP_SCHEME, SEALED_SCHEME, PAGE_SCHEME].map((scheme) => ({ scheme, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } })));
 
 const logLines: string[] = [];
 // MOSS's own file under the home's logs (`<home>/logs/moss-app.log`, the shared writer MOSS Code's `app.log` uses): a refused
@@ -570,7 +574,7 @@ const COMMON_HEADERS = {
 /** MOSS's own page: its own scripts and styles, pictures as data URLs (faces, live pictures), sealed card frames only. */
 const WINDOW_CSP = [
   "default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data:", "font-src 'self'",
-  `frame-src ${SEALED_SCHEME}:`, "connect-src 'none'", "form-action 'none'", "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'",
+  `frame-src ${SEALED_SCHEME}: ${PAGE_SCHEME}:`, "connect-src 'none'", "form-action 'none'", "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'",
 ].join("; ");
 const SEALED_CSP = [
   "default-src 'none'", "script-src 'unsafe-inline'", "style-src 'unsafe-inline'", "img-src 'self' data:", "connect-src 'none'",
@@ -591,7 +595,7 @@ async function hardenSession(ses: Session): Promise<void> {
   ses.on("will-download", (e) => e.preventDefault());
   await ses.setProxy({ mode: "direct" });
   ses.webRequest.onBeforeRequest((details, callback) => {
-    const ok = details.url.startsWith(`${APP_SCHEME}://`) || details.url.startsWith(`${SEALED_SCHEME}://`) || details.url.startsWith("data:") || details.url.startsWith("devtools:");
+    const ok = details.url.startsWith(`${APP_SCHEME}://`) || details.url.startsWith(`${SEALED_SCHEME}://`) || details.url.startsWith("data:") || details.url.startsWith("devtools:") || pageFrames.has(details.url) || pageFrames.allows(details.url, details.frame);
     if (!ok) log(`window: refused a request off MOSS's own schemes (${details.url.split(":")[0]})`);
     callback({ cancel: !ok });
   });
@@ -605,6 +609,7 @@ async function hardenSession(ses: Session): Promise<void> {
     const type = TYPES[extname(file)] ?? "application/octet-stream";
     return new Response(readFileSync(file), { headers: { ...COMMON_HEADERS, "Content-Type": type, ...(type.startsWith("text/html") ? { "Content-Security-Policy": WINDOW_CSP } : {}) } });
   });
+  ses.protocol.handle(PAGE_SCHEME, (request) => pageFrames.serve(request.url));
   ses.protocol.handle(SEALED_SCHEME, async (request) => {
     const url = new URL(request.url);
     const token = url.searchParams.get("token");
@@ -715,7 +720,7 @@ function wireWindow(win: BrowserWindow, panel: boolean): void {
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (e) => e.preventDefault());
   win.webContents.on("will-frame-navigate", (e) => {
-    if (!e.url.startsWith(`${APP_SCHEME}://app/`) && !e.url.startsWith(`${SEALED_SCHEME}://card/`)) e.preventDefault();
+    if (!e.url.startsWith(`${APP_SCHEME}://app/`) && !e.url.startsWith(`${SEALED_SCHEME}://card/`) && !pageFrames.has(e.url)) e.preventDefault();
   });
   // The press record: what MOSS's main process saw come to its window (§5.5), never a page's word.
   win.webContents.on("before-mouse-event", (_event, mouse) => {
@@ -947,6 +952,13 @@ function on(channel: string, fn: (w: BrowserWindow, a: Record<string, unknown>) 
   });
 }
 
+/** Whether the person just pressed in the page at `src` (a click, or a key while it had the focus): main's own press record of that very frame, never the
+ *  page's word. One press pays for one message (MCP Apps' press rule, packages/core/src/mcp-apps/bridge.ts). */
+function pressedInPage(w: BrowserWindow, src: string): boolean {
+  const frame = w.webContents.mainFrame.framesInSubtree.find((f) => f.url === src), key = frameKey(frame);
+  return key !== undefined && record.takeWrite(w.id, key).ok;
+}
+
 /** A write the person makes in the window (a send, a new bot, holding the microphone): only right after their own press in
  *  MOSS's page (main's press record, the page's own frame), one write per press. The press's age is counted without the time
  *  this process itself was not running (press.ts `takeWrite`). A refusal leaves one line saying which check refused and by
@@ -1030,7 +1042,7 @@ function wireBridge(): void {
     if (!fromPanel && w !== mainWindow) return;
     if (typeof a.bot === "string" && engine.hasBot(a.bot) && typeof a.draft === "string") {
       if (a.draft) drafts.set(a.bot, a.draft.slice(0, 100_000));
-      else drafts.delete(a.bot);
+      else if (a.sent === undefined || a.sent === drafts.get(a.bot)) drafts.delete(a.bot);
     }
     if (!fromPanel || menuPanel === undefined) return;
     if (typeof a.height === "number") menuPanel.resize(a.height, a.reduced === true);
@@ -1088,7 +1100,8 @@ function wireBridge(): void {
   handle("moss:send", async (w, a) => {
     const bot = str(a.bot, 64);
     const text = typeof a.text === "string" ? a.text.slice(0, 100_000).trim() : "";
-    const ids = Array.isArray(a.images) ? a.images.filter((x): x is string => typeof x === "string").slice(0, 4) : [];
+    if (Array.isArray(a.images) && a.images.length > USER_SEND_PICTURES_MAX) return { ok: false, why: `A message can carry at most ${USER_SEND_PICTURES_MAX} pictures.` };
+    const ids = Array.isArray(a.images) ? a.images.filter((x): x is string => typeof x === "string") : [];
     const images = ids.flatMap((id) => { const p = attachments.images.get(id); return p === undefined ? [] : [p]; });
     const fileIds = Array.isArray(a.files) ? a.files.filter((x): x is string => typeof x === "string").slice(0, 10) : [];
     const files = fileIds.flatMap((id) => { const f = attachments.files.get(id); return f === undefined ? [] : [f]; });
@@ -1098,14 +1111,20 @@ function wireBridge(): void {
     if (!pressed.ok) return { ok: false, why: writeRefusalWords(pressed) };
     // The file in front goes along as an attached one does.
     const about = fileNameOf(a.about);
+    let alongside: string | undefined;
     if (about !== undefined) {
       const at = await engine.placeOf(about.bot, about.file), along = at.path === undefined ? undefined : await attachments.takeShown(at.path, smallPicture);
       if (along === undefined) return { ok: false, about: false, why: `“${about.name}” can’t go along now. Press Send again to send your words alone.` };
-      ids.push(along.id); fileIds.push(along.id);
+      if (along.kind === "image" && images.length === USER_SEND_PICTURES_MAX) {
+        attachments.release([along.id]);
+        return { ok: false, about: false, why: `There are already ${USER_SEND_PICTURES_MAX} pictures. Press Send again without the open picture.` };
+      }
+      alongside = along.id;
       const picture = attachments.images.get(along.id), paper = attachments.files.get(along.id);
       if (picture !== undefined) images.push(picture); else if (paper !== undefined) files.push(paper);
     }
     const r = await engine.send(bot, text === "" ? (files.length > 0 ? "(a file)" : "(a picture)") : text, randomUUID(), images.map((p) => ({ mediaType: p.mediaType, data: p.data })), files.map((f) => ({ path: f.path })), str(a.replyTo, 200), MessageReplyOn.safeParse(a.on).data);
+    if (alongside !== undefined) attachments.release([alongside]);
     if (r.ok) {
       attachments.release([...ids, ...fileIds]);
       if (drafts.get(bot)?.trim() === text) drafts.delete(bot);
@@ -1123,6 +1142,18 @@ function wireBridge(): void {
     const bot = str(a.bot, 64), message = str(a.message, 200);
     return bot === undefined || message === undefined ? undefined : engine.replyThread(bot, message);
   });
+  // A connector's page (MCP Apps) a bot attached to its message: opened, and one JSON-RPC message of its at a time (`conversation/McpPage.tsx`).
+  handle("moss:page-open", async (_w, a) => {
+    const bot = str(a.bot, 64), callId = str(a.callId, 256);
+    const page = bot === undefined || callId === undefined ? undefined : await engine.openPage(bot, callId);
+    return page === undefined ? undefined : { src: pageFrames.add(page), maxHeight: page.maxHeight };
+  });
+  on("moss:page-close", (_w, a) => { const src = str(a.src, 128); if (src !== undefined) pageFrames.drop(src); });
+  handle("moss:page-request", (w, a) => {
+    const bot = str(a.bot, 64), callId = str(a.callId, 256), src = str(a.src, 128), method = (a.message as { method?: unknown } | null | undefined)?.method;
+    if (bot === undefined || callId === undefined || src === undefined || !pageFrames.has(src)) return undefined;
+    return engine.requestPage(bot, callId, a.message, (method === "ui/message" || method === "ui/open-link") && pressedInPage(w, src));
+  });
   // A file the window shows, for the message to a bot: got here if it lies elsewhere, then kept as a picked one is.
   handle("moss:hand-file", async (_w, a) => {
     const bot = str(a.bot, 64), f = fileNameOf(a.file);
@@ -1131,13 +1162,10 @@ function wireBridge(): void {
     handTo(bot, item === undefined ? [] : [item], item === undefined ? `“${f.name}” can’t be attached now. ${at.why ?? ""}`.trim() : undefined);
   });
   handle("moss:open-shown", (w, a) => {
-    const action = a.action === "open" || a.action === "reveal" ? a.action : undefined, folder = a.file as { bot?: unknown; path?: unknown } | undefined;
-    // (A bot's own folder is shown, too.)
-    const f = fileNameOf(a.file) ?? (action === "reveal" && folder?.path === "" && typeof folder.bot === "string" ? { bot: folder.bot.slice(0, 200), file: { path: "" } } : undefined);
+    const action = a.action === "open" || a.action === "reveal" ? a.action : undefined, f = fileNameOf(a.file);
     if (f === undefined || action === undefined || headless || !personPressed(w)) return { ok: false };
     return engine.openShown(f.bot, f.file, action);
   });
-  handle("moss:library", (_w, a) => engine.library(typeof a.query === "string" ? a.query.trim().slice(0, 200) : "", str(a.cursor, 800)));
   handle("moss:library-preview", (_w, a) => { const id = str(a.id, 700); return id === undefined ? {} : engine.libraryPreview(id); });
   handle("moss:file-look", async (_w, a) => {
     const f = fileNameOf(a.file);
@@ -1210,6 +1238,12 @@ function wireBridge(): void {
     if (!personPressed(w)) return { ok: false, why: "A routine runs only right after your own click." };
     return engine.runRoutine(id);
   });
+  handle("moss:create-routine", (w, a) => {
+    const bot = str(a.bot, 64), routine = routineNewOf(a.routine);
+    if (bot === undefined || routine === undefined) return { ok: false, why: "A routine needs a name, when it runs and what it does." };
+    if (!personPressed(w)) return { ok: false, why: "A routine is made only right after your own key press or click." };
+    return engine.createRoutine(bot, routine);
+  });
   handle("moss:edit-routine", (w, a) => {
     const bot = str(a.bot, 64);
     const id = str(a.id, 128);
@@ -1223,12 +1257,6 @@ function wireBridge(): void {
     if (bot === undefined || id === undefined) return { ok: false, why: "No routine." };
     if (!personPressed(w)) return { ok: false, why: "A routine is removed only right after your own click." };
     return engine.removeRoutine(bot, id);
-  });
-  handle("moss:bot-home", (_w, a) => {
-    const bot = str(a.bot, 64);
-    const path = a.path === "" ? "" : str(a.path, 1024);
-    if (!bot || path === undefined) return { why: "No file." };
-    return engine.botHome(bot, path);
   });
   handle("moss:memory", (_w, a) => engine.memory(str(a.bot, 64) ?? ""));
   handle("moss:bot-looks", (_w, a) => engine.botLooks(str(a.bot, 64) ?? ""));
@@ -2021,6 +2049,7 @@ if (!app.requestSingleInstanceLock()) {
     if ((typeof __MOSS_TEST_BUILD__ === "string") && args.smoke !== undefined) void runSmoke({ win, engine, file: args.smoke, log, logLines, connection });
     else if ((typeof __MOSS_TEST_BUILD__ === "string") && args.idleMeasure !== undefined) void runIdleMeasure({ win, engine, referencePicture, file: args.idleMeasure, log, logLines });
     else if ((typeof __MOSS_TEST_BUILD__ === "string") && args.render !== undefined) void runRender({ win, engine, dir: args.render, log, logLines });
+    else if (typeof __MOSS_TEST_BUILD__ === "string" && !headless && process.env.MOSS_RENDER_SCENES === "native-day") void nativeDay(win, home);
   });
 }
 

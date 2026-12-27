@@ -52,6 +52,41 @@ class CodePanelPicturesTest(private val dark: Boolean) {
     fun largeCardTablet() = picture("tablet-card", true)
 
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun phoneLibrary() = library("phone")
+    @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
+    fun tabletLibrary() = library("tablet")
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun library(device: String) {
+        compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        val launch = FakeLaunch.of(Screen.search, scenario = Scenario.keptFiles).still()
+        val fake = launch.client()
+        val suffix = if (dark) "dark" else "light"
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
+                Themed(dark, 1f) { MossCodeApp(fake, launch.launch, dark) }
+            }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("open-library").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("open-library").assertIsDisplayed()
+        compose.waitForIdle()
+        captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-sessions-$suffix.png")
+        compose.onNodeWithTag("open-library").performClick()
+        val sheet = hasContentDescription("Budget 2027.xlsx", substring = true)
+        compose.waitUntil(10_000) { compose.onAllNodes(sheet).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("library-filter").assertIsDisplayed()
+        compose.onNode(sheet).assertIsDisplayed()
+        compose.waitForIdle()
+        captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-library-$suffix.png")
+        compose.onNode(sheet).performTouchInput { longClick() }
+        compose.onNodeWithText("Go to session").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("session-title", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("session-title", useUnmergedTree = true).assertTextEquals("Fix the flaky pairing test")
+        compose.waitForIdle()
+        captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-session-$suffix.png")
+    }
+
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
     fun phoneVoice() = voice("phone")
     @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
     fun tabletVoice() = voice("tablet")

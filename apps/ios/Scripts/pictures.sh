@@ -524,6 +524,9 @@ for AP in light dark; do
   shoot $AP moss $MOSS bot-routines -screen conversation -open alpha -settingsTab routines
   shoot $AP moss $MOSS bot-routines-largest -screen conversation -open alpha -settingsTab routines -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS bot-routine-edit -screen conversation -open alpha -settingsTab routine-edit
+  shoot $AP moss $MOSS bot-routine-new -screen conversation -open alpha -settingsTab routine-new
+  shoot $AP moss $MOSS agents -screen conversation -open alpha -settingsTab agents
+  shoot $AP moss $MOSS agents-largest -screen conversation -open alpha -settingsTab agents -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS new-bot -screen home -newBot
   shoot $AP moss $MOSS new-bot-task -screen home -newBot -newBotTask "Plan our meals for the week and write the shopping list. We don't eat fish."
   shoot $AP moss $MOSS bot-instructions -screen conversation -open alpha -settingsTab bot -botTab instructions
@@ -854,6 +857,9 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *moss-icon* ]]; then
   container="$(xcrun simctl get_app_container "$SIM" "$MOSS.uitests.xctrunner" data)"
   cp "$container/tmp/moss-icon-home.png" "$OUT/moss-icon-home.png" || picture_failure=1
 fi
+
+# A connector's page, drawn and used by touch.
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *connector-page* ]]; then Scripts/connector-page-pictures.sh "$SIM" "$DD" "$OUT" || picture_failure=1; fi
 
 # Print every PNG in the log, in the format decode-pictures.py reads.
 N=0

@@ -1,9 +1,60 @@
 import QuickLook
 import SwiftUI
 
-/// The Library: every file the person's bots and sessions sent, and what they sent, the newest first (`library.list`, `LibraryModel`). The latest
-/// stand in a grid at the top, the older ones as rows in a card under it; at the foot the search and, beside it, what to show (a kind of file, one
-/// bot's). On an iPhone and in the bar's tab a page, in a wide window's strip one of its pages.
+/// Where a file of the library leads: to its session, and to the chat of the bot it is of where the app has bots.
+struct LibraryWays {
+    var session: (@MainActor (String) async -> Bool)?
+    var bot: (@MainActor (String) -> Void)?
+}
+extension EnvironmentValues { @Entry var libraryWays = LibraryWays() }
+
+/// The bots' app: a session shows over the page, as from a bot's own words; a bot's chat takes its place.
+struct LibraryLeads: ViewModifier {
+    let client: any EngineClient
+    let hostID: String
+    let drafts: HostDraftStore?
+    let cards: CardsModel
+    let bot: @MainActor (String) -> Void
+    @State private var linked: LinkedConversation?
+    func body(content: Content) -> some View {
+        content.environment(\.libraryWays, LibraryWays(session: { id in
+            guard let model = await ConversationModel.ofSession(id, client: client, hostID: hostID, draftStore: drafts) else { return false }
+            linked = LinkedConversation(id: id, model: model)
+            return true
+        }, bot: bot))
+        .modifier(ShowsLinked(linked: $linked, cards: cards, open: nil))
+    }
+}
+
+/// The Library, one for both apps: every file of the person's bots, sessions and agents, what they sent and what they made (`library.list`,
+/// `LibraryModel`). The newest stand in a grid of two full rows, each older one is a block; over them a tab for each kind, at the foot the search and
+/// beside it whose, which bot's and the order. On an iPhone and in the bar's tab a page, in a wide window's strip one of its pages.
+/// Code opens the same Library from the sidebar, a search or the files of one session.
+struct LibraryScreen: View {
+    let client: any EngineClient
+    var session: String? = nil
+    var sessions: [SessionRow] = []
+    var search = ""
+    var computer: String? = nil
+    var select: ((SessionRow) -> Void)? = nil
+
+    var body: some View {
+        LibraryView(client: client, code: true, session: session, search: search,
+                    computer: computer, places: Set(sessions.map(\.computer)))
+            .navigationTitle(session == nil ? "Library" : "Session files").navigationBarTitleDisplayMode(.inline)
+            .environment(\.libraryWays, ways)
+    }
+
+    private var ways: LibraryWays {
+        guard let select else { return LibraryWays() }
+        return LibraryWays(session: { id in
+            guard let row = sessions.first(where: { $0.id == id && $0.archived != true }) else { return false }
+            select(row)
+            return true
+        })
+    }
+}
+
 struct LibraryView: View {
     let client: any EngineClient
     /// In the strip: its own ground, narrower, and a file opens there.
@@ -21,55 +72,93 @@ struct LibraryView: View {
             default: .other
             }
         }
+        /// As the engine names them.
+        var asked: [String] {
+            switch self { case .pictures: ["picture"]; case .documents: ["document", "slides", "page"]; case .tables: ["sheet"]; case .other: ["video", "sound", "file"] }
+        }
     }
-    /// So many stand in the grid, two rows of a phone's page.
-    private static let latest = 6
+    private static let whose: [LibraryAsk.By: String] = [.bots: "From your bots", .sessions: "From sessions", .person: "Yours"]
+    private static let orders: [LibraryAsk.Sort: String] = [.newest: "Newest first", .oldest: "Oldest first", .name: "By name"]
+    /// So many stand beside each other in the grid; it has two full rows of the latest.
+    @State private var columns = 3
+    private var gap: CGFloat { strip ? 10 : 12 }
 
+    private let code: Bool
+    private let session: String?
+    private let places: Set<String>
+    @State private var computer: String?
+    @State private var origin: String?
+    @State private var fileType: String?
+    @State private var grid: Bool?
+    @State private var creates = false
+    @State private var newFile = false
+    @State private var made: CreatedFile?
+    @Environment(\.dynamicTypeSize) private var size
     @State private var model: LibraryModel
     @State private var words = ""
     @State private var kind: Kind?
+    @State private var by: LibraryAsk.By?
     @State private var from: String?
-    @State private var names: [String] = []
+    @State private var sort = LibraryAsk.Sort.newest
+    @State private var bots: [Bot] = []
     @State private var shown: URL?
-    @State private var lost = false
+    @State private var lost: String?
     @FocusState private var typing: Bool
+    @Environment(\.libraryWays) private var ways
 
-    init(client: any EngineClient, strip: Bool = false, onFile: ((LibraryItem) -> Void)? = nil) {
+    init(client: any EngineClient, strip: Bool = false, onFile: ((LibraryItem) -> Void)? = nil, code: Bool = false,
+         session: String? = nil, search: String = "", computer: String? = nil, places: Set<String> = []) {
         self.client = client; self.strip = strip; self.onFile = onFile
-        _model = State(initialValue: LibraryModel(client: client))
+        self.code = code; self.session = session; self.places = places
+        _words = State(initialValue: search)
+        _computer = State(initialValue: computer)
+        _model = State(initialValue: LibraryModel(client: client, session: session))
     }
 
-    private var narrowed: Bool { !model.query.isEmpty || kind != nil || from != nil }
-    private var found: [LibraryItem] { model.items.filter { (kind == nil || Kind.of($0) == kind) && (from == nil || $0.of == from) } }
-    /// The bots that sent something, of what was read so far.
-    private var bots: [String] { let of = Set(model.items.compactMap(\.of)); return names.filter(of.contains).sorted() }
-    private var kinds: [Kind] { Kind.allCases.filter { k in model.items.contains { Kind.of($0) == k } } }
+    private var ask: LibraryAsk {
+        LibraryAsk(words.trimmingCharacters(in: .whitespacesAndNewlines), kinds: fileType.map { [$0] } ?? kind?.asked ?? [],
+                   by: by, bot: from, sort: sort, session: session, computer: computer, origin: origin)
+    }
+    private var filters: Bool { by != nil || from != nil || sort != .newest || computer != nil || origin != nil || fileType != nil }
+    private func clearFilters() {
+        by = nil; from = nil; sort = .newest; computer = nil; origin = nil; fileType = nil; kind = nil
+    }
+    private var tab: Binding<Kind?> {
+        Binding(get: { kind }, set: { kind = $0; fileType = nil })
+    }
+    private var narrowed: Bool { ask != LibraryAsk() }
 
     var body: some View {
         // Pictures alone are all a grid; a search or a filter gives rows, so that names can be read.
-        let found = self.found, tiles = kind == .pictures ? found : narrowed ? [] : Array(found.prefix(Self.latest)), rows = Array(found.dropFirst(tiles.count))
+        let found = model.items
+        let mode = code && size.isAccessibilitySize ? false : grid
+        let tiles = mode == true || (mode == nil && kind == .pictures) ? found : mode == false || narrowed ? [] : Array(found.prefix(2 * columns))
+        let rows = Array(found.dropFirst(tiles.count))
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if kind != nil || from != nil { chips.padding(.bottom, 14) }
+                PageTabs(items: [(nil, "All")] + Kind.allCases.map { ($0, $0.rawValue) }, picked: tab, small: strip).padding(.bottom, 14)
+                if filters { ScrollView(.horizontal) { chips }.scrollIndicators(.hidden).padding(.bottom, 14) }
                 if let said = model.errorText { Text(said).font(.footnote).foregroundStyle(Theme.subtle).padding(.leading, strip ? 4 : 18).padding(.bottom, 10) }
                 if !tiles.isEmpty {
-                    LazyVGrid(columns: strip ? Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: 3) : [GridItem(.adaptive(minimum: 100, maximum: 170), spacing: 12, alignment: .top)],
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: gap, alignment: .top), count: columns),
                               alignment: .leading, spacing: 16) { ForEach(tiles) { tile($0) } }
                 }
                 if !rows.isEmpty {
                     if !tiles.isEmpty { Text("Earlier").font(.subheadline).foregroundStyle(Theme.subtle).padding(.leading, strip ? 4 : 18).padding(.top, 24).padding(.bottom, 8) }
-                    card(rows)
+                    blocks(rows)
                 }
                 if !model.loaded { ProgressView().frame(maxWidth: .infinity).padding(.top, 60) }
-                else if found.isEmpty, !model.hasMore { EmptyLine(model.failed ? "Your environment can’t be reached right now." : narrowed ? "Nothing found." : "What your bots send you shows up here.").padding(.top, 40) }
+                else if found.isEmpty, !model.hasMore { EmptyLine(model.failed ? "Your environment can’t be reached right now." : narrowed ? "Nothing found." : "What your bots and agents make, and what you send them, shows up here.").padding(.top, 40) }
                 // What it is narrowed to may lie further back: the list is read on until something is there, and as its end comes into view.
                 if model.hasMore { ProgressView().frame(maxWidth: .infinity).padding(.top, 20).id(model.items.count).onScrollVisibilityChange(threshold: 0.01) { if $0 { Task { await model.more() } } } }
                 if let foot = model.foot, !model.items.isEmpty, !narrowed, !model.hasMore {
                     Text(foot).font(.footnote).foregroundStyle(Theme.subtle).padding(.leading, strip ? 4 : 18).padding(.top, 14).accessibilityIdentifier("library-space")
                 }
             }
-            .frame(maxWidth: strip ? .infinity : ReadingColumn.width).frame(maxWidth: .infinity)
-            .padding(.leading, strip ? 0 : CardList<EmptyView>.margin).padding(.trailing, strip ? 8 : CardList<EmptyView>.margin).padding(.top, 10).padding(.bottom, 20)
+            .frame(maxWidth: strip ? .infinity : ReadingColumn.width)
+            .onGeometryChange(for: Int.self, of: { max(3, Int(($0.size.width + 12) / 126)) }) { columns = $0 }
+            .frame(maxWidth: .infinity)
+            .padding(.leading, strip ? 0 : CardList<EmptyView>.margin).padding(.trailing, strip ? 8 : CardList<EmptyView>.margin).padding(.top, 6).padding(.bottom, 20)
             .animation(.smooth(duration: 0.25), value: narrowed)
         }
         #if DEBUG
@@ -79,18 +168,39 @@ struct LibraryView: View {
         .scrollEdgeEffectStyle(.soft, for: .vertical)
         .background(strip ? Color.clear : Color.cardsPage)
         .safeAreaBar(edge: .bottom, spacing: 0) { if strip { bar.padding(.trailing, 8).padding(.bottom, 16) } else { PhoneBar { bar.padding(.horizontal, 22).padding(.vertical, 8).frame(maxWidth: ReadingColumn.width) } } }
-        .quickLookPreview($shown)
+        .modifier(MadeFilePreview(file: $shown, enabled: code))
+        .task { if code && session == nil { creates = await model.canCreate() } }
+        .toolbar {
+            if creates {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("New file", moss: .plus) { newFile = true }.accessibilityIdentifier("library-new-file")
+                }
+            }
+        }
+        .sheet(isPresented: $newFile, onDismiss: {
+            guard let file = made else { return }
+            made = nil
+            Task { shown = await model.kept.fetch(file.id, kept: false, name: file.name, at: .library(id: file.id)) }
+        }) {
+            NewLibraryDocument(model: model) { file in
+                clearFilters()
+                words = ""
+                made = file
+                newFile = false
+            }
+        }
         .modifier(AsksBeforeLarge(kept: model.kept))
-        .alert("Couldn’t open it", isPresented: $lost) { Button("OK") {} } message: { Text("It may have been moved, or your environment can’t be reached.") }
+        .alert("Couldn’t open it", isPresented: Binding(get: { lost != nil }, set: { if !$0 { lost = nil } }), presenting: lost) { _ in Button("OK") {} } message: { Text($0) }
         .alert(model.deleting.map { "Delete \($0.name)?" } ?? "", isPresented: Binding(get: { model.deleting != nil }, set: { if !$0 { model.deleting = nil } }), presenting: model.deleting) { item in
             Button("Delete", role: .destructive) { Task { await model.delete(item) } }
             Button("Keep it", role: .cancel) {}
         } message: { item in Text("It goes from the library on \(model.space?.on ?? item.on), for all your devices. Its messages can't open it any more.") }
-        .task { names = ((try? await client.bots()) ?? []).map(\.name) }
-        .task(id: words) {
-            if model.loaded { try? await Task.sleep(for: .milliseconds(250)) }
+        .task { if ways.bot != nil { bots = (try? await client.bots()) ?? [] } }
+        .task(id: ask) {
+            // (Words are waited for a moment as they are typed; a tab or a choice asks at once.)
+            if model.loaded, ask.words != model.ask.words { try? await Task.sleep(for: .milliseconds(250)) }
             guard !Task.isCancelled else { return }
-            model.query = words.trimmingCharacters(in: .whitespacesAndNewlines)
+            model.ask = ask
             await model.follow()
         }
         .refreshable { await model.load() }
@@ -101,39 +211,70 @@ struct LibraryView: View {
     private var bar: some View {
         GlassEffectContainer(spacing: 8) {
             HStack(spacing: 8) {
-                HStack(spacing: 10) {
-                    MossGlyph(.search, size: 22).foregroundStyle(Color.primary)
-                    TextField("", text: $words, prompt: Text("Search files").foregroundStyle(Theme.subtle)).focused($typing).submitLabel(.search).autocorrectionDisabled()
-                        .accessibilityIdentifier("library-search")
-                    if !words.isEmpty {
-                        Button { words = "" } label: { MossGlyph(.close, size: 18).foregroundStyle(Theme.subtle).frame(width: 30, height: 44).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Clear")
-                    }
-                }
-                .padding(.leading, 14).padding(.trailing, 8).frame(height: 46).contentShape(.capsule).onTapGesture { typing = true }
-                .glassEffect(.regular.interactive(), in: .capsule)
+                PageSearch(words: $words, prompt: "Search files", id: "library-search", typing: $typing)
                 Menu {
-                    Picker("Kind", selection: $kind) {
-                        Text("All kinds").tag(Kind?.none)
-                        ForEach(kinds) { Text($0.rawValue).tag(Kind?.some($0)) }
+                    Picker("Whose", selection: $by) {
+                        Text("All files").tag(LibraryAsk.By?.none)
+                        ForEach(ways.bot == nil ? [.sessions, .person] : LibraryAsk.By.allCases, id: \.self) { Text(Self.whose[$0]!).tag(LibraryAsk.By?.some($0)) }
                     }.pickerStyle(.inline)
-                    Picker("Bot", selection: $from) {
-                        Text("All bots").tag(String?.none)
-                        ForEach(bots, id: \.self) { Text($0).tag(String?.some($0)) }
-                    }.pickerStyle(.inline)
+                    if bots.count > 1 {
+                        Picker(from.flatMap { id in bots.first { $0.id == id }?.name } ?? "All bots", selection: $from) {
+                            Text("All bots").tag(String?.none)
+                            ForEach(bots) { Text($0.name).tag(String?.some($0.id)) }
+                        }.pickerStyle(.menu)
+                    }
+                    Picker("Order", selection: $sort) { ForEach(LibraryAsk.Sort.allCases, id: \.self) { Text(Self.orders[$0]!).tag($0) } }.pickerStyle(.inline)
+                    if code { codeOptions }
                 } label: {
-                    MossGlyph(.filterLines, size: 22).foregroundStyle(kind == nil && from == nil ? Color.primary : Color(uiColor: .systemBackground))
-                        .frame(width: 46, height: 46).background(kind == nil && from == nil ? Color.clear : Theme.inverse, in: .circle).contentShape(.circle)
+                    let on = filters
+                    MossGlyph(.filterLines, size: 22).foregroundStyle(on ? Color(uiColor: .systemBackground) : Color.primary)
+                        .frame(width: 46, height: 46).background(on ? Theme.inverse : Color.clear, in: .circle).contentShape(.circle)
                 }
                 .menuOrder(.fixed).glassEffect(.regular.interactive(), in: .circle)
-                .accessibilityLabel("Filter").accessibilityIdentifier("library-filter")
+                .accessibilityLabel("Whose and order").accessibilityIdentifier("library-filter")
             }
         }
     }
+    @ViewBuilder private var codeOptions: some View {
+        let computers = places.union(model.computers)
+        if computers.count > 1 || computer != nil {
+            Picker("Environment", selection: $computer) {
+                Text("All environments").tag(String?.none)
+                ForEach(computers.sorted(), id: \.self) { on in Text(verbatim: Sealed.visible(on)).tag(String?.some(on)) }
+            }.pickerStyle(.menu)
+        }
+        if session == nil {
+            Picker("Source", selection: $origin) {
+                Text("All sources").tag(String?.none)
+                Text("My files").tag(String?.some("own"))
+                Text("Sessions").tag(String?.some("sessions"))
+            }.pickerStyle(.menu)
+        }
+        Picker("File type", selection: Binding(get: { fileType }, set: { fileType = $0; kind = nil })) {
+            Text("All types").tag(String?.none)
+            ForEach(["page", "document", "sheet", "slides", "picture", "video", "sound", "file"], id: \.self) { value in
+                Label(value == "file" ? "Other files" : value.capitalized, moss: LibraryModel.icon(value)).tag(String?.some(value))
+            }
+        }.pickerStyle(.menu)
+        if !size.isAccessibilitySize {
+            Picker("View", selection: $grid) {
+                Text("Automatic").tag(Bool?.none)
+                Label("List", moss: .list).tag(Bool?.some(false))
+                Label("Grid", moss: .grid).tag(Bool?.some(true))
+            }.pickerStyle(.menu)
+        }
+        if filters || kind != nil { Button("Clear filters") { clearFilters() } }
+    }
+
     /// What it is narrowed to, each taken off by a press.
     private var chips: some View {
         HStack(spacing: 8) {
-            if let kind { chip(kind.rawValue) { self.kind = nil } }
-            if let from { chip(from) { self.from = nil } }
+            if let computer { chip(Sealed.visible(computer)) { self.computer = nil } }
+            if let origin { chip(origin == "own" ? "My files" : "Sessions") { self.origin = nil } }
+            if let fileType { chip(fileType == "file" ? "Other files" : fileType.capitalized) { self.fileType = nil } }
+            if let by { chip(Self.whose[by]!) { self.by = nil } }
+            if let from, let bot = bots.first(where: { $0.id == from }) { chip(bot.name) { self.from = nil } }
+            if sort != .newest { chip(Self.orders[sort]!) { sort = .newest } }
         }
     }
     private func chip(_ name: String, off: @escaping () -> Void) -> some View {
@@ -156,11 +297,15 @@ struct LibraryView: View {
         Task {
             if let url = await model.open(item) { shown = url }
             // (Why it didn't come stands on it; stopped, it says nothing.)
-            else if model.kept.refused[key] == nil, !model.stopped(item) { lost = true }
+            else if model.kept.refused[key] == nil, !model.stopped(item) { lost = "It may have been moved, or your environment can’t be reached." }
         }
     }
-    private func more(_ item: LibraryItem) -> some View {
-        Group { if !item.kept.isEmpty { Button("Delete", role: .destructive) { model.deleting = item } } }
+    /// What can be done with one that is held: back to where it is from, and Delete for one the library keeps.
+    @ViewBuilder private func more(_ item: LibraryItem) -> some View {
+        if let id = item.session, let open = ways.session {
+            Button(item.chat ? "Go to chat" : "Go to session") { typing = false; Task { if !(await open(id)) { lost = "Its session can’t be reached right now." } } }
+        } else if let id = item.bot, let open = ways.bot { Button("Go to chat") { typing = false; open(id) } }
+        if !item.kept.isEmpty { Button("Delete", role: .destructive) { model.deleting = item } }
     }
 
     private func tile(_ item: LibraryItem) -> some View {
@@ -182,31 +327,32 @@ struct LibraryView: View {
         .accessibilityLabel((coming == nil ? "" : "Stop getting ") + "\(item.name), \(model.line(item))").accessibilityIdentifier("library-" + item.name)
     }
 
-    private func card(_ rows: [LibraryItem]) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
-        return LazyVStack(spacing: 0) {
+    /// The older ones, each a block of its own: two beside each other, one on a phone's page and in the narrow strip.
+    private func blocks(_ rows: [LibraryItem]) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: gap), count: columns > 3 ? 2 : 1), spacing: strip ? 8 : 10) {
             ForEach(rows) { item in
                 let away = model.away(item), coming = model.kept.coming[LibraryModel.key(item)]
                 Button { press(item) } label: {
-                    HStack(spacing: 12) {
+                    HStack(spacing: strip ? 10 : 12) {
                         Color.clear.frame(width: 40, height: 40).overlay { Preview(item: item, client: client, sign: 22) }
                             .clipShape(.rect(cornerRadius: 11, style: .continuous))
                         VStack(alignment: .leading, spacing: 2) {
                             Text(verbatim: FileSign.short(item.name)).font(strip ? .subheadline : .body).fadesWhenLong(wrapLines: 1)
-                            Text(verbatim: line(item)).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
+                            Text(verbatim: line(item)).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 2)
                         }
                         Spacer(minLength: 0)
                         if let coming { FetchRing(coming: coming) }
                     }
                     .opacity(away ? 0.5 : 1)
-                    .padding(.horizontal, 14).padding(.vertical, 9).frame(minHeight: 60).contentShape(.rect).hoverEffect(.highlight)
+                    .padding(.horizontal, strip ? 10 : 12).padding(.vertical, 9).frame(minHeight: 60)
+                    .background(strip ? Color(uiColor: .secondarySystemGroupedBackground) : Theme.botBubble, in: shape).cardRim(20).contentShape(shape)
+                    .contentShape(.hoverEffect, shape).hoverEffect(.highlight)
                 }
                 .buttonStyle(.plain).contextMenu { more(item) }
                 .accessibilityLabel((coming == nil ? "" : "Stop getting ") + "\(item.name), \(line(item))").accessibilityIdentifier("library-" + item.name)
-                if item.id != rows.last?.id { BubbleRim.colour.frame(height: 0.5).padding(.leading, 66) }
             }
         }
-        .background(strip ? Color(uiColor: .secondarySystemGroupedBackground) : Theme.botBubble, in: shape).clipShape(shape).cardRim(24)
     }
     private func whose(_ item: LibraryItem) -> String { item.attached ? "Sent by you" : item.own ? "Yours" : item.of ?? item.on }
     /// "Juniper · PDF · 310 KB · 22 Nov"; what stands in its way in its place: how far it has come, where it lies, why it isn't here.

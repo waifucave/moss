@@ -65,7 +65,7 @@ const code = (e: unknown) => (e as { code?: unknown }).code;
 
 describe("routine.edit: who may call it", () => {
   test("the protocol lets only the app role and the paired phone call it, as the user, with no change card that would let a layer through", () => {
-    for (const spec of [M.routineEdit, M.routineGet]) {
+    for (const spec of [M.routineEdit, M.routineGet, M.routineCreate]) {
       expect(spec.roles).toEqual(["app", "remote"]);
       expect(spec.userOnly).toBe(true);
       expect((spec as { change?: unknown }).change).toBeUndefined();
@@ -73,7 +73,7 @@ describe("routine.edit: who may call it", () => {
       expect(spec.windowOnly).toBe(true);
     }
     // Every other role is refused by its allow list: a plugin's layer or host, a bot's or tool's CLI, the web, a peer.
-    for (const method of [M.routineEdit.name, M.routineGet.name]) for (const role of MOSS_ROLES.filter((r) => r !== "app" && r !== "remote")) {
+    for (const method of [M.routineEdit.name, M.routineGet.name, M.routineCreate.name]) for (const role of MOSS_ROLES.filter((r) => r !== "app" && r !== "remote")) {
       const caller: Caller = role === "peer" ? { kind: "peer", device: "dev_peer", asKind: "user" } as Caller
         : role === "layer" || role === "plugin-host" ? { kind: "plugin", pluginId: "pack/sidebar" } as Caller
         : role === "cli" ? { kind: "session", sessionId: "s_bot", sessionKind: "bot", bot: "alpha" } as Caller
@@ -112,7 +112,10 @@ describe("routine.edit: who may call it", () => {
       expect(code(err)).toBe(MOSS_ERR.NOT_THE_USER);
       const read = await methods[M.routineGet.name]!({ bot: "alpha", id: "r_brief001" }, { caller }).catch((e: unknown) => e);
       expect(code(read)).toBe(MOSS_ERR.NOT_THE_USER);
+      const made = await methods[M.routineCreate.name]!({ bot: "alpha", name: "Other", schedule: "every 1h", instructions: "Do it." }, { caller }).catch((e: unknown) => e);
+      expect(code(made)).toBe(MOSS_ERR.NOT_THE_USER);
     }
+    expect(engine.list("alpha")).toHaveLength(1);
     // A phone that names no device, or one that isn't paired (or was revoked), changes and reads nothing; nor does any where no gate is wired.
     const ungated = routineMethods({ routines: engine });
     for (const [on, caller] of [[methods, { kind: "user", client: "ios" }], [methods, { kind: "user", client: "android", device: "dev_gone" }], [ungated, { kind: "user", client: "ios", device: "dev_phone" }]] as [typeof methods, Caller][]) {
@@ -139,6 +142,42 @@ describe("routine.edit: who may call it", () => {
   test("the plugin API has no routine.edit: plugins see routines read-only", () => {
     const catalog = readFileSync(join(import.meta.dir, "../../../../plugin-sdk/generated/catalog.json"), "utf8");
     expect(catalog.includes("routine.edit") || catalog.includes("routines.edit")).toBe(false);
+  });
+});
+
+describe("routine.create: one the person makes by hand", () => {
+  test("it is a file in the bot's folder, loaded and on its schedule, and nobody's idea but theirs", async () => {
+    const home = tempHome(), clock = new FakeClock(), { engine, bots } = engineOn(home, clock);
+    await engine.start();
+    const methods = routineMethods({ routines: engine, phoneMay: (d) => d === "dev_phone" });
+    const made = (await methods[M.routineCreate.name]!({ bot: "alpha", name: " Water the plants ", schedule: "every 6h", instructions: "Remind me.\n", model: "pack/model", effort: "high", offline: "skip" }, { caller: theWindow })) as { routine: { id: string } };
+    const view = engine.get(made.routine.id)!;
+    expect(view).toMatchObject({ bot: "alpha", name: "Water the plants", state: "active", triggers: [{ type: "schedule", summary: "every 6h" }], model: "pack/model", effort: "high", offline: "skip" });
+    expect(view.own).toBeUndefined();
+    const read = parseRoutine(readFileSync(routineFilePath(home, "alpha", "water-the-plants"), "utf8"), "x");
+    expect(read).toMatchObject({ ok: true, routine: { id: made.routine.id, chat: true, missed: "run-once", body: "Remind me.\n" } });
+    clock.advance(6 * 3_600_000);
+    await flush();
+    expect(bots.runs).toHaveLength(1);
+    // From the paired phone the same; two names that make one file name stand in two files.
+    const phone = { kind: "user", client: "ios", device: "dev_phone" } as Caller;
+    for (const name of ["Caf\u00e9", "Caf"]) await methods[M.routineCreate.name]!({ bot: "alpha", name, schedule: "0 9 * * *", instructions: "Go." }, { caller: phone });
+    expect(readdirSync(join(routineFilePath(home, "alpha", "x"), "..")).sort()).toEqual(["caf-2.md", "caf.md", "water-the-plants.md"]);
+    engine.stop();
+  });
+
+  test("a schedule that doesn't read, a name the bot has already and a bot that isn't here are refused, and nothing is written", async () => {
+    const home = tempHome();
+    write(home, "brief", "id: r_brief001\nname: Brief\ntriggers:\n  - schedule: every 1h");
+    const { engine } = engineOn(home, new FakeClock());
+    await engine.start();
+    const why = (bot: string, name: string, schedule: string) => engine.create(bot, { name, schedule, instructions: "Do it." }).then(() => "made", (e: unknown) => code(e));
+    expect(await why("alpha", "New", "whenever")).toBe("invalid");
+    expect(await why("alpha", "brief", "every 1h")).toBe("conflict");
+    expect(await why("nobody", "New", "every 1h")).toBe("not_found");
+    expect(await why("alpha", "  ", "every 1h")).toBe("invalid");
+    expect(engine.list()).toHaveLength(1);
+    engine.stop();
   });
 });
 

@@ -131,11 +131,29 @@ function Photos({ photos, message, bot }: { photos: Photo[]; message: Message; b
   </div>;
 }
 
-/** The sessions the conversation says its bot started, each with the message that has its block: none stands twice. */
-export const OpenedSessions = createContext<ReadonlyMap<string, string>>(new Map());
+/** The messages round a started session's own block that leave it out, so that it doesn't stand twice at its start: "message session". */
+export const RepeatedSessions = createContext<ReadonlySet<string>>(new Set());
+/** So near its start a session the bot shows is the same one said twice. */
+const SAME_START = 2 * 60_000;
+/** Round each started session's block, up to a word of the person's and no further off than that: later the bot shows it again on purpose. */
+export function repeatedSessions(messages: readonly Pick<Message, "id" | "from" | "at" | "opened">[]): ReadonlySet<string> {
+  const out = new Set<string>(), seen = new Set<string>();
+  for (const [i, start] of messages.entries()) {
+    if (start.opened === undefined) continue;
+    // Its block is there already: one is enough.
+    if (seen.has(start.opened)) { out.add(`${start.id} ${start.opened}`); continue; }
+    seen.add(start.opened);
+    for (const step of [-1, 1]) for (let j = i + step; j >= 0 && j < messages.length; j += step) {
+      const m = messages[j]!;
+      if (m.from === "user" || Math.abs(m.at - start.at) > SAME_START) break;
+      if (m.opened === undefined) out.add(`${m.id} ${start.opened}`);
+    }
+  }
+  return out;
+}
 
 export function BasicReply({ fence, message, bot }: { fence: FenceBlock; message: Message; bot: string }) {
-  const accent = useContext(AccentContext), opened = useContext(OpenedSessions);
+  const accent = useContext(AccentContext), repeated = useContext(RepeatedSessions);
   const paint = accent && faceAccentPaint(accent);
   if (!fence.closed && fence.streaming) return null;
   const block = parseBasicReply(fence.code);
@@ -155,7 +173,7 @@ export function BasicReply({ fence, message, bot }: { fence: FenceBlock; message
         <MossIcon name="open" size={16} />
       </button>;
     })}
-    {block.type === "session" && block.items.filter((s) => (opened.get(s.id) ?? message.id) === message.id).map((s) => <SessionBlock key={s.id} session={s} />)}
+    {block.type === "session" && block.items.filter((s) => !repeated.has(`${message.id} ${s.id}`)).map((s) => <SessionBlock key={s.id} session={s} />)}
     {block.type === "photos" && <Photos photos={block.items} message={message} bot={bot} />}
     {block.type === "map" && <Places places={block.items} />}
   </section>;

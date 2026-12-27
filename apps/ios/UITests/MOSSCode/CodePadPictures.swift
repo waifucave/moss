@@ -3,6 +3,11 @@ import XCTest
 /// MOSS Code on an iPad, for the picture job alone (Scripts/pictures.sh, `code-ipad-`).
 @MainActor
 final class CodePadPictures: XCTestCase {
+    func testLibrarySourceSession() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        try librarySourcePictures()
+    }
+
     func testFindProjectFromSearch() throws {
         guard UIDevice.current.userInterfaceIdiom == .pad else { return }
         try projectSearchPictures()

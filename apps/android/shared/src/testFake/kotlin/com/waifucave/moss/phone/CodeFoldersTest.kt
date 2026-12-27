@@ -160,9 +160,24 @@ class CodeFoldersTest {
         for (kind in NewLibraryFile.entries) {
             val file = client.code.createFile("New", kind)
             assertEquals("New." + kind.extension, file.name)
-            assertEquals(file.id, client.library("", null).items.first().id)
+            assertEquals(file.id, client.library(LibraryAsk(), null).items.first().id)
             assertTrue(client.filePiece(FileAt.Library(file.id), 0).bytes.isNotEmpty())
         }
+    }
+
+    @Test fun theFolderAndLibraryFilterAndSortBeforeTheFirstPage() = runBlocking {
+        val client = FakeEngineClient()
+        client.libraryItems = (1..65).map {
+            LibraryItem("f$it", "Note $it", "document", 66L - it, on = "Studio", session = "s1")
+        } + LibraryItem("other", "Other", "document", 0L, on = "Laptop", session = "s2")
+        val ask = LibraryAsk(kinds = listOf("document", "page"), by = LibraryAsk.By.sessions,
+            sort = LibraryAsk.Sort.oldest, computer = "Studio", session = "s1")
+        val first = client.library(ask, null)
+        assertEquals("f65", first.items.first().id)
+        assertEquals(60, first.items.size)
+        assertEquals(first, client.code.projectLibrary("s1", "", "oldest", "Studio", null))
+        assertEquals("f1", client.library(ask, first.next).items.last().id)
+        assertEquals("other", client.code.projectLibrary("s2", "", "newest", "Laptop", null).items.single().id)
     }
 
     @Test fun onlySuccessfulAdjacentCallsFold() {

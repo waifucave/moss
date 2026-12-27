@@ -7,7 +7,8 @@
       "owner": "E",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "windowOnly": true,
@@ -66,6 +67,11 @@
             "type": "integer",
             "exclusiveMinimum": 0,
             "maximum": 1200
+          },
+          "from": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
           }
         },
         "required": [
@@ -81,7 +87,8 @@
       "owner": "E",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "windowOnly": true,
@@ -2611,7 +2618,7 @@
             ]
           },
           "images": {
-            "maxItems": 4,
+            "maxItems": 8,
             "type": "array",
             "items": {
               "type": "object",

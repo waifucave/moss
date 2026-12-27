@@ -19,6 +19,21 @@ const tmp = () => { const d = mkdtempSync(join(tmpdir(), "moss-projects-")); tem
 const until = async (ok: () => boolean) => { const end = Date.now() + 8_000; while (!ok()) { if (Date.now() > end) throw new Error("timed out"); await Bun.sleep(10); } };
 const shop: ProjectRecord = { name: "Shop", computer: "Studio", root: "home/Studio/shop", backend: "moss-code", createdAt: 1, updatedAt: 1 };
 
+test("the project stream carries a new colour and field through an edit, with an unfamiliar neighbour left alone", async () => {
+  const path = projectsPath(tmp()), id = "agent_projectone", next = { newKind: [1, 2] };
+  await Bun.write(path, JSON.stringify({ next }));
+  const store = new ProjectStore(path), source = projectRecordSource(store);
+  const value = { colour: "saffron", custom: true, ...shop };
+  const text = JSON.stringify(value), decoded = source.decode(text, id)!;
+  expect(source.encode(decoded)).toBe(text);
+  await source.apply(id, decoded, { writer: "a", via: "a" });
+  expect(store.get(id)).toEqual(shop);
+  store.edit(id, { name: "Shop again" }, 3);
+  const again = new ProjectStore(path);
+  expect(again.read(id)).toEqual({ ...value, name: "Shop again", updatedAt: 3 });
+  expect((await Bun.file(path).json()).next).toEqual(next);
+});
+
 test("a project written on one environment is on the other, an edit there comes back, and a removal goes along", async () => {
   const clock = new SystemClock();
   const cluster = await makeLinkCluster(["Studio", "Laptop"], { clock, pairAll: true });

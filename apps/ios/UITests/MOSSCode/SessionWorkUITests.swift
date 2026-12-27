@@ -31,6 +31,7 @@ final class SessionWorkUITests: XCTestCase {
         XCTAssertTrue(place.waitForExistence(timeout: 10))
         XCTAssertTrue(place.label.contains("shop"))
     }
+    func testLibrarySourceSession() throws { try librarySourcePictures() }
     func testLiveCommand() throws { try workPictures() }
     func testProposedSessions() throws { try proposalPictures() }
     func testFindProjectFromSearch() throws { try projectSearchPictures() }
@@ -52,6 +53,33 @@ extension XCTestCase {
             var rest = Substring(data.base64EncodedString())
             while !rest.isEmpty { print("IW @@D \(rest.prefix(280))"); rest = rest.dropFirst(280) }
             print("IW @@END \(file)")
+        }
+    }
+
+    func librarySourcePictures() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        for look in ["light", "dark"] {
+            app.launchArguments = ["-screen", "sessions", "-scenario", "keptFiles", "-stillMotion"] + (look == "dark" ? ["-dark"] : [])
+            app.launch()
+            let library = app.buttons["open-library"].firstMatch
+            XCTAssertTrue(library.wait(for: \.isHittable, toEqual: true, timeout: 40))
+            XCTAssertTrue(app.buttons["list-row"].firstMatch.waitForExistence(timeout: 10))
+            try workShot("sessions", look: look)
+            library.tap()
+            let sheet = app.buttons["library-Budget 2027.xlsx"].firstMatch
+            XCTAssertTrue(sheet.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            XCTAssertTrue(app.buttons["library-filter"].firstMatch.exists)
+            try workShot("library", look: look)
+            sheet.press(forDuration: 1)
+            let source = app.buttons["Go to session"].firstMatch
+            XCTAssertTrue(source.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            source.tap()
+            XCTAssertTrue(sheet.waitForNonExistence(timeout: 10))
+            let title = app.descendants(matching: .any)["session-title"].firstMatch
+            XCTAssertTrue(title.wait(for: \.label, toEqual: "Fix the flaky pairing test", timeout: 10))
+            XCTAssertTrue(app.buttons["session-more"].firstMatch.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            try workShot("session", look: look)
         }
     }
 

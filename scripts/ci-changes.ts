@@ -13,7 +13,9 @@
 //                                            systems' legs only for files that name them); it also prints the own run's outputs (OWN_OUTPUTS)
 //   --areas a,b                              with --own: these areas run too (area names, or `parity`); ACCEPT_UNITS adds acceptance units
 //   --refuse-empty                           a diff of no file is every area, not none (a lane's scoped or own run)
-//   --queue                                  a pull request or a merge-queue group: the new map UNIONED with the frozen old one (ci/queue-map.ts)
+//   --queue --event merge_group|pull_request a merge-queue group or a pull request: the new map UNIONED with the frozen old one (ci/queue-map.ts), and
+//                                            `expected_jobs`: the jobs the gate waits for that this run starts, so one left out for no reason is never green
+//   --left                                   with --queue: this very content has been tested, or the queue tests it (ci/proven.ts, --why says which): no area
 //   --why <text>                             what the scope line says about why (the event that chose it)
 //
 // Prints `<area>=true|false` per area, `acceptance_units=<json list>` (the acceptance units the run starts) and the scope
@@ -23,7 +25,7 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { planFor } from "./ci/plan";
+import { planFor, readWorkflow } from "./ci/plan";
 import { partsOf, sensitiveParts } from "./ci/short-first";
 import { legacyAreasFor } from "./ci/queue-map";
 import { acceptanceUnitsFor, ACCEPTANCE_ALL, unitsWithRowsIn } from "./ci/acceptance-scope";
@@ -938,7 +940,12 @@ if (import.meta.main) {
   const onlyArea = flag("--only-area") as CiArea | undefined;
   if (onlyArea !== undefined && !CI_AREA_NAMES.includes(onlyArea)) { console.error(`ci-changes: --only-area takes an area (${CI_AREA_NAMES.join(", ")}), not ${onlyArea}`); process.exit(2); }
   // `--only-none`: no area and no acceptance unit (a manual `only: bridge-proof`, `only: transfer-speed` or `only: macos`, whose own job runs without any area of this file).
-  const onlyNone = argv.includes("--only-none");
+  // `--left` (a landing whose very content has been tested, or a pull request the queue tests: scripts/ci/proven.ts): likewise, and the scope line says who did.
+  const left = argv.includes("--left");
+  const onlyNone = argv.includes("--only-none") || left;
+  const queueEvent = argv.includes("--queue") ? flag("--event") : undefined;
+  if (argv.includes("--queue") && queueEvent !== "merge_group" && queueEvent !== "pull_request") { console.error("ci-changes: --queue takes --event merge_group or --event pull_request"); process.exit(2); }
+  if (left && (queueEvent === undefined || (flag("--why") ?? "") === "")) { console.error("ci-changes: --left is a landing's (--queue) and says who tests its content (--why)"); process.exit(2); }
   const base = flag("--base");
   const parkedBase = flag("--parked-base");
   // `--head <rev>`: the diff's other end (default HEAD): `scripts/ci/lane gate <branch>` asks what a scoped run of a branch's head would pick.
@@ -984,6 +991,7 @@ if (import.meta.main) {
   else if (base !== undefined && !argv.includes("--all") && !onlyAcceptance && changed === undefined) why = `the base ${base.slice(0, 12)} could not be read here: fail closed. ${why}`;
   const baseShort = base !== undefined && changed !== undefined ? { base: base.slice(0, 9) } : {};
   const scoped = own !== undefined ? ownScopeOf({ changed, own, why, ...baseShort }) : scopeOf({ changed, areas, units, why, ...baseShort, onlyAcceptance });
+  if (left) scoped.scope = `NOTHING IS TESTED HERE BUT NAMES AND LAYOUT: ${why}`;
   if (tip) scoped.scope = `TIP CHECKS ONLY, NOT A FULL RUN: names and layout, ${TIP_AREAS.join(", ")} (${why}); the full run is the merge queue's and the all-day run's`;
   const { ran, skipped } = scoped;
   // The workflows this run does not start that the lane's own diff needs (a run of everything still has the lane's diff when lane
@@ -1003,7 +1011,11 @@ if (import.meta.main) {
     `scope_ran=${ran.join(" ")}`,
     `scope_skipped=${skipped.join(" ")}`,
   ];
-  console.log(changed === undefined ? "ci-changes: every area" : `ci-changes: ${changed.length} file(s) changed`);
+  if (queueEvent === "merge_group" || queueEvent === "pull_request") {
+    const waits = [readWorkflow().jobs.gate?.needs ?? []].flat();
+    lines.push(`expected_jobs=${JSON.stringify(planFor(areas, units, queueEvent).jobs.map((j) => j.id).filter((id) => waits.includes(id)))}`);
+  }
+  console.log(left ? "ci-changes: no area" : changed === undefined ? "ci-changes: every area" : `ci-changes: ${changed.length} file(s) changed`);
   if (own) {
     const plan = planFor({ ...areas, ...own.outputs, at_once: atOnce }, units, "workflow_dispatch", "all", undefined, own.mac);
     if (atOnce) {

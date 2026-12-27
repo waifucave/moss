@@ -216,6 +216,8 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     var reactions: [String] = []
     func sendReply(session: String, text: String, clientMessageId: String, images: [String], files: [String], to message: String, on: HeldBubble?) async throws -> UInt64 { replies.append((text, message, on)); return 1 }
     func react(session: String, message: String, piece: String, emoji: String?, words: String) async throws { reactions.append("\(message) \(piece) \(emoji ?? "-") \(words)") }
+    func openPage(session: String, call: String) async throws -> ConnectorPage { ConnectorPage(html: "<p>\(call)</p>", csp: "default-src 'none'", maxHeight: 1_200) }
+    func pageMessage(session: String, call: String, message: String, pressed: Bool) async throws -> ConnectorPageReply { ConnectorPageReply(messages: []) }
     func thread(session: String, message: String) async throws -> LinkPage {
         LinkPage(session: session, items: [(5, .message(ChatMessage(id: "s1#5", role: .agent, text: "Shall I?", at: 1)))], hasMore: false)
     }

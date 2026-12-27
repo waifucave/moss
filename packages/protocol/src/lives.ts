@@ -95,7 +95,7 @@ const LINES: Lines = [
   [{ of: "session", key: "id", bot: true }, "session.react"],
   [{ of: "session", key: "id", bot: true, elseHere: true }, "session.thread bot.looks"],
   // (A tool's page, shown in the window here: its connector and its approvals are where the session is kept.)
-  [{ of: "session", key: "session" }, "mcpApp.open mcpApp.request"],
+  [{ of: "session", key: "session", chats: true }, "mcpApp.open mcpApp.request"],
   // (The page itself, of a connector that runs on another environment than the session.)
   [{ of: "environment", key: "environment" }, "mcpApp.read"],
   // (A talk: the microphone, the voice and what is open are this device's. The session may be any of the person's: what they say goes there as their message does.)
@@ -167,6 +167,8 @@ const LINES: Lines = [
   [{ of: "routine", key: "id", paired: "read a routine's instructions" }, "routine.get"],
   [{ of: "routine", key: "id", paired: "edit a routine", writes: true }, "routine.edit"],
   [{ of: "routine", key: "id", paired: "remove a routine", writes: true }, "routine.remove"],
+  // (A new one begins where the bots run.)
+  [{ of: "bot", key: "bot", paired: "make a routine", writes: true }, "routine.create"],
   // ---- bots ----
   [{ of: "bot", key: "id", by: "told" }, "bot.get bot.edit bot.remove bot.delete bot.restore bot.instructions.get bot.instructions.set bot.markRead bot.pluginSettings bot.setUserLayer"],
   [{ of: "bot", by: "told" }, "bot.list bot.records bot.create bot.archived bot.summaries bot.order bot.setOrder bot.home bot.file bot.move.status"],

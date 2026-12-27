@@ -90,6 +90,7 @@ function fieldsOf(value: unknown): UserLayer {
 export class UserLayerStore {
   readonly #home: string;
   readonly #cache = new Map<string, UserLayer>();
+  readonly #documents = new Map<string, StoredLayer>();
 
   constructor(home: string) {
     this.#home = home;
@@ -98,7 +99,9 @@ export class UserLayerStore {
   get(botId: string): UserLayer {
     let layer = this.#cache.get(botId);
     if (layer === undefined) {
-      layer = fieldsOf(readJson(userLayerFile(this.#home, botId)));
+      const doc = readJson(userLayerFile(this.#home, botId)) as StoredLayer | undefined;
+      if (doc && typeof doc === "object" && !Array.isArray(doc)) this.#documents.set(botId, doc);
+      layer = fieldsOf(doc);
       this.#cache.set(botId, layer);
     }
     return structuredClone(layer);
@@ -108,8 +111,19 @@ export class UserLayerStore {
   set(botId: string, patch: UserLayerPatch): UserLayer {
     const next = applyUserLayerPatch(this.get(botId), patch);
     const path = userLayerFile(this.#home, botId);
-    if (userLayerFields(next).length === 0) removeFileDurably(path);
-    else writeJsonAtomic(path, { userLayer: 1, bot: botId, fields: next } satisfies StoredLayer);
+    const doc = this.#documents.get(botId);
+    if (doc && doc.userLayer > 1) throw new ContractError("conflict", "This bot's settings need a newer MOSS");
+    const { userLayer, bot, fields, ...extra } = doc ?? {};
+    // Earlier files used the filename alone to name the bot.
+    const kept = applyUserLayerPatch(userLayer === 1 && (bot === undefined || bot === botId) ? fields ?? {} : {}, patch);
+    if (Object.keys(kept).length === 0 && Object.keys(extra).length === 0) {
+      removeFileDurably(path);
+      this.#documents.delete(botId);
+    } else {
+      const saved = { ...extra, userLayer: 1, bot: botId, fields: kept } satisfies StoredLayer;
+      writeJsonAtomic(path, saved);
+      this.#documents.set(botId, saved);
+    }
     this.#cache.set(botId, next);
     return structuredClone(next);
   }

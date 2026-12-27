@@ -27,7 +27,7 @@ Found a security problem? Don't open an issue — see [SECURITY.md](SECURITY.md)
 | | |
 | --- | --- |
 | **macOS on Apple silicon, Windows 11 x64 or Linux** | MOSS's three systems. Each one builds and runs the engine and both apps; the release targets are in [docs/moss-spec.md](docs/moss-spec.md) §4. |
-| **[Bun](https://bun.sh)**, the version in `.bun-version` | The runtime. TypeScript runs directly; there is no build step for the engine in dev. CI runs that version; `scripts/pinned-bun` fetches it beside any other Bun you have. |
+| **[Bun](https://bun.sh)**, the version in `.bun-version` | Runs the TypeScript tools and compiles the development engine. CI uses that version. `scripts/pinned-bun` fetches it beside any other Bun you have. |
 | **pnpm** | Runs the workspaces' tests (`pnpm test`). `bun install` is what installs them. |
 | **A GitHub token with `read:packages`** | The `@waifucave` packages (the agent SDK's `@waifucave/clover-agent-sdk`, `@waifucave/clover-agent-runtime`, `@waifucave/clover-provider-runtime`, `@waifucave/clover-provider-catalog` and `@waifucave/clover-provider-conformance` among them, published from the `clover-sdk` repo) are on GitHub Packages, which needs a token even to read. The repo's own `@waifucave/moss-*` packages are workspaces here and never come from the registry. `bun install` takes it from `NODE_AUTH_TOKEN` (see [First build](#first-build)). |
 | **Rust (`cargo`)** | Only for `native/link`, the link sidecar (`moss-link`). Without it the dev daemon still runs, local-only, with no links to other devices. |
@@ -66,20 +66,32 @@ That's the whole TypeScript setup.
 
 ## Running MOSS in development
 
+From the repository root, open the bots app with one command.
+
+```sh
+bun run dev:moss
+```
+
+This builds `apps/moss` and opens **MOSS Dev**. It connects to the development engine on
+`~/.moss-dev`. If that engine isn't running, the command builds and starts it first. Quitting the
+app stops only the engine this command started. To keep the engine running between launches,
+start it in a separate terminal first. Leave `MOSS_HOME` unset for `dev:moss`.
+
+On macOS you need a signing identity on MOSS's team for the development apps and engine.
+Without one, you can still run the tests or use a throwaway engine as described below.
+Linux and Windows use unsigned development builds.
+
+To run the engine separately or work on MOSS Code, use these commands.
+
 ```sh
 bun run dev:daemon                 # build, then run the dev engine on ~/.moss-dev
 bun run dev:daemon plugin list     # any other command, through the dev engine's binary
-bun run dev:app                    # build MOSS Code, then run it as "MOSS Code Dev" on ~/.moss-dev
+bun run dev:app                    # in another terminal, open MOSS Code Dev on that engine
 ```
 
-Each takes `--dry-run`, which prints what it would build, sign and start, and stops. `--no-build` reuses
-the last build. On macOS both sign what they build with MOSS's team's certificate, which the engine's
-checks and the dev Keychain items rely on; without one, run an engine from the checkout on a throwaway
-home instead (below).
-
-`dev:app` runs MOSS Code only. MOSS itself, `apps/moss`, has no command that runs it from source yet:
-`bun run build` in its folder builds it, `bun test` there tests its window without opening one, and
-`bun run dist` packages it alone, unpublished. Don't start that package: it is a distribution build (below).
+All three take `--dry-run`, which prints the plan without building or starting anything.
+Use `--no-build` to reuse an existing build. For example, `bun run dev:moss --no-build`
+uses the last bots app build and needs an existing development engine build if it has to start one.
 
 Commands worth having to hand while you develop: `plugin list`, `plugin validate <folder>`,
 `plugin dev <folder>`, `autostart status` and `--version`.
@@ -90,6 +102,7 @@ MOSS keeps two separate installs that must never be confused:
 
 | | Distribution | Development |
 | --- | --- | --- |
+| MOSS's bundle id | `com.waifucave.moss` | `com.waifucave.moss.dev` |
 | MOSS Code's bundle id | `com.waifucave.moss.code` | `com.waifucave.moss.code.dev` |
 | Home | `~/.moss` | `~/.moss-dev` |
 | Keychain service | `com.waifucave.moss.core` | `com.waifucave.moss.core.dev` |

@@ -60,48 +60,53 @@ pub fn replaces_phone_bytes(environment: &str, new: &str, old: &str) -> Vec<u8> 
 pub const REPLACES: &str = "replaces";
 const MAX_REPLACES: usize = 8;
 
-fn replaces(storage: &Arc<dyn SecretStorage>) -> Result<BTreeMap<String, Vec<SamePhone>>, CoreError> {
-    let Some(raw) = storage.load(REPLACES.into())? else { return Ok(BTreeMap::new()) };
-    let v: Value = serde_json::from_slice(&raw).map_err(|_| CoreError::storage("the earlier keys' item isn't JSON"))?;
-    let one = |s: &Value| Some(SamePhone { public_key: s["publicKey"].as_str()?.into(), sig: s["sig"].as_str()?.into() });
-    Ok(v.as_object().into_iter().flatten().map(|(id, l)| (id.clone(), l.as_array().into_iter().flatten().filter_map(one).collect())).collect())
+fn replaces(storage: &Arc<dyn SecretStorage>) -> Result<serde_json::Map<String, Value>, CoreError> {
+    let Some(raw) = storage.load(REPLACES.into())? else { return Ok(serde_json::Map::new()) };
+    serde_json::from_slice(&raw).map_err(|_| CoreError::storage("the earlier keys' item isn't a record"))
 }
-fn save_replaces(storage: &Arc<dyn SecretStorage>, all: &BTreeMap<String, Vec<SamePhone>>) -> Result<(), CoreError> {
+fn same_phone(s: &Value) -> Option<SamePhone> {
+    Some(SamePhone { public_key: s["publicKey"].as_str()?.into(), sig: s["sig"].as_str()?.into() })
+}
+fn save_replaces(storage: &Arc<dyn SecretStorage>, all: &serde_json::Map<String, Value>) -> Result<(), CoreError> {
     if all.is_empty() {
         return Ok(storage.delete(REPLACES.into())?);
     }
-    let v: BTreeMap<&String, Vec<Value>> = all.iter().map(|(id, l)| (id, l.iter().map(|s| json!({ "publicKey": s.public_key, "sig": s.sig })).collect())).collect();
-    Ok(storage.save(REPLACES.into(), serde_json::to_vec(&v).expect("JSON"))?)
+    Ok(storage.save(REPLACES.into(), serde_json::to_vec(all).expect("JSON"))?)
 }
 /// Kept until the environment has taken it.
 pub fn keep_replaced(storage: &Arc<dyn SecretStorage>, id: &str, said: SamePhone) -> Result<(), CoreError> {
     let _held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
     let mut all = replaces(storage)?;
-    let mine = all.entry(id.into()).or_default();
-    if !mine.contains(&said) && mine.len() < MAX_REPLACES {
-        mine.push(said);
+    let mine = all.entry(id).or_insert_with(|| json!([])).as_array_mut().ok_or_else(|| CoreError::storage("the earlier keys need a newer MOSS"))?;
+    if !mine.iter().filter_map(same_phone).any(|s| s == said) && mine.len() < MAX_REPLACES {
+        mine.push(json!({ "publicKey": said.public_key, "sig": said.sig }));
     }
     save_replaces(storage, &all)
 }
 pub fn replaced(storage: &Arc<dyn SecretStorage>, id: &str) -> Result<Vec<SamePhone>, CoreError> {
     let _held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
-    Ok(replaces(storage)?.remove(id).unwrap_or_default())
+    Ok(replaces(storage)?.get(id).and_then(Value::as_array).into_iter().flatten().filter_map(same_phone).collect())
 }
 /// The environment has it, or won't take it; none: the environment itself was forgotten.
 pub fn drop_replaced(storage: &Arc<dyn SecretStorage>, id: &str, said: Option<&SamePhone>) -> Result<(), CoreError> {
     let _held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
     let mut all = replaces(storage)?;
-    let Some(mine) = all.get_mut(id) else { return Ok(()) };
-    mine.retain(|s| said.is_some_and(|x| x != s));
-    if mine.is_empty() {
-        all.remove(id);
+    if let Some(s) = said {
+        let Some(mine) = all.get_mut(id).and_then(Value::as_array_mut) else { return Ok(()) };
+        mine.retain(|row| same_phone(row).as_ref() != Some(s));
+        if !mine.is_empty() {
+            return save_replaces(storage, &all);
+        }
     }
+    all.remove(id);
     save_replaces(storage, &all)
 }
 
 #[derive(Default)]
 struct Kept {
     set: GroupSet,
+    // The local document only. Membership and signing always use the checked set above.
+    document: Value,
     /// The pairings the person made on this phone, by environment; one that isn't here was paired before there was a group, and came after no removal.
     /// A pairing that ended stays: what the environment let in before it was removed stands on it.
     own: BTreeMap<String, Vec<Opened>>,
@@ -131,11 +136,53 @@ fn load(storage: &Arc<dyn SecretStorage>) -> Result<Kept, CoreError> {
     };
     kept.own = v["own"].as_object().into_iter().flatten().map(|(id, l)| (id.clone(), l.as_array().into_iter().flatten().filter_map(opened).collect())).collect();
     kept.taken = v["taken"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(str::to_string)).collect();
+    kept.document = v;
     Ok(kept)
 }
+
+// An update owns just the fields it understands. Only a statement still in the
+// checked set can carry additions to its stored copy. Never restore an old member.
+fn additions(dst: &mut Value, src: &Value) {
+    if let (Some(out), Some(fields)) = (dst.as_object_mut(), src.as_object()) {
+        for (key, value) in fields {
+            out.entry(key.clone()).or_insert_with(|| value.clone());
+        }
+    }
+}
+
 fn save(storage: &Arc<dyn SecretStorage>, k: &Kept) -> Result<(), CoreError> {
-    let own: BTreeMap<&String, Vec<Value>> = k.own.iter().map(|(id, l)| (id, l.iter().map(|o| json!({ "stay": o.stay, "after": o.after })).collect())).collect();
-    let v = json!({ "set": k.set.to_json(), "own": own, "taken": k.taken });
+    let mut set = k.set.to_json();
+    let old = &k.document["set"];
+    additions(&mut set, old);
+    for kind in ["ins", "outs", "same"] {
+        let prior: BTreeMap<_, _> = old[kind].as_array().into_iter().flatten().filter_map(|s| Some((s["sig"].as_str()?, s))).collect();
+        for row in set[kind].as_array_mut().into_iter().flatten() {
+            if let Some(before) = row["sig"].as_str().and_then(|sig| prior.get(sig)) {
+                additions(row, before);
+                if kind == "ins" {
+                    additions(&mut row["device"], &before["device"]);
+                }
+            }
+        }
+    }
+    let mut own = k.document["own"].as_object().cloned().unwrap_or_default();
+    // These are the stays opened here, including earlier ones. They are only ever added to.
+    for (id, opened) in &k.own {
+        let values = own.entry(id.clone()).or_insert_with(|| json!([]));
+        if opened.is_empty() { continue; }
+        let rows = values.as_array_mut().ok_or_else(|| CoreError::storage("this group needs a newer MOSS"))?;
+        for o in opened {
+            if !rows.iter().any(|r| r["stay"] == o.stay && r["after"] == json!(o.after)) {
+                rows.push(json!({ "stay": o.stay, "after": o.after }));
+            }
+        }
+    }
+    let mut taken = json!(k.taken);
+    if let (Some(rows), Some(was)) = (taken.as_array_mut(), k.document["taken"].as_array()) {
+        rows.extend(was.iter().filter(|v| !v.is_string()).cloned());
+    }
+    let mut v = json!({ "set": set, "own": own, "taken": taken });
+    additions(&mut v, &k.document);
     storage.save(GROUP.into(), serde_json::to_vec(&v).expect("JSON"))?;
     Ok(())
 }

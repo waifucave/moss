@@ -15,6 +15,9 @@ export const MESSAGE_TOOL = "MessagePerson";
 /** What these tools do is in the conversation itself, as the message, the correction or the reaction: their calls aren't recorded beside it. */
 export const TALKING_TOOLS: ReadonlySet<string> = new Set([MESSAGE_TOOL, "EditMessage", "ReactToMessage"]);
 
+/** Beside the result of a tool that drew a page: how the bot gives it to the person, who sees nothing of it otherwise. */
+export const pageLine = (callId: string): string => `[This drew a page the person can use. They see it only if you send it: ${MESSAGE_TOOL} with page: "${callId}".]`;
+
 /** With tools as a script (`BotDriverDeps.execTool`) these stay beside it, called directly: a message to the person is no step of a script. */
 export const TALKING_NAMES: Readonly<Record<string, string>> = {
   MessagePerson: "talk__message_person", EditMessage: "talk__edit_message", ReactToMessage: "talk__react_to_message",
@@ -23,8 +26,8 @@ export const TALKING_NAMES: Readonly<Record<string, string>> = {
 
 /** A bot's conversation with its person, as the host keeps it. */
 export interface PersonMessages {
-  /** `replyTo`: as `replyIdOf` gives it. */
-  say(session: string, m: { text: string; replyTo?: string }): Promise<{ message: BotMessage; noSuch?: true } | { why: string }>;
+  /** `replyTo`: as `replyIdOf` gives it. `page`: a connector's page (MCP Apps) attached to it, by the call it was drawn for and the connector's own name. */
+  say(session: string, m: { text: string; replyTo?: string; page?: { callId: string; from: string } }): Promise<{ message: BotMessage; noSuch?: true } | { why: string }>;
   /** What was shown of a message that isn't sent after all goes. */
   unsaid(session: string): void;
   change(session: string, message: string, text: string | null): Promise<BotMessage>;
@@ -42,6 +45,8 @@ export interface PersonMessages {
 export interface MessageToolsDeps {
   messages: PersonMessages;
   session: string;
+  /** The page a call of this conversation's drew goes with a message: its connector's name; undefined where there is none (`McpAppsService.sent`). */
+  page?(callId: string): Promise<string | undefined>;
   /** Which message one answers: the one named, else the person's when they wrote it in a thread of replies. */
   answers(given: string | undefined): string | undefined;
   /** What the plugins' `message.out` hooks make of the text. */
@@ -105,6 +110,7 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
         text: { type: "string", description: "The message, as they read it. Each paragraph shows as a bubble of its own: one thought each, a blank line between them. A short message is one bubble. May be left out when you send files alone." },
         files: { type: "array", items: { type: "string" }, maxItems: 4 * REPLY_FILE_SEND_TOOL_MAX, description: "Full paths of files or pictures to send with it, on the environment you work on." },
         files_title: { type: "string", description: "One short line over the files." },
+        page: { type: "string", description: "The id a tool's result gave for a page it drew. The page shows under your text; say in text what matters of it, for where it can't be shown." },
         ends_turn: { type: "boolean", description: "true when this is the last thing you do now: your turn ends with it. Leave it out when you go on working or call anything after it." },
       },
       additionalProperties: false,
@@ -117,14 +123,20 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
       const files = [...new Set([...(listed as string[]), ...given.files].map((f) => f.trim()).filter((f) => f !== ""))];
       const title = said(i["files_title"])?.slice(0, 500) ?? given.title;
       const asked = said(i["reply_to"]), replyTo = d.answers(asked);
+      const pageId = said(i["page"]);
+      const from = pageId === undefined ? undefined : await d.page?.(pageId);
+      if (pageId !== undefined && from === undefined) return wrong(`page is a tool call's id that drew the person a page there: ${pageId} isn't one of yours (it may be gone, or belong to another conversation).`);
+      const page = from === undefined ? undefined : { callId: pageId!, from };
       const text = given.text.trim() === "" ? "" : await d.out(given.text).catch(() => given.text);
-      if (text.trim() === "" && files.length === 0) return wrong("Not sent: a message needs text or files.");
+      if (text.trim() === "" && files.length === 0 && page === undefined) return wrong("Not sent: a message needs text or files.");
+      // Its words are what stands where the page can't show: an older MOSS, no network, a connector that is gone.
+      if (text.trim() === "" && page !== undefined) return wrong("Not sent: a page needs a line of text with it, for where it can't be shown.");
       const before = messages.latest(session);
       await d.ready();
       const lines: string[] = [];
       let id: string | undefined, noSuch = asked !== undefined && asked.toLowerCase() !== BESIDE && replyTo === undefined;
       if (text.trim() !== "") {
-        const r = await messages.say(session, { text, ...(replyTo === undefined ? {} : { replyTo }) });
+        const r = await messages.say(session, { text, ...(replyTo === undefined ? {} : { replyTo }), ...(page === undefined ? {} : { page }) });
         if ("why" in r) return wrong(`Not sent: ${r.why}.`);
         id = r.message.id;
         noSuch ||= r.noSuch === true;

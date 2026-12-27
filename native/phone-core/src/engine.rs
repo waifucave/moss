@@ -610,7 +610,8 @@ pub enum ItemKind {
     /// `files`: what they attached, drawn as a reply's files are, with the state `attached`; fetched by `file` (`attached_file`).
     User { text: String, device: Option<String>, answers_question: Option<String>, disposition: Option<Disposition>, files: Vec<ReplyFile> },
     /// The bot's or the agent's reply (`assistant_message`), with the pictures its Markdown images named.
-    Assistant { text: String, files: Vec<ReplyFile> },
+    /// `page`: a connector's page a bot sent with it (`open_page`); `text` says what matters where it can't be shown.
+    Assistant { text: String, files: Vec<ReplyFile>, page: Option<crate::pages::SentPage> },
     /// The files one `send_file` call showed (`reply_files`), at the call's place.
     ReplyFiles { files: Vec<ReplyFile>, caption: Option<String> },
     /// A message from another bot (`bot_message`).
@@ -885,13 +886,31 @@ pub struct LibraryItem {
     pub off: bool,
     /// What it is of: a session's title or a bot's name.
     pub of: Option<String>,
-    /// Only a validated session id is offered as a navigation target.
+    /// The session it leads to, a chat or not; and the bot whose conversation or agent it is of, by its id.
     pub session: Option<String>,
+    pub chat: bool,
+    pub bot: Option<String>,
     /// The person sent it; the person made it in the library.
     pub attached: bool,
     pub own: bool,
     /// Its ids among the files the library keeps: only such a one can be deleted there.
     pub kept: Vec<String>,
+}
+/// What of the library is asked for: words of a name, kinds, whose (`bots`, `sessions` or `person`), one bot's by its id, and the order (`oldest` or
+/// `name`; none: newest first).
+#[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
+pub struct LibraryAsk {
+    pub words: String,
+    pub kinds: Vec<String>,
+    pub by: Option<String>,
+    pub bot: Option<String>,
+    pub sort: Option<String>,
+    #[uniffi(default = None)]
+    pub session: Option<String>,
+    #[uniffi(default = None)]
+    pub computer: Option<String>,
+    #[uniffi(default = None)]
+    pub origin: Option<String>,
 }
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct LibraryPage {
@@ -908,10 +927,6 @@ pub struct LibrarySpace {
     pub waiting: u32,
 }
 
-pub async fn library_list(c: &impl Caller, query: &str, cursor: Option<&str>) -> Result<LibraryPage, CoreError> {
-    library_filtered(c, query, cursor, &LibraryFilter::default()).await
-}
-
 /// Apply these before paging. A filter on the first page alone could hide every match.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct LibraryFilter {
@@ -923,32 +938,47 @@ pub struct LibraryFilter {
 }
 
 pub async fn library_filtered(c: &impl Caller, query: &str, cursor: Option<&str>, filter: &LibraryFilter) -> Result<LibraryPage, CoreError> {
+    let ask = LibraryAsk {
+        words: query.into(), kinds: filter.kind.iter().cloned().collect(), session: filter.session.clone(),
+        computer: filter.computer.clone(), origin: filter.origin.clone(), sort: filter.sort.clone(), ..Default::default()
+    };
+    library_list(c, &ask, cursor).await
+}
+
+/// Whose a listed file is: what the person sent or made, a session's or an agent's, or a bot's.
+fn library_by(i: &LibraryItem) -> &'static str {
+    if i.attached || i.own { "person" } else if i.bot.is_some() && i.session.is_none() { "bots" } else { "sessions" }
+}
+
+pub async fn library_list(c: &impl Caller, ask: &LibraryAsk, cursor: Option<&str>) -> Result<LibraryPage, CoreError> {
     let mut p = json!({ "limit": 60 });
-    if let Some(id) = &filter.session {
+    if let Some(id) = &ask.session {
         if !is_session_id(id) { return Err(CoreError::protocol("invalid library session")); }
         p["session"] = json!(id);
     }
-    if let Some(name) = &filter.computer {
+    if let Some(name) = &ask.computer {
         if name.len() > 63 || !name.split('-').all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric())) {
             return Err(CoreError::protocol("invalid library computer"));
         }
         p["computer"] = json!(name);
     }
-    if let Some(kind) = filter.kind.as_deref() {
-        if !matches!(kind, "page" | "document" | "sheet" | "slides" | "picture" | "video" | "sound" | "file") {
+    for kind in &ask.kinds {
+        if !matches!(kind.as_str(), "page" | "document" | "sheet" | "slides" | "picture" | "video" | "sound" | "file") {
             return Err(CoreError::protocol("invalid library kind"));
         }
-        p["kinds"] = json!([kind]);
     }
-    if let Some(origin) = filter.origin.as_deref() {
+    if !ask.kinds.is_empty() { p["kinds"] = json!(ask.kinds); }
+    if let Some(by) = &ask.by { p["by"] = json!(by); }
+    if let Some(bot) = &ask.bot { p["bot"] = json!(bot); }
+    if let Some(origin) = ask.origin.as_deref() {
         if !matches!(origin, "own" | "sessions") { return Err(CoreError::protocol("invalid library origin")); }
         p["from"] = json!(origin);
     }
-    if let Some(sort) = filter.sort.as_deref() {
+    if let Some(sort) = ask.sort.as_deref() {
         if !matches!(sort, "newest" | "oldest" | "name") { return Err(CoreError::protocol("invalid library sort")); }
         p["sort"] = json!(sort);
     }
-    let words: String = query.trim().chars().take(100).collect();
+    let words: String = ask.words.trim().chars().take(100).collect();
     if !words.is_empty() { p["query"] = json!(words); }
     if let Some(at) = cursor { p["cursor"] = json!(at); }
     let r = c.call_json("library.list", p).await?;
@@ -965,11 +995,16 @@ pub async fn library_filtered(c: &impl Caller, query: &str, cursor: Option<&str>
             off: boolean(i, "off") == Some(true),
             of: kept.and_then(|k| text(k, "bot", 200)).or_else(|| text(i, "title", 400)).filter(|t| !t.trim().is_empty()),
             session: raw_str(i, "session").filter(|s| is_session_id(s)).map(str::to_string),
+            chat: boolean(i, "chat") == Some(true),
+            bot: get(i, "bot").and_then(|b| raw_str(b, "id")).filter(|b| !b.is_empty() && b.len() <= 128).map(str::to_string),
             attached: kept.is_some_and(|k| boolean(k, "attached") == Some(true)),
             own: get(i, "own").is_some(),
             kept: kept.map(|k| arr(k, "files").iter().take(200).filter_map(Value::as_str).filter(|f| kept_file_id(f)).map(str::to_string).collect()).unwrap_or_default(),
         })
-    }).collect();
+    })
+    // (An older engine passes over whose and which bot's: what it answers beyond that is left out here.)
+    .filter(|i: &LibraryItem| ask.by.as_deref().is_none_or(|by| by == library_by(i)) && ask.bot.as_ref().is_none_or(|b| i.bot.as_ref() == Some(b)))
+    .collect();
     let next = raw_str(&r, "cursor").filter(|_| boolean(&r, "more") == Some(true)).map(str::to_string);
     Ok(LibraryPage { items, next, asking: boolean(&r, "asking") == Some(true) })
 }
@@ -1248,6 +1283,9 @@ pub struct ToolAction {
     /// Only the fact that the engine recorded edits. Their text stays behind session.turnChanges.
     #[uniffi(default = false)]
     pub edited: bool,
+    /// The result names a page the engine holds for this call (`open_page`).
+    #[uniffi(default = false)]
+    pub page: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
@@ -1302,7 +1340,8 @@ fn tool_action(v: &Value, kind: &str) -> Option<ToolAction> {
         .filter(|p| p != &id);
     let work = work_mark(v, name.as_deref(), failed);
     let edited = kind == "tool_result" && !arr(v, "edits").is_empty();
-    Some(ToolAction { call_id: id, parent_call_id: parent, name, failed, work, edited })
+    let page = kind == "tool_result" && failed == Some(false) && crate::pages::names_page(v);
+    Some(ToolAction { call_id: id, parent_call_id: parent, name, failed, work, edited, page })
 }
 
 /// One event of a session's log.
@@ -1408,7 +1447,7 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
             }
         }
         "user_message" => ItemKind::User { text: msg("text")?, device: value(v, "device", 64), answers_question: call_id(v, "answersQuestion", 200), disposition: disposition(v), files: attached(v) },
-        "assistant_message" => ItemKind::Assistant { text: msg("text")?, files: reply_files(v) },
+        "assistant_message" => ItemKind::Assistant { text: msg("text")?, files: reply_files(v), page: crate::pages::sent_page(v) },
         "reply_files" => {
             let files = reply_files(v);
             if files.is_empty() {

@@ -22,6 +22,7 @@ import { answerKeyStatement } from "../../packages/core/src/devices/registry";
 import { Cdp } from "./cdp";
 import { barProblem, edgeProblem } from "./bar-look";
 import type { MossClient } from "./client";
+import { MOSS_PAGE_STEP, mossPageRow } from "./moss-page-step";
 import { desktopLogin } from "./desktop-login";
 import type { FakeProvider, FakeRequest } from "./fake-anthropic";
 import type { Status } from "./steps";
@@ -55,7 +56,7 @@ export const MOSS_GLASS_STEP = "MOSS's glass: where the window has a material, a
 export const MOSS_BOTH_KEYS_STEP = "MOSS beside MOSS Code on one computer: with MOSS Code's own answer key registered too, MOSS still answers its card with its own key (program moss), and MOSS Code's connection can't answer a card MOSS draws, even signed with MOSS Code's own key";
 
 /** The unit's rows, in the order it runs them. */
-export const MOSS_STEPS: readonly string[] = [MOSS_LIST_STEP, MOSS_MESSAGE_STEP, MOSS_STATUS_STEP, MOSS_SMALL_STEP, MOSS_QUESTION_STEP, MOSS_UNDER_SETTINGS_STEP, MOSS_CARD_STEP, MOSS_AWAY_STEP, MOSS_PANEL_STEP, MOSS_TICKS_STEP, MOSS_TOOLS_STEP, MOSS_SET_UP_STEP, MOSS_INSTRUCTIONS_STEP, MOSS_MAKE_STEP, MOSS_QUESTION_KEPT_STEP, MOSS_EDITOR_STEP, MOSS_TRY_AGAIN_STEP, MOSS_ARCHIVE_STEP, MOSS_LONG_STEP, MOSS_ROUTINE_RUN_STEP, MOSS_ROUTINE_PAUSE_STEP, MOSS_ROUTINE_EDIT_STEP, MOSS_MEMORY_STEP, MOSS_ROUTINE_FAIL_STEP, MOSS_DROP_STEP, MOSS_GLASS_STEP, MOSS_BOTH_KEYS_STEP];
+export const MOSS_STEPS: readonly string[] = [MOSS_LIST_STEP, MOSS_MESSAGE_STEP, MOSS_STATUS_STEP, MOSS_SMALL_STEP, MOSS_QUESTION_STEP, MOSS_UNDER_SETTINGS_STEP, MOSS_CARD_STEP, MOSS_AWAY_STEP, MOSS_PANEL_STEP, MOSS_TICKS_STEP, MOSS_PAGE_STEP, MOSS_TOOLS_STEP, MOSS_SET_UP_STEP, MOSS_INSTRUCTIONS_STEP, MOSS_MAKE_STEP, MOSS_QUESTION_KEPT_STEP, MOSS_EDITOR_STEP, MOSS_TRY_AGAIN_STEP, MOSS_ARCHIVE_STEP, MOSS_LONG_STEP, MOSS_ROUTINE_RUN_STEP, MOSS_ROUTINE_PAUSE_STEP, MOSS_ROUTINE_EDIT_STEP, MOSS_MEMORY_STEP, MOSS_ROUTINE_FAIL_STEP, MOSS_DROP_STEP, MOSS_GLASS_STEP, MOSS_BOTH_KEYS_STEP];
 
 /** The unit's daemon: the bots as engine data (lane MC1 makes it the default; until then the unit sets it). */
 export const MOSS_ENV: Readonly<Record<string, string>> = { MOSS_BOT_SOURCE: "records" };
@@ -158,6 +159,12 @@ export async function mossUnit(x: MossUnitCtx): Promise<void> {
     await row(MOSS_AWAY_STEP, () => awayRow(s));
     await row(MOSS_PANEL_STEP, () => panelRow(s));
     await row(MOSS_TICKS_STEP, () => ticksRow(s));
+    await row(MOSS_PAGE_STEP, async () => {
+      await openBot(s, "alpha", "MOSS");
+      const { mainSession: session } = await alpha(s.c), before = await cardIds(s.c);
+      return mossPageRow(s, { call: callText, turn: (text, reply) => turnInMoss(s, "MOSS", session, text, reply),
+        approve: async (card) => { await s.w.pressApprove((await newCard(s, before, "the connector's OK card", (k) => k.id === card || k.kind === "plugin-ok", 30_000)).id); } });
+    });
     await row(MOSS_TOOLS_STEP, () => toolsRow(s));
     await row(MOSS_SET_UP_STEP, () => setUpRow(s));
     await row(MOSS_INSTRUCTIONS_STEP, () => instructionsRow(s));
@@ -529,12 +536,17 @@ async function cardIds(c: MossClient): Promise<Set<string>> {
  *  right: while it stands open the bots are away. */
 async function closeDialogs(s: UnitState): Promise<void> {
   await s.w.eval<boolean>("(() => { const b = document.querySelector('[data-bot-panel-close]') || document.querySelector('.settings-layer .cl-settings__close') || document.querySelector('.bot-look .finder__done'); if (b) b.click(); return true; })()").catch(() => false);
+  // The Library fills the window and lies over the button that closes the strip: it is left by its own cross first.
+  if (await s.w.eval<boolean>(`!!document.querySelector('${LIBRARY_CLOSE}')`).catch(() => false)) {
+    await s.w.click(LIBRARY_CLOSE);
+    await s.w.waitFor("the chat back in the Library's place", `!document.querySelector('${LIBRARY_CLOSE}')`, 10_000);
+  }
   if (await s.w.eval<boolean>(`!!document.querySelector('${SIDE_CLOSE}')`).catch(() => false)) {
     await s.w.click(SIDE_CLOSE);
     await s.w.waitFor("the bots back in the place of the strip on the right", `!document.querySelector('${SIDE_CLOSE}') && document.querySelector(".side")?.inert !== false`, 10_000);
   }
 }
-const SIDE_OPEN = 'button[aria-label="Open the sidebar"]', SIDE_CLOSE = 'button[aria-label="Close the sidebar"]';
+const SIDE_OPEN = 'button[aria-label="Open the sidebar"]', SIDE_CLOSE = 'button[aria-label="Close the sidebar"]', LIBRARY_CLOSE = 'button[aria-label="Close the library"]';
 
 /** One entry of the strip on the right of the open conversation ("Screen", "Library", "Routines", …), as the person opens it. */
 async function openSide(s: UnitState, entry: string): Promise<void> {
@@ -542,7 +554,7 @@ async function openSide(s: UnitState, entry: string): Promise<void> {
   const at = `.side__rail button[aria-label="${entry}"]`;
   await s.w.waitFor("the strip on the right", `document.querySelector(".side")?.inert === false && !!document.querySelector(${JSON.stringify(at)})`, 20_000);
   if (!(await s.w.eval<boolean>(`document.querySelector(${JSON.stringify(at)})?.getAttribute("aria-pressed") === "true"`))) await s.w.click(at);
-  await s.w.waitFor(`${entry} open in the strip`, `document.querySelector(".side__page h2")?.textContent === ${JSON.stringify(entry)}`, 20_000);
+  await s.w.waitFor(`${entry} open in the strip`, `document.querySelector(".side__page h2, .library-page h1")?.textContent === ${JSON.stringify(entry)}`, 20_000);
 }
 
 async function openBotPanel(s: UnitState, id: string): Promise<void> {
@@ -1313,6 +1325,12 @@ async function routineRowInPanel(s: UnitState, id: string): Promise<string> {
   return sel;
 }
 
+/** Its form, under its row: what runs, pauses and changes it stands in there. The sign opens it, and shuts it again. */
+async function routineForm(s: UnitState, sel: string): Promise<void> {
+  if (!(await s.w.eval<boolean>(`!!document.querySelector(${JSON.stringify(`${sel} [data-routine-form]`)})`))) await s.w.click(`${sel} [data-routine-edit]`, "Edit");
+  await s.w.waitFor("its form, with what it does", `!!document.querySelector(${JSON.stringify(`${sel} [data-routine-form] [data-routine-instructions]`)}) || null`, 20_000);
+}
+
 async function routineOf(s: UnitState, id: string): Promise<{ id: string; name: string; state: string; file: string; model?: string; triggers: { type: string; summary: string }[] } | undefined> {
   return (await s.c.request<{ routines: { id: string; name: string; state: string; file: string; triggers: { type: string; summary: string }[] }[] }>("routine.list", { bot: "alpha" })).routines.find((r) => r.id === id);
 }
@@ -1324,6 +1342,7 @@ async function routineRunRow(s: UnitState): Promise<string> {
   const r = s.routine ?? s.x.fail("the panel row made no routine");
   const sel = await routineRowInPanel(s, r.id);
   const runsBefore = (await s.c.request<{ runs: unknown[] }>("routine.runs", { id: r.id })).runs.length;
+  await routineForm(s, sel);
   await s.w.click(`${sel} [data-routine-run]`, "Run now");
   const said = await s.w.waitFor<string>("MOSS's word on the run", `document.querySelector(${JSON.stringify(`${sel} [data-routine-said]`)})?.textContent ?? null`, 30_000);
   if (!said.startsWith("Started")) s.x.fail(`Run now: "${said}"`);
@@ -1359,6 +1378,7 @@ async function routineRunRow(s: UnitState): Promise<string> {
     const qsel = await routineRowInPanel(s, quietId);
     const bubblesBefore = await s.w.eval<number>("document.querySelectorAll('.messages [data-bubble]').length");
     const unreadBefore = await s.w.eval<boolean>(`document.querySelector('[data-bot-row="alpha"]')?.classList.contains('is-unread') ?? false`);
+    await routineForm(s, qsel);
     await s.w.click(`${qsel} [data-routine-run]`, "Run now");
     const qrun = await s.x.until("the quiet run in routine.runs, ended", 120_000, async () => {
       const runs = (await s.c.request<{ runs: { outcome: string; session: string }[] }>("routine.runs", { id: quietId })).runs;
@@ -1386,6 +1406,7 @@ async function routineRunRow(s: UnitState): Promise<string> {
 async function routinePauseRow(s: UnitState): Promise<string> {
   const r = s.routine ?? s.x.fail("the panel row made no routine");
   const sel = await routineRowInPanel(s, r.id);
+  await routineForm(s, sel);
   await s.w.click(`${sel} [data-routine-pause]`, "Pause");
   await s.w.waitFor("the routine shown paused", `document.querySelector(${JSON.stringify(sel)})?.dataset.state === 'paused' ? true : null`, 20_000)
     .catch(async () => s.x.fail(`it didn't pause: ${await s.w.eval<string>(`document.querySelector(${JSON.stringify(`${sel} [data-routine-said]`)})?.textContent ?? 'nothing said'`)}`));
@@ -1393,8 +1414,10 @@ async function routinePauseRow(s: UnitState): Promise<string> {
   if (paused?.state !== "paused") s.x.fail(`the engine lists it ${paused?.state ?? "not at all"} after Pause`);
   const file = routineFile(s, paused.file);
   if (!/^paused: true$/m.test(readFileSync(file, "utf8"))) s.x.fail(`its file (${paused.file}) doesn't say paused`);
-  const off = await s.w.eval<boolean>(`document.querySelector(${JSON.stringify(`${sel} [data-routine-run]`)})?.disabled === true`);
+  await routineForm(s, sel);
+  const off = await s.w.eval<boolean>(`(document.querySelector(${JSON.stringify(`${sel} [data-routine-run]`)})?.disabled ?? true) === true`);
   if (!off) s.x.fail("Run now is still on for a paused routine");
+  await routineForm(s, sel);
   await s.w.click(`${sel} [data-routine-resume]`, "Resume");
   await s.w.waitFor("the routine shown on again", `document.querySelector(${JSON.stringify(sel)})?.dataset.state === 'active' ? true : null`, 20_000);
   const back = await routineOf(s, r.id);
@@ -1408,12 +1431,14 @@ async function routineEditRow(s: UnitState): Promise<string> {
   const r = s.routine ?? s.x.fail("the panel row made no routine");
   let sel = await routineRowInPanel(s, r.id);
   // Its name, schedule and what it does.
-  await s.w.click(`${sel} [data-routine-edit]`, "Edit");
+  await routineForm(s, sel);
   const was = await s.w.waitFor<string>("what it does, as its file has it now", `(() => { const e = document.querySelector(${JSON.stringify(`${sel} [data-routine-instructions]`)}); return e ? e.value : null; })()`, 20_000);
   if (!was.includes("ACCEPTANCE-TAG-MOSSROUTINE")) s.x.fail(`the edit form shows "${was.slice(0, 80)}", not the routine's instructions`);
   const name = `${r.name} edited`;
   const t = tag("ROUTINEEDIT");
   await s.w.type(`${sel} [data-routine-name]`, name);
+  // (The schedule as its own line, whichever way it is shown first.)
+  await s.w.eval(`(() => { const e = document.querySelector(${JSON.stringify(`${sel} [data-routine-often]`)}); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(e, 'written'); e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
   await s.w.type(`${sel} [data-routine-schedule]`, "every 12h");
   await s.w.type(`${sel} [data-routine-instructions]`, t);
   // Its model, from the same rows the bot's own model picker has: the last model the engine offers.
@@ -1448,7 +1473,7 @@ async function routineEditRow(s: UnitState): Promise<string> {
   // An edit to it in MOSS raises the card again (the OK is bound to the file as it was), pressed in MOSS.
   sel = await routineRowInPanel(s, rid);
   const before2 = await cardIds(s.c);
-  await s.w.click(`${sel} [data-routine-edit]`, "Edit");
+  await routineForm(s, sel);
   await s.w.waitFor("its edit form", `!!document.querySelector(${JSON.stringify(`${sel} [data-routine-instructions]`)}) || null`, 20_000);
   await s.w.type(`${sel} [data-routine-instructions]`, "ACCEPTANCE-TAG-MOSSRAISEDAGAIN");
   await s.w.click(`${sel} [data-routine-save]`, "Save");
@@ -1482,15 +1507,10 @@ async function memoryRow(s: UnitState): Promise<string> {
   if (shown.fields !== 0) s.x.fail(`the memory view has ${shown.fields} field(s) to edit with`);
   await openBot(s, "alpha", "MOSS");
   await openSide(s, "Library");
-  // (The bot's own folder is an entry of the Library's filter since the design of 2026-12-24.)
-  await s.w.click('.library__filter[aria-label="Filter"]');
-  await s.w.click(".library__menu [data-bot-folder]");
-  await s.w.click(".side [data-home-entry=memory]", "memory");
-  await s.w.click('.side [data-home-entry="MEMORY.md"]', "MEMORY.md");
-  // On a Mac a file opens as a tab of its own, elsewhere in the strip.
-  const homeText = await s.w.waitFor<string>("the bot's home file from the Library", "document.querySelector('[data-bot-home] pre, .file-page__text')?.textContent ?? null", 20_000);
-  if (homeText !== shown.text) s.x.fail("the Library and Memory did not show the same MEMORY.md");
-  return `the Library showed the same read-only text. memory.list serves ${served.join(", ")}; her page lists the same, read only; MEMORY.md opened shows its text, its markup as text`;
+  // The Library is a page as wide as the window; the bot's own folder has no way in there (the owner, 2026-12-26).
+  const folder = await s.w.waitFor<{ files: number; door: boolean }>("the Library's page", `(() => { const p = document.querySelector('.library-page .cl-page'); return p ? { files: p.querySelectorAll('[data-item]').length, door: !!p.querySelector('[data-bot-folder], [data-home-entry]') } : null; })()`, 20_000);
+  if (folder.door) s.x.fail("the Library still has a way into the bot's own folder");
+  return `the Library stands there with ${folder.files} file(s) and no way into the bot's folder. memory.list serves ${served.join(", ")}; her page lists the same, read only; MEMORY.md opened shows its text, its markup as text`;
 }
 
 /** A routine whose run fails: written by hand for Alpha (its instructions the fake provider's refusal, until healed),
@@ -1505,6 +1525,7 @@ async function routineFailRow(s: UnitState): Promise<string> {
   try {
     await s.x.until("the failing routine listed", 30_000, async () => ((await routineOf(s, rid))?.state === "active" ? true : undefined), 300);
     const sel = await routineRowInPanel(s, rid);
+    await routineForm(s, sel);
     await s.w.click(`${sel} [data-routine-run]`, "Run now");
     const run = await s.x.until("its run in routine.runs, ended", 120_000, async () => {
       const runs = (await s.c.request<{ runs: { outcome: string; summary?: string; session: string }[] }>("routine.runs", { id: rid })).runs;

@@ -82,6 +82,10 @@ cpSync(join(root, "..", "..", "plugins", "moss", "plugins", "settings", "client"
 cpSync(join(root, "..", "..", "plugins", "moss", "plugins", "voice", "client", "styles.css"), join(windowOut, "voice.css"));
 // Another environment's screen is MOSS Code's own view (the screen-view plugin's ScreenView): its stylesheet, copied as it is.
 cpSync(join(root, "..", "..", "plugins", "moss", "plugins", "screen-view", "client", "styles.css"), join(windowOut, "screen.css"));
+// The Library is MOSS Code's own page (the panel plugin's): its sheet, and the page frame's, the menus' and the answers' of the SDK, on that page alone.
+writeFileSync(join(windowOut, "library.css"), `@scope (.library-page) {
+${["packages/plugin-sdk/src/ui/choice-menu/choice-menu.css", "packages/plugin-sdk/src/ui/page/page.css", "packages/plugin-sdk/src/ui/answers/answers.css", "plugins/moss/plugins/panel/client/styles.css"].map((f) => readFileSync(join(root, "../..", f), "utf8")).join("\n")}
+}`);
 cpSync(join(root, "src", "window", "parts.css"), join(windowOut, "parts.css"));
 
 // The screen add-on (macOS; native/input/macos/screen.mm, lane RT's): the overlap check's window list (`windowsAbove`,

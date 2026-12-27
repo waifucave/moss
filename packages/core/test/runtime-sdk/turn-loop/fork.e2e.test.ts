@@ -23,6 +23,8 @@ const withTools = (a: Asked): boolean => (a.body.tools?.length ?? 0) > 0;
 const asksOf = (w: World, title: string): Asked[] => w.api.asked.filter((a) => withTools(a) && a.text.includes(mark(title)));
 const inputs = (w: World) => daemon!.mossParts.bots()!.host.history(w.bot).flatMap((r) => (r.type === "input" && r.requeues === undefined && r.input.from === "task-notification" ? [r.input] : []));
 const forks = (w: World) => { const { host } = daemon!.mossParts.bots()!; return host.list({ kind: "side-thread" }).filter((v) => v.parent === w.bot); };
+/** A copy rests for a moment once its report has gone, and is ended then. */
+const over = async (w: World) => w.until("the copies to be over", () => forks(w).every((v) => v.status === "stopped"));
 const idle = async (w: World) => w.until("the conversation to rest", () => daemon!.mossParts.bots()!.host.get(w.bot)!.status === "idle");
 /** What the calls of a request got, in order. */
 const results = (a: Asked): string[] => a.body.messages.flatMap((m) => (Array.isArray(m.content) ? m.content : [])).filter((b) => b.type === "tool_result").map((b) => JSON.stringify(b.content));
@@ -65,6 +67,7 @@ describe("a copy with a task", () => {
     expect(JSON.stringify(has.at(-1))).toContain("Compare row-one and row-two.");
     expect(JSON.stringify(has)).toContain("It is a row");
     // The runtime's own copy of the conversation goes with it.
+    await over(w);
     expect(forks(w).map((v) => [v.title, v.status])).toEqual([["Compare the rows", "stopped"]]);
     const all = JSON.stringify([copy, next]).length;
     console.log(`[fork] the copy's first request: ${JSON.stringify(copy).length} characters, ${JSON.stringify(head(copy)).length + JSON.stringify(had).length} of them the conversation's own; both ${all}`);
@@ -99,6 +102,7 @@ describe("a copy with a task", () => {
     expect(asksOf(w, "Read the rows")[0]!.text).toContain("Compare them.");
     // The person's app: two blocks with their titles, and no word of the reports.
     const seen = await w.events(w.bot);
+    await over(w);
     // The lists the apps draw from hold both, by title and state, also after their end: the desktop's, and the phones', which name no kinds.
     for (const asked of [{ kinds: ["agent", "coding", "side-thread"] }, {}]) {
       const rows = ((await app!.request("session.list", asked)).sessions as Record<string, unknown>[]).filter((s) => s["backend"] === "fork");
