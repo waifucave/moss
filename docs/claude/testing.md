@@ -83,6 +83,7 @@ Main doesn't test the same content twice. The rule and its reasons are in `scrip
 - When one of those is red, nothing is left out any more. Find out what it was, then add the run's number with a sentence to `scripts/ci/repeats-looked-at.json`. It counts once it is on main.
 - The check of a pull request into main tests nothing itself when its content is a commit of `lane-int/moss`. The queue does that.
 - In the queue and on a pull request a job that should have run and was skipped is red.
+- The pull request's check of the iPhone apps is no gate, and takes 15 Macs. It is left to the all-day set's run of the very same commit, ended or still going (`scripts/ci/set-has.ts`). Its summary names that run, and it is red when that run is. When the set has none, or it was stopped, the check runs on the pull request.
 
 ## Acceptance units
 

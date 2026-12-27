@@ -11,8 +11,8 @@ on:
     # The integration branch (lane-int/moss) runs this twice a day from nightly-lane-int.yml (workflow_dispatch); a push to it does not start it.
     branches: ["lane/ia-**", "lane/iw-**"]
     paths: ["apps/ios/**", "packages/protocol/generated/**", "packages/core/test/approvals/engine-cards.json", "packages/plugin-sdk/src/ui/faces/**", "packages/plugin-sdk/src/ui/session-icons/**", "plugins/moss/plugins/conversation/openui-spec.json", "plugins/moss/plugins/conversation/link-cases.json", "plugins/moss/plugins/conversation/bubble-cases.json", "apps/moss/src/main/engine.ts", ".github/workflows/ios.yml"]
-  pull_request:
-    paths: ["apps/ios/**", "packages/protocol/generated/**", "packages/core/test/approvals/engine-cards.json", "packages/plugin-sdk/src/ui/faces/**", "packages/plugin-sdk/src/ui/session-icons/**", "plugins/moss/plugins/conversation/openui-spec.json", "plugins/moss/plugins/conversation/link-cases.json", "plugins/moss/plugins/conversation/bubble-cases.json", "apps/moss/src/main/engine.ts", ".github/workflows/ios.yml"]
+  # A pull request's check: ios-pull-request.yml calls this, unless the all-day set has its very commit.
+  workflow_call:
   workflow_dispatch:
     inputs:
       quick:
@@ -45,7 +45,7 @@ on:
         default: false
 
 # A run by hand says which it is: `scripts/ci/lane start` ends an older quick run, never a full one; a newer run of this workflow ends either.
-run-name: ${{ github.event_name == 'workflow_dispatch' && format('{0}{1}', inputs.quick && 'iOS apps · quick' || 'iOS apps · full', inputs.keep && ' · kept' || '') || '' }}
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('{0}{1}', inputs.quick && 'iOS apps · quick' || inputs.tall_card_repeat && 'iOS apps · the tall card' || 'iOS apps · full', inputs.keep && ' · kept' || '') || '' }}
 
 permissions:
   contents: read
