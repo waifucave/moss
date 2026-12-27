@@ -83,12 +83,18 @@ extension SampleData {
         return [keptFiles[3].id: drawn]
     }()
     /// For tests (`-chatPhotos`): photos in a conversation, screens of words apart.
-    static let photoConversation: [ChatMessage] = (1...8).flatMap { n in
-        [ChatMessage(id: "s_alpha#\(n * 2 - 1)", role: .user, text: "And this one. [Image #1]", at: now - Int64(100 - n) * 60_000, files: [
-            ChatReplyFile(n: 1, name: "View \(n).jpg", picture: true, state: "attached", file: "o.photo.\(n)", shown: n % 2 == 0 ? CGSize(width: 900, height: 1200) : CGSize(width: 1200, height: 900)),
-        ]),
-        ChatMessage(id: "s_alpha#\(n * 2)", role: .bot, text: Array(repeating: "The light over the water is what makes it. I would take it again an hour later, when the boats are back and the wall is in the sun.", count: 5).joined(separator: "\n\n"), at: now - Int64(100 - n) * 60_000 + 20_000)]
-    }
+    static let photoConversation: [ChatMessage] = {
+        let words = Array(repeating: "The light over the water is what makes it. I would take it again an hour later, when the boats are back and the wall is in the sun.", count: 5).joined(separator: "\n\n")
+        var all: [ChatMessage] = []
+        for n in 1...8 {
+            let at: Int64 = now - Int64(100 - n) * 60_000
+            let size = n % 2 == 0 ? CGSize(width: 900, height: 1200) : CGSize(width: 1200, height: 900)
+            let file = ChatReplyFile(n: 1, name: "View \(n).jpg", picture: true, state: "attached", file: "o.photo.\(n)", shown: size)
+            all.append(ChatMessage(id: "s_alpha#\(n * 2 - 1)", role: .user, text: "And this one. [Image #1]", at: at, files: [file]))
+            all.append(ChatMessage(id: "s_alpha#\(n * 2)", role: .bot, text: words, at: at + 20_000))
+        }
+        return all
+    }()
     static let keptConversation: [ChatMessage] = [
         ChatMessage(id: "s_alpha#1", role: .user, text: "Send me the plan, the photos and last month's list. These are the ones from before. [Image #1] [File #1]", at: now - 60_000, files: [
             ChatReplyFile(n: 1, name: "Harbour.jpg", picture: true, state: "attached", file: keptFiles[3].id, shown: CGSize(width: 1600, height: 1200)),
