@@ -16,7 +16,7 @@ import { outcomeWord } from "./outcome-word";
 import { firesBetween } from "./zone";
 
 export interface RoutineToolDeps {
-  routines: Pick<RoutineEngine, "create" | "webhook" | "webhooksAvailable" | "list" | "read" | "edit" | "runs" | "remove" | "running" | "file" | "lately" | "done" | "fixed" | "triggersOffered" | "checkTrigger">;
+  routines: Pick<RoutineEngine, "create" | "webhook" | "webhooksAvailable" | "list" | "read" | "didntRun" | "edit" | "runs" | "remove" | "running" | "file" | "lately" | "done" | "fixed" | "triggersOffered" | "checkTrigger">;
   /** The level of this environment, which the bot's routines have. */
   level(): Level;
   /** Whether the bot may make routines by itself: its switch "Starts things by itself". */
@@ -46,9 +46,9 @@ const no = (text: string): Said => ({ text, isError: true }), yes = (...lines: (
 const quoted = (text: string, max: number) => JSON.stringify(text.length > max ? `${text.slice(0, max)}…` : text);
 
 function lineOf(r: RoutineView, { routines }: RoutineToolDeps): string {
-  const last = routines.runs(r.id, { limit: 1 }).runs[0], did = routines.lately(r.id), file = routines.file(r.id);
+  const last = routines.runs(r.id, { limit: 1 }).runs[0], did = routines.lately(r.id), file = routines.file(r.id), didnt = routines.didntRun(r.id);
   return `- ${[
-    r.id, quoted(r.name, 200), ...r.triggers.map((t) => t.summary), r.state, `thread ${r.thread ?? "new"}`,
+    r.id, quoted(r.name, 200), ...r.triggers.map((t) => t.summary), didnt === undefined ? r.state : `didn't run at ${timeWords(didnt.at)}: ${didnt.why}`, `thread ${r.thread ?? "new"}`,
     ...(file?.level !== undefined && file.level === r.level ? [`works at ${r.level}, below you, until it is changed`] : []),
     ...(file?.byItself === true ? ["you made it by yourself"] : []), ...(routines.running(r.id) ? ["running now"] : []),
     ...(did.runs === 0 || r.once === true ? [] : [`${did.brought} of its last ${did.runs} runs brought something`]),

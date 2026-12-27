@@ -4,8 +4,8 @@
 //
 // * **Every reason stands in `WHY_NOT`,** and the engine's one door for a run that doesn't happen takes only those (`RoutineEngine.#notRun`): a new reason has its
 //   words and is told like the rest by being written there.
-// * **What is owed stands on disk** with the engine's state before anything else of the run is settled, and until the conversation has it. A one-time routine's
-//   instructions stand with it, since its file is gone by then.
+// * **What is owed stands on disk** with the engine's state before anything else of the run is settled, and until the conversation has it, with what each was to do:
+//   the bot can do it late without looking anything up. A one-time routine stays in the list as one that didn't run until then, and goes with it.
 // * Nothing is owed for a routine that is paused or gone when the bot could be told, but for one MOSS paused itself, which is told with why.
 import { timeWords } from "../clock/time-words";
 
@@ -30,8 +30,10 @@ export interface Owed {
   why: WhyNot[];
   /** The engine's own words with it: why it couldn't begin, or was paused. */
   said?: string;
-  /** What a one-time routine was to do. */
-  once?: string;
+  /** What it was to do: its instructions, cut where they are long. */
+  does: string;
+  /** It was to run once: it is over when the bot was told. */
+  once?: true;
 }
 /** By bot and routine. `telling`: on its way to the conversation, under an id of its own, so a stop in between tells it once. */
 export interface OwedRuns {
@@ -40,13 +42,15 @@ export interface OwedRuns {
 }
 
 export const MOST_COUNTED = 1_000;
-const SAID_MOST = 300, ONCE_MOST = 2_000, TOLD_MOST = 30;
+const SAID_MOST = 300, DOES_MOST = 600, ONCE_DOES_MOST = 2_000, TOLD_MOST = 30;
 
-export function owe(to: OwedRuns, bot: string, id: string, o: { name: string; runs: number; last: number; why: WhyNot; said?: string; once?: string }): void {
+const cut = (text: string, most: number): string => (text.length <= most ? text : `${text.slice(0, most).toWellFormed()} [cut: ListRoutines shows the whole]`);
+
+export function owe(to: OwedRuns, bot: string, id: string, o: { name: string; runs: number; last: number; why: WhyNot; does: string; said?: string; once?: true }): void {
   const of = (to.due[bot] ??= {}), had = of[id];
   of[id] = {
     name: o.name, runs: Math.min((had?.runs ?? 0) + o.runs, MOST_COUNTED), last: Math.max(had?.last ?? 0, o.last), why: [...new Set([...(had?.why ?? []), o.why])],
-    ...(o.said === undefined ? had?.said === undefined ? {} : { said: had.said } : { said: o.said.slice(0, SAID_MOST) }), ...(o.once === undefined ? {} : { once: o.once.slice(0, ONCE_MOST) }),
+    ...(o.said === undefined ? had?.said === undefined ? {} : { said: had.said } : { said: o.said.slice(0, SAID_MOST) }), does: cut(o.does, o.once === true ? ONCE_DOES_MOST : DOES_MOST), ...(o.once === undefined ? {} : { once: o.once }),
   };
 }
 
@@ -54,8 +58,8 @@ const runsOf = (o: Owed): string => (o.runs >= MOST_COUNTED ? `${MOST_COUNTED} r
 const line = (id: string, o: Owed): string => [
   `- ${JSON.stringify(o.name)} (${id})`, ...(o.runs === 0 ? [] : [`${runsOf(o)}, ${o.runs === 1 ? "" : "the last "}at ${timeWords(o.last)}`]),
   o.why.map((w) => WHY_NOT[w]).join("; ") + (o.said === undefined ? "" : ` (${o.said})`),
-  ...(o.why.includes("often") ? ["it runs again once you or the person start it (EditRoutine)"] : []), ...(o.once === undefined ? [] : [`it was to run once and is gone from your list; it was to do this: ${JSON.stringify(o.once)}`]),
-].join(" · ");
+  ...(o.why.includes("often") ? ["it runs again once you or the person start it (EditRoutine)"] : []), ...(o.once === undefined ? [] : ["it was to run once, and leaves your list now"]),
+].join(" · ") + (o.why.includes("often") ? "" : `\n  It was to do this: ${JSON.stringify(o.does)}`);
 
 /** What the bot is told, once. */
 export function notRunText(runs: Readonly<Record<string, Owed>>): string {

@@ -13,8 +13,8 @@ afterEach(removeTemps);
 const MIN = 60_000, HOUR = 60 * MIN, START = Date.UTC(2026, 11, 28, 7, 30);
 type Told = Extract<TurnInput, { from: "routine" }>;
 
-async function world(o: { home?: string; clock?: FakeClock } = {}) {
-  const clock = o.clock ?? new FakeClock({ start: START }), home = o.home ?? tempDir(), now = { online: true, usedUp: false };
+async function world(o: { home?: string; clock?: FakeClock; online?: boolean; usedUp?: boolean } = {}) {
+  const clock = o.clock ?? new FakeClock({ start: START }), home = o.home ?? tempDir(), now = { online: o.online !== false, usedUp: o.usedUp === true };
   let woke: (() => void) | undefined;
   const b = await boot({
     home, clock, plugins: [], botSource: "records", defaultBot: false, acks: true, hasKeyFor: () => true, modelOffer: () => "offered" as never,
@@ -53,9 +53,10 @@ describe("runs that didn't happen", () => {
     await w.passes(TELL_MS);
     expect(w.told()).toHaveLength(1);
     const lines = w.told()[0]!.split("\n");
-    expect(lines).toHaveLength(4);
-    expect(lines.slice(1).map((l) => [/"(\w+)"/.exec(l)![1], /· (\d+ runs?)/.exec(l)![1], l.includes("its environment was asleep")])).toEqual([["Mail", "1 run", true], ["Dentist", "1 run", true], ["Prices", "5 runs", true]]);
-    expect(lines[2]).toContain('it was to do this: "Do Dentist."');
+    // Each with when, why and what it was to do.
+    expect(lines).toHaveLength(7);
+    expect(lines.filter((l) => l.startsWith("- ")).map((l) => [/"(\w+)"/.exec(l)![1], /· (\d+ runs?)/.exec(l)![1], l.includes("its environment was asleep")])).toEqual([["Mail", "1 run", true], ["Dentist", "1 run", true], ["Prices", "5 runs", true]]);
+    expect(lines.filter((l) => l.startsWith("  "))).toEqual(["Mail", "Dentist", "Prices"].map((n) => `  It was to do this: "Do ${n}."`));
     expect([w.other(), w.d().turns.at(-1)!.origin]).toEqual([0, "routine"]);
     await w.ends("You missed the dentist at nine.");
     // Each goes on at its next time; the one-time one is gone from the list, and its record stays.
@@ -86,17 +87,52 @@ describe("runs that didn't happen", () => {
     await later.b.shutdown();
   });
 
-  test("a reminder missed while its moment passed isn't lost before the bot was told, though its file is gone", async () => {
+  test("a reminder skipped while the Mac slept, there was no internet or the allowance was used up stays listed as one that didn't run until the bot was told, a restart included, and tells the bot all it needs to do it late", async () => {
+    const does = `Remind them: their sister has her birthday today. ${"She likes tulips. ".repeat(200)}`;
+    for (const why of ["asleep", "internet", "plan"] as const) {
+      const w = await world(), listed = async (x: typeof w) => ((await x.b.side.tools(x.main).find((t) => t.name === "ListRoutines")!.run({})) as { text: string }).text;
+      await w.ends("Hi.");
+      await w.says("Remind me of my sister's birthday tomorrow.");
+      const made = await w.b.side.tools(w.main).find((t) => t.name === "CreateRoutine")!.run({ name: "Birthday", instructions: does, schedule: "at 2026-12-29 09:00", thread: "main" }) as { text: string }, id = /r_[a-z0-9]+/.exec(made.text)![0];
+      await w.settle(); await w.ends("I will.");
+      // (A Mac that wakes has no Wi-Fi for a moment.)
+      if (why === "plan") w.now.usedUp = true; else w.now.online = false;
+      if (why === "asleep") { w.clock.stall(30 * HOUR); await w.wakes(); await w.passes(0); } else await w.passes(30 * HOUR);
+      // Not told yet, and there: in the bot's list and in the person's.
+      expect([why, w.told(), await listed(w)]).toEqual([why, [], expect.stringContaining(`didn't run at 2026-12-29`)]);
+      expect(w.engine.get(id)).toMatchObject({ state: "paused", once: true, pausedWhy: expect.stringContaining(WHY_NOT[why]) });
+      await w.b.shutdown();
+      const again = await world({ home: w.home, clock: w.clock, online: why === "plan", usedUp: why === "plan" });
+      expect([why, again.engine.list(w.id).map((r) => r.id), again.told()]).toEqual([why, [id], []]);
+      await again.passes(5 * MIN);
+      expect([why, again.told(), again.engine.get(id)?.state]).toEqual([why, [], "paused"]);
+      again.now.online = true; again.now.usedUp = false;
+      await again.passes(2 * MIN);
+      expect([why, again.told().length, again.engine.list(w.id), again.engine.done(w.id).map((x) => x.id)]).toEqual([why, 1, [], [id]]);
+      for (const words of ['"Birthday"', "1 run, at 2026-12-29", WHY_NOT[why], "Remind them: their sister has her birthday today.", "[cut: "]) expect(again.told()[0]).toContain(words);
+      await again.ends("Your sister had her birthday yesterday!");
+      await again.b.shutdown();
+      const later = await world({ home: w.home, clock: w.clock });
+      await later.passes(HOUR);
+      expect([why, later.told(), later.other()]).toEqual([why, [], 0]);
+      await later.b.shutdown();
+    }
+  });
+
+  test("one that didn't run and gets a new moment runs then, and nothing is told of the old one", async () => {
     const w = await world();
     await w.three();
     w.now.online = false;
-    await w.passes(3 * HOUR);
-    expect([w.told(), w.engine.list(w.id).map((r) => r.name).includes("Dentist")]).toEqual([[], false]);
+    await w.passes(2 * HOUR);
+    const id = w.engine.list(w.id).find((r) => r.name === "Dentist")!.id;
+    await w.b.side.tools(w.main).find((t) => t.name === "EditRoutine")!.run({ id, schedule: "in 30m" });
+    w.now.online = true;
+    await w.passes(2 * MIN);
+    expect(w.told()[0]).not.toContain('"Dentist"');
+    await w.ends();
+    await w.passes(30 * MIN);
+    expect(w.d().turns.at(-1)!.input).toMatchObject({ name: "Dentist", wakes: "due" });
     await w.b.shutdown();
-    const again = await world({ home: w.home, clock: w.clock });
-    await again.passes(TELL_MS);
-    expect(again.told()[0]).toContain('"Do Dentist."');
-    await again.b.shutdown();
   });
 
   test("each reason that holds a bot back is told only once it is over: no internet, all bots paused, the plan used up", async () => {
@@ -196,10 +232,10 @@ describe("runs that didn't happen", () => {
 
 test("what is owed adds up by routine, and every reason has its words", () => {
   const owed: OwedRuns = { due: {} };
-  for (const [runs, last, why] of [[1, START, "internet"], [2, START + HOUR, "asleep"], [1, START + HOUR / 2, "internet"]] as const) owe(owed, "nova", "r_a", { name: "Prices", runs, last, why });
-  expect(owed.due["nova"]!["r_a"]).toEqual({ name: "Prices", runs: 4, last: START + HOUR, why: ["internet", "asleep"] });
+  for (const [runs, last, why] of [[1, START, "internet"], [2, START + HOUR, "asleep"], [1, START + HOUR / 2, "internet"]] as const) owe(owed, "nova", "r_a", { name: "Prices", runs, last, why, does: "Look." });
+  expect(owed.due["nova"]!["r_a"]).toEqual({ name: "Prices", runs: 4, last: START + HOUR, why: ["internet", "asleep"], does: "Look." });
   const text = notRunText(owed.due["nova"]!);
-  expect(text.split("\n")).toHaveLength(2);
+  expect(text.split("\n")).toHaveLength(3);
   expect(text).toContain("4 runs, the last at 2026-12-28");
   expect(text).toContain("there was no internet; its environment was asleep");
   for (const [why, words] of Object.entries(WHY_NOT)) expect([why, words.length > 5]).toEqual([why, true]);
