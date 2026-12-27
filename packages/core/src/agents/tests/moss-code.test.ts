@@ -354,6 +354,27 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     expect((await w.manager.offers(sessionId)).folders).toEqual(["home/Studio/docs"]);
   });
 
+  test("a routine and an accepted proposal send the picture with the opening task", async () => {
+    const seen: unknown[] = [];
+    const query = ((args: { prompt: AsyncIterable<unknown> }) => Object.assign((async function* () {
+      yield { type: "system", subtype: "init", model: MODEL, permissionMode: "default" };
+      for await (const input of args.prompt) {
+        seen.push(input);
+        yield { type: "result", subtype: "success", is_error: false, usage: { input_tokens: 1, output_tokens: 1 } };
+      }
+    })(), { interrupt: async () => {}, setModel: async () => {}, setPermissionMode: async () => {}, supportedModels: async () => [] })) as unknown as MossCodeDeps["query"];
+    const w = make(spawn, { durableHost: true, query });
+    const data = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+    const path = join(w.project, "drawing.png");
+    writeFileSync(path, Buffer.from(data, "base64"));
+    const brief = { backend: MOSS_CODE_ID, root: "home/Studio/project1", model: MODEL, prompt: `Describe it.\n[Image #1: ${path}]` };
+    await w.manager.start({ ...brief, caller: { kind: "routine", routine: "r_photo", name: "Drawing" } });
+    await waitFor(() => seen.length === 1, "routine instructions");
+    await w.manager.start({ ...brief, caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() }, proposed: true });
+    await waitFor(() => seen.length === 2, "accepted proposal");
+    for (const prompt of seen) expect(prompt).toMatchObject({ images: [{ mimeType: "image/png", data }] });
+  });
+
   test("a picture the person sends reaches the agent: it is told where it lies", async () => {
     const w = make(spawn, { durableHost: true });
     const { sessionId } = await w.manager.start({ caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() }, backend: MOSS_CODE_ID, root: "home/Studio/project1", model: MODEL, prompt: "Hello." });
