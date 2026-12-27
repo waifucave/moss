@@ -102,8 +102,9 @@ final class WidePictures: XCTestCase {
         app.launch()
         let block = app.buttons["open-moss-code"]
         XCTAssertTrue(block.waitForExistence(timeout: 40))
-        for _ in 0..<4 where !block.isHittable { app.swipeUp() }
+        for _ in 0..<8 where !block.isHittable { app.swipeUp() }
         Thread.sleep(forTimeInterval: 1)
+        if !letters.isEmpty { try? shot("code-block-largest") }
         block.tap()
         return block
     }
@@ -131,6 +132,7 @@ final class WidePictures: XCTestCase {
         if !code.wait(for: .runningForeground, timeout: 5), ask.exists { print("IW the system asked first"); ask.tap() }
         XCTAssertTrue(code.wait(for: .runningForeground, timeout: 20))
         XCTAssertFalse(app.alerts.firstMatch.exists)
+        XCTAssertTrue(code.buttons.firstMatch.waitForExistence(timeout: 30), "its first page")
         try shot("code-block-opened")
     }
 

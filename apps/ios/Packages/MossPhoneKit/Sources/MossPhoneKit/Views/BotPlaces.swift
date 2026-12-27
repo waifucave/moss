@@ -50,13 +50,15 @@ struct BotPlacesPage: View {
     @Environment(\.botControls) private var controls
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var letters
     @State private var ordering = false
     @State private var noCode = false
     @State private var dragged: BotPlace?
 
     var body: some View {
         ScrollView {
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 15), GridItem(.flexible())], spacing: 15) {
+            // (One in a row at the accessibility sizes: beside each other their names broke in the middle of a word.)
+            LazyVGrid(columns: letters.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.flexible(), spacing: 15), GridItem(.flexible())], spacing: 15) {
                 ForEach(bar.order) { place in
                     if ordering {
                         block(place)
@@ -105,7 +107,7 @@ struct BotPlacesPage: View {
             HStack {
                 Text("MOSS Code").font(.body.weight(.medium)).foregroundStyle(Color.primary)
                 Spacer(minLength: 8)
-                MossGlyph(.arrowUpRight, size: 18).foregroundStyle(Theme.subtle)
+                MossGlyph(.arrowUpRight, size: 18).foregroundStyle(Theme.subtle).dynamicTypeSize(...DynamicTypeSize.accessibility1)
             }
             Spacer(minLength: 12)
             MossGlyph(.code, size: 26).foregroundStyle(Color.primary)
@@ -161,7 +163,7 @@ private struct SearchPill: View {
     var body: some View {
         Button(action: open) {
             Text("Search").foregroundStyle(Theme.subtle).frame(maxWidth: .infinity, minHeight: 46)
-                .overlay(alignment: .leading) { MossGlyph(.search, size: 22).foregroundStyle(Color.primary).padding(.leading, 14) }
+                .overlay(alignment: .leading) { MossGlyph(.search, size: 22).foregroundStyle(Color.primary).dynamicTypeSize(...ComposerMetrics.iconCap).padding(.leading, 14) }
                 .contentShape(.capsule)
         }
         .buttonStyle(.plain)
