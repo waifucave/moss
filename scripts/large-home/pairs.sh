@@ -82,7 +82,7 @@ if [ "$1" = prepare ]; then
     (cd "$at" && bun install --frozen-lockfile)
     if [ "$FULL_WINDOW_SCENES" = compare-conversation ] && [ "$side" = after ]; then
       (cd "$at/plugins/moss/plugins/shell" && unset NODE_AUTH_TOKEN && bun run typecheck &&
-        bun test ./test/shell.test.tsx -t 'a page that edits a file asks|closing the shown tab from the sidebar')
+        bun test ./test/shell.test.tsx -t 'the unchanged sidebar uses|a page that edits a file asks|closing the shown tab from the sidebar')
     fi
     if [ "$FULL_WINDOW_SCENES" = compare-first ]; then
       echo "[pair] idle wake-ups $side"
