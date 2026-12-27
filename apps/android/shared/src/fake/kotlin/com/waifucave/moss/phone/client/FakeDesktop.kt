@@ -15,9 +15,11 @@ internal object FakeDesktop {
     private class Box(val x: Int, val y: Int, val w: Int, val h: Int, val r: Int, val c: Int, val a: Float = 1f) : Part()
     private class Words(val x: Float, val y: Int, val s: Int, val bold: Boolean, val c: Int, val t: String) : Part()
 
-    fun jpeg(): ByteArray {
-        val bitmap = Bitmap.createBitmap(1440, 900, Bitmap.Config.ARGB_8888)
+    /** The desktop as it is drawn, stretched to a display of another shape. */
+    fun jpeg(width: Int = 1440, height: Int = 900): ByteArray {
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
+        canvas.scale(width / 1440f, height / 900f)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         for (p in parts) {
             when (p) {

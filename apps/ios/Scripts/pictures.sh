@@ -828,6 +828,53 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *wide-* ]]; then
   alone "$WIDE" "$SIM"
 fi
 
+# Print every PNG that isn't in the log yet, in the format decode-pictures.py reads. (A long part prints its own as it goes: a job stopped at its limit keeps them.)
+N=0; PRINTED=" "
+print_new() {
+  local F NAME
+  for F in "$OUT"/*.png "$OUT"/*.mp4; do
+    [ -f "$F" ] || continue
+    NAME="$(basename "$F")"
+    case "$PRINTED" in *" $NAME "*) continue ;; esac
+    echo "@@BEGIN $LABEL $NAME $(stat -f%z "$F") $(shasum -a 256 "$F" | cut -d' ' -f1)"
+    base64 -i "$F" | fold -w 200 | sed 's/^/@@D /'
+    echo "@@END $NAME"
+    N=$((N+1)); PRINTED="$PRINTED$NAME "
+  done
+}
+
+# A computer's screen in both apps (UITests/Shared/RemoteScreenUITests.swift): on the phone, on the largest one, whose width is a tablet's to iOS once it is
+# turned (there also the turning itself), and on an iPad.
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *remote-screen* ]]; then
+  xcrun simctl ui "$SIM" appearance light
+  BIG="$(Scripts/pick-sim.sh "iPhone 17 Pro Max")"
+  TABLET="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
+  before="$SIM"
+  for on in "iphone:$SIM" "promax:$BIG" "ipad:$TABLET"; do
+    device="${on%%:*}"; udid="${on#*:}"
+    if ! echo "remote-screen-$device" | grep -Eq "${PICTURES_ONLY}"; then continue; fi
+    [ "$udid" = "$before" ] || { alone "$before" "$udid"; before="$udid"; }
+    xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+    for S in MOSS MOSSCode; do
+      log="$DD/remote-screen-$device-$S.log"
+      only=("-only-testing:${S}UITests/RemoteScreenUITests/testPictures")
+      # What is another thing there: the turning on the widest phone, the touches on a tablet.
+      case "$device" in
+        promax) only+=("-only-testing:${S}UITests/RemoteScreenUITests/testItTurnsWithTheHandAndByItsButtonAndComesBackUpright") ;;
+        ipad) only+=("-only-testing:${S}UITests/RemoteScreenUITests/testItOpensFromSettingsAsAPageOfItsOwn" "-only-testing:${S}UITests/RemoteScreenUITests/testTrackpadTouchesDoWhatTheLineSays") ;;
+      esac
+      TEST_RUNNER_MOSS_SCREEN_PICTURES=1 TEST_RUNNER_MOSS_SCREEN_DEVICE="$device" xcodebuild test -project MOSSPhone.xcodeproj -scheme "$S" -destination "id=$udid" \
+        -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO "${only[@]}" > "$log" 2>&1 \
+        || { picture_failure=1; echo "@@FAIL $S's screen on $device"; }
+      grep -E "Test Case|error:|Executed" "$log" | cut -c1-600 | tail -40
+      bundle="$MOSS"; [ "$S" = MOSS ] || bundle="$CODE"
+      container="$(xcrun simctl get_app_container "$udid" "$bundle.uitests.xctrunner" data)" && cp "$container"/tmp/*-remote-screen-"$device"-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL $S's screen on $device: no pictures"; }
+      print_new
+    done
+  done
+  [ "$before" = "$SIM" ] || alone "$before" "$SIM"
+fi
+
 # MOSS Code on an iPad (the same way).
 if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *code-ipad-* ]]; then
   PAD="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
@@ -900,16 +947,7 @@ fi
 # A connector's page, drawn and used by touch.
 if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *connector-page* ]]; then Scripts/connector-page-pictures.sh "$SIM" "$DD" "$OUT" || picture_failure=1; fi
 
-# Print every PNG in the log, in the format decode-pictures.py reads.
-N=0
-for F in "$OUT"/*.png "$OUT"/*.mp4; do
-  [ -f "$F" ] || continue
-  NAME="$(basename "$F")"
-  echo "@@BEGIN $LABEL $NAME $(stat -f%z "$F") $(shasum -a 256 "$F" | cut -d' ' -f1)"
-  base64 -i "$F" | fold -w 200 | sed 's/^/@@D /'
-  echo "@@END $NAME"
-  N=$((N+1))
-done
+print_new
 echo "@@MANIFEST $LABEL $N pictures"
 echo "@@DONE"
 exit "$picture_failure"
