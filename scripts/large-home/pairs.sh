@@ -10,6 +10,14 @@ if [ "$1" = prepare ]; then
   after=70465cf7dafad15c95610b4a3c0c80f117688e86
   original=$after
   if [ "$FULL_WINDOW_SCENES" = compare-head ]; then before=$after; after=$GITHUB_SHA; fi
+  # Same code for the loader experiment. For a product change compare against
+  # the shared version that already has the measured window improvements.
+  if [[ "$FULL_WINDOW_SCENES" =~ ^compare-(bundle|first)$ ]]; then
+    bun run typecheck:scripts
+    before=993df9d5d47b6db3cf7bd5f94b6252182e40411c
+    after=$GITHUB_SHA
+    if [ "$FULL_WINDOW_SCENES" = compare-bundle ]; then after=$before; fi
+  fi
   # The shared version is the merge's second parent. Pin both tested sources
   # so a change to the probe itself never becomes one of the two app builds.
   if [ "$FULL_WINDOW_SCENES" = compare-shared ] || [ "$FULL_WINDOW_SCENES" = compare-answers ]; then
@@ -49,6 +57,9 @@ if [ "$1" = prepare ]; then
     cp scripts/large-home/*.ts "$at/scripts/large-home/"
     cp scripts/acceptance/ui-probe.ts "$at/scripts/acceptance/"
     (cd "$at" && bun install --frozen-lockfile)
+    if [ "$FULL_WINDOW_SCENES" = compare-bundle ] && [ "$side" = after ]; then
+      (cd "$at" && bun scripts/large-home/worker-cost.ts)
+    fi
   done
   exit
 fi
@@ -71,7 +82,14 @@ for round in 1 2 3 4 5; do
       export MEASURE_HEAD="$(git rev-parse HEAD)" MEASURE_PAIR="$round-$side"
       if [ "$FULL_WINDOW_SCENES" = compare-answers ]; then export MEASURE_INSTANT=1; fi
       echo "[pair] $MEASURE_PAIR $MEASURE_HEAD"
-      bun scripts/acceptance/ui-probe.ts scripts/large-home/run.ts
+      result=0
+      if [[ "$FULL_WINDOW_SCENES" =~ ^compare-(bundle|first)$ ]]; then
+        # A separate home and engine so the one session warms nothing for the ten.
+        bun scripts/acceptance/ui-probe.ts scripts/large-home/one.ts || result=1
+        export MEASURE_INSTANT=1
+      fi
+      bun scripts/acceptance/ui-probe.ts scripts/large-home/run.ts || result=1
+      exit "$result"
     ) || failed=1
   done
 done

@@ -188,7 +188,11 @@ export async function run(ctx: Context) {
   }
   client.close();
   await ctx.again.stopEngine();
-  const file = join(ctx.home, "logs", "daemon.log");
+  checkEngine(ctx.home, errors);
+}
+
+export function checkEngine(home: string, errors: string[] = []) {
+  const file = join(home, "logs", "daemon.log");
   const logs = [{ file: "daemon.log", text: readFileSync(file, "utf8") }];
   const blocks = engineBlocks(logs);
   for (const line of logs[0]!.text.split("\n")) {
