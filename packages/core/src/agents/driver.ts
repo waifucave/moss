@@ -19,7 +19,7 @@ import type { PromptPicture } from "./acp/session";
 import { EDIT_LINES_EVENT, EDIT_LINES_MAX } from "../diffs/edit-lines";
 import { CONTEXT_EVENT } from "../sessions/context-kept";
 import { AGENT_STALL_MS, type AgentCommand, type AgentEvent, type AgentSession, type AgentTurnEnd, type SteerOutcome } from "../contracts/agent-backend";
-import { isContractError } from "../contracts/common";
+import { ContractError, isContractError } from "../contracts/common";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../contracts/session-host";
 import { THINKING_TEXT_MAX_LENGTH, type FileEdit, type ToolApp, type ToolDisplay, type SessionContextFill, type TurnOrigin } from "@waifucave/moss-protocol";
 import { agentFailureWords } from "../projector/failure-words";
@@ -211,6 +211,8 @@ export class AgentDriver implements SessionDriver {
   #failureCode: string | undefined;
   #failureDetail: string | undefined;
   #offLate: (() => void) | undefined;
+  /** The running agent is being let go (`#release`): until that is done nothing else is started for the session. */
+  #lettingGo: Promise<void> | undefined;
 
   constructor(opts: AgentDriverOptions) {
     this.#opts = opts;
@@ -280,6 +282,11 @@ export class AgentDriver implements SessionDriver {
   }
 
   async #ensure(warm = false): Promise<AgentSession> {
+    // An agent on its way out takes its bridge token, its setup folder and its cards along (`released`): one started before that is done
+    // would lose its own to it, and run without MOSS's tools from then on.
+    while (this.#lettingGo) await this.#lettingGo;
+    // (A stop that came meanwhile finds nothing to end: nothing is started after it.)
+    if (this.#stopping) throw new ContractError("closed", "this agent's session has ended");
     if (this.#session) {
       // An agent whose process died while it sat idle is not asked: it is let go and started again on its saved
       // session, so the message that finds it dead runs instead of failing the turn and being used up.
@@ -440,6 +447,7 @@ export class AgentDriver implements SessionDriver {
     } catch (err) {
       this.#origin = undefined;
       this.#signal = undefined;
+      if (this.#stopping) return { reason: "stopped", unread: true };
       const end = await this.#fail(err);
       // (A start the person said no to isn't one that failed.)
       return isContractError(err, "refused") ? end : { ...end, unread: true };
@@ -600,6 +608,7 @@ export class AgentDriver implements SessionDriver {
     this.#ended = true;
     this.#offLate?.();
     this.#offLate = undefined;
+    if (this.#lettingGo) await this.#lettingGo;
     const s = this.#session ?? (await this.#starting?.catch(() => undefined));
     await s?.stop().catch(() => {});
   }
@@ -608,6 +617,13 @@ export class AgentDriver implements SessionDriver {
    *  turn starts the agent again (by its history if it has said anything, afresh if not). A real end is `#shutdown`'s. */
   async #release(): Promise<void> {
     if (this.#stopping || this.#ended) return;
+    const going = this.#letGo().finally(() => { if (this.#lettingGo === gone) this.#lettingGo = undefined; });
+    const gone = going.catch(() => {});
+    this.#lettingGo = gone;
+    await going;
+  }
+
+  async #letGo(): Promise<void> {
     const s = this.#session ?? (await this.#starting?.catch(() => undefined));
     this.#offLate?.();
     this.#offLate = undefined;
@@ -620,6 +636,7 @@ export class AgentDriver implements SessionDriver {
   }
 
   async #shutdown(): Promise<void> {
+    if (this.#lettingGo) await this.#lettingGo;
     this.#offLate?.();
     this.#offLate = undefined;
     const s = this.#session ?? (await this.#starting?.catch(() => undefined));
