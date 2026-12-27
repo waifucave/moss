@@ -1415,6 +1415,7 @@ export function reportingContext(q: AcpQuery, report: (tokens: number) => void, 
     get(target, prop, recv) {
       if (prop === Symbol.asyncIterator) {
         return () => (async function* () {
+          let streamed = 0;
           for await (const m of target) {
             scripts?.observe(m);
             const msg = m as { type?: unknown; context_tokens?: unknown; parent_tool_use_id?: unknown; event?: { type?: unknown; usage?: { output_tokens?: unknown } } };
@@ -1428,6 +1429,9 @@ export function reportingContext(q: AcpQuery, report: (tokens: number) => void, 
               try { report(msg.context_tokens); } catch { /* a report never stops the agent */ }
             }
             yield m;
+            // A worker can have a long queue of deltas after other sessions started
+            // together. Give input, transcript closes and other sessions a turn too.
+            if (msg?.type === "stream_event" && ++streamed % 8 === 0) await new Promise<void>(done => { setImmediate(done); });
           }
         })();
       }

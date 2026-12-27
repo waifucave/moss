@@ -45,6 +45,16 @@ final class MessageNoteMappingTests: XCTestCase {
         XCTAssertEqual(walks.page, MossPhoneKit.SentPage(call: "call-1", from: "walks"))
     }
 
+    /// What a page's button says goes to the bot as its connector's words.
+    func testAPluginsWordsAreForTheBot() throws {
+        guard case .message(let m) = item(8, .fromPlugin(text: "the person pressed Walk")) else { return XCTFail() }
+        XCTAssertEqual(m.role, .note)
+        XCTAssertEqual(m.text, "the person pressed Walk")
+        XCTAssertTrue(m.forBot, "its chat doesn't show them")
+        guard case .message(let failed) = item(9, .turnError(text: "No model answered.")) else { return XCTFail() }
+        XCTAssertFalse(failed.forBot, "why a turn failed is for the person")
+    }
+
     func testBubblesReactionsAndAMessageTakenBack() throws {
         XCTAssertEqual(item(6, .replyBubble(text: "At nine.", first: true, replyTo: to)), .replyBubble("At nine.", first: true, answers: link))
         XCTAssertEqual(item(7, .messageReaction(message: "m5-aaaaa", of: 5, byPerson: true, piece: "f1", emoji: nil)), .reacted(of: 5, mine: true, piece: "f1", emoji: nil))

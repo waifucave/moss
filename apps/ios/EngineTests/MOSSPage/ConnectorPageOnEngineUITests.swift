@@ -63,6 +63,9 @@ final class ConnectorPageOnEngineUITests: XCTestCase {
         XCTAssertTrue(says("pressed told").waitForExistence(timeout: 30), app.debugDescription)
         for _ in 0..<100 where told != 1 { try await Task.sleep(for: .milliseconds(200)); told = try await harness.run("pageTold") as? Int }
         XCTAssertEqual(told, 1, "the press reached the bot, once")
+        // What only the bot is told isn't in its chat: the page's words to it neither.
+        let toldWords = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "the person pressed the page")).firstMatch
+        XCTAssertFalse(toldWords.waitForExistence(timeout: 3), "the page's words to the bot stand in its chat")
         try XCUIScreen.main.screenshot().pngRepresentation.write(to: FileManager.default.temporaryDirectory.appendingPathComponent("moss-engine-page.png"), options: .atomic)
         print("IW page: drawn, refused by itself, and after the touch the bot was told once")
     }
