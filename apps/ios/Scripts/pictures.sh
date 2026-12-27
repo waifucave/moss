@@ -923,6 +923,7 @@ if [[ "${PICTURES_ONLY:-}" == *pad-name* ]]; then
   own=-only-testing:MOSSUITests/NameContrastUITests/testOverThePersonsOwnLongMessages
   for on in "$SIM" "$WIDE"; do
     if [ "$on" = "$WIDE" ]; then alone "$SIM" "$WIDE"; echo "IW NAME on the iPad, $LABEL"; else echo "IW NAME on the iPhone, $LABEL"; fi
+    xcrun simctl ui "$on" appearance light
     rows=("$own"); if [ "$LABEL" = after ] && [ "$on" = "$WIDE" ]; then rows+=(-only-testing:MOSSUITests/NameContrastUITests/testOnTheIPad); fi
     xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$on" \
       -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
