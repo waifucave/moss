@@ -7663,7 +7663,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         ...(p.approvals ? { approvals: p.approvals } : {}),
         // The bots' running turns keep an update's restart waiting.
         updateGate,
-        offline: { mayStart: (id) => offline.mayStart(id) && retention.mayStart(id) && allowance.mayStart(id), routines: internetForRoutines },
+        offline: { mayStart: (id) => offline.mayStart(id) && retention.mayStart(id) && allowance.mayStart(id), waits: (id) => offline.waits(id) ?? allowance.waits(id), routines: internetForRoutines },
         // What the bots do by themselves (bots/own-work.ts). An engine a test or an acceptance run started does nothing by itself
         // unless it is asked to (`MOSS_OWN_WORK=on`, or the parts' own); a release is never one of those.
         ...((process.env["MOSS_OWN_WORK"] ?? (underTest() ? "off" : "on")) === "off" && p.ownWork === undefined ? {} : { ownWork: {

@@ -165,6 +165,15 @@ const cardSetWatch = setInterval(() => {
       engine.say("juniper", { type: "user_message", text: "Is seat 14A by the window?", disposition: "queued", clientMessageId: "cloud-1" });
       engine.say("juniper", { type: "continuity_warning", warning: "waiting_for_allowance", text: usedUpText({ name: "MOSS Cloud", now: at, until: Math.ceil(at / 86_400_000) * 86_400_000, local: true }) });
     }
+    if (set === "warnings") {
+      const warn = (warning: string, text: string) => engine.say("juniper", { type: "continuity_warning", warning, text });
+      engine.say("juniper", { type: "user_message", text: "Is seat 14A by the window?", clientMessageId: "warnings-1" });
+      warn("model_ended", "Claude Opus 5 has ended. Claude Opus 5.6 answers from now on.");
+      warn("local_model", "No internet: answered by Gemma on this environment. Your own model is back when the connection is.");
+      engine.say("juniper", { type: "note", from: { kind: "core" }, label: "Paused by itself", text: "95 % of your Claude plan is used, so your bots start nothing on their own until it is new (18:00). They answer you as always." });
+      warn("waiting_for_allowance", usedUpText({ name: "MOSS Cloud", now: Date.now(), until: Math.ceil(Date.now() / 86_400_000) * 86_400_000, local: true }));
+      warn("waiting_for_internet", WAITING_TEXT);
+    }
     if (set === "offline" && !offlineSaid) {
       offlineSaid = true;
       engine.say("juniper", { type: "user_message", text: "Is seat 14A by the window?", disposition: "queued", clientMessageId: "offline-1" });

@@ -3752,14 +3752,22 @@ async function main(): Promise<void> {
       const pageSaid = `${pageId}'s page reached ${checked.said.join(", ")}`;
       await c.request("plugin.remove", { id: pageId, deleteData: true }).catch((err: unknown) => wrong.push(`${pageId} wasn't removed: ${why(err)}`));
       if (wrong.length > 0) fail(wrong.join("; "));
-      // Its note and its message reach Alpha's conversation; the message starts a turn the fake answers.
-      await until("its note and its message's turn in Alpha's conversation", 120_000, async () => {
+      // Its message reaches Alpha's conversation and starts a turn the fake answers. (Its notes are for Alpha alone and not in the chat: looked for below in what
+      // her model reads.)
+      await until("its message's turn in Alpha's conversation", 120_000, async () => {
         const text = JSON.stringify((await history(c, botSession)).filter((e) => (e.seq ?? 0) > before));
-        return text.includes("ACCEPTANCE-POINTS-NOTE") && text.includes("ACCEPTANCE-REPLY-OK ACCEPTANCE-TAG-PTSSEND") && text.includes("ACCEPTANCE-POINTS-PAGE-NOTE") ? true : undefined;
+        return text.includes("ACCEPTANCE-REPLY-OK ACCEPTANCE-TAG-PTSSEND") ? true : undefined;
       });
       // Its child's hooks: a turn with a tool call runs six of its events, and the user's compaction of Alpha's
       // conversation (session.compact, the app's own method) the other two (before the child is switched off below).
       await turn(c, botSession, "ACCEPTANCE-ECHO: call the echo tool", 150_000);
+      const chat = JSON.stringify((await history(c, botSession)).filter((e) => (e.seq ?? 0) > before));
+      const noteAsked = fake?.requests ?? [];
+      for (const note of ["ACCEPTANCE-POINTS-NOTE", "ACCEPTANCE-POINTS-PAGE-NOTE"]) {
+        // (One that comes while she works stands beside a tool's result, not in the message.)
+        if (!noteAsked.some((r) => r.news?.includes(note) === true)) wrong.push(`${note} never reached Alpha's model (${noteAsked.length} requests; what the last ones brought: ${noteAsked.slice(-10).map((r) => JSON.stringify((r.news ?? "").slice(-160))).join(", ")})`);
+        if (chat.includes(note)) wrong.push(`${note} is drawn in Alpha's chat, and it is for her alone`);
+      }
       await c.request("session.compact", { id: botSession }, 120_000).catch((err: unknown) => wrong.push(`session.compact failed: ${why(err)}`));
       // A plugin's data folder is its tree's (`<home>/plugin-data/<top>`): the child's hook writes its top plugin's.
       const eventsFile = join(home, "plugin-data", id, "events.txt");

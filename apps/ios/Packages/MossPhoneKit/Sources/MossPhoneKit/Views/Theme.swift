@@ -60,6 +60,10 @@ public enum Theme {
     /// A failed turn in a bot's chat.
     static let errorInk = red(dark: UIColor(red: 1, green: 166 / 255, blue: 158 / 255, alpha: 1), light: UIColor(red: 176 / 255, green: 32 / 255, blue: 24 / 255, alpha: 1))
     static let errorRim = red(dark: UIColor(red: 1, green: 69 / 255, blue: 58 / 255, alpha: 0.6), light: UIColor(red: 215 / 255, green: 38 / 255, blue: 28 / 255, alpha: 0.5))
+    /// The same card in orange (`--warning-text`, `-rim`, `-bg`).
+    static let warningInk = red(dark: UIColor(red: 1, green: 200 / 255, blue: 138 / 255, alpha: 1), light: UIColor(red: 143 / 255, green: 74 / 255, blue: 0, alpha: 1))
+    static let warningRim = red(dark: UIColor(red: 1, green: 159 / 255, blue: 10 / 255, alpha: 0.55), light: UIColor(red: 217 / 255, green: 122 / 255, blue: 0, alpha: 0.55))
+    static let warningGround = red(dark: UIColor(red: 1, green: 159 / 255, blue: 10 / 255, alpha: 0.12), light: UIColor(red: 230 / 255, green: 130 / 255, blue: 0, alpha: 0.09))
     static let errorGround = red(dark: UIColor(red: 1, green: 69 / 255, blue: 58 / 255, alpha: 0.13), light: UIColor(red: 215 / 255, green: 38 / 255, blue: 28 / 255, alpha: 0.07))
     private static func red(dark: UIColor, light: UIColor) -> Color { Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? dark : light }) }
     static let drawerRim = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.16) : UIColor(white: 0, alpha: 0.08) })

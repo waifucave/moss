@@ -31,6 +31,8 @@ const LATER_MS = { least: 15 * MIN, more: 15 * MIN } as const;
 const WRITING_MS = 10 * MIN;
 /** What one look may take. */
 export const LOOK_LIMIT = { ms: 4 * MIN, calls: 12 } as const;
+/** The label of the note that the person's plan is nearly used up: a card in the bot's conversation. */
+export const PLAN_NOTE_LABEL = "Paused by itself";
 /** From this much of a plan's window on, no look runs until the window is new. */
 export const PLAN_NEARLY_USED = 90;
 /** Of a small amount a day that comes with the person's MOSS account, looks leave the person this much. */
@@ -471,7 +473,7 @@ export class OwnWork {
     this.#state.told[key] = full.resetsAt ?? now + DAY;
     this.#save();
     const main = this.#main(id);
-    if (main !== undefined) await this.#d.host.deliver(main, { from: "note", label: "Paused by itself", by: { kind: "core" },
+    if (main !== undefined) await this.#d.host.deliver(main, { from: "note", label: PLAN_NOTE_LABEL, by: { kind: "core" },
       text: `${Math.floor(full.usedPercent)} % of your ${full.plan} plan is used, so your bots start nothing on their own until it is new${full.resetsAt === undefined ? "" : ` (${timeOf(full.resetsAt)})`}. They answer you as always.` } as DeliveredInput)
       .catch((err: unknown) => this.#warn(`the person wasn't told that the plan is nearly used: ${err instanceof Error ? err.message : String(err)}`));
     return true;

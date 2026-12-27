@@ -420,6 +420,23 @@ A command the person answered leaves no line either, and neither does a routine 
 
 To build: the card must come from the start itself, whether or not the bot writes one (today only a bot's own session block draws it); the engine's messages stop reaching the chat at their source (`messageOf`, `CoreBinding.item`; in the mockup the windows leave them out: `isShown`, `ChatMessage.forBot`), and count for no unread mark and no notification; "Codex wasn't started: …" is hidden too, the bot says it (the owner, 2026-12-24); their tests.
 
+## Warnings (bots' chats, all devices, the owner's word, 2026-12-27)
+
+"no internet make it an orage warnning similar to the red we made earlier, moss cloud free allowance is used make an orange warnning also, discontinued uses red warnning, usage almost used up orange also". What was a small grey line is a failed turn's card, in orange:
+
+| What | Card |
+|---|---|
+| No internet, the message waits (`waiting_for_internet`) | orange |
+| No internet, the local model answered (`local_model`) | orange |
+| MOSS Cloud's allowance is used up (`waiting_for_allowance`) | orange |
+| The plan is nearly used up (the engine's note "Paused by itself", without that label) | orange |
+| The model has ended (`model_ended`) | red |
+
+- As a failed turn's: whatever the person or the bot says next takes it away ("these warnnings should vanish when a message is sent by either the bot or the user"); of each kind only the newest. While it still holds, a new message that has to wait brings it again. Rules: `ChatMessage.settled`, `settled`, `standingCards`.
+- Dark: words #FFC88A, rim rgb(255 159 10 / 55%), ground the same at 12%. Light: words #8F4A00, rim rgb(217 122 0 / 55%), ground rgb(230 130 0 / 9%). `--warning-text`, `--warning-rim`, `--warning-bg`; `Theme.warningInk`, `warningRim`, `warningGround`. Sign, width and corners are the red card's; cards under one another stand 4 apart.
+- Gone from a bot's chat: "Plugin stopped" ("plugin yes remove bot tells you") and "Earlier on Studio" ("the last warnning is stupidity": a bot always runs on its main computer, and who changes it knows). MOSS Code keeps its lines.
+- Samples: the scene `warnings` on the Mac; `-scenario warnings` on the phone.
+
 ## Permission cards (all devices, the owner's word, 2026-12-24)
 
 Every permission card takes the message box's place: the box itself grows into the card (0.35 s) and folds back to the message box once it is answered. Blocking or not makes no difference. No card stands in the chat any more; the chat moves up with the box and stays at its end. As wide as the box on every device (the owner tried 420 in the middle and took it back), its sides and corners (23), 16 inside; one ground, the box's own glass on every device (the owner's word). More than 62 % of the page high, it scrolls inside. Several waiting: one at a time, the oldest first. What was being written is kept and is there again; the cursor comes back with it where it was.
