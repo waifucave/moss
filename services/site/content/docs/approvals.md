@@ -9,9 +9,9 @@ description: Before a bot does something its level doesn't allow on its own, it 
 
 When a bot wants to do something its level doesn't let it do on its own, it stops and asks you on a card. A coding agent in MOSS Code asks the same way.
 
-{{picture moss-card "A card in MOSS: Juniper wants to click Book on example-air.test. Under it: Submit the booking form? and the environment's name, Studio. Then what the press does: Press Book, 8:05 nonstop to Lisbon, seat 14A, $312.40. A link, Show everything this approves, and two buttons, Not now and Book it." "A card, as MOSS draws it."}}
+{{picture moss-card "A card in MOSS. Submit the booking form? Juniper wants to click Book on the airline's site. Then what the press does: Press Book, 8:05 nonstop to Lisbon, seat 14A, $312.40. A button, Details, and two answers, Book it and Not now." "A card, as MOSS draws it."}}
 
-A card says who wants to do what, on which environment, and what exactly you're approving. **Show everything this approves** opens the full details. Its buttons say what they do: *Book it* or *Not now*, *Allow* or *Deny*. Many cards also offer **Always allow**, which keeps that permission for the bot that asked, never for every bot. The card about [using an app](#using-your-apps) is the exception, and says so.
+A card says who wants to do what, on which environment, and what exactly you're approving. **Details** shows the rest. Its buttons say what they do: *Book it* or *Not now*, *Allow* or *Deny*. Many cards also offer **Always allow**, which keeps that permission for the bot that asked, never for every bot. The card about [using an app](#using-your-apps) is the exception, and says so.
 
 **Only a real press answers a card.** A bot can't answer its own card, and neither can a command it runs. MOSS draws the cards itself, apart from the rest of the window, so a plugin's code in the window can neither read a card's words nor press its buttons. (On Windows and Linux, a plugin's other code runs as you, and the card that installs such a plugin says it could answer cards.) If another window is covering the button when you press, MOSS doesn't count the press and tells you to bring MOSS to the front.
 

@@ -7,13 +7,13 @@ description: MOSS Code's start page is a canvas of all your sessions, each a blo
 
 MOSS Code opens on a canvas of your sessions. Each session is a block, and lines join a session to the ones it started and the ones it talks to.
 
-{{picture moss-code-canvas "MOSS Code's canvas with sample sessions: Fix login redirect loop, idle; Run the dev server, waiting on one background job, with a dashed edge; Profile checkout page load, running and lit; and MOSS, a bot, joined by a line to Study notes, the session it started." "Sessions on MOSS's own coding agent, and the bot that started one of them."}}
+{{picture moss-code-canvas "MOSS Code's start page with sample sessions, each a block: two are running and lit, one waits on a background job with a dashed edge, one needs you, and MOSS, a bot, is joined by a line to the session it started." "Sessions on MOSS's own coding agent, and the bot that started one of them."}}
 
 A [project](/docs/projects/) links its main agent to the member sessions it starts. Open the project tab to see each member’s state.
 
 ## A block
 
-Each block shows the agent's mark, the session's title, its model and effort, and one line saying where it is:
+Each block shows the agent's mark, the session's title, its model and effort, and one line saying where it is, with the environment when you have several:
 
 | Line | Means |
 | :- | :- |

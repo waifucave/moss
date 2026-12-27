@@ -19,7 +19,7 @@ Plugins are trusted code: install the ones you trust, and read the card before y
 
 **In MOSS**, press the person button (**You**) at the foot of the strip of bots, then **Plugins**. Under **Add a plugin**, paste a link (`https://…`, or `npm:` and a package's name) and press **Add**, or press **From a folder…** or **From a file…**. Then look for its card.
 
-{{picture moss-plugins "MOSS's Plugins page: a field to add a plugin from a link or a file, which runs only after you OK its card; then the MOSS Browser plugin's tools, Click, Fill, Open and Read, each with two settings: whether bots get it (Off, On demand, Always on) and what happens when a bot uses it (Always allow, Ask, Always block)." "MOSS's Plugins page, with the browser's tools."}}
+{{picture moss-plugins "MOSS's Plugins page: a field to add a plugin from a link, a folder or a file, which runs only after you OK its card; what the two settings of a tool mean; then the MOSS Browser plugin's tools, Click, Fill, Open and Read, each with two settings: whether bots get it (Off, On demand, Always on) and what happens when a bot uses it (Always allow, Ask, Always block)." "MOSS's Plugins page, with the browser's tools."}}
 
 **In MOSS Code**, press **Plugins** in the sidebar. Your plugins stand first, and **Popular plugins** has services to [connect](/docs/connectors/) with one press. For anything else press **Add** and pick where it comes from:
 
@@ -55,7 +55,7 @@ For a [connected service](/docs/connectors/#what-a-bot-may-do-with-it), a tool t
 
 ## Tool type
 
-By default, **Normal tools**, the bot or agent calls each tool directly. With **Script tool** it can combine several calls in a few lines of JavaScript.
+With the first choice, the default, the bot or agent calls each tool directly. With **Script tool** it can combine several calls in a few lines of JavaScript.
 
 On macOS, Windows and Linux, choose **Tool type** in the place that matches the work.
 

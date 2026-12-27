@@ -1,6 +1,6 @@
 ---
 title: Change settings in conversation
-description: Ask the default bot to find a setting, change it or help with setup. Choose which other bots have the same access.
+description: Ask MOSS, your first bot, to find a setting, change it or help with setup.
 ---
 
 > **Not released yet.** This page describes the apps in development.
@@ -17,8 +17,8 @@ MOSS can also do things you’d otherwise open Settings for. Ask it to list inst
 
 ## When a card appears
 
-Review the [approval card](/docs/approvals/) when a bot asks to raise an approval level, set a tool to **Always allow**, loosen a read rule, pair a device, delete data or remove a key. For pairing, compare all four words before you approve. A plugin may also require its own card.
+Review the [approval card](/docs/approvals/) when a bot asks to raise an approval level, change what a tool may do, loosen a read rule, pair a device, delete data or remove a key. For pairing, compare all four words before you approve. A plugin may also require its own card.
 
-## Give another bot access
+## Only MOSS does this
 
-Other bots need your permission. On the desktop, open the bot’s settings, choose **Instructions** and turn on **Manage settings and use saved secrets**. This gives it both abilities. Turn the switch off to withdraw access. The default bot already has access.
+Your other bots can’t change settings or use saved secrets. When MOSS wants to change something in a turn you didn’t start, such as a routine or a message from another bot, a card first says what would change and who wanted it.

@@ -10,8 +10,10 @@ import { docFile, readOutline, sourcePath } from "../src/docs";
 import { appleAppSiteAssociation, AASA_PATH, ASSETLINKS_PATH, assetLinks, PAIR_HOST, PHONE_APPS, placeholdersIn } from "../src/pairing";
 import { PAIR_APPS, PAIR_LINK_BASE } from "../../../apps/moss/src/window/settings/pair-link";
 import { serveSite } from "../src/serve";
+import { connectorList, partList, setUpList } from "../../../packages/core/src/registry/connector-list";
 import { MOSS_TEAM_ID } from "../../../packages/core/src/bundled-identities";
 import { allInstallerNames, downloads, releaseUrl } from "../src/downloads";
+import { pngSize } from "../src/pictures";
 import { pendingMarks, PENDING_KINDS, renderDoc } from "../src/markdown";
 import { templateFiles } from "../../../packages/plugin-sdk/src/templates/index";
 import { runCodeCommand } from "../../../packages/cli/src/code-cli";
@@ -351,11 +353,47 @@ describe("the commands the docs print", () => {
   });
 });
 
+describe("the pictures", () => {
+  test("each has a light and a dark file at double pixels, and a page that shows it", async () => {
+    const r = await build("unreleased", { state: "unreleased" });
+    const pages = allText(r.out);
+    const files = readdirSync(join(SITE_DIR, "public", "pictures")).filter((f) => f.endsWith(".png"));
+    expect(files.length).toBeGreaterThan(5);
+    for (const f of files) {
+      expect([f, files.includes(f.replace(/-(light|dark)\.png$/, (_, t) => `-${t === "light" ? "dark" : "light"}.png`))]).toEqual([f, true]);
+      expect([f, pages.includes(`/pictures/${f}`)]).toEqual([f, true]);
+      const { width, height } = pngSize(join(SITE_DIR, "public", "pictures", f));
+      expect([f, width % 2, height % 2]).toEqual([f, 0, 0]);
+    }
+  }, 60_000);
+});
+
+describe("the connectors page", () => {
+  const page = readFileSync(docFile("connectors"), "utf8");
+  const part = (from: string, to: string) => page.slice(page.indexOf(from), page.indexOf(to));
+  const names = (text: string) => text.split(/,| and |\n/).map((n) => n.trim().replace(/\.$/, "")).filter((n) => n !== "");
+  test("every service it says a sign-in is enough for is one MOSS offers, with a sign-in", () => {
+    const offered = new Map(connectorList([]).map((c) => [c.name, c.access]));
+    const said = [...part("**You sign in", "Microsoft Learn").matchAll(/^- \*\*[^*]+\*\*: (.+)$/gm)].flatMap((m) => names(m[1]!));
+    expect(said.length).toBeGreaterThan(20);
+    for (const n of said) expect([n, offered.get(n)]).toEqual([n, "sign-in"]);
+    for (const n of ["Microsoft Learn", "Context7"]) expect([n, offered.get(n)]).toEqual([n, "none"]);
+  });
+  test("the Mac's own apps and the services set up once are the ones MOSS has", () => {
+    const installed = readdirSync(join(REPO_ROOT, "plugins", "moss", "plugins")).map((d) => ({ id: `moss/${d}`, state: "off" as const, enabled: false }));
+    const mac = names(part("your own apps: ", "macOS asks you once").replace("your own apps: ", ""));
+    expect(mac.sort()).toEqual(partList(installed, "darwin").map((p) => p.name).sort());
+    const once = names(part("**Set up once**: ", "These let only registered").replace("**Set up once**: ", ""));
+    expect(once.sort()).toEqual(setUpList(installed).map((p) => p.name).sort());
+  });
+});
+
 describe("the macOS floor", () => {
-  test("the download area and the install page both say macOS 26 on Apple silicon", () => {
+  test("the download area, the install page and the landing page's table all say macOS 26 on Apple silicon", async () => {
     const mac = downloads("1.0.0", base.repository)[0]!.systems.find((s) => s.key === "mac")!;
     expect(mac.detail).toBe("macOS 26 or later, Apple silicon");
     expect(readFileSync(join(SITE_DIR, "content", "docs", "install.md"), "utf8")).toContain("You need macOS 26 or later on a Mac with Apple silicon.");
+    expect(read(await build("unreleased", { state: "unreleased" }), "/")).toContain("<td>26 or later</td><td>Apple silicon</td>");
   });
 });
 

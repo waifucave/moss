@@ -9,6 +9,8 @@ description: MOSS Code runs the coding agents you already use, each in a session
 
 MOSS Code is the app for working with coding agents. A session in it is a conversation with one coding agent, the one you pick, working in one folder. Its window has a sidebar of your sessions, the conversation, the box you type in, and panels beside it: a terminal, the changes the agent made, the session's files, and a browser.
 
+{{picture moss-code-window "MOSS Code's window. On the left, sessions by folder, some of them on another environment. In the middle, an agent has made a slow page faster and shows the times in a chart. On the right, the lines it changed." "A session with the changes beside it."}}
+
 Its window is made of plugins, so it can be restyled and rearranged. You talk to your bots in MOSS. In MOSS Code you see only the coding sessions they start.
 
 You can [design your shard](/docs/shard/) in the first-run guide or Settings. To get a finished file from an agent, ask it to [attach the file to its reply](/docs/reply-files/).
@@ -91,9 +93,9 @@ A command a session can't use is left out of the menu, or says why.
 
 Sometimes it's you who should run a command, for example because it asks for your password. The agent then writes it in a block of its own, and beside **Copy** stands **Run in the terminal**, a small triangle. Nothing runs until you press it.
 
-One press runs exactly the line you see, in a terminal of the session, on the environment and in the folder it works in. What it prints shows under the block. If it asks you something, **Type in the terminal** takes you there. The agent can read what came out, so you don't have to paste it.
+One press runs exactly the line you see, in a terminal of the session, on the environment and in the folder it works in. What it prints shows under the block. If it asks you something, **Type in terminal** takes you there. The agent can read what came out, so you don't have to paste it.
 
-Only a single line marked as a shell command has the button. On the phone you can copy it.
+Only a command on a single line has the button.
 
 ## Search
 
@@ -159,7 +161,7 @@ The folder's menu under the box has **Add folder**, which gives the session one 
 
 MOSS Code's start page is a canvas of all your sessions, each one a block with its agent, its title, its model and one line saying what it's doing.
 
-{{picture moss-code-canvas "MOSS Code's canvas with sample sessions: Fix login redirect loop, idle; Run the dev server, waiting on one background job, with a dashed edge; Profile checkout page load, running and lit; and MOSS, a bot, joined by a line to Study notes, the session it started." "Sample sessions on MOSS's own coding agent, and the bot that started one of them."}}
+{{picture moss-code-canvas "MOSS Code's start page with sample sessions, each a block: two are running and lit, one waits on a background job with a dashed edge, one needs you, and MOSS, a bot, is joined by a line to the session it started." "Sample sessions on MOSS's own coding agent, and the bot that started one of them."}}
 
 - A block that is running is lit; one that is waiting on its own background work shows that it's waiting.
 - A helper an agent started (a subagent) hangs from its block by a line.

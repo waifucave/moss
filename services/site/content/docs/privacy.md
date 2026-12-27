@@ -1,6 +1,6 @@
 ---
 title: What leaves your environment
-description: What MOSS keeps on your environment, and every connection it makes: to your model provider, to MOSS Cloud if you turn it on, to Exa for web searches, to GitHub for updates, between your devices, for webhook routines, and to wherever a plugin or a download you OK'd goes.
+description: What MOSS keeps on your environment, and every connection it makes: to your model provider, to MOSS Cloud if you turn it on, to Exa for web searches, to services you connect, to GitHub for updates, between your devices, for webhook routines, and to wherever a plugin or a download you OK'd goes.
 ---
 
 > **Not released yet.** This page describes MOSS as it is being built for the first release. MOSS's privacy policy comes with the release; this page says what the code does.
@@ -68,6 +68,12 @@ moss plugin disable moss/web
 
 That also turns off [WebFetch](/docs/web-fetch/). Your environment contacts the site directly to fetch pages, pictures and videos. If a site requires a sign-in, MOSS can retry with that site’s cookies from your browser. A question about a page sends the question and page content to a reader model.
 
+## Services you connect
+
+A [service you connect](/docs/connectors/) gets what your bots and agents look up or write there, under your account with it. MOSS's servers are not in between.
+
+When a bot looks for a connector you could add, the words it looks for can go to the official MCP registry, a public list at `registry.modelcontextprotocol.io`. It sees your IP address.
+
 ## Watched web pages
 
 When a bot [watches a web page](/docs/routines/#when-a-web-page-changes), your environment asks the site for the page, usually every 15 minutes. The site sees your IP address. MOSS keeps the last text it read in your MOSS home.
@@ -94,6 +100,10 @@ When you pair your environments and phones:
 **Phone notifications**, once you set them up, go from your environment through a WaifuCave service to Apple or Google, and on to your phone. They need a WaifuCave account on that environment. The text is encrypted for your phone, so none of the three can read it. The service sees your account, which app, your phone's push address and when something was sent. [Phone notifications](/docs/phone-notifications/) has the rest.
 
 If you signed in to an account at WaifuCave, **Delete account** in Settings, or `moss account delete` in a terminal, deletes it for good: your sign-in, your devices' list with their names and keys, your phones' push addresses, your environments' webhook keys and the webhooks waiting for them, and what MOSS Cloud counted for you. Your other environments and phones sign out the next time they reach WaifuCave. Your conversations, bots, memory, settings and files, and your providers' keys, stay on your environment.
+
+## Maps
+
+A bot can answer with a map. It has no streets until you press **Show streets**: then the map's pieces come from OpenStreetMap, which sees your IP address and which area you look at.
 
 ## Webhook routines
 

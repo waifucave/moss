@@ -53,7 +53,7 @@ const MOODS: readonly (readonly [Mood, string, string])[] = [
 const AGENTS = ["Claude Code", "Codex", "Gemini CLI", "Antigravity CLI", "Cursor", "Copilot", "Devin", "Grok", "DeepSeek Harness", "OpenCode", "Qwen", "Kimi"];
 
 function botList(rows: readonly Row[], lively: boolean): Html {
-  return html`<ul class="botlist" aria-label="A list of bots, as MOSS shows it"${lively ? raw(" data-botlist") : ""}>
+  return html`<ul class="botlist" aria-label="Sample bots, and what each is doing"${lively ? raw(" data-botlist") : ""}>
 ${rows.map((r, i) => html`<li class="botrow${i === 0 ? " is-on" : ""}"${r.steps !== undefined ? raw(` data-steps='${JSON.stringify(r.steps).replace(/'/g, "&#39;")}'`) : ""}>
 ${face({ name: r.name, pins: r.pins, mood: r.mood, size: "row", surface: "list" })}
 <span class="botrow__text">
@@ -90,7 +90,7 @@ function hero(config: SiteConfig): Html {
 ${actions(config)}
 </div>
 <div class="hero__show">
-<div class="window" role="img" aria-label="MOSS's list of bots: Juniper using the browser, Kite needing you, Maple thinking, Cobalt stuck, Fern done, Brook reading a file, Onyx asleep.">
+<div class="window" role="img" aria-label="Seven sample bots: Juniper using the browser, Kite needing you, Maple thinking, Cobalt stuck, Fern done, Brook reading a file, Onyx asleep.">
 ${botList(ROWS, true)}
 </div>
 </div>
@@ -120,13 +120,13 @@ function bots(): Html {
 <div class="fact"><h3>Its own memory</h3><p>Each bot keeps notes in a memory folder of its own, and you can read everything it keeps.</p></div>
 <div class="fact"><h3>Routines</h3><p>Ask for something every morning or every Friday and the bot writes itself a routine. Pause one or run it now whenever you like.</p></div>
 </div>
-${picture({ name: "moss-window", alt: "The MOSS window with sample bots. On the left, the list of bots with their faces and what each is doing. In the middle, a conversation with Juniper about a flight to Lisbon, ending with a card: Juniper wants to click Book on the airline's page, and asks Not now or Book it.", caption: "MOSS with sample bots. The card at the end of the conversation is a real one: Juniper asks before it books." })}
+${picture({ name: "moss-window", alt: "MOSS's window with sample bots. On the left, a strip with the face of each bot. Beside it the conversation with the first one, MOSS, about a train to Porto: it compares three trains in a table, says which it would take, and sends back the trip plan as a file.", caption: "MOSS with sample bots. An orange dot on a face means that bot needs you." })}
 <div class="moods" aria-labelledby="moods-title">
 <h3 id="moods-title">A face shows what its bot is doing</h3>
 <ul class="moods__row">
 ${MOODS.map(([mood, word, name]) => html`<li class="mood">${face({ name, mood, size: "mood" })}<span class="mood__word">${word}</span></li>`)}
 </ul>
-<p class="note">The words are always there too, beside every face, and with reduced motion turned on the faces keep still.</p>
+<p class="note">Rest the pointer on a face in MOSS to read it in words. With reduced motion turned on, the faces keep still.</p>
 </div>
 ${nameTry()}
 </section>`;
@@ -142,12 +142,13 @@ function canDo(): Html {
 <li><strong>Your files</strong><span>Read them, sort them, write new ones, in the folders you use.</span></li>
 <li><strong>Commands</strong><span>Run them on your environment. Harmless ones at once; what looks risky asks you.</span></li>
 <li><strong>The web</strong><span>Search it and read pages.</span></li>
-<li><strong>A browser of its own</strong><span>It works in the background, and you can watch it in the bot's side panel.</span></li>
+<li><strong>A browser of its own</strong><span>It works in the background, and you can watch it beside the conversation.</span></li>
 <li><strong>Routines</strong><span>Jobs on a schedule, when a web page changes, or when a webhook arrives.</span></li>
+<li><strong>Your apps and services</strong><span>Notion, Google, Slack, GitHub, your Mac's Calendar and Mail, and <a href="/docs/connectors/">many more</a>, once you connect them.</span></li>
 <li><strong>Other bots, coding agents</strong><span>It can message your other bots, and hand a coding job to an agent.</span></li>
 <li><strong>Talking</strong><span>With a voice plugin and your own key for it, it speaks its replies and listens while you hold the talk button.</span></li>
 </ul>
-<p class="note">It can work in your apps too. It asks for each app, until you choose to always allow it.</p>
+<p class="note">It can also use the apps on your screen, as you would. It asks for each one, until you choose to always allow it.</p>
 </section>`;
 }
 
@@ -167,9 +168,9 @@ function approvals(): Html {
 </div>
 <div class="split">
 <div class="split__side">
-${picture({ name: "moss-card", alt: "A card in MOSS: Juniper wants to click Book on example-air.test. Submit the booking form? On the environment called Studio. Press Book: 8:05 nonstop to Lisbon, seat 14A, $312.40. A link: Show everything this approves. Buttons: Not now, Book it.", caption: "A card, as MOSS draws it." })}
+${picture({ name: "moss-card", alt: "A card in MOSS. Submit the booking form? Juniper wants to click Book on the airline's site. Press Book: 8:05 nonstop to Lisbon, seat 14A, $312.40. A button for the details, and the answers Book it and Not now.", caption: "A card, as MOSS draws it." })}
 <div class="fact"><h3>A sandbox when you want one</h3><p>At the default level a bot's commands run as your own would. At the two strictest levels they run in a sandbox: they can write only to the bot's own folders and the temporary folder, and can't reach the network.</p></div>
-<div class="fact"><h3>The card finds you</h3><p>It shows in the MOSS window when you're there, and on a small island at the top of your screen when you're in another app. When the phone apps are out, it reaches your phone too.</p></div>
+<div class="fact"><h3>The card finds you</h3><p>It takes the place of the message box when you're in that conversation, stands behind the bell when you're in another, and shows on a small island at the top of your screen when you're in another app. When the phone apps are out, it reaches your phone too.</p></div>
 </div>
 <div class="levels">
 <h3>You choose how much it does alone</h3>
@@ -188,12 +189,13 @@ function code(): Html {
 <h2 id="code-title">MOSS Code: your coding agents, side by side</h2>
 <p class="lead">MOSS Code is the second app. It runs the coding agents you already use, each in a session of its own, and lays them out on one canvas, so you can see what every one of them is doing and open any of them.</p>
 </div>
-${picture({ name: "moss-code-canvas", alt: "MOSS Code's canvas with sample sessions, each a block with its title, its model and what it is doing: Fix login redirect loop, idle; Run the dev server, waiting on one background job; Profile checkout page load, running and lit; and MOSS, a bot, joined by a line to Study notes, the session it started.", caption: "MOSS Code's canvas with sample sessions on MOSS's own coding agent, and MOSS, a bot, joined to the session it started. Sessions on other agents sit on the same canvas." })}
+${picture({ name: "moss-code-window", alt: "MOSS Code's window. On the left, sessions by folder, some of them on another environment. In the middle, an agent has made a slow page faster and shows the times in a chart. On the right, the lines it changed.", caption: "A session in MOSS Code, with what the agent changed beside it." })}
 <div class="facts">
 <div class="fact"><h3>The agents you have</h3><p>${AGENTS.join(", ")}, and MOSS's own coding agent. You install an agent the usual way, and MOSS Code finds it on your computer.</p></div>
 <div class="fact"><h3>The same cards</h3><p>Each agent keeps its own sign-in and its own sandbox. When it asks to do something, the request goes through your level and comes to you on the same cards as a bot's.</p></div>
 <div class="fact"><h3>Bots hand over</h3><p>A bot in MOSS can give a coding job to an agent. With both apps installed, that job opens in MOSS Code as a session you can watch and steer.</p></div>
 </div>
+${picture({ name: "moss-code-canvas", alt: "MOSS Code's start page: every session a block with its title, its model and what it is doing. Two are running and lit, one waits on a background job, one needs an answer, and the bot MOSS is joined by a line to the session it started.", caption: "The start page has all your sessions on one canvas. MOSS, a bot, is joined to the session it started." })}
 </section>`;
 }
 
@@ -204,7 +206,7 @@ function plugins(): Html {
 <p class="lead">Models, tools, voices and coding agents all come as plugins, and so does most of MOSS Code's window. A plugin is just a folder of files.</p>
 </div>
 <div class="split split--pic">
-${picture({ name: "moss-plugins", alt: "MOSS's Plugins page: a field to add a plugin from a link or a file, which runs only after you OK its card; then the MOSS Browser plugin's tools, Click, Fill, Open and Read, each with two settings: whether bots get it (Off, On demand, Always on) and what happens when a bot uses it (Always allow, Ask, Always block).", caption: "MOSS's Plugins page, with the browser's tools." })}
+${picture({ name: "moss-plugins", alt: "MOSS's Plugins page: a field to add a plugin from a link, a folder or a file, which runs only after you OK its card; what the two settings of a tool mean; then the MOSS Browser plugin's tools, Click, Fill, Open and Read, each with two settings: whether bots get it (Off, On demand, Always on) and what happens when a bot uses it (Always allow, Ask, Always block).", caption: "MOSS's Plugins page, with the browser's tools." })}
 <ul class="rows rows--narrow">
 <li><strong>Nothing new runs without your OK</strong><span>When a plugin arrives, a card says what it is and what it may do, and it waits for you.</span></li>
 <li><strong>Each tool, your way</strong><span>Off, on demand, or always on; and when a bot uses it, always allow, ask, or always block.</span></li>
@@ -226,11 +228,12 @@ ${picture({ name: "moss-setup", alt: "MOSS's setup guide, step 1 of 3: Choose a 
 <div class="connects">
 <h3>What leaves your environment</h3>
 <ul class="connects__list">
-<li><strong>Your model provider</strong> gets what you write and what the bot reads to answer you: files, pages, command output, pictures you attach. A few background jobs use it too: titles, a safety check before commands, and, in MOSS Code, passes that read idle sessions to keep its memory and to clear away ones with nothing worth keeping. With a voice set up, what it speaks and what you say to it go to your voice provider.</li>
-<li><strong>Web searches go to Exa</strong>, a search company, from the start, with no account or key. Exa gets the words searched for and your IP address. To stop it, switch off the Web search and fetch plugin in MOSS Code, or with <code>moss plugin disable moss/web</code>. Pages a bot reads are fetched straight from your computer.</li>
+<li><strong>Your model provider</strong> gets what you write and what the bot reads to answer you: files, pages, command output, pictures you attach. A few background jobs use it too, such as titles and a safety check before commands. With a voice set up, what it speaks and what you say to it go to your voice provider.</li>
+<li><strong>Web searches go to Exa</strong>, a search company, from the start, with no account or key. Exa gets the words searched for and your IP address. To stop it, switch off the Web search and fetch plugin in Settings, or with <code>moss plugin disable moss/web</code>. Pages a bot reads are fetched straight from your environment.</li>
 <li><strong>Updates</strong> come from this project's releases on GitHub. Both apps check when they start and every 4 hours, download a new version on their own and install it when MOSS has nothing running. There is no switch to turn this off. GitHub sees your IP address and which version you have. MOSS's small model comes from there too, once, after the first start.</li>
 <li><strong>Paired devices</strong> find each other through a small WaifuCave service, and learn their own network address from Cloudflare's and Google's public STUN servers. n0's address lookup helps them find each other, and when two can't connect directly, a relay carries their traffic: n0's public relays unless you pick your own. What passes between your devices is encrypted end to end, but a relay sees their IP addresses, which are online and how much they send.</li>
 <li><strong>The time</strong>: while your devices are linked, they ask Cloudflare's and Google's public time servers, so they agree on it.</li>
+<li><strong>Services you connect</strong> get what your bots look up or write there, under your account.</li>
 <li><strong>Webhook routines</strong> get the calls that start them through a WaifuCave forwarder, which seals each one for your environments on arrival and holds it at most 7 days.</li>
 <li><strong>Downloads you OK</strong> come from where the card says: Claude Code's and Codex's adapters from npm, a plugin from the address you gave. A plugin can then reach what its card said it may.</li>
 <li><strong>Your keys</strong> stay on your computer: in the Keychain on macOS, and on Windows and Linux in an encrypted file whose key your system's secret store keeps (or, with no secret store, a key file only you can read).</li>
@@ -264,7 +267,7 @@ function open(): Html {
 <caption class="visually-hidden">The systems MOSS runs on</caption>
 <thead><tr><th scope="col">System</th><th scope="col">Version</th><th scope="col">Chips</th></tr></thead>
 <tbody>
-<tr><th scope="row">macOS</th><td>27 or later</td><td>Apple silicon</td></tr>
+<tr><th scope="row">macOS</th><td>26 or later</td><td>Apple silicon</td></tr>
 <tr><th scope="row">Windows</th><td>11</td><td>x64</td></tr>
 <tr><th scope="row">Linux</th><td>Ubuntu 26.04 LTS, current Fedora</td><td>x64 and arm64</td></tr>
 </tbody>
@@ -315,7 +318,7 @@ function download(config: SiteConfig): Html {
 ${released
     ? html`<p class="lead">Pick the app and your system. The system you're on comes first.</p>`
     : html`<p class="lead">MOSS isn't released yet. The first release brings both apps to macOS, Windows and Linux at the same time. Until then, the code is on GitHub, and the docs say what to expect.</p>`}
-<p class="note">MOSS is for people 13 and older. You need an account or key with a model provider, or a model running on your own computer.</p>
+<p class="note">MOSS is for people 13 and older. For more than its own small model, you need an account or key with a model provider, or a model running on your own environment.</p>
 </div>
 ${released
     ? downloadReleased(config, downloads(config.release.version, config.repository))

@@ -12,7 +12,7 @@ The page is written for the first reader. The second and third find their part b
 
 The bots are the product, so the bots are the page. Each bot is a living face made from its name; on the page they are the real faces, drawn by the same code the app draws them with (`packages/plugin-sdk/src/ui/faces/living-bots.js`), so they blink, look around and change mood. They are the only colour on the page. Everything else is the app's own plain neutral look: white and light grey surfaces, black for the person's words and the main buttons, light grey for the bot's.
 
-The opening is a bot list: the headline, "Bots that do the work on your environment.", at the left, and at the right a list like the app's own, where the bots' moods change as they work. (A second opening, one large bot and a name field, was built and set aside on 2026-11-24; the name field lives on at the end of the bots band, where it proves the band's sentence that a name makes a face.)
+The opening is a bot list: the headline, "Bots that do the work on your computer.", at the left, and at the right a list of sample bots whose moods change as they work, drawn for this page: the app itself has its bots in a strip of faces, as the picture under it shows. (A second opening, one large bot and a name field, was built and set aside on 2026-11-24; the name field lives on at the end of the bots band, where it proves the band's sentence that a name makes a face.)
 
 ## What each section must make the reader understand
 
@@ -20,9 +20,9 @@ The opening is a bot list: the headline, "Bots that do the work on your environm
 | :- | :- |
 | Opening | MOSS is an app where you talk to AI bots that do things on your environment, and it is not out yet. |
 | Bots | Each bot has its own face, one long conversation, a memory and routines. |
-| What a bot can do | Files, commands, the web, a browser in the background, routines, other bots and coding agents. Screen control comes later. |
+| What a bot can do | Files, commands, the web, a browser in the background, routines, other bots and coding agents. And your apps, by connecting them or on your screen. |
 | You stay in charge | Before anything risky the bot asks on a card, and you choose how much it may do alone. A real card is shown. |
-| MOSS Code | The second app runs the coding agents you already have, side by side, with the same cards. |
+| MOSS Code | The second app runs the coding agents you already have, side by side, with the same cards. A session's window, then the start page. |
 | Plugins | Almost everything is a plugin, and nothing new runs until you say OK. |
 | Your model, what leaves | MOSS downloads a small model of its own after the first start; for more you bring an account, a key or a local model. The page lists, plainly, everything that leaves the environment: the provider, Exa's web search (on from the start), the updates (every 4 hours, no off switch), the devices' services, relays, STUN and time servers, and downloads you OK. |
 | Devices and phones | Your environments pair with each other. Phone apps are being built. |
@@ -35,7 +35,7 @@ The opening is a bot list: the headline, "Bots that do the work on your environm
 * **Type:** the system's own font (San Francisco on a Mac, Segoe UI on Windows), the font the apps use. No web font: zero bytes and zero requests. A clear scale: large tight headlines, 17 px body, 14 px notes.
 * **Colour:** the MOSS window's own tokens (`apps/moss/src/window/window.css`): white, `#F7F7F7`, black `#0A0A0A` for buttons and the person's words, `#F0F0F0` for the bot's words, and the same set turned for dark mode. Links are the text colour, underlined. No blue, no beige, no gradient, no glow.
 * **Faces:** the opening's list, the moods row, the name field's bot and the header's logo (MOSS, the default bot: the coral tile with round eyes, which is the app's icon) are all live. With "reduce motion" on, the kit leaves out jumps and turns, and a mood is also said in words beside every face.
-* **Pictures:** real renders of the apps with sample data only, in light and dark (`public/pictures/SOURCES.md`). MOSS Code's canvas is cut to sessions on MOSS's own coding agent: other agents are named in text, and their marks stay off the page.
+* **Pictures:** real renders of the apps with sample data only, in light and dark (`public/pictures/SOURCES.md`). MOSS Code's sample sessions run on MOSS's own coding agent: other agents, and the services a bot can connect, are named in text, and their marks stay off the page.
 
 ## Rejected
 
