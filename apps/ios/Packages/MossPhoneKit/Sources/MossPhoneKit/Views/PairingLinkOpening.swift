@@ -16,7 +16,8 @@ struct PairingLinkOpening: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onOpenURL { hold($0.absoluteString) }
+            // MOSS opening MOSS Code is no pairing link: the app is in front, and that is all.
+            .onOpenURL { if $0.scheme != MossCodeApp.scheme { hold($0.absoluteString) } }
             .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { if let u = $0.webpageURL { hold(u.absoluteString) } }
             .onChange(of: checked) { _, _ in drain() }
             .alert("Already paired", isPresented: $alreadyPaired) {

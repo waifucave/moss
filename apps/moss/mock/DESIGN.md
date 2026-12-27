@@ -318,6 +318,7 @@ The iPhone's bar ends in our grid sign (filled while it is chosen). Its page hol
 | A block | two in a row, 15 apart, 22 from the sides; 110 high, corner 26, continuous, the bots' bubble grey; its name 17 medium at the top, our sign 26 in the text's colour at the foot. Screen's alone wears the bot's colour: it is the bot's own, the others belong to all of MOSS (the owner, 2026-12-24) |
 | A press | opens its page in the tab, with the arrow back |
 | A hold | Apple's own menu: Reorder, Pin to tab bar (or Unpin). The bar holds the chat, up to three pinned ones and the grid; Routines and Library are pinned to begin with. In Reorder the blocks are dragged and the check at the top ends it |
+| MOSS Code | the owner, 2026-12-27: "here add an option for moss code that opens it". Under the bot's blocks, as wide as two, the `code` sign and a small grey arrow out of the app at its top right. It opens the MOSS Code app with a link that carries nothing (`mosscode://open`; the MOSS Code app takes it and does nothing but come to the front, so its pairing never hears it). Where MOSS Code isn't installed a note says so. It is not moved and not pinned. Not decided: the same on the iPad and the Mac. Android: nothing yet |
 | The top | the bots' button left, the gear right: Settings |
 | The foot | the search over all bots, a glass pill where the message box stands on the chat's page |
 

@@ -60,6 +60,7 @@ targets:
       path: Apps/MOSSCode/Info.plist
       properties:
         CFBundleDisplayName: MOSS Code
+        CFBundleURLTypes: [{CFBundleURLName: com.waifucave.moss.code.open, CFBundleURLSchemes: [mosscode]}]
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         MossCommit: "$(MOSS_COMMIT)"
