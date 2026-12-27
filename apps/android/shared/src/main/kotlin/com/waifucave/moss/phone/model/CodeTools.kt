@@ -73,7 +73,6 @@ data class HistoryHits(val hits: List<HistoryHit>, val reading: Boolean, val cut
 data class OlderRow(val id: String, val title: String, val detail: String)
 data class OlderPage(val items: List<OlderRow>, val cursor: String?)
 data class OutsideChoices(val rows: List<OlderRow>, val failed: List<String>)
-data class PlanAmount(val title: String, val percent: Double, val reset: Long?, val note: String?)
 data class TokenAmount(val title: String, val input: Long, val output: Long, val usd: Double?, val at: Long? = null)
 data class UsagePage(val rows: List<TokenAmount>, val next: String?)
 
@@ -147,8 +146,9 @@ interface CodeTools {
     suspend fun archivedMessages(id: String, cursor: String?): OlderPage
     suspend fun outside(): OutsideChoices
     suspend fun adopt(choice: String): String
-    suspend fun plans(computer: String?): List<PlanAmount>
-    suspend fun usage(computer: String?, from: Long, to: Long, by: String): List<TokenAmount>
+    suspend fun plans(computer: String?): PlansRead
+    /** [by]: as `usage.summary` groups. [bot]: only what this one used. */
+    suspend fun usage(computer: String?, from: Long, to: Long, by: String, bot: String? = null): List<TokenAmount>
     suspend fun usageRows(computer: String?, from: Long, to: Long, cursor: String?): UsagePage
     suspend fun projects(): List<ProjectInfo>
     suspend fun project(id: String): ProjectContent

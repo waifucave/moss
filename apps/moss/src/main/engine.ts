@@ -136,7 +136,7 @@ function replyAttachmentsOf(v: unknown, seq: number | undefined): Attachment[] |
   const out: Attachment[] = [];
   for (const f of v) {
     if (f === null || typeof f !== "object") continue;
-    const r = f as { n?: unknown; name?: unknown; kind?: unknown; state?: unknown; preview?: unknown };
+    const r = f as { n?: unknown; name?: unknown; kind?: unknown; state?: unknown; preview?: unknown; file?: unknown; title?: unknown; caption?: unknown };
     if (typeof r.n !== "number" || typeof r.name !== "string" || r.name === "" || (r.kind !== "picture" && r.kind !== "file")) continue;
     out.push({
       name: r.name.slice(0, 255),
@@ -145,6 +145,9 @@ function replyAttachmentsOf(v: unknown, seq: number | undefined): Attachment[] |
       ...(seq !== undefined ? { seq } : {}),
       ...(typeof r.state === "string" ? { state: r.state } : {}),
       ...(typeof r.preview === "string" && r.preview !== "" ? { preview: `data:image/jpeg;base64,${r.preview}` } : {}),
+      ...(typeof r.file === "string" && r.file !== "" ? { kept: r.file } : {}),
+      ...(typeof r.title === "string" && r.title.trim() !== "" ? { title: r.title.slice(0, 200) } : {}),
+      ...(typeof r.caption === "string" && r.caption.trim() !== "" ? { caption: r.caption.slice(0, 500) } : {}),
     });
   }
   return out.length === 0 ? undefined : out;

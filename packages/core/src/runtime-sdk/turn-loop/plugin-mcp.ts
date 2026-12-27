@@ -71,6 +71,8 @@ const LIST_TIMEOUT_MS = 30_000;
 export const LIST_RETRY_MS: readonly number[] = [5_000, 15_000, 30_000, 60_000, 120_000, 300_000];
 /** How long a tool call may take at most (the plugin host's own longest call). */
 const CALL_TIMEOUT_MS = 10 * 60_000;
+/** A call on the screen that was ended from here (`endOnScreen`), with what it answers. */
+class EndedOnScreen extends Error {}
 /** OpenSky's name for "this session is done with the screen". */
 export const SCREEN_ENDED = "notifications/opensky/screen-ended";
 /** How often a waiting request looks whether its channel closed (the channel says nothing when it does). */
@@ -548,6 +550,8 @@ export interface PluginMcpOptions {
     who?(call: { as: Caller; session: string }): Promise<Record<string, unknown>>;
     /** A call is about to go to such a server; what it answers is the call's whole result, and nothing is sent. */
     before?(call: { as: Caller; session: string; input: unknown }): Promise<string | undefined>;
+    /** What a call of a session on such a server gave back. */
+    answered?(call: { as: Caller; session: string; content: readonly unknown[] }): void;
     /** The last call of a session that ran on such a server is over, however it ended. */
     over?(call: { as: Caller; session: string }): void;
   };
@@ -2073,6 +2077,10 @@ export class PluginMcp {
     for (const server of servers) this.#clients.get(server)?.client.tell(SCREEN_ENDED, { _meta: { [SESSION_META]: session } });
   }
 
+  readonly #running = new Map<string, Set<AbortController>>();
+  /** Ends what a session runs now on the servers that work with the screen; each such call answers `why`. */
+  endOnScreen(session: string, why: string): void { for (const c of this.#running.get(session) ?? []) c.abort(new EndedOnScreen(why)); }
+
   /** Tells every server that works with the screen something it doesn't answer. */
   tellScreens(method: string, params: Record<string, unknown>): void {
     for (const server of new Set([...this.#onScreen.values()].flatMap((s) => [...s]))) this.#clients.get(server)?.client.tell(method, params);
@@ -2122,17 +2130,22 @@ export class PluginMcp {
     }
     const params = { name: tool, arguments: input, ...(Object.keys(meta).length === 0 ? {} : { _meta: meta }) };
     let r: unknown;
+    const end = session !== undefined && actsOnScreen(l) ? new AbortController() : undefined;
+    if (end !== undefined) this.#running.set(session!, (this.#running.get(session!) ?? new Set<AbortController>()).add(end));
+    const until = end === undefined ? signal : signal === undefined ? end.signal : AbortSignal.any([signal, end.signal]);
     try {
       const stopped = session !== undefined && running !== undefined && this.#wordOf(server) !== undefined ? await this.#o.appAccess?.before?.({ as, session, input }) : undefined;
       if (stopped !== undefined) return { content: [{ type: "text", text: stopped }], isError: true };
-      r = await this.#client(server, l.plugin, l.name, l.entry.type).request("tools/call", params, { pages: shown, tasks: later !== undefined, schema: def?.inputSchema, as, ...(signal === undefined ? {} : { signal }), timeoutMs: this.#o.callTimeoutMs ?? CALL_TIMEOUT_MS });
+      r = await this.#client(server, l.plugin, l.name, l.entry.type).request("tools/call", params, { pages: shown, tasks: later !== undefined, schema: def?.inputSchema, as, ...(until === undefined ? {} : { signal: until }), timeoutMs: this.#o.callTimeoutMs ?? CALL_TIMEOUT_MS });
     } catch (err) {
+      if (end?.signal.reason instanceof EndedOnScreen && signal?.aborted !== true) return { content: [{ type: "text", text: end.signal.reason.message }], isError: true };
       // The server asked for a sign-in at this call (the first one, or the person's has ended).
       const signIn = l.entry.type === "http" ? this.#o.signInNeeded?.(l.plugin, l.name) : undefined;
       if (signIn === undefined) throw err;
       this.#o.onSignInNeeded?.({ pluginId: l.plugin, server: l.name, as });
       throw new ContractError("refused", signIn);
     } finally {
+      if (end !== undefined) { const all = this.#running.get(session!); all?.delete(end); if (all?.size === 0) this.#running.delete(session!); }
       running?.over();
     }
     if (!isObject(r)) return { content: [{ type: "text", text: "" }], isError: true };
@@ -2140,6 +2153,7 @@ export class PluginMcp {
       return later?.hold({ session: session!, plugin: l.plugin, server: l.name, params, result: r }) ?? { content: [{ type: "text", text: "The connector answered later than this call can wait." }], isError: true };
     }
     const answered: McpResult = { ...(r as McpResult), content: Array.isArray(r.content) ? r.content as McpResult["content"] : [] };
+    if (session !== undefined && running !== undefined && actsOnScreen(l)) this.#o.appAccess?.answered?.({ as, session, content: answered.content });
     const capped = capResult(running === undefined ? answered : withOwnWindow(withRefusals(answered, running.refusals)));
     // A file handed back by path (a `resource_link` to a `file:` address) is checked here, where the plugin and its temp
     // folder are known; only a `host` half's own process's folder counts. The router (or `localMcpRunner`) moves what passed.

@@ -101,19 +101,34 @@ public enum RoutineSchedule: Hashable, Sendable {
     }
 }
 
+/// Where a routine runs, as the engine names it, with what the person reads: the desktop has the same words.
+public enum RoutineThread: String, CaseIterable, Decodable, Sendable { case main, fork, new
+    var title: String { switch self { case .main: "In the chat"; case .fork: "On the side, knows the chat"; case .new: "On the side, starts fresh" } }
+    var says: String {
+        switch self {
+        case .main: "Wakes {0} in your conversation, as a message would."
+        case .fork: "Starts as a copy of your conversation. {0} tells you only what matters."
+        case .new: "Starts with the words above alone. {0} tells you only what matters."
+        }
+    }
+    /// One this app doesn't know yet runs on its own.
+    public init(from decoder: any Decoder) throws { self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .new }
+}
+
 /// What the person changed on a routine; only that is sent (`routine.edit`).
 public struct RoutinePatch: Hashable, Sendable {
     public var name: String?
     public var schedule: String?
     public var instructions: String?
     public var paused: Bool?
-    public init(name: String? = nil, schedule: String? = nil, instructions: String? = nil, paused: Bool? = nil) {
-        self.name = name; self.schedule = schedule; self.instructions = instructions; self.paused = paused
+    public var thread: RoutineThread?
+    public init(name: String? = nil, schedule: String? = nil, instructions: String? = nil, paused: Bool? = nil, thread: RoutineThread? = nil) {
+        self.name = name; self.schedule = schedule; self.instructions = instructions; self.paused = paused; self.thread = thread
     }
     public var isEmpty: Bool { self == RoutinePatch() }
     var json: [String: Any] {
         var o: [String: Any] = [:]
-        o["name"] = name; o["schedule"] = schedule; o["instructions"] = instructions; o["paused"] = paused
+        o["name"] = name; o["schedule"] = schedule; o["instructions"] = instructions; o["paused"] = paused; o["thread"] = thread?.rawValue
         return o
     }
 }

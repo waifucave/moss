@@ -95,6 +95,7 @@ shoot() { # appearance, prefix, bundle, name, args...
       layout-changes) test=testChanges ;;
       layout-files) test=testFiles ;;
       layout-options) test=testOptions ;;
+      usage|usage-*) test=testUsage ;;
       composer-picker) test=testCompactPicker ;;
       composer-plus) test=testExpandedPicker ;;
       model-menu|model-menu-other) test=testModelMenu ;;
@@ -280,6 +281,11 @@ for AP in light dark; do
   shoot $AP code $CODE layout-rest -screen session -open c1 -scenario codeLayout
   shoot $AP code $CODE words-in-a-sentence -screen session -open c3 -scenario codeLayout
   shoot $AP code $CODE layout-open -screen session -open c1 -scenario codeLayout -focus
+  # The plan's ring in the list's bar, nearly empty and full.
+  for used in 5 100; do shoot $AP code $CODE ring-$used -screen sessions -scenario work -planUsed $used; done
+  shoot $AP code $CODE ring-100-largest -screen sessions -scenario work -planUsed 100 -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  # After only: the rows are new to the page and to the fake.
+  if [ "$LABEL" = after ]; then for name in usage usage-chart usage-bots usage-ja usage-chart-ja usage-bots-ja usage-largest usage-chart-largest usage-shares-largest; do shoot $AP code $CODE $name; done; fi
   shoot $AP code $CODE layout-projects -screen sessions -scenario codeLayout
   if [ -f UITests/MOSSCode/CodeLayoutPictures.swift ]; then
     shoot $AP code $CODE layout-plus
@@ -332,6 +338,8 @@ for AP in light dark; do
     for part in menu first held about begun list; do shoot $AP code $CODE side-ask-$part; done
     shoot $AP code $CODE side-ask-slash-off -screen session -open c5 -scenario branches -draft /bt -focus
   fi
+  shoot $AP code $CODE sent-messages -screen session -open c3 -scenario quiet -sentMessages
+  shoot $AP code $CODE sent-messages-largest -screen session -open c3 -scenario quiet -sentMessages -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   # The session list's menu with three environments, and the list's foot behind the message field and the tabs.
   if [ "$LABEL" = after ] || grep -q 'func testListMenu(' UITests/MOSSCode/CodeLayoutPictures.swift; then
     shoot $AP code $CODE list-menu
@@ -398,7 +406,6 @@ for AP in light dark; do
   shoot $AP moss $MOSS provider-words -screen conversation -scenario quiet -open alpha -settingsTab provider-words
   shoot $AP moss $MOSS provider-words-long -screen conversation -scenario quiet -open alpha -settingsTab provider-words-long
   shoot $AP moss $MOSS reply-quote -screen conversation -scenario quiet -draft "I can check that." -controls reply
-  shoot $AP moss $MOSS routine-result -screen conversation -open wren
   shoot $AP moss $MOSS conversation-top -screen conversation -scrollTop
   shoot $AP moss $MOSS conversation-top-reconnecting -screen conversation -scrollTop -reconnecting
   shoot $AP moss $MOSS conversation-midturn -screen conversation -scenario midTurn
@@ -544,7 +551,11 @@ for AP in light dark; do
   shoot $AP moss $MOSS bot-routines -screen conversation -open alpha -settingsTab routines
   shoot $AP moss $MOSS bot-routines-largest -screen conversation -open alpha -settingsTab routines -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS bot-routine-edit -screen conversation -open alpha -settingsTab routine-edit
+  shoot $AP moss $MOSS bot-routine-edit-largest -screen conversation -open alpha -settingsTab routine-edit -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS bot-routine-new -screen conversation -open alpha -settingsTab routine-new
+  # One whose time is in another zone, and one that didn't run.
+  shoot $AP moss $MOSS bot-routine-zone -screen conversation -scenario everything -open juniper -settingsTab routine-edit:juniper-prices
+  shoot $AP moss $MOSS bot-routine-didnt-run -screen conversation -scenario everything -open ember -settingsTab routine-edit:ember-cake
   shoot $AP moss $MOSS agents -screen conversation -open alpha -settingsTab agents
   shoot $AP moss $MOSS agents-largest -screen conversation -open alpha -settingsTab agents -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS films -screen conversation -scenario everything -open tansy
@@ -703,6 +714,13 @@ for AP in light dark; do
   shoot $AP code $CODE thinking-open -screen session -open c1 -scenario thinking -thinkingOpen -scrollTop
   shoot $AP code $CODE thinking-largest -screen session -open c1 -scenario thinking -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE thinking-open-largest -screen session -open c1 -scenario thinking -thinkingOpen -scrollTop -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  # MOSS Code's quiet lines: a compaction, the model out of reach, background tasks that ended and a request tried again; then what can be opened,
+  # opened; both again at the largest text.
+  shoot $AP code $CODE quiet-lines -screen session -open c1 -scenario quietLines
+  shoot $AP code $CODE quiet-lines-open -screen session -open c1 -scenario quietLines -quietOpen
+  shoot $AP code $CODE quiet-lines-largest -screen session -open c1 -scenario quietLines -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP code $CODE quiet-lines-open-largest -screen session -open c1 -scenario quietLines -quietOpen -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP code $CODE quiet-lines-ja -screen session -open c1 -scenario quietLines -moss.phone.language ja
   code_pictures "$AP" || picture_failure=1
 done
 
@@ -896,14 +914,38 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *remote-screen* ]]; then
   [ "$before" = "$SIM" ] || alone "$before" "$SIM"
 fi
 
+# A bot's Screen page, and its screen taken over (UITests/MOSS/BotScreenUITests.swift), on the phone and on an iPad.
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *bot-screen* ]]; then
+  xcrun simctl ui "$SIM" appearance light
+  TABLET="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
+  before="$SIM"
+  for on in "iphone:$SIM" "ipad:$TABLET"; do
+    device="${on%%:*}"; udid="${on#*:}"
+    [ "$udid" = "$before" ] || { alone "$before" "$udid"; before="$udid"; }
+    xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+    log="$DD/bot-screen-$device.log"
+    TEST_RUNNER_MOSS_SCREEN_PICTURES=1 TEST_RUNNER_MOSS_SCREEN_DEVICE="$device" xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$udid" \
+      -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO -only-testing:MOSSUITests/BotScreenUITests > "$log" 2>&1 \
+      || { picture_failure=1; echo "@@FAIL a bot's screen on $device"; }
+    grep -E "Test Case|error:|Executed" "$log" | cut -c1-600 | tail -40
+    container="$(xcrun simctl get_app_container "$udid" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-bot-screen-"$device"-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL a bot's screen on $device: no pictures"; }
+  done
+  [ "$before" = "$SIM" ] || alone "$before" "$SIM"
+fi
+
 # MOSS Code on an iPad (the same way).
-if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *code-ipad-* ]]; then
+if [[ "${PICTURES_ONLY:-}" == *code-ipad-ring* ]] || { [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *code-ipad-* ]]; }; then
   PAD="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
   alone "$SIM" "$PAD"
+  # Only those asked for by name: the whole set takes half an hour.
+  pad_tests=()
+  [[ "$PICTURES_ONLY" == *code-ipad-usage* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testUsage")
+  [[ "$PICTURES_ONLY" == *code-ipad-ring* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testPlanRing")
+  [ "${#pad_tests[@]}" -gt 0 ] || pad_tests=("-only-testing:MOSSCodeUITests/CodePadPictures")
   xcrun simctl status_bar "$PAD" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
   xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSSCode -destination "id=$PAD" \
     -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
-    -parallel-testing-enabled NO -only-testing:MOSSCodeUITests/CodePadPictures > "$DD/code-ipad.log" 2>&1 || { picture_failure=1; echo "@@FAIL MOSS Code's iPad pictures"; tail -40 "$DD/code-ipad.log" | cut -c1-400; }
+    -parallel-testing-enabled NO "${pad_tests[@]}" > "$DD/code-ipad.log" 2>&1 || { picture_failure=1; echo "@@FAIL MOSS Code's iPad pictures"; tail -40 "$DD/code-ipad.log" | cut -c1-400; }
   grep -E "Test Case|error:" "$DD/code-ipad.log" | cut -c1-300 | tail -20
   container="$(xcrun simctl get_app_container "$PAD" "$CODE.uitests.xctrunner" data)" && cp "$container"/tmp/code-ipad-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL MOSS Code's iPad copy"; }
   alone "$PAD" "$SIM"
@@ -973,6 +1015,21 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *photo-swipe* ]]; then
     -parallel-testing-enabled NO -only-testing:MOSSUITests/WidePictures/testSwipe > "$DD/swipe.log" 2>&1 || { picture_failure=1; echo "@@FAIL swipe pictures"; tail -40 "$DD/swipe.log" | cut -c1-400; }
   grep -E "Test Case|error:" "$DD/swipe.log" | cut -c1-300 | tail -20
   container="$(xcrun simctl get_app_container "$SIM" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-*-swiped*.png "$OUT/" || { picture_failure=1; echo "@@FAIL swipe copy"; }
+fi
+
+# The pictures of one message in their row, on an iPhone and on an iPad.
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *photo-row* ]]; then
+  PAD="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
+  for on in "$SIM" "$PAD"; do
+    if [ "$on" = "$PAD" ]; then alone "$SIM" "$PAD"; xcrun simctl status_bar "$PAD" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true; fi
+    xcrun simctl ui "$on" appearance light
+    xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$on" \
+      -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
+      -parallel-testing-enabled NO -only-testing:MOSSUITests/WidePictures/testPhotoRow > "$DD/photo-row.log" 2>&1 || { picture_failure=1; echo "@@FAIL photo row pictures"; tail -40 "$DD/photo-row.log" | cut -c1-400; }
+    grep -E "Test Case|error:" "$DD/photo-row.log" | cut -c1-300 | tail -20
+    container="$(xcrun simctl get_app_container "$on" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-*-photo-row-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL photo row copy"; }
+  done
+  alone "$PAD" "$SIM"
 fi
 
 # A report in several bubbles with one of them held, and the thread a reply to it opens: both need a finger.

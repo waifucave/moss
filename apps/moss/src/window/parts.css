@@ -303,7 +303,8 @@
 .basic-session[data-missing] .basic-session__words { color: var(--muted); }
 /* Its room is the message's, never the row's own length. */
 .bubble-row--bot:has(.basic-photos), .basic-reply[data-part="photos"] { width: 100%; }
-.basic-photos { width: 100%; contain: inline-size; }
+.basic-photos { width: 100%; contain: inline-size; font-size: var(--moss-font-size-body, 15px); line-height: 1.4; }
+.basic-photos small { display: block; font-size: var(--moss-font-size-caption); color: var(--muted); line-height: 1.4; }
 .basic-photos__track {
   display: flex; position: relative; gap: 8px; box-sizing: border-box; margin-inline: calc(-1 * var(--before, 0px)) calc(-1 * var(--after, 0px)); padding-inline: var(--before, 0px) var(--rest, 0px);
   overflow-x: auto; scroll-snap-type: x proximity; scroll-padding-inline: var(--before, 0px) var(--rest, 0px); scrollbar-width: none; overscroll-behavior-x: contain; user-select: none;

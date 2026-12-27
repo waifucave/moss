@@ -18,14 +18,8 @@ class ThinkingMappingTest {
     private fun thinking(live: Boolean, title: String?, text: String = "", hidden: Boolean = false, truncated: Boolean = false, durationMs: Long? = null) =
         ItemKind.Thinking("acp-th-1", live, title, text, hidden, truncated, durationMs)
 
-    @Test fun hiddenRoutineNotificationsHaveNoRowAndReportsKeepTheirTitle() {
-        for (bot in listOf(true, false)) {
-            assertNull(Typed.message(item(20, ItemKind.Other("routine_notification")), bot) { null })
-            val report = Typed.message(item(21, ItemKind.Routine("Morning brief", "**Ready**", false)), bot) { null }!!
-            assertEquals("Morning brief", report.title)
-            assertEquals("**Ready**", report.text)
-            assertEquals(true, report.markdownOnly)
-        }
+    @Test fun whatARoutineToldItsBotHasNoRow() {
+        for (bot in listOf(true, false)) for (kind in listOf("routine_notification", "routine_result")) assertNull(Typed.message(item(20, ItemKind.Other(kind)), bot) { null })
     }
 
     /** What a page is read back to: words and files, not a turn's work, a note or what only the bot is told. */
@@ -34,7 +28,6 @@ class ThinkingMappingTest {
         assertEquals(true, Typed.isSaid(item(1, user), true))
         assertEquals(true, Typed.isSaid(item(2, ItemKind.Assistant("Done.", emptyList(), null)), true))
         assertEquals(false, Typed.isSaid(item(3, ItemKind.Assistant(" ", emptyList(), null)), true))
-        assertEquals("a routine's report is the person's to read", true, Typed.isSaid(item(3, ItemKind.Routine("Morning brief", "Ready", false)), true))
         for (kind in listOf(ItemKind.Other("tool_call"), ItemKind.Other("tool_result"), thinking(false, "Looked"), ItemKind.TurnEnded("aborted"), ItemKind.MessageGone(true),
             ItemKind.FromBot("luna", "For you"))) for (bot in listOf(true, false)) if (bot || kind !is ItemKind.FromBot) assertEquals("$kind", false, Typed.isSaid(item(4, kind), bot))
     }

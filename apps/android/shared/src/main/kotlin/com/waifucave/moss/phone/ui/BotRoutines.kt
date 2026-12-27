@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -69,7 +71,7 @@ internal fun BotRoutines(bot: Bot, all: List<Bot>, client: EngineClient, nav: @C
 
 /** Which of them are shown, by how they stand. */
 internal enum class RoutineKind(val title: String) { All("All"), Active("Active"), Paused("Paused"), Done("Completed");
-    companion object { fun of(r: PhoneRoutine) = when (r.state) { "paused" -> Paused; "active", "waiting-for-ok" -> Active; else -> Done } }
+    companion object { fun of(r: PhoneRoutine) = if (r.didntRun) Done else when (r.state) { "paused" -> Paused; "active", "waiting-for-ok" -> Active; else -> Done } }
 }
 /** Each bot with those of its routines that are shown. A bot's own name finds all of its; one without any has its card where nothing narrows the page. */
 internal fun routineCards(models: List<RoutinesModel>, shown: RoutineKind, words: String): List<Pair<RoutinesModel, List<PhoneRoutine>>> {
@@ -124,20 +126,17 @@ private fun RoutineRow(r: PhoneRoutine, model: RoutinesModel, isOpen: Boolean, o
     fun ask(what: String) { menu = false; scope.launch { if (model.ask(r, what) && isOpen) onChat() } }
     Row(Modifier.fillMaxWidth().testTag("routine-${r.id}").then(if (edits) Modifier.clickable(role = Role.Button, onClickLabel = phoneText("Edit"), onClick = onEdit) else Modifier).heightIn(min = 60.dp).padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) { Icon((if (r.state == "paused") MossIcon.Pause else if (r.schedule != null) MossIcon.Clock else MossIcon.Bolt).vector, null, Modifier.size(22.dp), tint = c.text) }
+        Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) { Icon((if (r.state == "paused" && !r.didntRun) MossIcon.Pause else if (r.schedule != null) MossIcon.Clock else MossIcon.Bolt).vector, null, Modifier.size(22.dp), tint = c.text) }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             FadingText(r.name, MossType.chat, c.text, maxLines = 2)
-            Text((listOf(r.whens.joinToString(", ")) + if (r.state == "active") emptyList() else listOf(when (r.state) {
+            Text((listOf(r.whens.joinToString(", "), r.zoneWords.orEmpty()) + if (r.state == "active" || r.didntRun) emptyList() else listOf(when (r.state) {
                 "waiting-for-ok" -> phoneText("Waiting for approval")
                 "bot-removed" -> phoneText("Bot removed")
                 "duplicate" -> phoneText("A copy of another routine")
                 else -> phoneText(r.state.replaceFirstChar { it.uppercase() })
             })).filter { it.isNotEmpty() }.joinToString(" · "), style = MossType.footnote, color = c.quiet)
-            r.own?.let { own ->
-                val did = if (r.runs != null && r.brought != null) phoneText(" · {0} of {1} runs brought something", r.brought, r.runs) else ""
-                Text(phoneText("{0}’s idea: {1}{2}", model.bot.name, own, did), color = c.quiet, style = MossType.footnote, modifier = Modifier.testTag("routine-own-${r.id}"))
-            }
+            if (r.runs != null && r.brought != null) Text(phoneText("{0} of {1} runs brought something", r.brought, r.runs), color = c.quiet, style = MossType.footnote, modifier = Modifier.testTag("routine-lately-${r.id}"))
             r.pausedWhy?.let { Text(it, color = c.quiet, style = MossType.footnote) }
             model.notes[r.id]?.let { Text(phoneText(it), color = c.quiet, style = MossType.footnote, modifier = Modifier.testTag("routine-note-${r.id}")) }
         }
@@ -198,11 +197,13 @@ internal fun RoutineEditor(model: RoutineEditModel, bot: Bot, onNow: (suspend (R
                 if (model.routine.schedule != null) Schedule(model, fields)
                 else model.routine.whens.forEach { Text(it, color = c.text) }
                 OutlinedTextField(model.instructions, { model.instructions = it }, label = { Text(phoneText("What it does")) }, minLines = 4, modifier = Modifier.fillMaxWidth().testTag("routine-instructions"), colors = fields)
+                if (model.thread != null) WhereItRuns(model, bot.name)
                 if (!model.isNew) {
                     // Not while something changed isn't saved: it would be lost.
                     val free = !model.changed && !model.saving
                     var going by remember { mutableStateOf(false) }
-                    Column(Modifier.fillMaxWidth().clip(BUBBLE_SHAPE).background(c.softButton)) {
+                    // (One whose only time passed without a run has nothing to resume: another time starts it.)
+                    if (!model.routine.didntRun) Column(Modifier.fillMaxWidth().clip(BUBBLE_SHAPE).background(c.softButton)) {
                         val state = model.routine.state
                         if (state == "active") { NowRow(phoneText("Run now"), MossIcon.Play, "routine-run", free) { onNow { m, r -> m.run(r) } }; RowLine(52.dp) }
                         if (state == "paused") NowRow(phoneText("Resume"), MossIcon.Play, "routine-resume", free) { onNow { m, r -> m.pause(r, false) } }
@@ -212,6 +213,29 @@ internal fun RoutineEditor(model: RoutineEditModel, bot: Bot, onNow: (suspend (R
                     if (going) AsksRemove(model.routine.name, { going = false }) { going = false; onNow { m, r -> m.remove(r) } }
                 }
                 model.why?.let { Text(it, style = MossType.footnote, color = c.secondary, modifier = Modifier.testTag("routine-why")) }
+            }
+        }
+    }
+}
+
+/** The three places a routine can run, one of them chosen. */
+@Composable
+private fun WhereItRuns(model: RoutineEditModel, name: String) {
+    val c = MossTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(phoneText("Where it runs"), style = MossType.footnote, color = c.secondary, modifier = Modifier.semantics { heading() })
+        Column(Modifier.fillMaxWidth().clip(BUBBLE_SHAPE).background(c.softButton).selectableGroup()) {
+            RoutineThread.entries.forEachIndexed { i, t ->
+                if (i > 0) RowLine(18.dp)
+                val on = model.thread == t
+                Row(Modifier.fillMaxWidth().selectable(on, role = Role.RadioButton) { model.thread = t }.heightIn(min = 60.dp).padding(horizontal = 18.dp, vertical = 10.dp).testTag("routine-thread-" + t.name),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(phoneText(t.title), style = MossType.chat, color = c.text)
+                        Text(phoneText(t.says, name), style = MossType.footnote, color = c.secondary)
+                    }
+                    Box(Modifier.size(20.dp)) { if (on) Icon(MossIcon.Check.vector, null, Modifier.size(20.dp), tint = c.text) }
+                }
             }
         }
     }
@@ -244,7 +268,9 @@ private fun Schedule(model: RoutineEditModel, fields: TextFieldColors) {
     var day by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(phoneText("When"), style = MossType.footnote, color = c.secondary, modifier = Modifier.semantics { heading() })
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        // At large letters four words don't stand side by side: they are moved sideways, as the tabs over the list are.
+        if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f) PlaceTabs(RoutineEditModel.Form.entries.map { Triple(it, phoneText(it.title), "routine-form-" + it.name) }, model.form) { model.form = it }
+        else SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             RoutineEditModel.Form.entries.forEachIndexed { i, f ->
                 SegmentedButton(selected = model.form == f, onClick = { model.form = f }, shape = SegmentedButtonDefaults.itemShape(i, RoutineEditModel.Form.entries.size), icon = {},
                     colors = SegmentedButtonDefaults.colors(activeContainerColor = c.text.copy(alpha = 0.1f), activeContentColor = c.text, inactiveContainerColor = c.card, inactiveContentColor = c.text)) { Text(phoneText(f.title)) }
@@ -279,7 +305,8 @@ private fun Schedule(model: RoutineEditModel, fields: TextFieldColors) {
             RoutineEditModel.Form.written -> OutlinedTextField(model.line, { model.line = it.take(200) }, placeholder = { Text("every 6h, or 0 8 * * 1-5") }, singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("routine-line"), colors = fields)
         }
-        if (model.form != RoutineEditModel.Form.written && model.schedule.complete) Text(model.schedule.words(), style = MossType.footnote, color = c.secondary)
+        val said = listOfNotNull(if (model.form != RoutineEditModel.Form.written && model.schedule.complete) model.schedule.words() else null, model.zoneWords)
+        if (said.isNotEmpty()) Text(said.joinToString(" · "), style = MossType.footnote, color = c.secondary, modifier = Modifier.testTag("routine-said"))
     }
     val once = model.form == RoutineEditModel.Form.once
     fun moment(change: Calendar.() -> Unit) { model.moment = Calendar.getInstance().apply { timeInMillis = model.moment; change(); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis }

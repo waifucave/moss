@@ -103,10 +103,8 @@ fn the_protocols_fixtures_decode() {
         item("agent_finished").kind,
         ItemKind::AgentFinished { agent: Some("s_agent_1".into()), backend: Some("claude-code".into()), end: AgentEnd::EndTurn, text: "Fixed the login bug; PR #12.".into() }
     );
-    assert_eq!(item("routine_result").kind, ItemKind::Routine { name: Some("Morning brief".into()), text: "3 new issues, no failed deploys.".into(), failed: false });
-    let mut failed = fixture("routine_result");
-    failed["failed"] = json!(true);
-    assert!(matches!(engine::session_item(&failed).unwrap().kind, ItemKind::Routine { failed: true, .. }));
+    // A run's raw result isn't drawn: its bot says what matters.
+    assert!(matches!(item("routine_result").kind, ItemKind::Other { .. }));
     assert_eq!(item("session_message").kind, ItemKind::FromSession { session: Some("s_code_1".into()), text: "The API moved to v2; update the client.".into() });
     assert_eq!(item("plugin_message").kind, ItemKind::FromPlugin { text: "Render the next frame.".into() });
 }
@@ -473,6 +471,31 @@ fn action_rows_keep_only_call_identity_parent_name_and_result_status() {
 }
 
 #[test]
+fn a_message_to_another_agent_brings_one_line_of_what_it_is_about() {
+    let sent = |name: &str, args: Value| {
+        engine::session_item(&json!({"sessionId":"s1", "seq":1, "type":"tool_call", "callId":"c", "name":name, "argsJson":args.to_string()})).unwrap().action.unwrap()
+    };
+    let args = json!({"to":"s2", "message":"Count the pears in the shed.", "summary":" Ask for the\npear count "});
+    for name in ["SendMessage", "mcp__moss_ab12__SendMessage", "Tool: moss/SendMessage"] {
+        for args in [args.clone(), json!({"arguments":args}), json!({"invocation":{"arguments":args}})] {
+            let call = sent(name, args);
+            assert!(call.sends, "{name}");
+            assert_eq!(call.summary.as_deref(), Some("Ask for the pear count"));
+        }
+    }
+    // Without a summary: how the message begins, and where only the notice was asked for, of whom.
+    let plain = sent("SendMessage", json!({"to":"s2", "summary":"  ", "message":"\n Count the pears in the shed. \r\nThen the crates."}));
+    assert_eq!(plain.summary.as_deref(), Some("Count the pears in the shed."));
+    assert_eq!(sent("SendMessage", json!({"to":"s2", "message":"b".repeat(300)})).summary.unwrap().len(), 200);
+    assert_eq!(sent("SendMessage", json!({"to":"harvest", "notifyWhenIdle":true})).summary.as_deref(), Some("harvest"));
+    assert_eq!(sent("SendMessage", json!({"to":"s2", "summary":"a".repeat(300)})).summary.unwrap().len(), 120);
+    for name in ["Read", "ResendMessage"] {
+        let other = sent(name, args.clone());
+        assert!(!other.sends && other.summary.is_none(), "{name}");
+    }
+}
+
+#[test]
 fn proposed_session_keeps_the_task_and_decision() {
     let mut event = json!({"sessionId":"s1", "seq":1, "type":"session_proposal", "proposal":"p", "state":"open", "title":"Tests", "task":"Run tests", "worktree":true});
     assert!(matches!(engine::session_item(&event).unwrap().kind, ItemKind::SessionProposal { task: Some(t), worktree: true, conversation: false, .. } if t == "Run tests"));
@@ -537,14 +560,14 @@ fn session_starts_and_long_commands_carry_display_marks() {
 }
 
 #[test]
-fn a_routine_notification_has_no_visible_words_but_a_result_stays_a_reply() {
+fn what_a_routine_told_its_bot_has_no_visible_words() {
     let mut event = json!({"sessionId":"s_alpha", "seq":21, "type":"routine_notification",
         "name":"Brief", "text":"private report", "failed":false, "ts":1});
     let hidden = engine::session_item(&event).unwrap();
     assert!(matches!(hidden.kind, ItemKind::Other { .. }));
     assert!(hidden.action.is_none());
     event["type"] = json!("routine_result");
-    assert!(matches!(engine::session_item(&event).unwrap().kind, ItemKind::Routine { .. }));
+    assert!(matches!(engine::session_item(&event).unwrap().kind, ItemKind::Other { .. }));
 }
 
 #[test]

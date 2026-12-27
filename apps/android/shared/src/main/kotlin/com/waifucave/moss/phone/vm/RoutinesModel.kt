@@ -100,6 +100,8 @@ class RoutineEditModel(first: PhoneRoutine, private val list: RoutinesModel) {
     var moment by mutableStateOf(System.currentTimeMillis() / 60_000 * 60_000 + 3_600_000)
     var line by mutableStateOf("")
     var instructions by mutableStateOf("")
+    /** Where it runs; null where its environment has no choice of it. */
+    var thread by mutableStateOf(first.thread)
     var loaded by mutableStateOf<String?>(null)
         private set
     var why by mutableStateOf<String?>(null)
@@ -126,6 +128,7 @@ class RoutineEditModel(first: PhoneRoutine, private val list: RoutinesModel) {
             // The file may have changed since the list was read: what stands there now is what is edited.
             if (got.routine.name != routine.name) name = got.routine.name
             if (got.routine.schedule != routine.schedule) got.routine.schedule?.let { take(RoutineSchedule.of(it)) }
+            if (got.routine.thread != routine.thread) thread = got.routine.thread
             routine = got.routine; list.keep(got.routine)
             instructions = got.instructions.trim('\n', '\r'); loaded = instructions
         } catch (e: CancellationException) { throw e }
@@ -146,12 +149,15 @@ class RoutineEditModel(first: PhoneRoutine, private val list: RoutinesModel) {
         return RoutinePatch(
             name = name.trim().takeIf { it.isNotEmpty() && it != routine.name },
             schedule = schedule.spec.takeIf { had != null && it != had && schedule != RoutineSchedule.of(had) },
+            thread = thread.takeIf { it != routine.thread },
             instructions = said.takeIf { loaded != null && it.isNotEmpty() && it != loaded?.trim() })
     }
+    /** The zone its hours are in, until another time is chosen: that one is in the person's own. */
+    val zoneWords: String? get() = routine.zoneWords.takeIf { patch.schedule == null }
     /** Something was written or chosen that isn't kept yet. */
     val changed: Boolean get() = if (isNew) name.isNotBlank() || instructions.isNotBlank() else !patch.isEmpty
     /** A new one as it is made: all of it. */
-    private val whole: RoutinePatch get() = RoutinePatch(name.trim(), schedule.spec, instructions.trim())
+    private val whole: RoutinePatch get() = RoutinePatch(name.trim(), schedule.spec, instructions.trim(), thread = thread)
     val canSave: Boolean get() = if (isNew) loaded != null && !saving && name.isNotBlank() && instructions.isNotBlank() && schedule.complete else loaded != null && !saving && !patch.isEmpty && name.isNotBlank() && instructions.isNotBlank() && (routine.schedule == null || schedule.complete)
 
     /** True once it is kept. */
@@ -170,7 +176,8 @@ class RoutineEditModel(first: PhoneRoutine, private val list: RoutinesModel) {
         return false
     }
     companion object {
-        /** A new one of a bot's: every day at 9:00 to begin with. */
-        fun newIn(list: RoutinesModel) = RoutineEditModel(PhoneRoutine("", list.bot.id, "", "active", listOf("0 9 * * *"), schedule = "0 9 * * *"), list)
+        /** A new one of a bot's: every day at 9:00 to begin with, on the side with what the chat says (where its environment knows no such choice: none). */
+        fun newIn(list: RoutinesModel) = RoutineEditModel(PhoneRoutine("", list.bot.id, "", "active", listOf("0 9 * * *"), schedule = "0 9 * * *",
+            thread = RoutineThread.fork.takeIf { list.routines.orEmpty().none { it.thread == null } }), list)
     }
 }

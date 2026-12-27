@@ -40,6 +40,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedIconToggleButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -137,8 +138,11 @@ internal object ScreenTouch {
 
 /** A computer's screen, a page of its own: the main display at once. Another one is chosen there, and leaving it leaves in one go. */
 @Composable
-fun ScreenFlow(client: EngineClient, computerName: String, on: String? = null, onDone: () -> Unit) {
-    val displays = remember(client, on) { ScreenDisplaysModel(client, on) }
+fun ScreenFlow(client: EngineClient, computerName: String, on: String? = null, onDone: () -> Unit) = ScreenFlow(remember(client, on) { ScreenDisplaysModel(client, on) }, computerName, onDone = onDone)
+
+/** [leave]: what leaving it says, where it isn't a cross. */
+@Composable
+internal fun ScreenFlow(displays: ScreenDisplaysModel, computerName: String, leave: String? = null, onDone: () -> Unit) {
     var watching by remember(displays) { mutableStateOf<ScreenWatchModel?>(null) }
     var attempt by remember(displays) { mutableIntStateOf(0) }
     val context = LocalContext.current
@@ -150,18 +154,18 @@ fun ScreenFlow(client: EngineClient, computerName: String, on: String? = null, o
     val again = { watching = null; attempt += 1 }
     BackHandler(onBack = onDone)
     val open = watching
-    if (open == null) ScreenOpening(computerName, displays.words, again, onDone)
+    if (open == null) ScreenOpening(computerName, displays.words, leave, again, onDone)
     else ScreenWatchScreen(open, computerName, displays.displays, displays.away, onShow = { next ->
         watching = displays.watchModel(next).also { it.useDirectTouch(open.directTouch); it.wantsSound = open.hears }
-    }, onAgain = again, onDone = onDone)
+    }, onAgain = again, leave = leave, onDone = onDone)
 }
 
 /** Until the first picture: the screen is opening, or [words], the one line that says why it can't be had, and the way to ask again. */
 @Composable
-private fun ScreenOpening(computerName: String, words: String?, onAgain: () -> Unit, onDone: () -> Unit) {
+private fun ScreenOpening(computerName: String, words: String?, leave: String?, onAgain: () -> Unit, onDone: () -> Unit) {
     val c = MossTheme.colors
     Column(Modifier.fillMaxSize().background(c.background).systemBarsPadding().pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }) {
-        ScreenHeader(computerName, onDone)
+        ScreenHeader(computerName, onDone, leave)
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             if (words == null) Connecting(compact = true, loading = phoneText("Opening the screen"), retry = { onAgain() })
             else ScreenNotHad(words, phoneText("Try again"), "screen-again", onAgain)
@@ -179,13 +183,16 @@ internal fun ScreenNotHad(words: String, button: String, tag: String, press: () 
     }
 }
 
-/** The page's name, and the cross that leaves it at its right. */
+/** The page's name, and the cross that leaves it at its right, or the words that do. */
 @Composable
-internal fun ScreenHeader(title: String, onDone: () -> Unit) {
+internal fun ScreenHeader(title: String, onDone: () -> Unit, leave: String? = null) {
     val c = MossTheme.colors
     Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp)) {
-        Box(Modifier.align(Alignment.Center).padding(horizontal = 56.dp).semantics { heading() }) { NameText(title, MossType.title, c.text) }
-        Box(Modifier.align(Alignment.CenterEnd)) { RoundButton(MossIcon.Close.vector, phoneText("Done"), onClick = onDone) }
+        Box(Modifier.align(Alignment.Center).padding(horizontal = if (leave == null) 56.dp else 112.dp).semantics { heading() }) { NameText(title, MossType.title, c.text) }
+        Box(Modifier.align(Alignment.CenterEnd)) {
+            if (leave == null) RoundButton(MossIcon.Close.vector, phoneText("Done"), onClick = onDone)
+            else TextButton(onClick = onDone, modifier = Modifier.heightIn(min = 48.dp).testTag("screen-done")) { Text(leave, style = MossType.body, color = c.text, maxLines = 1) }
+        }
     }
 }
 
@@ -195,7 +202,7 @@ internal fun ScreenHeader(title: String, onDone: () -> Unit) {
  * from here while no one is there. [onAgain] begins again from the displays, when no picture ever came.
  */
 @Composable
-fun ScreenWatchScreen(model: ScreenWatchModel, computerName: String, displays: List<ComputerDisplay> = emptyList(), away: List<String> = emptyList(), onShow: (ComputerDisplay) -> Unit = {}, onAgain: () -> Unit = {}, onDone: () -> Unit) {
+fun ScreenWatchScreen(model: ScreenWatchModel, computerName: String, displays: List<ComputerDisplay> = emptyList(), away: List<String> = emptyList(), onShow: (ComputerDisplay) -> Unit = {}, onAgain: () -> Unit = {}, leave: String? = null, onDone: () -> Unit) {
     var typing by remember { mutableStateOf(false) }
     // A picture came: until then the page is only opening.
     var shown by remember { mutableStateOf(false) }
@@ -263,7 +270,7 @@ fun ScreenWatchScreen(model: ScreenWatchModel, computerName: String, displays: L
             // corners. What has no room there is under More.
             val column: @Composable (Modifier) -> Unit = { at ->
                 Column(at.fillMaxHeight().padding(top = 22.dp, bottom = if (typing) 0.dp else 22.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
-                    RoundButton(MossIcon.Close.vector, phoneText("Done"), onClick = onDone)
+                    if (leave == null) RoundButton(MossIcon.Close.vector, phoneText("Done"), onClick = onDone) else LeaveWords(leave, onDone)
                     if (model.canControl) {
                         KeyboardButton(typing) { typing = it }
                         // While he types only what the little height needs.
@@ -297,7 +304,7 @@ fun ScreenWatchScreen(model: ScreenWatchModel, computerName: String, displays: L
                 }
             }
         } else Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
-            ScreenHeader(computerName, onDone)
+            ScreenHeader(computerName, onDone, leave)
             // As it fits, what stands under the picture may be longer than the page; made larger, the picture takes what height there is.
             val fits = !typing && scale.doubleValue <= 1.0
             Column(Modifier.weight(1f).fillMaxWidth().then(if (fits) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -337,7 +344,19 @@ fun ScreenWatchScreen(model: ScreenWatchModel, computerName: String, displays: L
         is ScreenWatchModel.State.Failed -> s.words
         is ScreenWatchModel.State.Ended -> s.words
         else -> null
-    }, onAgain, onDone)
+    }, leave, onAgain, onDone)
+}
+
+/** The words that leave the page, in two lines as the column beside the picture is narrow. They grow a little with the person's letters. */
+@Composable
+private fun LeaveWords(words: String, onDone: () -> Unit) {
+    val c = MossTheme.colors
+    val d = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides androidx.compose.ui.unit.Density(d.density, min(d.fontScale, 1.15f))) {
+        Box(Modifier.width(56.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(18.dp)).background(c.softButton).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onDone).testTag("screen-done").padding(horizontal = 2.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
+            Text(words, style = MossType.footnote, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center, maxLines = 3)
+        }
+    }
 }
 
 /** As high as the display's shape makes it at this width, times how much larger the person made it, and never higher than there is room. */

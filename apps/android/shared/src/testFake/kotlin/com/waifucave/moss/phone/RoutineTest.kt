@@ -6,6 +6,7 @@ import com.waifucave.moss.phone.client.SampleData
 import com.waifucave.moss.phone.model.HostCalls
 import com.waifucave.moss.phone.model.RoutinePatch
 import com.waifucave.moss.phone.model.RoutineSchedule
+import com.waifucave.moss.phone.model.RoutineThread
 import com.waifucave.moss.phone.ui.RoutineKind
 import com.waifucave.moss.phone.ui.builtLine
 import com.waifucave.moss.phone.ui.routineCards
@@ -131,12 +132,62 @@ class RoutineTest {
         assertEquals("every 2h", m.routines!![0].schedule)
     }
 
+    @Test fun whereItRunsIsChosenAndOnlyTheChoiceIsSent() = runTest {
+        val fake = FakeEngineClient(Scenario.quiet)
+        val m = loaded(fake)
+        val e = RoutineEditModel(m.routines!![0], m).also { it.load() }
+        assertEquals(RoutineThread.fork, e.thread)
+        e.thread = RoutineThread.main
+        assertEquals(RoutinePatch(thread = RoutineThread.main), e.patch)
+        assertEquals("""{"thread":"main"}""", e.patch.json.toString())
+        assertTrue(e.save())
+        assertEquals(RoutineThread.main, m.routines!![0].thread)
+        // A new one runs on the side with what the chat says, until another is chosen.
+        val made = RoutineEditModel.newIn(m).also { it.load(); it.name = "Tide"; it.instructions = "Say when it turns." }
+        assertEquals(RoutineThread.fork, made.thread)
+        made.thread = RoutineThread.new
+        assertTrue(made.save())
+        assertEquals(RoutineThread.new, m.routines!!.last().thread)
+    }
+
+    /** Nobody paused it: it says why it didn't run, has nothing to resume, and runs again at a new time. */
+    @Test fun oneThatDidntRunSaysWhyAndIsOnAgainAtANewTime() = runTest {
+        val juniper = SampleData.bots.first { it.id == "juniper" }
+        val m = RoutinesModel(juniper, FakeEngineClient(Scenario.quiet)).also { it.load() }
+        val passport = m.routines!!.first { it.id == "passport" }
+        assertTrue(passport.didntRun)
+        assertEquals("It didn't run: its environment was asleep. Its bot is told as soon as it can work.", passport.pausedWhy)
+        assertEquals(RoutineKind.Done, RoutineKind.of(passport))
+        val e = RoutineEditModel(passport, m).also { it.load() }
+        assertEquals(RoutineEditModel.Form.once, e.form)
+        e.moment = System.currentTimeMillis() / 60_000 * 60_000 + 86_400_000
+        assertTrue(e.save())
+        val now = m.routines!!.first { it.id == "passport" }
+        assertFalse(now.didntRun); assertEquals("active", now.state)
+        // Every other one that is paused was paused by somebody.
+        assertEquals(RoutineKind.Paused, RoutineKind.of(m.routines!!.first { it.id == "visa" }))
+    }
+
+    @Test fun aTimeInAnotherZoneSaysWhichUntilAnotherIsChosen() = runTest {
+        val m = RoutinesModel(SampleData.bots.first { it.id == "juniper" }, FakeEngineClient(Scenario.quiet)).also { it.load() }
+        val fares = m.routines!!.first { it.id == "fares" }
+        assertEquals("New York time", fares.zoneWords)
+        assertNull("every so often is the same everywhere", fares.copy(schedule = "every 6h").zoneWords)
+        assertNull("one moment is one moment", fares.copy(once = true).zoneWords)
+        val e = RoutineEditModel(fares, m).also { it.load() }
+        assertEquals("New York time", e.zoneWords)
+        e.hour = 10
+        assertNull(e.zoneWords)
+    }
+
     /** An environment from before 2026-12-27 still names a model on a routine: it reads as any other, and an edit sends nothing about it. */
     @Test fun aModelAnOlderEnvironmentNamesIsPassedOver() {
         val old = """{"routine":{"id":"r_old","bot":"alpha","name":"Brief","state":"active","triggers":[{"type":"schedule","summary":"every 6h"}],"model":"openai/gpt-6.2-sol","effort":"high"}}"""
         val routine = HostCalls.editRoutine("r_old", "alpha", RoutinePatch(paused = false)).answer(old) { it }
         assertEquals(listOf("Brief", "every 6h"), listOf(routine.name, routine.schedule))
-        assertTrue(RoutineEditModel(routine, RoutinesModel(bot, FakeEngineClient(Scenario.quiet))).patch.isEmpty)
+        val e = RoutineEditModel(routine, RoutinesModel(bot, FakeEngineClient(Scenario.quiet)))
+        assertTrue(e.patch.isEmpty)
+        assertNull("it has no choice of where it runs", e.thread)
     }
 
     @Test fun aRefusedEditKeepsWhatWasTypedAndSaysWhy() = runTest {

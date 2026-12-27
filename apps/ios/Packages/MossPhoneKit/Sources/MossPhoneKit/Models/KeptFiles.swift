@@ -69,7 +69,7 @@ public final class KeptFiles {
     /// of now keeps the sign of a file.
     func look(_ file: ChatReplyFile) async {
         // (A film that came without its still: made late, or lying on another environment. An older engine has none, and it stays a card.)
-        guard let id = file.file, small[id] == nil, ZoomedFile.kind(file) == .film ? file.preview == nil : file.picture && file.shown != nil else { return }
+        guard let id = file.file, small[id] == nil, ZoomedFile.kind(file) == .film ? file.preview == nil : file.picture && (file.shown != nil || file.preview == nil) else { return }
         if let had = FetchedFiles.small(id).flatMap(UIImage.init(data:)) { small[id] = had; return }
         while !Task.isCancelled {
             do {
@@ -96,7 +96,7 @@ public final class KeptFiles {
     }
 
     /// What a file is told by: its id in the library, so it is one wherever it stands; else its place in its message.
-    static func key(_ file: ChatReplyFile, _ message: ChatMessage) -> String { file.file ?? "\(message.id)/\(file.n)" }
+    static func key(_ file: ChatReplyFile, _ message: ChatMessage) -> String { file.file ?? "\(file.of ?? message.id)/\(file.n)" }
     func isGetting(_ file: ChatReplyFile, in message: ChatMessage) -> Bool { coming[Self.key(file, message)] != nil }
 
     /// Gets a file onto this phone's disk, a piece at a time, and says where it is. It goes on from what came before, waits while the link is gone, and ends

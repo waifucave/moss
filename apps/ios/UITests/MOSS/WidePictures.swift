@@ -232,6 +232,30 @@ final class WidePictures: XCTestCase {
         }
     }
 
+    /// The pictures of one message in their row: without a word, with some, of very different shapes with a document beside them, two and one. On whichever device runs it.
+    func testPhotoRow() throws {
+        continueAfterFailure = true
+        for look in ["light", "dark"] {
+            self.look = look
+            for kind in ["five", "titled", "mixed", "two", "one"] {
+                app.launchArguments = ["-screen", "conversation", "-scenario", "quiet", "-open", "alpha", "-settingsTab", "basic-row-\(kind)", "-stillMotion"] + (look == "dark" ? ["-dark"] : [])
+                app.launch()
+                XCUIDevice.shared.orientation = UIDevice.current.userInterfaceIdiom == .pad ? .landscapeLeft : .portrait
+                let first = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Frame 1.jpg' OR label BEGINSWITH 'The whole bay' OR label BEGINSWITH 'The harbour'")).firstMatch
+                XCTAssertTrue(first.waitForExistence(timeout: 40), kind)
+                Thread.sleep(forTimeInterval: 2)
+                try shot("photo-row-\(kind)")
+                guard kind == "mixed" || kind == "five" else { continue }
+                let was = first.frame
+                first.swipeLeft()
+                Thread.sleep(forTimeInterval: 1)
+                XCTAssertTrue(!first.exists || first.frame.minX < was.minX - 100, "\(kind): the row is swiped on")
+                if first.exists { XCTAssertEqual(first.frame.minY, was.minY, accuracy: 1, "the chat stays where it is") }
+                try shot("photo-row-\(kind)-on")
+            }
+        }
+    }
+
     /// A thread of replies: the chat with its lines, the whole thread one opens, and what a hold on a message offers. On whichever device runs it.
     func testThreads() throws {
         continueAfterFailure = true

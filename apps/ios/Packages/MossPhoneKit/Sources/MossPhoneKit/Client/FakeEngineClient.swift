@@ -168,6 +168,9 @@ public actor FakeEngineClient: EngineClient {
         /// Paired; a running coding session (c1) with its reasoning rows: titled and done, done with no title, hidden, and
         /// one still thinking.
         case thinking
+        /// Paired; a running coding session (c1) with its quiet lines: a compaction, the model out of reach, background tasks that ended, and the request
+        /// that is tried again.
+        case quietLines
         /// Paired with two separate hosts (Studio active, Workstation inactive), each with its own bots, sessions,
         /// environments, settings, notices and cards.
         case multiHost
@@ -269,6 +272,8 @@ public actor FakeEngineClient: EngineClient {
         #if DEBUG
         // For pictures: what the engine has to say, beside whatever the scenario holds.
         if ProcessInfo.processInfo.arguments.contains("-withNotices") { noticeList = SampleData.notices }
+        // And a coding session (c3) that wrote to other agents.
+        if ProcessInfo.processInfo.arguments.contains("-sentMessages") { conversations["c3"] = SampleData.sentMessages }
         #endif
         switch scenario {
         case .paleRail:
@@ -747,6 +752,12 @@ public actor FakeEngineClient: EngineClient {
             cardList = []
             conversations["c1"] = SampleData.thinkingConversation()
             statusLines["c1"] = "Working"
+        case .quietLines:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["c1"] = SampleData.quietLines
+            statusLines["c1"] = "Working"
+            if let i = sessionList.firstIndex(where: { $0.id == "c1" }) { sessionList[i].title = "Check the orchard packing lists"; sessionList[i].needsYou = nil }
         case .multiHost, .threeHosts, .joinedHosts:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             noticeList = SampleData.notices
@@ -1045,14 +1056,38 @@ public actor FakeEngineClient: EngineClient {
         try await maybeFail()
         return SampleData.memory(for: bot).first { $0.name + ".md" == path }?.text ?? ""
     }
-    public func screenNow(bot: String) async throws -> BotScreenNow? { scenario == .everything ? SampleData.screen : nil }
+    /// What a bot does on the screen, as a test sets it; the made-up computer's in `everything`.
+    private var botScreens: [String: BotScreenNow] = [:]
+    public func setBotScreen(_ now: BotScreenNow?, bot: String) { botScreens[bot] = now; emit(.botScreenChanged(bot: bot)) }
+    /// Environments that are off, and how long it takes to say so.
+    private var offPlaces = Set<String>(), offTakes: Duration = .seconds(5)
+    public func setOff(_ places: Set<String>, takes: Duration) { offPlaces = places; offTakes = takes }
+    /// The numbers each ask came with, and the bots whose screen was given back.
+    public private(set) var botScreenAsks: [UInt64?] = [], givenBack: [String] = []
+    public func botScreen(bot: String, after: UInt64?, on: String?) async throws -> BotScreenNow? {
+        try reaches(on)
+        // One that is off: the engine dials it for seconds before it says so.
+        if let on, offPlaces.contains(on) { try await Task.sleep(for: offTakes); throw Failure("not reachable") }
+        botScreenAsks.append(after)
+        if case .unreachable = await connectionState() { throw Failure("not reachable") }
+        if var now = botScreens[bot] {
+            if now.number == after { now.picture = nil }
+            return now
+        }
+        guard scenario == .everything, on == nil, let b = botList.first(where: { $0.id == bot }) else { return nil }
+        return await MainActor.run { FakeMac.of(bot: b).now }
+    }
+    public func giveBackScreen(bot: String, on: String?) async throws {
+        givenBack.append(bot)
+        if scenario == .everything, let b = botList.first(where: { $0.id == bot }) { await MainActor.run { FakeMac.of(bot: b).taken(false) } }
+    }
     public func routines(bot: String) async throws -> RoutineListing {
         try await maybeFail()
         if scenario == .everything, bot != "alpha" {
             // Kept with the others once they were asked for, so that what is changed on them stays changed.
             let own = withHost { host in
                 if !host.routines.contains(where: { $0.bot == bot }) {
-                    host.routines += SampleData.routines(for: bot).map { .init(id: $0.id, name: $0.name, state: $0.state, schedule: $0.schedule ?? "", text: "Do it, then tell me in one line how it went.", own: $0.own, bot: bot) }
+                    host.routines += SampleData.routines(for: bot).map { .init(id: $0.id, name: $0.name, state: $0.state, schedule: $0.schedule ?? "", text: "Do it, then tell me in one line how it went.", lately: $0.lately, bot: bot, thread: $0.thread ?? .fork, zone: $0.zone, why: $0.pausedWhy) }
                 }
                 return host.routines.filter { $0.bot == bot }.map(\.view)
             }
@@ -1393,10 +1428,37 @@ public actor FakeEngineClient: EngineClient {
     }
     public func openOutside(_ token: String) async throws -> String { "c3" }
     public func planUsage(on computer: String?) async throws -> PlanUsage {
-        PlanUsage(readings: [.init(source: "MOSS Code", computer: computer ?? "Studio", plan: "Weekly", window: "7 days", usedPercent: 25)])
+        // Codex last read two hours ago, its 5 hours over since; Claude Code just read; Antigravity never.
+        let now = clock(), hour: Int64 = 3_600_000, here = computer ?? "Studio"
+        // For pictures of the ring: `-planUsed 100`.
+        let said = ProcessInfo.processInfo.arguments, used = said.firstIndex(of: "-planUsed").flatMap { said.dropFirst($0 + 1).first }.flatMap { Double($0) } ?? 46
+        return PlanUsage(readings: [.init(source: "codex", computer: here, plan: "pro", window: "weekly", usedPercent: used, resetsAt: now + 72 * hour, readAt: now - 2 * hour),
+                                    .init(source: "claude-code", computer: here, plan: "max", window: "five_hour", usedPercent: min(23, used / 2), resetsAt: now + 4 * hour, readAt: now - 120_000)],
+                         last: [.init(source: "codex", computer: here, plan: "pro", window: "five_hour", usedPercent: 80, resetsAt: now - hour, readAt: now - 2 * hour)],
+                         unread: ["antigravity"])
     }
-    public func usageTotals(on computer: String?, from: Int64, to: Int64, group: String) async throws -> UsageTotals {
-        UsageTotals(groups: [.init(key: "MOSS Code", inputTokens: 14000, outputTokens: 1200, costUsd: nil)])
+    public func usageTotals(on computer: String?, from: Int64, to: Int64, group: String, bot: String?) async throws -> UsageTotals {
+        // A longer period has more of it.
+        let part = from == 0 ? 6 : Double(to - from) / 604_800_000
+        func of(_ key: String, _ input: Double, _ output: Double, _ cost: Double?) -> UsageTotals.Total {
+            .init(key: key, inputTokens: Int64(input * part), outputTokens: Int64(output * part), costUsd: cost.map { $0 * part })
+        }
+        switch group {
+        case "source": return UsageTotals(groups: [of("claude-code", 758_000, 74_000, nil), of("codex", 535_000, 41_000, nil), of("moss", 2_040_000, 208_000, 5.41), of("opencode", 117_000, 7000, 0.04)])
+        case "model": return UsageTotals(groups: [of("anthropic/claude-opus", 1_400_000, 151_000, 4.62), of("moss-cloud/haiku", 640_000, 57_000, 0), of("unknown", 535_000, 41_000, nil)])
+        case "bot": return UsageTotals(groups: [of("-", 1_375_000, 129_000, 2.35), of("alpha", 1_200_000, 120_000, 3.1), of("luna", 90_000, 8000, 0)])
+        case "computer": return UsageTotals(groups: [of("Laptop", 275_000, 28_000, 0.4), of("Studio", 2_300_000, 221_000, 5.05)])
+        case "day":
+            // Each week alike: a day without use, one with nothing priced, one free.
+            let week: [(part: Double, cost: Double?)?] = [(0.22, 1.2), (0.1, nil), nil, (0.31, 2.4), (0.05, 0), (0.18, 0.9), (0.14, 0.95)]
+            let days = UsageTotals(groups: []).days(from: from, to: to, by: .tokens, most: 42).reversed()
+            return UsageTotals(groups: days.enumerated().compactMap { i, day in
+                week[i % 7].map { .init(key: day.key, inputTokens: Int64(3_450_000 * $0.part), outputTokens: Int64(330_000 * $0.part), costUsd: $0.cost) }
+            })
+        case "session": return UsageTotals(groups: [of("-", 40_000, 3000, nil), of("c1", 1_200_000, 120_000, 3.1)])
+        case "kind" where bot == "alpha": return UsageTotals(groups: [of("-", 960_000, 100_000, 2.6), of("own", 240_000, 20_000, 0.5)])
+        default: return UsageTotals(groups: [])
+        }
     }
     public func usageRows(on computer: String?, from: Int64, to: Int64, cursor: String?) async throws -> CodeUsageRows {
         CodeUsageRows(rows: [.init(id: "row", computer: computer ?? "Studio", source: "MOSS Code", at: to - 60000,
@@ -1445,12 +1507,17 @@ public actor FakeEngineClient: EngineClient {
         return TurnChanges(edits: diff.files.map { .init(call: calls.first ?? "", path: $0.path, hunks: $0.hunks) }, dropped: false)
     }
     public func work(_ id: String) async throws -> SessionWork {
+        // One of the finished tasks its quiet line tells of has its output still.
+        if scenario == .quietLines, id == "c1" {
+            return SessionWork(tasks: [.init(id: "crates", kind: "command", title: "Count the empty crates", state: "done", startedAt: SampleData.ago(60), endedAt: SampleData.ago(9), canStop: false, output: true)], running: 0, finished: 1)
+        }
         guard scenario == .work else { throw SessionPanelUnavailable() }
         let rows = id == "c3" ? jobs : []
         let count = rows.filter(\.running).count
         return SessionWork(tasks: rows, running: count, finished: rows.count - count)
     }
     public func taskPrint(_ id: String, task: String) async throws -> TaskPrint {
+        if scenario == .quietLines, task == "crates" { outputReads += 1; return TaskPrint(command: "count crates", text: "14 empty crates", cut: false) }
         guard id == "c3", task == "tests" else { throw SessionPanelUnavailable() }
         outputReads += 1
         return TaskPrint(command: Self.watchCommand, text: "PASS  FolderPicker.test.ts\n\n✓ Opens the current folder\n✓ Keeps the selected item\n✓ Moves up one level\n\n12 passed · 0 failed\nWatching for changes", cut: false)
@@ -2044,6 +2111,7 @@ public actor FakeEngineClient: EngineClient {
         try reaches(on)
         guard offersScreen else { throw ScreenNotOffered() }
         try await maybeFail()
+        if scenario == .everything { return await MainActor.run { ComputerDisplays(displays: [FakeMac.own.display]) } }
         guard scenario == .screenShare else { return ComputerDisplays(displays: [], reason: "screen control is not on this environment yet") }
         return ComputerDisplays(displays: screenDisplays ?? FakeScreenSamples.shared, away: FakeScreenSamples.away)
     }
@@ -2052,6 +2120,7 @@ public actor FakeEngineClient: EngineClient {
         guard offersScreen else { throw ScreenNotOffered() }
         try await maybeFail()
         if let words = screenRefusal ?? (FakeScreenSamples.kind == "refused" ? FakeScreenSamples.refusal : nil) { throw ScreenRefused(words: words) }
+        if scenario == .everything, let w = await MainActor.run(body: { FakeMac.with(id: display).map(FakeMacWatch.init) }) { return w }
         guard scenario == .screenShare, (screenDisplays ?? FakeScreenSamples.shared).contains(where: { $0.id == display }) else { throw Failure("no such display") }
         let w = FakeScreenWatch(pieces: screenScript ?? FakeScreenSamples.pieces(of: display), cursor: FakeScreenSamples.cursorEvents(relayed: screenRelayed), relayed: screenRelayed, canControl: screenControl,
                                 // In the app, not in a test: what is copied there is a sample, so that copying can be seen.
@@ -2664,6 +2733,8 @@ public actor FakeEngineClient: EngineClient {
         // What is true right now, so a subscriber that joins mid-turn still shows it.
         for (subject, line) in statusLines {
             c.yield(.statusLine(subject: subject, line: line))
+            // (It stands as long as anyone looks.)
+            if scenario == .quietLines { c.yield(.retrying(subject: subject, TurnRetry(attempt: 3, most: 10, wait: 600_000))) }
             if scenario == .toolActivity {
                 let name = subject == "s_alpha" ? "mcp__moss__Browser" : "Read"
                 c.yield(.toolActivity(subject: subject, callId: "current", icon: MossIcon.tool(named: name)))

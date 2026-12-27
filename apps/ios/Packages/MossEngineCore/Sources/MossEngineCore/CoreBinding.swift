@@ -195,7 +195,7 @@ enum Records {
             case .unsent: mark = .unsent
             case nil: mark = nil
             }
-            let step = WorkStep(call: action.callId, name: action.name, failed: action.failed, mark: mark, edited: action.edited)
+            let step = WorkStep(call: action.callId, name: action.name, failed: action.failed, mark: mark, edited: action.edited, sends: action.sends, summary: action.summary)
             if action.page {
                 var m = ChatMessage(id: i.id, role: .agent, text: "", at: i.at)
                 m.page = MossPhoneKit.SentPage(call: action.callId, from: "")
@@ -235,8 +235,6 @@ enum Records {
             return .message(.report(id: i.id, title: bot.map { "From bot \($0)" } ?? "From another bot", text: text, at: i.at))
         case .fromSession(let session, let text):
             return .message(.report(id: i.id, title: session.map { "From session \($0)" } ?? "From another session", text: text, at: i.at, session: session))
-        case .routine(let name, let text, let failed):
-            return .message(.routine(id: i.id, name: name, text: text, failed: failed, at: i.at))
         case .fromPlugin(let text): return text.isEmpty ? .other : .message(.fromPlugin(id: i.id, text: text, at: i.at))
         case .turnError(let text, let shorten, let details, let code):
             var note = ChatMessage.turnError(id: i.id, text: text, at: i.at)
@@ -247,7 +245,12 @@ enum Records {
         case .warning(let warning, let text): return .message(.warning(Self.warning(warning), id: i.id, text: text, at: i.at))
         // A command that waited for the person carries its outcome: the conversation says it in the person's words; the words stay for a note it can't read.
         case .note(let label, let text, let approval):
-            guard let a = approval else { return text.isEmpty ? .other : .message(.note(id: i.id, label: label, text: text, at: i.at)) }
+            guard let a = approval else {
+                guard !text.isEmpty else { return .other }
+                var note = ChatMessage.note(id: i.id, label: label, text: text, at: i.at)
+                note.reportOf = i.reportOf
+                return .message(note)
+            }
             return .message(ChatMessage(id: i.id, role: .note, text: text, at: i.at, approval: Self.approval(a)))
         case .turnEnded(let reason):
             if reason == "error" {
@@ -258,6 +261,14 @@ enum Records {
             // Ended by the person's Stop: the "Interrupted" note.
             return reason == "aborted" ? .turnAborted(.interrupted(id: i.id, at: i.at)) : .turnEnded
         case .turnStarted(let messages): return .turnStarted(messages: messages, at: i.at)
+        // A coding session's quiet lines, and what they go by (`QuietLines`).
+        case .connectionProblem: return .message(.quiet(.connection, id: i.id, at: i.at))
+        case .compacted(let tokens): return .message(.quiet(.compacted(tokens: tokens.flatMap { Int64(exactly: $0) }), id: i.id, at: i.at))
+        case .taskEnded(let task, let title, let end):
+            let how: FinishedTask.End
+            switch end { case .completed: how = .completed; case .failed: how = .failed; case .stopped: how = .stopped }
+            return .message(.quiet(.ended(FinishedTask(title: title, end: how), task: task), id: i.id, at: i.at))
+        case .retrying(let attempt, let most, let wait): return .retrying(TurnRetry(attempt: Int(attempt), most: Int(most), wait: Int64(clamping: wait)))
         case .turnStep(let text): return .turnStep(text)
         case .replyBubble(let text, let first, let to): return .replyBubble(text, first: first, answers: to.map { link($0, i.session) })
         case .messageDelivery(let messages, let state, let why):
@@ -298,12 +309,12 @@ enum Records {
             var m = ChatMessage(id: i.id, role: byPerson ? .user : .agent, text: "", at: i.at)
             m.takeBack()
             return .message(m)
-        case .other: return .other
+        case .other(let name): return name == "assistant_delta" ? .answering : .other
         }
     }
     /// One file a reply showed, as the phone draws it: no path ever crosses.
     static func replyFile(_ f: MossPhoneCore.ReplyFile) -> MossPhoneKit.ChatReplyFile {
-        MossPhoneKit.ChatReplyFile(n: Int(f.n), name: f.name, picture: f.picture, state: f.state, size: f.size.map { Int64(clamping: $0) }, preview: f.preview, file: f.file, shown: f.width.flatMap { w in f.height.map { CGSize(width: Double(w), height: Double($0)) } })
+        MossPhoneKit.ChatReplyFile(n: Int(f.n), name: f.name, picture: f.picture, state: f.state, size: f.size.map { Int64(clamping: $0) }, preview: f.preview, file: f.file, shown: f.width.flatMap { w in f.height.map { CGSize(width: Double(w), height: Double($0)) } }, title: f.title, caption: f.caption)
     }
     static func notice(_ n: MossPhoneCore.Notice) -> MossPhoneKit.EngineNotice {
         var notice = MossPhoneKit.EngineNotice(id: n.id, text: n.text, names: n.names, more: n.more.map { Int(clamping: $0) }, first: n.first, at: n.at, count: Int(clamping: n.count), seen: n.seen)
@@ -466,6 +477,7 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         case .cardResolved(let id, let outcome): return .cardResolved(id: id, outcome: outcome)
         case .botChanged(let bot): return .botChanged(Records.bot(bot))
         case .botOrderChanged(let order): return .botOrderChanged(Records.order(order))
+        case .botScreenChanged(let bot, _): return .botScreenChanged(bot: bot)
         case .botSummaryChanged(let summary): return .botSummaryChanged(Records.summary(summary))
         case .botRemoved(let id): return .botRemoved(id: id)
         case .sessionChanged(let session): return .sessionChanged(Records.session(session))
@@ -802,6 +814,16 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     func watchTab(id: String, maxKbps: Int?, on: String?) async throws -> TabWatching {
         try await mapped { TabWatchImpl(try await c.watchTab(tab: id, maxKbps: maxKbps.map { UInt32(max(0, $0)) }, on: on)) }
     }
+    func botScreen(bot: String, after: UInt64?, on: String?) async throws -> MossPhoneKit.BotScreenNow? {
+        try await mapped {
+            let r = try await c.botScreen(bot: bot, after: after, on: on)
+            guard let n = r.now else { return nil }
+            var at: CGPoint?
+            if let x = n.pointerX, let y = n.pointerY { at = CGPoint(x: x, y: y) }
+            return MossPhoneKit.BotScreenNow(whole: n.whole, app: n.app, doing: n.doing, number: r.picture?.number ?? n.picture, picture: r.picture.map { Data($0.jpeg) }, pointer: at, taken: n.taken)
+        }
+    }
+    func giveBackScreen(bot: String, on: String?) async throws { try await mapped { try await c.giveBackScreen(bot: bot, on: on) } }
     func screenDisplays(on: String?) async throws -> ComputerDisplays {
         try await mapped {
             let r = try await c.screenDisplays(on: on)
@@ -923,6 +945,7 @@ final class ScreenWatchImpl: ScreenWatching, @unchecked Sendable {
     var relayed: Bool { w.relayed() }
     func ack(timestamp: Int64) { try? w.ack(timestampUs: timestamp) }
     func requestKeyframe() { w.requestKeyframe() }
+    func takeFrom(bot: String) async throws { try await mapped { try await w.takeFrom(bot: bot) } }
     var canControl: Bool { w.canControl() }
     func sendInput(_ input: ScreenInput) throws {
         do { try w.sendInput(json: input.json) } catch { throw linkError(error) }

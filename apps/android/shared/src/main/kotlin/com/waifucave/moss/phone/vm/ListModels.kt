@@ -403,8 +403,6 @@ class SessionsListModel(internal val client: EngineClient) {
         position = nextPlace(delta) ?: return null
         return trail[position]
     }
-    private val changesBySession = mutableMapOf<String, WorkChanges>()
-    internal fun taskChanges(id: String) = changesBySession.getOrPut(id) { WorkChanges() }
     private val recentFiles = mutableMapOf<String, List<String>>()
     fun recentFiles(id: String) = recentFiles[id].orEmpty()
     fun viewed(id: String, path: String) { recentFiles[id] = (listOf(path) + recentFiles(id)).distinct().take(12) }
@@ -430,7 +428,6 @@ class SessionsListModel(internal val client: EngineClient) {
                 listed = listed.filter { it.id != event.id }
                 if (shown == event.id) shown = null
                 unsent.remove(event.id)
-                changesBySession.remove(event.id)
             }
             is EngineEvent.Connection -> connection = event.state
             else -> {}

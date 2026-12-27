@@ -181,18 +181,6 @@ struct SessionActivity: View {
             default: EmptyView()
             }
         }
-        if let finished = board.finished {
-            HStack {
-                Button {
-                    board.finished = nil
-                    board.showing = .detail(finished)
-                } label: {
-                    Text(Sealed.visible(finished.status + " · " + finished.title)).fadesWhenLong().frame(minHeight: 44)
-                }.buttonStyle(.plain)
-                Spacer(minLength: 4)
-                Button(phoneText("Dismiss"), moss: .close) { board.finished = nil }.labelStyle(.iconOnly).frame(width: 44, height: 44)
-            }.font(.subheadline)
-        }
     }
 
     private func link(_ title: String, _ request: SessionRequest, action: @escaping () -> Void) -> some View {

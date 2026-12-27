@@ -146,6 +146,8 @@ class FakeEngineClient(
         noLevel,
         /** Paired; a running coding session (c1) with its reasoning rows: titled and done, done with no title, hidden, and one still thinking. */
         thinking,
+        /** Paired; a running coding session (c1) with its quiet lines: a compaction, the model out of reach, background tasks that ended, and the request that is tried again. */
+        quietLines,
         /** Paired with two separate hosts (Studio active, Workstation inactive): never merged. */
         multiHost,
         /** Files the library keeps: one that can be opened, one on an environment that is off, one deleted from the library. */
@@ -436,6 +438,12 @@ class FakeEngineClient(
             Scenario.thinking -> {
                 cardList = mutableListOf()
                 conversations["c1"] = SampleData.thinkingConversation().toMutableList()
+                statusLines["c1"] = "Working"
+            }
+            Scenario.quietLines -> {
+                cardList = mutableListOf()
+                setSessions(sessionList.map { if (it.id == "c1") it.copy(title = "Check the orchard packing lists", needsYou = null) else it })
+                conversations["c1"] = SampleData.quietLines().toMutableList()
                 statusLines["c1"] = "Working"
             }
             Scenario.shortChat -> {
@@ -979,12 +987,15 @@ class FakeEngineClient(
     var outputReads = 0
         private set
     override suspend fun work(id: String): SessionWork {
+        // One of the finished tasks its quiet line tells of has its output still.
+        if (scenario == Scenario.quietLines && id == "c1") return SessionWork(listOf(WorkRow("crates", "command", "Count the empty crates", "done", SampleData.ago(60), endedAt = SampleData.ago(9), output = true)), 0, 1)
         if (scenario != Scenario.work) throw UnsupportedOperationException()
         val rows = if (id == "c3") jobs.toList() else emptyList()
         val count = rows.count { it.running }
         return SessionWork(rows, count, rows.size - count)
     }
     override suspend fun taskPrint(id: String, task: String): TaskPrint {
+        if (scenario == Scenario.quietLines && task == "crates") { outputReads++; return TaskPrint("count crates", "14 empty crates", false) }
         require(id == "c3" && task == "tests")
         outputReads++
         return TaskPrint(watchCommand, "PASS  FolderPicker.test.ts\n\n✓ Opens the current folder\n✓ Keeps the selected item\n✓ Moves up one level\n\n12 passed · 0 failed\nWatching for changes", false)
@@ -1691,18 +1702,37 @@ class FakeEngineClient(
 
     val screens = FakeScreens()
 
+    /** What the bots do on the screen, by bot, as a test or a picture sets it. */
+    private val botScreens = mutableMapOf<String, BotScreenNow>()
+    fun setBotScreen(bot: String, now: BotScreenNow?) { if (now == null) botScreens.remove(bot) else botScreens[bot] = now; emit(EngineEvent.BotScreenChanged(bot)) }
+    /** Environments that are off. */
+    val offPlaces = mutableSetOf<String>()
+    /** The number each ask came with, and the bots whose screen was given back. */
+    val botScreenAsks = mutableListOf<Long?>()
+    val givenBack = mutableListOf<String>()
+    override suspend fun botScreen(bot: String, after: Long?, on: String?): BotScreenNow? {
+        reaches(on)
+        // One that is off: the engine dials it for seconds before it says so.
+        if (on != null && on in offPlaces) { kotlinx.coroutines.delay(5_000); throw Failure("not reachable") }
+        botScreenAsks.add(after)
+        if (connectionState() != ConnectionState.Connected) throw Failure("not reachable")
+        val now = botScreens[bot] ?: return null
+        return if (now.number != after) now else BotScreenNow(now.whole, now.app, now.doing, now.number, null, now.pointer, now.taken)
+    }
+    override suspend fun giveBackScreen(bot: String, on: String?) { givenBack.add(bot) }
+
     override suspend fun computerDisplays(on: String?): ComputerDisplays {
         reaches(on)
         if (!screens.offered) throw ScreenNotOffered()
         maybeFail()
-        return if (scenario == Scenario.screenShare) ComputerDisplays(screens.displays, away = FakeScreenSamples.away)
+        return if (scenario == Scenario.screenShare || botScreens.isNotEmpty()) ComputerDisplays(screens.displays, away = FakeScreenSamples.away)
         else ComputerDisplays(emptyList(), "screen control is not on this environment yet")
     }
     override suspend fun watchScreen(display: Long, on: String?): ScreenWatching {
         reaches(on)
         if (!screens.offered) throw ScreenNotOffered()
         maybeFail()
-        if (scenario != Scenario.screenShare || screens.displays.none { it.id == display }) throw Failure("no such display")
+        if ((scenario != Scenario.screenShare && botScreens.isEmpty()) || screens.displays.none { it.id == display }) throw Failure("no such display")
         screens.asked.add(display)
         screens.refusal?.let { throw ScreenRefused(it) }
         return screens.start()
@@ -1845,7 +1875,11 @@ class FakeEngineClient(
     override fun events(): Flow<EngineEvent> = callbackFlow {
         subscribers.add(channel)
         // What is true right now, so a subscriber that joins mid-turn still shows it.
-        for ((subject, line) in statusLines) trySend(EngineEvent.StatusLine(subject, line))
+        for ((subject, line) in statusLines) {
+            trySend(EngineEvent.StatusLine(subject, line))
+            // (It stands as long as anyone looks.)
+            if (scenario == Scenario.quietLines) trySend(EngineEvent.Retrying(subject, TurnRetry(3, 10, 600_000)))
+        }
         if (connection is ConnectionState.Unreachable) trySend(EngineEvent.Connection(connection))
         for (id in answeredElsewhereIDs) trySend(EngineEvent.CardResolved(id))
         awaitClose { subscribers.remove(channel) }

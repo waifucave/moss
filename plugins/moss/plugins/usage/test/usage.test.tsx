@@ -314,6 +314,17 @@ describe("the Usage section of Settings", () => {
     expect(await drawn([CLOUD, use("p:1", "anthropic/claude-sonnet-5-5", 0.5)])).toEqual(["Cost per day", "Nov 5: $0.50", "100%", "0%"]);
   });
 
+  test("a day nobody has a price for says so, one without use is $0; a bot's own part has its share also where all was free", async () => {
+    const { container, unmount } = render(<UsageView api={memoryUsage([use("u:1", "studio/text")], [])} now={() => NOW} timeZone="UTC" />);
+    await settle();
+    expect([...container.querySelectorAll(".cl-usage__day")].slice(-2).map((d) => d.getAttribute("aria-label"))).toEqual(["Nov 4: $0", "Nov 5: not priced"]);
+    unmount();
+    const own = render(<UsageView api={memoryUsage([{ ...CLOUD, bot: "alpha" }, { ...CLOUD, id: "c:2", bot: "alpha", kind: "own" }], [])} now={() => NOW} by="bot" />);
+    await settle();
+    expect([...own.container.querySelectorAll(".cl-usage__table tbody td:nth-child(5)")].map((c) => c.textContent)).toEqual(["100%", "50%"]);
+    own.unmount();
+  });
+
   test("a local server beside a paid provider: the paid sum alone, the server's own row Free", async () => {
     const both = await page([use("l:1", "ollama-local/qwen3:8b", 0), use("p:1", "anthropic/claude-sonnet-5-5", 0.5)]);
     expect([both.hero, both.costs]).toEqual(["$0.50", ["$0.50", "Free"]]);

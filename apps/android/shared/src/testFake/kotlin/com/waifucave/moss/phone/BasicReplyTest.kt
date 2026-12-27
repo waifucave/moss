@@ -115,6 +115,7 @@ internal val chatPages: Map<String, List<ChatMessage>> = run {
 
 internal fun basicMessages(key: String): List<ChatMessage> {
     chatPages[key]?.let { return it }
+    photoRowPages[key]?.let { return it() }
     val (question, program) = basicSamples.getValue(key)
     val files = if (key == "photos") listOf("moss", "desktop").mapIndexed { i, app ->
         val file = generateSequence(File(System.getProperty("user.dir")!!).absoluteFile) { it.parentFile }

@@ -76,6 +76,22 @@ export async function stopClickStep(ctx: ExampleCtx, session: string, bot: strin
       const here = (await ctx.rpc.request<{ computers: { self: boolean; computer: string }[] }>("settings.list", {})).computers.find((c) => c.self);
       const computer = here?.computer ?? fail("no local environment");
       const set = (value: boolean) => ctx.rpc.request("settings.set", { computer, id: "computer.attachedPointer", value });
+      /** What the person's phone asks for its Screen page, while the bot's call still runs: the picture it took, and its pointer on the button in it. */
+      const onItsPage = async (id: string): Promise<void> => {
+        const named = (await ctx.rpc.request<{ bots: { id: string; mainSession: string }[] }>("bot.list", {})).bots.find((b) => b.mainSession === id)?.id ?? fail("the bot isn't listed");
+        type Page = { now: { app?: string; doing?: string; pointer?: { x: number; y: number }; picture?: number } | null; image?: { width: number; height: number; data: string } };
+        const page = await until("the bot's page to have its picture and pointer", scaled(5_000), async () => {
+          const p = await ctx.rpc.request<Page>("screen.bot", { bot: named });
+          return p.now?.pointer !== undefined && p.image !== undefined ? p : undefined;
+        });
+        const { width, height, data } = page.image!, at = [page.now!.pointer!.x * width, page.now!.pointer!.y * height] as const;
+        writeFileSync(join(process.env.MOSS_ACCEPT_RENDERS ?? dir, "pointer-page.jpeg"), Buffer.from(data, "base64"));
+        // The window is 360 wide; the middle of "Count me" is 96 from its left and 92 from its foot (fixtures/click-counter/counter.swift).
+        const scale = width / 360, there = [96 * scale, height - 92 * scale] as const;
+        if (Math.abs(at[0] - there[0]) > 4 * scale || Math.abs(at[1] - there[1]) > 4 * scale) fail(`the bot's pointer is at ${at.map(Math.round)} in a picture of ${width} by ${height}, not on the button at ${there.map(Math.round)}`);
+        if (page.now!.doing !== "Counting in the window") fail(`its page says ${JSON.stringify(page.now)}`);
+        lines.push(`on the bot's page: "${page.now!.doing}", its pointer at ${at.map(Math.round)} of ${width} by ${height}, on the button`);
+      };
       const attached = async (id: string, role: "session" | "bot" | "off") => {
         // Keep the fixture in view. The session itself acts through the
         // engine, the bundled js tool, its access card and MOSS Screen.
@@ -85,6 +101,7 @@ export async function stopClickStep(ctx: ExampleCtx, session: string, bot: strin
         const code = `${FIND}
           const app = await cua.getApp(${JSON.stringify(program)});
           const at = lineOf(await app.getAXState({ emit: false, disableDiffing: true }), /button[^\\n]*Count me/i);
+          ${role === "bot" ? "await app.getScreenshot({ emit: false });" : ""}
           await app.click(at);
           await new Promise((r) => setTimeout(r, 4800));
           nodeRepl.write("COUNTED");`;
@@ -95,8 +112,9 @@ export async function stopClickStep(ctx: ExampleCtx, session: string, bot: strin
           const r = spawnSync(probe, [String(child.pid), role, picture], { encoding: "utf8", timeout: 20_000 });
           if (r.status !== 0) fail(`${role} pointer: ${r.stderr.slice(-500)}`);
           lines.push(r.stdout.trim());
+          if (role === "bot") await onItsPage(id);
         };
-        const [turn, shot] = await Promise.allSettled([callTurn(ctx, id, "js", { code }, { answer: forSession }), take()]);
+        const [turn, shot] = await Promise.allSettled([callTurn(ctx, id, "js", { code, title: "Counting in the window" }, { answer: forSession }), take()]);
         if (turn.status === "rejected") throw turn.reason;
         if (turn.value.result.isError || !turn.value.result.text.includes("COUNTED")) fail(`${role} click: ${turn.value.result.text.slice(0, 400)}`);
         if (shot.status === "rejected") throw shot.reason;

@@ -82,6 +82,9 @@ export interface ReplyFileView {
   state: "ok" | "missing" | "refused" | "too_large" | "unchecked";
   size?: number;
   reason?: string;
+  /** The sender's own words for this one file. */
+  title?: string;
+  caption?: string;
   /** A data URL for the preview picture (`data:image/jpeg;base64,…`), when the engine made one. */
   previewUrl?: string;
   /** Folder-tree path (or the path as written) the file was given by. */

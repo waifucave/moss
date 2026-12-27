@@ -76,7 +76,8 @@ final class RowBlocks {
     /// A bot's question keeps its card, which shows what was picked: that needs no bubble of the person's, and the bot's next message names
     /// it: it is a reply to that question. Own words are a bubble like any other. `links`: which message each reply answers; `ups`: the way to the first
     /// one of its thread, which the environment names (what is between may not be loaded).
-    static func read(_ all: [ChatMessage]) -> (messages: [ChatMessage], given: [String: [QuestionAnswer]], links: [String: String], ups: [String: String]) {
+    static func read(_ log: [ChatMessage]) -> (messages: [ChatMessage], given: [String: [QuestionAnswer]], links: [String: String], ups: [String: String]) {
+        let all = PhotoRows.joined(log)
         var links: [String: String] = [:], threads: [String: String] = [:]
         for m in all { if let to = m.replyTo { links[m.id] = to; threads[m.id] = m.thread } }
         var ups: [String: String] { links.merging(threads) { _, thread in thread } }
@@ -309,7 +310,9 @@ struct ConversationRows: View, Equatable {
                 }
                 if !chat, model.fresh?.shown.line == m.rowID { NewLine().id(NewLine.id) }
                 VStack(alignment: m.role == .user ? .trailing : .leading, spacing: ChatRhythm.sameSpeaker) {
-                    if !m.stepsTogether.isEmpty, let board {
+                    if !chat, m.quiet != nil {
+                        QuietLineView(message: m, model: model)
+                    } else if !m.stepsTogether.isEmpty, let board {
                         CommandSummary(board: board, steps: m.stepsTogether)
                     } else if let step = m.step, let board {
                         WorkLine(board: board, step: step, seq: EarlierShown.seq(ofMessage: m.id), at: m.at)

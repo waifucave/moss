@@ -68,8 +68,18 @@ class ConversationModel(
         // taken back its outline.
         val bot = source is Source.OfBot
         val shown = kept.filter { m -> m.id !in above && !(bot && m.forBot) && (bot || !m.takenBack) }
-        if (bot) settled(shown) else shown
+        if (bot) settled(shown) else QuietLines.fold(shown, ownSession)
     }
+    /** A coding session of the person's, none that a bot or another agent began. */
+    private val ownSession: Boolean get() = (source as? Source.OfSession)?.session?.kind == "coding"
+    /** The newest message but for background tasks that ended after it: what a turn that failed can be tried again from. */
+    val newest: ChatMessage? get() = messages.lastOrNull { it.quiet !is QuietLine.Tasks }
+    /** The provider is asked again for the running turn; never read from a page. The open conversation ends it ([retryOver]) when nothing more is heard. */
+    var retry by mutableStateOf<TurnRetry?>(null)
+        private set
+    fun retryOver(of: TurnRetry) { if (retry === of) retry = null }
+    /** When the running turn began, by the environment's clock; `null`: that isn't among what is held. */
+    val turnBegan: Long? by derivedStateOf { kept.lastOrNull { it.quiet == QuietLine.Began }?.at }
     /** The turn's own line ("Alpha is thinking"), as the computer says it. */
     // Only live insertions count. Loading history or reconnecting must not announce an old answer.
     var answerRevision by mutableStateOf(0L)
@@ -124,7 +134,7 @@ class ConversationModel(
         val row = currentSession ?: return false
         return row.kind == "coding" && row.sideOf == null && row.bot == null && row.archived != true &&
             row.status == SessionStatus.idle && canPress && !reconnecting && failedSend == null && sending == 0 &&
-            box?.waiting.isNullOrEmpty() && messages.lastOrNull()?.shortenChat != true && failedTurn != null && !retryingTurn && client.code.controls.value.features.isNotEmpty()
+            box?.waiting.isNullOrEmpty() && newest?.shortenChat != true && failedTurn != null && !retryingTurn && client.code.controls.value.features.isNotEmpty()
     }
 
     /** The environment identifies the original input. Never replay a phone draft or any attachments. */
@@ -184,7 +194,7 @@ class ConversationModel(
         val here = read.messages.filter { read.root(it.id) == root }
         val known = here.map { it.id }.toSet()
         val more = elsewhere.filter { it.id !in known }
-        OpenThread(if (more.isEmpty()) here else (more + here).sortedBy { it.at }, read.given)
+        OpenThread(if (more.isEmpty()) here else com.waifucave.moss.phone.ui.PhotoRows.joined((more + here).sortedBy { it.at }), read.given)
     }
     /** Which bubbles of the thread's messages are answered in it, by the messages' ids: the one that is being answered alone, else each one a reply names. */
     val answered: Map<String, Set<String>> by derivedStateOf {
@@ -272,7 +282,7 @@ class ConversationModel(
     var shortenedAfter by mutableStateOf<String?>(null)
         private set
     suspend fun shortenChat(after: String) {
-        val last = messages.lastOrNull() ?: return
+        val last = newest ?: return
         if (!canPress || shortenedAfter == after || last.id != after || !last.shortenChat) return
         pressInFlight = true
         try {
@@ -393,7 +403,7 @@ class ConversationModel(
                 kept = ChatMessage.named(foldQuestions(earlier + kept))
                 hasEarlier = p.hasMore
                 p.low?.let { low = it }
-                if (earlier.any { !(source is Source.OfBot && it.forBot) } || low == from) break
+                if (earlier.any { !(source is Source.OfBot && it.forBot) && it.quiet != QuietLine.Began } || low == from) break
             }
         } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = UNREACHABLE_TEXT } finally { readingEarlier = false }
     }
@@ -424,10 +434,14 @@ class ConversationModel(
      * id in the library); the computer checks it again. One the library keeps is got once. `null` when it isn't here: its card says why.
      */
     suspend fun fetchReplyFile(file: ChatReplyFile, inMessage: ChatMessage, dir: java.io.File): java.io.File? {
-        if (gone || file !in inMessage.files || (file.state !in setOf("ok", "unchecked", "attached") && file.file == null)) return null
-        if (kept.none { it.id == inMessage.id && file in it.files } && fileHistory.none { it.id == inMessage.id && file in it.files }) return null
-        val seq = inMessage.id.substringAfterLast('#', "").toLongOrNull() ?: return null
-        if (seq < 0 || inMessage.id != "$sessionID#$seq" || file.n !in 1..20) return null
+        fun plain(f: ChatReplyFile) = f.copy(title = null, caption = null, of = null)
+        if (gone || inMessage.files.none { it.of == file.of && plain(it) == plain(file) } || (file.state !in setOf("ok", "unchecked", "attached") && file.file == null)) return null
+        // The event that lists it, which has none of what the row it is drawn in says of it (`PhotoRows`).
+        val id = file.of ?: inMessage.id
+        fun lists(m: ChatMessage) = m.id == id && m.files.any { plain(it) == plain(file) }
+        if (kept.none(::lists) && fileHistory.none(::lists)) return null
+        val seq = id.substringAfterLast('#', "").toLongOrNull() ?: return null
+        if (seq < 0 || id != "$sessionID#$seq" || file.n !in 1..20) return null
         keptFiles.fetched = com.waifucave.moss.phone.client.FetchedFiles(java.io.File(dir, "kept"))
         val at = if (file.state == "attached") FileAt.Attached(sessionID, seq, file.file ?: return null) else FileAt.Reply(sessionID, seq, file.n)
         return keptFiles.fetch(KeptFiles.key(file, inMessage), file.file != null, file.name, at)
@@ -558,13 +572,15 @@ class ConversationModel(
                 }
                 if (m.role == MessageRole.user) refreshBox()
             }
+            is EngineEvent.Retrying -> if (event.subject == sessionID && ownSession) retry = event.retry?.takeIf { isRunning }
             is EngineEvent.EventsMissed -> {
                 runningActions = emptySet()
+                retry = null
                 reread()
                 refreshBox(asking = true)
             }
-            // Back after a failed read: read now what was missed.
-            is EngineEvent.Connection -> if (event.state == ConnectionState.Connected && (readAgain || errorText == UNREACHABLE_TEXT)) {
+            // Back after a failed read: read now what was missed. (Away, whether a request is still tried again isn't known: the next one says.)
+            is EngineEvent.Connection -> if (event.state != ConnectionState.Connected) retry = null else if (event.state == ConnectionState.Connected && (readAgain || errorText == UNREACHABLE_TEXT)) {
                 readAgain = false
                 if (kept.isEmpty()) read() else reread()
                 refreshBox(asking = true)
@@ -586,6 +602,7 @@ class ConversationModel(
                 if (event.line == null) { think { step(null, it) }; heard = false; comingEnded = true }
                 else if (!heard) { heard = true; think { step("Thinking", it) } }
                 turnLine = event.line
+                if (event.line == null) retry = null
                 // A turn starting or ending is when a tab opens or closes: every other status line leaves the tabs alone.
                 if ((event.line != null) != turnRunning) {
                     turnRunning = event.line != null

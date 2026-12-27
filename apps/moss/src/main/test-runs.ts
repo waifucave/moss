@@ -868,7 +868,7 @@ export const SCENES: readonly Scene[] = [
   { name: "ma2-panel-names", go: { bot: "juniper", panel: true }, run: `document.querySelector('.side__rail [aria-label="Screen"]').click()` },
   // The bell's list, and a file of the chat as a tab at the top.
   { name: "ma2-bell", go: { bot: "maple", panel: false }, run: `(async () => { const until = async (s) => { for (let i = 0; i < 100; i++) { const e = document.querySelector(s); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error("no " + s); }; (await until('.bell > button')).click(); await until('.bell__list li'); await new Promise((r) => setTimeout(r, 500)); })()` },
-  { name: "ma2-file-tabs", go: { bot: "ada", panel: false }, run: `(async () => { const until = async (f, what) => { for (let i = 0; i < 100; i++) { const e = f(); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error("no " + what); }; const sent = () => [...document.querySelectorAll(".messages .reply-files__chip[data-n], .messages .reply-files__picture:is(button)")]; (await until(() => sent()[0], "file in the chat")).click(); await until(() => document.querySelector(".top-tab, .side__file"), "tab"); await new Promise((r) => setTimeout(r, 500)); })()` },
+  { name: "ma2-file-tabs", go: { bot: "ada", panel: false }, run: `(async () => { const until = async (f, what) => { for (let i = 0; i < 100; i++) { const e = f(); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error("no " + what); }; const sent = () => [...document.querySelectorAll(".messages .reply-files__chip[data-n], .messages .reply-files__picture:is(button), .messages .basic-photos__open")]; (await until(() => sent()[0], "file in the chat")).click(); await until(() => document.querySelector(".top-tab, .side__file"), "tab"); await new Promise((r) => setTimeout(r, 500)); })()` },
   // Replies in the chat, the same as a thread, and a message held (its reactions, Reply and Copy).
   { name: "ma2-replies", replies: true, go: { bot: "cobalt", panel: false } },
   { name: "ma2-replies-thread", replies: true, go: { bot: "cobalt", panel: false }, run: `(async () => { const until = async (s) => { for (let i = 0; i < 100; i++) { const e = document.querySelector(s); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error('no ' + s); }; (await until('.said-quote:not([disabled])')).click(); await until('.thread .bubble'); await new Promise((r) => setTimeout(r, 1200)); })()` },
@@ -1251,6 +1251,17 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
     for (let i = 0; i < 80 && document.querySelector(".reply-files__get") === null; i++) await new Promise((r) => setTimeout(r, 100));
     if (document.querySelectorAll(".reply-files__chip").length !== 4 || document.querySelector(".reply-files__get") === null) throw new Error("Missing the files");
   })()` }];
+  // The pictures of one message in their row (scripts/render.ts).
+  if (only === "photo-row") return ([["five", "maple", 5], ["five-on", "maple", 5], ["two", "onyx", 2], ["one", "kite", 0], ["titled", "fern", 5], ["mixed", "cobalt", 4]] as const).map(([name, bot, cards]) => ({
+    name: `photo-row-${name}`, go: { bot, panel: false, strip: false }, run: `(async () => {
+      const all = (of) => document.querySelectorAll(".messages " + of);
+      for (let i = 0; i < 80 && all(${cards === 0 ? '".reply-files__picture"' : '".basic-photos__open"'}).length === 0; i++) await new Promise((r) => setTimeout(r, 100));
+      if (all(".basic-photos__open").length !== ${cards} || all(".basic-photos").length !== ${cards === 0 ? 0 : 1}) throw new Error("Not one row of ${cards}");
+      const track = all(".basic-photos__track")[0];
+      if (track) track.scrollLeft = ${name === "five-on" ? "track.scrollWidth" : "0"};
+      await new Promise((r) => setTimeout(r, 500));
+    })()`,
+  }));
   if (only === "openui-transcript") return [{
     name: only, go: { bot: "maple", panel: false, strip: false },
     run: `(async () => {
@@ -1456,7 +1467,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
       // sets it back to the engine's (the fake's "system", light on a runner), which drew every scene after one of those light.
       renderTheme.held = theme;
       nativeTheme.themeSource = theme;
-      for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : only === "paste-picture" ? [{ name: "usual", width: 1512, height: 949 } as const] : readme ? SIZES.slice(0, 1) : website ? SIZES.slice(0, 2) : SIZES) {
+      for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : only === "paste-picture" || only === "photo-row" ? [{ name: "usual", width: 1512, height: 949 } as const] : readme ? SIZES.slice(0, 1) : website ? SIZES.slice(0, 2) : SIZES) {
         win.setContentSize(size.width, size.height);
         const scenes = partOf(scenesFor(only), process.env.MOSS_RENDER_PART).flatMap(scene => scene.name === "menu-bar-card" && only === "menu-bar-card" && size.name === "usual"
           ? [1, 2, 3].map(n => ({ ...scene, name: scene.name + "-" + n, go: { ...scene.go, menu: "juniper-" + n } })) : [scene]);

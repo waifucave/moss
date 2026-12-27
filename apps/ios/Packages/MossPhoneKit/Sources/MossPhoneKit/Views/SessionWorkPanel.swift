@@ -40,8 +40,6 @@ final class WorkBoard {
     var features: [String] = []
     var voiceReady = false
     var suggestedPage: String?
-    var finished: SessionWork.Row?
-    private var runningIDs = Set<String>()
     var ownTabs: [SessionTab] = []
     var selectedTab: SessionTab?
     var list: SessionWork?
@@ -59,7 +57,7 @@ final class WorkBoard {
 
     func canRetry(_ message: ChatMessage) -> Bool {
         guard message.failedTurn, !message.shortenChat, !features.isEmpty, let conversation, conversation.canPress,
-              !conversation.reconnecting, conversation.messages.last?.id == message.id,
+              !conversation.reconnecting, conversation.newest?.id == message.id,
               let seq = EarlierShown.seq(ofMessage: message.id), !EarlierShown.isShown(seq) else { return false }
         return true
     }
@@ -85,12 +83,6 @@ final class WorkBoard {
         let now = reading
         let reply = try? await client.work(id)
         guard !Task.isCancelled, reading == now else { return }
-        if let reply {
-            if let ended = reply.top.first(where: { runningIDs.contains($0.id) && !$0.running && ["done", "failed"].contains($0.state) }) {
-                finished = ended
-            }
-            runningIDs = Set(reply.top.filter(\.running).map(\.id))
-        }
         if reply != list { list = reply }
     }
     func readPins() async {
@@ -276,7 +268,7 @@ struct CommandSummary: View {
                 }
             } label: {
                 let action = steps.first?.step
-                Text(action?.command == true ? phoneText("{0} commands", steps.count) : "\(Sealed.visible(action?.displayWords ?? phoneText("Steps"))) × \(steps.count)")
+                Text(action?.command == true ? phoneText("{0} commands", steps.count) : action?.sends == true ? phoneText("Messaged an agent {0} times", steps.count) : "\(Sealed.visible(action?.displayWords ?? phoneText("Steps"))) × \(steps.count)")
                     .font(.subheadline).frame(minHeight: 44)
             }
             if !expanded {
@@ -304,7 +296,8 @@ struct WorkLine: View {
                 MossGlyph(step.command ? .terminal : .list, size: 17)
                 if step.command || step.mark == .longLabel {
                     WorkName(board: board, key: step.mark == .longLabel ? "call:" + step.call : nil, fallback: step.displayWords)
-                } else { Text(verbatim: Sealed.visible(step.displayWords)) }
+                } else if step.sends { SentWords(step: step) }
+                else { Text(verbatim: Sealed.visible(step.displayWords)) }
                 if live == nil && step.mark == nil && step.failed == false { MossGlyph(.checkCircle, size: 15) }
                 if step.failed == true && !step.command && step.mark == nil {
                     Label(phoneText("Failed"), moss: .warning).font(.footnote)
@@ -327,6 +320,24 @@ struct WorkLine: View {
             } else if let id = step.started, let row = sessions.rows.first(where: { $0.id == id }) {
                 Button { controls?.openSession(row) } label: { Text(row.title ?? phoneText(row.untitled)).frame(minHeight: 44) }.buttonStyle(.plain)
             }
+        }
+    }
+}
+
+/// "Messaged an agent", and what about: a long line fades and gives way before the sentence does. The largest letters wrap instead.
+private struct SentWords: View {
+    let step: WorkStep
+    @Environment(\.dynamicTypeSize) private var letters
+    var body: some View {
+        let said = step.summary.map(Sealed.visible)
+        if letters.isAccessibilitySize {
+            Text(verbatim: [step.displayWords, said].compactMap { $0 }.joined(separator: " · ")).fixedSize(horizontal: false, vertical: true)
+        } else {
+            HStack(spacing: 6) {
+                Text(verbatim: step.displayWords).foregroundStyle(.primary).lineLimit(1).fixedSize().layoutPriority(1)
+                if let said { Text(verbatim: said).fadesWhenLong() }
+            }
+            .accessibilityElement(children: .combine).accessibilityIdentifier("sent-message")
         }
     }
 }

@@ -56,13 +56,15 @@ class KeptFiles(private val client: EngineClient?, private val fetches: Fetches 
         if (!file.picture || file.shown == null) return false
         return id in small || (client != null && id !in without && word(file) == null)
     }
+    /** The library may still have a small picture of it. */
+    fun mayCome(id: String): Boolean = client != null && id !in without
     /** It is on screen: its small picture is brought, once, and stays on this phone. While the link is gone it is waited for; one there is none
      *  of now keeps the sign of a file. */
     suspend fun look(file: ChatReplyFile) {
         val id = file.file ?: return; val from = client ?: return
         // (A film that came without its still: made late, or lying on another environment. An older engine has none, and it stays a card.)
         val film = com.waifucave.moss.phone.ui.zoomKind(file.name) == com.waifucave.moss.phone.ui.ZoomKind.Film
-        if (id in small || (if (film) file.preview != null else !file.picture || file.shown == null)) return
+        if (id in small || (if (film) file.preview != null else !file.picture || file.shown == null && file.preview != null)) return
         val mine = fetched
         withContext(io) { mine?.small(id) }?.let { small = small + (id to it); return }
         while (true) {
@@ -149,7 +151,7 @@ class KeptFiles(private val client: EngineClient?, private val fetches: Fetches 
 
     companion object {
         /** What a file is told by: its id in the library, so it is one wherever it stands; else its place in its message. */
-        fun key(file: ChatReplyFile, message: ChatMessage) = file.file ?: "${message.id}/${file.n}"
+        fun key(file: ChatReplyFile, message: ChatMessage) = file.file ?: "${file.of ?: message.id}/${file.n}"
         /** "61 of 96 MB": the unit once, where both have the same. */
         fun of(got: Long, all: Long): String {
             val whole = byteCount(all); val unit = " " + whole.substringAfterLast(' ')

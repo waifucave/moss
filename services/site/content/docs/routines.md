@@ -43,7 +43,7 @@ Press one to open it, or the **+** beside a bot's name to make a new one yoursel
 
 - **Run now** starts it at once. A quiet run can finish without a message.
 - **Pause** and **Resume** stop and restart its triggers.
-- Its name, when it runs and what it does can be changed there. **Remove**, at the foot, takes the routine away for good after asking (on a phone it's in the routine's menu). What its runs did stays.
+- Its name, when it runs, what it does and where it runs can be changed there. **Remove**, at the foot, takes the routine away for good after asking. What its runs did stays.
 
 ## Where they run
 

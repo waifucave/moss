@@ -3,6 +3,19 @@ import XCTest
 /// MOSS Code on an iPad, for the picture job alone (Scripts/pictures.sh, `code-ipad-`).
 @MainActor
 final class CodePadPictures: XCTestCase {
+    func testQuietLines() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        for look in ["light", "dark"] {
+            app.launchArguments = ["-screen", "session", "-open", "c1", "-scenario", "quietLines", "-stillMotion"] + (look == "dark" ? ["-dark"] : [])
+            app.launch()
+            XCTAssertTrue(app.buttons["finished-tasks"].waitForExistence(timeout: 40))
+            Thread.sleep(forTimeInterval: 1.5)
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("code-ipad-quiet-lines-\(look).png")
+            try XCUIScreen.main.screenshot().pngRepresentation.write(to: url, options: .atomic)
+        }
+    }
+
     func testDeleteSession() throws {
         guard UIDevice.current.userInterfaceIdiom == .pad else { return }
         try deletionPictures()
@@ -22,7 +35,7 @@ final class CodePadPictures: XCTestCase {
             let menu = app.buttons["sessions-more"].firstMatch
             XCTAssertTrue(menu.wait(for: \.isHittable, toEqual: true, timeout: 40))
             menu.tap()
-            XCTAssertTrue(app.buttons["Settings"].firstMatch.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            XCTAssertTrue(app.buttons["Settings"].firstMatch.wait(for: \.isHittable, toEqual: true, timeout: 60))
             Thread.sleep(forTimeInterval: 0.8)
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("code-ipad-list-menu-\(look).png")
             try XCUIScreen.main.screenshot().pngRepresentation.write(to: url, options: .atomic)
@@ -47,6 +60,33 @@ final class CodePadPictures: XCTestCase {
     func testProposedSessions() throws {
         guard UIDevice.current.userInterfaceIdiom == .pad else { return }
         try proposalPictures()
+    }
+
+    /// The plan's ring in the list's bar, nearly empty and full.
+    func testPlanRing() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        for (used, look) in [("5", "light"), ("100", "light"), ("5", "dark"), ("100", "dark")] {
+            app.launchArguments = ["-screen", "sessions", "-scenario", "work", "-stillMotion", "-planUsed", used] + (look == "dark" ? ["-dark"] : [])
+            app.launch()
+            let ring = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Plan usage'")).firstMatch
+            XCTAssertTrue(ring.wait(for: \.isHittable, toEqual: true, timeout: 40))
+            Thread.sleep(forTimeInterval: 0.8)
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("code-ipad-ring-\(used)-\(look).png")
+            try XCUIScreen.main.screenshot().pngRepresentation.write(to: url, options: .atomic)
+        }
+    }
+
+    func testUsage() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        for dark in [false, true] {
+            try usagePictures(dark: dark) { name, element in
+                XCTAssertTrue(element.wait(for: \.isHittable, toEqual: true, timeout: 20), name)
+                let look = name.hasSuffix("-ja") ? "" : dark ? "-dark" : "-light"
+                let url = FileManager.default.temporaryDirectory.appendingPathComponent("code-ipad-\(name)\(look).png")
+                try XCUIScreen.main.screenshot().pngRepresentation.write(to: url, options: .atomic)
+            }
+        }
     }
 
     func testWork() throws {

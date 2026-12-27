@@ -352,16 +352,20 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     }
     override suspend fun adopt(choice: String) = requireNotNull(call("agent.adoptOutside", p("token" to choice))["session"].str())
     private fun decimal(o: JsonElement?) = (o as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()?.takeIf { it.isFinite() }
-    override suspend fun plans(computer: String?) = call("usage.plans", p("computer" to computer))["readings"].arr().mapNotNull { r ->
-        PlanAmount(clean(listOfNotNull(r["source"].str(), r["plan"].str(), r["window"].str()).joinToString(" · ")),
-            decimal(r["usedPercent"]) ?: return@mapNotNull null, r["resetsAt"].long(), r["note"].str()?.let(clean))
+    override suspend fun plans(computer: String?): PlansRead {
+        val o = call("usage.plans", p("computer" to computer))
+        fun read(rows: JsonElement?) = rows.arr().mapNotNull { r ->
+            PlanAmount(clean(r["source"].str().orEmpty()), clean(r["plan"].str().orEmpty()), clean(r["window"].str().orEmpty()),
+                decimal(r["usedPercent"]) ?: return@mapNotNull null, r["resetsAt"].long(), r["readAt"].long(), r["note"].str()?.let(clean))
+        }
+        return PlansRead(read(o["readings"]), read(o["last"]), o["unread"].arr().mapNotNull { it.str()?.let(clean) })
     }
     private fun amounts(rows: JsonElement?) = rows.arr().map { r ->
         TokenAmount(clean(r["key"].str() ?: r["model"].str() ?: r["source"].str().orEmpty()), r["inputTokens"].long() ?: 0,
             r["outputTokens"].long() ?: 0, decimal(r["costUsd"]), r["at"].long())
     }
-    override suspend fun usage(computer: String?, from: Long, to: Long, by: String) =
-        amounts(call("usage.summary", p("computer" to computer, "from" to from, "to" to to, "groupBy" to by,
+    override suspend fun usage(computer: String?, from: Long, to: Long, by: String, bot: String?) =
+        amounts(call("usage.summary", p("computer" to computer, "from" to from, "to" to to, "groupBy" to by, "bot" to bot,
             "timeZone" to java.util.TimeZone.getDefault().id.takeIf { by == "day" }))["groups"])
     override suspend fun usageRows(computer: String?, from: Long, to: Long, cursor: String?): UsagePage {
         val o = call("usage.rows", p("computer" to computer, "since" to from, "until" to to, "cursor" to cursor, "limit" to 50))
@@ -761,7 +765,8 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
                 item["triggers"].arr().mapNotNull { it["summary"].str()?.let(clean) },
                 item["nextRunAt"].long(), item["pausedWhy"].str()?.let(clean), item["lastRunAt"].long(),
                 item["triggers"].arr().firstOrNull { it["type"].str() == "schedule" }?.get("summary").str()?.let(clean),
-                item["own"].str()?.let(clean), item["lately"]["runs"].long()?.toInt(), item["lately"]["brought"].long()?.toInt())
+                item["lately"]["runs"].long()?.toInt(), item["lately"]["brought"].long()?.toInt(),
+                item["once"].bool() == true, RoutineThread.of(item["thread"].str()), item["zone"].str()?.let(clean))
         }, answer["away"].arr().mapNotNull { it.str()?.let(clean) })
     }
 

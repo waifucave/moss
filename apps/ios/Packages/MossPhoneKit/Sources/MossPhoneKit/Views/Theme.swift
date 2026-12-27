@@ -57,6 +57,8 @@ public enum Theme {
     /// A file's sign and the square it stands on: the desktop's `--file-text` and `--file-bg`.
     static let fileInk = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 1, green: 139 / 255, blue: 125 / 255, alpha: 1) : UIColor(red: 201 / 255, green: 56 / 255, blue: 42 / 255, alpha: 1) })
     static let fileGround = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 1, green: 139 / 255, blue: 125 / 255, alpha: 0.14) : UIColor(red: 201 / 255, green: 56 / 255, blue: 42 / 255, alpha: 0.09) })
+    /// "failed" in a coding session's line of finished tasks: the desktop's (its red, a fifth of it the quiet grey).
+    static let failedWord = red(dark: UIColor(red: 204 / 255, green: 121 / 255, blue: 116 / 255, alpha: 1), light: UIColor(red: 182 / 255, green: 69 / 255, blue: 69 / 255, alpha: 1))
     /// A failed turn in a bot's chat.
     static let errorInk = red(dark: UIColor(red: 1, green: 166 / 255, blue: 158 / 255, alpha: 1), light: UIColor(red: 176 / 255, green: 32 / 255, blue: 24 / 255, alpha: 1))
     static let errorRim = red(dark: UIColor(red: 1, green: 69 / 255, blue: 58 / 255, alpha: 0.6), light: UIColor(red: 215 / 255, green: 38 / 255, blue: 28 / 255, alpha: 0.5))

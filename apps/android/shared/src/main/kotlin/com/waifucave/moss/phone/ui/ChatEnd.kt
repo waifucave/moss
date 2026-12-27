@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
+import com.waifucave.moss.phone.model.TurnRetry
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -51,12 +52,15 @@ private fun ThinkingDots(small: Boolean = false, /** The person's own, over a co
 }
 
 @Composable
-internal fun TurnBubble(label: String, afterUser: Boolean = false) {
-    Box(Modifier.padding(top = if (afterUser) 12.dp else 0.dp).background(MossTheme.colors.botBubble, BUBBLE_SHAPE)
+internal fun TurnBubble(label: String, afterUser: Boolean = false, /** The request is tried again: the dots say so, with the time since [since]. */ retry: TurnRetry? = null, since: Long? = null) {
+    Row(Modifier.padding(top = if (afterUser) 12.dp else 0.dp).background(MossTheme.colors.botBubble, BUBBLE_SHAPE)
         .padding(horizontal = BubbleSize.horizontal, vertical = BubbleSize.vertical).testTag("thinking-bubble").semantics {
-            contentDescription = label
+            contentDescription = retry?.line ?: label
             liveRegion = LiveRegionMode.Polite
-        }) { ThinkingDots() }
+        }, verticalAlignment = Alignment.CenterVertically) {
+        ThinkingDots()
+        if (retry != null) RetryWords(retry, since, Modifier.padding(start = 12.dp).clearAndSetSemantics {})
+    }
 }
 
 @Composable

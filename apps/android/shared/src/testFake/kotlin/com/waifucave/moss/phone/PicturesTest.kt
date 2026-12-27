@@ -256,6 +256,13 @@ val PICTURES = listOf(
     moss("70-message-menu", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true), press = "hold-message"),
     moss("65-routines", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "Routines"),
     Picture("moss-65-routine-edit", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet).still(), press = "Routines", path = listOf("routine-morning")),
+    // One whose time is in another zone, one that didn't run, and a new one; and the same at the largest letters.
+    Picture("moss-65-routine-zone", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "juniper").still(), press = "Routines", path = listOf("routine-fares")),
+    Picture("moss-65-routine-didnt-run", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "juniper").still(), press = "Routines", path = listOf("routine-passport")),
+    Picture("moss-65-routine-new", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet).still(), press = "Routines", path = listOf("routine-new-alpha")),
+    Picture("moss-65-routines-largest", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "juniper").still(), fontScale = 2f, press = "Routines", path = listOf("routine-passport"), show = true),
+    Picture("moss-65-routine-edit-largest", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "juniper").still(), fontScale = 2f, press = "Routines", path = listOf("routine-fares")),
+    Picture("moss-65-routine-thread-largest", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "juniper").still(), fontScale = 2f, press = "Routines", path = listOf("routine-fares", "routine-thread-new"), show = true),
     moss("66-bot-settings", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "hold-face"),
     moss("customize", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "press-name"),
     moss("71-jump-arrow", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true)),
@@ -472,6 +479,12 @@ val PICTURES = listOf(
     Picture("code-42-thinking-hidden-open", true, FakeLaunch.of(Screen.session, scenario = Scenario.thinking, openID = "c1").still(), press = "Thought it through · 3s"),
     code("43-thinking-largest", FakeLaunch.of(Screen.session, scenario = Scenario.thinking, openID = "c1"), fontScale = 2f),
     Picture("code-44-thinking-open-largest", true, FakeLaunch.of(Screen.session, scenario = Scenario.thinking, openID = "c1", scrollTop = true).still(), fontScale = 2f, press = "Reading the pairing test and its fixtures · 6s"),
+    // MOSS Code's quiet lines: a compaction, the model out of reach, background tasks that ended and a request tried again; then what can be opened,
+    // opened; both again at the largest text.
+    code("76-quiet-lines", FakeLaunch.of(Screen.session, scenario = Scenario.quietLines, openID = "c1")),
+    Picture("code-77-quiet-lines-open", true, FakeLaunch.of(Screen.session, scenario = Scenario.quietLines, openID = "c1").still(), path = listOf("connection-problem", "finished-tasks")),
+    code("78-quiet-lines-largest", FakeLaunch.of(Screen.session, scenario = Scenario.quietLines, openID = "c1"), fontScale = 2f),
+    Picture("code-79-quiet-lines-open-largest", true, FakeLaunch.of(Screen.session, scenario = Scenario.quietLines, openID = "c1").still(), fontScale = 2f, path = listOf("connection-problem", "finished-tasks")),
     // Both first screens scrolled: the top row stays at the top and the list passes under its fade.
     Picture("moss-53-list-scrolled", false, FakeLaunch.of(Screen.search).still(), scroll = "bots-list"),
     Picture("code-37-sessions-scrolled", true, FakeLaunch.of(Screen.search).still(), scroll = "sessions-list"),
@@ -487,7 +500,7 @@ val PICTURES = listOf(
     moss("settings-hosts-joined", FakeLaunch.of(Screen.settings, scenario = Scenario.joinedHosts), press = "This phone"),
     moss("57-settings-hosts", FakeLaunch.of(Screen.settings, scenario = Scenario.multiHost), press = "This phone"),
     code("46-settings-hosts", FakeLaunch.of(Screen.settings, scenario = Scenario.multiHost)),
-) + (basicSamples.keys + chatPages.keys + "top").map { page ->
+) + (basicSamples.keys + chatPages.keys + photoRowPages.keys + "top").map { page ->
     moss("basic-$page", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha", scrollTop = page == "top"), press = when (page) { "held" -> "hold-option"; "reportheld" -> "hold-report"; "reportthread" -> "reply-line"; else -> null })
 } + tablePages.keys.map { page ->
     val top = page == "thirty" || page.endsWith("largest")
@@ -546,7 +559,14 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
     @OptIn(ExperimentalRoborazziApi::class)
     @Test fun picture() {
         // The test activity has a title bar; a phone app has none.
-        compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        compose.runOnUiThread {
+            compose.activity.actionBar?.hide()
+            // A sheet is a window of its own: its letters are the activity's, not those handed down to the page under it.
+            if (picture.fontScale != 1f) compose.activity.resources.let { r ->
+                @Suppress("DEPRECATION")
+                r.updateConfiguration(Configuration(r.configuration).apply { fontScale = picture.fontScale }, r.displayMetrics)
+            }
+        }
         val sampleClient = picture.launch.client()
         val materials = if (picture.name.startsWith("moss-materials-")) kotlinx.coroutines.runBlocking {
             sampleClient.settingsList(null).flatMap { it.entries }.first { it.id == "bot:alpha.material" }.choices.orEmpty()
@@ -641,7 +661,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                                     ChatMessage("s_juniper#1", MessageRole.user, "Help me plan a morning walk before work.", now - 90000),
                                     ChatMessage("s_juniper#2", MessageRole.bot, "I can fit a loop along the river into your morning.", now - 60000)))
                             }
-                            if (picture.name.startsWith("moss-basic-") && picture.name.substringAfterLast('-') in basicSamples.keys + chatPages.keys + "top")
+                            if (picture.name.startsWith("moss-basic-") && picture.name.substringAfterLast('-') in basicSamples.keys + chatPages.keys + photoRowPages.keys + "top")
                                 fake.apply { keepsThreads = "report" in picture.name }.setConversation("s_alpha", basicMessages(picture.name.substringAfterLast('-').let { if (it == "top") "forms" else it }))
                             if (picture.name.startsWith("moss-tables-")) fake.setConversation("s_alpha", tablePages.getValue(picture.name.substringAfterLast('-')))
                             if (picture.name.startsWith("code-widgets-")) {

@@ -68,6 +68,20 @@ final class SessionWorkTests: XCTestCase {
         XCTAssertEqual(workRows(rows, style: "short").map { $0.step?.call }, ["read-3"])
     }
 
+    func testAMessageToAnotherAgentSaysSoAndKeepsItsSummary() {
+        let rows = workRows(SampleData.sentMessages).compactMap(\.step)
+        XCTAssertEqual(rows.map(\.displayWords), ["Messaged an agent", "Messaged an agent", "Messaged an agent"])
+        XCTAssertEqual(rows.map(\.summary), ["Ask how many crates of spring pears are still in the shed", nil, "Ask for the labels"])
+        XCTAssertEqual(rows.map(\.failed), [false, false, true])
+        let running = Array(SampleData.sentMessages.prefix(2))
+        XCTAssertEqual(workRows(running, style: "all").last?.step?.displayWords, "Messaging an agent")
+        let stop = ChatMessage(id: "c3#3", role: .note, text: DeliveryWords.interrupted, at: 3)
+        XCTAssertEqual(workRows(running + [stop], style: "all")[1].step?.displayWords, "Messaged an agent (1 stopped)")
+        // Those that follow each other share one row.
+        let two = SampleData.sentMessages.filter { [2, 3, 5, 6].contains(EarlierShown.seq(ofMessage: $0.id) ?? 0) }
+        XCTAssertEqual(workRows(two).map(\.stepsTogether.count), [2])
+    }
+
     func testElapsedClockOnlyUsesALiveStartFromThisSession() {
         let row = SessionRow(id: "c3", computer: "Studio", status: .idle, startedAt: 0, updatedAt: 1)
         let chat = ConversationModel(source: .session(row), client: FakeEngineClient(scenario: .work))
@@ -362,19 +376,17 @@ final class SessionWorkTests: XCTestCase {
         XCTAssertNil(trail.destination(1, among: rows))
     }
 
-    func testActivityRemembersACompletedTaskWithoutFetchingItsOutput() async throws {
+    /// (That it ended is the conversation's quiet line, `QuietLinesTests`.)
+    func testATaskThatEndsMovesInTheListWithoutFetchingItsOutput() async throws {
         let client = FakeEngineClient(scenario: .work)
         let board = WorkBoard("c3", client)
         await board.refresh()
-        XCTAssertNil(board.finished)
+        XCTAssertEqual(board.list?.ended.contains { $0.id == "tests" }, false)
         _ = try await client.stopTask("c3", task: "tests")
         await board.refresh()
-        XCTAssertEqual(board.finished?.id, "tests")
+        XCTAssertEqual(board.list?.ended.contains { $0.id == "tests" }, true)
         let count = await client.outputReads
         XCTAssertEqual(count, 0)
-        board.finished = nil
-        await board.refresh()
-        XCTAssertNil(board.finished)
     }
 
     func testTurnEditsStayWithAnAnswerAndRequestedFilesStayInTheSession() {
@@ -583,9 +595,11 @@ final class SessionWorkTests: XCTestCase {
         let old = try XCTUnwrap(earlier.sessions.first)
         let messages = try await client.earlierMessages(old.id, cursor: nil)
         XCTAssertEqual(messages.events.count, old.messages)
-        let totals = try await client.usageTotals(on: nil, from: 0, to: SampleData.now, group: "source")
+        let totals = try await client.usageTotals(on: nil, from: 0, to: SampleData.now, group: "source", bot: nil)
         XCTAssertNil(totals.groups.first?.costUsd)
-        XCTAssertEqual(totals.groups.first?.outputTokens, 1200)
+        XCTAssertEqual(totals.groups.first?.outputTokens, 444_000)
+        let own = try await client.usageTotals(on: nil, from: 0, to: SampleData.now, group: "kind", bot: "alpha")
+        XCTAssertEqual(own.groups.map(\.key), ["-", "own"])
     }
 
     func testCompareAndMarkTheSameRevision() async throws {

@@ -71,7 +71,7 @@ const PARK_MAX: Duration = Duration::from_secs(15);
 const PARKED_MAX: usize = 4;
 const ARRIVE_MAX: Duration = Duration::from_secs(15);
 const STOP_CALL: Duration = Duration::from_secs(5);
-const TAKE_CALL: Duration = Duration::from_secs(30);
+pub(super) const TAKE_CALL: Duration = Duration::from_secs(30);
 
 // ---------------------------------------------------------------------------------------------------------------
 // What the app sees

@@ -138,6 +138,8 @@ export interface ScreenHostOptions {
   /** A session ended on its own (not by its viewer, not because its device went): told to that device. */
   /** How many watch this computer's live screen changed (stills, a small preview, don't count). */
   watched?(count: number): void;
+  /** A device's watch is over, however it ended. */
+  ended?(stream: string): void;
   emit?(device: string, event: { type: "screen_ended"; stream: string; display: number; reason: ScreenEndReason; message?: string }): void;
   log?(line: string): void;
 }
@@ -679,6 +681,12 @@ export class ScreenHost {
       if (note !== undefined) this.writeLine(control, JSON.stringify({ ev: "notice", text: note } satisfies ScreenControlNotice));
       else this.noticeDropped();
     }
+  }
+
+  /** The device that watches through this stream now. */
+  viewer(stream: string): string | undefined {
+    const v = this.viewers.get(stream);
+    return v === undefined || v.done ? undefined : v.device;
   }
 
   sessions(): ScreenSessionInfo[] {
@@ -1462,6 +1470,7 @@ export class ScreenHost {
   }
 
   private afterRemove(v: Viewer): void {
+    this.opts.ended?.(v.id);
     const cap = this.capture;
     if (cap === undefined) {
       this.touch();

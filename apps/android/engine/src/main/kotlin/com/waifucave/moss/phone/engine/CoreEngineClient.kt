@@ -472,6 +472,7 @@ class CoreEngineClient(
                 events.tryEmit(EngineEvent.BotChanged(b))
                 events.tryEmit(EngineEvent.StatusLine(b.mainSession, if (b.state == BotState.thinking) "${b.name} is thinking" else null))
             }
+            is ConnEvent.BotScreenChanged -> events.tryEmit(EngineEvent.BotScreenChanged(e.bot))
             is ConnEvent.BotOrderChanged -> events.tryEmit(EngineEvent.BotOrderChanged(Typed.order(e.order)))
             is ConnEvent.BotSummaryChanged -> events.tryEmit(EngineEvent.BotSummaryChanged(Typed.summary(e.summary)))
             is ConnEvent.BotRemoved -> {
@@ -614,6 +615,11 @@ class CoreEngineClient(
             if (!i.late && end.reason != "aborted" && (bot != null) == (app == PhoneApp.moss) &&
                 feedback.turn(bot?.id ?: i.session, i.session, i.seq.toLong())) events.tryEmit(EngineEvent.AnswerFinished)
         }
+        if (!isBot(i.session)) {
+            val retry = Typed.retry(i)
+            if (retry != null) { synchronized(this) { retried.add(i.session) }; events.tryEmit(EngineEvent.Retrying(i.session, retry)) }
+            else if (Typed.answers(i) && synchronized(this) { retried.remove(i.session) }) events.tryEmit(EngineEvent.Retrying(i.session, null))
+        }
         (i.kind as? ItemKind.TurnStep)?.let { events.tryEmit(EngineEvent.TurnStep(i.session, it.text)) }
         (i.kind as? ItemKind.MessageChanged)?.let { events.tryEmit(EngineEvent.Corrected(i.session, "${i.session}#${it.of}", it.text)) }
         (i.kind as? ItemKind.MessageReaction)?.let { events.tryEmit(EngineEvent.Reacted(i.session, "${i.session}#${it.of}", it.byPerson, it.piece, it.emoji)) }
@@ -639,6 +645,9 @@ class CoreEngineClient(
         if (thinkingSaid.size > 64) thinkingSaid.remove(thinkingSaid.keys.first())
         true
     }
+
+    /** The coding sessions whose provider was last heard to be asked again, until anything of an answer comes. */
+    private val retried = HashSet<String>()
 
     /** The marks of each followed conversation's own messages (`DeliveryTracker`). */
     private val trackers = HashMap<String, DeliveryTracker>()
@@ -691,7 +700,7 @@ class CoreEngineClient(
         var session = ""
         val seq = { i: SessionItem -> i.seq.toLong() }
         // A coding session shows its calls and reasoning as well; a bot's conversation has nothing to look at without a message.
-        val drawn = { i: SessionItem -> if (bot) Typed.isSaid(i, true) else Typed.message(i, false) { null } != null }
+        val drawn = { i: SessionItem -> if (bot) Typed.isSaid(i, true) else Typed.message(i, false) { null }.let { it != null && it.quiet != QuietLine.Began } }
         val read = PageReach.read(from, back, seq, { Typed.isSaid(it, bot) }, drawn) { at -> page(at).let { session = it.session; PageReach.Read(it.items, it.hasMore, seq) } }
         return com.waifucave.moss.phonecore.MessagePage(session, read.items, read.hasMore)
     }
@@ -1692,6 +1701,17 @@ class CoreEngineClient(
 
     override suspend fun computerDisplays(on: String?): ComputerDisplays = io {
         try { ScreenTyped.displays(c().screenDisplays(on)) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) } catch (e: CoreException.Refused) { throw ScreenRefused(e.reason) }
+    }
+    override suspend fun botScreen(bot: String, after: Long?, on: String?): BotScreenNow? = io {
+        val r = try { c().botScreen(bot, after?.toULong(), on) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) } catch (e: CoreException.Refused) { throw ScreenRefused(e.reason) }
+        r.now?.let { n ->
+            val x = n.pointerX
+            val y = n.pointerY
+            BotScreenNow(n.whole, n.app, n.doing, (r.picture?.number ?: n.picture)?.toLong(), r.picture?.jpeg, if (x != null && y != null) Pt(x, y) else null, n.taken)
+        }
+    }
+    override suspend fun giveBackScreen(bot: String, on: String?): Unit = io {
+        try { c().giveBackScreen(bot, on) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) } catch (e: CoreException.Refused) { throw ScreenRefused(e.reason) }
     }
     override suspend fun watchScreen(display: Long, on: String?): ScreenWatching = io {
         try { ScreenWatchImpl(c().watchScreen(display.toUInt(), null, on)) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) } catch (e: CoreException.Refused) { throw ScreenRefused(e.reason) }
