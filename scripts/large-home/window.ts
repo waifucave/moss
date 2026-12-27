@@ -163,10 +163,7 @@ export class Window {
       window.libraryReading = () => {
         observe.disconnect();
         delete window.libraryReading;
-        const times = Object.fromEntries(Object.entries(marks).map(([k, at]) => [k, Math.round(at - marks.down)]));
-        const work = performance.getEntriesByType("mark").filter(m => m.name.startsWith("lib-") && m.startTime >= marks.down);
-        if (work.length) times.work = work.map(m => [m.name.slice(4), Math.round(m.startTime - marks.down)]);
-        return times;
+        return Object.fromEntries(Object.entries(marks).map(([k, at]) => [k, Math.round(at - marks.down)]));
       };
     })()`);
     const since = await this.press(".cl-sidebar__action", "Library");

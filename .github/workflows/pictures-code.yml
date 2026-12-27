@@ -42,7 +42,7 @@ on:
         type: boolean
         default: false
       full_window_scenes:
-        description: "Scenes by name (empty: all), large-home, compare-home, compare-head, compare-shared, compare-answers, compare-conversation, compare-preload, compare-bundle, compare-catalog, compare-checkout, compare-preparation, compare-rest, compare-tools or compare-first for five alternating pairs on this Mac, or new-session for the first session and idle tabs (also with walk_only on Windows)"
+        description: "Scenes by name (empty: all), large-home, compare-home, compare-head, compare-shared, compare-answers, compare-conversation, compare-preload, compare-checkout, compare-rest or compare-first for five alternating pairs on this Mac, or new-session for the first session and idle tabs (also with walk_only on Windows)"
         type: string
         default: ""
 
@@ -164,7 +164,7 @@ jobs:
         run: bun x tsc --noEmit -p tsconfig.tools.json
 
       - name: Prepare the two builds for a paired comparison
-        if: ${{ matrix.mode == 'full-window' && contains(fromJSON('["compare-home","compare-head","compare-shared","compare-answers","compare-conversation","compare-preload","compare-bundle","compare-catalog","compare-checkout","compare-preparation","compare-rest","compare-tools","compare-first"]'), inputs.full_window_scenes) }}
+        if: ${{ matrix.mode == 'full-window' && contains(fromJSON('["compare-home","compare-head","compare-shared","compare-answers","compare-conversation","compare-preload","compare-checkout","compare-rest","compare-first"]'), inputs.full_window_scenes) }}
         env:
           FULL_WINDOW_SCENES: ${{ inputs.full_window_scenes }}
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -237,7 +237,7 @@ jobs:
             probe=scripts/large-home/new-session.ts
           fi
           code=0
-          if [[ "$FULL_WINDOW_SCENES" =~ ^compare-(home|head|shared|answers|conversation|preload|bundle|catalog|checkout|preparation|rest|tools|first)$ ]]; then
+          if [[ "$FULL_WINDOW_SCENES" =~ ^compare-(home|head|shared|answers|conversation|preload|checkout|rest|first)$ ]]; then
             bash scripts/large-home/pairs.sh measure || code=$?
           else
             bun scripts/acceptance/ui-probe.ts "$probe" || code=$?

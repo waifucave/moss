@@ -30,16 +30,11 @@ async function newPage(w: Window, n: number) {
   await w.paint("document.querySelector('.cv-start__field')?.value === ''");
 }
 
-export async function firstPage(cdp: Cdp) {
+export async function begin({ cdp, rpc, root, dummyKey }: Context) {
   if (process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_ENVIRONMENT !== "github-hosted") throw new Error("GitHub only");
   const w = await Window.ready(cdp, "code", true);
   await cdp.send("Performance.enable", {}, w.page);
   await newPage(w, 1);
-  return w;
-}
-
-export async function begin({ cdp, rpc, root, dummyKey }: Context) {
-  const w = await firstPage(cdp);
   const plugin = "moss/model-anthropic";
   const { auth } = await rpc.request<{ auth: { method: string; index: number }[] }>("plugin.auth.list", { id: plugin });
   await rpc.request("plugin.auth.signIn", { id: plugin, index: auth.find(a => a.method === "api-key")!.index, key: dummyKey });
