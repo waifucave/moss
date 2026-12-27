@@ -299,8 +299,27 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     func startSession(_ request: StartRequest) async throws -> String { "c1" }
     func models(session: String?) async throws -> NewBotOptions { NewBotOptions(models: []) }
     func runCommand(name: String) async throws {}
-    func nextPhoneItem() async -> PhoneLinkItem? { nil }
-    func sendPhoneMessage(_ json: String) throws {}
+    /// What the computer asks of the phone's browser, when a test has it ask; without that there is no such stream.
+    var phoneStream = false
+    private var phoneItems: [PhoneLinkItem] = [], phoneWaiter: CheckedContinuation<PhoneLinkItem?, Never>?
+    private(set) var phoneSaid: [String] = []
+    func askPhone(_ json: String) {
+        let waits = lock.withLock { () -> CheckedContinuation<PhoneLinkItem?, Never>? in
+            defer { phoneWaiter = nil }
+            if phoneWaiter == nil { phoneItems.append(.request(json)) }
+            return phoneWaiter
+        }
+        waits?.resume(returning: .request(json))
+    }
+    var phoneAnswers: [String] { lock.withLock { phoneSaid } }
+    func nextPhoneItem() async -> PhoneLinkItem? {
+        guard phoneStream else { return nil }
+        return await withCheckedContinuation { k in
+            lock.lock()
+            if !phoneItems.isEmpty { let i = phoneItems.removeFirst(); lock.unlock(); k.resume(returning: i) } else { phoneWaiter = k; lock.unlock() }
+        }
+    }
+    func sendPhoneMessage(_ json: String) throws { lock.withLock { phoneSaid.append(json) } }
     var tabs: [ViewableTab] = []
     var watchOffered = false
     var watched: [String] = []
@@ -439,6 +458,25 @@ final class ClientTests: XCTestCase {
             if case .sessionRemoved = event { break }
         }
         XCTAssertEqual(pairs, [try XCTUnwrap(SessionConnection.live(wire))])
+    }
+
+    /// What the computer asks of the phone's browser is taken from the link and answered, with none of Swift's shared threads free.
+    @MainActor
+    func testTheComputersBrowserRequestsAreAnsweredWhileTheSystemHoldsEveryOneOfSwiftsThreads() async throws {
+        let conn = FakeConnection()
+        conn.phoneStream = true
+        let core = FakeCore(conn, computers: [LinkComputer(id: "c1", name: "Studio", app: .code, pairedAt: 1)])
+        let client = CoreEngineClient(factory: CoreFactory(make: { core }, wipeStore: {}, visible: { $0 }), app: .code, phoneBrowser: WebKitBrowserBackend())
+        _ = await client.pairedComputer
+        func answered(_ id: Int) -> Bool { conn.phoneAnswers.contains { $0.contains("\"id\":\(id)") && $0.contains("\"ok\":true") } }
+        conn.askPhone(#"{"id":1,"method":"tab.open","params":{"id":"t"}}"#)
+        XCTAssertTrue(ThreadsWaiting.main(20) { answered(1) })
+        ThreadsWaiting().during {
+            conn.askPhone(#"{"id":2,"method":"tab.list","params":{}}"#)
+            XCTAssertTrue(ThreadsWaiting.main(10) { answered(2) }, "the first one")
+            conn.askPhone(#"{"id":3,"method":"tab.command","params":{"id":"t","command":{"kind":"close"}}}"#)
+            XCTAssertTrue(ThreadsWaiting.main(10) { answered(3) }, "and the next")
+        }
     }
 
     func testCardsComeFromTheCoresIssueAndAreAnsweredWithIt() async throws {
@@ -1686,5 +1724,32 @@ final class ClientTests: XCTestCase {
 
         try kc.deleteMatching { $0.hasPrefix("host:h2:") }
         XCTAssertEqual(Set(try kc.names()), ["hosts", "device-key"])
+    }
+}
+
+/// Swift's shared threads all waiting, as the system has them wait while the answer to a lookup of its own is late.
+final class ThreadsWaiting: @unchecked Sendable {
+    private let gate = DispatchSemaphore(value: 0), lock = NSLock()
+    private var count = 0
+    private let all = ProcessInfo.processInfo.activeProcessorCount
+    private func hold() { lock.withLock { count += 1 }; gate.wait() }
+    /// Runs `body` meanwhile, on the main thread, which goes on as an app's does.
+    @MainActor
+    func during(_ body: () -> Void) {
+        for _ in 0..<all { Task.detached(priority: .userInitiated) { self.hold() } }
+        defer { for _ in 0..<all { gate.signal() } }
+        XCTAssertTrue(Self.main(10) { self.lock.withLock { self.count } == self.all }, "every shared thread waits")
+        let other = OtherWork()
+        Task.detached(priority: .userInitiated) { other.done = true }
+        XCTAssertFalse(Self.main(0.5) { other.done }, "other work of the app waits for them")
+        body()
+    }
+    private final class OtherWork: @unchecked Sendable { var done = false }
+    /// The main thread goes on until `condition`, `seconds` at most.
+    @MainActor
+    static func main(_ seconds: Double, until condition: () -> Bool) -> Bool {
+        let end = Date(timeIntervalSinceNow: seconds)
+        while Date() < end { if condition() { return true }; RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02)) }
+        return condition()
     }
 }

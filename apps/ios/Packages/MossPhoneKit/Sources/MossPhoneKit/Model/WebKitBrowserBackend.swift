@@ -59,8 +59,7 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
             if stuck { throw PhoneBrowserError.stuck }
             asks += 1
             let n = asks
-            let limit = Task { [weak self, answerLimit] in
-                do { try await Task.sleep(for: answerLimit) } catch { return }
+            let limit = DispatchQueue.onMain(after: answerLimit) { [weak self] in
                 guard let self, let end = self.asked[n] else { return }
                 self.stuck = true
                 self.step("the page doesn't answer")
@@ -112,9 +111,10 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
             onChange(self)
         }
         // Only web pages: a link or a redirect to anything else is not followed.
-        func webView(_ w: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-            guard let url = action.request.url?.absoluteString else { return .cancel }
-            return url == "about:blank" || PhoneBrowserRules.allowed(url: url) ? .allow : .cancel
+        // (Answered at once: as an async method it would first wait for one of Swift's shared threads.)
+        func webView(_ w: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+            guard let url = action.request.url?.absoluteString else { return decisionHandler(.cancel) }
+            decisionHandler(url == "about:blank" || PhoneBrowserRules.allowed(url: url) ? .allow : .cancel)
         }
     }
 
@@ -306,8 +306,7 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
     /// Starts a navigation and waits for it to finish (30 s at most).
     func load(_ tab: Tab, _ start: (WKWebView) -> Void) async throws {
         tab.settle(PhoneBrowserError("replaced", "Another page was asked for in this tab."))
-        let timeout = Task { [weak tab] in
-            do { try await Task.sleep(for: Self.loadTimeout) } catch { return }
+        let timeout = DispatchQueue.onMain(after: Self.loadTimeout) { [weak tab] in
             tab?.settle(PhoneBrowserError("timeout", "The page took too long to load."))
         }
         defer { timeout.cancel() }
@@ -417,9 +416,13 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
         _ = try await tab.js(js, ["key": key], in: world)
     }
 
+    private func pause(_ wait: Duration) async {
+        await withCheckedContinuation { k in _ = DispatchQueue.onMain(after: wait) { k.resume() } }
+    }
+
     private func wait(_ tab: Tab, ms: Int?, text: String?, selector: String?, timeoutMs: Int?) async throws {
         if text == nil, selector == nil {
-            try await Task.sleep(for: .milliseconds(min(max(ms ?? 0, 0), Self.waitMax)))
+            await pause(.milliseconds(min(max(ms ?? 0, 0), Self.waitMax)))
             return
         }
         let end = ContinuousClock.now + .milliseconds(min(max(timeoutMs ?? 10_000, 0), Self.waitMax))
@@ -430,7 +433,7 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
             let p = try await page(tab, "probe", args) as? [String: Any] ?? [:]
             if let bad = p["badSelector"] as? String { throw PhoneBrowserError("bad_selector", "That selector isn't valid: \(bad)") }
             if (text == nil || (p["hasText"] as? Bool) == true) && (selector == nil || (p["matches"] as? Bool) == true) { return }
-            try await Task.sleep(for: .milliseconds(250))
+            await pause(.milliseconds(250))
         }
         throw PhoneBrowserError("timeout", "What was waited for didn't show up in time.")
     }

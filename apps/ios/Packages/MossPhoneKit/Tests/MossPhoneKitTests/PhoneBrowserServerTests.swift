@@ -86,6 +86,36 @@ final class PhoneBrowserServerTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(asked), 15, "nobody waited for the busy page")
     }
 
+    /// Requests, a page's script, a page loading and the time limits, with none of Swift's shared threads free: the browser has a queue of its own.
+    @MainActor
+    func testThePhonesTabsAnswerWhileTheSystemHoldsEveryOneOfSwiftsThreads() {
+        let wire = Wire()
+        let backend = WebKitBrowserBackend(answerLimit: .seconds(3))
+        let s = server(backend, wire)
+        func ask(_ text: String) { Task(executorPreference: BrowserLane.shared) { await s.take(text) } }
+        func answer(_ id: Int) -> [String: Any]? { wire.messages.first { ($0["id"] as? Int) == id } }
+        func evaluate(_ id: Int, _ script: String) -> String { #"{"id":\#(id),"method":"tab.command","params":{"id":"a","command":{"kind":"cdp","method":"Runtime.evaluate","params":{"expression":"\#(script)"}}}}"# }
+        ask(#"{"id":1,"method":"tab.open","params":{"id":"a"}}"#)
+        XCTAssertTrue(ThreadsWaiting.main(20) { answer(1) != nil })
+        // Its page has answered once: the system's web program runs.
+        ask(evaluate(2, "1"))
+        XCTAssertTrue(ThreadsWaiting.main(30) { answer(2) != nil })
+        ThreadsWaiting().during {
+            ask(evaluate(3, "6 * 7"))
+            ask(#"{"id":4,"method":"tab.command","params":{"id":"a","command":{"kind":"cdp","method":"Page.getFrameTree"}}}"#)
+            XCTAssertTrue(ThreadsWaiting.main(10) { answer(3) != nil && answer(4) != nil }, "a request, and the one behind it")
+            XCTAssertEqual(((answer(3)?["value"] as? [String: Any])?["result"] as? [String: Any])?["value"] as? Int, 42)
+            var shown: String?
+            Task(executorPreference: BrowserLane.shared) { @MainActor in shown = try? await backend.openTab(html: "<title>Harbour</title>A walk").id }
+            XCTAssertTrue(ThreadsWaiting.main(10) { shown != nil }, "a page loads")
+            ask(evaluate(5, "(() => { const end = Date.now() + 6000; while (Date.now() < end) {} return 1; })()"))
+            XCTAssertTrue(ThreadsWaiting.main(10) { answer(5) != nil }, "the limit for a page that doesn't answer")
+            XCTAssertEqual((answer(5)?["error"] as? [String: Any])?["message"] as? String, PhoneBrowserError.stuck.message)
+            ask(#"{"id":6,"method":"tab.command","params":{"id":"a","command":{"kind":"close"}}}"#)
+            XCTAssertTrue(ThreadsWaiting.main(5) { answer(6) != nil }, "it closes")
+        }
+    }
+
     @MainActor
     func testAnOldStreamsAnswersDontReachTheNextOne() async throws {
         let wire = Wire()
@@ -333,5 +363,32 @@ final class PhoneBrowserServerTests: XCTestCase {
         for (mine, wire) in [("held", "held"), ("no_tab", "no_tab"), ("bad_url", "url_refused"), ("secure", "method_refused"), ("gone", "app_failed"), ("timeout", "app_failed")] {
             XCTAssertEqual(PhoneBrowserServer.wireCode(mine), wire, mine)
         }
+    }
+}
+
+/// Swift's shared threads all waiting, as the system has them wait while the answer to a lookup of its own is late.
+final class ThreadsWaiting: @unchecked Sendable {
+    private let gate = DispatchSemaphore(value: 0), lock = NSLock()
+    private var count = 0
+    private let all = ProcessInfo.processInfo.activeProcessorCount
+    private func hold() { lock.withLock { count += 1 }; gate.wait() }
+    /// Runs `body` meanwhile, on the main thread, which goes on as an app's does.
+    @MainActor
+    func during(_ body: () -> Void) {
+        for _ in 0..<all { Task.detached(priority: .userInitiated) { self.hold() } }
+        defer { for _ in 0..<all { gate.signal() } }
+        XCTAssertTrue(Self.main(10) { self.lock.withLock { self.count } == self.all }, "every shared thread waits")
+        let other = OtherWork()
+        Task.detached(priority: .userInitiated) { other.done = true }
+        XCTAssertFalse(Self.main(0.5) { other.done }, "other work of the app waits for them")
+        body()
+    }
+    private final class OtherWork: @unchecked Sendable { var done = false }
+    /// The main thread goes on until `condition`, `seconds` at most.
+    @MainActor
+    static func main(_ seconds: Double, until condition: () -> Bool) -> Bool {
+        let end = Date(timeIntervalSinceNow: seconds)
+        while Date() < end { if condition() { return true }; RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02)) }
+        return condition()
     }
 }

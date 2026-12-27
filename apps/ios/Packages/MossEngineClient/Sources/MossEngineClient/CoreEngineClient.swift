@@ -343,7 +343,7 @@ public actor CoreEngineClient: EngineClient {
                 let server = PhoneBrowserServer(backend: backend, computer: phoneName) { try link.sendPhoneMessage($0) }
                 browserServer = server
                 await server.inFront(inView)
-                Task {
+                Task(executorPreference: BrowserLane.shared) {
                     await server.start()
                     while let item = await link.nextPhoneItem() {
                         switch item {
