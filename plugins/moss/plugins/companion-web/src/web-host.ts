@@ -74,6 +74,8 @@ interface Listening {
 export class WebLinkHost {
   private readonly listening = new Map<string, Listening>();
   private readonly invites = new Set<PairChannel>();
+  /** Browsers revoked here: one revoked while its pairing was still being finished is never listened to. */
+  private readonly revoked = new Set<string>();
   private unwatch: (() => void) | null = null;
   private stopped = false;
 
@@ -202,6 +204,7 @@ export class WebLinkHost {
     await this.options.client.registerPair({ pair: request.pair, keys: [invite.computerKey, request.key], t: request.t, sigs: [await signText(signer, statement), request.sig] });
     const keyBytes = fromB64u(request.key);
     const device = await deviceIdFor(keyBytes);
+    this.revoked.delete(device);
     await this.options.registry.add(
       { id: device, name, kind: "browser", runsCore: false, publicKey: btoa(String.fromCharCode(...keyBytes)) },
       { via: "code", card: verdict.card },
@@ -224,12 +227,19 @@ export class WebLinkHost {
       peer: record.browserKey,
       secret: record.secret,
     });
+    if (this.revoked.has(record.device)) {
+      await this.options.store.delete(record.pair);
+      await channel.scope.end().catch(() => undefined);
+      return;
+    }
     const entry: Listening = { record, channel, link: null };
     this.listening.set(record.pair, entry);
     const router = new SignalRouter();
     router.onOffer = (offer) => {
       void answer({ channel, router, rtc: this.options.rtc, offer, peer: record.device })
         .then((link) => {
+          // Revoked or stopped while it connected: it never comes in.
+          if (this.listening.get(record.pair) !== entry) return link.close("the pairing ended");
           // One link per browser: a new one (a reload, a second tab) replaces the old.
           entry.link?.close("replaced");
           entry.link = link;
@@ -255,12 +265,14 @@ export class WebLinkHost {
     await this.options.store.delete(pair);
   }
 
-  /** Ends a browser's pairing (a revoke in the registry, or from here): at the handshake, then here. */
+  /** Ends a browser's pairing (a revoke in the registry, or from here): its connection and what is kept of it here at once, then at the
+   *  handshake, whose answer can take a while or never come. */
   async revoke(device: string): Promise<void> {
+    this.revoked.add(device);
     for (const [pair, entry] of this.listening) {
       if (entry.record.device !== device) continue;
-      await entry.channel.scope.end().catch(() => undefined);
       await this.forget(pair);
+      await entry.channel.scope.end().catch(() => undefined);
     }
   }
 }
