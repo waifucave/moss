@@ -28,7 +28,7 @@ export function useFileLook(load: (() => Promise<FileLook>) | undefined): FileLo
 }
 
 export function FileFrame({ name, src }: { name: string; src: string }) {
-  return <iframe className="file-frame" title={name} sandbox="allow-scripts" referrerPolicy="no-referrer" src={src} />;
+  return <iframe className="file-frame" aria-label={name} sandbox="allow-scripts" referrerPolicy="no-referrer" src={src} />;
 }
 
 function LibraryPage({ id, name }: { id: string; name: string }) {
