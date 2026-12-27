@@ -62,6 +62,8 @@ struct BotTopBar: View {
     static let faceSize: CGFloat = 64
     /// The free room under the name's capsule, part of the bar.
     static let foot: CGFloat = 14
+    /// So far under the name the chat goes soft: enough that no sharp line is cut by its edge, and little enough that the first line under it reads.
+    static let soft: CGFloat = 8
     /// The face starts this far above the safe area; the round buttons beside it are level with its middle.
     private static let lift: CGFloat = -6
     /// How far under the safe area those buttons start: the side panel's own top button stands at the same height.
@@ -93,7 +95,7 @@ struct BotTopBar: View {
                     }
                         .padding(.leading, 16).padding(.trailing, 9).padding(.vertical, 6)
                         // A line of the chat is soft before it passes under the name's edge, so that the name is read alone.
-                        .background { TranscriptGlass(interaction: edge.top, reach: Self.foot).padding(.bottom, -Self.foot) }
+                        .background { TranscriptGlass(interaction: edge.top, reach: Self.soft).padding(.bottom, -Self.soft) }
                 }
                 // One element named for the bot: the face and the capsule are its picture.
                 .accessibilityElement(children: .ignore)
