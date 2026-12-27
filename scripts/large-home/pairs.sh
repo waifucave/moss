@@ -57,6 +57,15 @@ if [ "$1" = prepare ]; then
     cp scripts/large-home/*.ts "$at/scripts/large-home/"
     cp scripts/acceptance/ui-probe.ts "$at/scripts/acceptance/"
     (cd "$at" && bun install --frozen-lockfile)
+    if [ "$FULL_WINDOW_SCENES" = compare-first ]; then
+      echo "[pair] idle wake-ups $side"
+      (cd "$at" && env -u NODE_AUTH_TOKEN bun run check:idle-wakeups)
+      if [ "$side" = after ]; then
+        (cd "$at/packages/core" && unset NODE_AUTH_TOKEN &&
+          bun test ./src/sessions/tests/points.test.ts -t 'list and shutdown wait|two file scans|files go back to before' &&
+          bun test ./src/agents/tests/moss-code.test.ts -t 'coding answer can arrive|first write waits for the point|the base options.*hooks are kept')
+      fi
+    fi
     if [ "$FULL_WINDOW_SCENES" = compare-bundle ] && [ "$side" = after ]; then
       (cd "$at" && bun scripts/large-home/worker-cost.ts)
     fi
@@ -87,6 +96,7 @@ for round in 1 2 3 4 5; do
         # A separate home and engine so the one session warms nothing for the ten.
         bun scripts/acceptance/ui-probe.ts scripts/large-home/one.ts || result=1
         export MEASURE_INSTANT=1
+        export MEASURE_POINTS=1
       fi
       bun scripts/acceptance/ui-probe.ts scripts/large-home/run.ts || result=1
       exit "$result"

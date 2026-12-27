@@ -166,6 +166,16 @@ export async function run(ctx: Context) {
         });
         report(round + "_requests_ms", requests().map(r => (r.at ?? sent) - sent));
         report(round + "_answers_ms", working.map((_, i) => seen.get(i)));
+        report(round + "_tool_counts", requests().map(r => r.tools.length).sort((a, b) => a - b));
+      });
+      if (process.env.MEASURE_POINTS) await measure("both rewind points", async () => {
+        const { git, points } = await client.request<{ git: boolean; points: { text: string }[] }>("session.points", { id: working[0] });
+        if (!git || !["COLD", "WARM"].every(name => points.some(p => p.text === "ACCEPTANCE-TAG-" + name + "0"))) throw new Error("missing pre-turn snapshot");
+        report("turn_points", points.length);
+        await Bun.sleep(5_000);
+        const from = sample(roots);
+        await Bun.sleep(10_000);
+        cost("ten_rest", from, sample(roots));
       });
     } else await measure("ten replies", async () => {
       const from = ctx.fake.requests.length;

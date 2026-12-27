@@ -98,6 +98,46 @@ function make(spawn: SpawnClaudeCodeProcess, o: WorldOptions & { pause?: WorldOp
 const notification = (w: World) => w.parentInputs("task-notification")[0]?.input as { stopReason?: string; text?: string } | undefined;
 
 describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
+  test("a coding answer can arrive while its rewind point is being read", async () => {
+    const w = make(spawn), points = w.manager.points!;
+    const held = Promise.withResolvers<void>();
+    const keep = points.keep.bind(points);
+    points.keep = async (...args) => { await held.promise; await keep(...args); };
+    try {
+      const { sessionId } = await w.manager.start({
+        caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() },
+        backend: MOSS_CODE_ID, root: "home/Studio/project1", prompt: "Say hello", model: MODEL,
+      });
+      await waitFor(() => w.host.history(sessionId).some(r => r.type === "turn_ended" && r.end.reason === "end_turn" && !!r.end.text), "the answer");
+      expect(points.reading(sessionId)).toBeDefined();
+    } finally { held.resolve(); await points.finishReadings(); }
+  });
+
+  test("the first write waits for the point and rewind still sees the file as new", async () => {
+    const w = allowing(make(spawn, SANDBOXED)), points = w.manager.points!;
+    expect(spawnSync("git", ["init", "-q"], { cwd: w.project }).status).toBe(0);
+    const file = join(w.project, "first.txt"), held = Promise.withResolvers<void>();
+    const keep = points.keep.bind(points), reading = points.reading.bind(points);
+    let waiting = false;
+    points.keep = async (...args) => { await held.promise; await keep(...args); };
+    points.reading = id => { const p = reading(id); if (p) waiting = true; return p; };
+    let id: string;
+    try {
+      const { sessionId } = await w.manager.start({
+        caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() },
+        backend: MOSS_CODE_ID, root: "home/Studio/project1", prompt: `CALL Write ${JSON.stringify({ file_path: file, content: "ok" })}`, model: MODEL,
+      });
+      id = sessionId;
+      await waitFor(() => waiting || existsSync(file), "the write reaching the point");
+      expect([waiting, existsSync(file)]).toEqual([true, false]);
+    } finally { held.resolve(); await points.finishReadings(); }
+    await waitFor(() => w.host.history(id).some(r => r.type === "turn_ended"), "the write");
+    expect(readFileSync(file, "utf8")).toBe("ok");
+    const [point] = (await points.list(id, w.project))!;
+    const look = await points.look(id, w.project, point!.id);
+    expect(look.files.some(f => f.path === "first.txt" && f.what === "goes")).toBe(true);
+  });
+
   test("a coding session starts in Script tool when chosen and resumes with Normal tools on the next prompt", async () => {
     let script = true;
     const opened: boolean[] = [];
