@@ -236,17 +236,6 @@ public final class ConversationModel {
     /// question in the composer's place) and no other press on its way.
     public var canPress: Bool { !gone && !isRunning && question == nil && !pressInFlight }
     public private(set) var shortenedAfter: String?
-    public private(set) var retriedAfter: String?
-    public func retryTurn(after id: String) async {
-        guard kind == .bot, canPress, retriedAfter != id, let last = messages.last, last.id == id, last.retryTurn else { return }
-        pressInFlight = true
-        defer { pressInFlight = false }
-        do {
-            try await client.act(session: sessionID, .resend)
-            retriedAfter = id
-            errorText = nil
-        } catch { errorText = "MOSS couldn't send that again. Check the chat before continuing." }
-    }
     public func shortenChat(after id: String) async {
         guard canPress, shortenedAfter != id, let last = messages.last, last.id == id, last.shortenChat else { return }
         pressInFlight = true
@@ -257,7 +246,7 @@ public final class ConversationModel {
             errorText = nil
             refreshBox()
         } catch {
-            errorText = "MOSS couldn't shorten this chat. Send a shorter message or use a new chat."
+            errorText = phoneText("MOSS couldn't shorten this chat. Send a shorter message or use a new chat.")
         }
     }
     /// What a press that didn't go says under the conversation.

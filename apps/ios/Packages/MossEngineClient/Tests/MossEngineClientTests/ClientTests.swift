@@ -688,7 +688,9 @@ final class ClientTests: XCTestCase {
         try await c.act(session: "c1", .compact)
         XCTAssertEqual([words, chat, none], ["then this", "c9", nil])
         XCTAssertEqual(conn.calls.map(\.0), ["session.offers", "session.context", "session.takeBack", "session.sideChat", "session.sendWaiting", "session.compact"])
-        try await c.act(session: "c1", .resend)
+        conn.answers["session.resend"] = #"{"seq":42}"#
+        let retried = try await c.retryFailedTurn("c1")
+        XCTAssertEqual(retried, 42)
         XCTAssertEqual(conn.calls.last?.0, "session.resend")
         let payload = try XCTUnwrap(conn.calls.last?.1.data(using: .utf8))
         XCTAssertEqual(try JSONDecoder().decode([String: String].self, from: payload), ["session": "c1"])

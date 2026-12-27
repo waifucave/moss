@@ -70,7 +70,6 @@ public enum BoxAct: Equatable, Sendable {
     case sendNow(Int64)
     /// The conversation so far becomes a summary.
     case compact
-    case resend
     /// A side chat beside the session; its id comes back.
     case sideChat
     /// Another version of a chat, up to the person's message at this place, which they write anew; its id comes back.

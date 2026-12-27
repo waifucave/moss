@@ -693,15 +693,18 @@ fun SessionsScreen(
     var workspace by remember { mutableStateOf<CodePage?>(null) }
     var selectedRoutine by remember { mutableStateOf<com.waifucave.moss.phone.model.CodingRoutine?>(null) }
     if (library && client != null) androidx.compose.ui.window.Dialog({ library = false }, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        LibraryPage(client, emptyList(), LibraryWays({ id ->
-            model.sessions.firstOrNull { it.id == id && it.archived != true }?.let {
-                library = false
-                scope.launch { drawer.close() }
-                onOpen(it)
-                true
-            } ?: false
-        }), nav = { RoundButton(MossIcon.ArrowLeft.vector, "Back") { library = false } },
-            computers = (hosts.map { it.name } + model.sessions.map { it.computer }).distinct())
+        // A dialog has its own window. Its pictures open and close within that window.
+        ZoomsFiles {
+            LibraryPage(client, emptyList(), LibraryWays({ id ->
+                model.sessions.firstOrNull { it.id == id && it.archived != true }?.let {
+                    library = false
+                    scope.launch { drawer.close() }
+                    onOpen(it)
+                    true
+                } ?: false
+            }), nav = { RoundButton(MossIcon.ArrowLeft.vector, "Back") { library = false } },
+                computers = (hosts.map { it.name } + model.sessions.map { it.computer }).distinct())
+        }
     }
     val rows = (if (archived) model.rows.filter { it.isListed && it.archived == true } else model.inLists).filter { row ->
         (environment == null || row.computer == environment) && (q.isEmpty() || listOf(row.title.orEmpty(), row.project, row.branch.orEmpty(), row.codingProject?.name.orEmpty(), details[row.id]?.turn?.label.orEmpty()).any { it.contains(q, true) })

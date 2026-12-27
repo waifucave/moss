@@ -37,10 +37,9 @@ final class SessionWorkTests: XCTestCase {
         board.conversation = chat
         board.features = ["worktree"]
         var reason = ChatMessage.turnError(id: "c3#11", text: "Offline", at: 1)
-        reason.retryTurn = true
         reason.failureDetails = "Details of this failure"
         chat.apply(.message(subject: "c3", reason))
-        await chat.retryTurn(after: reason.id)
+        XCTAssertFalse(board.canRetry(reason))
         let acts = await client.acts
         XCTAssertTrue(acts.isEmpty)
         var end = ChatMessage(id: "c3#12", role: .note, text: "Error", at: 2)

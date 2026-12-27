@@ -1690,7 +1690,7 @@ public actor FakeEngineClient: EngineClient {
         switch act {
         case .takeBack(let seq): return try leaves(seq, .takenBack).text
         case .sendNow(let seq): _ = try leaves(seq, .taken); return nil
-        case .compact, .resend: return nil
+        case .compact: return nil
         case .folder(let path, let on):
             if let refusal { throw EnvironmentRefused(words: refusal) }
             addedFolders[session, default: []].removeAll { $0 == path }
@@ -1867,15 +1867,28 @@ public actor FakeEngineClient: EngineClient {
         switch at {
         case .reply(let session, let seq, let n):
             if offset == 0 { replyFileRequests.append((session, seq, n)) }
-            data = replyFileBytes["\(session)#\(seq)#\(n)"] ?? Data("file \(n)".utf8)
+            if session == "s_tansy", (seq == 8 && n == 0) || (seq == 42 && n == 1) { data = try await sampleFilm() } else { data = replyFileBytes["\(session)#\(seq)#\(n)"] ?? Data("file \(n)".utf8) }
         case .attached(let session, let seq, let file):
             if offset == 0 { attachedRequests.append((session, seq, file)) }
             if keptStates[file]?.state == .deleted { throw EnvironmentRefused(words: "The file was deleted from the library.") }
             data = Data("attached".utf8)
-        case .library(let id): data = libraryBytes[id] ?? Data("library \(id)".utf8)
+        case .library(let id):
+            // (What a film's sample holds is its still.)
+            if libraryItems.first(where: { $0.id == id })?.name.hasSuffix(".mp4") == true { data = try await sampleFilm() }
+            else if let had = libraryBytes[id] { data = had }
+            else { data = Data("library \(id)".utf8) }
         }
         let from = min(Int(offset), data.count), to = min(from + pieceSize, data.count)
         return FilePiece(size: said ?? Int64(data.count), bytes: data.subdata(in: from..<to), next: to < data.count ? Int64(to) : nil)
+    }
+    /// The sample's film, made once: its pieces belong together.
+    private var filmed: Data?
+    private func sampleFilm() async throws -> Data {
+        if let filmed { return filmed }
+        let made = try await SampleData.film()
+        if let filmed { return filmed }
+        filmed = made
+        return made
     }
     public var libraryItems = SampleData.libraryShown
     public private(set) var removed: [[String]] = []

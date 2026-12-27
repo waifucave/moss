@@ -1052,6 +1052,11 @@
     "moss.conversation.dynamic.dotted": "Dotted",
     "moss.conversation.dynamic.allowed": "Allowed",
     "moss.conversation.dynamic.denied": "Denied",
-    "moss.conversation.dynamic.endedError": "The turn ended with an error."
+    "moss.conversation.dynamic.endedError": "The turn ended with an error.",
+    "moss.conversation.shortenChat": "Shorten chat",
+    "moss.conversation.failureDetails": "Details",
+    "moss.conversation.shorteningChat": "Shortening chat",
+    "moss.conversation.shortenedChat": "Chat shortened. Send a message to continue.",
+    "moss.conversation.shortenFailed": "MOSS couldn't shorten this chat. Send a shorter message or use a new chat."
   }
 }

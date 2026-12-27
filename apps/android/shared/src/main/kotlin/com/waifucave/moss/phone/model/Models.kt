@@ -227,7 +227,6 @@ data class ChatMessage(
     val approval: CommandApproval? = null,
     val shortenChat: Boolean = false,
     val turnError: Boolean = false,
-    val retryTurn: Boolean = false,
     val failureDetails: String? = null,
     /** The person's own message: it waits for the next turn, or it was dropped. `null`: nothing is drawn. */
     val delivery: Delivery? = null,

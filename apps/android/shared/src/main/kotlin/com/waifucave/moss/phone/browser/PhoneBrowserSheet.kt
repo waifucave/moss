@@ -23,6 +23,8 @@ import androidx.compose.ui.window.DialogProperties
 import com.waifucave.moss.phone.ui.FadingText
 import com.waifucave.moss.phone.ui.MossTheme
 import com.waifucave.moss.phone.ui.MossType
+import com.waifucave.moss.phone.ui.phoneText
+import com.waifucave.moss.phone.vm.TabWatchModel
 
 /** The actual page, including its own keyboard, scroll and selection. Back and Done release the hold. */
 @Composable
@@ -50,10 +52,10 @@ fun BrowserSurface(
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    FadingText(title.ifBlank { "Browser" }, MossType.name, c.text)
+                    FadingText(title.ifBlank { phoneText("Browser") }, MossType.name, c.text)
                     if (host != null) FadingText(host, MossType.footnote, c.secondary)
                 }
-                TextButton(onClick = done) { Text("Done") }
+                TextButton(onClick = done) { Text(phoneText("Done")) }
             }
             Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(12.dp))) {
                 AndroidView(
@@ -70,13 +72,13 @@ fun BrowserSurface(
                 )
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
-            if (notice != null) Text(notice, style = MossType.footnote, color = c.secondary)
+            if (notice != null) Text(phoneText(notice), style = MossType.footnote, color = c.secondary)
             if (adopted) {
-                Text("The link ended. This tab will close when you leave.", style = MossType.footnote, color = c.secondary)
+                Text(phoneText("The link ended. This tab will close when you leave."), style = MossType.footnote, color = c.secondary)
             } else if (held) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("You're using this tab. The agent is waiting.", Modifier.weight(1f), style = MossType.footnote, color = c.secondary)
-                    OutlinedButton(onClick = giveBack, modifier = Modifier.testTag("phone-tab-give-back")) { Text("Give back") }
+                    Text(phoneText(TabWatchModel.holdingWords), Modifier.weight(1f), style = MossType.footnote, color = c.secondary)
+                    OutlinedButton(onClick = giveBack, modifier = Modifier.testTag("phone-tab-give-back")) { Text(phoneText("Give back")) }
                 }
             }
         }

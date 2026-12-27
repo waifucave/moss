@@ -20,7 +20,7 @@ function label(text: string): string {
 
 export function listedWords(entry: ListedSetting, computer?: string): ListedSetting {
   const { id } = entry;
-  if (!/^(?:ui|model|coding|devices|sandbox|push|computer|computers|screen|links|talks|bots)\./.test(id) && id !== "opensky:locked" && id !== "opensky:unlock") return entry;
+  if (!/^(?:ui|model|coding|devices|sandbox|push|computer|computers|screen|links|talks|bots)\./.test(id) && id !== "opensky:locked" && id !== "opensky:unlock" && id !== "plugin:office.commentAuthor") return entry;
   const fixedChoices = !["ui.language", "ui.theme", "model.default"].includes(id);
   const title = id === "computer.level" && computer && entry.title === `${computer}'s level` ? S.levelFor(computer) : label(entry.title);
   // The list also goes to non-window readers. Keep their wording intact.

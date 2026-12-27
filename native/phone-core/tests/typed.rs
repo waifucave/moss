@@ -9,11 +9,11 @@ use moss_phone_core::engine::{self, AgentEnd, BotState, ItemKind, MessageFrom, H
 use serde_json::{json, Value};
 
 #[test]
-fn history_recovery_is_a_property_of_the_error_code_only() {
+fn a_chat_failure_only_offers_shortening_for_a_history_error() {
     for (code, shorten) in [("malformed_request", true), ("context_overflow", true), ("history_still_invalid", false), ("billing", false), ("network", false)] {
         let event = json!({"type": "agent_error", "sessionId": "s_alpha", "seq": 5, "code": code, "message": "Shorten chat", "detail": "not for display"});
         let details = matches!(code, "malformed_request" | "history_still_invalid").then(|| "not for display".into());
-        assert_eq!(engine::session_item(&event).unwrap().kind, ItemKind::TurnError { text: "Shorten chat".into(), shorten, retry: code == "network", details });
+        assert_eq!(engine::session_item(&event).unwrap().kind, ItemKind::TurnError { text: "Shorten chat".into(), shorten, details });
     }
 }
 

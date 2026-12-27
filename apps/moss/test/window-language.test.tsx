@@ -8,9 +8,27 @@ const { act, render, fireEvent } = await import("@testing-library/react");
 const { SettingsPage } = await import("../src/window/settings/SettingsPage");
 const { showLanguage, windowText } = await import("../src/window/window-text");
 const { S } = await import("../../../plugins/moss/plugins/settings/client/strings");
+const { listedWords } = await import("../../../plugins/moss/plugins/settings/client/listed-words");
 const { L } = await import("../../../plugins/moss/plugins/panel/client/library/strings");
 const { scheduleWords, specOf, whenOf } = await import("../src/window/panel/when");
 afterAll(async () => { showLanguage("en-US"); await GlobalRegistrator.unregister(); });
+
+test("Office and connector labels follow the selected language without translating names or saved values", () => {
+  const author = {
+    id: "plugin:office.commentAuthor", kind: "text", change: "yes", section: "plugin:office", title: "Your name in Documents",
+    value: "Settings", help: "Signs your comments and tracked changes the next time Documents opens. Leave blank to use the editor’s name.",
+  };
+  try {
+    showLanguage("ja");
+    expect(listedWords(author)).toMatchObject({ title: "Documentsで使う名前", value: "Settings" });
+    expect(listedWords(author).help).toContain("コメントと変更履歴");
+    expect(listedWords({ ...author, id: "plugin:other.commentAuthor" }).title).toBe(author.title);
+    expect(windowText("moss.bots.connector.gone", { from: "Settings" })).toBe("現在、Settingsからのページを表示できません。");
+    expect(windowText("moss.bots.connector.ask")).toBe("もう一度頼む");
+  } finally { showLanguage("en-US"); }
+  expect(listedWords(author)).toEqual(author);
+  expect(windowText("moss.bots.connector.ask")).toBe("Ask for it again");
+});
 
 test("the shared Library and routine editor change language without rewriting a schedule", () => {
   try {

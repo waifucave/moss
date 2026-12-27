@@ -175,7 +175,7 @@ object Typed {
             }
             is ItemKind.MessageGone -> ChatMessage(i.id, if (k.byPerson) MessageRole.user else MessageRole.bot, "", i.at, takenBack = true)
             is ItemKind.TurnError -> ChatMessage(i.id, MessageRole.note, k.text, i.at,
-                turnError = true, shortenChat = k.shorten, retryTurn = k.retry, failureDetails = k.details)
+                turnError = true, shortenChat = k.shorten, failureDetails = k.details)
             is ItemKind.TurnEnded -> if (k.reason == "aborted" && !bot) note(DeliveryWords.interrupted) else null
             // A bot's agent start the engine refused: one line, naming the backend as the phone names agents.
             is ItemKind.AgentStartRefused -> ChatMessage.agentNotStarted(i.id, k.backend, k.reason, i.at)

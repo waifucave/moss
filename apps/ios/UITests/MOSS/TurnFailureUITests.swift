@@ -2,6 +2,16 @@ import XCTest
 
 @MainActor
 final class TurnFailureUITests: XCTestCase {
+    func testOrdinaryBotFailureLeavesTheComposerWithoutARetryButton() {
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
+        app.launchArguments = ["-screen", "conversation", "-scenario", "quiet", "-open", "alpha", "-settingsTab", "provider-words-long", "-stillMotion"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["turn-error"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["shorten-chat"].exists)
+        XCTAssertFalse(app.buttons["retry-turn"].exists)
+        XCTAssertFalse(app.buttons["Try again"].exists)
+    }
+
     func testOneWarningWithItsOwnActionAndClosedDetails() {
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
         app.launchArguments = ["-screen", "conversation", "-scenario", "quiet", "-open", "alpha", "-settingsTab", "provider-words", "-stillMotion"]
@@ -12,6 +22,7 @@ final class TurnFailureUITests: XCTestCase {
         XCTAssertEqual(lines.count, 1)
         XCTAssertEqual(lines.firstMatch.identifier, "turn-error")
         XCTAssertFalse(app.buttons["retry-turn"].exists)
+        XCTAssertFalse(app.buttons["Try again"].exists)
         let detail = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'tool_result'")).firstMatch
         XCTAssertFalse(detail.exists)
         app.buttons["Details"].firstMatch.tap()

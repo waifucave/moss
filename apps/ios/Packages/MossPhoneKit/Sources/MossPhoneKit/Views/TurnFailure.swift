@@ -37,14 +37,9 @@ struct TurnFailure: View {
             Text(verbatim: words).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityLabel(done ? words : phoneText("Error. {0}", words)).accessibilityIdentifier("turn-error")
-            if !done, model.messages.last?.id == message.id, !model.isRunning, !model.gone {
-                if message.shortenChat {
-                    Button("Shorten chat") { Task { await model.shortenChat(after: message.id) } }
-                        .disabled(!model.canPress).accessibilityIdentifier("shorten-chat")
-                } else if card, message.retryTurn, model.retriedAfter != message.id {
-                    Button("Try again") { Task { await model.retryTurn(after: message.id) } }
-                        .disabled(!model.canPress).accessibilityIdentifier("retry-turn")
-                }
+            if message.shortenChat, !done, model.messages.last?.id == message.id, !model.isRunning, !model.gone {
+                Button("Shorten chat") { Task { await model.shortenChat(after: message.id) } }
+                    .disabled(!model.canPress).accessibilityIdentifier("shorten-chat")
             }
             if let technical = message.failureDetails {
                 Button(details ? phoneText("Hide details") : phoneText("Details")) { details.toggle() }

@@ -17,6 +17,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -236,7 +238,8 @@ internal fun ConnectorPageRow(sent: SentPage, ask: suspend (String) -> Boolean) 
                     scope.launch { if (!ask(if (from.isEmpty()) "Show me that page again." else "Show me the page from $from again.")) asked = false }
                 })
             }
-        } else Box(Modifier.fillMaxWidth().height(page.height.dp).clip(BUBBLE_SHAPE).background(c.botBubble).bubbleRim().testTag("connector-page")) {
+        } else Box(Modifier.fillMaxWidth().height(page.height.dp).clip(BUBBLE_SHAPE).background(c.botBubble).bubbleRim().testTag("connector-page")
+            .semantics { if (from.isNotEmpty()) contentDescription = phoneText("Page from {0}", from) }) {
             page.web?.let { web ->
                 key(web) {
                     val keys = remember { FocusRequester() }

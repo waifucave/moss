@@ -55,7 +55,7 @@ internal fun libraryParts(items: List<LibraryItem>, kind: LibraryKind, narrowed:
     return tiles to items.drop(tiles.size)
 }
 /** So many stand beside each other. */
-internal fun libraryColumns(width: Float): Int = maxOf(3, ((width + 12) / 126).toInt())
+internal fun libraryColumns(width: Float, large: Boolean = false): Int = maxOf(3, ((width + 12) / 126).toInt()).let { if (large) maxOf(2, it * 2 / 3) else it }
 /** Where a file leads: to its session, and to the chat of the bot it is of where the app has bots. */
 internal class LibraryWays(val session: suspend (String) -> Boolean, val bot: ((String) -> Unit)? = null)
 private fun LibraryItem.whose() = if (attached) phoneText("You") else if (own) phoneText("Yours") else of
@@ -84,9 +84,17 @@ internal fun LibraryPage(client: EngineClient, bots: List<Bot>, ways: LibraryWay
     // (Words are waited for a moment as they are typed; a tab or a choice asks at once.)
     var words by remember { mutableStateOf("") }
     if (inFront()) LaunchedEffect(model, ask) { if (model.loaded && ask.words != words) delay(250); words = ask.words; model.follow() }
+    val zoom = LocalFileZoom.current
     fun press(item: LibraryItem) {
-        if (model.kept.coming[model.key(item)] != null) model.kept.stop(model.key(item))
-        else if (!model.away(item)) scope.launch {
+        val key = model.key(item)
+        if (model.kept.coming[key] != null) return model.kept.stop(key)
+        if (model.away(item)) return
+        // A picture or a film grows out of its place; any other file opens in an app that shows it.
+        val kind = if (item.kind == "video") ZoomKind.Film else zoomKind(item.name, item.kind == "picture")
+        if (zoom != null && kind != null) {
+            val small = model.previews[item.id]?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size) }.getOrNull() }
+            zoom.shown = ZoomedFile(item.id, item.name, kind, small, model.kept, key) { model.open(item) }
+        } else scope.launch {
             model.open(item)?.let { if (code && renderablePage(item.name)) page = it else view(context, it, item.kind == "picture") }
         }
     }
@@ -111,13 +119,15 @@ internal fun LibraryPage(client: EngineClient, bots: List<Bot>, ways: LibraryWay
         if (!model.loaded) { Loading { model.load() }; return@PlacePage }
         val list = androidx.compose.foundation.lazy.rememberLazyListState()
         BoxWithConstraints {
-            val columns = libraryColumns(maxWidth.value - 38)
+            // (With the largest letters fewer stand beside each other, so that their names can be read.)
+            val large = largeText()
+            val columns = libraryColumns(maxWidth.value - 38, large)
             val (tiles, rows) = when (layout) {
                 LibraryLayout.Automatic -> libraryParts(model.items, kind, narrowed, columns)
                 LibraryLayout.Grid -> model.items to emptyList<LibraryItem>()
                 LibraryLayout.List -> emptyList<LibraryItem>() to model.items
             }
-            val beside = if (columns > 3) 2 else 1
+            val beside = if (columns > 3 && !large) 2 else 1
             LazyColumn(Modifier.fillMaxSize().softFoot(pad.calculateBottomPadding()) { list.canScrollForward }.testTag("library"), list, contentPadding = PaddingValues(start = 19.dp, end = 19.dp, top = pad.calculateTopPadding() + 4.dp, bottom = pad.calculateBottomPadding() + 20.dp)) {
                 item("kinds") { PlaceTabs(LibraryKind.entries.map { Triple(it, phoneText(it.title), "library-" + it.name) }, kind, Modifier.padding(bottom = 12.dp)) { model.ask = ask.copy(kinds = it.asked) } }
                 model.error?.let { item("error") { Text(phoneText(it), Modifier.padding(bottom = 10.dp), color = c.destructive, style = MossType.footnote) } }
@@ -175,11 +185,13 @@ private fun Chip(name: String, off: () -> Unit) {
 @Composable
 internal fun FootSearch(query: String, prompt: String, modifier: Modifier = Modifier, focus: androidx.compose.ui.focus.FocusRequester? = null, tag: String = "panel-search", change: (String) -> Unit) {
     val c = MossTheme.colors
-    Row(modifier.heightIn(min = 48.dp).shadowed().clip(CircleShape).background(c.messageBox).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    // It grows with the letters; at the largest the hint takes as many lines as it needs.
+    val large = largeText(); val shape = if (large) RoundedCornerShape(26.dp) else CircleShape
+    Row(modifier.heightIn(min = 48.dp).shadowed(shape).clip(shape).background(c.messageBox).padding(start = 14.dp, end = 4.dp, top = if (large) 6.dp else 0.dp, bottom = if (large) 6.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(MossIcon.Search.vector, null, Modifier.size(22.dp), tint = c.text)
         Spacer(Modifier.width(10.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (query.isEmpty()) FadingText(prompt, MossType.chat, c.quiet)
+            if (query.isEmpty()) FadingText(prompt, MossType.chat, c.quiet, maxLines = if (large) 3 else 1)
             BasicTextField(query, change, Modifier.fillMaxWidth().then(if (focus != null) Modifier.focusRequester(focus) else Modifier).testTag(tag).semantics { contentDescription = prompt }, singleLine = true, textStyle = MossType.chat.copy(color = c.text), cursorBrush = SolidColor(c.text))
         }
         if (query.isNotEmpty()) IconButton({ change("") }) { Icon(MossIcon.Close.vector, phoneText("Clear search"), Modifier.size(18.dp), tint = c.quiet) } else Spacer(Modifier.width(10.dp))
@@ -233,13 +245,14 @@ private fun pictureOf(model: LibraryModel, item: LibraryItem): ImageBitmap? {
 }
 
 @Composable
-private fun LibraryPreview(model: LibraryModel, item: LibraryItem, sign: androidx.compose.ui.unit.Dp, modifier: Modifier) {
+private fun LibraryPreview(model: LibraryModel, item: LibraryItem, sign: androidx.compose.ui.unit.Dp, modifier: Modifier, /** On a film's picture the sign that it plays. */ plays: Boolean = false) {
     val c = MossTheme.colors
     val away = model.away(item)
     val picture = pictureOf(model, item)
     Box(modifier.background(if (away) c.softButton else c.fileGround), contentAlignment = Alignment.Center) {
         if (picture != null) Image(picture, null, Modifier.fillMaxSize().testTag("library-small"), contentScale = ContentScale.Crop)
         else Icon(FileKind.sign(item.name).vector, null, Modifier.size(sign), tint = if (away) c.quiet else c.fileInk)
+        if (plays && picture != null && item.kind == "video" && model.key(item) !in model.kept.coming) PlaySign(side = 36.dp)
         model.kept.coming[model.key(item)]?.let { FetchRing(it) }
     }
 }
@@ -249,10 +262,11 @@ private fun LibraryTile(model: LibraryModel, item: LibraryItem, leads: Pair<Stri
     val c = MossTheme.colors
     val shape = RoundedCornerShape(20.dp)
     LibraryHold(model, item, leads, modifier, press) {
-        LibraryPreview(model, item, 34.dp, Modifier.fillMaxWidth().aspectRatio(1f).clip(shape).bubbleRim(shape))
+        LibraryPreview(model, item, 34.dp, Modifier.fillMaxWidth().aspectRatio(1f).zoomPlace(item.id, 20.dp).clip(shape).bubbleRim(shape), plays = true)
         Spacer(Modifier.height(7.dp))
-        FadingText(FileKind.short(item.name), MossType.footnote, c.text)
-        FadingText(item.whose().orEmpty(), MossType.caption, c.quiet)
+        val lines = if (largeText()) 3 else 1
+        FadingText(FileKind.short(item.name), MossType.footnote, c.text, maxLines = lines)
+        FadingText(item.whose().orEmpty(), MossType.caption, c.quiet, maxLines = lines)
     }
 }
 
@@ -262,11 +276,12 @@ private fun LibraryLine(model: LibraryModel, item: LibraryItem, leads: Pair<Stri
     LibraryHold(model, item, leads, modifier.clip(BUBBLE_SHAPE).background(c.botBubble).bubbleRim(), press) {
         Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 14.dp, end = 14.dp, top = 9.dp, bottom = 9.dp), verticalAlignment = Alignment.CenterVertically) {
             val shape = RoundedCornerShape(13.dp)
-            LibraryPreview(model, item, 22.dp, Modifier.size(40.dp).clip(shape))
+            LibraryPreview(model, item, 22.dp, Modifier.size(40.dp).zoomPlace(item.id, 13.dp).clip(shape))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                FadingText(FileKind.short(item.name), MossType.chat, if (model.away(item)) c.quiet else c.text)
-                FadingText(libraryWords(model, item), MossType.footnote, c.quiet)
+                val lines = if (largeText()) 3 else 1
+                FadingText(FileKind.short(item.name), MossType.chat, if (model.away(item)) c.quiet else c.text, maxLines = lines)
+                FadingText(libraryWords(model, item), MossType.footnote, c.quiet, maxLines = lines)
             }
         }
     }

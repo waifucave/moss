@@ -238,10 +238,9 @@ enum Records {
         case .routine(let name, let text, let failed):
             return .message(.routine(id: i.id, name: name, text: text, failed: failed, at: i.at))
         case .fromPlugin(let text): return m(.note, text)
-        case .turnError(let text, let shorten, let retry, let details):
+        case .turnError(let text, let shorten, let details):
             var note = ChatMessage.turnError(id: i.id, text: text, at: i.at)
             note.shortenChat = shorten
-            note.retryTurn = retry
             note.failureDetails = details
             return .message(note)
         // A command that waited for the person carries its outcome: the conversation says it in the person's words; the words stay for a note it can't read.

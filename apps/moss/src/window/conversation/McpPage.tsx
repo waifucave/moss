@@ -4,6 +4,7 @@
 // after the person's own press in that frame, which main saw. Its height is kept while the window is open, so scrolling back doesn't jump.
 import { useEffect, useRef, useState } from "react";
 import { bridge } from "../bridge";
+import { windowText } from "../window-text";
 
 const MIN_HEIGHT = 72;
 /** How high each page was last, by its call. */
@@ -76,7 +77,7 @@ export function McpPage({ bot, callId, from, message }: { bot: string; callId: s
   return (
     <figure className="mcp-page">
       <div className="mcp-page__place" style={{ height }}>
-        {doc !== undefined && <iframe ref={frame} className="mcp-page__frame" sandbox="allow-scripts" aria-label={`Page from ${from}`} src={doc.src} />}
+        {doc !== undefined && <iframe ref={frame} className="mcp-page__frame" sandbox="allow-scripts" aria-label={windowText("moss.bots.connector.page", { from })} src={doc.src} />}
       </div>
       <figcaption className="mcp-page__from">{from}</figcaption>
     </figure>
@@ -89,8 +90,8 @@ function GonePage({ bot, from, message }: { bot: string; from: string; message: 
   const ask = () => { setAsked(true); void bridge().send(bot, "Show me that page again.", [], [], undefined, message).then((r) => { if (!r.ok) setAsked(false); }, () => setAsked(false)); };
   return (
     <div className="mcp-page mcp-page--gone" data-gone>
-      <span>{`The page from ${from} can’t be shown now.`}</span>
-      {!asked && <button type="button" onClick={ask}>Ask for it again</button>}
+      <span>{windowText("moss.bots.connector.gone", { from })}</span>
+      {!asked && <button type="button" onClick={ask}>{windowText("moss.bots.connector.ask")}</button>}
     </div>
   );
 }

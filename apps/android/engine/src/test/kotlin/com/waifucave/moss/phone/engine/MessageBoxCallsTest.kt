@@ -5,6 +5,7 @@ import com.waifucave.moss.phone.model.BranchPlace
 import com.waifucave.moss.phone.model.MessageBox
 import com.waifucave.moss.phone.model.OwnWorkListing
 import com.waifucave.moss.phone.model.OwnWorkLook
+import com.waifucave.moss.phone.model.PhoneControls
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -60,7 +61,9 @@ class MessageBoxCallsTest {
         assertEquals(listOf("""session.offers {"id":"c1"}""", """session.context {"id":"c1"}""", """session.takeBack {"id":"c1","seq":7}""",
             """session.sendWaiting {"id":"c1","seq":8}""", """session.compact {"id":"c1"}""", """session.sideChat {"id":"c1"}"""), asked)
         asked.clear()
-        assertNull(calls.act("c1", BoxAct.Resend))
+        calls.controls.value = PhoneControls(setOf("worktree"))
+        answers["session.resend"] = """{"seq":42}"""
+        assertEquals(42L, calls.resend("c1"))
         assertEquals(listOf("""session.resend {"session":"c1"}"""), asked)
         asked.clear()
         assertEquals("c10", calls.act("c1", BoxAct.Branch(4, BranchPlace.worktree)))

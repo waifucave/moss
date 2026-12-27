@@ -81,7 +81,7 @@ class LibraryModel(private val client: EngineClient) {
     var previews by mutableStateOf(emptyMap<String, ByteArray>()); private set
     private val previewed = mutableSetOf<String>()
     suspend fun preview(item: LibraryItem) {
-        if (item.kind != "picture" || item.off || !previewed.add(item.id)) return
+        if (item.kind != "picture" && item.kind != "video" || item.off || !previewed.add(item.id)) return
         try { client.libraryPreview(item.id)?.let { previews = previews + (item.id to it) } }
         catch (e: CancellationException) { previewed -= item.id; throw e } catch (_: Exception) { previewed -= item.id }
     }

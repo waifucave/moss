@@ -28,16 +28,21 @@ import org.robolectric.annotation.GraphicsMode
 
 /** A coding session's message box: the commands of a typed `/`, the messages that wait, the side chat, and the hints. The iPhone's `MessageBoxTests`, case for case. */
 class MessageBoxTest {
-    @Test fun onlyTheLastFailureStandsInABotChat() = runTest {
+    @Test fun onlyTheLastFailureStandsInABotChatUntilANewMessage() = runTest {
         val client = FakeEngineClient(Scenario.quiet)
         val first = ChatMessage("f", MessageRole.note, "First", 1, turnError = true)
-        val next = ChatMessage("n", MessageRole.note, "Second", 2, turnError = true, retryTurn = true)
+        val next = ChatMessage("n", MessageRole.note, "Second", 2, turnError = true, failureDetails = "Network")
         client.setConversation("s_alpha", listOf(first, next))
         val m = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots[0]), client)
         m.load()
         assertEquals(listOf("Second"), m.messages.map { it.text })
-        m.retryTurn(next.id)
-        assertEquals(listOf<BoxAct>(BoxAct.Resend), client.acts.toList())
+        assertEquals("Network", m.messages.single().failureDetails)
+        assertFalse(m.canRetryTurn)
+        m.draft = "Hi"
+        assertTrue(m.send())
+        assertEquals(listOf("Hi"), client.sent.map { it.second })
+        assertTrue(client.acts.isEmpty())
+        assertTrue(client.code.resent.isEmpty())
         client.setConversation("s_alpha", listOf(first, next, ChatMessage("u", MessageRole.user, "Hi", 3)))
         m.load()
         assertEquals(listOf("Hi"), m.messages.map { it.text })
@@ -90,13 +95,13 @@ class MessageBoxTest {
     @Test fun aCodingFailureUsesOnlyTheCompletedTurnRetry() = runTest {
         val client = FakeEngineClient(Scenario.quiet)
         val row = SampleData.sessions.first { it.id == "c3" }.copy(status = SessionStatus.idle)
-        val error = ChatMessage("c3#89", MessageRole.note, "Offline", 1, turnError = true, retryTurn = true, failureDetails = "Network")
+        val error = ChatMessage("c3#89", MessageRole.note, "Offline", 1, turnError = true, failureDetails = "Network")
         client.setConversation(row.id, listOf(error))
         client.failures[row.id] = 90L
         val model = ConversationModel(ConversationModel.Source.OfSession(row), client)
         model.load()
         assertEquals("Network", model.messages.single().failureDetails)
-        model.retryTurn(error.id)
+        assertTrue(client.code.resent.isEmpty())
         assertTrue(client.acts.isEmpty())
         assertTrue(model.canRetryTurn)
         model.retryTurn()

@@ -1184,7 +1184,7 @@ class FakeEngineClient(
         return when (act) {
             is BoxAct.TakeBack -> leaves(act.seq, Delivery.TakenBack).text
             is BoxAct.SendNow -> { leaves(act.seq, null); null }
-            BoxAct.Compact, BoxAct.Resend -> null
+            BoxAct.Compact -> null
             is BoxAct.Folder -> {
                 startRefusal?.let { throw EnvironmentRefused(it) }
                 addedFolders[session] = addedFolders[session].orEmpty() - act.path + if (act.on) listOf(act.path) else emptyList()

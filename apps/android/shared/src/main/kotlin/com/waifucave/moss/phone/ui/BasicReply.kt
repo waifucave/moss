@@ -240,7 +240,7 @@ internal fun BasicReply(part: BasicPart, message: ChatMessage, reply: ReplyInter
                         }
                     }
                 }
-                "photos" -> Photos(part.rows, message.files, openFile)
+                "photos" -> Photos(part.rows, message, openFile)
                 "map" -> BasicPlaces(part.rows)
             }
             if (failed) Text(phoneText("That didn’t work. Try again."), style = MossType.footnote, color = c.secondary)
@@ -295,7 +295,8 @@ private val PHOTO_HIGH = 214.dp
 
 /** Photos side by side to swipe through, each a card on a bubble's ground: the photo in its own shape, and its words right under it. */
 @Composable
-private fun Photos(items: List<BasicItem>, files: List<ChatReplyFile>, openFile: ((ChatReplyFile) -> Unit)?) {
+private fun Photos(items: List<BasicItem>, message: ChatMessage, openFile: ((ChatReplyFile) -> Unit)?) {
+    val files = message.files
     val c = MossTheme.colors
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val room = maxWidth
@@ -310,7 +311,7 @@ private fun Photos(items: List<BasicItem>, files: List<ChatReplyFile>, openFile:
                 } }
                 val shape = picture?.let { it.width.toFloat() / it.height.coerceAtLeast(1) } ?: 1f
                 val name = item.title.ifEmpty { file?.name ?: phoneText("Photo") }
-                Column(Modifier.width((PHOTO_HIGH * shape).coerceIn(140.dp, room * 0.88f)).fillMaxHeight().clip(BUBBLE_SHAPE).background(c.botBubble).bubbleRim()
+                Column(Modifier.width((PHOTO_HIGH * shape).coerceIn(140.dp, room * 0.88f)).fillMaxHeight().then(if (file == null || picture == null) Modifier else Modifier.zoomPlace(ZoomedFile.place(file.n, message.rowId), BUBBLE_RADIUS)).clip(BUBBLE_SHAPE).background(c.botBubble).bubbleRim()
                     .clickable(enabled = openFile != null && file != null && picture != null, role = Role.Button) { file?.let { openFile?.invoke(it) } }) {
                     if (picture != null) Image(picture, name, Modifier.fillMaxWidth().height(PHOTO_HIGH), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
                     else Box(Modifier.fillMaxWidth().height(PHOTO_HIGH), contentAlignment = Alignment.Center) { Text(phoneText("Photo unavailable"), style = MossType.line, color = c.quiet) }
