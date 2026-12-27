@@ -209,7 +209,7 @@ export function onOf(on: MessageReplyOn | undefined, m: BotMessage | undefined):
 /** The label of what the person answered on a card about an app, as whoever asked is told of it. */
 export const APP_ACCESS_LABEL = "App access";
 /** Notes under these start no turn, and are written to the bot all the same: what became of a tab of its, a background command's end. */
-const TO_THE_BOT = new Set(["Browser", "Background command"]);
+const TO_THE_BOT = new Set(["Routine paused", "Browser", "Background command"]);
 
 /** The label of the note that a plugin a bot built has crashed and stands still: a tool of the person's that is gone, which nothing else tells them. */
 export const PLUGIN_STOPPED_LABEL = "Plugin stopped";
@@ -218,12 +218,12 @@ const stoppedForPerson = (text: string): string => text.replace(/ PluginStatus \
 
 /** What is said to a bot and not to the person: an agent's report and its messages, another bot's, session's or plugin's words, and the engine's own
  *  notes to it (an app it may use now, a tab given back, a message that didn't arrive, a background task's end; the owner, 2026-12-26). A bot's
- *  conversation doesn't show them, and nothing of them is unread: the bot says what matters itself. (A page a plugin shows speaks where the person used it;
- *  a command they answered has its outcome, `approval`; and a note the engine writes for them, "Paused by itself", or that a plugin a bot built
+ *  conversation doesn't show them, and nothing of them is unread: the bot says what matters itself. What became of a command they answered (`approval`) and that a routine was
+ *  paused are said nowhere either (the owner, 2026-12-27: "just the approval cards"). (A page a plugin shows speaks where the person used it; and a note the engine writes for them, "Paused by itself", or that a plugin a bot built
  *  has stopped, is theirs. What the others say the person has done themselves, sees where it is, or hears from the bot: docs/moss-spec.md §6.10.) */
 const botAlone = (input: Extract<SessionRecord, { type: "input" }>["input"]): boolean =>
   input.from === "task-notification" || input.from === "agent" || input.from === "bot" || input.from === "session" || (input.from === "plugin" && input.app === undefined)
-  || ((input.from === "notice" || input.from === "task") && input.approval === undefined && !(input.from === "notice" && input.label === PLUGIN_STOPPED_LABEL)) || (input.from === "note" && input.by.kind === "core" && TO_THE_BOT.has(input.label));
+  || ((input.from === "notice" || input.from === "task") && !(input.from === "notice" && input.label === PLUGIN_STOPPED_LABEL)) || (input.from === "note" && input.by.kind === "core" && TO_THE_BOT.has(input.label));
 
 /** Whether a caller reads sealed card parts: only the user, through the app, a phone or the web, never the CLI. */
 export function readsSealed(caller: Caller): boolean {
@@ -319,7 +319,7 @@ function eventOf(record: SessionRecord, opts: ProjectOptions): WireEvent | undef
       // a fresh event of how the messages they name stand now.
       // A command the person allowed, started in the background (bots/deferred-commands.ts): the person's note that it runs. The
       // bot is told nothing until it ends.
-      if (record.event.type === APPROVED_RUN_STARTED_EVENT) return approvedRunNote(record.event, envelope);
+      if (record.event.type === APPROVED_RUN_STARTED_EVENT) return opts.kind === "bot" && opts.botsOwn !== true ? undefined : approvedRunNote(record.event, envelope);
       if (record.event.type === INPUTS_DROPPED_EVENT || record.event.type === INPUTS_WITHDRAWN_EVENT) {
         const messages = messageSeqs(record.event["orders"]);
         if (messages === undefined) return undefined;
