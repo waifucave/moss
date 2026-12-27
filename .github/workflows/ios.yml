@@ -133,6 +133,8 @@ jobs:
           if-no-files-found: error
 
   package:
+    needs: quick-ui
+    if: ${{ !cancelled() }}
     name: package tests
     runs-on: xcode-27
     timeout-minutes: 30
@@ -201,6 +203,8 @@ jobs:
         run: python3 -I Scripts/mac-busy.py report "$RUNNER_TEMP/busy.jsonl" "$RUNNER_TEMP/package.log"
 
   release:
+    needs: package
+    if: ${{ !cancelled() }}
     name: release builds carry no launch-argument door
     runs-on: xcode-27
     timeout-minutes: 30
@@ -355,7 +359,12 @@ jobs:
 
   # By hand only: quick=true with only_tests, the named UI test classes and nothing else of the UI tests.
   quick-ui:
-    name: selected UI tests (quick)
+    name: selected UI tests (quick) · ${{ matrix.measurement }}
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        measurement: [1, 2, 3]
     needs: build
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.quick && inputs.only_tests != '' }}
     runs-on: xcode-27
@@ -369,6 +378,8 @@ jobs:
       - *fetch
       - *unpack
       - *boot
+      - name: Record the start of the measurement
+        run: date +%s > "$RUNNER_TEMP/measurement-start"
       - name: Selected UI tests (quick)
         id: quick_ui
         # Before the job's own limit, which would take the log with it.
@@ -429,6 +440,12 @@ jobs:
             run_scheme MOSSCode "$RUNNER_TEMP/ui-quick-code.log" "$RUNNER_TEMP/quick-code.xcresult" "${code_args[@]}" || rc=1
           fi
           exit "$rc"
+      - name: Count log writers and check each assigned test
+        if: ${{ !cancelled() && steps.quick_ui.conclusion != 'skipped' }}
+        timeout-minutes: 5
+        env:
+          ONLY_TESTS: ${{ inputs.only_tests }}
+        run: python3 -I Scripts/measure-log.py
       - name: What kept the Mac busy
         if: ${{ !cancelled() && steps.quick_ui.conclusion != 'skipped' }}
         run: |
@@ -444,7 +461,7 @@ jobs:
         if: ${{ failure() && steps.quick_ui.outcome == 'failure' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: quick-ui-xcresult
+          name: quick-ui-xcresult-${{ matrix.measurement }}
           path: |
             ${{ runner.temp }}/quick-moss.xcresult
             ${{ runner.temp }}/quick-code.xcresult
