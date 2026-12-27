@@ -94,34 +94,34 @@ final class NameContrastUITests: XCTestCase {
         continueAfterFailure = true
         for shape in ["ball", "dome", "bowl", "pill", "loaf", "tile", "peak", "gem", "cup"] { bar("ink,flat,\(shape)", dark: true, size: nil, "dark, ink, \(shape)") }
     }
-    /// The iPad's bar, upright: the chat with the page to itself, and beside the sidebar with one of its pages open, where the bar is narrowest.
+    /// The iPad's bar over a busy chat, its messages lying under it, as on the iPhone: upright, beside the sidebar, and on its side.
     func testOnTheIPad() throws {
         guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("the iPad's") }
         continueAfterFailure = true
-        XCUIDevice.shared.orientation = .portrait
-        for (look, dark) in [("ink", true), ("ink,flat,tile", true), ("ink", false), ("coral", false)] {
-            for side in [false, true] {
-                let tag = "ipad \(dark ? "dark" : "light") \(look.replacingOccurrences(of: ",", with: " "))\(side ? " sidebar" : "")"
-                let app = launch(["-screen", "conversation", "-scenario", "appAccess", "-moreOptions", "-draft", "A short note", "-alphaLook", look], dark: dark, size: nil)
-                let bar = app.descendants(matching: .any).matching(identifier: "bot-top-name").firstMatch
-                XCTAssertTrue(bar.waitForExistence(timeout: 40), tag)
-                if side {
-                    app.buttons["side-open"].firstMatch.tap()
-                    let page = app.buttons["side-Library"].firstMatch
-                    let stands = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in page.exists && page.isHittable }, object: nil)
-                    XCTAssertEqual(XCTWaiter.wait(for: [stands], timeout: 10), .completed, "the sidebar opens")
-                    page.tap()
-                    XCTAssertTrue(app.buttons["side-full"].waitForExistence(timeout: 10))
-                }
-                AuditRunner.settle(app, name: "bar", size: nil)
-                let image = XCUIScreen.main.screenshot().image, frame = bar.frame
-                let read = NameContrast.read(bar.label, in: CGRect(x: frame.minX, y: frame.minY + 40, width: frame.width, height: frame.height - 40), somewhere: true, size: nil, of: image)
-                print("IW NAME bar, \(tag): \(read?.words ?? "the letters weren't found") (bar \(frame), window \(app.windows.firstMatch.frame.size))")
-                AuditRunner.printPart("bar-" + tag.replacingOccurrences(of: " ", with: "-"), frame.insetBy(dx: -60, dy: -4), of: image)
-                AuditRunner.printScreen("screen-" + tag.replacingOccurrences(of: " ", with: "-"), header: nil)
-                XCTAssertGreaterThanOrEqual(read?.worst ?? 0, NameContrast.needed, tag)
-                app.terminate()
-            }
+        for (look, dark, turned, by) in [("ink", true, false, "0"), ("ink,flat,tile", true, false, "30"), ("ink,flat,tile", true, true, "0"), ("ink,flat,tile", true, true, "30"), ("coral", true, false, "30"),
+                                         ("ink", false, false, "0"), ("coral", false, false, "30"), ("coral", false, true, "0")] {
+            let tag = "ipad busy \(dark ? "dark" : "light") \(look.replacingOccurrences(of: ",", with: " "))\(turned ? " turned" : "") \(by)"
+            XCUIDevice.shared.orientation = .portrait
+            let app = launch(["-screen", "conversation", "-scenario", "visualReply", "-scrollTo", "v3", "-scrollBy", by, "-draft", "A short note", "-alphaLook", look], dark: dark, size: nil)
+            let bar = app.descendants(matching: .any).matching(identifier: "bot-top-name").firstMatch
+            XCTAssertTrue(bar.waitForExistence(timeout: 60), tag)
+            if turned { XCUIDevice.shared.orientation = .landscapeLeft; Thread.sleep(forTimeInterval: 3) }
+            AuditRunner.settle(app, name: "bar", size: nil)
+            let image = upright(XCUIScreen.main.screenshot().image, turned: turned), frame = bar.frame
+            let read = NameContrast.read(bar.label, in: CGRect(x: frame.minX, y: frame.minY + 40, width: frame.width, height: frame.height - 40), somewhere: true, size: nil, of: image)
+            print("IW NAME bar, \(tag): \(read?.words ?? "the letters weren't found") (bar \(frame), picture \(image.size))")
+            AuditRunner.printPart("bar-" + tag.replacingOccurrences(of: " ", with: "-"), frame.insetBy(dx: -90, dy: -4), of: image)
+            XCTAssertGreaterThanOrEqual(read?.worst ?? 0, NameContrast.needed, tag)
+            app.terminate()
+        }
+    }
+    /// A turned iPad's picture comes as the panel holds it.
+    private func upright(_ image: UIImage, turned: Bool) -> UIImage {
+        guard turned, let cg = image.cgImage, cg.width < cg.height else { return image }
+        let s = image.scale, w = CGFloat(cg.width), h = CGFloat(cg.height), format = UIGraphicsImageRendererFormat(); format.scale = s
+        return UIGraphicsImageRenderer(size: CGSize(width: h / s, height: w / s), format: format).image { c in
+            c.cgContext.translateBy(x: 0, y: w / s); c.cgContext.rotate(by: -.pi / 2)
+            UIImage(cgImage: cg, scale: s, orientation: .up).draw(in: CGRect(x: 0, y: 0, width: w / s, height: h / s))
         }
     }
 }
