@@ -1048,8 +1048,13 @@ export function partOf<T>(scenes: readonly T[], part: string | undefined): reado
 
 /** The scenes a run draws: those whose name starts with `only` (or with one of several, parted by commas); with no prefix, all but the README's and the pairing's (a world of their own). */
 export function scenesFor(only: string | undefined): readonly Scene[] {
-  if (only === "file-views" || only === "file-views-before") return ["iframe", "video", "audio"].map((kind, i): Scene => ({
-    name: `file-views-${kind}`, go: { bot: "juniper", panel: true, side: "files" }, run: `(async () => {
+  if (only === "file-views" || only === "file-views-before") {
+    const selectors = only === "file-views" ? ["iframe", "video", "audio", "img", "canvas"] : ["pre", ".cl-library__nothing", ".cl-library__nothing", "img", "img"];
+    return ["iframe", "video", "audio", "gif", "still"].map((kind, i): Scene => ({
+    name: `file-views-${kind}`, go: { bot: "juniper", panel: true, side: "files" },
+    media: { "prefers-reduced-motion": kind === "still" ? "reduce" : "no-preference" },
+    press: `[data-item="k.sample_${Math.min(i, 3)}"]`,
+    after: `(async () => {
       const until = async (selector, ready = () => true) => {
         for (let i = 0; i < 100; i++) {
           const el = document.querySelector(selector);
@@ -1058,16 +1063,15 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
         }
         throw new Error("Missing file preview " + selector);
       };
-      (await until('[data-item="k.sample_${i}"]')).click();
-      const view = await until('.cl-library__body ${only === "file-views-before" ? i === 0 ? "pre" : ".cl-library__nothing" : kind}', el => !(el instanceof HTMLMediaElement) || el.readyState >= 1);
+      const view = await until('.cl-library__body ${selectors[i]}', el => !(el instanceof HTMLMediaElement) || el.readyState >= 1);
       if (view instanceof HTMLMediaElement) {
-        view.muted = true;
-        await view.play();
+        try { await view.play(); } catch (e) { throw new Error("Playback failed: " + e.name); }
         await until('.cl-library__body ${kind}', el => el.currentTime > 0);
         view.pause();
       }
     })()`,
-  }));
+    }));
+  }
   if (only === "paste-picture") return [{ name: only, go: { bot: "maple", panel: false, strip: false }, run: `(async () => {
     const box = document.querySelector(".composer textarea");
     const paste = (file) => {
@@ -1663,6 +1667,23 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
           if (scene.press !== undefined) {
             if (!(await pressOn(scene.press))) { scriptFailed = true; o.log(`render: ${scene.name}: nothing to press at ${scene.press}`); }
             else if (scene.after !== undefined) await win.webContents.executeJavaScript(scene.after).catch((err: unknown) => { scriptFailed = true; o.log(`render: ${scene.name} script failed: ${String(err)}`); });
+          }
+          if (only === "file-views" && (scene.name === "file-views-gif" || scene.name === "file-views-still")) {
+            const still = scene.name === "file-views-still";
+            // The dot covers the left quarter in frame one, the right in frame two.
+            const at = await win.webContents.executeJavaScript(`(() => {
+              const r = document.querySelector(".cl-library__body .cl-library__whole")?.getBoundingClientRect();
+              return r && { x: Math.round(r.x + r.width / 4), y: Math.round(r.y + r.height / 2) };
+            })()`) as { x: number; y: number } | undefined;
+            const samples: number[] = [];
+            if (at) for (let i = 0; i < 10; i++) {
+              await sleep(110);
+              const shot = await win.webContents.capturePage({ ...at, width: 3, height: 3 });
+              samples.push(shot.toBitmap()[0] ?? 128);
+            }
+            const dark = samples.some(v => v < 80), light = samples.some(v => v > 200);
+            o.log(`render: ${scene.name} first frame ${dark}, second frame ${light}`);
+            if (!dark || light === still) scriptFailed = true;
           }
           if (scene.inPage !== undefined) {
             const page = win.webContents.mainFrame.framesInSubtree.find((f) => !f.detached && f.url.startsWith("moss-page://"));
