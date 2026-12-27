@@ -17,9 +17,12 @@ final class CardView: NSView {
     var lastMouseDownMs: Int64 = 0
     /// What came, one line each (`cardAlone` prints them): which button, where a drag goes, which way it scrolls, what is typed.
     var came: [String] = []
+    private var at = ""
     private func note(_ what: String, _ event: NSEvent) {
-        let p = convert(event.locationInWindow, from: nil)
-        came.append("\(what) \(Int(p.x)),\(Int(p.y))")
+        let p = convert(event.locationInWindow, from: nil), place = "\(Int(p.x)),\(Int(p.y))"
+        // A drag is one that moved.
+        if what != "drag left" || place != at { came.append(what + " " + place) }
+        at = place
     }
     override func mouseUp(with event: NSEvent) { note("up left", event) }
     override func mouseDragged(with event: NSEvent) { note("drag left", event) }

@@ -127,6 +127,15 @@ class ScreenOnEngineTest {
         val b = shot(); val y = on(0, 20).y.toInt()
         return (0 until 40).map { b.getPixel(on(it * 20 + 10, 20).x.toInt(), y) }
     }
+    /** What it shows is another picture each time. */
+    private suspend fun moves(what: String) { val first = shown(); delay(1_000); assertFalse(what, first == shown()) }
+    private suspend fun eventually(what: String, holds: () -> Boolean) {
+        val end = SystemClock.uptimeMillis() + 30_000
+        while (!holds()) {
+            if (SystemClock.uptimeMillis() > end) { keep("screen-on-engine-stopped"); throw AssertionError("never came: $what") }
+            delay(200)
+        }
+    }
     private fun keep(name: String) {
         val dir = File(requireNotNull(InstrumentationRegistry.getArguments().getString("additionalTestOutputDir"))).also { it.mkdirs() }
         File(dir, "$app-$name.png").outputStream().use { check(shot().compress(Bitmap.CompressFormat.PNG, 100, it)) }
@@ -172,16 +181,12 @@ class ScreenOnEngineTest {
             Log.i("MossE2E", "screen on $app: the first picture ${SystemClock.uptimeMillis() - began} ms after the page opened")
             val shape = picture()
             assertEquals("the runner's own screen", card.getDouble("ofWidth") / card.getDouble("ofHeight"), (shape.width() / shape.height()).toDouble(), 0.02)
-            delay(1_000)
-            val first = shown()
-            assertTrue("the card's bars are on the phone", first.toSet().size > 1)
-            delay(1_000)
-            assertFalse("the picture stands still", first == shown())
+            eventually("the card's bars on the phone") { shown().toSet().size > 1 }
+            moves("the picture stands still")
             keep("screen-on-engine")
 
             says("a tap", listOf("down left", "up left"), 400 to 100) { touch(listOf(on(400, 100))) }
             says("a drag", listOf("down left", "drag left", "up left"), 200 to 100) { touch(listOf(on(200, 100)), listOf(on(600, 100)), 20) }
-            // Two fingers are wider apart than the card is on the phone's picture: what they do is where the first of them is or where the pointer was left.
             press(hasContentDescription("Keyboard") and hasClickAction())
             there(hasSetTextAction())
             says("a typed letter", listOf("key a")) { compose.onNode(hasSetTextAction()).performTextInput("a") }
@@ -196,6 +201,7 @@ class ScreenOnEngineTest {
             says("two fingers' tap", listOf("down right", "up right")) { touch(middle) }
             says("two fingers down the picture", listOf("wheel up")) { touch(middle, middle.map { p -> PointF(p.x, p.y + 90) }, 12) }
             says("two fingers up the picture", listOf("wheel down")) { touch(middle, middle.map { p -> PointF(p.x, p.y - 90) }, 12) }
+            moves("the picture stands still after all that")
             keep("screen-on-engine-after")
             press(hasContentDescription("Done") and hasClickAction())
             compose.waitUntil(20_000) { !isThere(hasTestTag("screen-picture")) }

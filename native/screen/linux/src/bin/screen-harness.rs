@@ -314,13 +314,21 @@ fn card() {
         2 => "middle",
         _ => "right",
     };
+    let mut at = (-1, -1);
     for step in 0u32.. {
         while let Ok(Some(event)) = conn.poll_for_event() {
             match event {
                 Event::ButtonPress(e) if e.detail == 4 || e.detail == 5 => println!("[screen] linux came=wheel {}", if e.detail == 4 { "up" } else { "down" }),
-                Event::ButtonPress(e) if e.detail < 4 => println!("[screen] linux came=down {} {},{}", button(e.detail), e.event_x, e.event_y),
+                Event::ButtonPress(e) if e.detail < 4 => {
+                    at = (e.event_x, e.event_y);
+                    println!("[screen] linux came=down {} {},{}", button(e.detail), e.event_x, e.event_y);
+                }
                 Event::ButtonRelease(e) if e.detail < 4 => println!("[screen] linux came=up {} {},{}", button(e.detail), e.event_x, e.event_y),
-                Event::MotionNotify(e) => println!("[screen] linux came=drag left {},{}", e.event_x, e.event_y),
+                // (The server says so also when the pointer is put where it is already.)
+                Event::MotionNotify(e) if at != (e.event_x, e.event_y) => {
+                    at = (e.event_x, e.event_y);
+                    println!("[screen] linux came=drag left {},{}", e.event_x, e.event_y);
+                }
                 Event::KeyPress(e) => {
                     // Read at each press: the helper may lend a key to a character the keyboard has none for.
                     let map = conn.get_keyboard_mapping(first, last - first + 1).unwrap().reply().unwrap();

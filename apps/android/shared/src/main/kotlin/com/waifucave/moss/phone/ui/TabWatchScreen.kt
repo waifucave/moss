@@ -141,15 +141,14 @@ private fun TabPictureArea(model: TabWatchModel) {
     @Composable fun said(words: String) {
         Text(phoneText(words), style = MossType.line, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp))
     }
-    when (val s = model.state) {
-        is TabWatchModel.State.Failed -> if (model.framesShown > 0) TabPictureView(model) else said(s.words)
-        is TabWatchModel.State.Ended -> if (model.framesShown > 0) TabPictureView(model) else said(s.words)
-        TabWatchModel.State.Starting -> {
-            // A video is decoded onto its surface: that is there before the first picture, or none would ever come.
-            if (model.showsVideo || model.framesShown > 0) TabPictureView(model)
-            if (model.framesShown == 0) Box(Modifier.fillMaxSize().background(c.background), contentAlignment = Alignment.Center) { Connecting(loading = phoneText("Opening the tab"), retry = { model.retry() }) }
-        }
-        TabWatchModel.State.Live -> TabPictureView(model)
+    val s = model.state
+    // A video is decoded onto its surface: that is there before the first picture, or none would ever come, and stays the same one when it has come.
+    if (model.framesShown > 0 || s == TabWatchModel.State.Live || s == TabWatchModel.State.Starting && model.showsVideo) TabPictureView(model)
+    if (model.framesShown == 0) when (s) {
+        is TabWatchModel.State.Failed -> said(s.words)
+        is TabWatchModel.State.Ended -> said(s.words)
+        TabWatchModel.State.Starting -> Box(Modifier.fillMaxSize().background(c.background), contentAlignment = Alignment.Center) { Connecting(loading = phoneText("Opening the tab"), retry = { model.retry() }) }
+        TabWatchModel.State.Live -> {}
     }
 }
 

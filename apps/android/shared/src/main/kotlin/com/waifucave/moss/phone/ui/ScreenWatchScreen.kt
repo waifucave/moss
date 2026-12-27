@@ -457,17 +457,16 @@ private fun ScreenPictureArea(model: ScreenWatchModel, computerName: String, ope
     @Composable fun said(words: String) {
         Text(phoneText(words), style = MossType.line, color = Color.White, textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp))
     }
-    when (val s = model.state) {
-        is ScreenWatchModel.State.Failed -> if (model.framesShown > 0) ScreenPicture(model, computerName) else said(s.words)
-        is ScreenWatchModel.State.Ended -> if (model.framesShown > 0) ScreenPicture(model, computerName) else said(s.words)
-        ScreenWatchModel.State.Starting -> {
-            // A video is decoded onto its surface: that is there before the first picture, or none would ever come.
-            if (model.showsVideo || model.framesShown > 0) ScreenPicture(model, computerName)
-            if (model.framesShown == 0 && !opening) MossTheme(dark = true) {
-                Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) { Connecting(loading = phoneText("Opening the screen"), retry = { model.retry() }) }
-            }
+    val s = model.state
+    // A video is decoded onto its surface: that is there before the first picture, or none would ever come, and stays the same one when it has come.
+    if (model.framesShown > 0 || s == ScreenWatchModel.State.Live || s == ScreenWatchModel.State.Starting && model.showsVideo) ScreenPicture(model, computerName)
+    if (model.framesShown == 0) when (s) {
+        is ScreenWatchModel.State.Failed -> said(s.words)
+        is ScreenWatchModel.State.Ended -> said(s.words)
+        ScreenWatchModel.State.Starting -> if (!opening) MossTheme(dark = true) {
+            Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) { Connecting(loading = phoneText("Opening the screen"), retry = { model.retry() }) }
         }
-        ScreenWatchModel.State.Live -> ScreenPicture(model, computerName)
+        ScreenWatchModel.State.Live -> {}
     }
 }
 
