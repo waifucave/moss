@@ -1,0 +1,30 @@
+{
+  "locale": 1,
+  "lang": "ja",
+  "strings": {
+    "moss.delegation.title": "他のアプリ",
+    "moss.delegation.disclosure": "この環境で実行するどのアプリも、あなたとしてこれらのコマンドを使えます。",
+    "moss.delegation.can": "他のアプリができること",
+    "moss.delegation.tool.list_bots": "ボットを一覧表示",
+    "moss.delegation.tool.list_agents": "コーディングエージェントを一覧表示",
+    "moss.delegation.tool.ask_bot": "ボットに質問",
+    "moss.delegation.tool.start_coding_task": "コーディングタスクを開始",
+    "moss.delegation.tool.task_status": "タスクを追跡",
+    "moss.delegation.tool.task_result": "タスクの結果を取得",
+    "moss.delegation.tool.send_followup": "追加メッセージを送信",
+    "moss.delegation.tool.cancel_task": "タスクをキャンセル",
+    "moss.delegation.cards": "カードへの回答が必要なタスクは、MOSSかスマートフォンで回答するまで待機します。MOSSを起動しておいてください。",
+    "moss.delegation.commandLabel": "コマンド",
+    "moss.delegation.commandKnown": "この環境のエンジンのパスです。MOSSを更新しても変わりません。",
+    "moss.delegation.commandPlain": "エンジンからコマンドが届かなかったので、以下ではmossを使います。PATHに追加してください。",
+    "moss.delegation.pathNote": "HomebrewでインストールしたMOSS CodeとLinuxパッケージは、ターミナル用のmossコマンドもPATHに追加します。",
+    "moss.delegation.add": "アプリにMOSSを追加",
+    "moss.delegation.terminal": "ターミナルから",
+    "moss.delegation.vscodeWhere": "アプリのmcp.json（旧バージョンでは「mcpServers」）",
+    "moss.delegation.taskLabel": "ターミナルからのタスク",
+    "moss.delegation.copy": "コピー",
+    "moss.delegation.copied": "コピー済み",
+    "moss.delegation.copyLabel": "{name}をコピー",
+    "moss.delegation.entry.settings.title": "他のアプリ"
+  }
+}

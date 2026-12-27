@@ -40,16 +40,16 @@ internal fun MadePage(file: File, close: () -> Unit) {
                 var source by remember(file) { mutableStateOf(false) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     NameText(file.name, MossType.title, c.text, Modifier.weight(1f))
-                    TextButton(close) { Text("Done") }
+                    TextButton(close) { Text(phoneText("Done")) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(!source, { source = false }, label = { Text("Preview") })
-                    FilterChip(source, { source = true }, label = { Text("Source") })
+                    FilterChip(!source, { source = false }, label = { Text(phoneText("Preview")) })
+                    FilterChip(source, { source = true }, label = { Text(phoneText("Source")) })
                 }
                 if (file.length() > 32L * 1024 * 1024) {
-                    CodeNote("Preview is limited to 32 MB.")
+                    CodeNote(phoneText("Preview is limited to 32 MB."))
                     val context = LocalContext.current
-                    TextButton({ view(context, file, false) }) { Text("Open with") }
+                    TextButton({ view(context, file, false) }) { Text(phoneText("Open with")) }
                     return@Column
                 }
                 CodeRead(file, { withContext(Dispatchers.IO) {
@@ -102,30 +102,30 @@ internal fun NewLibraryItem(client: EngineClient, model: LibraryModel, close: ()
     var made by remember { mutableStateOf<CreatedFile?>(null) }
     val op = rememberSheetOperation()
     val context = LocalContext.current
-    BottomSheet("New file", "library-create", close) {
+    BottomSheet(phoneText("New file"), "library-create", close) {
         op.Status()
         val file = made
         if (file == null) {
-            CodeField("Name", name, "new-file-name") { name = it.take(255) }
+            CodeField(phoneText("Name"), name, "new-file-name") { name = it.take(255) }
             NewLibraryFile.entries.forEach { option ->
                 SheetRow(option.title, null, kind == option, "new-" + option.extension, enabled = !op.busy) { kind = option }
             }
             Button(enabled = name.isNotBlank() && !op.busy, onClick = {
                 val title = name.trim()
-                op.run("Creation wasn’t confirmed. Check the Library before trying again.") {
+                op.run(phoneText("Creation wasn’t confirmed. Check the Library before trying again.")) {
                     made = client.code.createFile(title, kind)
                     model.ask = com.waifucave.moss.phone.model.LibraryAsk()
                     model.load()
                 }
-            }) { Text("Create") }
+            }) { Text(phoneText("Create")) }
         } else {
-            CodeNote("Created ${file.name}")
+            CodeNote(phoneText("Created {0}", file.name))
             TextButton(enabled = !op.busy, onClick = {
-                op.run("Couldn’t open the new file.") {
+                op.run(phoneText("Couldn’t open the new file.")) {
                     val copy = model.kept.fetch(file.id, false, file.name, FileAt.Library(file.id))
                     view(context, requireNotNull(copy), false)
                 }
-            }) { Text("Open with") }
+            }) { Text(phoneText("Open with")) }
         }
     }
 }

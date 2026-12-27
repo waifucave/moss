@@ -91,7 +91,7 @@ struct SessionsSidebar: View {
         let folders = Dictionary(grouping: rows) { Project.Location(computer: $0.computer, root: $0.root) }
         return folders.map { location, sessions in
             let name = sessions.first?.project ?? ""
-            return Project(id: location, project: name.isEmpty ? "No folder" : name, sessions: sessions)
+            return Project(id: location, project: name.isEmpty ? phoneText("No folder") : name, sessions: sessions)
         }.sorted {
             let a = $0.sessions.first?.updatedAt ?? 0
             let b = $1.sessions.first?.updatedAt ?? 0
@@ -120,11 +120,11 @@ struct SessionsSidebar: View {
         NavigationStack {
             Group {
                 if searching {
-                    list.searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always), prompt: archived ? "Search sessions" : "Search MOSS Code")
+                    list.searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always), prompt: archived ? phoneText("Search sessions") : phoneText("Search MOSS Code"))
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                 } else { list }
             }
-                .navigationTitle(archived ? "Archived" : "Sessions")
+                .navigationTitle(archived ? phoneText("Archived") : phoneText("Sessions"))
                 .navigationDestination(item: $searchProject) { id in
                     ProjectHome(client: client, sessions: model, id: id, pick: onPick)
                 }
@@ -133,7 +133,7 @@ struct SessionsSidebar: View {
                     ToolbarItem(placement: .topBarLeading) {
                         Button {
                             if archived { archived = false; query = "" } else { onClose() }
-                        } label: { Label("Back", moss: .chevronLeft, mark: .back) }
+                        } label: { Label(phoneText("Back"), moss: .chevronLeft, mark: .back) }
                             .accessibilityIdentifier("sessions-back")
                     }
                     if !plans.isEmpty && !searching {
@@ -142,19 +142,19 @@ struct SessionsSidebar: View {
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             Section {
-                                Button("New session", menu: .edit, action: onNew).keyboardShortcut("n")
-                                Button("New project", menu: .peopleAdd, action: onNewProject)
+                                Button(phoneText("New session"), menu: .edit, action: onNew).keyboardShortcut("n")
+                                Button(phoneText("New project"), menu: .peopleAdd, action: onNewProject)
                                     .accessibilityIdentifier("new-project")
                             }
-                            Button("Search", menu: .search) { searching = true }.keyboardShortcut("f")
+                            Button(phoneText("Search"), menu: .search) { searching = true }.keyboardShortcut("f")
                             if !archived {
-                                Button("Actions", menu: .controls) { query = ">"; searching = true }
+                                Button(phoneText("Actions"), menu: .controls) { query = ">"; searching = true }
                                     .keyboardShortcut("k")
-                                Button("Library", menu: .library) { showLibrary = true }
+                                Button(phoneText("Library"), menu: .library) { showLibrary = true }
                             }
                             CodeSessionOrderMenu(order: $order, newestFirst: $newestFirst)
                             if cards.waitingCount > 0 {
-                                Button("Needs you (\(cards.waitingCount))", menu: .bell, action: onBell)
+                                Button(phoneText("Needs you ({0})", cards.waitingCount), menu: .bell, action: onBell)
                             }
                             if let onSwitchHost, hosts.count > 1 {
                                 Section("Environments") {
@@ -169,52 +169,52 @@ struct SessionsSidebar: View {
                             }
                             Section("Manage") {
                                 Menu {
-                                    Button("Settings", menu: .gear) { onSettings(nil) }
-                                    if !available.isEmpty { Button("Usage", menu: .chart) { place = .usage } }
-                                    Button("This phone", menu: .phone) { onSettings(.phone) }
+                                    Button(phoneText("Settings"), menu: .gear) { onSettings(nil) }
+                                    if !available.isEmpty { Button(phoneText("Usage"), menu: .chart) { place = .usage } }
+                                    Button(phoneText("This phone"), menu: .phone) { onSettings(.phone) }
                                     ForEach(settings.tabs.filter { ["account", "appearance", "keys", "devices"].contains($0.id) }) { tab in
-                                        Button(tab.title, menu: SettingsModel.tabSymbol(for: tab.id)) { onSettings(.tab(tab.id, focus: nil)) }
+                                        Button(phoneText(tab.title), menu: SettingsModel.tabSymbol(for: tab.id)) { onSettings(.tab(tab.id, focus: nil)) }
                                     }
                                     Section {
                                         if let docs = URL(string: "https://moss.waifucave.com/docs/") {
-                                            Link(destination: docs) { Label("Help", moss: .help) }
+                                            Link(destination: docs) { Label(phoneText("Help"), moss: .help) }
                                         }
                                         if let feedback = URL(string: "https://github.com/waifucave/moss/issues") {
-                                            Link(destination: feedback) { Label("Feedback", moss: .chat) }
+                                            Link(destination: feedback) { Label(phoneText("Feedback"), moss: .chat) }
                                         }
                                         if let apps = URL(string: "https://moss.waifucave.com/docs/phones/") {
-                                            Link(destination: apps) { Label("Phone apps", moss: .devices) }
+                                            Link(destination: apps) { Label(phoneText("Phone apps"), moss: .devices) }
                                         }
                                     }
-                                } label: { Label("Account", moss: .account) }
+                                } label: { Label(phoneText("Account"), moss: .account) }
                                 if !available.isEmpty {
-                                    Button("Projects", menu: .folder) { place = .projects }
-                                    Button("Routines", menu: .list) { place = .routines }
-                                    Button("Instructions and memory", menu: .list) { place = .instructions }
+                                    Button(phoneText("Projects"), menu: .folder) { place = .projects }
+                                    Button(phoneText("Routines"), menu: .list) { place = .routines }
+                                    Button(phoneText("Instructions and memory"), menu: .list) { place = .instructions }
                                 }
                                 if available.contains("archive") {
-                                    Button(DirectoryPlace.archive.rawValue, menu: .archive) { place = .archive }
+                                    Button(phoneText(DirectoryPlace.archive.rawValue), menu: .archive) { place = .archive }
                                 }
                                 if available.contains("plugins") {
-                                    Button("Plugins", menu: .plugin) { place = .plugins }
+                                    Button(phoneText("Plugins"), menu: .plugin) { place = .plugins }
                                 }
                                 if available.contains("outside") {
-                                    Button(DirectoryPlace.outside.rawValue, menu: .folderOpen) { place = .outside }
+                                    Button(phoneText(DirectoryPlace.outside.rawValue), menu: .folderOpen) { place = .outside }
                                 }
                                 if !available.isEmpty {
-                                    Button("Usage", menu: .chart) { place = .usage }
-                                    Button("Settings as JSON", menu: .list) { place = .configuration }
+                                    Button(phoneText("Usage"), menu: .chart) { place = .usage }
+                                    Button(phoneText("Settings as JSON"), menu: .list) { place = .configuration }
                                 }
-                                Button(archived ? "Sessions" : "Archived", menu: .archive) {
+                                Button(archived ? phoneText("Sessions") : phoneText("Archived"), menu: .archive) {
                                     archived.toggle()
                                     selected = nil
                                     query = ""
                                 }
-                                Button("Add environment", menu: .linkAdd, action: onAddEnvironment)
-                                Button("Settings", menu: .gear) { onSettings(nil) }
+                                Button(phoneText("Add environment"), menu: .linkAdd, action: onAddEnvironment)
+                                Button(phoneText("Settings"), menu: .gear) { onSettings(nil) }
                                     .accessibilityIdentifier("rail-settings")
                             }
-                        } label: { Label("Session list actions", moss: .more, mark: .more) }
+                        } label: { Label(phoneText("Session list actions"), moss: .more, mark: .more) }
                         .menuOrder(.fixed)
                         .accessibilityIdentifier("sessions-more")
                     }
@@ -320,7 +320,7 @@ struct SessionsSidebar: View {
                 if model.loadFailed || model.connection != .connected {
                     UnreachableNotice(computer: computer, since: since, onRetry: { Task { await model.load() } }).padding(.horizontal, 24)
                 }
-                if !model.loaded { DaybreakConnecting(loading: "Opening sessions", compact: true, retry: { await model.load() }) }
+                if !model.loaded { DaybreakConnecting(loading: phoneText("Opening sessions"), compact: true, retry: { await model.load() }) }
                 else if palette {
                     if CodeAction.matching(query, available: available).isEmpty { Text("No matching actions").padding(.horizontal, 24) }
                 } else if rows.isEmpty {
@@ -351,7 +351,7 @@ struct SessionsSidebar: View {
                 } else {
                     if query.isEmpty {
                         Button { showLibrary = true } label: {
-                            Label("Library", moss: .library).font(.body.weight(.medium)).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                            Label(phoneText("Library"), moss: .library).font(.body.weight(.medium)).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain).padding(.horizontal, 24).accessibilityIdentifier("open-library")
                         // (The chats' heading is as tall as its button, and brings the room itself.)
@@ -437,7 +437,7 @@ struct SessionsSidebar: View {
                 SessionListRow(session: row, waiting: waiting || nested.needsYouBelow, grouped: order == .project && row.pinned != true && !row.chat, depth: nested.depth,
                                offline: environments.first(where: { $0.name == row.computer })?.state == "offline",
                                folds: nested.parent ? open : nil) { withAnimation(.snappy(duration: 0.22)) { if open { folded.insert(row.id) } else { folded.remove(row.id) } } }
-                if archived { Label("Restore", moss: .restore).font(.callout) }
+                if archived { Label(phoneText("Restore"), moss: .restore).font(.callout) }
                 else if row.pinned == true { MossGlyph(.pin, size: 16).foregroundStyle(Theme.subtle).accessibilityLabel("Pinned") }
             }
         }
@@ -453,9 +453,9 @@ struct SessionsSidebar: View {
         let attention = group.sessions.filter { waiting.contains($0.id) || $0.badge == .needsYou }.count
         let progress = group.sessions.filter { $0.badge == .running }.count
         let place = duplicate ? [group.id.computer, group.id.root].compactMap { $0 }.joined(separator: " • ") : nil
-        let info = [place, attention > 0 ? "\(attention) need you" : nil, progress > 0 ? "\(progress) working" : nil].compactMap { $0 }
+        let info = [place, attention > 0 ? phoneText("{0} need you", attention) : nil, progress > 0 ? phoneText("{0} working", progress) : nil].compactMap { $0 }
         return FolderHeading(name: group.project, detail: info.isEmpty ? nil : info.joined(separator: " · "),
-                             first: first, label: "New session in " + group.project, action: begins.map { row in { onProject(row) } },
+                             first: first, label: phoneText("New session in ") + group.project, action: begins.map { row in { onProject(row) } },
                              folded: query.isEmpty ? closed : nil, fold: {
             if closed { foldedFolders.remove(group.id) } else { foldedFolders.insert(group.id) }
         })

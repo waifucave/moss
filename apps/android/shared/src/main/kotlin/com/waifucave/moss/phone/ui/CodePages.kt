@@ -68,20 +68,20 @@ internal fun CodeHome(model: NewSessionModel, sessions: SessionsListModel, clien
             colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent),
             title = {},
             navigationIcon = { PanelButton(open) },
-            actions = { RoundButton(MossIcon.PeopleAdd.vector, "New project", onClick = newProject) })
+            actions = { RoundButton(MossIcon.PeopleAdd.vector, phoneText("New project"), onClick = newProject) })
     }, bottomBar = {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(bottom = LocalTabSpace.current)
             .dismissOnDown { focusManager.clearFocus() }, horizontalAlignment = Alignment.CenterHorizontally) {
-            model.errorText?.let { Text(it, style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).testTag("start-error")) }
-            model.note?.let { Text(it, style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).testTag("start-note")) }
+            model.errorText?.let { Text(phoneText(it), style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).testTag("start-error")) }
+            model.note?.let { Text(phoneText(it), style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).testTag("start-note")) }
             if (model.note != null && sessions.sessions.none { it.id == model.made }) TextButton(onClick = noted) { Text("OK") }
             else if (pending && !starting) {
-                TextButton(onClick = start) { Text(if (model.chat) "Open created chat" else "Open created session") }
-                if (model.errorText != null) TextButton(onClick = openUnsent) { Text("Open without sending") }
+                TextButton(onClick = start) { Text(if (model.chat) phoneText("Open created chat") else phoneText("Open created session")) }
+                if (model.errorText != null) TextButton(onClick = openUnsent) { Text(phoneText("Open without sending")) }
             } else if (ready) StartPills(model, choosesPlace) { show(it) }
             ComposerFrame(false, field = { modifier ->
                 Box(modifier, contentAlignment = Alignment.CenterStart) {
-                    if (model.prompt.isEmpty()) FadingText(dictationHint(dictation, if (model.chat) "Ask or tell me anything" else "Message"), MossType.body, c.secondary, Modifier.fillMaxWidth(),
+                    if (model.prompt.isEmpty()) FadingText(dictationHint(dictation, if (model.chat) phoneText("Ask or tell me anything") else phoneText("Message")), MossType.body, c.secondary, Modifier.fillMaxWidth(),
                         textAlign = if (editing) TextAlign.Start else TextAlign.Center)
                     BasicTextField(box.value, { if (it.text != box.value.text) dictation.off(); box.value = it }, enabled = !starting && !model.starting,
                         textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(codeAccent()), maxLines = 5,
@@ -92,7 +92,7 @@ internal fun CodeHome(model: NewSessionModel, sessions: SessionsListModel, clien
                 val mic = ComposerRules.showsMic(starting || model.starting, model.prompt, dictation.here, editing || spoken, dictation.isOn)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (mic) DictationButton(dictation, box, editing)
-                    if (model.prompt.isNotBlank()) InverseCircle(32.dp, "Start and send", !starting && !pending && model.canStart, { dictation.off(); start() }, fill = codeAccent()) {
+                    if (model.prompt.isNotBlank()) InverseCircle(32.dp, phoneText("Start and send"), !starting && !pending && model.canStart, { dictation.off(); start() }, fill = codeAccent()) {
                         Icon(MossIcon.ArrowUp.vector, null, tint = arrowOn(codeAccent()), modifier = Modifier.size(20.dp))
                     } else if (!mic) Spacer(Modifier.size(44.dp))
                 }
@@ -101,11 +101,11 @@ internal fun CodeHome(model: NewSessionModel, sessions: SessionsListModel, clien
     }) { pad ->
         Box(Modifier.fillMaxSize().dismissOnDown(taps = true) { focusManager.clearFocus() }.padding(pad).padding(horizontal = 22.dp), contentAlignment = Alignment.Center) {
             when {
-                model.loading && !starting -> Connecting(compact = true, loading = "Opening Home", retry = { model.load() })
+                model.loading && !starting -> Connecting(compact = true, loading = phoneText("Opening Home"), retry = { model.load() })
                 model.loadFailed -> UnreachableNotice(null, null, { scope.launch { model.load() } })
                 else -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     PersonalShard(null, 64.dp, working = starting || (editing && model.prompt.isNotEmpty()))
-                    Text(if (model.chat) chatGreeting(LocalNow.current?.let { 19 } ?: java.time.LocalTime.now().hour) else "What shall we work on?",
+                    Text(if (model.chat) chatGreeting(LocalNow.current?.let { 19 } ?: java.time.LocalTime.now().hour) else phoneText("What shall we work on?"),
                         style = MossType.name, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.testTag("start-words"))
                 }
             }
@@ -119,25 +119,25 @@ private fun StartPills(model: NewSessionModel, choosesPlace: Boolean, show: (Sta
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         val fits = Modifier.weight(1f, fill = false)
         if (model.chat) {
-            val chatName = if (model.privateChat) "Private chat" else "Chat"
+            val chatName = if (model.privateChat) phoneText("Private chat") else phoneText("Chat")
             StartPill(MossIcon.Chat, chatName, chatName, "start-in") { show(StartSheet.Place) }
             val words = listOfNotNull(model.modelChoices.firstOrNull { it.id == model.model }?.name, model.effort?.let { ModelGroup.shown(it) }).joinToString(" ")
-            Box(Modifier.weight(1f)) { if (words.isNotEmpty()) StartPill(MossIcon.Chip, words, "Model, $words", "start-model") { show(StartSheet.Model) } }
+            Box(Modifier.weight(1f)) { if (words.isNotEmpty()) StartPill(MossIcon.Chip, words, phoneText("Model, {0}", words), "start-model") { show(StartSheet.Model) } }
             // Which environment it is on is a choice only where there is more than one.
             if (choosesPlace && !model.privateChat) {
                 val place = model.environment ?: model.hostName
-                StartPill(MossIcon.Monitor, place, "Environment, $place", "start-environment", fits) { show(StartSheet.Environment) }
+                StartPill(MossIcon.Monitor, place, phoneText("Environment, {0}", place), "start-environment", fits) { show(StartSheet.Environment) }
             }
         } else {
-            val folder = model.folder.trimEnd('/').substringAfterLast('/').ifEmpty { "Folder" }
-            StartPill(if (model.worktree == null) MossIcon.Folder else MossIcon.Worktree, folder, (if (model.worktree == null) "Folder, " else "New worktree, ") + model.folder, "start-in", fits) { show(StartSheet.Place) }
-            val agent = model.backends.firstOrNull { it.id == model.backend }?.name ?: "Agent"
+            val folder = model.folder.trimEnd('/').substringAfterLast('/').ifEmpty { phoneText("Folder") }
+            StartPill(if (model.worktree == null) MossIcon.Folder else MossIcon.Worktree, folder, (if (model.worktree == null) phoneText("Folder, ") else phoneText("New worktree, ")) + model.folder, "start-in", fits) { show(StartSheet.Place) }
+            val agent = model.backends.firstOrNull { it.id == model.backend }?.name ?: phoneText("Agent")
             // An agent's name is short and stands whole; a folder's and an environment's give way.
-            StartPill(MossIcon.Chip, agent, "Agent, $agent", "start-model") { show(StartSheet.Model) }
+            StartPill(MossIcon.Chip, agent, phoneText("Agent, {0}", agent), "start-model") { show(StartSheet.Model) }
             val place = model.environment ?: model.hostName
-            StartPill(MossIcon.Monitor, place, "Environment, $place", "start-environment", fits) { show(StartSheet.Environment) }
+            StartPill(MossIcon.Monitor, place, phoneText("Environment, {0}", place), "start-environment", fits) { show(StartSheet.Environment) }
         }
-        StartPill(MossIcon.ShieldPlain, null, model.permission?.title(model.chat) ?: "Approval level", "start-level") { show(StartSheet.Level) }
+        StartPill(MossIcon.ShieldPlain, null, model.permission?.let { phoneText(it.title(model.chat)) } ?: phoneText("Approval level"), "start-level") { show(StartSheet.Level) }
     }
 }
 
@@ -158,18 +158,18 @@ private fun StartSheets(model: NewSessionModel, sessions: SessionsListModel, cli
     when (open) {
         null -> {}
         StartSheet.Browse -> StartFolders(model) { scope.launch { model.begin(false) }; show(null) }
-        StartSheet.Place -> BottomSheet(if (model.canChat) "Chat or folder" else "Folder", "start-places", { show(null) }) {
+        StartSheet.Place -> BottomSheet(if (model.canChat) phoneText("Chat or folder") else phoneText("Folder"), "start-places", { show(null) }) {
             if (model.canChat) Column(block) {
-                SheetRow("Chat", "Sees only what you send it", model.chat && !model.privateChat, "start-chat", MossIcon.Chat.vector) { scope.launch { model.begin(true) }; show(null) }
+                SheetRow(phoneText("Chat"), phoneText("Sees only what you send it"), model.chat && !model.privateChat, "start-chat", MossIcon.Chat.vector) { scope.launch { model.begin(true) }; show(null) }
                 if (model.environment == null && "private" in model.code.controls.collectAsState().value.features) {
-                    SheetRow("Private chat", "Deleted when you close it or stay disconnected for a minute.", model.privateChat, "start-private") {
+                    SheetRow(phoneText("Private chat"), phoneText("Deleted when you close it or stay disconnected for a minute."), model.privateChat, "start-private") {
                         scope.launch { model.privateStart() }; show(null)
                     }
                 }
             }
-            SheetSection("Folders") {
-                SheetRow(if (model.cloning != null) "Clone progress" else "Browse folders and repositories",
-                    model.worktree?.let { "New worktree from " + (it.base ?: "current commit") }, false, "start-browse", MossIcon.FolderOpen.vector) { show(StartSheet.Browse) }
+            SheetSection(phoneText("Folders")) {
+                SheetRow(if (model.cloning != null) phoneText("Clone progress") else phoneText("Browse folders and repositories"),
+                    model.worktree?.let { phoneText("New worktree from ") + (it.base ?: phoneText("current commit")) }, false, "start-browse", MossIcon.FolderOpen.vector) { show(StartSheet.Browse) }
                 model.folders.forEach { path ->
                     SheetRow(path, null, !model.chat && model.folder == path, "start-folder", MossIcon.Folder.vector) {
                         model.chooseFolder(path)
@@ -177,13 +177,13 @@ private fun StartSheets(model: NewSessionModel, sessions: SessionsListModel, cli
                         show(null)
                     }
                 }
-                TextField(model.typedFolder, { model.typeFolder(it); if (it.isNotEmpty()) scope.launch { model.begin(false) } }, placeholder = { Text("Folder path") }, singleLine = true,
+                TextField(model.typedFolder, { model.typeFolder(it); if (it.isNotEmpty()) scope.launch { model.begin(false) } }, placeholder = { Text(phoneText("Folder path")) }, singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("start-path"),
                     colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
                         focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, cursorColor = c.text))
             }
         }
-        StartSheet.Model -> BottomSheet(if (model.chat) "Model" else "Agent", "start-models", { show(null) }) {
+        StartSheet.Model -> BottomSheet(if (model.chat) phoneText("Model") else phoneText("Agent"), "start-models", { show(null) }) {
             val groups = model.modelGroups
             val here = ModelGroup.groupOf(model.model, groups)
             if (model.chat) Column(block) {
@@ -191,15 +191,15 @@ private fun StartSheets(model: NewSessionModel, sessions: SessionsListModel, cli
             } else Column(block) {
                 model.backends.forEach { b -> SheetRow(b.name, null, b.id == model.backend, "agent-" + b.id, leading = { AgentMark(b.id, 24.dp) }) { scope.launch { model.chooseBackend(b.id) } } }
             }
-            if (model.options?.known == false) Text("This agent shows its models once the session starts.", style = MossType.footnote, color = c.secondary, modifier = Modifier.padding(12.dp))
+            if (model.options?.known == false) Text(phoneText("This agent shows its models once the session starts."), style = MossType.footnote, color = c.secondary, modifier = Modifier.padding(12.dp))
             Spacer(Modifier.height(16.dp))
             Column(block) {
-                if (!model.chat && groups.isNotEmpty()) AdvancedChoice("Model", groups.map { it.row }, groups.indexOf(here)) { model.chooseModel(groups[it].base.id) }
-                if (model.efforts.isNotEmpty()) AdvancedChoice("Effort", model.efforts.map { ModelGroup.shown(it) }, model.efforts.indexOf(model.effort)) { model.effort = model.efforts[it] }
-                if (here != null && here.hasModes) AdvancedChoice("Speed", here.speeds.map { it.label }, here.speeds.indexOfFirst { it.choice.id == model.model }) { model.chooseModel(here.speeds[it].choice.id) }
+                if (!model.chat && groups.isNotEmpty()) AdvancedChoice(phoneText("Model"), groups.map { it.row }, groups.indexOf(here)) { model.chooseModel(groups[it].base.id) }
+                if (model.efforts.isNotEmpty()) AdvancedChoice(phoneText("Effort"), model.efforts.map { ModelGroup.shown(it) }, model.efforts.indexOf(model.effort)) { model.effort = model.efforts[it] }
+                if (here != null && here.hasModes) AdvancedChoice(phoneText("Speed"), here.speeds.map { it.label }, here.speeds.indexOfFirst { it.choice.id == model.model }) { model.chooseModel(here.speeds[it].choice.id) }
             }
         }
-        StartSheet.Environment -> BottomSheet("Environment", "start-environments", { show(null) }) {
+        StartSheet.Environment -> BottomSheet(phoneText("Environment"), "start-environments", { show(null) }) {
             var listed by remember { mutableStateOf(emptyList<String>()) }
             LaunchedEffect(client) { listed = try { client.codeDirectory().environments.map { it.name } } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() } }
             Column(block) {
@@ -214,10 +214,10 @@ private fun StartSheets(model: NewSessionModel, sessions: SessionsListModel, cli
         StartSheet.Level -> BottomSheet(null, "start-levels", { show(null) }) {
             LevelsTop(model.chat)
             Column(block) {
-                SheetRow("Use environment settings", null, model.permission == null, "level-none", MossIcon.ShieldPlain.vector) { model.permission = null; show(null) }
+                SheetRow(phoneText("Use environment settings"), null, model.permission == null, "level-none", MossIcon.ShieldPlain.vector) { model.permission = null; show(null) }
                 PermissionLevel.choices(model.chat, model.permission).forEach { level ->
                     RowLine()
-                    SheetRow(level.title(model.chat), level.detail(model.chat), level == model.permission, "level-" + level.id, level.icon(), risk = level.needsConfirmation) {
+                    SheetRow(phoneText(level.title(model.chat)), phoneText(level.detail(model.chat)), level == model.permission, "level-" + level.id, level.icon(), risk = level.needsConfirmation) {
                         if (level.needsConfirmation && level != model.permission) show(StartSheet.Confirm) else { model.permission = level; show(null) }
                     }
                 }
@@ -229,10 +229,10 @@ private fun StartSheets(model: NewSessionModel, sessions: SessionsListModel, cli
 
 /** A chat's greeting, by the hour (the desktop's words). */
 internal fun chatGreeting(hour: Int): String = when {
-    hour < 5 || hour >= 23 -> "Still awake?"
-    hour < 12 -> "Good morning"
-    hour < 18 -> "Good afternoon"
-    else -> "Good evening"
+    hour < 5 || hour >= 23 -> phoneText("Still awake?")
+    hour < 12 -> phoneText("Good morning")
+    hour < 18 -> phoneText("Good afternoon")
+    else -> phoneText("Good evening")
 }
 
 @Composable
@@ -317,7 +317,7 @@ private fun CodeBrowserPage(tab: PhoneTab, model: SessionsListModel, directory: 
     Scaffold(containerColor = c.background, topBar = {
         CenterAlignedTopAppBar(modifier = Modifier.softTop(), colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent),
             title = { Text(tab.title, style = MossType.title) }, navigationIcon = { PanelButton(open) },
-            actions = { RoundButton(MossIcon.Refresh.vector, "Refresh") { refresh(); scope.launch { model.load() } } })
+            actions = { RoundButton(MossIcon.Refresh.vector, phoneText("Refresh")) { refresh(); scope.launch { model.load() } } })
     }) { pad ->
         Box(Modifier.fillMaxSize()) {
             when {
@@ -348,7 +348,7 @@ private fun Environments(rows: List<SessionRow>, directory: CodeDirectory, brows
     val scope = rememberCoroutineScope()
     Column {
         LazyRow(modifier = Modifier.padding(top = pad.calculateTopPadding()), state = browser.filters, horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
-            item { FilterChip(selected == null, { browser.selected = null; scope.launch { list.scrollToItem(0) } }, shape = CircleShape, border = null, label = { Text("All") }) }
+            item { FilterChip(selected == null, { browser.selected = null; scope.launch { list.scrollToItem(0) } }, shape = CircleShape, border = null, label = { Text(phoneText("All")) }) }
             items(hosts, key = { it.name }) { host ->
                 val chosen = selected == host.name
                 FilterChip(chosen, { browser.selected = host.name; scope.launch { list.scrollToItem(0) } },
@@ -357,8 +357,8 @@ private fun Environments(rows: List<SessionRow>, directory: CodeDirectory, brows
         }
         LazyColumn(Modifier.fillMaxSize().fadingEdges(list, top = 26.dp, bottom = LocalTabSpace.current).testTag("project-list"), state = list, contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 18.dp, bottom = LocalTabSpace.current + 18.dp)) {
             (selected ?: hosts.singleOrNull()?.name)?.let { one -> item("screen") { EnvironmentScreenRow(one) } }
-            item { Text("Folders", style = MossType.title, modifier = Modifier.padding(vertical = 12.dp)) }
-            if (groups.isEmpty()) item { Text("No sessions here yet.", color = c.secondary) }
+            item { Text(phoneText("Folders"), style = MossType.title, modifier = Modifier.padding(vertical = 12.dp)) }
+            if (groups.isEmpty()) item { Text(phoneText("No sessions here yet."), color = c.secondary) }
             groups.forEach { (key, sessions) ->
                 val group = key.first + "\u0000" + key.second.orEmpty()
                 item("folder-$group") {
@@ -367,11 +367,11 @@ private fun Environments(rows: List<SessionRow>, directory: CodeDirectory, brows
                         Icon(if (key == CHATS) MossIcon.Chat.vector else if (group in folded) MossIcon.Folder.vector else MossIcon.FolderOpen.vector, null)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            NameText(if (key == CHATS) "Chats" else sessions.first().project.ifBlank { "No folder" }, MossType.name, c.text)
+                            NameText(if (key == CHATS) phoneText("Chats") else sessions.first().project.ifBlank { phoneText("No folder") }, MossType.name, c.text)
                             if (selected == null && key != CHATS) NameText(key.first, MossType.footnote, c.secondary)
                         }
                         if (key == CHATS || !key.second.isNullOrBlank()) IconButton(onClick = { project(sessions.first()) }) {
-                            Icon(MossIcon.Edit.vector, if (key == CHATS) "New chat" else "New session in " + sessions.first().project, tint = c.secondary, modifier = Modifier.size(22.dp))
+                            Icon(MossIcon.Edit.vector, if (key == CHATS) phoneText("New chat") else phoneText("New session in ") + sessions.first().project, tint = c.secondary, modifier = Modifier.size(22.dp))
                         }
                         Icon(if (group in folded) MossIcon.ChevronDown.vector else MossIcon.ChevronUp.vector, null, tint = c.secondary)
                     }
@@ -402,11 +402,11 @@ private fun SessionCanvas(graph: CanvasGraph, browser: CodeBrowserState, directo
     val panY = browser.pan.y + topInset
     val lines = c.secondary.copy(alpha = .65f)
     if (graph.blocks.isEmpty()) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("No sessions yet", color = c.secondary) }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(phoneText("No sessions yet"), color = c.secondary) }
         return
     }
     BoxWithConstraints(Modifier.fillMaxSize().background(c.background).clipToBounds().testTag("session-canvas")
-        .semantics { stateDescription = "${(zoom * 100).roundToInt()}% zoom, ${graph.lines.size} connections" }
+        .semantics { stateDescription = phoneText("{0}% zoom, {1} connections", (zoom * 100).roundToInt(), graph.lines.size) }
         .pointerInput(browser, density, initialZoom, topInset) {
             detectTransformGestures { centroid, pan, change, _ ->
                 val old = browser.zoom.takeIf { it > 0 } ?: initialZoom
@@ -450,13 +450,13 @@ private fun SessionCanvas(graph: CanvasGraph, browser: CodeBrowserState, directo
                 val row = block.row
                 val state = when {
                     block.agent != null -> block.agent.state
-                    row == null -> block.bot?.state?.name ?: "Bot"
-                    directory.environments.any { it.name == row.computer && it.state in listOf("offline", "asleep") } -> "Offline"
+                    row == null -> block.bot?.state?.name ?: phoneText("Bot")
+                    directory.environments.any { it.name == row.computer && it.state in listOf("offline", "asleep") } -> phoneText("Offline")
                     else -> row.badge.text.ifEmpty { "Idle" }
                 }
                 val meta = when {
                     block.agent != null -> block.agent.model
-                    row?.isProjectLead == true -> "Project lead"
+                    row?.isProjectLead == true -> phoneText("Project lead")
                     row?.codingProject != null -> row.codingProject.name
                     else -> listOfNotNull(row?.model, block.effort).joinToString(" · ")
                 }
@@ -486,9 +486,9 @@ private fun SessionCanvas(graph: CanvasGraph, browser: CodeBrowserState, directo
                 }
             }
         }
-        if (!directory.linksAvailable) Text("Session links unavailable", style = MossType.footnote,
+        if (!directory.linksAvailable) Text(phoneText("Session links unavailable"), style = MossType.footnote,
             color = c.secondary, modifier = Modifier.align(Alignment.BottomStart).padding(bottom = LocalTabSpace.current).background(c.card).padding(10.dp))
         FilledTonalIconButton(onClick = { browser.zoom = initialZoom; browser.pan = Offset.Zero },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = LocalTabSpace.current).padding(12.dp)) { Icon(MossIcon.Focus.vector, "Reset view") }
+            modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = LocalTabSpace.current).padding(12.dp)) { Icon(MossIcon.Focus.vector, phoneText("Reset view")) }
     }
 }

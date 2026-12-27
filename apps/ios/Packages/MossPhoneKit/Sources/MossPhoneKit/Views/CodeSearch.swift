@@ -21,7 +21,7 @@ enum CodeAction: String, CaseIterable, Identifiable {
         guard !q.isEmpty else { return [] }
         let words = (commandsOnly(q) ? String(q.dropFirst()) : q).split(whereSeparator: \.isWhitespace)
         return allCases.filter { action in
-            guard words.allSatisfy({ action.rawValue.localizedStandardContains(String($0)) }) else { return false }
+            guard words.allSatisfy({ action.rawValue.localizedStandardContains(String($0)) || phoneText(action.rawValue).localizedStandardContains(String($0)) }) else { return false }
             switch action {
             case .plugins: return available.contains("plugins")
             case .archive: return available.contains("archive")
@@ -73,11 +73,11 @@ struct CodeSearch: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            group("Actions", CodeAction.matching(query, available: available)) { action in
-                Button { run(action) } label: { line(action.rawValue, .arrowRight) }
+            group(phoneText("Actions"), CodeAction.matching(query, available: available)) { action in
+                Button { run(action) } label: { line(phoneText(action.rawValue), .arrowRight) }
             }
             if !commands, !lookup.text.isEmpty {
-                group("Projects", projects) { row in
+                group(phoneText("Projects"), projects) { row in
                     Button { openProject(row.id) } label: { line(row.name, .folder, row.computer) }
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(Sealed.visible(row.name))
@@ -85,13 +85,13 @@ struct CodeSearch: View {
                         .accessibilityAddTraits(.isButton)
                         .accessibilityIdentifier("search-project-" + row.id)
                 }
-                group("Routines", schedules, id: \.key) { row in
+                group(phoneText("Routines"), schedules, id: \.key) { row in
                     NavigationLink { ScheduleDetail(client: client, sessions: sessions, initial: row, pick: pick) }
-                    label: { line(row.name, .clock, row.offline == true ? "Offline" : row.computer) }
+                    label: { line(row.name, .clock, row.offline == true ? phoneText("Offline") : row.computer) }
                     .disabled(row.offline == true)
                 }
                 if let kept, let files, searched == lookup {
-                    group("Files", files.items) { item in
+                    group(phoneText("Files"), files.items) { item in
                         let key = LibraryModel.key(item)
                         let getting = kept.coming[key] != nil
                         Button {
@@ -100,17 +100,17 @@ struct CodeSearch: View {
                                 open = await kept.fetch(key, kept: !item.kept.isEmpty, name: item.name, at: .library(id: item.id))
                                 failed = open == nil && kept.refused[key] != nil
                             }
-                        } label: { line(item.name, LibraryModel.icon(item.kind), getting ? "Stop getting" : item.on) }
+                        } label: { line(item.name, LibraryModel.icon(item.kind), getting ? phoneText("Stop getting") : item.on) }
                         .disabled(item.off && !kept.here.contains(key) && !getting)
                     }
                     if files.next != nil || files.asking {
                         NavigationLink {
                             LibraryScreen(client: client, sessions: sessions.rows, search: lookup.text, computer: computer, select: pick)
-                        } label: { line("All matching files", .library) }
+                        } label: { line(phoneText("All matching files"), .library) }
                     }
                 }
-                group("Settings", settings.search(lookup.text)) { hit in
-                    Button { openSetting(hit.page) } label: { line(hit.title, .gear, hit.tabTitle) }
+                group(phoneText("Settings"), settings.search(lookup.text)) { hit in
+                    Button { openSetting(hit.page) } label: { line(phoneText(hit.title), .gear, phoneText(hit.tabTitle)) }
                 }
             }
         }
@@ -126,7 +126,7 @@ struct CodeSearch: View {
             if kept == nil { kept = KeptFiles(client: client) }
             do {
                 try await Task.sleep(for: .milliseconds(300))
-                let page = try await client.library(asked.text, cursor: nil, scope: .init(computer: asked.computer))
+                let page = try await client.library(LibraryAsk(asked.text, computer: asked.computer), cursor: nil)
                 try Task.checkCancellation()
                 files = page; searched = asked
             } catch { if !Task.isCancelled { files = nil } }
@@ -139,7 +139,7 @@ struct CodeSearch: View {
             let show = expanded.contains(title)
             ForEach(rows.prefix(show ? rows.count : 4), id: id) { row in content(row) }
             if rows.count > 4 {
-                Button(show ? "Show fewer" : "Show all \(rows.count)") {
+                Button(show ? phoneText("Show fewer") : phoneText("Show all {0}", rows.count)) {
                     if show { expanded.remove(title) } else { expanded.insert(title) }
                 }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
             }
@@ -171,7 +171,7 @@ struct PlanRing: View {
                     .tint(Color.primary)
             }
             .accessibilityLabel("Plan usage, " + Sealed.visible([plan.source, plan.plan, plan.window].filter { !$0.isEmpty }.joined(separator: ", ")))
-            .accessibilityValue("\(Int(percent))% used")
+            .accessibilityValue(phoneText("{0}% used", Int(percent)))
         }
     }
 }

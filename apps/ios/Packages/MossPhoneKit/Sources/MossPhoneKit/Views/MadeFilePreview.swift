@@ -61,7 +61,7 @@ private struct NativeFilePage: View {
             .navigationTitle(Sealed.visible(url.lastPathComponent)).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
-                ToolbarItem(placement: .primaryAction) { ShareLink(item: url) { Label("Share or save", moss: .share) } }
+                ToolbarItem(placement: .primaryAction) { ShareLink(item: url) { Label(phoneText("Share or save"), moss: .share) } }
             }
             .task(id: offsets.last) {
                 let at = offsets.last ?? 0
@@ -115,13 +115,13 @@ private struct MadeFilePage: View {
                         }
                     } else { MadePageRenderer(html: document.preview) }
                 } else if failed {
-                    ContentUnavailableView { Label("Couldn’t preview this file", moss: .warning, size: 44) }
+                    ContentUnavailableView { Label(phoneText("Couldn’t preview this file"), moss: .warning, size: 44) }
                 } else { ProgressView("Opening file") }
             }
             .navigationTitle(Sealed.visible(url.lastPathComponent)).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
-                ToolbarItem(placement: .primaryAction) { ShareLink(item: url) { Label("Share or save", moss: .share) } }
+                ToolbarItem(placement: .primaryAction) { ShareLink(item: url) { Label(phoneText("Share or save"), moss: .share) } }
             }
             .task(id: url) {
                 let found = await Task.detached(priority: .userInitiated) { try? MadeContent.open(url) }.value
@@ -162,7 +162,7 @@ struct MadeContent: Sendable {
     private static func table(_ bytes: Data) throws -> String {
         guard let data = try JSONSerialization.jsonObject(with: bytes) as? [String: Any], data["version"] as? Int == 1,
               let columns = data["columns"] as? [String], let rows = data["rows"] as? [[Any]] else { throw SessionPanelUnavailable() }
-        if columns.isEmpty { return style + "<p>Empty data page</p>" }
+        if columns.isEmpty { return style + "<p>\(escaped(phoneText("Empty data page")))</p>" }
         var html = style + "<table><thead><tr>" + columns.map { "<th>" + escaped($0) + "</th>" }.joined() + "</tr></thead><tbody>"
         for row in rows {
             guard row.count == columns.count else { throw SessionPanelUnavailable() }
@@ -193,7 +193,7 @@ struct MadeContent: Sendable {
     private static func board(_ bytes: Data) throws -> String {
         let board = try JSONDecoder().decode(Board.self, from: bytes)
         guard board.version == 1 else { throw SessionPanelUnavailable() }
-        if board.items.isEmpty { return style + "<p>Empty whiteboard</p>" }
+        if board.items.isEmpty { return style + "<p>\(escaped(phoneText("Empty whiteboard")))</p>" }
         var index: [String: Board.Item] = [:]
         var area = CGRect.null
         for item in board.items {

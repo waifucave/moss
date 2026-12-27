@@ -518,7 +518,7 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
   });
   const langs = new Set<string>(["en-US"]);
   for (const p of pluginUi?.plugins ?? []) for (const l of p.locales) langs.add(l.lang);
-  put({ id: "ui.language", section: "appearance", title: "Language", help: "For the app, the cards and the bots' replies to you.", apps: CODE, kind: "choice", choices: [...langs].slice(0, 64).map((l) => ({ value: l, title: LANGUAGE_NAMES[l] ?? l })), value: ui?.language ?? "en-US", belongs: "computer", rule: "open" }, async (value) => {
+  put({ id: "ui.language", section: "appearance", title: "Language", help: "For the app, the cards and the bots' replies to you.", apps: BOTH, kind: "choice", choices: [...langs].slice(0, 64).map((l) => ({ value: l, title: LANGUAGE_NAMES[l] ?? l })), value: ui?.language ?? "en-US", belongs: "computer", rule: "open" }, async (value) => {
     await s.call("ui.set", { patch: { language: value } });
   });
 

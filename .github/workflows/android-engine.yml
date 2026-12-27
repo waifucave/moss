@@ -257,6 +257,61 @@ jobs:
             n=$((n + 1))
           done < <(find apps/android/moss/build/outputs/connected_android_test_additional_output -name 'moss-page-*.png' -type f)
           test "$n" -eq 10
+      # The ordinary API 34 suite above runs unchanged. The system browser is also tested with the
+      # current WebView, in a fresh emulator. Only the sample site is mapped into its loopback.
+      - name: Stage the pinned OpenSky js runtime for the phone browser
+        run: bun plugins/moss/plugins/opensky-browser/scripts/fetch-runtime.ts
+      - name: Phone browser in both apps with OpenSky
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          # Keep the platform tools installed for the first emulator. Only the system image changes.
+          api-level: 34
+          system-image-api-level: "37.2"
+          arch: x86_64
+          # The test image has the system WebView without the launcher's region sampling.
+          target: google_atd
+          avd-name: browser
+          emulator-port: 5556
+          profile: pixel_7
+          ram-size: 4096M
+          heap-size: 512M
+          disk-size: 6G
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
+          working-directory: apps/android
+          script: |
+            adb reverse tcp:8794 tcp:8794
+            adb shell df -h /data
+            adb shell dumpsys webviewupdate
+            gradle --no-daemon --stacktrace --continue $VERIFY_ARGS -PphoneBrowserSuite=true -Pandroid.testInstrumentationRunnerArguments.class=com.waifucave.moss.phone.browser.PhoneBrowserTest :moss:connectedRealDebugAndroidTest :code:connectedRealDebugAndroidTest ; status=$? ; adb logcat -d -s MossE2E:V CodeE2E:V MossEngine:V TestRunner:V AndroidRuntime:E '*:F' >> "$RUNNER_TEMP/logcat.txt" ; exit $status
+      - name: Both packages ran the paired browser row
+        working-directory: apps/android
+        run: |
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as xml
+          for app in ("moss", "code"):
+              reports = pathlib.Path(app, "build/outputs/androidTest-results")
+              cases = [case for path in reports.rglob("*.xml") for case in xml.parse(path).iter("testcase")
+                       if case.get("name") == "agentAndPersonUseTheSameTab" and case.get("classname", "").endswith(".PhoneBrowserTest")]
+              if not cases or any(c.find("failure") is not None or c.find("error") is not None or c.find("skipped") is not None for c in cases):
+                  raise SystemExit(f"{app} did not pass the browser row")
+              print(f"{app}: phone browser passed")
+          PY
+      - name: Phone and tablet browser pictures
+        if: ${{ always() && github.event_name == 'workflow_dispatch' }}
+        run: |
+          set -euo pipefail
+          dir=apps/android/moss/build/outputs/connected_android_test_additional_output
+          for device in phone tablet; do
+            for theme in light dark; do
+              name="android-$device-browser-$theme.png"
+              png=$(find "$dir" -name "$name" -type f -print -quit)
+              test -s "$png"
+              echo "@@BEGIN after $name $(stat -c %s "$png") $(sha256sum "$png" | cut -d' ' -f1)"
+              base64 -w 76 "$png" | sed 's/^/@@D /'
+              echo "@@END $name"
+            done
+          done
       - name: Logs
         if: always()
         run: |

@@ -52,7 +52,7 @@ struct TurnList: View {
                         } label: {
                             VStack(alignment: .leading, spacing: 5) {
                                 HStack {
-                                    Text(message.role == .user ? "You" : "Agent").font(.subheadline.weight(.medium))
+                                    Text(message.role == .user ? phoneText("You") : phoneText("Agent")).font(.subheadline.weight(.medium))
                                     Spacer()
                                     Text(Date(timeIntervalSince1970: Double(message.at) / 1000), format: .dateTime.month().day().hour().minute())
                                         .font(.footnote).foregroundStyle(Theme.subtle)
@@ -72,7 +72,7 @@ struct TurnList: View {
             }
         }
         .navigationTitle("Go to message").navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, prompt: "Search messages")
+        .searchable(text: $query, prompt: phoneText("Search messages"))
     }
 }
 
@@ -87,7 +87,7 @@ struct PendingInput: View {
                     Label(words(question), moss: .question).font(.subheadline).fadesWhenLong(wrapLines: 2)
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 }.accessibilityHint("Go to the question")
-                Button("Dismiss reminder", moss: .close) { hidden = question.seq }.labelStyle(.iconOnly).frame(width: 44, height: 44)
+                Button(phoneText("Dismiss reminder"), moss: .close) { hidden = question.seq }.labelStyle(.iconOnly).frame(width: 44, height: 44)
             }.buttonStyle(.plain)
         }
     }
@@ -95,7 +95,7 @@ struct PendingInput: View {
         guard let message = board.conversation?.messages.last(where: { $0.id == "\(row.id)#\(question.seq)" }),
               question.start >= 0, question.start < question.end, question.end <= message.text.utf16.count,
               let range = Range(NSRange(location: Int(question.start), length: Int(question.end - question.start)), in: message.text) else {
-            return "Go to the question"
+            return phoneText("Go to the question")
         }
         return Sealed.visible(String(message.text[range]))
     }

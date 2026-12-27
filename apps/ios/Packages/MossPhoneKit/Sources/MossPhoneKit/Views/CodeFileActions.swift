@@ -43,7 +43,7 @@ struct FindInSession: View {
             if cut { Text("Some files were too large to search or couldn’t be read.").font(.footnote) }
         }
         .navigationTitle("Find in all files").navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $words, prompt: "File name or text")
+        .searchable(text: $words, prompt: phoneText("File name or text"))
         .task(id: [query, mode, scene == .active ? session : ""]) {
             hits = []; next = nil; more = nil; failed = false; cut = false; busy = false
             guard scene == .active, !query.isEmpty, query.utf16.count <= 200 else { return }

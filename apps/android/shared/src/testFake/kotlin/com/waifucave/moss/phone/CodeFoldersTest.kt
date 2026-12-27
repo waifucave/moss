@@ -175,9 +175,9 @@ class CodeFoldersTest {
         val first = client.library(ask, null)
         assertEquals("f65", first.items.first().id)
         assertEquals(60, first.items.size)
-        assertEquals(first, client.code.projectLibrary("s1", "", "oldest", "Studio", null))
+        assertEquals(first, client.library(LibraryAsk(session = "s1", sort = LibraryAsk.Sort.oldest, computer = "Studio"), null))
         assertEquals("f1", client.library(ask, first.next).items.last().id)
-        assertEquals("other", client.code.projectLibrary("s2", "", "newest", "Laptop", null).items.single().id)
+        assertEquals("other", client.library(LibraryAsk(session = "s2", computer = "Laptop"), null).items.single().id)
     }
 
     @Test fun onlySuccessfulAdjacentCallsFold() {

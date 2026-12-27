@@ -26,15 +26,15 @@ struct VoiceConversation: View {
                 case .failed: Text("Voice stopped. Check the link and voice provider on your environment.")
                 case .ended: Text("Voice conversation ended.")
                 case .live:
-                    Text(model.muted ? "Microphone muted" : "Listening").accessibilityAddTraits(.updatesFrequently)
-                    Button(model.muted ? "Unmute" : "Mute", moss: model.muted ? .microphoneOff : .microphone) {
+                    Text(model.muted ? phoneText("Microphone muted") : phoneText("Listening")).accessibilityAddTraits(.updatesFrequently)
+                    Button(model.muted ? phoneText("Unmute") : phoneText("Mute"), moss: model.muted ? .microphoneOff : .microphone) {
                         model.toggleMute()
                     }.frame(minHeight: 44)
                 }
                 if model.phase == .live || model.phase == .opening || model.phase == .asking {
                     Button("End voice conversation", role: .destructive) { model.stop() }.frame(minHeight: 44)
                 } else {
-                    Button("Start voice conversation", moss: .microphone) { Task { await model.begin() } }
+                    Button(phoneText("Start voice conversation"), moss: .microphone) { Task { await model.begin() } }
                         .frame(minHeight: 44).disabled(scene != .active)
                 }
             } footer: {

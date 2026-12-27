@@ -162,17 +162,17 @@ async fn the_library_sorts_and_filters_before_paging_and_preserves_a_valid_sourc
         { "id": "a", "name": "a.pdf", "at": 1, "computer": "Studio", "session": "s1" },
         { "id": "b", "name": "b.pdf", "at": 2, "computer": "Studio", "session": "bad/path" },
     ] }));
-    let mut filter = engine::LibraryFilter {
-        session: Some("s1".into()), computer: Some("Studio".into()), kind: Some("document".into()),
-        origin: Some("sessions".into()), sort: Some("name".into()),
+    let mut ask = engine::LibraryAsk {
+        session: Some("s1".into()), computer: Some("Studio".into()), kinds: vec!["document".into()],
+        origin: Some("sessions".into()), sort: Some("name".into()), ..Default::default()
     };
-    let page = engine::library_filtered(&c, "", Some("after"), &filter).await.unwrap();
+    let page = engine::library_list(&c, &ask, Some("after")).await.unwrap();
     assert_eq!(page.items[0].session.as_deref(), Some("s1"));
     assert_eq!(page.items[1].session, None);
     assert_eq!(c.1.lock().unwrap().as_slice(), [json!({"limit":60,"cursor":"after","session":"s1",
         "computer":"Studio","kinds":["document"],"from":"sessions","sort":"name"})]);
-    filter.session = Some("not a session".into());
-    assert!(engine::library_filtered(&c, "", None, &filter).await.is_err());
+    ask.session = Some("not a session".into());
+    assert!(engine::library_list(&c, &ask, None).await.is_err());
     assert_eq!(c.1.lock().unwrap().len(), 1);
 }
 

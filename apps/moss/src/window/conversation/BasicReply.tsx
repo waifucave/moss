@@ -1,3 +1,4 @@
+import { windowText } from "../window-text";
 import { knownSite } from "./knownSites";
 import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
@@ -33,7 +34,7 @@ function Places({ places }: { places: Place[] }) {
     });
   };
   return <div className="basic-map">
-    <div className="basic-map__view" role="group" aria-label="Map of places">
+    <div className="basic-map__view" role="group" aria-label={windowText("moss.bots.mapOfPlaces")}>
       {Object.entries(tiles).map(([key, url]) => {
         const [x, y] = key.split(",").map(Number);
         return <img alt="" key={key} src={url} draggable={false} style={{ left: `calc(50% + ${(x! - center.x) * 256}px)`, top: `calc(50% + ${(y! - center.y) * 256}px)` }} />;
@@ -45,15 +46,15 @@ function Places({ places }: { places: Place[] }) {
           onClick={() => move(i, zoom)}>{i+1}</button>;
       })}
       <div className="basic-map__zoom">
-        <button type="button" aria-label="Zoom in" disabled={zoom === 18} onClick={() => move(picked, zoom + 1)}><MossIcon name="plus" size={18} /></button>
-        <button type="button" aria-label="Zoom out" disabled={zoom === 1} onClick={() => move(picked, zoom - 1)}><MossIcon name="minus" size={18} /></button>
+        <button type="button" aria-label={windowText("moss.bots.zoomIn")} disabled={zoom === 18} onClick={() => move(picked, zoom + 1)}><MossIcon name="plus" size={18} /></button>
+        <button type="button" aria-label={windowText("moss.bots.zoomOut")} disabled={zoom === 1} onClick={() => move(picked, zoom - 1)}><MossIcon name="minus" size={18} /></button>
       </div>
       <div className="basic-map__more">
         {native && <button type="button" onClick={async e => {
           if (e.nativeEvent.isTrusted && !await bridge().showPlaces?.(places).catch(() => false)) nativeFailure(true);
-        }}>Explore in Apple Maps <MossIcon name="open" size={14} /></button>}
+        }}>{windowText("moss.bots.exploreInAppleMaps")} <MossIcon name="open" size={14} /></button>}
         {!Object.keys(tiles).length && <button type="button" data-load-streets="" disabled={loading} onClick={() => move(picked, zoom, true)}>
-          {loading ? "Loading streets" : requested ? "Streets unavailable · Try again" : "Show streets"}
+          {loading ? windowText("moss.bots.loadingStreets") : requested ? windowText("moss.bots.streetsUnavailableTryAgain") : windowText("moss.bots.showStreets")}
         </button>}
       </div>
       {Object.keys(tiles).length > 0 && <button className="basic-map__source" type="button" onClick={() => void bridge().openLink("https://www.openstreetmap.org/copyright")}>© OpenStreetMap contributors</button>}
@@ -63,7 +64,7 @@ function Places({ places }: { places: Place[] }) {
         <span className="basic-place__number">{i + 1}</span>
         <span className="basic-session__words"><span className="basic-session__name">{p.title}</span>{p.caption && <small><span className="basic-session__name">{p.caption}</span></small>}</span>
       </button>
-      <button type="button" className="basic-place__open" aria-label={`Open ${p.title} in ${native ? "Apple Maps" : "OpenStreetMap"}`} title={native ? "Open in Apple Maps" : "Open in OpenStreetMap"} onClick={async e => {
+      <button type="button" className="basic-place__open" aria-label={windowText("moss.bots.named.openMap", { title: p.title, app: native ? "Apple Maps" : "OpenStreetMap" })} title={native ? windowText("moss.bots.openInAppleMaps") : windowText("moss.bots.openInOpenStreetMap")} onClick={async e => {
         if (!e.nativeEvent.isTrusted) return;
         if (native && await bridge().showPlaces?.([p]).catch(() => false)) return;
         void bridge().openLink(`https://www.openstreetmap.org/?mlat=${p.lat}&mlon=${p.lon}#map=16/${p.lat}/${p.lon}`);
@@ -107,7 +108,7 @@ function Photos({ photos, message, bot }: { photos: Photo[]; message: Message; b
     const result = await bridge().openReplyFile?.(bot, image.seq, item.file, "open").catch(() => undefined);
     setMissing(result?.ok !== true);
   };
-  return <div className="basic-photos" role="group" aria-label="Photos">
+  return <div className="basic-photos" role="group" aria-label={windowText("moss.bots.photos")}>
     <div className="basic-photos__track" ref={strip}
       onPointerDown={e => { if (e.pointerType === "mouse" && e.button === 0) pull.current = { x: e.clientX, left: e.currentTarget.scrollLeft, moved: false }; }}
       onPointerMove={e => {
@@ -120,14 +121,14 @@ function Photos({ photos, message, bot }: { photos: Photo[]; message: Message; b
       onPointerCancel={e => { delete e.currentTarget.dataset.pulled; pull.current = undefined; }}
       onClickCapture={e => { if (pull.current?.moved === true) { e.preventDefault(); e.stopPropagation(); } pull.current = undefined; }}>
       {photos.map((item, n) => {
-        const image = message.files?.find(f => f.n === item.file && f.kind === "image"), label = item.title ?? image?.name ?? "Photo";
+        const image = message.files?.find(f => f.n === item.file && f.kind === "image"), label = item.title ?? image?.name ?? windowText("moss.bots.dynamic.photo");
         return <button className="basic-photos__open" type="button" key={n} aria-label={[`Open ${label}`, item.caption].filter(Boolean).join(", ")} onClick={e => { if (e.nativeEvent.isTrusted) void open(item); }}>
-          {image?.preview ? <img alt="" src={image.preview} draggable={false} /> : <span className="basic-photos__none">Photo unavailable</span>}
+          {image?.preview ? <img alt="" src={image.preview} draggable={false} /> : <span className="basic-photos__none">{windowText("moss.bots.photoUnavailable")}</span>}
           {item.title !== undefined || item.caption !== undefined ? <span className="basic-photos__words">{item.title}{item.caption && <small>{item.caption}</small>}</span> : null}
         </button>;
       })}
     </div>
-    {missing && <small role="alert">Couldn’t open this photo.</small>}
+    {missing && <small role="alert">{windowText("moss.bots.couldnTOpenThisPhoto")}</small>}
   </div>;
 }
 

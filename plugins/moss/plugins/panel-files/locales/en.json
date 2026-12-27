@@ -1,0 +1,29 @@
+{
+  "locale": 1,
+  "lang": "en",
+  "strings": {
+    "moss.panel-files.tree": "Files",
+    "moss.panel-files.filter": "Filter files",
+    "moss.panel-files.filterHint": "Filter · ?word inside",
+    "moss.panel-files.noMatch": "No file matches",
+    "moss.panel-files.matches": "Inside files: {query}",
+    "moss.panel-files.noInside": "Nothing inside these files says “{query}”",
+    "moss.panel-files.truncated": "More matches than shown. Search for something longer.",
+    "moss.panel-files.match": "{path}, line {line}",
+    "moss.panel-files.emptyTitle": "No file open",
+    "moss.panel-files.emptyText": "Choose one from the tree on the right, or a path named in the conversation.",
+    "moss.panel-files.chatFiles": "This chat",
+    "moss.panel-files.title": "Files in {folder}, on {computer}",
+    "moss.panel-files.on": "on {computer}",
+    "moss.panel-files.hiddenWarning": "Has hidden characters",
+    "moss.panel-files.hiddenMark": "Hidden character {code}, {name}",
+    "moss.panel-files.loading": "Listing…",
+    "moss.panel-files.noPreview": "No preview for {type} here.",
+    "moss.panel-files.openWith": "Open {path} with",
+    "moss.panel-files.preview": "Preview of {path}",
+    "moss.panel-files.viewer": "Contents of {path}",
+    "moss.panel-files.fold": "Fold {name}",
+    "moss.panel-files.unfold": "Unfold {name}",
+    "moss.panel-files.entry.files.title": "Files"
+  }
+}

@@ -16,13 +16,13 @@ struct StartLocationLinks: View {
             if let home {
                 NavigationLink {
                     StartFolderBrowser(model: model, client: client, computer: computer, first: home, close: close)
-                } label: { Label("Browse folders", moss: .folderOpen).labelStyle(.titleAndIcon).frame(minHeight: 44) }
+                } label: { Label(phoneText("Browse folders"), moss: .folderOpen).labelStyle(.titleAndIcon).frame(minHeight: 44) }
                     .accessibilityLabel("Browse folders").accessibilityIdentifier("browse-start-folders")
             }
             if let repositories {
                 NavigationLink {
                     RepositoryPicker(model: model, client: client, computer: computer, list: repositories, close: close)
-                } label: { Label("GitHub repositories", moss: .download).labelStyle(.titleAndIcon).frame(minHeight: 44) }
+                } label: { Label(phoneText("GitHub repositories"), moss: .download).labelStyle(.titleAndIcon).frame(minHeight: 44) }
                     .accessibilityIdentifier("start-repositories")
             }
         }
@@ -56,7 +56,7 @@ private struct StartFolderBrowser: View {
         List {
             if let parent = page.parent {
                 Section {
-                    Button { read(parent) } label: { Label("Up one level", moss: .arrowUp) }
+                    Button { read(parent) } label: { Label(phoneText("Up one level"), moss: .arrowUp) }
                     Text(verbatim: Sealed.visible(page.root)).font(.footnote).foregroundStyle(Theme.subtle).textSelection(.enabled)
                     if let git = page.git {
                         Toggle("New worktree", isOn: $checkout).tint(Theme.switchTint).accessibilityIdentifier("start-worktree")
@@ -67,7 +67,7 @@ private struct StartFolderBrowser: View {
                             }.accessibilityIdentifier("start-base")
                         } else if let branch = git.branch { LabeledContent("Branch", value: Sealed.visible(branch)) }
                     }
-                    Button(checkout ? "Use new worktree" : "Use this folder") {
+                    Button(checkout ? phoneText("Use new worktree") : phoneText("Use this folder")) {
                         model.choose(page, worktree: checkout, base: base)
                         close()
                     }.accessibilityIdentifier("start-use-folder")
@@ -83,7 +83,7 @@ private struct StartFolderBrowser: View {
             }
         }
         .id(page.root)
-        .searchable(text: $search, prompt: "Filter folders")
+        .searchable(text: $search, prompt: phoneText("Filter folders"))
         .navigationTitle(page.parent == nil ? computer : Sealed.visible(page.name))
         .disabled(reading).overlay { if reading { ProgressView() } }
         .alert("Couldn’t open this folder", isPresented: $failed) { Button("OK") {} }
@@ -152,22 +152,22 @@ private struct RepositoryPicker: View {
                         Button("Stop clone", role: .destructive) {
                             Task {
                                 do { try await client.stopClone(on: computer, id: cloning); retry += 1 }
-                                catch { errorText = "Couldn’t stop the clone." }
+                                catch { errorText = phoneText("Couldn’t stop the clone.") }
                             }
                         }
                     }
                 }
             } else {
-                if !all.signedIn { Text("Enter a public repository or sign in to GitHub on \(computer).").foregroundStyle(Theme.subtle) }
+                if !all.signedIn { Text(phoneText("Enter a public repository or sign in to GitHub on {0}.", computer)).foregroundStyle(Theme.subtle) }
                 if !matches.contains(where: { $0.repo == name }), name.range(of: #"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$"#, options: .regularExpression) != nil {
-                    Button("Clone \(name)") { choose(name, nil) }
+                    Button(phoneText("Clone {0}", name)) { choose(name, nil) }
                 }
                 ForEach(matches) { repo in
                     Button { choose(repo.repo, repo.root) } label: {
                         HStack {
                             Text(verbatim: Sealed.visible(repo.repo)).fadesWhenLong()
                             Spacer()
-                            Text(repo.root == nil ? "Clone" : "Open").foregroundStyle(Theme.subtle)
+                            Text(repo.root == nil ? phoneText("Clone") : phoneText("Open")).foregroundStyle(Theme.subtle)
                         }.frame(minHeight: 44)
                     }
                 }
@@ -191,11 +191,11 @@ private struct RepositoryPicker: View {
                     if state.state == "running" { try await Task.sleep(for: .seconds(1)); continue }
                     if state.state == "done", let folder = state.folder {
                         start = try await client.startDirectory(on: computer, root: folder.root)
-                    } else if state.state != "stopped" { errorText = state.why.map(Sealed.visible) ?? "Couldn’t clone this repository." }
+                    } else if state.state != "stopped" { errorText = state.why.map(Sealed.visible) ?? phoneText("Couldn’t clone this repository.") }
                     pending = nil; cloning = nil
                     return
                 }
-            } catch { if !Task.isCancelled { errorText = "Couldn’t check the clone." } }
+            } catch { if !Task.isCancelled { errorText = phoneText("Couldn’t check the clone.") } }
         }
     }
     private func choose(_ repo: String, _ path: String?) {
@@ -205,7 +205,7 @@ private struct RepositoryPicker: View {
             do {
                 if let path { start = try await client.startDirectory(on: computer, root: path); pending = nil }
                 else { cloning = try await client.clone(on: computer, repo: repo) }
-            } catch { pending = nil; errorText = "Couldn’t open this repository on \(computer)." }
+            } catch { pending = nil; errorText = phoneText("Couldn’t open this repository on {0}.", computer) }
         }
     }
 }

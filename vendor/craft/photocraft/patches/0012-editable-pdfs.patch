@@ -1,0 +1,47 @@
+diff --git a/crates/io/src/pdf_editable.rs b/crates/io/src/pdf_editable.rs
+--- a/crates/io/src/pdf_editable.rs
++++ b/crates/io/src/pdf_editable.rs
+@@ -1266,6 +1266,43 @@
+     }
+ 
+     #[test]
++    fn moss_photo_current_and_earlier_pdfs_open_as_shapes() {
++        use craft_pdf::write_raster::{Page, SelectionFont, SpotPlate, write_pages, xmp_with_spot_plates};
++
++        let plate = SpotPlate { name: "Gold".into(), ..Default::default() };
++        let packet = xmp_with_spot_plates(None, &[plate]).expect("the list of inks");
++        let namespace = "urn:MOSSPhoto:spot-plates:1.0/";
++        assert!(packet.contains(namespace) && packet.contains("Gold"));
++        let sheet = Page { paper: (200.0, 100.0), ..Default::default() };
++        let bytes = write_pages(&[sheet], &["1 0 0 rg 20 20 60 40 re f\n".into()], &SelectionFont::default(), Some(&packet));
++        let current = "/CMapName /MOSSPhoto def";
++        assert!(String::from_utf8_lossy(&bytes).contains(current));
++
++        // Recreate the previous writer's two names. Rebuild stream lengths and the cross-reference table.
++        let mut old = PdfDocument::load_mem(&bytes).unwrap();
++        for object in old.objects.values_mut() {
++            if let Object::Stream(stream) = object
++                && let Ok(text) = std::str::from_utf8(&stream.content)
++                && (text.contains(current) || text.contains(namespace))
++            {
++                let previous = text.replace(current, "/CMapName /PhotoCraftUnicode def").replace(namespace, "urn:moss:photo:spot-plates:1.0/");
++                stream.set_content(previous.into_bytes());
++            }
++        }
++        let mut legacy = Vec::new();
++        old.save_to(&mut legacy).unwrap();
++        let raw = String::from_utf8_lossy(&legacy);
++        assert!(raw.contains("/PhotoCraftUnicode") && raw.contains("urn:moss:photo:spot-plates:1.0/"));
++        let options = ImportOptions { pdf_dpi: 72.0, pdf_editable: true, ..ImportOptions::default() };
++        for file in [bytes, legacy] {
++            let imported = import_with_options_and_interrupt("ink.pdf", &file, &options, &Interrupt::NONE).unwrap();
++            let layers = children(&imported.document);
++            let LayerContent::Shape(shape) = &layers.last().unwrap().content else { panic!("expected an editable path") };
++            assert_eq!(solid(shape.fill.as_ref().unwrap()), Color::rgb(1.0, 0.0, 0.0));
++        }
++    }
++
++    #[test]
+     fn painted_paths_become_shape_layers_with_their_colours_and_dashes() {
+         let bytes = pdf("1 0 0 rg 20 20 60 40 re f 0 0 1 RG 3 w [9 4] 0 d 100 30 m 180 30 l S");
+         let options = ImportOptions { pdf_dpi: 72.0, pdf_editable: true, ..ImportOptions::default() };

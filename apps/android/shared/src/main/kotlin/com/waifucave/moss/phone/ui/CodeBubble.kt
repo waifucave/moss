@@ -38,7 +38,7 @@ internal fun CodeBubble(block: MdBlock.Code, /** The ground, and the code on it,
                 FadingText(CodeColours.name(block.language), MossType.footnote.copy(fontWeight = FontWeight.Medium), quiet, // However short the code, its language and the button stand well apart.
                     Modifier.weight(1f).padding(start = 8.dp, end = 24.dp))
                 IconButton(onClick = { clipboard.setText(AnnotatedString(block.text)); copied = true }, modifier = Modifier.size(44.dp)) {
-                    Icon((if (copied) MossIcon.Check else MossIcon.Copy).vector, if (copied) "Copied" else "Copy code", Modifier.size(18.dp), tint = quiet)
+                    Icon((if (copied) MossIcon.Check else MossIcon.Copy).vector, if (copied) phoneText("Copied") else phoneText("Copy code"), Modifier.size(18.dp), tint = quiet)
                 }
             }
             Text(drawn, Modifier.fillMaxWidth().testTag("code-lines").horizontalScroll(rememberScrollState()).padding(start = BubbleSize.horizontal, end = BubbleSize.horizontal, top = 2.dp, bottom = 16.dp),

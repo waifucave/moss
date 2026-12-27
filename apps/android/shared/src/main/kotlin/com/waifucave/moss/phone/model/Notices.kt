@@ -1,5 +1,7 @@
 package com.waifucave.moss.phone.model
 
+import com.waifucave.moss.phone.ui.phoneText
+
 /**
  * The words of the engine's notices list, the desktop's `NOTICE_WORDS` (`apps/moss/src/shared/view.ts`), in one place. A row of
  * `NoticesTest` reads that file, so a word cannot drift. `{}` is where a count goes.
@@ -13,9 +15,9 @@ object NoticeWords {
     const val moreTemplate = "and {} more"
     const val unseenTemplate = "{} unseen"
 
-    fun repeats(n: Int) = repeatsTemplate.replace("{}", n.toString())
-    fun more(n: Int) = moreTemplate.replace("{}", n.toString())
-    fun unseen(n: Int) = unseenTemplate.replace("{}", n.toString())
+    fun repeats(n: Int) = phoneText(repeatsTemplate.replace("{}", "{0}"), n)
+    fun more(n: Int) = phoneText(moreTemplate.replace("{}", "{0}"), n)
+    fun unseen(n: Int) = phoneText(unseenTemplate.replace("{}", "{0}"), n)
 }
 
 /**

@@ -114,7 +114,7 @@ struct SessionDocument: FileDocument, Transferable {
                 continue
             }
             guard [.user, .bot, .agent].contains(m.role), m.thinking == nil, m.proposal == nil, m.approval == nil else { continue }
-            let speaker = m.role == .user ? "You" : label(m.title ?? row.backend ?? "Agent")
+            let speaker = m.role == .user ? phoneText("You") : label(m.title ?? row.backend ?? phoneText("Agent"))
             lines.append("\n## " + speaker + " · " + date.string(from: Date(timeIntervalSince1970: Double(m.at) / 1000)))
             if !m.text.isEmpty { lines.append("\n" + Sealed.visible(m.text)) }
             let files = m.files.map(\.name) + [m.file?.name].compactMap { $0 }
@@ -138,8 +138,8 @@ struct SessionExport: View {
         List {
             Section {
                 if let document {
-                    Button("Save to Files", moss: .save) { saving = true }
-                    ShareLink(item: document, preview: SharePreview("Session.md")) { Label("Share", moss: .share) }
+                    Button(phoneText("Save to Files"), moss: .save) { saving = true }
+                    ShareLink(item: document, preview: SharePreview("Session.md")) { Label(phoneText("Share"), moss: .share) }
                 } else if !failed { ProgressView("Reading the conversation") }
                 if failed { Text("Couldn’t export the session.") }
             } footer: {
@@ -181,6 +181,6 @@ struct CodeCommands: View {
             }
         }
         .navigationTitle("Commands").navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $search, prompt: "Find a command")
+        .searchable(text: $search, prompt: phoneText("Find a command"))
     }
 }

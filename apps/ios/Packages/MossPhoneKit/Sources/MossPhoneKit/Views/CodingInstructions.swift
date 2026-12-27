@@ -9,7 +9,7 @@ struct CodingInstructions: View {
             if let folders {
                 Section("On the linked environment") {
                     NavigationLink("Personal instructions") {
-                        TextEditorPage(client: client, project: nil, note: nil, title: "Personal instructions")
+                        TextEditorPage(client: client, project: nil, note: nil, title: phoneText("Personal instructions"))
                     }
                 }
                 ForEach(folders.projects) { folder in
@@ -54,7 +54,7 @@ private struct TextEditorPage: View {
                     TextEditor(text: $draft).frame(minHeight: 230).autocorrectionDisabled().textInputAutocapitalization(.never)
                     Button("Save") { save(draft) }.disabled(draft == original || draft.utf16.count > 65_536)
                 } footer: {
-                    Text(draft.utf16.count > 65_536 ? "This text is too long to save here." : "Changes apply from the next message.")
+                    Text(draft.utf16.count > 65_536 ? phoneText("This text is too long to save here.") : phoneText("Changes apply from the next message."))
                 }
                 if note != nil { Button("Remove note", role: .destructive) { removing = true } }
             } else if error == nil { ProgressView() }
@@ -66,7 +66,7 @@ private struct TextEditorPage: View {
             do {
                 let text = try await client.instructionText(project: project, note: note)
                 if !Task.isCancelled { original = text; draft = text }
-            } catch { if !Task.isCancelled { self.error = "Couldn’t read this file." } }
+            } catch { if !Task.isCancelled { self.error = phoneText("Couldn’t read this file.") } }
         }
         .confirmationDialog("Remove this note from memory?", isPresented: $removing, titleVisibility: .visible) {
             Button("Remove note", role: .destructive) { save(nil) }
@@ -79,7 +79,7 @@ private struct TextEditorPage: View {
         Task {
             defer { busy = false }
             do { try await client.saveInstructions(project: project, note: note, text: value); dismiss() }
-            catch { self.error = "Couldn’t save changes. Your text is still here." }
+            catch { self.error = phoneText("Couldn’t save changes. Your text is still here.") }
         }
     }
 }

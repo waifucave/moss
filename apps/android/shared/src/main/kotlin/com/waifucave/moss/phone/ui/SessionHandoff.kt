@@ -58,16 +58,16 @@ internal suspend fun exportConversation(client: EngineClient, id: String): ByteA
 internal fun ExportPanel(client: EngineClient, row: SessionRow) {
     var bytes by remember { mutableStateOf<ByteArray?>(null) }
     val op = rememberSheetOperation()
-    CodeNote("Save or share the messages and answers as Markdown. Files and tool steps stay in the session.")
+    CodeNote(phoneText("Save or share the messages and answers as Markdown. Files and tool steps stay in the session."))
     op.Status()
     val data = bytes
     if (data == null) {
         TextButton(enabled = !op.busy, onClick = {
-            op.run("Couldn’t read the complete session.") {
+            op.run(phoneText("Couldn’t read the complete session.")) {
                 try { bytes = withContext(Dispatchers.IO) { exportConversation(client, row.id) } }
-                catch (_: PreviewTooLarge) { op.notice = "This session is too large to export on the phone." }
+                catch (_: PreviewTooLarge) { op.notice = phoneText("This session is too large to export on the phone.") }
             }
-        }) { Text("Prepare export") }
+        }) { Text(phoneText("Prepare export")) }
     } else HandoffActions((row.title ?: "Conversation") + ".md", data)
 }
 
@@ -75,7 +75,7 @@ internal fun shareFile(context: Context, file: File) {
     val view = replyViewer(context, file, false)
     val send = Intent(Intent.ACTION_SEND).setType(view.type)
         .putExtra(Intent.EXTRA_STREAM, view.data).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    context.startActivity(Intent.createChooser(send, "Share file"))
+    context.startActivity(Intent.createChooser(send, phoneText("Share file")))
 }
 
 @Composable
@@ -84,12 +84,12 @@ internal fun HandoffActions(name: String, data: ByteArray) {
     val op = rememberSheetOperation()
     val safe = FetchedFiles.safe(name)
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
-        if (uri != null) op.run("Couldn’t save the file.") {
+        if (uri != null) op.run(phoneText("Couldn’t save the file.")) {
             withContext(Dispatchers.IO) { requireNotNull(context.contentResolver.openOutputStream(uri)).use { it.write(data) } }
-            op.notice = "Saved."
+            op.notice = phoneText("Saved.")
         }
     }
-    fun handoff(share: Boolean) = op.run(if (share) "Couldn’t share the file." else "Couldn’t open the file.") {
+    fun handoff(share: Boolean) = op.run(if (share) phoneText("Couldn’t share the file.") else phoneText("Couldn’t open the file.")) {
         val file = withContext(Dispatchers.IO) {
             val store = FetchedFiles(File(context.cacheDir, "reply-files/session"))
             val id = UUID.randomUUID().toString()
@@ -100,9 +100,9 @@ internal fun HandoffActions(name: String, data: ByteArray) {
         if (share) shareFile(context, file) else view(context, file, false)
     }
     Row(Modifier.horizontalScroll(rememberScrollState())) {
-        TextButton({ handoff(false) }, enabled = !op.busy) { Text("Open with") }
-        TextButton({ handoff(true) }, enabled = !op.busy) { Text("Share") }
-        TextButton({ if (runCatching { save.launch(safe) }.isFailure) op.notice = "No file picker is available." }, enabled = !op.busy) { Text("Save a copy") }
+        TextButton({ handoff(false) }, enabled = !op.busy) { Text(phoneText("Open with")) }
+        TextButton({ handoff(true) }, enabled = !op.busy) { Text(phoneText("Share")) }
+        TextButton({ if (runCatching { save.launch(safe) }.isFailure) op.notice = phoneText("No file picker is available.") }, enabled = !op.busy) { Text(phoneText("Save a copy")) }
     }
     op.Status()
 }
@@ -118,19 +118,19 @@ internal fun OutputRow(client: EngineClient, session: String, item: SessionOutpu
     if (showing) file?.let { MadePage(it) { showing = false } }
     val coming = kept.coming[key]
     Column {
-        SheetRow(item.name, if (coming == null) null else "Stop download", false, "open-output") {
-            if (coming != null) kept.stop(key) else op.run("Couldn’t open this output.") {
+        SheetRow(item.name, if (coming == null) null else phoneText("Stop download"), false, "open-output") {
+            if (coming != null) kept.stop(key) else op.run(phoneText("Couldn’t open this output.")) {
                 val got = kept.fetch(key, false, item.name, FileAt.Library(key))
                 if (got != null) {
                     file = got
                     if (item.kind == "page" && renderablePage(item.name)) showing = true
                     else view(context, got, item.kind == "image")
                 }
-                else op.notice = kept.refused[key] ?: "The file didn’t download."
+                else op.notice = kept.refused[key] ?: phoneText("The file didn’t download.")
             }
         }
         op.Status()
-        file?.let { got -> TextButton({ op.run { shareFile(context, got) } }) { Text("Share") } }
+        file?.let { got -> TextButton({ op.run { shareFile(context, got) } }) { Text(phoneText("Share")) } }
     }
     AsksBeforeLarge(kept)
 }
@@ -143,11 +143,11 @@ internal fun OutputPages(client: EngineClient, session: String, first: SessionOu
     val op = rememberSheetOperation()
     rows.forEach { item -> OutputRow(client, session, SessionOutputs.Item(item.id, item.name, item.kind), item.id) }
     op.Status()
-    if (more) TextButton(enabled = !op.busy, onClick = { op.run("Couldn’t read more outputs.") {
-        val page = client.code.projectLibrary(session, "", "newest", null, cursor)
+    if (more) TextButton(enabled = !op.busy, onClick = { op.run(phoneText("Couldn’t read more outputs.")) {
+        val page = client.library(LibraryAsk(session = session), cursor)
         val seen = first.items.mapTo(hashSetOf()) { "o.$session.${it.id}" }
         rows = (rows + page.items.filter { it.id.startsWith("o.$session.") && it.id !in seen }).distinctBy { it.id }
         more = page.next != null && page.next != cursor
         cursor = page.next
-    } }) { Text("More outputs") }
+    } }) { Text(phoneText("More outputs")) }
 }

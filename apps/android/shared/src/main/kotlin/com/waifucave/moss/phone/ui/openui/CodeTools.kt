@@ -1,5 +1,7 @@
 package com.waifucave.moss.phone.ui.openui
 
+import com.waifucave.moss.phone.ui.phoneText
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -35,7 +37,7 @@ internal fun CodeAsk(label: String, message: String) {
 }
 
 @Composable
-internal fun CodeLink(url: String?, label: String = "Source") {
+internal fun CodeLink(url: String?, label: String = phoneText("Source")) {
     val safe = VisualLinks.safe(url) ?: return
     val uri = android.net.Uri.parse(safe)
     val host = uri.host ?: return
@@ -75,8 +77,8 @@ fun CwChecklist(steps: List<String>, done: List<String>? = null) {
     fun checked(i: Int) = changes[i] ?: (steps[i] in done.orEmpty())
     val count = steps.indices.count(::checked)
     CodeGroup {
-        if (steps.isEmpty()) Text("No steps yet") else {
-            Text("$count of ${steps.size}", style = MossType.footnote)
+        if (steps.isEmpty()) Text(phoneText("No steps yet")) else {
+            Text(phoneText("{0} of {1}", count, steps.size), style = MossType.footnote)
             LinearProgressIndicator(progress = { count.toFloat() / steps.size }, modifier = Modifier.fillMaxWidth(), color = MossTheme.colors.text)
             steps.forEachIndexed { i, step ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -96,9 +98,9 @@ private fun CopyAction(text: String) {
     OutlinedButton(enabled = !LocalVisualBlock.current.live && text.isNotEmpty(), onClick = {
         notice = runCatching {
             context.getSystemService(android.content.ClipboardManager::class.java)!!.setPrimaryClip(android.content.ClipData.newPlainText("Text", text))
-            "Copied"
-        }.getOrDefault("Select manually")
-    }) { Text(notice.ifEmpty { "Copy" }) }
+            phoneText("Copied")
+        }.getOrDefault(phoneText("Select manually"))
+    }) { Text(notice.ifEmpty { phoneText("Copy") }) }
 }
 
 @OpenUIName("Copy")
@@ -119,17 +121,17 @@ fun CwDraft(kind: String, title: String, body: String, recipient: String? = null
     val code = kind == "code"
     CodeGroup {
         if (email) {
-            CodeInput("To", to) { to = it }
-            CodeInput("Subject", subject) { subject = it }
+            CodeInput(phoneText("To"), to) { to = it }
+            CodeInput(phoneText("Subject"), subject) { subject = it }
         } else Text(title, style = MossType.title)
-        CodeInput(if (code) "Code" else "Draft", draft, 4, code) { draft = it }
+        CodeInput(if (code) "Code" else phoneText("Draft"), draft, 4, code) { draft = it }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             CopyAction(if (email) "To: $to\nSubject: $subject\n\n$draft" else draft)
-            if (code) CodeAsk("Ask to run", if (draft.isBlank()) "" else "Run this code:\n$draft")
+            if (code) CodeAsk(phoneText("Ask to run"), if (draft.isBlank()) "" else "Run this code:\n$draft")
         }
         if (!email) {
             var show by remember { mutableStateOf(false) }
-            TextButton(enabled = !LocalVisualBlock.current.live, onClick = { show = !show }) { Text("Preview") }
+            TextButton(enabled = !LocalVisualBlock.current.live, onClick = { show = !show }) { Text(phoneText("Preview")) }
             if (show) {
                 if (code) Text(draft, fontFamily = FontFamily.Monospace) else Text(visualInlineText(draft))
             }
@@ -147,9 +149,9 @@ internal fun CodeCarousel(count: Int, slide: @Composable (Int) -> Unit) {
     val scope = rememberCoroutineScope()
     HorizontalPager(state = pager, userScrollEnabled = !LocalVisualBlock.current.live, modifier = Modifier.fillMaxWidth()) { i -> slide(i) }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        TextButton(enabled = !LocalVisualBlock.current.live && pager.currentPage > 0, onClick = { scope.launch { pager.scrollToPage(pager.currentPage - 1) } }) { Text("Previous") }
+        TextButton(enabled = !LocalVisualBlock.current.live && pager.currentPage > 0, onClick = { scope.launch { pager.scrollToPage(pager.currentPage - 1) } }) { Text(phoneText("Previous")) }
         Text("${pager.currentPage + 1} / $count", style = MossType.footnote)
-        TextButton(enabled = !LocalVisualBlock.current.live && pager.currentPage < count - 1, onClick = { scope.launch { pager.scrollToPage(pager.currentPage + 1) } }) { Text("Next") }
+        TextButton(enabled = !LocalVisualBlock.current.live && pager.currentPage < count - 1, onClick = { scope.launch { pager.scrollToPage(pager.currentPage + 1) } }) { Text(phoneText("Next")) }
     }
 }
 
@@ -171,27 +173,27 @@ fun CwExplorer(title: String, items: List<CwItem>, mode: String? = null) {
             if (mode == "grid") FilterChip(selected == i, onClick = { selected = i }, label = { Text(item.title) }, enabled = !LocalVisualBlock.current.live)
             else Text(item.title, style = MossType.title)
             Text(item.summary)
-            item.detail?.let { CwHelp("Details", it) }
+            item.detail?.let { CwHelp(phoneText("Details"), it) }
             CodeLink(item.url)
         }
     }
     CodeGroup {
         Text(title, style = MossType.title)
         if (mode != "carousel") {
-            CodeInput("Search", search) { search = it }
+            CodeInput(phoneText("Search"), search) { search = it }
             if (groups.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 groups.forEach { g -> FilterChip(group == g, enabled = !LocalVisualBlock.current.live, onClick = { group = if (group == g) "" else g }, label = { Text(g) }) }
             }
         }
         when {
-            shown.isEmpty() -> Text("No matches")
+            shown.isEmpty() -> Text(phoneText("No matches"))
             mode == "carousel" -> CodeCarousel(shown.size) { Result(shown[it]) }
             mode == "grid" -> shown.chunked(2).forEach { pair ->
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { pair.forEach { i -> Box(Modifier.weight(1f)) { Result(i) } } }
             }
             else -> shown.forEach { i -> key(i) { Result(i); HorizontalDivider(color = MossTheme.colors.stroke) } }
         }
-        selected?.let { items.getOrNull(it) }?.let { Text("Selected · ${it.title}") }
+        selected?.let { items.getOrNull(it) }?.let { Text(phoneText("Selected · {0}", it.title)) }
     }
 }
 
@@ -212,14 +214,14 @@ fun CwDataTable(headers: List<String>, rows: List<List<OpenUIValue>>) {
         else (if (n != null && m != null) n.compareTo(m) else x.compareTo(y)) * (if (ascending) 1 else -1)
     }
     CodeGroup {
-        CodeInput("Filter rows", query) { query = it }
+        CodeInput(phoneText("Filter rows"), query) { query = it }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             headers.forEachIndexed { i,h ->
                 FilterChip(column == i, enabled = !LocalVisualBlock.current.live, onClick = { ascending = column != i || !ascending; column = i },
                     label = { Text(h + if (column != i) "" else if (ascending) " ↑" else " ↓") })
             }
         }
-        if (sorted.isEmpty()) Text("No matches") else VaTable(headers, sorted.map { r ->
+        if (sorted.isEmpty()) Text(phoneText("No matches")) else VaTable(headers, sorted.map { r ->
             headers.indices.map { i -> r.getOrNull(i)?.takeIf { VisualWords.of(it).isNotEmpty() } ?: OpenUIValue.of("Unavailable") }
         })
     }

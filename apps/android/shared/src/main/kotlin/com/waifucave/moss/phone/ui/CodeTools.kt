@@ -17,7 +17,7 @@ internal class SheetOperation(private val scope: CoroutineScope) {
     var busy by mutableStateOf(false)
         private set
     var notice by mutableStateOf<String?>(null)
-    fun run(failure: String = "The environment didn’t confirm the change.", task: suspend () -> Unit) {
+    fun run(failure: String = phoneText("The environment didn’t confirm the change."), task: suspend () -> Unit) {
         if (busy) return
         busy = true
         notice = null
@@ -69,7 +69,7 @@ internal fun <T : Any> CodeRead(key: Any?, load: suspend () -> T, content: @Comp
     val result = data
     when {
         result != null -> content(result)
-        failed -> SheetRow("Couldn’t load from this environment", "Check the connection and MOSS version. Tap to try again.", false, "code-reload") { attempt++ }
+        failed -> SheetRow(phoneText("Couldn’t load from this environment"), phoneText("Check the connection and MOSS version. Tap to try again."), false, "code-reload") { attempt++ }
         else -> LinearProgressIndicator(Modifier.fillMaxWidth())
     }
 }

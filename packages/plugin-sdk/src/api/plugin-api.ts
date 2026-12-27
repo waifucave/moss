@@ -774,11 +774,20 @@ export interface BackgroundRequest {
   maxBytes?: number;
 }
 
+/** The session responsible for this tool call. See docs/tool-callers.md. */
+export interface ToolCaller {
+  sessionId: string;
+  sessionKind: "bot" | "side-thread" | "agent" | "coding";
+  /** Stable bot id, when this session has a bot. */
+  bot?: string;
+  /** Display name at the time of the call. Older cores and unknown bots omit it. */
+  botName?: string;
+}
+
 /** `tools.currentCaller` (a host half's, no capability): whose tool call it is serving right now, as the core recorded it. */
 export interface ToolsApi {
-  /** The session the `tools/call` this host half is serving is for: its id, its kind and its bot. Refused outside a tool
-   *  call ("not serving a tool call") and in components. */
-  currentCaller(): Promise<{ sessionId: string; sessionKind: "bot" | "side-thread" | "agent" | "coding"; bot?: string }>;
+  /** Refused outside a tool call ("not serving a tool call") and in components. */
+  currentCaller(): Promise<ToolCaller>;
 }
 
 /** A tool's live picture (spec revision 19, §3.6, G5). Reading is by kind (`picture.read.sessions`,

@@ -23,7 +23,7 @@ enum OverviewOrder {
         return full(kept).map { names.contains($0) ? (known.next() ?? $0) : $0 }.joined(separator: ",")
     }
     static func title(_ key: String) -> String {
-        switch key { case "tasks": "Background tasks"; case "pins": "Pinned answers"; default: key.capitalized }
+        switch key { case "tasks": phoneText("Background tasks"); case "pins": phoneText("Pinned answers"); default: key.capitalized }
     }
 }
 
@@ -132,11 +132,11 @@ struct WorkOverview: View {
             Text(controls.row.computer)
             if let root = controls.row.root {
                 Menu {
-                    Button("Copy folder path", menu: .copy) { UIPasteboard.general.string = root }
+                    Button(phoneText("Copy folder path"), menu: .copy) { UIPasteboard.general.string = root }
                     if board.features.contains("terminals") {
-                        Button("Terminal", menu: .terminal) { board.showing = .terminal }
+                        Button(phoneText("Terminal"), menu: .terminal) { board.showing = .terminal }
                     }
-                    Button("Changes", menu: .fileDiff) { board.showing = nil; sessions.openingChanges = board.id }
+                    Button(phoneText("Changes"), menu: .fileDiff) { board.showing = nil; sessions.openingChanges = board.id }
                 } label: {
                     HStack {
                         Text(verbatim: Sealed.visible(root)).font(.footnote).foregroundStyle(Theme.subtle)
@@ -163,7 +163,7 @@ struct WorkOverview: View {
                 SessionOptionsList(session: board.id).navigationTitle("Options")
             } label: { Text("Manage connectors").frame(minHeight: 44) }
             ForEach(options?.connectors ?? []) { item in
-                LabeledContent(item.name, value: item.on ? "On" : "Off")
+                LabeledContent(item.name, value: item.on ? phoneText("On") : phoneText("Off"))
                 if item.on, item.needsSignIn, board.features.contains("plugins") {
                     ConnectorAccess(board: board, connector: item)
                 }
@@ -176,11 +176,11 @@ struct WorkOverview: View {
                     } else { Text(verbatim: Sealed.visible(item.name)).textSelection(.enabled) }
                 }
                 if outputs.more > 0 {
-                    NavigationLink("Show all session files (\(outputs.more) more outputs)") {
+                    NavigationLink(phoneText("Show all session files ({0} more outputs)", outputs.more)) {
                         LibraryScreen(client: board.client, session: board.id)
                     }
                 }
-                if let away = outputs.away { Text("\(Sealed.visible(away)) is offline") }
+                if let away = outputs.away { Text(phoneText("{0} is offline", Sealed.visible(away))) }
             }
         case "changes":
             NavigationLink {
@@ -205,7 +205,7 @@ struct WorkOverview: View {
                 ForEach(list.top.filter(\.running).prefix(3)) { TaskLink(board: board, controls: controls, row: $0) }
                 NavigationLink {
                     WorkList(board: board, controls: controls)
-                } label: { Text("All tasks (\(list.running + list.finished))").frame(minHeight: 44) }
+                } label: { Text(phoneText("All tasks ({0})", list.running + list.finished)).frame(minHeight: 44) }
             }
         default: EmptyView()
         }

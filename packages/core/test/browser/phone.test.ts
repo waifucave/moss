@@ -444,10 +444,48 @@ describe("a tab follows the session's attach (the owner's ruling of 12-18)", () 
 
   test("a phone is an environment, online only while its link is up", () => {
     const { service, wire } = setup();
-    expect(service.phoneEnvironments()).toEqual([{ name: PLACE, device: PHONE, online: true, alias: "Sam's iPhone" }]);
+    expect(service.phoneEnvironments()).toEqual([{ name: PLACE, device: PHONE, online: true, browser: false, alias: "Sam's iPhone" }]);
     wire.down(PHONE);
-    expect(service.phoneEnvironments()).toEqual([{ name: PLACE, device: PHONE, online: false, alias: "Sam's iPhone" }]);
+    expect(service.phoneEnvironments()).toEqual([{ name: PLACE, device: PHONE, online: false, browser: false, alias: "Sam's iPhone" }]);
   });
+
+  for (const os of ["android", "ios", undefined] as const) {
+    test(`${os ?? "a pairing without an OS"}: the app answers before the browser is offered, and comes back on the same link`, async () => {
+      const { paired, wire, service, phone, openOn, app, call } = setup({ readyMs: 50 });
+      if (os !== undefined) Object.assign(paired[0]!, { os });
+      phone.silent = true;
+      const browser = () => service.phoneEnvironments()[0]!.browser;
+      expect(browser()).toBe(false);
+      await flush();
+      expect(browser()).toBe(false);
+      await expect(openOn(PLACE, alpha)).rejects.toThrow(PHONE_BROWSER_ASLEEP);
+      expect(app.tabs.size).toBe(0);
+      phone.silent = false;
+      phone.say({ ev: "ready", v: 1 });
+      await flush();
+      expect(browser()).toBe(true);
+      const tab = await openOn(PLACE, alpha);
+      phone.silent = true;
+      phone.say({ ev: "ready", v: 1 });
+      const { id } = JSON.parse(dec.decode(wire.streams[0]!.lastWritten()));
+      phone.say({ id, ok: false, error: { code: "no_app", message: "Open the app on the phone." } });
+      expect(browser()).toBe(false);
+      const navigate = () => call("browser.navigate", alpha, tab.id, "https://example.org/");
+      await expect(navigate()).rejects.toThrow("Open the app on the phone.");
+      expect(phone.commands).toHaveLength(0);
+      phone.silent = false;
+      phone.say({ ev: "ready", v: 1 });
+      await flush();
+      expect(browser()).toBe(true);
+      await navigate();
+      expect(phone.tabs.get(tab.id)?.url).toBe("https://example.org/");
+      expect(wire.streams).toHaveLength(1);
+      expect(phone.opened).toEqual([tab.id]);
+      wire.down(PHONE);
+      expect(browser()).toBe(false);
+      service.dispose();
+    });
+  }
 });
 
 describe("what the phone may send, and what the engine does with each wrong thing", () => {

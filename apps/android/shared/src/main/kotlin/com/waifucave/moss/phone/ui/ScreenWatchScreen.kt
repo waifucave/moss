@@ -152,7 +152,7 @@ fun ScreenDisplaysScreen(model: ScreenDisplaysModel, computerName: String, onOpe
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize().background(c.grouped).systemBarsPadding()) {
-        ScreenHeader("Screen", onBack)
+        ScreenHeader(phoneText("Screen"), onBack)
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (val s = model.state) {
                 ScreenDisplaysModel.State.Loading -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
@@ -173,7 +173,7 @@ fun ScreenDisplaysScreen(model: ScreenDisplaysModel, computerName: String, onOpe
                         }
                     }
                     Text(
-                        "You see the screen live and can control it with touches and the keyboard. Anyone at $computerName sees what you do.",
+                        phoneText("You see the screen live and can control it with touches and the keyboard. Anyone at {0} sees what you do.", computerName),
                         style = MossType.footnote, color = c.secondary, modifier = Modifier.padding(horizontal = 16.dp),
                     )
                 }
@@ -188,14 +188,14 @@ fun ScreenDisplaysScreen(model: ScreenDisplaysModel, computerName: String, onOpe
 private fun ScreenWords(words: String, onRetry: () -> Unit) {
     val c = MossTheme.colors
     Text(words, style = MossType.body, color = c.secondary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-    OutlinedButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp)) { Text("Try again", color = c.text) }
+    OutlinedButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp)) { Text(phoneText("Try again"), color = c.text) }
 }
 
 @Composable
 internal fun ScreenHeader(title: String, onBack: () -> Unit) {
     val c = MossTheme.colors
     Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp)) {
-        Box(Modifier.align(Alignment.CenterStart)) { RoundButton(MossIcon.ArrowLeft.vector, "Back", onClick = onBack) }
+        Box(Modifier.align(Alignment.CenterStart)) { RoundButton(MossIcon.ArrowLeft.vector, phoneText("Back"), onClick = onBack) }
         Text(title, style = MossType.title, color = c.text, modifier = Modifier.align(Alignment.Center).semantics { heading() })
     }
 }
@@ -257,7 +257,7 @@ fun ScreenWatchScreen(model: ScreenWatchModel, computerName: String, displays: L
             }
             val column: @Composable (Modifier) -> Unit = { at ->
                 Column(at.fillMaxHeight(), Arrangement.spacedBy(8.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
-                    RoundButton(MossIcon.Close.vector, "Done", onClick = onDone)
+                    RoundButton(MossIcon.Close.vector, phoneText("Done"), onClick = onDone)
                     if (model.canControl) {
                         KeyboardButton(typing) { typing = it }
                         // While he types only what the little height needs.
@@ -293,9 +293,9 @@ fun ScreenWatchScreen(model: ScreenWatchModel, computerName: String, displays: L
             val fits = !typing && scale.doubleValue <= 1.0
             Column(Modifier.weight(1f).fillMaxWidth().then(if (fits) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (model.relayed) {
-                    Text(ScreenWatchModel.relayWords, style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("screen-relay-note"))
+                    Text(phoneText(ScreenWatchModel.relayWords), style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("screen-relay-note"))
                 } else if (model.pictures) {
-                    Text(TabWatchModel.picturesWords, style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("screen-pictures-note"))
+                    Text(phoneText(TabWatchModel.picturesWords), style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("screen-pictures-note"))
                 }
                 model.computerNotice?.let {
                     Text(it, style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("screen-notice"))
@@ -339,7 +339,7 @@ private fun Modifier.pictureHeight(display: Dim, scale: () -> Double) = layout {
 private fun EdgeTap(modifier: Modifier, onTap: () -> Unit) {
     Box(
         modifier.fillMaxHeight().width(16.dp).clickable(interactionSource = null, indication = null, onClickLabel = null, onClick = onTap)
-            .testTag("screen-edge").semantics { contentDescription = "Show the buttons" },
+            .testTag("screen-edge").semantics { contentDescription = phoneText("Show the buttons") },
         contentAlignment = Alignment.Center,
     ) { Box(Modifier.size(4.dp, 40.dp).background(Color.White.copy(alpha = 0.45f), CircleShape)) }
 }
@@ -409,7 +409,7 @@ private fun ScreenPictureArea(model: ScreenWatchModel, computerName: String) {
         is ScreenWatchModel.State.Failed -> if (model.framesShown > 0) ScreenPicture(model, computerName) else said(s.words)
         is ScreenWatchModel.State.Ended -> if (model.framesShown > 0) ScreenPicture(model, computerName) else said(s.words)
         ScreenWatchModel.State.Starting -> if (model.framesShown == 0) {
-            MossTheme(dark = true) { Connecting(loading = "Opening the screen", retry = { model.retry() }) }
+            MossTheme(dark = true) { Connecting(loading = phoneText("Opening the screen"), retry = { model.retry() }) }
         } else ScreenPicture(model, computerName)
         ScreenWatchModel.State.Live -> ScreenPicture(model, computerName)
     }
@@ -421,7 +421,7 @@ private fun ScreenPicture(model: ScreenWatchModel, computerName: String) {
         ScreenSurface(model)
     } else {
         model.picture?.image?.let { image ->
-            Image(bitmap = image, contentDescription = "Live view of $computerName's screen", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+            Image(bitmap = image, contentDescription = phoneText("Live view of {0}'s screen", computerName), contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
         }
     }
 }
@@ -474,11 +474,11 @@ private fun ScreenCursor(model: ScreenWatchModel) {
 private fun ScreenStatus(model: ScreenWatchModel) {
     val c = MossTheme.colors
     when (val s = model.state) {
-        ScreenWatchModel.State.Starting -> Text("Connecting to your environment…", style = MossType.footnote, color = c.secondary)
+        ScreenWatchModel.State.Starting -> Text(phoneText("Connecting to your environment…"), style = MossType.footnote, color = c.secondary)
         ScreenWatchModel.State.Live -> Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(8.dp).background(c.secondary, CircleShape))
             Spacer(Modifier.width(6.dp))
-            Text(if (model.canControl) ScreenWatchModel.inControlWords else "Live", style = MossType.footnote, color = c.secondary)
+            Text(if (model.canControl) phoneText(ScreenWatchModel.inControlWords) else phoneText("Live"), style = MossType.footnote, color = c.secondary)
         }
         is ScreenWatchModel.State.Ended -> ScreenEnded(model, s.words)
         is ScreenWatchModel.State.Failed -> ScreenEnded(model, s.words)
@@ -490,7 +490,7 @@ private fun ScreenEnded(model: ScreenWatchModel, words: String) {
     val c = MossTheme.colors
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (model.framesShown > 0) Text(words, style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center)
-        OutlinedButton(onClick = { model.retry() }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Watch again", color = c.text) }
+        OutlinedButton(onClick = { model.retry() }, modifier = Modifier.heightIn(min = 48.dp)) { Text(phoneText("Watch again"), color = c.text) }
     }
 }
 
@@ -516,7 +516,7 @@ private fun ScreenSaid(model: ScreenWatchModel) {
 private fun ScreenAwayLines(lines: List<String>) {
     val c = MossTheme.colors
     Column(Modifier.fillMaxWidth().padding(top = 8.dp).testTag("screen-away"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("When no one is there", style = MossType.footnote, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.semantics { heading() })
+        Text(phoneText("When no one is there"), style = MossType.footnote, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.semantics { heading() })
         for (l in lines) Text(l, style = MossType.footnote, color = c.secondary)
     }
 }
@@ -525,15 +525,15 @@ private fun ScreenAwayLines(lines: List<String>) {
 @Composable
 private fun ScreenHelp(model: ScreenWatchModel) {
     Text(
-        if (model.directTouch) "Touch where you want to click. Drag with two fingers to scroll, pinch to zoom."
-        else "Drag to move the pointer, tap to click, tap with two fingers to right-click. Drag with two fingers to scroll, pinch to zoom. Hold, then drag, to drag.",
+        if (model.directTouch) phoneText("Touch where you want to click. Drag with two fingers to scroll, pinch to zoom.")
+        else phoneText("Drag to move the pointer, tap to click, tap with two fingers to right-click. Drag with two fingers to scroll, pinch to zoom. Hold, then drag, to drag."),
         style = MossType.footnote, color = MossTheme.colors.secondary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
     )
 }
 
 @Composable
 private fun KeyboardButton(typing: Boolean, setTyping: (Boolean) -> Unit) {
-    Box(Modifier.testTag("screen-keyboard")) { RoundButton((if (typing) MossIcon.HideKeyboard else MossIcon.Keyboard).vector, if (typing) "Hide keyboard" else "Keyboard") { setTyping(!typing) } }
+    Box(Modifier.testTag("screen-keyboard")) { RoundButton((if (typing) MossIcon.HideKeyboard else MossIcon.Keyboard).vector, if (typing) phoneText("Hide keyboard") else phoneText("Keyboard")) { setTyping(!typing) } }
 }
 
 /** Copy and paste, the computer's sound, turning, and what is there to choose and to know beside them. */
@@ -545,14 +545,14 @@ private fun ScreenButtons(model: ScreenWatchModel, displays: List<ComputerDispla
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     if (model.canShareClipboard) Box {
-        RoundButton(MossIcon.Clipboard.vector, "Clipboard") { clipboard = true }
+        RoundButton(MossIcon.Clipboard.vector, phoneText("Clipboard")) { clipboard = true }
         DropdownMenu(clipboard, { clipboard = false }) {
             DropdownMenuItem(
-                text = { Text("Copy", style = MossType.body, color = c.text) }, leadingIcon = { Icon(MossIcon.Copy.vector, null, tint = c.text) },
+                text = { Text(phoneText("Copy"), style = MossType.body, color = c.text) }, leadingIcon = { Icon(MossIcon.Copy.vector, null, tint = c.text) },
                 onClick = { clipboard = false; model.copy() }, modifier = Modifier.testTag("screen-copy"),
             )
             DropdownMenuItem(
-                text = { Text("Paste", style = MossType.body, color = c.text) }, leadingIcon = { Icon(MossIcon.Paste.vector, null, tint = c.text) },
+                text = { Text(phoneText("Paste"), style = MossType.body, color = c.text) }, leadingIcon = { Icon(MossIcon.Paste.vector, null, tint = c.text) },
                 onClick = {
                     clipboard = false
                     // The one place the phone's clipboard is read: this press.
@@ -563,12 +563,12 @@ private fun ScreenButtons(model: ScreenWatchModel, displays: List<ComputerDispla
             )
         }
     }
-    if (model.canHear) Box(Modifier.testTag("screen-sound").semantics { stateDescription = if (model.hears) "On" else "Off" }) {
-        RoundButton((if (model.hears) MossIcon.Volume else MossIcon.Mute).vector, "Sound") { model.turnSound(!model.hears) }
+    if (model.canHear) Box(Modifier.testTag("screen-sound").semantics { stateDescription = if (model.hears) phoneText("On") else phoneText("Off") }) {
+        RoundButton((if (model.hears) MossIcon.Volume else MossIcon.Mute).vector, phoneText("Sound")) { model.turnSound(!model.hears) }
     }
-    RoundButton(MossIcon.RotateDevice.vector, "Turn the picture", onClick = turn)
+    RoundButton(MossIcon.RotateDevice.vector, phoneText("Turn the picture"), onClick = turn)
     Box {
-        RoundButton(MossIcon.More.vector, "More") { more = true }
+        RoundButton(MossIcon.More.vector, phoneText("More")) { more = true }
         DropdownMenu(more, { more = false }) {
             if (displays.size > 1) {
                 for (d in displays) DropdownMenuItem(
@@ -587,7 +587,7 @@ private fun ScreenButtons(model: ScreenWatchModel, displays: List<ComputerDispla
                 }
             }
             DropdownMenuItem(
-                text = { Text("Direct touch", style = MossType.body, color = c.text) },
+                text = { Text(phoneText("Direct touch"), style = MossType.body, color = c.text) },
                 trailingIcon = { Checkbox(checked = model.directTouch, onCheckedChange = null) },
                 onClick = { model.useDirectTouch(!model.directTouch); more = false },
                 modifier = Modifier.testTag("screen-direct-touch"),

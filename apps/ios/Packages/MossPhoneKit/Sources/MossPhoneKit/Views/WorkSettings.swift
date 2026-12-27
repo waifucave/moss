@@ -38,14 +38,14 @@ struct WorkSettings: View {
                     Task {
                         defer { working = false }
                         do { try await board.client.setSessionIcon(session: row.id, icon: icon); await sessions.load() }
-                        catch { problem = "Couldn’t save this icon." }
+                        catch { problem = phoneText("Couldn’t save this icon.") }
                     }
                 }
             }
             TextField("Label", text: $label).autocorrectionDisabled().accessibilityIdentifier("session-label")
             let name = label.trimmingCharacters(in: .whitespacesAndNewlines)
             if name != (row.label ?? "") {
-                Button(name.isEmpty ? "Remove label" : "Save label") { edit(.label(name.isEmpty ? nil : name)) }
+                Button(name.isEmpty ? phoneText("Remove label") : phoneText("Save label")) { edit(.label(name.isEmpty ? nil : name)) }
                     .disabled(name.utf16.count > 40)
             }
             Picker("Transcript", selection: Binding(get: { row.transcript ?? "standard" }, set: { edit(.transcript($0)) })) {
@@ -68,7 +68,7 @@ struct WorkSettings: View {
             Section {
                 Toggle("Many agents", isOn: Binding(get: { many.on }, set: { change(.many($0)) })).tint(Theme.switchTint)
             } footer: {
-                Text(many.helpers == true ? "This environment uses ordinary helpers." : "Up to \(many.atOnce) agents can work at once.")
+                Text(many.helpers == true ? phoneText("This environment uses ordinary helpers.") : phoneText("Up to {0} agents can work at once.", many.atOnce))
             }
         }
         if let style = choices.style {
@@ -98,7 +98,7 @@ struct WorkSettings: View {
             if let used = usage?.used ?? box?.used {
                 ProgressView(value: used) { Text(used, format: .percent.precision(.fractionLength(0))) }
                 if let tokens = usage?.tokens, let window = usage?.window {
-                    Text("\(tokens) of \(window) tokens").font(.footnote.monospacedDigit())
+                    Text(phoneText("{0} of {1} tokens", tokens, window)).font(.footnote.monospacedDigit())
                 }
             }
             if let fill = usage?.fill { ContextParts(fill: fill) }
@@ -106,7 +106,7 @@ struct WorkSettings: View {
                 Picker("Auto-compact at", selection: Binding(get: { compact.size }, set: { change(.compactAt($0)) })) {
                     Text("Automatic").tag(Int?.none)
                     ForEach(compact.sizes, id: \.limit) { place in
-                        Text("\(place.limit) tokens").tag(Optional(place.limit))
+                        Text(phoneText("{0} tokens", place.limit)).tag(Optional(place.limit))
                     }
                 }
             }
@@ -133,16 +133,16 @@ struct WorkSettings: View {
                 board.conversation?.refreshBox()
                 await sessions.load()
                 usage = try? await board.client.context(board.id)
-            } catch { problem = "Couldn’t change this. Check the session and try again." }
+            } catch { problem = phoneText("Couldn’t change this. Check the session and try again.") }
         }
     }
 }
 
 private struct ContextParts: View {
     let fill: CodeContext.Fill
-    private let names = ["messages": "Messages", "systemPrompt": "System prompt", "systemTools": "System tools",
-                         "mcpTools": "Connector tools", "memoryFiles": "Memory", "skills": "Skills", "agents": "Agents",
-                         "mcpInstructions": "Connector instructions", "deferredMcpTools": "Tools loaded on demand"]
+    private var names: [String: String] { ["messages": phoneText("Messages"), "systemPrompt": phoneText("System prompt"), "systemTools": phoneText("System tools"),
+                         "mcpTools": phoneText("Connector tools"), "memoryFiles": phoneText("Memory"), "skills": phoneText("Skills"), "agents": phoneText("Agents"),
+                         "mcpInstructions": phoneText("Connector instructions"), "deferredMcpTools": phoneText("Tools loaded on demand")] }
     var body: some View {
         ForEach(fill.parts.keys.sorted(), id: \.self) { part in
             let name = names[part] ?? Sealed.visible(part)

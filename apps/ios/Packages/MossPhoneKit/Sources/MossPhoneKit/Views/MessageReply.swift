@@ -32,12 +32,12 @@ struct QuoteStrip: View {
                 .fadesWhenLong(wrapLines: 2)
                 .padding(.leading, 10)
                 .overlay(alignment: .leading) { Capsule().fill(Theme.subtle).frame(width: 3) }
-                .accessibilityLabel(edits ? text : "Replying to \(text)")
+                .accessibilityLabel(edits ? text : phoneText("Replying to {0}", text))
             if let close {
                 Spacer(minLength: 0)
                 Button(action: close) {
                     MossGlyph(.dismiss, size: 21).frame(width: 44, height: 44).contentShape(.rect)
-                }.buttonStyle(.plain).accessibilityLabel(edits ? "Cancel edit" : "Cancel reply")
+                }.buttonStyle(.plain).accessibilityLabel(edits ? phoneText("Cancel edit") : phoneText("Cancel reply"))
             }
         }
         .padding(.horizontal, 12).padding(.vertical, close == nil ? 8 : 3)
@@ -56,11 +56,11 @@ struct MessageActions: ViewModifier {
     @ViewBuilder private var pinAction: some View {
         if let board, !message.coming, !message.text.isEmpty, message.role == .agent || message.role == .bot {
             let reading = board.reader.reading == message.id
-            Button(reading ? "Stop reading" : "Read answer aloud", moss: reading ? .stop : .volume) { board.reader.toggle(message) }
+            Button(reading ? phoneText("Stop reading") : phoneText("Read answer aloud"), moss: reading ? .stop : .volume) { board.reader.toggle(message) }
         }
         if let board, let pins = board.pins, let seq = EarlierShown.seq(ofMessage: message.id), !EarlierShown.isShown(seq) {
             let pinned = pins.contains { $0.seq == seq }
-            Button(pinned ? "Unpin answer" : "Pin answer", moss: pinned ? .unpin : .pin) { board.pin(seq, on: !pinned) }.disabled(board.busy)
+            Button(pinned ? phoneText("Unpin answer") : phoneText("Pin answer"), moss: pinned ? .unpin : .pin) { board.pin(seq, on: !pinned) }.disabled(board.busy)
         }
     }
     let message: ChatMessage
@@ -99,13 +99,13 @@ struct MessageActions: ViewModifier {
                     withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { offset = 0 }
                 }))
                 .environment(\.holdsIn, model).environment(\.heldMessage, message.id).environment(\.heldPlaces, places)
-                .accessibilityAction(named: "Reply") { reply() }
+                .accessibilityAction(named: phoneText("Reply")) { reply() }
         } else if model.isChat, message.role == .user, !words.isEmpty {
             content
                 .contentShape(Rectangle())
                 .contextMenu {
-                    if model.canWriteAnew(message) { Button("Edit", moss: .edit) { model.writeAnew(message) } }
-                    Button("Copy", moss: .copy) { UIPasteboard.general.string = words }
+                    if model.canWriteAnew(message) { Button(phoneText("Edit"), moss: .edit) { model.writeAnew(message) } }
+                    Button(phoneText("Copy"), moss: .copy) { UIPasteboard.general.string = words }
                 }
                 .accessibilityActions { if model.canWriteAnew(message) { Button("Edit") { model.writeAnew(message) } } }
         } else if model.kind == .codingSession, model.branches == .answer || model.asksBeside || board?.pins != nil, [.bot, .agent].contains(message.role), !words.isEmpty {
@@ -113,15 +113,15 @@ struct MessageActions: ViewModifier {
             content
                 .contentShape(Rectangle())
                 .contextMenu {
-                    Button("Copy", moss: .copy) { UIPasteboard.general.string = words }
+                    Button(phoneText("Copy"), moss: .copy) { UIPasteboard.general.string = words }
                     pinAction
-                    if model.asksBeside { Button(SideAsk.about, moss: .chat) { model.opens = .ask(about: words) } }
-                    if model.canBranch(message) { Button(Branches.title, moss: .branch) { model.branch(from: message) } }
+                    if model.asksBeside { Button(phoneText(SideAsk.about), moss: .chat) { model.opens = .ask(about: words) } }
+                    if model.canBranch(message) { Button(phoneText(Branches.title), moss: .branch) { model.branch(from: message) } }
                 }
                 .accessibilityActions {
                     pinAction
-                    if model.asksBeside { Button(SideAsk.about) { model.opens = .ask(about: words) } }
-                    if model.canBranch(message) { Button(Branches.title) { model.branch(from: message) } }
+                    if model.asksBeside { Button(phoneText(SideAsk.about)) { model.opens = .ask(about: words) } }
+                    if model.canBranch(message) { Button(phoneText(Branches.title)) { model.branch(from: message) } }
                 }
         } else { content }
     }
@@ -140,10 +140,10 @@ struct VersionsLine: View {
     var body: some View {
         VStack(alignment: .trailing, spacing: 0) {
             HStack(spacing: 0) {
-                arrow(.chevronLeft, "Version before", place.now - 1)
+                arrow(.chevronLeft, phoneText("Version before"), place.now - 1)
                 Text(verbatim: "\(place.now + 1) / \(place.ids.count)").font(.footnote).monospacedDigit()
-                    .accessibilityLabel("Version \(place.now + 1) of \(place.ids.count)")
-                arrow(.chevronRight, "Version after", place.now + 1)
+                    .accessibilityLabel(phoneText("Version {0} of {1}", place.now + 1, place.ids.count))
+                arrow(.chevronRight, phoneText("Version after"), place.now + 1)
             }
             if place.files {
                 Text("The files in this chat are as they are now, with what was changed after this message.")

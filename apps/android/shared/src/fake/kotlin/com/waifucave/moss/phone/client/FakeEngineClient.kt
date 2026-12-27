@@ -23,7 +23,6 @@ class FakeEngineClient(
     var voice: PhoneTalk? = null
     override suspend fun phoneTalk() = voice
     override val code = FakeCodeTools().also { tools ->
-        tools.readLibrary = { ask, cursor -> library(ask, cursor) }
         tools.createInLibrary = ::makeLibraryFile
         tools.privateStart = { computer, model, effort -> startSession(StartRequest("moss-code", computer, "", model, effort, chat = true)) }
         tools.privateClose = { id -> removePrivate(id) }
@@ -1185,7 +1184,7 @@ class FakeEngineClient(
         return when (act) {
             is BoxAct.TakeBack -> leaves(act.seq, Delivery.TakenBack).text
             is BoxAct.SendNow -> { leaves(act.seq, null); null }
-            BoxAct.Compact -> null
+            BoxAct.Compact, BoxAct.Resend -> null
             is BoxAct.Folder -> {
                 startRefusal?.let { throw EnvironmentRefused(it) }
                 addedFolders[session] = addedFolders[session].orEmpty() - act.path + if (act.on) listOf(act.path) else emptyList()
@@ -1484,7 +1483,7 @@ class FakeEngineClient(
         maybeFail()
         stopped.add(session)
         statusLines.remove(session)
-        val m = ChatMessage("stop-${stopped.size}", MessageRole.note, DeliveryWords.interrupted, clock())
+        val m = ChatMessage("stop-${stopped.size}", MessageRole.note, DeliveryWords.interrupted, clock(), forBot = true)
         conversations.getOrPut(session) { mutableListOf() }.add(m)
         emit(EngineEvent.Message(session, m))
         emit(EngineEvent.StatusLine(session, null))

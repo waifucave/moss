@@ -141,6 +141,7 @@ public actor CoreEngineClient: EngineClient {
 
     /// The phone's own browser tabs, when this app serves them to the computer (`browser.phone`).
     private let phoneBrowser: PhoneBrowserBackend?
+    private var browserServer: PhoneBrowserServer?
     private let phoneName: String
 
     public init(factory: CoreFactory, app: MossPhoneKit.PhoneApp, clientName: String? = nil,
@@ -275,6 +276,7 @@ public actor CoreEngineClient: EngineClient {
         invalidatePrompts()
         conn?.disconnect()
         conn = nil
+        browserServer = nil
         generation += 1
         up = false
         lastUp = nil
@@ -344,6 +346,8 @@ public actor CoreEngineClient: EngineClient {
             // The computer's tabs on this phone: its requests served by the web views, one at a time, in order.
             if let backend = phoneBrowser {
                 let server = PhoneBrowserServer(backend: backend, computer: phoneName) { try link.sendPhoneMessage($0) }
+                browserServer = server
+                await server.inFront(inView)
                 Task {
                     await server.start()
                     while let item = await link.nextPhoneItem() {
@@ -413,6 +417,7 @@ public actor CoreEngineClient: EngineClient {
     public func inFront(_ front: Bool) async {
         inView = front
         conn?.inFront(front)
+        await browserServer?.inFront(front)
         keepLog()
     }
 
@@ -2019,6 +2024,7 @@ public actor CoreEngineClient: EngineClient {
         case .takeBack(let seq): (method, more) = ("session.takeBack", ["seq": seq])
         case .sendNow(let seq): (method, more) = ("session.sendWaiting", ["seq": seq])
         case .compact: (method, more) = ("session.compact", [:])
+        case .resend: (method, more) = ("session.resend", ["session": session])
         case .sideChat: (method, more) = ("session.sideChat", [:])
         case .anew(let seq): (method, more) = ("session.branch", ["place": "folder", "instead": seq])
         case .branch(let seq?, let place): (method, more) = ("session.branch", ["place": place.rawValue, "seq": seq])
@@ -2026,7 +2032,7 @@ public actor CoreEngineClient: EngineClient {
         case .folder(let path, let on): (method, more) = (on ? "session.addFolder" : "session.removeFolder", ["folder": path])
         }
         let data: Data
-        do { data = try await boxCall(method, more.merging(["id": session]) { $1 }, c) }
+        do { data = try await boxCall(method, act == .resend ? more : more.merging(["id": session]) { $1 }, c) }
         catch let e as MessageBoxNotOffered { if case .folder = act { throw EnvironmentRefused(words: "Update MOSS on your environment to change folders from here.") }; throw e }
         catch LinkError.rpc(let code, let words, let data) {
             // Why not, in that environment's own words.
@@ -2288,10 +2294,6 @@ public actor CoreEngineClient: EngineClient {
     public func filePiece(_ at: FileAt, offset: Int64) async throws -> FilePiece { try await fileWords { try await link().filePiece(at, offset: offset) } }
     public func libraryPreview(_ id: String) async throws -> Data? { try await link().libraryPreview(id) }
     public func library(_ ask: LibraryAsk, cursor: String?) async throws -> LibraryPage { try await link().library(ask, cursor: cursor) }
-    public func library(_ query: String, cursor: String?) async throws -> LibraryPage { try await link().library(query, cursor: cursor) }
-    public func library(_ query: String, cursor: String?, scope: LibraryScope) async throws -> LibraryPage {
-        try await link().library(query, cursor: cursor, scope: scope)
-    }
     public func librarySpace() async throws -> LibrarySpace { try await link().librarySpace() }
     public func memory(bot: String) async throws -> [BotMemoryFile] { try await link().memory(bot: bot) }
     public func memoryText(bot: String, path: String) async throws -> String { try await link().memoryText(bot: bot, path: path) }

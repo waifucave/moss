@@ -56,25 +56,25 @@ internal class FolderSearch {
 
 @Composable
 internal fun FolderResults(id: String, code: CodeTools, state: FolderSearch, pick: (FolderHit) -> Unit) {
-    CodeField("Find across the working folder", state.query, "folder-query") { state.query = it.take(200) }
-    AdvancedChoice("Search", FileSearchMode.entries.map { it.label }, state.mode.ordinal) { state.mode = FileSearchMode.entries[it] }
+    CodeField(phoneText("Find across the working folder"), state.query, "folder-query") { state.query = it.take(200) }
+    AdvancedChoice(phoneText("Search"), FileSearchMode.entries.map { phoneText(it.label) }, state.mode.ordinal) { state.mode = FileSearchMode.entries[it] }
     key(state.current) {
         val scope = rememberCoroutineScope()
         LaunchedEffect(id, state.current) { state.read(code, id) }
         LazyColumn(state = rememberLazyListState()) {
             items(state.hits) { hit ->
-                ListItem(headlineContent = { Text(hit.path + (hit.line?.let { " · Line $it" } ?: "")) },
+                ListItem(headlineContent = { Text(hit.path + (hit.line?.let { phoneText(" · Line {0}", it) } ?: "")) },
                     supportingContent = { hit.text?.let { text -> FadingText(text, MossType.line, MossTheme.colors.secondary, maxLines = 3) } },
                     modifier = Modifier.clickable { pick(hit) }.testTag("file-result"))
             }
             item {
                 when {
                     state.loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                    state.failed -> TextButton({ scope.launch { state.read(code, id, state.next != null) } }) { Text("Retry search") }
-                    state.next != null -> TextButton({ scope.launch { state.read(code, id, true) } }) { Text("More results") }
-                    state.hits.isEmpty() && state.query.isNotBlank() && !state.cut -> CodeNote("No matches.")
+                    state.failed -> TextButton({ scope.launch { state.read(code, id, state.next != null) } }) { Text(phoneText("Retry search")) }
+                    state.next != null -> TextButton({ scope.launch { state.read(code, id, true) } }) { Text(phoneText("More results")) }
+                    state.hits.isEmpty() && state.query.isNotBlank() && !state.cut -> CodeNote(phoneText("No matches."))
                 }
-                if (state.cut) CodeNote("Only part of this folder was searched.")
+                if (state.cut) CodeNote(phoneText("Only part of this folder was searched."))
             }
         }
     }

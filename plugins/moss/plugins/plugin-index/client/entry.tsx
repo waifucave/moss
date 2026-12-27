@@ -1,3 +1,5 @@
+import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
+import { windowText } from "./window-text";
 // The plugin index browser on the runtime: the `main` entry keyed `plugins`. It reads the indexes the user added
 // (`plugin.index.list`) and searches them (`plugin.index.search`) through the core, and installs from one
 // (`plugin.install`, user-only: the `moss` layer's call is the user's, §5.5). An install starts with the plugin's
@@ -42,8 +44,8 @@ export function toResults(entries: IndexEntryView[], indexes: IndexView[]): Inde
       id: e.id,
       index: e.index,
       indexName: index?.name ?? e.index,
-      name: plain(e.name) || e.id,
-      ...(e.description ? { description: plain(e.description) } : {}),
+      name: plain(e.name, windowLanguage()) || e.id,
+      ...(e.description ? { description: plain(e.description, windowLanguage()) } : {}),
       ...(version ? { version } : {}),
       ...(e.installed ? { installed: e.installed } : {}),
       ...(e.adult ? { adult: true } : {}),
@@ -58,43 +60,43 @@ async function search(core: TypedCore, query: string) {
 
 /** Where a plugin came from, in words (the Settings page's). */
 export const SOURCES: Record<PluginSummary["source"], string> = {
-  bundled: "Bundled",
-  index: "From the plugin index",
-  npm: "From npm",
-  local: "From a folder",
-  wrapped: "Wrapped by MOSS",
-  dev: "A development folder",
+  get bundled() { return windowText("moss.plugin-index.dynamic.bundled"); },
+  get index() { return windowText("moss.plugin-index.dynamic.index"); },
+  get npm() { return windowText("moss.plugin-index.dynamic.npm"); },
+  get local() { return windowText("moss.plugin-index.dynamic.local"); },
+  get wrapped() { return windowText("moss.plugin-index.dynamic.wrapped"); },
+  get dev() { return windowText("moss.plugin-index.dynamic.dev"); },
 };
 
 /** What each capability lets a plugin do, in plain words, as its OK says (the Settings page's words). */
 const OK_WORDS: Record<string, string> = {
-  "conversation.read": "Reads your bots' conversations",
-  "conversation.post": "Posts notes and messages to bots",
-  "memory.read": "Reads your bots' memories",
-  "bots.read": "Sees your bots",
-  "routines.read": "Sees your routines",
-  "computers.read": "Sees your environments",
-  "computers.control": "Controls the screen and input of your environments",
-  approvals: "Restyles approval cards",
-  files: "Reads and writes files in your folders",
-  terminal: "Runs commands on your environments",
-  browser: "Drives the MOSS Browser",
-  "usage.read": "Reads your usage",
-  "logs.read": "Reads MOSS's logs",
-  "tools.permissions": "Shows and changes what each tool may do",
-  notify: "Sends you notifications",
-  audio: "Can hear your microphone",
-  "devices.read": "Sees your devices",
+  get "conversation.read"() { return windowText("moss.ok.plugin-index.read"); },
+  get "conversation.post"() { return windowText("moss.ok.plugin-index.post"); },
+  get "memory.read"() { return windowText("moss.ok.plugin-index.memory"); },
+  get "bots.read"() { return windowText("moss.ok.plugin-index.bots"); },
+  get "routines.read"() { return windowText("moss.ok.plugin-index.routines"); },
+  get "computers.read"() { return windowText("moss.ok.plugin-index.environments"); },
+  get "computers.control"() { return windowText("moss.ok.plugin-index.control"); },
+  get approvals() { return windowText("moss.ok.plugin-index.approvals"); },
+  get files() { return windowText("moss.ok.plugin-index.files"); },
+  get terminal() { return windowText("moss.ok.plugin-index.terminal"); },
+  get browser() { return windowText("moss.ok.plugin-index.browser"); },
+  get "usage.read"() { return windowText("moss.ok.plugin-index.usage"); },
+  get "logs.read"() { return windowText("moss.ok.plugin-index.logs"); },
+  get "tools.permissions"() { return windowText("moss.ok.plugin-index.permissions"); },
+  get notify() { return windowText("moss.ok.plugin-index.notify"); },
+  get audio() { return windowText("moss.ok.plugin-index.audio"); },
+  get "devices.read"() { return windowText("moss.ok.plugin-index.devices"); },
 };
 
 const PROVENANCE: Record<PluginDetail["provenance"]["by"], string> = {
-  "user-app": "You added it in the app.",
-  "user-terminal": "You added it in your terminal.",
-  bot: "A bot added it with its tools.",
-  migration: "It came over from the old app.",
-  found: "It was found on disk.",
-  bundled: "It ships with MOSS.",
-  plugin: "Another plugin installed it.",
+  get "user-app"() { return windowText("moss.plugin-index.dynamic.byApp"); },
+  get "user-terminal"() { return windowText("moss.plugin-index.dynamic.byTerminal"); },
+  get bot() { return windowText("moss.plugin-index.dynamic.byBot"); },
+  get migration() { return windowText("moss.plugin-index.dynamic.byMigration"); },
+  get found() { return windowText("moss.plugin-index.dynamic.byFound"); },
+  get bundled() { return windowText("moss.plugin-index.dynamic.byMoss"); },
+  get plugin() { return windowText("moss.plugin-index.dynamic.byPlugin"); },
 };
 
 /** MOSS's own tree, whose notices are the app's: never muted (a bundled bot such as `alpha` is, like any plugin). */
@@ -116,7 +118,7 @@ export function iconUrl(id: string, path: string): string | undefined {
 export const NOT_AVAILABLE_YET = "not available in this build yet";
 const isNotYet = (p: Pick<PluginSummary, "state" | "reason">) => p.state === "off" && p.reason === NOT_AVAILABLE_YET;
 
-export function toInstalled(plugins: readonly PluginSummary[], lang = "en", icons: Readonly<Record<string, string>> = {}): InstalledPlugin[] {
+export function toInstalled(plugins: readonly PluginSummary[], lang = windowLanguage(), icons: Readonly<Record<string, string>> = {}): InstalledPlugin[] {
   const named = new Map(plugins.map((p) => [p.id, plain(p.name, lang) || p.id]));
   return plugins.filter((p) => p.parent === undefined).map((p) => {
     const url = icons[p.id] !== undefined ? iconUrl(p.id, icons[p.id]!) : undefined;
@@ -142,7 +144,7 @@ export function toInstalled(plugins: readonly PluginSummary[], lang = "en", icon
     dev: p.dev,
     children: p.children.map((c) => named.get(c) ?? c),
     ...(p.labels !== undefined && p.labels.length > 0 ? { labels: p.labels } : {}),
-    ...(p.parts?.app !== undefined ? { appParts: { enabled: p.parts.app.enabled, has: p.parts.app.has, ...(p.parts.app.bot !== undefined ? { bot: plain(p.parts.app.bot as never) || p.parts.app.bot } : {}) } } : {}),
+    ...(p.parts?.app !== undefined ? { appParts: { enabled: p.parts.app.enabled, has: p.parts.app.has, ...(p.parts.app.bot !== undefined ? { bot: plain(p.parts.app.bot as never, lang) || p.parts.app.bot } : {}) } } : {}),
     ...(() => {
       const parts = plugins.filter((c) => c.parent === p.id).map((c) => ({ name: named.get(c.id) ?? c.id, labels: c.labels ?? [] }));
       return parts.length > 0 ? { parts } : {};
@@ -176,7 +178,7 @@ export interface SettingRow {
 
 /** A setting as the detail shows it: a key only as saved or not; a plain one's value in words, and its control when
  *  the page can change it (not a bot's: one value per bot, set in that bot's settings). */
-export function toDetailSetting(s: SettingRow, lang = "en"): DetailSetting {
+export function toDetailSetting(s: SettingRow, lang = windowLanguage()): DetailSetting {
   const title = plain(s.title as never, lang) || s.key;
   if (s.type === "secret") return { key: s.key, title, secret: true, set: s.set === true };
   const value = s.value === undefined || s.value === null ? "" : typeof s.value === "string" ? s.value : JSON.stringify(s.value);
@@ -191,7 +193,7 @@ export function toDetailSetting(s: SettingRow, lang = "en"): DetailSetting {
     }
     : undefined;
   // An enum's value in words is its choice's title.
-  const words = control?.kind === "select" ? control.options.find((o) => o.value === control.value)?.title ?? value : control?.kind === "switch" ? (control.value ? "On" : "Off") : value;
+  const words = control?.kind === "select" ? control.options.find((o) => o.value === control.value)?.title ?? value : control?.kind === "switch" ? (control.value ? windowText("moss.plugin-index.dynamic.on") : windowText("moss.plugin-index.dynamic.off")) : value;
   return { key: s.key, title, secret: false, value: words, ...(control ? { control } : {}), ...(s.asks === true ? { asks: true } : {}) };
 }
 
@@ -202,7 +204,7 @@ export function commandKeys(d: PluginDetail, listed: readonly { name: string; pl
   for (const c of cmds) {
     if (typeof c.name !== "string" || typeof c.key !== "string") continue;
     const st = listed?.find((l) => l.pluginId === d.id && l.name.endsWith(`.${c.name}`))?.keyState;
-    const note = st === undefined ? S.keyOff : st.state === "bound" ? S.keyBound : st.state === "app" ? S.keyApp(st.what ?? "the app") : st.state === "clash" ? S.keyClash(st.with ?? []) : S.keyBare;
+    const note = st === undefined ? S.keyOff : st.state === "bound" ? S.keyBound : st.state === "app" ? S.keyApp(st.what ?? windowText("moss.plugin-index.dynamic.app")) : st.state === "clash" ? S.keyClash(st.with ?? []) : S.keyBare;
     out.push({ name: c.name, key: c.key, bound: st?.state === "bound", note });
   }
   return out;
@@ -223,7 +225,7 @@ function toolGroupsOf(id: string, raw: CoreAnswers["tool.permissions"]): ToolsOf
 export function toDetail(
   d: PluginDetail,
   more: { childTools?: string[]; parts?: { name: string; labels: string[] }[]; settings?: SettingRow[]; auth?: { index: number; method: string; state: string; name?: string; account?: string }[]; local?: { running: boolean; models: number }; log?: string[]; muted?: boolean; grants?: GrantRow[]; tools?: CoreAnswers["tool.permissions"]; commands?: { name: string; pluginId: string; keyState?: { state: string; what?: string; with?: string[] } }[] },
-  lang = "en",
+  lang = windowLanguage(),
   icons: Readonly<Record<string, string>> = {},
 ): PluginDetailView {
   const [base] = toInstalled([{ ...d, parent: undefined } as PluginSummary], lang, icons);
@@ -239,16 +241,16 @@ export function toDetail(
   const oks: string[] = [];
   for (const c of d.capabilities) {
     if (c.startsWith("network:")) continue;
-    oks.push(c.startsWith("call:") ? `Runs ${c.slice(5)}'s commands` : OK_WORDS[c] ?? c);
+    oks.push(c.startsWith("call:") ? windowText("moss.ok.plugin-index.commands", { plugin: c.slice(5) }) : OK_WORDS[c] ?? c);
   }
-  for (const h of d.networkHosts) oks.push(`Reaches ${h}`);
-  if (d.provenance.wrapped?.network === "any") oks.push("Its servers reach any host on the network");
-  for (const r of d.provenance.wrapped?.reads ?? []) oks.push(`Reads ${r}`);
+  for (const h of d.networkHosts) oks.push(windowText("moss.ok.plugin-index.reaches", { host: h }));
+  if (d.provenance.wrapped?.network === "any") oks.push(windowText("moss.ok.plugin-index.anyHost"));
+  for (const r of d.provenance.wrapped?.reads ?? []) oks.push(windowText("moss.ok.plugin-index.reads", { path: r }));
   const description = base!.description ?? (plain(m.description as never, lang) || undefined);
   return {
     ...base!,
     ...(description ? { description } : {}),
-    provenance: d.provenance.wanted === undefined ? PROVENANCE[d.provenance.by] ?? "" : d.provenance.wanted.asked === true ? `${d.provenance.wanted.by} added it because you asked.` : `${d.provenance.wanted.by} asked for it.`,
+    provenance: d.provenance.wanted === undefined ? PROVENANCE[d.provenance.by] ?? "" : d.provenance.wanted.asked === true ? windowText("moss.plugin-index.dynamic.requested", { by: d.provenance.wanted.by }) : windowText("moss.plugin-index.dynamic.wanted", { by: d.provenance.wanted.by }),
     ...(d.okFrom !== undefined ? { okFrom: d.okFrom } : {}),
     oks,
     // Its own tools and its child plugins' (a child's server is a tool the bots get like any other).
@@ -282,10 +284,10 @@ export function toDetail(
 /** "12 min ago" (the Find tab's words). */
 function whenAgo(at: number, now: number): string {
   const minutes = Math.round((now - at) / 60_000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 1) return windowText("moss.plugin-index.dynamic.justNow");
+  if (minutes < 60) return windowText("moss.plugin-index.dynamic.minutesAgo", { minutes });
   const hours = Math.round(minutes / 60);
-  return hours < 24 ? `${hours} h ago` : `${Math.round(hours / 24)} d ago`;
+  return hours < 24 ? windowText("moss.plugin-index.dynamic.hoursAgo", { hours }) : windowText("moss.plugin-index.dynamic.daysAgo", { days: Math.round(hours / 24) });
 }
 
 /** Whether `notify.mutes` lists a plugin as muted (a refused read means not). */
@@ -301,6 +303,7 @@ const EXTRA_MS = 6_000;
 
 export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
   const core = typedCore(useCore());
+  const lang = windowLanguage();
   const openLink = useOpenLink();
   const TABS: PluginsTab[] = ["installed", "add", "updates", "find", "indexes"];
   // The tab and the open plugin are the user's place: kept across a reload of the window's document (installing,
@@ -370,7 +373,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
         const next: Record<string, string> = {};
         for (const v of ui.plugins) if (typeof (v as { icon?: unknown }).icon === "string") next[v.pluginId] = (v as { icon: string }).icon;
         setIcons(next);
-        setInstalled(toInstalled(r.plugins, "en", next));
+        setInstalled(toInstalled(r.plugins, lang, next));
         setAdultConfirmed(r.adultConfirmed === true);
       },
       () => live && setInstalled([]),
@@ -378,7 +381,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
     return () => {
       live = false;
     };
-  }, [core, revision]);
+  }, [core, revision, lang]);
 
   // The sign-ins of those connected here, and of no other.
   useEffect(() => {
@@ -406,7 +409,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
         // Its children's tools too: each child is a plugin of its own, with its own servers.
         const kids = await Promise.all(d.plugin.children.map((c) => quiet(core.call("plugin.get", { id: c }))));
         const childTools = kids.flatMap((k) => Object.values((k?.plugin.manifest as { contributes?: { mcpServers?: Record<string, { tools?: Record<string, unknown> }> } } | undefined)?.contributes?.mcpServers ?? {}).flatMap((s) => Object.keys(s.tools ?? {})));
-        const parts = d.plugin.children.flatMap((c, i) => (kids[i] === undefined ? [] : [{ name: plain(kids[i]!.plugin.name as never, "en") || c, labels: kids[i]!.plugin.labels ?? [] }]));
+        const parts = d.plugin.children.flatMap((c, i) => (kids[i] === undefined ? [] : [{ name: plain(kids[i]!.plugin.name as never, lang) || c, labels: kids[i]!.plugin.labels ?? [] }]));
         return { d, childTools, parts };
       }),
       quiet(core.call("plugin.settings.get", { id: open })),
@@ -417,13 +420,13 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
       quiet(core.call("command.list", {})),
       quiet(core.call("tool.permissions", {})),
     ]).then(
-      ([{ d, childTools, parts }, settings, auth, logs, mutes, grants, cmds, tools]) => { if (!live) return; setOpenFailed(undefined); setDetail(toDetail(d.plugin, { childTools, parts, ...(settings ? { settings: settings.settings } : {}), ...(auth ? { auth: auth.auth, ...(auth.local !== undefined ? { local: auth.local } : {}) } : {}), ...(logs ? { log: logs.lines } : {}), muted: mutedIn(mutes, open), ...(grants ? { grants: grants.grants.map((g) => ({ token: g.token, path: g.path, kind: g.kind, access: g.access })) } : {}), ...(cmds ? { commands: cmds.commands } : {}), ...(tools ? { tools } : {}) }, "en", icons)); },
+      ([{ d, childTools, parts }, settings, auth, logs, mutes, grants, cmds, tools]) => { if (!live) return; setOpenFailed(undefined); setDetail(toDetail(d.plugin, { childTools, parts, ...(settings ? { settings: settings.settings } : {}), ...(auth ? { auth: auth.auth, ...(auth.local !== undefined ? { local: auth.local } : {}) } : {}), ...(logs ? { log: logs.lines } : {}), muted: mutedIn(mutes, open), ...(grants ? { grants: grants.grants.map((g) => ({ token: g.token, path: g.path, kind: g.kind, access: g.access })) } : {}), ...(cmds ? { commands: cmds.commands } : {}), ...(tools ? { tools } : {}) }, lang, icons)); },
       (err: unknown) => {
         if (!live) return;
         // The plugin went (removed meanwhile): back to the list. Any other failure (a call refused while the window's
         // document was being replaced, a slow core) keeps what the user pressed: the page says so and offers Try again.
         void core.call("plugin.list", {}).then(
-          (r) => { if (live) { if (r.plugins.some((p) => p.id === open)) setOpenFailed(why(err)); else setOpen(null); } },
+          (r) => { if (live) { if (r.plugins.some((p) => p.id === open)) setOpenFailed(why(err)); else { setOpen(null); setStatus((s) => s?.tone === "info" ? undefined : s); } } },
           () => live && setOpenFailed(why(err)),
         );
       },
@@ -431,7 +434,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
     return () => {
       live = false;
     };
-  }, [core, open, revision]);
+  }, [core, open, revision, lang]);
 
   // A browser sign-in: the app opens its page in the person's own browser on this press (or says why not), and the engine finishes it there.
   const signIn = (of: string, index: number) => core!.call("plugin.auth.signIn", { id: of, index });
@@ -477,7 +480,19 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
     // A plugin appeared, changed or went (the registry's events, `plugins.watch`: ids and states only), or a setting beside them
     // changed elsewhere (an index, a pin, a picked folder MOSS was asked about in a chat): read again.
     const again = () => setRevision((n) => n + 1);
-    const offs = ["plugin_changed", "plugin_removed", "plugin_found", "tool_settings_changed", "moss.settings.invalidate"].map((e) => core.on(e, again));
+    const offs = ["plugin_changed", "plugin_found", "tool_settings_changed", "moss.settings.invalidate"].map((e) => core.on(e, again));
+    // The engine has answered the card. Do not leave the old detail and its unanswered prompt
+    // on screen while the next listing and the removed plugin's detail race one another.
+    offs.push(core.on("plugin_removed", (e) => {
+      if (typeof e.id === "string") {
+        setInstalled((rows) => rows?.filter((p) => p.id !== e.id));
+        if (e.id === open) {
+          setOpen(null);
+          setStatus((s) => s?.tone === "info" ? undefined : s);
+        }
+      }
+      again();
+    }));
     // A yes that couldn't do what its card asked: why, where that card's result shows (its tab's status line).
     offs.push(core.on("plugin_card_note", (e) => {
       const note = typeof e.note === "string" ? e.note : undefined;
@@ -497,7 +512,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
     return () => {
       for (const off of offs) off();
     };
-  }, [core]);
+  }, [core, open, setOpen]);
 
   const looking = props.params?.spot ? { spot: props.params.spot, ...(props.params.key ? { key: props.params.key } : {}) } : undefined;
   const [query, setQuery] = useKept<string>(`plugins.query:${place}`, props.params?.key ?? "");
@@ -524,7 +539,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
     return () => {
       live = false;
     };
-  }, [core, asked, tab]);
+  }, [core, asked, tab, lang]);
 
   const install = (r: IndexResult) => {
     if (!core) return;
@@ -584,7 +599,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
     void Promise.all([core.call("plugin.update", { list: true }), core.call("plugin.list", {})]).then(
       ([r, list]) => {
         setChecking(false);
-        const name = new Map(list.plugins.map((p) => [p.id, plain(p.name) || p.id]));
+        const name = new Map(list.plugins.map((p) => [p.id, plain(p.name, windowLanguage()) || p.id]));
         setUpdates((r.offered ?? []).map((u) => ({ id: u.id, name: name.get(u.id) ?? u.id, from: u.from, to: u.to, why: u.why, pinned: /pinned|held back/i.test(u.why) })));
       },
       (err: unknown) => {

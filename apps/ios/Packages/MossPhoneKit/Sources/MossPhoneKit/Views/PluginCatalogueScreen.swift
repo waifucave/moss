@@ -53,7 +53,7 @@ struct PluginCatalogueScreen: View {
     var body: some View {
         List {
             Picker("Show", selection: $page) {
-                ForEach(["Installed", "Catalogue", "Connectors", "Updates", "Sources"], id: \.self) { Text($0) }
+                ForEach(["Installed", "Catalogue", "Connectors", "Updates", "Sources"], id: \.self) { Text(phoneText($0)) }
             }
             if working || loading { ProgressView() }
             if let message { Text(verbatim: message).font(.subheadline) }
@@ -68,7 +68,7 @@ struct PluginCatalogueScreen: View {
         }
         .navigationTitle("Plugins").navigationBarTitleDisplayMode(.inline)
         .disabled(working)
-        .searchable(text: $query, prompt: "Find a plugin or connector")
+        .searchable(text: $query, prompt: phoneText("Find a plugin or connector"))
         .onChange(of: page) { _, _ in query = ""; message = nil }
         .task(id: [page, page == "Catalogue" ? query : "", String(revision)]) { await load() }
         .refreshable { revision += 1 }
@@ -88,7 +88,7 @@ struct PluginCatalogueScreen: View {
                 Text("Mine first").tag(true)
                 Text("Name").tag(false)
             }
-            if result.needs.isEmpty && result.rest.isEmpty { Text(plugins.isEmpty ? "No plugins" : "No matching plugins") }
+            if result.needs.isEmpty && result.rest.isEmpty { Text(plugins.isEmpty ? phoneText("No plugins") : phoneText("No matching plugins")) }
             if !result.needs.isEmpty { Section("Needs you") { rows(result.needs) } }
             if !result.rest.isEmpty { Section("Installed") { rows(result.rest) } }
         }
@@ -117,7 +117,7 @@ struct PluginCatalogueScreen: View {
                     Text(Sealed.visible(row.name?.text ?? row.id)).font(.headline)
                     if let words = row.description?.text { Text(Sealed.visible(words)).font(.subheadline) }
                     Text(Sealed.visible(row.index)).font(.caption).foregroundStyle(Theme.subtle)
-                    if let version = row.installed { Text("Installed · \(Sealed.visible(version))").font(.footnote) }
+                    if let version = row.installed { Text(phoneText("Installed · {0}", Sealed.visible(version))).font(.footnote) }
                     else {
                         Menu("Install") {
                             Button("Latest version") { install(.index(row.id, url: row.index, version: nil)) }
@@ -177,13 +177,13 @@ struct PluginCatalogueScreen: View {
             ForEach(available) { row in
                 Button { update(row.id) } label: {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Update \(Sealed.visible(row.id))")
+                        Text(phoneText("Update {0}", Sealed.visible(row.id)))
                         Text(Sealed.visible(row.from + " → " + row.to)).font(.footnote)
                         if let why = row.why { Text(Sealed.visible(why)).font(.footnote) }
                     }.frame(minHeight: 44)
                 }
             }
-            ForEach(updates.failed ?? []) { row in Text(Sealed.visible(row.id + " · " + (row.why ?? "Update unavailable"))) }
+            ForEach(updates.failed ?? []) { row in Text(Sealed.visible(row.id + " · " + (row.why ?? phoneText("Update unavailable")))) }
         }
     }
 
@@ -236,7 +236,7 @@ struct PluginCatalogueScreen: View {
     private func install(_ source: CatalogueSource) {
         perform {
             let result = try await client.host(.install(source))
-            if result.card != nil || result.state == "waiting" { return "Check the approval card to continue." }
+            if result.card != nil || result.state == "waiting" { return phoneText("Check the approval card to continue.") }
             return Sealed.visible(result.id + " · " + result.state)
         }
     }
@@ -245,14 +245,14 @@ struct PluginCatalogueScreen: View {
             let result = try await client.host(.updatePlugin(id))
             if result.updated.contains(where: { $0.id == id }) { return "Plugin updated." }
             if result.failed?.contains(where: { $0.id == id }) == true { return "The plugin couldn’t be updated." }
-            return "Check the approval card and the plugin’s current version."
+            return phoneText("Check the approval card and the plugin’s current version.")
         }
     }
     private func change(_ request: HostRequest<HostOutcome>) {
         perform {
-            if case .card = try await client.host(request) { return "Check the approval card to continue." }
+            if case .card = try await client.host(request) { return phoneText("Check the approval card to continue.") }
             source = ""
-            return "Sources updated."
+            return phoneText("Sources updated.")
         }
     }
     private func perform(_ action: @escaping () async throws -> String) {
@@ -261,7 +261,7 @@ struct PluginCatalogueScreen: View {
         Task {
             defer { working = false }
             do { message = try await action(); revision += 1 }
-            catch { message = "The change wasn’t confirmed. Check the environment before trying again." }
+            catch { message = phoneText("The change wasn’t confirmed. Check the environment before trying again.") }
         }
     }
 }

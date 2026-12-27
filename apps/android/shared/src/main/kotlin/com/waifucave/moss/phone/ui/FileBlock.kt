@@ -37,7 +37,7 @@ internal object FileKind {
         in CODE -> MossIcon.Code
         else -> MossIcon.File
     }
-    fun word(name: String): String = if (end(name) in PICTURES) "Image" else end(name).ifEmpty { "File" }.let { if (it == "File") it else it.uppercase() }
+    fun word(name: String): String = if (end(name) in PICTURES) phoneText("Image") else end(name).uppercase().ifEmpty { phoneText("File") }
     /** The name without its type, for where the type stands under it. */
     fun short(name: String): String = if (end(name).isEmpty()) name else name.substringBeforeLast('.').ifEmpty { name }
 }

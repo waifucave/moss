@@ -94,7 +94,7 @@ internal fun sessionWork(row: SessionRow?, sessions: SessionsListModel?, actions
     if (page != null) WorkSheet(row, board, page, sessions) { board.pages = emptyList(); openSession(it) }
     val refused = page?.board?.takeIf { it.failed } ?: board.takeIf { it.failed }
     if (refused != null) AlertDialog(onDismissRequest = { refused.failed = false },
-        title = { Text("Couldn’t update the session") },
+        title = { Text(phoneText("Couldn’t update the session")) },
         confirmButton = { TextButton(onClick = { refused.failed = false }) { Text("OK") } })
     return board
 }
@@ -146,30 +146,30 @@ internal fun ProposalLine(board: WorkBoard, proposal: WorkProposal, sessions: Se
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val row = sessions.rows.firstOrNull { it.id == (proposal.session ?: decided) }
             when {
-                proposal.state == "dismissed" || decided == "" -> Text("Not started: ${proposal.title}")
+                proposal.state == "dismissed" || decided == "" -> Text(phoneText("Not started: {0}", proposal.title))
                 proposal.state == "started" || decided != null -> {
-                    if (proposal.conversation) Text("Started a session that knows this conversation", style = MossType.footnote)
+                    if (proposal.conversation) Text(phoneText("Started a session that knows this conversation"), style = MossType.footnote)
                     if (row != null) TextButton(onClick = { open(row) }) { Text(row.title ?: proposal.title) }
-                    else Text(if (proposal.conversation) proposal.title else "Started a session · ${proposal.title}")
+                    else Text(if (proposal.conversation) proposal.title else phoneText("Started a session · {0}", proposal.title))
                 }
                 else -> {
                     Text(proposal.title, style = MossType.title, modifier = Modifier.semantics { heading() })
                     proposal.task?.let { task ->
                         SelectionContainer { Text(task) }
-                        proposal.root?.let { Text(it + if (proposal.worktree) " · New worktree" else "", style = MossType.footnote) }
-                        Text(proposal.knowledge, style = MossType.name, modifier = Modifier.testTag("proposal-knowledge"))
+                        proposal.root?.let { Text(it + if (proposal.worktree) phoneText(" · New worktree") else "", style = MossType.footnote) }
+                        Text(phoneText(proposal.knowledge), style = MossType.name, modifier = Modifier.testTag("proposal-knowledge"))
                         if (!archived) {
                             val answers: @Composable () -> Unit = {
-                                TextButton(enabled = !answering, onClick = { answer(false) }, modifier = Modifier.testTag("proposal-dismiss")) { Text("Not now") }
+                                TextButton(enabled = !answering, onClick = { answer(false) }, modifier = Modifier.testTag("proposal-dismiss")) { Text(phoneText("Not now")) }
                                 Button(enabled = !answering, onClick = { answer(true) }, modifier = Modifier.testTag("proposal-start")) {
-                                    Text(if (answering && starting) "Starting" else "Start")
+                                    Text(if (answering && starting) phoneText("Starting") else phoneText("Start"))
                                 }
                             }
                             if (largeText()) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) { answers() }
                             else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) { answers() }
                         }
                     }
-                    if (failed) Text("Couldn’t answer. Try again.")
+                    if (failed) Text(phoneText("Couldn’t answer. Try again."))
                 }
             }
         }
@@ -187,10 +187,10 @@ private fun WorkSheet(row: SessionRow, root: WorkBoard, page: WorkPage, sessions
         BackHandler(root.pages.size > 1, ::back)
         Column(Modifier.fillMaxWidth().fillMaxHeight(.9f).padding(horizontal = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (root.pages.size > 1) IconButton(onClick = ::back) { Icon(MossIcon.ArrowLeft.vector, "Back") }
-                val title = if (page.overview) "Overview" else if (page.row != null) "Task" else "Background tasks"
+                if (root.pages.size > 1) IconButton(onClick = ::back) { Icon(MossIcon.ArrowLeft.vector, phoneText("Back")) }
+                val title = if (page.overview) phoneText("Overview") else if (page.row != null) phoneText("Task") else phoneText("Background tasks")
                 NameText(title, MossType.title, MossTheme.colors.text, Modifier.weight(1f))
-                TextButton(onClick = ::close) { Text("Done") }
+                TextButton(onClick = ::close) { Text(phoneText("Done")) }
             }
             key(page) {
                 LaunchedEffect(front) {
@@ -236,7 +236,7 @@ internal fun RunningCommand(board: WorkBoard, job: WorkRow) {
             Text(command ?: job.title, style = MossType.line.copy(fontFamily = FontFamily.Monospace),
                 modifier = Modifier.testTag("running-command"))
         }
-        TextButton(onClick = { board.open(job) }) { Text("View live output") }
+        TextButton(onClick = { board.open(job) }) { Text(phoneText("View live output")) }
     }
 }
 
@@ -257,21 +257,21 @@ internal fun WorkHeading(text: String) {
 @Composable
 private fun WorkList(root: WorkBoard, board: WorkBoard) {
     val list = board.list
-    if (list == null) { Text("Couldn’t load tasks"); return }
+    if (list == null) { Text(phoneText("Couldn’t load tasks")); return }
     val (active, ended) = list.top.partition { it.running }
     LazyColumn {
-        if (list.tasks.isEmpty()) item { WorkHeading("No background tasks") }
+        if (list.tasks.isEmpty()) item { WorkHeading(phoneText("No background tasks")) }
         if (active.isNotEmpty()) {
-            item { WorkHeading("Running · ${list.running}") }
+            item { WorkHeading(phoneText("Running · {0}", list.running)) }
             items(active, key = { it.id }) { TaskLink(root, board, it) }
             if (active.any { it.canStop }) item {
-                TextButton(onClick = { board.stop(null) }, enabled = !board.busy) { Text("Stop all", color = MossTheme.colors.destructive) }
+                TextButton(onClick = { board.stop(null) }, enabled = !board.busy) { Text(phoneText("Stop all"), color = MossTheme.colors.destructive) }
             }
         }
         if (ended.isNotEmpty()) {
-            item { WorkHeading("Finished · ${list.finished}") }
+            item { WorkHeading(phoneText("Finished · {0}", list.finished)) }
             items(ended.sortedWith(compareByDescending<WorkRow> { it.state == "failed" || it.failed > 0 }.thenByDescending { it.endedAt }), key = { it.id }) { TaskLink(root, board, it) }
-            item { TextButton(onClick = { board.change { board.client.clearTasks(board.id) } }, enabled = !board.busy) { Text("Clear finished") } }
+            item { TextButton(onClick = { board.change { board.client.clearTasks(board.id) } }, enabled = !board.busy) { Text(phoneText("Clear finished")) } }
         }
     }
 }
@@ -301,35 +301,35 @@ private fun WorkDetail(root: WorkBoard, board: WorkBoard, initial: WorkRow, sess
     LazyColumn(Modifier.fillMaxWidth()) {
         item {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (row.output && row.labelKey != null) WorkName(board, row.labelKey, "Background command")
+                if (row.output && row.labelKey != null) WorkName(board, row.labelKey, phoneText("Background command"))
                 else SelectionContainer { Text(row.title, style = MossType.title) }
-                if (current != null) TaskStatus(row) else Text("No longer listed", color = MossTheme.colors.secondary)
+                if (current != null) TaskStatus(row) else Text(phoneText("No longer listed"), color = MossTheme.colors.secondary)
                 row.server?.let { server ->
                     SelectionContainer { Text(server.url, style = MossType.line.copy(fontFamily = FontFamily.Monospace)) }
-                    Text(if (server.inside) "Only within this session" else "On ${server.computer}")
+                    Text(if (server.inside) phoneText("Only within this session") else phoneText("On {0}", server.computer))
                 }
                 sessions.rows.firstOrNull { it.id == row.session }?.let { other ->
-                    TextButton(onClick = { open(other) }) { Text("Open session") }
+                    TextButton(onClick = { open(other) }) { Text(phoneText("Open session")) }
                 }
                 if (running && row.canStop) TextButton(onClick = { board.stop(row.id) }, enabled = !board.busy) {
-                    Text("Stop", color = MossTheme.colors.destructive)
+                    Text(phoneText("Stop"), color = MossTheme.colors.destructive)
                 }
             }
         }
         output?.let { got ->
             val command = got.command ?: row.title.takeIf { row.labelKey != null }
-            if (!command.isNullOrBlank()) item("command") { WorkHeading(if (got.command == null) "Task title" else "Command"); Printed(command) }
+            if (!command.isNullOrBlank()) item("command") { WorkHeading(if (got.command == null) phoneText("Task title") else phoneText("Command")); Printed(command) }
         }
         if (row.output) item("output") {
             var visible by remember { mutableStateOf(false) }
             Column(Modifier.fillMaxWidth().trackVisibility { visible = it }) {
-                WorkHeading("Output")
-                if (error) TextButton(onClick = { retry++ }) { Text("Retry") }
+                WorkHeading(phoneText("Output"))
+                if (error) TextButton(onClick = { retry++ }) { Text(phoneText("Retry")) }
                 val got = output
                 if (got == null) { if (!error) CircularProgressIndicator(Modifier.padding(16.dp)) }
                 else {
-                    if (got.cut) Text("Earlier output omitted", style = MossType.footnote, modifier = Modifier.padding(horizontal = 16.dp))
-                    Printed(got.text.ifEmpty { if (running) "Waiting for output" else "No output" })
+                    if (got.cut) Text(phoneText("Earlier output omitted"), style = MossType.footnote, modifier = Modifier.padding(horizontal = 16.dp))
+                    Printed(got.text.ifEmpty { if (running) phoneText("Waiting for output") else phoneText("No output") })
                 }
             }
             LaunchedEffect(front, visible, running, retry) {
@@ -345,13 +345,13 @@ private fun WorkDetail(root: WorkBoard, board: WorkBoard, initial: WorkRow, sess
             }
         }
         steps?.let { got ->
-            item { WorkHeading("Steps") }
-            if (got.more > 0) item { Text("${got.more} earlier steps") }
+            item { WorkHeading(phoneText("Steps")) }
+            if (got.more > 0) item { Text(phoneText("{0} earlier steps", got.more)) }
             items(got.steps) { step -> ListItem(headlineContent = { Text(step.title) }, supportingContent = { Text(step.state) }) }
         }
         if (row.many != null) items(board.list?.tasks.orEmpty().filter { it.of == row.id }) { TaskLink(root, board, it) }
         if (nested != null && !nested.list?.tasks.isNullOrEmpty()) {
-            item { WorkHeading("Background tasks") }
+            item { WorkHeading(phoneText("Background tasks")) }
             items(nested.list?.top.orEmpty()) { TaskLink(root, nested, it) }
         }
     }

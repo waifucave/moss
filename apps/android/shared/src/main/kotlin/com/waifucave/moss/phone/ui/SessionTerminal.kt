@@ -43,12 +43,12 @@ internal fun RunLines(model: ConversationModel, message: ChatMessage) {
     op.Status()
     lines.forEach { line ->
         TextButton(enabled = !op.busy && !model.reconnecting, onClick = {
-            op.run("Couldn’t run this line in the session.") {
+            op.run(phoneText("Couldn’t run this line in the session.")) {
                 val tab = model.engine.code.runLine(id, line)
                 model.terminal = tab
                 model.page = CodePage.Terminal
             }
-        }) { Text("Run  ${line.text}", fontFamily = FontFamily.Monospace) }
+        }) { Text(phoneText("Run  {0}", line.text), fontFamily = FontFamily.Monospace) }
     }
 }
 
@@ -65,19 +65,19 @@ internal fun SessionTerminal(model: ConversationModel, row: SessionRow, op: Shee
     val rows = (300 / (19f * density.fontScale)).toInt().coerceAtLeast(1)
     if (active == null) {
         TextButton(enabled = !op.busy, onClick = {
-            op.run("Couldn’t open a terminal on ${row.computer}.") {
+            op.run(phoneText("Couldn’t open a terminal on {0}.", row.computer)) {
                 val tab = code.openTerminal(id, row.computer, cols, rows)
                 model.shells = model.shells + tab
                 model.terminal = tab
             }
-        }) { Text("New terminal on ${row.computer}") }
+        }) { Text(phoneText("New terminal on {0}", row.computer)) }
         model.shells.forEachIndexed { n, tab ->
-            SheetRow("Terminal ${n + 1}", if (all[tab]?.ended == true) "Ended" else row.computer, false, "own-terminal") { model.terminal = tab }
+            SheetRow(phoneText("Terminal {0}", n + 1), if (all[tab]?.ended == true) phoneText("Ended") else row.computer, false, "own-terminal") { model.terminal = tab }
         }
         CodeRead(id, { code.turnInfo(id) }) { details ->
             val highlighted = model.requestedPanel?.takeIf { it.what == "terminal" }?.tab
             details.tabs.sortedByDescending { it.id == highlighted }.forEach { tab ->
-                SheetRow(if (tab.id == highlighted) "For review · " + tab.title else tab.title, if (tab.away) "Offline" else if (tab.running) "Running" else "Ended", false,
+                SheetRow(if (tab.id == highlighted) phoneText("For review · ") + tab.title else tab.title, if (tab.away) phoneText("Offline") else if (tab.running) phoneText("Running") else phoneText("Ended"), false,
                     "join-terminal", enabled = !op.busy && !tab.away) {
                     model.terminal = tab.id
                 }
@@ -95,13 +95,13 @@ internal fun SessionTerminal(model: ConversationModel, row: SessionRow, op: Shee
     }
     val output = all[active] ?: TerminalText()
     var line by remember(active) { mutableStateOf("") }
-    TextButton({ model.terminal = null }) { Text("All terminals") }
+    TextButton({ model.terminal = null }) { Text(phoneText("All terminals")) }
     if (!ready) {
-        if (failed) CodeNote("Couldn’t join this terminal. Choose another tab or check the environment.")
+        if (failed) CodeNote(phoneText("Couldn’t join this terminal. Choose another tab or check the environment."))
         else LinearProgressIndicator(Modifier.fillMaxWidth())
         return
     }
-    if (output.pipes) CodeNote("This program uses plain text input and output.")
+    if (output.pipes) CodeNote(phoneText("This program uses plain text input and output."))
     SelectionContainer {
         Text(output.data, style = MossType.footnote.copy(fontFamily = FontFamily.Monospace), softWrap = false,
             modifier = Modifier.fillMaxWidth().height(300.dp).verticalScroll(scroll).horizontalScroll(rememberScrollState()).testTag("terminal-output"))
@@ -109,31 +109,31 @@ internal fun SessionTerminal(model: ConversationModel, row: SessionRow, op: Shee
     LaunchedEffect(output.data) { scroll.scrollTo(scroll.maxValue) }
     if (!output.ended) {
         LaunchedEffect(active, cols, rows) {
-            if (workReply { code.resizeTerminal(id, active, cols, rows) } == null) op.notice = "Couldn’t resize the terminal."
+            if (workReply { code.resizeTerminal(id, active, cols, rows) } == null) op.notice = phoneText("Couldn’t resize the terminal.")
         }
-        CodeField("Terminal input", line, "terminal-input", false) { line = it }
+        CodeField(phoneText("Terminal input"), line, "terminal-input", false) { line = it }
         fun write(text: String, paste: Boolean, enter: Boolean = false) {
-            op.run("Input wasn’t confirmed. Check the terminal before sending again.") {
+            op.run(phoneText("Input wasn’t confirmed. Check the terminal before sending again.")) {
                 if (text.isNotEmpty()) code.writeTerminal(id, active, text, paste)
                 if (enter) code.writeTerminal(id, active, "\r", false)
                 if (paste && line == text) line = ""
             }
         }
         Row(Modifier.horizontalScroll(rememberScrollState())) {
-            TextButton({ write(line, true, true) }, enabled = !op.busy && line.length <= 65536) { Text("Enter") }
-            TextButton({ write(line, true) }, enabled = !op.busy && line.length in 1..65536) { Text("Paste") }
+            TextButton({ write(line, true, true) }, enabled = !op.busy && line.length <= 65536) { Text(phoneText("Enter")) }
+            TextButton({ write(line, true) }, enabled = !op.busy && line.length in 1..65536) { Text(phoneText("Paste")) }
             listOf("Ctrl+C" to "\u0003", "Tab" to "\t", "Esc" to "\u001b", "Up" to "\u001b[A", "Down" to "\u001b[B").forEach { (title, key) ->
                 TextButton({ write(key, false) }, enabled = !op.busy) { Text(title) }
             }
         }
-    } else CodeNote(output.exitCode?.let { "Exit code $it" } ?: "Ended")
+    } else CodeNote(output.exitCode?.let { phoneText("Exit code {0}", it) } ?: phoneText("Ended"))
     TextButton(enabled = !op.busy, onClick = {
         op.run {
             code.closeTerminal(id, active)
             model.shells = model.shells - active
             model.terminal = null
         }
-    }) { Text("Close terminal") }
+    }) { Text(phoneText("Close terminal")) }
 }
 
 @Composable
@@ -141,9 +141,9 @@ internal fun ToolPictures(work: WorkBoard, message: ChatMessage, action: ToolAct
     val seq = EarlierShown.seqOfMessage(message.id) ?: return
     if (EarlierShown.isShown(seq)) return
     var show by remember(message.id) { mutableStateOf(false) }
-    if (!show) TextButton({ show = true }) { Text("Check for pictures") }
+    if (!show) TextButton({ show = true }) { Text(phoneText("Check for pictures")) }
     else CodeRead(message.id, { work.client.code.previews(work.id, action.callId, seq) }) { images ->
-        if (images.isEmpty()) CodeNote("No picture previews.")
+        if (images.isEmpty()) CodeNote(phoneText("No picture previews."))
         images.forEach { image ->
             val bitmap by produceState<android.graphics.Bitmap?>(null, image) {
                 value = withContext(Dispatchers.Default) { android.graphics.BitmapFactory.decodeByteArray(image.bytes, 0, image.bytes.size) }

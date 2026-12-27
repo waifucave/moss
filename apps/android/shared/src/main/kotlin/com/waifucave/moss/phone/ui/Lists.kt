@@ -162,7 +162,7 @@ internal fun BottomSearch(query: String, prompt: String, change: (String) -> Uni
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).testTag("panel-search"),
         placeholder = { NameText(prompt, MossType.body, MossTheme.colors.secondary) },
         leadingIcon = { Icon(MossIcon.Search.vector, null) },
-        trailingIcon = if (query.isBlank()) null else ({ IconButton(onClick = { change("") }) { Icon(MossIcon.Close.vector, "Clear search") } }))
+        trailingIcon = if (query.isBlank()) null else ({ IconButton(onClick = { change("") }) { Icon(MossIcon.Close.vector, phoneText("Clear search")) } }))
 }
 
 private val PanelCorners = RoundedCornerShape(24.dp)
@@ -326,9 +326,9 @@ private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, b
                     }.clip(CircleShape)
                         .clickable { select(row.bot) }
                         .semantics {
-                            contentDescription = row.bot.name + ", " + mood.name + if (privateEntry) ", Private entry requested" else ""; selected = active
-                            onLongClick("Options") { menu = row.id; true }
-                            customActions = listOf("Move up" to -1, "Move down" to 1).filter { model.canStep(row.id, it.second) }
+                            contentDescription = row.bot.name + ", " + mood.name + if (privateEntry) phoneText(", Private entry requested") else ""; selected = active
+                            onLongClick(phoneText("Options")) { menu = row.id; true }
+                            customActions = listOf(phoneText("Move up") to -1, phoneText("Move down") to 1).filter { model.canStep(row.id, it.second) }
                                 .map { (label, by) -> CustomAccessibilityAction(label) { model.step(row.id, by); true } }
                         }
                         .testTag("rail-" + row.id), contentAlignment = Alignment.Center) {
@@ -336,8 +336,8 @@ private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, b
                         if (waiting) WaitingDot(10.dp, Modifier.align(Alignment.TopEnd).padding(7.dp))
                         if (row.unread) UnreadDot(10.dp, Modifier.align(Alignment.BottomEnd).padding(7.dp))
                         DropdownMenu(menu == row.id, { menu = null }) {
-                            DropdownMenuItem({ Text("Bot settings") }, onClick = { menu = null; botSettings(row.bot) })
-                            DropdownMenuItem({ Text(if (model.isPinned(row.id)) "Unpin" else "Pin") },
+                            DropdownMenuItem({ Text(phoneText("Bot settings")) }, onClick = { menu = null; botSettings(row.bot) })
+                            DropdownMenuItem({ Text(if (model.isPinned(row.id)) phoneText("Unpin") else phoneText("Pin")) },
                                 onClick = { menu = null; model.togglePin(row.id) })
                         }
                     }
@@ -364,7 +364,7 @@ private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, b
             }
         }
         IconButton(onClick = onNew, modifier = Modifier.align(Alignment.TopCenter).background(drawerColor(), CircleShape)) {
-            Icon(MossIcon.Plus.vector, "New bot", tint = c.text)
+            Icon(MossIcon.Plus.vector, phoneText("New bot"), tint = c.text)
         }
         Box(Modifier.align(Alignment.BottomCenter)) { ProfileButton(onSettings) }
     }
@@ -410,7 +410,7 @@ private fun ProfileButton(open: () -> Unit) {
     val c = MossTheme.colors
     FilledTonalIconButton(onClick = open, modifier = Modifier.size(48.dp),
         colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = if (c.dark) Color(0xff393939) else Color(0xffd9d9d9))) {
-        Icon(MossIcon.Account.vector, "Settings", tint = c.text)
+        Icon(MossIcon.Account.vector, phoneText("Settings"), tint = c.text)
     }
 }
 
@@ -493,12 +493,12 @@ fun BotsScreen(
     BotDrawer(model, cards, null, botSettings, onSettings, onNew, onOpen) { open ->
         Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding().imePadding()) {
             ListWithTop(bottom = {
-                BottomSearch(query, "Search bots and what was said") { query = it }
+                BottomSearch(query, phoneText("Search bots and what was said")) { query = it }
             }, top = {
-                if (dismiss == null) TopBar(cards.waitingCount, "New bot", open, onBell, onNew, rail = true)
-                else CenterAlignedTopAppBar(title = { Text("Search", style = MossType.title) },
+                if (dismiss == null) TopBar(cards.waitingCount, phoneText("New bot"), open, onBell, onNew, rail = true)
+                else CenterAlignedTopAppBar(title = { Text(phoneText("Search"), style = MossType.title) },
                     windowInsets = WindowInsets(0, 0, 0, 0),
-                    actions = { TextButton(onClick = dismiss) { Text("Done") } })
+                    actions = { TextButton(onClick = dismiss) { Text(phoneText("Done")) } })
             }) { padding, state ->
                 LazyColumn(Modifier.fillMaxSize().testTag("bots-list"), state = state, contentPadding = padding) {
                     if (notices != null && notices.notices.isNotEmpty() && !searching) item("notices") { NoticesRow(notices, onNotices) }
@@ -528,15 +528,15 @@ fun BotsScreen(
                             }
                         }
                         if (reading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-                        if (incomplete) item { Text("Some messages couldn’t be searched.", Modifier.padding(SIDE)) }
+                        if (incomplete) item { Text(phoneText("Some messages couldn’t be searched."), Modifier.padding(SIDE)) }
                     }
                 }
             }
             when {
                 !model.loaded -> Loading(Modifier.align(Alignment.Center)) { model.load() }
-                model.rows.isEmpty() && !model.loadFailed -> EmptyState(MossIcon.Smile.vector, "No bots yet", "Make a bot on your environment and it shows here.",
+                model.rows.isEmpty() && !model.loadFailed -> EmptyState(MossIcon.Smile.vector, phoneText("No bots yet"), phoneText("Make a bot on your environment and it shows here."),
                     modifier = Modifier.align(Alignment.Center))
-                searching && !reading && !incomplete && found.isEmpty() && matches.isEmpty() -> EmptyState(MossIcon.SearchOff.vector, "No results for “$query”", "Check the spelling or try a new search.",
+                searching && !reading && !incomplete && found.isEmpty() && matches.isEmpty() -> EmptyState(MossIcon.SearchOff.vector, phoneText("No results for “{0}”", query), phoneText("Check the spelling or try a new search."),
                     modifier = Modifier.align(Alignment.Center))
             }
         }
@@ -555,13 +555,13 @@ internal fun moodOf(row: BotRow, waiting: Boolean): FaceMood = row.activity ?: w
 private fun PinnedFace(row: BotRow, waiting: Boolean, onOpen: () -> Unit, onUnpin: () -> Unit, modifier: Modifier) {
     val c = MossTheme.colors
     var menu by remember { mutableStateOf(false) }
-    val label = row.bot.name + (if (waiting) ", needs you" else "") + (if (row.unread) ", unread" else "") + (row.statusLine?.let { ", $it" } ?: "")
+    val label = row.bot.name + (if (waiting) phoneText(", needs you") else "") + (if (row.unread) phoneText(", unread") else "") + (row.statusLine?.let { ", $it" } ?: "")
     Box(modifier) {
         Column(
             Modifier.fillMaxWidth().combinedClickable(onClick = onOpen, onLongClick = { menu = true })
                 .clearAndSetSemantics {
                     contentDescription = label; role = Role.Button
-                    customActions = listOf(CustomAccessibilityAction("Unpin") { onUnpin(); true })
+                    customActions = listOf(CustomAccessibilityAction(phoneText("Unpin")) { onUnpin(); true })
                 },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -573,7 +573,7 @@ private fun PinnedFace(row: BotRow, waiting: Boolean, onOpen: () -> Unit, onUnpi
             Spacer(Modifier.height(8.dp))
             NameText(row.bot.name, MossType.footnote, c.secondary, Modifier.testTag("name"))
         }
-        DropdownMenu(menu, { menu = false }) { DropdownMenuItem({ Text("Unpin") }, onClick = { menu = false; onUnpin() }) }
+        DropdownMenu(menu, { menu = false }) { DropdownMenuItem({ Text(phoneText("Unpin")) }, onClick = { menu = false; onUnpin() }) }
     }
 }
 
@@ -583,11 +583,11 @@ private fun BotListRow(row: BotRow, now: Long, waiting: Boolean, pinned: Boolean
     val large = largeText()
     var menu by remember { mutableStateOf(false) }
     val line = row.statusLine ?: when (row.bot.state) {
-        BotState.asleep -> row.summary?.last?.text ?: "Asleep: no environment is available to run it."
-        BotState.paused -> "Paused"
-        else -> row.summary?.last?.text ?: "No messages yet"
+        BotState.asleep -> row.summary?.last?.text ?: phoneText("Asleep: no environment is available to run it.")
+        BotState.paused -> phoneText("Paused")
+        else -> row.summary?.last?.text ?: phoneText("No messages yet")
     }
-    val pinLabel = if (pinned) "Unpin" else "Pin to the top"
+    val pinLabel = if (pinned) phoneText("Unpin") else phoneText("Pin to the top")
     var revealed by remember(row.id) { mutableStateOf(false) }
     Box(Modifier.pointerInput(row.id, revealed) {
         awaitEachGesture {
@@ -679,8 +679,8 @@ fun SessionsScreen(
     var details by remember(model) { mutableStateOf(emptyMap<String, com.waifucave.moss.phone.model.SessionDetail>()) }
     var foldedFolders by remember(model) { mutableStateOf(emptySet<Pair<String, String?>>()) }
     fun rowDetail(s: SessionRow) = listOfNotNull(details[s.id]?.turn?.label,
-        details[s.id]?.prs?.takeIf { it.isNotEmpty() }?.let { "PR #${it.first().number} · ${it.first().status}" + if (it.size > 1) " · +${it.size - 1}" else "" }, "Unread".takeIf { details[s.id]?.turn?.unread == true },
-        "Offline".takeIf { hosts.any { h -> h.name == s.computer && h.state == "offline" } }).joinToString(" · ")
+        details[s.id]?.prs?.takeIf { it.isNotEmpty() }?.let { phoneText("PR #{0} · {1}", it.first().number, it.first().status) + if (it.size > 1) " · +${it.size - 1}" else "" }, phoneText("Unread").takeIf { details[s.id]?.turn?.unread == true },
+        phoneText("Offline").takeIf { hosts.any { h -> h.name == s.computer && h.state == "offline" } }).joinToString(" · ")
     var order by remember { mutableStateOf("By folder") }
     var newest by remember { mutableStateOf(true) }
     var showSearch by remember { mutableStateOf(false) }
@@ -756,7 +756,7 @@ fun SessionsScreen(
             CompositionLocalProvider(LocalStill provides (LocalStill.current || drawer.isClosed)) {
                 Box(Modifier.fillMaxSize().background(panelColor()).systemBarsPadding().imePadding()) {
                     ListWithTop(bottom = {
-                        if (showSearch) BottomSearch(query, "Search sessions") { query = it }
+                        if (showSearch) BottomSearch(query, phoneText("Search sessions")) { query = it }
                         if (drawer.isOpen) shortcuts?.invoke { scope.launch { drawer.close() } }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             ProfileButton(onSettings)
@@ -764,16 +764,16 @@ fun SessionsScreen(
                         }
                     }, top = {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            RoundButton(MossIcon.ArrowLeft.vector, "Back") { back() }
-                            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Text(if (archived) "Archived" else "MOSS Code", style = MossType.title) }
+                            RoundButton(MossIcon.ArrowLeft.vector, phoneText("Back")) { back() }
+                            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Text(if (archived) phoneText("Archived") else "MOSS Code", style = MossType.title) }
                             Box {
-                                RoundButton(MossIcon.More.vector, "Session list actions") { more = true }
+                                RoundButton(MossIcon.More.vector, phoneText("Session list actions")) { more = true }
                                 DropdownMenu(more, { more = false }) {
-                                    DropdownMenuItem({ Text("New session") }, { more = false; scope.launch { drawer.close() }; onNew() })
-                                    if (onNewProject != null) DropdownMenuItem({ Text("New project") }, { more = false; onNewProject() })
-                                    DropdownMenuItem({ Text(if (showSearch) "Close search" else "Search") }, { more = false; showSearch = !showSearch; query = "" })
+                                    DropdownMenuItem({ Text(phoneText("New session")) }, { more = false; scope.launch { drawer.close() }; onNew() })
+                                    if (onNewProject != null) DropdownMenuItem({ Text(phoneText("New project")) }, { more = false; onNewProject() })
+                                    DropdownMenuItem({ Text(if (showSearch) phoneText("Close search") else phoneText("Search")) }, { more = false; showSearch = !showSearch; query = "" })
                                     HorizontalDivider()
-                                    if (returnTo != null) listOf(-1 to "Go back", 1 to "Go forward").forEach { (delta, title) ->
+                                    if (returnTo != null) listOf(-1 to phoneText("Go back"), 1 to phoneText("Go forward")).forEach { (delta, title) ->
                                         if (model.neighbour(delta) != null) DropdownMenuItem({ Text(title) }, {
                                             more = false
                                             model.travel(delta)?.let { scope.launch { drawer.close() }; returnTo(it) }
@@ -782,25 +782,25 @@ fun SessionsScreen(
                                     val features = model.client.code.controls.collectAsState().value.features
                                     listOfNotNull(CodePage.Projects, CodePage.Routines, CodePage.Memory, CodePage.Usage,
                                         CodePage.Older.takeIf { "archive" in features }, CodePage.Import.takeIf { "outside" in features }).forEach { page ->
-                                        DropdownMenuItem({ Text(page.title) }, { more = false; workspace = page })
+                                        DropdownMenuItem({ Text(phoneText(page.title)) }, { more = false; workspace = page })
                                     }
                                     HorizontalDivider()
                                     listOf("Priority", "By folder", "By label", "By time").forEach { sort ->
-                                        DropdownMenuItem({ Text(sort) }, { more = false; order = sort },
+                                        DropdownMenuItem({ Text(phoneText(sort)) }, { more = false; order = sort },
                                             trailingIcon = { if (order == sort) Icon(MossIcon.Check.vector, null) })
                                     }
-                                    DropdownMenuItem({ Text("Newest first") }, { newest = !newest; more = false },
+                                    DropdownMenuItem({ Text(phoneText("Newest first")) }, { newest = !newest; more = false },
                                         trailingIcon = { if (newest) Icon(MossIcon.Check.vector, null) })
-                                    if (cards.waitingCount > 0) DropdownMenuItem({ Text("Needs you (" + cards.waitingCount + ")") }, { more = false; onBell() })
-                                    DropdownMenuItem({ Text(if (archived) "Sessions" else "Archived") }, {
+                                    if (cards.waitingCount > 0) DropdownMenuItem({ Text(phoneText("Needs you ({0})", cards.waitingCount)) }, { more = false; onBell() })
+                                    DropdownMenuItem({ Text(if (archived) phoneText("Sessions") else phoneText("Archived")) }, {
                                         more = false; archived = !archived; query = ""; environment = null; restoreFailed = false
                                     })
-                                    DropdownMenuItem({ Text("Settings") }, { more = false; onSettings() })
+                                    DropdownMenuItem({ Text(phoneText("Settings")) }, { more = false; onSettings() })
                                 }
                             }
                         }
                         LazyRow(contentPadding = PaddingValues(horizontal = SIDE), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            item { FilterChip(environment == null, { environment = null }, label = { Text("All") }, shape = CircleShape, border = null) }
+                            item { FilterChip(environment == null, { environment = null }, label = { Text(phoneText("All")) }, shape = CircleShape, border = null) }
                             items((hosts + model.sessions.map { CodeEnvironment(it.computer, null) }).distinctBy { it.name }) { host ->
                                 FilterChip(environment == host.name, { environment = host.name }, label = { Text(host.name) },
                                     leadingIcon = { StatusDot(host.state ?: "Unknown") }, shape = CircleShape, border = null)
@@ -823,19 +823,19 @@ fun SessionsScreen(
                                     workspace = CodePage.Routines
                                 }
                             }
-                            if (restoreFailed) item { Text("Couldn’t restore the session. Try again.", color = c.destructive, modifier = Modifier.padding(SIDE)) }
+                            if (restoreFailed) item { Text(phoneText("Couldn’t restore the session. Try again."), color = c.destructive, modifier = Modifier.padding(SIDE)) }
                             if (pinned.isNotEmpty()) {
-                                item { GroupHeading("Pinned", Modifier.padding(start = SIDE, top = 12.dp)) }
+                                item { GroupHeading(phoneText("Pinned"), Modifier.padding(start = SIDE, top = 12.dp)) }
                                 items(nest.opened(pinned), key = { it.id }) { s -> SessionListRow(s, false, s.id in waiting, bar, s.id == selectedSession, nest.depth(s), rowDetail(s)) { scope.launch { drawer.close() }; onOpen(s) } }
                             }
                             if (byFolder && q.isEmpty() && client != null) item("library") {
                                 Row(Modifier.fillMaxWidth().clickable { library = true }.testTag("open-library").padding(horizontal = SIDE).heightIn(min = 50.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Icon(MossIcon.Library.vector, null)
                                     Spacer(Modifier.width(10.dp))
-                                    NameText("Library", MossType.name, c.text)
+                                    NameText(phoneText("Library"), MossType.name, c.text)
                                 }
                             }
-                            if (projects.isNotEmpty()) item { GroupHeading("Projects", Modifier.padding(start = SIDE, top = 12.dp)) }
+                            if (projects.isNotEmpty()) item { GroupHeading(phoneText("Projects"), Modifier.padding(start = SIDE, top = 12.dp)) }
                             for (group in projects) {
                                 item("project/" + group.project.id) {
                                     val lead = group.lead
@@ -857,14 +857,14 @@ fun SessionsScreen(
                             }
                             if (chats.isNotEmpty()) {
                                 item { Row(Modifier.fillMaxWidth().padding(start = SIDE, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    GroupHeading("Chats", Modifier.weight(1f))
-                                    IconButton(onClick = { scope.launch { drawer.close() }; onProject(chats.first()) }) { Icon(MossIcon.Edit.vector, "New chat", tint = c.secondary, modifier = Modifier.size(22.dp)) }
+                                    GroupHeading(phoneText("Chats"), Modifier.weight(1f))
+                                    IconButton(onClick = { scope.launch { drawer.close() }; onProject(chats.first()) }) { Icon(MossIcon.Edit.vector, phoneText("New chat"), tint = c.secondary, modifier = Modifier.size(22.dp)) }
                                 } }
                                 items(chats, key = { it.id }) { s -> SessionListRow(s, false, s.id in waiting, bar, s.id == selectedSession, detail = rowDetail(s)) { scope.launch { drawer.close() }; onOpen(s) } }
                             }
-                            if (byFolder && groups.isNotEmpty()) item { GroupHeading("Folders", Modifier.padding(start = SIDE, top = 12.dp)) }
+                            if (byFolder && groups.isNotEmpty()) item { GroupHeading(phoneText("Folders"), Modifier.padding(start = SIDE, top = 12.dp)) }
                             for (group in groups) {
-                                if (byLabel) item { GroupHeading(details[group.first().id]?.turn?.label ?: "No label", Modifier.padding(start = SIDE, top = 12.dp)) }
+                                if (byLabel) item { GroupHeading(details[group.first().id]?.turn?.label ?: phoneText("No label"), Modifier.padding(start = SIDE, top = 12.dp)) }
                                 val folderKey = group.firstOrNull()?.let { it.computer to it.root }
                                 val folded = byFolder && folderKey != null && folderKey in foldedFolders && !searching
                                 if (byFolder) item {
@@ -873,14 +873,14 @@ fun SessionsScreen(
                                         IconButton(onClick = {
                                             val key = first.computer to first.root
                                             foldedFolders = if (folded) foldedFolders - key else foldedFolders + key
-                                        }) { Icon((if (folded) MossIcon.Folder else MossIcon.FolderOpen).vector, if (folded) "Expand folder" else "Collapse folder") }
+                                        }) { Icon((if (folded) MossIcon.Folder else MossIcon.FolderOpen).vector, if (folded) phoneText("Expand folder") else phoneText("Collapse folder")) }
                                         StatusDot(hosts.firstOrNull { it.name == first.computer }?.state ?: "Unknown")
                                         Column(Modifier.weight(1f)) {
-                                            NameText(first.project.ifBlank { "No folder" }, MossType.name, c.text)
+                                            NameText(first.project.ifBlank { phoneText("No folder") }, MossType.name, c.text)
                                             if ((duplicates[first.project] ?: 0) > 1) NameText(first.computer, MossType.footnote, c.secondary)
                                         }
                                         if (!first.root.isNullOrBlank()) IconButton(onClick = { scope.launch { drawer.close() }; onProject(first) }) {
-                                            Icon(MossIcon.Edit.vector, "New session in " + first.project, tint = c.secondary, modifier = Modifier.size(22.dp))
+                                            Icon(MossIcon.Edit.vector, phoneText("New session in ") + first.project, tint = c.secondary, modifier = Modifier.size(22.dp))
                                         }
                                     }
                                 }
@@ -903,10 +903,10 @@ fun SessionsScreen(
                     }
                     when {
                         !model.loaded -> Loading(Modifier.align(Alignment.Center)) { model.load() }
-                        archived && rows.isEmpty() && !restoreFailed -> Text("No archived sessions", modifier = Modifier.align(Alignment.Center))
-                        !archived && model.groups.isEmpty() && !model.loadFailed -> EmptyState(MossIcon.Terminal.vector, "No sessions", "Start one here, or on your environment.",
-                            "New session" to { scope.launch { drawer.close() }; onNew() }, Modifier.align(Alignment.Center))
-                        searching && q.isNotEmpty() && rows.isEmpty() -> EmptyState(MossIcon.SearchOff.vector, "No results for “$query”", "Check the spelling or try a new search.",
+                        archived && rows.isEmpty() && !restoreFailed -> Text(phoneText("No archived sessions"), modifier = Modifier.align(Alignment.Center))
+                        !archived && model.groups.isEmpty() && !model.loadFailed -> EmptyState(MossIcon.Terminal.vector, phoneText("No sessions"), phoneText("Start one here, or on your environment."),
+                            phoneText("New session") to { scope.launch { drawer.close() }; onNew() }, Modifier.align(Alignment.Center))
+                        searching && q.isNotEmpty() && rows.isEmpty() -> EmptyState(MossIcon.SearchOff.vector, phoneText("No results for “{0}”", query), phoneText("Check the spelling or try a new search."),
                             modifier = Modifier.align(Alignment.Center))
                     }
                 }
@@ -917,9 +917,9 @@ fun SessionsScreen(
             conversation { scope.launch { drawer.open() } }
         }
         else Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
-            if (drawer.isClosed) TopBar(cards.waitingCount, "New session", { scope.launch { drawer.open() } }, onBell, onNew)
-            EmptyState(MossIcon.Terminal.vector, "No session open", "Start one, or pick one from your sessions.",
-                "Sessions" to { scope.launch { drawer.open() } }, Modifier.align(Alignment.Center))
+            if (drawer.isClosed) TopBar(cards.waitingCount, phoneText("New session"), { scope.launch { drawer.open() } }, onBell, onNew)
+            EmptyState(MossIcon.Terminal.vector, phoneText("No session open"), phoneText("Start one, or pick one from your sessions."),
+                phoneText("Sessions") to { scope.launch { drawer.open() } }, Modifier.align(Alignment.Center))
         }
     }
 }
@@ -938,13 +938,13 @@ internal fun SessionMark(badge: SessionBadge) {
     val c = MossTheme.colors
     Box(Modifier.width(20.dp), contentAlignment = Alignment.Center) { when (badge) {
         // A whole red disc, its mark in the page's own colour, as on the iPhone.
-        SessionBadge.needsYou -> Box(Modifier.size(18.dp).semantics { contentDescription = badge.text }.drawBehind {
+        SessionBadge.needsYou -> Box(Modifier.size(18.dp).semantics { contentDescription = phoneText(badge.text) }.drawBehind {
             drawCircle(c.destructive)
             drawLine(c.background, Offset(center.x, 5.dp.toPx()), Offset(center.x, 9.6.dp.toPx()), 2.2.dp.toPx(), StrokeCap.Round)
             drawCircle(c.background, 1.25.dp.toPx(), Offset(center.x, 13.1.dp.toPx()))
         })
         SessionBadge.running, SessionBadge.waiting -> StatusDot(badge.text)
-        else -> badge.ring?.let { Icon(it.vector, badge.text, tint = c.secondary, modifier = Modifier.size(20.dp)) }
+        else -> badge.ring?.let { Icon(it.vector, phoneText(badge.text), tint = c.secondary, modifier = Modifier.size(20.dp)) }
     } }
 }
 
@@ -953,9 +953,9 @@ private fun SessionListRow(s: SessionRow, grouped: Boolean, waiting: Boolean, ba
     val c = MossTheme.colors
     var menu by remember { mutableStateOf(false) }
     val onBar = bar?.isOnBar(s.id) == true
-    val barLabel = if (onBar) "Remove from bar" else "Add to bar"
+    val barLabel = if (onBar) phoneText("Remove from bar") else phoneText("Add to bar")
     val barToggle = { if (onBar) bar?.remove(s.id) else bar?.add(s.id); Unit }
-    val title = if (s.isProjectLead && grouped) "Main agent" else s.title ?: s.untitled
+    val title = if (s.isProjectLead && grouped) phoneText("Main agent") else s.title ?: phoneText(s.untitled)
     val needs = waiting || s.badge == SessionBadge.needsYou
     val look = AgentLook.of(s.backend)
     Box {
@@ -965,7 +965,7 @@ private fun SessionListRow(s: SessionRow, grouped: Boolean, waiting: Boolean, ba
         Modifier.fillMaxWidth().combinedClickable(onClick = onOpen, onLongClick = if (bar != null) ({ menu = true }) else null)
             .clearAndSetSemantics {
                 selected = current
-                contentDescription = (if (s.archived == true) "Restore " else if (s.pinned) "Pinned. " else "") + "$title. ${s.computer}. ${look.name}${s.model?.let { ", $it" } ?: ""}. ${if (needs) "Needs you" else s.badge.text}" + if (detail.isEmpty()) "" else ". $detail"
+                contentDescription = (if (s.archived == true) phoneText("Restore ") else if (s.pinned) phoneText("Pinned. ") else "") + "$title. ${s.computer}. ${look.name}${s.model?.let { ", $it" } ?: ""}. ${if (needs) phoneText("Needs you") else phoneText(s.badge.text)}" + if (detail.isEmpty()) "" else ". $detail"
                 role = Role.Button
                 if (bar != null && (onBar || !bar.isFull)) customActions = listOf(CustomAccessibilityAction(barLabel) { barToggle(); true })
             }
@@ -977,7 +977,7 @@ private fun SessionListRow(s: SessionRow, grouped: Boolean, waiting: Boolean, ba
             if (detail.isNotEmpty()) Text(detail, style = MossType.footnote, color = c.secondary)
         }
         Spacer(Modifier.width(12.dp))
-        if (s.archived == true) Text("Restore", color = c.text) else {
+        if (s.archived == true) Text(phoneText("Restore"), color = c.text) else {
             if (s.pinned) Icon(MossIcon.Pin.vector, null, tint = c.secondary, modifier = Modifier.size(18.dp))
             SessionMark(if (needs) SessionBadge.needsYou else s.badge)
         }

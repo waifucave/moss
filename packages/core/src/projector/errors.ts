@@ -34,6 +34,7 @@ export type AgentErrorCode =
   | "auth" | "rate_limit" | "server" | "network" | "bad_request"
   // provider classes the five do not name
   | "billing" | "model_not_found" | "max_output_tokens" | "context_overflow"
+  | "malformed_request" | "image_limit" | "access_denied" | "request_conflict"
   // turn-shaped terminals
   | "max_turns" | "max_budget" | "structured_output_exhausted" | "tool_failure"
   // the runtime's own named verdicts (WS-23): a model refusal, and a paused turn MOSS stopped resuming
@@ -63,6 +64,10 @@ const CLASS_MESSAGE: Record<AgentErrorCode, string> = {
   // Anthropic `invalid_request_error` that is really a spend limit or an exhausted credit balance.
   // Never a retry hint; the vendor's own reason follows it in the detail.
   bad_request: "the provider refused the request",
+  malformed_request: "the conversation sent to the model had an invalid format",
+  image_limit: "the pictures exceeded the model's limits",
+  access_denied: "the provider denied access to the model",
+  request_conflict: "the provider could not handle this request at the same time as another",
   billing: "this account cannot be billed for the request",
   model_not_found: "the requested model is not available to this account",
   max_output_tokens: "the reply hit the model's output limit",
@@ -174,6 +179,8 @@ const RUNTIME_FAILURE_PREFIX = /^provider request failed(?: \(([a-z_]+)\))?: /;
  *  as `providers/runtime-provider.ts`'s `mapErrorCode` already reads them for the internal jobs. */
 const RUNTIME_CLASS_CODE: Readonly<Record<string, AgentErrorCode>> = {
   bad_request: "bad_request",
+  billing: "billing",
+  aborted: "aborted",
   auth: "auth",
   rate_limit: "rate_limit",
   server: "server",
@@ -196,6 +203,80 @@ export function runtimeFailureClass(raw: unknown): string | undefined {
  * there is.
  */
 const STREAM_ERROR_FRAME = /^the provider ended the stream with an error frame(?: \(([A-Za-z0-9_]+)\))?(?:: ([\s\S]+))?$/;
+
+// The runtime gives us a short HTTP envelope or a stream error. Inspect the
+// provider's message, never arbitrary quoted fields from a request it echoed.
+function providerFields(raw: unknown): { code?: string; message: string } {
+  if (typeof raw !== "string") return { message: "" };
+  const text = raw.replace(RUNTIME_FAILURE_PREFIX, "");
+  const stream = STREAM_ERROR_FRAME.exec(text);
+  if (stream) return { ...(stream[1] ? { code: stream[1] } : {}), message: stream[2] ?? "" };
+  const body = text.replace(/^HTTP \d{3} — /, "").trim();
+  if (!body.startsWith("{")) return { message: body };
+  try {
+    const obj = JSON.parse(body);
+    const e = obj.error && typeof obj.error === "object" ? obj.error : obj;
+    const code = typeof e.code === "string" ? e.code : e.status ?? e.type;
+    const message = e.message ?? e.error ?? e.detail;
+    return { ...(typeof code === "string" ? { code } : {}), message: typeof message === "string" ? message : "" };
+  } catch {
+    // The SDK can cut a body in the middle of a sentence.
+    const code = /"(?:code|type|status)"\s*:\s*"(?!error")([\w.-]+)"/.exec(body)?.[1];
+    return { ...(code ? { code } : {}), message: /"message"\s*:\s*"((?:[^"\\]|\\.)*)/.exec(body)?.[1] ?? "" };
+  }
+}
+
+// No free-form fields in the log, even when the endpoint puts prose in
+// "code". A numeric HTTP status is still useful if the SDK sent no code.
+const LOG_CODES = new Set([
+  "invalid_request_error", "invalid_request", "invalid_argument", "INVALID_ARGUMENT", "ValidationException",
+  "invalid_value", "invalid_type", "missing_required_parameter", "unsupported_parameter", "invalid_tool_call",
+  "invalid_tool_use", "invalid_messages", "context_length_exceeded", "invalid_image", "image_too_large",
+  "request_too_large", "model_not_found", "permission_error", "authentication_error", "billing_error",
+  "rate_limit_error", "usage_limit_reached", "insufficient_quota", "overloaded_error", "server_error", "api_error",
+]);
+export function failureDiagnostic(kind: AgentErrorCode, result: ResultFrame): string {
+  const code = providerFields(result.result).code;
+  const status = result.api_error_status;
+  const http = typeof status === "number" && Number.isInteger(status) && status >= 100 && status <= 599 ? String(status) : "unknown";
+  return "turn failed kind=" + kind + " provider_code=" + (code && LOG_CODES.has(code) ? code : http) + " status=" + http;
+}
+
+export function requestFailure(raw: unknown, status: unknown): AgentErrorCode | undefined {
+  const { code, message } = providerFields(raw);
+  if (code === "model_not_found" || code === "model_not_available") return "model_not_found";
+  if (code === "context_length_exceeded" || /(?:prompt is too long|maximum context length|input token count .* exceeds the maximum)/i.test(message)) return "context_overflow";
+  if (code === "image_too_large" || /(?:too many (?:images|pictures)|(?:image|picture).{0,80}(?:too large|too big|exceeds|maximum|limit))/i.test(message)) return "image_limit";
+  if (status === 409) return "request_conflict";
+  if (code === "invalid_messages" || code === "invalid_tool_call" || code === "invalid_tool_use" || HISTORY_ERRORS.some((pattern) => pattern.test(message))) return "malformed_request";
+  return undefined;
+}
+
+// The provider named a history invariant. A generic invalid_request_error
+// also covers account, model and configuration failures and is not enough.
+const HISTORY_ERRORS = [
+  /(?:tool_(?:use|result|call)s?|toolUseId|toolResult|function_call_output|function ?response).{0,100}(?:without|must|expected|immediately|missing|match|preced|not found|did not|does not|exceed|invalid|should|number)/i,
+  /no tool output found|no tool call found|without its required following item|thought[_ ]?signature.{0,50}(?:missing|required)|missing.{0,40}thought[_ ]?signature/i,
+  /(?:messages?|contents?)\b.{0,90}(?:roles? must alternate|must (?:start|end|begin) with|non-empty content|must contain|at least one message|must be followed by)/i,
+  /(?:invalid|missing|unexpected) .?(?:tool_use|tool_result|tool_call|reasoning item)/i,
+  /(?:messages|input|contents)(?:\.|\[)\d+.{0,85}(?:invalid|expected|must|should|unrecognized|not allowed|non-empty|cannot be empty)/i,
+];
+
+/** Details is a separate, closed disclosure. A provider can echo user text
+ * or credentials, so only complete, known structural diagnostics may pass.
+ * The SDK may truncate the reply: never put a cut fragment on the screen. */
+export function historyDetail(raw: unknown): string | undefined {
+  const { message } = providerFields(raw);
+  const line = message.trim();
+  if (line.length > 300 || sanitizeDetail(line) !== line) return undefined;
+  return HISTORY_DETAILS.some((pattern) => pattern.test(line)) ? line : undefined;
+}
+
+const HISTORY_DETAILS = [
+  /^messages\.\d+\.content\.\d+\.tool_result: all content must be type `text` if `is_error` is true\.?$/i,
+  /^messages(?:\.\d+)?(?:\.content(?:\.\d+)?)?: (?:roles must alternate|at least one message is required|text content blocks must be non-empty)\.?$/i,
+  /^The number of (?:function response parts|toolResult blocks) (?:must match|exceeds) the number of (?:function call parts|toolUse blocks)\.?$/i,
+];
 
 /** The text worth showing: the runtime's failure prefix dropped, a stream error frame reduced to the
  *  vendor's own sentence. Everything else passes through unchanged (`sanitizeDetail` still bounds it).
@@ -334,13 +415,23 @@ export function classifyResult(result: ResultFrame): ClassifiedError {
   const detail = sanitizeDetail(readableFailureText(result.result));
 
   const taxonomy = typeof result.error === "string" ? PROVIDER_TAXONOMY[result.error] : undefined;
-  if (taxonomy !== undefined) return compose(taxonomy, detail);
+  if (taxonomy !== undefined && taxonomy !== "bad_request") return compose(taxonomy, detail);
 
   const reason = typeof result.terminal_reason === "string" ? result.terminal_reason : undefined;
   const named = reason !== undefined ? NAMED_TERMINAL_CODE[reason] : undefined;
   if (named !== undefined) return compose(named, detail);
 
   const status = result.api_error_status;
+  const runtime = runtimeFailureClass(result.result);
+  // Billing can arrive as 400 or 429 and a busy account as 402. The
+  // runtime parsed the full response before it was shortened for this frame.
+  if (runtime === "billing" || runtime === "rate_limit" || runtime === "auth" && status === 400) return compose(runtime, detail);
+  if (status === 403 && runtime === "auth") return compose("access_denied");
+  if (taxonomy === "bad_request" || status === 400 || status === 409 || status === 413 || status === 422 || (status == null && runtime === "bad_request")) {
+    const specific = requestFailure(result.result, status);
+    if (specific !== undefined) return compose(specific);
+  }
+  if (taxonomy === "bad_request") return compose(taxonomy, detail);
   if (typeof status === "number" && Number.isFinite(status)) return compose(codeForHttpStatus(status), detail);
 
   if (reason === "structured_output_retry_exhausted") return compose("structured_output_exhausted", detail);

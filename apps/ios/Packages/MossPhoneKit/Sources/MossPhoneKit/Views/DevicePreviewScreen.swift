@@ -91,7 +91,7 @@ struct DevicePreviewScreen: View {
                 if choices.devices.isEmpty {
                     Text("No running simulators. Link to the Mac running this session, enable Device Preview and start a simulator there.")
                 }
-            } else if failed { Text("Couldn’t load the simulators on \(Sealed.visible(environment)).") }
+            } else if failed { Text(phoneText("Couldn’t load the simulators on {0}.", Sealed.visible(environment))) }
             else { ProgressView("Looking for simulators") }
         }
         .navigationTitle("Device preview").navigationBarTitleDisplayMode(.inline)
@@ -120,7 +120,7 @@ private struct SimulatorPicture: View {
             else if !showing { ProgressView("Opening preview") }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Live simulator preview, \(Sealed.visible(device.name))")
+        .accessibilityLabel(phoneText("Live simulator preview, {0}", Sealed.visible(device.name)))
         .navigationTitle(Sealed.visible(device.name)).navigationBarTitleDisplayMode(.inline)
         .task(id: scene) {
             guard scene == .active else { stop(); return }

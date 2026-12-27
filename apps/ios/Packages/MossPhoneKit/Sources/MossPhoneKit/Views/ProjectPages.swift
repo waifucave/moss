@@ -24,7 +24,7 @@ struct CodeProjects: View {
                                 if row.offline == true { Text("Offline").font(.footnote) }
                                 else if row.finishedAt != nil { Text("Finished").font(.footnote) }
                                 else if let state = row.state {
-                                    Text("\(state.sessions) sessions · \(state.working) working · \(state.needsYou) need you").font(.footnote)
+                                    Text(phoneText("{0} sessions · {1} working · {2} need you", state.sessions, state.working, state.needsYou)).font(.footnote)
                                 }
                             }
                             if row.pinned == true { MossGlyph(.pin, size: 18).accessibilityLabel("Pinned") }
@@ -34,7 +34,7 @@ struct CodeProjects: View {
             } else if failed { Text("Couldn’t load projects.") }
             else { ProgressView() }
         }
-        .searchable(text: $search, prompt: "Find a project")
+        .searchable(text: $search, prompt: phoneText("Find a project"))
         .task { await load() }.refreshable { await load() }
     }
 
@@ -91,7 +91,7 @@ struct ProjectHome: View {
             } else if error == nil { ProgressView() }
             if let error { Text(error) }
         }
-        .navigationTitle(Sealed.visible(page?.project.name ?? "Project")).navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(Sealed.visible(page?.project.name ?? phoneText("Project"))).navigationBarTitleDisplayMode(.inline)
         .task { await load() }.refreshable { await load() }
         .sheet(item: $editing, onDismiss: { Task { await load() } }) { original in
             ProjectEditor(client: client, original: original, draft: original)
@@ -105,7 +105,7 @@ struct ProjectHome: View {
         Section {
             TextField("Find a session", text: $search)
             Picker("Show", selection: $filter) {
-                ForEach(["All", "Working", "Archived"], id: \.self) { Text($0) }
+                ForEach(["All", "Working", "Archived"], id: \.self) { Text(phoneText($0)) }
             }
             ForEach(page.sessions.filter { row in
                 let visible = filter == "Working" ? ["starting", "prompting", "cancelling"].contains(row.status) : (row.archived == true) == (filter == "Archived")
@@ -113,8 +113,8 @@ struct ProjectHome: View {
             }) { row in
                 Button { open(row.id) } label: {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(Sealed.visible(row.title ?? "Untitled")).font(.body.weight(.medium))
-                        Text(Sealed.visible([row.id == id ? "Main session" : nil, row.computer, row.status.capitalized].compactMap { $0 }.joined(separator: " · ")))
+                        Text(Sealed.visible(row.title ?? phoneText("Untitled"))).font(.body.weight(.medium))
+                        Text(Sealed.visible([row.id == id ? phoneText("Main session") : nil, row.computer, row.status.capitalized].compactMap { $0 }.joined(separator: " · ")))
                             .font(.footnote).foregroundStyle(Theme.subtle)
                     }.frame(minHeight: 44)
                 }.disabled(busy)
@@ -164,7 +164,7 @@ struct ProjectHome: View {
                     }
                 }.disabled(busy || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || page.project.offline == true)
                 if let report {
-                    Text("Sent to \(report.told) sessions")
+                    Text(phoneText("Sent to {0} sessions", report.told))
                     ForEach(report.missed, id: \.session) { row in
                         Text(Sealed.visible([row.title ?? row.session, row.environment, row.words ?? row.why].joined(separator: " · ")))
                             .font(.footnote)
@@ -180,7 +180,7 @@ struct ProjectHome: View {
         Task {
             defer { busy = false }
             do { try await action() }
-            catch { self.error = "The environment didn’t confirm the request. Check the project before trying again." }
+            catch { self.error = phoneText("The environment didn’t confirm the request. Check the project before trying again.") }
         }
     }
 
@@ -202,7 +202,7 @@ struct ProjectHome: View {
                 guard latest.looking == true else { return }
                 try await Task.sleep(for: .seconds(3))
             } while !Task.isCancelled
-        } catch { if !Task.isCancelled { self.error = "Couldn’t open the project." } }
+        } catch { if !Task.isCancelled { self.error = phoneText("Couldn’t open the project.") } }
     }
 }
 
@@ -291,7 +291,7 @@ struct MoveIntoProject: View {
             List {
                 if let listing {
                     if target == nil, host != nil {
-                        Button("New project", moss: .peopleAdd) { creating = true }
+                        Button(phoneText("New project"), moss: .peopleAdd) { creating = true }
                     }
                     if row.codingProject != nil { Button("Remove from project") { move(nil) } }
                     ForEach(listing.projects.filter { (target == nil || target == $0.id) && $0.finishedAt == nil }) { project in

@@ -40,13 +40,13 @@ internal fun UnchangedLines(gap: LongRange, code: CodeTools, id: String, path: S
     text.forEach { Text(it, style = MossType.footnote.copy(fontFamily = FontFamily.Monospace)) }
     op.Status()
     if (from <= gap.last) TextButton(enabled = !op.busy, onClick = {
-        op.run("Couldn’t read these lines.") {
+        op.run(phoneText("Couldn’t read these lines.")) {
             val lines = code.diffLines(id, path, base, target, from, minOf(from + 99, gap.last))
             check(lines.isNotEmpty())
             text = text + lines
             from += lines.size
         }
-    }) { Text("Show unchanged lines (${gap.last - from + 1})") }
+    }) { Text(phoneText("Show unchanged lines ({0})", gap.last - from + 1)) }
 }
 
 @Composable
@@ -63,33 +63,33 @@ internal fun PullRequests(id: String, code: CodeTools) {
             SheetRow("#${pr.number}  ${pr.title}", pr.status, false, "pr-open") {
                 val url = Uri.parse(pr.url)
                 if (url.scheme != "https" || runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url)) }.isFailure)
-                    op.notice = "Couldn’t open the pull request."
+                    op.notice = phoneText("Couldn’t open the pull request.")
             }
-            if (pr.linked) TextButton(enabled = !op.busy, onClick = { op.run { code.unlinkPr(id, pr.url); revision++ } }) { Text("Unlink #${pr.number}") }
+            if (pr.linked) TextButton(enabled = !op.busy, onClick = { op.run { code.unlinkPr(id, pr.url); revision++ } }) { Text(phoneText("Unlink #{0}", pr.number)) }
         }
-        if (overview.canCreate) TextButton(enabled = !op.busy, onClick = { writing = true }) { Text("Create pull request") }
-        if (overview.prs.isNotEmpty()) TextButton({ revision++ }) { Text("Refresh checks") }
+        if (overview.canCreate) TextButton(enabled = !op.busy, onClick = { writing = true }) { Text(phoneText("Create pull request")) }
+        if (overview.prs.isNotEmpty()) TextButton({ revision++ }) { Text(phoneText("Refresh checks")) }
         if (writing) {
             var title by remember { mutableStateOf("") }
             var body by remember { mutableStateOf("") }
             var draft by remember { mutableStateOf(false) }
             var base by remember { mutableStateOf(overview.base.orEmpty()) }
-            CodeField("Title from commits if blank", title, "pr-title") { title = it }
-            CodeField("Description", body, "pr-body", false) { body = it }
-            CodeField("Base branch", base, "pr-base") { base = it }
+            CodeField(phoneText("Title from commits if blank"), title, "pr-title") { title = it }
+            CodeField(phoneText("Description"), body, "pr-body", false) { body = it }
+            CodeField(phoneText("Base branch"), base, "pr-base") { base = it }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(draft, { draft = it }); Text("Draft")
+                Checkbox(draft, { draft = it }); Text(phoneText("Draft"))
             }
-            CodeNote("Push this branch and open a pull request on GitHub. Uncommitted files stay out.")
+            CodeNote(phoneText("Push this branch and open a pull request on GitHub. Uncommitted files stay out."))
             Button(enabled = !op.busy && title.length <= 300 && body.length <= 20000 && base.length <= 256, onClick = {
-                op.run("Creation wasn’t confirmed. Check GitHub before trying again.") {
+                op.run(phoneText("Creation wasn’t confirmed. Check GitHub before trying again.")) {
                     val pr = code.createPr(id, title.trim().ifEmpty { null }, body.ifBlank { null }, base.trim().ifEmpty { null }, draft)
-                    op.notice = "Created #${pr.number}"
+                    op.notice = phoneText("Created #{0}", pr.number)
                     writing = false
                     revision++
                 }
-            }) { Text(if (draft) "Push and create draft" else "Push and create pull request") }
-            TextButton({ writing = false }, enabled = !op.busy) { Text("Cancel") }
+            }) { Text(if (draft) phoneText("Push and create draft") else phoneText("Push and create pull request")) }
+            TextButton({ writing = false }, enabled = !op.busy) { Text(phoneText("Cancel")) }
         }
     }
 }
@@ -105,12 +105,12 @@ internal fun TurnChanges(model: ConversationModel, message: ChatMessage) {
     }
     if (calls.isEmpty()) return
     var open by remember { mutableStateOf(false) }
-    TextButton({ open = true }) { Text("Changes in this turn") }
-    if (open) BottomSheet("Changes in this turn", "turn-changes", { open = false }) {
+    TextButton({ open = true }) { Text(phoneText("Changes in this turn")) }
+    if (open) BottomSheet(phoneText("Changes in this turn"), "turn-changes", { open = false }) {
         CodeRead(calls, { calls.chunked(500).map { model.engine.code.turnChanges(session.id, it) } }) { pages ->
             val files = pages.flatMap { it.files }
             pages.mapNotNull { it.notice }.distinct().forEach { CodeNote(it) }
-            if (files.isEmpty()) CodeNote("No saved edits for this turn.")
+            if (files.isEmpty()) CodeNote(phoneText("No saved edits for this turn."))
             files.forEach { change ->
                 var expanded by remember(change) { mutableStateOf(false) }
                 SheetRow(change.path, "+${change.added}   −${change.removed}", expanded, "turn-patch") { expanded = !expanded }

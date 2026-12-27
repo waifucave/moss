@@ -58,7 +58,7 @@ final class WorkBoard {
     private(set) var retryFailed: String?
 
     func canRetry(_ message: ChatMessage) -> Bool {
-        guard message.failedTurn, !features.isEmpty, let conversation, !conversation.isRunning,
+        guard message.failedTurn, !message.shortenChat, !features.isEmpty, let conversation, conversation.canPress,
               !conversation.reconnecting, conversation.messages.last?.id == message.id,
               let seq = EarlierShown.seq(ofMessage: message.id), !EarlierShown.isShown(seq) else { return false }
         return true
@@ -276,7 +276,7 @@ struct CommandSummary: View {
                 }
             } label: {
                 let action = steps.first?.step
-                Text(action?.command == true ? "\(steps.count) commands" : "\(Sealed.visible(action?.words ?? "Steps")) × \(steps.count)")
+                Text(action?.command == true ? phoneText("{0} commands", steps.count) : "\(Sealed.visible(action?.displayWords ?? phoneText("Steps"))) × \(steps.count)")
                     .font(.subheadline).frame(minHeight: 44)
             }
             if !expanded {
@@ -303,8 +303,8 @@ struct WorkLine: View {
             HStack(spacing: 8) {
                 MossGlyph(step.command ? .terminal : .list, size: 17)
                 if step.command || step.mark == .longLabel {
-                    WorkName(board: board, key: step.mark == .longLabel ? "call:" + step.call : nil, fallback: step.words)
-                } else { Text(verbatim: Sealed.visible(step.words)) }
+                    WorkName(board: board, key: step.mark == .longLabel ? "call:" + step.call : nil, fallback: step.displayWords)
+                } else { Text(verbatim: Sealed.visible(step.displayWords)) }
                 if live == nil && step.mark == nil && step.failed == false { MossGlyph(.checkCircle, size: 15) }
                 if step.failed == true && !step.command && step.mark == nil {
                     Label("Failed", moss: .warning).font(.footnote)
@@ -325,7 +325,7 @@ struct WorkLine: View {
                     Text("View live output").underline().frame(minHeight: 44).contentShape(.rect)
                 }.buttonStyle(.plain).font(.subheadline.weight(.medium)).accessibilityIdentifier("view-live-output")
             } else if let id = step.started, let row = sessions.rows.first(where: { $0.id == id }) {
-                Button { controls?.openSession(row) } label: { Text(row.title ?? row.untitled).frame(minHeight: 44) }.buttonStyle(.plain)
+                Button { controls?.openSession(row) } label: { Text(row.title ?? phoneText(row.untitled)).frame(minHeight: 44) }.buttonStyle(.plain)
             }
         }
     }
@@ -356,7 +356,7 @@ struct ProposalLine: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if proposal.state == "dismissed" || decided == "" {
-                Text("Not started · \(Sealed.visible(proposal.title))").foregroundStyle(Theme.subtle)
+                Text(phoneText("Not started · {0}", Sealed.visible(proposal.title))).foregroundStyle(Theme.subtle)
             } else if proposal.state == "started" || decided != nil {
                 if proposal.conversation { Text("Started a session that knows this conversation").font(.footnote).foregroundStyle(Theme.subtle) }
                 if let row = sessions.rows.first(where: { $0.id == (proposal.session ?? decided) }) {
@@ -373,7 +373,7 @@ struct ProposalLine: View {
                         Text(verbatim: place).font(.footnote).foregroundStyle(Theme.subtle)
                             .accessibilityValue(Sealed.visible(proposal.root ?? ""))
                     }
-                    Text(proposal.knowledge).font(.subheadline.weight(.medium)).accessibilityIdentifier("proposal-knowledge")
+                    Text(phoneText(proposal.knowledge)).font(.subheadline.weight(.medium)).accessibilityIdentifier("proposal-knowledge")
                     if controls?.row.archived != true {
                         ViewThatFits(in: .horizontal) {
                             HStack(spacing: 16) { answers }.fixedSize(horizontal: true, vertical: false)
@@ -388,7 +388,7 @@ struct ProposalLine: View {
     @ViewBuilder private var answers: some View {
         Button("Not now") { answer(false) }.frame(minHeight: 44).accessibilityIdentifier("proposal-dismiss")
         Button { answer(true) } label: {
-            Text(answering && starting ? "Starting" : "Start").foregroundStyle(Color(uiColor: .systemBackground))
+            Text(answering && starting ? phoneText("Starting") : phoneText("Start")).foregroundStyle(Color(uiColor: .systemBackground))
         }
         .buttonStyle(.borderedProminent).tint(Theme.accent).frame(minHeight: 44).accessibilityIdentifier("proposal-start")
     }
@@ -431,7 +431,7 @@ private struct WorkPanel: View {
             .toolbar {
                 if place.id != "panels" {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button("Panels", moss: .panel) { board.showing = .panels }.labelStyle(.iconOnly)
+                        Button(phoneText("Panels"), moss: .panel) { board.showing = .panels }.labelStyle(.iconOnly)
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
@@ -508,7 +508,7 @@ struct WorkList: View {
                 if list.tasks.isEmpty { Text("No background tasks").foregroundStyle(Theme.subtle) }
                 let active = list.top.filter(\.running), ended = list.ended
                 if !active.isEmpty {
-                    Section("Running · \(list.running)") {
+                    Section(phoneText("Running · {0}", list.running)) {
                         ForEach(active) { TaskLink(board: board, controls: controls, row: $0) }
                         if active.contains(where: \.canStop) {
                             Button("Stop all", role: .destructive) { board.stop(nil) }.disabled(board.busy)
@@ -516,7 +516,7 @@ struct WorkList: View {
                     }
                 }
                 if !ended.isEmpty {
-                    Section("Finished · \(list.finished)") {
+                    Section(phoneText("Finished · {0}", list.finished)) {
                         ForEach(ended) { TaskLink(board: board, controls: controls, row: $0) }
                         Button("Clear finished") { board.change { try await board.client.clearTasks(board.id) } }.disabled(board.busy)
                     }
@@ -548,13 +548,13 @@ private struct WorkDetail: View {
         List {
             Section {
                 if row.output == true, let key = row.labelKey {
-                    WorkName(board: board, key: key, fallback: "Background command").font(.headline)
+                    WorkName(board: board, key: key, fallback: phoneText("Background command")).font(.headline)
                 } else { Text(verbatim: Sealed.visible(row.title)).font(.headline).textSelection(.enabled) }
                 if current != nil { TaskStatus(row: row) }
                 else { Text("No longer listed").foregroundStyle(Theme.subtle) }
                 if let server = row.server {
                     Text(verbatim: Sealed.visible(server.url)).font(.callout.monospaced()).textSelection(.enabled)
-                    Text(server.inside == true ? "Only within this session" : "On \(Sealed.visible(server.computer))").foregroundStyle(Theme.subtle)
+                    Text(server.inside == true ? phoneText("Only within this session") : phoneText("On {0}", Sealed.visible(server.computer))).foregroundStyle(Theme.subtle)
                 }
                 if let session = row.session, let other = sessions.rows.first(where: { $0.id == session }) {
                     Button("Open session") { board.showing = nil; controls.openSession(other) }
@@ -563,14 +563,14 @@ private struct WorkDetail: View {
             }
             if row.output == true {
                 if let output, let command = output.command ?? (row.labelKey == nil ? nil : Sealed.visible(row.title)), !command.isEmpty {
-                    Section(output.command == nil ? "Task title" : "Command") { Text(verbatim: command).font(.callout.monospaced()).textSelection(.enabled) }
+                    Section(output.command == nil ? phoneText("Task title") : phoneText("Command")) { Text(verbatim: command).font(.callout.monospaced()).textSelection(.enabled) }
                 }
                 Section("Output") {
                     VStack(alignment: .leading, spacing: 8) {
                         if outputFailed { Button("Retry") { retry += 1 } }
                         if let output {
                             if output.cut { Text("Earlier output omitted").font(.caption).foregroundStyle(Theme.subtle) }
-                            if output.text.isEmpty { Text(running ? "Waiting for output" : "No output").foregroundStyle(Theme.subtle) }
+                            if output.text.isEmpty { Text(running ? phoneText("Waiting for output") : phoneText("No output")).foregroundStyle(Theme.subtle) }
                             else { Text(verbatim: output.text).font(.callout.monospaced()).textSelection(.enabled).accessibilityIdentifier("task-output") }
                         } else if !outputFailed { ProgressView() }
                     }
@@ -593,7 +593,7 @@ private struct WorkDetail: View {
             }
             if let steps {
                 Section("Steps") {
-                    if steps.more > 0 { Text("\(steps.more) earlier steps").foregroundStyle(Theme.subtle) }
+                    if steps.more > 0 { Text(phoneText("{0} earlier steps", steps.more)).foregroundStyle(Theme.subtle) }
                     ForEach(steps.steps) { step in
                         VStack(alignment: .leading) {
                             Text(verbatim: Sealed.visible(step.title))

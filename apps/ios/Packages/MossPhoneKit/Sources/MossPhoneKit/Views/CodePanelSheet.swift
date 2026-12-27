@@ -21,7 +21,7 @@ struct CodePanelSheet: View {
                 case .options: SessionOptionsList(session: session)
                 }
             }
-            .navigationTitle(panel.rawValue)
+            .navigationTitle(phoneText(panel.rawValue))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
@@ -61,13 +61,13 @@ struct SessionChangesList: View {
                         Label {
                             VStack(alignment: .leading) {
                                 Text(Sealed.visible(file.path)).fadesWhenLong(wrapLines: 2)
-                                Text("\(file.status.capitalized)   +\(file.added)  −\(file.removed)" + (file.seen == true ? " · Seen" : ""))
+                                Text("\(phoneText(file.status.capitalized))   +\(file.added)  −\(file.removed)" + (file.seen == true ? phoneText(" · Seen") : ""))
                                     .font(.caption.monospacedDigit()).foregroundStyle(Theme.subtle)
                             }
                         } icon: { MossGlyph(AttachmentSymbol.forName(file.path)) }
                     }
                     .accessibilityLabel(Sealed.visible(file.path))
-                    .accessibilityValue("\(file.status), \(file.added) added, \(file.removed) removed" + (file.seen == true ? ", seen" : ""))
+                    .accessibilityValue(phoneText("{0}, {1} added, {2} removed", file.status, file.added, file.removed) + (file.seen == true ? phoneText(", seen") : ""))
                     .accessibilityIdentifier("changed-file")
                 }
             } else if failed {
@@ -124,7 +124,7 @@ struct SessionOptionsList: View {
                     }
                 }
             } else if failed {
-                ContentUnavailableView { Label("Couldn’t load the options", moss: .warning, size: 48) }
+                ContentUnavailableView { Label(phoneText("Couldn’t load the options"), moss: .warning, size: 48) }
             } else { ProgressView("Loading options") }
         }
         .task {
@@ -150,7 +150,7 @@ private struct SessionPatch: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 2) {
-                if let from = file.from { Text("From \(from)").foregroundStyle(Theme.subtle) }
+                if let from = file.from { Text(phoneText("From {0}", from)).foregroundStyle(Theme.subtle) }
                 if let hunks = file.hunks, !hunks.isEmpty {
                     Picker("Compare lines", selection: $split) {
                         Text("Unified").tag(false)
@@ -178,7 +178,7 @@ private struct SessionPatch: View {
                         }
                     }
                 } else {
-                    Text(file.binary == true ? "Binary file" : file.tooLarge == true ? "Too large to compare" : "No line changes")
+                    Text(file.binary == true ? phoneText("Binary file") : file.tooLarge == true ? phoneText("Too large to compare") : phoneText("No line changes"))
                 }
             }.font(codeAppearance?.font(.callout) ?? .callout.monospaced()).textSelection(.enabled).padding()
         }
@@ -186,7 +186,7 @@ private struct SessionPatch: View {
         .toolbar {
             if let mark = file.mark {
                 let was = seen ?? file.seen ?? false
-                Button(was ? "Mark unseen" : "Mark seen") {
+                Button(was ? phoneText("Mark unseen") : phoneText("Mark seen")) {
                     updating = true
                     Task {
                         defer { updating = false }
@@ -201,7 +201,7 @@ private struct SessionPatch: View {
                 NavigationLink {
                     let parts = file.path.split(separator: "/")
                     SessionFolder(session: session, path: parts.dropLast().joined(separator: "/"), openOnLoad: parts.last.map(String.init))
-                } label: { Label("Open file", moss: .file) }
+                } label: { Label(phoneText("Open file"), moss: .file) }
             }
         }
         .alert("Couldn’t mark these changes", isPresented: $failed) { Button("OK") {} }
@@ -256,7 +256,7 @@ private struct SideBySide: View {
         .frame(maxWidth: .infinity, minHeight: 18, alignment: .leading)
         .background(mark.isEmpty ? Color.clear : (old ? Color.red : Color.green).opacity(0.13))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel((old ? "Before " : "After ") + (number.map(String.init) ?? "") + " " + words)
+        .accessibilityLabel((old ? phoneText("Before ") : phoneText("After ")) + (number.map(String.init) ?? "") + " " + words)
         .accessibilityHidden(line == nil)
     }
 }
@@ -279,7 +279,7 @@ struct SessionFolder: View {
     @State private var failed = false
     @State private var preview: URL?
     @State private var sourcePreview = false
-    @State private var failureMessage = "Couldn’t open this item"
+    @State private var failureMessage = phoneText("Couldn’t open this item")
     @State private var directory: PreviewDirectory?
     @State private var selection: String?
     @State private var showSearch = false
@@ -293,7 +293,7 @@ struct SessionFolder: View {
                         if showSearch {
                             NavigationLink {
                                 FindInSession(session: session)
-                            } label: { Label("Find in all files", moss: .search).frame(minHeight: 44) }
+                            } label: { Label(phoneText("Find in all files"), moss: .search).frame(minHeight: 44) }
                         }
                         if !recent.isEmpty {
                             DisclosureGroup("Recent files") {
@@ -323,11 +323,11 @@ struct SessionFolder: View {
                 }
                 .overlay {
                     if loading { ProgressView() }
-                    else if entries.isEmpty && !showSearch && recent.isEmpty { ContentUnavailableView { Label("Empty folder", moss: .folder, size: 48) } }
+                    else if entries.isEmpty && !showSearch && recent.isEmpty { ContentUnavailableView { Label(phoneText("Empty folder"), moss: .folder, size: 48) } }
                 }
                 .disabled(loading)
             } else if failed {
-                ContentUnavailableView { Label("Couldn’t open folder", moss: .folderHelp, size: 48) }
+                ContentUnavailableView { Label(phoneText("Couldn’t open folder"), moss: .folderHelp, size: 48) }
             } else { ProgressView("Loading files") }
         }
         .task {
@@ -364,7 +364,7 @@ struct SessionFolder: View {
 
     private func open(_ name: String) async {
         loading = true
-        failureMessage = "Couldn’t open this item"
+        failureMessage = phoneText("Couldn’t open this item")
         defer { loading = false }
         do {
             guard !name.isEmpty, name != ".", name != "..", !name.contains("/"), !name.contains("\0") else { throw SessionPanelUnavailable() }
@@ -376,7 +376,7 @@ struct SessionFolder: View {
                 try Task.checkCancellation()
                 let page = try await model.files(session: session, path: child, offset: data.count)
                 if let size = page.size, size > 32 * 1024 * 1024 {
-                    failureMessage = "Preview is limited to 32 MB"
+                    failureMessage = phoneText("Preview is limited to 32 MB")
                     throw SessionPanelUnavailable()
                 }
                 guard let bytes = page.data, let total = page.size, total >= data.count,
@@ -404,7 +404,7 @@ struct SessionFolder: View {
                 !media && !made && !data.contains(0) && String(data: data, encoding: .utf8) != nil
             }.value
             guard media || made || plain else {
-                failureMessage = "This file can’t be previewed here."
+                failureMessage = phoneText("This file can’t be previewed here.")
                 throw SessionPanelUnavailable()
             }
             let url = dir.appendingPathComponent(name, isDirectory: false)

@@ -56,7 +56,8 @@ class ConversationModel(
         // A bot's chat leaves out what only the bot is told; an agent it started is there as its session's block, and of a message that was
         // taken back its outline.
         val bot = source is Source.OfBot
-        kept.filter { it.id !in above && !(bot && it.forBot) && (bot || !it.takenBack) }
+        val last = if (bot) kept.indexOfLast { !it.forBot && (it.turnError || it.role == MessageRole.user || it.role == MessageRole.bot) } else -1
+        kept.filterIndexed { i, m -> m.id !in above && !(bot && m.forBot) && (bot || !m.takenBack) && (!bot || !m.turnError || last == i) }
     }
     /** The turn's own line ("Alpha is thinking"), as the computer says it. */
     // Only live insertions count. Loading history or reconnecting must not announce an old answer.
@@ -112,7 +113,7 @@ class ConversationModel(
         val row = currentSession ?: return false
         return row.kind == "coding" && row.sideOf == null && row.bot == null && row.archived != true &&
             row.status == SessionStatus.idle && canPress && !reconnecting && failedSend == null && sending == 0 &&
-            box?.waiting.isNullOrEmpty() && failedTurn != null && !retryingTurn && client.code.controls.value.features.isNotEmpty()
+            box?.waiting.isNullOrEmpty() && messages.lastOrNull()?.shortenChat != true && failedTurn != null && !retryingTurn && client.code.controls.value.features.isNotEmpty()
     }
 
     /** The environment identifies the original input. Never replay a phone draft or any attachments. */
@@ -257,6 +258,35 @@ class ConversationModel(
         private set
     /** A reply's interface may send a press now: the turn is not running, no question waits and no press is on its way. */
     val canPress: Boolean get() = !isRunning && question == null && !pressInFlight && !gone
+    var shortenedAfter by mutableStateOf<String?>(null)
+        private set
+    var retriedAfter by mutableStateOf<String?>(null)
+        private set
+    suspend fun retryTurn(after: String) {
+        val last = messages.lastOrNull() ?: return
+        if (source !is Source.OfBot || !canPress || retriedAfter == after || last.id != after || !last.retryTurn) return
+        pressInFlight = true
+        try {
+            client.act(sessionID, BoxAct.Resend)
+            retriedAfter = after
+            errorText = null
+        } catch (e: CancellationException) { throw e } catch (_: Exception) {
+            errorText = "MOSS couldn't send that again. Check the chat before continuing."
+        } finally { pressInFlight = false }
+    }
+    suspend fun shortenChat(after: String) {
+        val last = messages.lastOrNull() ?: return
+        if (!canPress || shortenedAfter == after || last.id != after || !last.shortenChat) return
+        pressInFlight = true
+        try {
+            client.act(sessionID, BoxAct.Compact)
+            shortenedAfter = after
+            errorText = null
+            readBox()
+        } catch (e: CancellationException) { throw e } catch (_: Exception) {
+            errorText = "MOSS couldn't shorten this chat. Send a shorter message or use a new chat."
+        } finally { pressInFlight = false }
+    }
     val placeholder: String get() = when (source) {
         is Source.OfBot -> if (openThread != null) "Reply" else "Message ${source.bot.name}"
         is Source.OfSession -> if (source.session.chat) "Reply" else "Message"

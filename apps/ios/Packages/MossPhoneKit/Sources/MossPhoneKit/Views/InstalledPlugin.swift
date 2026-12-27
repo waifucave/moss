@@ -11,7 +11,7 @@ struct ConnectorAccess: View {
                     _ = try await board.client.host(.connectorSignIn(board.id, plugin: connector.id))
                     asked = true
                 }
-            }.disabled(board.busy).accessibilityLabel("Sign in to \(connector.name) on the environment")
+            }.disabled(board.busy).accessibilityLabel(phoneText("Sign in to {0} on the environment", connector.name))
         } else {
             Text("Finish signing in on the environment.").font(.footnote).foregroundStyle(Theme.subtle)
         }
@@ -106,7 +106,7 @@ struct InstalledPlugin: View {
         }
         if let computers = plugin.computers {
             ForEach(computers.keys.sorted(), id: \.self) { target in
-                Section(target == "*" ? "Run on" : Sealed.visible(target)) {
+                Section(target == "*" ? phoneText("Run on") : Sealed.visible(target)) {
                     let chosen = computers[target] ?? []
                     ForEach(Array(Set(environments + chosen)).sorted(), id: \.self) { name in
                         Toggle(Sealed.visible(name), isOn: Binding(get: { chosen.contains(name) }, set: { on in
@@ -126,9 +126,9 @@ struct InstalledPlugin: View {
             defer { busy = false }
             do {
                 if let url = try await client.providerBrowser(plugin: initial.id, index: index) {
-                    openURL(url) { opened in if !opened { notice = "Finish signing in on the linked environment." } }
-                } else { notice = "Finish signing in on the linked environment." }
-            } catch { notice = "Finish signing in on the linked environment." }
+                    openURL(url) { opened in if !opened { notice = phoneText("Finish signing in on the linked environment.") } }
+                } else { notice = phoneText("Finish signing in on the linked environment.") }
+            } catch { notice = phoneText("Finish signing in on the linked environment.") }
         }
     }
 
@@ -138,10 +138,10 @@ struct InstalledPlugin: View {
         Task {
             defer { busy = false }
             do {
-                if case .card = try await client.host(request) { notice = "Check the approval card to continue." }
-                else { notice = "Change applied." }
+                if case .card = try await client.host(request) { notice = phoneText("Check the approval card to continue.") }
+                else { notice = phoneText("Change applied.") }
                 await load()
-            } catch { notice = "The change wasn’t confirmed. Check the linked environment." }
+            } catch { notice = phoneText("The change wasn’t confirmed. Check the linked environment.") }
         }
     }
 

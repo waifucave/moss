@@ -1,3 +1,5 @@
+import { kitText } from "../kit-text";
+import { windowList } from "../strings";
 import { MossIcon } from "../icons";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { modelEnds } from "../../session-words";
@@ -32,15 +34,15 @@ export function ProviderChoices<T extends Orderable>({ rows: all, added, renderR
     if (more && e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
   }}>
     {more && <div className="day-search">
-      <input type="search" autoComplete="off" ref={input} aria-label="Search providers" placeholder="Search providers" value={query} onChange={e => search(e.target.value)} />
-      <button type="button" className="day-quiet" onClick={close}>Close</button>
+      <input type="search" autoComplete="off" ref={input} aria-label={kitText("moss.kit.setup.search")} placeholder={kitText("moss.kit.setup.search")} value={query} onChange={e => search(e.target.value)} />
+      <button type="button" className="day-quiet" onClick={close}>{kitText("moss.kit.setup.close")}</button>
     </div>}
-    <ul className="day-results" aria-label={more ? "All providers" : "Suggested providers"}>
+    <ul className="day-results" aria-label={kitText(more ? "moss.kit.setup.all" : "moss.kit.setup.suggested")}>
       {visible.map(r => renderRow(r, visible.length === 1))}
-      {!visible.length && <li>No provider matches that.</li>}
+      {!visible.length && <li>{kitText("moss.kit.setup.noMatch")}</li>}
     </ul>
-    {!more && extra.length > 0 && <small>Added · {extra.map(r => r.name).join(", ")}</small>}
-    {!more && rows.length > featured.length && <button type="button" className="day-quiet" data-more-providers ref={trigger} onClick={() => expand(true)}>More providers</button>}
+    {!more && extra.length > 0 && <small>{kitText("moss.kit.setup.added", { names: windowList(extra.map(r => r.name), extra.map(r => r.name).join(", ")) })}</small>}
+    {!more && rows.length > featured.length && <button type="button" className="day-quiet" data-more-providers ref={trigger} onClick={() => expand(true)}>{kitText("moss.kit.setup.more")}</button>}
   </div>;
 }
 
@@ -56,6 +58,7 @@ export function ModelChoice({ models, initial, initialEffort, scope, onPick }: {
   const summary = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const model = models.find(m => m.id === id);
+  const effortLabel = kitText(scope === "Bot" ? "moss.kit.setup.botEffort" : "moss.kit.setup.sessionEffort");
   const shown = effort ?? (id === initial ? initialEffort : undefined) ?? model?.defaultEffort;
   const groups = new Map<string, GuideModel[]>();
   if (opened) for (const m of models) {
@@ -72,10 +75,10 @@ export function ModelChoice({ models, initial, initialEffort, scope, onPick }: {
     <button type="button" className="setup__chosen day-summary" ref={summary} aria-expanded={opened}
       data-setup-model-picker data-moss-model-picker data-setup-default={model?.id} data-moss-default={model?.id}
       onClick={() => { open(!opened); reveal(false); }}>
-      {model ? <span><strong>{model.title}{shown && " · " + shown}</strong><span className="muted"> · {model.provider}</span></span> : "Choose a model"}
+      {model ? <span><strong>{model.title}{shown && " · " + shown}</strong><span className="muted"> · {model.provider}</span></span> : kitText("moss.kit.setup.choose")}
       <MossIcon name={opened ? "chevron-up" : "chevron-down"} size={14} />
     </button>
-    {opened && <div className="day-options" ref={list} aria-label="Models" role="group">
+    {opened && <div className="day-options" ref={list} aria-label={kitText("moss.kit.setup.models")} role="group">
       {[...groups].map(([provider, group]) => <section key={provider}>
         <h3>{provider}</h3>
         {group.map(row => <button key={row.id} type="button" data-guide-model={row.id} aria-pressed={id === row.id}
@@ -86,9 +89,9 @@ export function ModelChoice({ models, initial, initialEffort, scope, onPick }: {
       </section>)}
     </div>}
     {!opened && !!model?.efforts?.length && <>
-      <button type="button" className="day-quiet" data-advanced aria-expanded={advanced} onClick={() => reveal(!advanced)}>Advanced</button>
-      {advanced && <div className="day-options" role="group" aria-label={scope + " effort"}>
-        <h3>{scope} effort</h3>
+      <button type="button" className="day-quiet" data-advanced aria-expanded={advanced} onClick={() => reveal(!advanced)}>{kitText("moss.kit.setup.advanced")}</button>
+      {advanced && <div className="day-options" role="group" aria-label={effortLabel}>
+        <h3>{effortLabel}</h3>
         {model.efforts.map(level => <button type="button" key={level} data-guide-effort={level} aria-pressed={shown === level}
           onClick={() => { setEffort(level); onPick(id, level); }}>{level}{shown === level && <MossIcon name="check" size={16} />}</button>)}
       </div>}

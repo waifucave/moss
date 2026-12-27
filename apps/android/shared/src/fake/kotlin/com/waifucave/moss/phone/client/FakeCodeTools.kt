@@ -106,11 +106,6 @@ class FakeCodeTools : CodeTools {
     var order: String = ""
     override suspend fun panelOrder() = order
     override suspend fun setPanelOrder(order: String) { this.order = order }
-    var readLibrary: suspend (LibraryAsk, String?) -> LibraryPage = { _, _ -> LibraryPage(emptyList(), null) }
-    override suspend fun projectLibrary(session: String?, query: String, sort: String, computer: String?, cursor: String?): LibraryPage {
-        val order = LibraryAsk.Sort.entries.firstOrNull { it.asked == sort } ?: LibraryAsk.Sort.newest
-        return readLibrary(LibraryAsk(query, sort = order, session = session, computer = computer), cursor)
-    }
     val seen = mutableSetOf<Pair<String, String>>()
     override suspend fun compare(id: String, base: String?, target: String?) = SessionChanges(listOf(
         FileChange("notes.md", "modified", 1, 1, listOf(PatchLine("header", "@@ -1 +1 @@"), PatchLine("del", "Draft", 1),

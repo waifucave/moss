@@ -47,6 +47,7 @@ sealed class BoxAct {
     data class SendNow(val seq: Long) : BoxAct()
     /** The conversation so far becomes a summary. */
     data object Compact : BoxAct()
+    data object Resend : BoxAct()
     /** A side chat beside the session; its id comes back. */
     data object SideChat : BoxAct()
     /** Another version of a chat, up to the person's message at this place, which they write anew; its id comes back. */

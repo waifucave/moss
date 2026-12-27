@@ -8,7 +8,7 @@ import {
   threadStarted, type ChildRecord, type PendingTodoCall, type TaskRow,
 } from "./children";
 import { createEchoWindow, type EchoWindow } from "./dedupe";
-import { classifyThrown, sanitizeDetail } from "./errors";
+import { classifyResult, classifyThrown, failureDiagnostic, sanitizeDetail } from "./errors";
 import { failureWords, providerOfInit, providerOfModel } from "./failure-words";
 import { isKnownUnpersistedKind, kindOf, summarize } from "./hooks";
 import { isQuestionTool } from "./questions";
@@ -763,6 +763,7 @@ class ProjectorImpl implements Projector {
           ...(this.stopAnnounced ? { stopAlreadyAnnounced: true } : {}),
         });
         this.totals = out.totals ?? this.totals;
+        if (out.stopReason === "error") this.deps.log.warn?.(failureDiagnostic(classifyResult(resultFrame).code, resultFrame));
         // The usage DB: each model's share of this turn, once per projected terminal (`docs/claude/usage.md`).
         const perModel = turnModelUsageOf(resultFrame, this.ledgerRows, this.mainModel);
         this.ledgerRows = perModel.snapshot;

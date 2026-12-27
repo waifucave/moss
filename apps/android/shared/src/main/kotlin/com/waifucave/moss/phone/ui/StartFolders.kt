@@ -41,7 +41,7 @@ internal fun FolderBrowser(code: CodeTools, computer: String, initial: String?, 
             else -> close()
         }
     }
-    BottomSheet(if (github) "GitHub" else computer, "browse-folders", ::up) {
+    BottomSheet(if (github) phoneText("GitHub") else computer, "browse-folders", ::up) {
         action.Status()
         if (clone != null) {
             var progress by remember(clone) { mutableStateOf("Connecting") }
@@ -53,34 +53,34 @@ internal fun FolderBrowser(code: CodeTools, computer: String, initial: String?, 
                         when (val state = code.cloneStatus(computer, clone)) {
                             is CloneStatus.Done -> { track(null); browse(state.folder.root); break }
                             is CloneStatus.Failed -> { track(null); action.notice = state.why; break }
-                            CloneStatus.Stopped -> { track(null); action.notice = "Clone stopped."; break }
+                            CloneStatus.Stopped -> { track(null); action.notice = phoneText("Clone stopped."); break }
                             is CloneStatus.Running -> progress = state.step.replaceFirstChar { it.uppercase() } + (state.percent?.let { " $it%" } ?: "")
                         }
                         delay(1000)
                     }
                 } catch (e: CancellationException) { throw e } catch (_: Exception) { failed = true }
             }
-            if (failed) SheetRow("Check clone again", "Couldn’t read progress.", false, "clone-check") { refresh++ }
+            if (failed) SheetRow(phoneText("Check clone again"), phoneText("Couldn’t read progress."), false, "clone-check") { refresh++ }
             else CodeNote(progress)
-            SheetRow("Stop clone", null, false, "clone-stop", enabled = !action.busy) {
-                action.run("Couldn’t stop the clone.") { code.stopClone(computer, clone); refresh++ }
+            SheetRow(phoneText("Stop clone"), null, false, "clone-stop", enabled = !action.busy) {
+                action.run(phoneText("Couldn’t stop the clone.")) { code.stopClone(computer, clone); refresh++ }
             }
             return@BottomSheet
         }
         if (github) {
-            fun start(name: String) = action.run("Couldn’t start the clone. Check the name and GitHub access on $computer.") {
+            fun start(name: String) = action.run(phoneText("Couldn’t start the clone. Check the name and GitHub access on {0}.", computer)) {
                 track(code.cloneRepo(computer, name))
             }
-            CodeField("Find or enter owner/repository", query, "repo-name") { query = it }
+            CodeField(phoneText("Find or enter owner/repository"), query, "repo-name") { query = it }
             val repo = query.trim()
-            if ('/' in repo) SheetRow("Clone $repo", computer, false, "repo-clone", enabled = !action.busy) { start(repo) }
-            TextButton({ refresh++ }) { Text("Refresh repositories") }
+            if ('/' in repo) SheetRow(phoneText("Clone {0}", repo), computer, false, "repo-clone", enabled = !action.busy) { start(repo) }
+            TextButton({ refresh++ }) { Text(phoneText("Refresh repositories")) }
             CodeRead(refresh, { code.repositories(computer, refresh > 0) }) { list ->
-                if (!list.signedIn) CodeNote("Sign in to GitHub on $computer to list repositories. You can still enter a public repository.")
-                if (list.more) CodeNote("Showing the most recent repositories.")
+                if (!list.signedIn) CodeNote(phoneText("Sign in to GitHub on {0} to list repositories. You can still enter a public repository.", computer))
+                if (list.more) CodeNote(phoneText("Showing the most recent repositories."))
                 SheetGroup {
                     list.items.filter { it.repo.contains(repo, true) }.forEach { item ->
-                        SheetRow(item.repo, if (item.root != null) "Browse" else if (item.privateRepo) "Clone private repository" else "Clone",
+                        SheetRow(item.repo, if (item.root != null) phoneText("Browse") else if (item.privateRepo) phoneText("Clone private repository") else phoneText("Clone"),
                             false, "repo-row", enabled = !action.busy) { item.root?.let { browse(it) } ?: start(item.repo) }
                     }
                 }
@@ -88,37 +88,37 @@ internal fun FolderBrowser(code: CodeTools, computer: String, initial: String?, 
             return@BottomSheet
         }
         Row {
-            if (root != null) TextButton({ browse(null) }) { Text("Home") }
-            TextButton({ github = true }) { Text("GitHub") }
+            if (root != null) TextButton({ browse(null) }) { Text(phoneText("Home")) }
+            TextButton({ github = true }) { Text(phoneText("GitHub")) }
         }
         key(root) {
             CodeRead(root, { code.folders(computer, root) }) { list ->
                 val path = list.here.root
                 list.parent?.let { parent ->
-                    SheetRow("Up a folder", parent.substringAfterLast('/'), false, "folder-up") { browse(parent) }
+                    SheetRow(phoneText("Up a folder"), parent.substringAfterLast('/'), false, "folder-up") { browse(parent) }
                     SheetGroup {
-                        SheetRow("Use " + list.here.title, list.here.branch, false, "folder-use", MossIcon.Folder.vector) { choose(path, null) }
+                        SheetRow(phoneText("Use ") + list.here.title, list.here.branch, false, "folder-use", MossIcon.Folder.vector) { choose(path, null) }
                         if (worktrees && list.repository != null) {
                             var bases by remember { mutableStateOf(false) }
-                            SheetRow("New worktree", list.repository, bases, "folder-worktree", MossIcon.Worktree.vector) { bases = !bases }
+                            SheetRow(phoneText("New worktree"), list.repository, bases, "folder-worktree", MossIcon.Worktree.vector) { bases = !bases }
                             if (bases) {
-                                SheetRow("From current commit", list.here.branch, false, "tree-current") { choose(path, Worktree()) }
+                                SheetRow(phoneText("From current commit"), list.here.branch, false, "tree-current") { choose(path, Worktree()) }
                                 var filter by remember { mutableStateOf("") }
-                                CodeField("Find base branch", filter, "base-search") { filter = it }
+                                CodeField(phoneText("Find base branch"), filter, "base-search") { filter = it }
                                 list.branches.filter { it.title.contains(filter, true) }.forEach { b ->
-                                    SheetRow(b.title, if (b.remote) "Remote" else null, false, "tree-base") { choose(path, Worktree(b.id)) }
+                                    SheetRow(b.title, if (b.remote) phoneText("Remote") else null, false, "tree-base") { choose(path, Worktree(b.id)) }
                                 }
                             }
                         }
                     }
                 }
-                if (list.children.size > 6) CodeField("Find folder", query, "folder-search") { query = it }
-                SheetSection("Folders") {
+                if (list.children.size > 6) CodeField(phoneText("Find folder"), query, "folder-search") { query = it }
+                SheetSection(phoneText("Folders")) {
                     list.children.filter { it.title.contains(query, true) }.forEach { child ->
                         SheetRow(child.title, child.branch, false, "browse-child", MossIcon.Folder.vector) { browse(child.root) }
                     }
-                    if (list.children.isEmpty()) CodeNote("No folders inside.")
-                    if (list.more) CodeNote("Only the first folders are shown. You can also enter a path.")
+                    if (list.children.isEmpty()) CodeNote(phoneText("No folders inside."))
+                    if (list.more) CodeNote(phoneText("Only the first folders are shown. You can also enter a path."))
                 }
             }
         }

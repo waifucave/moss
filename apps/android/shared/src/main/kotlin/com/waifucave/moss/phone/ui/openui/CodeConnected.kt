@@ -1,5 +1,7 @@
 package com.waifucave.moss.phone.ui.openui
 
+import com.waifucave.moss.phone.ui.phoneText
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -19,10 +21,10 @@ import kotlinx.coroutines.delay
 
 @Composable
 internal fun CodeSnapshot(subject: String, asOf: String, source: String?) {
-    Text("Snapshot · $asOf", style = MossType.footnote, color = MossTheme.colors.secondary)
+    Text(phoneText("Snapshot · {0}", asOf), style = MossType.footnote, color = MossTheme.colors.secondary)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         CodeLink(source)
-        CodeAsk("Ask for update", "Update $subject from a public source, with the time and source. No booking or purchase.")
+        CodeAsk(phoneText("Ask for update"), "Update $subject from a public source, with the time and source. No booking or purchase.")
     }
 }
 
@@ -36,13 +38,13 @@ fun CwClock(zones: List<String>, instant: String? = null) {
     }
     val format = remember { DateTimeFormatter.ofPattern("EEE, MMM d · HH:mm:ss O") }
     CodeGroup {
-        if (instant != null && runCatching { Instant.parse(instant) }.isFailure) Text("Time unavailable")
+        if (instant != null && runCatching { Instant.parse(instant) }.isFailure) Text(phoneText("Time unavailable"))
         else {
             for (zone in zones.take(12)) {
                 Text(zone.replace('_',' '), style = MossType.title)
-                Text(runCatching { format.format(now.atZone(ZoneId.of(zone))) }.getOrDefault("Time unavailable"))
+                Text(runCatching { format.format(now.atZone(ZoneId.of(zone))) }.getOrDefault(phoneText("Time unavailable")))
             }
-            if (instant != null) Text("Fixed time", style = MossType.footnote)
+            if (instant != null) Text(phoneText("Fixed time"), style = MossType.footnote)
         }
     }
 }
@@ -62,14 +64,14 @@ fun CwExchange(base: String, target: String, rate: Double, asOf: String, source:
         if (rate > 0 && rate.isFinite()) {
             CodeInput(base, if (reverse) convertedAmount(raw, 1 / rate) else raw) { reverse = false; raw = it }
             CodeInput(target, if (reverse) raw else convertedAmount(raw, rate)) { reverse = true; raw = it }
-        } else Text("Rate unavailable")
+        } else Text(phoneText("Rate unavailable"))
         CodeSnapshot("Exchange $base to $target", asOf, source)
     }
 }
 
 @Composable
 private fun Timeline(rows: List<CwReading>) {
-    if (rows.isEmpty()) Text("No updates")
+    if (rows.isEmpty()) Text(phoneText("No updates"))
     rows.forEachIndexed { index, reading ->
         if (index > 0) HorizontalDivider(color = MossTheme.colors.stroke)
         Text(reading.timestamp, color = MossTheme.colors.secondary, style = MossType.footnote)
@@ -96,7 +98,7 @@ fun CwTracking(kind: String, title: String, updates: List<CwReading>, asOf: Stri
 fun CwWeather(place: String, now: String, forecast: List<CwReading>, asOf: String, source: String? = null) {
     CodeGroup {
         Text(place, style = MossType.title)
-        Text(now.ifEmpty { "Observation unavailable" }, style = MaterialTheme.typography.headlineSmall)
+        Text(now.ifEmpty { phoneText("Observation unavailable") }, style = MaterialTheme.typography.headlineSmall)
         Timeline(forecast)
         CodeSnapshot("Weather in $place", asOf, source)
     }
@@ -128,7 +130,7 @@ fun CwPlaces(pins: List<CwPin>, asOf: String, source: String? = null) {
         .map { BasicItem(it.title, it.detail, it.url, lat = it.latitude, lon = it.longitude) }
     CodeGroup {
         if (rows.isNotEmpty()) BasicPlaces(rows)
-        if (rows.size < pins.size) Text("Some coordinates are unavailable")
+        if (rows.size < pins.size) Text(phoneText("Some coordinates are unavailable"))
         pins.forEach { CodeLink(it.url, it.title) }
         CodeSnapshot(pins.joinToString { it.title }, asOf, source)
     }
@@ -147,7 +149,7 @@ fun CwRoute(title: String, routes: List<CwItem>, asOf: String, source: String? =
 fun CwOffers(kind: String, title: String, items: List<CwItem>, asOf: String, source: String? = null) {
     CodeGroup {
         CwExplorer(title, items, if (kind == "flights") "carousel" else "list")
-        Text("Check availability and terms at the source.", style = MossType.footnote)
+        Text(phoneText("Check availability and terms at the source."), style = MossType.footnote)
         CodeSnapshot("$kind $title", asOf, source)
     }
 }
@@ -161,10 +163,10 @@ fun CwReservation(title: String, date: String, party: Double, slots: List<CwItem
     var chosen by remember(day, guests) { mutableStateOf<Int?>(null) }
     CodeGroup {
         Text(title, style = MossType.title)
-        CodeDay(day, "Date") { day = it }
-        CodeInput("Guests", guests) { guests = it }
+        CodeDay(day, phoneText("Date")) { day = it }
+        CodeInput(phoneText("Guests"), guests) { guests = it }
         if (guests.toDoubleOrNull() == party && day == date) {
-            if (slots.isEmpty()) Text("No confirmed times")
+            if (slots.isEmpty()) Text(phoneText("No confirmed times"))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 slots.forEachIndexed { i, slot ->
                     FilterChip(selected = chosen == i, enabled = !LocalVisualBlock.current.live, onClick = { chosen = i }, label = { Text(slot.title) })
@@ -172,11 +174,11 @@ fun CwReservation(title: String, date: String, party: Double, slots: List<CwItem
             }
             chosen?.let { slots.getOrNull(it) }?.let {
                 Text(it.title + " · " + it.summary)
-                CodeLink(it.url, "Review on site")
-                Text("No reservation made", style = MossType.footnote)
+                CodeLink(it.url, phoneText("Review on site"))
+                Text(phoneText("No reservation made"), style = MossType.footnote)
             }
             CodeSnapshot("Availability at $title on $day for $guests guests", asOf, source)
-        } else CodeAsk("Check availability", if ((guests.toIntOrNull() ?: 0) > 0)
+        } else CodeAsk(phoneText("Check availability"), if ((guests.toIntOrNull() ?: 0) > 0)
             "Check public availability at $title on $day for $guests guests. Do not book." else "")
     }
 }

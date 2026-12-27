@@ -1,3 +1,4 @@
+import { windowText } from "../../window-text";
 import { useTriggerAction } from "@openuidev/react-lang";
 import { useContext, useState, type ReactNode } from "react";
 import { Link } from "../../Link";
@@ -14,7 +15,7 @@ export const button = "cl-conv-ui__button";
 export const row = "cl-code-row";
 export const group = "cl-code-group";
 
-export function Source({ url, children = "Source" }: { url: unknown; children?: ReactNode }) {
+export function Source({ url, children = windowText("moss.conversation.dynamic.source") }: { url: unknown; children?: ReactNode }) {
   const block = useContext(BlockContext);
   const href = safeLink(words(url));
   return href && block.canOpen && !block.live ? <Link href={href} onOpenLink={block.open}>{children}</Link> : null;
@@ -39,8 +40,8 @@ export function CopyText({ text }: { text: string }) {
       } catch {
         setLast({ text, ok: false });
       }
-    })}>Copy</button>
-    <small role="status">{last?.text === text && (last.ok ? "Copied" : "Select the text to copy it manually")}</small>
+    })}>{windowText("moss.conversation.ui.copy")}</button>
+    <small role="status">{last?.text === text && (last.ok ? windowText("moss.conversation.ui.copied") : windowText("moss.conversation.ui.copyManually"))}</small>
   </span>;
 }
 
@@ -48,9 +49,9 @@ export function Pager({ index, total, move }: { index: number; total: number; mo
   const { live } = useContext(BlockContext);
   if (total < 2) return null;
   return <div className={row}>
-    <button type="button" className={button} disabled={live || index <= 0} onClick={() => move(index - 1)}>Previous</button>
+    <button type="button" className={button} disabled={live || index <= 0} onClick={() => move(index - 1)}>{windowText("moss.conversation.ui.previous")}</button>
     <output>{index + 1} / {total}</output>
-    <button type="button" className={button} disabled={live || index >= total - 1} onClick={() => move(index + 1)}>Next</button>
+    <button type="button" className={button} disabled={live || index >= total - 1} onClick={() => move(index + 1)}>{windowText("moss.conversation.ui.next")}</button>
   </div>;
 }
 

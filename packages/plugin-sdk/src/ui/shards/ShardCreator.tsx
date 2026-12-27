@@ -1,3 +1,5 @@
+import { kitText } from "../kit-text";
+import en from "../locales/en.json" with { type: "json" };
 import { MossIcon } from "../icons";
 import { useLayoutEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { SessionIdentity } from "../SessionIdentity";
@@ -18,7 +20,16 @@ const action: CSSProperties = { ...control, padding: "9px 18px", borderRadius: 2
 const small: CSSProperties = { ...control, minHeight: 28, padding: "0 12px", borderRadius: 7, background: "var(--moss-color-selected)" };
 const main: CSSProperties = { ...small, background: "var(--moss-color-text)", color: "var(--moss-color-surface)" };
 const heading: CSSProperties = { fontSize: 14, fontWeight: 600 };
-const name = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const shardLabels = new Map<string, keyof typeof en.strings>();
+for (const key of Object.keys(en.strings) as (keyof typeof en.strings)[]) {
+  const value = en.strings[key];
+  if (key.startsWith("moss.kit.shard.") && typeof value === "string") shardLabels.set(value, key);
+}
+function name(s: string): string {
+  const text = s.charAt(0).toUpperCase() + s.slice(1);
+  const key = shardLabels.get(text);
+  return key ? kitText(key) : text;
+}
 
 function Choice({ label, selected, pick, children }: { label: string; selected: boolean; pick: () => void; children: ReactNode }) {
   return <button type="button" aria-label={label} aria-pressed={selected} onClick={pick}
@@ -31,9 +42,9 @@ function Example({ title, agent, environment, state, block = false }: {
 }) {
   return <div style={{ ...row, padding: "5px 6px", border: block ? "1px solid var(--edge)" : undefined, borderRadius: 9 }}>
     <SessionIdentity backend={{ id: agent, name: agent }} variant={block ? "block" : "list"}
-      title={<b>{title}</b>} detail={<small>{agent} · {environment}</small>}
+      title={<b>{title}</b>} detail={<small>{name(agent)} · {environment}</small>}
       mood={state === "Working" ? "working" : "idle"} attention={state === "Waiting" ? "needs-you" : undefined} />
-    <small>{state}</small>
+    <small>{name(state)}</small>
   </div>;
 }
 
@@ -55,18 +66,18 @@ function Places({ dark, mood }: { dark: boolean; mood: ShardMood }) {
     color: dark ? "#faf7ef" : "#282520", border: "1px solid var(--edge)", "--edge": dark ? "#47443e" : "#e5e0d7",
     "--moss-shard-ring": surface, fontSize: 13, lineHeight: 1.25,
   } as CSSProperties}>
-    <strong style={{ fontSize: 17 }}>{dark ? "Dark" : "Light"}</strong>
-    {place("Session header", 32, <span><b>Garden</b><br /><small>Built-in · Studio</small></span>)}
-    {place("Session list", 20, <><b>Sessions</b><MossIcon name="plus" style={{ marginLeft: "auto" }} /></>)}
+    <strong style={{ fontSize: 17 }}>{name(dark ? "Dark" : "Light")}</strong>
+    {place(kitText("moss.kit.shard.Sessionheader"), 32, <span><b>Garden</b><br /><small>{name("Built-in")} · Studio</small></span>)}
+    {place(kitText("moss.kit.shard.Sessionlist"), 20, <><b>{kitText("moss.kit.shard.Sessions")}</b><MossIcon name="plus" style={{ marginLeft: "auto" }} /></>)}
     <Example title="Garden" agent="Built-in" environment="Studio" state="Working" />
     <Example title="Field notes" agent="Local" environment="Laptop" state="Ready" />
     <Example title="First light" agent="Built-in" environment="Studio" state="Waiting" />
-    {place("Canvas", 20, <b>Workspace</b>)}
+    {place(kitText("moss.kit.shard.Canvas"), 20, <b>{kitText("moss.kit.shard.Workspace")}</b>)}
     <Example title="Garden" agent="Built-in" environment="Studio" state="Working" block />
-    {place("Menu bar · 18 px", 18, <span style={{ marginLeft: "auto" }}><MossIcon name="moon" size={14} />　9:41</span>)}
-    {place("Phone header", 26, <><b>Garden</b><MossIcon name="plus" style={{ marginLeft: "auto" }} /></>)}
-    {place("Phone tabs", 22, <span style={{ ...row, flex: 1, justifyContent: "space-around" }}><MossIcon name="list" /><MossIcon name="plus" /><MossIcon name="gear" /></span>)}
-    {place("App switcher", 40, <b>MOSS Code</b>)}
+    {place(kitText("moss.kit.shard.Menubar"), 18, <span style={{ marginLeft: "auto" }}><MossIcon name="moon" size={14} />　9:41</span>)}
+    {place(kitText("moss.kit.shard.Phoneheader"), 26, <><b>Garden</b><MossIcon name="plus" style={{ marginLeft: "auto" }} /></>)}
+    {place(kitText("moss.kit.shard.Phonetabs"), 22, <span style={{ ...row, flex: 1, justifyContent: "space-around" }}><MossIcon name="list" /><MossIcon name="plus" /><MossIcon name="gear" /></span>)}
+    {place(kitText("moss.kit.shard.Appswitcher"), 40, <b>MOSS Code</b>)}
   </div>;
 }
 
@@ -97,46 +108,46 @@ export function ShardCreator({ value, onSave, onCancel, saveLabel, guide }: {
     finally { setSaving(false); }
   };
   const submit = <button type="button" disabled={saving} style={guide ? action : main} onClick={save}
-    {...(guide ? { className: "moss-page__primary", "data-moss-welcome": "start" } : {})}>{saveLabel ?? (draft === initial ? "Done" : "Save")}</button>;
+    {...(guide ? { className: "moss-page__primary", "data-moss-welcome": "start" } : {})}>{saveLabel ?? (draft === initial ? name("Done") : name("Save"))}</button>;
   return <ShardProvider value={draft} paused={!!guide}>
-    <fieldset disabled={saving} aria-label="Shard creator" style={{ margin: 0, border: 0, padding: 0, minWidth: 0 }}>
+    <fieldset disabled={saving} aria-label={kitText("moss.kit.shard.Shardcreator")} style={{ margin: 0, border: 0, padding: 0, minWidth: 0 }}>
       {guide ? guide.actions(submit) : <div style={{ ...row, marginBottom: 16 }}>
-        <h2 style={{ ...heading, margin: "0 auto 0 0" }}>Your shard</h2>
-        <button type="button" style={small} onClick={onCancel}>Cancel</button>
+        <h2 style={{ ...heading, margin: "0 auto 0 0" }}>{kitText("moss.kit.shard.Yourshard")}</h2>
+        <button type="button" style={small} onClick={onCancel}>{kitText("moss.kit.shard.Cancel")}</button>
         {submit}
       </div>}
-      {failed && <p role="alert">Couldn’t save the shard. Try again.</p>}
+      {failed && <p role="alert">{kitText("moss.kit.shard.Couldntsavethe")}</p>}
       <div style={{ ...row, gap: 24, alignItems: "start" }}>
         <div style={{ flex: guide ? "2 1 340px" : "1 1 320px", minWidth: 0, display: "grid", gap: 12 }}>
           {!guide && <div style={{ display: "grid", placeItems: "center", minHeight: 156 }}>
-            <SessionShard size={132} mood={mood} label={`Shard, ${mood}`} />
+            <SessionShard size={132} mood={mood} label={kitText("moss.kit.shard.shardName", { mood: name(mood) === mood[0]!.toUpperCase() + mood.slice(1) ? mood : name(mood) })} />
           </div>}
           <div style={row}>{MOODS.map((m) =>
             <Choice key={m} label={name(m)} selected={mood === m} pick={() => setMood(m)}>{name(m)}</Choice>)}</div>
           <div style={{ ...row, marginBlock: 5 }}>
-            <button type="button" style={{ ...(guide ? action : small), marginRight: "auto" }} onClick={() => choose({ seed: crypto.randomUUID() })}>Shuffle</button>
-            {recent.length === 0 && <small>Recent shuffles appear here</small>}
+            <button type="button" style={{ ...(guide ? action : small), marginRight: "auto" }} onClick={() => choose({ seed: crypto.randomUUID() })}>{kitText("moss.kit.shard.Shuffle")}</button>
+            {recent.length === 0 && <small>{kitText("moss.kit.shard.Recentshufflesappear")}</small>}
             {recent.map((item, i) => <button key={item.seed} type="button" style={{ ...control, display: "flex", padding: 4 }}
-              aria-label={`Restore design ${i + 1}`} onClick={() => choose(item)}>
+              aria-label={kitText("moss.kit.shard.restore", { n: i + 1 })} onClick={() => choose(item)}>
               <ShardProvider value={item}><SessionShard size={28} calm /></ShardProvider>
             </button>)}
           </div>
-          <b style={guide ? undefined : heading}>Shape</b>
+          <b style={guide ? undefined : heading}>{kitText("moss.kit.shard.Shape")}</b>
           <div style={row}>{shapes.map((item) =>
             <Choice key={item.shape} label={name(item.shape)} selected={bot.shape === item.shape} pick={() => setDraft(item)}>
               <ShardProvider value={item}><SessionShard size={30} calm /></ShardProvider>{name(item.shape)}
             </Choice>)}</div>
-          <b style={guide ? undefined : heading}>Pieces</b>
+          <b style={guide ? undefined : heading}>{kitText("moss.kit.shard.Pieces")}</b>
           <div style={row}>{([3, 4, 5] as const).map((pieces) =>
             <Choice key={pieces} label={String(pieces)} selected={bot.pieces.length === pieces} pick={() => setDraft({ ...draft, pieces })}>{pieces}</Choice>)}</div>
-          <b style={guide ? undefined : heading}>Seam colour</b>
+          <b style={guide ? undefined : heading}>{kitText("moss.kit.shard.Seamcolour")}</b>
           <div style={row}>{swatches.map(([label, seam]) =>
-            <Choice key={label} label={label} selected={bot.seam.toLowerCase() === seam.toLowerCase()} pick={() => setDraft({ ...draft, seam })}>
+            <Choice key={label} label={name(label)} selected={bot.seam.toLowerCase() === seam.toLowerCase()} pick={() => setDraft({ ...draft, seam })}>
               <span style={{ background: seam, width: 22, height: 22, borderRadius: "50%" }} />
             </Choice>)}</div>
         </div>
         {guide ? <details style={{ width: "100%" }}>
-          <summary>Preview in the app</summary>
+          <summary>{kitText("moss.kit.shard.Previewinthe")}</summary>
           <div style={{ ...row, alignItems: "stretch", gap: 10 }}>
             <Places dark={false} mood={mood} /><Places dark mood={mood} />
           </div>

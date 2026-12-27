@@ -20,13 +20,13 @@ struct CodeAttachmentMenu: View {
         Menu {
             Group {
                 if offers.pictures {
-                    if cameraAvailable { Button("Camera", menu: .camera, action: camera) }
-                    Button("Photos", menu: .image, action: photos)
+                    if cameraAvailable { Button(phoneText("Camera"), menu: .camera, action: camera) }
+                    Button(phoneText("Photos"), menu: .image, action: photos)
                 }
                 if offers.files {
                     Button(action: files) {
-                        Label("Files", moss: .paperclip, size: CodeMark.menuSide)
-                        if let days = offers.fileKeptDays { Text("Kept \(days) days") }
+                        Label(phoneText("Files"), moss: .paperclip, size: CodeMark.menuSide)
+                        if let days = offers.fileKeptDays { Text(phoneText("Kept {0} days", days)) }
                     }
                 }
                 if !offers.commands.isEmpty {
@@ -34,11 +34,11 @@ struct CodeAttachmentMenu: View {
                         ForEach(offers.commands) { item in
                             Button(item.title) { command(item) }
                         }
-                    } label: { Label("Plugins", moss: .plugin, size: CodeMark.menuSide) }
+                    } label: { Label(phoneText("Plugins"), moss: .plugin, size: CodeMark.menuSide) }
                 }
-                if let commands { Button("Commands", menu: .list, action: commands) }
-                if let panels { Button("Folders and panels", menu: .folder, action: panels) }
-                if let permissions { Button("Permission mode", menu: .controls, action: permissions) }
+                if let commands { Button(phoneText("Commands"), menu: .list, action: commands) }
+                if let panels { Button(phoneText("Folders and panels"), menu: .folder, action: panels) }
+                if let permissions { Button(phoneText("Permission mode"), menu: .controls, action: permissions) }
                 if !offers.modes.isEmpty {
                     Section {
                         ForEach(offers.modes, id: \.self) { mode in
@@ -91,18 +91,18 @@ struct CodeAttachmentCard: View {
     private var rows: some View {
         VStack(spacing: 0) {
             if showsPlugins {
-                row("Plugins", .chevronLeft, label: "Back from Plugins") { withAnimation(.snappy(duration: 0.2)) { showsPlugins = false } }
+                row(phoneText("Plugins"), .chevronLeft, label: phoneText("Back from Plugins")) { withAnimation(.snappy(duration: 0.2)) { showsPlugins = false } }
                 ForEach(offers.commands) { item in row(item.title, .plugin) { command(item) } }
             } else {
                 if offers.pictures {
-                    if cameraAvailable { row("Camera", .camera, action: camera) }
-                    row("Photos", .image, action: photos)
+                    if cameraAvailable { row(phoneText("Camera"), .camera, action: camera) }
+                    row(phoneText("Photos"), .image, action: photos)
                 }
-                if offers.files { row("Files", .paperclip, detail: offers.fileKeptDays.map { "Kept \($0) days" }, action: files) }
-                if !offers.commands.isEmpty { row("Plugins", .plugin, opens: true) { withAnimation(.snappy(duration: 0.2)) { showsPlugins = true } } }
-                if let commands { row("Commands", .list, action: commands) }
-                if let panels { row("Folders and panels", .folder, action: panels) }
-                if let permissions { row("Permission mode", .controls, action: permissions) }
+                if offers.files { row(phoneText("Files"), .paperclip, detail: offers.fileKeptDays.map { phoneText("Kept {0} days", $0) }, action: files) }
+                if !offers.commands.isEmpty { row(phoneText("Plugins"), .plugin, opens: true) { withAnimation(.snappy(duration: 0.2)) { showsPlugins = true } } }
+                if let commands { row(phoneText("Commands"), .list, action: commands) }
+                if let panels { row(phoneText("Folders and panels"), .folder, action: panels) }
+                if let permissions { row(phoneText("Permission mode"), .controls, action: permissions) }
                 ForEach(offers.modes, id: \.self) { mode in
                     // The mode in use wears a check at its end, and is read out as selected.
                     row(mode.name, mode.id.lowercased().contains("plan") ? .checklist : .controls, end: mode.selected ? .check : nil) { choose(mode) }

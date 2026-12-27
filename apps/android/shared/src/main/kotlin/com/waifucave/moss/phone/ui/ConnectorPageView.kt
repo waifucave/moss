@@ -230,8 +230,8 @@ internal fun ConnectorPageRow(sent: SentPage, ask: suspend (String) -> Boolean) 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (page.state == OpenPage.State.Gone) {
             Row(Modifier.bubbleRim().padding(horizontal = 16.dp, vertical = 11.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("The page can’t be shown now.", style = MossType.footnote, color = c.secondary, modifier = Modifier.weight(1f, fill = false))
-                if (!asked) Text("Ask for it again", style = MossType.footnote, color = c.text, modifier = Modifier.clickable(role = Role.Button) {
+                Text(phoneText("The page can’t be shown now."), style = MossType.footnote, color = c.secondary, modifier = Modifier.weight(1f, fill = false))
+                if (!asked) Text(phoneText("Ask for it again"), style = MossType.footnote, color = c.text, modifier = Modifier.clickable(role = Role.Button) {
                     asked = true
                     scope.launch { if (!ask(if (from.isEmpty()) "Show me that page again." else "Show me the page from $from again.")) asked = false }
                 })

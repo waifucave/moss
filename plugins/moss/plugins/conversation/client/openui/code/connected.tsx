@@ -1,3 +1,5 @@
+import { windowText } from "../../window-text";
+import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { BlockContext } from "../block-context";
 import { type RenderProps, words } from "../components";
@@ -33,7 +35,7 @@ function snapshot(kind: Feed, body: (p: Record<string, unknown>) => ReactNode) {
     return <div className={group}>
       <div className={group}>{body(values)}</div>
       <div className={row}>
-        <small>{failed ? "Refresh failed · " : ""}Snapshot · {words(values.asOf) || "Time unknown"}</small>
+        <small>{failed ? windowText("moss.conversation.ui.refreshFailed") : ""}{windowText("moss.conversation.ui.snapshot")} {words(values.asOf) || windowText("moss.conversation.ui.timeUnknown")}</small>
         <Source url={values.source} />
         {lookup ?
           <button type="button" className={button} disabled={live || !!request} onClick={() => {
@@ -45,8 +47,8 @@ function snapshot(kind: Feed, body: (p: Record<string, unknown>) => ReactNode) {
             }, () => { if (!controller.signal.aborted) fail(true); }).finally(() => {
               if (!controller.signal.aborted) start(undefined);
             });
-          }}>{request ? "Refreshing" : "Refresh"}</button> :
-          <Ask label="Ask for update" message={"Update the " + kind + " snapshot for " + subject + " from a public source, with the time and source. No booking or purchase."} />}
+          }}>{request ? windowText("moss.conversation.ui.refreshing") : windowText("moss.conversation.ui.refresh")}</button> :
+          <Ask label={windowText("moss.conversation.ui.askForUpdate")} message={"Update the " + kind + " snapshot for " + subject + " from a public source, with the time and source. No booking or purchase."} />}
       </div>
     </div>;
   };
@@ -69,13 +71,13 @@ function Clock({ props }: RenderProps) {
 function Zone({ zone, at, fixed }: { zone: string; at: number; fixed: boolean }) {
   const format = useMemo(() => {
     try {
-      return new Intl.DateTimeFormat(undefined, { timeZone: zone, hour: "2-digit", minute: "2-digit", second: "2-digit", timeZoneName: "shortOffset", weekday: "short", day: "numeric", month: "short" });
+      return new Intl.DateTimeFormat(windowLanguage(), { timeZone: zone, hour: "2-digit", minute: "2-digit", second: "2-digit", timeZoneName: "shortOffset", weekday: "short", day: "numeric", month: "short" });
     } catch { return; }
   }, [zone]);
   return <div className={group}>
     <strong>{zone.replaceAll("_"," ")}</strong>
-    <time>{format && Number.isFinite(at) ? format.format(at) : "Time unavailable"}</time>
-    {fixed && <small>Fixed time</small>}
+    <time>{format && Number.isFinite(at) ? format.format(at) : windowText("moss.conversation.ui.timeUnavailable")}</time>
+    {fixed && <small>{windowText("moss.conversation.ui.fixedTime")}</small>}
   </div>;
 }
 
@@ -84,7 +86,7 @@ function Currency({ base, target, rate }: Record<string, unknown>) {
   const [edit, change] = useState({ side: 0, raw: "1" });
   const n = Number(edit.raw.replace(",", "."));
   const valid = /^[-+]?(?:\d+[.,]?\d*|[.,]\d+)$/.test(edit.raw) && Number.isFinite(n);
-  if (typeof rate !== "number" || !(rate > 0) || !Number.isFinite(rate)) return <>Rate unavailable</>;
+  if (typeof rate !== "number" || !(rate > 0) || !Number.isFinite(rate)) return <>{windowText("moss.conversation.ui.rateUnavailable")}</>;
   const result = edit.side ? n/rate : n*rate;
   return <div className="cl-code-grid">
     {[base, target].map((unit, side) => <label key={side} className={group}>{words(unit)}
@@ -103,9 +105,9 @@ function Market({ title, prices }: Record<string, unknown>) {
   const index = Math.min(selection ?? points.length - 1, points.length - 1);
   return <>
     {history.length > 5 && <div className={row}>{[5, 0].map(n => <button key={n} type="button" className={button}
-      aria-pressed={range === n} disabled={live} onClick={() => { set(n); select(undefined); }}>{n ? "Last five" : "All"}</button>)}</div>}
+      aria-pressed={range === n} disabled={live} onClick={() => { set(n); select(undefined); }}>{n ? windowText("moss.conversation.ui.lastFive") : windowText("moss.conversation.ui.all")}</button>)}</div>}
     <Coordinates title={words(title)} series={[points.map(p => [Number(p.x), typeof p.y === "number" ? p.y : NaN])]}
-      labels={points.map(p => words(p.label))} selected={index} select={select} yLabel="Price" />
+      labels={points.map(p => words(p.label))} selected={index} select={select} yLabel={windowText("moss.conversation.dynamic.price")} />
   </>;
 }
 
@@ -116,7 +118,7 @@ function Timeline({ items, order = false }: { items: unknown; order?: boolean })
     {rows.map((r,i) => <div key={i} className={row}>
       <time>{words(r.when)}</time><strong>{words(r.status)}</strong><span>{words(r.detail)}</span>
     </div>)}
-    {!rows.length && "No updates"}
+    {!rows.length && windowText("moss.conversation.ui.noUpdates")}
   </div>;
 }
 
@@ -140,7 +142,7 @@ function Places({ pins }: Record<string, unknown>) {
   const all = entries(pins);
   const places = all.filter(p => typeof p.latitude === "number" && Math.abs(p.latitude) <= 90 && typeof p.longitude === "number" && Math.abs(p.longitude) <= 180);
   const selected = places[index] ?? places[0];
-  if (!selected) return <>Coordinates unavailable</>;
+  if (!selected) return <>{windowText("moss.conversation.ui.coordinatesUnavailable")}</>;
   const lng = places.map(p => Number(p.longitude)), lat = places.map(p => Number(p.latitude));
   const midX = (Math.min(...lng) + Math.max(...lng))/2, midY = (Math.min(...lat) + Math.max(...lat))/2;
   const centerX = zoom === 1 ? midX : Number(selected.longitude);
@@ -149,11 +151,11 @@ function Places({ pins }: Record<string, unknown>) {
   const scale = zoom / Math.max(.00001, (Math.max(...lng)-Math.min(...lng))*ratio/420, (Math.max(...lat)-Math.min(...lat))/150);
   return <>
     <div className={row}>
-      <small>North up · Coordinates only</small>
-      <button type="button" className={button} disabled={live || zoom >= 16} onClick={() => set(zoom*2)}>Zoom in</button>
-      <button type="button" className={button} disabled={live || zoom === 1} onClick={() => set(1)}>Fit all</button>
+      <small>{windowText("moss.conversation.ui.northUpCoordinatesOnly")}</small>
+      <button type="button" className={button} disabled={live || zoom >= 16} onClick={() => set(zoom*2)}>{windowText("moss.conversation.ui.zoomIn")}</button>
+      <button type="button" className={button} disabled={live || zoom === 1} onClick={() => set(1)}>{windowText("moss.conversation.ui.fitAll")}</button>
     </div>
-    <svg viewBox="0 0 500 210" className="cl-code-plot" role="img" aria-label="Location pins">
+    <svg viewBox="0 0 500 210" className="cl-code-plot" role="img" aria-label={windowText("moss.conversation.ui.locationPins")}>
       {[1,2,3,4,5,6,7,8,9].map(n => <path key={n} stroke="currentColor" strokeOpacity=".12" d={"M"+50*n+" 0v210 M0 "+21*n+"h500"} />)}
       {places.map((p,i) => <g key={i} transform={"translate(" + (250 + (lng[i]!-centerX)*ratio*scale) + " " + (105 - (lat[i]!-centerY)*scale) + ")"}
         onClick={() => !live && select(i)}>
@@ -165,7 +167,7 @@ function Places({ pins }: Record<string, unknown>) {
     <div className={row}>{places.map((p,i) => <button key={i} type="button" className={button} aria-pressed={index === i} disabled={live}
       onClick={() => select(i)}>{i+1} · {words(p.title)}</button>)}</div>
     <output>{words(selected.detail)} · {words(selected.latitude)}, {words(selected.longitude)} <Source url={selected.url} /></output>
-    {places.length < all.length && <small>Missing coordinates · {all.filter(p => !places.includes(p)).map(p => words(p.title)).join(", ")}</small>}
+    {places.length < all.length && <small>{windowText("moss.conversation.ui.missingCoordinates")} {all.filter(p => !places.includes(p)).map(p => words(p.title)).join(", ")}</small>}
   </>;
 }
 
@@ -181,21 +183,21 @@ function Reservation(p: Record<string, unknown>) {
   return <>
     <strong>{words(p.title)}</strong>
     <div className="cl-code-grid">
-      <label>Date<input className={input} type="date" disabled={live} value={day} onChange={e => { changeDay(e.target.value); choose(""); }} /></label>
-      <label>Guests<input className={input} type="number" min={1} disabled={live} value={party} onChange={e => { changeParty(e.target.value); choose(""); }} /></label>
+      <label>{windowText("moss.conversation.ui.date")}<input className={input} type="date" disabled={live} value={day} onChange={e => { changeDay(e.target.value); choose(""); }} /></label>
+      <label>{windowText("moss.conversation.ui.guests")}<input className={input} type="number" min={1} disabled={live} value={party} onChange={e => { changeParty(e.target.value); choose(""); }} /></label>
     </div>
     {same ? <div className={row}>
-      {!slots.length && "No confirmed times"}
+      {!slots.length && windowText("moss.conversation.ui.noConfirmedTimes")}
       {slots.map((s, i) => <button key={i} type="button" className={button} disabled={live}
         aria-pressed={choice === s.title} onClick={() => choose(words(s.title))}>{words(s.title)}</button>)}
     </div> : <div className={row}>
-      <Ask label="Check availability" message={valid ? "Check public availability at " + words(p.title) + " on " + day + " for " + party + " guests. Do not book." : ""} />
+      <Ask label={windowText("moss.conversation.ui.checkAvailability")} message={valid ? "Check public availability at " + words(p.title) + " on " + day + " for " + party + " guests. Do not book." : ""} />
     </div>}
     {choice && same && (selected ? <div className={row}>
       <output>{choice} · {words(selected.summary)}</output>
-      <Source url={selected.url}>Review on site</Source>
-      <small>No reservation made</small>
-    </div> : <output>That time is no longer listed. Choose another.</output>)}
+      <Source url={selected.url}>{windowText("moss.conversation.ui.reviewOnSite")}</Source>
+      <small>{windowText("moss.conversation.ui.noReservationMade")}</small>
+    </div> : <output>{windowText("moss.conversation.ui.thatTimeIsNoLongerListedChoose")}</output>)}
   </>;
 }
 
@@ -205,10 +207,10 @@ export const connectedTools = {
   Exchange: snapshot("Exchange", p => <Currency {...p} />),
   Stock: snapshot("Stock", p => <Market {...p} />),
   Scoreboard: snapshot("Scoreboard", p => <Board {...p} />),
-  Weather: snapshot("Weather", p => <><strong>{words(p.place)}</strong><span className="cl-conv-ui__stat-value">{words(p.now) || "Observation unavailable"}</span><Timeline items={p.forecast} /></>),
+  Weather: snapshot("Weather", p => <><strong>{words(p.place)}</strong><span className="cl-conv-ui__stat-value">{words(p.now) || windowText("moss.conversation.ui.observationUnavailable")}</span><Timeline items={p.forecast} /></>),
   Tracking: snapshot("Tracking", p => <><strong>{words(p.title)}</strong><Timeline items={p.updates} order /></>),
   Places: snapshot("Places", p => <Places {...p} />),
   Route: snapshot("Route", p => <Explorer props={{ title: p.title, items: p.routes, mode: "grid" }} renderNode={() => null} />),
   Offers: snapshot("Offers", p => <><Explorer props={{ ...p, mode: p.kind === "flights" ? "carousel" : "list" }} renderNode={() => null} />
-    <small>Check current availability and terms at the source.</small></>),
+    <small>{windowText("moss.conversation.ui.checkCurrentAvailabilityAndTermsAtThe")}</small></>),
 };

@@ -713,6 +713,31 @@ describe("the Plugins page: what is installed", () => {
     expect(screen.getByText("Answer the card to remove it.")).toBeTruthy();
   });
 
+  test("a confirmed removal returns to the list and clears the card prompt before the next list arrives", async () => {
+    let removed = false;
+    let finish: (() => void) | undefined;
+    const gate = new Promise<void>((done) => { finish = done; });
+    const { core } = await mount({ id: "tarot-panel" }, "found", {
+      "plugin.list": async () => {
+        if (removed) await gate;
+        return { plugins: INSTALLED.filter((p) => !removed || p.id !== "tarot-panel"), adultConfirmed: false };
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Remove and delete its data…" }));
+    await act(() => settle());
+    act(() => core.emit("plugin_removed", { type: "plugin_removed", id: "elsewhere" }));
+    await act(() => settle());
+    expect(screen.getByText("Answer the card to remove it.")).toBeTruthy();
+    removed = true;
+    act(() => core.emit("plugin_removed", { type: "plugin_removed", id: "tarot-panel" }));
+    expect(view()).toBe("installed");
+    expect(screen.queryByText("Answer the card to remove it.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Open Tarot panel" })).toBeNull();
+    finish?.();
+    await act(() => settle());
+    expect(view()).toBe("installed");
+  });
+
   test("no plugin is revoked or run anyway: no such group, filter or button (the owner's ruling, 2026-11-13)", async () => {
     await mount({ id: "story-mode" });
     expect(screen.getByRole("status").textContent).toContain("needs a newer MOSS");

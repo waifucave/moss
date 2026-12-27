@@ -39,7 +39,7 @@ public struct TabWatchScreen: View {
             }
 
             if model.relayed {
-                Text(TabWatchModel.relayWords).font(.footnote).foregroundStyle(Theme.subtle)
+                Text(phoneText(TabWatchModel.relayWords)).font(.footnote).foregroundStyle(Theme.subtle)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("tab-relay-note")
             }
@@ -80,7 +80,7 @@ public struct TabWatchScreen: View {
                 Text(words).font(.callout).multilineTextAlignment(.center).foregroundStyle(Theme.subtle).padding(24)
             }
         case .starting where model.framesShown == 0:
-            DaybreakConnecting(loading: "Opening the tab", compact: true, retry: { model.retry() })
+            DaybreakConnecting(loading: phoneText("Opening the tab"), compact: true, retry: { model.retry() })
         default:
             picture
         }
@@ -91,7 +91,7 @@ public struct TabWatchScreen: View {
             TabVideoRepresentable(view: model.video)
         } else if let image = model.picture {
             Image(uiImage: image).resizable().aspectRatio(contentMode: .fit)
-                .accessibilityLabel("Live view of \(model.tab.name)")
+                .accessibilityLabel(phoneText("Live view of {0}", model.tab.name))
         } else {
             Color.clear
         }
@@ -101,7 +101,7 @@ public struct TabWatchScreen: View {
     @ViewBuilder private var control: some View {
         VStack(spacing: 8) {
             if model.held {
-                Text(TabWatchModel.holdingWords).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
+                Text(phoneText(TabWatchModel.holdingWords)).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
                     .accessibilityIdentifier("tab-holding-note")
                 Button("Give back") { Task { await model.giveBack() } }
                     .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary).frame(minHeight: 44)
@@ -124,7 +124,7 @@ public struct TabWatchScreen: View {
     @ViewBuilder private var status: some View {
         switch model.state {
         case .starting: Text("Connecting to your environment…").font(.footnote).foregroundStyle(Theme.subtle)
-        case .live: Label("Live", moss: .dot).font(.footnote).foregroundStyle(Theme.subtle)
+        case .live: Label(phoneText("Live"), moss: .dot).font(.footnote).foregroundStyle(Theme.subtle)
         case .ended(let words), .failed(let words):
             VStack(spacing: 8) {
                 if model.framesShown > 0 { Text(words).font(.footnote).foregroundStyle(Theme.subtle) }

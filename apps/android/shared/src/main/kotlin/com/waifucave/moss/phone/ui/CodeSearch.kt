@@ -22,39 +22,39 @@ internal fun SearchAcross(model: SessionsListModel, query: String, environment: 
     var revision by remember(query) { mutableIntStateOf(0) }
     val op = rememberSheetOperation()
     Column {
-        val actions = listOf("Settings" to settings, "Library" to library, "New session" to create) +
-            listOf(CodePage.Projects, CodePage.Routines, CodePage.Usage, CodePage.Memory).map { to -> to.title to { page(to) } }
+        val actions = listOf(phoneText("Settings") to settings, phoneText("Library") to library, phoneText("New session") to create) +
+            listOf(CodePage.Projects, CodePage.Routines, CodePage.Usage, CodePage.Memory).map { to -> phoneText(to.title) to { page(to) } }
         actions.filter { it.first.contains(query, true) }.forEach { (title, go) -> TextButton(go) { Text(title) } }
         CodeRead(query to revision, { delay(300); code.search(query.take(200)) }) { found ->
             val rows = found.hits.mapNotNull { hit ->
                 model.rows.firstOrNull { it.id == hit.session && it.archived != true && (environment == null || it.computer == environment) }?.let { it to hit }
             }
-            if (rows.isNotEmpty()) WorkHeading("Messages")
+            if (rows.isNotEmpty()) WorkHeading(phoneText("Messages"))
             rows.forEach { (row, hit) ->
-                SheetRow(row.title ?: row.untitled, (if (hit.mine) "You · " else "Agent · ") + hit.text, false, "message-hit") { open(row, hit.seq) }
+                SheetRow(row.title ?: phoneText(row.untitled), (if (hit.mine) phoneText("You · ") else phoneText("Agent · ")) + hit.text, false, "message-hit") { open(row, hit.seq) }
             }
-            if (found.away.isNotEmpty()) CodeNote("Offline · " + found.away.joinToString())
-            if (found.cut) CodeNote("Only recent sessions were searched.")
-            if (found.reading) TextButton({ revision++ }) { Text("Search more sessions") }
+            if (found.away.isNotEmpty()) CodeNote(phoneText("Offline · ") + found.away.joinToString())
+            if (found.cut) CodeNote(phoneText("Only recent sessions were searched."))
+            if (found.reading) TextButton({ revision++ }) { Text(phoneText("Search more sessions")) }
         }
         op.Status()
         CodeRead(query to environment, {
             delay(350)
-            val files = workReply { code.projectLibrary(null, query.take(200), "newest", environment, null).items.take(5) }.orEmpty()
+            val files = workReply { model.client.library(LibraryAsk(query.take(200), computer = environment), null).items.take(5) }.orEmpty()
             val routines = workReply { code.routines().rows.filter { it.name.contains(query, true) && (environment == null || it.computer == environment) } }.orEmpty()
             files to routines
         }) { (files, routines) ->
-            if (files.isNotEmpty()) WorkHeading("Library")
+            if (files.isNotEmpty()) WorkHeading(phoneText("Library"))
             val context = LocalContext.current
             val kept = remember(model) { KeptFiles(model.client).also { it.onThisPhone(context) } }
             files.forEach { file ->
-                SheetRow(file.name, file.on, false, "file-hit") { op.run("Couldn’t open this file.") {
+                SheetRow(file.name, file.on, false, "file-hit") { op.run(phoneText("Couldn’t open this file.")) {
                     val got = kept.fetch(file.kept.firstOrNull() ?: file.id, file.kept.isNotEmpty(), file.name, FileAt.Library(file.id))
                     view(context, requireNotNull(got), file.kind == "picture")
                 } }
             }
             AsksBeforeLarge(kept)
-            if (routines.isNotEmpty()) WorkHeading("Routines")
+            if (routines.isNotEmpty()) WorkHeading(phoneText("Routines"))
             routines.forEach { r -> SheetRow(r.name, r.computer, false, "routine-hit", enabled = !r.offline) { openRoutine(r) } }
         }
     }
@@ -65,8 +65,8 @@ internal fun OlderConversations(code: CodeTools) {
     var query by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf<OlderRow?>(null) }
     val row = selected
-    if (row == null) CodeField("Find conversation", query, "archive-query") { query = it }
-    else TextButton({ selected = null }) { Text("Older conversations") }
+    if (row == null) CodeField(phoneText("Find conversation"), query, "archive-query") { query = it }
+    else TextButton({ selected = null }) { Text(phoneText("Older conversations")) }
     key(query, row) {
         var cursor by remember { mutableStateOf<String?>(null) }
         var previous by remember { mutableStateOf(emptyList<OlderRow>()) }
@@ -78,25 +78,25 @@ internal fun OlderConversations(code: CodeTools) {
                 if (row == null) SheetRow(item.title, item.detail, false, "archive-open") { selected = item }
                 else { WorkHeading(item.title); SelectionContainer { Text(item.detail, Modifier.padding(12.dp)) } }
             }
-            if (visible.isEmpty() && page.cursor == null) CodeNote("No messages found.")
-            if (page.cursor != null && page.cursor != cursor) TextButton({ previous = visible; cursor = page.cursor }) { Text("Load more") }
+            if (visible.isEmpty() && page.cursor == null) CodeNote(phoneText("No messages found."))
+            if (page.cursor != null && page.cursor != cursor) TextButton({ previous = visible; cursor = page.cursor }) { Text(phoneText("Load more")) }
         }
     }
 }
 
 @Composable
 internal fun ImportConversation(code: CodeTools, op: SheetOperation, open: suspend (String) -> Unit) {
-    CodeNote("From agents on the linked environment")
+    CodeNote(phoneText("From agents on the linked environment"))
     var selected by remember { mutableStateOf<OlderRow?>(null) }
     CodeRead(code, { code.outside() }) { choices ->
-        if (choices.failed.isNotEmpty()) CodeNote("Couldn’t read " + choices.failed.joinToString())
-        if (choices.rows.isEmpty()) CodeNote("No conversations found.")
+        if (choices.failed.isNotEmpty()) CodeNote(phoneText("Couldn’t read ") + choices.failed.joinToString())
+        if (choices.rows.isEmpty()) CodeNote(phoneText("No conversations found."))
         choices.rows.forEach { row -> SheetRow(row.title, row.detail, false, "outside-choice", enabled = !op.busy) { selected = row } }
     }
     selected?.let { choice ->
-        AlertDialog(onDismissRequest = { selected = null }, title = { Text("Import ${choice.title}?") }, text = { Text(choice.detail) },
-            confirmButton = { TextButton({ selected = null; op.run("Import wasn’t confirmed. Check your sessions.") { open(code.adopt(choice.id)) } }) { Text("Import") } },
-            dismissButton = { TextButton({ selected = null }) { Text("Cancel") } })
+        AlertDialog(onDismissRequest = { selected = null }, title = { Text(phoneText("Import {0}?", choice.title)) }, text = { Text(choice.detail) },
+            confirmButton = { TextButton({ selected = null; op.run(phoneText("Import wasn’t confirmed. Check your sessions.")) { open(code.adopt(choice.id)) } }) { Text(phoneText("Import")) } },
+            dismissButton = { TextButton({ selected = null }) { Text(phoneText("Cancel")) } })
     }
 }
 
@@ -109,9 +109,9 @@ internal fun UsagePanel(sessions: SessionsListModel) {
     val hosts = sessions.rows.map { it.computer }.distinct()
     val groups = listOf("source", "model", "day", "session", "kind")
     val spans = listOf(1, 7, 30)
-    AdvancedChoice("Environment", listOf("Linked") + hosts, hosts.indexOf(host) + 1) { host = hosts.getOrNull(it - 1) }
-    AdvancedChoice("Period", listOf("24 hours", "7 days", "30 days"), spans.indexOf(days)) { days = spans[it] }
-    AdvancedChoice("Group by", groups, groups.indexOf(group)) { group = groups[it] }
+    AdvancedChoice(phoneText("Environment"), listOf(phoneText("Linked")) + hosts, hosts.indexOf(host) + 1) { host = hosts.getOrNull(it - 1) }
+    AdvancedChoice(phoneText("Period"), listOf(phoneText("24 hours"), phoneText("7 days"), phoneText("30 days")), spans.indexOf(days)) { days = spans[it] }
+    AdvancedChoice(phoneText("Group by"), groups.map { phoneText(it) }, groups.indexOf(group)) { group = groups[it] }
     key(host, days) {
         val to = remember { System.currentTimeMillis() }
         val from = to - days * 86_400_000L
@@ -121,25 +121,25 @@ internal fun UsagePanel(sessions: SessionsListModel) {
                     CircularProgressIndicator(progress = { (plan.percent / 100).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.size(32.dp))
                     Column(Modifier.weight(1f).padding(10.dp)) {
                         Text(plan.title)
-                        Text("${plan.percent}% used" + (plan.reset?.let { " · Resets ${java.util.Date(it)}" } ?: ""))
+                        Text(phoneText("{0}% used", plan.percent) + (plan.reset?.let { phoneText(" · Resets {0}", java.util.Date(it)) } ?: ""))
                         plan.note?.let { CodeNote(it) }
                     }
                 }
             }
         }
         CodeRead(group, { code.usage(host, from, to, group) }) { totals ->
-            WorkHeading("Totals")
-            if (totals.isEmpty()) CodeNote("No usage in this period.")
+            WorkHeading(phoneText("Totals"))
+            if (totals.isEmpty()) CodeNote(phoneText("No usage in this period."))
             totals.forEach { UsageLine(it) }
         }
         var show by remember { mutableStateOf(false) }
-        TextButton({ show = !show }) { Text(if (show) "Hide entries" else "Show entries") }
+        TextButton({ show = !show }) { Text(if (show) phoneText("Hide entries") else phoneText("Show entries")) }
         if (show) {
             var cursor by remember { mutableStateOf<String?>(null) }
             CodeRead(cursor, { code.usageRows(host, from, to, cursor) }) { page ->
                 page.rows.forEach { UsageLine(it) }
-                page.next?.let { TextButton({ cursor = it }) { Text("Next entries") } }
-                if (cursor != null) TextButton({ cursor = null }) { Text("First entries") }
+                page.next?.let { TextButton({ cursor = it }) { Text(phoneText("Next entries")) } }
+                if (cursor != null) TextButton({ cursor = null }) { Text(phoneText("First entries")) }
             }
         }
     }
@@ -149,7 +149,7 @@ internal fun UsagePanel(sessions: SessionsListModel) {
 private fun UsageLine(amount: TokenAmount) {
     Column(Modifier.padding(10.dp)) {
         Text(amount.title + (amount.at?.let { " · ${java.util.Date(it)}" } ?: ""))
-        Text("${amount.input} in · ${amount.output} out" + (amount.usd?.let { " · USD %.4f".format(it) } ?: ""), style = MossType.footnote)
+        Text(phoneText("{0} in · {1} out", amount.input, amount.output) + (amount.usd?.let { " · USD %.4f".format(it) } ?: ""), style = MossType.footnote)
     }
 }
 
@@ -164,7 +164,7 @@ internal fun AccountActions(sessions: SessionsListModel, visible: Boolean, usage
     fun visit(address: String) {
         menu = false
         if (runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(address))) }.isFailure)
-            android.widget.Toast.makeText(context, "Couldn’t open this page.", android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(context, phoneText("Couldn’t open this page."), android.widget.Toast.LENGTH_SHORT).show()
     }
     Box {
         TextButton({ menu = true }) {
@@ -172,13 +172,13 @@ internal fun AccountActions(sessions: SessionsListModel, visible: Boolean, usage
                 CircularProgressIndicator(progress = { (amount.percent / 100).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(6.dp))
             }
-            Text("Account")
+            Text(phoneText("Account"))
         }
         DropdownMenu(menu, { menu = false }) {
-            DropdownMenuItem({ Text("Settings") }, { menu = false; settings() })
-            DropdownMenuItem({ Text(plan?.let { "Usage · ${it.percent}% used" } ?: "Usage") }, { menu = false; usage() })
-            DropdownMenuItem({ Text("Help") }, { visit("https://moss.waifucave.com/docs/") })
-            DropdownMenuItem({ Text("Feedback") }, { visit("https://github.com/waifucave/moss/issues") })
+            DropdownMenuItem({ Text(phoneText("Settings")) }, { menu = false; settings() })
+            DropdownMenuItem({ Text(plan?.let { phoneText("Usage · {0}% used", it.percent) } ?: phoneText("Usage")) }, { menu = false; usage() })
+            DropdownMenuItem({ Text(phoneText("Help")) }, { visit("https://moss.waifucave.com/docs/") })
+            DropdownMenuItem({ Text(phoneText("Feedback")) }, { visit("https://github.com/waifucave/moss/issues") })
         }
     }
 }

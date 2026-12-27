@@ -1,5 +1,7 @@
 package com.waifucave.moss.phone.vm
 
+import com.waifucave.moss.phone.ui.phoneText
+
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -916,9 +918,9 @@ class SettingsModel(
     /** "Connected now", "Last seen 2 hours ago": when the link last carried anything. */
     fun lastSeenText(now: Long): String {
         val c = connection
-        if (c is ConnectionState.Connected) return "Connected now"
-        val at = (c as ConnectionState.Unreachable).since ?: computer?.lastSeen ?: return "Not reachable now"
-        return "Last seen ${com.waifucave.moss.phone.ui.TimeText.relative(at, now)}"
+        if (c is ConnectionState.Connected) return phoneText("Connected now")
+        val at = (c as ConnectionState.Unreachable).since ?: computer?.lastSeen ?: return phoneText("Not reachable now")
+        return phoneText("Last seen {0}", com.waifucave.moss.phone.ui.TimeText.relative(at, now))
     }
 
     /** This phone has the environment by one pairing with all of them: it leaves them all, never one. */

@@ -28,6 +28,33 @@ import org.robolectric.annotation.GraphicsMode
 
 /** A coding session's message box: the commands of a typed `/`, the messages that wait, the side chat, and the hints. The iPhone's `MessageBoxTests`, case for case. */
 class MessageBoxTest {
+    @Test fun onlyTheLastFailureStandsInABotChat() = runTest {
+        val client = FakeEngineClient(Scenario.quiet)
+        val first = ChatMessage("f", MessageRole.note, "First", 1, turnError = true)
+        val next = ChatMessage("n", MessageRole.note, "Second", 2, turnError = true, retryTurn = true)
+        client.setConversation("s_alpha", listOf(first, next))
+        val m = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots[0]), client)
+        m.load()
+        assertEquals(listOf("Second"), m.messages.map { it.text })
+        m.retryTurn(next.id)
+        assertEquals(listOf<BoxAct>(BoxAct.Resend), client.acts.toList())
+        client.setConversation("s_alpha", listOf(first, next, ChatMessage("u", MessageRole.user, "Hi", 3)))
+        m.load()
+        assertEquals(listOf("Hi"), m.messages.map { it.text })
+    }
+
+    @Test fun shortenDoesNotResendOrReplaceTheDraft() = runTest {
+        val client = FakeEngineClient(Scenario.quiet)
+        val note = ChatMessage("c3#1", MessageRole.note, "Chat", 1, shortenChat = true)
+        client.setConversation("c3", listOf(note))
+        val m = model("c3", client)
+        m.draft = "keep this"
+        for (id in listOf("old", note.id, note.id)) m.shortenChat(id)
+        assertEquals(listOf<BoxAct>(BoxAct.Compact), client.acts.toList())
+        assertTrue(client.sent.isEmpty())
+        assertEquals("keep this", m.draft)
+        assertEquals(note.id, m.shortenedAfter)
+    }
     private suspend fun model(id: String, client: FakeEngineClient) =
         ConversationModel(ConversationModel.Source.OfSession(SampleData.sessions.first { it.id == id }), client).also { it.load(); it.loadComposer() }
 
@@ -58,6 +85,23 @@ class MessageBoxTest {
             assertEquals("", model.draft)
         }
         assertTrue(client.sent.isEmpty())
+    }
+
+    @Test fun aCodingFailureUsesOnlyTheCompletedTurnRetry() = runTest {
+        val client = FakeEngineClient(Scenario.quiet)
+        val row = SampleData.sessions.first { it.id == "c3" }.copy(status = SessionStatus.idle)
+        val error = ChatMessage("c3#89", MessageRole.note, "Offline", 1, turnError = true, retryTurn = true, failureDetails = "Network")
+        client.setConversation(row.id, listOf(error))
+        client.failures[row.id] = 90L
+        val model = ConversationModel(ConversationModel.Source.OfSession(row), client)
+        model.load()
+        assertEquals("Network", model.messages.single().failureDetails)
+        model.retryTurn(error.id)
+        assertTrue(client.acts.isEmpty())
+        assertTrue(model.canRetryTurn)
+        model.retryTurn()
+        model.retryTurn()
+        assertEquals(listOf(row.id), client.code.resent)
     }
 
     @Test fun retryingAFailedTurnKeepsTheDraftAndDoesNotReplayIt() = runTest {

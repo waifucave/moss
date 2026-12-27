@@ -1007,6 +1007,7 @@ export class BotSessionDriver implements SessionDriver {
   #inc: Incarnation | undefined;
   #generation = 0;
   #rebuild = true;
+  #repairHistory = false;
   /** The sandbox the open runtime was given (canonical JSON): the agent SDK takes `sandbox` only when a runtime opens,
    *  so each turn start compares the host's sandbox now with it and reopens on a difference (`#ensureOpen`). The bound
    *  is one turn: what a turn runs, a message folded into it mid-turn included, runs under the sandbox read at the
@@ -2786,6 +2787,7 @@ export class BotSessionDriver implements SessionDriver {
     const inc: Incarnation = { names, query: q, life, queue, abort, projector, displays, apps, pump: Promise.resolve(), closed: false, resumed: resume, tasks: new Set(), stopping: new Set(), taskWhat: new Map(), ended: [], wakes: [] };
     inc.pump = this.#pump(inc);
     this.#rebuild = false;
+    this.#repairHistory = false;
     if (reuse && kept !== undefined) count("bot runtime resumed with its cached prompt");
     return inc;
   }
@@ -3261,9 +3263,11 @@ export class BotSessionDriver implements SessionDriver {
       if (terminal === "refusal") t.finish({ reason: "refusal", usage: { ...t.usage }, ...(t.text === undefined ? {} : { text: t.text }) });
       else if (isError) {
         const failed = classifyResult(msg as unknown as ResultFrame);
-        this.#log(`bot driver ${this.#ctx.sessionId}: a turn failed (${failed.code}): ${failed.message}`);
+        // A fresh incarnation repairs damaged tool rounds on opening. Never
+        // repeat the failed input, or close a runtime with work still running.
+        if (failed.code === "malformed_request") this.#repairHistory = true;
         t.finish({
-          reason: "failed", failure: "error", usage: { ...t.usage }, text: typeof msg.result === "string" && msg.result !== "" ? msg.result : `the turn failed (${String(msg.subtype)})`,
+          reason: "failed", failure: "error", usage: { ...t.usage }, text: failed.code === "malformed_request" ? failed.message : typeof msg.result === "string" && msg.result !== "" ? msg.result : `the turn failed (${String(msg.subtype)})`,
           said: failureWords(failed.code, msg.result, providerOfModel(this.#ctx.current().model)),
         });
       }
@@ -3377,7 +3381,8 @@ export class BotSessionDriver implements SessionDriver {
     const toolsChanged = check && this.#d.small === undefined && (this.#builtExec !== (this.#d.execTool?.(this.#ctx.botId) === true) || this.#ownThread !== this.#takesMessages() || (this.#ownThread && this.#builtAhead !== this.#startsThings()));
     // The local model's small context is nearly full: its next turn starts a new, short conversation.
     const smallFull = open && this.#smallFull;
-    const rebuild = this.#rebuild || coldCache || sandboxChanged || personChanged || modelChanged || serversChanged || catalogChanged || instructionsChanged || toolsChanged || smallFull;
+    const repair = this.#repairHistory && !this.goesOn() && !this.#chatCopies;
+    const rebuild = repair || this.#rebuild || coldCache || sandboxChanged || personChanged || modelChanged || serversChanged || catalogChanged || instructionsChanged || toolsChanged || smallFull;
     if (open && !rebuild) return this.#inc!;
     // How many reopens a turn pays for, and why (the engine's totals line): one count each, fixed names, never a path or a key.
     const first = !open && this.#generation === 0;
@@ -3935,7 +3940,7 @@ export class BotSessionDriver implements SessionDriver {
       const r = await Promise.race([compact.then(() => "done" as const), aborted]);
       if (r === "aborted") return { compacted: false };
     } catch (err) {
-      this.#log(`bot driver ${this.#ctx.sessionId}: compaction failed: ${err instanceof Error ? err.message : String(err)}`);
+      this.#log("bot driver: compaction failed");
       return { compacted: false };
     } finally {
       off?.();

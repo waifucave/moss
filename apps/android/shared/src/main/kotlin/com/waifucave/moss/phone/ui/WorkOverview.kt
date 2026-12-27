@@ -34,9 +34,9 @@ internal object OverviewOrder {
         return (out + known.asSequence().toList()).joinToString(",")
     }
     fun title(key: String) = when (key) {
-        "pins" -> "Pinned answers"
-        "tasks" -> "Background tasks"
-        else -> key.replaceFirstChar { it.uppercase() }
+        "pins" -> phoneText("Pinned answers")
+        "tasks" -> phoneText("Background tasks")
+        else -> phoneText(key.replaceFirstChar { it.uppercase() })
     }
 }
 
@@ -74,7 +74,7 @@ internal fun WorkOverview(row: SessionRow, board: WorkBoard, sessions: SessionsL
     fun finish() {
         val previous = remote
         if (previous == null) { editing = false; return }
-        op.run("Couldn’t save the section order.") {
+        op.run(phoneText("Couldn’t save the section order.")) {
             val current = requireNotNull(board.client.code.panelOrder())
             board.client.code.setPanelOrder(OverviewOrder.merged(current, order))
             remote = requireNotNull(board.client.code.panelOrder())
@@ -89,8 +89,8 @@ internal fun WorkOverview(row: SessionRow, board: WorkBoard, sessions: SessionsL
     BackHandler(editing) { finish() }
     LazyColumn {
         item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(enabled = !op.busy, onClick = { if (editing) finish() else editing = true }) { Text(if (editing) "Finish reordering" else "Reorder") }
-            if (editing) TextButton(onClick = { keep(OverviewOrder.names) }) { Text("Reset order") }
+            TextButton(enabled = !op.busy, onClick = { if (editing) finish() else editing = true }) { Text(if (editing) phoneText("Finish reordering") else phoneText("Reorder")) }
+            if (editing) TextButton(onClick = { keep(OverviewOrder.names) }) { Text(phoneText("Reset order")) }
         } }
         item { op.Status() }
         if (editing) items(order, key = { it }) { key ->
@@ -99,8 +99,8 @@ internal fun WorkOverview(row: SessionRow, board: WorkBoard, sessions: SessionsL
             fun move(by: Int) { keep(order.toMutableList().apply { removeAt(at); add(at + by, key) }) }
             Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(title, modifier = Modifier.weight(1f))
-                IconButton(enabled = at > 0, onClick = { move(-1) }) { Icon(MossIcon.ArrowUp.vector, "Move $title up") }
-                IconButton(enabled = at < order.lastIndex, onClick = { move(1) }) { Icon(MossIcon.ArrowDown.vector, "Move $title down") }
+                IconButton(enabled = at > 0, onClick = { move(-1) }) { Icon(MossIcon.ArrowUp.vector, phoneText("Move {0} up", title)) }
+                IconButton(enabled = at < order.lastIndex, onClick = { move(1) }) { Icon(MossIcon.ArrowDown.vector, phoneText("Move {0} down", title)) }
             }
         } else for (key in order) {
             val show = when (key) {
@@ -118,7 +118,7 @@ internal fun WorkOverview(row: SessionRow, board: WorkBoard, sessions: SessionsL
                     .heightIn(min = 52.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(OverviewOrder.title(key), style = MossType.title, modifier = Modifier.weight(1f))
                     Icon(if (key in folded) MossIcon.ChevronRight.vector else MossIcon.ChevronDown.vector,
-                        if (key in folded) "Expand" else "Collapse")
+                        if (key in folded) phoneText("Expand") else phoneText("Collapse"))
                 }
             }
             if (key in folded) continue
@@ -126,7 +126,7 @@ internal fun WorkOverview(row: SessionRow, board: WorkBoard, sessions: SessionsL
                 "environment" -> {
                     item { ListItem(headlineContent = { Text(row.computer) },
                         supportingContent = { Text(listOfNotNull(row.root, row.branch).joinToString(" · ")) }) }
-                    if (repositories.isNotEmpty()) item { WorkHeading("Repositories") }
+                    if (repositories.isNotEmpty()) item { WorkHeading(phoneText("Repositories")) }
                     items(repositories) { repo ->
                         SelectionContainer { Text(repo, Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) }
                     }
@@ -134,21 +134,21 @@ internal fun WorkOverview(row: SessionRow, board: WorkBoard, sessions: SessionsL
                 "agents" -> items(agents) { agent -> ListItem(headlineContent = { Text(agent.title ?: agent.untitled) },
                     supportingContent = { Text(agent.word.orEmpty()) }, modifier = Modifier.clickable { open(agent) }) }
                 "connectors" -> {
-                    item { TextButton(onClick = { panel = CodeAction.Options }) { Text("Manage connectors") } }
+                    item { TextButton(onClick = { panel = CodeAction.Options }) { Text(phoneText("Manage connectors")) } }
                     items(options?.connectors.orEmpty()) { item -> ListItem(headlineContent = { Text(item.name) },
-                        trailingContent = { Text(if (item.on) "On" else "Off") }) }
+                        trailingContent = { Text(if (item.on) phoneText("On") else phoneText("Off")) }) }
                 }
                 "outputs" -> outputs?.let { files ->
                     items(files.items) { file -> OutputRow(board.client, row.id, file) }
                     if (files.more > 0) item { OutputPages(board.client, row.id, files) }
-                    files.away?.let { away -> item { Text("$away is offline") } }
+                    files.away?.let { away -> item { Text(phoneText("{0} is offline", away)) } }
                 }
-                "changes" -> item { TextButton(onClick = { panel = CodeAction.Changes }) { Text("View changes") } }
+                "changes" -> item { TextButton(onClick = { panel = CodeAction.Changes }) { Text(phoneText("View changes")) } }
                 "pins" -> items(board.pins.orEmpty()) { pin -> ListItem(modifier = Modifier.clickable { board.pages = emptyList(); board.jump = pin.seq }, headlineContent = { Text(pin.text) },
-                    trailingContent = { IconButton(onClick = { board.pin(pin.seq, false) }, enabled = !board.busy) { Icon(MossIcon.Unpin.vector, "Unpin answer") } }) }
+                    trailingContent = { IconButton(onClick = { board.pin(pin.seq, false) }, enabled = !board.busy) { Icon(MossIcon.Unpin.vector, phoneText("Unpin answer")) } }) }
                 "tasks" -> board.list?.let { list ->
                     items(list.top.filter { it.running }.take(3)) { TaskLink(board, board, it) }
-                    item { TextButton(onClick = { board.open() }) { Text("All tasks (${list.running + list.finished})") } }
+                    item { TextButton(onClick = { board.open() }) { Text(phoneText("All tasks ({0})", list.running + list.finished)) } }
                 }
             }
         }
