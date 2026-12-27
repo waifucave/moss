@@ -3580,9 +3580,6 @@
 "%@%% zoom, %lld connections" = "拡大率%1$@%%、接続%2$lld件";
 "%lld%% zoom, %@ connections" = "拡大率%1$lld%%、接続%2$@件";
 "%lld%% zoom, %lld connections" = "拡大率%1$lld%%、接続%2$lld件";
-"{0}'s own" = "{0}の既定値";
-"%@'s own" = "%1$@の既定値";
-"%lld's own" = "%1$lldの既定値";
 "{0}'s screen" = "{0}の画面";
 "%@'s screen" = "%1$@の画面";
 "%lld's screen" = "%1$lldの画面";

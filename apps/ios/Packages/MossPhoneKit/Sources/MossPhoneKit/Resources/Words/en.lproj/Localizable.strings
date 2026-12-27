@@ -3580,9 +3580,6 @@
 "%@%% zoom, %lld connections" = "%1$@%% zoom, %2$lld connections";
 "%lld%% zoom, %@ connections" = "%1$lld%% zoom, %2$@ connections";
 "%lld%% zoom, %lld connections" = "%1$lld%% zoom, %2$lld connections";
-"{0}'s own" = "{0}'s own";
-"%@'s own" = "%1$@'s own";
-"%lld's own" = "%1$lld's own";
 "{0}'s screen" = "{0}'s screen";
 "%@'s screen" = "%1$@'s screen";
 "%lld's screen" = "%1$lld's screen";
