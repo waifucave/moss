@@ -1,6 +1,8 @@
 package com.waifucave.moss.phone
 
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -52,9 +54,11 @@ abstract class BotScreenPictures(private val kind: String, private val dark: Boo
         val doing = if (kind == "long") "Choosing two seats beside each other on the train to the coast" else "Writing in Notes"
         if (kind != "nothing") client.setBotScreen(bot.id, BotScreenNow(whole = true, app = "Notes", doing = doing, number = 1, picture = still, pointer = Pt(0.42, 0.55)))
         compose.setContent {
-            Themed(dark, if (largest) 2f else 1f) {
-                if (kind == "taken") MossTheme(dark) { ScreenFlow(remember { ScreenDisplaysModel(client, null, bot.id) }, bot.name, leave = "Give back") {} }
-                else MossApp(client, launch.launch, dark)
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
+                Themed(dark, if (largest) 2f else 1f) {
+                    if (kind == "taken") MossTheme(dark) { ScreenFlow(remember { ScreenDisplaysModel(client, null, bot.id) }, bot.name, leave = "Give back") {} }
+                    else MossApp(client, launch.launch, dark)
+                }
             }
         }
         fun thereIs(tag: String) = compose.waitUntil(15_000) { compose.waitForIdle(); compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
