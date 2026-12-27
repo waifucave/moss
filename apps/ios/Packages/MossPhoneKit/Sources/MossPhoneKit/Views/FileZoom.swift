@@ -115,7 +115,7 @@ private struct ZoomedPage: View {
         .buttonStyle(.plain).padding(.horizontal, 16).padding(.vertical, 6)
     }
     private func sign(_ icon: MossIcon) -> some View {
-        MossGlyph(icon, size: 22).foregroundStyle(Color.primary).frame(width: 44, height: 44).glassEffect(.regular.interactive(), in: .circle).contentShape(.circle)
+        MossGlyph(icon, size: 22).foregroundStyle(Color.primary).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 44, height: 44).glassEffect(.regular.interactive(), in: .circle).contentShape(.circle)
     }
 
     @ViewBuilder private var picture: some View {
