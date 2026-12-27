@@ -169,6 +169,7 @@
 "All terminals" = "すべてのターミナル";
 "All tools" = "すべてのツール";
 "All types" = "すべての種類";
+"All versions of this chat and its chat folder will be deleted." = "このチャットのすべてのバージョンとチャット用フォルダが削除されます。";
 "All {0} tools" = "{0}の全ツール";
 "All %@ tools" = "%1$@の全ツール";
 "All %lld tools" = "%1$lldの全ツール";
@@ -458,9 +459,11 @@
 "Check the connection and MOSS version. Tap to try again." = "接続とMOSSのバージョンを確認し、タップして再試行してください。";
 "Check the plugin on your environment." = "環境のプラグインを確認してください。";
 "Check the routine on its environment before trying again." = "再試行の前に実行環境でルーチンを確認してください。";
+"Check the session in your list and try again." = "一覧でセッションを確認してから、もう一度お試しください。";
 "Check the spelling or try a new search." = "入力を確認するか、他の言葉で検索してください。";
 "Check these words and confirm on your environment." = "単語を照合し、環境側で確認してください。";
 "Check your changes and wait for work in this folder to finish." = "変更内容を確認し、このフォルダでの作業が終わるまで待ってください。";
+"Check your session list." = "セッション一覧を確認してください。";
 "Checkbox" = "チェックボックス";
 "Checking branch" = "ブランチを確認中";
 "Checking requests" = "リクエストを確認中";
@@ -553,6 +556,7 @@
 "Computer" = "コンピュータ";
 "Computer use" = "コンピュータ操作";
 "Confirm" = "確認";
+"Confirm deletion on your phone first." = "先にスマートフォンで削除を確認してください。";
 "Connect" = "接続";
 "Connect " = "接続：";
 "Connect to an environment that allows shard changes." = "シャードを変更できる環境に接続してください。";
@@ -612,6 +616,7 @@
 "Couldn't start a session" = "セッションを開始できませんでした";
 "Couldn't switch environment." = "環境を切り替えられませんでした。";
 "Couldn’t answer. Try again." = "回答できませんでした。もう一度お試しください。";
+"Couldn’t archive this session" = "このセッションをアーカイブできませんでした";
 "Couldn’t change mode." = "モードを変更できませんでした。";
 "Couldn’t change the icon" = "アイコンを変更できませんでした";
 "Couldn’t change the icon." = "アイコンを変更できませんでした。";
@@ -624,6 +629,7 @@
 "Couldn’t confirm creation" = "作成を確認できませんでした";
 "Couldn’t confirm the chat was closed" = "チャットが閉じたことを確認できませんでした";
 "Couldn’t confirm the save. Check the environment before trying again." = "保存を確認できませんでした。再試行の前に環境を確認してください。";
+"Couldn’t delete the session" = "セッションを削除できませんでした";
 "Couldn’t dismiss that reminder." = "リマインダーを閉じられませんでした。";
 "Couldn’t export the session." = "セッションを書き出せませんでした。";
 "Couldn’t finish the project" = "プロジェクトを終了できませんでした";
@@ -773,6 +779,7 @@
 "Delete {0}?" = "{0}を削除しますか？";
 "Delete %@?" = "%1$@を削除しますか？";
 "Delete %lld?" = "%1$lldを削除しますか？";
+"Delete?" = "削除しますか？";
 "Deleted" = "削除";
 "Deleted from the library" = "ライブラリから削除済み";
 "Deleted when you close it or stay disconnected for a minute." = "閉じるか、接続が1分間切れると削除されます。";
@@ -951,6 +958,7 @@
 "Files" = "ファイル";
 "Files and pictures" = "ファイルと画像";
 "Files can't be added here." = "ここにはファイルを追加できません。";
+"Files in your working folders will stay." = "作業フォルダ内のファイルは残ります。";
 "Fill the window" = "ウィンドウ全体に表示";
 "Film: " = "動画：";
 "Filter" = "絞り込み";
@@ -1407,6 +1415,7 @@
 "Message %lld" = "%1$lldにメッセージ";
 "Messages" = "メッセージ";
 "Messages from bots and agents on your phone" = "ボットやエージェントからのメッセージ";
+"Messages, attachments, outputs, side chats and the agents it started will be deleted for good." = "メッセージ、添付ファイル、出力ファイル、サイドチャット、このセッションから起動したエージェントは完全に削除されます。";
 "Microphone muted" = "マイクをミュート中";
 "Microphone off" = "マイクオフ";
 "Microphone on" = "マイクオン";
@@ -1690,6 +1699,7 @@
 "Notifier" = "通知機能";
 "Now" = "たった今";
 "Number" = "数値";
+"OK" = "OK";
 "Observation unavailable" = "観測データがありません";
 "Off" = "オフ";
 "Off hides a tool and refuses calls to it. On demand lets bots look it up when they need it. Always on gives it to them from the start." = "「オフ」はツールを隠して呼び出しを拒否します。「必要時」ではボットが必要に応じて探せます。「常時オン」では最初から提供します。";
@@ -1732,6 +1742,7 @@
 "One path per line, starting with home/ and the environment name." = "home/ と環境名から始まるパスを1行ずつ入力してください。";
 "Online" = "オンライン";
 "Online now" = "オンライン";
+"Only a coding session in your session list can be deleted here." = "ここで削除できるのは、セッション一覧にあるコーディングセッションだけです。";
 "Only named in the conversation" = "会話で名前が出たのみ";
 "Only part of this folder was searched." = "フォルダの一部だけを検索しました。";
 "Only recent sessions were searched." = "最近のセッションだけを検索しました。";
@@ -1779,6 +1790,7 @@
 "Open the part cut short above first." = "先に上の省略された箇所を開いてください。";
 "Open the plugin in Settings to finish setup." = "設定でプラグインを開き、セットアップを完了してください。";
 "Open the rest first: some of this card is cut short." = "省略された箇所があります。まず残りを開いてください。";
+"Open the session on the environment that keeps it." = "セッションを保存している環境で開いてください。";
 "Open the side panel" = "サイドパネルを開く";
 "Open the website" = "ウェブサイトを開く";
 "Open the {0}" = "{0}を開く";
@@ -2635,6 +2647,7 @@
 "The environment declined or cancelled pairing. This phone wasn’t added." = "環境でペアリングが拒否またはキャンセルされ、この端末は追加されませんでした。";
 "The environment declined or ended pairing. Show a new code to try again." = "環境でペアリングが拒否または終了されました。新しいコードを表示してやり直してください。";
 "The environment didn’t confirm closing this chat." = "環境側でチャットが閉じたことを確認できませんでした。";
+"The environment didn’t confirm deletion." = "環境から削除の確認が届きませんでした。";
 "The environment didn’t confirm the change." = "環境側で変更を確認できませんでした。";
 "The environment didn’t confirm the new file. Check the Library before trying again." = "環境から保存の確認が届きませんでした。もう一度試す前にライブラリを確認してください。";
 "The environment didn’t confirm the request. Check the project before trying again." = "環境側でリクエストを確認できませんでした。再試行の前にプロジェクトを確認してください。";
@@ -2675,6 +2688,7 @@
 "The name of a font on this environment, like JetBrains Mono. Empty: MOSS Code's own." = "この環境のフォント名を入力します。例：JetBrains Mono。空欄ならMOSS Codeの既定のフォントを使います。";
 "The new file is saved in the linked environment’s Library. An existing file keeps its name and contents." = "新しいファイルを接続先の環境のライブラリに保存します。既存のファイルの名前や内容は変わりません。";
 "The oldest changes are no longer available." = "最初の変更はすでに削除されています。";
+"The other environment did not confirm deletion." = "もう一方の環境から削除の確認が届きませんでした。";
 "The page can’t be shown now." = "このページは現在表示できません。";
 "The page isn't taking input right now." = "現在、このページに入力できません。";
 "The page isn't taking your input right now." = "現在、このページに入力できません。";
@@ -2691,6 +2705,7 @@
 "The run isn’t available in the session list yet." = "まだ実行履歴をセッション一覧で確認できません。";
 "The secret wasn't saved. Try again." = "シークレットを保存できませんでした。もう一度お試しください。";
 "The session list hasn’t refreshed yet." = "セッション一覧はまだ更新されていません。";
+"The session moved. Check your session list." = "セッションが移動しました。セッション一覧を確認してください。";
 "The session was created, but its permission mode couldn’t be set. Your message wasn’t sent." = "セッションを作成しましたが、許可モードを設定できませんでした。メッセージは送信していません。";
 "The sessions on your bar stay up to date for a few minutes. Open MOSS Code to see them." = "バーにあるセッションを数分間最新に保ちます。MOSS Codeを開いて確認してください。";
 "The sign-in ended" = "サインインが終了しました";
@@ -2720,7 +2735,9 @@
 "Thinking…" = "思考中…";
 "This agent keeps its own tools and delegates by instruction." = "このエージェントは独自のツールを使い、指示に応じて作業を割り振ります。";
 "This agent shows its models once the session starts." = "このエージェントはセッション開始後にモデルを表示します。";
+"This also deletes the project." = "プロジェクトも削除されます。";
 "This bot was deleted on your environment." = "このボットは環境で削除されました。";
+"This can’t be undone." = "この操作は取り消せません。";
 "This card can't be approved. {0}" = "このカードを承認できません。{0}";
 "This card can't be approved. %@" = "このカードを承認できません。%1$@";
 "This card can't be approved. %lld" = "このカードを承認できません。%1$lld";
@@ -3077,6 +3094,7 @@
 "Work on {0}" = "作業場所：{0}";
 "Work on %@" = "作業場所：%1$@";
 "Work on %lld" = "作業場所：%1$lld";
+"Work will stop." = "実行中の作業は停止します。";
 "Working" = "作業中";
 "Working folder" = "作業フォルダ";
 "Working folders" = "作業フォルダ";
@@ -3425,9 +3443,12 @@
 "{0} is offline" = "{0}はオフラインです";
 "%@ is offline" = "%1$@はオフラインです";
 "%lld is offline" = "%1$lldはオフラインです";
-"{0} is used up for now. Try again later, or choose another model." = "{0}の利用枠を使い切りました。時間をおくか、別のモデルを選んでください。";
+"%@ is offline, so this session can’t be deleted now." = "%1$@はオフラインのため、今はこのセッションを削除できません。";
 "%@ is used up for now. Try again later, or choose another model." = "%1$@の利用枠を使い切りました。時間をおくか、別のモデルを選んでください。";
+"%lld is offline, so this session can’t be deleted now." = "%1$lldはオフラインのため、今はこのセッションを削除できません。";
 "%lld is used up for now. Try again later, or choose another model." = "%1$lldの利用枠を使い切りました。時間をおくか、別のモデルを選んでください。";
+"{0} is offline, so this session can’t be deleted now." = "{0}はオフラインのため、今はこのセッションを削除できません。";
+"{0} is used up for now. Try again later, or choose another model." = "{0}の利用枠を使い切りました。時間をおくか、別のモデルを選んでください。";
 "{0} is waiting" = "{0}は待機中です";
 "%@ is waiting" = "%1$@は待機中です";
 "%lld is waiting" = "%1$lldは待機中です";

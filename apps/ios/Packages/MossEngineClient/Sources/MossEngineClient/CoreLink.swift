@@ -230,6 +230,7 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func findFiles(session: String, query: String, mode: String, cursor: String?) async throws -> FolderMatches
     func createFile(name: String, format: String) async throws -> CreatedFile
     func organize(session: String, edit: SessionEdit) async throws
+    func deleteCodingSession(_ id: String, confirmed: Bool) async throws -> [String]
     func options(session: String) async throws -> SessionOptions
     func setOption(session: String, _ change: SessionOption) async throws
     func sessions() async throws -> [SessionRow]
@@ -309,6 +310,7 @@ public extension ConnectionLink {
     func findFiles(session: String, query: String, mode: String, cursor: String?) async throws -> FolderMatches { throw SessionPanelUnavailable() }
     func createFile(name: String, format: String) async throws -> CreatedFile { throw SessionPanelUnavailable() }
     func organize(session: String, edit: SessionEdit) async throws { throw SessionEditUnavailable() }
+    func deleteCodingSession(_ id: String, confirmed: Bool) async throws -> [String] { throw SessionEditUnavailable() }
     func options(session: String) async throws -> SessionOptions { throw SessionEditUnavailable() }
     func setOption(session: String, _ change: SessionOption) async throws { throw SessionEditUnavailable() }
     func routines(bot: String) async throws -> RoutineListing { throw RoutineListUnavailable() }

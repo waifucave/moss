@@ -273,6 +273,16 @@ class EngineFlowTests: XCTestCase {
         let onLaptop = try XCTUnwrap(far2)
         try await eventually("the new session, made on Laptop", seconds: 60) { await row(onLaptop)?.computer == "Laptop" }
         print("IW move: the chat went to Laptop with what was said, and goes on there")
+        // The separate, disposable chat made on Laptop was listed here. Both ends must agree on deletion.
+        _ = try await client.deleteCodingSession(there, confirmed: true)
+        let fresh = try await client.sessions()
+        XCTAssertFalse(fresh.contains { $0.id == there })
+        XCTAssertTrue(fresh.contains { $0.id == onLaptop })
+        let laptopList = try await harness.run("onLaptop", ["run": "sessions"]) as? [String: Any]
+        let keptThere = try XCTUnwrap(laptopList?["sessions"] as? [[String: Any]])
+        XCTAssertFalse(keptThere.contains { $0["id"] as? String == there })
+        XCTAssertTrue(keptThere.contains { $0["id"] as? String == onLaptop })
+        print("IW deletion: the linked environment and the session keeper both dropped the selected chat")
     }
 
     /// The MOSS folder of this very app, which the Files app shows whole: after a start it holds nothing at all; the engine puts a file in it and
@@ -548,6 +558,20 @@ class EngineFlowTests: XCTestCase {
             // A real paired phone, through the generated bindings and the same desktop daemon.
             let folder = try XCTUnwrap(row?.root)
             let environment = try XCTUnwrap(row?.computer)
+            let disposable = try await client.startSession(StartRequest(backend: "moss-code", computer: environment, root: "", chat: true))
+            let deletion = SessionsListModel(client: client)
+            await deletion.load()
+            let target = try XCTUnwrap(deletion.sessions.first { $0.id == disposable })
+            XCTAssertTrue(deletion.offersDeletion(target))
+            do { _ = try await client.deleteCodingSession(disposable, confirmed: false); XCTFail("Missing confirmation") } catch {}
+            let stillThere = try await client.sessions()
+            XCTAssertTrue(stillThere.contains { $0.id == disposable })
+            _ = try await deletion.delete(target, confirmed: true)
+            let afterDeletion = try await client.sessions()
+            XCTAssertFalse(afterDeletion.contains { $0.id == disposable })
+            XCTAssertFalse(deletion.sessions.contains { $0.id == disposable })
+            XCTAssertTrue(afterDeletion.contains { $0.id == sid })
+            print("IW deletion: only the confirmed test session was removed")
             // A chat begun from the phone: the environment gives it a folder of its own.
             let chatID = try await client.startSession(StartRequest(backend: "moss-code", computer: environment, root: "", chat: true))
             let withChat = try await client.sessions()

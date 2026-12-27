@@ -3,6 +3,57 @@ import XCTest
 
 @MainActor
 final class SessionWorkTests: XCTestCase {
+    func testJapaneseDeletionTranslatesTheQuestionButNeverItsTarget() {
+        let words = PhoneWords.current
+        let previous = words.choice
+        defer { words.choose(previous) }
+        words.choose("ja")
+        var row = SessionRow(id: "Archive", computer: "Settings", title: "Delete", status: .idle, startedAt: 0, updatedAt: 1)
+        let identity = "Delete\nSettings · Archive\n\n"
+        XCTAssertTrue(row.deletionDescription.hasPrefix(identity + "実行中の作業は停止します。"))
+        XCTAssertTrue(row.deletionDescription.hasSuffix("作業フォルダ内のファイルは残ります。この操作は取り消せません。"))
+        XCTAssertEqual(row.deletionRefusal("Settings is offline, so this session can’t be deleted now."), "Settingsはオフラインのため、今はこのセッションを削除できません。")
+        XCTAssertEqual(row.deletionRefusal("Check the session in your list and try again."), "一覧でセッションを確認してから、もう一度お試しください。")
+        row.codingProject = CodingProject(id: row.id, name: "Settings")
+        XCTAssertTrue(row.deletionDescription.contains("プロジェクトも削除されます。"))
+        row.codingProject = nil
+        row.chat = true
+        XCTAssertTrue(row.deletionDescription.contains("このチャットのすべてのバージョンとチャット用フォルダが削除されます。"))
+        XCTAssertFalse(row.deletionDescription.contains("作業フォルダ内"))
+        words.choose("en")
+        XCTAssertTrue(row.deletionDescription.hasPrefix(identity + "Work will stop. Messages, attachments"))
+    }
+
+    func testOnlyAConfirmedListedCodeSessionIsRemovedAndAStaleRowCannotReturn() async throws {
+        let client = FakeEngineClient(scenario: .work)
+        let model = SessionsListModel(client: client)
+        await model.load()
+        let row = try XCTUnwrap(model.rows.first { $0.id == "c3" })
+        XCTAssertTrue(model.offersDeletion(row))
+        var child = row; child.parent = "other"
+        XCTAssertFalse(child.canDeleteFromCode)
+        var side = row; side.sideOf = "other"
+        XCTAssertFalse(side.canDeleteFromCode)
+        var bot = row; bot.kind = "agent"; bot.bot = "alpha"
+        XCTAssertFalse(bot.canDeleteFromCode)
+        XCTAssertTrue(row.deletionDescription.contains(row.title ?? row.untitled))
+        XCTAssertTrue(row.deletionDescription.contains(row.id))
+        let old = SessionsListModel(client: FakeEngineClient(scenario: .quiet))
+        await old.load()
+        XCTAssertFalse(old.offersDeletion(row))
+        do { _ = try await model.delete(row, confirmed: false); XCTFail("No confirmation") } catch {}
+        let before = await client.deletedCodingSessions
+        XCTAssertTrue(before.isEmpty)
+        let others = model.rows.map(\.id).filter { $0 != row.id }
+        _ = try await model.delete(row, confirmed: true)
+        model.apply(.sessionChanged(row))
+        XCTAssertEqual(model.rows.map(\.id), others)
+        await model.load()
+        XCTAssertFalse(model.sessions.contains(where: { $0.id == row.id }))
+        let sent = await client.deletedCodingSessions
+        XCTAssertEqual(sent, [row.id])
+    }
+
     func testStandardGroupsCompletedReadsAndKeepsFailuresDistinct() {
         let rows = (1...3).flatMap { n -> [ChatMessage] in
             var start = ChatMessage(id: "c3#\(n * 2)", role: .note, text: "", at: 2)

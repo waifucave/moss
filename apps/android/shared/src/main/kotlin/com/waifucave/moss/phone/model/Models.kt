@@ -458,6 +458,7 @@ data class SessionRow(
     val standsUnder: String? get() = if (placed) under else branchOf ?: parent ?: startedBy
     /** Whether the lists show it: one an agent started is that session's (the canvas joins them) until the person gives it a place. */
     val isListed: Boolean get() = bot == null && (parent == null || placed)
+    val canDeleteFromCode: Boolean get() = kind == "coding" && isListed && sideOf == null
     /** A session a bot started: a list shows it only over one that stands under it (`SessionsListModel.inLists`). */
     val isBots: Boolean get() = bot != null && kind == "agent"
     /** A task a bot gave to a copy of itself: it runs beside the chat as an agent does, and there is nothing to open. */

@@ -638,6 +638,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     let tellOthers: (event: ListChanged) => void = () => {};
     let records: SessionRecordSync | undefined;
     let putAway: PutAway | undefined;
+    let phoneLists: SessionLists | undefined;
+    let forgetListing: ((id: string) => void) | undefined;
     let besides: Besides | undefined;
     let followed: DaemonParts["followed"];
     let side: BotSide | undefined;
@@ -1325,8 +1327,18 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         settlePlaced();
         closers.push(() => { if (placedAgain !== undefined) clearTimeout(placedAgain); });
         if (links) closers.push(links.transport.watch((v) => { const c = v.up ? links!.registry.get(v.peer)?.computer : undefined; if (c !== undefined) settlePlaced(c); }));
+        forgetListing = (id) => { library.forget(id); s.bots.sessionRemoved(id); };
         const made = s.methods({ localDevice: links?.key.id ?? "local", there: elsewhere, ...(taken === undefined ? {} : { sentThere: taken }),
-          deletion: { there: { up: isUp, out: (computer) => elsewhere.out(computer), delete: (computer, id) => elsewhere.delete(computer, id) }, gone: (ids) => { for (const id of ids) library.forget(id); }, placed, ...(putAway === undefined ? {} : { putAway: (ids: readonly string[], computer: string) => putAway!.put(ids, computer) }) },
+          deletion: {
+            phoneDeleted: (ids) => phoneLists?.withdraw(ids),
+            phoneDeleteThere: async (computer, id, by) => {
+              const call = SESSIONS_METHODS.sessionDelete;
+              const result = await elsewhere.act(computer, { method: call.name, params: { id, confirm: true }, by, phone: true });
+              if (!call.result.parse(result).applied) throw new ContractError("refused", "The other environment did not confirm deletion.");
+            },
+            there: { up: isUp, out: (computer) => elsewhere.out(computer), delete: (computer, id) => elsewhere.delete(computer, id) },
+            gone: (ids) => { for (const id of ids) library.forget(id); }, placed, ...(putAway === undefined ? {} : { putAway: (ids: readonly string[], computer: string) => putAway!.put(ids, computer) }),
+          },
           ...(links ? { phoneMay: (device: string) => mayStartSessions(links.registry.get(device)) } : {}), ...(b.composerModels === undefined ? {} : { composer: { models: b.composerModels, commands: () => commandViews(b.registry).map((c) => ({ name: c.name, description: c.description })) } }) });
         Object.assign(input.handlers, laneMethodHandlers(made));
         // The session panels' reads: a coding session's or an agent's changes (its folder on this computer, through the
@@ -1657,7 +1669,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         up: () => links.transport.links().flatMap((l) => (l.up ? [named(l.peer) ?? []].flat() : [])), tell: (computer, what) => p.ask(computer, "session.terminals", what),
         show: (id, tabs) => side!.host.setTerminals(id, tabs), kept: (id, tab) => terminalTabs.kept(id, tab),
       });
-      const lists: SessionLists = new SessionLists({
+      const lists: SessionLists = phoneLists = new SessionLists({
+        removed: (id) => forgetListing?.(id),
         host: side!.host, up: () => links.transport.links().flatMap((l) => (l.up ? [named(l.peer) ?? []].flat() : [])), log: (line) => log(line),
         offer: (computer, p2) => p.ask(computer, "session.offer", p2), again: (computer) => linked(computer),
       });

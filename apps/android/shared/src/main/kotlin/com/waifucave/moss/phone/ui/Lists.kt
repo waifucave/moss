@@ -829,7 +829,7 @@ fun SessionsScreen(
                             if (restoreFailed) item { Text(phoneText("Couldn’t restore the session. Try again."), color = c.destructive, modifier = Modifier.padding(SIDE)) }
                             if (pinned.isNotEmpty()) {
                                 item { GroupHeading(phoneText("Pinned"), Modifier.padding(start = SIDE, top = 12.dp)) }
-                                items(nest.opened(pinned), key = { it.id }) { s -> SessionListRow(s, false, s.id in waiting, bar, s.id == selectedSession, nest.depth(s), rowDetail(s)) { scope.launch { drawer.close() }; onOpen(s) } }
+                                items(nest.opened(pinned), key = { it.id }) { s -> SessionListRow(s, false, s.id in waiting, bar, s.id == selectedSession, nest.depth(s), rowDetail(s), model = model) { scope.launch { drawer.close() }; onOpen(s) } }
                             }
                             if (byFolder && q.isEmpty() && client != null) item("library") {
                                 Row(Modifier.fillMaxWidth().clickable { library = true }.testTag("open-library").padding(horizontal = SIDE).heightIn(min = 50.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -852,7 +852,7 @@ fun SessionsScreen(
                                     }
                                 }
                                 items(group.rows, key = { it.id }) { row ->
-                                    SessionListRow(row, true, row.id in waiting, bar, row.id == selectedSession, detail = rowDetail(row)) {
+                                    SessionListRow(row, true, row.id in waiting, bar, row.id == selectedSession, detail = rowDetail(row), model = model) {
                                         scope.launch { drawer.close() }
                                         onOpen(row)
                                     }
@@ -863,7 +863,7 @@ fun SessionsScreen(
                                     GroupHeading(phoneText("Chats"), Modifier.weight(1f))
                                     IconButton(onClick = { scope.launch { drawer.close() }; onProject(chats.first()) }) { Icon(MossIcon.Edit.vector, phoneText("New chat"), tint = c.secondary, modifier = Modifier.size(22.dp)) }
                                 } }
-                                items(chats, key = { it.id }) { s -> SessionListRow(s, false, s.id in waiting, bar, s.id == selectedSession, detail = rowDetail(s)) { scope.launch { drawer.close() }; onOpen(s) } }
+                                items(chats, key = { it.id }) { s -> SessionListRow(s, false, s.id in waiting, bar, s.id == selectedSession, detail = rowDetail(s), model = model) { scope.launch { drawer.close() }; onOpen(s) } }
                             }
                             if (byFolder && groups.isNotEmpty()) item { GroupHeading(phoneText("Folders"), Modifier.padding(start = SIDE, top = 12.dp)) }
                             for (group in groups) {
@@ -888,7 +888,7 @@ fun SessionsScreen(
                                     }
                                 }
                                 if (!folded) items(if (archived) group else nest.opened(group), key = { it.id }) { s ->
-                                    SessionListRow(s, byFolder, s.id in waiting, if (archived) null else bar, s.id == selectedSession, nest.depth(s), rowDetail(s)) {
+                                    SessionListRow(s, byFolder, s.id in waiting, if (archived) null else bar, s.id == selectedSession, nest.depth(s), rowDetail(s), model = model) {
                                         if (!archived) { scope.launch { drawer.close() }; onOpen(s) }
                                         else if (!restoring) scope.launch {
                                             restoring = true
@@ -952,7 +952,20 @@ internal fun SessionMark(badge: SessionBadge) {
 }
 
 @Composable
-private fun SessionListRow(s: SessionRow, grouped: Boolean, waiting: Boolean, bar: TabBarModel?, current: Boolean, depth: Int = 0, detail: String = "", onOpen: () -> Unit) {
+private fun SessionListRow(s: SessionRow, grouped: Boolean, waiting: Boolean, bar: TabBarModel?, current: Boolean, depth: Int = 0, detail: String = "", model: SessionsListModel, onOpen: () -> Unit) {
+    val controls by model.client.code.controls.collectAsState()
+    val canDelete = "deleteSession" in controls.features && model.offersDeletion(s)
+    var asking by remember(s.id) { mutableStateOf(false) }
+    if (asking) DeleteSessionDialog(s, model) { asking = false }
+    if (canDelete) {
+        SwipeSessionRow(s, model, { asking = true }) {
+            SessionRowContent(s, grouped, waiting, bar, current, depth, detail, onOpen) { asking = true }
+        }
+    } else SessionRowContent(s, grouped, waiting, bar, current, depth, detail, onOpen, null)
+}
+
+@Composable
+private fun SessionRowContent(s: SessionRow, grouped: Boolean, waiting: Boolean, bar: TabBarModel?, current: Boolean, depth: Int, detail: String, onOpen: () -> Unit, remove: (() -> Unit)?) {
     val c = MossTheme.colors
     var menu by remember { mutableStateOf(false) }
     val onBar = bar?.isOnBar(s.id) == true
@@ -965,12 +978,15 @@ private fun SessionListRow(s: SessionRow, grouped: Boolean, waiting: Boolean, ba
     if (current) Box(Modifier.align(Alignment.CenterStart).size(4.dp, 30.dp)
         .background(c.text, RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp)).testTag("selected-session-edge"))
     Row(
-        Modifier.fillMaxWidth().combinedClickable(onClick = onOpen, onLongClick = if (bar != null) ({ menu = true }) else null)
+        Modifier.fillMaxWidth().combinedClickable(onClick = onOpen, onLongClick = if (bar != null || remove != null) ({ menu = true }) else null)
             .clearAndSetSemantics {
                 selected = current
                 contentDescription = (if (s.archived == true) phoneText("Restore ") else if (s.pinned) phoneText("Pinned. ") else "") + "$title. ${s.computer}. ${look.name}${s.model?.let { ", $it" } ?: ""}. ${if (needs) phoneText("Needs you") else phoneText(s.badge.text)}" + if (detail.isEmpty()) "" else ". $detail"
                 role = Role.Button
-                if (bar != null && (onBar || !bar.isFull)) customActions = listOf(CustomAccessibilityAction(barLabel) { barToggle(); true })
+                customActions = buildList {
+                    if (bar != null && (onBar || !bar.isFull)) add(CustomAccessibilityAction(barLabel) { barToggle(); true })
+                    if (remove != null) add(CustomAccessibilityAction(phoneText("Delete")) { remove(); true })
+                }
             }
             .heightIn(min = 50.dp).padding(start = (if (grouped) 56.dp else SIDE) + 20.dp * depth.coerceAtMost(4), end = SIDE, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -985,8 +1001,9 @@ private fun SessionListRow(s: SessionRow, grouped: Boolean, waiting: Boolean, ba
             SessionMark(if (needs) SessionBadge.needsYou else s.badge)
         }
     }
-    if (bar != null) DropdownMenu(menu, { menu = false }) {
-        DropdownMenuItem({ Text(barLabel) }, enabled = onBar || !bar.isFull, onClick = { menu = false; barToggle() })
+    if (bar != null || remove != null) DropdownMenu(menu, { menu = false }) {
+        if (bar != null) DropdownMenuItem({ Text(barLabel) }, enabled = onBar || !bar.isFull, onClick = { menu = false; barToggle() })
+        if (remove != null) DropdownMenuItem({ Text(phoneText("Delete"), color = c.destructive) }, onClick = { menu = false; remove() })
     }
     }
 }

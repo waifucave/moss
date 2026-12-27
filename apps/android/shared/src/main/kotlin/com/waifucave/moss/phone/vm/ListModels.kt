@@ -275,6 +275,27 @@ val SessionRow.badge: SessionBadge
 
 /** The sessions list, grouped as the desktop's sidebar groups it: by project folder, a session's own title and mark on each row. */
 class SessionsListModel(internal val client: EngineClient) {
+    var removedIDs by mutableStateOf(emptySet<String>())
+        private set
+    private val deleting = mutableSetOf<String>()
+
+    fun offersDeletion(row: SessionRow): Boolean {
+        val controls = client.code.controls.value
+        return connection == ConnectionState.Connected && row.canDeleteFromCode && row.id !in removedIDs &&
+            row.id !in controls.privateChats && "deleteSession" in controls.features
+    }
+
+    suspend fun delete(row: SessionRow, confirmed: Boolean): List<String> {
+        if (!confirmed || !offersDeletion(row) || rows.none { it.id == row.id && it.title == row.title &&
+                it.computer == row.computer && it.canDeleteFromCode } || !deleting.add(row.id)) {
+            throw com.waifucave.moss.phone.model.EnvironmentRefused("Check the session in your list and try again.")
+        }
+        try {
+            val later = client.deleteCodingSession(row.id, confirmed)
+            apply(EngineEvent.SessionRemoved(row.id))
+            return later
+        } finally { deleting.remove(row.id) }
+    }
     /** Every row as the environment lists it. */
     private var listed by mutableStateOf<List<SessionRow>>(emptyList())
     val beside: SideChats by derivedStateOf { SideChats(listed) }
@@ -394,7 +415,7 @@ class SessionsListModel(internal val client: EngineClient) {
 
     suspend fun load() {
         connection = client.connectionState()
-        try { listed = client.sessions(); errorText = null }
+        try { listed = client.sessions().filterNot { it.id in removedIDs }; errorText = null }
         catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { errorText = UNREACHABLE_TEXT }
         loaded = true
     }
@@ -402,9 +423,15 @@ class SessionsListModel(internal val client: EngineClient) {
 
     fun apply(event: EngineEvent) {
         when (event) {
-            is EngineEvent.SessionChanged -> listed =
+            is EngineEvent.SessionChanged -> if (event.session.id !in removedIDs) listed =
                 if (listed.any { it.id == event.session.id }) listed.map { if (it.id == event.session.id) event.session else it } else listed + event.session
-            is EngineEvent.SessionRemoved -> listed = listed.filter { it.id != event.id }
+            is EngineEvent.SessionRemoved -> {
+                removedIDs = removedIDs + event.id
+                listed = listed.filter { it.id != event.id }
+                if (shown == event.id) shown = null
+                unsent.remove(event.id)
+                changesBySession.remove(event.id)
+            }
             is EngineEvent.Connection -> connection = event.state
             else -> {}
         }

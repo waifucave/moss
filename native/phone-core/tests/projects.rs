@@ -6,6 +6,25 @@ use serde_json::{json, Value};
 #[derive(Default)]
 struct Calls(Mutex<Vec<(&'static str, Value)>>);
 
+#[tokio::test]
+async fn deleting_a_coding_session_needs_a_yes_and_an_applied_receipt() {
+    let calls = Calls::default();
+    assert!(engine::delete_coding_session(&calls, "s1", false).await.is_err());
+    assert!(engine::delete_coding_session(&calls, "bad/path", true).await.is_err());
+    assert!(calls.0.lock().unwrap().is_empty());
+    assert!(engine::delete_coding_session(&calls, "s1", true).await.is_err());
+    assert_eq!(calls.0.lock().unwrap().as_slice(), &[("session.delete", json!({"id":"s1","confirm":true}))]);
+    struct Applied;
+    impl Caller for Applied {
+        async fn call_json(&self, method: &'static str, params: Value) -> Result<Value, CoreError> {
+            assert_eq!(method, "session.delete");
+            assert_eq!(params, json!({"id":"s1","confirm":true}));
+            Ok(json!({"applied":true,"later":["Laptop"]}))
+        }
+    }
+    assert_eq!(engine::delete_coding_session(&Applied, "s1", true).await.unwrap(), vec!["Laptop"]);
+}
+
 struct PhoneFiles;
 impl Caller for PhoneFiles {
     async fn call_json(&self, method: &'static str, params: Value) -> Result<Value, CoreError> {

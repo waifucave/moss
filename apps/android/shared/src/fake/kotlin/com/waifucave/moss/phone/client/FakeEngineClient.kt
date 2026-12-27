@@ -922,6 +922,17 @@ class FakeEngineClient(
         return value.isNotEmpty()
     }
 
+    val deletedCodingSessions = mutableListOf<String>()
+    override suspend fun deleteCodingSession(id: String, confirmed: Boolean): List<String> {
+        maybeFail()
+        check(confirmed && sessionList.any { it.id == id && it.canDeleteFromCode })
+        check(id !in code.controls.value.privateChats)
+        deletedCodingSessions.add(id)
+        conversations.remove(id)
+        removeSession(id)
+        return emptyList()
+    }
+
     override suspend fun organizeSession(id: String, edit: SessionEdit) {
         maybeFail()
         val index = sessionList.indexOfFirst { it.id == id }

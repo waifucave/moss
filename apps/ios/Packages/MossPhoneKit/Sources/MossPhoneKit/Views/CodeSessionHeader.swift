@@ -14,6 +14,7 @@ struct CodeSessionHeader: View {
     @State private var side: Side?
     @State private var moving = false
     @State private var choosingProject = false
+    @State private var deleteTarget: SessionRow?
     @State private var foldering = false
     @State private var nesting = false
     @State private var opened = false
@@ -55,6 +56,9 @@ struct CodeSessionHeader: View {
         own.append(Entry(title: phoneText("Copy session ID"), icon: .copy) { UIPasteboard.general.string = row.id })
         if row.isProjectLead { own.append(Entry(title: phoneText("Finish project"), icon: .checkCircle, off: finishing) { finish = true }) }
         own.append(Entry(title: phoneText("Archive"), icon: .archive, removes: true) { change(.archived(true)) })
+        if sessions.offersDeletion(row) {
+            own.append(Entry(title: phoneText("Delete"), icon: .trash, removes: true, off: sessions.deleting.contains(row.id)) { deleteTarget = row })
+        }
         var panels: [Entry] = []
         if let board, board.list != nil {
             panels.append(Entry(title: phoneText("Overview"), icon: .panel) { board.showing = .overview })
@@ -160,6 +164,7 @@ struct CodeSessionHeader: View {
         }
         }
         .sheet(isPresented: $foldering) { if let client = session.client { FoldersSheet(row: row, client: client) } }
+        .modifier(ConfirmSessionDeletion(model: sessions, target: $deleteTarget))
         .sheet(isPresented: $choosingProject) {
             if let client = session.client { MoveIntoProject(row: row, client: client, sessions: sessions) }
         }

@@ -264,6 +264,58 @@ class CodePanelPicturesTest(private val dark: Boolean) {
 
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
     fun phoneProposal() = proposal("phone", true)
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun phoneDelete() = deletion("phone")
+    @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
+    fun tabletDelete() = deletion("tablet")
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun deletion(device: String) {
+        compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        val launch = FakeLaunch.of(Screen.session, scenario = Scenario.work, openID = "c3").still()
+        val fake = launch.client()
+        val suffix = if (dark) "dark" else "light"
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
+                Themed(dark, 1f) { MossCodeApp(fake, launch.launch, dark) }
+            }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Session actions").fetchSemanticsNodes().isNotEmpty() }
+        fun ask() {
+            compose.onNodeWithContentDescription("Session actions").performClick()
+            compose.onNodeWithTag("delete-session-menu").performScrollTo().performClick()
+            compose.onNodeWithText("Delete?").assertIsDisplayed()
+            compose.onNodeWithTag("delete-session-confirm").assertIsEnabled()
+        }
+        ask()
+        compose.onNodeWithTag("delete-session-name").assertTextEquals("Check the folder picker")
+        compose.waitForIdle()
+        captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-delete-$suffix.png")
+        if (!dark) {
+            val previous = PhoneWords.choice
+            try {
+                compose.runOnIdle { PhoneWords.choose("ja") }
+                compose.waitForIdle()
+                compose.onNodeWithText("削除しますか？").assertIsDisplayed()
+                compose.onNodeWithTag("delete-session-name").assertTextEquals("Check the folder picker")
+                compose.onNodeWithText("Studio · c3").assertIsDisplayed()
+                compose.onNodeWithText("作業フォルダ内のファイルは残ります。").assertIsDisplayed()
+                compose.onNodeWithText("この操作は取り消せません。").assertIsDisplayed()
+                compose.onNodeWithTag("delete-session-confirm").assertTextEquals("削除").assertIsEnabled()
+                compose.onNodeWithText("キャンセル").assertIsDisplayed()
+                captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-delete-ja.png")
+            } finally {
+                compose.runOnIdle { PhoneWords.choose(previous) }
+                compose.waitForIdle()
+            }
+        }
+        compose.onNodeWithText("Cancel").performClick()
+        compose.runOnIdle { org.junit.Assert.assertTrue(fake.deletedCodingSessions.isEmpty()) }
+        ask()
+        compose.onNodeWithTag("delete-session-confirm").performClick()
+        compose.waitUntil(10_000) { fake.deletedCodingSessions.size == 1 }
+        compose.runOnIdle { org.junit.Assert.assertEquals(listOf("c3"), fake.deletedCodingSessions) }
+    }
     @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
     fun tabletProposal() = proposal("tablet", false)
 

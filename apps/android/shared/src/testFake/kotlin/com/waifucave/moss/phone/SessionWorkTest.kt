@@ -9,6 +9,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SessionWorkTest {
+    @Test fun onlyAConfirmedListedCodingSessionGoes() = runTest {
+        val client = FakeEngineClient(FakeEngineClient.Scenario.work)
+        val model = com.waifucave.moss.phone.vm.SessionsListModel(client)
+        model.load()
+        val target = model.rows.first { it.id == "c3" }
+        assertTrue(model.offersDeletion(target))
+        assertFalse(model.offersDeletion(target.copy(kind = "agent")))
+        assertFalse(model.offersDeletion(target.copy(bot = "sample")))
+        assertFalse(model.offersDeletion(target.copy(sideOf = "other")))
+        assertFalse(model.offersDeletion(target.copy(parent = "other", placed = false)))
+        assertTrue(runCatching { model.delete(target, confirmed = false) }.isFailure)
+        assertTrue(client.deletedCodingSessions.isEmpty())
+        val remaining = model.rows.map { it.id } - target.id
+        model.delete(target, confirmed = true)
+        model.apply(EngineEvent.SessionChanged(target))
+        assertEquals(remaining, model.rows.map { it.id })
+        model.load()
+        assertEquals(remaining, model.rows.map { it.id })
+        assertEquals(listOf("c3"), client.deletedCodingSessions)
+    }
+
     @Test fun outputIsOnlyReadForTheOpenedTask() = runTest {
         val old = WorkBoard("c3", FakeEngineClient(), this)
         old.refresh()
