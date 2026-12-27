@@ -160,6 +160,8 @@ export interface RoutineEngineOptions {
   bots: {
     has(id: string): boolean;
     runSideThread(id: string, run: SideThreadRun): Promise<RoutineRunView>;
+    /** Gives the bot's conversation what wakes it there (`BotService.wake`). Absent: there is none (the coding routines). */
+    wake?(id: string, w: { routine: string; name: string; text: string; at: number; delivery: string; missed?: true; unasked?: true }): Promise<string | undefined>;
     /** A note of MOSS's in the bot's conversation, which starts no turn (a routine it paused). */
     note?(id: string, label: string, text: string): Promise<void>;
     onEvent?(fn: (event: { type: string }) => void): Unsubscribe;
@@ -263,6 +265,8 @@ interface EngineState {
 export const PLUGIN_FIRES_PER_HOUR = 30;
 const PLUGIN_FIRES_WINDOW_MS = 3_600_000;
 
+/** Before the instructions that wake a bot in its conversation. */
+const wakeWords = (name: string): string => `[It is time for your routine ${JSON.stringify(name)}. Below is what you or the person wrote down for it, and nobody wrote to you just now. Do it. Whether you write to them is yours to decide; a reminder they asked for, they are waiting for.]`;
 const triggerKey = (id: string, i: number) => `${id}#${i}`;
 const isEnded = (outcome: RoutineRunView["outcome"]) => outcome !== "running";
 
@@ -407,8 +411,10 @@ export class RoutineEngine {
   /** A schedule as a file keeps it (`once.ts`), in a zone or the person's. */
   fixed(schedule: string, timeZone?: string): string { return fixedSchedule(schedule, this.#o.clock.now(), timeZone ?? this.#o.userTimeZone?.() ?? "UTC"); }
 
-  /** How it did lately: its runs of the last 30 days that ended well, how many brought something, and how many in a row, up to now, brought nothing. */
+  /** How it did lately: its runs beside the conversation of the last 30 days that ended well, how many brought something, and how many in a row, up to now, brought nothing. */
   lately(id: string): { runs: number; brought: number; quiet: number } {
+    // (What the bot does in its conversation then is told by no report.)
+    if (this.#loaded.get(id)?.routine.thread === "main") return { runs: 0, brought: 0, quiet: 0 };
     const since = this.#o.clock.now() - LATELY_MS, ended = this.#readRuns(id).filter((r) => r.outcome === "done" && r.startedAt >= since);
     const last = ended.findLastIndex((r) => r.nothing !== true);
     return { runs: ended.length, brought: ended.filter((r) => r.nothing !== true).length, quiet: ended.length - 1 - last };
@@ -1073,6 +1079,16 @@ export class RoutineEngine {
       if (l.routine.byItself === true && onSession === undefined && await this.#o.mayRunOwn?.(l.bot) === false) {
         const now = this.#o.clock.now();
         return { routine: id, session: "none", startedAt: now, endedAt: now, outcome: "skipped", summary: "Passed over: its bot starts nothing by itself just now." };
+      }
+      if (l.routine.thread === "main" && this.#o.bots.wake !== undefined) {
+        const at = this.#o.clock.now(), begun = await this.#o.bots.wake(l.bot, {
+          routine: id, name: l.routine.name, text: [wakeWords(l.routine.name), l.routine.body.trim(), ...(extra === undefined ? [] : [extra])].join("\n\n"), at, delivery: `routine-wake:${id}:${at}`,
+          ...(l.routine.unasked === true ? { unasked: true as const } : {}),
+        });
+        if (begun === undefined) return { routine: id, session: "none", startedAt: at, endedAt: at, outcome: "skipped", summary: "Its last time still waits in the conversation." };
+        onSession?.(begun);
+        if (once) ended = true;
+        return this.#ended(id, { routine: id, session: begun, startedAt: at, endedAt: at, outcome: "done", summary: "It woke the bot in its conversation." });
       }
       const quiet = l.routine.byItself !== true && once ? 0 : this.lately(id).quiet, words = [
         ...(extra === undefined ? [] : [extra]),

@@ -3708,7 +3708,7 @@ export class DurableSessionHost implements SessionHost {
       this.#pump(s);
       return { disposition, seq: record.seq };
     }
-    if (input.from !== "user" && s.driver?.canFold) {
+    if (input.from !== "user" && s.driver?.canFold && !(input.from === "routine" && input.wakes !== undefined)) {
       const record = this.#record(s, { type: "input", input, disposition: "folded" });
       this.depths.folded(s.meta.id, input);
       this.#fold(s, s.running, { seq: record.seq, input });
@@ -4222,6 +4222,11 @@ export class DurableSessionHost implements SessionHost {
         deliveryId: deliveryId.slice(0, DELIVERY_ID_MAX),
       },
     };
+  }
+
+  waitsInLine(id: string, is: (input: TurnInput) => boolean): boolean {
+    const s = this.#sessions.get(id);
+    return s !== undefined && [...s.queue, ...s.pending].some((i) => is(i.input));
   }
 
   owe(from: string, to: string, input: DeliveredInput & { deliveryId: string }): void {

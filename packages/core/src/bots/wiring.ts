@@ -543,7 +543,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
     home: o.home, computer: o.computer, clock: o.clock, computerLevel,
     // A routine MOSS paused gets one note of MOSS's in its bot's conversation (it starts no turn).
     bots: {
-      has: (id) => bots.has(id), runSideThread: (id, run) => bots.runSideThread(id, run), onEvent: (fn) => bots.onEvent(fn),
+      has: (id) => bots.has(id), runSideThread: (id, run) => bots.runSideThread(id, run), wake: (id, w) => bots.wake(id, w), onEvent: (fn) => bots.onEvent(fn),
       note: async (id, label, text) => { await bots.deliverTo(id, { from: "note", label, text, by: { kind: "core" } }); },
     },
     ...(o.offline?.routines === undefined ? {} : { internet: o.offline.routines }),

@@ -23,10 +23,11 @@ To stop this, turn off **Starts things by itself** on the bot's page. The routin
 
 The bot decides where a routine runs, and you can tell it which you want:
 
+- **In the chat**: when it's time, the routine wakes the bot in your conversation, and it writes to you if there is something to say. Good for a reminder.
 - **Beside the chat, knows it**: a run starts as a copy of your conversation as it is at that moment, so you can say *"keep an eye on that"*.
 - **Beside the chat, knows only this**: a run knows the routine's instructions and nothing else. It costs less when it finds nothing, which suits frequent checks.
 
-What such a run does stays in its own thread, and only its report comes back to the bot.
+What a run beside the chat does stays in its own thread, and only its report comes back to the bot.
 
 ## Reports and quiet runs
 
@@ -58,7 +59,7 @@ Read my inbox and post a short brief.
 
 - `name` is what the strip on the right shows.
 - `triggers` lists what starts it: one or more of a `schedule`, a `webhook`, or a trigger a plugin adds.
-- `thread` says what a run knows: `fork` starts it as a copy of your conversation, `new` with the instructions alone.
+- `thread` says where it runs: `main` wakes the bot in your conversation, `fork` starts it beside as a copy of your conversation, `new` with the instructions alone.
 - Everything after the second `---` is the instructions.
 
 A run always uses its bot's own model and effort, so it can reuse what that model has already read. It also has the bot's approval level, and its schedule is in your time zone. An older file with a `timezone` or a lower `level` keeps them until it is changed. A `model`, `effort`, `missed`, `offline` or a higher `level` in it is ignored.

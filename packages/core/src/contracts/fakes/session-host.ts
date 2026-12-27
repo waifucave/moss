@@ -104,6 +104,8 @@ export class FakeSessionHost implements SessionHost {
     s.queue.splice(at < 0 ? s.queue.length : at, 0, input);
   }
 
+  waitsInLine(id: string, is: (input: TurnInput) => boolean): boolean { return this.#sessions.get(id)?.queue.some(is) === true; }
+
   owe(_from: string, to: string, input: DeliveredInput & { deliveryId: string }): void { void this.deliver(to, input).catch(() => {}); }
 
   async deliver(id: string, input: DeliveredInput): Promise<{ disposition: Disposition }> {
