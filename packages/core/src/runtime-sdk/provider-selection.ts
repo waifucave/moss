@@ -1,3 +1,5 @@
+import { ContractError } from "../contracts/common";
+import { locationRefusal } from "./model-plugins/bedrock";
 import { activeCatalog } from "./model-plugins/catalog-source";
 import { modelEnded, type WinterModelDescriptor } from "@waifucave/clover-provider-catalog";
 import type { ModelFamilyListing, ProviderSelection } from "@waifucave/clover-agent-sdk";
@@ -131,6 +133,11 @@ export function imagesAcceptedBy(row: WinterModelDescriptor | undefined): boolea
 export function providerFor(tag: ModelTag | string, home?: string): ProviderSelection | undefined {
   if (tag.startsWith(MOSS_TEST_PREFIX) || tag === UNSTATED_TAG) return undefined;
   const { providerId } = splitTag(tag);
+  if (providerId === "bedrock") {
+    const row = rowForTag(tag);
+    const why = row && locationRefusal(row);
+    if (why) throw new ContractError("refused", why);
+  }
   const ref = credentialRefFor(providerId, home);
   return ref ? { providerId, authRef: ref } : { providerId };
 }

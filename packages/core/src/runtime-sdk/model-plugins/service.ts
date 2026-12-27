@@ -40,6 +40,8 @@ import { describeModelAdapter, pluginHostModelAdapter } from "./host-adapter";
 import { buildModelPluginSet, buildModelPluginSetSliced, planModelPluginReads, SliceAborted, readModelPlugins, readModelPluginsAsync, type ModelPluginSet, type PlannedModelEntry } from "./load";
 import { buildInputsOf, finishBuildInputs, planBuildInputs, readKeptCatalog, readPlannedInputsAsync, sdkCatalogIdentity, sdkCatalogIdentityMade, setFromKept, writeKeptCatalog, type BuildInputs, type InputsPlan } from "./kept-catalog";
 import { modelPluginId } from "./bundled";
+import { BEDROCK_PLUGIN, bedrockChoice, bedrockRoute, regionKey, placeKey, withBedrockChoice, type BedrockChoice } from "./bedrock";
+import type { PluginSettings } from "../../plugin-host/api/settings";
 import { START_RANK, type StartLine } from "../../plugin-host/start-line";
 
 /** A served code adapter: which plugin's handler it is, and who it says it is. */
@@ -70,6 +72,7 @@ export class ModelPluginsStopped extends Error {
 }
 
 export interface ModelPluginsOptions {
+  settings?: Pick<PluginSettings, "valuesOf" | "watch">;
   registry: PluginRegistry;
   host: PluginHost;
   /** The MOSS home: the catalog file goes in `<home>/run/models/`. */
@@ -125,6 +128,7 @@ export interface ModelPluginsBuildStats {
 type HostModelAdapterContextConnection = Parameters<HostModelAdapter["validateCredential"]>[0]["connection"];
 
 export interface ModelPluginsSnapshot {
+  bedrock?: BedrockChoice;
   set: ModelPluginSet;
   /** Whether the merged catalog overrides the SDK's own (a model plugin is on, or one was turned off). */
   override: boolean;
@@ -387,7 +391,8 @@ export class ModelPlugins {
       rebuild();
     });
     const offHost = this.#o.host.watch((s) => { if ((s.state === "running" || s.state === "stopped") && this.#rested.delete(s.pluginId)) rebuild(); });
-    this.#off = () => { offRegistry(); offHost(); };
+    const offSettings = this.#o.settings?.watch(({ pluginId }) => { if (pluginId === BEDROCK_PLUGIN) rebuild(); });
+    this.#off = () => { offRegistry(); offHost(); offSettings?.(); };
     return this.refresh();
   }
 
@@ -940,17 +945,20 @@ export class ModelPlugins {
     // user turned off. The same set with the same of both is the same file.
     const off = loadCatalog().providers.filter((p) => turnedOff(p.id)).map((p) => p.id);
     const unserved = [...set.adapters].filter(([, a]) => a.handler !== undefined && !served.has(a.adapterId)).map(([provider]) => provider);
-    const key = JSON.stringify([unserved, off]);
+    const fields = this.#o.settings?.valuesOf(BEDROCK_PLUGIN).account;
+    const bedrock = bedrockChoice(fields?.[regionKey], fields?.[placeKey]);
+    const connection = bedrock ? { bedrock } : {};
+    const key = JSON.stringify([unserved, off, bedrock]);
     // Nothing is overridden while no model plugin is on and none was turned off (a test daemon's own store).
     const override = set.byProvider.size > 0 || off.length > 0;
     const m = this.#merged;
     if (m !== undefined && m.set === set && m.key === key && sizeOf(m.path) === m.size) {
-      return { set: { ...set, catalog: m.merged }, catalogPath: m.path, catalogSha256: m.sha256, served, refused, override, describing };
+      return { ...connection, set: { ...set, catalog: m.merged }, catalogPath: m.path, catalogSha256: m.sha256, served, refused, override, describing };
     }
-    const merged = mergeWithCompiled(set, served, turnedOff);
+    const merged = withBedrockChoice(mergeWithCompiled(set, served, turnedOff), bedrock);
     const { path, sha256, size } = blocking("model plugins: write the catalog", () => this.#writeCatalog(merged));
     this.#merged = { set, key, merged, path, sha256, size };
-    return { set: { ...set, catalog: merged }, catalogPath: path, catalogSha256: sha256, served, refused, override, describing };
+    return { ...connection, set: { ...set, catalog: merged }, catalogPath: path, catalogSha256: sha256, served, refused, override, describing };
   }
 
   /** The remembered describes, read from the engine's run folder once (the engine's own state, denied to bots' reads and
@@ -1032,7 +1040,7 @@ export class ModelPlugins {
   providerKey(provider: string): string {
     const snap = this.#snapshot;
     if (snap === undefined || !this.active) return compiledProviderKey(provider);
-    return providerKeyIn(snap.set.catalog, provider, snap.served);
+    return providerKeyIn(snap.set.catalog, provider, snap.served) + (provider === "bedrock" && snap.bedrock ? JSON.stringify(snap.bedrock) : "");
   }
 
   /** What a session's `modelProviders` option is made of now: the catalog file and the code adapters served, or
@@ -1041,7 +1049,7 @@ export class ModelPlugins {
   sessionKey(): string {
     const snap = this.#snapshot;
     if (snap === undefined || !this.active) return "compiled";
-    return `${snap.catalogSha256}:${[...snap.served.keys()].sort().join(",")}`;
+    return `${snap.catalogSha256}:${[...snap.served.keys()].sort().join(",")}` + (snap.bedrock ? JSON.stringify(snap.bedrock) : "");
   }
 
   /**
@@ -1063,10 +1071,18 @@ export class ModelPlugins {
       const named = this.#o.registry.get(s.pluginId)?.manifest?.name;
       const name = (typeof named === "string" ? named : named?.en) ?? s.pluginId;
       const adapter = pluginHostModelAdapter(this.#o.host, { pluginId: s.pluginId, handler: s.handler }, { caller: opts.caller, ...(opts.session !== undefined ? { session: opts.session } : {}), countTokens: s.description.countTokens, name });
-      if (connectionFor === undefined) return adapter;
-      const fill = async <C extends { connection: HostModelAdapterContextConnection }>(ctx: C): Promise<C> => ({ ...ctx, connection: await connectionFor(s.pluginId, ctx.connection) });
+      const bedrock = s.pluginId === BEDROCK_PLUGIN ? snap.bedrock : undefined;
+      if (connectionFor === undefined && !bedrock) return adapter;
+      const fill = async <C extends { connection: HostModelAdapterContextConnection }>(ctx: C): Promise<C> => {
+        const connection = connectionFor ? await connectionFor(s.pluginId, ctx.connection) : ctx.connection;
+        return { ...ctx, connection: bedrock ? { ...connection, region: bedrock.region } : connection };
+      };
       const filled: HostModelAdapter = {
-        streamTurn: (req, ctx) => (async function* () { yield* adapter.streamTurn(req, await fill(ctx)); })(),
+        streamTurn: (req, ctx) => (async function* () {
+          const route = bedrock ? bedrockRoute(req.model, bedrock) : undefined;
+          if (route && "refused" in route) throw new ProviderRequestError({ code: "capability", message: route.refused, retryable: false });
+          yield* adapter.streamTurn(route ? { ...req, model: route.model } : req, await fill(ctx));
+        })(),
         listModels: async (ctx) => adapter.listModels(await fill(ctx)),
         validateCredential: async (ctx) => adapter.validateCredential(await fill(ctx)),
       };

@@ -5969,7 +5969,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       const startAbort = new AbortController();
       modelPluginsAbort = startAbort;
       modelPluginsStarting = startModelPlugins({
-        signal: startAbort.signal, starts,
+        signal: startAbort.signal, starts, settings: host.settings,
         registry: host.registry, host: host.host, pluginSecrets: host.pluginSecrets, home: mossHome, secrets, refreshers: credentialRefreshers, oauth: oauthRenewal,
         signingSecrets: contractSecrets,
         stopping: () => partsStopping || pluginHost !== host,
@@ -5993,7 +5993,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             // The plugins' providers can be read in full now: the setup's read is complete from here on.
             void setup.refresh();
             // And what is reached with the person's account, for the internal jobs: no slot of theirs says it.
-            if (accountProviders().size > 0) void internalRouter?.view.refresh();
+            if (accountProviders().size > 0 || started.plugins.catalog?.providers.some((p) => p.id === "bedrock")) void internalRouter?.view.refresh();
           }
         },
         (err: unknown) => {
