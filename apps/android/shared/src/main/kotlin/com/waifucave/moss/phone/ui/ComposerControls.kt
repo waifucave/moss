@@ -206,11 +206,15 @@ private fun ModelSheet(model: ConversationModel, onDismiss: () -> Unit) {
     val groups = ModelGroup.groups(offers?.models ?: emptyList())
     val here = ModelGroup.groupOf(offers?.model, groups)
     BottomSheet(phoneText("Advanced"), "model-sheet", onDismiss) {
-        val sorted = groups.sortedByDescending { it.base.usual == true }
+        var query by remember { mutableStateOf("") }
+        if (groups.size > 4) CodeField(phoneText("Find a model"), query, "model-search") { query = it }
+        val sorted = groups.filter { it.row.contains(query, true) || it.base.id.contains(query, true) }.sortedByDescending { it.base.usual == true }
+        if (sorted.isEmpty() && query.isNotEmpty()) CodeNote(phoneText("No matching models."))
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.softButton)) {
             if (sorted.isNotEmpty()) AdvancedChoice(phoneText("Model"), sorted.map { it.shortRow }, sorted.indexOfFirst { it == here }) { i ->
                 scope.launch { model.setModel(sorted[i].base) }
             }
+            offers?.effort?.let { CodeNote(effortNote(it)) }
             if (offers != null && offers.efforts.isNotEmpty()) AdvancedChoice(phoneText("Effort"), offers.efforts.map { ModelGroup.shown(it) },
                 offers.efforts.indexOfFirst { it == offers.effort }) { i -> scope.launch { model.setEffort(offers.efforts[i]) } }
         }

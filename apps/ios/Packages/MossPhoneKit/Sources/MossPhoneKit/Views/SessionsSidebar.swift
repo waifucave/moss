@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// The active host supplies the sessions. Filtering its environments never changes the pairing.
 struct SessionsSidebar: View {
@@ -9,7 +10,8 @@ struct SessionsSidebar: View {
     /// The session on screen (marked in the list).
     let current: String?
     let onPick: (SessionRow) -> Void
-    let onSettings: () -> Void
+    let settings: SettingsModel
+    let onSettings: (SettingsPage?) -> Void
     let onBell: () -> Void
     let onNew: () -> Void
     let onNewProject: () -> Void
@@ -29,10 +31,19 @@ struct SessionsSidebar: View {
     @State private var archived = false
     /// The sessions whose own ones are folded away.
     @State private var folded: Set<String> = []
+    @State private var foldedFolders = Set<Project.Location>()
     @State private var restoreFailed = false
+    @State private var deleteTarget: SessionRow?
+    @State private var archiveFailed = false
     @State private var query = ""
     @State private var searching = false
+    @State private var directoryProjects: [ProjectInfo] = []
+    @State private var directoryRoutines: [CodeSchedule] = []
+    @State private var searchProject: String?
     @State private var showLibrary = false
+    @State private var available = Set<String>()
+    @State private var place: DirectoryPlace?
+    @State private var plans: [PlanUsage.Reading] = []
     private var since: Int64? { if case .unreachable(let s) = model.connection { return s } else { return nil } }
     private var waiting: Set<String> { Set(cards.cards.filter { cards.note(for: $0) == nil }.compactMap(\.session)) }
     private struct Project: Identifiable {
@@ -101,7 +112,9 @@ struct SessionsSidebar: View {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         guard !q.isEmpty else { return groups }
         return groups.compactMap { g in
-            let hit = g.sessions.filter { ($0.title ?? "").lowercased().contains(q) || g.project.lowercased().contains(q) || ($0.codingProject?.name.lowercased().contains(q) ?? false) || ($0.branch ?? "").lowercased().contains(q) }
+            let hit = g.sessions.filter { row in
+                [row.title, row.label, g.project, row.codingProject?.name, row.branch].compactMap { $0 }.contains { $0.lowercased().contains(q) }
+            }
             return hit.isEmpty ? nil : SessionGroup(project: g.project, sessions: hit)
         }
     }
@@ -110,11 +123,26 @@ struct SessionsSidebar: View {
         NavigationStack {
             Group {
                 if searching {
-                    list.searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always), prompt: phoneText("Search sessions"))
+                    VStack(spacing: 0) {
+                        HStack(spacing: 4) {
+                            SessionListSearch(text: $query, prompt: archived ? phoneText("Search sessions") : phoneText("Search MOSS Code"))
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, minHeight: 52)
+                            Button(phoneText("Cancel")) { searching = false }
+                                .foregroundStyle(.primary).frame(minHeight: 44).layoutPriority(1)
+                                .keyboardShortcut(.cancelAction)
+                        }.padding(.leading, 8).padding(.trailing, 20)
+                        list
+                    }
                 } else { list }
             }
                 .navigationTitle(archived ? phoneText("Archived") : phoneText("Sessions"))
-                .alert("Couldn’t restore the session", isPresented: $restoreFailed) { Button("OK") {} }.navigationBarTitleDisplayMode(.inline)
+                .modifier(ConfirmSessionDeletion(model: model, target: $deleteTarget))
+                .alert(phoneText("Couldn’t archive this session"), isPresented: $archiveFailed) { Button(phoneText("OK")) {} }
+                .navigationDestination(item: $searchProject) { id in
+                    ProjectHome(client: client, sessions: model, id: id, pick: onPick)
+                }
+                .alert(phoneText("Couldn’t restore the session"), isPresented: $restoreFailed) { Button(phoneText("OK")) {} }.navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         Button {
@@ -122,14 +150,23 @@ struct SessionsSidebar: View {
                         } label: { Label(phoneText("Back"), moss: .chevronLeft, mark: .back) }
                             .accessibilityIdentifier("sessions-back")
                     }
+                    if !plans.isEmpty && !searching {
+                        ToolbarItem(placement: .topBarTrailing) { PlanRing(readings: plans) { place = .usage } }
+                    }
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             Section {
-                                Button(phoneText("New session"), menu: .edit, action: onNew)
+                                Button(phoneText("New session"), menu: .edit, action: onNew).keyboardShortcut("n")
                                 Button(phoneText("New project"), menu: .peopleAdd, action: onNewProject)
                                     .accessibilityIdentifier("new-project")
                             }
-                            Button(phoneText("Search"), menu: .search) { searching = true }
+                            Button(phoneText("Search"), menu: .search) { searching = true }.keyboardShortcut("f")
+                                .accessibilityIdentifier("sessions-search")
+                            if !archived {
+                                Button(phoneText("Actions"), menu: .controls) { query = ">"; searching = true }
+                                    .keyboardShortcut("k")
+                                Button(phoneText("Library"), menu: .library) { showLibrary = true }
+                            }
                             CodeSessionOrderMenu(order: $order, newestFirst: $newestFirst)
                             if cards.waitingCount > 0 {
                                 Button(phoneText("Needs you ({0})", cards.waitingCount), menu: .bell, action: onBell)
@@ -146,13 +183,50 @@ struct SessionsSidebar: View {
                                 }
                             }
                             Section("Manage") {
+                                Menu {
+                                    Button(phoneText("Settings"), menu: .gear) { onSettings(nil) }
+                                    if !available.isEmpty { Button(phoneText("Usage"), menu: .chart) { place = .usage } }
+                                    Button(phoneText("This phone"), menu: .phone) { onSettings(.phone) }
+                                    ForEach(settings.tabs.filter { ["account", "appearance", "keys", "devices"].contains($0.id) }) { tab in
+                                        Button(phoneText(tab.title), menu: SettingsModel.tabSymbol(for: tab.id)) { onSettings(.tab(tab.id, focus: nil)) }
+                                    }
+                                    Section {
+                                        if let docs = URL(string: "https://moss.waifucave.com/docs/") {
+                                            Link(destination: docs) { Label(phoneText("Help"), moss: .help) }
+                                        }
+                                        if let feedback = URL(string: "https://github.com/waifucave/moss/issues") {
+                                            Link(destination: feedback) { Label(phoneText("Feedback"), moss: .chat) }
+                                        }
+                                        if let apps = URL(string: "https://moss.waifucave.com/docs/phones/") {
+                                            Link(destination: apps) { Label(phoneText("Phone apps"), moss: .devices) }
+                                        }
+                                    }
+                                } label: { Label(phoneText("Account"), moss: .account) }
+                                if !available.isEmpty {
+                                    Button(phoneText("Projects"), menu: .folder) { place = .projects }
+                                    Button(phoneText("Routines"), menu: .list) { place = .routines }
+                                    Button(phoneText("Instructions and memory"), menu: .list) { place = .instructions }
+                                }
+                                if available.contains("archive") {
+                                    Button(phoneText(DirectoryPlace.archive.rawValue), menu: .archive) { place = .archive }
+                                }
+                                if available.contains("plugins") {
+                                    Button(phoneText("Plugins"), menu: .plugin) { place = .plugins }
+                                }
+                                if available.contains("outside") {
+                                    Button(phoneText(DirectoryPlace.outside.rawValue), menu: .folderOpen) { place = .outside }
+                                }
+                                if !available.isEmpty {
+                                    Button(phoneText("Usage"), menu: .chart) { place = .usage }
+                                    Button(phoneText("Settings as JSON"), menu: .list) { place = .configuration }
+                                }
                                 Button(archived ? phoneText("Sessions") : phoneText("Archived"), menu: .archive) {
                                     archived.toggle()
                                     selected = nil
                                     query = ""
                                 }
                                 Button(phoneText("Add environment"), menu: .linkAdd, action: onAddEnvironment)
-                                Button(phoneText("Settings"), menu: .gear, action: onSettings)
+                                Button(phoneText("Settings"), menu: .gear) { onSettings(nil) }
                                     .accessibilityIdentifier("rail-settings")
                             }
                         } label: { Label(phoneText("Session list actions"), moss: .more, mark: .more) }
@@ -161,10 +235,61 @@ struct SessionsSidebar: View {
                     }
                 }
                 .onChange(of: searching) { _, open in if !open { query = "" } }
+                // Keyboard and list updates can move a lazy result out of the viewport.
+                // Fetch once for the search, independently of any particular result being visible.
+                .task(id: searching && !archived && !available.isEmpty && !CodeAction.commandsOnly(query)) {
+                    guard searching, !archived, !available.isEmpty, !CodeAction.commandsOnly(query) else {
+                        directoryProjects = []; directoryRoutines = []
+                        return
+                    }
+                    async let schedules = try? client.codeSchedules()
+                    let found = try? await client.codeProjects()
+                    guard !Task.isCancelled else { return }
+                    directoryProjects = found?.projects ?? []
+                    let times = await schedules
+                    if !Task.isCancelled { directoryRoutines = times?.routines ?? [] }
+                }
                 .task { if searchOpens { searching = true } }
                 .task(id: model.connection == .connected) {
                     environments = (try? await client.environmentStates()) ?? []
+                    if model.connection == .connected { available = Set((try? await client.phoneControls())?.features ?? []) }
                 }
+                .task(id: model.connection == .connected && !available.isEmpty ? (selected ?? "") : nil) {
+                    plans = []
+                    guard model.connection == .connected, !available.isEmpty else { return }
+                    let readings = try? await client.planUsage(on: selected).readings
+                    if !Task.isCancelled { plans = readings ?? [] }
+                }
+                .sheet(isPresented: $showLibrary) {
+                    NavigationStack {
+                        LibraryScreen(client: client, sessions: model.sessions) { row in
+                            showLibrary = false
+                            onPick(row)
+                        }
+                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showLibrary = false } } }
+                    }
+                }
+                .sheet(item: $place) { sheet in
+                    DirectorySheet(place: sheet, client: client, sessions: model, pick: onPick)
+                }
+        }
+    }
+
+    private func run(_ action: CodeAction) {
+        switch action {
+        case .newSession: onNew()
+        case .newProject: onNewProject()
+        case .library: showLibrary = true
+        case .projects: place = .projects
+        case .routines: place = .routines
+        case .memory: place = .instructions
+        case .archive: place = .archive
+        case .outside: place = .outside
+        case .plugins: place = .plugins
+        case .usage: place = .usage
+        case .settings: onSettings(nil)
+        case .addEnvironment: onAddEnvironment()
+        case .cards: onBell()
         }
     }
 
@@ -185,7 +310,8 @@ struct SessionsSidebar: View {
 
     private var list: some View {
         let waiting = waiting
-        let rows = order.ordered(matching, waiting: waiting, newestFirst: newestFirst)
+        let palette = !archived && CodeAction.commandsOnly(query)
+        let rows = palette ? [] : order.ordered(matching, waiting: waiting, newestFirst: newestFirst)
         let projects = archived ? [] : CodingProject.groups(rows)
         // What a session started is no row of its own: it is seen under that one, or found by a search.
         let whole = archived || !query.isEmpty, listed = rows.filter { $0.codingProject == nil }
@@ -197,6 +323,12 @@ struct SessionsSidebar: View {
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 filters.padding(.vertical, CodeListRhythm.chips)
+                if !query.isEmpty, !archived {
+                    CodeSearch(client: client, sessions: model, settings: settings, query: query, computer: selected,
+                               available: available, pick: onPick, openProject: { searchProject = $0 },
+                               openSetting: { onSettings($0) }, run: run, foundProjects: directoryProjects, routines: directoryRoutines)
+                    if !palette { MessageMatches(client: client, query: query, sessions: model, pick: onPick) }
+                }
                 if let notices, !notices.notices.isEmpty, query.isEmpty {
                     NoticesRow(model: notices, onOpen: onNotices)
                 }
@@ -204,9 +336,29 @@ struct SessionsSidebar: View {
                     UnreachableNotice(computer: computer, since: since, onRetry: { Task { await model.load() } }).padding(.horizontal, 24)
                 }
                 if !model.loaded { DaybreakConnecting(loading: phoneText("Opening sessions"), compact: true, retry: { await model.load() }) }
-                else if rows.isEmpty {
-                    if !query.isEmpty { ContentUnavailableView.search(text: query) }
+                else if palette {
+                    if CodeAction.matching(query, available: available).isEmpty { Text("No matching actions").padding(.horizontal, 24) }
+                } else if rows.isEmpty {
+                    if !query.isEmpty { Text("No matching titles or folders").font(.footnote).foregroundStyle(Theme.subtle) }
                     else { ContentUnavailableView { Label(phoneText("No sessions"), moss: .terminal, size: 48) } }
+                } else if order == .label {
+                    let unpinned = rows.filter { $0.pinned != true }
+                    ForEach(rows.filter { $0.pinned == true }) { row in
+                        sessionButton(Nested(row: row, depth: 0, parent: false), waiting: waiting.contains(row.id))
+                    }
+                    let labels = Array(Set(unpinned.compactMap(\.label))).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+                    ForEach(labels, id: \.self) { label in
+                        Text(Sealed.visible(label)).font(.headline).padding(.horizontal, 24).accessibilityAddTraits(.isHeader)
+                        ForEach(unpinned.filter { $0.label == label }) { row in
+                            sessionButton(Nested(row: row, depth: 0, parent: false), waiting: waiting.contains(row.id))
+                        }
+                    }
+                    if unpinned.contains(where: { $0.label == nil }) {
+                        Text("No label").font(.headline).padding(.horizontal, 24).accessibilityAddTraits(.isHeader)
+                        ForEach(unpinned.filter { $0.label == nil }) { row in
+                            sessionButton(Nested(row: row, depth: 0, parent: false), waiting: waiting.contains(row.id))
+                        }
+                    }
                 } else if order != .project {
                     ForEach(nested(archived ? rows : rows.filter { $0.codingProject != nil || nest.depth($0) == 0 }, nest)) { n in
                         sessionButton(n, waiting: waiting.contains(n.id))
@@ -219,18 +371,6 @@ struct SessionsSidebar: View {
                         .buttonStyle(.plain).padding(.horizontal, 24).accessibilityIdentifier("open-library")
                         // (The chats' heading is as tall as its button, and brings the room itself.)
                         .padding(.bottom, ordinary.first?.pinned != true && projects.isEmpty && !chats.isEmpty ? 0 : 14)
-                        .sheet(isPresented: $showLibrary) {
-                            NavigationStack {
-                                LibraryView(client: client).navigationTitle("Library").navigationBarTitleDisplayMode(.inline)
-                                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showLibrary = false } } }
-                            }
-                            .environment(\.libraryWays, LibraryWays(session: { id in
-                                guard let row = model.sessions.first(where: { $0.id == id }) else { return false }
-                                showLibrary = false
-                                onPick(row)
-                                return true
-                            }))
-                        }
                     }
                     if ordinary.first?.pinned == true {
                         Text("Pinned").font(.headline).accessibilityAddTraits(.isHeader).padding(.leading, 24)
@@ -271,8 +411,10 @@ struct SessionsSidebar: View {
                     }
                     ForEach(visible) { group in
                         project(group, duplicate: (counts[group.project]?.count ?? 0) > 1, first: group.id == visible.first?.id)
-                        ForEach(nested(group.sessions, nest)) { n in
-                            sessionButton(n, waiting: waiting.contains(n.id))
+                        if !foldedFolders.contains(group.id) || !query.isEmpty {
+                            ForEach(nested(group.sessions, nest)) { n in
+                                sessionButton(n, waiting: waiting.contains(n.id))
+                            }
                         }
                     }
                     // The last row stands clear of the message field, as a conversation's end does.
@@ -285,7 +427,9 @@ struct SessionsSidebar: View {
         // search and navigation can introduce another scroll container.
         .safeAreaBar(edge: .bottom, spacing: 0) {
             // The conversation's message field, and named as it is.
-            PhoneBar { composer.accessibilityElement(children: .contain).contentShape(.accessibility, Rectangle()).accessibilityIdentifier("chrome-composer") }
+            if !searching {
+                PhoneBar { composer.accessibilityElement(children: .contain).contentShape(.accessibility, Rectangle()).accessibilityIdentifier("chrome-composer") }
+            }
         }
         .scrollEdgeEffectStyle(.soft, for: .bottom)
         .scrollEdgeEffectStyle(.soft, for: .top)
@@ -306,6 +450,7 @@ struct SessionsSidebar: View {
         } label: {
             HStack {
                 SessionListRow(session: row, waiting: waiting || nested.needsYouBelow, grouped: order == .project && row.pinned != true && !row.chat, depth: nested.depth,
+                               offline: environments.first(where: { $0.name == row.computer })?.state == "offline",
                                folds: nested.parent ? open : nil) { withAnimation(.snappy(duration: 0.22)) { if open { folded.insert(row.id) } else { folded.remove(row.id) } } }
                 if archived { Label(phoneText("Restore"), moss: .restore).font(.callout) }
                 else if row.pinned == true { MossGlyph(.pin, size: 16).foregroundStyle(Theme.subtle).accessibilityLabel("Pinned") }
@@ -314,12 +459,72 @@ struct SessionsSidebar: View {
         .buttonStyle(.plain).padding(.horizontal, 24)
         .accessibilityAddTraits(row.id == current ? .isSelected : [])
         .accessibilityIdentifier("list-row")
+        .modifier(SessionSwipeActions(row: row, enabled: model.offersDeletion(row), archive: {
+            Task {
+                do { try await model.organize(row.id, .archived(row.archived != true)) }
+                catch { if row.archived == true { restoreFailed = true } else { archiveFailed = true } }
+            }
+        }, remove: { deleteTarget = row }))
         .id(row.id)
     }
 
     private func project(_ group: Project, duplicate: Bool, first: Bool) -> some View {
         let begins = group.sessions.first.flatMap { $0.root?.isEmpty == false ? $0 : nil }
-        return FolderHeading(name: group.project, detail: duplicate ? [group.id.computer, group.id.root].compactMap { $0 }.joined(separator: " • ") : nil,
-                             first: first, label: phoneText("New session in {0}", group.project), action: begins.map { row in { onProject(row) } })
+        let closed = foldedFolders.contains(group.id)
+        let attention = group.sessions.filter { waiting.contains($0.id) || $0.badge == .needsYou }.count
+        let progress = group.sessions.filter { $0.badge == .running }.count
+        let place = duplicate ? [group.id.computer, group.id.root].compactMap { $0 }.joined(separator: " • ") : nil
+        let info = [place, attention > 0 ? phoneText("{0} need you", attention) : nil, progress > 0 ? phoneText("{0} working", progress) : nil].compactMap { $0 }
+        return FolderHeading(name: group.project, detail: info.isEmpty ? nil : info.joined(separator: " · "),
+                             first: first, label: phoneText("New session in ") + group.project, action: begins.map { row in { onProject(row) } },
+                             folded: query.isEmpty ? closed : nil, fold: {
+            if closed { foldedFolders.remove(group.id) } else { foldedFolders.insert(group.id) }
+        })
+    }
+}
+
+/// A navigation drawer can move the system search field to the bottom on narrow phones.
+/// Keep the native field above the scrolling results, including while typing with an IME.
+private struct SessionListSearch: UIViewRepresentable {
+    @Binding var text: String
+    let prompt: String
+
+    final class Bar: UISearchBar {
+        private var first = true
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil, first else { return }
+            first = false
+            searchTextField.becomeFirstResponder()
+        }
+    }
+
+    final class Coordinator: NSObject, UISearchBarDelegate {
+        var text: Binding<String>
+        init(_ text: Binding<String>) { self.text = text }
+        func searchBar(_ searchBar: UISearchBar, textDidChange searchText: String) {
+            text.wrappedValue = searchText
+        }
+        func searchBarSearchButtonClicked(_ searchBar: UISearchBar) {
+            searchBar.searchTextField.resignFirstResponder()
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator($text) }
+    func makeUIView(context: Context) -> Bar {
+        let bar = Bar()
+        bar.searchBarStyle = .minimal
+        bar.tintColor = .label
+        bar.autocapitalizationType = .none
+        bar.autocorrectionType = .no
+        bar.searchTextField.accessibilityIdentifier = "session-search-field"
+        bar.delegate = context.coordinator
+        return bar
+    }
+
+    func updateUIView(_ bar: Bar, context: Context) {
+        context.coordinator.text = $text
+        bar.placeholder = prompt
+        if bar.searchTextField.markedTextRange == nil && bar.text != text { bar.text = text }
     }
 }

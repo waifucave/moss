@@ -64,7 +64,7 @@ object QuietLines {
                     coding && m.lostConnection -> {
                         val row = outage ?: out.size.also { add(quietLine(QuietLine.Connection, m.id, m.at)) }
                         outage = row
-                        out[row] = out[row].copy(text = m.text, failureCode = m.failureCode, failureDetails = m.failureDetails, retryTurn = m.retryTurn)
+                        out[row] = out[row].copy(text = m.text, failureCode = m.failureCode, failureDetails = m.failureDetails)
                     }
                     // A call's end, and a call within another, stand in that call's row.
                     action != null && (action.failed != null || action.parentCallId != null) -> { if (action.failed == null) outage = null; out.add(m) }

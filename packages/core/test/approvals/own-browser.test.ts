@@ -7,7 +7,8 @@ import { join } from "node:path";
 import { splitOptions, type Card } from "@waifucave/moss-protocol";
 import { MossApprovalBroker } from "../../src/approvals/broker";
 import { BlockedQuestion, BrowserChoice, BusyQuestion } from "../../src/approvals/browser-choice";
-import { BROWSERS, EXTENSION_ORIGINS, HOST_NAME, OwnBrowser, browserOfApp, connectionSaid, extensionPicture, fileOwnBrowserStore, launcherText, storePage, type OwnBrowserOptions } from "../../src/browser/own-browser";
+import { BROWSERS, EXTENSION_ORIGINS, HOST_NAME, OwnBrowser, browserOfApp, connectionSaid, fileOwnBrowserStore, launcherText, openskyPicture, storePage, type OwnBrowserOptions } from "../../src/browser/own-browser";
+import { isOpenskyRow } from "../../src/approvals/opensky-rows";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 
 const temps: string[] = [];
@@ -35,15 +36,15 @@ function world(o: Partial<OwnBrowserOptions> & { browsers?: string[] } = {}) {
   const manifest = (dir: string) => join(under, dir, "NativeMessagingHosts", `${HOST_NAME}.json`);
   return { own, home, mossHome, opened, asked, ask, changes, manifest };
 }
-test("the extension's row wears OpenSky's logo, from the plugin's own folder on every system; none where it isn't there or isn't a small picture", async () => {
+test("OpenSky's own rows wear its logo, from the plugin's own folder on every system; none where it isn't there or isn't a small picture", async () => {
   for (const name of ["opensky", "opensky-browser"]) {
     const folder = join(import.meta.dir, "../../../../plugins/moss/plugins", name), manifest = JSON.parse(readFileSync(join(folder, "moss.json"), "utf8"));
-    expect(await extensionPicture({ folder, manifest })).toBe(readFileSync(join(folder, "assets", "icon.png")).toString("base64"));
+    expect(await openskyPicture({ folder, manifest })).toBe(readFileSync(join(folder, "assets", "icon.png")).toString("base64"));
   }
   const folder = temp();
   writeFileSync(join(folder, "words.png"), "no picture");
-  for (const icon of [undefined, "words.png", "gone.png"]) expect(await extensionPicture({ folder, manifest: { icon } })).toBeNull();
-  expect(await extensionPicture(undefined)).toBeNull();
+  for (const icon of [undefined, "words.png", "gone.png"]) expect(await openskyPicture({ folder, manifest: { icon } })).toBeNull();
+  expect(await openskyPicture(undefined)).toBeNull();
 });
 
 const OPEN = { open: true, connected: false, extension: null, browser: null };
@@ -179,7 +180,10 @@ describe("the cards that lead there", () => {
     expect(w.choice.busy(BusyQuestion.parse({ ...w.said, kind: "busy" }), who, true)).toBe("accept");
     await Bun.sleep(5);
     expect(w.seen()).toEqual(["Let agents work in Chrome behind your windows?", "They get tabs of their own and leave yours alone. It adds OpenSky for Chrome.", ["Connect Chrome", "Not now"], []]);
+    // The card has the logo, whose row the devices ask the engine for (`settings.icon`), as OpenSky's own rows in Settings do.
+    expect([w.cards.at(-1)!.accessRow, isOpenskyRow(w.cards.at(-1)!.accessRow!)]).toEqual(["opensky:connect", true]);
     await w.press("connect");
+    expect(w.cards.at(-1)!.accessRow).toBe("opensky:connect");
     expect(w.seen()).toEqual(["Add OpenSky for Chrome", "Google Chrome shows its page now. Everything goes on by itself once it is added.", ["Show the page again", "Use MOSS's browser"], ["Not now"]]);
     await w.press("page");
     // (The page is opened beside the answer to the press.)

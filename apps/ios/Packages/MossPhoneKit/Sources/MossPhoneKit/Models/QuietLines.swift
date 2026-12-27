@@ -45,29 +45,41 @@ enum QuietLines {
         guard all.contains(where: { $0.quiet != nil || coding && $0.lostConnection }) else { return all }
         var out: [ChatMessage] = []
         out.reserveCapacity(all.count)
-        // The line of the time the model is out of reach now, and each task's place by its id.
+        // The line of the time the model is out of reach now, the line of tasks nothing came after yet, and each task's place by its id.
         var outage: Int?
+        var group: Int?
         var places: [String: (row: Int, task: Int)] = [:]
         for m in all {
             switch m.quiet {
             case .began, .worked: outage = nil
             case .connection:
-                if outage == nil { outage = out.count; out.append(m) }
+                if outage == nil { outage = out.count; group = nil; out.append(m) }
             case .ended(let task, let id):
                 var tasks = [task]
-                if case .tasks(let before)? = out.last?.quiet { tasks = before + tasks } else { out.append(m) }
-                out[out.count - 1].quiet = .tasks(tasks)
-                if let id { places[id] = (out.count - 1, tasks.count - 1) }
+                let row = group ?? out.count
+                if group == nil { out.append(m) } else if case .tasks(let before)? = out[row].quiet { tasks = before + tasks }
+                out[row].quiet = .tasks(tasks)
+                group = row
+                if let id { places[id] = (row, tasks.count - 1) }
             default:
                 if let id = m.reportOf, m.approval == nil, let place = places[id], case .tasks(var tasks)? = out[place.row].quiet, tasks[place.task].report == nil {
                     tasks[place.task].report = m.text
                     out[place.row].quiet = .tasks(tasks)
                 } else if coding, m.lostConnection {
                     // Why the turn ended stands in the line of the same time, with what can be done about it.
-                    if outage == nil { outage = out.count; out.append(.quiet(.connection, id: m.id, at: m.at)) }
-                    if let outage { out[outage].text = m.text; out[outage].failureCode = m.failureCode; out[outage].failureDetails = m.failureDetails; out[outage].retryTurn = m.retryTurn }
+                    if outage == nil { outage = out.count; group = nil; out.append(.quiet(.connection, id: m.id, at: m.at)) }
+                    if let outage { out[outage].text = m.text; out[outage].failureCode = m.failureCode; out[outage].failureDetails = m.failureDetails }
+                } else if m.failedTurn, let row = outage, out[row].failureCode != nil {
+                    // The turn's end: that line can be tried again from. It stays the same line on the screen.
+                    out[row].row = out[row].rowID
+                    out[row].id = m.id
+                    out[row].failedTurn = true
+                } else if m.step != nil, m.step?.name == nil, m.page == nil {
+                    // A step's end stands in that step's line.
+                    out.append(m)
                 } else {
-                    if m.role == .agent || m.role == .thinking { outage = nil }
+                    if m.step != nil || m.role == .agent || m.role == .thinking { outage = nil }
+                    group = nil
                     out.append(m)
                 }
             }

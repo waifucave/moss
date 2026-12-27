@@ -59,6 +59,41 @@ function world(reply = REPLY) {
 }
 const why = (p: Promise<unknown>) => p.then(() => "it was done", (e: Error) => e.message);
 
+test("the phone opens and manages a terminal in the session's own folder", async () => {
+  const rows: unknown[] = [];
+  const heard: unknown[] = [];
+  let output!: (o: { terminalId: string; data: string }) => void;
+  const panel = appTerminals({
+    coreEvent: (e, options) => { if (options?.to?.(conn)) heard.push(e["data"]); return 1; },
+    tabs: new TerminalTabs(),
+    sessionFolder: (id) => id === S ? { computer: "Studio", cwd: "home/Studio/shop" } : undefined,
+    terminals: {
+      open: async (p) => { rows.push(p); return { terminalId: "tab" }; },
+      write: async (id, data, opts) => { rows.push([id, data, opts.paste]); },
+      resize: async (id, cols, lines) => { rows.push([id, cols, lines]); },
+      close: async (id) => { rows.push(id); }, onOutput: (fn) => { output = fn; return () => {}; }, folderHere: async () => "",
+    },
+  });
+  const conn = { connId: 7, role: "remote", caller: { kind: "user", client: "ios", device: "phone" }, follows: new Map() } as unknown as MossConn;
+  const params = { session: S, computer: "Studio", cols: 80, rows: 24 };
+  await expect(panel.handlers["terminal.open"]!(conn, { ...params, session: "missing" })).rejects.toThrow("session");
+  await panel.handlers["terminal.open"]!(conn, params);
+  const tab = { session: S, terminalId: "tab" };
+  output({ terminalId: "tab", data: "one" });
+  await expect(panel.handlers["terminal.join"]!(conn, { ...tab, session: "missing", watch: false })).rejects.toThrow("session");
+  await panel.handlers["terminal.join"]!(conn, { ...tab, watch: false });
+  output({ terminalId: "tab", data: "two" });
+  expect(heard).toEqual(["one"]);
+  expect(await panel.handlers["terminal.join"]!(conn, tab)).toEqual({ data: "onetwo" });
+  output({ terminalId: "tab", data: "three" });
+  expect(heard).toEqual(["one", "three"]);
+  await panel.handlers["terminal.write"]!(conn, { ...tab, data: "hello", paste: true });
+  await panel.handlers["terminal.resize"]!(conn, { ...tab, cols: 90, rows: 30 });
+  await panel.handlers["terminal.close"]!(conn, tab);
+  await panel.close();
+  expect(rows).toEqual([{ ...params, cwd: "home/Studio/shop" }, ["tab", "hello", true], ["tab", 90, 30], "tab"]);
+});
+
 test.skipIf(!posix)("pressed at one, it runs where the session is; its lines come back, the answer typed here reaches it, and its end stands at both", async () => {
   const w = world(), c = w.window();
   const { terminalId } = await w.run(c);

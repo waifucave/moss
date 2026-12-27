@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { z } from "zod";
 import {
   AREA_EVENTS, AREA_METHODS, MOSS_AREAS, MOSS_EVENTS, MOSS_METHODS, MossCoreEvent, daemonProofInput,
-  PEER_CALL_ROLES, allowedEvents, allowedMethods, daemonRequestsTo, decodeMossCoreEvent, peerCallVerdict, pluginMayCall,
+  PEER_CALL_ROLES, PHONE_CODE_CONTROLS, allowedEvents, allowedMethods, daemonRequestsTo, decodeMossCoreEvent, peerCallVerdict, pluginMayCall,
 } from "../src/moss";
 import { MossSessionEvent, SENT_AT_WINDOW_MS, SessionView, clampSentAt, userMessageHashInput, userMessageSigningInput } from "../src/sessions";
 import { Caller as CallerSchema, DeviceOs, Os, isComputerOs } from "../src/common";
@@ -232,7 +232,7 @@ describe("the allow lists", () => {
     expect(Object.keys((MOSS_METHODS.get("plugin.auth.signIn")!.result as z.ZodObject).shape).sort()).toEqual(["authorizeUrl", "state"]);
     expect(MOSS_METHODS.get("plugin.auth.signIn")!.roles).not.toContain("layer");
     expect(MOSS_METHODS.get("plugin.settings.set")).toMatchObject({ userOnly: true, change: "core" });
-    for (const name of ["archive.list", "archive.history"]) expect([...MOSS_METHODS.get(name)!.roles].sort()).toEqual(["app", "cli"]);
+    for (const name of ["archive.list", "archive.history"]) expect([...MOSS_METHODS.get(name)!.roles].sort()).toEqual(["app", "cli", "remote"]);
     expect(MOSS_METHODS.get("device.list")).toMatchObject({ capability: "devices.read" });
     expect(MOSS_METHODS.get("device.list")!.roles).toContain("layer");
     expect(MOSS_EVENTS.get("device_changed")).toMatchObject({ capability: "devices.read" });
@@ -277,7 +277,7 @@ describe("the allow lists", () => {
         // What only the user may read (`noSessions`) runs for the calling computer's user alone.
         if (m.noSessions) for (const kind of ["session", "plugin", "core", "peer"]) expect(peerCallVerdict(name, role, { kind })).toBe("refused");
         if (m.noSessions) expect(peerCallVerdict(name, role)).toBe("refused");
-        if (name.startsWith("peer.")) expect(verdict).toBe("refused");
+        if (name.startsWith("peer.") || PHONE_CODE_CONTROLS.has(name)) expect(verdict).toBe("refused");
         else expect(verdict).toBe(m.userOnly || m.change !== undefined ? "needs-answer" : "allowed");
         if (verdict !== "refused") reach.add(name);
       }
@@ -548,7 +548,7 @@ describe("#179's review and H-M1's asks", () => {
 
   test("F-M2's review: installs and the switch go by the OK, and a session shows its branch and changes", () => {
     const install = MOSS_METHODS.get("plugin.install")!;
-    expect(install.roles).toEqual(["app", "cli", "layer"]);
+    expect(install.roles).toEqual(["app", "cli", "layer", "remote"]);
     expect(install.result.safeParse({ id: "tarot", state: "found", treeHash: "sha256:" + "a".repeat(64), card: "card_ok000001" }).success).toBe(true);
     expect(params("plugin.setEnabled").safeParse({ id: "tarot", enabled: true, okHash: "sha256:" + "a".repeat(64) }).success).toBe(true);
     const session = { id: "s_code", kind: "coding", computer: "Studio", status: "idle", startedAt: 1, updatedAt: 2, branch: "feat/x", changes: 3 };

@@ -157,6 +157,26 @@ impl Caller for Answers {
 }
 
 #[tokio::test]
+async fn the_library_sorts_and_filters_before_paging_and_preserves_a_valid_source() {
+    let c = Answers("library.list", Default::default(), json!({ "items": [
+        { "id": "a", "name": "a.pdf", "at": 1, "computer": "Studio", "session": "s1" },
+        { "id": "b", "name": "b.pdf", "at": 2, "computer": "Studio", "session": "bad/path" },
+    ] }));
+    let mut ask = engine::LibraryAsk {
+        session: Some("s1".into()), computer: Some("Studio".into()), kinds: vec!["document".into()],
+        origin: Some("sessions".into()), sort: Some("name".into()), ..Default::default()
+    };
+    let page = engine::library_list(&c, &ask, Some("after")).await.unwrap();
+    assert_eq!(page.items[0].session.as_deref(), Some("s1"));
+    assert_eq!(page.items[1].session, None);
+    assert_eq!(c.1.lock().unwrap().as_slice(), [json!({"limit":60,"cursor":"after","session":"s1",
+        "computer":"Studio","kinds":["document"],"from":"sessions","sort":"name"})]);
+    ask.session = Some("not a session".into());
+    assert!(engine::library_list(&c, &ask, None).await.is_err());
+    assert_eq!(c.1.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
 async fn the_librarys_list_space_and_deleting() {
     let id = |c: &str| format!("file_{}", c.repeat(32));
     let c = Answers("library.list", Default::default(), json!({ "more": true, "cursor": "5 k.1", "asking": true, "items": [
@@ -184,9 +204,18 @@ async fn the_librarys_list_space_and_deleting() {
     assert_eq!(names(engine::library_list(&c, &ask("bots"), None).await.unwrap()), [("trip.pdf".to_string(), None, false, Some("luna".to_string()))]);
     assert_eq!(names(engine::library_list(&c, &ask("sessions"), None).await.unwrap()), [("fix.png".to_string(), Some("a1".to_string()), true, Some("luna".to_string()))]);
     assert_eq!(names(engine::library_list(&c, &ask("person"), None).await.unwrap()), [("letter.docx".to_string(), None, false, None)]);
-    let all = engine::LibraryAsk { words: String::new(), kinds: vec!["picture".into()], by: None, bot: Some("luna".into()), sort: Some("name".into()) };
+    let all = engine::LibraryAsk { words: String::new(), kinds: vec!["picture".into()], by: None, bot: Some("luna".into()), sort: Some("name".into()), ..Default::default() };
     assert_eq!(engine::library_list(&c, &all, None).await.unwrap().items.len(), 2);
     assert_eq!(c.1.lock().unwrap().last(), Some(&json!({ "limit": 60, "kinds": ["picture"], "bot": "luna", "sort": "name" })));
+
+    let scoped = engine::LibraryAsk {
+        session: Some("a1".into()), computer: Some("Studio".into()), origin: Some("sessions".into()),
+        by: Some("sessions".into()), ..all
+    };
+    let page = engine::library_list(&c, &scoped, Some("after")).await.unwrap();
+    assert_eq!(names(page), [("fix.png".to_string(), Some("a1".to_string()), true, Some("luna".to_string()))]);
+    assert_eq!(c.1.lock().unwrap().last(), Some(&json!({ "limit": 60, "kinds": ["picture"], "bot": "luna", "sort": "name",
+        "session": "a1", "computer": "Studio", "from": "sessions", "by": "sessions", "cursor": "after" })));
 
     let c = Answers("library.space", Default::default(), json!({ "on": "Studio", "bytes": 1.5e9, "files": 3, "waiting": [{ "computer": "Laptop", "files": 2, "bytes": 5 }] }));
     let s = engine::library_space(&c).await.unwrap();

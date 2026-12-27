@@ -27,6 +27,7 @@ public struct SettingsScreen: View {
     /// A raised card the person put away without answering.
     @State private var setAside: String?
     @Environment(\.settingsOpensAt) private var opensAt
+    @Environment(\.codeSetting) private var codeSetting
 
     public init(
         model: SettingsModel,
@@ -80,6 +81,7 @@ public struct SettingsScreen: View {
                 }
         }
         .onAppear {
+            if model.app == .code, let codeSetting, path.isEmpty { path = [codeSetting]; return }
             // For pictures and tests (Debug): open at one tab.
             if model.app == .code, opensAt == "shard", path.isEmpty { path = [.shard]; return }
             if bot == nil, let opensAt, !opensAt.hasPrefix("bot:"), path.isEmpty { path = Self.place(opensAt) }

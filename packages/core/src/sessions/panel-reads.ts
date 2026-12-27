@@ -12,9 +12,10 @@
 import { readdirSync, statSync } from "node:fs";
 import { lstat, readdir, stat } from "node:fs/promises";
 import { extname, join } from "node:path";
-import { SESSIONS_METHODS, type SessionCompactPlace, type SessionView } from "@waifucave/moss-protocol";
+import { PICTURE_PREVIEW_MAX_BYTES, SESSIONS_METHODS, type SessionCompactPlace, type SessionView } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
 import { sessionFolder, type PanelAccess } from "./session-folder";
+import { folderSearch } from "./find-files";
 import { handler, requireUser, type MethodHandler } from "../rpc/handler";
 import { outdirPath } from "./outdir";
 import { openWith, programsHere, type OpenWithDeps } from "./open-with";
@@ -88,6 +89,7 @@ const kindOf = (name: string): "page" | "file" | "image" => {
 
 export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWorkService, "handlers"> = sessionWork(deps)): Record<string, MethodHandler> {
   const M = SESSIONS_METHODS;
+  const search = folderSearch();
   const viewOf = (id: string): SessionView => {
     const v = deps.view(id);
     if (v === undefined) throw new ContractError("not_found", `no session ${id}`);
@@ -96,6 +98,28 @@ export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWo
   /** Such a conversation: no view here yet, but it is coming. */
   const waiting = (id: string): boolean => deps.view(id) === undefined && deps.awaiting?.(id) === true;
   return {
+    [M.sessionToolPreview.name]: handler(M.sessionToolPreview, ({ id, call, after }, ctx) => {
+      requireUser(ctx, "view a tool picture");
+      const view = viewOf(id);
+      if (view.kind !== "coding" && view.kind !== "agent") return { items: [] };
+      const items: { n: number; name: string; preview: string }[] = [];
+      // Only a recorded thumbnail may be sent. Never read a file or return a tool's arguments.
+      for (const record of deps.history(id, { afterSeq: after, limit: 200 })) {
+        if (record.type !== "driver" || record.event.type !== "picture_preview" || record.event["callId"] !== call) continue;
+        const got = M.sessionToolPreview.result.shape.items.element.safeParse(record.event);
+        if (!got.success) continue;
+        const bytes = Buffer.from(got.data.preview, "base64");
+        if (bytes.length > PICTURE_PREVIEW_MAX_BYTES || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes.toString("base64") !== got.data.preview) continue;
+        items.push(got.data);
+        if (items.length === 8) break;
+      }
+      return { items };
+    }),
+    [M.sessionFindFiles.name]: handler(M.sessionFindFiles, (p, ctx) => {
+      const caller = requireUser(ctx, "search a session folder");
+      if (!deps.access) throw new ContractError("refused", "This environment has no folder tree");
+      return search(deps.access, viewOf(p.id), caller, ctx.stream?.follows ?? ctx, p);
+    }),
     [M.sessionFiles.name]: handler(M.sessionFiles, async ({ id, path, offset }, ctx) => {
       const caller = requireUser(ctx, "browse a session folder");
       if (!deps.access) throw new ContractError("refused", "This environment has no folder tree");

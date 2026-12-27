@@ -76,6 +76,31 @@ class FileZoomTest {
         compose.onNodeWithTag("place").assertIsDisplayed()
     }
 
+    @Test fun aCodeAnswerOpensItsPictureAndReturnsToTheSameSession() {
+        val launch = FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c1").still()
+        val fake = launch.client()
+        val bytes = com.waifucave.moss.phone.client.KeptFileSamples.small
+        val file = ChatReplyFile(1, "Harbour.jpg", true, "ok", preview = java.util.Base64.getEncoder().encodeToString(bytes))
+        fake.replyFileBytes["c1#5#1"] = bytes
+        fake.setConversation("c1", listOf(ChatMessage("c1#5", MessageRole.agent, "Here it is.", 1, files = listOf(file))))
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) { MossCodeApp(fake, launch.launch, false) }
+        }
+        val picture = "Picture: Harbour.jpg"
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription(picture).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription(picture).performClick()
+        compose.waitUntil(10_000) { open() }
+        compose.onNodeWithTag("zoom-close").assertIsDisplayed().performClick()
+        // Closing the viewer does not cancel the fetch. The source still says “Stop getting”
+        // until its bytes arrive, even when the overlay is already gone.
+        compose.waitUntil(10_000) {
+            !open() && compose.onAllNodesWithContentDescription(picture).fetchSemanticsNodes().size == 1
+        }
+        compose.onNodeWithTag("conversation-list").assertIsDisplayed()
+        compose.onNodeWithContentDescription(picture).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(listOf(Triple("c1", 5L, 1)), fake.replyFileRequests) }
+    }
+
     @Test fun theConversationsPictureFillsTheWindowAndGoesBack() {
         val l = FakeLaunch.of(Screen.conversation, scenario = Scenario.keptFiles, openID = "alpha").still()
         compose.setContent { CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) { MossApp(remember { l.client() }, l.launch, false) } }

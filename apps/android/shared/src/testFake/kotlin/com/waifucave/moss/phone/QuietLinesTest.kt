@@ -39,15 +39,15 @@ class QuietLinesTest {
     private fun lost() = quiet(QuietLine.Connection)
     private fun ended(title: String, end: FinishedTask.End = FinishedTask.End.completed, task: String? = null) = quiet(QuietLine.Ended(FinishedTask(title, end), task))
     private fun said(text: String, role: MessageRole = MessageRole.agent) = ChatMessage(id(), role, text, 5)
-    private fun failure(code: String, text: String = "The service could not be reached.") = ChatMessage(id(), MessageRole.note, text, 5, turnError = true, retryTurn = true, failureCode = code)
+    private fun failure(code: String, text: String = "The service could not be reached.") = ChatMessage(id(), MessageRole.note, text, 5, turnError = true, failureCode = code)
     private fun call(name: String?, parent: String? = null, id: String = "a") = ChatMessage(id(), MessageRole.note, "", 5, action = ToolAction(id, parent, name, if (name == null) false else null))
     private fun fold(vararg all: ChatMessage) = QuietLines.fold(all.toList(), coding = true)
     private fun tasks(m: ChatMessage) = (m.quiet as QuietLine.Tasks).tasks
     private fun line(m: ChatMessage) = FinishedWords(tasks(m)).line
 
-    private suspend fun open(messages: List<ChatMessage>, kind: String = "coding", client: FakeEngineClient = FakeEngineClient(Scenario.quiet)): ConversationModel {
+    private suspend fun open(messages: List<ChatMessage>, kind: String = "coding", client: FakeEngineClient = FakeEngineClient(Scenario.quiet), status: SessionStatus? = null): ConversationModel {
         client.setConversation("c1", messages)
-        return ConversationModel(ConversationModel.Source.OfSession(SampleData.sessions.first { it.id == "c1" }.copy(kind = kind)), client).also { it.load() }
+        return ConversationModel(ConversationModel.Source.OfSession(SampleData.sessions.first { it.id == "c1" }.let { it.copy(kind = kind, status = status ?: it.status) }), client).also { it.load() }
     }
 
     // Connection problem
@@ -66,7 +66,6 @@ class QuietLinesTest {
         val rows = fold(began(), first, done, failure("network"))
         assertEquals("a task that ended in between doesn't part them", listOf(first.id, done.id), rows.map { it.id })
         assertEquals("The service could not be reached.", rows[0].text)
-        assertTrue(rows[0].retryTurn)
         assertFalse("no second line of its own", rows[0].turnError)
         // With nothing told before, the failure is that line itself; any other failure stays as it was.
         assertEquals(listOf<QuietLine?>(QuietLine.Connection), fold(began(), failure("connection_closed")).map { it.quiet })
@@ -79,11 +78,12 @@ class QuietLinesTest {
 
     @Test fun tryAgainIsOfferedAlsoWhenATaskEndedAfterIt() = runTest {
         val client = FakeEngineClient(Scenario.quiet)
-        val model = open(listOf(began(), lost(), failure("network"), ended("Count the crates")), client = client)
+        client.failures["c1"] = 90L
+        val model = open(listOf(began(), lost(), failure("network"), ended("Count the crates")), client = client, status = SessionStatus.idle)
         assertEquals(QuietLine.Connection, model.newest!!.quiet)
-        model.retryTurn(model.newest!!.id)
-        assertEquals(listOf<BoxAct>(BoxAct.Resend), client.acts.toList())
-        assertEquals(model.messages.first().id, model.retriedAfter)
+        assertTrue(model.canRetryTurn)
+        model.retryTurn()
+        assertEquals(listOf("c1"), client.code.resent.toList())
     }
 
     @Test fun anotherAgentsSessionKeepsThePlainLineOfAFailedTurn() = runTest {

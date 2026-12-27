@@ -694,6 +694,14 @@ fun MossCodeApp(
                 val places = rememberSaveableStateHolder()
                 val browserState = remember { CodeBrowserState() }
                 val openedSessions = remember { mutableMapOf<PhoneTab, SessionRow>() }
+                LaunchedEffect(sessions.removedIDs) {
+                    val removed = sessions.removedIDs
+                    if (removed.isNotEmpty()) {
+                        openedSessions.entries.removeAll { it.value.id in removed }
+                        stack.removeAll { it is CodeDest.Session && it.session.id in removed }
+                        if (stack.isEmpty()) stack.add(CodeDest.Home)
+                    }
+                }
                 /** The page a new one begins on. */
                 fun goHome() {
                     openedSessions.remove(PhoneTab.Home)
@@ -775,6 +783,30 @@ fun MossCodeApp(
                 // The session chosen last, for what another app shares.
                 val recent = remember { RecentConversation(context, "code", hostID, sample == null) }
                 LaunchedEffect(shownSession) { bar.show(shownSession); (top as? CodeDest.Session)?.let { recent.id = it.session.id; newSession.opened(it.session) } }
+                LaunchedEffect(page, top) {
+                    val session = stack.filterIsInstance<CodeDest.Session>().lastOrNull()?.session?.id
+                    val panel = when (top) {
+                        CodeDest.Home, is CodeDest.Session -> null
+                        CodeDest.Settings -> "settings"
+                        CodeDest.NeedsYou -> "requests"
+                        CodeDest.Notices -> "notices"
+                        else -> return@LaunchedEffect
+                    }
+                    sessions.visited(com.waifucave.moss.phone.model.CodeVisit(page.name, session, panel))
+                }
+                fun returnTo(place: com.waifucave.moss.phone.model.CodeVisit) {
+                    val tab = codeTabs.firstOrNull { it.name == place.tab } ?: return
+                    val target = place.session?.let { id -> sessions.rows.firstOrNull { it.id == id && it.archived != true } ?: return }
+                    if (page != tab) (stack.lastOrNull() as? CodeDest.Session)?.let { openedSessions[page] = it.session }
+                    page = tab
+                    while (stack.size > 1) stack.removeAt(stack.lastIndex)
+                    if (target != null) selectOnBar(stack, target) else openedSessions.remove(tab)
+                    when (place.panel) {
+                        "settings" -> stack.add(CodeDest.Settings)
+                        "requests" -> stack.add(CodeDest.NeedsYou)
+                        "notices" -> stack.add(CodeDest.Notices)
+                    }
+                }
                 val listed = remember(sessions.rows) { sessions.rows.filter { it.archived != true && it.isListed }.sortedByDescending { it.updatedAt } }
                 fun openRow(row: SessionRow) {
                     page = PhoneTab.Home
@@ -843,7 +875,7 @@ fun MossCodeApp(
                                             onProject = ::startBeside, onNewProject = ::createProject, client = client,
                                             onOpen = { selectOnBar(stack, it) }, notices = notices,
                                             onNotices = { stack.add(CodeDest.Notices) }, bar = bar,
-                                            selectedSession = shownSession,
+                                            selectedSession = shownSession, returnTo = ::returnTo,
                                             startOpen = dest == CodeDest.Home && launch.screen == AppLaunch.Screen.search,
                                             shortcuts = { close ->
                                                 TabBar(bar, shownSession,

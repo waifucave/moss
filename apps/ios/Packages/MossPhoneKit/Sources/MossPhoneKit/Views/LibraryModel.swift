@@ -9,6 +9,7 @@ final class LibraryModel {
     /// What of the library is asked for.
     var ask = LibraryAsk()
     var query: String { get { ask.words } set { ask.words = newValue } }
+    private(set) var computers: Set<String> = []
     private(set) var items: [LibraryItem] = []
     private(set) var space: LibrarySpace?
     private(set) var loaded = false
@@ -20,7 +21,17 @@ final class LibraryModel {
     /// The list goes on further back.
     var hasMore: Bool { next != nil }
     @ObservationIgnored private var paging = false
-    init(client: any EngineClient) { self.client = client; kept = KeptFiles(client: client) }
+    init(client: any EngineClient, session: String? = nil) {
+        self.client = client; kept = KeptFiles(client: client)
+        ask.session = session
+    }
+    func canCreate() async -> Bool { (try? await client.phoneControls())?.features.contains("libraryCreate") == true }
+    func create(_ name: String, format: String) async throws -> CreatedFile {
+        let result = try await client.createFile(name: name, format: format)
+        ask = LibraryAsk()
+        await load()
+        return result
+    }
 
     /// How soon it asks again: while the environment is still looking, and otherwise for what is made while the page is open.
     @ObservationIgnored var again: (asking: Duration, open: Duration) = (.seconds(1), .seconds(10))
@@ -44,6 +55,7 @@ final class LibraryModel {
         do {
             let page = try await client.library(asked, cursor: nil)
             guard asked == ask, !Task.isCancelled else { return false }
+            computers.formUnion(page.items.map(\.on))
             let first = page.items.filter { !gone.contains($0.id) }
             if of != asked || items.count <= Self.page { items = first; next = page.next } else {
                 // What was scrolled to stays under them, after the last one both know.
@@ -65,11 +77,12 @@ final class LibraryModel {
     /// The last one shown came into view.
     func more(after item: LibraryItem) async { if item.id == items.last?.id { await more() } }
     func more() async {
-        guard let from = next, !paging else { return }
+        guard let from = next, !paging, of == ask else { return }
         paging = true
         defer { paging = false }
         let asked = ask
-        guard let page = try? await client.library(asked, cursor: from), asked == ask else { return }
+        guard let page = try? await client.library(asked, cursor: from), asked == ask, next == from, of == asked, !Task.isCancelled else { return }
+        computers.formUnion(page.items.map(\.on))
         let have = gone.union(items.map(\.id)), new = page.items.filter { !have.contains($0.id) }
         items += new; next = page.next
         await kept.ask(new.compactMap(\.kept.first))

@@ -25,10 +25,10 @@ import org.junit.Test
 class DeliveryMappingTest {
     @Test fun onlyAHistoryFailureOffersShortening() {
         for (shorten in listOf(true, false)) {
-            val m = message(item(5, ItemKind.TurnError("Chat", shorten, !shorten, null, if (shorten) "context_overflow" else "network")))!!
+            val m = message(item(5, ItemKind.TurnError("Chat", shorten, "Network", if (shorten) "context_overflow" else "network")))!!
             assertTrue(m.turnError)
             assertEquals(if (shorten) "context_overflow" else "network", m.failureCode)
-            assertEquals(!shorten, m.retryTurn)
+            assertEquals("Network", m.failureDetails)
             assertEquals(MessageRole.note, m.role)
             assertEquals(shorten, m.shortenChat)
         }
@@ -41,6 +41,15 @@ class DeliveryMappingTest {
 
     /** Feeds items in order as the client does (`Typed.observe`); returns the changes each made. */
     private fun feed(t: DeliveryTracker, vararg items: SessionItem): List<MarkChange> = items.flatMap { Typed.observe(it, t) }
+
+    @Test fun onlyTheLatestFailedTurnWithNoFollowingInputIsRetryable() {
+        val failed = item(4, ItemKind.TurnEnded("error"))
+        val page = listOf(user(1, Disposition.Turn), failed)
+        assertEquals(4L, Typed.lastFailure(page))
+        assertNull(Typed.lastFailure(page + user(5, Disposition.Queued)))
+        assertNull(Typed.lastFailure(page + item(6, ItemKind.TurnEnded("end_turn"))))
+        assertNull(Typed.lastFailure(page + item(7, ItemKind.TurnEnded("aborted"))))
+    }
 
     @Test fun aQueuedMessageIsMarkedAndAnyOtherIsNot() {
         assertEquals(Delivery.Queued, message(user(1, Disposition.Queued))!!.delivery)
@@ -140,7 +149,7 @@ class DeliveryMappingTest {
         assertEquals(MessageRole.note, m.role)
         assertEquals("the person pressed Walk", m.text)
         assertTrue("its chat doesn't show them", m.forBot)
-        assertTrue("why a turn failed is for the person", !message(item(7, ItemKind.TurnError("No model answered.", false, false, null, null)))!!.forBot)
+        assertTrue("why a turn failed is for the person", !message(item(7, ItemKind.TurnError("No model answered.", false, null, null)))!!.forBot)
     }
 
     @Test fun anAgentTheBotStartedIsItsSessionsBlock() {

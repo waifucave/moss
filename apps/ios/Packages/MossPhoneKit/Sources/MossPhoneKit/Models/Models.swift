@@ -217,6 +217,10 @@ public struct ReplyLink: Hashable, Sendable {
 }
 
 public struct ChatMessage: Identifiable, Hashable, Sendable {
+    var changedCalls: [String] = []
+    var stepsTogether: [FinishedStep] = []
+    public var step: WorkStep?
+    public var proposal: WorkProposal?
     public var id: String
     public var role: MessageRole
     public var text: String
@@ -240,13 +244,15 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     public var title: String?
     /// An agent's report: the agent's session id, and its backend when the event or another one of the same agent says it.
     public var agent: String?
+    /// A report delivered by another session keeps its typed source separately from the visible title.
+    public var reportSession: String?
+    public var failedTurn = false
     public var backend: String?
     /// A note about a command that waited for the person (`role == .note`): how it stands, drawn as the person's own
     /// sentence and the command below it; `text` stays the note's label and words, for a phone that can't read it.
     public var approval: CommandApproval?
     /// Only a classified failure of this conversation can offer the action.
     public var shortenChat = false
-    public var retryTurn = false
     public var failureCode: String?
     public var failureDetails: String?
     public var error = false
@@ -256,7 +262,7 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     public var reportOf: String?
 
     public static func turnError(id: String, text: String, at: Int64) -> ChatMessage {
-        var m = ChatMessage(id: id, role: .note, text: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Something went wrong." : text, at: at)
+        var m = ChatMessage(id: id, role: .note, text: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? phoneText("Something went wrong.") : text, at: at)
         m.error = true
         return m
     }
@@ -332,8 +338,9 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
         if person { reactions[piece] = emoji } else { reaction = emoji }
     }
 
-    public static func report(id: String, title: String, text: String, at: Int64) -> ChatMessage {
+    public static func report(id: String, title: String, text: String, at: Int64, session: String? = nil) -> ChatMessage {
         var message = ChatMessage(id: id, role: .agent, text: text, at: at, title: title)
+        message.reportSession = session
         message.markdownOnly = true
         message.forBot = true
         return message
@@ -407,6 +414,16 @@ public struct InputQuestion: Codable, Hashable, Sendable {
 
 /// A session as `session.list` serves it (`SessionView`, the fields the phone draws).
 public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
+    public var repository: String?
+    public var pulls: [SessionPullLine]?
+    public var shows: SessionRequest?
+    public var label: String?
+    public var transcript: String?
+    public var unread: Bool?
+    public var turnTokens: Int64?
+    public var pinsAt: Int64?
+    public var many: AgentGroup?
+    public var terminals: [SessionTab]?
     public var id: String
     public var kind: String
     public var bot: String?
@@ -600,6 +617,8 @@ public enum EngineEvent: Hashable, Sendable {
     case botOrderChanged(BotOrder)
     /// A turn's one status line for a bot or session; `nil` when the turn ended.
     case statusLine(subject: String, line: String?)
+    /// Only a live, dated start supplies an elapsed clock. A reconnect alone never starts a timer.
+    case turnClock(subject: String, at: Int64)
     /// What a bot is doing right now, in the engine's words, while its turn runs (`turn_step`); `nil`: it has answered.
     case turnStep(subject: String, text: String?)
     /// The next whole bubbles of the answer a bot is writing (`reply_bubble`); `first`: they begin it, and `answers` the message it is a reply to.
@@ -761,6 +780,8 @@ public struct RecentStart: Hashable, Sendable {
 
 /// What `agent.start` takes (`backend`, `computer`, `root`, `model`, `effort`).
 public struct StartRequest: Hashable, Sendable {
+    public var worktree = false
+    public var base: String?
     public var backend: String
     public var computer: String
     public var root: String

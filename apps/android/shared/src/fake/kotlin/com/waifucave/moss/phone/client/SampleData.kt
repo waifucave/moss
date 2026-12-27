@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import com.waifucave.moss.phone.model.*
 import java.io.ByteArrayOutputStream
+import java.io.File
 
 /** Sample data shaped like the engine's payloads: the iPhone fake's, value for value. Not real people, bots or paths. */
 object SampleData {
@@ -516,6 +517,8 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
     val CONNECT_ICONS = mapOf("connector:apple-calendar" to "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAABUElEQVR42u3XwY3DIBAFULfgarjntKKEHFINRVDOlMNhC/ABiRBpvPJa8QSyGyXM/MO/JfL8h4Fk+v46TZYzAQAAXV9wNaGGalJNrilvTuZZiGdzrwDw/IAySIhn/heAOFDxfeJfAObBVl16G+ZnADSU3yJ0AURF5cXtcHTgFaXxLQCkGIAeATjF5dc4CSAYAAgSABkAIAkgGQBIEkA2AJAlgGIkAAAAABhgWZZtipH8dAYAAAAAAAD0ApzPl1/5lM8AAAAAwCEIAAAAAAC4BQAAAADgEAQAAAAAANwCAAAAADoBsoEDMEsAyQBAkgDIAABJAMEAQJAAnAEAJwE0bYOBbwHa970H4BWvvm8BuCUqLB/vdT0C0HYj0FFPCWBWgkDcpRtAw3aIj/q1AKwHIw226r6lWyvA9ndC4AekD/nvkHkW4tlcT6deAHUBgHWAK+E9ITvbNaqBAAAAAElFTkSuQmCC",
         "connector:imessage-history" to "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAABLElEQVR42u3bwQ2DMAxAUVZgmtx7ZIaOwxAZx4cOwxBINIcgVZVIC60TJ/mWfESNX1sEiT3cHveh5xwAAODUBS7kHFJCLiHXkFvhXONaJK7NaQBM8QO2SlLimv8C4Csq/D39LwBjZd966tcwXgFoofhXhFMAvqHik3+Hoxve1mhO3wBIwwDyCcA1XPyeLgUwdwAwpwCkAwBJASwdACwpAJVn+6uh+O5wCGCi8AwQugBaYR4gV5gEyB2mAEqFCYDSURTASgBQAsBaAJATwGoAAAAAAAAAAM8BAPAuAAD7AewIsSfIrnCDAN2eC1RzMnS0eGNng7pHY5kKAMA8gPEeAV2ACpok8jZIGMuVFhmapGiTo1GSVlmapWmXZ2CCkRmGphibY3CS0VkAOgd4AhcKVs/8rnoAAAAAAElFTkSuQmCC")
     /** A made-up app's icon: a page with lines, 64 px. */
+    /** OpenSky's logo as an environment answers it, from the plugin's own folder where the tests run in the repository; none in the installed stand-in app. */
+    val openSkyLogo: String? by lazy { File("../../../plugins/moss/plugins/opensky/assets/icon.png").takeIf { it.isFile }?.let { java.util.Base64.getEncoder().encodeToString(it.readBytes()) } }
     const val APP_ICON_PNG = "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAChklEQVR42u2bS27bMBCGcwMdRUfQtYouqiNo0zpteoqmtdOulPiV7nKIIIkjSqbfcrKZzgDKJqjBoUWLEsEBvqU5///BsJRAOjvz48ePH415fd2HSIykiETAMrLKQpnCUxaPqkXQcihjZLJ4gCQdKP4eyhzUKv/ysg+QOwQ6CmUPjixfYvkSDyih41CH4BgBiQPl30i0yu/3ZYSAY0Q6AlIHBaTM8rsQAUdR3yeU5S5GwFFijoDUYQEpR4B0WIBUCtjttuAyRgVMb//Ch4+frEIZrAmwXf4NowK22y1wOf/63Xp5yqCTmSFgA1yKIofp9BYGV3+sQLspg05mowK6iFLAZrMBl/EC1ALW4DJKAev1GrhM8EfI9lWAMuhkNiqgLfcB1gT0WnAfQBkMC1gBFyEyGE+m0B/8tgLtpgw6mZUCVqsVuIwX4AUoZrlcgssYFTAaTxr7taddrRPQ9CWvEQGLxRK49M4vmrve4y6dbIdgCFgAl9lsBqPRBH71r04K7aBdOtkOYVRAF1EKkHIBLuMFqAVIcBmlgPlcApfhcGz9r0HKoJPZqIC2/D/AmoAvDd4HHIIyGBVQFHPg8vj4BDf4Fbz8ObAC7aYMOpmNCugiXoBq8nwOLsMQUEgEHEVyBKTcA69vRrV/xemMBgWoH5ERoogR4GDqUsbdZ4CYIyDkHvi59612eTqjQQG8x+mFyFMEVNzfP0B6PYQfl/2joM/SGZxdBuA9KFkJiLIsB5egTlrPC+OHEocE6D0sXQkIkDsHylOH494ZyDKBEgQeIKCjUPZ6b408P4sASRDoGJS5Xvl3IiIk7UBxymjupan/iAiRuFokW1BYVlko0+lem/Pjx4+T8w92NWCPwmvNdwAAAABJRU5ErkJggg=="
 
     /**

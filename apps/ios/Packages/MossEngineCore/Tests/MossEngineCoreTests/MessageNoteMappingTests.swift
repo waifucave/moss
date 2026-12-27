@@ -8,10 +8,10 @@ import XCTest
 final class MessageNoteMappingTests: XCTestCase {
     func testOnlyAHistoryFailureOffersShortening() {
         for shorten in [true, false] {
-            guard case .message(let m) = item(1, .turnError(text: "Chat", shorten: shorten, retry: !shorten, details: nil, code: shorten ? "context_overflow" : "network")) else { return XCTFail() }
+            guard case .message(let m) = item(1, .turnError(text: "Chat", shorten: shorten, details: "Network", code: shorten ? "context_overflow" : "network")) else { return XCTFail() }
             XCTAssertTrue(m.error)
             XCTAssertEqual(m.failureCode, shorten ? "context_overflow" : "network")
-            XCTAssertEqual(m.retryTurn, !shorten)
+            XCTAssertEqual(m.failureDetails, "Network")
             XCTAssertEqual(m.shortenChat, shorten)
             XCTAssertEqual(m.role, .note)
         }
@@ -21,7 +21,11 @@ final class MessageNoteMappingTests: XCTestCase {
         XCTAssertEqual(m.text, "Interrupted")
         XCTAssertTrue(m.forBot)
         XCTAssertFalse(m.error)
-        XCTAssertEqual(item(3, .turnEnded(reason: "error")), .turnEnded)
+        guard case .turnFailed(let failure) = item(3, .turnEnded(reason: "error")) else { return XCTFail("Missing failed turn") }
+        XCTAssertEqual(failure.id, "b#3")
+        XCTAssertTrue(failure.failedTurn)
+        XCTAssertFalse(failure.forBot)
+        XCTAssertEqual(item(4, .turnEnded(reason: "end_turn")), .turnEnded)
     }
     private func item(_ seq: UInt64, _ kind: ItemKind, _ note: MessageNote? = nil) -> LinkItem {
         Records.item(MossPhoneCore.SessionItem(id: "b#\(seq)", session: "b", seq: seq, at: 1_000, late: false, kind: kind, note: note))
@@ -51,8 +55,14 @@ final class MessageNoteMappingTests: XCTestCase {
         XCTAssertEqual(m.role, .note)
         XCTAssertEqual(m.text, "the person pressed Walk")
         XCTAssertTrue(m.forBot, "its chat doesn't show them")
-        guard case .message(let failed) = item(9, .turnError(text: "No model answered.", shorten: false, retry: false, details: nil, code: nil)) else { return XCTFail() }
+        guard case .message(let failed) = item(9, .turnError(text: "No model answered.", shorten: false, details: nil, code: nil)) else { return XCTFail() }
         XCTAssertFalse(failed.forBot, "why a turn failed is for the person")
+    }
+
+    func testAConnectorPageCanStandAloneInAnAnswer() {
+        let page = MossPhoneCore.SentPage(call: "walk", from: "Walks")
+        guard case .message(let m) = item(6, .assistant(text: "", files: [], page: page)) else { return XCTFail("Missing page") }
+        XCTAssertEqual(m.page, MossPhoneKit.SentPage(call: "walk", from: "Walks"))
     }
 
     func testBubblesReactionsAndAMessageTakenBack() throws {

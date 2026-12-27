@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// One conversation: a bot's single one, or a coding session's. A turn shows as ONE plain status line, never its tool calls.
+/// One conversation: a bot's single one, or a coding session's, with its steps.
 @MainActor @Observable
 public final class ConversationModel {
     public enum Source: Hashable, Sendable {
@@ -13,14 +13,36 @@ public final class ConversationModel {
     /// What the conversation shows: a message that waits stands over the box, not in it.
     public var messages: [ChatMessage] {
         let above = Set((box?.waiting ?? []).map { "\(sessionID)#\($0.seq)" })
-        let rows = folded ?? held
+        let rows = projected ?? held
         return above.isEmpty ? rows : rows.filter { !above.contains($0.id) }
     }
-    private var held: [ChatMessage] = [] {
-        didSet { if kind != .bot { folded = QuietLines.fold(held, coding: ownSession) } }
+    /// What is held of a coding session as it is drawn: its quiet lines first, which go by every step, then its steps.
+    private var projected: [ChatMessage]?
+    private var drawnRows: [ChatMessage] { workRows(QuietLines.fold(held, coding: ownSession), style: transcriptStyle) }
+    var transcriptStyle = "standard" {
+        didSet { if transcriptStyle != oldValue { projected = drawnRows } }
     }
-    /// What is held of a coding session, with its quiet lines.
-    private var folded: [ChatMessage]?
+    var workPanel: String?
+    func noAnswerToCopy() { errorText = "No answer to copy." }
+    var settingsRevision = 0
+    var offersWork = false
+    var offersTerminal = false
+    var offersStartOver = false
+    var offersRewind = false
+    var offersPlugins = false
+    func startOver(_ row: SessionRow) async {
+        guard let backend = row.backend, let root = row.root, row.id == sessionID, !row.chat else { return }
+        do {
+            let request = StartRequest(backend: backend, computer: row.computer, root: root, model: offers?.model ?? row.model, effort: offers?.effort)
+            let newID = try await client.startSession(request)
+            opens = .version(newID, at: nil, unsent: nil)
+        } catch let made as StartedElsewhere { errorText = made.words }
+        catch is MayHaveReached { errorText = "Check your session list before trying again. The environment didn’t answer." }
+        catch { errorText = "Couldn’t start a session in this folder." }
+    }
+    private var held: [ChatMessage] = [] {
+        didSet { if kind != .bot { projected = drawnRows } }
+    }
     /// The newest message but for background tasks that ended after it: what a turn that failed can be tried again from.
     var newest: ChatMessage? { messages.last { !$0.isTasks } }
     /// The provider is asked again for the running turn; never read from a page.
@@ -54,6 +76,7 @@ public final class ConversationModel {
 
     /// The turn's own line ("Alpha is thinking"), as the computer says it.
     public private(set) var turnLine: String?
+    private(set) var turnClock: Int64?
     /// What the bot is doing, as the engine says it, until the turn ends: the words of its thinking bubble, and when they change.
     private var thinking = ThinkingLine()
     /// A step of this turn was heard: whatever comes now comes while the person is here.
@@ -236,17 +259,6 @@ public final class ConversationModel {
     /// question in the composer's place) and no other press on its way.
     public var canPress: Bool { !gone && !isRunning && question == nil && !pressInFlight }
     public private(set) var shortenedAfter: String?
-    public private(set) var retriedAfter: String?
-    public func retryTurn(after id: String) async {
-        guard kind != .bot, canPress, retriedAfter != id, let last = newest, last.id == id, last.retryTurn else { return }
-        pressInFlight = true
-        defer { pressInFlight = false }
-        do {
-            try await client.act(session: sessionID, .resend)
-            retriedAfter = id
-            errorText = nil
-        } catch { errorText = phoneText("MOSS couldn't send that again. Check the chat before continuing.") }
-    }
     public func shortenChat(after id: String) async {
         guard canPress, shortenedAfter != id, let last = newest, last.id == id, last.shortenChat else { return }
         pressInFlight = true
@@ -498,7 +510,10 @@ public final class ConversationModel {
         case .toolActivity(let subject, let callId, let icon) where subject == sessionID && turnLine != nil:
             toolMarks.removeAll { $0.id == callId }
             if let icon { toolMarks.append((callId, icon)) }
+        case .turnClock(let subject, let at) where subject == sessionID && isRunning && kind == .codingSession:
+            turnClock = at > 0 ? at : nil
         case .statusLine(let subject, let line) where subject == sessionID:
+            if line == nil { turnClock = nil }
             if line == nil || turnLine == nil { toolMarks.removeAll() }
             turnLine = line
             if line == nil { retries(nil) }
@@ -545,6 +560,7 @@ public final class ConversationModel {
             if let m = row.model, m != offers?.model { offers?.model = m; if let o = offers, let c = o.models.first(where: { $0.id == m }) { offers?.efforts = c.efforts } }
         case .sessionRemoved(let id) where id == sessionID:
             markGone()
+        case .settingsChanged: settingsRevision += 1
         case .botRemoved(let id):
             if case .bot(let b) = source, b.id == id { markGone() }
         default: break
@@ -729,6 +745,7 @@ public final class ConversationModel {
         asks(nil)
         turnLine = nil
         retries(nil)
+        turnClock = nil
         toolMarks.removeAll()
         errorText = kind == .bot ? "This bot was deleted on your environment." : "This conversation was deleted on your environment."
     }
@@ -804,6 +821,7 @@ public final class ConversationModel {
     private(set) var anew: Anew?
     /// The place in the log a version is opened at; the end otherwise.
     var startsAt: Int64?
+    var pinnedTarget: String?
     /// The message that stands there, once it is read.
     var startsAtMessage: String? {
         guard let at = startsAt, loaded else { return nil }
@@ -879,7 +897,15 @@ public final class ConversationModel {
 
     /// The commands for what is typed after a `/`.
     var commandRows: [SlashCommand] { SlashCommands.found(draft, in: commands) }
-    var commands: [SlashCommand] { box.map { SlashCommands.all(box: $0, offers: offers ?? ComposerOffers(), sideChat: isSideChat, agent: opensSessions && !gone ? agent : nil) }?.filter { !isChat || $0.name != "diff" } ?? [] }
+    var commands: [SlashCommand] {
+        guard let box else { return [] }
+        return SlashCommands.all(box: box, offers: offers ?? ComposerOffers(), sideChat: isSideChat,
+                                 agent: opensSessions && !gone ? agent : nil, work: offersWork && !isChat,
+                                 terminal: offersTerminal, startOver: offersStartOver, rewind: offersRewind,
+                                 memory: offersRewind && { if case .session(let row) = source { return row.backend == "moss-code" }; return false }(),
+                                 plugins: offersPlugins)
+            .filter { !isChat || $0.name != "diff" }
+    }
 
     /// Reads it again: a turn began or ended, a message began or stopped waiting. One that said it has none is asked again only with `asking`.
     func refreshBox(asking: Bool = false) {
@@ -982,6 +1008,8 @@ public final class ConversationModel {
             case .model: opens = .model
             case .permissions: opens = .permissions
             case .changes: opens = .changes
+            case .work("plan"): await setPermission(.plan)
+            case .work(let panel): workPanel = panel
             case .branch: branching = Branching(seq: nil)
             case .plugin(let id): try await client.runCommand(session: sessionID, command: id)
             case .compact:

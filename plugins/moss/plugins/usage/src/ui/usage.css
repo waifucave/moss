@@ -259,6 +259,10 @@
   color: var(--moss-color-text-muted, #6B6B6B);
 }
 
+.cl-usage__plan[data-quiet="true"] .cl-usage__status {
+  color: var(--moss-color-text-muted, #6B6B6B);
+}
+
 .cl-usage__meter {
   grid-column: 1 / -1;
   height: 6px;

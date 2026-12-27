@@ -14,9 +14,11 @@ final class QuietLinesTests: XCTestCase {
     private func said(_ text: String, _ role: MessageRole = .agent) -> ChatMessage { ChatMessage(id: id(), role: role, text: text, at: 5) }
     private func failure(_ code: String, _ text: String = "The service could not be reached.") -> ChatMessage {
         var m = ChatMessage.turnError(id: id(), text: text, at: 5)
-        m.failureCode = code; m.retryTurn = true
+        m.failureCode = code
         return m
     }
+    private var turnFailed: ChatMessage { var m = said("The turn ended with an error.", .note); m.failedTurn = true; return m }
+    private func step(_ call: String, _ name: String?) -> ChatMessage { var m = said("", .note); m.step = WorkStep(call: call, name: name, failed: name == nil ? false : nil); return m }
     private func fold(_ all: ChatMessage...) -> [ChatMessage] { QuietLines.fold(all, coding: true) }
     private func tasks(_ m: ChatMessage?) -> [FinishedTask] { if case .tasks(let t)? = m?.quiet { return t }; return [] }
     private func line(_ m: ChatMessage?) -> String { FinishedWords(tasks(m)).line }
@@ -44,7 +46,6 @@ final class QuietLinesTests: XCTestCase {
         let rows = fold(began, first, done, failure("network"))
         XCTAssertEqual(rows.map(\.id), [first.id, done.id], "a task that ended in between doesn't part them")
         XCTAssertEqual(rows[0].text, "The service could not be reached.")
-        XCTAssertTrue(rows[0].retryTurn)
         XCTAssertFalse(rows[0].error, "no second line of its own")
         // With nothing told before, the failure is that line itself; any other failure stays as it was.
         XCTAssertEqual(fold(began, failure("connection_closed")).map(\.quiet), [.connection])
@@ -55,14 +56,33 @@ final class QuietLinesTests: XCTestCase {
         XCTAssertEqual(fold(began, failure("network"), began, failure("network")).count, 2)
     }
 
-    func testTryAgainIsOfferedAlsoWhenATaskEndedAfterIt() async {
-        let client = FakeEngineClient(scenario: .quiet)
-        let model = await open([began, lost, failure("network"), ended("Count the crates")], client)
-        XCTAssertEqual(model.newest?.quiet, .connection)
-        await model.retryTurn(after: model.newest!.id)
-        let acts = await client.acts
-        XCTAssertEqual(acts, [.resend])
-        XCTAssertEqual(model.retriedAfter, model.messages.first?.id)
+    func testTryAgainIsOfferedOnThatLineAlsoWhenATaskEndedAfterIt() async {
+        let client = FakeEngineClient(scenario: .work)
+        let first = lost, end = turnFailed
+        let model = await open([began, first, failure("network"), end, ended("Count the crates")])
+        XCTAssertEqual(model.messages.map(\.quiet), [.connection, .tasks([FinishedTask(title: "Count the crates", end: .completed)])], "the turn's end is no line of its own")
+        let board = WorkBoard("c1", client)
+        board.conversation = model
+        board.features = ["worktree"]
+        guard let line = model.newest else { return XCTFail("no line") }
+        XCTAssertEqual(line.quiet, .connection)
+        XCTAssertEqual(line.id, end.id, "the turn that is tried again")
+        XCTAssertEqual(line.rowID, first.id, "and the same line on the screen")
+        XCTAssertTrue(board.canRetry(line))
+        await board.retry(line)
+        let retries = await client.retries
+        XCTAssertEqual(retries, ["c1"])
+        // A turn that failed for another reason keeps its own line.
+        XCTAssertEqual(fold(began, lost, turnFailed).map(\.failedTurn), [false, true])
+    }
+
+    // MARK: With the steps of the session
+
+    func testAStepsEndStandsInItsLineAndPartsNoTasks() async {
+        let model = await open([began, step("a", "Bash"), ended("Count the crates"), step("a", nil), ended("Weigh the pears"), lost, step("b", "Bash"), step("b", nil), lost])
+        XCTAssertEqual(model.messages.map { $0.step?.call ?? "" }, ["a", "", "", "b", ""])
+        XCTAssertEqual(line(model.messages[1]), "2 tasks completed")
+        XCTAssertEqual(model.messages.map(\.quiet).filter { $0 == .connection }.count, 2, "a step came between them")
     }
 
     func testAnotherAgentsSessionKeepsThePlainLineOfAFailedTurn() async {

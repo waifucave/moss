@@ -4,7 +4,8 @@ import type { CanUseTool } from "@waifucave/clover-agent-sdk";
 import { afterEach, describe, expect, test } from "bun:test";
 import { appendFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { MOSS_ERR, SESSIONS_METHODS, UNATTENDED_CARD_TIMEOUT_MS, USAGE_METHODS, type Caller, type TurnOrigin } from "@waifucave/moss-protocol";
+import { z } from "zod";
+import { MOSS_ERR, SESSIONS_METHODS, UNATTENDED_CARD_TIMEOUT_MS, USAGE_METHODS, PlanReading as WirePlanReading, type Caller, type TurnOrigin } from "@waifucave/moss-protocol";
 import { flush } from "../../contracts/fakes/clock";
 import { SessionStore, type SessionRow } from "../../sessions/store";
 import { archiveMethods, HISTORY_EVENT_MAX_BYTES, HISTORY_PAGE_BYTES } from "../../sessions/archive-rpc";
@@ -303,6 +304,12 @@ describe("the archive of the previous app's sessions", () => {
     const page2 = await history({ id: code, limit: 2, cursor: page1.cursor }, { caller: theUser } as never) as { events: { type: string }[]; cursor?: string };
     expect(page2.events.map((e) => e.type)).toEqual(["assistant_message"]);
     expect(page2.cursor).toBeUndefined();
+    const phone = { caller: { kind: "user", client: "ios", device: "phone00000000000000" } } as const;
+    const firstWords = await history({ id: code, limit: 2 }, phone) as { events: { text: string }[]; cursor: string };
+    expect(firstWords.events.map((e) => e.text)).toEqual(["plant the beans"]);
+    expect(Object.keys(firstWords.events[0]!).sort()).toEqual(["seq", "text", "ts", "type"]);
+    const lastWords = await history({ id: code, cursor: firstWords.cursor }, phone) as { events: { text: string }[] };
+    expect(lastWords.events.map((e) => e.text)).toEqual(["planted"]);
     expect(String(await caught(() => history({ id: "s_nothere" }, { caller: theUser } as never)))).toContain("no archived session s_nothere");
   });
 
@@ -557,5 +564,25 @@ describe("usage.plans", () => {
     expect(await planReadings({ readers: ageing, computer: () => "Studio", now: () => now })).toEqual([
       { source: "claude-code", computer: "Studio", plan: "max", window: "five_hour", usedPercent: 30, resetsAt: now + 60_000, readAt: 1_000 },
     ]);
+  });
+
+  test("the answer tells a window that is over and an app never read apart; what decides by a plan gets neither", async () => {
+    const now = 100_000_000;
+    const window = (id: string, usedPercent: number, resetsAt: number) => ({ id, kind: id as "five_hour" | "weekly", usedPercent, resetsAt, stale: false });
+    const readers = readersFrom({
+      codex: async () => ({ provider: "codex", source: "codex-app-server", at: 1_000, planType: "pro", windows: [window("five_hour", 95, now - 1), window("weekly", 40, now + 1)] }),
+      "claude-code": async () => ({ provider: "claude-code", source: "disabled", windows: [] }),
+      antigravity: async () => ({ provider: "antigravity", source: "none", windows: [] }),
+    });
+    const deps = { readers, computer: () => "Studio", now: () => now };
+    const reading = { source: "codex", computer: "Studio", plan: "pro", readAt: 1_000 };
+    const readings = [{ ...reading, window: "weekly", usedPercent: 40, resetsAt: now + 1 }];
+    const answer = await usagePlansMethods(deps)[USAGE_METHODS.usagePlans.name]!({}, { caller: theUser } as never);
+    expect(USAGE_METHODS.usagePlans.result.parse(answer)).toEqual({ readings, last: [{ ...reading, window: "five_hour", usedPercent: 95, resetsAt: now - 1 }], unread: ["antigravity"] });
+    expect(await planReadings(deps)).toEqual(readings);
+    // An app from before the two fields reads the same windows as ever; an engine from before them is read as it answers.
+    const before = z.object({ readings: z.array(WirePlanReading) });
+    expect(before.parse(answer)).toEqual({ readings });
+    expect(USAGE_METHODS.usagePlans.result.parse(before.parse(answer))).toEqual({ readings });
   });
 });

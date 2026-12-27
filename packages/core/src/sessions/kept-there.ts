@@ -268,6 +268,8 @@ export const ToldSessions = z.object({ sessions: z.array(Told).max(TOLD_MAX) });
 const OFFER_MAX = 50, ALL_MAX = 20_000;
 export const Offered = z.object({
   sessions: z.array(z.object({ view: SessionView, meta: HandedMetaShape })).max(OFFER_MAX),
+  /** Which of this keeper's session copies went away, including ones opened on the other environment. */
+  removed: z.array(SessionId).max(TOLD_MAX).optional(),
   /** With the last of them after a link came up: every session this environment keeps. What another lists of it beside these is gone. */
   all: z.array(SessionId).max(ALL_MAX).optional(),
 });
@@ -277,6 +279,7 @@ const OFFER_SOON_MS = 300;
 /** The list: every coding session and every bot's agent this environment keeps is listed on the person's others under it, older ones and archived
  *  ones too, and what they keep is listed here. The conversation isn't in it: that comes when the session is first opened. */
 export class SessionLists {
+  readonly #withdrawn = new Set<string>();
   readonly #said = new Map<string, string>();
   readonly #due = new Set<string>();
   /** Environments whose MOSS knows no such list: asked again at their next link. */
@@ -289,7 +292,8 @@ export class SessionLists {
   #closed = false;
 
   constructor(private readonly o: {
-    host: Pick<DurableSessionHost, "get" | "list" | "watch" | "keptHere" | "toList" | "listAs" | "listNoMore">;
+    host: Pick<DurableSessionHost, "get" | "list" | "watch" | "keptHere" | "toList" | "listAs" | "listNoMore" | "withdrawCopies">;
+    removed?(id: string): void;
     up(): readonly string[]; offer(computer: string, p: z.input<typeof Offered>): Promise<unknown>;
     /** The person deleted it here: it isn't listed again. */ deleted?(id: string): boolean;
     /** Everything a link that has come up is told, for one that missed it; without it, the list alone. */ again?(computer: string): void;
@@ -308,11 +312,25 @@ export class SessionLists {
 
   #mine(v: SessionView): boolean { return listed(v) && this.o.host.keptHere(v.id); }
 
+  /** Use the authenticated list channel. Only the authoritative keeper announces a withdrawal. */
+  withdraw(ids: readonly string[]): void {
+    for (const id of ids) { this.#withdrawn.add(id); this.#due.delete(id); this.#said.delete(id); }
+    for (const computer of this.o.up()) void this.#withdraw(computer, ids);
+  }
+
+  async #withdraw(computer: string, ids: readonly string[]): Promise<void> {
+    for (let i = 0; !this.#closed && i < ids.length; i += TOLD_MAX) {
+      try { await this.o.offer(computer, { sessions: [], removed: ids.slice(i, i + TOLD_MAX) }); }
+      catch { this.#missed.add(computer.toLowerCase()); return; }
+    }
+  }
+
   /** A link to `computer` is up: it is told of all this environment keeps, and lets go of what isn't here any more. */
   up(computer: string): Promise<void> {
     this.#older.delete(computer.toLowerCase());
     this.#missed.delete(computer.toLowerCase());
-    return this.#send(computer, this.o.host.list().filter((v) => this.#mine(v)).map((v) => v.id), true);
+    return this.#send(computer, this.o.host.list().filter((v) => this.#mine(v)).map((v) => v.id), true)
+      .then(() => this.#withdraw(computer, [...this.#withdrawn]));
   }
 
   #again(computer: string): void {
@@ -333,12 +351,13 @@ export class SessionLists {
 
   /** What `computer` keeps, as it says. */
   hear(computer: string, raw: unknown): { ok: true } {
-    const { sessions, all } = Offered.parse(raw);
+    const { sessions, all, removed } = Offered.parse(raw);
     for (const { view, meta } of sessions) {
       if (!listed(view) || view.computer.toLowerCase() !== computer.toLowerCase() || this.o.deleted?.(view.id) === true) continue;
       this.o.host.listAs(view, meta as HandedMeta, computer);
     }
-    if (all !== undefined) this.o.host.listNoMore(computer, new Set(all));
+    if (removed?.length) for (const id of this.o.host.withdrawCopies(computer, removed)) this.o.removed?.(id);
+    if (all !== undefined) for (const id of this.o.host.listNoMore(computer, new Set(all))) this.o.removed?.(id);
     if (all !== undefined && this.#missed.has(computer.toLowerCase())) this.#again(computer);
     return { ok: true };
   }

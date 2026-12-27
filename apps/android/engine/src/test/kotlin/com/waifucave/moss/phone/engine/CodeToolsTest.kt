@@ -1,0 +1,258 @@
+package com.waifucave.moss.phone.engine
+
+import com.waifucave.moss.phone.model.*
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+
+class CodeToolsTest {
+    @Test fun automaticMeansNullAndRestoreUsesThePreview() = runBlocking {
+        val calls = EngineCalls({ method, p ->
+            when (method) {
+                "session.context" -> {
+                    assertEquals(true, p["parts"].bool())
+                    Decode.parse("""{"tokens":45,"window":100,"measured":false,"fill":{"parts":{"messages":40,"skills":5},"items":{"skills":[{"name":"notes","tokens":5}]}}}""")
+                }
+                "session.setCompactAt" -> {
+                    assertEquals("""{"id":"s","size":null}""", p.toString())
+                    Decode.parse("""{"ok":true}""")
+                }
+                "session.pointLook" -> Decode.parse("""{"now":"snapshot","total":1,"after":1,"files":[{"path":"notes","what":"goes","after":true}]}""")
+                "session.goBack" -> {
+                    assertEquals("snapshot", p["now"].str())
+                    Decode.parse("""{"files":1}""")
+                }
+                else -> error(method)
+            }
+        }) { it }
+        assertEquals(listOf("notes" to 5L), calls.context("s").parts.last().items)
+        calls.setCompactAt("s", null)
+        val preview = calls.pointLook("s", "p")
+        assertTrue(preview.files.single().second.contains("Remove"))
+        assertEquals(1L, calls.goBack("s", "p", preview.now))
+    }
+
+    @Test fun comparisonKeepsItsMarkAndUsesTheOfferedTarget() = runBlocking {
+        val calls = EngineCalls({ method, p ->
+            when (method) {
+                "session.diff" -> {
+                    assertEquals("last commit", p["target"].str())
+                    Decode.parse("""{"base":"main","target":"last commit","files":[{"path":"file","status":"modified","mark":"v1","hunks":[{"header":"@@","lines":[{"kind":"add","new":4,"text":"Added"}]}]}]}""")
+                }
+                "session.markSeen" -> {
+                    assertEquals("file", p["path"].str())
+                    assertEquals("v1", p["mark"].str())
+                    Decode.parse("""{"ok":true}""")
+                }
+                else -> error(method)
+            }
+        }) { "shown $it" }
+        val file = calls.compare("s", "main", "last commit").files.single()
+        assertEquals(4L, file.lines.last().new)
+        calls.markSeen("s", file.sourcePath, requireNotNull(file.mark), true)
+    }
+
+    @Test fun editsCarryOnlyChangedFieldsAndRunsStayOnTheNamedEnvironment() = runBlocking {
+        val calls = EngineCalls({ method, p ->
+            when (method) {
+                "projects.edit" -> {
+                    assertEquals("""{"goal":"Ship","pinned":true}""", p["patch"].toString())
+                    Decode.parse("""{"ok":true}""")
+                }
+                "coderoutines.runNow" -> {
+                    assertEquals("Laptop", p["computer"].str())
+                    assertEquals("r_morning", p["id"].str())
+                    Decode.parse("""{"session":"c9"}""")
+                }
+                else -> error(method)
+            }
+        }) { it }
+        val project = ProjectInfo("c1", "Notes", "Studio", "home/Studio/notes")
+        calls.saveProject(project, project.copy(goal = "Ship", pinned = true))
+        assertEquals("c9", calls.runRoutine(CodingRoutine("r_morning", "Laptop", "Morning", "0 9 * * *", "home/Laptop/notes", "moss-code")))
+    }
+
+    @Test fun archiveShowsOnlyTheTwoMessageKindsAndKeepsTheCursor() = runBlocking {
+        val calls = EngineCalls({ _, _ ->
+            Decode.parse("""{"events":[{"type":"user_message","text":"Hello","seq":1},{"type":"other"},{"type":"assistant_message","text":"Hi","seq":3}],"cursor":"more"}""")
+        }) { "shown $it" }
+        val page = calls.archivedMessages("one", null)
+        assertEquals("more", page.cursor)
+        assertEquals(listOf("shown Hello", "shown Hi"), page.items.map { it.detail })
+    }
+
+    @Test fun leavingATabPausesWithoutClosingAndReturningReplacesTheHistory() = runBlocking {
+        val seen = mutableListOf<Boolean?>()
+        val calls = EngineCalls({ method, p ->
+            assertEquals("terminal.join", method)
+            assertEquals("session", p["session"].str())
+            assertEquals("tab", p["terminalId"].str())
+            seen.add(p["watch"].bool())
+            Decode.parse(if (seen.size == 1) """{"data":"First"}""" else """{"data":"Latest"}""")
+        }) { it }
+        calls.joinTerminal("session", "tab")
+        calls.pauseTerminal("session", "tab")
+        assertEquals("First", calls.terminalText.value["tab"]?.data)
+        calls.joinTerminal("session", "tab")
+        assertEquals("Latest", calls.terminalText.value["tab"]?.data)
+        assertEquals(listOf(null, false, null), seen)
+    }
+
+    @Test fun eachTerminalOperationNamesItsSession() = runBlocking {
+        val methods = mutableListOf<String>()
+        val calls = EngineCalls({ method, p ->
+            methods += method
+            assertEquals("s", p["session"].str())
+            if (method == "terminal.open") Decode.parse("""{"terminalId":"tab"}""") else {
+                assertEquals("tab", p["terminalId"].str())
+                Decode.parse("""{"ok":true}""")
+            }
+        }) { it }
+        val tab = calls.openTerminal("s", "Studio", 80, 24)
+        calls.terminalEvent(Decode.parse("""{"terminalId":"tab","data":"Ready"}"""))
+        assertEquals("Ready", calls.terminalText.value[tab]?.data)
+        calls.resizeTerminal("s", tab, 60, 28)
+        calls.writeTerminal("s", tab, "hello", true)
+        calls.closeTerminal("s", tab)
+        assertTrue(calls.terminalText.value.isEmpty())
+        assertEquals(listOf("terminal.open", "terminal.resize", "terminal.write", "terminal.close"), methods)
+    }
+
+    @Test fun installAndSignOutUseTheExistingCardPaths() = runBlocking {
+        val calls = EngineCalls({ method, p ->
+            when (method) {
+                "plugin.install" -> {
+                    assertEquals("part", p["source"]["from"].str())
+                    assertEquals("moss/notes", p["source"]["id"].str())
+                }
+                "plugin.auth.signOut" -> assertEquals(true, p["card"].bool())
+                else -> error(method)
+            }
+            Decode.parse("""{"applied":false,"card":"pending"}""")
+        }) { it }
+        assertEquals(PluginResult.Card, calls.install(PluginSourceChoice.BuiltIn("moss/notes")))
+        assertEquals(PluginResult.Card, calls.signOut("notes", 0))
+    }
+
+    @Test fun proposalOnlySendsTheDecisionAndItsIdentity() = runBlocking {
+        val calls = EngineCalls({ method, p ->
+            assertEquals("session.answerProposal", method)
+            assertEquals(setOf("id", "proposal", "start"), p.keys)
+            assertEquals("c3", p["id"].str())
+            assertEquals("p1", p["proposal"].str())
+            Decode.parse(if (p["start"].bool() == true) """{"session":"c1"}""" else "{}")
+        }) { it }
+        assertEquals("c1", calls.answerProposal("c3", "p1", true))
+        assertNull(calls.answerProposal("c3", "p1", false))
+    }
+
+    @Test fun newFileSearchAndCreationUseNamedCallsOnAnOfferingEngine() = runBlocking {
+        val calls = EngineCalls({ method, p ->
+            when (method) {
+                "session.findFiles" -> {
+                    assertEquals("c3", p["id"].str())
+                    assertEquals("both", p["mode"].str())
+                    assertEquals("page", p["cursor"].str())
+                    assertEquals(30L, p["limit"].long())
+                    Decode.parse("""{"hits":[{"path":"src/File.kt","folder":false,"line":7,"text":"Ready"}],"cut":true,"next":"two"}""")
+                }
+                "library.create" -> {
+                    assertEquals("""{"name":"Notes","extension":"docx"}""", p.toString())
+                    Decode.parse("""{"id":"made","name":"Notes.docx"}""")
+                }
+                else -> error(method)
+            }
+        }) { "shown $it" }
+        calls.controls.value = PhoneControls(setOf("fileSearch", "libraryCreate"))
+        val page = calls.findFiles("c3", "Ready", FileSearchMode.Both, "page")
+        assertTrue(page.cut)
+        assertEquals("two", page.next)
+        assertEquals(FolderHit("src/File.kt", false, 7, "shown Ready"), page.hits.single())
+        assertEquals(CreatedFile("made", "shown Notes.docx"), calls.createFile("Notes", NewLibraryFile.Document))
+    }
+
+    @Test fun addingAnIndexWaitsForAnEngineThatAsksFirst() = runBlocking {
+        var requests = 0
+        val calls = EngineCalls({ method, _ ->
+            requests++
+            assertEquals("plugin.index.add", method)
+            Decode.parse("""{"applied":false,"card":"pending"}""")
+        }) { it }
+        val address = "https://example.invalid/catalogue"
+        assertTrue(runCatching { calls.addIndex(address) }.isFailure)
+        calls.controls.value = PhoneControls(setOf("indexApproval"))
+        assertTrue(runCatching { calls.addIndex("http://example.invalid/catalogue") }.isFailure)
+        assertTrue(runCatching { calls.addIndex("https://person@example.invalid/catalogue") }.isFailure)
+        assertEquals(0, requests)
+        assertEquals(PluginResult.Card, calls.addIndex(address))
+        assertEquals(1, requests)
+    }
+
+    @Test fun voiceFramesAreSerialPcmWithOnlyTheTalkId() = runBlocking {
+        val sent = mutableListOf<String>()
+        val link = TalkCalls { method, params ->
+            sent += method
+            when (method) {
+                "talk.phoneReady" -> { assertTrue(params.isEmpty()); Decode.parse("""{"on":true,"available":true}""") }
+                "talk.phoneOpen" -> {
+                    assertEquals(setOf("session"), params.keys)
+                    Decode.parse("""{"id":"one","rate":24000,"until":10000}""")
+                }
+                "talk.phoneWrite" -> {
+                    assertEquals(setOf("id", "pcm"), params.keys)
+                    assertEquals("one", params["id"].str())
+                    assertEquals(4800, java.util.Base64.getDecoder().decode(params["pcm"].str()!!).size)
+                    Decode.parse("""{"ok":true}""")
+                }
+                "talk.phoneRead" -> {
+                    assertEquals(setOf("id"), params.keys)
+                    Decode.parse("""{"cut":true,"pcm":"AAA="}""")
+                }
+                "talk.phoneEnd" -> { assertEquals(setOf("id"), params.keys); Decode.parse("""{"ok":true}""") }
+                else -> error(method)
+            }
+        }
+        assertTrue(link.ready().available)
+        val open = link.open("c1")
+        assertEquals(PhoneTalk.RATE, open.rate)
+        link.write(open.id, ByteArray(4800))
+        val out = link.read(open.id)
+        assertTrue(out.cut)
+        assertEquals(2, out.pcm?.size)
+        assertTrue(runCatching { link.write(open.id, ByteArray(24002)) }.isFailure)
+        link.end(open.id)
+        assertEquals(listOf("talk.phoneReady", "talk.phoneOpen", "talk.phoneWrite", "talk.phoneRead", "talk.phoneEnd"), sent)
+    }
+
+    @Test fun theHostChoosesTheMessageToRetry() = runBlocking {
+        var requests = 0
+        val calls = EngineCalls({ method, params ->
+            requests++
+            assertEquals("session.resend", method)
+            assertEquals("""{"session":"c1"}""", params.toString())
+            Decode.parse("""{"seq":42}""")
+        }) { it }
+        assertTrue(runCatching { calls.resend("c1") }.isFailure)
+        calls.controls.value = PhoneControls(setOf("private"))
+        assertEquals(42L, calls.resend("c1"))
+        assertEquals(1, requests)
+    }
+
+    @Test fun chooseAnEnvironmentAndStartOnABranchThere() = runBlocking {
+        val calls = EngineCalls({ method, p ->
+            assertEquals("Studio", p["computer"].str())
+            when (method) {
+                "agent.folders" -> Decode.parse("""{"root":"home/Studio/notes","name":"notes","parent":"home/Studio","git":{"repository":"notes","branches":[{"name":"topic","remote":true}]},"folders":[]}""")
+                "agent.start" -> {
+                    assertEquals("topic", p["worktree"]["base"].str())
+                    assertNull(p["prompt"])
+                    Decode.parse("""{"session":"c1"}""")
+                }
+                else -> error(method)
+            }
+        }) { "shown $it" }
+        val list = calls.folders("Studio", "home/Studio/notes")
+        assertEquals("shown topic", list.branches.single().title)
+        assertEquals("c1", calls.startWorktree(StartRequest("agent", "Studio", list.here.root, worktree = Worktree(list.branches.single().id))))
+    }
+}

@@ -45,7 +45,7 @@ final class OpenMicrophone: @unchecked Sendable {
         }
     }
 
-    private static func watch(_ engine: AVAudioEngine, _ lost: @escaping @Sendable () -> Void) -> [any NSObjectProtocol] {
+    static func watch(_ engine: AVAudioEngine, _ lost: @escaping @Sendable () -> Void) -> [any NSObjectProtocol] {
         let center = NotificationCenter.default
         return [
             center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: nil) { note in

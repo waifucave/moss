@@ -7,10 +7,10 @@ import { NOTCH, NO_NOTCH } from "../../../island/src/fixtures";
 import { OpenIsland, Strip, tabState } from "../../../island/client/index";
 import { DevicesList, type DeviceView } from "../../../devices/client/index";
 import { memoryUsage } from "../../../usage/src/fake";
-import { NOW as USAGE_NOW, SAMPLE_PLANS, sampleRows } from "../../../usage/src/fixtures";
+import { LAST_KNOWN, NOW as USAGE_NOW, SAMPLE_PLANS, sampleRows } from "../../../usage/src/fixtures";
 import { UsageTab } from "../../../usage/src/ui/UsageTab";
 
-interface TabStory { id: string; title: string; width: number; height: number; render: () => ReactNode; ready?: () => Promise<void> }
+interface TabStory { id: string; title: string; width: number; height: number; theme?: string; render: () => ReactNode; ready?: () => Promise<void> }
 
 const W = 640;
 const NOW = Date.UTC(2026, 10, 5, 12, 0, 0);
@@ -71,6 +71,22 @@ export const ISLAND_TAB_STORIES: TabStory[] = [
       </IslandDesktop>
     ),
   },
+  ...(["light", "dark"] as const).map((look): TabStory => ({
+    id: `usage/island-tab-last-known-${look}`,
+    title: `Island: Usage, ${look}: a week as last read, a window that is over as it was, an app never read`,
+    width: 640,
+    height: 220,
+    theme: `base-${look}`,
+    ready: loaded,
+    render: () => (
+      <IslandDesktop shape={NOTCH} width={640} height={220}>
+        <Strip shape={NOTCH} counts={{ waiting: 0, working: 1 }} />
+        <OpenIsland shape={NOTCH} tabs={tabState(ISLAND_TABS, USAGE_INDEX)}>
+          <UsageTab api={memoryUsage(ROWS, LAST_KNOWN.readings.slice(0, 1), LAST_KNOWN)} now={now} timeZone="UTC" />
+        </OpenIsland>
+      </IslandDesktop>
+    ),
+  })),
   {
     id: "usage/island-tab-no-plans",
     title: "Island: Usage with no plan read yet, on a screen with no housing",

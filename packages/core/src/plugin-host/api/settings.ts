@@ -23,6 +23,7 @@ import type { SecretStore } from "../../contracts/secret-store";
 import { settingHost, settingHostTemplates, settingTemplated, type Setting } from "@waifucave/moss-plugin-sdk";
 import type { CardOpener } from "../../devices/rpc";
 import { handler, requireUser, type MethodHandler } from "../../rpc/handler";
+import { isPhoneCaller } from "../../rpc/phone-door";
 import { pluginPath } from "./storage";
 import { readJsonOrKeepAside } from "../paths";
 import { randomUUID } from "node:crypto";
@@ -416,7 +417,15 @@ export function settingsApi(settings: PluginSettings): ApiHandlers {
 export function pluginSettingsMethods(settings: PluginSettings): Record<string, MethodHandler> {
   const M = PLUGINS_METHODS;
   return {
-    [M.pluginSettingsGet.name]: handler(M.pluginSettingsGet, async (p) => ({ settings: await settings.views(p.id, p.bot) })),
+    [M.pluginSettingsGet.name]: handler(M.pluginSettingsGet, async (p, ctx) => {
+      const fields = await settings.views(p.id, p.bot);
+      if (!isPhoneCaller(ctx.caller)) return { settings: fields };
+      // The order is the one hidden window preference used on phones. Public fields
+      // keep their normal controls. Neither a secret nor a bot field belongs here.
+      const shown = fields.filter((f) => f.scope !== "bot" && f.type !== "secret" &&
+        (!f.hidden || (p.id === "moss/panel" && f.key === "sections" && f.type === "string" && f.scope === "account")));
+      return { settings: shown };
+    }),
     [M.pluginSettingsSet.name]: handler(M.pluginSettingsSet, async (p, ctx) => {
       requireUser(ctx, "change a plugin's settings");
       return settings.setByUser(p.id, p.key, p.value, p.bot, { noSecret: p.noSecret === true });
