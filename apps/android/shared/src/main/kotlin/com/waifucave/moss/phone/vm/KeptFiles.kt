@@ -60,7 +60,9 @@ class KeptFiles(private val client: EngineClient?, private val fetches: Fetches 
      *  of now keeps the sign of a file. */
     suspend fun look(file: ChatReplyFile) {
         val id = file.file ?: return; val from = client ?: return
-        if (!file.picture || file.shown == null || id in small) return
+        // (A film that came without its still: made late, or lying on another environment. An older engine has none, and it stays a card.)
+        val film = com.waifucave.moss.phone.ui.zoomKind(file.name) == com.waifucave.moss.phone.ui.ZoomKind.Film
+        if (id in small || (if (film) file.preview != null else !file.picture || file.shown == null)) return
         val mine = fetched
         withContext(io) { mine?.small(id) }?.let { small = small + (id to it); return }
         while (true) {

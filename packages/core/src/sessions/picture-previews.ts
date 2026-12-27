@@ -26,9 +26,9 @@ async function inTurn<T>(make: () => Promise<T>): Promise<T> {
   }
 }
 
-/** A picture file's small preview, base64 JPEG, or undefined when none can be made (as `makePreview` says). */
-export function smallPreview(realPath: string): Promise<string | undefined> {
-  return inTurn(() => makePreview(realPath, { side: PICTURE_PREVIEW_SIDE, maxBytes: PICTURE_PREVIEW_MAX_BYTES }));
+/** A picture file's small preview, or a still of a film, base64 JPEG, or undefined when none can be made (as `makePreview` says). */
+export function smallPreview(realPath: string, name?: string): Promise<string | undefined> {
+  return inTurn(() => makePreview(realPath, { side: PICTURE_PREVIEW_SIDE, maxBytes: PICTURE_PREVIEW_MAX_BYTES }, name));
 }
 
 /** How much of a file its size is read from: a photo's comes after its own small picture. */

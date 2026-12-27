@@ -107,9 +107,9 @@ struct BotRoutines: View {
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
                 BotFaceView(name: bot.name, face: bot.face, mood: (bot.state ?? .idle).faceMood, size: 28).frame(width: 32)
-                Text(bot.name).font(.body.weight(.semibold)).lineLimit(1).accessibilityAddTraits(.isHeader)
+                Text(bot.name).font(.body.weight(.semibold)).fadesWhenLong(wrapLines: 3).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
-                Button { editing = RoutineEditModel(newIn: model) } label: { MossGlyph(.plus, size: 22).foregroundStyle(Color.primary).frame(width: 44, height: 44).contentShape(.rect) }
+                Button { editing = RoutineEditModel(newIn: model) } label: { MossGlyph(.plus, size: 22).foregroundStyle(Color.primary).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 44, height: 44).contentShape(.rect) }
                     .buttonStyle(.plain).hoverEffect(.highlight).accessibilityLabel(phoneText("New routine for {0}", bot.name)).accessibilityIdentifier("routine-new-\(bot.id)")
             }
             .padding(.leading, 14).padding(.trailing, 4).padding(.top, 6)
@@ -126,9 +126,9 @@ struct BotRoutines: View {
     private func row(_ r: PhoneRoutine, _ model: RoutinesModel) -> some View {
         let bot = model.bot, on = r.state == "active"
         return HStack(spacing: 12) {
-            MossGlyph(r.state == "paused" ? .pause : r.schedule != nil ? .clock : .bolt, size: 22).foregroundStyle(Color.primary).frame(width: 32)
+            MossGlyph(r.state == "paused" ? .pause : r.schedule != nil ? .clock : .bolt, size: 22).foregroundStyle(Color.primary).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 32)
             VStack(alignment: .leading, spacing: 2) {
-                Text(Sealed.visible(r.name)).font(plain ? .subheadline : .body).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: 2)
+                Text(Sealed.visible(r.name)).font(plain ? .subheadline : .body).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: 5)
                 let said = [r.triggers.map { Sealed.visible($0.words) }.joined(separator: ", ")] + (on ? [] : [state(r.state)])
                 // Where the two don't fit side by side the state stands on a line of its own: none begins with the dot between them.
                 ViewThatFits(in: .horizontal) {
@@ -149,7 +149,7 @@ struct BotRoutines: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(r.editable && !model.asks ? .isButton : [])
             // Its room is the label's own: the button and what the system draws in it are then one element with one name.
-            let sign = MossGlyph(.edit, size: 22).foregroundStyle(Theme.subtle).frame(width: 44, height: 44).contentShape(.rect)
+            let sign = MossGlyph(.edit, size: 22).foregroundStyle(Theme.subtle).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 44, height: 44).contentShape(.rect)
             if !model.asks, r.state == "duplicate", bot.id != self.bot.id { EmptyView() } else if model.asks || !r.editable {
                 // An older MOSS changes none from here, and a copy can't be changed: its bot is asked.
                 Menu {

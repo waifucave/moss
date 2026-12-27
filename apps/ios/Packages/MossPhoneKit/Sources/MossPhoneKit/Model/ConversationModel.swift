@@ -219,7 +219,7 @@ public final class ConversationModel {
             try await client.act(session: sessionID, .resend)
             retriedAfter = id
             errorText = nil
-        } catch { errorText = "MOSS couldn't send that again. Check the chat before continuing." }
+        } catch { errorText = phoneText("MOSS couldn't send that again. Check the chat before continuing.") }
     }
     public func shortenChat(after id: String) async {
         guard canPress, shortenedAfter != id, let last = messages.last, last.id == id, last.shortenChat else { return }
@@ -231,7 +231,7 @@ public final class ConversationModel {
             errorText = nil
             refreshBox()
         } catch {
-            errorText = "MOSS couldn't shorten this chat. Send a shorter message or use a new chat."
+            errorText = phoneText("MOSS couldn't shorten this chat. Send a shorter message or use a new chat.")
         }
     }
     /// What a press that didn't go says under the conversation.

@@ -4,6 +4,7 @@ import UIKit
 /// Settings, as on the desktop: a first page of tabs (this phone's own at the top, then one per section of the environment's
 /// settings list, in its order), each pushing its own page; a search over every setting names the tab each is in.
 public struct SettingsScreen: View {
+    @Environment(\.dynamicTypeSize) private var letters
     @Environment(\.scenePhase) private var scenePhase
     @Bindable var model: SettingsModel
     let appName: String
@@ -324,7 +325,7 @@ public struct SettingsScreen: View {
     }
     private var environmentPicker: some View {
         HStack(spacing: 14) {
-            MossGlyph(.laptop, size: 24).frame(width: 28).accessibilityHidden(true)
+            MossGlyph(.laptop, size: 24).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 28).accessibilityHidden(true)
             FadingLabeledControl(label: phoneText("Environment")) {
                 FadingMenuPicker(accessibilityLabel: phoneText("Environment"), currentTitle: model.selectedList?.computer ?? "",
                                  options: model.environments.map { .init(id: $0.computer, title: $0.online ? $0.computer : phoneText("{0} (Offline)", $0.computer), selected: $0.computer == model.selectedList?.computer) },
@@ -338,10 +339,20 @@ public struct SettingsScreen: View {
     private func tabLink(_ page: SettingsPage, symbol: MossIcon, title: String, line: String, id: String) -> some View {
         NavigationLink(value: page) {
             HStack(spacing: 14) {
-                MossGlyph(symbol, size: 24).foregroundStyle(Color.primary).frame(width: 28).accessibilityHidden(true)
-                Text(title).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: 2)
-                Spacer(minLength: 8)
-                if !line.isEmpty { Text(line).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1) }
+                MossGlyph(symbol, size: 24).foregroundStyle(Color.primary).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 28).accessibilityHidden(true)
+                if letters.isAccessibilitySize {
+                    // Under each other: beside each other both would be cut.
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title).foregroundStyle(Color.primary)
+                        if !line.isEmpty { Text(line).foregroundStyle(Theme.subtle) }
+                    }
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                } else {
+                    Text(title).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: 2)
+                    Spacer(minLength: 8)
+                    if !line.isEmpty { Text(line).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1) }
+                }
             }
             .frame(minHeight: 44)
         }

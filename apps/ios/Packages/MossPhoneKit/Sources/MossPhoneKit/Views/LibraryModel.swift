@@ -138,10 +138,13 @@ struct FetchRing: View {
 /// Before a very large file comes over mobile data, the person is asked once.
 struct AsksBeforeLarge: ViewModifier {
     let kept: KeptFiles
+    /// Not while something of its own covers the page and asks there.
+    var here = true
+    var onNo: () -> Void = {}
     func body(content: Content) -> some View {
-        content.alert("Get it on mobile data?", isPresented: Binding(get: { kept.asks != nil }, set: { _ in }), presenting: kept.asks) { _ in
+        content.alert("Get it on mobile data?", isPresented: Binding(get: { here && kept.asks != nil }, set: { _ in }), presenting: kept.asks) { _ in
             Button("Get it") { kept.decide(true) }
-            Button("Not now", role: .cancel) { kept.decide(false) }
+            Button("Not now", role: .cancel) { kept.decide(false); onNo() }
         } message: { Text(phoneText("{0} is {1}.", $0.name, KeptFiles.words($0.size))) }
     }
 }

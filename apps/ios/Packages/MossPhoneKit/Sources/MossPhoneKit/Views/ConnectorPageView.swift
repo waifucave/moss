@@ -201,7 +201,7 @@ struct ConnectorPageView: View {
             } else {
                 Group { if let web = model?.web { Web(view: web) } else { Color(uiColor: UIColor(Theme.botBubble)) } }
                     .frame(maxWidth: .infinity).frame(height: model?.height ?? 96).clipShape(BubbleRim.shape).bubbleRim()
-                    .accessibilityElement(children: .contain).accessibilityLabel("Page from \(from)").accessibilityIdentifier("connector-page")
+                    .accessibilityElement(children: .contain).accessibilityLabel(phoneText("Page from {0}", from)).accessibilityIdentifier("connector-page")
             }
             if !from.isEmpty { Text(from).font(.caption).foregroundStyle(.secondary).fadesWhenLong().padding(.leading, 6).accessibilityIdentifier("connector-page-from") }
         }

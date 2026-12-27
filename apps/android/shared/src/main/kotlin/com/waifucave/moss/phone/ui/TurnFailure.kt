@@ -32,16 +32,16 @@ internal fun TurnFailure(message: ChatMessage, model: ConversationModel, card: B
     Row(modifier.fillMaxWidth().then(surface), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (card) Icon(MossIcon.Alert.vector, null, tint = ink, modifier = Modifier.size(20.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(if (done) "Chat shortened. Send a message to continue." else message.text, style = words, color = ink,
+            Text(if (done) phoneText("Chat shortened. Send a message to continue.") else message.text, style = words, color = ink,
                 modifier = Modifier.testTag("turn-error").semantics { liveRegion = LiveRegionMode.Polite })
             if (!done && model.messages.lastOrNull()?.id == message.id && !model.isRunning && !model.gone) {
-                if (message.shortenChat) Text("Shorten chat", style = words, color = ink, fontWeight = FontWeight.SemiBold,
+                if (message.shortenChat) Text(phoneText("Shorten chat"), style = words, color = ink, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.testTag("shorten-chat").clickable(enabled = model.canPress, role = Role.Button) { scope.launch { model.shortenChat(message.id) } })
-                else if (message.retryTurn && model.retriedAfter != message.id) Text("Try again", style = words, color = ink, fontWeight = FontWeight.SemiBold,
+                else if (message.retryTurn && model.retriedAfter != message.id) Text(phoneText("Try again"), style = words, color = ink, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.testTag("retry-turn").clickable(enabled = model.canPress, role = Role.Button) { scope.launch { model.retryTurn(message.id) } })
             }
             message.failureDetails?.let {
-                Text(if (open) "Hide details" else "Details", style = MossType.footnote, color = ink, modifier = Modifier.clickable(role = Role.Button) { open = !open })
+                Text(if (open) phoneText("Hide details") else phoneText("Details"), style = MossType.footnote, color = ink, modifier = Modifier.clickable(role = Role.Button) { open = !open })
                 if (open) Text(it, style = MossType.footnote, color = ink)
             }
         }
