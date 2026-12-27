@@ -96,6 +96,9 @@ class Before extends Component<{ take: () => void; children: ReactNode }> {
 // Keep full blur only where there is transcript content behind the glass.
 // CSS changes only at an edge, without scheduling a React render per scroll.
 function updateGlass(el: HTMLDivElement) {
+  // The empty frame between bots isn't a short conversation. Keep the current
+  // edges until the new page has something to lay out, or answers empty.
+  if (el.hasAttribute("data-reading-page") && el.hasAttribute("data-at-end")) return;
   el.toggleAttribute("data-at-start", el.scrollTop <= 0);
   el.toggleAttribute("data-at-end", el.scrollHeight - el.clientHeight - el.scrollTop <= 1);
 }
@@ -335,8 +338,8 @@ export function Conversation(props: { /** While the window is small: where the m
     const el = scroller.current;
     if (!stayInPlace()) followEnd();
     // A first page too short to scroll can't be scrolled up: the next one is read at once.
-    if (el !== null && el.clientHeight > 0 && el.scrollHeight <= el.clientHeight + OLDER_AT && more.current.hasMore) void loadOlder();
-  }, [messages, followEnd]);
+    if (more.current.hasMore && el !== null && el.clientHeight > 0 && el.scrollHeight <= el.clientHeight + OLDER_AT) void loadOlder();
+  }, [messages, state, followEnd]);
   // The line above the messages comes, goes or changes with no message beside it.
   useLayoutEffect(() => { stayInPlace(); }, [older]);
   useLayoutEffect(followEnd, [props.cards.length, followEnd]);
@@ -548,7 +551,7 @@ export function Conversation(props: { /** While the window is small: where the m
         </div>
       </UltraThinMaterial>}
       {props.strip}
-      <div className="messages" inert={inThread !== undefined} data-moss-transcript={props.compact ? undefined : ""} role="log" aria-live="polite" ref={scroller} onScroll={onScroll} onLoadCapture={followEnd} data-older={older} data-count={messages.length} {...(quiet ? { style: { display: "none" }, "aria-hidden": true } : {})}>
+      <div className="messages" inert={inThread !== undefined} data-moss-transcript={props.compact ? undefined : ""} role="log" aria-live="polite" ref={scroller} onScroll={onScroll} onLoadCapture={followEnd} data-older={older} data-count={messages.length} data-reading-page={state === "loading" && !messages.length && !props.cards.length || undefined} {...(quiet ? { style: { display: "none" }, "aria-hidden": true } : {})}>
         {older === "loading" ? <p className="messages__note" data-older-loading>{windowText("moss.bots.readingEarlierMessages")}</p> : null}
         {older === "start" && messages.length > 0 ? <p className="messages__note" data-conversation-start>{windowText("moss.bots.firstMessage", { name: props.bot.name })}</p> : null}
         {state === "waiting" ? <p role="status" className="messages__note">{windowText("moss.bots.waitingConversation", { name: props.bot.name })}</p> : null}

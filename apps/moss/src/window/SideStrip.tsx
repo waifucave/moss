@@ -1,4 +1,3 @@
-import { sessionStateText } from "../shared/window-words";
 import { windowText } from "./window-text";
 // The strip on the right: the bots' strip mirrored, with what belongs to the open bot (its screen, the files it sent, its agents, its
 // routines, a computer's screen, the plugins, its settings). It takes the bots' place: while it stands open the bots are away. It

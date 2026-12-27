@@ -76,25 +76,30 @@ export class Window {
         if (marks.click === undefined || !document.querySelector(".messages")?.textContent.includes(${j(text)})) return;
         marks.rows = performance.now();
         observer.disconnect();
+        requestAnimationFrame(() => {
+          marks.frame = performance.now();
+          requestAnimationFrame(() => { marks.paint = performance.now(); });
+        });
       });
       observer.observe(document, { subtree: true, childList: true, characterData: true });
-      window.mossReading = () => {
+      window.mossReading = started => {
         observer.disconnect();
         delete window.mossReading;
         for (const name of ["ask", "reply"]) {
           const at = performance.getEntriesByName("moss-open-" + name, "mark").find(m => m.startTime >= marks.down);
           if (at) marks[name] = at.startTime;
         }
-        return { opaque: document.documentElement.hasAttribute("data-opaque"),
+        return { opaque: document.documentElement.hasAttribute("data-opaque"), toDown: Math.round(performance.timeOrigin + marks.down - started),
           ...Object.fromEntries(Object.entries(marks).map(([k, at]) => [k, Math.round(at - marks.down)])) };
       };
     })()`);
     const since = await this.press(row);
+    const dispatch = millis(since), started = Date.now() - dispatch;
     try {
       await this.paint(`[...document.querySelectorAll(${j(this.viewport)})].some(e => e.clientWidth && e.innerText.includes(${j(text)})) && document.querySelector(${j(this.field)})?.clientWidth`);
       report(this.name + "_" + label + "_ms", millis(since));
     } finally {
-      if (trace) report("moss_" + label + "_phases", await this.read("window.mossReading()"));
+      if (trace) report("moss_" + label + "_phases", { dispatch, ...await this.read<object>("window.mossReading(" + started + ")") });
     }
   }
 

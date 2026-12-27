@@ -63,6 +63,28 @@ test("the next bot asks for its page with no previous bot's words under its name
   expect(rows).toEqual(["Already here", "On the way"]);
 });
 
+test("the empty step between two long pages does not take down and rebuild the soft edge", async () => {
+  const c = await chat(), el = c.r.container.querySelector<HTMLElement>(".messages")!;
+  const height = () => el.querySelector("[data-message]") ? 2_000 : 500;
+  Object.defineProperties(el, {
+    clientHeight: { value: 500 }, scrollHeight: { get: height },
+    scrollTop: { get: () => height() - 500, set: () => {} },
+  });
+  fireEvent.scroll(el);
+  expect(el.hasAttribute("data-at-start")).toBe(false);
+  const next = Promise.withResolvers<{ bot: string; messages: Message[]; hasMore: false }>();
+  c.api.conversation = () => next.promise;
+  await c.change(fern);
+  fireEvent.scroll(el);
+  expect(el.querySelector("[data-message]")).toBeNull();
+  expect(el.hasAttribute("data-at-start")).toBe(false);
+  await act(async () => { next.resolve({ bot: fern.id, messages: [sent], hasMore: false }); });
+  expect(el.hasAttribute("data-at-start")).toBe(false);
+  c.api.conversation = async bot => ({ bot, messages: [], hasMore: false });
+  await c.change(kite);
+  expect(el.hasAttribute("data-at-start")).toBe(true);
+});
+
 test("plain replies have exactly the paragraph and bubble of the full renderer", async () => {
   const c = await chat();
   const lines = ["The entries agree. Page 42 is next.", "Café  às oito!", "来週は晴れです。", "It’s clear — shall we go?", "مرحبا"];

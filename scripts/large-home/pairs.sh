@@ -10,9 +10,10 @@ if [ "$1" = prepare ]; then
   after=70465cf7dafad15c95610b4a3c0c80f117688e86
   original=$after
   if [ "$FULL_WINDOW_SCENES" = compare-head ]; then before=$after; after=$GITHUB_SHA; fi
-  # Hold the newer Library, language tables and runtime constant too.
+  # Compare one change with its first parent, also in a shallow runner checkout.
   if [ "$FULL_WINDOW_SCENES" = compare-conversation ]; then
-    before=3ffffa263116a77a061ba96f569111f7eb11fe1a
+    before="$(git cat-file -p "$GITHUB_SHA" | awk '/^parent / && !found { print $2; found=1 }')"
+    [[ "$before" =~ ^[0-9a-f]{40}$ ]]
     after=$GITHUB_SHA
   fi
   if [ "$FULL_WINDOW_SCENES" = compare-preload ]; then
