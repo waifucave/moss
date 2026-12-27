@@ -416,6 +416,17 @@ export async function run(ctx: Day): Promise<void> {
           return { x: b.left, y: b.top, w: b.width, h: b.height, size: c.fontSize, colour: c.color, fits: b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight };
         }))`);
         console.log("Transcript rows", name, scheme, measure);
+        const rows = JSON.parse(measure) as { x: number; y: number; h: number; size: string; colour: string; fits: boolean }[];
+        const last = rows.at(-1)!;
+        if (rows.length !== (name === "compaction" ? 2 : 3) || !rows.every((r, i) =>
+          r.fits && r.size === "15px" && r.colour === last.colour && r.x === last.x && r.h === 24 && Math.abs(last.y - r.y - (rows.length - 1 - i) * 36) < 1
+        )) throw new Error("The transcript rows are not aligned");
+        if (name === "compaction") {
+          const top = await page<number>('document.querySelector(".cl-composer__field").closest(".cl-composer__box").getBoundingClientRect().top');
+          const gap = top - last.y - last.h / 2;
+          console.log("Space from the working line to the composer", scheme, gap);
+          if (Math.abs(gap - 61) > 2) throw new Error("Wrong space after the compaction");
+        }
         if (!await page<boolean>(sized)) throw new Error("The window moved");
         const path = join(output, `${name}-${scheme}.png`);
         execFileSync("screencapture", ["-x", "-t", "png", "-R0,0,1512,982", path]);
