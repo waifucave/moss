@@ -1,23 +1,26 @@
 // The line a bot's turn shows (turn-steps.ts): which step stands, and when it changes.
 import { describe, expect, test } from "bun:test";
 import type { SessionRecord } from "../../contracts/session-host";
-import { THINK_AGAIN_MS, TurnSteps } from "../turn-steps";
+import { ANSWERED_MS, THINK_AGAIN_MS, TurnSteps } from "../turn-steps";
 
 function follow(records: { type: string; [k: string]: unknown }[] = [], running = false) {
   let at = 1_000;
   const said: (string | null)[] = [];
-  const steps = new TurnSteps({ session: "b_cook", now: () => at, say: (t) => said.push(t) });
+  let timers: { at: number; fn: () => void }[] = [];
+  const steps = new TurnSteps({ session: "b_cook", now: () => at, say: (t) => said.push(t), later: (ms, fn) => { const t = { at: at + ms, fn }; timers.push(t); return () => { timers = timers.filter((x) => x !== t); }; } });
   const record = (r: { type: string; [k: string]: unknown }) => ({ seq: 1, sessionId: "b_cook", ts: at, ...r }) as unknown as SessionRecord;
   steps.begin(records.map(record), running);
   const start = () => steps.record(record({ type: "turn_started", origin: { kind: "user" } }));
   return {
-    said, start, wait: (ms: number) => { at += ms; },
+    said, start, timers: () => timers.length, close: () => steps.close(),
+    wait: (ms: number) => { at += ms; const due = timers.filter((t) => t.at <= at); timers = timers.filter((t) => t.at > at); for (const t of due) t.fn(); },
     end: () => steps.record(record({ type: "turn_ended", end: { reason: "end_turn" } })),
     think: (title?: string) => steps.event({ type: "thinking_delta", threadId: "main", blockId: "b", phase: title === undefined ? "start" : "delta", ...(title === undefined ? {} : { title }) }),
     tool: (callId: string, name: string, args: unknown = {}, more: Record<string, unknown> = {}) => steps.event({ type: "tool_call", threadId: "main", callId, name, argsJson: JSON.stringify(args), ...more }),
     done: (callId: string) => steps.event({ type: "tool_result", threadId: "main", callId, output: "", isError: false }),
     write: () => steps.event({ type: "assistant_delta", threadId: "main", delta: "Do" }),
     bubble: () => steps.event({ type: "reply_bubble", text: "Done.\n\n", first: true }),
+    files: (of?: string) => steps.record(record({ type: "driver", event: { type: "reply_files", threadId: "b_cook", files: [], ...(of === undefined ? {} : { of }) } })),
     answer: () => steps.record(record({ type: "driver", event: { type: "assistant_message", threadId: "main", text: "Done." } })),
   };
 }
@@ -53,6 +56,59 @@ describe("a bot's steps", () => {
     f.write();
     f.answer();
     expect(f.said.slice(2)).toEqual(["Listing Codex's models", "Writing", "Searching the web", "Writing", null]);
+  });
+
+  test("after its message the line stays away while the bot is only closing its turn, and is back when it goes on working", () => {
+    const f = follow();
+    f.start();
+    f.answer();
+    f.think();
+    f.wait(1_500);
+    f.think("Wrapping up the chat");
+    f.wait(ANSWERED_MS - 1_501);
+    f.end();
+    f.wait(10_000);
+    expect(f.said).toEqual(["Thinking", null]);
+    // A message in the middle of the work: a tool shows at once, long thinking after a while.
+    f.start();
+    f.answer();
+    f.tool("1", "WebSearch");
+    f.done("1");
+    f.answer();
+    f.think("Comparing the prices");
+    f.wait(ANSWERED_MS);
+    f.end();
+    expect(f.said.slice(2)).toEqual(["Thinking", null, "Searching the web", null, "Comparing the prices"]);
+  });
+
+  test("only thinking after an answer waits: between two steps the last one's words stand, no other words come by themselves", () => {
+    const f = follow();
+    f.start();
+    f.tool("1", "WebSearch");
+    f.done("1");
+    expect(f.timers()).toBe(0);
+    f.answer();
+    f.tool("2", "Read", { file_path: "soup.md" });
+    f.done("2");
+    expect(f.timers()).toBe(0);
+    f.wait(60_000);
+    expect(f.said).toEqual(["Thinking", "Searching the web", null, "Reading soup.md"]);
+    // What waits is gone with the next step, the turn's end, and whoever stops following.
+    f.answer(); f.think(); expect(f.timers()).toBe(1);
+    f.tool("3", "Glob"); expect(f.timers()).toBe(0);
+    f.answer(); f.think(); f.end(); expect(f.timers()).toBe(0);
+    f.start(); f.answer(); f.think(); f.close(); expect(f.timers()).toBe(0);
+    f.wait(60_000);
+    expect(f.said.slice(4)).toEqual([null, "Looking for files", null, "Thinking", null]);
+  });
+
+  test("a message of files alone is an answer, files under a message are part of it", () => {
+    const f = follow();
+    f.start();
+    f.files();
+    f.tool("1", "WebSearch");
+    f.files("m3-aaaaa");
+    expect(f.said).toEqual(["Thinking", null, "Searching the web"]);
   });
 
   test("a web search says what it looks for; an address in it is not said", () => {
