@@ -218,6 +218,11 @@ class FakeEngineClient(
             // It decides what the plugin reaches: the engine asks on its card.
             field("weather.severeOnly", "Severe weather only", "toggle", SettingValue.Bool(false), "Asks the weather service for warnings alone.", SettingChange.no),
             field("moss/voice.speakReplies", "Speak replies", "toggle", SettingValue.Bool(false)),
+            SettingsEntry("computer.smallWindow", "opensky", "Small window while an agent uses your screen",
+                "The window with its conversation goes small in a corner, above the others, so you can follow the work and stop it. It is back at its size when the agent is done.",
+                apps = listOf("moss", "moss-code"), kind = "toggle", value = SettingValue.Bool(true), change = SettingChange.yes),
+            SettingsEntry("computer.attachedPointer", "opensky", "Show a pointer in attached apps",
+                apps = listOf("moss", "moss-code"), kind = "toggle", value = SettingValue.Bool(true), change = SettingChange.yes),
             app("foreground", "Your mouse and keyboard", "ask"), app("browser-extension", "Your own browser", "ask"), app("com.example.notebook", "Notebook", "always"), app("com.example.shell", "Shell", "refuse"),
             SettingsEntry("tools:moss/web", "tools", "Web", apps = listOf("moss", "moss-code"), kind = "choice", value = SettingValue.Null, belongs = SettingBelongs.Person, change = SettingChange.yes)))
     }.toMutableList()

@@ -465,6 +465,7 @@ class MossEndToEndTest {
             delay(2_000)
             assertEquals("one echo of the press", 1, conv.messages.count { it.text == "Echo: Tuesday" })
             Log.i(TAG, "a drawn button sent its label once (before: $pressesBefore)")
+            ConnectorPageOnEngine(compose).drawnAndUsed { conv.draft = "show me the page"; assertTrue("asked for the page: ${conv.errorText}", conv.send()) }
             scenario.close()
             Log.i(TAG, "the app's screen shows the bot, and no extra reached the engine")
 

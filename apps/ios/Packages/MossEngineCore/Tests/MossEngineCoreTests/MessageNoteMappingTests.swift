@@ -43,6 +43,9 @@ final class MessageNoteMappingTests: XCTestCase {
         // An older MOSS says none of it.
         guard case .message(let plain) = item(5, .assistant(text: "At nine.", files: [], page: nil)) else { return XCTFail() }
         XCTAssertEqual(plain, ChatMessage(id: "b#5", role: .agent, text: "At nine.", at: 1_000))
+        // The connector's page it was sent with.
+        guard case .message(let walks) = item(6, .assistant(text: "35 km.", files: [], page: MossPhoneCore.SentPage(call: "call-1", from: "walks"))) else { return XCTFail() }
+        XCTAssertEqual(walks.page, MossPhoneKit.SentPage(call: "call-1", from: "walks"))
     }
 
     func testAConnectorPageCanStandAloneInAnAnswer() {

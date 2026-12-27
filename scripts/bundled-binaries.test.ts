@@ -11,7 +11,7 @@ import { WINFSP_PIN } from "../packages/core/src/mount/winfsp-pin";
 import { RESOURCE_BINARIES } from "./release/lib";
 import {
   BUNDLED_IDENTIFIERS, buildScreenApp, bundledBinaryProblems, bundledFiles, bundledFolders, chmodStaged, CORE_IDENTIFIERS, HOLDER_FILE, holderCompileArgs, layOutScreenApp, PLUGIN_BUN, PLUGIN_BUN_ENTITLEMENTS,
-  findSwift, GUIDE_FILE, guideAdhocSignArgs, guideDevSignArgs, holdsPath, pluginBunZip, requiredScreenProblem, screenAdhocSignArgs, screenAppNames, screenBinPathArgs, screenBuildArgs, screenPartArgs, screenDevSignArgs, screenInfoPlist, stageBuilt, unpackPluginBun, zipEntry,
+  findSwift, GUIDE_FILE, guideAdhocSignArgs, guideDevSignArgs, holdsPath, pluginBunZip, requiredScreenProblem, screenAdhocSignArgs, screenAppNames, screenBinPathArgs, screenBuildArgs, screenPartArgs, screenDevSignArgs, SCREEN_ICON, screenInfoPlist, stageBuilt, unpackPluginBun, zipEntry,
 } from "./bundled-binaries";
 
 const ROOT = join(import.meta.dir, "..");
@@ -286,6 +286,21 @@ describe("MOSS Screen.app", () => {
     expect(readFileSync(join(app, "Contents", "Info.plist"), "utf8")).toBe(screenInfoPlist("1.2.3", "dist"));
     expect(statSync(join(app, GUIDE_FILE)).mode & 0o777).toBe(0o755);
     expect(guideBinary(join(app, "Contents", "MacOS", "moss-screen"))).toBe(join(app, GUIDE_FILE));
+  });
+
+  test("it wears OpenSky's logo, in a release and in dev; the icon is beside what macOS knows it by, and changes none of that", () => {
+    expect(SCREEN_ICON).toBe("assets/brand/opensky/helper.icns");
+    const icon = readFileSync(join(import.meta.dir, "..", SCREEN_ICON));
+    for (const kind of ["dist", "dev"] as const) {
+      const dir = fresh(), app = join(dir, SCREEN_APP_FILE), plist = () => readFileSync(join(app, "Contents", "Info.plist"), "utf8");
+      layOutScreenApp(app, both(dir), "1.2.3", kind);
+      const before = plist();
+      layOutScreenApp(app, both(dir), "1.2.3", kind, join(import.meta.dir, "..", SCREEN_ICON));
+      expect(readFileSync(join(app, "Contents", "Resources", "icon.icns")).equals(icon)).toBe(true);
+      expect(plist()).toBe(before);
+      expect(before).toContain("<key>CFBundleIconFile</key><string>icon</string>");
+      expect(before).toContain(`<key>CFBundleIdentifier</key><string>${screenAppNames(kind).identifier}</string>`);
+    }
   });
 
   test("the permission window is a program of its own: its identifier is never MOSS Screen's, and it is signed first", () => {

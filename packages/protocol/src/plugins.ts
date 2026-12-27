@@ -882,7 +882,7 @@ export const PLUGINS_METHODS = {
     name: "plugin.iconSource", owner: "B", roles: ["app"],
     params: IdParams,
     result: z.object({ folder: utf16(4096).optional(), icon: utf16(4096).optional() }),
-    doc: "Where a top plugin's manifest icon is: its folder and the icon's path inside it (nothing when it has none), for the app's main process alone to read and check as a picture (the Plugins page's lists).",
+    doc: "Where the manifest icon of a top plugin, or of a part of MOSS's own, is: its folder and the icon's path inside it (nothing when it has none), for the app's main process alone to read and check as a picture (the Plugins page's lists).",
   }),
   pluginUi: defineMethod({
     name: "plugin.ui", owner: "B", roles: ["app"],

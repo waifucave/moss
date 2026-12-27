@@ -4,7 +4,7 @@
 // meanwhile (fixtures/click-counter/press-sign.swift presses it); the sign is photographed for a coding session and for a bot. Only on a runner of Linux or macOS, where nobody uses the screen; on macOS only where the run was given a MOSS
 // Screen (MOSS_ACCEPTANCE_SCREEN_APP, .github/workflows/screen-joined.yml): an engine from source has none.
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { PAUSED_MID_ACT } from "../../packages/core/src/runtime-sdk/turn-loop/held-acts";
 import { callTurn, clickTree, fail, pressSmallStop, sleep, toSessionTab, until, type ExampleCtx } from "./example-steps";
@@ -68,6 +68,44 @@ export async function stopClickStep(ctx: ExampleCtx, session: string, bot: strin
     // Asked once, allowed for good, so that neither call below waits for a card.
     const opened = await callTurn(ctx, session, "js", { code: `await cua.getApp(${JSON.stringify(program)}); nodeRepl.write("OPENED");` }, { answer: (card) => { row = (card as unknown as { accessRow?: string }).accessRow ?? ""; return "always"; } });
     if (opened.result.isError || !opened.result.text.includes("OPENED")) fail(`the counting window can't be used: ${opened.result.text.slice(0, 500)}`);
+
+    if (mac && process.env.MOSS_ACCEPT_POINTER === "1") {
+      const probe = join(dir, "pointer");
+      const built = spawnSync("swiftc", ["-o", probe, join(FIXTURES, "pointer.swift")], { encoding: "utf8", timeout: 300_000 });
+      if (built.status !== 0) fail(`the pointer probe did not build: ${built.stderr.slice(-500)}`);
+      const here = (await ctx.rpc.request<{ computers: { self: boolean; computer: string }[] }>("settings.list", {})).computers.find((c) => c.self);
+      const computer = here?.computer ?? fail("no local environment");
+      const set = (value: boolean) => ctx.rpc.request("settings.set", { computer, id: "computer.attachedPointer", value });
+      const attached = async (id: string, role: "session" | "bot" | "off") => {
+        // Keep the fixture in view. The session itself acts through the
+        // engine, the bundled js tool, its access card and MOSS Screen.
+        writeFileSync(`${file}.front`, "");
+        await until("the counting window in front", scaled(5_000), () => existsSync(`${file}.front`) ? undefined : true);
+        const before = seen().clicks;
+        const code = `${FIND}
+          const app = await cua.getApp(${JSON.stringify(program)});
+          const at = lineOf(await app.getAXState({ emit: false, disableDiffing: true }), /button[^\\n]*Count me/i);
+          await app.click(at);
+          await new Promise((r) => setTimeout(r, 4800));
+          nodeRepl.write("COUNTED");`;
+        const take = async () => {
+          await until(`${role} to click`, scaled(20_000), () => seen().clicks > before ? true : undefined);
+          await sleep(1900); // One press and one complete sway, then at rest.
+          const picture = join(process.env.MOSS_ACCEPT_RENDERS ?? dir, `pointer-${role}.png`);
+          const r = spawnSync(probe, [String(child.pid), role, picture], { encoding: "utf8", timeout: 20_000 });
+          if (r.status !== 0) fail(`${role} pointer: ${r.stderr.slice(-500)}`);
+          lines.push(r.stdout.trim());
+        };
+        const [turn, shot] = await Promise.allSettled([callTurn(ctx, id, "js", { code }, { answer: forSession }), take()]);
+        if (turn.status === "rejected") throw turn.reason;
+        if (turn.value.result.isError || !turn.value.result.text.includes("COUNTED")) fail(`${role} click: ${turn.value.result.text.slice(0, 400)}`);
+        if (shot.status === "rejected") throw shot.reason;
+      };
+      await attached(session, "session");
+      await set(false);
+      try { await attached(session, "off"); } finally { await set(true); }
+      await attached(bot, "bot");
+    }
 
     const pressStop = () => clickTree(ctx.cdp, "Stop", ".cl-composer__stop");
     const pressSmall = async (): Promise<void> => { lines.push(`pressed in the small window (${await pressSmallStop(ctx.cdp)})`); };

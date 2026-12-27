@@ -140,7 +140,9 @@ describe("a plugin's icon, read and served", () => {
     for (const icon of ["assets/fake.png", "assets/icon.svg", "assets/big.png", "assets/bomb.png", "assets/moving.png", "assets/out.png", "assets/missing.png", "../tarot/assets/icon.png"]) {
       expect([icon, await pluginIconFile(get(icon), "tarot")]).toEqual([icon, undefined]);
     }
-    for (const id of ["../tarot", "Tarot", "tarot/part", "x".repeat(41)]) expect(await pluginIconFile(get("assets/icon.png"), id)).toBeUndefined();
+    // A part of MOSS's own tree has one (OpenSky's page); a part of any other plugin has none.
+    expect(await pluginIconFile(get("assets/icon.png"), "moss/opensky")).toMatchObject({ type: "image/png" });
+    for (const id of ["../tarot", "Tarot", "tarot/part", "x".repeat(41), "moss/../tarot", "moss/a/b", "moss/", `moss/${"x".repeat(41)}`]) expect(await pluginIconFile(get("assets/icon.png"), id)).toBeUndefined();
     expect(await pluginIconFile(async () => ({}), "tarot")).toBeUndefined();
     expect(await pluginIconFile(async () => { throw new Error("not_found: tarot isn't installed"); }, "tarot")).toBeUndefined();
   });

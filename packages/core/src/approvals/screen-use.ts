@@ -34,11 +34,12 @@ const BOT_COLOURS: Readonly<Record<string, string>> = {
 };
 
 /** Whom the sign names: the bot, or MOSS for a coding session. */
-export function whoOnScreen(bot?: { name: string; face?: BotFace }): { name: string; color: string; darkColor?: string } {
-  if (bot === undefined) return { name: "MOSS", color: SESSION_COLOUR };
+export function whoOnScreen(bot?: { name: string; face?: BotFace }, pointer?: boolean): { name: string; color: string; darkColor?: string; pointer?: false } {
+  const hidden = pointer === false ? { pointer: false as const } : {};
+  if (bot === undefined) return { name: "MOSS", color: SESSION_COLOUR, ...hidden };
   const { color } = completeFace(bot.name, bot.face);
   const own = BOT_COLOURS[color] ?? (/^#[0-9a-f]{6}$/i.test(color) ? color : undefined);
-  return own === undefined ? { name: bot.name, color: "#141414", darkColor: "#FAFAFA" } : { name: bot.name, color: own };
+  return { name: bot.name, ...(own === undefined ? { color: "#141414", darkColor: "#FAFAFA" } : { color: own }), ...hidden };
 }
 export const AsideQuestion = z.object({ version: z.literal(ACCESS_VERSION), kind: z.literal("aside"), session: z.string().min(1).max(256), points: z.array(z.tuple([z.number().finite(), z.number().finite()])).max(4).optional() });
 export type AsideQuestion = z.infer<typeof AsideQuestion>;

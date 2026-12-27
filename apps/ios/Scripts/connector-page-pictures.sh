@@ -31,4 +31,16 @@ for device in "$PHONE" "$PAD"; do
     for f in "$container"/tmp/connector-page-*.png; do [ -f "$f" ] && cp "$f" "$OUT/$pad$prefix-$(basename "$f")"; done
   done
 done
+# What a person waits for on a computer that isn't busy: the simulator is left alone until it is calm, then a conversation with a page is opened three times.
+calm() { local i; for i in $(seq 1 40); do [ "$(sysctl -n vm.loadavg | awk '{ print ($2 < 6) }')" = 1 ] && return 0; sleep 15; done; return 1; }
+calm && quiet=calm || quiet="still busy after 10 minutes"
+echo "-- how long a page takes, $quiet, load $(sysctl -n vm.loadavg)"
+for i in 1 2 3; do
+  began="$(date '+%Y-%m-%d %H:%M:%S')"
+  xcrun simctl terminate "$PAD" com.waifucave.moss.ios 2>/dev/null || true
+  xcrun simctl launch "$PAD" com.waifucave.moss.ios -screen conversation -open alpha -scenario quiet -settingsTab connector-page -stillMotion > /dev/null || true
+  sleep 25
+  echo "opening $i, load $(sysctl -n vm.loadavg)"
+  perl -e 'alarm 120; exec @ARGV' xcrun simctl spawn "$PAD" log show --style compact --start "$began" --predicate 'subsystem == "com.waifucave.moss.ios" AND category == "page"' 2>&1 | cut -c1-200 | grep "page\]" || true
+done
 exit "$failure"
