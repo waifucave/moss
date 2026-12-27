@@ -33,6 +33,13 @@ internal class WorkBoard(val id: String, val client: EngineClient, private val s
     var busy by mutableStateOf(false)
     var failed by mutableStateOf(false)
     private var reading = 0
+    private var readingPins = 0
+
+    suspend fun readPins() {
+        val n = ++readingPins
+        val got = workReply { client.pins(id) }
+        if (n == readingPins) pins = got
+    }
 
     suspend fun refresh() {
         val n = ++reading
@@ -52,7 +59,8 @@ internal class WorkBoard(val id: String, val client: EngineClient, private val s
     fun stop(task: String?) = change { check(client.stopTask(id, task) > 0) }
     fun pin(seq: Long, on: Boolean) = change {
         client.pin(id, seq, on)
-        pins = client.pins(id)
+        readPins()
+        check(pins != null)
     }
     fun open(row: WorkRow? = null, overview: Boolean = false, at: WorkBoard = this) {
         pages = pages + WorkPage(at, row, overview)
@@ -70,13 +78,13 @@ internal fun sessionWork(row: SessionRow?, sessions: SessionsListModel?, actions
     val board = remember(row.id, sessions) { WorkBoard(row.id, sessions.client, scope) }
     val front = inFront() && !reconnecting
     val last = if (row.waiting == null) null else actions.lastOrNull { it.action != null }?.id
-    LaunchedEffect(board, front, sessions.connection, row.waiting, row.status, last) {
+    LaunchedEffect(board, front, sessions.connection, row.waiting, row.status, last, row.manyAgents?.call) {
         if (front) {
             if (board.list != null) delay(250)
             board.refresh()
         }
     }
-    LaunchedEffect(board, front) { if (front) board.pins = workReply { board.client.pins(row.id) } }
+    LaunchedEffect(board, front, row.pinsAt) { if (front) board.readPins() }
     val page = board.pages.lastOrNull()
     if (page != null) WorkSheet(row, board, page, sessions) { board.pages = emptyList(); openSession(it) }
     val refused = page?.board?.takeIf { it.failed } ?: board.takeIf { it.failed }
@@ -175,7 +183,12 @@ private fun WorkSheet(row: SessionRow, root: WorkBoard, page: WorkPage, sessions
         Column(Modifier.fillMaxWidth().fillMaxHeight(.9f).padding(horizontal = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (root.pages.size > 1) IconButton(onClick = ::back) { Icon(MossIcon.ArrowLeft.vector, phoneText("Back")) }
-                val title = if (page.overview) phoneText("Overview") else if (page.row != null) phoneText("Task") else phoneText("Background tasks")
+                val title = when {
+                    page.overview -> phoneText("Overview")
+                    page.row?.many != null -> phoneText("Many agents")
+                    page.row != null -> phoneText("Task")
+                    else -> phoneText("Background tasks")
+                }
                 NameText(title, MossType.title, MossTheme.colors.text, Modifier.weight(1f))
                 TextButton(onClick = ::close) { Text(phoneText("Done")) }
             }
@@ -205,7 +218,27 @@ private fun TaskStatus(row: WorkRow) {
         while (isActive) { now = System.currentTimeMillis(); delay(1000) }
     }
     val duration = ThinkingBlock.duration(((row.endedAt ?: fixed ?: now) - row.startedAt.coerceAtLeast(0)).coerceAtLeast(0))
-    Text(if (row.running || row.endedAt != null) row.detail + " · " + duration else row.detail, color = MossTheme.colors.secondary)
+    val detail = listOfNotNull(phoneText(row.status),
+        row.many?.let { phoneText("{0} running · {1} finished", it.running, it.finished) },
+        if (row.failed > 0) phoneText("Failed") + " · " + row.failed else null,
+        row.note, duration.takeIf { row.running || row.endedAt != null })
+    Text(detail.joinToString(" · "), color = MossTheme.colors.secondary)
+}
+
+@Composable
+internal fun AgentStep(board: WorkBoard, progress: AgentProgress) {
+    val count = phoneText("{0} running · {1} finished", progress.running, progress.finished)
+    Row(Modifier.fillMaxWidth().clickable { board.open(board.list?.activeGroup) }
+        .heightIn(min = 48.dp).padding(vertical = 6.dp).testTag("agent-step"),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Icon(MossIcon.Agent.vector, null, tint = MossTheme.colors.secondary)
+        Column(Modifier.weight(1f)) {
+            Text(phoneText("Agents"), style = MossType.name, color = MossTheme.colors.text)
+            Text(count + (progress.tokens?.takeIf { it > 0 }?.let { phoneText(" · {0} tokens", it) } ?: ""),
+                style = MossType.footnote, color = MossTheme.colors.secondary)
+        }
+        Icon(MossIcon.ChevronRight.vector, null, tint = MossTheme.colors.secondary)
+    }
 }
 
 @Composable
@@ -229,9 +262,12 @@ internal fun RunningCommand(board: WorkBoard, job: WorkRow) {
 
 @Composable
 internal fun TaskLink(root: WorkBoard, board: WorkBoard, row: WorkRow) {
-    ListItem(headlineContent = { WorkName(board, row.labelKey, row.title) },
+    ListItem(headlineContent = {
+        if (row.of != null || row.many != null) Text(row.title)
+        else WorkName(board, row.labelKey, row.title)
+    },
         supportingContent = { TaskStatus(row) },
-        leadingContent = { Icon(when { row.connector -> MossIcon.Plugin; row.kind == "command" -> MossIcon.Terminal; else -> MossIcon.List }.vector, null) },
+        leadingContent = { Icon(when { row.connector -> MossIcon.Plugin; row.kind == "command" -> MossIcon.Terminal; row.kind == "agent" -> MossIcon.Agent; else -> MossIcon.List }.vector, null) },
         trailingContent = { Icon(MossIcon.ChevronRight.vector, null) },
         modifier = Modifier.clickable { root.open(row, at = board) }.testTag("task-" + row.id))
 }
@@ -336,7 +372,10 @@ private fun WorkDetail(root: WorkBoard, board: WorkBoard, initial: WorkRow, sess
             if (got.more > 0) item { Text(phoneText("{0} earlier steps", got.more)) }
             items(got.steps) { step -> ListItem(headlineContent = { Text(step.title) }, supportingContent = { Text(step.state) }) }
         }
-        if (row.many != null) items(board.list?.tasks.orEmpty().filter { it.of == row.id }) { TaskLink(root, board, it) }
+        if (row.many != null) {
+            item { WorkHeading(phoneText("Agents")) }
+            items(board.list?.agentsOf(row.id).orEmpty(), key = { "agent-" + it.id }) { TaskLink(root, board, it) }
+        }
         if (nested != null && !nested.list?.tasks.isNullOrEmpty()) {
             item { WorkHeading(phoneText("Background tasks")) }
             items(nested.list?.top.orEmpty()) { TaskLink(root, nested, it) }

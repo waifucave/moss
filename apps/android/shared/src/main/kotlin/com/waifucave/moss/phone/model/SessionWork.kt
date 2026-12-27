@@ -14,8 +14,6 @@ data class WorkRow(
     val running get() = state == "running" && endedAt == null
     val labelKey get() = if (session == null && (title.length > 40 || '\n' in title)) "task:$id" else null
     val status get() = when (state) { "done" -> "Done"; "running" -> "Running"; "failed" -> "Failed"; else -> "Unknown" }
-    val detail get() = listOfNotNull(status, many?.let { "${it.finished} of ${it.running + it.finished} agents finished" },
-        if (failed > 0) "$failed failed" else null, note).joinToString(" · ")
 }
 
 data class SessionWork(val tasks: List<WorkRow>, val running: Int, val finished: Int) {
@@ -23,6 +21,9 @@ data class SessionWork(val tasks: List<WorkRow>, val running: Int, val finished:
         val groups = tasks.filter { it.many != null }.map { it.id }.toSet()
         return tasks.filter { it.of !in groups }
     }
+    // session.tasks names the group by task id, not transcript call. With two running, let the person choose.
+    val activeGroup get() = tasks.singleOrNull { it.many != null && it.running }
+    fun agentsOf(group: String) = tasks.filter { it.of == group }
     fun live(call: String) = tasks.firstOrNull { it.step == call && it.running && it.output && it.kind == "command" }
 }
 

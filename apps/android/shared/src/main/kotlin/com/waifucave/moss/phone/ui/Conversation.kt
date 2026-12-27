@@ -271,8 +271,11 @@ fun ConversationScreen(
     val actions = remember(read, expandedActions, mode) {
         visibleActions(read.messages, if (mode == "all") read.messages.mapTo(mutableSetOf()) { it.id } else expandedActions)
     }
-    val runs = remember(actions, mode, work?.list) {
-        if (bot == null) stepRuns(actions, mode).filterValues { run -> run.none { m -> m.action?.let { work?.list?.live(it.callId) } != null } }
+    val group = row?.manyAgents?.takeIf { work != null }
+    val runs = remember(actions, mode, work?.list, group?.call) {
+        if (bot == null) stepRuns(actions, mode).filterValues { run -> run.none { m ->
+            m.action?.let { it.callId == group?.call || work?.list?.live(it.callId) != null } == true
+        } }
         else emptyMap()
     }
     val visible = remember(actions, runs, unfolded) {
@@ -660,7 +663,9 @@ fun ConversationScreen(
                                     if (run != null) TextButton(modifier = Modifier.testTag("step-run-" + item.m.id), onClick = { unfolded = if (item.m.id in unfolded) unfolded - item.m.id else unfolded + item.m.id }) {
                                         Text(if (item.m.id in unfolded) phoneText("Hide steps") else (if (run.size == 1) phoneText("1 step") else phoneText("{0} steps", run.size)) + " · ${run.first().action?.let { if (it.ownWords) phoneText(it.words) else it.words }}")
                                     }
-                                    if (run == null || item.m.id in unfolded) ActionRow(action, mode == "all" || item.m.id in expandedActions,
+                                    val split = group?.takeIf { it.call == action.callId }
+                                    if (split != null && work != null) AgentStep(work, split)
+                                    if ((split == null || action.childCount > 0 || action.page) && (run == null || item.m.id in unfolded)) ActionRow(action, mode == "all" || item.m.id in expandedActions,
                                         running = !model.reconnecting && waitingCards.isEmpty() && action.callId in model.runningActions, background = job != null) {
                                         expandedActions = if (item.m.id in expandedActions) expandedActions - item.m.id else expandedActions + item.m.id
                                     }
