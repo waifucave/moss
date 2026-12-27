@@ -97,6 +97,41 @@ final class WidePictures: XCTestCase {
         }
     }
 
+    private func codeBlock(_ letters: [String]) -> XCUIElement {
+        app.launchArguments = ["-screen", "conversation", "-open", "ember", "-settingsTab", "more", "-stillMotion"] + letters + (look == "dark" ? ["-dark"] : [])
+        app.launch()
+        let block = app.buttons["open-moss-code"]
+        XCTAssertTrue(block.waitForExistence(timeout: 40))
+        for _ in 0..<4 where !block.isHittable { app.swipeUp() }
+        Thread.sleep(forTimeInterval: 1)
+        block.tap()
+        return block
+    }
+    /// The MOSS Code block on a phone without that app. (The script takes the app off first.)
+    func testMossCodeMissing() throws {
+        continueAfterFailure = true
+        guard UIDevice.current.userInterfaceIdiom == .phone else { return }
+        for look in ["light", "dark"] {
+            self.look = look
+            for (name, letters) in [("code-block-missing", []), ("code-block-missing-largest", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])] {
+                _ = codeBlock(letters)
+                XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 10))
+                try shot(name)
+            }
+        }
+    }
+    /// And on one that has it: it comes to the front. (The system may ask first, as for any app that opens another.)
+    func testMossCodeThere() throws {
+        guard UIDevice.current.userInterfaceIdiom == .phone else { return }
+        _ = codeBlock([])
+        let code = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Open"]
+        if !code.wait(for: .runningForeground, timeout: 5), ask.exists { print("IW the system asked first"); ask.tap() }
+        XCTAssertTrue(code.wait(for: .runningForeground, timeout: 20))
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        try shot("code-block-opened")
+    }
+
     /// A thread of replies: the chat with its lines, the whole thread one opens, and what a hold on a message offers. On whichever device runs it.
     func testThreads() throws {
         continueAfterFailure = true

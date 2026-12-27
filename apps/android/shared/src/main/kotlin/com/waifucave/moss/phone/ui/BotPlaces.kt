@@ -84,6 +84,13 @@ internal class BotPlacesBar(private val prefs: SharedPreferences?) {
 
 private val BLOCK = RoundedCornerShape(26.dp)
 
+/** The other app on this phone. It is only brought to the front, as a press on its icon does: nothing is given to it. */
+internal const val MOSS_CODE = "com.waifucave.moss.code.android"
+internal fun openMossCode(context: Context): Boolean {
+    val open = context.packageManager.getLaunchIntentForPackage(MOSS_CODE) ?: return false
+    return runCatching { context.startActivity(open) }.isSuccess
+}
+
 /** The blocks: a press opens one, a hold offers its place in the bar and their order. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -129,6 +136,7 @@ internal fun BotPlacesPage(bot: Bot, bar: BotPlacesBar, openPanel: () -> Unit, o
                     }
                 }
             }
+            item(span = { GridItemSpan(2) }) { MossCodeBlock(enabled = !ordering) }
             item(span = { GridItemSpan(2) }) {
                 Text(if (ordering) phoneText("Drag a block to move it") else phoneText("Tap and hold a block to pin it to the tab bar"), style = MossType.footnote, color = c.quiet, textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().padding(top = 9.dp, start = 10.dp, end = 10.dp))
@@ -147,6 +155,27 @@ internal fun BotPlacesPage(bot: Bot, bar: BotPlacesBar, openPanel: () -> Unit, o
             Text(phoneText("Search"), style = MossType.chat, color = c.quiet, textAlign = TextAlign.Center, modifier = Modifier.weight(1f).padding(end = 22.dp))
         }
     }
+}
+
+/** The other app: under the bot's own blocks, as wide as two, with the sign of what leaves this app. */
+@Composable
+private fun MossCodeBlock(enabled: Boolean) {
+    val c = MossTheme.colors
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var missing by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().heightIn(min = 110.dp).alpha(if (enabled) 1f else 0.35f).clip(BLOCK).background(c.botBubble)
+        .clickable(enabled = enabled, role = Role.Button, onClickLabel = phoneText("Opens the MOSS Code app")) { if (!openMossCode(context)) missing = true }
+        .padding(19.dp).testTag("open-moss-code")) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("MOSS Code", style = MossType.chat.copy(fontWeight = FontWeight.Medium), color = c.text, modifier = Modifier.weight(1f))
+            Icon(MossIcon.ArrowUpRight.vector, null, Modifier.size(18.dp), tint = c.quiet)
+        }
+        Spacer(Modifier.height(18.dp))
+        Icon(MossIcon.Code.vector, null, Modifier.size(26.dp), tint = c.text)
+    }
+    if (missing) AlertDialog(onDismissRequest = { missing = false }, containerColor = c.card, title = { Text(phoneText("MOSS Code isn’t on this phone")) },
+        text = { Text(phoneText("Install it to work with your coding agents from here.")) },
+        confirmButton = { TextButton({ missing = false }) { Text("OK") } })
 }
 
 @Composable
