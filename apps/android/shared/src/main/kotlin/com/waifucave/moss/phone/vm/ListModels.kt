@@ -428,7 +428,6 @@ class SessionsListModel(internal val client: EngineClient) {
                 listed = listed.filter { it.id != event.id }
                 if (shown == event.id) shown = null
                 unsent.remove(event.id)
-                changesBySession.remove(event.id)
             }
             is EngineEvent.Connection -> connection = event.state
             else -> {}
