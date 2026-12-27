@@ -161,6 +161,31 @@ final class BotTopUITests: XCTestCase {
         XCTAssertTrue(row("Every hour").waitForExistence(timeout: 15))
     }
 
+    /// At the largest letters too the seven days are of one size on one line, and a name longer than its field is whole in it and is written on.
+    func testTheFormsDaysAreOfOneSizeAndALongNameIsWrittenOn() {
+        for more in [[], ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]] {
+            let app = launch(["-open", "alpha", "-settingsTab", "routine-edit"] + more)
+            XCTAssertTrue(app.buttons["Monday"].waitForExistence(timeout: 40))
+            let days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map { app.buttons[$0].frame }
+            for day in days {
+                XCTAssertEqual(day.minY, days[0].minY, accuracy: 0.5)
+                XCTAssertEqual(day.height, days[0].height, accuracy: 0.5)
+                XCTAssertEqual(day.width, days[0].width, accuracy: 0.5)
+            }
+            XCTAssertGreaterThanOrEqual(days[0].height, 44)
+        }
+        let app = launch(["-scenario", "everything", "-open", "juniper", "-settingsTab", "routine-edit:juniper-ferry"]), long = "Look up the ferry timetable for the weekend trips"
+        let name = app.textFields["routine-name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 40))
+        XCTAssertEqual(name.value as? String, long)
+        name.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 15))
+        name.typeText("X")
+        let written = name.value as? String ?? ""
+        XCTAssertEqual(written.count, long.count + 1, written)
+        XCTAssertTrue(app.buttons["Save"].isEnabled)
+    }
+
     private func assertMint(_ element: XCUIElement) throws {
         let shot = element.screenshot()
         let pixels = try XCTUnwrap(BotTopEdgeUITests.Pixels(shot.image))

@@ -77,7 +77,7 @@ internal class FakeHostSettings(name: String, now: Long) {
         Routine("morning", "Morning brief", "active", "0 9 * * 1-5", "Read my calendar and the unread mail.\nWrite five lines: what is due today and what can wait.", now + 23 * 3_600_000, now - 3_600_000, lately = 9 to 2),
         Routine("week", "Weekly review", "paused", "0 17 * * 5", "Look over the week's notes and list what is still open.", thread = "main"),
         Routine("receipts", "Sort the week's receipts", "active", "0 18 * * 5", "File this week's receipts by month and tell me what is missing.", now + 2 * 86_400_000, bot = "luna"),
-        Routine("statement", "Check the bank statement", "active", "0 8 * * 1", "Compare the statement with the receipts.", now + 5 * 86_400_000, bot = "luna", thread = "new"),
+        Routine("statement", "Check the bank statement against this month's receipts", "active", "0 8 * * 1", "Compare the statement with the receipts.", now + 5 * 86_400_000, bot = "luna", thread = "new"),
         Routine("fares", "Watch flight prices", "active", "0 7 * * *", "Look up the fares for the spring trip and say when one falls.", now + 9 * 3_600_000, bot = "juniper", zone = "America/New_York"),
         Routine("visa", "Visa paperwork reminders", "paused", "30 8 * * 1", "Say what is still missing for the visa.", bot = "juniper"),
         Routine("passport", "Pick up the passport", "paused", "at ${java.time.Instant.ofEpochMilli((now - 26 * 3_600_000) / 3_600_000 * 3_600_000)}", "Remind them to pick up the passport.", bot = "juniper", thread = "main",

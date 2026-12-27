@@ -552,6 +552,8 @@ for AP in light dark; do
   shoot $AP moss $MOSS bot-routines-largest -screen conversation -open alpha -settingsTab routines -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS bot-routine-edit -screen conversation -open alpha -settingsTab routine-edit
   shoot $AP moss $MOSS bot-routine-edit-largest -screen conversation -open alpha -settingsTab routine-edit -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  # A name that is longer than its field.
+  shoot $AP moss $MOSS bot-routine-edit-long -screen conversation -scenario everything -open juniper -settingsTab routine-edit:juniper-ferry
   shoot $AP moss $MOSS bot-routine-new -screen conversation -open alpha -settingsTab routine-new
   # One whose time is in another zone, and one that didn't run.
   shoot $AP moss $MOSS bot-routine-zone -screen conversation -scenario everything -open juniper -settingsTab routine-edit:juniper-prices

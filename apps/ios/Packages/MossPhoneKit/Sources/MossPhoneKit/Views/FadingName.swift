@@ -66,6 +66,21 @@ struct FadingLabel: View {
     }
 }
 
+/// A name in a field of one line. Written in, the field shows it as ever; otherwise its letters are drawn as a name's are, faded at
+/// the end where they don't fit, which the system's field ends in "…". The field keeps its value, for VoiceOver and all else.
+struct FadesInField: ViewModifier {
+    let words: String
+    @FocusState private var writing: Bool
+
+    func body(content: Content) -> some View {
+        let drawn = !writing && !words.isEmpty
+        content.lineLimit(1).focused($writing).foregroundStyle(drawn ? Color.clear : Color.primary)
+            .overlay(alignment: .leading) {
+                if drawn { Text(verbatim: words).foregroundStyle(Color.primary).fadesWhenLong(alwaysFade: true).allowsHitTesting(false).accessibilityHidden(true) }
+            }
+    }
+}
+
 /// Text of several lines held to about `lines` of them, its foot faded where there is more; the whole of it once `open`.
 struct Folded: ViewModifier {
     let open: Bool
@@ -86,4 +101,9 @@ struct Folded: ViewModifier {
 extension View {
     /// A session's or bot's name: whole when it fits, faded at its end when it does not.
     func fadesWhenLong(wrapLines: Int = 3, alwaysFade: Bool = false) -> some View { modifier(FadingName(wrapLines: wrapLines, alwaysFade: alwaysFade)) }
+}
+
+extension TextField {
+    /// `words`: what stands in the field.
+    func fadesWhenLong(_ words: String) -> some View { modifier(FadesInField(words: words)) }
 }
