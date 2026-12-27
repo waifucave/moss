@@ -69,4 +69,38 @@ final class PhotoSwipeUITests: XCTestCase {
         swipe(false, to: "Picture: Photo 1.jpg")
         XCTAssertEqual(picture.frame.width, small, accuracy: 4)
     }
+
+    /// A conversation's pictures, in their order; the chat goes to the one shown last.
+    func testTheConversationsPicturesAreSwipedThrough() {
+        launch(["-scenario", "keptFiles", "-open", "alpha", "-chatPhotos"])
+        func place(_ n: Int) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Picture: View \(n).jpg")).firstMatch }
+        XCTAssertTrue(place(8).waitForExistence(timeout: 30))
+        for _ in 0..<4 where !place(8).isHittable { app.swipeDown() }
+        place(8).tap()
+        XCTAssertTrue(whole("Picture: View 8.jpg").waitForExistence(timeout: 10) && close.waitForExistence(timeout: 10))
+        for n in [7, 6, 5] { swipe(false, to: "Picture: View \(n).jpg") }
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(place(5).waitForExistence(timeout: 5) && place(5).isHittable, "the chat went to its place")
+        XCTAssertFalse(place(8).exists && place(8).isHittable)
+    }
+
+    /// What is attached in the message box.
+    func testTheAttachedPicturesAreSwipedThrough() {
+        launch(["-scenario", "keptFiles", "-open", "alpha", "-attachPhotos"])
+        let squares = app.scrollViews["attachments"].buttons.matching(NSPredicate(format: "label == 'Show picture'"))
+        XCTAssertTrue(squares.element(boundBy: 2).waitForExistence(timeout: 30))
+        squares.element(boundBy: 0).tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 10))
+        // (They have no names: the first lies, the second stands.)
+        let picture = whole("Picture: picture")
+        XCTAssertTrue(picture.waitForExistence(timeout: 10))
+        XCTAssertGreaterThan(picture.frame.width, picture.frame.height)
+        app.swipeLeft(velocity: .fast)
+        expectation(for: NSPredicate { _, _ in picture.exists && picture.isHittable && picture.frame.height > picture.frame.width }, evaluatedWith: nil); waitForExpectations(timeout: 10)
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 10))
+        XCTAssertEqual(squares.count, 3)
+        XCTAssertTrue(squares.element(boundBy: 1).isHittable)
+    }
 }

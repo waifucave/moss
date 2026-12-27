@@ -311,7 +311,7 @@ public actor FakeEngineClient: EngineClient {
         case .keptFiles:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
-            conversations["s_alpha"] = SampleData.keptConversation
+            conversations["s_alpha"] = ProcessInfo.processInfo.arguments.contains("-chatPhotos") ? SampleData.photoConversation : SampleData.keptConversation
         case .fileStates:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -1494,7 +1494,7 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var keptAsked: [[String]] = []
     public func keptFiles(_ ids: [String]) async throws -> [KeptFile] {
         keptAsked.append(ids)
-        return ids.map { keptStates[$0] ?? KeptFile(id: $0, state: .none) }
+        return ids.map { keptStates[$0] ?? KeptFile(id: $0, state: $0.hasPrefix("o.photo.") ? .ready : .none) }
     }
     /// The small pictures of sent ones, by their id, as the message carries it.
     public var smallPictures: [String: Data] = SampleData.smallPictures
@@ -1531,7 +1531,7 @@ public actor FakeEngineClient: EngineClient {
         case .attached(let session, let seq, let file):
             if offset == 0 { attachedRequests.append((session, seq, file)) }
             if keptStates[file]?.state == .deleted { throw EnvironmentRefused(words: "The file was deleted from the library.") }
-            data = Data("attached".utf8)
+            data = SampleData.photo(file) ?? Data("attached".utf8)
         case .library(let id):
             // (What a film's sample holds is its still.)
             if libraryItems.first(where: { $0.id == id })?.name.hasSuffix(".mp4") == true { data = try await sampleFilm() }

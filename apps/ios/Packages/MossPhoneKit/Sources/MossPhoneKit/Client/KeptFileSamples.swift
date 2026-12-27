@@ -26,6 +26,7 @@ extension SampleData {
     }
     /// The photo of that name: its own colour, and every other one upright.
     static func photo(_ id: String) -> Data? {
+        let id = id.hasPrefix("k.") ? String(id.dropFirst(2)) : id
         guard let n = id.hasPrefix("o.photo.") ? Int(id.dropFirst(8)) : nil else { return nil }
         let size = n % 2 == 0 ? CGSize(width: 900, height: 1200) : CGSize(width: 1200, height: 900), format = UIGraphicsImageRendererFormat(), hue = CGFloat(n * 37 % 100) / 100
         format.scale = 1
@@ -81,6 +82,13 @@ extension SampleData {
         }
         return [keptFiles[3].id: drawn]
     }()
+    /// For tests (`-chatPhotos`): photos in a conversation, screens of words apart.
+    static let photoConversation: [ChatMessage] = (1...8).flatMap { n in
+        [ChatMessage(id: "s_alpha#\(n * 2 - 1)", role: .user, text: "And this one. [Image #1]", at: now - Int64(100 - n) * 60_000, files: [
+            ChatReplyFile(n: 1, name: "View \(n).jpg", picture: true, state: "attached", file: "o.photo.\(n)", shown: n % 2 == 0 ? CGSize(width: 900, height: 1200) : CGSize(width: 1200, height: 900)),
+        ]),
+        ChatMessage(id: "s_alpha#\(n * 2)", role: .bot, text: Array(repeating: "The light over the water is what makes it. I would take it again an hour later, when the boats are back and the wall is in the sun.", count: 5).joined(separator: "\n\n"), at: now - Int64(100 - n) * 60_000 + 20_000)]
+    }
     static let keptConversation: [ChatMessage] = [
         ChatMessage(id: "s_alpha#1", role: .user, text: "Send me the plan, the photos and last month's list. These are the ones from before. [Image #1] [File #1]", at: now - 60_000, files: [
             ChatReplyFile(n: 1, name: "Harbour.jpg", picture: true, state: "attached", file: keptFiles[3].id, shown: CGSize(width: 1600, height: 1200)),

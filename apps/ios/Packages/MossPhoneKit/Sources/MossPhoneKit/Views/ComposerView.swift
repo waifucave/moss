@@ -209,6 +209,7 @@ struct ComposerView: View {
             if preset.pictures {
                 for hue in [0.58, 0.09] as [CGFloat] { if let d = Data(base64Encoded: SampleData.picture(hue)) { await model.stagePicture(d) } }
             }
+            if ProcessInfo.processInfo.arguments.contains("-attachPhotos") { for n in 1...3 { if let d = SampleData.photo("o.photo.\(n)") { await model.stagePicture(d) } } }
             if preset.focus { try? await Task.sleep(for: .milliseconds(600)); focused = true }
             if preset.picker && !twoRow { try? await Task.sleep(for: .milliseconds(900)); withAnimation(.snappy(duration: 0.25)) { isPickerPresented = true } }
             if let c = preset.controls {
