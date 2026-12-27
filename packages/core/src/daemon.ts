@@ -54,7 +54,7 @@ import { botShellWriteRoots, grantsCover, hostShellHeldFolders } from "./agents/
 import { pathFolders, pathsClassOnDisk } from "./approvals/ordinary-paths";
 import { EditFolderGrants, editFolderOffer, endGrantsWhenSessionStops } from "./approvals/edit-folders";
 import { ACCESS_META, ACCESS_VERSION, AccessQuestion, AppAccess, fileAccessStore, fileIconStore, phoneAccessLine, type AccessAsker } from "./approvals/app-access";
-import { OwnBrowser, connectionSaid, extensionName, extensionPicture, extensionStage, fileOwnBrowserStore } from "./browser/own-browser";
+import { OwnBrowser, connectionSaid, extensionName, extensionStage, fileOwnBrowserStore, openskyPicture } from "./browser/own-browser";
 import { BROWSER_CHOICE_TAKES, BlockedQuestion, BrowserChoice, BusyQuestion, FreeNotice } from "./approvals/browser-choice";
 import { AccessLink, callRunsOn, partsOfPeerSession, peerSession } from "./approvals/app-access-link";
 import { AtWorkList, atWorkMethods } from "./approvals/at-work";
@@ -369,7 +369,7 @@ import { managesSettings, settingsTools, type SettingsTools } from "./settings-l
 import { readRuleMethods, readRules, setReadRule } from "./settings-list/reads";
 import { ProjectTexts, projectTextMethods } from "./agents/moss-code/project-texts";
 import { BRANCH_PREFIX, branchPrefixOf } from "./agents/places";
-import { EXTENSION_ROW } from "./settings-list/entries";
+import { isOpenskyRow } from "./approvals/opensky-rows";
 import { settingsListMethods } from "./settings-list/rpc";
 import { settingsListWiring } from "./settings-list/wiring";
 import { deviceRelayMethods } from "./devices/relay";
@@ -4522,7 +4522,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       });
     },
     apps: () => appAccess.settingRows(), setApp: (row, answer) => appAccess.setRow(row, answer),
-    appIcon: (row) => (row === EXTENSION_ROW ? extensionPicture(partsRegistry?.registry.get(openskyPlugin)) : row.startsWith(CONNECTOR_ROW) ? CONNECTOR_PICTURES[row.slice(CONNECTOR_ROW.length)] ?? appIcons.read(row) : appAccess.icon(row)),
+    appIcon: (row) => (isOpenskyRow(row) ? openskyPicture(partsRegistry?.registry.get(openskyPlugin)) : row.startsWith(CONNECTOR_ROW) ? CONNECTOR_PICTURES[row.slice(CONNECTOR_ROW.length)] ?? appIcons.read(row) : appAccess.icon(row)),
     ownBrowser: async () => {
       const state = await ownBrowser.state();
       return state === undefined ? undefined : { name: state.browser.name, extension: extensionName(state.browser), on: state.on, connected: state.connected, review: state.review };

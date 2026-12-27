@@ -101,7 +101,7 @@ import { windowWords } from "../mcp-apps/window-words";
 import { NO_PLUGIN_TOOLS, GLOSSARY, BRIDGE_OWN_TOOLS, NOTIFY_PERSON, SUGGEST, ASK_PERSON, bridgeInstructions, isBridgeOwnTool, worksAlone, waitsToLoad, type AgentSessionFacts, type BridgeCallContext, type GlossaryAnswer, type BridgeToolDef, type BridgeToolSource } from "./bridge/tools";
 import { AgentDriver, lateResultsOf, LATE_RESULT_NOTE, LATE_RESULT_TASK, LATE_RESULT_TEXT } from "./driver";
 import { lateWords } from "./late-words";
-import { AgentToolDisplays } from "./tool-shows";
+import { AgentToolDisplays, noticeTools } from "./tool-shows";
 import { MemoryAgentOks, programHash, type AgentOks } from "./sandbox/oks";
 import { ADAPTER_DECLINED, adapterDeclinedLine, adapterFailedLine, isAdapterBackend, type AdapterBackend, type AdapterOffer, type AdapterPlaced, type AdapterStartFacts } from "./adapter/types";
 import { NO_PARTS, type PluginParts, type PluginPartsSource } from "./placement";
@@ -482,8 +482,8 @@ interface Entry extends ReadState, Waits {
   shows: AgentToolDisplays;
   /** What the agent holds of the bridge's tools (`toolsSignature`): the list it started with, or was last told of. */
   toolsSig?: string;
-  /** The tool names the agent holds, for saying what changed. */
-  toolNames?: string[];
+  /** Tool labels by full name, for saying what changed. The agent's actual names stay in bridgeTools. */
+  toolNames?: Map<string, string>;
   /** The session's live bridge connection (stdio bridge only), where `bridge.toolsChanged` goes. */
   bridgeLink?: { connId: number; notify(method: string, params: unknown): void };
   /** The list changed and this agent takes it only by being opened again before its next turn. */
@@ -491,7 +491,7 @@ interface Entry extends ReadState, Waits {
   /** This turn already waited for the plugins while opening its agent. */
   settledFor?: AbortSignal;
   /** The list changed and this agent takes it at its next session only: the names it had when the person was last told. */
-  toolsUntold?: string[] | undefined;
+  toolsUntold?: Map<string, string> | undefined;
   /** The agent has produced something in this session (text, a thought, a tool call, usage): its history exists, so a new
    *  process can resume it. Before that there is nothing to resume, and a `session/resume` of it dies before init. */
   heard?: boolean;
@@ -2660,7 +2660,7 @@ export class AgentManager {
     t.mark("bridge-view");
     e.bridgeTools = view.tools.map((t) => t.name);
     e.toolsSig = toolsSignature(view);
-    e.toolNames = e.bridgeTools;
+    e.toolNames = noticeTools(view.tools);
     e.toolsRestart = false;
     e.toolsUntold = undefined;
     const attachedText = this.#attachedInstructionOf(e, e.bridgeTools);
@@ -4167,12 +4167,12 @@ export class AgentManager {
     if (view === undefined || e.gone.signal.aborted || this.#entries.get(e.id) !== e || e.session === undefined) return;
     const sig = toolsSignature(view);
     if (sig === e.toolsSig) return;
-    const before = e.toolNames ?? [];
+    const before = e.toolNames ?? new Map<string, string>();
     e.toolsSig = sig;
-    e.toolNames = view.tools.map((t) => t.name);
-    e.bridgeTools = e.toolNames;
+    e.toolNames = noticeTools(view.tools);
+    e.bridgeTools = view.tools.map((t) => t.name);
     const mode = this.#listChangeMode(e);
-    this.#o.log?.(`[agents] ${e.id}: the plugins' tools changed (${before.length} before, ${e.toolNames.length} now); ${mode === "live" ? "its agent is told" : mode === "next-turn" ? "it is opened again before its next turn" : "it keeps its list until its next session"}`);
+    this.#o.log?.(`[agents] ${e.id}: the plugins' tools changed (${before.size} before, ${e.toolNames.size} now); ${mode === "live" ? "its agent is told" : mode === "next-turn" ? "it is opened again before its next turn" : "it keeps its list until its next session"}`);
     if (mode === "next-turn") e.toolsRestart = true;
     else if (mode === "next-session" && e.toolsUntold === undefined) e.toolsUntold = before;
     try { e.bridgeLink?.notify(BRIDGE_TOOLS_CHANGED_NOTIFICATION, {}); } catch { /* the bridge has gone; the agent's own exit ends the session */ }
@@ -4305,10 +4305,9 @@ export class AgentManager {
     const was = e.toolsUntold;
     if (was === undefined) return undefined;
     e.toolsUntold = undefined;
-    const now = new Set(e.toolNames ?? []);
-    const old = new Set(was);
-    const added = [...now].filter((n) => !old.has(n));
-    const removed = [...old].filter((n) => !now.has(n));
+    const now = e.toolNames ?? new Map<string, string>();
+    const added = [...now].flatMap(([name, label]) => was.has(name) ? [] : [label]);
+    const removed = [...was].flatMap(([name, label]) => now.has(name) ? [] : [label]);
     // A tool set to another loading, or its words changed, is no name added or removed: the person hears it as a change all the same.
     const named = (names: string[]) => names.slice(0, 5).join(", ") + (names.length > 5 ? `, and ${names.length - 5} more` : "");
     const what = [...(added.length > 0 ? [`new: ${named(added)}`] : []), ...(removed.length > 0 ? [`gone: ${named(removed)}`] : [])].join("; ");

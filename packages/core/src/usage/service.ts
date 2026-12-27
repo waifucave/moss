@@ -550,7 +550,7 @@ export class UsageService {
         ...(state !== undefined && "v" in state ? { state: state.v } : {}),
       }, PLAN_CALL_TIMEOUT_MS);
       const a = cleanPlanReply(id, raw);
-      for (const line of a.log) this.deps.log?.info?.(`[usage] ${id}: ${line}`);
+      this.sayPlan(id, a.log.map((line) => [line] as const), a.failure !== undefined ? "failed" : a.reading !== undefined ? "read" : "none");
       cache = {
         at: this.now(), ...(a.reading === undefined ? {} : { reading: a.reading }), ...(a.failure === undefined ? {} : { failure: a.failure }),
         ...(a.retryAfterMs === undefined ? {} : { everyMs: a.retryAfterMs }), ...(a.notInstalled ? { notInstalled: true } : {}),
@@ -563,8 +563,22 @@ export class UsageService {
       this.judgeAlarms(a.reading === undefined ? undefined : this.judged(a.reading), entry);
     } catch (err) {
       this.planCache.set(id, cache);
-      this.deps.log?.info?.(`[usage] ${id}: plan call failed`, { ...failureFacts(err) });
+      this.sayPlan(id, [["plan call failed", failureFacts(err)]], "failed");
     }
+  }
+
+  /** What a source's plan calls said last, and how many in a row gave no fresh reading. */
+  private readonly planSaid = new Map<string, { text: string; failed: number }>();
+
+  /** A plan call's lines for the log: the same ones are written once, not at every call; then when they change, and when
+   *  the plan is read again after calls that failed. A failed call that says nothing (a source's own pause) ends nothing. */
+  private sayPlan(id: string, lines: ReadonlyArray<readonly [string, Record<string, unknown>?]>, end: "read" | "failed" | "none"): void {
+    const before = this.planSaid.get(id);
+    const failed = end === "failed" ? (before?.failed ?? 0) + 1 : 0;
+    const text = lines.length === 0 && end === "failed" ? before?.text ?? "" : JSON.stringify(lines);
+    if (lines.length > 0 && text !== before?.text) for (const [line, facts] of lines) this.deps.log?.info?.(`[usage] ${id}: ${line}`, facts);
+    if (end === "read" && (before?.failed ?? 0) > 0) this.deps.log?.info?.(`[usage] ${id}: the plan is read again, after ${before!.failed} without an answer`);
+    this.planSaid.set(id, { text, failed });
   }
 
   /** A reading as answered: each window carries its stable key, and the plan's alarms are judged against it. */

@@ -112,7 +112,7 @@ type DeliveredBody =
       /** The person's words for a run that failed, drawn in place of `text`, which its bot reads. Over a link as a report's. */ said?: string }
   /** A plugin's `conversation.send`, or an MCP Apps page's `ui/message` (`app`), which is never the user's (§5.5). */
   | { from: "plugin"; pluginId: string; text: string; app?: { callId: string } }
-  | { from: "note"; label: string; text: string; by: { kind: "plugin"; pluginId: string } | { kind: "hook"; pluginId: string; hook: string } | { kind: "core" } }
+  | { from: "note"; label: string; text: string; by: { kind: "plugin"; pluginId: string } | { kind: "hook"; pluginId: string; hook: string } | { kind: "core" }; /** A host command whose ending carries this note. */ task?: string }
   /** MOSS's own message to a bot that starts a turn, where a note waits for one: a plugin the bot built stopped
    *  (crash-notice.ts). Shown as the core's note (`label`); its turn's origin is `plugin`, at the bot's own level. */
   /** `approval`: a bot's command that waited for the person (bots/deferred-commands.ts), shown on the note as it stands. */

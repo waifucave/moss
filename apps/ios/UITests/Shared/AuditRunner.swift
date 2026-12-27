@@ -117,6 +117,10 @@ enum AuditRunner {
             image.draw(in: CGRect(origin: .zero, size: size))
         }
         print("IW audit screen \(name): \(image.size.width) points wide, header \(header.map { "\($0)" } ?? "none")")
+        printPicture(name, data)
+    }
+    /// A small picture in the log, in the picture flow's format: a green run keeps nothing else.
+    static func printPicture(_ name: String, _ data: Data) {
         print("IW @@BEGIN test audit-\(name).jpg \(data.count) \(SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined())")
         let text = Array(data.base64EncodedString())
         for i in stride(from: 0, to: text.count, by: 300) { print("IW @@D \(String(text[i..<min(i + 300, text.count)]))") }
@@ -257,8 +261,9 @@ enum AuditRunner {
     /// a search field at the foot.
     static func hiding(_ element: XCUIElementSnapshot, within: [XCUIElementSnapshot], under bars: [XCUIElementSnapshot]) -> ScrollingBox? {
         if let box = boxCutting(element, within: within) { return box }
+        // (The clock's zone over a page's bar is under the same bar, as in `underChrome`.)
         guard bars.contains(where: { bar in
-            let over = bar.elementType == .searchField ? footOf(bar) : bar.elementType == .navigationBar ? CGRect(x: bar.frame.minX, y: bar.frame.minY, width: bar.frame.width, height: bar.frame.height + topBarSoftEdge) : bar.frame
+            let over = bar.elementType == .searchField ? footOf(bar) : bar.elementType == .navigationBar ? CGRect(x: bar.frame.minX, y: min(0, bar.frame.minY), width: bar.frame.width, height: bar.frame.maxY - min(0, bar.frame.minY) + topBarSoftEdge) : bar.frame
             return (bar.identifier == "phone-tabs" || bar.elementType == .navigationBar || bar.elementType == .searchField) && over.intersects(element.frame) && !within.contains { $0.identifier == bar.identifier && $0.frame == bar.frame }
         }),
               let box = within.first(where: { scrolls.contains($0.elementType) }) else { return nil }
@@ -495,6 +500,18 @@ enum AuditRunner {
                 }
                 return element
             }
+            // The bot's name in the bar over the conversation, and nothing else. Several pale tones lie behind its glass, and the system's check loses its way
+            // among them: it failed black letters whose worst ground has 14.6 to 1 (run 52109232223). When it fails that name the letters are measured, against
+            // every spot around them, in the picture kept with the run. Below 4.5 to 1, or where they can't be found, it stays failed.
+            @MainActor func nameReads(_ text: XCUIElementSnapshot?, picture: UIImage?) -> Bool {
+                guard let text, text.elementType == .staticText, let bar = elements.first(where: { $0.identifier == "bot-top-name" }), bar.label == text.label,
+                      bar.frame.insetBy(dx: -1, dy: -1).contains(text.frame) else { return false }
+                let image = picture ?? XCUIScreen.main.screenshot().image, tag = "\(name) \(size ?? "default")"
+                let reading = NameContrast.read(text.label, in: text.frame, size: size, of: image)
+                print("IW AUDIT NAME MEASURED \(tag): \(text.label): \(reading?.words ?? "the letters weren't found")")
+                NameContrast.keep(reading, tag, of: image, in: test)
+                return (reading?.worst ?? 0) >= NameContrast.needed
+            }
             // First pass: every type. A failed contrast is only noted here; it fails in the second pass when the SAME
             // element fails again on the settled screen.
             // The audit owns the accessibility server while it calls back. Never
@@ -538,7 +555,9 @@ enum AuditRunner {
                 for issue in issues {
                     let snapshot = try issue.element?.snapshot()
                     if let shot { keepPicture(of: issue, element: snapshot, image: shot.image, screen: name, size: size, in: test) }
-                    if let element = unknownFailedContrast(issue, snapshot) { failures.append(Failed(name: element, snapshot: snapshot)) }
+                    guard let element = unknownFailedContrast(issue, snapshot) else { continue }
+                    if nameReads(snapshot, picture: shot?.image) { continue }
+                    failures.append(Failed(name: element, snapshot: snapshot))
                 }
                 return failures
             }

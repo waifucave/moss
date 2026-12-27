@@ -12,6 +12,30 @@ const CODE: SessionView = { id: "code-1", kind: "coding", computer: "Studio", ro
 const stat = (path: string, type: FileStat["type"]): FileStat => ({ path, type, size: 1, modifiedAt: 0, executable: false });
 
 describe("the files entry", () => {
+  test("the last file selected wins over a slow read, and is read from disk again when the panel returns", async () => {
+    const first = Promise.withResolvers<string>();
+    let path = "", text = "second";
+    const api = fakeApi({
+      sessions: { list: async () => [CODE], watch: () => () => undefined, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined, get: async () => CODE },
+      files: fakeFiles({ list: async () => LISTING[ROOT]!.map((e) => stat(e.path, e.type)), readText: async (p) => p.endsWith("README.md") ? first.promise : text }),
+    });
+    const draw = () => render(<TestLayer runtime={runtimeWith({ api: () => api })}>
+      <FilesEntry props={{ session: CODE.id, onSelectedFile: (p) => { path = p; }, ...(path ? { openFile: { path, n: 0 } } : {}) }} />
+    </TestLayer>);
+    const view = draw();
+    await act(() => settle());
+    fireEvent.click(screen.getByRole("treeitem", { name: "README.md" }));
+    fireEvent.click(screen.getByRole("treeitem", { name: "package.json" }));
+    await act(() => settle());
+    await act(async () => { first.resolve("first"); await settle(); });
+    expect(path).toBe(`${ROOT}/package.json`);
+    expect(screen.getByLabelText(`Contents of ${path}`).textContent).toContain("second");
+    view.unmount();
+    text = "edited elsewhere";
+    draw(); await act(() => settle());
+    expect(screen.getByLabelText(`Contents of ${path}`).textContent).toContain("edited elsewhere");
+  });
+
   test("watches the folder: a change lists the folders it touched and reads the open file again; a resync lists all", async () => {
     const listed: string[] = [];
     let fire: ((e: { type: "changed"; paths: string[] } | { type: "resync" }) => void) | undefined;

@@ -1947,6 +1947,8 @@ export const NoteEvent = sessionEvent("note", {
   text: utf16(100_000),
   /** The core's "Command approval" note only: how the command stands. */
   approval: CommandApprovalNote.optional(),
+  /** A Code background task's final report, shown inside the corresponding exit row. */
+  taskId: utf16(256, 1).optional(),
   ...delivered,
 });
 /** A message a plugin sends a bot: its `conversation.send` (with `conversation.post`), or an MCP Apps page's

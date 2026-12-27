@@ -472,9 +472,9 @@ export interface IpcHooks {
   sessionWindow?(windowId: number, ask: unknown): void;
   /** What a window had open and what stands in its boxes (kept-windows.ts), asked by the app's own parts alone; none: nothing is kept. */
   kept?: {
-    here(windowId: number): unknown;
+    here(windowId: number, offer?: (root: string) => string): unknown;
     window(windowId: number, state: unknown): void;
-    box(box: string, words: string, files: readonly string[]): void;
+    box(box: string, words: string, files: readonly string[], folder?: string | null): void;
     /** The word for a file the person attached: its place, or its grant's token with the plugin that holds it. */
     file(at: { path: string } | { token: string; pluginId: string }): string | undefined;
     files(box: string): unknown;
@@ -1068,17 +1068,35 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     if (hooks.kept === undefined) return undefined;
     try { return runtime.ownDocument(sender(event).frame); } catch { return undefined; }
   };
-  on("moss:kept", (event) => {
+  // Only a part that can already choose a session folder gets a fresh token. Main alone sees the path.
+  const startingPart = (event: IpcMainEvent, id: unknown) => {
+    const mount = str(id, 32);
+    if (!mount) return undefined;
+    try {
+      const { frame } = sender(event);
+      const part = runtime.ownPart(frame, mount);
+      return part && runtime.capabilitiesOf(frame, mount).has("sessions.start") ? part.pluginId : undefined;
+    } catch { return undefined; } // A late batch can outlive its mount.
+  };
+  on("moss:kept", (event, a) => {
     // A window waits for the answer, so there is one whatever comes of it; said once: the first value set is what is sent.
     let here: unknown;
-    try { const by = keeper(event); if (by !== undefined) here = hooks.kept!.here(by.windowId); } finally { event.returnValue = here; }
+    try {
+      const by = keeper(event);
+      if (by === undefined) return;
+      const part = startingPart(event, a.mount);
+      here = hooks.kept!.here(by.windowId, part === undefined ? undefined : (root) => pickTokens.issue(part, root, "agent.start"));
+    } finally { event.returnValue = here; }
   });
   on("moss:keep", (event, a) => {
     const by = keeper(event);
     const what = typeof a.what === "object" && a.what !== null ? (a.what as Record<string, unknown>) : {};
     if (by === undefined) return;
     if (typeof what.box === "string") {
-      if (typeof what.words === "string" && Array.isArray(what.files)) hooks.kept!.box(what.box, what.words, what.files.filter((f): f is string => typeof f === "string"));
+      if (typeof what.words !== "string" || !Array.isArray(what.files)) return;
+      const part = what.box === "new" && what.folder !== undefined ? startingPart(event, a.mount) : undefined;
+      const folder = what.folder === null ? null : part === undefined ? undefined : pickTokens.draftRoot(what.folder, part) ?? null;
+      hooks.kept!.box(what.box, what.words, what.files.filter((f): f is string => typeof f === "string"), folder);
     } else if (what.window !== undefined) hooks.kept!.window(by.windowId, what.window);
   });
   handle("moss:keep-file", (event, a) => {

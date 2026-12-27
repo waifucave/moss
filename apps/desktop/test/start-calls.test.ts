@@ -41,6 +41,25 @@ const APP = { root: "home/Laptop/code/app", name: "app", parent: "home/Laptop/co
 const folders: Answer = (p) => (p.root === undefined ? HOME : APP);
 
 describe("folders of an environment", () => {
+  test("a selected folder can be kept while its listing is still travelling, without a second use of its token", async () => {
+    let finish!: (value: typeof APP) => void;
+    let ready!: () => void;
+    const opening = new Promise<void>(ok => { ready = ok; });
+    const p = page({ "agent.folders": x => x.root === undefined ? HOME : new Promise(ok => { finish = ok; ready(); }) });
+    const token = (await p.call("agent.folders", { computer: "Laptop" })).recent[0].token;
+    const pending = p.call("agent.folders", { computer: "Laptop", at: token });
+    await opening;
+    expect(p.tokens.draftRoot(token, PART)).toBe("home/Laptop/code/app");
+    expect(p.tokens.draftRoot(token, "someone-else")).toBeUndefined();
+    expect(p.tokens.redeem(token, PART, "agent.start")).toBeUndefined();
+    finish(APP);
+    const fresh = (await pending).folder.token;
+    expect(fresh).not.toBe(token);
+    expect(p.tokens.redeem(fresh, PART, "agent.start")).toBe("home/Laptop/code/app");
+    p.later(6 * 60_000);
+    expect(p.tokens.draftRoot(token, PART)).toBeUndefined();
+  });
+
   test("the home with the recent ones, then inside one of them, with its branches; no path ever reaches the page", async () => {
     const p = page({ "agent.folders": folders });
     const home = await p.call("agent.folders", { computer: "Laptop" });

@@ -39,8 +39,8 @@ export interface PlanReaders {
   sourcePlan(id: string): Promise<ServicePlanReading>;
 }
 
-/** The sources that read nothing (the app isn't here, or the user turned it off). */
-const NO_READING = new Set(["none", "disabled", "not-installed"]);
+/** The sources with no place on the page (the app isn't here, or the user turned it off). */
+const NOT_HERE = new Set(["disabled", "not-installed"]);
 
 /** `usage.plans` (§12 "Usage"): the latest reading of each of the user's apps' plan windows on this computer, as the
  *  Usage tab shows them. A source that can't answer is left out, never an error.
@@ -50,25 +50,35 @@ const NO_READING = new Set(["none", "disabled", "not-installed"]);
 export function usagePlansMethods(deps: { readers: PlanReaders; computer(): string; now?(): number }): Record<string, MethodHandler> {
   const M = USAGE_METHODS;
   return {
-    [M.usagePlans.name]: handler(M.usagePlans, async ({ computer }) => (namedHere(computer, deps.computer), { readings: await planReadings(deps) })),
+    [M.usagePlans.name]: handler(M.usagePlans, async ({ computer }) => (namedHere(computer, deps.computer), await planAnswer(deps))),
   };
 }
 
+/** The windows running now: what anything that decides by a plan reads. A window that is over is not among them. */
 export async function planReadings(deps: { readers: PlanReaders; computer(): string; now?(): number }): Promise<WirePlanReading[]> {
+  return (await planAnswer(deps)).readings;
+}
+
+/** `usage.plans`' answer: the windows running now and, apart from them for the pages that show plans, the last known ones
+ *  that are over and the sources never read. The two are absent when there are none. */
+async function planAnswer(deps: { readers: PlanReaders; computer(): string; now?(): number }): Promise<{ readings: WirePlanReading[]; last?: WirePlanReading[]; unread?: string[] }> {
   const now = deps.now ?? (() => Date.now());
   const computer = deps.computer();
   // Each at the service's own pace (its throttle and its kept readings): asking never runs an app every time.
   const read = await Promise.all(deps.readers.planSources().map((id) => deps.readers.sourcePlan(id).catch(() => undefined)));
-  const out: WirePlanReading[] = [];
+  const readings: WirePlanReading[] = [];
+  const last: WirePlanReading[] = [];
+  const unread: string[] = [];
   for (const r of read) {
-    if (r === undefined || NO_READING.has(r.source)) continue;
+    if (r === undefined || NOT_HERE.has(r.source)) continue;
+    if (r.source === "none" || r.windows.length === 0) { unread.push(r.provider); continue; }
     const readAt = r.at ?? now();
     for (const w of r.windows) {
       // Only a window still current: one whose reset has passed, or that was read longer ago than it lasts, describes
-      // a window that is over, so it is left out rather than shown as now (the reader's verdict, and again at this
+      // a window that is over, so it is told apart rather than as now (the reader's verdict, and again at this
       // moment, since a kept reading ages).
-      if (w.stale || staleness(readAt, w.windowMinutes, w.resetsAt, now()).stale) continue;
-      out.push({
+      const over = w.stale || staleness(readAt, w.windowMinutes, w.resetsAt, now()).stale;
+      (over ? last : readings).push({
         source: r.provider,
         computer,
         plan: (r.planType ?? r.provider).slice(0, 128),
@@ -80,5 +90,5 @@ export async function planReadings(deps: { readers: PlanReaders; computer(): str
       });
     }
   }
-  return out;
+  return { readings, ...(last.length === 0 ? {} : { last }), ...(unread.length === 0 ? {} : { unread }) };
 }

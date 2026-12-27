@@ -12,6 +12,7 @@
 import type { AppAccessAnswer, BotRecordView, Level, Os, PluginSettingView, RelayView, SettingChoice, SettingValue, SettingsApp, SettingsRecordEntry, UiSettings } from "@waifucave/moss-protocol";
 import { CODE_FONT, CODE_THEME_IDS, CODE_THEMES, APP_ACCESS_ANSWERS, APP_ACCESS_ID_PREFIX, APP_ACCESS_SECTION, BOT_FACE_COLORS, BOT_FACE_EYES, BOT_FACE_MATERIALS, BOT_FACE_SHAPES, BOT_FACE_TEMPERS, LEVELS } from "@waifucave/moss-protocol";
 import { blocking, during, point } from "../loop-watch";
+import { OPENSKY_ROWS } from "../approvals/opensky-rows";
 import { ContractError } from "../contracts/common";
 import { MAX_HELPERS } from "../agents/moss-code/helper-limit";
 import { scriptWorkerAvailable } from "../runtime-sdk/script-worker";
@@ -21,9 +22,6 @@ import type { ModelFilesState } from "../local-model/files";
 import { DESK_LEVELS, type DeskLevel } from "../notify/desk-notices";
 import { LOCAL_MODEL_LIMIT } from "../local-model/model";
 import { ROUTINES_OFFLINE, WHEN_OFFLINE, type RoutineOffline, type WhenOffline } from "../local-model/offline";
-
-/** The row of the browser extension itself, which says whether it is connected: it wears OpenSky's logo, on every device. */
-export const EXTENSION_ROW = "opensky:connect.state";
 
 /** How a setter was reached: the person's terminal on this environment, or a press that carried its confirmation. */
 export interface SetHow {
@@ -608,20 +606,20 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
   const browser = state.ownBrowser;
   if (browser !== undefined) {
     put({
-      id: "opensky:connect", section: APP_ACCESS_SECTION, title: `Connect ${browser.name}`, apps: BOTH, kind: "toggle", value: browser.on, belongs: "computer", rule: "open",
+      id: OPENSKY_ROWS.connect, section: APP_ACCESS_SECTION, title: `Connect ${browser.name}`, apps: BOTH, kind: "toggle", value: browser.on, belongs: "computer", rule: "open",
       help: `Agents then work in ${browser.name} on ${self.name} in tabs of their own, behind your windows. Turning it on opens the page of ${browser.extension} there, where you add it.${browser.review === true ? " The extension is being reviewed: until that is done, its page there shows the version before." : ""}`,
     }, async (value) => { await s.setOwnBrowser?.(value === true); });
     if (browser.on) put({
-      id: EXTENSION_ROW, section: APP_ACCESS_SECTION, title: browser.extension, apps: BOTH, kind: "state",
+      id: OPENSKY_ROWS.extension, section: APP_ACCESS_SECTION, title: browser.extension, apps: BOTH, kind: "state",
       value: browser.connected ? "Connected" : browser.review === true ? "The extension is being reviewed" : `Waiting: add it in ${browser.name} on ${self.name}`, belongs: "computer", rule: "no",
     });
   }
   if (state.whileLocked !== undefined) put({
-    id: "opensky:locked", section: APP_ACCESS_SECTION, title: "See apps while this Mac is locked", apps: BOTH, kind: "toggle", value: state.whileLocked, belongs: "computer", rule: "open",
+    id: OPENSKY_ROWS.locked, section: APP_ACCESS_SECTION, title: "See apps while this Mac is locked", apps: BOTH, kind: "toggle", value: state.whileLocked, belongs: "computer", rule: "open",
     help: "Bots and agents can still look at the apps you allowed and use their menus. Clicking and typing in them waits until you unlock it.",
   }, async (value) => { await s.setWhileLocked?.(value === true); });
   if (state.unlockKept) put({
-    id: "opensky:unlock", section: APP_ACCESS_SECTION, title: "Password to unlock this Mac", help: `Kept on ${self.name} alone. MOSS types it at the lock screen only when you press Unlock on its card.`, apps: BOTH, kind: "choice",
+    id: OPENSKY_ROWS.unlock, section: APP_ACCESS_SECTION, title: "Password to unlock this Mac", help: `Kept on ${self.name} alone. MOSS types it at the lock screen only when you press Unlock on its card.`, apps: BOTH, kind: "choice",
     choices: [{ value: "kept", title: "Kept" }, { value: "removed", title: "Delete" }], value: "kept", belongs: "computer", rule: "open",
   }, async (value) => { if (value === "removed") await s.forgetUnlock?.(); });
   const kept = new Set([...(state.apps ?? [])].sort((a, b) => b.at - a.at).slice(0, APP_ROWS_MAX).map((a) => a.row));

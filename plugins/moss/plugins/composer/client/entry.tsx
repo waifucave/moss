@@ -601,7 +601,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const backends = useLoad(() => (kind === "coding" ? core?.call("agent.backends", {}) : undefined), [core, kind]);
   const agentName = session?.backend === undefined || session.backend === "moss-code" ? undefined : backends?.backends?.find((b: { id: string }) => b.id === session.backend)?.name;
   // What went with a message that waits, while this window is open: it comes back with the words.
-  const went = useRef<{ session: string; words: string; files: readonly HeldFile[] }[]>([]);
+  const went = useRef<{ session: string; seq: number; words: string; files: readonly HeldFile[] }[]>([]);
   const [recent, setRecent] = useState(recentSkills);
   /** The person's words to the session, as they are (an agent's own command, a skill): a no puts them back in the box. */
   const say = (text: string, wait?: true): void => {
@@ -610,11 +610,14 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   };
   const waiting: ComposerWaiting[] = (offers?.waiting ?? []).map((w) => {
     const attachments = w.images + w.files;
-    const words = wordsOf(w.text);
-    const kept = went.current.find((x) => x.session === id && x.words === words);
+    const kept = went.current.find((x) => x.session === id && x.seq === w.seq);
+    const words = kept?.words ?? (attachments === 0 ? w.text : wordsOf(w.text));
     const act = (method: "session.takeBack" | "session.sendWaiting", then?: () => void) => () => {
       setNotice(undefined);
-      core?.call(method, { id: props.session, seq: w.seq }).then(() => then?.(), (err: unknown) => setNotice(/isn't waiting/.test(refusalText(err)) ? S.waitingGone : refusalText(err))).finally(again);
+      core?.call(method, { id: props.session, seq: w.seq }).then(() => {
+        if (kept) went.current = went.current.filter((x) => x !== kept);
+        then?.();
+      }, (err: unknown) => setNotice(/isn't waiting/.test(refusalText(err)) ? S.waitingGone : refusalText(err))).finally(again);
     };
     return {
       id: String(w.seq), text: words === "" ? w.text : words, attachments,
@@ -622,7 +625,10 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       onTakeBack: act("session.takeBack"),
       ...(attachments === 0 || kept !== undefined ? { onEdit: act("session.takeBack", () => {
         setDraft((d) => (d.trim() === "" ? words : `${words}\n\n${d}`));
-        if (kept !== undefined && kept.files.length > 0) held.current = [...kept.files, ...held.current];
+        // Sending released the old previews. Give each picture back its own live address.
+        if (kept !== undefined && kept.files.length > 0) held.current = [...kept.files.map((f) =>
+          f.mediaType === undefined || f.data === undefined ? f : { ...f, previewUrl: URL.createObjectURL(new Blob([f.data as Uint8Array<ArrayBuffer>], { type: f.mediaType })) }
+        ), ...held.current];
         if (shown.current === id) requestAnimationFrame(() => field.current?.focus());
       }) } : {}),
     };
@@ -1004,10 +1010,12 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
           }
           return { ...(images.length > 0 ? { images } : {}), ...(files.length > 0 ? { files } : {}) };
         })();
-        // Files take a while to another environment: nothing is sent twice meanwhile, and what is typed or attached since stays.
-        if (going.length > 0) setSending(true);
-        if (running) went.current = [...went.current, { session: id, words: message.text.trim(), files: going }].slice(-20);
-        void along.then((with_) => send({ session: props.session }, { text: message.text, ...(o?.wait ? { wait: true as const } : {}), ...with_ })).finally(() => setSending(false)).then(() => { if (running) joining.current++; setDraft((d) => (d === message.text ? "" : d)); drop((f) => going.includes(f)); }, (err: unknown) => {
+        // A text send can take time too. Only the acknowledged send owns these files, never a refusal or another window's words.
+        setSending(true);
+        const recorded = (seq: number) => {
+          if (running && going.length > 0) went.current = [...went.current, { session: id, seq, words: message.text, files: going }].slice(-20);
+        };
+        void along.then((with_) => send({ session: props.session }, { text: message.text, ...(o?.wait ? { wait: true as const } : {}), ...with_ }, recorded)).finally(() => setSending(false)).then(() => { if (running) joining.current++; setDraft((d) => (d === message.text ? "" : d)); drop((f) => going.includes(f)); }, (err: unknown) => {
           // The draft stays, and the person is told why in a few words (the reason is in the app's log).
           setNotice(sendRefusal(err));
         });

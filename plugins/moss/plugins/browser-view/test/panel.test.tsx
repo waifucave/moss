@@ -702,6 +702,19 @@ describe("as the host's page tab (the shell's side panel: one tab per page)", ()
     expect(log.took.map((t) => t[1])).not.toContain("b");
   });
 
+  test("a restored address waits for a new press, stays in the bar and opens the right page", async () => {
+    const api = fakeBrowser([A, B]);
+    const { host, log } = hostFor({ taken: ["a"] });
+    const savedAddress = "http://localhost:5173/harvest";
+    await mount(api, { app: "browser", bot: "alpha", pages: { ...host, savedAddress } });
+    await flush();
+    expect([address().value, api.of("open"), log.took]).toEqual([savedAddress, [], []]);
+    fireEvent.click(button("Show the live page here"));
+    await flush();
+    expect(api.of("open")).toHaveLength(1);
+    expect(JSON.stringify(api.of("open"))).toContain(savedAddress);
+  });
+
   test("a person's new browser tab focuses its address line, once; a bot's or a restored one does not", async () => {
     const asked = hostFor({ focus: true });
     let told = 0;

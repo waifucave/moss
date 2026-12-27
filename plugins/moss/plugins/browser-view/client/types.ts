@@ -131,6 +131,8 @@ export interface PageHost {
   onFocused?(): void;
   /** A tab with no page yet opens this address at once: the person pressed it elsewhere in the window. */
   address?: string;
+  /** The window reopened. Its saved address needs a fresh press. */
+  savedAddress?: string;
 }
 
 /** What lane E's runtime gives every component (`EntryProps` in `ui-api.ts`): its spot's props, the resolved tokens
@@ -168,6 +170,7 @@ export interface BrowserTabsProps {
 /** The chrome around the live view: back, forward, reload, the address bar, the frame, and the annotate strip. */
 export interface BrowserChromeProps {
   tab: BrowserTab | undefined;
+  savedAddress?: string;
   /** No page yet, but an address typed opens one (a host's page-less tab): the address line is live without a tab. */
   canOpen?: boolean;
   /** Takes the focus into the address line (once per true), and says so through `onFocused`. */

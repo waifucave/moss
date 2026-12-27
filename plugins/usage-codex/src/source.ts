@@ -31,15 +31,16 @@ export async function plan(args: UsagePlanArgs, ctx: Pick<HandlerContext, "api">
   const app = await codexPlanFromAppServer(outside, { now: () => args.now, ...(o.appServerTimeoutMs === undefined ? {} : { timeoutMs: o.appServerTimeoutMs }) });
   if (app.failure === "not-installed") return { notInstalled: true };
   if (app.reading !== undefined) return { reading: app.reading, keep: true };
-  if (app.failure !== undefined) log.push(`codex app-server gave no plan reading: ${app.failure}`);
+  if (app.failure !== undefined) log.push(`codex app-server gave no plan reading: ${app.failure}${app.detail === undefined ? "" : ` (${app.detail})`}`);
   // The latest probe failed: the last good one (a failed probe, a restart) against the passive rung, the newer of the two.
   let fromRollout: UsagePlanReading | undefined;
   try { fromRollout = await codexPlanFromRollouts(await codexRollouts((o.home ?? codexHomeOf)()), args.now); } catch { /* unreadable: no rung */ }
+  const failure = app.failure === undefined ? {} : { failure: app.failure };
   const best = newer(args.kept, fromRollout);
-  if (best !== undefined) return { reading: best, log };
+  if (best !== undefined) return { reading: best, ...failure, log };
   const reported = args.reports["codex-oauth"] ?? [];
-  if (reported.length > 0) return { reading: { source: "winter-codex-oauth", windows: [], statusOnly: [...reported], at: Math.max(...reported.map((w) => w.at)) }, log };
-  return { ...(app.failure === undefined ? {} : { failure: app.failure }), log };
+  if (reported.length > 0) return { reading: { source: "winter-codex-oauth", windows: [], statusOnly: [...reported], at: Math.max(...reported.map((w) => w.at)) }, ...failure, log };
+  return { ...failure, log };
 }
 
 // ── the token counts ────────────────────────────────────────────────────────────────────────────────────────────────

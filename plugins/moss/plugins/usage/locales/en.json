@@ -25,6 +25,9 @@
     "moss.usage.limitReached": "Limit reached",
     "moss.usage.resets": "Resets {when}",
     "moss.usage.read": "Read {ago}",
+    "moss.usage.lastAt": "{percent}% at {time}",
+    "moss.usage.lastOn": "{percent}% on {time}",
+    "moss.usage.unread": "Not read yet",
     "moss.usage.inMinutes": {
       "one": "in 1 min",
       "other": "in {count} min"
