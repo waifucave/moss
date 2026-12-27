@@ -22,7 +22,17 @@ final class QuietLinesUITests: XCTestCase {
 
         tasks.tap()
         XCTAssertTrue(text("Two labels were missing from crate 4.", in: app).waitForExistence(timeout: 10))
-        XCTAssertTrue(text("Count the empty crates · finished", in: app).exists)
+        // The one whose output can still be had opens it; the others are only told.
+        let crates = app.buttons["finished-task-crates"]
+        XCTAssertTrue(crates.waitForExistence(timeout: 10))
+        XCTAssertEqual(crates.label, "Count the empty crates · finished")
+        XCTAssertFalse(app.buttons["finished-task-labels"].exists)
+        crates.tap()
+        let output = app.descendants(matching: .any)["task-output"].firstMatch
+        XCTAssertTrue(output.waitForExistence(timeout: 10))
+        XCTAssertEqual(output.label, "14 empty crates")
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(output.waitForNonExistence(timeout: 10))
         connection.tap()
         XCTAssertTrue(text("MOSS tried the request again.", in: app).waitForExistence(timeout: 10))
         tasks.tap()

@@ -980,12 +980,15 @@ class FakeEngineClient(
     var outputReads = 0
         private set
     override suspend fun work(id: String): SessionWork {
+        // One of the finished tasks its quiet line tells of has its output still.
+        if (scenario == Scenario.quietLines && id == "c1") return SessionWork(listOf(WorkRow("crates", "command", "Count the empty crates", "done", SampleData.ago(60), endedAt = SampleData.ago(9), output = true)), 0, 1)
         if (scenario != Scenario.work) throw UnsupportedOperationException()
         val rows = if (id == "c3") jobs.toList() else emptyList()
         val count = rows.count { it.running }
         return SessionWork(rows, count, rows.size - count)
     }
     override suspend fun taskPrint(id: String, task: String): TaskPrint {
+        if (scenario == Scenario.quietLines && task == "crates") { outputReads++; return TaskPrint("count crates", "14 empty crates", false) }
         require(id == "c3" && task == "tests")
         outputReads++
         return TaskPrint(watchCommand, "PASS  FolderPicker.test.ts\n\n✓ Opens the current folder\n✓ Keeps the selected item\n✓ Moves up one level\n\n12 passed · 0 failed\nWatching for changes", false)

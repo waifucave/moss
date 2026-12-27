@@ -8,7 +8,9 @@ public struct FinishedTask: Hashable, Sendable {
     public var end: End
     /// What the environment told the agent of it afterwards; plain text.
     public var report: String?
-    public init(title: String, end: End, report: String? = nil) { self.title = title; self.end = end; self.report = report }
+    /// Its id among the session's tasks, where it was told with one: its output is opened by it while it can still be had.
+    public var id: String?
+    public init(title: String, end: End, report: String? = nil, id: String? = nil) { self.title = title; self.end = end; self.report = report; self.id = id }
 }
 
 /// What a coding session's conversation says in one quiet line, as the desktop does (`project.ts`).
@@ -56,6 +58,7 @@ enum QuietLines {
                 if outage == nil { outage = out.count; group = nil; out.append(m) }
             case .ended(let task, let id):
                 var tasks = [task]
+                tasks[0].id = id
                 let row = group ?? out.count
                 if group == nil { out.append(m) } else if case .tasks(let before)? = out[row].quiet { tasks = before + tasks }
                 out[row].quiet = .tasks(tasks)

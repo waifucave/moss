@@ -5,6 +5,7 @@ import SwiftUI
 struct QuietLineView: View {
     let message: ChatMessage
     let model: ConversationModel
+    @Environment(\.workBoard) private var board
 
     var body: some View {
         switch message.quiet {
@@ -22,13 +23,28 @@ struct QuietLineView: View {
             let words = FinishedWords(tasks)
             Fold(label: words.line, id: "finished-tasks") { FinishedTitle(words: words) } more: {
                 ForEach(tasks.indices, id: \.self) { i in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: "\(Sealed.visible(tasks[i].title)) · \(tasks[i].end.words)")
-                        if let report = tasks[i].report, !report.isEmpty { Text(verbatim: report).textSelection(.enabled) }
+                    if let board, let row = printed(tasks[i]) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Button { board.showing = .detail(row) } label: {
+                                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                    said(tasks[i]).multilineTextAlignment(.leading)
+                                    MossGlyph(.chevronRight, size: 13).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }.accessibilityHidden(true)
+                                    Spacer(minLength: 0)
+                                }
+                                .frame(minHeight: QuietLineView.height, alignment: .leading).contentShape(.rect)
+                            }
+                            .buttonStyle(.plain).accessibilityHint(phoneText("Open the output")).accessibilityIdentifier("finished-task-" + row.id)
+                            report(tasks[i])
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        VStack(alignment: .leading, spacing: 2) { said(tasks[i]); report(tasks[i]) }
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityElement(children: .combine)
                     }
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityElement(children: .combine)
                 }
+                // What can still be had is known by the session's tasks as they are now.
+                .task { await board?.refresh() }
             }
         case .compacted(let tokens):
             Text(verbatim: CompactedWords.line(tokens)).font(.subheadline).foregroundStyle(Theme.subtle)
@@ -37,6 +53,16 @@ struct QuietLineView: View {
                 .accessibilityIdentifier("compacted-session")
         default: EmptyView()
         }
+    }
+
+    private func said(_ task: FinishedTask) -> Text { Text(verbatim: "\(Sealed.visible(task.title)) · \(task.end.words)") }
+    @ViewBuilder private func report(_ task: FinishedTask) -> some View {
+        if let report = task.report, !report.isEmpty { Text(verbatim: report).textSelection(.enabled) }
+    }
+    /// The task as the session still keeps it, with an output to read.
+    private func printed(_ task: FinishedTask) -> SessionWork.Row? {
+        guard let id = task.id else { return nil }
+        return board?.list?.tasks.first { $0.id == id && $0.output == true }
     }
 
     static let height: CGFloat = 36

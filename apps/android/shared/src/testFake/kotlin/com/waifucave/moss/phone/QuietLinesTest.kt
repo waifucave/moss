@@ -228,6 +228,14 @@ class QuietLinesUiTest {
         compose.onNodeWithTag("finished-tasks").performScrollTo().performClick()
         compose.onNodeWithText("Two labels were missing from crate 4.").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Count the empty crates · finished").assertExists()
+        // The one whose output can still be had opens it; the others are only told.
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("finished-task-crates").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("finished-task-labels").assertDoesNotExist()
+        compose.onNodeWithTag("finished-task-crates").performScrollTo().performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("14 empty crates").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("14 empty crates").assertIsDisplayed()
+        compose.onNodeWithText("Done").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("14 empty crates").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithTag("connection-problem").performScrollTo().performClick()
         compose.onNodeWithText("The provider didn’t respond. MOSS tried the request again.").assertExists()
         compose.onNodeWithTag("finished-tasks").performScrollTo().performClick()

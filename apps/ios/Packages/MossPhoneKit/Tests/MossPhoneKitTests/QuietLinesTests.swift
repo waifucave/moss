@@ -106,6 +106,14 @@ final class QuietLinesTests: XCTestCase {
         XCTAssertEqual(line(fold(ended("A", .failed), ended("B", .failed), ended("C"), ended("D"), ended("E", .stopped)).first), "2 tasks failed, 2 tasks completed, 1 task stopped")
     }
 
+    func testAFinishedTaskKeepsTheIdItsOutputIsOpenedBy() async throws {
+        let model = await open(SampleData.quietLines)
+        XCTAssertEqual(tasks(model.messages.last { $0.isTasks }).map(\.id), ["labels", "crates", "baskets"])
+        let board = WorkBoard("c1", FakeEngineClient(scenario: .quietLines))
+        await board.refresh()
+        XCTAssertEqual(board.list?.tasks.filter { $0.output == true }.map(\.id), ["crates"])
+    }
+
     func testAnythingBetweenThemMakesTwoLines() {
         XCTAssertEqual(fold(ended("A"), quiet(.compacted(tokens: nil)), ended("B")).count, 3)
         XCTAssertEqual(fold(ended("A"), said("Good."), ended("B")).count, 3)

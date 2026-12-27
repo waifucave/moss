@@ -1460,12 +1460,17 @@ public actor FakeEngineClient: EngineClient {
         return TurnChanges(edits: diff.files.map { .init(call: calls.first ?? "", path: $0.path, hunks: $0.hunks) }, dropped: false)
     }
     public func work(_ id: String) async throws -> SessionWork {
+        // One of the finished tasks its quiet line tells of has its output still.
+        if scenario == .quietLines, id == "c1" {
+            return SessionWork(tasks: [.init(id: "crates", kind: "command", title: "Count the empty crates", state: "done", startedAt: SampleData.ago(60), endedAt: SampleData.ago(9), canStop: false, output: true)], running: 0, finished: 1)
+        }
         guard scenario == .work else { throw SessionPanelUnavailable() }
         let rows = id == "c3" ? jobs : []
         let count = rows.filter(\.running).count
         return SessionWork(tasks: rows, running: count, finished: rows.count - count)
     }
     public func taskPrint(_ id: String, task: String) async throws -> TaskPrint {
+        if scenario == .quietLines, task == "crates" { outputReads += 1; return TaskPrint(command: "count crates", text: "14 empty crates", cut: false) }
         guard id == "c3", task == "tests" else { throw SessionPanelUnavailable() }
         outputReads += 1
         return TaskPrint(command: Self.watchCommand, text: "PASS  FolderPicker.test.ts\n\n✓ Opens the current folder\n✓ Keeps the selected item\n✓ Moves up one level\n\n12 passed · 0 failed\nWatching for changes", cut: false)

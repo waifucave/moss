@@ -4,8 +4,11 @@ import com.waifucave.moss.phone.ui.Sealed
 import com.waifucave.moss.phone.ui.phoneText
 import kotlin.math.roundToLong
 
-/** A background task of a coding session that is over. [report]: what the environment told the agent of it afterwards; plain text. */
-data class FinishedTask(val title: String, val end: End, val report: String? = null) {
+/**
+ * A background task of a coding session that is over. [report]: what the environment told the agent of it afterwards; plain text. [id]: among the session's
+ * tasks, where it was told with one: its output is opened by it while it can still be had.
+ */
+data class FinishedTask(val title: String, val end: End, val report: String? = null, val id: String? = null) {
     /** Stopped is neither a success nor a failure. */
     enum class End { completed, failed, stopped }
 }
@@ -49,7 +52,7 @@ object QuietLines {
                 QuietLine.Began -> { outage = null }
                 QuietLine.Connection -> if (outage == null) { outage = out.size; add(m) }
                 is QuietLine.Ended -> {
-                    val tasks = (group?.let { (out[it].quiet as QuietLine.Tasks).tasks }.orEmpty()) + line.done
+                    val tasks = (group?.let { (out[it].quiet as QuietLine.Tasks).tasks }.orEmpty()) + line.done.copy(id = line.task)
                     val row = group ?: out.size.also { out.add(m) }
                     out[row] = out[row].copy(quiet = QuietLine.Tasks(tasks))
                     group = row

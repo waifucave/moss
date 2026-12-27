@@ -52,7 +52,7 @@ import kotlinx.coroutines.isActive
  * letters ([ThinkingRow]'s fold).
  */
 @Composable
-internal fun QuietLineRow(message: ChatMessage, model: ConversationModel, modifier: Modifier = Modifier) {
+internal fun QuietLineRow(message: ChatMessage, model: ConversationModel, modifier: Modifier = Modifier, work: WorkBoard? = null) {
     val c = MossTheme.colors
     when (val line = message.quiet) {
         QuietLine.Connection -> Fold(message.id, phoneText("Connection problem"), "connection-problem", modifier, title = {
@@ -64,8 +64,18 @@ internal fun QuietLineRow(message: ChatMessage, model: ConversationModel, modifi
         is QuietLine.Tasks -> {
             val words = FinishedWords(line.tasks)
             Fold(message.id, words.line, "finished-tasks", modifier, title = { FinishedTitle(words, it) }) {
+                // What can still be had is known by the session's tasks as they are now.
+                LaunchedEffect(work) { work?.refresh() }
                 for (task in line.tasks) Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("${Sealed.visible(task.title)} · ${task.end.words}", style = MossType.footnote, color = c.secondary)
+                    val said = "${Sealed.visible(task.title)} · ${task.end.words}"
+                    val printed = work?.list?.tasks?.firstOrNull { it.id == task.id && it.output }
+                    if (work != null && printed != null) Row(
+                        Modifier.fillMaxWidth().heightIn(min = 40.dp).clickable(role = Role.Button, onClickLabel = phoneText("Open the output")) { work.open(printed) }.testTag("finished-task-" + printed.id),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(said, style = MossType.footnote, color = c.secondary, modifier = Modifier.weight(1f, fill = false))
+                        Icon(MossIcon.ChevronRight.vector, null, tint = c.secondary, modifier = Modifier.size(14.dp))
+                    } else Text(said, style = MossType.footnote, color = c.secondary)
                     task.report?.takeIf { it.isNotBlank() }?.let { SelectionContainer { Text(it, style = MossType.footnote, color = c.secondary) } }
                 }
             }
