@@ -16,7 +16,8 @@ export function wantedToSay(records: readonly { type: string; event?: unknown }[
     const e = r.type === "driver" ? r.event as { type?: unknown; name?: unknown; argsJson?: unknown } : undefined;
     if (e?.type !== "tool_call" || typeof e.name !== "string" || !/(?:^|__)MessagePerson$/.test(e.name) || typeof e.argsJson !== "string") return [];
     let text: unknown;
-    try { text = (JSON.parse(e.argsJson) as { text?: unknown } | null)?.text; } catch { return []; }
+    // (`text`: as the field was called until 2026-12-27.)
+    try { const said = JSON.parse(e.argsJson) as { body?: unknown; text?: unknown } | null; text = said?.body ?? said?.text; } catch { return []; }
     return typeof text === "string" && text.trim() !== "" ? [text.trim()] : [];
   }).join("\n\n");
 }

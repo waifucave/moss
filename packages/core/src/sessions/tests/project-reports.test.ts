@@ -51,6 +51,28 @@ test("simultaneous project reports stay durable without holding the loop for fiv
   } finally { await host.close(); rmSync(home, { recursive: true, force: true }); }
 }, 30_000);
 
+test("a report names the files shown since the one before, each with the library's id", async () => {
+  const home = mkdtempSync(join(tmpdir(), "project-files-")), host = new DurableSessionHost({ home, clock: new FakeClock() });
+  const d = new FakeSessionDriver({ canFold: false }), id = (c: string) => `file_${c.repeat(32)}`;
+  const show = (...names: string[]) => host.recordReplyFiles("m1", names.map((c, i) => ({ n: i + 1, name: `${c}.pdf`, kind: "file" as const, state: "ok" as const, file: id(c) })));
+  try {
+    host.open({ ...base, id: "lead" }, new FakeSessionDriver({ canFold: false }));
+    host.open(member("m1"), d);
+    await host.deliver("m1", { from: "session", session: "lead", text: "Write it" });
+    await flush();
+    await show("a", "b");
+    d.end({ text: `Done, a.pdf is ${id("a")}.` });
+    await waitFor(() => host.projectReport("lead", "m1") !== undefined, "the report");
+    expect(host.projectReport("lead", "m1")?.text).toBe(`Done, a.pdf is ${id("a")}.\n\nFiles it showed: b.pdf (${id("b")})`);
+    await host.deliver("m1", { from: "session", session: "lead", text: "And one more" });
+    await flush();
+    await show("c");
+    d.end({ text: "There." });
+    await waitFor(() => host.projectReport("lead", "m1")?.text.startsWith("There.") === true, "the next one");
+    expect(host.projectReport("lead", "m1")?.text).toBe(`There.\n\nFiles it showed: c.pdf (${id("c")})`);
+  } finally { await host.close(); rmSync(home, { recursive: true, force: true }); }
+});
+
 test("a stopped lead keeps a member working and receives its report once after a restart and an explicit resume", async () => {
   const home = mkdtempSync(join(tmpdir(), "project-resume-"));
   const clock = new FakeClock();

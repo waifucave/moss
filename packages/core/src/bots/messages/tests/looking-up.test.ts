@@ -25,7 +25,7 @@ async function turn(t: Talk, words: string, calls: (t: Talk) => Promise<void>): 
   t.model.ends();
   await t.turnOver(turns + 1);
 }
-const sends = (text: string) => async (t: Talk) => { await t.model.call("MessagePerson", { text }); };
+const sends = (text: string) => async (t: Talk) => { await t.model.call("MessagePerson", { body: text }); };
 
 describe("a bot looks up its conversation", () => {
   test("by words, by day, by who said it, and around a message; from before a compaction too, and only its own", async () => {
@@ -67,10 +67,10 @@ describe("a bot looks up its conversation", () => {
   test("what was corrected is found by its new words, and what was taken back not at all", async () => {
     const t = await talk();
     await turn(t, "the train?", async () => {
-      const id = /message (m\d+-\w{5})/.exec((await t.model.call("MessagePerson", { text: "At fourteen past nine." })).text)![1]!;
-      const gone = /message (m\d+-\w{5})/.exec((await t.model.call("MessagePerson", { text: "Platform seven." })).text)![1]!;
+      const id = /message (m\d+-\w{5})/.exec((await t.model.call("MessagePerson", { body: "At fourteen past nine." })).text)![1]!;
+      const gone = /message (m\d+-\w{5})/.exec((await t.model.call("MessagePerson", { body: "Platform seven." })).text)![1]!;
       await t.model.call("EditMessage", { message: id, text: "At twenty to ten." });
-      await t.model.call("EditMessage", { message: gone, take_back: true });
+      await t.model.call("EditMessage", { message: gone, takeBack: true });
       expect((await t.model.call("SearchConversation", { query: "fourteen" })).text).toBe("No message like that in this conversation.");
       expect((await t.model.call("SearchConversation", { query: "seven" })).text).toBe("No message like that in this conversation.");
       expect((await t.model.call("SearchConversation", { query: "twenty" })).text).toContain("corrected");
@@ -85,12 +85,12 @@ describe("a bot looks up its conversation", () => {
   test("the bot learns whether its messages were seen, and what was written before a compaction keeps its id over a restart", async () => {
     const t = await talk();
     await turn(t, "hi", async () => {
-      await t.model.call("MessagePerson", { text: "One." });
+      await t.model.call("MessagePerson", { body: "One." });
       t.clock.advance(1_000);
-      expect((await t.model.call("MessagePerson", { text: "Two." })).text).toContain("not seen yet");
+      expect((await t.model.call("MessagePerson", { body: "Two." })).text).toContain("not seen yet");
     });
     t.clock.advance(1_000);
-    await turn(t, "ok", async () => { expect((await t.model.call("MessagePerson", { text: "Three." })).text).toMatch(/Your message before it \(m\d+-\w{5}\): seen/); });
+    await turn(t, "ok", async () => { expect((await t.model.call("MessagePerson", { body: "Three." })).text).toMatch(/Your message before it \(m\d+-\w{5}\): seen/); });
     const ids = t.page().map((e) => e["message"]);
     await t.close();
     const next = await talk({ home: t.home, clock: t.clock });
@@ -109,14 +109,14 @@ describe("files", () => {
     const tree = { directory: { self: () => "Studio", list: () => [], get: () => undefined } as never, resolve: () => { throw new Error("unused"); }, names: () => ["Studio"] };
     const t = await talk({ deps: { tree, replyFiles: () => checks, recordReplyFiles: (id, f, caption, sent) => t.side.host.recordReplyFiles(id, f, caption, sent) } });
     await turn(t, "the report?", async () => {
-      const r = await t.model.call("MessagePerson", { text: "Here it is.", files: [report, join(files, "gone.pdf")], files_title: "The report" });
+      const r = await t.model.call("MessagePerson", { body: "Here it is.", files: [report, join(files, "gone.pdf")], files_title: "The report" });
       expect(r.isError).toBe(false);
       expect(r.text).toContain("Not shown to the person");
       expect(r.text).toContain("gone.pdf");
       const alone = await t.model.call("MessagePerson", { files: [report] });
       expect(alone.text).toMatch(/^Sent: message m/);
       expect((await t.model.call("MessagePerson", { files: [join(files, "gone.pdf")] })).isError).toBe(true);
-      expect((await t.model.call("MessagePerson", { text: " " })).isError).toBe(true);
+      expect((await t.model.call("MessagePerson", { body: " " })).isError).toBe(true);
     });
     const events = t.page().filter((e) => e.type === "assistant_message" || e.type === "reply_files");
     expect(events.map((e) => e.type)).toEqual(["assistant_message", "reply_files", "reply_files"]);
@@ -134,7 +134,7 @@ describe("the small parts", () => {
   test("the words of a message are read out of its call, however it is cut", () => {
     const text = "A \"quote\", a \\ back\\slash,\na line \u{1F35E}\u{1F44D}\u{1F3FD} and t\u00eb\u0301xt {\"text\":\"no\"}";
     const ascii = (v: string) => v.replace(/[\u0080-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
-    for (const json of [JSON.stringify({ reply_to: "m1-aaaaa", files: ["/a, \"text\": b", "text"], text, ends_turn: true }), JSON.stringify({ text, more: { text: "inner" } }, null, 2), ascii(JSON.stringify({ text }))]) {
+    for (const json of [JSON.stringify({ reply_to: "m1-aaaaa", files: ["/a, \"text\": b", "text"], text, ends_turn: true }), JSON.stringify({ replyTo: "m1-aaaaa", body: text, attachmentIds: ["body", "\"body\": 1"] }), JSON.stringify({ text, more: { text: "inner" } }, null, 2), ascii(JSON.stringify({ text }))]) {
       for (const size of [1, 2, 3, 7, 1_000]) {
         const w = new WordsOfCall();
         let out = "";

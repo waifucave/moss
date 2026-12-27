@@ -49,14 +49,16 @@ function anthropic(): { url: string; asked: string[] } {
   server = Bun.serve({
     hostname: "127.0.0.1", port: 0,
     async fetch(req) {
-      const { model, tools } = (await req.json()) as { model: string; tools?: { name: string }[] };
-      const text = `from ${model}`, sends = tools?.some((t) => t.name === "MessagePerson") === true;
-      asked.push(model);
+      const { model, tools, messages } = (await req.json()) as { model: string; tools?: { name: string }[]; messages: { content: unknown }[] };
+      // (Its message is sent: asked once more, it ends its turn.)
+      const end = messages.at(-1)?.content, done = Array.isArray(end) && (end as { type: string }[]).some((b) => b.type === "tool_result");
+      const text = done ? "Nothing to add." : `from ${model}`, sends = !done && tools?.some((t) => t.name === "MessagePerson") === true;
+      if (!done) asked.push(model);
       if (model === "claude-opus-5-6") return Response.json({ type: "error", error: { type: "invalid_request_error", message: "In order to access this model, your organization or workspace must have data retention enabled." } }, { status: 400 });
       const events: [string, object][] = [
         ["message_start", { message: { id: "msg_1", type: "message", role: "assistant", model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 5, output_tokens: 1 } } }],
         ["content_block_start", { index: 0, content_block: sends ? { type: "tool_use", id: `toolu_${asked.length}`, name: "MessagePerson", input: {} } : { type: "text", text: "" } }],
-        ["content_block_delta", { index: 0, delta: sends ? { type: "input_json_delta", partial_json: JSON.stringify({ text, ends_turn: true }) } : { type: "text_delta", text } }],
+        ["content_block_delta", { index: 0, delta: sends ? { type: "input_json_delta", partial_json: JSON.stringify({ body: text }) } : { type: "text_delta", text } }],
         ["content_block_stop", { index: 0 }],
         ["message_delta", { delta: { stop_reason: sends ? "tool_use" : "end_turn", stop_sequence: null }, usage: { output_tokens: 5 } }],
         ["message_stop", {}],

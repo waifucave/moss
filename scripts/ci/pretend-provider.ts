@@ -28,12 +28,14 @@ Bun.serve({
     if (!path.endsWith("/messages")) return Response.json({ type: "error", error: { type: "not_found_error", message: "not here" } }, { status: 404 });
     if (refusing) return Response.json({ type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }, { status: 401 });
     const body = (await req.json()) as { model: string; stream?: boolean; tools?: { name?: string }[]; messages: { role: string; content: unknown }[] };
-    asked.push(last(body.messages));
+    // Its message is sent: asked once more, it has nothing to add, and that isn't counted.
+    const end = body.messages.at(-1)?.content, done = Array.isArray(end) && (end as { type: string }[]).some((b) => b.type === "tool_result");
+    if (!done) asked.push(last(body.messages));
     const message = { id: `msg_${asked.length}`, type: "message", role: "assistant", model: body.model, content: [] as unknown[], stop_reason: null as string | null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 5 } };
-    const text = "This is your own model.";
-    // A bot messages its person with a tool (spec §6.4), and its turn ends with that. Where it is told that nobody is there to read it (a routine's
-    // run has the tool and can't send), it writes its words, as a real one does.
-    const input = body.tools?.some((t) => t.name === "MessagePerson") === true && !refusedLast(body.messages) ? { text, ends_turn: true } : undefined;
+    // Where it is told that nobody is there to read it (a routine's run has the tool and can't send), it writes its words, as a real one does.
+    const text = done && !refusedLast(body.messages) ? "Nothing to add." : "This is your own model.";
+    // A bot messages its person with a tool (spec §6.4).
+    const input = !done && body.tools?.some((t) => t.name === "MessagePerson") === true ? { text } : undefined;
     const block = input === undefined ? { type: "text", text: "" } : { type: "tool_use", id: `toolu_${asked.length}`, name: "MessagePerson", input: {} };
     const stop = input === undefined ? "end_turn" : "tool_use";
     if (body.stream !== true) return Response.json({ ...message, content: [input === undefined ? { type: "text", text } : { ...block, input }], stop_reason: stop });
