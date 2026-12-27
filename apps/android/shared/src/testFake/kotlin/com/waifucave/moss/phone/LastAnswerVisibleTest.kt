@@ -102,18 +102,21 @@ class LastAnswerVisibleTest {
         val walks = (1..12).joinToString("\n\n") { "Walk $it went along the river and back over the hill." }
         fake.hear("s_alpha", ChatMessage("walks-page", MessageRole.bot, walks, SampleData.now + 1_000, page = SentPage("call_walks", "")))
         fun drawn(tag: String) = compose.waitUntil(20_000) { compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-        fun clear(at: String) {
+        /** How far above the message field the conversation ends. */
+        fun room(): Float {
             compose.waitForIdle()
             compose.mainClock.advanceTimeBy(1_500)
             compose.waitForIdle()
             val (last, composer) = lastItemAndComposer()
-            assertTrue("$at: the last item ends at ${last.bottom}, the composer starts at ${composer.top}", last.bottom <= composer.top + 1f)
+            return composer.top - last.bottom
         }
         drawn("connector-page")
-        clear("as it came")
+        val came = room()
+        assertTrue("as it came it ends $came above the message field", came >= 0f)
         read.complete(Unit)
         drawn("connector-page-from")
-        clear("with its connector's name")
+        val named = room()
+        assertTrue("it ended $came above the message field, and with its connector's name $named", named >= came - 1f)
     }
 }
 
