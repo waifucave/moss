@@ -36,7 +36,7 @@ function rig(over: Partial<CoworkLauncherPortOptions> & { present?: ProcessInspe
     closeChannelDescriptor: fd => { calls.closed.push(fd); closedFds.delete(fd); closeOnce(fd); },
     verifyProcess: (pid, requirement) => { calls.verified.push([pid, requirement]); return over.verify ?? true; },
     checkExecutable: path => { calls.executables.push(path); return true; },
-    helloTimeoutMs: 200, ...over,
+    ...over,
   };
   closedFds.delete(peerFd); closedFds.delete(daemonEnd);
   cleanups.push(() => { closeOnce(peerFd); closeOnce(daemonEnd); });
@@ -100,7 +100,8 @@ describe.skipIf(!supported)("spawn: identity first, then hello", () => {
     }
   });
   test("a silent launcher times out, and one that closes without a word is refused", async () => {
-    const silent = rig();
+    // (The one row about the time itself: the others have the product's own, so a busy Mac doesn't end them.)
+    const silent = rig({ helloTimeoutMs: 200 });
     await expect(silent.port.spawn(request)).rejects.toMatchObject({ code: "launcher_hello_failed" });
     expect(silent.calls.killed).toBe(1);
     cleanups.splice(0).forEach(run => run());
