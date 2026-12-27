@@ -3,6 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { LINK_FEATURE_SETTINGS, LINK_FEATURE_SETTINGS_ICON, type AppAccessAnswer } from "@waifucave/moss-protocol";
 import type { ApprovalRequest } from "../../src/contracts/approval-broker";
+import { isOpenskyRow } from "../../src/approvals/opensky-rows";
 import { settingsTools } from "../../src/settings-list/bot-tools";
 import { APP_ROWS_MAX, type SettingsSources } from "../../src/settings-list/entries";
 import { SettingsList } from "../../src/settings-list/service";
@@ -96,6 +97,14 @@ describe("the apps in the settings list", () => {
     own.connected = true;
     expect((await w.shown())[1]!.value).toBe("Connected");
     expect(await world([], { more: { ownBrowser: async () => undefined, setOwnBrowser: async () => {} } }).shown()).toEqual([]);
+  });
+
+  test("OpenSky's own rows, which are no app, are the ones its logo is answered for; an app's row and the mouse and keyboard aren't", async () => {
+    const w = world([{ row: "opensky:com.apple.TextEdit", name: "TextEdit", answer: "always", at: 1 }], { more: {
+      ownBrowser: async () => ({ name: "Chrome", extension: "OpenSky for Chrome", on: true, connected: true }), setOwnBrowser: async () => {}, whileLocked: () => true, setWhileLocked: async () => {}, unlockKept: () => true, forgetUnlock: async () => {},
+    } });
+    expect((await w.shown()).filter((e) => isOpenskyRow(e.id)).map((e) => e.title)).toEqual(["Connect Chrome", "OpenSky for Chrome", "See apps while this Mac is locked", "Password to unlock this Mac"]);
+    expect(["opensky:com.apple.TextEdit", "opensky:foreground", "opensky:browser-extension", "opensky:unlock-screen", "computer.smallWindow"].filter(isOpenskyRow)).toEqual([]);
   });
 
   test("seeing apps while this Mac is locked is one switch there, on until turned off; where it doesn't work there is none", async () => {
