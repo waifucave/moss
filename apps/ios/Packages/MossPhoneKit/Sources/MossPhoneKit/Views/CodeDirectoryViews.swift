@@ -217,8 +217,11 @@ private struct UsageList: View {
     let sessions: SessionsListModel
     @State private var computer: String?
     @State private var days = 7
-    @State private var group = "model"
+    @State private var group = UsageSplit.source
     @State private var amounts: UsageTotals?
+    /// The bots' and the sessions' names by their ids, and what each bot did by itself.
+    @State private var names: [String: String] = [:]
+    @State private var own: [String: UsageTotals.Total] = [:]
     @State private var plans: PlanUsage?
     @Environment(\.nowMs) private var now
     @State private var rows: [CodeUsageRows.Row] = []
@@ -227,7 +230,7 @@ private struct UsageList: View {
     @State private var until = Int64(Date().timeIntervalSince1970 * 1000)
     @State private var loading = true
     @State private var failed = false
-    private var since: Int64 { until - Int64(days) * 86_400_000 }
+    private var since: Int64 { UsagePeriod.from(days, until: until) }
 
     var body: some View {
         List {
@@ -237,12 +240,10 @@ private struct UsageList: View {
                     ForEach(Set(sessions.rows.map(\.computer)).sorted(), id: \.self) { Text($0).tag(Optional($0)) }
                 }
                 Picker("Period", selection: $days) {
-                    ForEach([1, 7, 30], id: \.self) { Text($0 == 1 ? phoneText("24 hours") : phoneText("{0} days", $0)).tag($0) }
+                    ForEach(UsagePeriod.all, id: \.self) { Text(UsagePeriod.title($0)).tag($0) }
                 }
                 Picker("Group by", selection: $group) {
-                    ForEach(["model", "day", "source", "computer", "session"], id: \.self) { key in
-                        Text(key == "computer" ? phoneText("Environment") : phoneText(key.capitalized)).tag(key)
-                    }
+                    ForEach(UsageSplit.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
             }
             if let plans {
@@ -267,9 +268,14 @@ private struct UsageList: View {
             if let amounts {
                 Section("Totals") {
                     if amounts.groups.isEmpty { Text("No usage in this period") }
-                    ForEach(amounts.groups.indices, id: \.self) { i in
-                        let value = amounts.groups[i]
-                        amount(value.key, value.inputTokens, value.outputTokens, value.costUsd)
+                    else {
+                        let sum = amounts.sum
+                        line(sum.total.costWords, sum.total.tokenWords, note: sum.partly ? phoneText("Some of it is not priced: the cost is at least this") : nil)
+                            .accessibilityIdentifier("usage-sum")
+                    }
+                    ForEach(amounts.lines(by: group, names: names, own: own)) { value in
+                        line(value.title, value.words, quiet: value.own).padding(.leading, value.own ? 16 : 0)
+                            .accessibilityIdentifier(value.own ? "usage-own" : "usage-line")
                     }
                 }
             }
@@ -277,7 +283,7 @@ private struct UsageList: View {
                 ForEach(rows) { row in
                     VStack(alignment: .leading) {
                         Text(Date(timeIntervalSince1970: Double(row.at) / 1000), format: .dateTime.month().day().hour().minute()).font(.caption)
-                        amount(row.model ?? row.source, row.inputTokens, row.outputTokens, row.costUsd)
+                        line(row.model ?? PlanWords.source(row.source), UsageTotals.Total(key: "", inputTokens: row.inputTokens, outputTokens: row.outputTokens, costUsd: row.costUsd).words)
                     }
                 }
                 if loading { ProgressView() }
@@ -285,16 +291,18 @@ private struct UsageList: View {
                 else if let cursor { Button("Show more") { next = cursor } }
             }
         }
-        .task(id: [computer ?? "", String(days), group]) {
-            next = nil; cursor = nil; rows = []; amounts = nil; plans = nil
+        .task(id: [computer ?? "", String(days), group.rawValue]) {
+            next = nil; cursor = nil; rows = []; amounts = nil; plans = nil; names = [:]; own = [:]
             loading = true; failed = false
             async let p = try? client.planUsage(on: computer)
-            async let t = try? client.usageTotals(on: computer, from: since, to: until, group: group)
+            async let t = try? client.usageTotals(on: computer, from: since, to: until, group: group.rawValue, bot: nil)
             async let page = try? client.usageRows(on: computer, from: since, to: until, cursor: nil)
             let (current, total, first) = await (p, t, page)
             guard !Task.isCancelled else { return }
             plans = current; amounts = total; rows = first?.rows ?? []; cursor = first?.next
             failed = total == nil || first == nil; loading = false
+            if group == .session { names = Dictionary(sessions.rows.map { ($0.id, $0.title ?? $0.untitled) }, uniquingKeysWith: { a, _ in a }) }
+            if group == .bot, let total { await tellBots(total) }
         }
         .task(id: next) {
             guard let next else { return }
@@ -307,11 +315,29 @@ private struct UsageList: View {
             if !Task.isCancelled { loading = false }
         }
     }
-    private func amount(_ name: String, _ input: Int64, _ output: Int64, _ cost: Double?) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(verbatim: Sealed.visible(name)).fadesWhenLong()
-            Text(phoneText("{0} in · {1} out", input, output)).font(.footnote.monospacedDigit()).foregroundStyle(Theme.subtle)
-            if let cost { Text(cost, format: .currency(code: "USD")).font(.footnote) }
+    /// Whose lines they are, and how much of each was the bot's own doing, for the first twenty as on the desktop. Neither coming leaves the lines as they are.
+    private func tellBots(_ total: UsageTotals) async {
+        let ids = total.groups.map(\.key).filter { $0 != "-" }.prefix(20), from = since, to = until, on = computer, client = self.client
+        let known = (try? await client.bots()) ?? []
+        guard !Task.isCancelled else { return }
+        names = Dictionary(known.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
+        let mine = await withTaskGroup(of: (String, UsageTotals.Total?).self) { tasks in
+            for id in ids {
+                tasks.addTask { (id, (try? await client.usageTotals(on: on, from: from, to: to, group: "kind", bot: id))?.groups.first { $0.key == "own" }) }
+            }
+            var found: [String: UsageTotals.Total] = [:]
+            for await (id, part) in tasks { found[id] = part }
+            return found
         }
+        if !Task.isCancelled { own = mine }
+    }
+
+    private func line(_ title: String, _ words: String, note: String? = nil, quiet: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(verbatim: Sealed.visible(title)).foregroundStyle(quiet ? Theme.subtle : Color.primary).fadesWhenLong()
+            Text(verbatim: words).font(.footnote.monospacedDigit()).foregroundStyle(Theme.subtle)
+            if let note { Text(verbatim: note).font(.footnote).foregroundStyle(Theme.subtle) }
+        }
+        .accessibilityElement(children: .combine)
     }
 }

@@ -1722,9 +1722,10 @@ public actor CoreEngineClient: EngineClient {
     public func planUsage(on computer: String?) async throws -> PlanUsage {
         try JSONDecoder().decode(PlanUsage.self, from: try await boxCall("usage.plans", computer.map { ["computer": $0] } ?? [:], link()))
     }
-    public func usageTotals(on computer: String?, from: Int64, to: Int64, group: String) async throws -> UsageTotals {
+    public func usageTotals(on computer: String?, from: Int64, to: Int64, group: String, bot: String?) async throws -> UsageTotals {
         var params: [String: Any] = ["from": from, "to": to, "groupBy": group, "timeZone": TimeZone.current.identifier]
         if let computer { params["computer"] = computer }
+        if let bot { params["bot"] = bot }
         return try JSONDecoder().decode(UsageTotals.self, from: try await boxCall("usage.summary", params, link()))
     }
     public func usageRows(on computer: String?, from: Int64, to: Int64, cursor: String?) async throws -> CodeUsageRows {

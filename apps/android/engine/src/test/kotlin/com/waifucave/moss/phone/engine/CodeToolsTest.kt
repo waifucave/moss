@@ -269,4 +269,16 @@ class CodeToolsTest {
         assertEquals(PlansRead(listOf(now), listOf(PlanAmount("codex", "pro", "five_hour", 80.0, 6000, 5000)), listOf("antigravity")),
             read(""","last":[$over],"unread":["antigravity"]"""))
     }
+
+    @Test fun usageIsAskedForOneBotOnlyWhereOneIsNamed() = runBlocking {
+        val asked = mutableListOf<String>()
+        val calls = EngineCalls({ method, params ->
+            assertEquals("usage.summary", method)
+            asked += params.toString()
+            Decode.parse("""{"groups":[{"key":"own","inputTokens":5,"outputTokens":2}]}""")
+        }) { it }
+        assertEquals(listOf(TokenAmount("own", 5, 2, null)), calls.usage(null, 0, 9, "kind", "alpha"))
+        calls.usage(null, 0, 9, "computer")
+        assertEquals(listOf("""{"from":0,"to":9,"groupBy":"kind","bot":"alpha"}""", """{"from":0,"to":9,"groupBy":"computer"}"""), asked)
+    }
 }

@@ -583,9 +583,11 @@ final class SessionWorkTests: XCTestCase {
         let old = try XCTUnwrap(earlier.sessions.first)
         let messages = try await client.earlierMessages(old.id, cursor: nil)
         XCTAssertEqual(messages.events.count, old.messages)
-        let totals = try await client.usageTotals(on: nil, from: 0, to: SampleData.now, group: "source")
+        let totals = try await client.usageTotals(on: nil, from: 0, to: SampleData.now, group: "source", bot: nil)
         XCTAssertNil(totals.groups.first?.costUsd)
-        XCTAssertEqual(totals.groups.first?.outputTokens, 1200)
+        XCTAssertEqual(totals.groups.first?.outputTokens, 444_000)
+        let own = try await client.usageTotals(on: nil, from: 0, to: SampleData.now, group: "kind", bot: "alpha")
+        XCTAssertEqual(own.groups.map(\.key), ["-", "own"])
     }
 
     func testCompareAndMarkTheSameRevision() async throws {

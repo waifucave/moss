@@ -58,7 +58,8 @@ extension PlanUsage.Reading {
 
 enum PlanWords {
     static func source(_ id: String) -> String {
-        ["moss": "MOSS", "moss-cloud": "MOSS Cloud", "codex": "Codex", "claude-code": "Claude Code", "opencode": "OpenCode", "antigravity": "Antigravity"][id] ?? Sealed.visible(id)
+        if id == "private-chats" { return phoneText("Private chats") }
+        return ["moss": "MOSS", "moss-cloud": "MOSS Cloud", "codex": "Codex", "claude-code": "Claude Code", "opencode": "OpenCode", "antigravity": "Antigravity"][id] ?? Sealed.visible(id)
     }
     static func large(_ words: String) -> String { words.prefix(1).uppercased() + words.dropFirst() }
 

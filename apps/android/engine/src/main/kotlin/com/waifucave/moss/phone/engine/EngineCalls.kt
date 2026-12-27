@@ -364,8 +364,8 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         TokenAmount(clean(r["key"].str() ?: r["model"].str() ?: r["source"].str().orEmpty()), r["inputTokens"].long() ?: 0,
             r["outputTokens"].long() ?: 0, decimal(r["costUsd"]), r["at"].long())
     }
-    override suspend fun usage(computer: String?, from: Long, to: Long, by: String) =
-        amounts(call("usage.summary", p("computer" to computer, "from" to from, "to" to to, "groupBy" to by,
+    override suspend fun usage(computer: String?, from: Long, to: Long, by: String, bot: String?) =
+        amounts(call("usage.summary", p("computer" to computer, "from" to from, "to" to to, "groupBy" to by, "bot" to bot,
             "timeZone" to java.util.TimeZone.getDefault().id.takeIf { by == "day" }))["groups"])
     override suspend fun usageRows(computer: String?, from: Long, to: Long, cursor: String?): UsagePage {
         val o = call("usage.rows", p("computer" to computer, "since" to from, "until" to to, "cursor" to cursor, "limit" to 50))

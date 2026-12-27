@@ -52,7 +52,8 @@ data class PlanAmount(val source: String, val plan: String, val window: String, 
 
 private fun String.large() = replaceFirstChar { it.uppercase() }
 
-private fun planSource(id: String) = when (id) {
+internal fun planSource(id: String) = when (id) {
+    "private-chats" -> phoneText("Private chats")
     "moss" -> "MOSS"; "moss-cloud" -> "MOSS Cloud"; "codex" -> "Codex"; "claude-code" -> "Claude Code"; "opencode" -> "OpenCode"; "antigravity" -> "Antigravity"
     else -> id
 }

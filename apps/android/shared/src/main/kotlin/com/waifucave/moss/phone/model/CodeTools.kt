@@ -147,7 +147,8 @@ interface CodeTools {
     suspend fun outside(): OutsideChoices
     suspend fun adopt(choice: String): String
     suspend fun plans(computer: String?): PlansRead
-    suspend fun usage(computer: String?, from: Long, to: Long, by: String): List<TokenAmount>
+    /** [by]: as `usage.summary` groups. [bot]: only what this one used. */
+    suspend fun usage(computer: String?, from: Long, to: Long, by: String, bot: String? = null): List<TokenAmount>
     suspend fun usageRows(computer: String?, from: Long, to: Long, cursor: String?): UsagePage
     suspend fun projects(): List<ProjectInfo>
     suspend fun project(id: String): ProjectContent
