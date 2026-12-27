@@ -46,11 +46,11 @@ p { color: var(--muted); margin: 0; line-height: 21px }
 .explain { margin-bottom: 18px; min-height: 42px; text-wrap: pretty }
 .panel { background: var(--surface); border-radius: 16px; overflow: hidden; box-shadow: 0 0 0 1px var(--line), 0 4px 14px var(--shadow);
   font: 15px/21px -apple-system, "Segoe UI", Arial, sans-serif }
-.session { height: 44px; gap: 8px; padding-inline: 16px; border-bottom: 1px solid var(--line); font-size: 14px }
+.session { position: relative; z-index: 1; background: var(--surface); height: 44px; gap: 8px; padding-inline: 16px; border-bottom: 1px solid var(--line); font-size: 14px }
 .session i:last-child { margin-left: auto }
 .log { height: clamp(300px, 40vh, 410px); display: flex; flex-direction: column; justify-content: flex-end;
   padding: 0 24px 24px }
-.session { position: relative; z-index: 1; background: var(--surface) }
+.slide .log { clip-path: inset(0 0 10px) }
 .previous, .out { flex: none }
 .previous { display: grid; gap: 24px }
 .bubble { padding: 9px 14px; border-radius: 12px; justify-self: end; max-width: min(80%, 560px); background: var(--message); width: fit-content }
@@ -150,6 +150,7 @@ function followSystem() {
 }
 const demos = choices.map(choice => {
   const panel = document.querySelector("template").content.firstElementChild.cloneNode(true);
+  panel.classList.add(choice.name.toLowerCase());
   previews.append(panel);
   const find = sel => panel.querySelector(sel);
   find("h2 span").textContent = choice.name;

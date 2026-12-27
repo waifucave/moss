@@ -41,6 +41,18 @@ export async function shootChoices(browser, out, check) {
       check("three different sends", JSON.stringify(durations) === "[[280,280,280],[220,220],[180]]");
       await page.evaluate(() => Promise.all(document.getAnimations().map(a => a.finished)));
       await take(`motion-${theme}-sent`);
+      // Stop all three halfway through the same slow replay to compare the paths.
+      const progress = await page.evaluate(() => {
+        document.querySelector("[value=slow]").click();
+        document.querySelector("#play").click();
+        return document.getAnimations().map(a => {
+          a.pause();
+          a.currentTime = a.effect.getTiming().duration / 2;
+          return a.currentTime;
+        });
+      });
+      check("half speed", JSON.stringify(progress) === "[280,280,280,220,220,180]");
+      await take(`motion-${theme}-halfway`);
       await page.locator("#reset").click();
       await page.locator(".send").first().click();
       check("play one", await page.locator(".sent").count() === 1);
