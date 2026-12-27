@@ -69,6 +69,16 @@ if [ "$1" = prepare ]; then
     ')
     cp scripts/large-home/*.ts "$at/scripts/large-home/"
     cp scripts/acceptance/ui-probe.ts "$at/scripts/acceptance/"
+    if [ "$FULL_WINDOW_SCENES" = compare-checkout ]; then
+      # Generate the checkout before the engine or the window starts, as in
+      # the larger fixture. Never block a running window's CDP connection on Git.
+      (cd "$at" && bun -e '
+        const path = "scripts/acceptance/ui-probe.ts", open = "let daemon = startEngine();";
+        const code = await Bun.file(path).text();
+        if (code.split(open).length !== 2) throw new Error("cannot locate engine launch");
+        await Bun.write(path, code.replace(open, `(await import("../large-home/seed")).repository(userHome);\n${open}`));
+      ')
+    fi
     (cd "$at" && bun install --frozen-lockfile)
     if [ "$FULL_WINDOW_SCENES" = compare-conversation ] && [ "$side" = after ]; then
       (cd "$at/plugins/moss/plugins/shell" && unset NODE_AUTH_TOKEN && bun run typecheck &&

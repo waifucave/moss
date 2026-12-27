@@ -3,8 +3,7 @@
 import type { FakeProvider } from "../acceptance/fake-anthropic";
 import { begin } from "./new-session";
 import { checkEngine } from "./run";
-import { join } from "node:path";
-import { MODEL, repository } from "./seed";
+import { MODEL } from "./seed";
 import { cost, millis, report, sample } from "./meter";
 import { until } from "./window";
 
@@ -16,7 +15,6 @@ type One = Parameters<typeof begin>[0] & {
 export async function run(ctx: One) {
   if (process.platform !== "darwin") throw new Error("Mac only");
   const checkout = process.env.FULL_WINDOW_SCENES === "compare-checkout";
-  if (checkout) repository(join(ctx.root, "user"));
   const { w, computer } = await begin(ctx);
   const { cdp, rpc, fake } = ctx;
   report("single", { pair: process.env.MEASURE_PAIR, head: process.env.MEASURE_HEAD, checkout });
