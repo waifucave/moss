@@ -1,6 +1,7 @@
 // The routines a bot makes by itself, and what comes of a run (tool.ts, engine.ts): over the real bot side with a clock the test moves and drivers it answers for.
 import { afterEach, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import type { TurnInput } from "../../contracts/session-host";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { boot, removeTemps, tempDir } from "../../bots/tests/fixtures";
@@ -24,7 +25,7 @@ async function world(o: { plan?: () => number } = {}) {
   const v = await b.bots.createBot({ name: "Nova", instructions: "You are Nova.", model: "fireworks/kimi-k3" }, { kind: "user" });
   await settle();
   const main = `b_${v.id}`, engine = b.side.routines!;
-  const tool = (session = main) => async (input: Record<string, unknown>) => { const r = await b.side.tools(session).find((t) => t.name === "Routine")!.run(input) as { text: string; isError?: boolean }; await settle(); return r; };
+  const as = (session = main) => async (tool: "CreateRoutine" | "EditRoutine" | "ListRoutines" | "DeleteRoutine", input: Record<string, unknown> = {}) => { const r = await b.side.tools(session).find((t) => t.name === tool)!.run(input) as { text: string; isError?: boolean }; await settle(); return r; };
   const tells = async (text: string) => { await b.host.sendUser(main, { text, device: "d_1", sentAt: clock.now(), clientMessageId: crypto.randomUUID() }); await settle(); };
   const ends = async (text = "") => { b.drivers.for(main).end({ text }); await settle(); };
   /** The runs of a routine, by its name. (Its looks run beside the conversation too.) */
@@ -41,49 +42,44 @@ async function world(o: { plan?: () => number } = {}) {
   };
   const reports = () => b.host.history(main).flatMap((r) => (r.type === "input" && r.input.from === "routine" && r.input.notify === true && r.input.own === undefined ? [r.input] : []));
   const mine = () => engine.list(v.id);
-  return { b, clock, home, id: v.id, main, engine, tool: tool(), toolIn: tool, tells, ends, run, sides, reports, mine, settle };
+  return { b, clock, home, id: v.id, main, engine, call: as(), as, tells, ends, run, sides, reports, mine, settle };
 }
-const WATCH = { do: "create", name: "Parcel", instructions: "Look where the parcel is.", schedule: "every 6h", own: "You are waiting for a parcel" };
+const WATCH = { name: "Parcel", instructions: "Look where the parcel is.", schedule: "every 6h", thread: "fork" };
 
 describe("a routine a bot makes by itself", () => {
-  test("says why in the list, knows the chat unless told not to, and what the person asked for has no such line", async () => {
+  test("the engine knows by the turn which those are, and the list says so; one the person asked for has no such word", async () => {
     const w = await world();
-    await w.tells("Remind me of the pizza in 20 minutes, and I'm waiting for a parcel.");
-    expect((await w.tool(WATCH)).isError).toBe(false);
-    expect((await w.tool({ do: "create", name: "Pizza", instructions: "Remind them of the pizza.", schedule: "in 20m", chat: false })).text).toContain("It runs next at");
-    const [parcel, pizza] = ["Parcel", "Pizza"].map((n) => w.mine().find((r) => r.name === n)!);
-    expect(parcel).toMatchObject({ own: "You are waiting for a parcel", chat: true, state: "active" });
-    expect(parcel!.once).toBeUndefined();
-    expect(pizza).toMatchObject({ once: true, nextRunAt: NOON + 20 * MIN });
-    expect([pizza!.own, pizza!.chat]).toEqual([undefined, undefined]);
-    const list = (await w.tool({ do: "list" })).text;
-    expect(list).toContain('you made it by yourself: "You are waiting for a parcel"');
+    // (A new bot's first words: nobody asked for that turn.)
+    expect((await w.call("CreateRoutine", WATCH)).text).toContain("you made it by yourself");
+    await w.ends("Hi.");
+    await w.tells("Remind me of the pizza in 20 minutes.");
+    const pizza = (await w.call("CreateRoutine", { name: "Pizza", instructions: "Remind them of the pizza.", schedule: "in 20m", thread: "main" })).text;
+    expect([pizza.includes("next 2026-12-26"), pizza.includes("by yourself")]).toEqual([true, false]);
+    expect(w.mine().map((r) => [r.name, r.thread, r.once])).toEqual([["Parcel", "fork", undefined], ["Pizza", "main", true]]);
     await w.b.shutdown();
   });
 
   test("five at most, a quarter of an hour apart at the closest, and none where the person turned it off", async () => {
     const w = await world();
-    await w.tells("hello");
-    expect((await w.tool({ ...WATCH, schedule: "every 5m" })).text).toContain("every 15 minutes at most");
-    expect((await w.tool({ ...WATCH, schedule: "*/5 * * * *" })).text).toContain("every 15 minutes at most");
-    for (let n = 1; n <= 5; n++) expect((await w.tool({ ...WATCH, name: `Parcel ${n}` })).isError).toBe(false);
-    expect((await w.tool({ ...WATCH, name: "Parcel 6" })).text).toContain("Remove one nobody needs");
+    for (const schedule of ["every 5m", "*/5 * * * *"]) expect((await w.call("CreateRoutine", { ...WATCH, schedule })).text).toContain("every 15 minutes at most");
+    for (let n = 1; n <= 5; n++) expect((await w.call("CreateRoutine", { ...WATCH, name: `Parcel ${n}` })).isError).toBe(false);
+    expect((await w.call("CreateRoutine", { ...WATCH, name: "Parcel 6" })).text).toContain("Delete one nobody needs");
+    await w.ends("Hi.");
     // One the person asked for is no matter of that.
-    expect((await w.tool({ ...WATCH, name: "Asked", own: undefined, schedule: "every 5m" })).isError).toBe(false);
+    await w.tells("Look every five minutes.");
+    expect((await w.call("CreateRoutine", { ...WATCH, name: "Asked", schedule: "every 5m" })).isError).toBe(false);
+    await w.ends();
     await w.b.bots.records!.edit(w.id, { ownWork: false });
-    expect(w.mine().filter((r) => r.own !== undefined).map((r) => [r.state, r.nextRunAt])).toEqual(Array(5).fill(["paused", undefined]));
+    expect(w.mine().filter((r) => r.name.startsWith("Parcel")).map((r) => [r.state, r.nextRunAt])).toEqual(Array(5).fill(["paused", undefined]));
     expect(w.mine().find((r) => r.name === "Asked")!.state).toBe("active");
-    expect((await w.tool({ ...WATCH, name: "Another" })).text).toContain("turned off");
     await w.b.shutdown();
   });
 
   test("made in a turn nobody asked for, its runs are judged as such until the person saw it", async () => {
     const w = await world();
-    // (Its first words: nobody asked for that turn.)
-    expect((await w.tool({ ...WATCH, own: undefined })).isError).toBe(false);
+    expect((await w.call("CreateRoutine", WATCH)).isError).toBe(false);
     const r = w.mine()[0]!, file = () => readFileSync(routineFilePath(w.home, w.id, "parcel"), "utf8");
-    expect(r.own).toContain("Its own idea");
-    expect(file()).toContain("unasked: true");
+    expect(file()).toContain("byItself: true\nunasked: true");
     await w.ends("Hi.");
     w.clock.advance(6 * HOUR); await w.settle();
     const side = w.sides("Parcel").at(-1)!;
@@ -98,33 +94,26 @@ describe("a routine a bot makes by itself", () => {
     await w.b.shutdown();
   });
 
-  test("what the person set stays theirs outside their own turn; its own it may take away in a run", async () => {
+  test("a file from before with the bot's own reason in it is one it made by itself", async () => {
     const w = await world();
-    await w.tells("Look at the weather each day.");
-    await w.tool({ do: "create", name: "Weather", instructions: "The weather.", schedule: "every 1d" });
-    await w.tool(WATCH);
-    await w.ends("Done.");
-    const id = (n: string) => w.mine().find((r) => r.name === n)!.id;
-    w.clock.advance(6 * HOUR); await w.settle();
-    const side = w.sides("Parcel").at(-1)!.id;
-    for (const doing of ["remove", "change"]) expect((await w.toolIn(side)({ do: doing, id: id("Weather"), schedule: "every 2d" })).text).toContain("The person set");
-    // Pausing one whose purpose is gone it may, never silently: the person reads why in the conversation and in the list.
-    expect(await w.toolIn(side)({ do: "pause", id: id("Weather") })).toMatchObject({ isError: true });
-    expect(w.engine.get(id("Weather"))!.state).toBe("active");
-    expect((await w.toolIn(side)({ do: "pause", id: id("Weather"), why: "the trip it was for is over." })).text).toStartWith("Paused. The person reads in your conversation that you did, and why");
-    expect(w.engine.get(id("Weather"))).toMatchObject({ state: "paused", pausedWhy: "the trip it was for is over." });
-    expect(w.b.host.history(w.main).flatMap((r) => (r.type === "input" && r.input.from === "note" ? [r.input.text] : []))).toEqual(['Paused the routine "Weather": the trip it was for is over.']);
-    expect((await w.toolIn(side)({ do: "remove", id: id("Parcel") })).isError).toBe(false);
-    expect(w.mine().map((r) => r.name)).toEqual(["Weather"]);
+    await w.ends("Hi.");
+    const file = routineFilePath(w.home, w.id, "parcel");
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, "---\nid: r_7k2m9q4x1c8v\nname: Parcel\nchat: true\nown: You are waiting for a parcel\ntriggers:\n  - schedule: every 6h\n---\nLook where the parcel is.\n");
+    await w.engine.rescan();
+    expect(w.mine()[0]).toMatchObject({ state: "active", thread: "fork" });
+    await w.b.bots.records!.edit(w.id, { ownWork: false });
+    expect(w.mine()[0]).toMatchObject({ state: "paused" });
     await w.b.shutdown();
   });
 
-  test("from 90 % of the plan its runs are passed over, and one the person set runs", async () => {
+  test("from 90 % of the plan its runs are passed over, and one the person asked for runs", async () => {
     let used = 95;
     const w = await world({ plan: () => used });
+    await w.call("CreateRoutine", WATCH);
+    await w.ends("Hi.");
     await w.tells("hello");
-    await w.tool(WATCH);
-    await w.tool({ ...WATCH, name: "Asked", own: undefined });
+    await w.call("CreateRoutine", { ...WATCH, name: "Asked" });
     await w.ends();
     w.clock.advance(6 * HOUR); await w.settle();
     expect([w.sides("Asked").length, w.sides("Parcel").length]).toEqual([1, 0]);
@@ -140,8 +129,8 @@ describe("what comes of a run", () => {
   test("NOTHING is reported to nobody and counted; a report says how the routine did and what else there is", async () => {
     const w = await world();
     await w.tells("hello");
-    await w.tool(WATCH);
-    await w.tool({ ...WATCH, name: "Price", schedule: "every 30d" });
+    await w.call("CreateRoutine", WATCH);
+    await w.call("CreateRoutine", { ...WATCH, name: "Price", schedule: "every 30d" });
     await w.ends();
     const id = w.mine().find((r) => r.name === "Parcel")!.id;
     for (const said of ["NOTHING", "**Nothing.**", ""]) await w.run(id, said);
@@ -161,7 +150,7 @@ describe("what comes of a run", () => {
     const well = "The auto clicker looks healthy. It is still running with an uptime of about 41 minutes, so I sent no message.";
     const w = await world();
     await w.tells("hello");
-    await w.tool(WATCH);
+    await w.call("CreateRoutine", WATCH);
     await w.ends();
     const id = w.mine()[0]!.id, answered = async (said: string, answer: string) => { await w.run(id, said); const d = w.b.drivers.for(w.sides("Parcel").at(-1)!.id), asked = (d.turns.at(-1)!.input as Told).text; d.end({ text: answer }); await w.settle(); return asked; };
     expect(await answered(well, "NOTHING")).toBe(ENDING_QUESTION);
@@ -179,29 +168,28 @@ describe("what comes of a run", () => {
     for (const neither of ["All looks well.", "Nothing new since yesterday, but the price fell.", "Report on the parcel: it came.", "REPORTED it."]) expect([neither, endingOf(neither)]).toEqual([neither, undefined]);
   });
 
-  test("after five in a row that brought nothing its run is asked: keep, change or remove; for the person's own, only to ask them", async () => {
+  test("after five in a row that brought nothing its run is asked: keep, change or delete", async () => {
     const w = await world();
     await w.tells("hello");
-    await w.tool(WATCH);
-    await w.tool({ ...WATCH, name: "Asked", own: undefined, schedule: "every 30d" });
+    await w.call("CreateRoutine", WATCH);
     await w.ends();
-    const id = w.mine().find((r) => r.name === "Parcel")!.id;
+    const id = w.mine()[0]!.id;
     for (let n = 0; n < 5; n++) expect(await w.run(id, "NOTHING")).not.toContain("Decide now");
-    expect(await w.run(id, "NOTHING")).toContain("Its last 5 runs brought nothing. Decide now, with Routine: keep it, change it");
+    expect(await w.run(id, "NOTHING")).toContain("Its last 5 runs brought nothing. Decide now: keep it, change");
     await w.b.shutdown();
   });
 
   test("a reminder the person asked for is told whatever its run says", async () => {
     const w = await world();
     await w.tells("Remind me of the pizza in 20 minutes.");
-    await w.tool({ do: "create", name: "Pizza", instructions: "Remind them of the pizza.", schedule: "in 20m" });
+    await w.call("CreateRoutine", { name: "Pizza", instructions: "Remind them of the pizza.", schedule: "in 20m", thread: "new" });
     await w.ends();
     const id = w.mine()[0]!.id;
     expect(await w.run(id, "NOTHING")).not.toContain("the single word NOTHING");
     expect(w.reports()).toHaveLength(1);
     expect(w.mine()).toEqual([]);
-    expect((await w.tool({ do: "list" })).text).toContain('Ran once, and gone:');
-    expect((await w.tool({ do: "read", id })).text).toContain("ran once and is gone");
+    expect((await w.call("ListRoutines")).text).toContain('Ran once, and gone:');
+    expect((await w.call("ListRoutines", { id })).text).toContain("ran once and is gone");
     await w.b.shutdown();
   });
 });

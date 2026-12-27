@@ -7214,12 +7214,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           own: withAllowanceWait(botDriverFactory({ ...botDeps, kept: (ctx) => keptConversation(recordsAsTheyStand(side()?.host.history(ctx.sessionId) ?? [], side()?.host.standing(ctx.sessionId))),
             // A bot's own thread (spec §6.4): what it writes stays its own, and it messages the person. The small model below stays with the way before: five more
             // tools and a choice at every turn are too much for it.
-            messages: personMessages(() => { const s = side(); if (s === undefined) throw new ContractError("not_yet", "MOSS is still starting."); return s; }) }), allowance, (id) => (side()?.routines?.offlineRule(id) ?? routinesOfflineFrom(settings)) === "skip"),
+            messages: personMessages(() => { const s = side(); if (s === undefined) throw new ContractError("not_yet", "MOSS is still starting."); return s; }) }), allowance, (id) => (side()?.routines?.offlineRule() ?? routinesOfflineFrom(settings)) === "skip"),
           small: botDriverFactory({ ...botDeps, small: smallSession({ home: mossHome, os: hostOs(), records: (id) => side()?.host.history(id) ?? [] }) }),
           local: localModel,
           endpointOf: endpointOfModel,
           offline,
-          routine: (id) => side()?.routines?.offlineRule(id) ?? routinesOfflineFrom(settings),
+          routine: (id) => side()?.routines?.offlineRule() ?? routinesOfflineFrom(settings),
           meanwhile: (id) => keptMeanwhile(mossHome, id),
           log: (line) => console.error(`[local-model] ${line}`),
         }), retention), { catalog: activeCatalog, history: (id) => side()?.host.history(id) ?? [] });

@@ -121,9 +121,9 @@ export const CORE_TOOL_RULES: ReadonlyMap<string, "read" | "contained"> = new Ma
   ["list_environments", "read"], ["attach_environment", "read"], ["transfer_files", "contained"],
   // A file this conversation was given, brought into the session's own folder (sessions/get-file-tool.ts).
   ["get_file", "contained"],
-  // A routine the bot makes (routines/tool.ts) runs at the level of the environment it is on, or at most at the level of the routine's run that makes it
-  // when that is lower; above its environment's never before the person's yes on a card. What it does is judged when it runs.
-  ["Routine", "contained"],
+  // A bot's own routines (routines/tool.ts): one runs at the level of its environment, or at most at the level of the routine's run that makes it when that is
+  // lower. What it does is judged when it runs. Looking at them changes nothing.
+  ["ListRoutines", "read"], ["CreateRoutine", "contained"], ["EditRoutine", "contained"], ["DeleteRoutine", "contained"],
   // The bridge group's own: more input for a command exec_command already started and judged (the harness group, agents/bridge/group.ts).
   ["write_stdin", "contained"],
 ]);
@@ -1339,8 +1339,6 @@ function knownEffect(
 ): Known | Promise<Known> {
   if (hostTools.has(tool)) {
     if (tool === "SendMessage") return messageKnown(ctx, input, opts);
-    // Looking at its routines changes nothing.
-    if (tool === "Routine" && (input.do === "list" || input.do === "read")) return { effect: "read" };
     const rule = CORE_TOOL_RULES.get(tool);
     return rule === "read" ? { effect: "read" } : rule === "contained" ? { contained: true } : {};
   }

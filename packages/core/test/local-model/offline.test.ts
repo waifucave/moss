@@ -187,7 +187,7 @@ describe("no internet: decided in Settings", () => {
 
 describe("no internet: routines", () => {
   const EVERY = 60_000;
-  async function routines(o: { rule: RoutineOffline; own?: RoutineOffline; local?: boolean; home?: string; online?: boolean }) {
+  async function routines(o: { rule: RoutineOffline; local?: boolean; home?: string; online?: boolean }) {
     const home = o.home ?? temp();
     const s = { online: o.online ?? false };
     const clock = new FakeClock();
@@ -196,7 +196,7 @@ describe("no internet: routines", () => {
     const file = routineFilePath(home, "alpha", "brief");
     if (!existsSync(file)) {
       mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, `---\nid: r_7k2m9q4x1c8v\nname: Brief\ntriggers:\n  - schedule: "every 1m"\n${o.own === undefined ? "" : `offline: ${o.own}\n`}---\nPost a brief.\n`);
+      writeFileSync(file, `---\nid: r_7k2m9q4x1c8v\nname: Brief\ntriggers:\n  - schedule: "every 1m"\n---\nPost a brief.\n`);
     }
     const engine = new RoutineEngine({
       home, computer: "Studio", clock, computerLevel: () => "ask-risky", watchFiles: false, userTimeZone: () => "UTC",
@@ -227,7 +227,7 @@ describe("no internet: routines", () => {
     const r = await routines({ rule: "local" });
     await r.pass(1);
     expect(r.runs).toHaveLength(1);
-    expect(r.engine.offlineRule("r_7k2m9q4x1c8v")).toBe("local");
+    expect(r.engine.offlineRule()).toBe("local");
     const none = await routines({ rule: "local", local: false });
     await none.pass(1);
     expect(none.runs).toEqual([]);
@@ -239,17 +239,6 @@ describe("no internet: routines", () => {
     await r.online();
     expect(r.runs).toEqual([]);
     expect(r.records().map((x) => [x.outcome, x.summary])).toEqual(Array(2).fill(["missed", "There was no internet; the routine skips a run then."]));
-  });
-  test("a routine's own choice goes before the setting; it is one line of its file, set and taken out by an edit", async () => {
-    const r = await routines({ rule: "wait", own: "skip" });
-    await r.pass(1);
-    expect(r.records()).toHaveLength(1);
-    expect(r.view().offline).toBe("skip");
-    expect((await r.engine.edit("r_7k2m9q4x1c8v", "alpha", { offline: "local" })).offline).toBe("local");
-    expect(readFileSync(r.file, "utf8")).toContain("\noffline: ");
-    expect((await r.engine.edit("r_7k2m9q4x1c8v", "alpha", { offline: null })).offline).toBeUndefined();
-    expect(readFileSync(r.file, "utf8")).not.toContain("offline");
-    expect(patchRoutine(readFileSync(r.file, "utf8"), "brief", { offline: "later" as never }).ok).toBe(false);
   });
   test("a routine's own turn that finds no connection asks nobody: its session waits until that is back", async () => {
     const c = computer();

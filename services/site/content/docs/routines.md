@@ -1,6 +1,6 @@
 ---
 title: Routines
-description: A routine runs a bot with saved instructions on a schedule, when a web page changes or when a webhook arrives. Each is a file you can read and edit. This page covers making one, ones that run once, the ones a bot makes by itself, the file, schedules, webhooks, missed runs and a routine's own approval level.
+description: A routine runs a bot with saved instructions on a schedule, when a web page changes or when a webhook arrives. Each is a file you can read and edit. This page covers making one, ones that run once, the ones a bot makes by itself, the file, schedules, webhooks, missed runs and a routine's approval level.
 ---
 
 > **Not released yet.** This page describes MOSS as it is being built for the first release.
@@ -15,13 +15,18 @@ Ask the bot in your own words: *"Every weekday at 9, sort my Downloads folder an
 
 ## Ones your bot makes by itself
 
-A bot also makes routines without being asked, when something comes back or is worth another look: a price, a delivery, a date you mentioned. It tells you in a few words, and the list says why it made each one and how many of its runs brought something. It has five of these at most, and removes them when they have no use any more. It never changes or removes one you asked for unless you say so. If the thing it was for is gone, it may pause it, and you read in the conversation that it did and why.
+A bot also makes routines without being asked, when something comes back or is worth another look: a price, a delivery, a date you mentioned. It tells you in a few words, and the list says how many of its runs brought something. It has five of these at most. It also changes a routine that could do better, and deletes one that has no use any more, the ones you asked for among them. The list always shows how they are now.
 
 To stop this, turn off **Starts things by itself** on the bot's page. The routines it made by itself then don't run either.
 
 ## What a run knows
 
-A run starts as a copy of your conversation as it is at that moment, so you can say *"keep an eye on that"*. What the run does stays in its own thread, and only its report comes back to the bot. For work that needs nothing from your conversation the bot can leave it out, which costs less when a run finds nothing. The bot decides, and you can tell it which you want. Routines from before December 26 run without the conversation, until they are changed.
+The bot decides where a routine runs, and you can tell it which you want:
+
+- **Beside the chat, knows it**: a run starts as a copy of your conversation as it is at that moment, so you can say *"keep an eye on that"*.
+- **Beside the chat, knows only this**: a run knows the routine's instructions and nothing else. It costs less when it finds nothing, which suits frequent checks.
+
+What such a run does stays in its own thread, and only its report comes back to the bot.
 
 ## Reports and quiet runs
 
@@ -31,7 +36,7 @@ For a quiet run, include a condition in the instructions. Try *“Check the rele
 
 ## In the strip on the right
 
-Open the strip with the button at the top right of the bot's conversation. **Routines** lists each one with its schedule and its state: *On*, *Paused*, or *Waiting for your OK* (for a raised level, below). A routine copied to a second environment with the same id shows *A copy: paused* there, and MOSS asks you which one runs.
+Open the strip with the button at the top right of the bot's conversation. **Routines** lists each one with its schedule and its state: *On* or *Paused*. A routine copied to a second environment with the same id shows *A copy: paused* there, and MOSS asks you which one runs.
 
 - **Run now** starts it at once. A quiet run can finish without a message.
 - **Pause** and **Resume** stop and restart its triggers.
@@ -46,22 +51,17 @@ Each routine is a Markdown file on the environment that runs it, in `~/.moss/rou
 name: Morning brief
 triggers:
   - schedule: "0 8 * * 1-5"
-missed: run-once
+thread: fork
 ---
 Read my inbox and post a short brief.
 ```
 
 - `name` is what the strip on the right shows.
 - `triggers` lists what starts it: one or more of a `schedule`, a `webhook`, or a trigger a plugin adds.
-- `level` is optional: the routine's own [approval level](/docs/approvals/), one of `read-only`, `ask`, `ask-risky`, `accept-edits` or `automatic` (below).
-- `timezone` is optional, such as `Europe/London`: the zone its schedule is read in.
-- `missed` is what happens to runs missed while the environment was off: `run-once` (the default) runs one of them when it's back, `skip` drops them.
-- `chat` is `true` when each run starts as a copy of your conversation. Without it, a run knows the instructions alone.
-- `own` is there when the bot made it by itself, and says why.
-- `offline` is optional: `wait`, `local` or `skip` ([with no internet](#with-no-internet)).
+- `thread` says what a run knows: `fork` starts it as a copy of your conversation, `new` with the instructions alone.
 - Everything after the second `---` is the instructions.
 
-A run always uses its bot's own model and effort, so it can reuse what that model has already read. A `model` or `effort` in an older file is ignored.
+A run always uses its bot's own model and effort, so it can reuse what that model has already read. It also has the bot's approval level, and its schedule is in your time zone. An older file with a `timezone` or a lower `level` keeps them until it is changed. A `model`, `effort`, `missed`, `offline` or a higher `level` in it is ignored.
 
 MOSS adds an `id` line when it first reads a file without one. Keys never go in the file.
 
@@ -103,7 +103,7 @@ MOSS checks the page while the bot makes the routine and tells it how often it w
 
 ## Webhooks
 
-A routine with `webhook: true` among its triggers has an address a service can call, such as GitHub when you push or a monitoring service when something breaks. The bot gives you the address when it makes the routine. The routine's key is kept in your system's secret store, never in the file. A webhook routine's card says that anyone with the address can start it.
+A routine with `webhook: true` among its triggers has an address a service can call, such as GitHub when you push or a monitoring service when something breaks. The bot gives you the address when it makes the routine. The routine's key is kept in your system's secret store, never in the file.
 
 Calls that come while a run is still going aren't lost: one more run starts when it ends, with all of them in order.
 
@@ -115,4 +115,4 @@ A run that can't reach its model because the environment has no connection never
 
 ## Its approval level
 
-A routine runs at the approval level of its environment unless its file sets `level`. Setting a higher level than the environment's waits for your OK on a card before the routine runs at it, and any later edit to the file, or moving it to another environment, drops it back to the environment's level until you OK it again. A lower level needs no OK.
+A routine runs at the approval level of its environment, as the bot does in your conversation.

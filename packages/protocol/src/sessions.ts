@@ -439,6 +439,11 @@ export function userMessageSigningInput(a: { session: string; clientMessageId: s
   return `clover/user-message/1\n${a.session}\n${a.clientMessageId}\n${a.hash}\n${a.sentAt}`;
 }
 
+/** Where a bot's routine runs: `main`, its instructions wake the bot in its own conversation; `fork`, beside it, as a copy that knows it; `new`, beside it, knowing
+ *  the instructions alone. */
+export const ROUTINE_THREADS = ["main", "fork", "new"] as const;
+export type RoutineThread = (typeof ROUTINE_THREADS)[number];
+
 /** A routine, as the synced list keeps it (§8.5): any device can show it, even while its computer is off. */
 export const RoutineView = z.object({
   id: utf16(128, 1),
@@ -453,18 +458,15 @@ export const RoutineView = z.object({
   state: z.enum(["active", "paused", "waiting-for-ok", "duplicate", "bot-removed"]),
   /** It runs once, at `nextRunAt`, and then goes from the list. */
   once: z.literal(true).optional(),
-  /** Its runs begin as a copy of the bot's conversation as it is then; absent: with nothing of it. */
+  /** Where it runs (`ROUTINE_THREADS`). A plain string, so that a later one still reads here. Absent on an environment from before 2026-12-27: `chat` says it. */
+  thread: utf16(32).optional(),
+  /** `thread` is `fork`, for an app from before `thread`. */
   chat: z.literal(true).optional(),
-  /** Its bot made it by itself: why, in the bot's words. */
-  own: utf16(300).optional(),
   /** Its runs of the last 30 days that ended well, and how many of them brought something. */
   lately: z.object({ runs: z.number().int().nonnegative(), brought: z.number().int().nonnegative() }).optional(),
   /** Why MOSS paused it, while it stays paused (a plugin's trigger started it too often, §7); the user's resume (the
    *  file's `paused` taken out) clears it. */
   pausedWhy: utf16(300).optional(),
-  /** What its file says a run does with no internet: waits for the connection and runs once, runs on the local model, or is skipped; absent: the
-   *  setting's (`model.routinesOffline`). */
-  offline: z.enum(["wait", "local", "skip"]).optional(),
   /** A run of it waits for the connection now. */
   waitsForInternet: z.literal(true).optional(),
   lastRunAt: Timestamp.optional(),
@@ -1661,7 +1663,7 @@ export const SESSIONS_METHODS = {
   }),
   routineCreate: defineMethod({
     name: "routine.create", owner: "D", roles: ["app", "remote"], userOnly: true, windowOnly: true,
-    chat: { not: "A bot asked for a routine makes it with its own Routine tool." },
+    chat: { not: "A bot asked for a routine makes it with its own CreateRoutine." },
     params: z.object({
       bot: BotId,
       name: utf16(200, 1),
@@ -1669,8 +1671,8 @@ export const SESSIONS_METHODS = {
       schedule: utf16(200, 1),
       /** What it does, the file's body. */
       instructions: utf16(60_000, 1),
-      /** What a run does with no internet; absent: the setting's. */
-      offline: z.enum(["wait", "local", "skip"]).optional(),
+      /** Absent (an app from before 2026-12-27): `fork`, as every routine made by hand was. */
+      thread: z.enum(ROUTINE_THREADS).optional(),
     }),
     result: z.object({ routine: RoutineView }),
     doc: "The person makes a routine for one of their bots by hand: the environment that runs the bots writes its file under the Routine tool's rules (§7), and it is theirs, not the bot's idea. A schedule that doesn't read and a name another routine of the bot has are refused. The person's window and their paired phone only.",
@@ -1693,7 +1695,8 @@ export const SESSIONS_METHODS = {
         /** Passed over: a routine runs on its bot's own model and effort. An app from before 2026-12-27 still sends them, and isn't refused for it. */
         model: utf16(256, 1).nullable().optional(),
         effort: utf16(128, 1).nullable().optional(),
-        /** What a run does with no internet (`offline:` in its file), or null to take it out and follow the setting. */
+        thread: z.enum(ROUTINE_THREADS).optional(),
+        /** Passed over as well: a run with no internet is skipped, and the bot is told once there is a connection. */
         offline: z.enum(["wait", "local", "skip"]).nullable().optional(),
       }).strict(),
     }),

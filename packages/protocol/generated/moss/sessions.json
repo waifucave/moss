@@ -11749,13 +11749,13 @@
                   "type": "boolean",
                   "const": true
                 },
+                "thread": {
+                  "type": "string",
+                  "maxLength": 32
+                },
                 "chat": {
                   "type": "boolean",
                   "const": true
-                },
-                "own": {
-                  "type": "string",
-                  "maxLength": 300
                 },
                 "lately": {
                   "type": "object",
@@ -11780,14 +11780,6 @@
                 "pausedWhy": {
                   "type": "string",
                   "maxLength": 300
-                },
-                "offline": {
-                  "type": "string",
-                  "enum": [
-                    "wait",
-                    "local",
-                    "skip"
-                  ]
                 },
                 "waitsForInternet": {
                   "type": "boolean",
@@ -12087,13 +12079,13 @@
                 "type": "boolean",
                 "const": true
               },
+              "thread": {
+                "type": "string",
+                "maxLength": 32
+              },
               "chat": {
                 "type": "boolean",
                 "const": true
-              },
-              "own": {
-                "type": "string",
-                "maxLength": 300
               },
               "lately": {
                 "type": "object",
@@ -12118,14 +12110,6 @@
               "pausedWhy": {
                 "type": "string",
                 "maxLength": 300
-              },
-              "offline": {
-                "type": "string",
-                "enum": [
-                  "wait",
-                  "local",
-                  "skip"
-                ]
               },
               "waitsForInternet": {
                 "type": "boolean",
@@ -12236,12 +12220,12 @@
             "minLength": 1,
             "maxLength": 60000
           },
-          "offline": {
+          "thread": {
             "type": "string",
             "enum": [
-              "wait",
-              "local",
-              "skip"
+              "main",
+              "fork",
+              "new"
             ]
           }
         },
@@ -12325,13 +12309,13 @@
                 "type": "boolean",
                 "const": true
               },
+              "thread": {
+                "type": "string",
+                "maxLength": 32
+              },
               "chat": {
                 "type": "boolean",
                 "const": true
-              },
-              "own": {
-                "type": "string",
-                "maxLength": 300
               },
               "lately": {
                 "type": "object",
@@ -12356,14 +12340,6 @@
               "pausedWhy": {
                 "type": "string",
                 "maxLength": 300
-              },
-              "offline": {
-                "type": "string",
-                "enum": [
-                  "wait",
-                  "local",
-                  "skip"
-                ]
               },
               "waitsForInternet": {
                 "type": "boolean",
@@ -12468,6 +12444,14 @@
                   }
                 ]
               },
+              "thread": {
+                "type": "string",
+                "enum": [
+                  "main",
+                  "fork",
+                  "new"
+                ]
+              },
               "offline": {
                 "anyOf": [
                   {
@@ -12566,13 +12550,13 @@
                 "type": "boolean",
                 "const": true
               },
+              "thread": {
+                "type": "string",
+                "maxLength": 32
+              },
               "chat": {
                 "type": "boolean",
                 "const": true
-              },
-              "own": {
-                "type": "string",
-                "maxLength": 300
               },
               "lately": {
                 "type": "object",
@@ -12597,14 +12581,6 @@
               "pausedWhy": {
                 "type": "string",
                 "maxLength": 300
-              },
-              "offline": {
-                "type": "string",
-                "enum": [
-                  "wait",
-                  "local",
-                  "skip"
-                ]
               },
               "waitsForInternet": {
                 "type": "boolean",

@@ -43,8 +43,8 @@ export function routineMethods(deps: { routines: RoutineEngine; phoneMay?: Phone
       theWindowOrPhone(ctx, phoneMay, "edit a routine");
       const before = routines.get(id);
       // Resumed though its bot's "Starts things by itself" is off: the person wants it, so it is theirs from now on.
-      const theirs = patch.paused === false && before?.own !== undefined && before.state === "paused" && routines.file(id)?.paused !== true;
-      return { routine: await routines.edit(id, bot, { ...patch, unasked: null, ...(theirs ? { own: null } : {}) }) };
+      const theirs = patch.paused === false && routines.file(id)?.byItself === true && before?.state === "paused" && routines.file(id)?.paused !== true;
+      return { routine: await routines.edit(id, bot, { ...patch, unasked: null, ...(theirs ? { byItself: null } : {}) }) };
     }),
     [M.routineCreate.name]: handler(M.routineCreate, async ({ bot, ...made }, ctx) => {
       theWindowOrPhone(ctx, phoneMay, "make a routine");

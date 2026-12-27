@@ -582,6 +582,38 @@
       "one": "looking through a connector",
       "other": "looking through connectors {count} times"
     },
+    "moss.conversation.action.CreateRoutine.done": {
+      "one": "made a routine",
+      "other": "made {count} routines"
+    },
+    "moss.conversation.action.CreateRoutine.doing": {
+      "one": "making a routine",
+      "other": "making {count} routines"
+    },
+    "moss.conversation.action.EditRoutine.done": {
+      "one": "changed a routine",
+      "other": "changed {count} routines"
+    },
+    "moss.conversation.action.EditRoutine.doing": {
+      "one": "changing a routine",
+      "other": "changing {count} routines"
+    },
+    "moss.conversation.action.ListRoutines.done": {
+      "one": "checked your routines",
+      "other": "checked your routines {count} times"
+    },
+    "moss.conversation.action.ListRoutines.doing": {
+      "one": "checking your routines",
+      "other": "checking your routines {count} times"
+    },
+    "moss.conversation.action.DeleteRoutine.done": {
+      "one": "deleted a routine",
+      "other": "deleted {count} routines"
+    },
+    "moss.conversation.action.DeleteRoutine.doing": {
+      "one": "deleting a routine",
+      "other": "deleting {count} routines"
+    },
     "moss.conversation.action.Routine.done": {
       "one": "wrote a routine",
       "other": "wrote {count} routines"

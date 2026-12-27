@@ -521,6 +521,30 @@
     "moss.conversation.action.McpResources.doing": {
       "other": "コネクタを{count}回確認中"
     },
+    "moss.conversation.action.CreateRoutine.done": {
+      "other": "ルーチンを{count}件作成"
+    },
+    "moss.conversation.action.CreateRoutine.doing": {
+      "other": "ルーチンを{count}件作成中"
+    },
+    "moss.conversation.action.EditRoutine.done": {
+      "other": "ルーチンを{count}件変更"
+    },
+    "moss.conversation.action.EditRoutine.doing": {
+      "other": "ルーチンを{count}件変更中"
+    },
+    "moss.conversation.action.ListRoutines.done": {
+      "other": "ルーチンを{count}回確認"
+    },
+    "moss.conversation.action.ListRoutines.doing": {
+      "other": "ルーチンを{count}回確認中"
+    },
+    "moss.conversation.action.DeleteRoutine.done": {
+      "other": "ルーチンを{count}件削除"
+    },
+    "moss.conversation.action.DeleteRoutine.doing": {
+      "other": "ルーチンを{count}件削除中"
+    },
     "moss.conversation.action.Routine.done": {
       "other": "ルーチンを{count}件作成"
     },

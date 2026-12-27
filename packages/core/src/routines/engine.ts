@@ -10,24 +10,20 @@
 // * **Time zones:** a schedule runs in the routine's zone, else the user's (zone.ts), never the computer's.
 // * **Missed runs:** each schedule remembers its last fire. At start (and on a wake), the fires missed while the
 //   computer was off run once now (`missed: run-once`, the default) or are recorded `missed` (`skip`).
-// * **Levels** (§7 "Each routine has its own approval level"): a routine runs at its computer's level unless its file
-//   sets one. A level at or below the computer's applies at once. One above it waits for the user's OK on a sealed
-//   change card (`routine-level`); the OK is bound to the file's hash, its bot, its place and this computer, so any
-//   edit, a move or a copy (to another bot or another name) drops it back to the computer's level until a new OK. A webhook routine's card says anyone with the URL can start it.
+// * **Levels:** a routine runs at its environment's level, as its bot does (the owner, 2026-12-27). A file's own `level:` (one from before, a coding routine's,
+//   one made inside a run that works lower) only ever lowers it.
 // * **Webhooks:** the key lives in the credential store (`routine-webhook:<id>`), never in the file, and a payload
 //   reaches the bot labelled as untrusted outside content. A payload the forwarder held while this computer was off
 //   is a missed run, and the missed-run rule decides.
 // * **States** (`RoutineView.state`): `bot-removed` while its bot isn't installed, `paused` while its file says so (a
-//   routine carried over from an earlier install waits for review, §12), `duplicate`, `waiting-for-ok`, else `active`.
+//   routine carried over from an earlier install waits for review, §12), `duplicate`, else `active`.
 // * Runs are kept per routine in `<home>/transcripts/routines/runs/<id>.ndjson`, newest last; the engine's own state
-//   (last fires, last runs) in `<home>/transcripts/routines/state.json`; the OKs with the core's settings, in the fenced
-//   set (`<home>/settings/routine-oks.json`), so a bot can't approve its own raise.
+//   (last fires, last runs) in `<home>/transcripts/routines/state.json`.
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { appendFileSync, closeSync, constants, existsSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, watch, writeFileSync, writeSync, type FSWatcher } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
-import { basename, dirname, join, relative, sep } from "node:path";
-import { isAnyPluginId, levelAbove, pluginIdFromSegment, type Level, type RoutineRunView, type RoutineView } from "@waifucave/moss-protocol";
-import type { ApprovalBroker } from "../contracts/approval-broker";
+import { basename, dirname, join } from "node:path";
+import { isAnyPluginId, levelAbove, pluginIdFromSegment, type Level, type RoutineRunView, type RoutineThread, type RoutineView } from "@waifucave/moss-protocol";
 import type { Clock, TimerHandle } from "../contracts/clock";
 import { ContractError, Listeners, type Unsubscribe } from "../contracts/common";
 import { getOrCreateSecret, type SecretStore } from "../contracts/secret-store";
@@ -35,7 +31,6 @@ import { readJson, writeJsonAtomic } from "../sessions/atomic-file";
 import { botSegment, transcriptsDir } from "../sessions/ids";
 import type { SideThreadRun } from "../bots/service";
 import type { RoutineOffline } from "../local-model/offline";
-import { settingsDir } from "../bots/gate";
 import { readOwnFile } from "../bots/own-file";
 import { mintRoutineId, onceOf, parseRoutine, patchRoutine, serializeRoutine, withRan, routineFileName, routineHash, triggerSummary, withId, withPaused, ROUTINE_FILE_MAX_BYTES, type RoutineFile, type RoutinePatch, type RoutineTrigger } from "./file";
 import { firesBetween, nextRunInZone } from "./zone";
@@ -44,12 +39,6 @@ import { ENDING_WORDS } from "./ending";
 import { fixedSchedule, onceAt } from "./once";
 import { durationWords, timeWords } from "../clock/time-words";
 import { isLate, untrusted, WEBHOOK_LATE_MS } from "../../../../plugins/moss/plugins/trigger-webhook/src/webhook";
-import { nameInLine } from "../approvals/title-name";
-
-/** How a routine runs at a level, in its card's sentence. */
-const LEVEL_RUNS: Record<Level, string> = {
-  "read-only": "only reading", ask: "and ask before everything", "ask-risky": "and ask only before risky actions", "accept-edits": "and change files without asking", automatic: "fully automatic",
-};
 
 export { untrusted, WEBHOOK_LATE_MS };
 
@@ -179,8 +168,6 @@ export interface RoutineEngineOptions {
   computerLevel(): Level;
   /** The user's time zone (an account setting); `UTC` until there is one. */
   userTimeZone?(): string;
-  /** Shows the raise's card (lane C's broker); without it a raised level never applies. */
-  approvals?: Pick<ApprovalBroker, "request">;
   secrets?: Pick<SecretStore, "get" | "set" | "delete">;
   /** Where the forwarder takes webhooks (lane I): `<base>/<routine>` is a routine's URL. */
   webhookBase?: string;
@@ -191,7 +178,7 @@ export interface RoutineEngineOptions {
     /** A schedule or a webhook, which this engine keeps itself: an enabled routine here uses that type, or no longer does. The plugin that adds the
      *  type runs only while one does; no fire waits for it. */
     uses?(type: string, routine: string, on: boolean): void;
-    /** The types a bot may name in `Routine`, with their fields as the plugin describes them; whether one can work; and what one says of itself, armed. */
+    /** The types a bot may name in `CreateRoutine`, with their fields as the plugin describes them; whether one can work; and what one says of itself, armed. */
     offered?(): { type: string; title: string; fields?: Record<string, unknown> }[];
     check?(type: string, fields: Record<string, unknown>): Promise<{ summary?: string; says?: string }>;
     onSaid?(fn: (routine: string, said: { summary?: string; why?: string }) => void): () => void;
@@ -202,8 +189,6 @@ export interface RoutineEngineOptions {
   places?: { files: string; state: string };
   /** Why a file that reads as a routine isn't one of these; undefined: it is. */
   refuse?(routine: RoutineFile): string | undefined;
-  /** A file's level only ever lowers its runs' (the coding routines): one above the computer's waits for no OK, and none can be given. */
-  levelOnlyLowers?: true;
   /** Hears that a routine's time came while its run was going (`passedOver`). */
   passed?(id: string): void;
   /** Tells the engine when the computer wakes from sleep: it calls `onWake` then, and `start` subscribes to it (the
@@ -278,18 +263,6 @@ interface EngineState {
 export const PLUGIN_FIRES_PER_HOUR = 30;
 const PLUGIN_FIRES_WINDOW_MS = 3_600_000;
 
-interface RoutineOk {
-  hash: string;
-  computer: string;
-  /** The bot and the file the user said yes to (review B1): the same text moved or copied to another bot, or to
-   *  another file, needs its own OK. */
-  bot: string;
-  /** Its path inside the routines folder, `<bot>/<name>.md`. */
-  file: string;
-  level: Level;
-  cardId?: string;
-}
-
 const triggerKey = (id: string, i: number) => `${id}#${i}`;
 const isEnded = (outcome: RoutineRunView["outcome"]) => outcome !== "running";
 
@@ -308,7 +281,6 @@ export class RoutineEngine {
   /** What a plugin's trigger says of itself for a routine here: in words, or why it doesn't work. */
   readonly #triggerSaid = new Map<string, { summary?: string; why?: string }>();
   #offSaid: (() => void) | undefined;
-  readonly #asking = new Set<string>();
   readonly #changes = new Listeners<{ bot?: string }>();
   #state: EngineState;
   #watcher: FSWatcher | undefined;
@@ -517,22 +489,25 @@ export class RoutineEngine {
     return { routine: this.#view(l), instructions: parsed.routine.body };
   }
 
-  /** The person's own new routine (`routine.create`, §7): its file in the bot's folder, written as the `Routine` tool writes one, then loaded. As there, a
-   *  run begins as a copy of the conversation. A name another routine of the bot has is refused, and no file is written over. */
-  async create(bot: string, made: { name: string; schedule: string; instructions: string; offline?: RoutineOffline }): Promise<RoutineView> {
+  /** A new routine, the person's (`routine.create`, §7) or its bot's (`CreateRoutine`): its file in the bot's folder, then loaded. A run begins as a copy of the
+   *  conversation where nothing else is said. A name another routine of the bot has is refused, and no file is written over. */
+  async create(bot: string, made: { name: string; instructions: string; schedule?: string; trigger?: { type: string; fields: Record<string, unknown> }; thread?: RoutineThread; byItself?: true; level?: Level }): Promise<RoutineView> {
     if (!this.#o.bots.has(bot)) throw new ContractError("not_found", `no bot ${bot} on this environment`);
     const name = made.name.trim(), body = made.instructions.trim();
     if (name === "") throw new ContractError("invalid", "a routine needs a name");
     if (body === "") throw new ContractError("invalid", "a routine needs its instructions");
-    let spec: string;
-    try { spec = this.fixed(made.schedule.trim()); }
-    catch (err) { throw new ContractError("invalid", `the schedule doesn't read: ${err instanceof Error ? err.message : String(err)}`); }
+    let trigger: Parameters<typeof serializeRoutine>[0]["triggers"][number];
+    if (made.trigger !== undefined) trigger = made.trigger.type === "webhook" ? { type: "webhook" } : made.trigger;
+    else {
+      try { trigger = { type: "schedule", spec: this.fixed((made.schedule ?? "").trim()) }; }
+      catch (err) { throw new ContractError("invalid", `the schedule doesn't read: ${err instanceof Error ? err.message : String(err)}`); }
+    }
     const taken = [...this.#loaded.values()].find((o) => o.bot === bot && o.routine.name.toLocaleLowerCase() === name.toLocaleLowerCase());
     if (taken) throw new ContractError("conflict", `the bot has a routine named ${taken.routine.name} already`);
     const id = mintRoutineId();
     const text = serializeRoutine({
-      id, name, missed: "run-once", body, chat: true, triggers: [{ type: "schedule", spec }],
-      ...(made.offline === undefined ? {} : { offline: made.offline }),
+      id, name, missed: "run-once", body, thread: made.thread ?? "fork", triggers: [trigger],
+      ...(made.byItself === undefined ? {} : { byItself: true, unasked: true }), ...(made.level === undefined ? {} : { level: made.level }),
     });
     const read = parseRoutine(text, name);
     if (!read.ok) throw new ContractError("invalid", read.reason);
@@ -551,7 +526,7 @@ export class RoutineEngine {
   }
 
   /** The user's edit (`routine.edit`, §7): that routine's own file, read again from disk (the file is the truth: a hand
-   *  edit since the last scan is what is patched, and the last write wins), rewritten as the `Routine` tool writes it,
+   *  edit since the last scan is what is patched, and the last write wins), rewritten in place,
    *  then loaded again. A new name renames the file inside the bot's own folder, never over another file; a name
    *  another routine of the bot has is refused. A routine of another bot is not found through this bot. */
   async edit(id: string, bot: string, patch: RoutinePatch): Promise<RoutineView> {
@@ -588,7 +563,7 @@ export class RoutineEngine {
   }
 
   /** The routine's webhook URL and key, minting the key the first time, or a new one with `rotate` (the old one stops
-   *  working once the ingress has the new key's hash). The `Routine` tool hands back the URL only. */
+   *  working once the ingress has the new key's hash). `CreateRoutine` hands back the URL only. */
   async webhook(id: string, opts: { rotate?: boolean } = {}): Promise<{ url: string; key: string }> {
     const l = this.#must(id);
     const trigger = l.routine.triggers.find((t): t is Extract<RoutineTrigger, { type: "webhook" }> => t.type === "webhook");
@@ -728,16 +703,6 @@ export class RoutineEngine {
       .catch((err: unknown) => this.#warn(`${id}'s pause note didn't reach ${l.bot}: ${err instanceof Error ? err.message : String(err)}`));
   }
 
-  /** The bot pauses one the person set, whose purpose is gone, outside the person's own turn: they read in the conversation that it did, and why. */
-  async pauseFor(id: string, bot: string, why: string): Promise<RoutineView> {
-    const { name } = await this.edit(id, bot, { paused: true });
-    (this.#state.pausedWhy ??= {})[id] = why.slice(0, 300);
-    this.#saveState();
-    this.#changes.emit({ bot });
-    await this.#o.bots.note?.(bot, "Routine paused", `Paused the routine "${name}": ${why}`);
-    return this.get(id)!;
-  }
-
   /** The triggers plugins add that a bot may give a routine, and whether one can work, asked before its file is written. */
   triggersOffered(): { type: string; title: string; fields?: Record<string, unknown> }[] { return this.#o.pluginTriggers?.offered?.() ?? []; }
   async checkTrigger(type: string, fields: Record<string, unknown>): Promise<{ summary?: string; says?: string }> { return await this.#o.pluginTriggers?.check?.(type, fields) ?? {}; }
@@ -773,7 +738,6 @@ export class RoutineEngine {
       // (Paused, it hears of nothing that came before.)
       if (l.state !== "active") this.#dropCalls(l.routine.id);
       changedBots.add(l.bot);
-      if (l.state === "waiting-for-ok") void this.#askForRaise(l);
       if (l.state === "active") await this.#arm(l, opts.catchUp === true || before === undefined);
     }
     for (const [key, l] of [...this.#loaded]) {
@@ -856,71 +820,12 @@ export class RoutineEngine {
   #stateOf(f: { routine: RoutineFile; bot: string; path: string; hash: string }): RoutineView["state"] {
     if (!this.#o.bots.has(f.bot)) return "bot-removed";
     if (f.routine.paused) return "paused";
-    // (Its one run is going, or was: what it runs at was settled as it began.)
-    if (f.routine.ran !== undefined) return "active";
-    const want = f.routine.level;
-    if (this.#o.levelOnlyLowers !== true && want !== undefined && levelAbove(want, this.#o.computerLevel()) && !this.#hasOk(f, want)) return "waiting-for-ok";
     return "active";
   }
 
   #levelOf(f: { routine: RoutineFile; bot: string; path: string; hash: string }): Level {
-    const computer = this.#o.computerLevel();
-    const want = f.routine.level;
-    if (want === undefined) return computer;
-    if (!levelAbove(want, computer)) return want;
-    return this.#o.levelOnlyLowers !== true && this.#hasOk(f, want) ? want : computer;
-  }
-
-  #oksFile(): string {
-    return join(settingsDir(this.#o.home), "routine-oks.json");
-  }
-
-  #oks(): Record<string, RoutineOk> {
-    return ((readJson(this.#oksFile()) as Record<string, RoutineOk> | undefined) ?? {});
-  }
-
-  /** The file's place in the routines folder, as an OK names it. */
-  #okFile(path: string): string {
-    return relative(this.#files(), path).split(sep).join("/");
-  }
-
-  #hasOk(f: { routine: RoutineFile; bot: string; path: string; hash: string }, level: Level): boolean {
-    const ok = this.#oks()[f.routine.id];
-    return ok !== undefined && ok.hash === f.hash && ok.computer === this.#o.computer && ok.level === level
-      && ok.bot === f.bot && ok.file === this.#okFile(f.path);
-  }
-
-  async #askForRaise(l: Loaded): Promise<void> {
-    const approvals = this.#o.approvals;
-    const level = l.routine.level;
-    const asking = `${l.routine.id}:${l.hash}:${l.bot}:${this.#okFile(l.path)}`;
-    if (!approvals || level === undefined || this.#asking.has(asking)) return;
-    this.#asking.add(asking);
-    try {
-      const webhook = l.routine.triggers.some((t) => t.type === "webhook");
-      const decision = await approvals.request({
-        kind: "change", change: "routine-level", bot: l.bot, origin: "routine", computers: [this.#o.computer], effect: "other",
-        fields: {
-          // The routine's name is chosen by whoever wrote the routine (a bot, maybe one that was led astray): it is a row of its own (a name),
-          // never a word of the title, and the level is said by the engine alone, in its own words.
-          title: { type: "text", text: "Let a routine run at a higher level?" },
-          what: { type: "text", text: `The routine named below asks to run at ${level}, above this environment's level (${this.#o.computerLevel()}).${webhook ? " Anyone with its webhook URL can start it." : ""}` },
-          detail: { type: "rows", rows: [{ label: "The routine", value: l.routine.name, name: true }] },
-          computer: { type: "text", text: this.#o.computer },
-          command: { type: "code", code: l.routine.body.slice(0, 64_000), language: "markdown" },
-        },
-        words: { labels: { detail: "Which one", command: "What it does" }, title: "Let a routine do more?", says: `wants ${nameInLine(l.routine.name) ?? "a routine"} to run ${LEVEL_RUNS[level]}`, folded: ["command"], acts: nameInLine(l.routine.name) === undefined ? ["detail"] : [] },
-      });
-      if (!decision.allowed || decision.by !== "card") return;
-      const oks = this.#oks();
-      oks[l.routine.id] = { hash: l.hash, computer: this.#o.computer, bot: l.bot, file: this.#okFile(l.path), level, ...(decision.cardId === undefined ? {} : { cardId: decision.cardId }) };
-      writeJsonAtomic(this.#oksFile(), oks);
-      await this.rescan();
-    } catch (err) {
-      this.#warn(`the card for ${l.routine.id}'s level wasn't shown: ${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      this.#asking.delete(asking);
-    }
+    const computer = this.#o.computerLevel(), want = f.routine.level;
+    return want === undefined || levelAbove(want, computer) ? computer : want;
   }
 
   #timeZone(r: RoutineFile): string {
@@ -1003,7 +908,7 @@ export class RoutineEngine {
     await this.#run(l, "its schedule", late, () => { began = true; this.#ran(l); }, true);
     // It couldn't begin (the bots are paused, no connection yet): it stays due, and is tried again.
     const here = this.#loaded.get(id);
-    if (!began && here !== undefined && here.routine.ran === undefined && here.state === "active" && this.#started) this.#armOnce(here, due, now + (here.routine.own === undefined ? RESCAN_MS : 15 * RESCAN_MS));
+    if (!began && here !== undefined && here.routine.ran === undefined && here.state === "active" && this.#started) this.#armOnce(here, due, now + (here.routine.byItself === true ? 15 * RESCAN_MS : RESCAN_MS));
   }
 
   /** Its one run begins: said in its file before anything of it is done, so it never runs again, wherever the file is by then. */
@@ -1109,9 +1014,9 @@ export class RoutineEngine {
     }
   }
 
-  /** What a routine does with no internet: its own choice, else the setting; the local model only where there is one. */
-  offlineRule(id: string): RoutineOffline {
-    const rule = this.#loaded.get(id)?.routine.offline ?? this.#o.internet?.rule() ?? "wait";
+  /** What a routine does with no internet: the setting; the local model only where there is one. */
+  offlineRule(): RoutineOffline {
+    const rule = this.#o.internet?.rule() ?? "wait";
     return rule === "local" && this.#o.internet?.local() !== true ? "wait" : rule;
   }
 
@@ -1135,7 +1040,7 @@ export class RoutineEngine {
     const id = l.routine.id;
     const waiting = this.#state.waiting?.[id] !== undefined;
     if (this.#o.internet === undefined || !(await this.#o.internet.none(l.bot))) return undefined;
-    const rule = this.offlineRule(id);
+    const rule = this.offlineRule();
     if (rule === "local") return undefined;
     if (rule === "skip" && !once) return this.#record(l, { outcome: "missed", summary: "There was no internet; the routine skips a run then." });
     if (!waiting) {
@@ -1165,20 +1070,18 @@ export class RoutineEngine {
     try {
       const instead = await this.#withoutInternet(l, why, extra, once, plugin);
       if (instead !== undefined) return instead;
-      if (l.routine.own !== undefined && onSession === undefined && await this.#o.mayRunOwn?.(l.bot) === false) {
+      if (l.routine.byItself === true && onSession === undefined && await this.#o.mayRunOwn?.(l.bot) === false) {
         const now = this.#o.clock.now();
         return { routine: id, session: "none", startedAt: now, endedAt: now, outcome: "skipped", summary: "Passed over: its bot starts nothing by itself just now." };
       }
-      const quiet = l.routine.own === undefined && once ? 0 : this.lately(id).quiet, words = [
+      const quiet = l.routine.byItself !== true && once ? 0 : this.lately(id).quiet, words = [
         ...(extra === undefined ? [] : [extra]),
-        ...(once && l.routine.own === undefined ? [] : [ENDING_WORDS]),
-        ...(once || quiet < QUIET_ASKS ? [] : [l.routine.own !== undefined
-          ? `[Its last ${quiet} runs brought nothing. Decide now, with Routine: keep it, change it (when it runs, or what it looks at) or remove it.]`
-          : `[Its last ${quiet} runs brought nothing. The person set it, so don't change or remove it: when it no longer has a use, say so in your report and ask whether to keep, change or remove it.]`]),
+        ...(once && l.routine.byItself !== true ? [] : [ENDING_WORDS]),
+        ...(once || quiet < QUIET_ASKS ? [] : [`[Its last ${quiet} runs brought nothing. Decide now: keep it, change when it runs or what it looks at (EditRoutine), or delete it when nobody needs it any more (DeleteRoutine).]`]),
       ];
       const run = await this.#o.bots.runSideThread(l.bot, {
         routine: id, name: l.routine.name, text: words.length === 0 ? l.routine.body : `${l.routine.body.trimEnd()}\n\n${words.join("\n\n")}`,
-        ...(l.routine.unasked === true ? { unasked: true as const } : {}), ...(l.routine.chat === true ? { chat: true } : {}), lately: () => this.#track(l), always: once && l.routine.own === undefined,
+        ...(l.routine.unasked === true ? { unasked: true as const } : {}), ...(l.routine.thread === "fork" ? { chat: true } : {}), lately: () => this.#track(l), always: once && l.routine.byItself !== true,
         computer: this.#o.computer, level: l.level, ...(onSession === undefined ? {} : { onSession }),
       });
       const noted = this.#ended(id, run);
@@ -1302,7 +1205,7 @@ export class RoutineEngine {
   }
 
   #view(l: Loaded): RoutineView {
-    const last = this.#state.lastRunAt[l.routine.id], off = l.state === "active" && l.routine.own !== undefined ? this.#o.ownOff?.(l.bot) : undefined;
+    const last = this.#state.lastRunAt[l.routine.id], off = l.state === "active" && l.routine.byItself === true ? this.#o.ownOff?.(l.bot) : undefined;
     const how = l.state === "duplicate" ? undefined : this.lately(l.routine.id);
     return {
       id: l.routine.id, name: l.routine.name.slice(0, 200), bot: l.bot, computer: this.#o.computer,
@@ -1311,10 +1214,9 @@ export class RoutineEngine {
         : t.type !== "schedule" && t.type !== "webhook" && this.#triggerSaid.get(l.routine.id)?.summary !== undefined ? { type: t.type, summary: this.#triggerSaid.get(l.routine.id)!.summary! } : triggerSummary(t))),
       level: l.level, state: off === undefined ? l.state : "paused",
       ...(off === undefined ? l.state === "active" && this.#triggerSaid.get(l.routine.id)?.why !== undefined ? { pausedWhy: `Nothing starts it now: ${this.#triggerSaid.get(l.routine.id)!.why!}`.slice(0, 300) } : {} : { pausedWhy: off.slice(0, 300) }),
-      ...(onceOf(l.routine) === undefined ? {} : { once: true as const }), ...(l.routine.chat === true ? { chat: true as const } : {}),
-      ...(l.routine.own === undefined ? {} : { own: l.routine.own }), ...(how === undefined || how.runs === 0 ? {} : { lately: { runs: how.runs, brought: how.brought } }),
+      ...(onceOf(l.routine) === undefined ? {} : { once: true as const }), ...(l.routine.thread === undefined ? {} : { thread: l.routine.thread }), ...(l.routine.thread === "fork" ? { chat: true as const } : {}),
+      ...(how === undefined || how.runs === 0 ? {} : { lately: { runs: how.runs, brought: how.brought } }),
       ...(l.state === "paused" && this.#state.pausedWhy?.[l.routine.id] !== undefined ? { pausedWhy: this.#state.pausedWhy[l.routine.id]!.slice(0, 300) } : {}),
-      ...(l.routine.offline === undefined ? {} : { offline: l.routine.offline }),
       ...(this.#state.waiting?.[l.routine.id] === undefined ? {} : { waitsForInternet: true as const }),
       ...(last === undefined ? {} : { lastRunAt: last }),
       ...(l.state === "active" && off === undefined && l.nextRunAt !== undefined ? { nextRunAt: l.nextRunAt } : {}),
