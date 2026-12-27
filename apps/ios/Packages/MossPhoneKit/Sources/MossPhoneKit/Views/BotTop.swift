@@ -169,16 +169,20 @@ extension EnvironmentValues {
 struct TranscriptGlass: UIViewRepresentable {
     let interaction: UIScrollEdgeElementContainerInteraction
     var radius: CGFloat? = nil
-    /// So far under the glass the conversation goes soft as it does behind it: this view is that much taller than its glass, and the system's soft edge
-    /// goes by the view.
+    /// So far under the glass the conversation goes soft as it does behind it.
     var reach: CGFloat = 0
 
     final class Container: UIView {
         let glass = UIVisualEffectView(effect: nil)
         var reach: CGFloat = 0
+        /// The system's soft edge goes by the glass, the words and the pictures in this view, not by the view itself: an empty word stands under the glass.
+        private let foot = UILabel()
         override func layoutSubviews() {
             super.layoutSubviews()
             glass.frame = CGRect(x: 0, y: 0, width: bounds.width, height: max(0, bounds.height - reach))
+            guard reach > 0 else { return }
+            if foot.superview == nil { foot.text = " "; foot.isAccessibilityElement = false; insertSubview(foot, belowSubview: glass) }
+            foot.frame = CGRect(x: 0, y: glass.frame.maxY, width: bounds.width, height: reach)
         }
     }
 
