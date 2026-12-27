@@ -16,7 +16,7 @@ data class ToolAction(
     /** Its result drew a page the engine holds for this call. */
     val page: Boolean = false,
     val edited: Boolean = false,
-    /** A message to another agent or session, and the line its writer gave the person to read. */
+    /** A message to another agent or session, and one line of what it is about: its writer's summary, else how it begins, else whom a notice is of. */
     val sends: Boolean = false,
     val summary: String? = null,
 ) {

@@ -8,7 +8,7 @@ public struct WorkStep: Hashable, Sendable {
     public var failed: Bool?
     public var mark: Mark?
     public let edited: Bool
-    /// A message to another agent or session, and the line its writer gave the person to read.
+    /// A message to another agent or session, and one line of what it is about: its writer's summary, else how it begins, else whom a notice is of.
     public let sends: Bool
     public let summary: String?
     public init(call: String, name: String?, failed: Bool? = nil, mark: Mark? = nil, edited: Bool = false, sends: Bool = false, summary: String? = nil) {

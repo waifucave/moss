@@ -467,7 +467,7 @@ fn action_rows_keep_only_call_identity_parent_name_and_result_status() {
 }
 
 #[test]
-fn a_message_to_another_agent_brings_its_summary_and_nothing_else_of_it() {
+fn a_message_to_another_agent_brings_one_line_of_what_it_is_about() {
     let sent = |name: &str, args: Value| {
         engine::session_item(&json!({"sessionId":"s1", "seq":1, "type":"tool_call", "callId":"c", "name":name, "argsJson":args.to_string()})).unwrap().action.unwrap()
     };
@@ -479,8 +479,11 @@ fn a_message_to_another_agent_brings_its_summary_and_nothing_else_of_it() {
             assert_eq!(call.summary.as_deref(), Some("Ask for the pear count"));
         }
     }
-    let plain = sent("SendMessage", json!({"to":"s2", "message":"Count the pears in the shed."}));
-    assert!(plain.sends && plain.summary.is_none());
+    // Without a summary: how the message begins, and where only the notice was asked for, of whom.
+    let plain = sent("SendMessage", json!({"to":"s2", "summary":"  ", "message":"\n Count the pears in the shed. \r\nThen the crates."}));
+    assert_eq!(plain.summary.as_deref(), Some("Count the pears in the shed."));
+    assert_eq!(sent("SendMessage", json!({"to":"s2", "message":"b".repeat(300)})).summary.unwrap().len(), 200);
+    assert_eq!(sent("SendMessage", json!({"to":"harvest", "notifyWhenIdle":true})).summary.as_deref(), Some("harvest"));
     assert_eq!(sent("SendMessage", json!({"to":"s2", "summary":"a".repeat(300)})).summary.unwrap().len(), 120);
     for name in ["Read", "ResendMessage"] {
         let other = sent(name, args.clone());

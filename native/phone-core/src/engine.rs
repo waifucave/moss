@@ -1318,27 +1318,35 @@ pub struct ToolAction {
     /// The call sends a message to another agent or session (`SendMessage`, as each make of agent names it).
     #[uniffi(default = false)]
     pub sends: bool,
-    /// Of such a call: the line its writer gave the person to read (`summary`). The message itself doesn't travel with it.
+    /// Of such a call, one line: what its writer gave the person to read (`summary`), else how the message begins, and where only the notice
+    /// was asked for, of whom. The rest of the message doesn't travel with it.
     #[uniffi(default = None)]
     pub summary: Option<String>,
 }
 
-/// The longest summary of a message (the protocol's `SEND_SUMMARY_MAX`).
+/// The longest summary of a message (the protocol's `SEND_SUMMARY_MAX`), and the longest beginning shown in its place.
 const SEND_SUMMARY_MAX: usize = 120;
+const SEND_BEGINNING_MAX: usize = 200;
 
 /// A tool by its own name, whatever stands before it ("mcp__moss__SendMessage", "Tool: moss/SendMessage").
 fn is_tool(name: &str, tool: &str) -> bool {
     name.strip_suffix(tool).is_some_and(|p| p.is_empty() || p.ends_with("__") || p.ends_with(['/', '.', ':', ' ']))
 }
 
+/// The desktop's `sentLine` (plugins/moss/plugins/conversation/client/project.ts), rule for rule.
 fn send_summary(v: &Value) -> Option<String> {
     let args: Value = serde_json::from_str(raw_str(v, "argsJson")?).ok()?;
     // Some agents put their arguments one step in.
-    let said = [&args, &args["arguments"], &args["invocation"]["arguments"]].into_iter()
-        .find(|a| raw_str(a, "to").is_some() || raw_str(a, "message").is_some()).and_then(|a| raw_str(a, "summary"))?;
-    let line = said.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>();
-    let line = sealed_escape(cap_units(line.trim(), SEND_SUMMARY_MAX).trim_end(), false);
-    (!line.is_empty()).then_some(line)
+    let sent = [&args, &args["arguments"], &args["invocation"]["arguments"]].into_iter()
+        .find(|a| raw_str(a, "to").is_some() || raw_str(a, "message").is_some()).unwrap_or(&args);
+    let one_line = |said: Option<&str>, max: usize| {
+        let line = said?.split(char::is_control).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
+        let line = sealed_escape(cap_units(line.trim(), max).trim_end(), false);
+        (!line.is_empty()).then_some(line)
+    };
+    one_line(raw_str(sent, "summary"), SEND_SUMMARY_MAX)
+        .or_else(|| one_line(raw_str(sent, "message").and_then(|m| m.trim().split('\n').next()), SEND_BEGINNING_MAX))
+        .or_else(|| one_line(raw_str(sent, "to"), SEND_SUMMARY_MAX))
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
