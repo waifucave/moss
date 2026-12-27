@@ -586,6 +586,7 @@ public actor FakeEngineClient: EngineClient {
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
             conversations["s_alpha"] = SampleData.warningConversation()
+            noticeList = SampleData.warningNotices + SampleData.notices.suffix(1)
         case .approvals:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []

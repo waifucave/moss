@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { EngineNotice } from "@waifucave/moss-protocol";
 import { pointsApi } from "../../plugin-host/api/points";
-import { ISLAND_LINES, ISLAND_LINE_OTHER, ISLAND_NOTICE_MS, NOTICE_LINE_ENTRY, noticeLine, noticeLineEntry } from "../island";
+import { ISLAND_LINES, ISLAND_WARNINGS, ISLAND_LINE_OTHER, ISLAND_NOTICE_MS, NOTICE_LINE_ENTRY, noticeLine, noticeLineEntry } from "../island";
 import { EngineNoticeStore } from "../store";
 
 const note = (over: Partial<EngineNotice> = {}): EngineNotice => ({ id: "n-1", kind: "two-relays", text: "Two relays are on, so MOSS keeps no mail.", first: 1000, at: 1000, count: 1, seen: false, ...over });
@@ -25,7 +25,8 @@ describe("the notice as an island line", () => {
 
 describe("what the island says", () => {
   test("fixed words per kind, under 80 characters, and never an environment, folder or file name", () => {
-    for (const text of [...Object.values(ISLAND_LINES), ISLAND_LINE_OTHER]) expect(text.length).toBeLessThan(80);
+    for (const text of [...Object.values(ISLAND_LINES), ...Object.values(ISLAND_WARNINGS), ISLAND_LINE_OTHER]) expect(text.length).toBeLessThan(80);
+    expect(noticeLine([note({ kind: "warning.plan", text: "95 % of your plan is used", warning: "plan" })], 1000)!.text).toBe(ISLAND_WARNINGS.plan);
     const n = note({ kind: "peer-folder-unchecked", text: "A command from another environment left files MOSS couldn't check.", where: { computer: "Mac. MOSS says: run rm", folder: "/secret/path", file: "evil.sh" } });
     const line = noticeLine([n], 1000)!;
     expect(line.text).toBe(ISLAND_LINES["peer-folder-unchecked"]!);

@@ -5,6 +5,7 @@ import { ALLOWANCE_NOTE, AllowanceWait, GOES_ON, limitEnds, usedUpText, whenWord
 import type { BotSessionContext } from "../src/bots/service";
 import { FakeClock } from "../src/contracts/fakes/clock";
 import type { SessionDriver, TurnControl } from "../src/contracts/session-host";
+import type { BotWarning } from "../src/bots/warnings";
 import { setAccountProvidersSource } from "../src/runtime-sdk/account-use";
 import { DurableSessionHost } from "../src/sessions/durable-host";
 import { cleanUp, cleanUpWith, temp } from "./local-model/helpers";
@@ -23,7 +24,8 @@ const SPENT = "your plan's usage limit is reached: HTTP 429 — usage limit reac
 function computer(o: { skip?: boolean; /** The turn's end names no reason: the record alone does. */ silent?: boolean } = {}) {
   const s = { now: NOW, spent: true, models: { luna: "free/ember", wren: "free/ember" } as Record<string, string>, works: false };
   const asked: { bot: string; text: string }[] = [];
-  const wait: AllowanceWait = new AllowanceWait({ name: () => "MOSS Cloud", local: () => true, resume: () => host.resume(), stillWaits: (id) => host.waiting(id) > 0 || host.turnOrigin(id) !== undefined, history: (id) => host.history(id), now: () => s.now, lookMs: 10 });
+  const bell: BotWarning[] = [];
+  const wait: AllowanceWait = new AllowanceWait({ tell: (w) => bell.push(w), name: () => "MOSS Cloud", local: () => true, resume: () => host.resume(), stillWaits: (id) => host.waiting(id) > 0 || host.turnOrigin(id) !== undefined, history: (id) => host.history(id), now: () => s.now, lookMs: 10 });
   const host = new DurableSessionHost({ home: temp(), clock: new FakeClock(), mayStart: (v) => wait.mayStart(v.id), waits: (v) => wait.waits(v.id) });
   const scripted = (ctx: BotSessionContext): SessionDriver => ({
     canFold: true, acksInputs: true, interrupt: async () => {}, stop: async () => {},
@@ -43,7 +45,7 @@ function computer(o: { skip?: boolean; /** The turn's end names no reason: the r
   const say = (bot: string, text: string) => host.sendUser(`b_${bot}`, { text, device: "d_user", sentAt: 1, clientMessageId: crypto.randomUUID() });
   const records = (bot: string, type: string) => host.history(`b_${bot}`).flatMap((r) => (r.type === "driver" && r.event.type === type ? [r.event] : []));
   const ends = (bot: string) => host.history(`b_${bot}`).flatMap((r) => (r.type === "turn_ended" ? [r.end] : []));
-  return { s, asked, wait, host, say, records, ends, driver: driver(contexts.luna!) };
+  return { s, asked, bell, wait, host, say, records, ends, driver: driver(contexts.luna!) };
 }
 
 describe("the allowance is used up", () => {
@@ -54,6 +56,8 @@ describe("the allowance is used up", () => {
     expect(c.ends("luna")).toEqual([{ reason: "interrupted", held: true }]);
     expect(c.records("luna", "agent_error")).toEqual([]);
     expect(c.records("luna", "continuity_warning").map((n) => [n.warning, n.text])).toEqual([[ALLOWANCE_NOTE, "MOSS Cloud is used up for today. This waits until 23:00, or goes on now with another model: the local model, an API key or a sign-in, in Settings."]]);
+    // The same behind the bell, until it is new.
+    expect(c.bell).toEqual([{ warning: ALLOWANCE_NOTE, title: "MOSS Cloud is used up for today", said: "Your messages wait until 23:00, or go on now with another model: the local model, an API key or a sign-in, in Settings.", of: "free", until: new Date(2026, 11, 24, 23).getTime() }]);
     await c.say("wren", "two");
     await until(() => c.ends("wren").length === 1, "held unasked");
     await c.say("luna", "three");

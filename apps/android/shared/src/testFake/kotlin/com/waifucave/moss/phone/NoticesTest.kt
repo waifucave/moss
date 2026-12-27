@@ -119,4 +119,9 @@ class NoticesTest {
         assertTrue(m.notices.isEmpty())
         assertEquals("dismiss" to null, c.noticeCalls.last())
     }
+
+    @Test fun warningsStandBeforeWhatElseMossHasToSay() {
+        val warned = n("w", 1).copy(warning = com.waifucave.moss.phone.model.Warning.plan, said = "Your bots start nothing on their own.")
+        assertEquals(listOf("w", "b", "a"), listOf(n("b", 3), warned, n("a", 2)).sortedByDescending { it.at }.warningsFirst.map { it.id })
+    }
 }

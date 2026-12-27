@@ -38,7 +38,9 @@ function computer(o: { home?: string; setting?: WhenOffline; online?: boolean; m
     canFold: true, acksInputs: true, interrupt: async () => {}, stop: async () => {},
     turn: async (input, ctl) => { ctl.inputsTaken?.(1); list.push((input as { text: string }).text); return { reason: "end_turn", text: from }; },
   });
+  const bell: string[] = [];
   const driver = withLocalModel({
+    tell: (w) => bell.push(`${w.title}. ${w.said}`),
     own: () => scripted(asked.own, "mine"), small: () => scripted(asked.small, "from the local model"), local: () => (s.local ? LOCAL : undefined), offline, routine: () => "wait",
     endpointOf: (m) => (m.startsWith("local/") ? "http://127.0.0.1:1/v1" : "https://api.example.com/v1"), meanwhile: (id) => keptMeanwhile(home, id),
   });
@@ -49,7 +51,7 @@ function computer(o: { home?: string; setting?: WhenOffline; online?: boolean; m
   const say = (bot: string, text: string) => host.sendUser(`b_${bot}`, { text, device: "d_user", sentAt: 1, clientMessageId: crypto.randomUUID() });
   const ends = (bot: string) => host.history(`b_${bot}`).flatMap((r) => (r.type === "turn_ended" ? [r.end] : []));
   const notes = (bot: string) => host.history(`b_${bot}`).flatMap((r) => (r.type === "driver" && r.event.type === "continuity_warning" ? [r.event] : []));
-  return { home, s, cards, asked, offline, host, say, ends, notes, open: () => cards.filter((c) => c.open) };
+  return { home, s, cards, asked, bell, offline, host, say, ends, notes, open: () => cards.filter((c) => c.open) };
 }
 
 describe("no internet: ask", () => {
@@ -63,6 +65,7 @@ describe("no internet: ask", () => {
     expect(c.asked).toEqual({ own: [], small: [] });
     await flush();
     expect(c.notes("luna").map((n) => [n.warning, n.text])).toEqual([[WAITING_NOTE, WAITING_TEXT]]);
+    expect(c.bell[0]).toBe("No internet. What you write is sent when the connection is back.");
     expect([c.host.waiting("b_luna"), c.host.waiting("b_wren"), c.host.get("b_luna")!.status]).toEqual([1, 1, "idle"]);
   });
 
@@ -73,6 +76,7 @@ describe("no internet: ask", () => {
     await until(() => c.open().length === 1 && c.host.waiting("b_wren") === 1, "both wait");
     c.open()[0]!.answer(true);
     await until(() => c.asked.small.length === 2, "both answered");
+    expect(c.bell.at(-1)).toMatch(/^The local model answers\. No internet: .+ answers on this environment\. Your own model is back when the connection is\.$/);
     expect(c.asked.small.sort()).toEqual(["one", "two"]);
     await c.say("ember", "three");
     await until(() => c.asked.small.length === 3, "the third");
