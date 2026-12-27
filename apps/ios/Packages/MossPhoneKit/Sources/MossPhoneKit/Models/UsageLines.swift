@@ -12,7 +12,8 @@ enum UsageSplit: String, CaseIterable, Sendable {
 /// The periods, in days; 0 is all there is.
 enum UsagePeriod {
     static let all = [1, 7, 30, 0]
-    static func title(_ days: Int) -> String { days == 0 ? phoneText("All time") : days == 1 ? phoneText("24 hours") : phoneText("{0} days", days) }
+    /// Each by its own words: "{0} days" is a date's day in Japanese.
+    static func title(_ days: Int) -> String { days == 0 ? phoneText("All time") : days == 1 ? phoneText("24 hours") : days == 7 ? phoneText("7 days") : phoneText("30 days") }
     static func from(_ days: Int, until: Int64) -> Int64 { days == 0 ? 0 : max(0, until - Int64(days) * 86_400_000) }
 }
 

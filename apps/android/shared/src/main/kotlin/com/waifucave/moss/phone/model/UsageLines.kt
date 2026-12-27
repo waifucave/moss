@@ -16,7 +16,8 @@ internal enum class UsageSplit(val key: String, private val word: String) {
 /** The periods, in days; 0 is all there is. */
 internal object UsagePeriod {
     val all = listOf(1, 7, 30, 0)
-    fun title(days: Int) = if (days == 0) phoneText("All time") else if (days == 1) phoneText("24 hours") else phoneText("{0} days", days)
+    /** Each by its own words: "{0} days" is a date's day in Japanese. */
+    fun title(days: Int) = when (days) { 0 -> phoneText("All time"); 1 -> phoneText("24 hours"); 7 -> phoneText("7 days"); else -> phoneText("30 days") }
     fun from(days: Int, until: Long) = if (days == 0) 0L else maxOf(0L, until - days * 86_400_000L)
 }
 
