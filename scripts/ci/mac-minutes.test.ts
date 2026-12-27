@@ -18,8 +18,8 @@ test("a Mac job's minutes count once: not a Linux job's, a skipped or waiting on
   expect(lines.some((l) => /^\s+40\s+50%\s+2\s+0\s+ci \| macOS \(core\)$/.test(l))).toBe(true);
 });
 
-test("the workflows read are the ones that name a Mac", () => {
+test("the workflows read are the ones that name a Mac, or call one that does", () => {
   const { mac, known } = macWorkflows(resolve(import.meta.dir, "..", ".."));
-  for (const f of ["ci.yml", "ios.yml", "pictures.yml"]) expect([f, mac.has(f)]).toEqual([f, true]);
+  for (const f of ["ci.yml", "ios.yml", "ios-pull-request.yml", "pictures.yml"]) expect([f, mac.has(f)]).toEqual([f, true]);
   for (const f of ["services-dry-run.yml", "push-ends-older.yml"]) expect([f, known.has(f), mac.has(f)]).toEqual([f, true, false]);
 });

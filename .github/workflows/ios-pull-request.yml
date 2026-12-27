@@ -1,0 +1,67 @@
+name: iOS apps · pull request
+
+# A pull request's check of the iPhone apps: ios.yml, all of it, unless the all-day set has the pull request's very commit, ended, going or waiting for a
+# machine. A landing brings a commit of lane-int/moss, so the set usually has it, and the same 16 jobs (15 on Macs, about 400 Mac minutes) don't run twice.
+# The first job then names the set's run, in its log and its summary, and is red when that run is. A run that was stopped doesn't count, and without an answer
+# everything runs here. scripts/ci/set-has.ts has the rule. In no gate.
+on:
+  pull_request:
+    # What ios.yml's push trigger has, and this file.
+    paths: ["apps/ios/**", "packages/protocol/generated/**", "packages/core/test/approvals/engine-cards.json", "packages/plugin-sdk/src/ui/faces/**", "packages/plugin-sdk/src/ui/session-icons/**", "plugins/moss/plugins/conversation/openui-spec.json", "plugins/moss/plugins/conversation/link-cases.json", "plugins/moss/plugins/conversation/bubble-cases.json", "apps/moss/src/main/engine.ts", ".github/workflows/ios.yml", ".github/workflows/ios-pull-request.yml"]
+
+permissions:
+  contents: read
+
+# (A name of its own: a workflow that calls another from inside that one's group is ended by it.)
+concurrency:
+  group: ios-pull-request-${{ github.head_ref }}
+  cancel-in-progress: true
+
+jobs:
+  asked:
+    name: the all-day set's run of this commit, if it has one
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      left_to: ${{ steps.asked.outputs.left_to }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci
+            .bun-version
+          sparse-checkout-cone-mode: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      # (github.sha is the pull request merged into main: what this check would test.)
+      - name: Whether the all-day set has this very commit
+        id: asked
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          MERGED_SHA: ${{ github.sha }}
+        run: bun scripts/ci/set-has.ts --repo "$REPO" --workflow ios.yml --head "$HEAD_SHA" --merged "$MERGED_SHA"
+
+      - name: The set's run of it is red
+        if: steps.asked.outputs.red != ''
+        env:
+          RED: ${{ steps.asked.outputs.red }}
+        run: |
+          echo "::error::$RED"
+          exit 1
+
+  apps:
+    name: iOS apps
+    needs: asked
+    if: ${{ !cancelled() && needs.asked.outputs.left_to == '' }}
+    uses: ./.github/workflows/ios.yml
