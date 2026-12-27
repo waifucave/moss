@@ -35,4 +35,21 @@ final class QuickFingerUITests: XCTestCase {
             app.terminate()
         }
     }
+
+    /// The app is busy for the first half of a drag, or for all of it: the conversation still goes as far as the finger went.
+    func testTheConversationGoesAsFarAsTheFinger() {
+        continueAfterFailure = true
+        for busy in ["250", "1000"] { goes(launch(["-scenario", "quiet", "-scrollTop", "-holdAfterTouch", busy]), busy) }
+    }
+    private func goes(_ app: XCUIApplication, _ busy: String) {
+        let bubble = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You: Can you ship the docs fix tonight?'")).firstMatch
+        XCTAssertTrue(bubble.waitForExistence(timeout: 30))
+        AuditRunner.settle(app, name: "drag", size: nil)
+        let before = bubble.frame.minY, from = bubble.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        // (It lies still at the end: nothing goes on by itself.)
+        from.press(forDuration: 0.01, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -90)), withVelocity: 250, thenHoldForDuration: 0.4)
+        AuditRunner.settle(app, name: "drag", size: nil)
+        XCTAssertEqual(before - bubble.frame.minY, 90, accuracy: 22, "busy for \(busy) ms")
+        app.terminate()
+    }
 }
