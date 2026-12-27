@@ -43,7 +43,10 @@ const { MOSS_PROTOCOL_VERSION, ConnWriter, encodeLine, LineDecoder, METHODS } = 
 const { startLaptop } = await import(join(import.meta.dir, "laptop"));
 const { chatAgent } = await import(join(import.meta.dir, "chat-agent"));
 const { PhoneFolderHarness } = await import(join(import.meta.dir, "phone-folder"));
+const { ConnectorPageHarness } = await import(join(import.meta.dir, "connector-page"));
+const connectorPage = new ConnectorPageHarness();
 const phoneFolder = new PhoneFolderHarness();
+const { PhoneBrowserHarness } = await import(join(import.meta.dir, "phone-browser"));
 
 const args = process.argv.slice(2);
 const opt = (name: string) => {
@@ -61,6 +64,7 @@ const RELAY = opt("--relay") ?? "disabled";
 const log = (line: string) => process.stderr.write(`[iw-engine] ${line}\n`);
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-iw-engine-")));
+const browser = new PhoneBrowserHarness(root);
 // The home inside the user's home folder, as a real install keeps it (`~/.moss`): the folder tree names a phone's files there.
 const userHome = join(root, "user");
 const home = join(userHome, ".moss");
@@ -81,9 +85,10 @@ let asked = 0;
 class ReplyDriver {
   readonly canFold = true;
   constructor(private readonly sessionId: string, private readonly askTool: () => AskTool | undefined) {}
-  async turn(input: { text?: string }, ctl: { record(e: { type: string; [k: string]: unknown }): void; signal: AbortSignal }) {
+  async turn(input: { from?: string; text?: string }, ctl: { record(e: { type: string; [k: string]: unknown }): void; signal: AbortSignal }) {
     await Bun.sleep(150);
     if (ctl.signal.aborted) return { reason: "interrupted" as const };
+    if (await connectorPage.turn(input, { session: this.sessionId, pages: daemon.mossParts.pages(), say: (id: string, m: { text: string }) => daemon.mossParts.bots()!.host.say(id, m), record: (e) => ctl.record(e) })) return { reason: "end_turn" as const };
     if (String(input.text ?? "").trim() === "ask me") {
       asked += 1;
       const notThisTool: ToolGate = async () => ({ behavior: "deny", message: "only the question tool here" });
@@ -132,7 +137,7 @@ async function boot(): Promise<void> {
     parts: {
       userHome,
       node: { terminals: { launch: () => ({ cmd: ["/bin/cat"], env: {} }) } },
-      bots: { registry: new FakePluginRegistry({ catalog: catalogPointDecl, plugins: [] }), drivers: ({ side, node, phones }: { side: () => { questions: { canUseTool: AskTool } } | undefined; node?: { tree: unknown }; phones?: unknown }) => (phoneFolder.use({ node, phones }),
+      bots: { registry: new FakePluginRegistry({ catalog: catalogPointDecl, plugins: [] }), drivers: ({ side, node, phones, attachments }: { side: () => { questions: { canUseTool: AskTool } } | undefined; node?: { tree: unknown }; phones?: unknown; attachments: unknown }) => (phoneFolder.use({ node, phones }), browser.use({ phones, attachments }),
           (ctx: { sessionId: string }) => new ReplyDriver(ctx.sessionId, () => side()?.questions.canUseTool.bind(side()!.questions))), defaultModel: () => ({ model: "winter-test/calls" }),
         // The composer's model list (a test daemon's bots carry none by default, and without it the engine serves no
         // `session.composerOffers`): none listed, so the composer offers what the doors give (pictures, files).
@@ -140,7 +145,7 @@ async function boot(): Promise<void> {
       agents: { defaultModel: () => "winter-test/calls", backends: () => [fakeAgent(), /* chats are with MOSS's own agent */ chatAgent({ home, clock })] },
       // A tab a bot has open is watchable from a paired phone: the engine's own browser over the fake app port, and this
       // harness's app connection as the program that runs the pages (it sends the encoder's chunks).
-      browser: { app: () => fakeApp, pagesOwnerIs: () => true },
+      browser: { app: () => fakeApp, pagesOwnerIs: () => true, attachSocketPaths: [browser.socket] },
     },
   });
   await daemon.mossParts.ready;
@@ -266,6 +271,20 @@ async function run(cmd: Record<string, unknown>): Promise<unknown> {
       const d = await ok<{ devices: { id: string; kind?: string; isThis: boolean }[] }>("device.list", {});
       return d.devices.filter((x) => !x.isThis && x.kind === "phone").map((x) => x.id);
     }
+    case "phoneBrowser":
+      return browser.run(String(cmd.step), String(cmd.session), broker(), answerHere, ok);
+    case "browserPicture": {
+      const { name, png } = cmd;
+      if (typeof name !== "string" || !/^iphone-browser-(dark|light)\.png$/.test(name) ||
+          typeof png !== "string" || !/^iVBORw0KGgo[A-Za-z0-9+/]+=*$/.test(png) || png.length > 2_000_000) {
+        throw new Error("Expected the browser sheet's PNG");
+      }
+      const data = Buffer.from(png, "base64");
+      console.log(`@@BEGIN after ${name} ${data.length} ${new Bun.CryptoHasher("sha256").update(data).digest("hex")}`);
+      for (let i = 0; i < png.length; i += 76) console.log("@@D " + png.slice(i, i + 76));
+      console.log("@@END " + name);
+      return true;
+    }
     case "folderWrite":
       return phoneFolder.write(String(cmd.path), String(cmd.text));
     case "folderRead":
@@ -299,6 +318,9 @@ async function run(cmd: Record<string, unknown>): Promise<unknown> {
     case "appSend":
       // The computer's person sends in a session (to try the fake brains without a phone).
       return ok("session.send", { id: cmd.session, message: { text: cmd.text, clientMessageId: `app-${Date.now()}` } });
+    case "pageTold":
+      // How often a connector's page told a bot something (`connector-page.ts`).
+      return connectorPage.told();
     case "history":
       return ok("session.history", { id: cmd.session, limit: 50 });
     case "openTab": {
@@ -398,6 +420,7 @@ async function stop(): Promise<void> {
   if (stopping) return;
   stopping = true;
   await laptop?.stop();
+  connectorPage.stop();
   try { app.close(); await daemon.stop(); } finally { rmSync(root, { recursive: true, force: true }); }
 }
 process.on("SIGTERM", () => void stop().then(() => process.exit(0)));

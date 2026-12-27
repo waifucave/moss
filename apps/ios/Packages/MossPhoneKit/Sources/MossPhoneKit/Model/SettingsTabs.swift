@@ -40,7 +40,7 @@ extension SettingsModel {
     nonisolated public static let phoneTabTitle = "This phone"
 
     /// The rows of this phone's own tab that a search finds (they are not in the engine's list).
-    nonisolated public static let phoneRows = ["Environments", "Add an environment", "Environment", "This phone", "Status", "Screen", "Unpair"]
+    nonisolated public static let phoneRows = ["Environments", "Add an environment", "Environment", "This phone", "Status", "Language", "Screen", "Unpair"]
 
     /// A tab's symbol: the desktop's own line icons (a plugin's own section and a bot's have one each).
     nonisolated public static func tabSymbol(for sectionId: String) -> MossIcon {
@@ -177,16 +177,19 @@ extension SettingsModel {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return [] }
         var hits: [SettingsSearchHit] = []
-        let phoneTabMatches = Self.phoneTabTitle.localizedStandardContains(q)
-        for row in Self.phoneRows where phoneTabMatches || row.localizedStandardContains(q) {
+        func matches(_ title: String) -> Bool {
+            title.localizedStandardContains(q) || phoneText(title).localizedStandardContains(q)
+        }
+        let phoneTabMatches = matches(Self.phoneTabTitle)
+        for row in Self.phoneRows where phoneTabMatches || matches(row) {
             hits.append(SettingsSearchHit(title: row, tabID: "phone", tabTitle: Self.phoneTabTitle, entryID: nil))
         }
         for section in tabs {
-            let tabMatches = section.title.localizedStandardContains(q)
+            let tabMatches = matches(section.title)
             hits += hostHits(section, q, tabMatches)
             // One plugin's tools are found as the page they are on.
             let entries = hostHere ? section.entries.filter { !$0.id.hasPrefix("tools:") } : section.entries
-            for entry in entries where tabMatches || entry.title.localizedStandardContains(q) || (entry.help?.localizedStandardContains(q) ?? false) {
+            for entry in entries where tabMatches || matches(entry.title) || matches(Self.nameInTab(entry)) || (entry.help.map(matches) ?? false) {
                 hits.append(SettingsSearchHit(title: Self.nameInTab(entry), tabID: section.id, tabTitle: section.title, entryID: entry.id,
                                               opens: section.id == "plugins" ? .plugin(String(entry.section.dropFirst("plugin:".count)), focus: entry.id) : nil))
             }
@@ -206,7 +209,7 @@ extension SettingsModel {
         case "privacy": rows = [("Private files", .tab("privacy", focus: nil))]
         default: rows = []
         }
-        return rows.filter { tabMatches || $0.0.localizedStandardContains(q) }.enumerated().map { i, row in
+        return rows.filter { tabMatches || $0.0.localizedStandardContains(q) || phoneText($0.0).localizedStandardContains(q) }.enumerated().map { i, row in
             SettingsSearchHit(title: row.0, tabID: section.id, tabTitle: section.title, entryID: "host.\(section.id).\(i).\(row.0)", opens: row.1)
         }
     }

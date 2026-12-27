@@ -181,7 +181,8 @@ export const PICTURE_PREVIEW_B64_MAX_LENGTH = Math.ceil(PICTURE_PREVIEW_MAX_BYTE
  *  `written` is the path as it was given: text only, never used to open anything; a phone's view leaves it out
  *  (it carries neither path). `treePath` is the folder-tree path the engine resolved it to (`home/<Computer>/…`).
  *  `preview` is base64 JPEG (`REPLY_PREVIEW_MAX_BYTES`
- *  bytes at most), for a picture shown inline; absent for a card, a non-picture, or a picture past the preview cap.
+ *  bytes at most), for a picture shown inline, and for a film (a `file` by its kind) a still of it where the environment that has it can
+ *  make one; absent for any other card, or a picture past the preview cap.
  *  `kind` is the rendering the entry asks for: `picture` draws inline, `file` draws as a card (a picture sent with
  *  `display: "attach"` is a `file`). */
 export const REPLY_FILE_SEND_MAX = 64 * 1024 * 1024;
@@ -202,10 +203,17 @@ export const ReplyFile = z.object({
 });
 export type ReplyFile = z.infer<typeof ReplyFile>;
 
+/** A connector's page (MCP Apps) a bot attached to its own message with `MessagePerson`'s `page`: the tool call it was drawn for, and the
+ *  connector's name, for whoever can't show it (an older app, no network, the connector gone) to say whose it was. `text` stands on its own;
+ *  (Not strict: a newer MOSS may say more of it, and its message stands here all the same.) The page itself, its input and result are read by `(session, callId)` as a coding session's is (`mcp-apps/`). */
+export const MessagePage = z.object({ callId: utf16(256, 1), from: utf16(255, 1) });
+export type MessagePage = z.infer<typeof MessagePage>;
+
 /** A reply of the assistant. `files`: the pictures its Markdown images name (pictures only; a Markdown link to a
  *  file is left as text, `send_file` is the way to attach a file), when it names local ones that passed the checks
- *  (absent otherwise, never an empty array); optional, so a build that doesn't know it reads the message as before. */
-export const AssistantMessageEvent = ThreadBase.extend({ type: z.literal("assistant_message"), text: z.string(), files: z.array(ReplyFile).min(1).max(REPLY_FILES_MAX).optional() });
+ *  (absent otherwise, never an empty array); optional, so a build that doesn't know it reads the message as before.
+ *  `page`: a bot's own message with one of a connector's pages attached; `text` is what the message says without it. */
+export const AssistantMessageEvent = ThreadBase.extend({ type: z.literal("assistant_message"), text: z.string(), files: z.array(ReplyFile).min(1).max(REPLY_FILES_MAX).optional(), page: MessagePage.optional() });
 /** Files a `send_file` call showed the person are a MOSS session event (`reply_files` in sessions.ts, with the
  *  other MOSS kinds): only files that passed the checks become entries, and the event exists only when at least
  *  one file went. A reply's own Markdown pictures ride `assistant_message.files` above. */
@@ -334,8 +342,7 @@ export const ToolResultEvent = ThreadBase.extend({
   display: ToolDisplay.optional(),
   /** Set only by the daemon, for a successful result of an MCP tool that names a `ui://` page (`_meta.ui.resourceUri`),
    *  and only when the engine holds the page for this call (`mcp-apps/`): the page's address, nothing of it. The app
-   *  asks the engine for the page (`mcpApp.open`); an address in a log proves nothing. `sync.push` strips it; the
-   *  phone's view withholds it. */
+   *  asks the engine for the page (`mcpApp.open`); an address in a log proves nothing. `sync.push` strips it. */
   app: ToolApp.optional(),
 });
 /** Opaque provider reasoning item (Responses API), captured at output_item.done and replayed

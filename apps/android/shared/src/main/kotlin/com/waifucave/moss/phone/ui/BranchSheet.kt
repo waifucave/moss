@@ -16,15 +16,15 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun BranchSheet(model: BranchModel, open: (String) -> Unit, close: () -> Unit) {
     val scope = rememberCoroutineScope()
-    BottomSheet(Branches.TITLE, "branch-sheet", close) {
+    BottomSheet(phoneText(Branches.TITLE), "branch-sheet", close) {
         SheetGroup {
             model.places.forEach { place ->
-                SheetRow(place.said, place.about, false, "branch-" + place.name, (if (place == BranchPlace.folder) MossIcon.Folder else MossIcon.Worktree).vector, enabled = model.going == null) {
+                SheetRow(phoneText(place.said), phoneText(place.about), false, "branch-" + place.name, (if (place == BranchPlace.folder) MossIcon.Folder else MossIcon.Worktree).vector, enabled = model.going == null) {
                     scope.launch { model.go(place)?.let { close(); open(it) } }
                 }
             }
         }
-        model.note?.let { Text(it, style = MossType.footnote, color = MossTheme.colors.secondary, modifier = Modifier.padding(top = 12.dp).testTag("branch-refused")) }
+        model.note?.let { Text(phoneText(it), style = MossType.footnote, color = MossTheme.colors.secondary, modifier = Modifier.padding(top = 12.dp).testTag("branch-refused")) }
     }
 }
 

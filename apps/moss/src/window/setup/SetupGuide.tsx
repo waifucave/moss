@@ -1,3 +1,4 @@
+import { windowText } from "../window-text";
 // Daybreak extends the engine-backed setup guide. Only the current step is local to this app.
 // Provider terms, credentials, the default model, devices and approvals use the same calls as Settings.
 import { createContext, useContext, useEffect, useRef, useState } from "react";
@@ -15,39 +16,39 @@ function providerOf(tag: string | undefined): string | undefined {
   return tag === undefined || !tag.includes("/") ? undefined : tag.slice(0, tag.indexOf("/"));
 }
 
-/** The guide's words (MOSS ships English; its other text is written in place the same way). */
+/** The guide's words, read when the page draws. */
 const WORDS = {
-  step: (n: number, of: number) => `Step ${n} of ${of}`,
-  skip: "Skip for now",
-  next: "Next",
-  back: "Back",
-  noClaude: "Claude subscriptions can't be used here; an Anthropic API key can.",
-  search: "Search providers",
-  loading: "Looking for model providers…",
-  none: "No model provider is installed. Add a model plugin from Plugins, then come back here.",
-  noMatch: "No provider matches that.",
-  added: "Added",
-  terms: (name: string) => `Read ${name}'s terms`,
-  accept: (name: string) => `I accept ${name}'s terms`,
-  needOne: "Add one provider to go on.",
-  withoutOne: (name: string) => `Or start without one: ${name} on this environment answers, also with no connection. It is small: good for questions, notes and files.`,
-  start: "Start without one",
-  localEmpty: (name: string) => `${name} is running but has no model yet: pull one, then come back.`,
-  localStopped: (name: string) => `${name} isn't running: start it, then check again.`,
-  checkAgain: "Check again",
-  ready: (n: number) => (n === 1 ? "1 provider is added." : `${n} providers are added.`),
-  modelTitle: "Your default model",
-  noModels: "None of your providers has a model MOSS can use yet. Go back and add another provider.",
-  methodSignIn: "Sign in",
-  methodKey: "API key",
-  methodNone: "No key needed",
-  methodAccount: "Free with a MOSS account",
-  talk: (bot: string) => `Talk to ${bot}`,
-  failed: "That didn't work. Try again.",
-  signedOut: (model: string, provider: string) => `Your default model, ${model}, needs you signed in to ${provider}.`,
-  notRunning: (model: string, provider: string) => `Your default model, ${model}, is on ${provider}, which isn't running: start it.`,
-  localTools: "A local model may not be able to use tools; if a bot can't act, pick another.",
-  signIn: "Sign in",
+  step: (n: number, of: number) => windowText("moss.bots.guide.step", { n, of }),
+  get skip() { return windowText("moss.bots.guide.skip"); },
+  get next() { return windowText("moss.bots.guide.next"); },
+  get back() { return windowText("moss.bots.guide.back"); },
+  get noClaude() { return windowText("moss.bots.guide.noClaude"); },
+  get search() { return windowText("moss.bots.guide.search"); },
+  get loading() { return windowText("moss.bots.guide.loading"); },
+  get none() { return windowText("moss.bots.guide.none"); },
+  get noMatch() { return windowText("moss.bots.guide.noMatch"); },
+  get added() { return windowText("moss.bots.guide.added"); },
+  terms: (name: string) => windowText("moss.bots.guide.terms", { name }),
+  accept: (name: string) => windowText("moss.bots.guide.accept", { name }),
+  get needOne() { return windowText("moss.bots.guide.needOne"); },
+  withoutOne: (name: string) => windowText("moss.bots.guide.withoutOne", { name }),
+  get start() { return windowText("moss.bots.guide.start"); },
+  localEmpty: (name: string) => windowText("moss.bots.guide.localEmpty", { name }),
+  localStopped: (name: string) => windowText("moss.bots.guide.localStopped", { name }),
+  get checkAgain() { return windowText("moss.bots.guide.checkAgain"); },
+  ready: (n: number) => windowText("moss.bots.guide.ready", { count: n }),
+  get modelTitle() { return windowText("moss.bots.guide.modelTitle"); },
+  get noModels() { return windowText("moss.bots.guide.noModels"); },
+  get methodSignIn() { return windowText("moss.bots.guide.methodSignIn"); },
+  get methodKey() { return windowText("moss.bots.guide.methodKey"); },
+  get methodNone() { return windowText("moss.bots.guide.methodNone"); },
+  get methodAccount() { return windowText("moss.bots.guide.methodAccount"); },
+  talk: (bot: string) => windowText("moss.bots.guide.talk", { bot }),
+  get failed() { return windowText("moss.bots.guide.failed"); },
+  signedOut: (model: string, provider: string) => windowText("moss.bots.guide.signedOut", { model, provider }),
+  notRunning: (model: string, provider: string) => windowText("moss.bots.guide.notRunning", { model, provider }),
+  get localTools() { return windowText("moss.bots.guide.localTools"); },
+  get signIn() { return windowText("moss.bots.guide.signIn"); },
 };
 
 /** One plain line when the default model's provider is signed out (a key removed, a sign-in that lapsed), in the model's and
@@ -107,12 +108,12 @@ export function SetupGuide(props: { botId?: string; botFace?: BotFace; pairing?:
       <div className="day-illustration" ref={scene} />
       <section className="setup__card">
         <GuideFooter.Provider value={footer}><div className="day-content" key={step}>
-          <p className="setup__step muted small">{index ? WORDS.step(index, 3) : step === "join" ? "Pairing" : "Welcome"}</p>
+          <p className="setup__step muted small">{index ? WORDS.step(index, 3) : step === "join" ? windowText("moss.bots.pairing") : windowText("moss.bots.welcome")}</p>
           {step === "welcome" ? <>
-            <h1 id="setup-title">Hi, I’m MOSS.</h1>
-            <p>Let’s get ready to chat.</p>
-            <button type="button" className="day-choice" onClick={pair} data-setup="pair">Already have MOSS somewhere else? Pair it here</button>
-            <Actions onSkip={skip} next={{ label: "I’m new", data: "begin", run: () => setStep("providers") }} />
+            <h1 id="setup-title">{windowText("moss.bots.hiIMMOSS")}</h1>
+            <p>{windowText("moss.bots.letSGetReadyToChat")}</p>
+            <button type="button" className="day-choice" onClick={pair} data-setup="pair">{windowText("moss.bots.alreadyHaveMOSSSomewhereElsePairIt")}</button>
+            <Actions onSkip={skip} next={{ label: windowText("moss.bots.iMNew"), data: "begin", run: () => setStep("providers") }} />
           </> : step === "join" ? <Join pairing={props.pairing} onBack={() => setStep(back)} onSkip={skip} onJoined={() => props.onDone(props.botId)} />
             : step === "providers" ? <Providers onBack={() => setStep("welcome")} setup={props.setup} reaskMs={props.reaskMs ?? reaskDelayMs}
                 onNext={() => setStep("model")} onSkip={skip} />
@@ -122,7 +123,7 @@ export function SetupGuide(props: { botId?: string; botFace?: BotFace; pairing?:
                 onChange={setDraft} effort={model?.picked} onBack={() => setStep("model")} onSkip={skip} onDone={props.onDone} />}
           {note && <p role="status">{note}</p>}
         </div></GuideFooter.Provider>
-        {index > 0 && <button type="button" className="day-quiet day-pair" data-setup="pair" onClick={pair}>Already have MOSS somewhere else? Pair it here</button>}
+        {index > 0 && <button type="button" className="day-quiet day-pair" data-setup="pair" onClick={pair}>{windowText("moss.bots.alreadyHaveMOSSSomewhereElsePairIt")}</button>}
         <div ref={setFooter} className="day-footer" />
       </section>
     </div>
@@ -181,14 +182,14 @@ function Providers(props: { onBack(): void; setup: SetupRow | undefined; reaskMs
   const count = rows === undefined || rows === "waiting" ? 0 : rows.filter((r) => added(r, setup)).length;
   return (
     <>
-      <h1 id="setup-title">{setup?.signedOut ? "Reconnect your provider" : "Choose a provider"}</h1>
+      <h1 id="setup-title">{setup?.signedOut ? windowText("moss.bots.reconnectYourProvider") : windowText("moss.bots.chooseAProviderOther")}</h1>
       {setup?.signedOut && <button className="day-choice" onClick={() => {
         const provider = providerOf(setup.signedOut);
         const row = Array.isArray(rows) && rows.find(r => provider && r.providers?.includes(provider));
         if (row) { setRepair(row.name); setOpen(row.pluginId); }
         else load();
-      }}>{setup.signedOutWhy === "not-running" ? "Check again" : "Repair sign-in"}</button>}
-      <p>Keys and sign-ins you add here also work on your other environments.</p>
+      }}>{setup.signedOutWhy === "not-running" ? windowText("moss.bots.checkAgain") : windowText("moss.bots.repairSignIn")}</button>}
+      <p>{windowText("moss.bots.keysAndSignInsYouAddHere")}</p>
       {setup?.signedOut !== undefined ? <SignedOutLine tag={setup.signedOut} notRunning={setup.signedOutWhy === "not-running"} {...(setup.localNotHere !== undefined ? { localNotHere: setup.localNotHere } : {})} /> : null}
       {rows === undefined || rows === "waiting" ? <p className="muted">{WORDS.loading}</p> : rows.length === 0 ? <p className="muted">{WORDS.none}</p> :
         <ProviderChoices rows={rows.map(r => ({ ...r, id: r.pluginId }))} added={r => added(r, setup)} repair={repair}
@@ -295,7 +296,7 @@ function Model(props: { previous?: { row: ModelRow; picked?: string }; setup: Se
   return (
     <>
       <h1 id="setup-title">{WORDS.modelTitle}</h1>
-      <p>New conversations use this model.</p>
+      <p>{windowText("moss.bots.newConversationsUseThisModel")}</p>
       {models === undefined ? <p className="muted">{WORDS.loading}</p> : !models.length ? <p className="muted">{WORDS.noModels}</p> :
         <ModelChoice models={models} initial={value} scope="Bot" initialEffort={picked ?? (value === current ? setup?.default?.effort : undefined)}
           onPick={(id, effort) => { setValue(id); pick(effort); setWhy(undefined); }} />}
@@ -331,12 +332,12 @@ function FirstBot(props: { botId?: string; originalName: string; changedFace: bo
     } catch { fail(true); } finally { setBusy(false); }
   };
   return <>
-    <h1 id="setup-title">Give me a look</h1>
-    <input className="ma2-field" aria-label="Bot name" placeholder="Bot name" value={name} maxLength={80}
+    <h1 id="setup-title">{windowText("moss.bots.giveMeALook")}</h1>
+    <input className="ma2-field" aria-label={windowText("moss.bots.botName")} placeholder={windowText("moss.bots.botName")} value={name} maxLength={80}
       onChange={e => props.onChange({ ...props.draft, name: e.target.value })} />
     <FacePicker name={name.trim() || props.originalName} face={look} onPick={face => props.onChange({ name, look: face })} />
-    {failed && <p role="alert">Couldn’t save the look. Check the name and try again.</p>}
-    <Actions {...props} next={{ label: "Start chatting", disabled: busy || !name.trim() || !props.botId, run: save, data: "start" }} />
+    {failed && <p role="alert">{windowText("moss.bots.couldnTSaveTheLookCheckThe")}</p>}
+    <Actions {...props} next={{ label: windowText("moss.bots.startChatting"), disabled: busy || !name.trim() || !props.botId, run: save, data: "start" }} />
   </>;
 }
 
@@ -361,19 +362,19 @@ function Join(props: { pairing?: PairingRow; onBack(): void; onSkip(): void; onJ
   };
   const cancel = () => { if (pairing && !joined) void bridge().pairCancel(); };
   return <>
-    <h1 id="setup-title">{joined ? "Welcome back." : "Join your environments"}</h1>
-    <p>Bots, eligible keys and supported sign-ins sync. Folders, installed agents and approval levels stay on each environment.</p>
+    <h1 id="setup-title">{joined ? windowText("moss.bots.welcomeBack") : windowText("moss.bots.joinYourEnvironments")}</h1>
+    <p>{windowText("moss.bots.botsEligibleKeysAndSupportedSignIns")}</p>
     {!pairing ? <>
-      <p>On your other environment, open Settings → Devices and show a code.</p>
-      <input ref={field} type="password" autoComplete="off" maxLength={4096} aria-label="Pairing code" placeholder="Pairing code"
+      <p>{windowText("moss.bots.onYourOtherEnvironmentOpenSettingsDevices")}</p>
+      <input ref={field} type="password" autoComplete="off" maxLength={4096} aria-label={windowText("moss.bots.pairingCode")} placeholder={windowText("moss.bots.pairingCode")}
         className="ma2-field" onKeyDown={e => { if (e.key === "Enter") void join(); }} />
-      {failed && <p role="alert">Couldn’t join. Check the code or ask for a new one.</p>}
-    </> : <div role="status">{joined ? "Check this environment’s setup as your devices sync." : pairing.ended ?
-      "Pairing stopped. Try a new code." : pairing.joining ? <>
-        <p>Compare all four words with {pairing.peerName ?? "the other environment"}. Confirm there only if every word matches.</p>
+      {failed && <p role="alert">{windowText("moss.bots.couldnTJoinCheckTheCodeOr")}</p>}
+    </> : <div role="status">{joined ? windowText("moss.bots.checkThisEnvironmentSSetupAsYour") : pairing.ended ?
+      windowText("moss.bots.pairingStoppedTryANewCode") : pairing.joining ? <>
+        <p>{windowText("moss.bots.pairCheck", { peer: pairing.peerName ?? windowText("moss.bots.theOtherEnvironment") })}</p>
         <ol className="day-words">{pairing.words?.map((word, i) => <li key={i}>{word}</li>)}</ol>
-      </> : "Finish or cancel the current pairing in Devices."}</div>}
+      </> : windowText("moss.bots.finishOrCancelTheCurrentPairingIn")}</div>}
     <Actions onBack={() => { cancel(); props.onBack(); }} onSkip={() => { cancel(); props.onSkip(); }}
-      next={{ label: pairing ? "Cancel" : "Join", disabled: busy || joined, run: pairing ? cancel : join, data: "join" }} />
+      next={{ label: pairing ? windowText("moss.bots.cancel") : windowText("moss.bots.join"), disabled: busy || joined, run: pairing ? cancel : join, data: "join" }} />
   </>;
 }

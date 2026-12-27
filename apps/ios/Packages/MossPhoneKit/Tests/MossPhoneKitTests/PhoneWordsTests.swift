@@ -1,0 +1,30 @@
+import XCTest
+@testable import MossPhoneKit
+
+final class PhoneWordsTests: XCTestCase {
+    func testRegionalJapaneseAndEnglishFallback() {
+        XCTAssertEqual(PhoneWords.resolve("system", system: "ja-JP"), "ja")
+        XCTAssertEqual(PhoneWords.resolve("system", system: "fr-FR"), "en")
+        XCTAssertEqual(PhoneWords.resolve("en", system: "ja-JP"), "en")
+        XCTAssertEqual(PhoneWords.resolve("ja", system: "en-GB"), "ja")
+    }
+
+    func testBundledWordsAndOnePassSubstitution() throws {
+        let suite = UUID().uuidString
+        let store = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { store.removePersistentDomain(forName: suite) }
+        let words = PhoneWords(defaults: store)
+        words.choose("ja")
+        XCTAssertEqual(words.text("Settings"), "設定")
+        XCTAssertEqual(words.text("Page from {0}", ["Walks"]), "Walksからのページ")
+        XCTAssertEqual(words.text("You're using this tab. The agent waits until you give it back."), "このタブを操作中です。操作を返すまでエージェントは待機します。")
+        XCTAssertEqual(words.text("Give back"), "操作を返す")
+        XCTAssertEqual(words.text("Unknown UI word"), "Unknown UI word")
+        XCTAssertEqual(words.text("{0} on {1}", ["Folder {1}", "100%"]), "100%のFolder {1}")
+        XCTAssertEqual(words.text("Message {0}", ["Settings"]), "Settingsにメッセージ")
+        XCTAssertEqual(PhoneWords(defaults: store).choice, "ja")
+        words.choose("en")
+        XCTAssertEqual(words.text("{0} on {1}", ["Folder {1}", "100%"]), "Folder {1} on 100%")
+        XCTAssertEqual(words.text("Settings"), "Settings")
+    }
+}

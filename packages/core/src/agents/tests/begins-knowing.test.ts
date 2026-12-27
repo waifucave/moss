@@ -53,7 +53,7 @@ function make(o: WorldOptions = {}) {
   const say = (id: string, text: string) => host.sendUser(id, { text, device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
   const sessions = async (id: string, input: object) => { const r = await w.manager.bridgeHandlers().call(id, { callId: crypto.randomUUID(), tool: "Sessions", input }); return [r.isError, (r.content[0] as { text: string }).text] as const; };
   /** The one it started. */
-  const begun = (text: string) => /^Session (\S+) works on it now/.exec(text)![1]!;
+  const begun = (text: string) => { const id = /^Session (\S+) works on it now/.exec(text)?.[1]; if (id === undefined) throw new Error(`no session was begun: ${text}`); return id; };
   return { w, host, proposals, judged, idle, start, say, sessions, begun };
 }
 
@@ -89,15 +89,19 @@ describe("another program's agent", () => {
   test("with the task alone it is as before: a session of its own that knows nothing", async () => {
     const t = make(SCRIPT);
     const id = await t.start("Which wood?");
-    for (const more of [{}, { begin_with: "task" }]) {
+    for (const [n, more] of [{}, { begin_with: "task" }].entries()) {
       const made = t.begun((await t.sessions(id, { do: "start", task: "Count the chairs.", ...more }))[1]);
       await t.idle(made, 1);
       expect(t.host.get(made)!.branchOf).toBeUndefined();
-      expect(t.w.report("prompt").map((r) => String(r["text"])).at(-1)).not.toContain("This is a new session");
+      const tasks = t.w.report("prompt").map((r) => String(r["text"])).filter((p) => p.includes("Count the chairs.") && p.includes(REPORTS));
+      expect([tasks.length, tasks.at(-1)!.includes("This is a new session")]).toEqual([n + 1, false]);
+      // Its report has its turn in the first session, whose agent goes on after it: the next call is that agent's.
+      await t.idle(id, n + 2);
     }
     expect(t.w.report("session").filter((r) => r["how"] === "fork")).toEqual([]);
     expect(t.judged.map((j) => j.knows)).toEqual([undefined, undefined]);
-    expect((await t.sessions(id, { do: "start", task: "x", begin_with: "all" }))[0]).toBe(true);
+    const [isError, text] = await t.sessions(id, { do: "start", task: "x", begin_with: "all" });
+    expect([isError, text]).toEqual([true, 'begin_with is "task" or "conversation".']);
   });
 
   test("another model takes the conversation too", async () => {

@@ -92,10 +92,10 @@ struct WaitingMessages: View {
         return HStack(spacing: 0) {
             Text(verbatim: m.words.replacingOccurrences(of: "\n", with: " ")).font(.subheadline).fadesWhenLong(wrapLines: 1)
                 .accessibilityLabel(m.words)
-            if files > 0 { Text(files == 1 ? "1 file" : "\(files) files").font(.footnote).foregroundStyle(Theme.subtle).fixedSize().padding(.leading, 8) }
+            if files > 0 { Text(files == 1 ? "1 file" : phoneText("{0} files", files)).font(.footnote).foregroundStyle(Theme.subtle).fixedSize().padding(.leading, 8) }
             Spacer(minLength: 8)
-            act(.arrowUp, joins ? "Send now" : "Stop and send now") { sendNow(m) }
-            act(.close, "Take back") { takeBack(m) }
+            act(.arrowUp, joins ? phoneText("Send now") : phoneText("Stop and send now")) { sendNow(m) }
+            act(.close, phoneText("Take back")) { takeBack(m) }
         }
         .padding(.leading, 18).padding(.trailing, 4)
         .frame(minHeight: max(row, 44))

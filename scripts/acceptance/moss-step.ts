@@ -22,6 +22,7 @@ import { answerKeyStatement } from "../../packages/core/src/devices/registry";
 import { Cdp } from "./cdp";
 import { barProblem, edgeProblem } from "./bar-look";
 import type { MossClient } from "./client";
+import { MOSS_PAGE_STEP, mossPageRow } from "./moss-page-step";
 import { desktopLogin } from "./desktop-login";
 import type { FakeProvider, FakeRequest } from "./fake-anthropic";
 import type { Status } from "./steps";
@@ -38,7 +39,7 @@ export const MOSS_MAKE_STEP = "MOSS: a bot made from the list's + (the person's 
 export const MOSS_EDITOR_STEP = "MOSS's Settings, a bot's own page (the bot editor, MOSS Code's old rows 14 and 15): its name, model and instructions edited there are kept: the engine's record has them, the list shows the new name, and the page opened again shows all three";
 export const MOSS_QUESTION_STEP = "MOSS: a bot's question (AskUserQuestion) is an open card that waits for no turn: it is drawn in her conversation with its words and a row for each option, the call returned at once with the fixed words and her turn ended, and the bot's \"Needs you\" shows in the list while her face asks above her name; it is still shown when the window's page is opened again; a press on an option answers it (session.answer, the person's own press), shows on the question itself and reaches her as the person's own message that starts a turn, and \"Needs you\" goes; a second question answered in the person's own words in the message box closes in its place, reaches her as their message, and nothing is open; a Write asked for next in the same conversation raises its card, is approved by a press and writes its file. NOT in this row: quitting and starting the engine with a card open and answering after (this unit has no engine-restart step); that is covered by host tests (restart, crash, answer recorded but not yet sent)";
 export const MOSS_QUESTION_KEPT_STEP = "MOSS: a bot's questions half answered: two choices picked and own words in the message box, another bot opened and this one again, and they stand; Send gives the bot exactly those; a question answered from elsewhere meanwhile stands answered, with nothing left of what was begun, there or in the next question";
-export const MOSS_TRY_AGAIN_STEP = "MOSS: a turn that fails in MOSS's conversation shows Try again; one press sends the same words once more (session.resend), the next turn completes, and the button goes";
+export const MOSS_FAILED_TURN_STEP = "MOSS: a turn that fails in MOSS's conversation says why on one card with nothing to press; the person writes again, the card goes, and the next turn completes";
 export const MOSS_ARCHIVE_STEP = "MOSS's Settings: a bot archived leaves the list and is listed under Archived bots; brought back, it is in the list again with its conversation whole";
 export const MOSS_LONG_STEP = "MOSS: a long conversation the home already holds (a bot whose one conversation has 20,000 events, as the upgrade's copy brings the owner's): it opens on its latest page, scrolling up with the wheel reads the pages before it from the engine with the message under the eye kept in place, and the oldest message is reached by scrolling; its first paint and its page loads are timed";
 export const MOSS_ROUTINE_RUN_STEP = "MOSS's side panel: Run now on MOSS's routine starts it at once (routine.runNow, the person's press), its run is in routine.runs, its report reaches her conversation as a notification only she sees (no raw result drawn), and her own written reply to it is drawn; a second routine whose report finds nothing new ends its turn saying nothing: no message drawn, no raw result, and her row's unread state unchanged";
@@ -55,7 +56,7 @@ export const MOSS_GLASS_STEP = "MOSS's glass: where the window has a material, a
 export const MOSS_BOTH_KEYS_STEP = "MOSS beside MOSS Code on one computer: with MOSS Code's own answer key registered too, MOSS still answers its card with its own key (program moss), and MOSS Code's connection can't answer a card MOSS draws, even signed with MOSS Code's own key";
 
 /** The unit's rows, in the order it runs them. */
-export const MOSS_STEPS: readonly string[] = [MOSS_LIST_STEP, MOSS_MESSAGE_STEP, MOSS_STATUS_STEP, MOSS_SMALL_STEP, MOSS_QUESTION_STEP, MOSS_UNDER_SETTINGS_STEP, MOSS_CARD_STEP, MOSS_AWAY_STEP, MOSS_PANEL_STEP, MOSS_TICKS_STEP, MOSS_TOOLS_STEP, MOSS_SET_UP_STEP, MOSS_INSTRUCTIONS_STEP, MOSS_MAKE_STEP, MOSS_QUESTION_KEPT_STEP, MOSS_EDITOR_STEP, MOSS_TRY_AGAIN_STEP, MOSS_ARCHIVE_STEP, MOSS_LONG_STEP, MOSS_ROUTINE_RUN_STEP, MOSS_ROUTINE_PAUSE_STEP, MOSS_ROUTINE_EDIT_STEP, MOSS_MEMORY_STEP, MOSS_ROUTINE_FAIL_STEP, MOSS_DROP_STEP, MOSS_GLASS_STEP, MOSS_BOTH_KEYS_STEP];
+export const MOSS_STEPS: readonly string[] = [MOSS_LIST_STEP, MOSS_MESSAGE_STEP, MOSS_STATUS_STEP, MOSS_SMALL_STEP, MOSS_QUESTION_STEP, MOSS_UNDER_SETTINGS_STEP, MOSS_CARD_STEP, MOSS_AWAY_STEP, MOSS_PANEL_STEP, MOSS_TICKS_STEP, MOSS_PAGE_STEP, MOSS_TOOLS_STEP, MOSS_SET_UP_STEP, MOSS_INSTRUCTIONS_STEP, MOSS_MAKE_STEP, MOSS_QUESTION_KEPT_STEP, MOSS_EDITOR_STEP, MOSS_FAILED_TURN_STEP, MOSS_ARCHIVE_STEP, MOSS_LONG_STEP, MOSS_ROUTINE_RUN_STEP, MOSS_ROUTINE_PAUSE_STEP, MOSS_ROUTINE_EDIT_STEP, MOSS_MEMORY_STEP, MOSS_ROUTINE_FAIL_STEP, MOSS_DROP_STEP, MOSS_GLASS_STEP, MOSS_BOTH_KEYS_STEP];
 
 /** The unit's daemon: the bots as engine data (lane MC1 makes it the default; until then the unit sets it). */
 export const MOSS_ENV: Readonly<Record<string, string>> = { MOSS_BOT_SOURCE: "records" };
@@ -158,6 +159,12 @@ export async function mossUnit(x: MossUnitCtx): Promise<void> {
     await row(MOSS_AWAY_STEP, () => awayRow(s));
     await row(MOSS_PANEL_STEP, () => panelRow(s));
     await row(MOSS_TICKS_STEP, () => ticksRow(s));
+    await row(MOSS_PAGE_STEP, async () => {
+      await openBot(s, "alpha", "MOSS");
+      const { mainSession: session } = await alpha(s.c), before = await cardIds(s.c);
+      return mossPageRow(s, { call: callText, turn: (text, reply) => turnInMoss(s, "MOSS", session, text, reply),
+        approve: async (card) => { await s.w.pressApprove((await newCard(s, before, "the connector's OK card", (k) => k.id === card || k.kind === "plugin-ok", 30_000)).id); } });
+    });
     await row(MOSS_TOOLS_STEP, () => toolsRow(s));
     await row(MOSS_SET_UP_STEP, () => setUpRow(s));
     await row(MOSS_INSTRUCTIONS_STEP, () => instructionsRow(s));
@@ -165,7 +172,7 @@ export async function mossUnit(x: MossUnitCtx): Promise<void> {
     // After it: a second bot to go to.
     await row(MOSS_QUESTION_KEPT_STEP, () => questionKeptRow(s));
     await row(MOSS_EDITOR_STEP, () => editorRow(s));
-    await row(MOSS_TRY_AGAIN_STEP, () => tryAgainRow(s));
+    await row(MOSS_FAILED_TURN_STEP, () => failedTurnRow(s));
     await row(MOSS_ARCHIVE_STEP, () => archiveRow(s));
     await row(MOSS_LONG_STEP, () => longRow(s));
     await row(MOSS_ROUTINE_RUN_STEP, () => routineRunRow(s));
@@ -2003,7 +2010,6 @@ async function editorRow(s: UnitState): Promise<string> {
   return `${id}'s own settings panel: renamed "${name}" (the record and the list say so), its model ${model ?? "(the default)"} and its instructions kept; left for its conversation and opened again, the page shows all three`;
 }
 
-/** Try again: a turn that fails (the fake provider's 400, until it is healed), its note in MOSS with Try again, one press. */
 /** A bot's question while the person is in Settings: said there, answered in her conversation, and Settings as it was. */
 async function underSettingsRow(s: UnitState): Promise<string> {
   const a = await alpha(s.c);
@@ -2189,41 +2195,34 @@ async function questionRow(s: UnitState): Promise<string> {
   return `the bot's question (its words and a row for each of three options) was open in her conversation: the call returned at once with the fixed words, her turn ended, "Needs you" showed in the list and her face asked above her name, and the question was still there after the page was opened again; a press on "Use opus" was the person's own (the log's resolution by user), reached her as their message and started her next turn, showed on the question itself with no bubble beside it, and "Needs you" went; a second question answered with "${own}" in the message box closed in its place, the words once as the person's bubble (resolved by user), with nothing left open; the next message that Writes raised its card, was approved by a press and wrote its file; the page while the pointer was on an option: ${under.join(" | ")}`;
 }
 
-async function tryAgainRow(s: UnitState): Promise<string> {
+async function failedTurnRow(s: UnitState): Promise<string> {
   const a = await alpha(s.c);
   await openBot(s, "alpha", "MOSS");
-  const id = randomBytes(3).toString("hex").toUpperCase();
-  const words = `ACCEPTANCE-FAIL-${id}`;
-  // Where the button is drawn, picture by picture from the first one it is in, until it is pressed: a button that slides away in its
-  // first moment takes the person's press nowhere.
-  await s.w.eval(`(() => {
-    const at = window.__tryAgainAt = [];
-    let last;
-    const look = () => {
-      const b = document.querySelector('.messages [data-try-again]');
-      if (b) { const y = Math.round(b.getBoundingClientRect().top); if (last === undefined || Math.abs(y - last) > 1) { at.push(y); last = y; } }
-      if (window.__tryAgainAt === at) requestAnimationFrame(look);
-    };
-    requestAnimationFrame(look);
-    return true;
-  })()`);
+  const suffix = randomBytes(3).toString("hex").toUpperCase();
+  // The fake refuses the history even after a repair. The next message must clear this warning.
+  await sendInMoss(s, "MOSS", `ACCEPTANCE-FAIL-HISTORY${suffix}`);
+  await s.w.waitFor("one warning with Shorten chat and the technical line only in Details", `(() => {
+    const cards = document.querySelectorAll('.messages [data-failed]');
+    const card = cards[0];
+    return cards.length === 1 && card.querySelectorAll('[role=alert]').length === 1 && card.querySelector('[data-shorten]')
+      && card.innerText.includes('Nothing was lost') && !card.innerText.includes('tool_result')
+      && card.querySelector('details:not([open])')?.textContent.includes('tool_result') && !document.querySelector('[data-composer] [data-stop]');
+  })()`, 120_000);
+  s.x.fake.heal("HISTORY" + suffix);
+  // The provider refuses until it is healed: the card says so, and only another message goes on.
+  const id = "CONFLICT" + suffix, words = `ACCEPTANCE-FAIL-${id}`;
   await sendInMoss(s, "MOSS", words);
-  await s.w.waitFor("the failed turn's Try again in her conversation", "!!document.querySelector('.messages [data-try-again]')", 120_000);
-  const sentBefore = (await s.c.request<{ events: { type: string; text?: string }[] }>("bot.conversation", { id: "alpha", limit: 200 })).events.filter((e) => e.type === "user_message" && e.text === words).length;
+  await s.w.waitFor("one card for the failed turn, with nothing to press", `(() => {
+    const cards = document.querySelectorAll('.messages [data-failed]');
+    return cards.length === 1 && !cards[0].querySelector('button') && !cards[0].innerText.includes('Nothing was lost') && !document.querySelector('[data-composer] [data-stop]');
+  })()`, 120_000);
   s.x.fake.heal(id);
-  await s.w.click(".messages [data-try-again]");
-  const places = await s.w.eval<number[]>("(() => { const at = window.__tryAgainAt; delete window.__tryAgainAt; return at; })()");
-  const said = await botSaid(s, `ACCEPTANCE-REPLY-OK ${words}`, 120_000).catch(async (err) => {
-    // What the press did: how many times the words are in her conversation now, whether the button is still there, and the app's last lines.
-    const now = (await s.c.request<{ events: { type: string; text?: string }[] }>("bot.conversation", { id: "alpha", limit: 200 }).catch(() => ({ events: [] }))).events.filter((e) => e.type === "user_message" && e.text === words).length;
-    const still = await s.w.eval<boolean>("!!document.querySelector('.messages [data-try-again]')").catch(() => "?");
-    return s.x.fail(`${String((err as Error).message).slice(0, 200)} [the words are in her conversation ${now} time(s) (sent before the press: ${sentBefore}); Try again still shown: ${String(still)}; drawn before the press at ${places.slice(0, 40).join(", ")} px from the top]`);
-  });
-  await s.w.waitFor("Try again gone", "!document.querySelector('.messages [data-try-again]') ? 'gone' : null", 15_000);
+  await sendInMoss(s, "MOSS", words);
+  const said = await botSaid(s, `ACCEPTANCE-REPLY-OK ${words}`, 120_000);
+  await s.w.waitFor("the card gone", "!document.querySelector('.messages [data-failed]') ? 'gone' : null", 15_000);
   const page = await s.c.request<{ session: string; events: { type: string; text?: string }[] }>("bot.conversation", { id: "alpha", limit: 200 });
   const sent = page.events.filter((e) => e.type === "user_message" && e.text === words).length;
-  if (sentBefore !== 1 || sent !== 2) s.x.fail(`the words were in her conversation ${sentBefore} time(s) before the press and ${sent} after (want 1, then 2: sent once more)`);
-  if (page.session !== a.mainSession) s.x.fail("Try again went to another session");
-  if (places.length > 1) s.x.fail(`Try again moved while it could be pressed: drawn at ${places.slice(0, 40).join(", ")} px from the top`);
-  return `her turn failed and MOSS showed Try again; one press sent the same words once more (in her conversation 1, then 2 times), the next turn completed ("${said.slice(0, 50)}"), and the button went`;
+  if (sent !== 2) s.x.fail(`the words are in her conversation ${sent} time(s) (want 2: as often as the person sent them)`);
+  if (page.session !== a.mainSession) s.x.fail("the next message went to another session");
+  return `her turn failed and one card said why, with nothing to press; the person wrote again, the next turn completed ("${said.slice(0, 50)}"), and the card went`;
 }

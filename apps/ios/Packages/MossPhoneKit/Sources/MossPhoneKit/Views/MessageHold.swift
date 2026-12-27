@@ -85,7 +85,7 @@ struct Holds<Content: View>: View {
                 .overlay(alignment: piece.outgoing ? .bottomLeading : .bottomTrailing) { marks(piece) { react(nil, piece, model) }.opacity(held == nil ? 1 : 0) }
                 .padding(.bottom, reaction == nil && piece.theirs == nil ? 0 : 16)
                 .animation(values.accessibilityReduceMotion ? nil : .snappy(duration: 0.3, extraBounce: 0.2), value: reaction)
-                .accessibilityAction(named: "Copy") { copy(piece) }
+                .accessibilityAction(named: phoneText("Copy")) { copy(piece) }
                 .background {
                     AboveKeyboard(isPresented: held != nil) {
                         if let held {
@@ -212,7 +212,7 @@ struct ReactionMark: View {
         Text(emoji).font(.system(size: 15)).frame(width: 30, height: 26)
             .background(Theme.cardGround, in: Capsule()).overlay { Capsule().strokeBorder(BubbleRim.colour, lineWidth: 1) }
             .overlay { Capsule().stroke(Color(uiColor: .systemBackground), lineWidth: 2).padding(-1) }
-            .accessibilityLabel((yours ? "Your reaction: " : "Its reaction: ") + emoji).accessibilityAddTraits(yours && !stands ? .isButton : [])
+            .accessibilityLabel((yours ? phoneText("Your reaction: ") : phoneText("Its reaction: ")) + emoji).accessibilityAddTraits(yours && !stands ? .isButton : [])
     }
 }
 
@@ -305,11 +305,11 @@ private struct HeldMessage<Bubble: View>: View {
             if let link {
                 Text(verbatim: link.absoluteString.replacing(#/^https?:\/\//#, with: "")).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1)
                     .padding(.horizontal, 22).frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
-                action("Open in browser", .browser) { open(link); close() }
-                action("Copy link", .copy) { UIPasteboard.general.url = link; close() }
+                action(phoneText("Open in browser"), .browser) { open(link); close() }
+                action(phoneText("Copy link"), .copy) { UIPasteboard.general.url = link; close() }
             } else {
-                action("Reply", .reply) { reply(moved); if threads { Task { await ThreadFlight.ready(); over = true; close() } } else { close() } }
-                action("Copy", .copy) { copy(); close() }
+                action(phoneText("Reply"), .reply) { reply(moved); if threads { Task { await ThreadFlight.ready(); over = true; close() } } else { close() } }
+                action(phoneText("Copy"), .copy) { copy(); close() }
             }
         }
         .padding(.vertical, 8)

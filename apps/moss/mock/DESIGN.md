@@ -368,6 +368,17 @@ Every file that was sent, by any bot, no longer the open bot's alone ("library a
 
 What the Library is (the owner's earlier words, by the controlling session's notes): one on the main environment, only what is sent, by a bot, a session or the person; kept until deleted; the other devices download on demand. To build: that library (today the page reads the bots' conversations, their files alone); what the person sent; its space and deleting, which have no place here yet; very large files. **Taken out, the owner's word of 2026-12-26 ("No just library"):** the bot's own folder ("Luna's folder", with its notes and working files). The app shows it nowhere, on any device: not in the Library, its filter or the side panel.
 
+## Pictures and films open out of their place (iPhone and iPad, the owner's word, 2026-12-26)
+
+"apples photo view that opens and closes from the picture ... use it for images and videos here". A press on a picture or a film fills the screen with the system's own zoom, out of its place, and it goes back into it by the cross, a drag down or a pinch (`FileZoom.swift`: `zoomsFiles` on the page, `zoomSource` on each place). In the conversation (single files and the photo row), the Library (its page and the iPad's sidebar) and the message box. Other files open as before.
+
+- Its small picture is shown at once; the file itself takes its place when it is here.
+- The cross at the upper left, Share at the upper right (glass circles of 44). A press on the picture leaves it alone on black. Two fingers or a double press make a picture up to 5 times bigger.
+- A film plays at once; at its foot a glass bar: play or pause, the system's slider, the time gone and the time left. The system's whole player was tried: it brings a second cross.
+- A film with a still stands in the conversation and the Library as that picture with a play sign (52, 36 in the grid); without one it is a file card and grows out of the card.
+- The iPad no longer opens pictures and films in the right sidebar. The Mac keeps its tabs in the top bar. MOSS Code on the phones shares the conversation, so it opens them this way as well.
+- The engine makes the still where the system can (a card else); Android does the same in its own manner (`ui/FileZoom.kt`). Not made: swiping from one photo to the next, moving GIFs, AirPlay.
+
 ## Settings (all devices, the owner's word, 2026-12-26)
 
 Full screen: MOSS's own and a bot's. iPhone and iPad: over the whole screen instead of a sheet, closed by the cross (a bot's: Done); on a page wider than the reading column the cards stand in it. Mac: MOSS's own filled the window already; a bot's does now as well, the same frame, with "Back to app", and the bot's face and name over the list. A bot's look and name, and MOSS Code's Settings on the phones, stay as they were.

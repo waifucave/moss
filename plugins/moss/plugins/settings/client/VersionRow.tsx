@@ -1,3 +1,4 @@
+import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 // Account's last line: which MOSS this is. The engine's release, and when it is known the time it was built and the commit a dev copy
 // runs (`release.status`), so a person can say which one is on this environment. The phones' Settings shows the same.
 import { useEffect, useRef, useState } from "react";
@@ -20,7 +21,7 @@ export function VersionRow({ call }: { call: (() => Promise<unknown>) | undefine
     void latest.current?.().then((r) => { const e = (r as { engine?: EngineAbout } | undefined)?.engine; if (typeof e?.release === "string") setEngine(e); }, () => undefined);
   }, [call !== undefined]);
   if (engine === undefined) return null;
-  const built = builtLine(engine);
+  const built = builtLine(engine, windowLanguage());
   return (
     <div className="cl-settings__row" role="group" aria-label={S.version} data-item="version">
       <div className="cl-settings__text">

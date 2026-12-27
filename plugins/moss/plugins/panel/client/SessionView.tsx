@@ -1,3 +1,4 @@
+import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 // The column beside the conversation, in quiet folding cards.
 // - In a code session: its agents and tasks, where it runs (the computer, the folders, the branch, the
 //   repositories, what its agent is told and remembers), its connectors, its outputs, and its changes (lane
@@ -280,8 +281,8 @@ export function SessionView(props: SessionViewProps) {
             <IconDiffRow />
             {/* The folder's name; the branch is in the tooltip, and in its own row above. */}
             <span className="cl-session__name">{changes.name ?? changes.label}</span>
-            <span className="cl-session__added">+{changes.added.toLocaleString("en-US")}</span>
-            <span className="cl-session__removed">−{changes.removed.toLocaleString("en-US")}</span>
+            <span className="cl-session__added">+{changes.added.toLocaleString(windowLanguage())}</span>
+            <span className="cl-session__removed">−{changes.removed.toLocaleString(windowLanguage())}</span>
           </button>}
           {changes.onCreatePr && <CreatePr creating={changes.creating === true} onCreate={changes.onCreatePr} />}
         </div>
@@ -298,8 +299,8 @@ export function SessionView(props: SessionViewProps) {
                     <span className="cl-session__name">{pr.title}</span>
                     <span className="cl-session__meta">
                       <span className="cl-session__pr-where">{S.pr(pr.repo.split("/").pop()!, pr.number)}</span>
-                      {pr.added !== undefined && <span className="cl-session__added">+{pr.added.toLocaleString("en-US")}</span>}
-                      {pr.removed !== undefined && <span className="cl-session__removed">−{pr.removed.toLocaleString("en-US")}</span>}
+                      {pr.added !== undefined && <span className="cl-session__added">+{pr.added.toLocaleString(windowLanguage())}</span>}
+                      {pr.removed !== undefined && <span className="cl-session__removed">−{pr.removed.toLocaleString(windowLanguage())}</span>}
                       <span className="cl-session__push" />
                       <PrChecks pr={pr} />
                     </span>

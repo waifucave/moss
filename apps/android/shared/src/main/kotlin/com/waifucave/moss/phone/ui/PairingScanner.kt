@@ -124,20 +124,20 @@ fun PairingCamera(active: Boolean, onCode: (String) -> Unit) {
         when {
             access == Access.Granted && !failed && owner != null -> CameraPreview(owner, active, onCode) { failed = true }
             access == Access.Unasked -> {
-                Note("The camera is only used to read the code. Nothing is recorded.")
+                Note(phoneText("The camera is only used to read the code. Nothing is recorded."))
                 Spacer(Modifier.height(10.dp))
                 LaunchedEffect(Unit) { ask.launch(Manifest.permission.CAMERA) }
             }
             access == Access.Denied -> {
-                Note("Allow the camera in Settings to scan the code, or paste it below.")
+                Note(phoneText("Allow the camera in Settings to scan the code, or paste it below."))
                 Spacer(Modifier.height(10.dp))
                 FilledTonalButton(onClick = {
                     context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }) { Text("Open Settings") }
+                }) { Text(phoneText("Open Settings")) }
             }
-            access == Access.NoCamera -> Note("This phone has no camera. Paste the code below.")
-            else -> Note("The camera can't be opened. Paste the code below.")
+            access == Access.NoCamera -> Note(phoneText("This phone has no camera. Paste the code below."))
+            else -> Note(phoneText("The camera can't be opened. Paste the code below."))
         }
     }
 }

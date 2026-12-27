@@ -69,6 +69,18 @@ describe("projecting a session's log", () => {
     expect(WIRE_EVENT_TYPES.has("turn_usage")).toBe(false);
   });
 
+  test("a saved refusal reopens with the current remedy and keeps the original log intact", () => {
+    const detail = "messages.84.content.0.tool_result: all content must be type `text` if `is_error` is true.";
+    const message = "Anthropic refused this message. Try again, or choose another model. Anthropic said: " + detail;
+    const record: SessionRecord = { type: "driver", seq: 4, sessionId: "b_alpha", ts: 1, event: { type: "agent_error", code: "bad_request", message, detail: "private echo" } };
+    const shown = projectRecord(record, { kind: "bot" });
+    expect(shown).toMatchObject({ type: "agent_error", code: "malformed_request", detail });
+    expect(shown?.message).toContain("Nothing was lost");
+    expect(shown?.message).not.toMatch(/refused|tool_result|Try again/);
+    expect(record.event.message).toBe(message);
+    expect(projectRecord({ ...record, event: { type: "assistant_message", text: message } }, { kind: "bot" })?.text).toBe(message);
+  });
+
   test("a failure's own words for the person are drawn where there are any: an agent's report, a routine's result", () => {
     const at = { type: "input" as const, disposition: "note" as const, seq: 0, sessionId: "b_alpha", ts: 1 };
     const report = { ...at, input: { from: "task-notification", agent: "s_1", backend: "moss-code", stopReason: "error", text: "HTTP 529 — {}", said: "Anthropic is busy.", transcript: "agents/s_1/acp.ndjson" } } as SessionRecord;

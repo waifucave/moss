@@ -19,7 +19,7 @@ import type { PromptPicture } from "./acp/session";
 import { EDIT_LINES_EVENT, EDIT_LINES_MAX } from "../diffs/edit-lines";
 import { CONTEXT_EVENT } from "../sessions/context-kept";
 import { AGENT_STALL_MS, type AgentCommand, type AgentEvent, type AgentSession, type AgentTurnEnd, type SteerOutcome } from "../contracts/agent-backend";
-import { isContractError } from "../contracts/common";
+import { ContractError, isContractError } from "../contracts/common";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../contracts/session-host";
 import { THINKING_TEXT_MAX_LENGTH, type FileEdit, type ToolApp, type ToolDisplay, type SessionContextFill, type TurnOrigin } from "@waifucave/moss-protocol";
 import { agentFailureWords } from "../projector/failure-words";
@@ -136,6 +136,7 @@ const CALLS_KEPT = 256;
 
 /** What the driver records in the session's log. */
 export type AgentLogEvent =
+  | { type: "agent_error"; code: string; message: string; detail?: string }
   /** A piece of the agent's reply. With `reply` it is one of several the reply was recorded in as it came (a crash keeps what
    *  was said); the reply's `agent_text_end` closes it. With none it is the whole reply (a short one, or a log from before). */
   | { type: "agent_text"; text: string; reply?: string }
@@ -207,7 +208,11 @@ export class AgentDriver implements SessionDriver {
   readonly #calls = new Map<string, { title: string; rawInput: unknown }>();
   /** A turn for a late answer was asked for and hasn't begun; and the watch on the running session's late answers. */
   #lateAsked = false;
+  #failureCode: string | undefined;
+  #failureDetail: string | undefined;
   #offLate: (() => void) | undefined;
+  /** The running agent is being let go (`#release`): until that is done nothing else is started for the session. */
+  #lettingGo: Promise<void> | undefined;
 
   constructor(opts: AgentDriverOptions) {
     this.#opts = opts;
@@ -277,6 +282,11 @@ export class AgentDriver implements SessionDriver {
   }
 
   async #ensure(warm = false): Promise<AgentSession> {
+    // An agent on its way out takes its bridge token, its setup folder and its cards along (`released`): one started before that is done
+    // would lose its own to it, and run without MOSS's tools from then on.
+    while (this.#lettingGo) await this.#lettingGo;
+    // (A stop that came meanwhile finds nothing to end: nothing is started after it.)
+    if (this.#stopping) throw new ContractError("closed", "this agent's session has ended");
     if (this.#session) {
       // An agent whose process died while it sat idle is not asked: it is let go and started again on its saved
       // session, so the message that finds it dead runs instead of failing the turn and being used up.
@@ -345,6 +355,8 @@ export class AgentDriver implements SessionDriver {
     if (input.from === "task" && input.task === LATE_RESULT_TASK && this.#session !== undefined && lateResultsOf(this.#session)?.hasLate() === false) {
       return { reason: "end_turn", text: "(Its background work's answer went with its previous report.)" };
     }
+    this.#failureCode = undefined;
+    this.#failureDetail = undefined;
     const end = await this.#turn(input, ctl);
     // One that came while this turn was ending: it asked no one then.
     if (this.#session !== undefined && lateResultsOf(this.#session)?.hasLate() === true) this.#askLate();
@@ -352,7 +364,9 @@ export class AgentDriver implements SessionDriver {
     // A failed turn says why in the conversation (the wire's turn end carries no text): the provider's own words, or MOSS's, as a
     // notice the person reads before they send again. The session is open, so what to do next is theirs to see.
     const why = end.reason === "failed" ? end.said ?? agentFailureWords(end.text?.trim() ?? "") : "";
-    if (why !== "") this.#record(ctl, { type: "agent_notice", text: why.slice(0, 600) });
+    if (why !== "") this.#record(ctl, this.#failureCode === undefined
+      ? { type: "agent_notice", text: why.slice(0, 600) }
+      : { type: "agent_error", code: this.#failureCode, message: why.slice(0, 600), ...(this.#failureDetail ? { detail: this.#failureDetail } : {}) });
     return this.#opts.redact && end.text !== undefined ? { ...end, text: this.#opts.redact(end.text), ...(end.said === undefined ? {} : { said: this.#opts.redact(end.said) }) } : end;
   }
 
@@ -433,6 +447,7 @@ export class AgentDriver implements SessionDriver {
     } catch (err) {
       this.#origin = undefined;
       this.#signal = undefined;
+      if (this.#stopping) return { reason: "stopped", unread: true };
       const end = await this.#fail(err);
       // (A start the person said no to isn't one that failed.)
       return isContractError(err, "refused") ? end : { ...end, unread: true };
@@ -492,6 +507,8 @@ export class AgentDriver implements SessionDriver {
           return { reason: "refusal", text: end.text, ...usageOf(end) };
         case "error":
           await this.#release();
+          this.#failureCode = end.failureCode;
+          this.#failureDetail = end.failureDetail;
           return { reason: "failed", failure: "error", text: end.text, said: end.said ?? agentFailureWords(end.text) };
         default:
           // A turn that ends with no word, no event of any kind and no tokens never reached the model (an end the agent
@@ -591,6 +608,7 @@ export class AgentDriver implements SessionDriver {
     this.#ended = true;
     this.#offLate?.();
     this.#offLate = undefined;
+    if (this.#lettingGo) await this.#lettingGo;
     const s = this.#session ?? (await this.#starting?.catch(() => undefined));
     await s?.stop().catch(() => {});
   }
@@ -599,6 +617,13 @@ export class AgentDriver implements SessionDriver {
    *  turn starts the agent again (by its history if it has said anything, afresh if not). A real end is `#shutdown`'s. */
   async #release(): Promise<void> {
     if (this.#stopping || this.#ended) return;
+    const going = this.#letGo().finally(() => { if (this.#lettingGo === gone) this.#lettingGo = undefined; });
+    const gone = going.catch(() => {});
+    this.#lettingGo = gone;
+    await going;
+  }
+
+  async #letGo(): Promise<void> {
     const s = this.#session ?? (await this.#starting?.catch(() => undefined));
     this.#offLate?.();
     this.#offLate = undefined;
@@ -611,6 +636,7 @@ export class AgentDriver implements SessionDriver {
   }
 
   async #shutdown(): Promise<void> {
+    if (this.#lettingGo) await this.#lettingGo;
     this.#offLate?.();
     this.#offLate = undefined;
     const s = this.#session ?? (await this.#starting?.catch(() => undefined));

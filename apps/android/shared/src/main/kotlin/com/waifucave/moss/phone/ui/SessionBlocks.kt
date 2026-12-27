@@ -81,7 +81,7 @@ internal fun BlockColumn(content: @Composable ColumnScope.() -> Unit) = Column(M
 internal fun LinkBlock(title: String, line: String, enabled: Boolean, url: String? = null, open: () -> Unit) {
     val c = MossTheme.colors
     val lines = if (largeText()) 2 else 1
-    Row(Modifier.fillMaxWidth().testTag("link-block").clip(BUBBLE_SHAPE).background(c.cardGround).bubbleRim().clickable(enabled = enabled, role = Role.Button, onClickLabel = "Open the website", onClick = open)
+    Row(Modifier.fillMaxWidth().testTag("link-block").clip(BUBBLE_SHAPE).background(c.cardGround).bubbleRim().clickable(enabled = enabled, role = Role.Button, onClickLabel = phoneText("Open the website"), onClick = open)
         .heightIn(min = 60.dp).padding(horizontal = BubbleSize.horizontal, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) {
             val known = url?.let(KnownSite::of)?.site
@@ -108,16 +108,16 @@ internal fun SessionBlock(session: String, title: String?, known: SessionsListMo
     val task = row?.isTask == true
     val missing = known != null && known.loaded && row == null
     val line = when {
-        missing -> if (known?.loadFailed == true) "Can’t be reached." else "Can’t be found."
-        failed -> "Couldn’t open it."
-        row != null -> listOfNotNull(row.computer.ifEmpty { null }, row.word).joinToString(" · ")
+        missing -> if (known?.loadFailed == true) phoneText("Can’t be reached.") else phoneText("Can’t be found.")
+        failed -> phoneText("Couldn’t open it.")
+        row != null -> listOfNotNull(row.computer.ifEmpty { null }, row.word?.let { phoneText(it) }).joinToString(" · ")
         else -> ""
     }
     val quiet = c.quiet
     val large = largeText()
     // The largest letters are a little smaller here, so that a name's two lines hold what one does at the usual size.
     val name = if (large) MossType.body else MossType.chat
-    val word = row?.word.takeIf { !failed }
+    val word = row?.word?.takeIf { !failed }?.let { phoneText(it) }
     Row(modifier.fillMaxWidth().testTag("session-block").clip(BUBBLE_SHAPE).background(c.cardGround).bubbleRim()
         .clickable(enabled = !opening && !task, role = Role.Button) {
             opening = true

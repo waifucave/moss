@@ -46,6 +46,10 @@ class FakeEngineClient(
         messageBox,
         /** Paired, and nothing waits for the person (no cards): the plain list. */
         quiet,
+        /** The same; a connector's page stands in Alpha's chat and in the coding session c2. */
+        connectorPage,
+        /** The same, its connector gone since. */
+        connectorPageGone,
         /** Paired, and Alpha's turn is running (status line, Stop showing). */
         midTurn,
         /** Not paired yet. */
@@ -287,6 +291,15 @@ class FakeEngineClient(
                 sessionList.addAll(SampleNewReplies.sessions(works))
                 conversations["c1"] = SampleNewReplies.messages.toMutableList()
                 if (works) statusLines["c1"] = "Working"
+            }
+            Scenario.connectorPageGone -> {
+                cardList = mutableListOf()
+                conversations["s_alpha"] = ConnectorPageSample.gone.toMutableList()
+            }
+            Scenario.connectorPage -> {
+                cardList = mutableListOf()
+                conversations["s_alpha"] = ConnectorPageSample.chat.toMutableList()
+                conversations["c2"] = ConnectorPageSample.session.toMutableList()
             }
             Scenario.messageBox -> {
                 cardList = mutableListOf()
@@ -1026,6 +1039,8 @@ class FakeEngineClient(
         conversations[session]?.replaceAll { if (it.id == m.id) it.reacted(true, piece, emoji) else it }
         emit(EngineEvent.Reacted(session, m.id, true, piece, emoji))
     }
+    override suspend fun openPage(session: String, call: String): ConnectorPage { maybeFail(); return ConnectorPageSample.open(call) }
+    override suspend fun pageMessage(session: String, call: String, message: String, pressed: Boolean): ConnectorPageReply { maybeFail(); return ConnectorPageSample.reply(message, pressed) }
     override suspend fun thread(session: String, message: String): MessagePage {
         maybeFail()
         val m = at(session, message) ?: throw Failure("no such message")
@@ -1089,7 +1104,7 @@ class FakeEngineClient(
         return when (act) {
             is BoxAct.TakeBack -> leaves(act.seq, Delivery.TakenBack).text
             is BoxAct.SendNow -> { leaves(act.seq, null); null }
-            BoxAct.Compact -> null
+            BoxAct.Compact, BoxAct.Resend -> null
             is BoxAct.Folder -> {
                 startRefusal?.let { throw EnvironmentRefused(it) }
                 addedFolders[session] = addedFolders[session].orEmpty() - act.path + if (act.on) listOf(act.path) else emptyList()
@@ -1378,7 +1393,7 @@ class FakeEngineClient(
         maybeFail()
         stopped.add(session)
         statusLines.remove(session)
-        val m = ChatMessage("stop-${stopped.size}", MessageRole.note, DeliveryWords.interrupted, clock())
+        val m = ChatMessage("stop-${stopped.size}", MessageRole.note, DeliveryWords.interrupted, clock(), forBot = true)
         conversations.getOrPut(session) { mutableListOf() }.add(m)
         emit(EngineEvent.Message(session, m))
         emit(EngineEvent.StatusLine(session, null))

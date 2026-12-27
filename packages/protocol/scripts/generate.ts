@@ -57,6 +57,7 @@ const fixtures: Record<string, unknown> = {
   // Reply files (2026-12): a picture entry with its preview beside a card entry, so a decode that drops
   // `preview` or reorders entries fails this fixture's content check.
   "assistant_message_with_files": { ...base, threadId: "main", type: "assistant_message", text: "here it is", files: [{ n: 1, written: "/Users/me/Pictures/shot.png", treePath: "home/Studio/Pictures/shot.png", name: "shot.png", size: 12000, kind: "picture", state: "ok", preview: "aGVsbG8=" }, { n: 2, written: "/Users/me/Documents/report.pdf", treePath: "home/Studio/Documents/report.pdf", name: "report.pdf", size: 34000, kind: "file", state: "ok" }] },
+  "assistant_message_with_page": { ...base, threadId: "main", type: "assistant_message", text: "here's the form", page: { callId: "call-1", from: "Acme Charts" } },
   // `reply_files` is a MOSS session event (sessions.ts): its canonical fixture is the moss set's, below.
   "assistant_delta": { ...base, threadId: "main", type: "assistant_delta", delta: "wor" },
   "provider_retry": { ...base, threadId: "main", type: "provider_retry", attempt: 3, maxRetries: 10, retryDelayMs: 8000, status: 429, message: "rate_limit" },

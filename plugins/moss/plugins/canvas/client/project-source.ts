@@ -1,3 +1,4 @@
+import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 // What the Projects page asks of MOSS (`projects.*`, each act the person's own press). A folder is a one-use token and a name, as on the new
 // session page (start.ts); those a project already has come back by the engine's own path, which this page only shows and hands back.
 import type { ProjectColour, ProjectOpened, ProjectView } from "@waifucave/moss-plugin-sdk/ui";
@@ -69,10 +70,10 @@ const DAY = 86_400_000;
 /** How long ago, in the few letters a card has room for. */
 export function agoOf(at: number, now: number): string {
   const s = Math.max(0, now - at);
-  if (s < 60_000) return "now";
-  if (s < 3_600_000) return `${Math.floor(s / 60_000)}m`;
-  if (s < DAY) return `${Math.floor(s / 3_600_000)}h`;
-  return s < 30 * DAY ? `${Math.floor(s / DAY)}d` : new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  if (s < 60_000) return S.now;
+  if (s < 3_600_000) return S.minutes(Math.floor(s / 60_000));
+  if (s < DAY) return S.hours(Math.floor(s / 3_600_000));
+  return s < 30 * DAY ? S.days(Math.floor(s / DAY)) : new Date(at).toLocaleDateString(windowLanguage(), { month: "short", day: "numeric" });
 }
 
 export type ProjectSort = "recent" | "name";

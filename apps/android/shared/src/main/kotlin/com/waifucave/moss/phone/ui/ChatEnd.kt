@@ -64,9 +64,9 @@ internal fun JumpToEnd(kind: JumpKind, modifier: Modifier, /** A coding session'
     val c = MossTheme.colors
     // While a coding session's agent works, the dots wear the person's colour and the rim a faint tone of it.
     val colour = if (session && kind == JumpKind.Thinking) personLine() else null
-    val words = if (replies == 1) "1 new reply" else "$replies new replies"
+    val words = if (replies == 1) phoneText("1 new reply") else phoneText("{0} new replies", replies)
     ElevatedButton(onClick = jump, modifier = modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)
-        .testTag("jump-to-end").semantics { contentDescription = if (replies > 0) words else kind.label; if (replies > 0) liveRegion = LiveRegionMode.Polite },
+        .testTag("jump-to-end").semantics { contentDescription = if (replies > 0) words else phoneText(kind.label); if (replies > 0) liveRegion = LiveRegionMode.Polite },
         colors = ButtonDefaults.elevatedButtonColors(containerColor = if (session) c.softButton else c.card, contentColor = c.text),
         border = if (session) androidx.compose.foundation.BorderStroke(1.dp, colour?.copy(alpha = .26f) ?: c.stroke) else null,
         contentPadding = PaddingValues(horizontal = if (kind == JumpKind.Arrow && replies == 0) 12.dp else 18.dp),
@@ -78,7 +78,7 @@ internal fun JumpToEnd(kind: JumpKind, modifier: Modifier, /** A coding session'
         } else if (kind == JumpKind.Thinking) ThinkingDots(small = true, colour)
         else {
             if (kind == JumpKind.Answer) {
-                Text("Answer", style = MossType.name)
+                Text(phoneText("Answer"), style = MossType.name)
                 Spacer(Modifier.width(6.dp))
             }
             Icon(MossIcon.ArrowDown.vector, null, modifier = Modifier.size(24.dp))

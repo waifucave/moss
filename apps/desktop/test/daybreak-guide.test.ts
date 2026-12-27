@@ -3,6 +3,11 @@ import { flushSync } from "react-dom";
 import { afterAll, expect, test } from "bun:test";
 import { showWelcome, unmountCreator } from "../src/core/pages";
 
+import { translate } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import { CORE_STRINGS_EN } from "../src/main/ui/core-strings";
+
+const english = (key: string, vars?: Record<string, string | number>) => translate({ lang: "en", strings: CORE_STRINGS_EN }, `moss.core.${key}`, vars);
+
 GlobalRegistrator.register();
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
@@ -11,7 +16,7 @@ test("Skip from the source chooser asks for no sign-in, pairing or approval", as
   document.body.append(host);
   const calls: string[] = [];
   let closed = false;
-  await showWelcome(host, k => k, async (name) => {
+  await showWelcome(host, english, async (name) => {
     calls.push(name);
     if (name === "welcome.setup") return { ready: false, dismissed: false, providers: [], missing: ["provider","model"] };
     if (name === "welcome.providers") return { providers: ["other", "opencode-go", "anthropic", "codex-oauth"].map(id => ({
@@ -38,7 +43,7 @@ test("a second app checks a stale sign-in again before it continues", async () =
   const host = document.createElement("div");
   document.body.append(host);
   let reads = 0;
-  await showWelcome(host, k => k, async (name) => {
+  await showWelcome(host, english, async (name) => {
     if (name === "welcome.setup") return ++reads === 1 ?
       { ready: true, shared: true, providers: ["studio"], default: { model: "studio/text" } } :
       { ready: false, providers: [], signedOut: "studio/text", signedOutAs: { model: "Text", provider: "Studio" } };
@@ -61,7 +66,7 @@ test("the model picker changes effort inline and Use this saves the live shard b
   const writes: unknown[] = [];
   let started: unknown;
   const wait = () => new Promise(resolve => setTimeout(resolve, 55));
-  await showWelcome(host, k => k, async (name, args) => {
+  await showWelcome(host, english, async (name, args) => {
     if (name === "welcome.setup") return { ready: true, providers: ["studio"], default: { model, effort: "medium" } };
     if (name === "welcome.providers") return { providers: [{ id: "studio", name: "Studio", providers: ["studio"], auth: [] }] };
     if (name === "welcome.models") return { models: [{ id: model, name: "Text", provider: "studio", providerName: "Studio", efforts: ["medium","high"] }] };
@@ -112,7 +117,7 @@ test("provider terms gate the inline sign-in and setup never changes the approva
     if (name === "welcome.level") { if (args) writes.push(args); return { level: "ask-risky" }; }
     return undefined;
   };
-  await showWelcome(host, k => k, call, () => {}, undefined, true);
+  await showWelcome(host, english, call, () => {}, undefined, true);
   const press = async (selector: string) => {
     host.querySelector<HTMLElement>(selector)!.click();
     await new Promise(resolve => setTimeout(resolve, 25));
@@ -135,7 +140,7 @@ test("pairing stays available from welcome through the shard without changing se
   for (const step of ["welcome", "providers", "model", "shard"]) {
     const calls: string[] = [];
     let joins = 0;
-    await showWelcome(host, k => k, async (name, args) => {
+    await showWelcome(host, english, async (name, args) => {
       if (name === "welcome.step" && !args) return step;
       if (name === "welcome.setup") return { ready: step !== "welcome", providers: ["studio"], default: { model: "studio/text" } };
       if (name === "welcome.models") return { models: [{ id: "studio/text", name: "Text", provider: "studio", providerName: "Studio" }] };

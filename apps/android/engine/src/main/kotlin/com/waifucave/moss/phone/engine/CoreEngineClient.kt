@@ -85,6 +85,7 @@ class CoreEngineClient(
     )
 
     private val ctx = context.applicationContext
+    val phoneBrowser = com.waifucave.moss.phone.browser.PhoneBrowser(ctx)
     val store = KeystoreStore(ctx, config.storeAlias)
     private val outgoing = LocalInvitations(ctx)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -114,6 +115,7 @@ class CoreEngineClient(
     private val registering = Mutex()
 
     fun pushForeground(front: Boolean) {
+        phoneBrowser.inFront(front)
         inFront = front
         pulse?.cancel()
         pulse = scope.launch {
@@ -353,7 +355,12 @@ class CoreEngineClient(
         c
     }
 
-    private suspend fun read(c: Connection, gen: Long) {
+    private suspend fun read(c: Connection, gen: Long) = kotlinx.coroutines.supervisorScope {
+        val browser = launch { phoneBrowser.readFrom(c) }
+        try { readEvents(c, gen) } finally { browser.cancel() }
+    }
+
+    private suspend fun readEvents(c: Connection, gen: Long) {
         c.inFront(inView)
         while (gen == generation) {
             val e = try { c.nextEvent() } catch (e: CancellationException) { throw e } catch (e: Exception) { null } ?: break
@@ -1330,6 +1337,10 @@ class CoreEngineClient(
         else c().sendReply(session, ReadBack.withTokens(text, images.size, files.size), clientMessageId, images, files, replyTo, on?.let { com.waifucave.moss.phonecore.HeldBubble(it.piece, it.words) })
     }
     override suspend fun react(session: String, message: String, piece: String, emoji: String?, words: String): Unit = io { offered { c().react(session, message, piece, emoji, words) } }
+    override suspend fun openPage(session: String, call: String): ConnectorPage = io { offered { c().openPage(session, call) }.let { ConnectorPage(it.html, it.csp, it.maxHeight.toInt(), it.from) } }
+    override suspend fun pageMessage(session: String, call: String, message: String, pressed: Boolean): ConnectorPageReply = io {
+        offered { c().pageMessage(session, call, message, pressed) }.let { ConnectorPageReply(it.messages, it.height?.toInt(), it.openLink) }
+    }
     override suspend fun thread(session: String, message: String): MessagePage = io {
         val p = offered { c().thread(session, message) }
         MessagePage(p.session, p.items.mapNotNull { message(it) }, p.hasMore)

@@ -1,3 +1,4 @@
+import { windowText } from "../shared/window-words";
 // MOSS's application menu as a pure function of the platform and what its items do (MOSS Code's `setMenu` is the model,
 // apps/desktop/src/main/index.ts). Windows and Linux have no menu at all (no File/Edit/View bar under the title, no Ctrl+R
 // reload); macOS has the app menu, Edit and Window, and no View menu, so no reload or dev-tools role anywhere.
@@ -12,13 +13,13 @@ export function appMenuTemplate(o: { platform: NodeJS.Platform; productName: str
       submenu: [
         { role: "about" },
         { type: "separator" },
-        { label: "Settings…", accelerator: "Command+,", click: () => o.openSettings() },
+        { label: windowText("moss.bots.menu.settings"), accelerator: "Command+,", click: () => o.openSettings() },
         { type: "separator" },
         { role: "hide" },
         { role: "hideOthers" },
         { role: "unhide" },
         { type: "separator" },
-        { label: `Quit ${o.productName}`, accelerator: "Command+Q", click: () => o.quit() },
+        { label: windowText("moss.bots.menu.quit", { app: o.productName }), accelerator: "Command+Q", click: () => o.quit() },
       ],
     },
     { role: "editMenu" },

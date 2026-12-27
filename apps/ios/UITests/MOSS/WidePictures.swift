@@ -23,6 +23,23 @@ final class WidePictures: XCTestCase {
         try XCUIScreen.main.screenshot().pngRepresentation.write(to: url, options: .atomic)
     }
 
+    func testProviderWords() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        for look in ["light", "dark"] {
+            self.look = look
+            for scene in ["provider-words", "provider-words-long"] {
+                try open(["-screen", "conversation", "-scenario", "quiet", "-open", "alpha", "-settingsTab", scene], until: "turn-error")
+                let errors = app.staticTexts.matching(identifier: "turn-error")
+                XCTAssertEqual(errors.count, 1)
+                XCTAssertTrue(errors.firstMatch.label.hasPrefix("Error. "))
+                XCTAssertEqual(identified("shorten-chat").exists, scene == "provider-words")
+                XCTAssertFalse(identified("retry-turn").exists)
+                XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'tool_result'")).firstMatch.exists)
+                try shot(scene)
+            }
+        }
+    }
+
     func testPictures() throws {
         // Drawn on an iPad alone. On a phone there is nothing to do, and no skip: the runs count a test that says neither passed nor failed as one that hung.
         guard UIDevice.current.userInterfaceIdiom == .pad else { return }
@@ -60,6 +77,23 @@ final class WidePictures: XCTestCase {
             identified("side-settings").tap()
             Thread.sleep(forTimeInterval: 1)
             try shot("bot-settings")
+            // At the largest letters the search, the tabs and the names stand whole.
+            let largest = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+            try open(["-screen", "conversation", "-open", "alpha"] + largest, until: "chrome-composer")
+            app.buttons["side-open"].firstMatch.tap()
+            for entry in ["Library", "Routines"] {
+                let row = identified("side-\(entry)")
+                XCTAssertTrue(row.waitForExistence(timeout: 5), entry)
+                row.tap()
+                try shot("strip-\(entry.lowercased())-largest")
+            }
+            // A film that is open, in both sizes.
+            for (name, letters) in [("film", []), ("film-largest", largest)] {
+                try open(["-screen", "conversation", "-scenario", "everything", "-open", "tansy"] + letters, until: "chrome-composer")
+                app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Film: Harbour.mp4'")).firstMatch.tap()
+                XCTAssertTrue(app.buttons["film-play"].waitForExistence(timeout: 30), name)
+                try shot(name)
+            }
         }
     }
 

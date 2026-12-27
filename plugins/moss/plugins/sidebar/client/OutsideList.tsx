@@ -1,3 +1,5 @@
+import { windowText } from "./window-text";
+import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 // The conversations the person's agents had outside MOSS, listed beside the sidebar as "Nest under" lists the sessions: a search, and one line for each
 // with its folder and when it was last used. A pick takes it in; the sidebar itself holds only what is in MOSS.
 import { ChoiceMenu } from "@waifucave/moss-plugin-sdk/choice-menu";
@@ -9,11 +11,11 @@ import type { OutsideRow } from "./types";
 /** "Just now", "5 min ago", "2 h ago", then the day, as the system writes one. */
 export function lastUsed(at: number, now: number): string {
   const min = Math.floor((now - at) / 60_000);
-  if (min < 1) return "Just now";
-  if (min < 60) return `${min} min ago`;
-  if (min < 24 * 60) return `${Math.floor(min / 60)} h ago`;
+  if (min < 1) return windowText("moss.sidebar.dynamic.now");
+  if (min < 60) return windowText("moss.sidebar.dynamic.minutes", { min });
+  if (min < 24 * 60) return windowText("moss.sidebar.dynamic.hours", { hours: Math.floor(min / 60) });
   const day = new Date(at);
-  return day.toLocaleDateString(undefined, { day: "numeric", month: "short", ...(day.getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }) });
+  return day.toLocaleDateString(windowLanguage(), { day: "numeric", month: "short", ...(day.getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }) });
 }
 
 const folderOf = (path: string) => path.split("/").filter((x) => x !== "").at(-1) ?? S.noFolder;

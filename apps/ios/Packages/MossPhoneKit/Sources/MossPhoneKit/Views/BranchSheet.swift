@@ -11,7 +11,7 @@ struct BranchSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 4) {
-                Text(Branches.title).font(.headline).fixedSize(horizontal: false, vertical: true)
+                Text(phoneText(Branches.title)).font(.headline).fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader).padding(.bottom, 8)
                 ForEach(model.places) { place in
                     Button {
@@ -24,8 +24,8 @@ struct BranchSheet: View {
                         HStack(alignment: .firstTextBaseline, spacing: 14) {
                             MossGlyph(place.icon, size: 22).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 6 }
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(place.name).font(.body)
-                                Text(place.about).font(.subheadline).foregroundStyle(Theme.subtle)
+                                Text(phoneText(place.name)).font(.body)
+                                Text(phoneText(place.about)).font(.subheadline).foregroundStyle(Theme.subtle)
                             }
                             .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: 0)
@@ -35,11 +35,11 @@ struct BranchSheet: View {
                     }
                     .buttonStyle(.plain).disabled(model.going != nil)
                     .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
-                    .accessibilityLabel(place.name).accessibilityValue(place.about)
+                    .accessibilityLabel(phoneText(place.name)).accessibilityValue(phoneText(place.about))
                     .accessibilityIdentifier("branch-" + place.rawValue)
                 }
                 if let note = model.note {
-                    Text(note).font(.subheadline).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
+                    Text(phoneText(note)).font(.subheadline).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 4).accessibilityIdentifier("branch-refused")
                 }
             }

@@ -5,7 +5,7 @@ struct FoldersSheet: View {
     @State private var model: FoldersModel
     @Environment(\.dismiss) private var dismiss
     init(row: SessionRow, client: EngineClient) { _model = State(initialValue: FoldersModel(row: row, client: client)) }
-    private var kind: String { model.row.chat ? "chat" : "session" }
+    private var kind: String { model.row.chat ? phoneText("chat") : phoneText("session") }
 
     var body: some View {
         NavigationStack {
@@ -19,17 +19,17 @@ struct FoldersSheet: View {
                                     Spacer(minLength: 8)
                                     Button("Remove") { Task { await model.remove(path) } }
                                         .buttonStyle(.plain).foregroundStyle(Theme.subtle).frame(minHeight: 44)
-                                        .accessibilityLabel("Remove \(FoldersModel.words(path))")
+                                        .accessibilityLabel(phoneText("Remove {0}", FoldersModel.words(path)))
                                 }
                             }
-                        } header: { FormHeader("In this \(kind)") } footer: { Text("The \(kind) reads and changes the files in them. Removing one leaves the folder as it is.").foregroundStyle(Theme.subtle) }
+                        } header: { FormHeader(phoneText("In this {0}", kind)) } footer: { Text(phoneText("The {0} reads and changes the files in them. Removing one leaves the folder as it is.", kind)).foregroundStyle(Theme.subtle) }
                     }
                     Section {
                         ForEach(model.offered, id: \.self) { path in
                             Button { Task { await model.add(path) } } label: {
                                 HStack(spacing: 12) { name(path); Spacer(minLength: 8); MossGlyph(.plus, size: 18).foregroundStyle(Theme.subtle) }.contentShape(.rect)
                             }
-                            .buttonStyle(.plain).accessibilityLabel("Add \(FoldersModel.words(path))")
+                            .buttonStyle(.plain).accessibilityLabel(phoneText("Add {0}", FoldersModel.words(path)))
                         }
                         HStack(spacing: 12) {
                             TextField("Another folder: type or paste a path", text: $model.typed, prompt: Text("Folder path").foregroundStyle(Theme.subtle), axis: .vertical)
@@ -37,7 +37,7 @@ struct FoldersSheet: View {
                                 .accessibilityIdentifier("folder-path")
                             if !model.typed.isEmpty { Button("Add") { Task { await model.addTyped() } }.buttonStyle(.plain).frame(minHeight: 44) }
                         }
-                    } header: { FormHeader("Add a folder on \(model.row.computer)") } footer: {
+                    } header: { FormHeader(phoneText("Add a folder on {0}", model.row.computer)) } footer: {
                         if let why = model.refused { Text(why).foregroundStyle(Theme.subtle).accessibilityIdentifier("folder-refused") }
                     }
                 } else { ProgressView().frame(maxWidth: .infinity) }

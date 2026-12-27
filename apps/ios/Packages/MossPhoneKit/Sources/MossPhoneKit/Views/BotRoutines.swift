@@ -41,10 +41,10 @@ struct BotRoutines: View {
         let cards = all.map { m in (model: m, rows: (m.routines ?? []).filter { (plain || shown == .all || stands($0) == shown) && finds($0, m.bot) }) }.filter { !$0.rows.isEmpty || ((plain || shown == .all) && (looked.isEmpty || $0.model.bot.name.localizedStandardContains(looked))) }
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
-                if any, !plain { PageTabs(items: Shown.allCases.map { ($0, $0.rawValue) }, picked: $shown).padding(.top, 6) }
+                if any, !plain { PageTabs(items: Shown.allCases.map { ($0, phoneText($0.rawValue)) }, picked: $shown).padding(.top, 6) }
                 ForEach(cards, id: \.model.bot.id) { card($0.model, $0.rows) }
-                if !all.isEmpty, cards.isEmpty { EmptyLine(!looked.isEmpty ? "Nothing found." : shown == .active ? "None is active." : shown == .paused ? "None is paused." : "None is completed.").padding(.top, 40) }
-                if plain, models?.isEmpty == true, !failed { SideNone(more: "Ask a bot to do something every day or every week.") }
+                if !all.isEmpty, cards.isEmpty { EmptyLine(!looked.isEmpty ? phoneText("Nothing found.") : shown == .active ? phoneText("None is active.") : shown == .paused ? phoneText("None is paused.") : phoneText("None is completed.")).padding(.top, 40) }
+                if plain, models?.isEmpty == true, !failed { SideNone(more: phoneText("Ask a bot to do something every day or every week.")) }
             }
             .frame(maxWidth: plain ? .infinity : ReadingColumn.width).frame(maxWidth: .infinity)
             .padding(.top, plain ? 8 : 0).padding(.bottom, 24).padding(.horizontal, plain ? 0 : 20)
@@ -54,16 +54,16 @@ struct BotRoutines: View {
         .overlay {
             if failed {
                 ContentUnavailableView {
-                    Label("Couldn’t load routines", moss: .calendar)
+                    Label(phoneText("Couldn’t load routines"), moss: .calendar)
                 } actions: { Button("Try again") { Task { await load() } } }
-            } else if models == nil { DaybreakConnecting(loading: "Opening routines", compact: true, retry: { await load() }) }
-            else if all.isEmpty, !plain { EmptyLine("Ask a bot to do something every day or every week.") }
+            } else if models == nil { DaybreakConnecting(loading: phoneText("Opening routines"), compact: true, retry: { await load() }) }
+            else if all.isEmpty, !plain { EmptyLine(phoneText("Ask a bot to do something every day or every week.")) }
         }
         .background { if !plain { Color.cardsPage.ignoresSafeArea() } }
         .scrollEdgeEffectStyle(.soft, for: .vertical)
         .safeAreaBar(edge: .bottom, spacing: 0) {
             if !all.isEmpty {
-                let search = PageSearch(words: $words, prompt: "Search routines", id: "routines-search", typing: $typing)
+                let search = PageSearch(words: $words, prompt: phoneText("Search routines"), id: "routines-search", typing: $typing)
                 if plain { search.padding(.bottom, 16) } else { PhoneBar { search.padding(.horizontal, 22).padding(.vertical, 8).frame(maxWidth: ReadingColumn.width) } }
             }
         }
@@ -78,7 +78,7 @@ struct BotRoutines: View {
             if opensAt == "routine-new", editing == nil, let m = models?.first(where: { $0.bot.id == bot.id }) { editing = RoutineEditModel(newIn: m) }
         }
         .refreshable { await load() }
-        .confirmationDialog(going.map { "Remove “\(Sealed.visible($0.name))”?" } ?? "", isPresented: Binding(get: { going != nil }, set: { if !$0 { going = nil } }), titleVisibility: .visible, presenting: going) { r in
+        .confirmationDialog(going.map { phoneText("Remove “{0}”?", Sealed.visible($0.name)) } ?? "", isPresented: Binding(get: { going != nil }, set: { if !$0 { going = nil } }), titleVisibility: .visible, presenting: going) { r in
             Button("Remove", role: .destructive) { Task { await models?.first { $0.bot.id == r.bot }?.remove(r) } }
         } message: { _ in Text(RoutineEditor.goes) }
         .sheet(item: $editing) { e in RoutineEditor(model: e, bot: models?.first { $0.bot.id == e.routine.bot }?.bot ?? bot, onNow: { act in
@@ -107,10 +107,10 @@ struct BotRoutines: View {
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
                 BotFaceView(name: bot.name, face: bot.face, mood: (bot.state ?? .idle).faceMood, size: 28).frame(width: 32)
-                Text(bot.name).font(.body.weight(.semibold)).lineLimit(1).accessibilityAddTraits(.isHeader)
+                Text(bot.name).font(.body.weight(.semibold)).fadesWhenLong(wrapLines: 3).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
-                Button { editing = RoutineEditModel(newIn: model) } label: { MossGlyph(.plus, size: 22).foregroundStyle(Color.primary).frame(width: 44, height: 44).contentShape(.rect) }
-                    .buttonStyle(.plain).hoverEffect(.highlight).accessibilityLabel("New routine for \(bot.name)").accessibilityIdentifier("routine-new-\(bot.id)")
+                Button { editing = RoutineEditModel(newIn: model) } label: { MossGlyph(.plus, size: 22).foregroundStyle(Color.primary).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 44, height: 44).contentShape(.rect) }
+                    .buttonStyle(.plain).hoverEffect(.highlight).accessibilityLabel(phoneText("New routine for {0}", bot.name)).accessibilityIdentifier("routine-new-\(bot.id)")
             }
             .padding(.leading, 14).padding(.trailing, 4).padding(.top, 6)
             ForEach(rows) { r in
@@ -126,9 +126,9 @@ struct BotRoutines: View {
     private func row(_ r: PhoneRoutine, _ model: RoutinesModel) -> some View {
         let bot = model.bot, on = r.state == "active"
         return HStack(spacing: 12) {
-            MossGlyph(r.state == "paused" ? .pause : r.schedule != nil ? .clock : .bolt, size: 22).foregroundStyle(Color.primary).frame(width: 32)
+            MossGlyph(r.state == "paused" ? .pause : r.schedule != nil ? .clock : .bolt, size: 22).foregroundStyle(Color.primary).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 32)
             VStack(alignment: .leading, spacing: 2) {
-                Text(Sealed.visible(r.name)).font(plain ? .subheadline : .body).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: 2)
+                Text(Sealed.visible(r.name)).font(plain ? .subheadline : .body).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: 5)
                 let said = [r.triggers.map { Sealed.visible($0.words) }.joined(separator: ", ")] + (on ? [] : [state(r.state)])
                 // Where the two don't fit side by side the state stands on a line of its own: none begins with the dot between them.
                 ViewThatFits(in: .horizontal) {
@@ -137,11 +137,11 @@ struct BotRoutines: View {
                 }
                 .font(.footnote).foregroundStyle(Theme.subtle)
                 if let own = r.own {
-                    let did = r.lately.map { " · \($0.brought) of \($0.runs) runs brought something" } ?? ""
-                    Text("\(bot.name)’s idea: \(Sealed.visible(own))\(did)").font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("routine-own-\(r.id)")
+                    let did = r.lately.map { phoneText(" · {0} of {1} runs brought something", $0.brought, $0.runs) } ?? ""
+                    Text(phoneText("{0}’s idea: {1}{2}", bot.name, Sealed.visible(own), did)).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("routine-own-\(r.id)")
                 }
                 if let why = r.pausedWhy { Text(Sealed.visible(why)).font(.footnote).foregroundStyle(Theme.subtle) }
-                if let note = model.notes[r.id] { Text(note).font(.footnote).foregroundStyle(Theme.subtle).accessibilityIdentifier("routine-note-\(r.id)") }
+                if let note = model.notes[r.id] { Text(phoneText(note)).font(.footnote).foregroundStyle(Theme.subtle).accessibilityIdentifier("routine-note-\(r.id)") }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(.rect)
@@ -149,24 +149,24 @@ struct BotRoutines: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(r.editable && !model.asks ? .isButton : [])
             // Its room is the label's own: the button and what the system draws in it are then one element with one name.
-            let sign = MossGlyph(.edit, size: 22).foregroundStyle(Theme.subtle).frame(width: 44, height: 44).contentShape(.rect)
+            let sign = MossGlyph(.edit, size: 22).foregroundStyle(Theme.subtle).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 44, height: 44).contentShape(.rect)
             if !model.asks, r.state == "duplicate", bot.id != self.bot.id { EmptyView() } else if model.asks || !r.editable {
                 // An older MOSS changes none from here, and a copy can't be changed: its bot is asked.
                 Menu {
                     if model.asks {
-                        Button("Ask \(bot.name) to run it now") { ask(r, "run", model) }
-                        if on { Button("Ask \(bot.name) to pause it") { ask(r, "pause", model) } }
-                        if r.state == "paused" { Button("Ask \(bot.name) to resume it") { ask(r, "resume", model) } }
-                        Button("Ask \(bot.name) to remove it") { ask(r, "remove", model) }
+                        Button(phoneText("Ask {0} to run it now", bot.name)) { ask(r, "run", model) }
+                        if on { Button(phoneText("Ask {0} to pause it", bot.name)) { ask(r, "pause", model) } }
+                        if r.state == "paused" { Button(phoneText("Ask {0} to resume it", bot.name)) { ask(r, "resume", model) } }
+                        Button(phoneText("Ask {0} to remove it", bot.name)) { ask(r, "remove", model) }
                     } else {
-                        if bot.id == self.bot.id { Button("Ask \(bot.name) about it") { onChat() } }
+                        if bot.id == self.bot.id { Button(phoneText("Ask {0} about it", bot.name)) { onChat() } }
                         if r.state != "duplicate" { Button("Remove", role: .destructive) { going = r } }
                     }
                 } label: { sign }
-                    .buttonStyle(.plain).disabled(model.busy != nil).accessibilityLabel("Options for \(Sealed.visible(r.name))")
+                    .buttonStyle(.plain).disabled(model.busy != nil).accessibilityLabel(phoneText("Options for {0}", Sealed.visible(r.name)))
             } else {
                 Button { editing = RoutineEditModel(r, in: model) } label: { sign }
-                    .buttonStyle(.plain).hoverEffect(.highlight).disabled(model.busy != nil).accessibilityLabel("Edit \(Sealed.visible(r.name))").accessibilityIdentifier("routine-edit-\(r.id)")
+                    .buttonStyle(.plain).hoverEffect(.highlight).disabled(model.busy != nil).accessibilityLabel(phoneText("Edit {0}", Sealed.visible(r.name))).accessibilityIdentifier("routine-edit-\(r.id)")
             }
         }
         .multilineTextAlignment(.leading)
@@ -178,11 +178,11 @@ struct BotRoutines: View {
     private func moment(_ ms: Int64) -> String { Date(timeIntervalSince1970: Double(ms) / 1000).formatted(date: .abbreviated, time: .shortened) }
     private func state(_ value: String) -> String {
         switch value {
-        case "active": return "On"
-        case "waiting-for-ok": return "Waiting for approval"
-        case "bot-removed": return "Bot removed"
-        case "duplicate": return "A copy of another routine"
-        default: return Sealed.visible(value.capitalized)
+        case "active": return phoneText("On")
+        case "waiting-for-ok": return phoneText("Waiting for approval")
+        case "bot-removed": return phoneText("Bot removed")
+        case "duplicate": return phoneText("A copy of another routine")
+        default: return phoneText(Sealed.visible(value.capitalized))
         }
     }
 }
@@ -194,7 +194,7 @@ struct RoutineEditor: View {
     /// What is done with the routine as it stands; the sheet closes for it.
     enum Now { case run, pause, resume, remove }
     var onNow: ((Now) -> Void)?
-    static let goes = "It doesn’t run any more. What its runs did stays."
+    static var goes: String { phoneText("It doesn’t run any more. What its runs did stays.") }
     @State private var asking = false
     let onDone: () -> Void
 
@@ -202,27 +202,27 @@ struct RoutineEditor: View {
         NavigationStack {
             CardList {
                 if model.loaded == nil {
-                    if let why = model.why { note(why); Button("Try again") { Task { await model.load() } } }
-                    else { DaybreakConnecting(loading: "Opening the routine", compact: true, retry: { await model.load() }) }
+                    if let why = model.why { note(phoneText(why)); Button("Try again") { Task { await model.load() } } }
+                    else { DaybreakConnecting(loading: phoneText("Opening the routine"), compact: true, retry: { await model.load() }) }
                 } else {
                     Section { TextField("Name", text: $model.name).accessibilityIdentifier("routine-name") } header: { FormHeader(model.isNew ? "New for \(bot.name)" : "Name") }
-                    if model.routine.schedule != nil { when } else { Section { ForEach(model.routine.triggers.indices, id: \.self) { Text(Sealed.visible(model.routine.triggers[$0].words)) } } header: { FormHeader("When") } }
+                    if model.routine.schedule != nil { when } else { Section { ForEach(model.routine.triggers.indices, id: \.self) { Text(Sealed.visible(model.routine.triggers[$0].words)) } } header: { FormHeader(phoneText("When")) } }
                     Section {
                         TextField("What it does", text: $model.instructions, axis: .vertical).lineLimit(4...).padding(.vertical, 8).accessibilityIdentifier("routine-instructions")
-                    } header: { FormHeader("What it does") }
+                    } header: { FormHeader(phoneText("What it does")) }
                     modelSection
                     if !model.isNew, let onNow { now(onNow); remove(onNow) }
                     if let why = model.why { note(why) }
                 }
             }
             .tint(Theme.accent)
-            .navigationTitle(model.isNew ? "New routine" : "Edit routine")
+            .navigationTitle(model.isNew ? phoneText("New routine") : phoneText("Edit routine"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onDone).buttonStyle(BarButtonStyle()) }
                     .sharedBackgroundVisibility(.hidden)
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(model.isNew ? "Create" : "Save") { Task { if await model.save() { onDone() } } }
+                    Button(model.isNew ? phoneText("Create") : phoneText("Save")) { Task { if await model.save() { onDone() } } }
                         .buttonStyle(BarButtonStyle(main: true)).disabled(!model.canSave)
                 }
                 .sharedBackgroundVisibility(.hidden)
@@ -236,16 +236,16 @@ struct RoutineEditor: View {
     /// Not while something changed isn't saved: it would be lost.
     private func now(_ act: @escaping (Now) -> Void) -> some View {
         Section {
-            if model.routine.state == "active" { Button { act(.run) } label: { step("Run now", .play) }.accessibilityIdentifier("routine-run") }
-            if model.routine.state == "paused" { Button { act(.resume) } label: { step("Resume", .play) }.accessibilityIdentifier("routine-resume") }
-            else { Button { act(.pause) } label: { step("Pause", .pause) }.accessibilityIdentifier("routine-pause") }
+            if model.routine.state == "active" { Button { act(.run) } label: { step(phoneText("Run now"), .play) }.accessibilityIdentifier("routine-run") }
+            if model.routine.state == "paused" { Button { act(.resume) } label: { step(phoneText("Resume"), .play) }.accessibilityIdentifier("routine-resume") }
+            else { Button { act(.pause) } label: { step(phoneText("Pause"), .pause) }.accessibilityIdentifier("routine-pause") }
         }
         .disabled(!model.patch.isEmpty || model.saving)
     }
     private func remove(_ act: @escaping (Now) -> Void) -> some View {
         Section {
             Button("Remove", role: .destructive) { asking = true }.disabled(model.saving).accessibilityIdentifier("routine-remove")
-                .confirmationDialog("Remove “\(Sealed.visible(model.routine.name))”?", isPresented: $asking, titleVisibility: .visible) { Button("Remove", role: .destructive) { act(.remove) } } message: { Text(Self.goes) }
+                .confirmationDialog(phoneText("Remove “{0}”?", Sealed.visible(model.routine.name)), isPresented: $asking, titleVisibility: .visible) { Button("Remove", role: .destructive) { act(.remove) } } message: { Text(Self.goes) }
         }
     }
     private func step(_ words: String, _ icon: MossIcon) -> some View {
@@ -258,14 +258,14 @@ struct RoutineEditor: View {
 
     private var when: some View {
         Section {
-            Picker("When", selection: $model.form) { ForEach(RoutineEditModel.Form.allCases, id: \.self) { Text($0.title).tag($0) } }
+            Picker("When", selection: $model.form) { ForEach(RoutineEditModel.Form.allCases, id: \.self) { Text(phoneText($0.title)).tag($0) } }
                 .pickerStyle(.segmented).accessibilityIdentifier("routine-form")
             switch model.form {
             case .at:
                 DatePicker("Time", selection: time, displayedComponents: .hourAndMinute)
                 HStack(spacing: 6) { ForEach(order, id: \.self) { day($0) } }.padding(.vertical, 5)
             case .every:
-                Stepper(value: $model.count, in: 1...999) { Text("Every \(model.unit.words(model.count))") }
+                Stepper(value: $model.count, in: 1...999) { Text(model.unit.interval(model.count)) }
                 Picker("Unit", selection: $model.unit) {
                     Text("Minutes").tag(RoutineSchedule.Unit.minutes); Text("Hours").tag(RoutineSchedule.Unit.hours); Text("Days").tag(RoutineSchedule.Unit.days)
                 }
@@ -274,8 +274,8 @@ struct RoutineEditor: View {
             case .written:
                 TextField("every 6h, or 0 8 * * 1-5", text: $model.line).textInputAutocapitalization(.never).autocorrectionDisabled().monospaced()
             }
-        } header: { FormHeader("When") } footer: {
-            if model.form != .written, model.schedule.complete { Text(model.schedule.words()).foregroundStyle(Theme.subtle).cardNote() }
+        } header: { FormHeader(phoneText("When")) } footer: {
+            if model.form != .written, model.schedule.complete { Text(model.schedule.words(locale: PhoneWords.current.locale)).foregroundStyle(Theme.subtle).cardNote() }
         }
     }
     private var time: Binding<Date> {
@@ -283,17 +283,22 @@ struct RoutineEditor: View {
                 set: { let c = Calendar.current.dateComponents([.hour, .minute], from: $0); model.hour = c.hour ?? model.hour; model.minute = c.minute ?? model.minute })
     }
     /// The week as this phone's calendar starts it.
-    private var order: [Int] { (0..<7).map { ($0 + Calendar.current.firstWeekday - 1) % 7 } }
+    private var weekCalendar: Calendar {
+        var calendar = Calendar.current
+        calendar.locale = PhoneWords.current.locale
+        return calendar
+    }
+    private var order: [Int] { (0..<7).map { ($0 + weekCalendar.firstWeekday - 1) % 7 } }
     private func day(_ d: Int) -> some View {
         let on = model.days.contains(d)
         return Button { if on { model.days.remove(d) } else { model.days.insert(d) } } label: {
-            Text(Calendar.current.veryShortStandaloneWeekdaySymbols[d]).font(.subheadline.weight(.medium))
+            Text(weekCalendar.veryShortStandaloneWeekdaySymbols[d]).font(.subheadline.weight(.medium))
                 .foregroundStyle(on ? Color(uiColor: .systemBackground) : Color.primary)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(on ? Theme.inverse : Theme.quietButtonFill, in: Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Calendar.current.standaloneWeekdaySymbols[d])
+        .accessibilityLabel(weekCalendar.standaloneWeekdaySymbols[d])
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
@@ -302,7 +307,7 @@ struct RoutineEditor: View {
             let groups = ModelGroup.groups(model.models)
             let group = ModelGroup.group(of: model.model, in: groups)
             Picker("Model", selection: Binding(get: { group?.base.id ?? model.model ?? "" }, set: { model.model = $0.isEmpty ? nil : $0 })) {
-                Text("\(bot.name)'s own").tag("")
+                Text(phoneText("{0}'s own", bot.name)).tag("")
                 if let id = model.model, group == nil { Text(Sealed.visible(id)).tag(id) }
                 ForEach(groups) { Text($0.row).tag($0.base.id) }
             }
@@ -312,9 +317,9 @@ struct RoutineEditor: View {
             if !model.efforts.isEmpty {
                 Picker("Effort", selection: Binding(get: { model.effort.flatMap { model.efforts.contains($0) ? $0 : nil } ?? "" }, set: { model.effort = $0.isEmpty ? nil : $0 })) {
                     Text("Default").tag("")
-                    ForEach(model.efforts, id: \.self) { Text(EffortWord.label($0)).tag($0) }
+                    ForEach(model.efforts, id: \.self) { Text(phoneText(EffortWord.label($0))).tag($0) }
                 }
             }
-        } header: { FormHeader("Model") }
+        } header: { FormHeader(phoneText("Model")) }
     }
 }

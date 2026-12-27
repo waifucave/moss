@@ -35,7 +35,14 @@ struct ThinkingRow: View {
 
     private var running: Bool { block.isRunning(turnRunning: turnRunning) }
     private var canOpen: Bool { block.canOpen(turnRunning: turnRunning) }
-    private var label: String { block.label(turnRunning: turnRunning) }
+    private var label: String {
+        if let title = block.title, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return block.label(turnRunning: turnRunning)
+        }
+        if running { return phoneText(ThinkingBlock.running) }
+        guard let ms = block.durationMs else { return phoneText(ThinkingBlock.done) }
+        return phoneText("Thought it through · {0}", ThinkingBlock.duration(ms))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -58,20 +65,20 @@ struct ThinkingRow: View {
             .buttonStyle(.plain)
             .disabled(!canOpen)
             .accessibilityLabel(label)
-            .accessibilityValue(canOpen ? (open ? "Open" : "Closed") : "")
-            .accessibilityHint(canOpen ? (open ? "Hides the reasoning" : "Shows the reasoning") : "")
+            .accessibilityValue(canOpen ? (open ? phoneText("Open") : phoneText("Closed")) : "")
+            .accessibilityHint(canOpen ? (open ? phoneText("Hides the reasoning") : phoneText("Shows the reasoning")) : "")
             .accessibilityAddTraits(running ? .updatesFrequently : [])
             .accessibilityIdentifier("thinking-\(block.blockId)")
 
             if open && canOpen {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(verbatim: block.body)
+                    Text(verbatim: block.hidden ? phoneText(ThinkingBlock.hiddenText) : block.body)
                         .font(.footnote)
                         .foregroundStyle(Theme.subtle)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                     if block.truncated && !block.hidden {
-                        Text(verbatim: ThinkingBlock.truncatedText).font(.caption2).foregroundStyle(Theme.subtle)
+                        Text(verbatim: phoneText(ThinkingBlock.truncatedText)).font(.caption2).foregroundStyle(Theme.subtle)
                     }
                 }
                 .padding(.leading, 12)

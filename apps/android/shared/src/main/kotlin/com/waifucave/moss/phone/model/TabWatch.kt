@@ -1,5 +1,7 @@
 package com.waifucave.moss.phone.model
 
+import com.waifucave.moss.phone.ui.phoneText
+
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
 
@@ -27,7 +29,7 @@ data class ViewableTab(
     val host: String? get() = runCatching { java.net.URI(url).host }.getOrNull()?.takeIf { it.isNotEmpty() }
 
     /** What the screen names it by: its title, else its address's host. */
-    val name: String get() = title.ifEmpty { host ?: "Browser tab" }
+    val name: String get() = title.ifEmpty { host ?: phoneText("Browser tab") }
 }
 
 /** How the computer encoded a watched tab (`TabCodec`). */

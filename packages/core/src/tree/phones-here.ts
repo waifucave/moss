@@ -1,4 +1,4 @@
-// The person's phones as environments: every paired phone with the files of its MOSS folder, an iPhone with the built-in browser too.
+// The person's phones as environments: the files of the MOSS folder and, while available, the built-in browser.
 // A phone may have both apps paired, each with a key of its own; only MOSS serves the folder, so whichever name a phone is reached by, its
 // files are asked of that app's key.
 import type { DeviceRecord } from "../contracts/device-registry";
@@ -12,10 +12,10 @@ const paired = (d: Phone | undefined): d is Phone => d !== undefined && d.kind =
 /** `browsers`: the phones that serve the browser, as it names them; `up`: whether a device's link is up here; `computer`: whether a name is
  *  one of the person's computers'. */
 export function phonesHere(o: { devices: readonly Phone[]; browsers: readonly PhonePlace[]; up(device: string): boolean; computer(name: string): boolean }): PhoneEnvironment[] {
-  const out: PhoneEnvironment[] = o.browsers.map((p) => ({ ...p, browser: true }));
+  const out: PhoneEnvironment[] = o.browsers.map((p) => ({ ...p, browser: p.browser ?? p.online }));
   const taken = new Set(out.map((p) => p.name.toLowerCase()));
   for (const d of o.devices) {
-    // MOSS Code alone on an Android phone serves neither.
+    // MOSS Code doesn't serve the folder itself.
     if (!paired(d) || d.app === "code" || out.some((p) => p.device === d.id)) continue;
     const free = (n: string) => !taken.has(n.toLowerCase()) && !o.computer(n);
     const base = phonePlaceName(d.name, o.computer);

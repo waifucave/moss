@@ -38,11 +38,11 @@ struct BotSearch: View {
         case all = "All", messages = "Chats", images = "Images", files = "Files", links = "Links"
         var prompt: String {
             switch self {
-            case .all: "Search bots and what was said"
-            case .messages: "Search what was said"
-            case .images: "Search images"
-            case .files: "Search files"
-            case .links: "Search links"
+            case .all: phoneText("Search bots and what was said")
+            case .messages: phoneText("Search what was said")
+            case .images: phoneText("Search images")
+            case .files: phoneText("Search files")
+            case .links: phoneText("Search links")
             }
         }
     }
@@ -145,7 +145,7 @@ struct BotSearch: View {
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height + $0.contentInsets.top + $0.contentInsets.bottom } action: { _, all in tall = all }
             .overlay {
                 if !running, !failed, bots.isEmpty, messages.isEmpty, pieces.isEmpty {
-                    if words.isEmpty { ContentUnavailableView { Label("No \(kind.rawValue.lowercased()) yet", moss: .search, size: 48) }.allowsHitTesting(false) }
+                    if words.isEmpty { ContentUnavailableView { Label(phoneText("No {0} yet", phoneText(kind.rawValue).lowercased()), moss: .search, size: 48) }.allowsHitTesting(false) }
                     else { ContentUnavailableView.search(text: words).allowsHitTesting(false) }
                 }
             }
@@ -154,7 +154,7 @@ struct BotSearch: View {
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     // The bottom tab bar's own strip, with words.
-                    WordTabRow(selection: $kind, items: Kind.allCases.map { ($0, $0.rawValue) }, pressed: { tabPressed = .now })
+                    WordTabRow(selection: $kind, items: Kind.allCases.map { ($0, phoneText($0.rawValue)) }, pressed: { tabPressed = .now })
                         .frame(idealWidth: 440, maxWidth: .infinity)
                         .accessibilityIdentifier("search-tabs")
                 }
@@ -347,7 +347,7 @@ private struct SaidRow: View {
             BotFaceView(name: hit.bot.name, face: hit.bot.face, mood: .idle, size: 32)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(hit.message.role == .user ? "You to \(hit.bot.name)" : hit.bot.name).fontWeight(.semibold).fadesWhenLong(wrapLines: 1)
+                    Text(hit.message.role == .user ? phoneText("You to {0}", hit.bot.name) : hit.bot.name).fontWeight(.semibold).fadesWhenLong(wrapLines: 1)
                     Spacer(minLength: 8)
                     Text(Self.day(hit.message.at)).font(.footnote).foregroundStyle(Theme.subtle)
                 }
@@ -378,6 +378,6 @@ private struct FoundPicture: View {
         .contentShape(.rect)
         .task { if image == nil, let preview, let data = Data(base64Encoded: preview) { image = UIImage(data: data) } }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Picture: \(name), from \(from)")
+        .accessibilityLabel(phoneText("Picture: {0}, from {1}", name, from))
     }
 }

@@ -93,6 +93,8 @@ private fun setUp(name: String, vararg path: String, scenario: Scenario = Scenar
 
 /** Every screen and state of both apps, as the iPhone's rounds pictured them. */
 val PICTURES = listOf(
+    moss("provider-words", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha")),
+    moss("provider-words-long", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha")),
     host("settings"),
     host("plugins", "tab-plugins"),
     host("plugin", "tab-plugins", "plugin-weather"),
@@ -461,6 +463,7 @@ val PICTURES = listOf(
     Picture("code-37-sessions-scrolled", true, FakeLaunch.of(Screen.search).still(), scroll = "sessions-list"),
     // Settings with multiple hosts (Hosts section at top, one settings list below), light and dark.
     moss("files-kept", FakeLaunch.of(Screen.conversation, scenario = Scenario.keptFiles, openID = "alpha")),
+    moss("file-zoom", FakeLaunch.of(Screen.conversation, scenario = Scenario.keptFiles, openID = "alpha"), press = "Picture: Harbour.jpg"),
     moss("library", FakeLaunch.of(Screen.conversation, scenario = Scenario.keptFiles, openID = "alpha"), press = "library"),
     moss("library-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.keptFiles, openID = "alpha"), fontScale = 2f, press = "library"),
     moss("files-kept-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.keptFiles, openID = "alpha"), fontScale = 2f),
@@ -601,6 +604,18 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     }
                     val client = remember {
                         sampleClient.also { fake ->
+                            if (picture.name.startsWith("moss-provider-words")) {
+                                val long = picture.name.endsWith("-long")
+                                val text = if (long) "Your account with Anthropic has no credit left or has reached its spending limit. Add credit there, or choose another model. Anthropic said: Your organization has reached its monthly spending limit for this workspace. The account owner can review the billing settings, increase the budget or add credit before the next billing period begins. No funds were taken for this last call."
+                                    else "MOSS couldn't send this chat in a format the provider accepts. Nothing was lost. Shortening the chat summarizes earlier messages so you can continue."
+                                val now = com.waifucave.moss.phone.client.SampleData.now
+                                fake.setConversation("s_alpha", listOf(
+                                    ChatMessage("s_alpha#1", MessageRole.user, "Check the receipts for April.", now - 90000),
+                                    ChatMessage("s_alpha#2", MessageRole.bot, "I found six receipts in the April folder.", now - 80000),
+                                    ChatMessage("s_alpha#3", MessageRole.user, "Which ones are still missing?", now - 20000),
+                                    ChatMessage("s_alpha#4", MessageRole.note, text, now - 10000, shortenChat = !long, turnError = true,
+                                        failureDetails = if (long) null else "messages.84.content.0.tool_result: all content must be type `text` if `is_error` is true.")))
+                            }
                             if (listOf("chat-", "kind-", "place-", "library").any { picture.name.startsWith("moss-$it") }) chatPicture(picture.name, fake)
                             if (picture.name.startsWith("moss-ink-")) fake.setFace("juniper", BotFaceSpec(shape = "tile", color = "ink", eyes = "round"))
                             if (picture.name == "moss-ink-chat") {
@@ -691,6 +706,13 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
             }
         }
         compose.waitForIdle()
+        if (picture.name.startsWith("moss-provider-words")) {
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("turn-error").fetchSemanticsNodes().isNotEmpty() }
+            check(compose.onAllNodesWithTag("turn-error").fetchSemanticsNodes().size == 1)
+            check(compose.onAllNodesWithText("tool_result", substring = true).fetchSemanticsNodes().isEmpty())
+            check(compose.onAllNodesWithTag("shorten-chat").fetchSemanticsNodes().size == if (picture.name.endsWith("-long")) 0 else 1)
+            check(compose.onAllNodesWithTag("retry-turn").fetchSemanticsNodes().isEmpty())
+        }
         if (picture.name in setOf("moss-72-jump-thinking", "moss-73-jump-answer")) {
             compose.runOnIdle { sampleClient.startTurn("s_alpha") }
             compose.waitForIdle()
@@ -827,7 +849,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     compose.onNodeWithTag("transcript-s2").performTouchInput { longClick(androidx.compose.ui.geometry.Offset(70.dp.toPx(), 34.dp.toPx())) }
                 }
                 "hold-face" -> compose.onNodeWithTag("bot-top-face", useUnmergedTree = true).performTouchInput { longClick() }
-                "About MOSS", "New project", "Session actions", "Session list actions", "Open the side panel", "Files", "Routines", "Canvas", "Environments", "Chat", "Model, Kimi K3 Medium", "Approval level", "Agent, Claude Code" -> {
+                "About MOSS", "New project", "Session actions", "Session list actions", "Open the side panel", "Files", "Routines", "Canvas", "Environments", "Chat", "Model, Kimi K3 Medium", "Approval level", "Agent, Claude Code", "Picture: Harbour.jpg" -> {
                     // The page is there once the environment has answered, which idle doesn't wait for.
                     compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription(it).fetchSemanticsNodes().isNotEmpty() }
                     compose.onNodeWithContentDescription(it).performClick()
@@ -852,7 +874,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
             compose.waitForIdle()
         }
         // The small pictures are read off the page's own thread, which idle doesn't wait for: five of them stand on the first screen.
-        if (picture.name == "moss-library") compose.waitUntil(10_000) { compose.onAllNodesWithTag("library-small", useUnmergedTree = true).fetchSemanticsNodes().size >= 5 }
+        if (picture.name.startsWith("moss-library")) compose.waitUntil(10_000) { compose.onAllNodesWithTag("library-small", useUnmergedTree = true).fetchSemanticsNodes().size >= if (picture.name == "moss-library") 5 else 2 }
         if (picture.name == "moss-place-screen-live") compose.waitUntil(10_000) { compose.onAllNodesWithText("Live").fetchSemanticsNodes().isNotEmpty() }
         if (picture.name in setOf("moss-search-typed", "moss-search-keyboard", "moss-search-chats-typed")) { compose.onNodeWithTag("panel-search").performTextInput("the"); compose.waitForIdle() }
         if (picture.name == "moss-search-keyboard") {

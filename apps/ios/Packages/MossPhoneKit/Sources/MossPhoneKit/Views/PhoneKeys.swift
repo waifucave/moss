@@ -87,15 +87,15 @@ public struct MossKeyCommands: Commands {
             Button("New Bot") { keys?.new?() }.keyboardShortcut("n").disabled(keys?.new == nil)
         }
         CommandGroup(replacing: .appSettings) {
-            Button("Settings") { keys?.settings?() }.keyboardShortcut(",").disabled(keys?.settings == nil)
+            Button(phoneText("Settings")) { keys?.settings?() }.keyboardShortcut(",").disabled(keys?.settings == nil)
         }
-        CommandMenu("Bots") {
-            Button("Search") { keys?.search?() }.keyboardShortcut("k").disabled(keys?.search == nil)
-            Button("Find") { keys?.search?() }.keyboardShortcut("f").disabled(keys?.search == nil)
-            Button("Close") { keys?.close?() }.keyboardShortcut(.escape, modifiers: []).disabled(keys?.close == nil)
+        CommandMenu(phoneText("Bots")) {
+            Button(phoneText("Search")) { keys?.search?() }.keyboardShortcut("k").disabled(keys?.search == nil)
+            Button(phoneText("Find")) { keys?.search?() }.keyboardShortcut("f").disabled(keys?.search == nil)
+            Button(phoneText("Close")) { keys?.close?() }.keyboardShortcut(.escape, modifiers: []).disabled(keys?.close == nil)
             Divider()
-            Button("Previous Bot") { keys?.step?(-1) }.keyboardShortcut(.upArrow, modifiers: .option).disabled(keys?.step == nil)
-            Button("Next Bot") { keys?.step?(1) }.keyboardShortcut(.downArrow, modifiers: .option).disabled(keys?.step == nil)
+            Button(phoneText("Previous Bot")) { keys?.step?(-1) }.keyboardShortcut(.upArrow, modifiers: .option).disabled(keys?.step == nil)
+            Button(phoneText("Next Bot")) { keys?.step?(1) }.keyboardShortcut(.downArrow, modifiers: .option).disabled(keys?.step == nil)
             Divider()
             ForEach(Array((keys?.bots ?? []).prefix(9).enumerated()), id: \.element.id) { i, bot in
                 Button(bot.name) { keys?.open?(bot.id) }.keyboardShortcut(KeyEquivalent(Character(String(i + 1)))).disabled(keys?.open == nil)

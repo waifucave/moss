@@ -126,7 +126,7 @@ struct MarkdownBlockView: View {
             .padding(.leading, quoted)
             .overlay(alignment: .leading) { quoteBar }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(language.map { "Code, \($0): \(String(block.text.characters))" } ?? "Code: \(String(block.text.characters))")
+            .accessibilityLabel(language.map { phoneText("Code, {0}: {1}", $0, String(block.text.characters)) } ?? phoneText("Code: {0}", String(block.text.characters)))
         case .rule:
             Divider().padding(.vertical, 4)
         default:

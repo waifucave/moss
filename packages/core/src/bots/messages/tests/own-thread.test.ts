@@ -6,6 +6,12 @@ import { REACTION_SETTLES_MS } from "../../../sessions/durable-host";
 import { removeTemps } from "../../tests/fixtures";
 import { NO_HOOKS } from "../../../runtime-sdk/turn-loop/hooks";
 import { NEW_WAY } from "../lines";
+import { McpAppsService } from "../../../mcp-apps/service";
+import type { BotDriverDeps } from "../../../runtime-sdk/turn-loop/driver";
+import { botPageAgain, type PageCall } from "../../../mcp-apps/again";
+import { KeptPages } from "../../../mcp-apps/kept";
+import { tempDir } from "../../tests/fixtures";
+import { TOOL_USE_ID_META } from "../../../runtime-sdk/turn-loop/servers";
 import { LUNA, talk, until, type Talk } from "./scripted";
 
 afterAll(removeTemps);
@@ -43,6 +49,78 @@ describe("a bot's own thread", () => {
     // The turn's end carries what was sent, for a notification.
     expect(t.side.host.history(LUNA).findLast((r) => r.type === "turn_ended")).toMatchObject({ end: { reason: "end_turn", text: "Yes!\n\nWhat is it?" } });
     await t.close();
+  });
+
+  test("a page a tool drew reaches the person with the message the bot sends it in, by the id the tool's result gave", async () => {
+    const mcpApps = new McpAppsService({ version: "0", deliver: async () => {} }), told: unknown[] = [];
+    const server = { server: "acme-charts", plugin: "acme", tools: [{ name: "plot", inputSchema: { type: "object" }, load: "preload", ui: { resourceUri: "ui://acme/chart", visibility: ["model", "app"] } }, { name: "count", inputSchema: { type: "object" }, load: "preload" }], computers: ["Studio"], reachable: true };
+    const runner = { run: async (_s: string, _t: string, _i: unknown, c: { pages?: boolean }) => { told.push(c.pages === true); return { result: { content: [{ type: "text", text: "12 points" }] }, computer: "Studio" }; } };
+    const ui = { tools: () => server.tools, read: async () => [{ uri: "ui://acme/chart", mimeType: "text/html;profile=mcp-app", text: "<p>chart</p>" }] };
+    const t = await talk({ deps: { mcpApps, mcp: { servers: () => [server], runner, ui } as never } });
+    await t.tell("show me");
+    await until("the bot to have it", () => t.model.seen.length === 1);
+    const plugin = (t.model.options.mcpServers!["acme-charts"] as { instance: { callTool(n: string, a: unknown, x?: unknown): Promise<{ content: { text: string }[] }> } }).instance;
+    const answer = async (tool: string, id: string) => (await plugin.callTool(tool, {}, { _meta: { [TOOL_USE_ID_META]: id } })).content.map((c) => c.text);
+    expect(await answer("count", "toolu_0")).toEqual(["12 points"]);
+    const said = await answer("plot", "toolu_1");
+    expect(said[0]).toBe("12 points");
+    const page = /page: "([^"]+)"/.exec(said[1]!)![1]!;
+    // Nobody said that this message came from where a page can be shown: the server isn't told that one can.
+    expect(told).toEqual([false, false]);
+    expect((await t.model.call("MessagePerson", { text: "The chart", page: "toolu_9" })).isError).toBe(true);
+    expect((await t.model.call("MessagePerson", { page })).text).toContain("needs a line of text");
+    expect((await t.model.call("MessagePerson", { text: "The chart", page })).isError).toBe(false);
+    t.model.ends();
+    await t.turnOver(1);
+    expect(t.page().filter((e) => e.type === "assistant_message").map((e) => [e.text, e.page])).toEqual([["The chart", { callId: page, from: "acme-charts" }]]);
+    expect((await mcpApps.open(LUNA, page)).html).toBe("<p>chart</p>");
+    await t.close();
+  });
+
+  test("a page the bot sent is drawn again after MOSS started again, before anybody said a word: as it was kept, or by the log", async () => {
+    const ui = { resourceUri: "ui://acme/chart", visibility: ["model", "app"] }, URI = "ui://acme/chart";
+    const acme = { server: "acme-charts", plugin: "acme", tools: [{ name: "plot", inputSchema: { type: "object" }, load: "preload", ui }] };
+    const result = { content: [{ type: "text", text: "12 points" }], structuredContent: { points: [1, 2] } };
+    const runner = { run: async () => ({ result, computer: "Studio" }) };
+    const mcp = (server: typeof acme) => ({ servers: () => [server], runner, ui: { tools: () => server.tools, read: async () => [{ uri: URI, mimeType: "text/html;profile=mcp-app", text: "<p>chart</p>" }] } }) as never;
+    const home = tempDir("own-thread-"), kept = new KeptPages({ home, may: () => true, secrets: async () => [] });
+    /** MOSS as it starts on this home: its bots' sessions, and the pages' service as the engine makes it. */
+    const start = async (server = acme, keeps = true) => {
+      const pagesAgain: NonNullable<BotDriverDeps["pagesAgain"]> = new Map();
+      let t: Awaited<ReturnType<typeof talk>>;
+      const mcpApps = new McpAppsService({ version: "0", deliver: async () => {}, ...(keeps ? { kept } : {}), again: (sid, callId, was) => botPageAgain(t.side.host, pagesAgain, sid, callId, was as PageCall | undefined) });
+      t = await talk({ home, deps: { mcpApps, pagesAgain, mcp: mcp(server) } });
+      /** The result the page is given as it starts. */
+      const given = async (callId: string) => {
+        expect((await mcpApps.open(LUNA, callId)).html).toBe("<p>chart</p>");
+        await mcpApps.request(LUNA, callId, { jsonrpc: "2.0", id: 1, method: "ui/initialize", params: {} });
+        return (await mcpApps.request(LUNA, callId, { jsonrpc: "2.0", method: "ui/notifications/initialized" })).messages.find((m) => m["method"] === "ui/notifications/tool-result")?.["params"];
+      };
+      return { t, mcpApps, given };
+    };
+    const first = await start();
+    await first.t.tell("show me");
+    await until("the bot to have it", () => first.t.model.seen.length === 1);
+    const m = first.t.model, id = "toolu_1", input = { week: 2 };
+    m.frame({ type: "assistant", message: { id: "msg_1", role: "assistant", model: "m", content: [{ type: "tool_use", id, name: "mcp__acme-charts__plot", input }], stop_reason: "tool_use", usage: { input_tokens: 1, output_tokens: 1 } } });
+    const out = await (m.options.mcpServers!["acme-charts"] as { instance: { callTool(n: string, a: unknown, x?: unknown): Promise<{ content: unknown[] }> } }).instance.callTool("plot", input, { _meta: { [TOOL_USE_ID_META]: id } });
+    m.frame({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: out.content, is_error: false }] } });
+    expect((await m.call("MessagePerson", { text: "The chart", page: id })).isError).toBe(false);
+    m.ends();
+    await first.t.turnOver(1);
+    await first.t.close();
+
+    const again = await start();
+    expect([again.t.model.opened, await again.given(id)]).toEqual([0, result]);
+    await again.t.close();
+    // Nothing kept of it: the log has the call, with its result's words.
+    const bare = await start(acme, false);
+    expect(await bare.given(id)).toEqual({ content: [{ type: "text", text: expect.stringContaining("12 points") }] });
+    await bare.t.close();
+    // The connector is there no more, or its tool names another page.
+    const gone = await start({ ...acme, tools: [{ ...acme.tools[0]!, ui: { ...ui, resourceUri: "ui://acme/other" } }] });
+    await expect(gone.mcpApps.open(LUNA, id)).rejects.toThrow("can't be shown any more");
+    await gone.t.close();
   });
 
   test("a turn without a message ends without one, and nobody asks for it", async () => {

@@ -36,6 +36,7 @@ pub mod keys;
 pub mod link;
 pub mod names;
 pub mod net;
+pub mod pages;
 pub mod pairing;
 pub mod push;
 pub mod runtime;

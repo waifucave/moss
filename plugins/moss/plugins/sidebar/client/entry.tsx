@@ -1,3 +1,4 @@
+import { windowText } from "./window-text";
 // The sidebar on the runtime: the `sidebar` entry. It reads the code sessions (`sessions.read`) through the plugin API
 // and lists them by project folder (MOSS Code's window has no bots, spec §9.4), offers New (the shell's page that
 // starts a session), and shows the `sidebar.app` entries as app buttons, each opening the `main` key its `opens` field
@@ -16,7 +17,7 @@ import { createPortal } from "react-dom";
 import { useMoveSession } from "@waifucave/moss-plugin-sdk/move";
 import type { Side } from "./Recents";
 import { CHATS, Sidebar } from "./Sidebar";
-import { S } from "./strings";
+import { labelText, S } from "./strings";
 import { CHAT_LEVEL_WORDS, LEVEL_WORDS } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { fullest } from "./AccountMenu";
 import { inWorktree, projectOf } from "./worktrees";
@@ -376,7 +377,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   const place = (row: SidebarSession, pinned: boolean) => {
     const id = pinned ? "moss:pinned" : "moss:projects";
     let group = projects.find((p) => p.id === id);
-    if (group === undefined) projects.push((group = { id, path: id, name: pinned ? "Pinned" : "Projects", sessions: [] }));
+    if (group === undefined) projects.push((group = { id, path: id, name: pinned ? windowText("moss.sidebar.dynamic.pinned") : windowText("moss.sidebar.dynamic.projects"), sessions: [] }));
     group.sessions.unshift(row);
   };
   for (const row of listed) {
@@ -385,7 +386,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     const tree = projectOf(s, listed);
     const path = tree?.path ?? s.root ?? `home/${s.computer}`;
     // The person's own label comes before the folder: those that share one stand together.
-    const own = s.pinned ? { id: "moss:pinned", name: "Pinned" } : s.label !== undefined ? { id: `moss:label:${s.label.toLowerCase()}`, name: s.label } : undefined;
+    const own = s.pinned ? { id: "moss:pinned", name: windowText("moss.sidebar.dynamic.pinned") } : s.label !== undefined ? { id: `moss:label:${s.label.toLowerCase()}`, name: s.label } : undefined;
     // A project stays together: pinned, it is its whole group that stands first.
     // The runs of a coding routine stand under it.
     const run = s.kind === "coding" && s.startedBy?.kind === "routine" && !s.project && own === undefined ? s.startedBy.routine : undefined;
@@ -405,7 +406,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     let project = projects.find((p) => p.id === id);
     if (!project) {
       project = own !== undefined
-        ? { id, path: own.name, sessions: [], name: own.name }
+        ? { id, path: own.name, sessions: [], name: own.id.startsWith("moss:label:") ? labelText(own.name) : own.name }
         : id === CHATS ? { id, path: S.chats, sessions: [], name: S.chats }
         : { id, path, sessions: [], name: tree?.name ?? folderName(path), ...(here !== undefined && s.computer !== undefined && s.computer !== here ? { elsewhere: s.computer } : {}) };
       projects.push(project);

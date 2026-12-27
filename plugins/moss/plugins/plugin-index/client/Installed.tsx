@@ -1,3 +1,5 @@
+import { windowText } from "./window-text";
+import en from "../locales/en.json" with { type: "json" };
 // The Plugins page's front: what needs the person first, then their plugins, a few of them and the rest behind "Show all", narrowed by the
 // search and by what a plugin brings. And one plugin opened: what it is, where it came from, what its OK lets it do, the tools it gives, its
 // settings (a key only as saved or not, entered in the app's own key dialog), its sign-ins and its log. Removing it and
@@ -78,12 +80,22 @@ function Labels({ labels, plain }: { labels: readonly string[] | undefined; /** 
   if (labels === undefined || labels.length === 0) return null;
   return (
     <span className={plain ? "cl-plugin-index__labels cl-plugin-index__line" : "cl-plugin-index__labels"} data-plain={plain || undefined} role="group" aria-label={S.brings}>
-      {labels.map((l) => <span key={l} className="cl-plugin-index__label">{l}</span>)}
+      {labels.map((l) => <span key={l} className="cl-plugin-index__label">{chip(l)}</span>)}
     </span>
   );
 }
 
 /** What a part beside a bot is, in the words of the row's chips (the labels `contributionLabels` gives: packages/plugin-sdk/src/manifest/labels.ts). */
+const chipWords = new Map<string, keyof typeof en.strings>();
+for (const key of Object.keys(en.strings) as (keyof typeof en.strings)[]) {
+  const value = en.strings[key];
+  if (key.startsWith("moss.plugin-index.chip.") && typeof value === "string") chipWords.set(value, key);
+}
+function chip(word: string): string {
+  const key = chipWords.get(word);
+  return key ? windowText(key) : word;
+}
+
 export const PART_WORDS: Readonly<Record<string, string>> = {
   "island.tab": "Island tab", "island.line": "Island tab", "sidebar.app": "App page", main: "App page", "settings.section": "Settings section",
   status: "Status line", "pill.target": "Pill target", "bot.editor.section": "Editor section", mcpServers: "Tools", skills: "Skills",
@@ -100,7 +112,7 @@ function AppPartsSwitch({ p, onChange }: { p: InstalledPlugin; onChange: ((on: b
   const words = partWords(p.appParts.has);
   return (
     <span className="cl-plugin-index__app-parts">
-      <span className="cl-plugin-index__line">{label}{words.length > 0 ? S.appPartsHas(words.join(", ")) : ""}</span>
+      <span className="cl-plugin-index__line">{label}{words.length > 0 ? S.appPartsHas(words.map(chip).join(", ")) : ""}</span>
       <button type="button" role="switch" aria-checked={p.appParts.enabled} aria-label={label} className="cl-plugin-index__switch" disabled={onChange === undefined || !p.enabled} onClick={() => onChange?.(!p.appParts!.enabled)}>
         <span className="cl-plugin-index__knob" />
       </button>

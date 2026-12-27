@@ -605,7 +605,9 @@ function isLocal(entry: HostServerEntry): boolean {
 
 /** A server's tools as a session of `kind` is offered them. */
 const allTools = (l: Listed): McpToolDef[] => (l.plain === undefined ? l.tools : [...l.tools, ...l.plain.filter((p) => !l.tools.some((t) => t.name === p.name))]);
-const toolsOf = (l: Listed, kind: "bot" | "side-thread" | "agent" | "coding"): McpToolDef[] => (kind === "coding" ? l.tools : l.plain ?? l.tools);
+/** A bot's own conversation has all of a server's tools as a coding session does (its page and any tool only a page may call, `modelTools` below
+ *  leaves out for the model): whether the server is told a page can be shown stays decided at the call itself (`pages` of `runner.run`). */
+const toolsOf = (l: Listed, kind: "bot" | "side-thread" | "agent" | "coding"): McpToolDef[] => (kind === "coding" || kind === "bot" || kind === "side-thread" ? l.tools : l.plain ?? l.tools);
 
 /** How long a bot's turn waits, at its start, for the first listing of a server just installed or enabled. */
 export const MCP_FIRST_LISTING_WAIT_MS = 5_000;

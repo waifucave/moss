@@ -57,7 +57,11 @@ public enum Theme {
     /// A file's sign and the square it stands on: the desktop's `--file-text` and `--file-bg`.
     static let fileInk = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 1, green: 139 / 255, blue: 125 / 255, alpha: 1) : UIColor(red: 201 / 255, green: 56 / 255, blue: 42 / 255, alpha: 1) })
     static let fileGround = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 1, green: 139 / 255, blue: 125 / 255, alpha: 0.14) : UIColor(red: 201 / 255, green: 56 / 255, blue: 42 / 255, alpha: 0.09) })
-    /// Buttons and marks: the text colour itself (ink on light, paper on dark).
+    /// A failed turn in a bot's chat.
+    static let errorInk = red(dark: UIColor(red: 1, green: 166 / 255, blue: 158 / 255, alpha: 1), light: UIColor(red: 176 / 255, green: 32 / 255, blue: 24 / 255, alpha: 1))
+    static let errorRim = red(dark: UIColor(red: 1, green: 69 / 255, blue: 58 / 255, alpha: 0.6), light: UIColor(red: 215 / 255, green: 38 / 255, blue: 28 / 255, alpha: 0.5))
+    static let errorGround = red(dark: UIColor(red: 1, green: 69 / 255, blue: 58 / 255, alpha: 0.13), light: UIColor(red: 215 / 255, green: 38 / 255, blue: 28 / 255, alpha: 0.07))
+    private static func red(dark: UIColor, light: UIColor) -> Color { Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? dark : light }) }
     static let drawerRim = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.16) : UIColor(white: 0, alpha: 0.08) })
     static let panel = Color(uiColor: .systemBackground)
     /// MOSS's side panel: a touch greyer than the page, so the page lies on it like a card.
@@ -115,10 +119,10 @@ public enum TimeText {
     /// The list's stamp: the time today ("8:41 AM"), "Yesterday", the weekday, then the date.
     public static func stamp(at: Int64, now: Int64, calendar: Calendar = .current) -> String {
         let date = Date(timeIntervalSince1970: Double(at) / 1000), today = Date(timeIntervalSince1970: Double(now) / 1000)
-        if calendar.isDate(date, inSameDayAs: today) { return date.formatted(.dateTime.hour().minute()) }
-        if let y = calendar.date(byAdding: .day, value: -1, to: today), calendar.isDate(date, inSameDayAs: y) { return "Yesterday" }
-        if now - at < 6 * 86_400_000 { return date.formatted(.dateTime.weekday(.wide)) }
-        return date.formatted(.dateTime.day().month(.abbreviated))
+        if calendar.isDate(date, inSameDayAs: today) { return date.formatted(.dateTime.hour().minute().locale(PhoneWords.current.locale)) }
+        if let y = calendar.date(byAdding: .day, value: -1, to: today), calendar.isDate(date, inSameDayAs: y) { return phoneText("Yesterday") }
+        if now - at < 6 * 86_400_000 { return date.formatted(.dateTime.weekday(.wide).locale(PhoneWords.current.locale)) }
+        return date.formatted(.dateTime.day().month(.abbreviated).locale(PhoneWords.current.locale))
     }
     static func chatDivider(at: Int64, now: Int64, calendar: Calendar = .current) -> String {
         let date = Date(timeIntervalSince1970: Double(at) / 1000)
@@ -126,28 +130,29 @@ public enum TimeText {
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: today), to: calendar.startOfDay(for: date))
         guard days.day == 0 || days.day == -1 else { return divider(at: at, now: now, calendar: calendar) }
         let formatter = RelativeDateTimeFormatter()
+        formatter.locale = PhoneWords.current.locale
         formatter.unitsStyle = .full
         formatter.dateTimeStyle = .named
         formatter.formattingContext = .beginningOfSentence
-        return formatter.localizedString(from: days) + " " + date.formatted(.dateTime.hour().minute())
+        return formatter.localizedString(from: days) + " " + date.formatted(.dateTime.hour().minute().locale(PhoneWords.current.locale))
     }
 
     /// The centred time above a run of messages: the time, with "Yesterday" or the date before it when not today.
     public static func divider(at: Int64, now: Int64, calendar: Calendar = .current) -> String {
         let date = Date(timeIntervalSince1970: Double(at) / 1000), today = Date(timeIntervalSince1970: Double(now) / 1000)
-        let t = date.formatted(.dateTime.hour().minute())
+        let t = date.formatted(.dateTime.hour().minute().locale(PhoneWords.current.locale))
         if calendar.isDate(date, inSameDayAs: today) { return t }
         return stamp(at: at, now: now, calendar: calendar) + " " + t
     }
     /// "now", "4 min", "3 h", "Yesterday", then the weekday, then the date.
     public static func short(at: Int64, now: Int64, calendar: Calendar = .current) -> String {
         let seconds = max(0, (now - at) / 1000)
-        if seconds < 60 { return "Now" }
-        if seconds < 3600 { return "\(seconds / 60) min" }
+        if seconds < 60 { return phoneText("Now") }
+        if seconds < 3600 { return phoneText("{0} min", seconds / 60) }
         let date = Date(timeIntervalSince1970: Double(at) / 1000), today = Date(timeIntervalSince1970: Double(now) / 1000)
-        if calendar.isDate(date, inSameDayAs: today) { return "\(seconds / 3600) h" }
-        if let y = calendar.date(byAdding: .day, value: -1, to: today), calendar.isDate(date, inSameDayAs: y) { return "Yesterday" }
-        if seconds < 6 * 86400 { return date.formatted(.dateTime.weekday(.wide)) }
-        return date.formatted(.dateTime.day().month(.abbreviated))
+        if calendar.isDate(date, inSameDayAs: today) { return phoneText("{0} h", seconds / 3600) }
+        if let y = calendar.date(byAdding: .day, value: -1, to: today), calendar.isDate(date, inSameDayAs: y) { return phoneText("Yesterday") }
+        if seconds < 6 * 86400 { return date.formatted(.dateTime.weekday(.wide).locale(PhoneWords.current.locale)) }
+        return date.formatted(.dateTime.day().month(.abbreviated).locale(PhoneWords.current.locale))
     }
 }

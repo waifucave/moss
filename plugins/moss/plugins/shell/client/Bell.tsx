@@ -1,3 +1,4 @@
+import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 // The bell while an approval card waits. At all other times the app itself draws it, over this window's frame; a waiting card's buttons count
 // only while nothing stands over that frame, so then the shell draws it here instead, at the same place: nothing in the window moves. Its list
 // holds the sessions that wait for the person. It opens over the sidebar, where no card is ever drawn; with the sidebar hidden a press goes
@@ -12,11 +13,11 @@ export function waitedWords(w: WaitingSession, now: number = Date.now()): string
   const then = new Date(w.since);
   const today = then.toDateString() === new Date(now).toDateString();
   const hour = { hour: "numeric", minute: "2-digit" } as const;
-  if (w.routine) return S.since(today ? then.toLocaleTimeString([], hour) : then.toLocaleString([], { month: "short", day: "numeric", ...hour }));
+  if (w.routine) return S.since(today ? then.toLocaleTimeString(windowLanguage(), hour) : then.toLocaleString(windowLanguage(), { month: "short", day: "numeric", ...hour }));
   const minutes = Math.floor((now - w.since) / 60_000);
   if (minutes < 1) return S.now;
   if (minutes < 60) return `${minutes}m`;
-  return today ? then.toLocaleTimeString([], hour) : then.toLocaleDateString([], { month: "short", day: "numeric" });
+  return today ? then.toLocaleTimeString(windowLanguage(), hour) : then.toLocaleDateString(windowLanguage(), { month: "short", day: "numeric" });
 }
 
 export function Bell({ waiting, notices, overSidebar, shown, onGo }: {

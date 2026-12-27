@@ -727,7 +727,7 @@ fn close_words(code: u32) -> &'static str {
 impl Inner {
     /// What this app says of itself in `protocol.hello`.
     fn said_features(&self) -> Vec<&'static str> {
-        let mut said = vec![crate::engine::SIDE_CHATS_FEATURE];
+        let mut said = vec![crate::engine::SIDE_CHATS_FEATURE, crate::pages::PAGES_FEATURE];
         if self.folder.is_some() {
             said.push(files_phone::FILES_FEATURE);
         }
@@ -1806,6 +1806,14 @@ impl Connection {
     /// `session.thread`: a thread of replies, found from any message in it, as a page.
     pub async fn thread(&self, session: String, message: String) -> Result<crate::engine::MessagePage, CoreError> {
         typed!(self, |i| crate::engine::thread(&*i, &session, &message))
+    }
+    /// `mcpApp.open`: the page a message or a tool's result names, for the app's closed-off web view.
+    pub async fn open_page(&self, session: String, call: String) -> Result<crate::pages::OpenPage, CoreError> {
+        typed!(self, |i| crate::pages::open(&*i, &session, &call))
+    }
+    /// `mcpApp.request`: one message of that page. `pressed`: the app saw the person's own press in it just before, never the page's word.
+    pub async fn page_message(&self, session: String, call: String, message: String, pressed: bool) -> Result<crate::pages::PageReply, CoreError> {
+        typed!(self, |i| crate::pages::message(&*i, &session, &call, &message, pressed))
     }
     pub async fn sessions(&self) -> Result<Vec<crate::engine::SessionRow>, CoreError> {
         typed!(self, |i| crate::engine::sessions(&*i))

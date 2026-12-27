@@ -1,3 +1,4 @@
+import { windowText } from "./window-text";
 // Files in the Mac's top bar: a file that is pressed (in a reply, in the right strip) opens as a tab, and
 // fills the page while it is in front; without one in front the page is the chat. Only files stand there, no bots. The files are the window's, whichever bot is.
 import { shortName } from "./fileName";
@@ -50,18 +51,17 @@ export function FileTabs({ tabs }: { tabs: Tabs }) {
   useEffect(() => { row.current?.querySelector(".top-tab[data-front]")?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [front, tabs.files.length]);
   if (tabs.files.length === 0) return null;
   return (
-    <div className="top-tabs" role="tablist" aria-label="Open files" ref={row} style={SHAPE}>
+    <div className="top-tabs" role="tablist" aria-label={windowText("moss.bots.openFiles")} ref={row} style={SHAPE}>
       {tabs.files.map((file) => { const { key, name } = file; return (
         <div key={key} className="top-tab" data-file={key === front ? JSON.stringify(shownFile(file)) : undefined} data-front={key === front || undefined} title={name} {...dragOf(shownFile(file))} onAuxClick={(e) => { if (e.button === 1) tabs.close(key); }}>
           {/* A press on the one in front goes back to the chat. */}
           <button type="button" role="tab" className="top-tab__show" aria-selected={key === front} onClick={() => tabs.show(key === front ? undefined : key)}>{fileSign(name, 20)}<span className="top-tab__name">{shortName(name)}</span></button>
-          <button type="button" className="top-tab__close" aria-label={`Close ${name}`} title="Close" onClick={() => tabs.close(key)}><MossIcon name="close" size={20} /></button>
+          <button type="button" className="top-tab__close" aria-label={windowText("moss.bots.named.closeNamed", { name })} title={windowText("moss.bots.close")} onClick={() => tabs.close(key)}><MossIcon name="close" size={20} /></button>
         </div>); })}
     </div>
   );
 }
 
-const MOVED = "It couldn’t be opened. It may have been moved.";
 
 /** The file in front, as large as the page. */
 export function FilePage({ open, corner, strip }: { open: OpenFile; /** The bell and the strip's button. */ corner?: ReactNode; /** The cards of other bots that wait. */ strip?: ReactNode }) {
@@ -69,15 +69,15 @@ export function FilePage({ open, corner, strip }: { open: OpenFile; /** The bell
   const file = shownFile(open), { bot, seq, n } = file;
   const act = bridge().openShown !== undefined ? (action: "open" | "reveal") => bridge().openShown!(file, action)
     : seq !== undefined && n !== undefined && bridge().openReplyFile !== undefined ? (action: "open" | "reveal") => bridge().openReplyFile!(bot, seq, n, action) : undefined;
-  const press = (action: "open" | "reveal"): void => void act?.(action).then((r) => setFailed(r.ok ? undefined : r.why ?? MOVED), () => setFailed(MOVED));
+  const press = (action: "open" | "reveal"): void => void act?.(action).then((r) => setFailed(r.ok ? undefined : r.why ?? windowText("moss.bots.filesMoved")), () => setFailed(windowText("moss.bots.filesMoved")));
   return (
     <main className="file-page" aria-label={open.name}>
       {corner !== undefined ? <div className="conversation__actions">{corner}</div> : null}
       {strip}
       <FileView key={open.key} bare bot={open.bot} file={open.file} />
       {act === undefined ? null : <div className="file-page__does">
-        <button type="button" className="round-button" aria-label="Open in its own app" title="Open in its own app" onClick={() => press("open")}><MossIcon name="open" size={20} /></button>
-        <button type="button" className="round-button" aria-label="Show in folder" title="Show in folder" onClick={() => press("reveal")}><MossIcon name="folder" size={20} /></button>
+        <button type="button" className="round-button" aria-label={windowText("moss.bots.openInItsOwnApp")} title={windowText("moss.bots.openInItsOwnApp")} onClick={() => press("open")}><MossIcon name="open" size={20} /></button>
+        <button type="button" className="round-button" aria-label={windowText("moss.bots.showInFolder")} title={windowText("moss.bots.showInFolder")} onClick={() => press("reveal")}><MossIcon name="folder" size={20} /></button>
         {failed !== undefined ? <p role="alert">{failed}</p> : null}
       </div>}
     </main>

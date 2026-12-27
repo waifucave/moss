@@ -6,7 +6,7 @@ import Observation
 @MainActor @Observable
 public final class PhoneBrowserModel {
     /// Said while the person holds the tab.
-    public static let holdingWords = "You're using this tab. The bot waits until you give it back."
+    public static let holdingWords = "You're using this tab. The agent waits until you give it back."
 
     public private(set) var tab: PhoneTab
     public private(set) var held = false
@@ -18,7 +18,7 @@ public final class PhoneBrowserModel {
 
     public init(tab: PhoneTab, backend: PhoneBrowserBackend) { self.tab = tab; self.backend = backend }
 
-    public var title: String { tab.title.isEmpty ? (URL(string: tab.url)?.host ?? "Browser") : tab.title }
+    public var title: String { tab.title.isEmpty ? phoneText("Browser") : tab.title }
     public var host: String? { URL(string: tab.url)?.host }
 
     /// Follows the tab's changes and its hold (the computer may give it back too).
@@ -27,7 +27,10 @@ public final class PhoneBrowserModel {
         let id = tab.id
         listener = Task { [weak self, backend] in
             let stream = await backend.events()
-            if let self { self.held = await backend.isHeld(tab: id) }
+            if let self {
+                if let current = await backend.listTabs().first(where: { $0.id == id }) { self.tab = current }
+                self.held = await backend.isHeld(tab: id)
+            }
             for await e in stream {
                 guard let self else { return }
                 switch e {

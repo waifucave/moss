@@ -2,7 +2,7 @@
 // own origin (the `moss` layer: the bundle of everything under `moss`, built with the app), and renders the
 // entry's component. React and the UI API come from the layer's one copy, through the document's import map.
 import { createRoot } from "react-dom/client";
-import { configureLayer, LayerRoot, type ClientModule } from "@waifucave/moss-plugin-sdk/ui";
+import { configureLayer, EMPTY_STRINGS, LayerRoot, setWindowStrings, type ClientModule } from "@waifucave/moss-plugin-sdk/ui";
 import type { MountInfo } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { sayInPlace, sayPreparing } from "./place";
 
@@ -24,6 +24,7 @@ async function boot(): Promise<void> {
   } catch (err) {
     return fail("This part couldn't start. Quit MOSS Code and open it again.", err);
   }
+  setWindowStrings(info.strings ?? EMPTY_STRINGS);
   if (info.module === undefined) {
     configureLayer({ bridge });
     // Nothing is wrong: this document loads again by itself once the plugin's page is built.
@@ -40,7 +41,9 @@ async function boot(): Promise<void> {
     return fail("This part couldn't start. Its plugin may need an update.", err, info);
   }
   const modules = (mod.modules as Record<string, ClientModule> | undefined) ?? { [info.pluginId]: mod as ClientModule };
-  configureLayer({ bridge, modules, ...(info.sleepAfterMs !== undefined ? { sleepAfterMs: info.sleepAfterMs } : {}) });
+  const localizeBundle = info.pluginId.startsWith("moss/") && typeof mod.localizeBundle === "function" ? mod.localizeBundle as typeof setWindowStrings : undefined;
+  localizeBundle?.(info.strings ?? EMPTY_STRINGS);
+  configureLayer({ bridge, modules, ...(localizeBundle ? { localizeBundle } : {}), ...(info.sleepAfterMs !== undefined ? { sleepAfterMs: info.sleepAfterMs } : {}) });
   createRoot(document.getElementById("moss-root")!).render(<LayerRoot info={info} />);
 }
 

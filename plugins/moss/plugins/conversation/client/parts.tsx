@@ -25,11 +25,11 @@ export function CopyButton({ text, label, onCopy }: { text: string; label: strin
 }
 
 const STATUS_LABEL: Record<ToolStatus, string> = {
-  running: S.toolRunning,
-  waiting: S.toolWaiting,
-  succeeded: S.toolSucceeded,
-  failed: S.toolFailed,
-  interrupted: S.toolInterrupted,
+  get running() { return S.toolRunning; },
+  get waiting() { return S.toolWaiting; },
+  get succeeded() { return S.toolSucceeded; },
+  get failed() { return S.toolFailed; },
+  get interrupted() { return S.toolInterrupted; },
 };
 
 /** A tool's status as a shape: the mark carries the meaning, the label says it to a screen reader. */

@@ -1,0 +1,41 @@
+diff --git a/crates/draw/src/ui/paint_bar.rs b/crates/draw/src/ui/paint_bar.rs
+--- a/crates/draw/src/ui/paint_bar.rs
++++ b/crates/draw/src/ui/paint_bar.rs
+@@ -377,6 +377,11 @@
+ 
+     /// Shows the members.
+     pub fn show(self, ui: &mut Ui) -> PaintBarOutput<M> {
++        self.show_with_symmetry(ui, |_| {})
++    }
++
++    /// Keep the host's symmetry menu with the brush tip controls when the bar wraps.
++    pub fn show_with_symmetry(self, ui: &mut Ui, mut symmetry: impl FnMut(&mut Ui)) -> PaintBarOutput<M> {
+         let PaintBar {
+             tool,
+             values,
+@@ -437,6 +442,15 @@
+             }
+             pass.percent(ui, "smoothing", &words.smoothing, Percents::any(true), pass.values.smoothing.amount, |v, x| v.smoothing.amount = x);
+             pass.smoothing_options(ui, cx, &words);
++            if brush && wraps {
++                Row::new().gap(Gap::Item).show(ui, |ui, _| {
++                    pass.angle(ui, &words, AngleEntry::Checked);
++                    Divider::vertical().show(ui);
++                    pass.toggle(ui, PRESSURE, &words.pressure_size, sized, pass.values.pressure_size, |v, x| v.pressure_size = x);
++                    symmetry(ui);
++                });
++                return;
++            }
+             if tool == PaintTool::Brush {
+                 pass.angle(ui, &words, AngleEntry::Checked);
+             }
+@@ -453,6 +467,9 @@
+             Divider::vertical().show(ui);
+             pass.toggle(ui, PRESSURE, &words.pressure_size, sized, pass.values.pressure_size, |v, x| v.pressure_size = x);
+         });
++        if tool != PaintTool::Brush || !wraps {
++            symmetry(ui);
++        }
+         PaintBarOutput {
+             response: shown.output,
+             edits: pass.edits,
