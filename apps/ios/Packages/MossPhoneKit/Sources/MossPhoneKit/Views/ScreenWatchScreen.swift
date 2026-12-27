@@ -106,23 +106,22 @@ public struct ScreenWatchScreen: View {
         .padding(.horizontal, 12).padding(.vertical, 8)
     }
 
-    /// The picture has the whole phone, its buttons beside it; where there is no room for them they lie over its edge until he works.
+    /// The picture has the whole phone, its buttons at its right whichever way the phone lies (the owner's word); where there is no room for them they lie over its edge until he works.
     private func lying(_ page: GeometryProxy) -> some View {
         let safe = page.safeAreaInsets
         let whole = CGSize(width: page.size.width + safe.leading + safe.trailing, height: page.size.height + safe.top + safe.bottom)
-        let side = ScreenSide(page: whole, left: safe.leading, right: safe.trailing, cameraLeft: PhoneOrientation.cameraLeft, display: model.display.size)
-        let edge: Alignment = side.onLeft ? .leading : .trailing
+        let side = ScreenSide(page: whole, left: safe.leading, right: safe.trailing, cameraLeft: true, display: model.display.size)
         return VStack(spacing: 6) {
             HStack(spacing: 0) {
-                if side.onLeft, side.beside { column.frame(width: side.left) } else { Color.clear.frame(width: side.left) }
+                Color.clear.frame(width: side.left)
                 room(on: .black, onWork: { if !side.beside, buttonsOver { withAnimation(.easeOut(duration: 0.25)) { buttonsOver = false } } })
-                    .overlay(alignment: edge) {
+                    .overlay(alignment: .trailing) {
                         if !side.beside {
                             if buttonsOver { column.padding(8).transition(.opacity) } else { edgeTap }
                         }
                     }
                     .overlay(alignment: .bottom) { VStack(spacing: 4) { status; controlNote }.padding(8) }
-                if !side.onLeft, side.beside { column.frame(width: side.right) } else { Color.clear.frame(width: side.right) }
+                if side.beside { column.frame(width: side.right) } else { Color.clear.frame(width: side.right) }
             }
             .environment(\.layoutDirection, .leftToRight)
             .ignoresSafeArea(.container, edges: [.vertical, .horizontal])
@@ -132,15 +131,16 @@ public struct ScreenWatchScreen: View {
         .environment(\.colorScheme, .dark)
     }
 
-    /// The buttons on its side, one under the other; while he types only what the little height needs.
+    /// The buttons on its side: the cross on top. The middle stays free, where the camera is when the phone lies the other way round; the ends keep
+    /// off the phone's round corners.
     private var column: some View {
         VStack(spacing: 8) {
             control(.close, done ?? "Done", "screen-done") { dismiss() }
-            if model.canControl {
-                keyboardButton
-                if !typing { buttons }
-            }
+            if model.canControl { keyboardButton }
+            Spacer(minLength: 0)
+            if model.canControl, !typing { turnButton; moreButton(displaysToo: true) }
         }
+        .padding(.vertical, 22)
         .frame(maxHeight: .infinity)
     }
 
@@ -264,16 +264,26 @@ public struct ScreenWatchScreen: View {
     }
 
     @ViewBuilder private var buttons: some View {
-        control(.rotateDevice, "Turn the picture", "screen-turn") { PhoneOrientation.turn() }
+        turnButton
         if displays.count > 1 {
-            Menu {
-                Picker("Display", selection: Binding(get: { model.display.id }, set: { show($0) })) {
-                    ForEach(displays) { d in Text("\(d.name), \(d.sizeText)").tag(d.id) }
-                }
-            } label: { MossGlyph(.monitor, size: 20).frame(width: 30, height: 30) }
+            Menu { displayPicker } label: { MossGlyph(.monitor, size: 20).frame(width: 30, height: 30) }
                 .buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel("Display").accessibilityIdentifier("screen-displays")
         }
+        moreButton(displaysToo: false)
+    }
+
+    private var turnButton: some View { control(.rotateDevice, "Turn the picture", "screen-turn") { PhoneOrientation.turn() } }
+
+    private var displayPicker: some View {
+        Picker("Display", selection: Binding(get: { model.display.id }, set: { show($0) })) {
+            ForEach(displays) { d in Text("\(d.name), \(d.sizeText)").tag(d.id) }
+        }
+    }
+
+    /// `displaysToo`: the other displays are chosen here, where there is no room for a button of their own.
+    private func moreButton(displaysToo: Bool) -> some View {
         Menu {
+            if displaysToo, displays.count > 1 { displayPicker }
             Toggle("Direct touch", isOn: Bindable(model).directTouch).accessibilityIdentifier("screen-direct-touch")
         } label: { MossGlyph(.more, size: 20).frame(width: 30, height: 30) }
             .buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel("More").accessibilityIdentifier("screen-more")
