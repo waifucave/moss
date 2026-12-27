@@ -31,11 +31,13 @@ For a quiet run, include a condition in the instructions. Try *“Check the rele
 
 ## In the strip on the right
 
-Open the strip with the button at the top right of the bot's conversation. **Routines** lists each one with its schedule and its state: *On*, *Paused*, or *Waiting for your OK* (for a raised level, below). A routine copied to a second environment with the same id shows *A copy: paused* there, and MOSS asks you which one runs.
+Open the strip with the button at the top right of a conversation. **Routines** has the routines of all your bots, each with when it runs; one that doesn't run says so: *Paused*, or *Waiting for your OK* (for a raised level, below). A routine copied to a second environment with the same id shows *A copy: paused* there, and MOSS asks you which one runs.
+
+Press one to open it, or the **+** beside a bot's name to make a new one yourself.
 
 - **Run now** starts it at once. A quiet run can finish without a message.
 - **Pause** and **Resume** stop and restart its triggers.
-- **Edit** changes its name, its schedule, what it does, and what a run does [with no internet](#with-no-internet). **Remove**, at its foot, takes the routine away for good after asking (on a phone it's in the same menu as Edit). What its runs did stays.
+- Its name, when it runs, what it does, and what a run does [with no internet](#with-no-internet) can be changed there. **Remove**, at the foot, takes the routine away for good after asking (on a phone it's in the routine's menu). What its runs did stays.
 
 ## A routine is a file
 

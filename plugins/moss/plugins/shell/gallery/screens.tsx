@@ -34,6 +34,8 @@ import { RoutinesSample, SAMPLE_ROUTINES, type RoutinesAt } from "../../canvas/g
 import { ProjectsSample, SAMPLE_PROJECTS, type ProjectsAt } from "../../canvas/gallery/projects";
 import { CanvasBar, CanvasStart } from "../../canvas/client/entry";
 import "../../canvas/client/styles.css";
+import markOnDark from "../../../../../assets/brand/moss-code/mark/shards-mark-on-dark.svg" with { type: "text" };
+import markOnLight from "../../../../../assets/brand/moss-code/mark/shards-mark-on-light.svg" with { type: "text" };
 import "../../canvas/client/new-session.css";
 import "../../canvas/client/projects.css";
 import "../../canvas/client/routines.css";
@@ -707,14 +709,18 @@ const SITE_SESSIONS: SessionView[] = [
   { id: "s_moss", kind: "bot", bot: "moss", computer: "Studio", title: "MOSS", status: "idle", startedAt: NOW - 3_600_000, updatedAt: NOW - 60_000 },
   { id: "site-trip", kind: "agent", bot: "moss", parent: "s_moss", startedBy: { kind: "bot", bot: "moss", session: "s_moss" }, computer: "Studio", backend: "moss-code", title: "A page for the trip", root: "home/Studio/code/website", status: "prompting", startedAt: NOW - 600_000, updatedAt: NOW - 30_000, model: "anthropic/claude-opus-5-6", effort: "medium" },
 ];
+/** Where the blocks stand, as a person who dragged them would have them: the bot and what it started, and the shop, the website and the notes in rows. */
+const SITE_PLACES = Object.fromEntries(Object.entries({ s_moss: [38, 11], "site-trip": [300, 0], "site-header": [600, 0], "shop-orders": [0, 170], "shop-checkout": [300, 170], "shop-prices": [600, 170], "notes-export": [0, 340], "notes-sync": [300, 340], "site-links": [600, 340] }).map(([id, [x, y]]) => [id, { x, y }]));
+const mark = (svg: string) => ({ mediaType: "image/svg+xml", data: btoa(svg), at: 0 });
 const SITE_CANVAS: ScreenConfig = {
   start: { route: { route: "start", params: {} }, tabs: ["shop-orders", "shop-checkout"], panels: [] },
   world: {
     ...README_SCREEN.world, extraSessions: SITE_SESSIONS, transcripts: {}, changes: undefined, beside: undefined,
     bots: [{ id: "moss", name: "MOSS", model: "anthropic/claude-opus-5-6", effort: "medium", userLayer: [], state: "idle", computer: "Studio", mainSession: "s_moss", face: { shape: "tile", color: "coral", eyes: "round" } }],
+    settings: { places: JSON.stringify(SITE_PLACES) },
     answers: {
       ...README_SCREEN.world!.answers, "session.list": () => ({ sessions: SITE_SESSIONS }), "session.links": () => ({ pairs: [] }),
-      "agent.backends": () => ({ backends: [{ id: "moss-code", name: "MOSS Code", computers: [{ computer: "Studio", installed: true }, { computer: "Laptop", installed: true }] }] }),
+      "agent.backends": () => ({ backends: [{ id: "moss-code", name: "MOSS's coding agent", icon: mark(markOnLight), iconDark: mark(markOnDark), computers: [{ computer: "Studio", installed: true }, { computer: "Laptop", installed: true }] }] }),
       "computer.list": () => ({ computers: [{ name: "Studio", link: "self" }, { name: "Laptop", link: "lan", state: "online" }] }),
     },
     extra: [{ pluginId: "canvas-site", capabilities: ["sessions.read", "bots.read", "activity.read.bots", "activity.read.sessions"], entries: [{ id: "start", spot: "main", key: "start", component: "CanvasStart" }, { id: "bar", spot: "page.bar", key: "start", component: "CanvasBar" }], components: { CanvasStart, CanvasBar } as never }],

@@ -13,7 +13,7 @@ Each bot starts with a shape and two eyes. When you make a bot, its name sets fo
 | :- | :- |
 | **Shape** | Ball, Drop, Dome, Bowl, Pill, Loaf, Tile, Peak, Gem, Cup |
 | **Colour** | one of ten |
-| **Eyes** | Round, Tall, Dots, Calm |
+| **Eyes** | Round, Tall, Dots, Calm, Capsule |
 | **Temper** | Steady, Restless, Slow, Bright: how lively the face is |
 
 You can give the first bot a name and a look during setup.
