@@ -41,10 +41,11 @@ struct CodeSearch: View {
     let computer: String?
     let available: Set<String>
     let pick: (SessionRow) -> Void
+    let openProject: (String) -> Void
     let openSetting: (SettingsPage) -> Void
     let run: (CodeAction) -> Void
-    @State private var foundProjects: [ProjectInfo] = []
-    @State private var routines: [CodeSchedule] = []
+    let foundProjects: [ProjectInfo]
+    let routines: [CodeSchedule]
     @State private var files: LibraryPage?
     @State private var searched: Lookup?
     @State private var open: URL?
@@ -77,9 +78,12 @@ struct CodeSearch: View {
             }
             if !commands, !lookup.text.isEmpty {
                 group("Projects", projects) { row in
-                    NavigationLink { ProjectHome(client: client, sessions: sessions, id: row.id, pick: pick) }
-                    label: { line(row.name, .folder, row.computer) }
-                    .accessibilityIdentifier("search-project-" + row.id)
+                    Button { openProject(row.id) } label: { line(row.name, .folder, row.computer) }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(Sealed.visible(row.name))
+                        .accessibilityValue(Sealed.visible(row.computer))
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityIdentifier("search-project-" + row.id)
                 }
                 group("Routines", schedules, id: \.key) { row in
                     NavigationLink { ScheduleDetail(client: client, sessions: sessions, initial: row, pick: pick) }
@@ -111,20 +115,11 @@ struct CodeSearch: View {
             }
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, 24)
+        .padding(.horizontal, 24).padding(.bottom, 12)
         .modifier(MadeFilePreview(file: $open))
         .background { if let kept { Color.clear.modifier(AsksBeforeLarge(kept: kept)) } }
         .alert("Couldn’t open this file", isPresented: $failed) { Button("OK") {} }
         .onChange(of: lookup) { _, _ in expanded.removeAll() }
-        .task(id: !commands && !available.isEmpty) {
-            guard !commands, !available.isEmpty else { return }
-            async let tables = try? client.codeProjects()
-            async let times = try? client.codeSchedules()
-            let data = await (tables, times)
-            guard !Task.isCancelled else { return }
-            foundProjects = data.0?.projects ?? []
-            routines = data.1?.routines ?? []
-        }
         .task(id: lookup) {
             let asked = lookup
             guard !commands, !asked.text.isEmpty, asked.text.utf16.count <= 200 else { return }

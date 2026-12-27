@@ -34,6 +34,9 @@ struct SessionsSidebar: View {
     @State private var restoreFailed = false
     @State private var query = ""
     @State private var searching = false
+    @State private var directoryProjects: [ProjectInfo] = []
+    @State private var directoryRoutines: [CodeSchedule] = []
+    @State private var searchProject: String?
     @State private var showLibrary = false
     @State private var available = Set<String>()
     @State private var place: DirectoryPlace?
@@ -118,9 +121,13 @@ struct SessionsSidebar: View {
             Group {
                 if searching {
                     list.searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always), prompt: archived ? "Search sessions" : "Search MOSS Code")
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
                 } else { list }
             }
                 .navigationTitle(archived ? "Archived" : "Sessions")
+                .navigationDestination(item: $searchProject) { id in
+                    ProjectHome(client: client, sessions: model, id: id, pick: onPick)
+                }
                 .alert("Couldn’t restore the session", isPresented: $restoreFailed) { Button("OK") {} }.navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
@@ -213,6 +220,20 @@ struct SessionsSidebar: View {
                     }
                 }
                 .onChange(of: searching) { _, open in if !open { query = "" } }
+                // Keyboard and list updates can move a lazy result out of the viewport.
+                // Fetch once for the search, independently of any particular result being visible.
+                .task(id: searching && !archived && !available.isEmpty && !CodeAction.commandsOnly(query)) {
+                    guard searching, !archived, !available.isEmpty, !CodeAction.commandsOnly(query) else {
+                        directoryProjects = []; directoryRoutines = []
+                        return
+                    }
+                    async let schedules = try? client.codeSchedules()
+                    let found = try? await client.codeProjects()
+                    guard !Task.isCancelled else { return }
+                    directoryProjects = found?.projects ?? []
+                    let times = await schedules
+                    if !Task.isCancelled { directoryRoutines = times?.routines ?? [] }
+                }
                 .task { if searchOpens { searching = true } }
                 .task(id: model.connection == .connected) {
                     environments = (try? await client.environmentStates()) ?? []
@@ -289,7 +310,8 @@ struct SessionsSidebar: View {
                 filters.padding(.vertical, CodeListRhythm.chips)
                 if !query.isEmpty, !archived {
                     CodeSearch(client: client, sessions: model, settings: settings, query: query, computer: selected,
-                               available: available, pick: onPick, openSetting: { onSettings($0) }, run: run)
+                               available: available, pick: onPick, openProject: { searchProject = $0 },
+                               openSetting: { onSettings($0) }, run: run, foundProjects: directoryProjects, routines: directoryRoutines)
                     if !palette { MessageMatches(client: client, query: query, sessions: model, pick: onPick) }
                 }
                 if let notices, !notices.notices.isEmpty, query.isEmpty {
@@ -390,7 +412,9 @@ struct SessionsSidebar: View {
         // search and navigation can introduce another scroll container.
         .safeAreaBar(edge: .bottom, spacing: 0) {
             // The conversation's message field, and named as it is.
-            PhoneBar { composer.accessibilityElement(children: .contain).contentShape(.accessibility, Rectangle()).accessibilityIdentifier("chrome-composer") }
+            if !searching {
+                PhoneBar { composer.accessibilityElement(children: .contain).contentShape(.accessibility, Rectangle()).accessibilityIdentifier("chrome-composer") }
+            }
         }
         .scrollEdgeEffectStyle(.soft, for: .bottom)
         .scrollEdgeEffectStyle(.soft, for: .top)

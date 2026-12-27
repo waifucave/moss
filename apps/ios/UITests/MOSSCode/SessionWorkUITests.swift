@@ -68,9 +68,13 @@ extension XCTestCase {
             let search = app.searchFields.firstMatch
             XCTAssertTrue(search.wait(for: \.isHittable, toEqual: true, timeout: 10))
             search.tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
             search.typeText("shop")
-            let project = app.descendants(matching: .any)["search-project-c3"].firstMatch
-            XCTAssertTrue(project.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            let project = app.buttons.matching(identifier: "search-project-c3").firstMatch
+            let ready = project.wait(for: \.isHittable, toEqual: true, timeout: 10)
+            if !ready { try workShot("search-failure", look: look) }
+            XCTAssertTrue(ready, "The project is visible above the keyboard")
+            XCTAssertEqual(project.label, "Shop")
             try workShot("search", look: look)
             project.tap()
             XCTAssertTrue(app.navigationBars["Shop"].firstMatch.waitForExistence(timeout: 10))
