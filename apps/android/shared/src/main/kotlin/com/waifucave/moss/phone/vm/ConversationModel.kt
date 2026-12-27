@@ -417,10 +417,10 @@ class ConversationModel(
      * id in the library); the computer checks it again. One the library keeps is got once. `null` when it isn't here: its card says why.
      */
     suspend fun fetchReplyFile(file: ChatReplyFile, inMessage: ChatMessage, dir: java.io.File): java.io.File? {
-        if (gone || file !in inMessage.files || (file.state !in setOf("ok", "unchecked", "attached") && file.file == null)) return null
+        fun plain(f: ChatReplyFile) = f.copy(title = null, caption = null, of = null)
+        if (gone || inMessage.files.none { it.of == file.of && plain(it) == plain(file) } || (file.state !in setOf("ok", "unchecked", "attached") && file.file == null)) return null
         // The event that lists it, which has none of what the row it is drawn in says of it (`PhotoRows`).
         val id = file.of ?: inMessage.id
-        fun plain(f: ChatReplyFile) = f.copy(title = null, caption = null, of = null)
         fun lists(m: ChatMessage) = m.id == id && m.files.any { plain(it) == plain(file) }
         if (kept.none(::lists) && fileHistory.none(::lists)) return null
         val seq = id.substringAfterLast('#', "").toLongOrNull() ?: return null

@@ -149,6 +149,33 @@ class PhotoRowTest {
         compose.onNodeWithTag("bot-rail").assertIsNotDisplayed()
     }
 
+    /** Pulled back at its start the row stays: that is no swipe for the side panel. */
+    @Test fun pulledBackAtItsStartTheRowOpensNothing() {
+        chat("rowfive")
+        compose.onNodeWithTag("photo-row", useUnmergedTree = true).performTouchInput { swipeRight(startX = centerX, endX = centerX + width * 0.4f) }
+        compose.waitForIdle()
+        compose.onNodeWithTag("bot-rail").assertIsNotDisplayed()
+        frame(1, 5).assertIsDisplayed()
+    }
+
+    /** A block with its own pictures, as older messages have it: a press on one under its title still gets that file. */
+    @Test fun anOlderBlocksPictureIsStillFetched() = runTest {
+        val s = "s_alpha"; val file = file(1, "a.jpg")
+        val client = FakeEngineClient(FakeEngineClient.Scenario.quiet)
+        val text = block("""{"file":1,"title":"Hill","caption":"At dusk"},{"file":2,"title":"Beach"}""")
+        client.setConversation(s, listOf(ChatMessage("$s#2", MessageRole.bot, text, 1, files = listOf(file, file(2, "b.jpg")))))
+        val model = com.waifucave.moss.phone.vm.ConversationModel(com.waifucave.moss.phone.vm.ConversationModel.Source.OfBot(SampleData.bots.first { it.mainSession == s }), client)
+        model.load()
+        val message = model.messages.last()
+        val dir = java.io.File(compose.activity.cacheDir, "row-files")
+        val plain = model.fetchReplyFile(message.files[0], message, dir)
+        assertNotNull(plain)
+        val titled = PhotoRows.row(PhotoRows.blocks(text), 0, message.files)
+        assertEquals(listOf("Hill", "Beach"), titled.map { it.title })
+        for (one in titled) assertNotNull(one.title, model.fetchReplyFile(one, message, dir))
+        assertNull("one the message doesn't have", model.fetchReplyFile(file(3, "c.jpg"), message, dir))
+    }
+
     /** From the screen's edge over the first picture the side panel comes, as from anywhere else. */
     @Test fun theSidePanelComesFromTheEdgeOverTheFirstPicture() {
         chat("rowfive")

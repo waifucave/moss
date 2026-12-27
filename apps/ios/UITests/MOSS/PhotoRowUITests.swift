@@ -27,6 +27,10 @@ final class PhotoRowUITests: XCTestCase {
         let page = app.windows.firstMatch.frame, before = first.frame, said = words.frame
         for n in 2...5 { XCTAssertEqual(frame(n, of: 5).frame.minY, before.minY, accuracy: 1); XCTAssertEqual(frame(n, of: 5).frame.height, before.height, accuracy: 1) }
         XCTAssertEqual(before.height, 214, accuracy: 1, "no room is kept for words there aren't")
+        // Pulled back at its start it stays: that is no swipe for the side panel.
+        drag(before.midY, from: before.midX, by: 160)
+        XCTAssertFalse(app.buttons["Close the side panel"].waitForExistence(timeout: 2))
+        XCTAssertEqual(first.frame.minX, before.minX, accuracy: 1)
         for _ in 0..<5 where !(last.exists && last.isHittable && last.frame.maxX <= page.maxX + 1) { drag(before.midY, from: page.maxX - 60, by: 100 - page.maxX) }
         XCTAssertTrue(last.isHittable)
         XCTAssertLessThanOrEqual(last.frame.maxX, page.maxX + 1)
@@ -45,7 +49,8 @@ final class PhotoRowUITests: XCTestCase {
         launch("five")
         let first = frame(1, of: 5)
         XCTAssertTrue(first.waitForExistence(timeout: 30))
-        let at = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 8, dy: first.frame.midY))
+        XCTAssertLessThan(first.frame.minX, 28, "the row begins at the edge")
+        let at = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: first.frame.minX + 4, dy: first.frame.midY))
         at.press(forDuration: 0.01, thenDragTo: at.withOffset(CGVector(dx: 220, dy: 0)), withVelocity: .fast, thenHoldForDuration: 0)
         XCTAssertTrue(app.buttons["Close the side panel"].waitForExistence(timeout: 10))
     }

@@ -95,6 +95,7 @@ struct PhotoRow: View {
             HStack(alignment: .top, spacing: Self.gap) { ForEach(files.indices, id: \.self) { i in card(files[i], i, kept) } }
                 .fixedSize(horizontal: false, vertical: true)
                 .scrollTargetLayout()
+                .background { KeepsItsSwipes() }
         }
         .scrollTargetBehavior(.viewAligned(limitBehavior: .never))
         .scrollIndicators(.hidden)
