@@ -43,7 +43,7 @@ function history(home: string, id: string, bot: string | undefined, turns: numbe
   put({ type: "status", status: "idle" }, end + 4);
 }
 
-function repository(user: string): void {
+export function repository(user: string): void {
   const cwd = join(user, "work", "ledger");
   const git = (...args: string[]) => execFileSync("git", args, { cwd, env: { PATH: process.env.PATH, HOME: user }, maxBuffer: 8 << 20 });
   for (let d = 0; d < 100; d++) {
