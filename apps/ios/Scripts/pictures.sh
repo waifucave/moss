@@ -585,6 +585,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS approvals -screen conversation -scenario approvals
   # What a bot can't say itself: a card of every kind, the lower ones, the upper ones, and at the largest letters.
   shoot $AP moss $MOSS warnings -screen conversation -scenario warnings
+  shoot $AP moss $MOSS warnings-bell -screen cards -scenario warnings
   shoot $AP moss $MOSS warnings-top -screen conversation -scenario warnings -scrollTop
   shoot $AP moss $MOSS warnings-largest -screen conversation -scenario warnings -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   # A message waiting for the next turn ("Queued"), one dropped ("Not delivered: why"), one the person's Stop dropped ("Not run").
@@ -962,6 +963,23 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *look-blocks* ]]; then
     grep -E "Test Case|error:|IW " "$DD/code-block.log" | cut -c1-300 | tail -20
     container="$(xcrun simctl get_app_container "$SIM" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-tall-code-block*.png "$OUT/" || { picture_failure=1; echo "@@FAIL MOSS Code block copy"; }
   done
+fi
+
+# The bot's name before its face, measured on the iPad; and on both devices over the person's own long messages, as it was before too (there the numbers are
+# what is asked for: a name that didn't read is the reason to look).
+if [[ "${PICTURES_ONLY:-}" == *pad-name* ]]; then
+  WIDE="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
+  own=-only-testing:MOSSUITests/NameContrastUITests/testOverThePersonsOwnLongMessages
+  for on in "$SIM" "$WIDE"; do
+    if [ "$on" = "$WIDE" ]; then alone "$SIM" "$WIDE"; echo "IW NAME on the iPad, $LABEL"; else echo "IW NAME on the iPhone, $LABEL"; fi
+    xcrun simctl ui "$on" appearance light
+    rows=("$own"); if [ "$LABEL" = after ] && [ "$on" = "$WIDE" ]; then rows+=(-only-testing:MOSSUITests/NameContrastUITests/testOnTheIPad); fi
+    xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$on" \
+      -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
+      -parallel-testing-enabled NO "${rows[@]}" > "$DD/pad-name.log" 2>&1 || { echo "@@FAIL the name, $LABEL"; if [ "$LABEL" = after ]; then picture_failure=1; tail -40 "$DD/pad-name.log" | cut -c1-400; fi; }
+    grep -E "Test Case|error:|IW |^@@" "$DD/pad-name.log"
+  done
+  alone "$WIDE" "$SIM"
 fi
 
 # The same in the iPad's right sidebar, on its side and upright.

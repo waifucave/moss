@@ -131,28 +131,35 @@ await prove(async () => {
   check("Always: answered at once, with no card", await localAnswer(second) === true && /paris/i.test(answers(second).join()) && (await cards()).length === 0, answers(second));
   await set("model.offline", "ask");
 
-  // ROUTINES. Three on a clock of their own; the first follows the setting.
-  const folder = join(home, "routines", botId);
+  // ROUTINES: one on a clock of its own. (That a run more than five minutes late is skipped, and its bot told: routines/tests/not-run.test.ts.)
+  const folder = join(home, "routines", botId), R = "r_aaaaaaaaaaaa";
   mkdirSync(folder, { recursive: true });
-  const routine = (name: string, id: string, offline?: string): void => writeFileSync(join(folder, `${name}.md`), `---\nid: ${id}\nname: ${name}\ntriggers:\n  - schedule: "every 20s"\n${offline === undefined ? "" : `offline: ${offline}\n`}---\nSay only: done.\n`);
-  const W = "r_aaaaaaaaaaaa", L = "r_bbbbbbbbbbbb", S = "r_cccccccccccc";
-  routine("waits", W); routine("local", L, "local"); routine("skips", S, "skip");
-  const list = async () => (await request("routine.list", { bot: botId })).routines as { id: string; waitsForInternet?: true }[];
-  const runs = async (id: string) => (await request("routine.runs", { id })).runs as { outcome: string; session: string; summary?: string }[];
+  writeFileSync(join(folder, "tide.md"), `---\nid: ${R}\nname: tide\nthread: new\ntriggers:\n  - schedule: "every 20s"\n---\nSay only: done.\n`);
+  const runs = async () => (await request("routine.runs", { id: R })).runs as { outcome: string; session: string; summary?: string }[];
+  const done = async (own: boolean) => (await runs()).some((r) => r.outcome === "done" && (r.summary ?? "").includes(OWN_WORDS) === own);
   mark();
-  await until(async () => (await list()).length === 3, 90_000);
-  check("Skip: each run is recorded as missed", await until(async () => (await runs(S)).filter((r) => r.outcome === "missed").length >= 2, 90_000) === true, await runs(S));
-  check("Run on the local model: it runs", await until(async () => (await runs(L)).some((r) => r.outcome === "done")) === true, await runs(L));
-  check("Wait: it waits, and nothing has run", (await list()).find((r) => r.id === W)?.waitsForInternet === true && (await runs(W)).length === 0, [await list(), await runs(W)]);
-  check("no routine asks anybody", (await cards()).length === 0, await cards());
-  // Out of the way: only what waited may run now, once.
-  for (const id of [W, L, S]) await request("routine.edit", { bot: botId, id, patch: { schedule: "0 0 1 1 *" } });
-  await until(async () => (await list()).every((r) => (r as { state?: string }).state === "active"), 20_000);
+  await until(async () => ((await request("routine.list", { bot: botId })).routines as { id: string }[]).some((r) => r.id === R), 90_000);
+  await Bun.sleep(45_000);
+  check("Skip: it doesn't run, and asks nobody", (await runs()).every((r) => r.outcome !== "done" && r.outcome !== "running") && (await cards()).length === 0, [await runs(), await cards()]);
+  // (Its runs are followed as they come, so that one that doesn't end says what it was at.)
+  const followed = new Set<string>();
+  const follow = async (): Promise<void> => {
+    for (const s of (await request("session.list", { bot: botId, kinds: ["side-thread"] })).sessions as { id: string }[]) if (!followed.has(s.id)) { followed.add(s.id); await request("session.attach", { id: s.id }).catch(() => undefined); }
+  };
+  const wrote = (): string => [...followed].map((id) => {
+    const its = events.filter((e) => e.event?.sessionId === id), text = its.filter((e) => e.event.type === "assistant_delta").map((e) => e.event.delta as string).join("");
+    return `${id}: ${its.filter((e) => e.event.type !== "assistant_delta").map((e) => e.event.type).join(" ")}; wrote ${text.length} characters: ${text.slice(0, 1_500)} ... ${text.slice(-500)}`;
+  }).join("\n");
+  await set("model.routinesOffline", "local");
+  const ran = await until(async () => (await follow(), done(false))) === true;
+  check("Run on the local model: it runs there", ran, await runs());
+  if (!ran) console.log(wrote());
+  await set("model.routinesOffline", "skip");
+  check("the setting is kept", await setting("model.routinesOffline") === "skip", await setting("model.routinesOffline"));
   await network(true);
-  check("the connection back: what waited runs", await until(async () => (await runs(W)).some((r) => r.outcome === "done"), 90_000) === true, await runs(W));
-  await Bun.sleep(10_000);
-  check("once, however often it was due", (await runs(W)).length === 1, await runs(W));
-  check("and on his own model", ((await runs(W))[0]?.summary ?? "").includes(OWN_WORDS), await runs(W));
+  check("the connection back: it runs on his own model", await until(() => done(true), 120_000) === true, await runs());
+  await request("routine.edit", { bot: botId, id: R, patch: { paused: true } });
+  await until(async () => (await runs()).every((r) => r.outcome !== "running"), 60_000);
 
   // A provider that refuses a key is no "no internet".
   await fetch(`${providerUrl}/refuse`, { method: "POST" });

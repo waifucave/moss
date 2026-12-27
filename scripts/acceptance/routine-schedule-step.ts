@@ -1,8 +1,8 @@
 // The scheduled routine row (checklist row 4.23, the bundled moss/trigger-schedule: the core's own schedule, in its
-// grammar): Alpha's `Routine` tool makes a routine that runs `every 15s`; nobody presses run now, and its schedule fires
+// grammar): Alpha's `CreateRoutine` tool makes a routine that runs `every 15s`; nobody presses run now, and its schedule fires
 // it: its side thread's turn reaches the model, `routine.runs` lists the finished run, done, with the side thread's
 // reply as its summary, and the report reaches her conversation as a notification she writes up (no raw result
-// drawn). Then its file is deleted, as the Routine tool's text says a routine is removed, and it is gone
+// drawn). Then its file is deleted, and it is gone
 // from `routine.list` (so nothing of it fires during a later row). Kept apart from run.ts (which starts a run when
 // loaded) so the verdict can be unit-tested.
 

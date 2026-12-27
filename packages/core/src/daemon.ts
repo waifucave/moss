@@ -320,6 +320,7 @@ import { mcpAppMethods } from "./mcp-apps/methods";
 import { botPageAgain, type PageCall } from "./mcp-apps/again";
 import { readProviders, SetupService, setupMethods } from "./setup-state";
 import { AllowanceWait, withAllowanceWait } from "./allowance-wait";
+import { BotWarnings } from "./bots/warnings";
 import { compactionPolicyFor } from "./sessions/compaction";
 import { RetentionOffer, retentionCard, withRetentionOffer } from "./model-retention";
 import { movedOn, movedText, withEndedModels } from "./model-ended";
@@ -4091,13 +4092,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     resume: () => offlineParts?.side()?.host.resume(),
     stillWaits: (session) => { const host = offlineParts?.side()?.host; return host === undefined || (host.get(session) !== undefined && (host.waiting(session) > 0 || host.turnOrigin(session) !== undefined)); },
     history: (session) => offlineParts?.side()?.host.history(session) ?? [],
+    tell: (w) => botWarnings.say(w),
   });
   const routineEndpoint = (bot: string): string | undefined => endpointOfModel(offlineParts?.side()?.bots.effective(bot).model ?? "");
   const internetForRoutines: NonNullable<BotSideOptions["offline"]>["routines"] = {
-    rule: () => routinesOfflineFrom(settings),
-    local: () => localModel() !== undefined,
+    local: () => localModel() !== undefined && routinesOfflineFrom(settings) === "local",
     none: (bot) => offline.none(routineEndpoint(bot)),
-    whenBack: (bot, fn) => offline.whenBack(routineEndpoint(bot), fn),
   };
   // What a bot, a session or MOSS's agent with no model of its own runs on: the default model, else the one MOSS runs
   // itself. Computed at each read, never written: once a provider is added, its model is the default again by itself. A
@@ -4709,6 +4709,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // The engine's notices for the person (`notices.*`, the person's window alone) and the door the engine's own sources call.
   const engineNotices = new EngineNoticeStore({ home: mossHome, emit: (change) => void mossServer?.coreEvent({ type: "notice_changed", ...change }, { to: noticeAudience }), log: (line) => console.error(line) });
   Object.assign(mossLaneHandlers, laneMethodHandlers(noticeMethods({ store: engineNotices })));
+  // What a bot can't say itself is behind the bell too, for as long as it lasts (`bots/warnings.ts`).
+  const reached = () => endpointOfModel(setup.defaultModel() ?? "");
+  const botWarnings = new BotWarnings({ notices: engineNotices, whenBack: (fn) => offline.whenBack(reached(), fn), noInternet: () => offline.none(reached()) });
+  void botWarnings.start();
   // Tokens that waited for the keyring: the person is told once in a plain sentence, and it is taken away when the keyring answered (a
   // notice left by an earlier run goes at once if this run's tokens were read).
   const dropSecretsWaiting = () => { for (const n of engineNotices.list().notices) if (n.kind === "secrets-waiting") engineNotices.dismiss(n.id); };
@@ -6079,6 +6083,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       credentialChanged: async (provider) => {
         // Another account's allowance, or none asked for any more.
         allowance.forget(provider);
+        botWarnings.forget(provider);
         // The bots' view of the stored keys first, so the next bot turn runs on the key just added or removed.
         await botKeys?.refresh();
         await evictSessionsForCredential({
@@ -7260,15 +7265,16 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           own: withAllowanceWait(botDriverFactory({ ...botDeps, kept: (ctx) => keptConversation(recordsAsTheyStand(side()?.host.history(ctx.sessionId) ?? [], side()?.host.standing(ctx.sessionId))),
             // A bot's own thread (spec §6.4): what it writes stays its own, and it messages the person. The small model below stays with the way before: five more
             // tools and a choice at every turn are too much for it.
-            messages: personMessages(() => { const s = side(); if (s === undefined) throw new ContractError("not_yet", "MOSS is still starting."); return s; }) }), allowance, (id) => (side()?.routines?.offlineRule(id) ?? routinesOfflineFrom(settings)) === "skip"),
+            messages: personMessages(() => { const s = side(); if (s === undefined) throw new ContractError("not_yet", "MOSS is still starting."); return s; }) }), allowance),
           small: botDriverFactory({ ...botDeps, small: smallSession({ home: mossHome, os: hostOs(), records: (id) => side()?.host.history(id) ?? [] }) }),
           local: localModel,
           endpointOf: endpointOfModel,
           offline,
-          routine: (id) => side()?.routines?.offlineRule(id) ?? routinesOfflineFrom(settings),
+          routinesLocally: () => internetForRoutines.local(),
           meanwhile: (id) => keptMeanwhile(mossHome, id),
+          tell: botWarnings.say,
           log: (line) => console.error(`[local-model] ${line}`),
-        }), retention), { catalog: activeCatalog, history: (id) => side()?.host.history(id) ?? [] });
+        }), retention), { catalog: activeCatalog, tell: botWarnings.say, history: (id) => side()?.host.history(id) ?? [] });
         return (ctx: BotSessionContext) => { mountSessions.set(ctx.sessionId, ctx); return makeDriver(ctx); };
       },
     };
@@ -7718,6 +7724,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           plans: async () => (usage === undefined ? [] : planReadings({ readers: usage.service, computer: () => "" })),
           // A provider on the person's MOSS account: its small daily amount, and whether it is used up (`allowance`).
           onAccount: (model) => allowance.applies(model), usedUp: (model) => allowance.usedUp(model),
+          tell: botWarnings.say,
           ...(p.ownWork ?? {}),
         } }),
         // Lane K's agents on the embedded runtime, over the bot side's host.
@@ -8091,6 +8098,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       installAccountTiers(undefined);
       offline.close();
       allowance.close();
+      botWarnings.close();
       const localModelGone = tracked("the local model", localModels.close()); // its process ended with this one
       modelPlugins?.stop(); // A-M2: the compiled catalog back, the registry watch let go
       // The app is told to quit (`app.quit`, written now; no wait for it), and the pair starts nothing

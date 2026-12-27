@@ -11,6 +11,7 @@ import { projectRecords } from "../../sessions/wire";
 import { soleComputer } from "../main-computer";
 import { activeCatalog } from "../../runtime-sdk/model-plugins/catalog-source";
 import { LOOK_LIMIT, lightForLook, spendsPlan, type OwnWorkDeps, type PlanWindowNow } from "../own-work";
+import type { BotWarning } from "../warnings";
 import { boot, tempDir } from "./fixtures";
 import { join } from "node:path";
 
@@ -18,7 +19,7 @@ const MIN = 60_000, HOUR = 60 * MIN, NOON = Date.UTC(2026, 11, 24, 12);
 const BIG = "anthropic/claude-opus-5-5";
 type Own = Extract<TurnInput, { from: "routine" }>;
 
-async function world(o: { home?: string; clock?: FakeClock; keys?: () => boolean; plan?: () => PlanWindowNow[]; /** Left out: a light model there is; `real`: as the catalog has it. */ light?: OwnWorkDeps["lightOf"] | "real"; account?: Pick<OwnWorkDeps, "onAccount" | "usedUp">; random?: () => number; defaultBot?: boolean; approvals?: FakeApprovalBroker; main?: Parameters<typeof boot>[0]["main"] } = {}) {
+async function world(o: { home?: string; clock?: FakeClock; keys?: () => boolean; plan?: () => PlanWindowNow[]; /** Left out: a light model there is; `real`: as the catalog has it. */ light?: OwnWorkDeps["lightOf"] | "real"; account?: Pick<OwnWorkDeps, "onAccount" | "usedUp" | "tell">; random?: () => number; defaultBot?: boolean; approvals?: FakeApprovalBroker; main?: Parameters<typeof boot>[0]["main"] } = {}) {
   const clock = o.clock ?? new FakeClock({ start: NOON }), home = o.home ?? tempDir();
   const b = await boot({
     home, clock, plugins: [], botSource: "records", defaultBot: o.defaultBot ?? false, routines: { watchFiles: false, userTimeZone: () => "UTC" }, hasKeyFor: () => o.keys?.() ?? true,
@@ -420,11 +421,14 @@ describe("a bot's looks", () => {
   test("a plan that is nearly used up stops the looks, and the person is told once", async () => {
     let used = 93;
     const resetsAt = NOON + 60 * HOUR;
-    const w = await world({ plan: () => [{ source: "codex", plan: "pro", window: "week", usedPercent: used, resetsAt }, { source: "claude-code", plan: "max", window: "5h", usedPercent: 99 }] });
+    const bell: BotWarning[] = [];
+    const w = await world({ account: { tell: (b) => bell.push(b) }, plan: () => [{ source: "codex", plan: "pro", window: "week", usedPercent: used, resetsAt }, { source: "claude-code", plan: "max", window: "5h", usedPercent: 99 }] });
     const { id } = await w.make("Nova", { model: "codex-oauth/gpt-6.2-sol" });
     await w.answers(id, "Hello.");
     await w.tells(id, "hello"); await w.answers(id, "hi");
     await w.wait(48 * HOUR);
+    // Behind the bell too, until it is new.
+    expect(bell).toEqual([{ warning: "plan", title: "93 % of your pro plan is used", said: expect.stringMatching(/^Your bots start nothing on their own until it is new \(.+\)\. They answer you as always\.$/), of: "pro week", until: resetsAt }]);
     expect(w.sides(id)).toEqual([]);
     const notes = w.b.host.history(`b_${id}`).flatMap((r) => (r.type === "input" && r.input.from === "note" ? [r.input.text] : []));
     expect(notes).toHaveLength(1);

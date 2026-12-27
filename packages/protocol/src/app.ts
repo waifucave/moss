@@ -62,6 +62,9 @@ export const EngineNotice = z.object({
   /** How many times it was said (1 for once). */
   count: z.number().int().min(1),
   seen: z.boolean(),
+  /** What a bot can't say itself, which its conversation shows as a card too: `text` is its few words, `said` the sentence under them. */
+  warning: z.enum(["waiting_for_internet", "local_model", "waiting_for_allowance", "plan", "model_ended"]).optional(),
+  said: utf16(500, 1).optional(),
 }).strict();
 export type EngineNotice = z.infer<typeof EngineNotice>;
 

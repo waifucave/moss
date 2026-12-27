@@ -71,14 +71,14 @@ const ROUTINES: Record<string, [name: string, when: string, spec: string][]> = {
   wren: [["Look for broken links", "Mondays at 6:00", "0 6 * * 1"], ["Weekly numbers", "Mondays at 9:00", "0 9 * * 1"]],
 };
 /** What was changed on a routine of the samples; one is paused from the start. */
-const changed = new Map<string, { name?: string; paused?: boolean; spec?: string; text?: string }>([["luna-2", { paused: true }]]);
+const changed = new Map<string, { name?: string; paused?: boolean; spec?: string; text?: string; thread?: RoutineRow["thread"] }>([["luna-2", { paused: true }]]);
 /** The ones the person removed. */
 const removed = new Set<string>();
 /** What the person made in the mockup. */
 const made = new Map<string, { row: RoutineRow; text: string }[]>();
 const sampleRoutines = (bot: string) => (ROUTINES[bot] ?? [["Tidy the downloads folder", "Fridays at 19:00", "0 19 * * 5"]]).map(([name, schedule, scheduleSpec], i) => {
   const id = `${bot}-${i}`, now = changed.get(id), paused = now?.paused ?? false;
-  return { id, name: now?.name ?? name, schedule: now?.spec !== undefined ? scheduleWords(now.spec) : schedule, scheduleSpec: now?.spec ?? scheduleSpec, paused, state: paused ? "paused" as const : "active" as const };
+  return { id, name: now?.name ?? name, schedule: now?.spec !== undefined ? scheduleWords(now.spec) : schedule, scheduleSpec: now?.spec ?? scheduleSpec, paused, state: paused ? "paused" as const : "active" as const, thread: now?.thread ?? (i === 0 ? "main" as const : "fork" as const) };
 }).filter((r) => !removed.has(r.id));
 const madeOf = (bot: string, id: string) => made.get(bot)?.find((m) => m.row.id === id);
 const remembers = (bot: string): [path: string, text: string][] => [
@@ -344,7 +344,7 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
     markRead: (bot) => engine.markRead(bot, Date.now()), placeBot: (bot, to) => engine.placeBot(bot, to), pinBot: (bot, pinned) => engine.pinBot(bot, pinned),
     routines: async (bot) => { const own = await engine.routines(bot); return "waiting" in own ? own : { away: [], rows: [...(own.rows.length > 0 ? own.rows : sampleRoutines(bot)), ...(made.get(bot) ?? []).map((m) => m.row)] }; },
     createRoutine: async (bot, r) => {
-      const all = made.get(bot) ?? [], row: RoutineRow = { id: `${bot}-made-${all.length}`, name: r.name, schedule: scheduleWords(r.schedule), scheduleSpec: r.schedule, paused: false, state: "active", ...(r.offline !== undefined ? { offline: r.offline } : {}) };
+      const all = made.get(bot) ?? [], row: RoutineRow = { id: `${bot}-made-${all.length}`, name: r.name, schedule: scheduleWords(r.schedule), scheduleSpec: r.schedule, paused: false, state: "active", thread: r.thread ?? "fork" };
       made.set(bot, [...all, { row, text: r.instructions }]);
       return { ok: true, routine: row };
     },
@@ -353,12 +353,12 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
     editRoutine: async (bot, id, patch) => {
       const own = madeOf(bot, id);
       if (own !== undefined) {
-        own.row = { ...own.row, ...(patch.name !== undefined ? { name: patch.name } : {}), ...(patch.schedule !== undefined ? { scheduleSpec: patch.schedule, schedule: scheduleWords(patch.schedule) } : {}), ...(patch.paused !== undefined ? { paused: patch.paused, state: patch.paused ? "paused" : "active" } : {}) };
+        own.row = { ...own.row, ...(patch.thread !== undefined ? { thread: patch.thread } : {}), ...(patch.name !== undefined ? { name: patch.name } : {}), ...(patch.schedule !== undefined ? { scheduleSpec: patch.schedule, schedule: scheduleWords(patch.schedule) } : {}), ...(patch.paused !== undefined ? { paused: patch.paused, state: patch.paused ? "paused" : "active" } : {}) };
         own.text = patch.instructions ?? own.text;
         return { ok: true, routine: own.row };
       }
       if (!sampleRoutines(bot).some((r) => r.id === id)) return engine.editRoutine(bot, id, patch);
-      changed.set(id, { ...changed.get(id), ...(patch.paused !== undefined ? { paused: patch.paused } : {}), ...(patch.name !== undefined ? { name: patch.name } : {}), ...(patch.schedule !== undefined ? { spec: patch.schedule } : {}), ...(patch.instructions !== undefined ? { text: patch.instructions } : {}) });
+      changed.set(id, { ...changed.get(id), ...(patch.paused !== undefined ? { paused: patch.paused } : {}), ...(patch.name !== undefined ? { name: patch.name } : {}), ...(patch.schedule !== undefined ? { spec: patch.schedule } : {}), ...(patch.instructions !== undefined ? { text: patch.instructions } : {}), ...(patch.thread !== undefined ? { thread: patch.thread } : {}) });
       return { ok: true, routine: sampleRoutines(bot).find((r) => r.id === id)! };
     },
     removeRoutine: async (bot, id) => {

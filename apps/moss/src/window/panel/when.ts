@@ -1,4 +1,4 @@
-// When a routine runs, as a person sets it. The engine keeps one line (`every 6h`, or the five fields of cron); the two plain forms are
+// When a routine runs, as a person sets it. The engine keeps one line (`every 6h`, or the five fields of cron); the plain forms are
 // read from it and written back, and any other line stays as it is, to be edited as text. The phones' `RoutineSchedule` does the same.
 import { scheduleWords as intervalWords, windowLanguage, windowList } from "@waifucave/moss-plugin-sdk/ui";
 import { windowText } from "../window-text";
@@ -7,6 +7,7 @@ import { shortTime } from "../bridge";
 export type When =
   | { form: "at"; hour: number; minute: number; /** 0 is Sunday. */ days: readonly number[] }
   | { form: "every"; count: number; unit: "m" | "h" | "d" }
+  | { form: "once"; /** By this computer's clock: `2026-12-29`; empty while none is picked. */ day: string; hour: number; minute: number }
   | { form: "written"; line: string };
 
 const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
@@ -30,6 +31,8 @@ export function whenOf(spec: string): When {
   const line = spec.trim(), f = line.split(/\s+/);
   const every = /^every\s+(\d{1,5})([mhd])$/.exec(line), count = number(every?.[1], 1, 99_999);
   if (every !== null && count !== undefined) return { form: "every", count, unit: every[2] as "m" | "h" | "d" };
+  const once = /^at (\d{4}-\d\d-\d\d) (\d\d):(\d\d)$/.exec(scheduleShown(line)), onceHour = number(once?.[2], 0, 23), onceMinute = number(once?.[3], 0, 59);
+  if (once !== null && onceHour !== undefined && onceMinute !== undefined) return { form: "once", day: once[1]!, hour: onceHour, minute: onceMinute };
   const minute = number(f[0], 0, 59), hour = number(f[1], 0, 23), days = f.length === 5 && f[2] === "*" && f[3] === "*" ? daysOf(f[4]!) : undefined;
   return minute !== undefined && hour !== undefined && days !== undefined ? { form: "at", hour, minute, days } : { form: "written", line };
 }
@@ -38,6 +41,7 @@ export function whenOf(spec: string): When {
 export function specOf(w: When): string {
   if (w.form === "every") return `every ${w.count}${w.unit}`;
   if (w.form === "written") return w.line.trim();
+  if (w.form === "once") return w.day === "" ? "" : `at ${w.day} ${clockOf(w)}`;
   if (w.days.length === 0) return "";
   const days = [...w.days].sort().join(",");
   return `${w.minute} ${w.hour} * * ${days === "0,1,2,3,4,5,6" ? "*" : days === "1,2,3,4,5" ? "1-5" : days}`;
@@ -45,11 +49,15 @@ export function specOf(w: When): string {
 
 const two = (n: number): string => String(n).padStart(2, "0");
 export const clockOf = (w: { hour: number; minute: number }): string => `${two(w.hour)}:${two(w.minute)}`;
+/** Tomorrow, by this computer's clock. */
+export const tomorrow = (): string => { const d = new Date(); d.setDate(d.getDate() + 1); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
 /** A day's name as this computer writes it (0 is Sunday). */
 export const dayName = (d: number, how: "narrow" | "short" | "long"): string => new Intl.DateTimeFormat(windowLanguage(), { weekday: how, timeZone: "UTC" }).format(Date.UTC(2023, 0, 1 + d));
 /** The week, from Monday. */
 export const WEEK = [1, 2, 3, 4, 5, 6, 0];
 
+/** A time zone as a person says it: `America/New_York` is New York. */
+export const zoneName = (zone: string): string => (zone.split("/").at(-1) ?? zone).replaceAll("_", " ");
 /** When a routine that runs once does: the day of the week for the days ahead, else the date. */
 export const onceAt = (at: number): string => (at - Date.now() < 6 * 86_400_000 ? shortTime(at) : new Date(at).toLocaleString(windowLanguage(), { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }));
 /** Its moment as a person writes it, by this computer's clock, and back to the moment itself; any other schedule stays as it is. */

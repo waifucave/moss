@@ -439,6 +439,11 @@ export function userMessageSigningInput(a: { session: string; clientMessageId: s
   return `clover/user-message/1\n${a.session}\n${a.clientMessageId}\n${a.hash}\n${a.sentAt}`;
 }
 
+/** Where a bot's routine runs: `main`, its instructions wake the bot in its own conversation; `fork`, beside it, as a copy that knows it; `new`, beside it, knowing
+ *  the instructions alone. */
+export const ROUTINE_THREADS = ["main", "fork", "new"] as const;
+export type RoutineThread = (typeof ROUTINE_THREADS)[number];
+
 /** A routine, as the synced list keeps it (§8.5): any device can show it, even while its computer is off. */
 export const RoutineView = z.object({
   id: utf16(128, 1),
@@ -453,18 +458,17 @@ export const RoutineView = z.object({
   state: z.enum(["active", "paused", "waiting-for-ok", "duplicate", "bot-removed"]),
   /** It runs once, at `nextRunAt`, and then goes from the list. */
   once: z.literal(true).optional(),
-  /** Its runs begin as a copy of the bot's conversation as it is then; absent: with nothing of it. */
+  /** Where it runs (`ROUTINE_THREADS`). A plain string, so that a later one still reads here. Absent on an environment from before 2026-12-27: `chat` says it. */
+  thread: utf16(32).optional(),
+  /** The time zone its schedule is read in, where that isn't the person's (a file from before 2026-12-27 can have its own). */
+  zone: utf16(64, 1).optional(),
+  /** `thread` is `fork`, for an app from before `thread`. */
   chat: z.literal(true).optional(),
-  /** Its bot made it by itself: why, in the bot's words. */
-  own: utf16(300).optional(),
   /** Its runs of the last 30 days that ended well, and how many of them brought something. */
   lately: z.object({ runs: z.number().int().nonnegative(), brought: z.number().int().nonnegative() }).optional(),
   /** Why MOSS paused it, while it stays paused (a plugin's trigger started it too often, §7); the user's resume (the
    *  file's `paused` taken out) clears it. */
   pausedWhy: utf16(300).optional(),
-  /** What its file says a run does with no internet: waits for the connection and runs once, runs on the local model, or is skipped; absent: the
-   *  setting's (`model.routinesOffline`). */
-  offline: z.enum(["wait", "local", "skip"]).optional(),
   /** A run of it waits for the connection now. */
   waitsForInternet: z.literal(true).optional(),
   lastRunAt: Timestamp.optional(),
@@ -1708,7 +1712,7 @@ export const SESSIONS_METHODS = {
   }),
   routineCreate: defineMethod({
     name: "routine.create", owner: "D", roles: ["app", "remote"], userOnly: true, windowOnly: true,
-    chat: { not: "A bot asked for a routine makes it with its own Routine tool." },
+    chat: { not: "A bot asked for a routine makes it with its own CreateRoutine." },
     params: z.object({
       bot: BotId,
       name: utf16(200, 1),
@@ -1716,8 +1720,8 @@ export const SESSIONS_METHODS = {
       schedule: utf16(200, 1),
       /** What it does, the file's body. */
       instructions: utf16(60_000, 1),
-      /** What a run does with no internet; absent: the setting's. */
-      offline: z.enum(["wait", "local", "skip"]).optional(),
+      /** Absent (an app from before 2026-12-27): `fork`, as every routine made by hand was. */
+      thread: z.enum(ROUTINE_THREADS).optional(),
     }),
     result: z.object({ routine: RoutineView }),
     doc: "The person makes a routine for one of their bots by hand: the environment that runs the bots writes its file under the Routine tool's rules (§7), and it is theirs, not the bot's idea. A schedule that doesn't read and a name another routine of the bot has are refused. The person's window and their paired phone only.",
@@ -1740,7 +1744,8 @@ export const SESSIONS_METHODS = {
         /** Passed over: a routine runs on its bot's own model and effort. An app from before 2026-12-27 still sends them, and isn't refused for it. */
         model: utf16(256, 1).nullable().optional(),
         effort: utf16(128, 1).nullable().optional(),
-        /** What a run does with no internet (`offline:` in its file), or null to take it out and follow the setting. */
+        thread: z.enum(ROUTINE_THREADS).optional(),
+        /** Passed over as well: a run with no internet is skipped, and the bot is told once there is a connection. */
         offline: z.enum(["wait", "local", "skip"]).nullable().optional(),
       }).strict(),
     }),
@@ -1939,8 +1944,8 @@ export const AgentFinishedEvent = sessionEvent("agent_finished", {
   tookMs: z.number().int().nonnegative().optional(),
   ...delivered,
 });
-/** A routine run's short result, posted into the bot's main conversation (§7) when its bot could not write it up
- *  (the conversation stopped or failed, or its turn on the report failed): the one form the person is shown as it is. */
+/** A routine run's short result as it was: sent only by MOSS from before 2026-12-27, where its bot could not write it up. Now the report waits for the bot's next
+ *  turn, and nobody is shown it. */
 export const RoutineResultEvent = sessionEvent("routine_result", {
   routine: utf16(128), name: utf16(200), sideThread: SessionId, text: utf16(100_000),
   /** The run didn't finish well: an error, a timeout, a refusal, or it was stopped or cut off (lane G's notifier shows
@@ -2118,12 +2123,12 @@ export const SESSIONS_EVENTS = {
   routineResult: defineEvent({
     type: "routine_result", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: RoutineResultEvent,
     fixture: { type: "routine_result", seq: 15, sessionId: "s_alpha", ts: 1781270003000, routine: "r_morning", name: "Morning brief", sideThread: "s_side_9", text: "3 new issues, no failed deploys.", failed: false },
-    doc: "A routine run's result in the main conversation, shown as it is when its bot could not write it up.",
+    doc: "A routine run's result as it was, which MOSS from before 2026-12-27 posted where its bot could not write it up. Nothing sends it any more.",
   }),
   routineNotification: defineEvent({
     type: "routine_notification", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: RoutineNotificationEvent,
     fixture: { type: "routine_notification", seq: 21, sessionId: "s_alpha", ts: 1781270003000, routine: "r_morning", name: "Morning brief", sideThread: "s_side_9", text: "3 new issues, no failed deploys.", failed: false, at: 1781270003000 },
-    doc: "A routine run's report to its bot, not drawn: the bot writes it up for the person; a routine_result follows only when it cannot.",
+    doc: "A routine run's report to its bot, not drawn: the bot decides what to tell the person of it.",
   }),
   note: defineEvent({
     type: "note", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: NoteEvent,

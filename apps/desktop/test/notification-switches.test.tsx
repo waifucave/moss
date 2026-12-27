@@ -43,7 +43,6 @@ async function mount() {
 for (const [key, label, kind] of [
   ["needsYou", S.notifyNeedsYou, "question"],
   ["agentDone", S.notifyAgentDone, "agent-finished"],
-  ["routineFailed", S.notifyRoutineFailed, "routine-result"],
   ["sounds", S.notifySounds, "message"],
 ] as const) {
   test(`Notifications: ${key} controls the notifier at startup and on each press`, async () => {

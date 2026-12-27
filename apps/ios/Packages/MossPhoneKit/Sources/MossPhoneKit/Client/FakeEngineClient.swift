@@ -123,6 +123,8 @@ public actor FakeEngineClient: EngineClient {
         case cardColours
         /// Paired; Alpha's conversation holds four notes about commands that waited for the person: allowed, finished (exit 0 and 2) and declined.
         case approvals
+        /// Paired; the person's own long messages from edge to edge, so one lies under the bot's name wherever the chat stands.
+        case longSaid
         /// Paired; every warning a bot's chat can hold, one of each kind, at the foot of Alpha's conversation.
         case warnings
         /// Paired; Alpha's and the coding session c2's conversations hold a Queued message, a Not delivered one and a Not run one.
@@ -619,10 +621,15 @@ public actor FakeEngineClient: EngineClient {
                 ChatMessage(id: "l1", role: .user, text: "Chart the steps, in colours you pick.", at: SampleData.ago(900)),
                 ChatMessage(id: "l2", role: .agent, text: "Here it is:\n\n\(SampleData.fenced(SampleData.colourPicked))", at: SampleData.ago(400)),
             ]
+        case .longSaid:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_alpha"] = (1...30).map { ChatMessage(id: "l\($0)", role: .user, text: "Compare the early train with the late one: what each costs, how long I wait at the change, whether there is a quiet coach, and which leaves me time for lunch at the harbour before the boat goes at two.", at: SampleData.ago(Int64(1000 - $0 * 30))) }
         case .warnings:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
             conversations["s_alpha"] = SampleData.warningConversation()
+            noticeList = SampleData.warningNotices + SampleData.notices.suffix(1)
         case .approvals:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []

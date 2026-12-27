@@ -50,6 +50,11 @@ final class NoticesTests: XCTestCase {
         XCTAssertEqual(list.applying([n("c", 40)], gone: false).map(\.id), ["c", "b", "a"])
     }
 
+    func testWarningsStandBeforeWhatElseMossHasToSay() {
+        let list = [EngineNotice(id: "b", text: "b", at: 3), EngineNotice.warning(.plan, id: "w", title: "95 % is used", said: "They start nothing.", at: 2), EngineNotice(id: "a", text: "a", at: 1)]
+        XCTAssertEqual(list.warningsFirst.map(\.id), ["w", "b", "a"])
+    }
+
     func testGoneRemovesByIdAndAnUnknownOneChangesNothing() {
         let list = [n("b", 20), n("a", 10)]
         XCTAssertEqual(list.applying([n("b", 20)], gone: true).map(\.id), ["a"])

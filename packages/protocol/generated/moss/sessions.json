@@ -12432,13 +12432,18 @@
                   "type": "boolean",
                   "const": true
                 },
+                "thread": {
+                  "type": "string",
+                  "maxLength": 32
+                },
+                "zone": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
                 "chat": {
                   "type": "boolean",
                   "const": true
-                },
-                "own": {
-                  "type": "string",
-                  "maxLength": 300
                 },
                 "lately": {
                   "type": "object",
@@ -12463,14 +12468,6 @@
                 "pausedWhy": {
                   "type": "string",
                   "maxLength": 300
-                },
-                "offline": {
-                  "type": "string",
-                  "enum": [
-                    "wait",
-                    "local",
-                    "skip"
-                  ]
                 },
                 "waitsForInternet": {
                   "type": "boolean",
@@ -12770,13 +12767,18 @@
                 "type": "boolean",
                 "const": true
               },
+              "thread": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "zone": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
               "chat": {
                 "type": "boolean",
                 "const": true
-              },
-              "own": {
-                "type": "string",
-                "maxLength": 300
               },
               "lately": {
                 "type": "object",
@@ -12801,14 +12803,6 @@
               "pausedWhy": {
                 "type": "string",
                 "maxLength": 300
-              },
-              "offline": {
-                "type": "string",
-                "enum": [
-                  "wait",
-                  "local",
-                  "skip"
-                ]
               },
               "waitsForInternet": {
                 "type": "boolean",
@@ -12919,12 +12913,12 @@
             "minLength": 1,
             "maxLength": 60000
           },
-          "offline": {
+          "thread": {
             "type": "string",
             "enum": [
-              "wait",
-              "local",
-              "skip"
+              "main",
+              "fork",
+              "new"
             ]
           }
         },
@@ -13008,13 +13002,18 @@
                 "type": "boolean",
                 "const": true
               },
+              "thread": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "zone": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
               "chat": {
                 "type": "boolean",
                 "const": true
-              },
-              "own": {
-                "type": "string",
-                "maxLength": 300
               },
               "lately": {
                 "type": "object",
@@ -13039,14 +13038,6 @@
               "pausedWhy": {
                 "type": "string",
                 "maxLength": 300
-              },
-              "offline": {
-                "type": "string",
-                "enum": [
-                  "wait",
-                  "local",
-                  "skip"
-                ]
               },
               "waitsForInternet": {
                 "type": "boolean",
@@ -13151,6 +13142,14 @@
                   }
                 ]
               },
+              "thread": {
+                "type": "string",
+                "enum": [
+                  "main",
+                  "fork",
+                  "new"
+                ]
+              },
               "offline": {
                 "anyOf": [
                   {
@@ -13249,13 +13248,18 @@
                 "type": "boolean",
                 "const": true
               },
+              "thread": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "zone": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
               "chat": {
                 "type": "boolean",
                 "const": true
-              },
-              "own": {
-                "type": "string",
-                "maxLength": 300
               },
               "lately": {
                 "type": "object",
@@ -13280,14 +13284,6 @@
               "pausedWhy": {
                 "type": "string",
                 "maxLength": 300
-              },
-              "offline": {
-                "type": "string",
-                "enum": [
-                  "wait",
-                  "local",
-                  "skip"
-                ]
               },
               "waitsForInternet": {
                 "type": "boolean",
@@ -15436,7 +15432,7 @@
       }
     },
     "routine_result": {
-      "doc": "A routine run's result in the main conversation, shown as it is when its bot could not write it up.",
+      "doc": "A routine run's result as it was, which MOSS from before 2026-12-27 posted where its bot could not write it up. Nothing sends it any more.",
       "owner": "D",
       "scope": "session",
       "roles": [
@@ -15526,7 +15522,7 @@
       }
     },
     "routine_notification": {
-      "doc": "A routine run's report to its bot, not drawn: the bot writes it up for the person; a routine_result follows only when it cannot.",
+      "doc": "A routine run's report to its bot, not drawn: the bot decides what to tell the person of it.",
       "owner": "D",
       "scope": "session",
       "roles": [

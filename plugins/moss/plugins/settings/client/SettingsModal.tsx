@@ -43,7 +43,7 @@ export const INDEX: Record<SettingsSection, string[]> = {
   get devices() { return [S.devices, S.relayTitle, S.rename, "attach", "environments"]; },
   get appearance() { return [S.shard, S.theme, S.themePlugin, S.textSize, S.language]; },
   get privacy() { return [S.privacyPlace, "read", "block"]; },
-  get notifications() { return [S.notifyNeedsYou, S.notifyAgentDone, S.notifyRoutineFailed, S.notifySounds]; },
+  get notifications() { return [S.notifyNeedsYou, S.notifyAgentDone, S.notifySounds]; },
   get coding() { return [S.codingProjects, S.codingNotes, "MOSS.md", "AGENTS.md", "CLAUDE.md", "worktree"]; },
   get plugins() { return [S.plugins, S.pluginManager, S.pluginLogs]; },
   get tools() { return [S.toolsTitle, TOOL_WORDS.allow, TOOL_WORDS.deny, TOOL_WORDS.readOnly, "connectors"]; },
@@ -855,9 +855,6 @@ function Page({ props }: { props: SettingsModalProps }) {
           </Row>
           <Row label={S.notifyAgentDone}>
             <Toggle label={S.notifyAgentDone} on={values.notifications.agentDone} onChange={(v) => onChange("notifications.agentDone", v)} path="notifications.agentDone" />
-          </Row>
-          <Row label={S.notifyRoutineFailed}>
-            <Toggle label={S.notifyRoutineFailed} on={values.notifications.routineFailed} onChange={(v) => onChange("notifications.routineFailed", v)} path="notifications.routineFailed" />
           </Row>
           <Row label={S.notifySounds}>
             <Toggle label={S.notifySounds} on={values.notifications.sounds} onChange={(v) => onChange("notifications.sounds", v)} path="notifications.sounds" />

@@ -8,7 +8,6 @@ import type {
   ConversationItem,
   NoteItem,
   QuestionItem,
-  RoutineResultItem,
   TaskNotificationItem,
   ThinkingItem,
   ToolCall,
@@ -563,23 +562,6 @@ const REPORT = [
 ].join("\n");
 
 export const EVENTS: ConversationItem[] = [
-  {
-    kind: "routine-result", id: "r-1", at: at(0, 9, 0),
-    routine: { id: "morning-brief", name: "Morning brief", computer: "Studio" },
-    trigger: "Every weekday at 9:00",
-    status: "succeeded",
-    summary: "3 meetings today, 12 new emails (2 need you), and the overnight build passed.",
-    threadId: "side-1",
-    durationMs: 48_000,
-  } satisfies RoutineResultItem,
-  {
-    kind: "routine-result", id: "r-2", at: at(0, 9, 30),
-    routine: { id: "inbox-triage", name: "Inbox triage", computer: "Cloud environment" },
-    trigger: "Webhook from GitHub",
-    status: "failed",
-    summary: "The GitHub token expired, so I couldn't read the new issues.",
-    threadId: "side-2",
-  } satisfies RoutineResultItem,
   user(at(0, 10, 0), "Have OpenCode rebuild the island as a plugin on Studio."),
   bot(at(0, 10, 0), "Started an OpenCode agent on Studio for it. I'll tell you when it reports."),
   {

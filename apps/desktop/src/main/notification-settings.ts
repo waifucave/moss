@@ -10,7 +10,7 @@ export async function moveNotificationSettings(client: SettingsClient): Promise<
   const to = "moss/notifications";
   const old = await client.request<Fields>("plugin.settings.get", { id: from });
   const choices = old.settings.filter((f) => f.set && typeof f.value === "boolean" &&
-    /^notifications\.(needsYou|agentDone|routineFailed|sounds)$/.test(f.key));
+    /^notifications\.(needsYou|agentDone|sounds)$/.test(f.key));
   if (!choices.length) return;
   const target = await client.request<Fields>("plugin.settings.get", { id: to });
   for (const field of choices) {

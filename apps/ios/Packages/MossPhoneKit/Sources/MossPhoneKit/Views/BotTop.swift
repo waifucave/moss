@@ -88,12 +88,9 @@ struct BotTopBar: View {
         }
     }
 
-    /// The face's shade on the glass of its name, where its glow spreads behind the letters: the white face is the brightest.
-    private var faceShade: some View {
-        let dark = Color.black.opacity(0.3)
-        return Capsule().fill(LinearGradient(stops: [.init(color: dark, location: 0), .init(color: dark, location: 0.45), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
-            .allowsHitTesting(false)
-    }
+    /// The shade on the glass of the name in the dark: the face's glow spreads behind its letters, and a message of the person's own lies under them, which
+    /// wears the bot's colour. White is the brightest of both.
+    private var nameShade: some View { Capsule().fill(Color.black.opacity(0.36)).allowsHitTesting(false) }
 
     private var botHeader: some View {
         ZStack(alignment: .top) {
@@ -110,7 +107,7 @@ struct BotTopBar: View {
                         MossGlyph(.chevronRight, size: 14).foregroundStyle(Theme.subtle)
                     }
                         .padding(.leading, 16).padding(.trailing, 9).padding(.vertical, 6)
-                        .background { TranscriptGlass(interaction: edge.top).overlay { if scheme == .dark { faceShade } } }
+                        .background { TranscriptGlass(interaction: edge.top).overlay { if scheme == .dark { nameShade } } }
                 }
                 // One element named for the bot: the face and the capsule are its picture.
                 .accessibilityElement(children: .ignore)

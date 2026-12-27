@@ -77,7 +77,6 @@ export function lineOf(e: Event, past = false): Line | undefined {
     case "agent_error": { const message = str(e.message); return message === undefined ? undefined : { id, kind: "note", text: plain(message).slice(0, 500) }; }
     case "continuity_warning": return text === undefined ? undefined : { id, kind: "note", text: plain(text).slice(0, 500) };
     case "turn_completed": return e.stopReason === "error" && main(e) ? { id, kind: "note", text: "The turn ended with an error." } : e.stopReason === "aborted" && main(e) && !past ? { id, kind: "note", text: "Stopped." } : undefined;
-    case "routine_result": return text === undefined ? undefined : { id, kind: "note", text: `Routine "${plain(str(e.name) ?? "")}": ${plain(text).trim()}`.slice(0, 2_000) };
     default: return undefined;
   }
 }

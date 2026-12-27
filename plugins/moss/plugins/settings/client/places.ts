@@ -52,7 +52,6 @@ export const PLACES: Readonly<Record<string, Record<SettingsAppName, Place>>> = 
   "push.agent-finished": both("notifications"),
   "push.attention": both("notifications"),
   "push.approvals": both("notifications"),
-  "push.routine-result": both("notifications"),
   "push.session.*": code("notifications", CODING),
   "push.bot.*": moss("notifications"),
   "tools:*": both("tools"),
@@ -69,7 +68,6 @@ export const PLACES: Readonly<Record<string, Record<SettingsAppName, Place>>> = 
   "plugin:moss/composer.nextMessages": code("models", CODING),
   "plugin:moss/notifications.needsYou": both("notifications"),
   "plugin:moss/notifications.agentDone": both("notifications"),
-  "plugin:moss/notifications.routineFailed": both("notifications"),
   "plugin:moss/notifications.sounds": both("notifications"),
   // MOSS Code's own Voice and Avatar pages are those plugins' (`settings.section`).
   "plugin:moss/voice.speakReplies": both("voice"),

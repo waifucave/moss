@@ -718,6 +718,8 @@ const POLISH_NAMES = `(async () => {
   }
 })()`;
 // 8: the strip is as wide as the iPhone's (LIST_WIDTH), in every window; each face stands 66 points under the last.
+/** Opens one routine to be edited, with its whole form in sight. */
+const routineOpen = (id: string): string => `(async () => { for (let i = 0; i < 60; i++) { const row = document.querySelector('.side [data-routine="${id}"]'), b = row?.querySelector("[data-routine-edit]"); if (b) { b.click(); await new Promise((r) => setTimeout(r, 400)); row.scrollIntoView({ block: "start" }); return; } await new Promise((r) => setTimeout(r, 50)); } })()`;
 /** Opens the first routine to be edited, in the strip on the right. */
 const ROUTINE_EDIT = `(async () => { for (let i = 0; i < 60; i++) { const b = document.querySelector(".side [data-routine-edit]"); if (b) { b.click(); return; } await new Promise((r) => setTimeout(r, 100)); } throw new Error("no routine to edit"); })()`;
 /** The strip's page takes the window. */
@@ -956,6 +958,20 @@ export const SCENES: readonly Scene[] = [
   { name: "long-scrolled", go: { bot: "maple", panel: false, strip: false }, run: `(() => { const m = document.querySelector(".messages"); m.scrollTop = Math.round(m.scrollHeight * 0.4); })()` },
   // No internet: the one card, in the chat that asked, under the line that says his message waits (MOSS_RENDER_SCENES=no-internet).
   { name: "warnings", cards: "warnings", go: { bot: "juniper", panel: false, strip: false }, run: `new Promise((r) => setTimeout(r, 1500))` },
+  { name: "warnings-bell", cards: "warnings", go: { bot: "juniper", panel: false, strip: false }, run: `(async () => {
+    const until = async (what, get) => { for (let i = 0; i < 100; i++) { const e = get(); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error("no " + what); };
+    (await until("bell", () => document.querySelector(".bell > button"))).click();
+    (await until("the allowance's line", () => [...document.querySelectorAll(".notification[data-tint=orange] .notification__line")][1])).click();
+    await until("its sentence", () => document.querySelector(".notification__said"));
+    await new Promise((r) => setTimeout(r, 600));
+  })()` },
+  // The bot answers: every card goes.
+  { name: "warnings-answered", cards: "answered", go: { bot: "juniper", panel: false, strip: false }, run: `(async () => {
+    if (document.querySelector(".bell__list")) document.querySelector(".bell > button").click();
+    for (let i = 0; i < 100 && document.querySelector("[data-warning]"); i++) await new Promise((r) => setTimeout(r, 100));
+    if (document.querySelector("[data-warning]")) throw new Error("a warning stands after the bot's answer");
+    await new Promise((r) => setTimeout(r, 600));
+  })()` },
   { name: "no-internet", cards: "offline", go: { bot: "juniper", panel: false, strip: false }, run: `new Promise((r) => setTimeout(r, 1500))` },
   // Claude Opus 5.6 refused for want of data retention: one card offers Opus 5.5 (MOSS_RENDER_SCENES=model-refused).
   { name: "model-refused", cards: "retention", go: { bot: "juniper", panel: false, strip: false }, run: `new Promise((r) => setTimeout(r, 1500))` },
@@ -963,8 +979,11 @@ export const SCENES: readonly Scene[] = [
   { name: "no-internet-settings-help", go: { page: "settings", section: "models", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); const m = document.querySelector("[data-item='model.local'] [data-help-mark] button"); if (!m) throw new Error("no question mark on the Local model row"); m.click(); })()` },
   // The local model's download, its one line in Settings (MOSS_RENDER_SCENES=local-files).
   ...(["waiting", "battery", "coming", "paused", "no-room", "here", "removed"] as const).map((at): Scene => ({ name: `local-files-${at}`, localFiles: at, go: { page: "settings", section: "models", strip: false }, run: `(async () => { for (let i = 0; i < 100 && !document.querySelector("[data-item='model.localFiles']"); i++) await new Promise((r) => setTimeout(r, 100)); await new Promise((r) => setTimeout(r, 1500)); })()` })),
-  { name: "no-internet-routine", go: { bot: "juniper", panel: true, side: "routines", strip: false }, run: ROUTINE_EDIT },
   { name: "routine-edit", go: { bot: "juniper", panel: true, side: "routines", strip: false }, run: ROUTINE_EDIT },
+  // One the bot made beside the chat, one that didn't run, and one whose time is in another zone.
+  { name: "routine-bots-own", go: { bot: "juniper", panel: true, side: "routines", strip: false }, run: routineOpen("juniper-ferry") },
+  { name: "routine-skipped", go: { bot: "fern", panel: true, side: "routines", strip: false }, run: routineOpen("fern-birthday") },
+  { name: "routine-other-zone", go: { bot: "fern", panel: true, side: "routines", strip: false }, run: routineOpen("fern-notes") },
   { name: "memory", go: { page: "settings", bot: "juniper", botTab: "memory", strip: false }, run: `(() => { document.querySelector("[data-memory-file] button").click(); setTimeout(() => document.querySelector("[data-settings=memory]").scrollIntoView({ block: "start" }), 300); })()` },
   { name: "new-bot", go: { bot: "juniper", panel: false, strip: false }, run: `(() => { document.querySelector('button[aria-label="New bot"]').click(); setTimeout(() => { const i = document.querySelector(".new-bot input"); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set; set.call(i, "Sparrow"); i.dispatchEvent(new Event("input", { bubbles: true })); const t = document.querySelector(".new-bot textarea"); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(t, "Plan our meals for the week and write the shopping list. We don't eat fish."); t.dispatchEvent(new Event("input", { bubbles: true })); }, 300); })()` },
   // Who runs the bots (the lease): another computer runs them, and can't be reached (the question mark open).

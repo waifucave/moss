@@ -18,12 +18,6 @@
       "description": { "en": "An agent a bot started has finished its work." },
       "default": true
     },
-    "routineFailed": {
-      "type": "boolean",
-      "title": { "en": "When a routine fails" },
-      "description": { "en": "A routine that ran on its own didn't finish." },
-      "default": true
-    },
     "sounds": {
       "type": "boolean",
       "title": { "en": "Play sounds" },

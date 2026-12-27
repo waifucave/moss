@@ -127,7 +127,7 @@ export interface FakeEngineOptions {
   /** What `host.status` answers (the background host's state). */
   host?: { state: string; crashes: number; since: number; gaveUp?: boolean };
   /** What the engine has to tell the person (`notices.list`); without it the method is unknown, as an older engine's. */
-  notices?: readonly { id: string; kind: string; text: string; first: number; at: number; count: number; seen: boolean }[];
+  notices?: readonly { id: string; kind: string; text: string; first: number; at: number; count: number; seen: boolean; warning?: string; said?: string }[];
   /** Which made-up world it serves: the tests' (default) or the README pictures' (`README_BOTS`, its one card, the catalog's
    *  current models, no plugin that isn't in this build). */
   world?: "test" | "readme" | "strip";
@@ -251,7 +251,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   // "Use moss in the terminal" (cli.path.*): off at first, set by the person's press.
   let cliPath = { available: true, on: false, say: "New terminal windows see the change; windows already open don't." };
   // The notifier's own fields (the moss/notifications plugin): every switch at its default, on.
-  const notices: Record<string, boolean> = { needsYou: true, agentDone: true, routineFailed: true, sounds: true };
+  const notices: Record<string, boolean> = { needsYou: true, agentDone: true, sounds: true };
   let authOrigin: { from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } } = {};
   let account: { signedIn: boolean; provider?: string; user?: { id: string; name?: string; email?: string } } = { signedIn: true, provider: "email", user: { id: "u_1", name: "Sam", email: "sam@example.test" } };
   /** The MOSS Cloud pictures' state. */
@@ -547,12 +547,12 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       }
       case "routine.create": {
         piece("routines", method);
-        const p = params as { bot: string; name: string; schedule: string; instructions: string; offline?: "wait" | "local" | "skip" }, list = routinesFor(p.bot);
+        const p = params as { bot: string; name: string; schedule: string; instructions: string; thread?: "main" | "fork" | "new" }, list = routinesFor(p.bot);
         if (!/^(every \d+[smhd]|in \d+[smhd]|at \S+Z|(\S+ ){4}\S+)$/.test(p.schedule)) throw new RpcError(-32602, `the schedule doesn't read: "${p.schedule}"`);
         const id = `${p.bot}-made-${list.length}`;
         const r = { ...list[0]!, id, name: p.name, state: "active" as const, triggers: [{ type: "schedule", summary: p.schedule }] };
-        for (const k of ["own", "lately", "once", "nextRunAt", "pausedWhy", "offline"] as const) delete (r as Record<string, unknown>)[k];
-        Object.assign(r, p.offline === undefined ? {} : { offline: p.offline });
+        for (const k of ["lately", "once", "nextRunAt", "pausedWhy", "chat"] as const) delete (r as Record<string, unknown>)[k];
+        r.thread = p.thread ?? "fork";
         list.push(r);
         routineText.set(id, `${p.instructions}\n`);
         return { routine: r };
@@ -562,11 +562,16 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         const list = routinesFor(String(params.bot));
         const i = list.findIndex((x) => x.id === params.id);
         if (i < 0) throw new RpcError(-32004, `no routine ${String(params.id)} of this bot on this environment`);
-        const patch = params.patch as { name?: string; schedule?: string; instructions?: string; paused?: boolean };
+        const patch = params.patch as { name?: string; schedule?: string; instructions?: string; paused?: boolean; thread?: string };
         if (patch.schedule !== undefined && !/^(every \d+[smhd]|in \d+[smhd]|at \S+Z|(\S+ ){4}\S+)$/.test(patch.schedule)) throw new RpcError(-32602, `the schedule doesn't read: "${patch.schedule}"`);
         const r = { ...list[i]! };
         if (patch.name !== undefined) r.name = patch.name;
+        if (patch.thread !== undefined) r.thread = patch.thread;
         if (patch.schedule !== undefined) r.triggers = [{ type: "schedule", summary: patch.schedule }, ...r.triggers.filter((t) => t.type !== "schedule")];
+        // One that runs once has a new moment: it is on again, also after it was skipped.
+        const moment = /^at (\S+Z)$/.exec(patch.schedule ?? "");
+        if (patch.schedule !== undefined) { delete r.once; delete r.pausedWhy; delete r.nextRunAt; }
+        if (moment !== null) Object.assign(r, { once: true, state: "active", nextRunAt: Date.parse(moment[1]!) });
         if (patch.instructions !== undefined) routineText.set(r.id, `${patch.instructions}\n`);
         if (patch.paused === true) r.state = "paused";
         if (patch.paused === false && r.state === "paused") r.state = "active";

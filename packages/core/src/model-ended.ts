@@ -7,6 +7,7 @@
 import { modelEnded, successorOf, type WinterCatalog } from "@waifucave/clover-provider-catalog";
 import type { SessionRecord, TurnControl, TurnEnd, TurnInput } from "./contracts/session-host";
 import type { DriverFactory } from "./bots/service";
+import type { SayWarning } from "./bots/warnings";
 import { effortVocabularyOf } from "./runtime-sdk/provider-selection";
 
 /** The record's `warning` (`continuity_warning`), and an agent's notice. */
@@ -67,6 +68,8 @@ export function endedRefusalText(catalog: Catalog, asked: string, from: string |
 
 export interface EndedModelDeps {
   catalog(): Catalog;
+  /** Puts it behind the bell too (`bots/warnings.ts`). */
+  tell?: SayWarning;
   /** The session's records so far: a sentence that stands in them isn't said again, after a restart either. */
   history(session: string): readonly SessionRecord[];
 }
@@ -103,7 +106,11 @@ export function withEndedModels(own: DriverFactory, d: EndedModelDeps): DriverFa
       const { model, movedFrom } = ctx.current();
       if (movedFrom !== undefined && ctx.kind === "bot") {
         const text = movedText(d.catalog(), movedFrom, model);
-        if (said !== text && !alreadySaid(d.history(ctx.sessionId), text)) ctl.record({ type: "continuity_warning", threadId: ctx.sessionId, warning: MODEL_ENDED_NOTE, text });
+        if (said !== text && !alreadySaid(d.history(ctx.sessionId), text)) {
+          ctl.record({ type: "continuity_warning", threadId: ctx.sessionId, warning: MODEL_ENDED_NOTE, text });
+          const at = text.indexOf(" has ended. ") + " has ended".length;
+          d.tell?.({ warning: MODEL_ENDED_NOTE, title: text.slice(0, at), said: text.slice(at + 2), of: movedFrom });
+        }
         said = text;
       }
       let refused: string | undefined;

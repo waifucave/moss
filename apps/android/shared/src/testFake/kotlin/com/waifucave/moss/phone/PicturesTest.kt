@@ -377,6 +377,8 @@ val PICTURES = listOf(
     moss("48-colours-text", FakeLaunch.of(Screen.conversation, scenario = Scenario.cardColours, scrollTo = "x2")),
     moss("40-approvals", FakeLaunch.of(Screen.conversation, scenario = Scenario.approvals)),
     moss("warnings", FakeLaunch.of(Screen.conversation, scenario = Scenario.warnings)),
+    moss("warnings-bell", FakeLaunch.of(Screen.notices, scenario = Scenario.warnings), waitFor = "Notifications"),
+    moss("warnings-bell-open", FakeLaunch.of(Screen.notices, scenario = Scenario.warnings), waitFor = "Notifications", press = "notice-nw2"),
     moss("warnings-top", FakeLaunch.of(Screen.conversation, scenario = Scenario.warnings, scrollTop = true)),
     moss("warnings-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.warnings), fontScale = 2f),
     moss("41-delivery", FakeLaunch.of(Screen.conversation, scenario = Scenario.delivery)),
@@ -890,6 +892,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     compose.mainClock.advanceTimeBy(300)
                 }
                 "press-name" -> compose.onNodeWithTag("bot-top-title").performClick()
+                "notice-nw2" -> compose.onNodeWithTag(it).performClick()
                 "hold-link" -> {
                     compose.waitUntil(10_000) { compose.onAllNodesWithTag("transcript-s2").fetchSemanticsNodes().isNotEmpty() }
                     // The first line of its first bubble, on the link's words.

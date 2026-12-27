@@ -416,8 +416,9 @@ class FakeEngineClient(
                 ).toMutableList()
             }
             Scenario.warnings -> {
-                cardList = mutableListOf()
                 conversations["s_alpha"] = SampleData.warningConversation().toMutableList()
+                noticeList = SampleData.warningNotices + SampleData.notices.takeLast(1)
+                cardList = mutableListOf()
             }
             Scenario.approvals -> conversations["s_alpha"] = SampleData.approvalConversation().toMutableList()
             Scenario.delivery -> {
