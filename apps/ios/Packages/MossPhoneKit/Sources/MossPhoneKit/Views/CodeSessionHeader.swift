@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct CodeSessionHeader: View {
+    @Environment(\.workBoard) private var board
     @Environment(SessionsListModel.self) private var sessions
     @State private var panel: CodePanel?
     @State private var renaming = false
@@ -12,6 +13,7 @@ struct CodeSessionHeader: View {
     private struct Side: Identifiable { let id = UUID(); let chat: String?; var about: String? }
     @State private var side: Side?
     @State private var moving = false
+    @State private var choosingProject = false
     @State private var foldering = false
     @State private var nesting = false
     @State private var opened = false
@@ -44,6 +46,9 @@ struct CodeSessionHeader: View {
             },
         ]
         if session.client != nil, MoveModel.can(row) { own.append(Entry(title: phoneText("Move"), icon: .monitor) { moving = true }) }
+        if board?.features.isEmpty == false, row.kind == "coding", !row.isProjectLead, !row.chat, row.sideOf == nil, row.parent == nil {
+            own.append(Entry(title: phoneText("Move to project"), icon: .folder) { choosingProject = true })
+        }
         if let branchOff, row.archived != true { own.append(Entry(title: phoneText(Branches.menu), icon: .branch, act: branchOff)) }
         if SessionNest.upper(of: row, in: sessions.rows) != nil { own.append(Entry(title: phoneText("Move to top level"), icon: .outdent) { change(.under(nil)) }) }
         if !SessionNest.places(for: row, in: sessions.rows).isEmpty { own.append(Entry(title: phoneText("Nest under"), icon: .indent) { nesting = true }) }
@@ -51,14 +56,33 @@ struct CodeSessionHeader: View {
         if row.isProjectLead { own.append(Entry(title: phoneText("Finish project"), icon: .checkCircle, off: finishing) { finish = true }) }
         own.append(Entry(title: phoneText("Archive"), icon: .archive, removes: true) { change(.archived(true)) })
         var panels: [Entry] = []
+        if let board, board.list != nil {
+            panels.append(Entry(title: phoneText("Overview"), icon: .panel) { board.showing = .overview })
+            panels.append(Entry(title: phoneText("Go to message"), icon: .history) { board.showing = .messages })
+            if board.voiceReady { panels.append(Entry(title: phoneText("Voice conversation"), icon: .voiceWave) { board.showing = .voice }) }
+            if board.features.contains("simulator") {
+                panels.append(Entry(title: phoneText("Device preview"), icon: .phone) { board.showing = .simulator })
+            }
+            panels.append(Entry(title: phoneText("Export session"), icon: .share) { board.showing = .export })
+            panels.append(Entry(title: phoneText("Background tasks"), icon: .terminal) { board.showing = .tasks })
+            panels.append(Entry(title: phoneText("Panels"), icon: .panel) { board.showing = .panels })
+            if board.features.contains("terminals") { panels.append(Entry(title: phoneText("Terminal"), icon: .terminal) { board.showing = .terminal }) }
+            if !board.features.isEmpty { panels.append(Entry(title: phoneText("Browser"), icon: .globe) { board.showing = .browser }) }
+            if !board.features.isEmpty || board.conversation?.box?.work != nil || board.conversation?.box?.used != nil {
+                panels.append(Entry(title: phoneText("Session controls"), icon: .list) { board.showing = .controls })
+            }
+        }
         // A chat has files of its own, and no changes to a project.
         if !row.chat { panels.append(Entry(title: phoneText("Changes"), icon: .fileDiff) { panel = .changes }) }
         panels.append(Entry(title: phoneText("Files"), icon: .folder) { panel = .files })
         if session.client != nil, FoldersModel.can(row) { panels.append(Entry(title: phoneText("Folders"), icon: .folder) { foldering = true }) }
         panels.append(Entry(title: phoneText("Options"), icon: .gear) { panel = .options })
         if session.cards != nil, asksBeside || !sessions.beside.of(row.id).isEmpty { panels.append(Entry(title: phoneText(SideAsk.menu), icon: .chat) { side = Side(chat: nil) }) }
+        var navigation = [Entry(title: row.chat ? phoneText("New chat") : phoneText("New session"), icon: .edit, act: session.create)]
+        if let back = session.back { navigation.append(Entry(title: phoneText("Back"), icon: .arrowLeft, act: back)) }
+        if let forward = session.forward { navigation.append(Entry(title: phoneText("Forward"), icon: .arrowRight, act: forward)) }
         return [
-            .init(id: 0, entries: [Entry(title: row.chat ? phoneText("New chat") : phoneText("New session"), icon: .edit, act: session.create)]),
+            .init(id: 0, entries: navigation),
             .init(id: 1, title: name, entries: own),
             .init(id: 2, entries: panels),
         ]
@@ -122,8 +146,23 @@ struct CodeSessionHeader: View {
             }
         }
         if session.cards != nil { SideChatWaits(session: row.id) { side = Side(chat: $0) } }
+        if let board {
+            PendingInput(board: board, row: row)
+            SessionActivity(row: row, board: board) { panel = .changes }
+        }
+        if let many = row.many {
+            Button { board?.showing = .tasks } label: {
+                let count = [phoneText("{0} running · {1} finished", many.running, many.finished), board?.list?.commandCount]
+                    .compactMap { $0 }.joined(separator: " · ")
+                Text(many.tokens.map { count + phoneText(" · {0} tokens", $0) } ?? count)
+                    .font(.subheadline.monospacedDigit()).frame(minHeight: 44)
+            }.buttonStyle(.plain).accessibilityHint("Show background tasks")
+        }
         }
         .sheet(isPresented: $foldering) { if let client = session.client { FoldersSheet(row: row, client: client) } }
+        .sheet(isPresented: $choosingProject) {
+            if let client = session.client { MoveIntoProject(row: row, client: client, sessions: sessions) }
+        }
         .sheet(isPresented: $nesting) {
             NestSheet(places: SessionNest.places(for: row, in: sessions.rows), under: SessionNest.upper(of: row, in: sessions.rows)?.id) { change(.under($0)) }
         }
@@ -197,6 +236,7 @@ struct SessionTitleGround: View {
 }
 
 struct CodeAnswerActions: View {
+    @Environment(\.workBoard) private var board
     let message: ChatMessage
     let model: ConversationModel
 
@@ -218,6 +258,18 @@ struct CodeAnswerActions: View {
                     MossGlyph(.branch, size: 21).dynamicTypeSize(...ComposerMetrics.iconCap).padding(.leading, 3)
                         .frame(width: 44, height: 44, alignment: .leading).contentShape(.rect)
                 }.accessibilityLabel(phoneText(Branches.title)).accessibilityIdentifier("branch-answer")
+            }
+            if let board, let pins = board.pins, let seq = EarlierShown.seq(ofMessage: message.id), !EarlierShown.isShown(seq) {
+                let pinned = pins.contains { $0.seq == seq }
+                Button { board.pin(seq, on: !pinned) } label: {
+                    MossGlyph(pinned ? .unpin : .pin, size: 19).frame(width: 44, height: 44).contentShape(.rect)
+                }.accessibilityLabel(pinned ? phoneText("Unpin answer") : phoneText("Pin answer")).disabled(board.busy)
+            }
+            if let board, !message.coming {
+                let reading = board.reader.reading == message.id
+                Button { board.reader.toggle(message) } label: {
+                    MossGlyph(reading ? .stop : .volume, size: 19).frame(width: 44, height: 44).contentShape(.rect)
+                }.accessibilityLabel(reading ? phoneText("Stop reading") : phoneText("Read answer aloud"))
             }
             Text(Date(timeIntervalSince1970: Double(message.at) / 1000),
                  format: .dateTime.weekday(.wide).hour().minute())

@@ -52,7 +52,9 @@
 ", side chat" = "、サイドチャット";
 ", unread" = "、未読";
 ". If it is yours, pair it again on the environment." = "。ご自分のデバイスなら、環境で再度ペアリングしてください。";
+"1 agent running" = "エージェント1件が実行中";
 "1 background command" = "バックグラウンドコマンド1件";
+"1 command" = "コマンド1件";
 "1 file" = "ファイル1件";
 "1 more" = "ほか1件";
 "1 more it only read or named" = "読み取りまたは参照のみ、ほか1件";
@@ -313,6 +315,7 @@
 "Attachment" = "添付ファイル";
 "Attachments" = "添付ファイル";
 "Auto" = "自動";
+"Auto-compact at" = "自動要約のタイミング";
 "Automatic" = "自動";
 "Automatic summary" = "自動要約";
 "Available" = "利用可能";
@@ -534,6 +537,7 @@
 "Column" = "列";
 "Comfortable" = "ゆったり";
 "Command" = "コマンド";
+"Command failed" = "コマンドが失敗しました";
 "Commands" = "コマンド";
 "Compact" = "コンパクト";
 "Compact session" = "セッションを圧縮";
@@ -605,6 +609,7 @@
 "Couldn't read this routine." = "このルーチンを読み込めませんでした。";
 "Couldn't send the request." = "リクエストを送信できませんでした。";
 "Couldn't send the task to the new session" = "新しいセッションにタスクを送信できませんでした";
+"Couldn't start a session" = "セッションを開始できませんでした";
 "Couldn't switch environment." = "環境を切り替えられませんでした。";
 "Couldn’t answer. Try again." = "回答できませんでした。もう一度お試しください。";
 "Couldn’t change mode." = "モードを変更できませんでした。";
@@ -724,6 +729,7 @@
 "Creating…" = "作成中…";
 "Creation wasn’t confirmed. Check GitHub before trying again." = "作成を確認できませんでした。再試行の前にGitHubを確認してください。";
 "Creation wasn’t confirmed. Check the Library before trying again." = "作成を確認できませんでした。再試行の前にライブラリを確認してください。";
+"Ctrl-" = "Ctrl-";
 "Cup" = "カップ";
 "Curious" = "好奇心旺盛";
 "Current MOSS Code values on the linked environment. Secret settings and device status are left out. Edit values in Settings." = "接続先の環境にあるMOSS Codeの現在の設定です。秘密情報とデバイスの状態は含まれません。変更するには設定を開いてください。";
@@ -878,6 +884,9 @@
 "Environments" = "環境";
 "Equals" = "等しい";
 "Error. " = "エラー。";
+"Error. {0}" = "エラー。{0}";
+"Error. %@" = "エラー。%1$@";
+"Error. %lld" = "エラー。%1$lld";
 "Every" = "一定間隔";
 "Every day" = "毎日";
 "Every day at 9 AM" = "毎日午前9時";
@@ -1041,6 +1050,7 @@
 "Getting ready to move to %@" = "%1$@への移動を準備中";
 "Getting ready to move to %lld" = "%1$lldへの移動を準備中";
 "Getting your language ready" = "言語を準備中";
+"GitHub" = "GitHub";
 "GitHub repositories" = "GitHubリポジトリ";
 "Give back" = "操作を返す";
 "Give this session another name" = "セッションの名前を変更";
@@ -2196,6 +2206,7 @@
 "Save or share the messages and answers as Markdown. Files and tool steps stay in the session." = "メッセージと回答をMarkdownで保存または共有します。ファイルとツールの手順はセッションに残ります。";
 "Save project" = "プロジェクトを保存";
 "Save routine" = "ルーチンを保存";
+"Save the file or open it with an app that supports this format." = "ファイルを保存するか、この形式に対応するアプリで開いてください。";
 "Save to Files" = "ファイルに保存";
 "Save what {0} should do?" = "{0}への指示を保存しますか？";
 "Save what %@ should do?" = "%1$@への指示を保存しますか？";
@@ -2461,6 +2472,7 @@
 "Started a session · %@" = "セッションを開始しました・%1$@";
 "Started a session · %lld" = "セッションを開始しました・%1$lld";
 "Starting" = "開始中";
+"Starting a session" = "セッションを開始中";
 "Starts things by itself" = "自分で作業を始める";
 "State" = "状態";
 "Status" = "状態";
@@ -2689,6 +2701,7 @@
 "The theme's" = "テーマに合わせる";
 "The tool" = "ツール";
 "The tools" = "ツール";
+"The turn ended with an error." = "エラーでターンが終了しました。";
 "The voice conversation ended. Check your connection and audio settings." = "通話が終了しました。接続と音声の設定を確認してください。";
 "The whole chat goes to {0}, with every file in its folder." = "チャットとフォルダ内の全ファイルを{0}に移動します。";
 "The whole chat goes to %@, with every file in its folder." = "チャットとフォルダ内の全ファイルを%1$@に移動します。";
@@ -2827,6 +2840,7 @@
 "Transfer main" = "メインを移す";
 "Translation" = "翻訳";
 "Triangle" = "三角形";
+"Tried to start a session" = "セッションの開始を試みました";
 "Tried to start a session (1 stopped)" = "セッションを開始しようとしました（1件停止）";
 "Trigger" = "トリガー";
 "Try again" = "再試行";
@@ -3176,6 +3190,7 @@
 "form" = "フォーム";
 "green" = "緑";
 "grey" = "グレー";
+"https://" = "https://";
 "idle" = "待機中";
 "in a moment" = "まもなく";
 "in {0}" = "{0}内";
@@ -3346,6 +3361,15 @@
 "{0} files" = "ファイル{0}件";
 "%@ files" = "ファイル%1$@件";
 "%lld files" = "ファイル%1$lld件";
+"{0} files   +{1}   −{2}" = "ファイル{0}件   +{1}   −{2}";
+"%@ files   +%@   −%@" = "ファイル%1$@件   +%2$@   −%3$@";
+"%@ files   +%@   −%lld" = "ファイル%1$@件   +%2$@   −%3$lld";
+"%@ files   +%lld   −%@" = "ファイル%1$@件   +%2$lld   −%3$@";
+"%@ files   +%lld   −%lld" = "ファイル%1$@件   +%2$lld   −%3$lld";
+"%lld files   +%@   −%@" = "ファイル%1$lld件   +%2$@   −%3$@";
+"%lld files   +%@   −%lld" = "ファイル%1$lld件   +%2$@   −%3$lld";
+"%lld files   +%lld   −%@" = "ファイル%1$lld件   +%2$lld   −%3$@";
+"%lld files   +%lld   −%lld" = "ファイル%1$lld件   +%2$lld   −%3$lld";
 "{0} files also changed outside an agent turn." = "エージェントの作業外でも{0}ファイルが変更されています。";
 "%@ files also changed outside an agent turn." = "エージェントの作業外でも%1$@ファイルが変更されています。";
 "%lld files also changed outside an agent turn." = "エージェントの作業外でも%1$lldファイルが変更されています。";

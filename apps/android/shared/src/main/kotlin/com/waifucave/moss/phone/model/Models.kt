@@ -227,7 +227,6 @@ data class ChatMessage(
     val approval: CommandApproval? = null,
     val shortenChat: Boolean = false,
     val turnError: Boolean = false,
-    val retryTurn: Boolean = false,
     val failureDetails: String? = null,
     val failureCode: String? = null,
     /** The person's own message: it waits for the next turn, or it was dropped. `null`: nothing is drawn. */
@@ -239,6 +238,7 @@ data class ChatMessage(
     /** A reasoning block (`role == thinking`): its row's title, state and text. */
     val thinking: ThinkingBlock? = null,
     val action: ToolAction? = null,
+    val proposal: WorkProposal? = null,
     /** For a `user` message that answers (or skips) an open question: that question's `callId`. */
     val answersQuestion: String? = null,
     /** The answered question's text when the question itself was asked before this page. */
@@ -652,7 +652,7 @@ sealed class EngineEvent {
     data class BotOrderChanged(val order: BotOrder) : EngineEvent()
     data class BotRemoved(val id: String) : EngineEvent()
     /** A turn's one status line for a bot or session; `null` when the turn ended. */
-    data class StatusLine(val subject: String, val line: String?) : EngineEvent()
+    data class StatusLine(val subject: String, val line: String?, val completed: Long? = null, val failed: Boolean = false) : EngineEvent()
     /** What a bot is doing right now, in the engine's words, while its turn runs (`turn_step`); `null`: it has answered. */
     data class TurnStep(val subject: String, val text: String?) : EngineEvent()
     /** The next whole bubbles of the answer a bot is writing (`reply_bubble`); `first`: they begin it, and `answers` the message it is a reply to. */
@@ -733,7 +733,7 @@ data class RecentStart(val last: Choice? = null, val byBackend: List<Choice> = e
 /** What `agent.start` takes (`backend`, `computer`, `root`, `model`, `effort`). */
 data class StartRequest(val backend: String, val computer: String, val root: String, val model: String? = null, val effort: String? = null, val projectName: String? = null,
     /** A chat: it gets a folder of its own, so `root` is empty. */
-    val chat: Boolean = false)
+    val chat: Boolean = false, val worktree: Worktree? = null)
 
 enum class StartError {
     /** The engine refused the folder (outside the fence, or it holds the MOSS home). */

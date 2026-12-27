@@ -22,6 +22,7 @@ import type { PluginRecord } from "../contracts/plugin-registry";
 import type { SecretStore } from "../contracts/secret-store";
 import type { OpenedRegistry } from "../registry/open";
 import { toMethodError, handler, requireUser, type MethodHandler } from "../rpc/handler";
+import { isPhoneCaller } from "../rpc/phone-door";
 import { pluginPath } from "./paths";
 import { onCardYes } from "./card-yes";
 import { manifestIconOf } from "./ui";
@@ -45,6 +46,18 @@ import { realpathSync, statSync } from "node:fs";
 import { PluginSecretFiles } from "../registry/secret-files";
 import { nameInLine } from "../approvals/title-name";
 import { filePluginSettings } from "./api/settings";
+
+/** The exact address the engine will save and fetch, after the person's answer. */
+export function phoneIndexCard(address: string): Parameters<CardOpener>[0] {
+  return {
+    kind: "change", origin: "user", computers: [], effect: "other", change: "core-setting", options: verbs("Add", "Not now"),
+    words: { title: "Add a plugin index?", does: "save this address and check it for plugins on this environment", acts: ["detail"] },
+    fields: {
+      title: { type: "text", text: "Add this plugin index?" },
+      detail: { type: "list", items: [address, "Installing a plugin from this index needs its own approval."] },
+    },
+  };
+}
 
 /** The last `n` lines of a plugin's log (`<home>/logs/plugins/<id>.log`). */
 export function pluginLogTail(home: string, pluginId: string, n: number): string[] {
@@ -92,18 +105,18 @@ export function summaryOf(r: PluginRecord, kept?: string): PluginSummary {
 /** Whose picture is shown: a top plugin's, and a part's of MOSS's own tree (OpenSky's page has its logo). */
 const pictured = (r: Pick<PluginRecord, "parent" | "source">): boolean => r.parent === undefined || r.source === "bundled";
 
-function detailOf(r: PluginRecord, home: string, pinned = false, computers?: Record<string, string[]>, okFrom?: string, kept?: string): PluginDetail {
+function detailOf(r: PluginRecord, home: string, pinned = false, computers?: Record<string, string[]>, okFrom?: string, kept?: string, phone = false): PluginDetail {
   const manifest = (r.manifest ?? {}) as Record<string, unknown>;
   const helper = (manifest.helper ?? {}) as { permissions?: string[] };
   return PluginDetail.parse({
     ...summaryOf(r, kept),
-    manifest,
-    provenance: r.provenance,
+    manifest: phone ? {} : manifest,
+    provenance: phone ? { by: r.provenance.by, at: r.provenance.at } : r.provenance,
     capabilities: [...r.granted],
     networkHosts: r.granted.filter((c) => c.startsWith("network:")).map((c) => c.slice("network:".length)).filter((h) => h !== ""),
     helperPermissions: [...(helper.permissions ?? [])],
-    issues: [...r.issues],
-    logTail: pluginLogTail(home, r.id, 200),
+    issues: phone ? [] : [...r.issues],
+    logTail: phone ? [] : pluginLogTail(home, r.id, 200),
     ...(computers !== undefined ? { computers } : {}),
     ...(okFrom !== undefined ? { okFrom } : {}),
     pinned,
@@ -468,9 +481,9 @@ export function pluginRegistryMethods(o: {
       return { plugins: all.map((r) => (partly.has(r.id) ? { ...summaryOf(r, keptIcon(r.id)), partlyRemoved: true as const } : summaryOf(r, keptIcon(r.id)))), adultConfirmed: registry.adultConfirmed, ...(computer !== undefined && o.self !== undefined ? { computer: o.self() } : {}) };
     }),
     [M.pluginConnectorList.name]: handler(M.pluginConnectorList, () => { const parts = [...partList(registry.list()).map(({ finds: _, ...p }) => { const picture = o.partPicture?.(p.plugin); return picture === undefined ? p : { ...p, picture }; }), ...setUpList(registry.list())]; return { connectors: connectorList(registry.list()), ...(parts.length > 0 ? { parts } : {}) }; }),
-    [M.pluginGet.name]: handler(M.pluginGet, ({ id }) => {
+    [M.pluginGet.name]: handler(M.pluginGet, ({ id }, ctx) => {
       const r = asItIs(must(id));
-      const d = detailOf(r, o.home, o.indexes?.isPinned(id) ?? false, o.pluginList?.computersOf(id), o.pluginList?.okFromOf?.(id), keptIcon(id));
+      const d = detailOf(r, o.home, o.indexes?.isPinned(id) ?? false, o.pluginList?.computersOf(id), o.pluginList?.okFromOf?.(id), keptIcon(id), isPhoneCaller(ctx.caller));
       return { plugin: partlyRemovedIds(o.home, [r]).has(id) ? { ...d, partlyRemoved: true as const } : d };
     }),
     [M.pluginSetEnabled.name]: handler(M.pluginSetEnabled, async ({ id, enabled, bots, part, computer }, ctx) => {
@@ -803,14 +816,25 @@ export function pluginRegistryMethods(o: {
         }),
       };
     }),
-    // Another index, by its https URL (§5.1; the owner's ruling, 2026-11-13): a plain list, unsigned. Adding one runs
-    // nothing, so no card: each plugin installed from it asks for its OK as every install does.
+    // The local app and terminal add a plain list directly. On a paired phone, the person confirms the
+    // address before the first change or request. Installing anything from it still needs its own approval.
     [M.pluginIndexAdd.name]: handler(M.pluginIndexAdd, async ({ url }, ctx) => {
       requireUser(ctx, "add a plugin index");
       const indexes = o.indexes;
       if (indexes === undefined) notServed("plugin.index.add", "this environment has no index client");
-      const checked = indexes!.add(httpsUrl(url));
-      await indexes!.refresh(checked);
+      const checked = httpsUrl(url);
+      const add = async () => {
+        await indexes!.refresh(indexes!.add(checked));
+        return undefined;
+      };
+      if (isPhoneCaller(ctx.caller)) {
+        if (o.openCard === undefined) throw new ContractError("refused", "Adding this index needs an approval card on the linked environment.");
+        const opened = await o.openCard(phoneIndexCard(checked));
+        if (opened.card === undefined) throw new ContractError("refused", "The index wasn't added. No approval card was opened.");
+        onYes(opened.card, "plugin-index-add", opened.allowed, add);
+        return { applied: false as const, card: opened.card };
+      }
+      await add();
       return { applied: true as const };
     }),
     [M.pluginIndexRemove.name]: handler(M.pluginIndexRemove, async ({ url, card }, ctx) => {

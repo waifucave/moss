@@ -9,6 +9,7 @@ import com.waifucave.moss.phone.model.LibraryAsk
 import com.waifucave.moss.phone.model.LibraryItem
 import com.waifucave.moss.phone.model.LibrarySpace
 import com.waifucave.moss.phone.model.byteCount
+import com.waifucave.moss.phone.ui.phoneText
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -66,11 +67,11 @@ class LibraryModel(private val client: EngineClient) {
     /** The last one shown came into view. */
     suspend fun more(after: LibraryItem) {
         val from = next
-        if (after.id != items.lastOrNull()?.id || from == null || paging) return
+        if (after.id != items.lastOrNull()?.id || from == null || paging || of != ask) return
         paging = true
         try {
             val asked = ask; val page = client.library(asked.copy(words = asked.words.trim()), from)
-            if (asked != ask) return
+            if (asked != ask || next != from || of != asked) return
             val have = gone + items.map { it.id }; val new = page.items.filter { it.id !in have }
             items = items + new; next = page.next
             kept.ask(new.mapNotNull { it.kept.firstOrNull() })
@@ -106,11 +107,20 @@ class LibraryModel(private val client: EngineClient) {
         if (key in kept.coming || key in kept.refused) kept.line(key, item.kept.isNotEmpty(), item.size)?.let { return it }
         // The main environment's name stands once, under the list.
         val main = space?.on.equals(item.on, ignoreCase = true)
-        val place = if (here(item)) "On this phone" else if (item.off) "On ${item.on}, which is off" else if (main) null else "On ${item.on}"
-        return listOfNotNull(if (item.attached) "Sent by you" else if (item.own) "Yours" else item.of, place, item.size?.let(::byteCount)).joinToString(" · ")
+        val place = when {
+            here(item) -> phoneText("On this phone")
+            item.off -> phoneText("On {0}, which is off", item.on)
+            main -> null
+            else -> phoneText("On {0}", item.on)
+        }
+        return listOfNotNull(if (item.attached) phoneText("Sent by you") else if (item.own) phoneText("Yours") else item.of, place, item.size?.let(::byteCount)).joinToString(" · ")
     }
     val foot: String? get() = space?.let { s ->
-        "${byteCount(s.bytes)} kept on ${s.on}." + when (s.waiting) { 0 -> ""; 1 -> " 1 file is still being copied there."; else -> " ${s.waiting} files are still being copied there." }
+        phoneText("{0} kept on {1}.", byteCount(s.bytes), s.on) + when (s.waiting) {
+            0 -> ""
+            1 -> phoneText(" 1 file is still being copied there.")
+            else -> phoneText(" {0} files are still being copied there.", s.waiting)
+        }
     }
 
     companion object {

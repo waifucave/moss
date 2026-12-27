@@ -201,6 +201,52 @@ describe("the session panels' reads", () => {
     expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThan(1024 * 1024);
   });
 
+  test("a phone searches nested names and text with its own cursor and the session's read rules", async () => {
+    const root = "home/Studio/work", file = root + "/src/plan.md";
+    const body = Buffer.from("Start here\nPlan A\nPlan B\n");
+    const stat = (path: string) => ({
+      path, type: path === root || path === root + "/src" ? "dir" as const : "file" as const,
+      size: body.length, modifiedAt: 123, executable: false,
+    });
+    const phone = { caller: { kind: "user", client: "ios", device: "phone00000000000000" } } as const;
+    const read: string[] = [];
+    const m = sessionPanelMethods({
+      home: temp("search"), view: () => view(), history: () => [], length: () => 0, localFolder: () => ({ reason: "none" }),
+      access: {
+        self: "Studio",
+        refused: async (_, path) => path.endsWith("secret-plan.md") ? "private" : undefined,
+        tree: {
+          resolve: (path) => ({ computer: "Studio", path, area: "home" }),
+          stat: async (path, opts) => {
+            expect(opts.noFollow).toBe(true);
+            if (path.endsWith("link-plan.md")) throw new Error("link");
+            return stat(path);
+          },
+          list: async (path) => path === root ? [stat(root + "/src"), stat(root + "/secret-plan.md"), stat(root + "/link-plan.md")] : [stat(file)],
+          readPart: async (path, opts) => {
+            expect(opts.noFollow).toBe(true);
+            read.push(path);
+            return { encoding: "base64", data: body.toString("base64") };
+          },
+        },
+      },
+    });
+    const find = m["session.findFiles"]!, query = { id: "s_code", query: "plan", mode: "both", limit: 1 };
+    const first = await find(query, phone) as { hits: unknown[]; next: string };
+    expect(first.hits).toEqual([{ path: "src/plan.md", folder: false }]);
+    expect(read).toEqual([]);
+    await expect(find({ ...query, cursor: first.next }, { ...phone })).rejects.toThrow("ended");
+    const more = await find({ ...query, cursor: first.next, limit: 30 }, phone);
+    expect(more).toEqual({ hits: [
+      { path: "src/plan.md", folder: false, line: 2, text: "Plan A" },
+      { path: "src/plan.md", folder: false, line: 3, text: "Plan B" },
+    ], cut: true });
+    expect(read).toEqual([file]);
+    await expect(find({ ...query, cursor: first.next }, phone)).rejects.toThrow("ended");
+    await expect(find({ ...query, path: "../other" }, phone)).rejects.toThrow();
+    await expect(find(query, { caller: { kind: "session", sessionId: "s_code", sessionKind: "coding" } })).rejects.toThrow("only the user");
+  });
+
   test("the phone sees allowed folder entries and diffs, and never receives a ruled-out file", async () => {
     const dir = repo();
     const seen: string[] = [];
@@ -246,6 +292,14 @@ describe("the session panels' reads", () => {
     expect(await methods()["session.diff"]!({ id: "s_code" }, USER)).toEqual({ base: "", target: "working tree", targets: [], files: [], notice: "The session's folder is on Laptop (home/Studio/work)." });
     expect(await methods({ view: view({ root: undefined }) })["session.diff"]!({ id: "s_code" }, USER)).toMatchObject({ files: [], notice: "This session has no folder, so it has no changes to show." });
     await expect(methods()["session.diff"]!({ id: "s_other" }, USER)).rejects.toThrow("no session s_other");
+  });
+
+  test("a phone reads only the stored thumbnails of the requested step", async () => {
+    const records = ["one", "two"].map((callId, i) => ({ type: "driver", seq: 3 + i, sessionId: "s_code", ts: 5,
+      event: { type: "picture_preview", callId, n: 1, name: "plot.jpg", preview: "/9j/2Q==" } })) as SessionRecord[];
+    const ask = methods({ records })["session.toolPreview"]!;
+    expect(await ask({ id: "s_code", call: "two", after: 2 }, USER)).toEqual({ items: [{ n: 1, name: "plot.jpg", preview: "/9j/2Q==" }] });
+    expect(await ask({ id: "s_code", call: "three", after: 2 }, USER)).toEqual({ items: [] });
   });
 
   test("session.outputs: the outputs folder's files, newest first, with their kinds and how many more", async () => {

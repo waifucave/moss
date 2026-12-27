@@ -1571,6 +1571,24 @@ This works like Winter's auto mode with the safety reviewer. The user can change
 
 ### 9.4 MOSS Code's sessions
 
+**Paired phones (2026-12-26).** A phone can operate the session on its environment under the person's existing levels and cards.
+The [phone method list](phone-doors.md#moss-code-session-controls) describes the named controls and the smaller replies. A terminal
+runs in the session's folder on its environment. Leaving its screen stops the stream to that phone. Returning reads a bounded tail.
+A private chat belongs to the device that started it, closes by ID, and follows the
+same one-minute disconnect rule as a desktop window. A phone asks again for its open private chats on reconnect. An older engine
+never substitutes an ordinary chat. The overview keeps unrecognised section names when moving a section. Tool pictures are fetched
+only as stored thumbnails on demand. No remote browser internals or raw model reasoning are exposed.
+The phone can list, search, add and remove plugin indexes. An addition on a paired phone requires the person's approval of the
+HTTPS address before saving or fetching it. Local app and terminal additions stay immediate. Each installation asks separately.
+Phone search reads names and text below a session's folder under the same rules as browsing, with one-use continuation handles on
+the paired connection. New documents, spreadsheets, presentations, boards, data pages and SVG drawings use fixed blank templates in
+the linked environment's Library. The phone chooses a name and format. The environment creates a new file without overwriting one.
+For a voice conversation the person starts on a paired phone, the environment's voice plugin and the existing talk service hold
+the conversation. The phone owns the microphone and speaker. The desktop leaves its audio devices off for that talk. Ending it,
+losing the link or turning off voice ends the streams. Cards and questions still wait for a press.
+On the linked Mac hosting a coding session, an already running iOS simulator can be viewed through the enabled Device Preview
+plugin. The picture stream is separate from the desktop panel and closes with the phone's connection. It provides no input channel.
+
 * **[D]** MOSS Code is the app for chat and code with coding agents, an app like Claude's desktop app, in which the user starts coding agents and sees and works with them in an interface, as Winter's app did (the owner, 2026-11-16, item 100). Claude's own app starts only Claude; MOSS Code starts any agent MOSS supports.
 * **[D] A session is a session with a coding agent the user picks:** any ACP agent MOSS supports (Codex, Claude Code, Cursor, Gemini, Grok, Antigravity, DeepSeek, Devin and the like, §9.3), or MOSS's own coding agent, the built-in backend (`moss-code` after the rename; the spec's earlier "Winter's coding agent"). There is no bot in MOSS Code (but a bot's read-only block on the canvas, §9.5).
 * **[D] A chat** (the owner, 2026-12-23) is a session with MOSS's own coding agent, any model, without a folder of the person's: coding without its complications. It is a coding session with a mark (`SessionView.chat`), started by `agent.start` with `chat` and no root.

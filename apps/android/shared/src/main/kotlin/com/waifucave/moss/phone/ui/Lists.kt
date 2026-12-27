@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.model.CodeEnvironment
+import com.waifucave.moss.phone.model.CodePage
 import com.waifucave.moss.phone.model.projectGroups
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -660,6 +661,7 @@ fun SessionsScreen(
     bar: TabBarModel? = null,
     startOpen: Boolean = false,
     selectedSession: String? = null,
+    returnTo: ((com.waifucave.moss.phone.model.CodeVisit) -> Unit)? = null,
     client: EngineClient? = null, onProject: (SessionRow) -> Unit = {},
     onNewProject: (() -> Unit)? = null,
     shortcuts: (@Composable (() -> Unit) -> Unit)? = null,
@@ -674,6 +676,11 @@ fun SessionsScreen(
     val q = query.trim().lowercase()
     var environment by remember { mutableStateOf<String?>(null) }
     var hosts by remember { mutableStateOf(emptyList<CodeEnvironment>()) }
+    var details by remember(model) { mutableStateOf(emptyMap<String, com.waifucave.moss.phone.model.SessionDetail>()) }
+    var foldedFolders by remember(model) { mutableStateOf(emptySet<Pair<String, String?>>()) }
+    fun rowDetail(s: SessionRow) = listOfNotNull(details[s.id]?.turn?.label,
+        details[s.id]?.prs?.takeIf { it.isNotEmpty() }?.let { phoneText("PR #{0} · {1}", it.first().number, it.first().status) + if (it.size > 1) " · +${it.size - 1}" else "" }, phoneText("Unread").takeIf { details[s.id]?.turn?.unread == true },
+        phoneText("Offline").takeIf { hosts.any { h -> h.name == s.computer && h.state == "offline" } }).joinToString(" · ")
     var order by remember { mutableStateOf("By folder") }
     var newest by remember { mutableStateOf(true) }
     var showSearch by remember { mutableStateOf(false) }
@@ -681,12 +688,26 @@ fun SessionsScreen(
     var archived by remember { mutableStateOf(false) }
     var restoreFailed by remember { mutableStateOf(false) }
     var restoring by remember { mutableStateOf(false) }
+    val drawer = rememberDrawerState(if (startOpen || conversation == null) DrawerValue.Open else DrawerValue.Closed)
     var library by remember { mutableStateOf(false) }
+    var workspace by remember { mutableStateOf<CodePage?>(null) }
+    var selectedRoutine by remember { mutableStateOf<com.waifucave.moss.phone.model.CodingRoutine?>(null) }
     if (library && client != null) androidx.compose.ui.window.Dialog({ library = false }, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        LibraryPage(client, emptyList(), LibraryWays({ id -> model.sessions.firstOrNull { it.id == id }?.let { library = false; onOpen(it); true } ?: false })) { RoundButton(MossIcon.ArrowLeft.vector, phoneText("Back")) { library = false } }
+        // A dialog has its own window. Its pictures open and close within that window.
+        ZoomsFiles {
+            LibraryPage(client, emptyList(), LibraryWays({ id ->
+                model.sessions.firstOrNull { it.id == id && it.archived != true }?.let {
+                    library = false
+                    scope.launch { drawer.close() }
+                    onOpen(it)
+                    true
+                } ?: false
+            }), nav = { RoundButton(MossIcon.ArrowLeft.vector, phoneText("Back")) { library = false } },
+                computers = (hosts.map { it.name } + model.sessions.map { it.computer }).distinct())
+        }
     }
     val rows = (if (archived) model.rows.filter { it.isListed && it.archived == true } else model.inLists).filter { row ->
-        (environment == null || row.computer == environment) && (q.isEmpty() || listOf(row.title.orEmpty(), row.project, row.branch.orEmpty(), row.codingProject?.name.orEmpty()).any { it.contains(q, true) })
+        (environment == null || row.computer == environment) && (q.isEmpty() || listOf(row.title.orEmpty(), row.project, row.branch.orEmpty(), row.codingProject?.name.orEmpty(), details[row.id]?.turn?.label.orEmpty()).any { it.contains(q, true) })
     }.sortedWith(compareByDescending<SessionRow> { it.pinned }.thenBy {
         when {
             order != "Priority" -> 0
@@ -702,14 +723,27 @@ fun SessionsScreen(
     val rest = if (archived) rows else nest.tops
     val pinned = if (byFolder) rest.filter { it.pinned } else emptyList()
     val chats = if (byFolder) rest.filter { it.chat && !it.pinned } else emptyList()
-    val groups = if (byFolder) rest.filterNot { it.pinned || it.chat }.groupBy { it.computer to it.root }.values.toList() else listOf(rest)
+    val byLabel = order == "By label" && !archived
+    val groups = if (byLabel) rest.groupBy { details[it.id]?.turn?.label ?: "No label" }.toSortedMap().values.toList()
+        else if (byFolder) rest.filterNot { it.pinned || it.chat }.groupBy { it.computer to it.root }.values.toList() else listOf(rest)
     val duplicates = groups.mapNotNull { it.firstOrNull()?.project }.groupingBy { it }.eachCount()
     val since = (model.connection as? ConnectionState.Unreachable)?.since
     val reconnecting = LocalReconnecting.current
 
-    val drawer = rememberDrawerState(if (startOpen || conversation == null) DrawerValue.Open else DrawerValue.Closed)
+    workspace?.let { destination ->
+        BottomSheet(destination.title, "workspace-" + destination.name, { workspace = null; selectedRoutine = null }) {
+            WorkspacePage(destination, model, null, { id ->
+                model.rows.firstOrNull { it.id == id }?.let { row ->
+                    workspace = null
+                    selectedRoutine = null
+                    scope.launch { drawer.close() }
+                    onOpen(row)
+                }
+            }, null, selectedRoutine) { workspace = null; selectedRoutine = null }
+        }
+    }
     LaunchedEffect(drawer.isOpen, client, model.connection) {
-        if (drawer.isOpen && client != null) try { hosts = client.codeDirectory().environments }
+        if (drawer.isOpen && client != null) try { val directory = client.codeDirectory(); hosts = directory.environments; details = directory.details }
         catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { hosts = emptyList() }
     }
     fun back() {
@@ -727,7 +761,10 @@ fun SessionsScreen(
                     ListWithTop(bottom = {
                         if (showSearch) BottomSearch(query, phoneText("Search sessions")) { query = it }
                         if (drawer.isOpen) shortcuts?.invoke { scope.launch { drawer.close() } }
-                        ProfileButton(onSettings)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            ProfileButton(onSettings)
+                            AccountActions(model, drawer.isOpen, { workspace = CodePage.Usage }, onSettings)
+                        }
                     }, top = {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             RoundButton(MossIcon.ArrowLeft.vector, phoneText("Back")) { back() }
@@ -739,7 +776,19 @@ fun SessionsScreen(
                                     if (onNewProject != null) DropdownMenuItem({ Text(phoneText("New project")) }, { more = false; onNewProject() })
                                     DropdownMenuItem({ Text(if (showSearch) phoneText("Close search") else phoneText("Search")) }, { more = false; showSearch = !showSearch; query = "" })
                                     HorizontalDivider()
-                                    listOf("Priority", "By folder", "By time").forEach { sort ->
+                                    if (returnTo != null) listOf(-1 to phoneText("Go back"), 1 to phoneText("Go forward")).forEach { (delta, title) ->
+                                        if (model.neighbour(delta) != null) DropdownMenuItem({ Text(title) }, {
+                                            more = false
+                                            model.travel(delta)?.let { scope.launch { drawer.close() }; returnTo(it) }
+                                        }, modifier = Modifier.testTag(if (delta == -1) "go-back" else "go-forward"))
+                                    }
+                                    val features = model.client.code.controls.collectAsState().value.features
+                                    listOfNotNull(CodePage.Projects, CodePage.Routines, CodePage.Memory, CodePage.Usage,
+                                        CodePage.Older.takeIf { "archive" in features }, CodePage.Import.takeIf { "outside" in features }).forEach { page ->
+                                        DropdownMenuItem({ Text(phoneText(page.title)) }, { more = false; workspace = page })
+                                    }
+                                    HorizontalDivider()
+                                    listOf("Priority", "By folder", "By label", "By time").forEach { sort ->
                                         DropdownMenuItem({ Text(phoneText(sort)) }, { more = false; order = sort },
                                             trailingIcon = { if (order == sort) Icon(MossIcon.Check.vector, null) })
                                     }
@@ -767,10 +816,20 @@ fun SessionsScreen(
                                 if (reconnecting) item("reconnecting") { ReconnectingLine() }
                                 else item("unreachable") { UnreachableNotice(computer, since, { scope.launch { model.load() } }, Modifier.padding(horizontal = SIDE, vertical = 8.dp)) }
                             }
+                            if (searching && !archived && client != null) item("message-hits") {
+                                SearchAcross(model, q, environment, { s, seq ->
+                                    scope.launch { drawer.close() }
+                                    if (seq != null) bar?.conversation(s)?.targetSeq = seq
+                                    onOpen(s)
+                                }, { selectedRoutine = null; workspace = it }, { library = true }, onSettings, onNew) {
+                                    selectedRoutine = it
+                                    workspace = CodePage.Routines
+                                }
+                            }
                             if (restoreFailed) item { Text(phoneText("Couldn’t restore the session. Try again."), color = c.destructive, modifier = Modifier.padding(SIDE)) }
                             if (pinned.isNotEmpty()) {
                                 item { GroupHeading(phoneText("Pinned"), Modifier.padding(start = SIDE, top = 12.dp)) }
-                                items(nest.opened(pinned), key = { it.id }) { s -> SessionListRow(s, false, s.id in waiting, bar, s.id == selectedSession, nest.depth(s)) { scope.launch { drawer.close() }; onOpen(s) } }
+                                items(nest.opened(pinned), key = { it.id }) { s -> SessionListRow(s, false, s.id in waiting, bar, s.id == selectedSession, nest.depth(s), rowDetail(s)) { scope.launch { drawer.close() }; onOpen(s) } }
                             }
                             if (byFolder && q.isEmpty() && client != null) item("library") {
                                 Row(Modifier.fillMaxWidth().clickable { library = true }.testTag("open-library").padding(horizontal = SIDE).heightIn(min = 50.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -793,7 +852,7 @@ fun SessionsScreen(
                                     }
                                 }
                                 items(group.rows, key = { it.id }) { row ->
-                                    SessionListRow(row, true, row.id in waiting, bar, row.id == selectedSession) {
+                                    SessionListRow(row, true, row.id in waiting, bar, row.id == selectedSession, detail = rowDetail(row)) {
                                         scope.launch { drawer.close() }
                                         onOpen(row)
                                     }
@@ -804,15 +863,21 @@ fun SessionsScreen(
                                     GroupHeading(phoneText("Chats"), Modifier.weight(1f))
                                     IconButton(onClick = { scope.launch { drawer.close() }; onProject(chats.first()) }) { Icon(MossIcon.Edit.vector, phoneText("New chat"), tint = c.secondary, modifier = Modifier.size(22.dp)) }
                                 } }
-                                items(chats, key = { it.id }) { s -> SessionListRow(s, false, s.id in waiting, bar, s.id == selectedSession) { scope.launch { drawer.close() }; onOpen(s) } }
+                                items(chats, key = { it.id }) { s -> SessionListRow(s, false, s.id in waiting, bar, s.id == selectedSession, detail = rowDetail(s)) { scope.launch { drawer.close() }; onOpen(s) } }
                             }
                             if (byFolder && groups.isNotEmpty()) item { GroupHeading(phoneText("Folders"), Modifier.padding(start = SIDE, top = 12.dp)) }
                             for (group in groups) {
+                                if (byLabel) item { GroupHeading(details[group.first().id]?.turn?.label ?: phoneText("No label"), Modifier.padding(start = SIDE, top = 12.dp)) }
+                                val folderKey = group.firstOrNull()?.let { it.computer to it.root }
+                                val folded = byFolder && folderKey != null && folderKey in foldedFolders && !searching
                                 if (byFolder) item {
                                     val first = group.first()
                                     Row(Modifier.fillMaxWidth().padding(start = SIDE, end = 12.dp).heightIn(min = 50.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(MossIcon.FolderOpen.vector, null)
-                                        Spacer(Modifier.width(10.dp))
+                                        IconButton(onClick = {
+                                            val key = first.computer to first.root
+                                            foldedFolders = if (folded) foldedFolders - key else foldedFolders + key
+                                        }) { Icon((if (folded) MossIcon.Folder else MossIcon.FolderOpen).vector, if (folded) phoneText("Expand folder") else phoneText("Collapse folder")) }
+                                        StatusDot(hosts.firstOrNull { it.name == first.computer }?.state ?: "Unknown")
                                         Column(Modifier.weight(1f)) {
                                             NameText(first.project.ifBlank { phoneText("No folder") }, MossType.name, c.text)
                                             if ((duplicates[first.project] ?: 0) > 1) NameText(first.computer, MossType.footnote, c.secondary)
@@ -822,8 +887,8 @@ fun SessionsScreen(
                                         }
                                     }
                                 }
-                                items(if (archived) group else nest.opened(group), key = { it.id }) { s ->
-                                    SessionListRow(s, byFolder, s.id in waiting, if (archived) null else bar, s.id == selectedSession, nest.depth(s)) {
+                                if (!folded) items(if (archived) group else nest.opened(group), key = { it.id }) { s ->
+                                    SessionListRow(s, byFolder, s.id in waiting, if (archived) null else bar, s.id == selectedSession, nest.depth(s), rowDetail(s)) {
                                         if (!archived) { scope.launch { drawer.close() }; onOpen(s) }
                                         else if (!restoring) scope.launch {
                                             restoring = true
@@ -887,7 +952,7 @@ internal fun SessionMark(badge: SessionBadge) {
 }
 
 @Composable
-private fun SessionListRow(s: SessionRow, grouped: Boolean, waiting: Boolean, bar: TabBarModel?, current: Boolean, depth: Int = 0, onOpen: () -> Unit) {
+private fun SessionListRow(s: SessionRow, grouped: Boolean, waiting: Boolean, bar: TabBarModel?, current: Boolean, depth: Int = 0, detail: String = "", onOpen: () -> Unit) {
     val c = MossTheme.colors
     var menu by remember { mutableStateOf(false) }
     val onBar = bar?.isOnBar(s.id) == true
@@ -903,14 +968,17 @@ private fun SessionListRow(s: SessionRow, grouped: Boolean, waiting: Boolean, ba
         Modifier.fillMaxWidth().combinedClickable(onClick = onOpen, onLongClick = if (bar != null) ({ menu = true }) else null)
             .clearAndSetSemantics {
                 selected = current
-                contentDescription = (if (s.archived == true) phoneText("Restore ") else if (s.pinned) phoneText("Pinned. ") else "") + "$title. ${s.computer}. ${look.name}${s.model?.let { ", $it" } ?: ""}. ${if (needs) phoneText("Needs you") else phoneText(s.badge.text)}"
+                contentDescription = (if (s.archived == true) phoneText("Restore ") else if (s.pinned) phoneText("Pinned. ") else "") + "$title. ${s.computer}. ${look.name}${s.model?.let { ", $it" } ?: ""}. ${if (needs) phoneText("Needs you") else phoneText(s.badge.text)}" + if (detail.isEmpty()) "" else ". $detail"
                 role = Role.Button
                 if (bar != null && (onBar || !bar.isFull)) customActions = listOf(CustomAccessibilityAction(barLabel) { barToggle(); true })
             }
             .heightIn(min = 50.dp).padding(start = (if (grouped) 56.dp else SIDE) + 20.dp * depth.coerceAtMost(4), end = SIDE, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        FadingText(title, MossType.body, c.text, maxLines = if (largeText()) 3 else 1, modifier = Modifier.weight(1f).testTag("name"))
+        Column(Modifier.weight(1f)) {
+            FadingText(title, MossType.body, c.text, maxLines = if (largeText()) 3 else 1, modifier = Modifier.testTag("name"))
+            if (detail.isNotEmpty()) Text(detail, style = MossType.footnote, color = c.secondary)
+        }
         Spacer(Modifier.width(12.dp))
         if (s.archived == true) Text(phoneText("Restore"), color = c.text) else {
             if (s.pinned) Icon(MossIcon.Pin.vector, null, tint = c.secondary, modifier = Modifier.size(18.dp))

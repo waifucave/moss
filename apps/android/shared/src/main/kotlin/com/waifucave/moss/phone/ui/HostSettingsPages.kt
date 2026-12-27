@@ -156,7 +156,19 @@ private fun AppsLine(model: SettingsModel) {
 
 @Composable
 private fun PluginsTab(model: SettingsModel, open: (HostPage) -> Unit) {
-    val (many, rest) = model.host.plugins.partition { it.provider }
+    val all = model.host.plugins
+    val advanced = model.app == PhoneApp.code && model.there == null && "plugins" in model.client.code.controls.collectAsState().value.features
+    var catalog by remember { mutableStateOf(false) }
+    var kind by remember { mutableIntStateOf(0) }
+    if (advanced) {
+        TextButton({ catalog = true }, modifier = Modifier.padding(horizontal = 16.dp)) { Text(phoneText("Catalogue and updates")) }
+        AdvancedChoice(phoneText("Show"), listOf(phoneText("All"), phoneText("Installed by you"), phoneText("Connectors"), phoneText("Model providers"), phoneText("Built in")), kind) { kind = it }
+        if (catalog) PluginCatalogue(model.client.code, { catalog = false }) { catalog = false; open(HostPage.Plugin(it)) }
+    }
+    val shown = if (!advanced) all else all.filter { p -> when (kind) {
+        1 -> p.source != "bundled"; 2 -> p.setUp != null; 3 -> p.provider; 4 -> p.source == "bundled"; else -> true
+    } }.sortedBy { it.source == "bundled" }
+    val (many, rest) = shown.partition { it.provider }
     HelpHeader(phoneText("Installed plugins"), phoneText("Each runs with only the OKs you gave it. Turn one off to stop everything it adds."))
     SettingsGroup {
         rest.forEach { PluginRow(it, open) }
@@ -312,6 +324,11 @@ private fun PluginPage(id: String, model: SettingsModel, field: @Composable (Set
         if (up.signIn) SignIns(plugin, model, here)
     }
     ToolsOfPlugin(model, id)
+    if (model.app == PhoneApp.code && there == null && "plugins" in model.client.code.controls.collectAsState().value.features) {
+        var advanced by remember { mutableStateOf(false) }
+        TextButton({ advanced = true }, Modifier.padding(horizontal = 16.dp)) { Text(phoneText("Version and access")) }
+        if (advanced) PluginAccess(model, plugin) { advanced = false }
+    }
     if (plugin.removable && there == null) {
         Spacer(Modifier.height(22.dp))
         SettingsGroup {
@@ -358,7 +375,16 @@ private fun SignIns(plugin: HostPlugin, model: SettingsModel, here: String) {
     val all = if (plugin.enabled) host.signIns[plugin.id].orEmpty() else emptyList()
     SettingsSectionHeader(phoneText("Sign-ins"))
     SettingsGroup {
-        all.forEach { FadingDetailRow(it.name ?: plugin.name, it.words) }
+        val op = rememberSheetOperation()
+        op.Status()
+        all.forEach { auth ->
+            FadingDetailRow(auth.name ?: plugin.name, auth.words)
+            if (auth.signedIn && model.app == PhoneApp.code && model.there == null && "plugins" in model.client.code.controls.collectAsState().value.features) {
+                TextButton(enabled = !op.busy, onClick = {
+                    op.run { op.notice = model.client.code.signOut(plugin.id, auth.index).words; host.loadSignIns(plugin.id) }
+                }) { Text(phoneText("Sign out")) }
+            }
+        }
         if (all.isEmpty() || all.any { !it.signedIn }) Text(phoneText("Finish the sign-in on {0}: MOSS, Settings, Plugins, {1}.", here, plugin.name), style = MossType.body, color = MossTheme.colors.secondary,
             modifier = Modifier.testTag("settings-sign-in-there").padding(horizontal = 16.dp, vertical = 14.dp))
     }

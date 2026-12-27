@@ -241,15 +241,19 @@ fun NewProjectScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
                         }
                     }
                     SectionTitle(phoneText("Folder"))
+                    var browse by remember { mutableStateOf(false) }
+                    if (browse) StartFolders(model) { browse = false }
+                    SheetRow(phoneText("Browse folders and repositories"), model.worktree?.let { phoneText("New worktree from ") + (it.base ?: phoneText("current commit")) },
+                        false, "project-browse") { browse = true }
                     Group {
                         model.folders.forEach { f ->
-                            ChoiceRow(f, model.typedFolder.isEmpty() && model.pickedFolder == f, { model.pickedFolder = f; model.typedFolder = "" }) {
+                            ChoiceRow(f, model.typedFolder.isEmpty() && model.pickedFolder == f, { model.chooseFolder(f) }) {
                                 Icon(MossIcon.Folder.vector, null, tint = c.text, modifier = Modifier.size(24.dp))
                             }
                             Spacer(Modifier.height(2.dp))
                         }
                         OutlinedTextField(
-                            model.typedFolder, { model.typedFolder = it }, placeholder = { Text(phoneText("Another folder: type or paste a path"), fontFamily = FontFamily.Monospace) },
+                            model.typedFolder, { model.typeFolder(it) }, placeholder = { Text(phoneText("Another folder: type or paste a path"), fontFamily = FontFamily.Monospace) },
                             textStyle = MossType.body.copy(fontFamily = FontFamily.Monospace, color = c.text),
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                             colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.text, unfocusedBorderColor = c.stroke, cursorColor = c.text),

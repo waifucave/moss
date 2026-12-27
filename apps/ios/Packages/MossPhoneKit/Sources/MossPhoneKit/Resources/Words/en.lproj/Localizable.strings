@@ -52,7 +52,9 @@
 ", side chat" = ", side chat";
 ", unread" = ", unread";
 ". If it is yours, pair it again on the environment." = ". If it is yours, pair it again on the environment.";
+"1 agent running" = "1 agent running";
 "1 background command" = "1 background command";
+"1 command" = "1 command";
 "1 file" = "1 file";
 "1 more" = "1 more";
 "1 more it only read or named" = "1 more it only read or named";
@@ -313,6 +315,7 @@
 "Attachment" = "Attachment";
 "Attachments" = "Attachments";
 "Auto" = "Auto";
+"Auto-compact at" = "Auto-compact at";
 "Automatic" = "Automatic";
 "Automatic summary" = "Automatic summary";
 "Available" = "Available";
@@ -534,6 +537,7 @@
 "Column" = "Column";
 "Comfortable" = "Comfortable";
 "Command" = "Command";
+"Command failed" = "Command failed";
 "Commands" = "Commands";
 "Compact" = "Compact";
 "Compact session" = "Compact session";
@@ -605,6 +609,7 @@
 "Couldn't read this routine." = "Couldn't read this routine.";
 "Couldn't send the request." = "Couldn't send the request.";
 "Couldn't send the task to the new session" = "Couldn't send the task to the new session";
+"Couldn't start a session" = "Couldn't start a session";
 "Couldn't switch environment." = "Couldn't switch environment.";
 "Couldn’t answer. Try again." = "Couldn’t answer. Try again.";
 "Couldn’t change mode." = "Couldn’t change mode.";
@@ -724,6 +729,7 @@
 "Creating…" = "Creating…";
 "Creation wasn’t confirmed. Check GitHub before trying again." = "Creation wasn’t confirmed. Check GitHub before trying again.";
 "Creation wasn’t confirmed. Check the Library before trying again." = "Creation wasn’t confirmed. Check the Library before trying again.";
+"Ctrl-" = "Ctrl-";
 "Cup" = "Cup";
 "Curious" = "Curious";
 "Current MOSS Code values on the linked environment. Secret settings and device status are left out. Edit values in Settings." = "Current MOSS Code values on the linked environment. Secret settings and device status are left out. Edit values in Settings.";
@@ -878,6 +884,9 @@
 "Environments" = "Environments";
 "Equals" = "Equals";
 "Error. " = "Error. ";
+"Error. {0}" = "Error. {0}";
+"Error. %@" = "Error. %1$@";
+"Error. %lld" = "Error. %1$lld";
 "Every" = "Every";
 "Every day" = "Every day";
 "Every day at 9 AM" = "Every day at 9 AM";
@@ -1041,6 +1050,7 @@
 "Getting ready to move to %@" = "Getting ready to move to %1$@";
 "Getting ready to move to %lld" = "Getting ready to move to %1$lld";
 "Getting your language ready" = "Getting your language ready";
+"GitHub" = "GitHub";
 "GitHub repositories" = "GitHub repositories";
 "Give back" = "Give back";
 "Give this session another name" = "Give this session another name";
@@ -2196,6 +2206,7 @@
 "Save or share the messages and answers as Markdown. Files and tool steps stay in the session." = "Save or share the messages and answers as Markdown. Files and tool steps stay in the session.";
 "Save project" = "Save project";
 "Save routine" = "Save routine";
+"Save the file or open it with an app that supports this format." = "Save the file or open it with an app that supports this format.";
 "Save to Files" = "Save to Files";
 "Save what {0} should do?" = "Save what {0} should do?";
 "Save what %@ should do?" = "Save what %1$@ should do?";
@@ -2461,6 +2472,7 @@
 "Started a session · %@" = "Started a session · %1$@";
 "Started a session · %lld" = "Started a session · %1$lld";
 "Starting" = "Starting";
+"Starting a session" = "Starting a session";
 "Starts things by itself" = "Starts things by itself";
 "State" = "State";
 "Status" = "Status";
@@ -2689,6 +2701,7 @@
 "The theme's" = "The theme's";
 "The tool" = "The tool";
 "The tools" = "The tools";
+"The turn ended with an error." = "The turn ended with an error.";
 "The voice conversation ended. Check your connection and audio settings." = "The voice conversation ended. Check your connection and audio settings.";
 "The whole chat goes to {0}, with every file in its folder." = "The whole chat goes to {0}, with every file in its folder.";
 "The whole chat goes to %@, with every file in its folder." = "The whole chat goes to %1$@, with every file in its folder.";
@@ -2827,6 +2840,7 @@
 "Transfer main" = "Transfer main";
 "Translation" = "Translation";
 "Triangle" = "Triangle";
+"Tried to start a session" = "Tried to start a session";
 "Tried to start a session (1 stopped)" = "Tried to start a session (1 stopped)";
 "Trigger" = "Trigger";
 "Try again" = "Try again";
@@ -3176,6 +3190,7 @@
 "form" = "form";
 "green" = "green";
 "grey" = "grey";
+"https://" = "https://";
 "idle" = "idle";
 "in a moment" = "in a moment";
 "in {0}" = "in {0}";
@@ -3346,6 +3361,15 @@
 "{0} files" = "{0} files";
 "%@ files" = "%1$@ files";
 "%lld files" = "%1$lld files";
+"{0} files   +{1}   −{2}" = "{0} files   +{1}   −{2}";
+"%@ files   +%@   −%@" = "%1$@ files   +%2$@   −%3$@";
+"%@ files   +%@   −%lld" = "%1$@ files   +%2$@   −%3$lld";
+"%@ files   +%lld   −%@" = "%1$@ files   +%2$lld   −%3$@";
+"%@ files   +%lld   −%lld" = "%1$@ files   +%2$lld   −%3$lld";
+"%lld files   +%@   −%@" = "%1$lld files   +%2$@   −%3$@";
+"%lld files   +%@   −%lld" = "%1$lld files   +%2$@   −%3$lld";
+"%lld files   +%lld   −%@" = "%1$lld files   +%2$lld   −%3$@";
+"%lld files   +%lld   −%lld" = "%1$lld files   +%2$lld   −%3$lld";
 "{0} files also changed outside an agent turn." = "{0} files also changed outside an agent turn.";
 "%@ files also changed outside an agent turn." = "%1$@ files also changed outside an agent turn.";
 "%lld files also changed outside an agent turn." = "%1$lld files also changed outside an agent turn.";

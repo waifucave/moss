@@ -38,8 +38,11 @@ public struct LibraryAsk: Hashable, Sendable {
     /// One bot's and its agents', by its id.
     public var bot: String?
     public var sort: Sort
-    public init(_ words: String = "", kinds: [String] = [], by: By? = nil, bot: String? = nil, sort: Sort = .newest) {
+    public var session, computer, origin: String?
+    public init(_ words: String = "", kinds: [String] = [], by: By? = nil, bot: String? = nil, sort: Sort = .newest,
+                session: String? = nil, computer: String? = nil, origin: String? = nil) {
         self.words = words; self.kinds = kinds; self.by = by; self.bot = bot; self.sort = sort
+        self.session = session; self.computer = computer; self.origin = origin
     }
 }
 public struct LibraryPage: Hashable, Sendable {

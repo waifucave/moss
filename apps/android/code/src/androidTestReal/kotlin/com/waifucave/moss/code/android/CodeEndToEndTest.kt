@@ -129,6 +129,61 @@ class CodeEndToEndTest {
         Log.i(TAG, "a side chat was refused for an agent that can't hold one")
     }
 
+    private suspend fun retryFailedTurn(client: EngineClient) {
+        val id = Runner.json("/retry-session").getString("id")
+        client.send(id, "Review the garden plan", java.util.UUID.randomUUID().toString())
+        eventually("the failed coding turn in history") {
+            client.sessions().any { it.id == id && it.status == SessionStatus.idle } &&
+                client.history(id, null, 60).failedTurn != null
+        }
+        val row = client.sessions().first { it.id == id }
+        val model = ConversationModel(ConversationModel.Source.OfSession(row), client)
+        model.load()
+        model.draft = "A separate draft"
+        assertTrue(model.canRetryTurn)
+        model.retryTurn()
+        assertFalse(model.canRetryTurn)
+        assertEquals("A separate draft", model.draft)
+        eventually("one successful retry from the original message") {
+            val page = client.history(id, null, 60)
+            page.failedTurn == null && page.messages.count { it.role == MessageRole.user && it.text == "Review the garden plan" } == 2 &&
+                page.messages.count { it.role == MessageRole.agent && it.text == "Echo: Review the garden plan" } == 1
+        }
+        Log.i(TAG, "the environment retried the failed turn and the draft stayed")
+    }
+
+    private suspend fun proposedSessions(client: EngineClient, like: SessionRow) {
+        val id = client.startSession(StartRequest("moss-code", like.computer, requireNotNull(like.root)))
+        client.send(id, "Review the keyboard controls.", java.util.UUID.randomUUID().toString())
+        suspend fun history() = client.history(id, null, 60).messages
+        eventually("the source conversation is ready") {
+            history().any { it.role == MessageRole.agent } && client.sessions().any { it.id == id && it.status == SessionStatus.idle }
+        }
+        suspend fun offer(choice: Boolean?): WorkProposal {
+            val suffix = choice?.let { "&conversation=$it" }.orEmpty()
+            val key = Runner.json("/propose?session=$id$suffix").getString("proposal")
+            eventually("proposal in the linked session") { history().any { it.proposal?.id == key } }
+            return history().mapNotNull { it.proposal }.single { it.id == key && it.state == "open" }
+        }
+        val alone = offer(null)
+        assertFalse(alone.conversation)
+        assertEquals("Knows only its task", alone.knowledge)
+        assertNull(client.answerProposal(id, alone.id, false))
+        eventually("the dismissed receipt") { history().any { it.proposal?.id == alone.id && it.proposal?.state == "dismissed" } }
+
+        val shared = offer(true)
+        assertTrue(shared.conversation)
+        assertEquals("Knows this conversation", shared.knowledge)
+        val child = requireNotNull(client.answerProposal(id, shared.id, true))
+        eventually("the child starts with the original conversation") { client.sessions().any { it.id == child && it.branchOf == id } }
+        eventually("the started receipt") { history().any { it.proposal?.session == child } }
+        val receipt = history().mapNotNull { it.proposal }.single { it.id == shared.id && it.state == "started" }
+        assertFalse(receipt.conversation)
+        assertTrue(receipt.after(shared).conversation)
+        assertFalse(offer(false).conversation)
+        Log.i(TAG, "proposal choice, branch and decision receipt verified")
+    }
+
     @Test
     fun pairsListsSessionsTalksAnswersSurvivesARestartAndUnpairs(): Unit = runBlocking {
         withTimeout(900_000) {
@@ -256,6 +311,8 @@ class CodeEndToEndTest {
             scenario.close()
             Log.i(TAG, "the app's screen shows the session, and no extra reached the engine")
             asksBeside(ctx, client, coding, cannot = levelSession)
+            proposedSessions(client, coding)
+            retryFailedTurn(client)
 
             Runner.text("/restart")
             eventually("the sessions again after the restart", 180_000) {

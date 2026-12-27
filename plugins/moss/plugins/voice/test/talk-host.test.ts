@@ -1,7 +1,7 @@
 // The talk's host half (`host/talk.ts`): the engine says that one is open, an entry of `moss.voice.conversations` holds it, and its end is told to the engine.
 import { describe, expect, test } from "bun:test";
 import type { HostPluginApi, OpenTalk } from "@waifucave/moss-plugin-sdk";
-import { CONVERSATIONS, LIVE_VOICE, TalkHost } from "../host/talk";
+import { CONVERSATIONS, LIVE_VOICE, PHONE_MIC, PHONE_VOICE, TalkHost } from "../host/talk";
 import { frame } from "../src/frames";
 
 const until = async (what: () => boolean): Promise<void> => { for (let i = 0; i < 400; i++) { if (what()) return; await Bun.sleep(5); } throw new Error(`it never came: ${what}`); };
@@ -9,7 +9,7 @@ const TALK: OpenTalk = { id: "talk_1", session: "s_1", environment: "Studio", pl
 const FISH = { pluginId: "moss/fish-audio", entryId: "fish-audio", value: { name: "Fish Audio", talk: "talk", ready: "ready", models: [{ id: "live-3", title: "Live 3", words: "agent", detail: "$1 an hour" }, { id: "mini", title: "Mini", words: "itself", detail: "$1.20 an hour" }] } };
 const OPENAI = { pluginId: "moss/model-openai", entryId: "openai", value: { name: "OpenAI", talk: "talk", ready: "ready", models: [{ id: "gpt-live-1.2", title: "GPT Live 1.2", words: "itself", detail: "$3 an hour" }] } };
 
-function world(o: { chosen?: string; notReady?: Record<string, string>; bot?: true; noSound?: true; silent?: true } = {}) {
+function world(o: { chosen?: string; notReady?: Record<string, string>; bot?: true; noSound?: true; silent?: true; phone?: true } = {}) {
   const w = {
     calls: [] as [string, string, Record<string, unknown>][], played: [] as number[], closed: [] as string[], sent: [] as Record<string, unknown>[], said: [] as unknown[], followed: [] as string[], log: [] as string[],
     talks: (_: OpenTalk[]): void => {}, out: undefined as unknown as ReadableStreamDefaultController<Uint8Array>, mic: undefined as unknown as (s: ReadableStream<Uint8Array>, m: Record<string, unknown>) => void,
@@ -21,8 +21,8 @@ function world(o: { chosen?: string; notReady?: Record<string, string>; bot?: tr
   const api = {
     talks: { watch: (l: (t: OpenTalk[]) => void) => { w.talks = l; l([]); return () => undefined; }, say: async (_: string, words: unknown) => { w.said.push(words); return { seq: 1 }; }, close: async (id: string) => { w.closed.push(id); } },
     streams: {
-      accept: (_: string, l: typeof w.mic) => { w.mic = l; return Object.assign(() => undefined, { opened: Promise.resolve() }); },
-      open: async (name: string) => { if (o.noSound === true) throw new Error("none"); expect(name).toBe(LIVE_VOICE); return { getWriter: () => ({ write: async (f: Uint8Array) => { w.played.push(f[0]!); }, close: async () => undefined }) }; },
+      accept: (name: string, l: typeof w.mic) => { if ((name === PHONE_MIC) === (o.phone === true)) w.mic = l; return Object.assign(() => undefined, { opened: Promise.resolve() }); },
+      open: async (name: string) => { if (o.noSound === true) throw new Error("none"); expect(name).toBe(o.phone ? PHONE_VOICE : LIVE_VOICE); return { getWriter: () => ({ write: async (f: Uint8Array) => { w.played.push(f[0]!); }, close: async () => undefined }) }; },
     },
     points: {
       entries: async (p: string) => (p === CONVERSATIONS ? [FISH, OPENAI] : []),
@@ -46,6 +46,21 @@ function world(o: { chosen?: string; notReady?: Record<string, string>; bot?: tr
   const event = (e: Record<string, unknown>): void => w.out.enqueue(frame(0, new TextEncoder().encode(JSON.stringify(e))));
   return Object.assign(w, { host, event });
 }
+
+test("a phone talk listens and plays on the dedicated phone streams", async () => {
+  const w = world({ phone: true });
+  w.talks([{ ...TALK, phone: true }]);
+  await until(() => w.calls.length === 1);
+  w.event({ type: "ready", words: "agent" });
+  await until(() => w.sent.at(-1)?.phase === "listening");
+  expect(w.host.state()).toMatchObject({ phone: true, talk: TALK.id });
+  w.mic(new ReadableStream({ start(c) { c.enqueue(new Uint8Array(480)); c.close(); } }), { talk: TALK.id });
+  await until(() => w.calls.some((c) => c[1] === "hear"));
+  w.out.enqueue(frame(1, new Uint8Array(480)));
+  await until(() => w.played.length === 1);
+  expect(w.played).toEqual([1]);
+  w.talks([]);
+});
 
 describe("a talk's host half", () => {
   test("the first that speaks the agent's own words holds it, in the bot's voice and the person's language; sound comes in and goes out; the engine ends it", async () => {

@@ -206,10 +206,20 @@ struct CodeHome: View {
                 Spacer(minLength: 0)
             } else {
                 Button { focused = false; folderPicker = true } label: {
-                    chip(model.folder.split(separator: "/").last.map(String.init) ?? phoneText("Folder"), .folder)
-                }.accessibilityLabel("Folder, " + model.folder)
+                    chip(model.folder.split(separator: "/").last.map(String.init) ?? phoneText("Folder"), model.worktree ? .branch : .folder)
+                }.accessibilityLabel(phoneText("Folder, ") + model.folder).accessibilityIdentifier("start-in")
                 Menu {
                     ForEach(model.backends) { item in Button(item.name) { model.backend = item.id } }
+                    if !model.modelChoices.isEmpty {
+                        Picker("Model", selection: $model.model) {
+                            ForEach(model.modelChoices, id: \.id) { item in Text(item.name).tag(Optional(item.id)) }
+                        }.pickerStyle(.menu)
+                    }
+                    if !model.efforts.isEmpty {
+                        Picker("Effort", selection: $model.effort) {
+                            ForEach(model.efforts, id: \.self) { Text($0.capitalized).tag(Optional($0)) }
+                        }.pickerStyle(.menu)
+                    }
                 } label: { chip(model.backends.first { $0.id == model.backend }?.name ?? phoneText("Agent"), .chip) }
                 environmentMenu
             }
@@ -254,6 +264,7 @@ struct CodeHome: View {
                     TextField("Folder path", text: $model.typedFolder)
                         .autocorrectionDisabled().textInputAutocapitalization(.never)
                         .padding(14).background(Theme.botBubble, in: .rect(cornerRadius: 18))
+                    StartLocationLinks(model: model, client: client) { folderPicker = false }
                     ForEach(model.folders, id: \.self) { path in
                         Button {
                             model.begin(chat: false)
