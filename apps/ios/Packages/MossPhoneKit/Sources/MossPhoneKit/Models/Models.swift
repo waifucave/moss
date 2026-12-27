@@ -178,7 +178,13 @@ public struct ChatReplyFile: Hashable, Sendable {
     public var file: String?
     /// How large a picture the person sent is shown: its place has that shape before its small picture is here.
     public var shown: CGSize?
-    public init(n: Int, name: String, picture: Bool, state: String, size: Int64? = nil, preview: String? = nil, file: String? = nil, shown: CGSize? = nil) {
+    /// What whoever sent it wrote for this one file, shown with it.
+    public var title: String?
+    public var caption: String?
+    /// The message (its `id`) that lists it, where it is drawn in another one's row (`PhotoRows`).
+    var of: String?
+    public init(n: Int, name: String, picture: Bool, state: String, size: Int64? = nil, preview: String? = nil, file: String? = nil, shown: CGSize? = nil, title: String? = nil, caption: String? = nil) {
+        self.title = title; self.caption = caption
         self.shown = shown; self.file = file; self.n = n; self.name = name; self.picture = picture; self.state = state; self.size = size; self.preview = preview
     }
 }
@@ -307,6 +313,8 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     public var message: String?
     /// These files were sent with a message, in one: they go when it is taken back.
     public var withMessage = false
+    /// Its `photos` block only names the pictures sent with it, which stand under it (`PhotoRows`).
+    var photosBelow = false
     /// The message it answers and the first one of that thread of replies (their `id`s), and how the answered one begins, for when it isn't loaded.
     public var replyTo: String?
     public var thread: String?

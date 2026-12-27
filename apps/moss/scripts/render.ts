@@ -26,7 +26,7 @@ const ASKS = ["What's in the fridge that should go first?", "Can you make Tuesda
 const ANSWERS = ["The spinach and the leftover rice. I'd start Monday with a stir-fry that uses both.", "Done: a lentil curry on Tuesday, and the leftovers make Wednesday's lunch too.", "A chickpea wrap takes ten minutes and uses what's already open.", "About $64 with the pantry staples you already have.", "Chicken thighs instead: the same protein for about $9 less.", "The list is ready, grouped by shop aisle, with quantities for two."];
 const longText = (i: number): string => (i % 2 === 0 ? ASKS : ANSWERS)[Math.floor(i / 2) % 6]!;
 const out = process.argv.slice(2).find((a) => !a.startsWith("--"));
-const twice = process.argv.includes("--2x") || process.env.MOSS_RENDER_SCENES === "paste-picture";
+const twice = process.argv.includes("--2x") || ["paste-picture", "photo-row"].includes(process.env.MOSS_RENDER_SCENES ?? "");
 if (out === undefined || out === "") {
   console.error("usage: bun run scripts/render.ts <out dir>");
   process.exit(2);
@@ -389,6 +389,29 @@ if (sentFiles) {
   engine.say("maple", { type: "user_message", text: "Can you send me the plan and the samples?", clientName: "MOSS" });
   engine.say("maple", { type: "reply_files", caption: "The plan, the samples, and the first draft.", files: ["garden-plan.pdf", "soil-samples.xlsx", "first-draft.md", "beds.svg"].map((name, i) => ({ n: i + 1, name, kind: "file", state: "ok" })) });
   engine.files.set(1, { on: "Studio" }).set(2, { exists: undefined, on: "Laptop", state: "away", why: "soil-samples.xlsx is on Laptop, which can't be reached now. Try again when it is back." }).set(3, { exists: undefined, state: "deleted", why: "first-draft.md was deleted from the library." });
+}
+// The pictures of one message in their row: five without a word, two, one, with an older message's titles, and of very different shapes with a document beside them.
+if (process.env.MOSS_RENDER_SCENES === "photo-row") {
+  const { drawnView } = await import("./drawn-view");
+  const frame = (n: number, more: Record<string, unknown> = {}, width = 480, height = 270) => ({ n, name: `Frame ${n}.jpg`, kind: "picture", state: "ok", preview: drawnView(n, width, height), ...more });
+  const film = "Which moments of the film are worth keeping?", five = [1, 2, 3, 4, 5].map((n) => frame(n));
+  const titles = ["```moss-bot", JSON.stringify({ type: "photos", items: [{ file: 1, title: "The harbour" }, { file: 3, title: "Night", caption: "Just before the end" }] }), "```"].join("\n");
+  const rows: [string, string, string, unknown[]][] = [
+    ["maple", film, "Five of them, in the order they come.", five],
+    ["onyx", film, "These two.", five.slice(0, 2)],
+    ["kite", film, "This one, right at the start.", five.slice(0, 1)],
+    ["fern", film, `Five moments.\n\n${titles}`, five],
+    ["cobalt", "Send me the views and the plan.", "Here they are, with the plan.", [
+      frame(1, { name: "Bay.jpg", title: "The whole bay", caption: "From the lighthouse, on a clear morning" }, 640, 180), { n: 2, name: "Trip plan.pdf", kind: "file", state: "ok" },
+      frame(3, { name: "Tower.jpg" }, 180, 640), { n: 4, name: "Garden.jpg", kind: "picture", state: "ok" }, frame(5, { name: "Steps.jpg", title: "The steps" }, 240, 320)]],
+  ];
+  for (const [bot, asks, says, files] of rows) {
+    engine.feed.set({ subject: { kind: "bots", id: bot }, state: "idle", name: bot[0]!.toUpperCase() + bot.slice(1), since: Date.now() });
+    engine.setTalk(bot, []);
+    engine.say(bot, { type: "user_message", text: asks, clientName: "MOSS" });
+    engine.say(bot, { type: "assistant_message", text: says, message: "m2-aaaaa" });
+    engine.say(bot, { type: "reply_files", of: "m2-aaaaa", message: "m2-aaaaa", files });
+  }
 }
 const dir = resolve(out);
 const child = spawn(electron, [root, `--moss-render=${dir}`, ...(twice ? ["--moss-render-scale=2"] : [])], { env, stdio: ["ignore", "inherit", "inherit"] });

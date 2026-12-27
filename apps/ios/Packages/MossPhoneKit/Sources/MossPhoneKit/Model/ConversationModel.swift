@@ -144,7 +144,7 @@ public final class ConversationModel {
         guard let openThread else { return ([], [:]) }
         let read = RowBlocks.read(messages), here = read.messages.filter { RowBlocks.root(of: $0.id, in: read.ups) == openThread }, known = Set(here.map(\.id))
         let more = elsewhere.filter { !known.contains($0.id) }
-        return (more.isEmpty ? here : (more + here).sorted { $0.at < $1.at }, read.given)
+        return (more.isEmpty ? here : PhotoRows.joined((more + here).sorted { $0.at < $1.at }), read.given)
     }
     /// Which bubbles of the thread's messages are answered in it: the one that is being answered alone, else each one a reply names.
     var answered: [String: Set<String>] {
@@ -293,7 +293,7 @@ public final class ConversationModel {
         await Self.fetch(file, in: message, session: sessionID, kept: keptFiles)
     }
     static func fetch(_ file: ChatReplyFile, in message: ChatMessage, session: String, kept: KeptFiles) async -> URL? {
-        guard let seq = message.id.split(separator: "#").last.flatMap(String.init).flatMap(Int64.init) else { return nil }
+        guard let seq = (file.of ?? message.id).split(separator: "#").last.flatMap(String.init).flatMap(Int64.init) else { return nil }
         let at: FileAt
         if file.state == "attached" {
             guard let id = file.file else { return nil }

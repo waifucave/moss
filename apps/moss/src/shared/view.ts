@@ -235,6 +235,11 @@ export interface Attachment {
   seq?: number;
   /** The entry's state as recorded (`ok`, `too_large`, `unchecked`). */
   state?: string;
+  /** Whoever sent it wrote these for this one file: shown with it. */
+  title?: string;
+  caption?: string;
+  /** Its id in the library, for the small picture of one that came without. */
+  kept?: string;
   /** Its id in the library's list, for one that is opened from there. */
   library?: string;
   /** A picture the person sent, by its number in their message: its small picture comes by it (`preview`). */

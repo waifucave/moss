@@ -180,6 +180,11 @@ data class ChatReplyFile(
     val file: String? = null,
     /** How large a picture the person sent is shown: its place has that shape before its small picture is here. */
     val shown: Shown? = null,
+    /** What whoever sent it wrote for this one file, shown with it. */
+    val title: String? = null,
+    val caption: String? = null,
+    /** The message (its `id`) that lists it, where it is drawn in another one's row (`PhotoRows`). */
+    val of: String? = null,
 ) {
     data class Shown(val width: Int, val height: Int)
 }
@@ -264,6 +269,8 @@ data class ChatMessage(
     val message: String? = null,
     /** These files were sent with a message, in one: they go when it is taken back. */
     val withMessage: Boolean = false,
+    /** Its `photos` block only names the pictures sent with it, which stand under it (`PhotoRows`). */
+    val photosBelow: Boolean = false,
     /** The message it answers and the first one of that thread of replies (their [id]s), and how the answered one begins, for when it isn't loaded. */
     val replyTo: String? = null,
     val thread: String? = null,

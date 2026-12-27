@@ -820,6 +820,9 @@ pub struct ReplyFile {
     /// How large a picture the person sent is shown, when its message says it: its place has that shape before `library_preview` answers.
     pub width: Option<u32>,
     pub height: Option<u32>,
+    /// The sender's own words for this one, shown with it.
+    pub title: Option<String>,
+    pub caption: Option<String>,
 }
 
 /// A file's id in the library (`KeptFileId`).
@@ -1024,7 +1027,7 @@ fn attached(v: &Value) -> Vec<ReplyFile> {
                 let name = attachment_name(raw_str(f, "path").filter(|t| !t.trim().is_empty())?);
                 let (width, height) = side(f, "width").zip(side(f, "height")).unzip();
                 let file = raw_str(f, "file").filter(|i| kept_file_id(i)).map(str::to_string);
-                Some(ReplyFile { n: 0, name, picture, state: "attached".into(), size: None, preview: None, file, width, height })
+                Some(ReplyFile { n: 0, name, picture, state: "attached".into(), size: None, preview: None, file, width, height, title: None, caption: None })
             })
             .collect::<Vec<_>>()
     };
@@ -1046,6 +1049,7 @@ fn reply_files(v: &Value) -> Vec<ReplyFile> {
             if !["ok", "too_large", "unchecked", "missing", "refused"].contains(&state.as_str()) {
                 return None;
             }
+            let said = |k: &str, max| text(f, k, max).filter(|t| !t.trim().is_empty());
             Some(ReplyFile {
                 n,
                 name,
@@ -1056,6 +1060,8 @@ fn reply_files(v: &Value) -> Vec<ReplyFile> {
                 file: raw_str(f, "file").filter(|i| kept_file_id(i)).map(str::to_string),
                 width: None,
                 height: None,
+                title: said("title", 200),
+                caption: said("caption", 500),
             })
         })
         .collect()
@@ -3224,7 +3230,7 @@ impl SessionItem {
             ItemKind::User { text, device, answers_question, disposition, files } =>
                 text.len() + files.iter().map(|f| f.name.len()).sum::<usize>() + opt(device) + opt(answers_question) + if let Some(Disposition::Other { value }) = disposition { value.len() } else { 0 },
             ItemKind::Assistant { text, .. } | ItemKind::FromPlugin { text } | ItemKind::TurnError { text, .. } => text.len(),
-            ItemKind::ReplyFiles { files, .. } => files.iter().map(|f| f.name.len() + f.preview.as_ref().map_or(0, String::len)).sum::<usize>(),
+            ItemKind::ReplyFiles { files, .. } => files.iter().map(|f| f.name.len() + f.preview.as_ref().map_or(0, String::len) + opt(&f.title) + opt(&f.caption)).sum::<usize>(),
             ItemKind::FromSession { session, text } => opt(session) + text.len(),
             ItemKind::Agent { agent, text } => opt(agent) + text.len(),
             ItemKind::AgentFinished { agent, backend, end, text } =>

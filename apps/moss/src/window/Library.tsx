@@ -1,29 +1,12 @@
 import { windowText } from "./window-text";
 // The Library: MOSS Code's own page (plugins/moss/plugins/panel/client/library), as wide as the window, with every file of the person's bots,
 // sessions and agents and their own. Here only what it stands in: the engine's calls through main's one gate, the bots, and the ways out of it.
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { LibraryFiles, type LibraryHost } from "../../../../plugins/moss/plugins/panel/client/library/entry";
 import { MarkdownText } from "../../../../plugins/moss/plugins/conversation/client/Markdown";
 import { bridge } from "./bridge";
 import { dragOf } from "./drags";
-import type { Attachment, BotRow } from "../shared/view";
-
-/** What was drawn of a file already: asked for once while the window is open. */
-const looks = new Map<string, Promise<{ picture?: string; text?: string }>>();
-export function usePreview(file: Pick<Attachment, "library" | "preview">, want = true): { picture?: string; text?: string } | undefined {
-  const [look, setLook] = useState<{ picture?: string; text?: string }>();
-  const id = want && file.preview === undefined ? file.library : undefined;
-  useEffect(() => {
-    if (id === undefined || bridge().libraryPreview === undefined) return;
-    let live = true;
-    const got = looks.get(id) ?? bridge().libraryPreview!(id).catch(() => ({}));
-    looks.set(id, got);
-    if (looks.size > 300) looks.delete(looks.keys().next().value!);
-    void got.then((l) => { if (live) setLook(l); });
-    return () => { live = false; };
-  }, [id]);
-  return file.preview !== undefined ? { picture: file.preview } : look;
-}
+import type { BotRow } from "../shared/view";
 
 const WHOSE = ["all", "by.bots", "by.sessions", "by.person"] as const;
 /** A document in Markdown is read as it looks, small on its card and whole beside the list. */

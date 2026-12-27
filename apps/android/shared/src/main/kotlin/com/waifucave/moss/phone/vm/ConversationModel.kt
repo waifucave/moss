@@ -177,7 +177,7 @@ class ConversationModel(
         val here = read.messages.filter { read.root(it.id) == root }
         val known = here.map { it.id }.toSet()
         val more = elsewhere.filter { it.id !in known }
-        OpenThread(if (more.isEmpty()) here else (more + here).sortedBy { it.at }, read.given)
+        OpenThread(if (more.isEmpty()) here else com.waifucave.moss.phone.ui.PhotoRows.joined((more + here).sortedBy { it.at }), read.given)
     }
     /** Which bubbles of the thread's messages are answered in it, by the messages' ids: the one that is being answered alone, else each one a reply names. */
     val answered: Map<String, Set<String>> by derivedStateOf {
@@ -417,10 +417,14 @@ class ConversationModel(
      * id in the library); the computer checks it again. One the library keeps is got once. `null` when it isn't here: its card says why.
      */
     suspend fun fetchReplyFile(file: ChatReplyFile, inMessage: ChatMessage, dir: java.io.File): java.io.File? {
-        if (gone || file !in inMessage.files || (file.state !in setOf("ok", "unchecked", "attached") && file.file == null)) return null
-        if (kept.none { it.id == inMessage.id && file in it.files } && fileHistory.none { it.id == inMessage.id && file in it.files }) return null
-        val seq = inMessage.id.substringAfterLast('#', "").toLongOrNull() ?: return null
-        if (seq < 0 || inMessage.id != "$sessionID#$seq" || file.n !in 1..20) return null
+        fun plain(f: ChatReplyFile) = f.copy(title = null, caption = null, of = null)
+        if (gone || inMessage.files.none { it.of == file.of && plain(it) == plain(file) } || (file.state !in setOf("ok", "unchecked", "attached") && file.file == null)) return null
+        // The event that lists it, which has none of what the row it is drawn in says of it (`PhotoRows`).
+        val id = file.of ?: inMessage.id
+        fun lists(m: ChatMessage) = m.id == id && m.files.any { plain(it) == plain(file) }
+        if (kept.none(::lists) && fileHistory.none(::lists)) return null
+        val seq = id.substringAfterLast('#', "").toLongOrNull() ?: return null
+        if (seq < 0 || id != "$sessionID#$seq" || file.n !in 1..20) return null
         keptFiles.fetched = com.waifucave.moss.phone.client.FetchedFiles(java.io.File(dir, "kept"))
         val at = if (file.state == "attached") FileAt.Attached(sessionID, seq, file.file ?: return null) else FileAt.Reply(sessionID, seq, file.n)
         return keptFiles.fetch(KeptFiles.key(file, inMessage), file.file != null, file.name, at)

@@ -170,9 +170,10 @@ public struct ConversationScreen: View {
             }
         }, bring: { file in
             guard model.openThread == nil, let row = ZoomedFile.row(of: file.id) else { return }
-            sight.want(rows.of(model.messages, whole: topBot == nil).first { $0.rows.contains { $0.rowID == row } }?.id)
+            let holder = PhotoRows.holder(of: row, in: rows.of(model.messages, whole: topBot == nil))
+            sight.want(holder?.block)
             await FrameClock.presented()
-            proxy.scrollTo(row, anchor: .center)
+            proxy.scrollTo(holder?.row ?? row, anchor: .center)
             await FrameClock.presented()
         }, moved: { end in
             // The person went there: nothing pulls them back to the newest message.
@@ -916,18 +917,20 @@ struct MessageRow: View, Equatable {
     /// One message still: one speaker's small gap between the pieces, and VoiceOver reads them in order.
     private func piecedReply(_ pieces: [ReplyPiece], _ context: ReplyInterfaceContext) -> some View {
         let firstWords = pieces.firstIndex { if case .words = $0 { return true }; return false }
-        let claimed = Set(pieces.flatMap { piece -> [Int] in if case .part(.photos(let items)) = piece { return items.compactMap(\.file) }; return [] })
+        // A `photos` block of its words holds all its pictures.
+        let inBlock = pieces.contains { if case .part(.photos) = $0 { true } else { false } }
         var rest = message
-        rest.files.removeAll { $0.picture && $0.preview != nil && (claimed.contains($0.n) || galleryFiles.contains($0.n)) }
+        rest.files.removeAll { $0.picture && (inBlock || $0.preview != nil && galleryFiles.contains($0.n)) }
         let filesStand = message.file != nil || !rest.files.isEmpty
         return VStack(alignment: .leading, spacing: ChatRhythm.sameSpeaker) {
-            ForEach(pieces.indices, id: \.self) { i in
+            // (A block that only names the pictures sent with it draws nothing: they stand under it.)
+            ForEach(pieces.indices.filter { i in if message.photosBelow, case .part(.photos) = pieces[i] { false } else { true } }, id: \.self) { i in
                 ComingPiece(comes: comes && i >= message.stood, became: i == message.stood ? message.became : nil, isBubble: Self.isBubble(pieces[i]),
                             place: stands(i, of: pieces.count + (filesStand ? 1 : 0)), key: ChatRoom.piece(message.rowID, i), room: room) {
                     Group {
                     switch pieces[i] {
                     case .words(let blocks): words(Markdown.segments(blocks), context, first: i == firstWords)
-                    case .part(let part): BasicReplyView(part: part, context: context, files: message.files, openFile: onOpenReplyFile, message: message.id, row: message.rowID).holds()
+                    case .part(let part): BasicReplyView(part: part, context: context, message: message, openFile: onOpenReplyFile).holds()
                     }
                     }
                     .environment(\.heldPiece, HeldPiece(message, String(i), words: pieces[i].said, inReply: pieces.count > 1 || pieces[i].inReply != pieces[i].said ? pieces[i].inReply : nil))
@@ -1237,7 +1240,8 @@ struct FileStack: Layout {
 }
 
 /// The files of a message, under its words: a picture from its preview inline, any other as a card with its name and, under it, where it is and how
-/// large. A press gets it (`onOpen`) and opens it; one that can't be had now says why, and a press does nothing.
+/// large. A press gets it (`onOpen`) and opens it; one that can't be had now says why, and a press does nothing. Two pictures or more of a bot's are one row
+/// to swipe through, the other files under it.
 struct ReplyFilesRow: View {
     let message: ChatMessage
     var onOpen: ((ChatReplyFile) -> Void)? = nil
@@ -1248,12 +1252,28 @@ struct ReplyFilesRow: View {
         return ZoomedFile.kind(f) == nil ? nil : f.still
     }
     var body: some View {
-        let kept = self.kept
-        FileStack(trailing: message.role == .user, spacing: ChatRhythm.sameSpeaker) {
-            if let caption = message.replyCaption {
-                Text(caption).font(.footnote).foregroundStyle(.secondary)
+        let row = PhotoRows.row(message)
+        if row.isEmpty { files(message.files, caption: message.replyCaption) } else {
+            VStack(alignment: .leading, spacing: ChatRhythm.sameSpeaker) {
+                if let caption = message.replyCaption { Text(caption).font(.footnote).foregroundStyle(.secondary) }
+                PhotoRow(message: message, files: row, onOpen: onOpen)
+                let others = message.files.filter { !$0.picture }
+                if !others.isEmpty { files(others) }
             }
-            ForEach(message.files, id: \.n) { f in
+        }
+    }
+
+    /// The line under a card's name: what the bot said of it, and how it stands.
+    private static func under(_ f: ChatReplyFile, _ line: String?) -> String? {
+        guard let caption = f.caption else { return line }
+        return line.map { caption + " · " + $0 } ?? caption
+    }
+
+    private func files(_ files: [ChatReplyFile], caption: String? = nil) -> some View {
+        let kept = self.kept
+        return FileStack(trailing: message.role == .user, spacing: ChatRhythm.sameSpeaker) {
+            if let caption { Text(caption).font(.footnote).foregroundStyle(.secondary) }
+            ForEach(files, id: \.n) { f in
                 let shut = kept.shut(f), key = KeptFiles.key(f, message), coming = kept.coming[key], line = kept.line(f, in: message), said = ([f.name] + (line.map { [$0] } ?? [])).joined(separator: " · ")
                 let img = image(f)
                 if img != nil || (library != nil && kept.pictured(f)) {
@@ -1263,6 +1283,8 @@ struct ReplyFilesRow: View {
                                 .zoomSource(ZoomedFile.place(f.n, in: message.rowID), radius: ChatRhythm.radius)
                                 .overlay { if coming == nil, img != nil, ZoomedFile.kind(f) == .film { PlaySign() } }
                                 .overlay { if let coming { FetchRing(coming: coming).padding(12).background(.regularMaterial, in: Circle()) } }
+                            if let title = f.title { Text(verbatim: title).font(.body) }
+                            if let caption = f.caption { Text(verbatim: caption).font(.footnote).foregroundStyle(Theme.subtle) }
                             if let word = kept.word(f) ?? kept.refused[key] { Text(word).font(.footnote).foregroundStyle(Theme.subtle) }
                         }
                     }
@@ -1270,7 +1292,7 @@ struct ReplyFilesRow: View {
                     .accessibilityLabel((coming != nil ? phoneText("Stop getting ") : ZoomedFile.kind(f) == .film ? phoneText("Film: ") : phoneText("Picture: ")) + said)
                 } else {
                     Button { if coming != nil { kept.stop(key) } else if !shut { onOpen?(f) } } label: {
-                        FileBlock(name: f.name, line: line, shut: shut, coming: coming, away: !shut && f.file.map(kept.here.contains) != true)
+                        FileBlock(name: f.title ?? f.name, line: Self.under(f, line), shut: shut, coming: coming, away: !shut && f.file.map(kept.here.contains) != true)
                             .zoomSource(ZoomedFile.place(f.n, in: message.rowID), radius: ChatRhythm.radius)
                     }
                     // Its greys are its own: the system would pale it once more.
@@ -1283,10 +1305,10 @@ struct ReplyFilesRow: View {
                 }
             }
         }
-        .task(id: message.files.compactMap(\.file)) { await library?.follow(message.files.compactMap(\.file)) }
+        .task(id: files.compactMap(\.file)) { await library?.follow(files.compactMap(\.file)) }
         // (Again when the environment it lies on is back.)
-        .task(id: message.files.map { $0.file.flatMap { kept.states[$0] }?.state == .away }) {
-            for f in message.files { await library?.look(f) }
+        .task(id: files.map { $0.file.flatMap { kept.states[$0] }?.state == .away }) {
+            for f in files { await library?.look(f) }
         }
     }
 }

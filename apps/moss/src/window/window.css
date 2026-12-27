@@ -521,6 +521,10 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .attachment__name { font-weight: 600; overflow: hidden; white-space: nowrap; }
 .attachment__kind { color: var(--muted); font-size: 12px; }
 .reply-files { align-self: flex-start; max-width: 100%; margin-top: 6px; }
+.reply-files:has(> .basic-photos) { align-self: stretch; }
+.basic-reply > .reply-files { margin-top: 0; }
+.basic-reply[hidden] { display: none; }
+.reply-files > .basic-photos + .reply-files__row { margin-top: 4px; }
 .reply-files__caption { color: var(--muted); font-size: 12px; margin-bottom: 6px; }
 .reply-files__row { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
 /* File cards that stand together are all as wide as the widest of them, one under the other. */
@@ -1205,7 +1209,7 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .row[data-drop] .rail-face { scale: 1.16; }
 .row[data-drop] { background: var(--hover); border-radius: 18px; corner-shape: superellipse(1.65); }
 .middle[data-drop] .composer__box { outline: 2px solid var(--user-bg, var(--text)); outline-offset: 2px; }
-.top-tab, .reply-files__chip, .reply-files__picture { -webkit-user-drag: element; }
+.top-tab, .reply-files__chip, .reply-files__picture, .reply-files .basic-photos__open { -webkit-user-drag: element; }
 .file-page__text { flex: 1; min-height: 0; box-sizing: border-box; width: 100%; margin: 0; padding: 28px max(28px, calc(50% - 380px)) 84px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; user-select: text; }
 
 /* ---- What the person attaches: small in the message box, over the words; in the conversation pictures as pictures, files as cards. ---- */

@@ -950,6 +950,21 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *photo-swipe* ]]; then
   container="$(xcrun simctl get_app_container "$SIM" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-*-swiped*.png "$OUT/" || { picture_failure=1; echo "@@FAIL swipe copy"; }
 fi
 
+# The pictures of one message in their row, on an iPhone and on an iPad.
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *photo-row* ]]; then
+  PAD="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
+  for on in "$SIM" "$PAD"; do
+    if [ "$on" = "$PAD" ]; then alone "$SIM" "$PAD"; xcrun simctl status_bar "$PAD" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true; fi
+    xcrun simctl ui "$on" appearance light
+    xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$on" \
+      -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
+      -parallel-testing-enabled NO -only-testing:MOSSUITests/WidePictures/testPhotoRow > "$DD/photo-row.log" 2>&1 || { picture_failure=1; echo "@@FAIL photo row pictures"; tail -40 "$DD/photo-row.log" | cut -c1-400; }
+    grep -E "Test Case|error:" "$DD/photo-row.log" | cut -c1-300 | tail -20
+    container="$(xcrun simctl get_app_container "$on" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-*-photo-row-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL photo row copy"; }
+  done
+  alone "$PAD" "$SIM"
+fi
+
 # A report in several bubbles with one of them held, and the thread a reply to it opens: both need a finger.
 if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *report-held* ]]; then
   xcrun simctl ui "$SIM" appearance light

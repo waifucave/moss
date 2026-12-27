@@ -17,7 +17,7 @@ fn the_protocols_reply_files_fixture_decodes() {
     let i = engine::session_item(&fixture("reply_files")).expect("reply_files decodes");
     let ItemKind::ReplyFiles { files, caption } = i.kind else { panic!("{:?}", i.kind) };
     assert_eq!(caption.as_deref(), Some("the build"));
-    assert_eq!(files, vec![ReplyFile { n: 1, name: "app.dmg".into(), picture: false, state: "ok".into(), size: Some(5_600_000), preview: None, file: None, width: None, height: None }]);
+    assert_eq!(files, vec![ReplyFile { n: 1, name: "app.dmg".into(), picture: false, state: "ok".into(), size: Some(5_600_000), preview: None, file: None, width: None, height: None, title: Some("Version 2".into()), caption: Some("For both kinds of Mac".into()) }]);
 }
 
 #[test]
@@ -25,14 +25,17 @@ fn a_replys_pictures_ride_its_message() {
     let v = json!({
         "type": "assistant_message", "seq": 9, "sessionId": "s1", "ts": 5, "threadId": "main", "text": "![cat](/ok/cat.png)",
         "files": [
-            { "n": 1, "written": "/ok/cat.png", "name": "cat.png", "kind": "picture", "state": "ok", "size": 100, "preview": "QUJD" },
-            { "n": 2, "written": "/ok/report.pdf", "name": "report.pdf", "kind": "file", "state": "too_large", "size": 70000000 }
+            { "n": 1, "written": "/ok/cat.png", "name": "cat.png", "kind": "picture", "state": "ok", "size": 100, "preview": "QUJD", "title": "Mochi", "caption": "On the warm step" },
+            { "n": 2, "written": "/ok/report.pdf", "name": "report.pdf", "kind": "file", "state": "too_large", "size": 70000000, "title": " ", "caption": 3 }
         ]
     });
     let i = engine::session_item(&v).expect("assistant_message decodes");
     let ItemKind::Assistant { text, files, .. } = i.kind else { panic!("{:?}", i.kind) };
     assert_eq!(text, "![cat](/ok/cat.png)");
     assert_eq!(files.len(), 2);
+    assert_eq!((files[0].title.as_deref(), files[0].caption.as_deref()), (Some("Mochi"), Some("On the warm step")));
+    // No words, or none that show: none are drawn.
+    assert_eq!((files[1].title.as_deref(), files[1].caption.as_deref()), (None, None));
     assert!(files[0].picture);
     assert_eq!(files[0].preview.as_deref(), Some("QUJD"));
     assert_eq!(files[0].size, Some(100));
@@ -124,7 +127,7 @@ fn what_the_person_attached_comes_with_their_message() {
         "files": [{ "n": 1, "path": "home/Studio/.moss-received/s1/phone-0/report.pdf", "file": "somewhere" }, { "n": 2, "path": " " }, { "n": 3, "path": "C:\\Users\\a\\b\\plan.txt" }]
     });
     let ItemKind::User { files, .. } = engine::session_item(&v).expect("decodes").kind else { panic!("a user message") };
-    let as_is = |n, name: &str, picture, file: Option<String>| ReplyFile { n, name: name.into(), picture, state: "attached".into(), size: None, preview: None, file, width: None, height: None };
+    let as_is = |n, name: &str, picture, file: Option<String>| ReplyFile { n, name: name.into(), picture, state: "attached".into(), size: None, preview: None, file, width: None, height: None, title: None, caption: None };
     // As it happens it comes with its whole path, in a page read later with its name. One whose id isn't one is shown by its name; one without a name isn't shown.
     // How large a picture is shown is said by both sides or by neither.
     let cat = ReplyFile { width: Some(400), height: Some(300), ..as_is(1, "cat.png", true, Some(id)) };
