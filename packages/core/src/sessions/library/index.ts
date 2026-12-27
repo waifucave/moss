@@ -1,7 +1,7 @@
-// The library: what the person's coding sessions made, over all sessions, projects and environments (`library.*`).
+// The library: every file of the person's, over all their bots, sessions, agents, projects and environments (`library.*`).
 //
 // * Two things count: a file in a session's outputs folder, and one shown in its conversation (`send_file`, a reply's pictures).
-//   A file that is both is listed once.
+//   A file that is both is listed once. A bot's conversation and its routines' runs count as a coding session, a chat, a nested session and an agent do.
 // * A question is answered from memory. What is behind it is brought up to date beside it, and only where something changed: the new
 //   end of a session's record file, an outputs folder that was written to, and the environments that keep sessions of ours. The
 //   list is kept on the disk between starts (`<home>/library.json`); without the file it is made again.
@@ -11,7 +11,7 @@
 import { open, readFile, readdir, rename, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { KeptFileId, ReplyFile, SessionId, type LibraryItem, type LibraryKind, type SessionView } from "@waifucave/moss-protocol";
+import { KeptFileId, ReplyFile, SessionId, type LibraryBy, type LibraryItem, type LibraryKind, type SessionView } from "@waifucave/moss-protocol";
 import { sessionLogPath } from "../ids";
 import type { Kept } from "../kept-files";
 import { KEPT, OWN, placesOf, type Moved, type Named } from "../named-files";
@@ -20,17 +20,17 @@ import { libraryKind } from "./kinds";
 import { ownFiles } from "./own";
 
 /** A file shown in the conversation, by its place there; `path` as it is written, `on` the computer a tree path names. */
-const Shown = z.object({ seq: z.number().int().nonnegative(), n: z.number().int().positive(), name: z.string().min(1).max(255), at: z.number().finite(), size: z.number().int().nonnegative().optional(), path: z.string().max(4_096), /** The library keeps it under this id. */ file: KeptFileId.optional(), on: z.string().max(200).optional() });
+const Shown = z.looseObject({ seq: z.number().int().nonnegative(), n: z.number().int().positive(), name: z.string().min(1).max(255), at: z.number().finite(), size: z.number().int().nonnegative().optional(), path: z.string().max(4_096), /** The library keeps it under this id. */ file: KeptFileId.optional(), on: z.string().max(200).optional() });
 type Shown = z.infer<typeof Shown>;
-const Made = z.object({ name: z.string().min(1).max(255), at: z.number().finite(), size: z.number().int().nonnegative() });
+const Made = z.looseObject({ name: z.string().min(1).max(255), at: z.number().finite(), size: z.number().int().nonnegative() });
 export type Made = z.infer<typeof Made>;
-const Known = z.object({
+const Known = z.looseObject({
   /** How far its record file was read, and the bytes before that place: a file written anew is read from its start. */
-  read: z.object({ to: z.number().int().nonnegative(), mark: z.string().max(128) }),
+  read: z.looseObject({ to: z.number().int().nonnegative(), mark: z.string().max(128) }),
   shown: z.array(Shown), outputs: z.array(Made).optional(),
 });
 type Known = z.infer<typeof Known>;
-const Saved = z.object({ v: z.literal(1), sessions: z.record(z.string(), Known), /** The person's own files, by environment. */ own: z.record(z.string(), z.array(Made)).optional() });
+const Saved = z.looseObject({ v: z.literal(1), sessions: z.record(z.string(), z.unknown()), own: z.record(z.string(), z.unknown()).optional() });
 
 /** What a computer answers another about the outputs of sessions it keeps (the link's `session.made`). */
 export const MadeAsk = z.object({ sessions: z.array(SessionId).max(200), /** And the person's own files there. */ own: z.literal(true).optional() });
@@ -42,11 +42,13 @@ const CHUNK = 256 * 1024;
 export interface LibraryDeps {
   home: string;
   self(): string;
-  host: { list(filter: { kind: "coding" }): SessionView[]; movedOf(id: string): readonly Moved[] | undefined; runsElsewhere(id: string): boolean };
+  host: { list(): SessionView[]; movedOf(id: string): readonly Moved[] | undefined; runsElsewhere(id: string): boolean };
   /** The folder of the person's own files here, and a file's tree path. */
   own?: { dir: string; said: string; pathOf(name: string): string | undefined };
-  /** The files the library keeps, and a bot's name. */
-  kept?: { list(): Promise<{ files: Kept[]; on: string; away?: true }>; botName?(id: string): string | undefined };
+  /** The files the library keeps. */
+  kept?: { list(): Promise<{ files: Kept[]; on: string; away?: true }> };
+  /** A bot's name. */
+  botName?(id: string): string | undefined;
   /** The person's other environments. */
   others?(): string[];
   /** Whether an environment can be reached now. */
@@ -59,9 +61,13 @@ export interface LibraryDeps {
   waits?: { againMs?: number; askMs?: number; saveMs?: number; answerMs?: number };
 }
 
-interface Row { id: string; /** Absent: the person's own, on this environment. */ session?: string; on?: string; name: string; low: string; kind: LibraryKind; at: number; size?: number; shown?: Shown; kept?: { ids: string[]; attached: boolean; bot?: string } }
+interface Row { id: string; /** Absent: the person's own, on this environment. */ session?: string; on?: string; name: string; low: string; kind: LibraryKind; at: number; size?: number; shown?: Shown; kept?: { ids: string[]; attached: boolean }; /** The bot it is of, by its id and its name now. */ bot?: { id: string; name: string } }
 type Sort = "newest" | "oldest" | "name";
-export interface ListAsk { query?: string; kinds?: LibraryKind[]; from?: "sessions" | "own"; sort?: Sort; session?: string; project?: string; computer?: string; limit?: number; cursor?: string }
+export interface ListAsk { query?: string; kinds?: LibraryKind[]; from?: "sessions" | "own"; by?: LibraryBy; bot?: string; sort?: Sort; session?: string; project?: string; computer?: string; limit?: number; cursor?: string }
+
+/** A session with a page of its own that a file leads to; the others are a bot's: its conversation, and its routines' runs. */
+const hasPage = (v: SessionView): boolean => v.kind === "coding" || v.kind === "agent";
+const whose = (r: Row, v: SessionView | undefined): LibraryBy => (r.kept?.attached === true || (r.session === undefined && r.kept === undefined) ? "person" : v !== undefined ? hasPage(v) ? "sessions" : "bots" : r.bot === undefined ? "sessions" : "bots");
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
@@ -80,7 +86,7 @@ export async function outputsHere(home: string, id: string): Promise<Made[]> {
   return out.sort((a, b) => b.at - a.at || a.name.localeCompare(b.name)).slice(0, OUTPUTS_MAX);
 }
 
-/** The keeper's side of `session.made`: only of the coding sessions it keeps. */
+/** The keeper's side of `session.made`: only of the sessions it keeps. */
 export async function answerMade(o: { home: string; own?: string; keeps(id: string): boolean }, raw: unknown): Promise<z.infer<typeof MadeAnswer>> {
   const made: Record<string, Made[]> = {}, q = MadeAsk.parse(raw);
   for (const id of q.sessions) if (o.keeps(id)) made[id] = await outputsHere(o.home, id);
@@ -101,6 +107,10 @@ export function namedBy(id: string): { session: string; name: Named } | undefine
 }
 
 export class Library {
+  #extra: Record<string, unknown> = {};
+  readonly #apart = new Map<string, unknown>();
+  readonly #otherOwn = new Map<string, unknown>();
+  #newer = false;
   readonly #known = new Map<string, Known>();
   readonly #loaded: Promise<void>;
   /** The outputs that lie here of a session another environment keeps: from before it moved. */
@@ -108,6 +118,8 @@ export class Library {
   /** Each session's own outputs folder, as it was when it was last read. */
   readonly #folders = new Map<string, string>();
   readonly #asked = new Map<string, number>();
+  /** The routine runs that were read, and when each last changed. */
+  readonly #over = new Map<string, number>();
   /** The person's own files, by environment. */
   readonly #own = new Map<string, Made[]>();
   /** What the library keeps, and the environment it lies on. */
@@ -124,7 +136,7 @@ export class Library {
   async list(q: ListAsk = {}): Promise<{ items: LibraryItem[]; more: boolean; cursor?: string; asking: boolean }> {
     await this.#loaded;
     void this.refresh();
-    const views = new Map(this.o.host.list({ kind: "coding" }).map((v) => [v.id, v]));
+    const views = new Map(this.o.host.list().map((v) => [v.id, v]));
     const words = (q.query ?? "").toLowerCase().split(/\s+/).filter((w) => w !== "");
     const kinds = q.kinds === undefined || q.kinds.length === 0 ? undefined : new Set(q.kinds);
     const after = q.cursor === undefined ? undefined : /^(-?[\d.e+]+) (.+)$/s.exec(q.cursor);
@@ -140,7 +152,8 @@ export class Library {
       if (r.session === undefined ? q.session !== undefined || q.project !== undefined : v === undefined) continue;
       if (q.from !== undefined && (q.from === "own") !== (r.session === undefined && r.kept === undefined)) continue;
       if ((kinds !== undefined && !kinds.has(r.kind)) || (q.session !== undefined && r.session !== q.session) || (q.project !== undefined && v?.project?.id !== q.project)) continue;
-      if (!words.every((w) => r.low.includes(w) || r.kept?.bot?.toLowerCase().includes(w) === true) || (from !== undefined && by(r, from) <= 0)) continue;
+      if (!words.every((w) => r.low.includes(w) || r.bot?.name.toLowerCase().includes(w) === true) || (from !== undefined && by(r, from) <= 0)) continue;
+      if ((q.by !== undefined && whose(r, v) !== q.by) || (q.bot !== undefined && r.bot?.id !== q.bot)) continue;
       const places = [...(r.kept === undefined || this.#kept === undefined ? [] : [this.#kept.on]), ...(v === undefined ? (r.on === undefined ? [] : [r.on]) : r.kept?.attached === true ? [] : this.#places(v, r))];
       const reached = places.find((c) => same(c, this.o.self()) || this.o.up(c)), computer = reached ?? places[0]!;
       if (q.computer !== undefined && !same(q.computer, computer)) continue;
@@ -148,9 +161,9 @@ export class Library {
       const off = reached === undefined;
       last = r;
       items.push({
-        id: r.id, name: r.name, kind: r.kind, at: Math.max(0, Math.round(r.at)), ...(r.size === undefined ? {} : { size: r.size }), computer, ...(r.session === undefined ? {} : { session: r.session }), ...this.#ownOf(r),
-        ...(r.kept === undefined ? {} : { kept: { files: r.kept.ids, ...(r.kept.attached ? { attached: true as const } : {}), ...(r.kept.bot === undefined ? {} : { bot: r.kept.bot }) } }),
-        ...(v?.title?.trim() ? { title: v.title.trim().slice(0, 400) } : {}), ...(v?.chat === undefined ? {} : { chat: true as const }), ...(v?.project === undefined ? {} : { project: { id: v.project.id, name: v.project.name } }), ...(off ? { off: true as const } : {}),
+        id: r.id, name: r.name, kind: r.kind, at: Math.max(0, Math.round(r.at)), ...(r.size === undefined ? {} : { size: r.size }), computer, ...(v === undefined || !hasPage(v) ? {} : { session: v.id }), ...(r.bot === undefined ? {} : { bot: r.bot }), ...this.#ownOf(r),
+        ...(r.kept === undefined ? {} : { kept: { files: r.kept.ids, ...(r.kept.attached ? { attached: true as const } : {}), ...(r.bot === undefined || (v !== undefined && hasPage(v)) ? {} : { bot: r.bot.name }) } }),
+        ...(v !== undefined && !hasPage(v) ? (r.bot === undefined ? {} : { title: r.bot.name }) : v?.title?.trim() ? { title: v.title.trim().slice(0, 400) } : {}), ...(v?.chat === undefined ? {} : { chat: true as const }), ...(v?.project === undefined ? {} : { project: { id: v.project.id, name: v.project.name } }), ...(off ? { off: true as const } : {}),
       });
     }
     return { items, more, ...(more && last !== undefined ? { cursor: `${last.at} ${last.id}` } : {}), asking: this.#busy !== undefined };
@@ -202,7 +215,7 @@ export class Library {
 
   async #refresh(): Promise<void> {
     await this.#loaded;
-    const views = this.o.host.list({ kind: "coding" });
+    const views = this.o.host.list();
     const there = new Set(views.map((v) => v.id));
     for (const id of [...this.#known.keys()]) if (!there.has(id)) this.forget(id);
     // The main environment may be away. Publish the local folders as they arrive,
@@ -236,7 +249,11 @@ export class Library {
       while (next < recent.length) {
         if (this.#closed) return;
         const v = recent[next++]!;
+        // A finished routine read since it ended has no new files.
+        if (v.kind === "side-thread" && (v.status === "idle" || v.status === "stopped" || v.status === "failed") && this.#over.get(v.id) === v.updatedAt) continue;
         const grew = await this.#record(v);
+        if (v.kind === "side-thread") this.#over.set(v.id, v.updatedAt);
+        if (!hasPage(v)) continue;
         if (this.o.host.runsElsewhere(v.id)) {
           if (grew) this.#asked.delete(v.id);
           await this.#leftHere(v.id);
@@ -315,7 +332,7 @@ export class Library {
     try {
       const mark = Buffer.alloc(Math.min(32, k.read.to));
       if (size < k.read.to || (mark.length > 0 && ((await h.read(mark, 0, mark.length, k.read.to - mark.length)).bytesRead < mark.length || mark.toString("hex") !== k.read.mark))) {
-        this.#known.set(v.id, (k = { read: { to: 0, mark: "" }, shown: [], ...(k.outputs === undefined ? {} : { outputs: k.outputs }) }));
+        this.#known.set(v.id, (k = { ...k, read: { ...k.read, to: 0, mark: "" }, shown: [] }));
         this.#changed();
       }
       let at = k.read.to, rest: Buffer[] = [], found = false;
@@ -330,7 +347,8 @@ export class Library {
           rest = [];
           if (line.includes('"files":[') && this.#shownIn(k, line)) found = true;
           from = nl + 1;
-          k.read = { to: at + from, mark: "" };
+          k.read.to = at + from;
+          k.read.mark = "";
         }
         // (A record whose end isn't here yet is read again from its start.)
         if (from < bytesRead) rest.push(Buffer.from(part.subarray(from)));
@@ -373,19 +391,22 @@ export class Library {
     return placesOf(s, r.shown.seq, r.shown.path, r.shown.on).map((p) => p.computer);
   }
 
-  #sorted(views?: ReadonlyMap<string, SessionView>): Row[] {
+  #sorted(snapshot?: ReadonlyMap<string, SessionView>): Row[] {
     if (this.#rows !== undefined) return this.#rows;
     const rows: Row[] = [];
+    const views = snapshot ?? new Map(this.o.host.list().map((v) => [v.id, v]));
     const row = (id: string, session: string, f: { name: string; at: number; size?: number }, shown?: Shown): void => {
-      rows.push({ id, session, name: f.name, low: f.name.toLowerCase(), kind: libraryKind(f.name), at: f.at, ...(f.size === undefined ? {} : { size: f.size }), ...(shown === undefined ? {} : { shown }) });
+      const bot = this.#bot(views.get(session)?.bot);
+      rows.push({ id, session, ...(bot === undefined ? {} : { bot }), name: f.name, low: f.name.toLowerCase(), kind: libraryKind(f.name), at: f.at, ...(f.size === undefined ? {} : { size: f.size }), ...(shown === undefined ? {} : { shown }) });
     };
     // What a chat's other version shares with the one it was made from is that one's (`SessionView.chat.version`).
-    views ??= new Map(this.o.host.list({ kind: "coding" }).map(v => [v.id, v]));
     for (const [id, k] of this.#known) {
-      const from = views.get(id)?.chat?.version?.at ?? 0;
+      const v = views.get(id), from = v?.chat?.version?.at ?? 0;
       const outputs = k.outputs ?? this.#stayed.get(id) ?? [], made = new Set(outputs.map((m) => `/outputs/${id}/${m.name}`));
       for (const m of outputs) row(outputId(id, m.name), id, m);
-      for (const s of k.shown) if (s.seq >= from && !made.has(s.path.replace(/\\/g, "/").split("/").slice(-3).map((p) => `/${p}`).join(""))) row(`s.${id}.${s.seq}.${s.n}`, id, s, s);
+      // (What a bot sent since the library keeps files is there as the kept one: deleted, it is gone.)
+      const bots = v !== undefined && !hasPage(v);
+      for (const s of k.shown) if ((!bots || s.file === undefined) && s.seq >= from && !made.has(s.path.replace(/\\/g, "/").split("/").slice(-3).map((p) => `/${p}`).join(""))) row(`s.${id}.${s.seq}.${s.n}`, id, s, s);
     }
     this.#withKept(rows, views);
     for (const [on, files] of this.#own) for (const f of files) rows.push({ id: ownId(on, f.name), on, name: f.name, low: f.name.toLowerCase(), kind: libraryKind(f.name), at: f.at, size: f.size });
@@ -398,24 +419,28 @@ export class Library {
     const shown = new Map(rows.flatMap((r) => (r.shown?.file === undefined ? [] : [[r.shown.file, r] as const])));
     const groups = new Map<string, Row>();
     for (const k of [...this.#kept.files].sort((a, b) => b.at - a.at)) {
+      // Earlier senders used "agent". Only an explicit "person" marks a personal attachment.
       const key = `${k.session ?? ""} ${k.sha} ${k.by} ${k.name}`, one = groups.get(key);
       if (one !== undefined) { if (one.kept!.ids.length < 200) one.kept!.ids.push(k.id); continue; }
-      const bot = k.bot === undefined ? undefined : this.o.kept?.botName?.(k.bot);
-      const kept = { ids: [k.id], attached: k.by === "person", ...(bot === undefined ? {} : { bot }) };
+      const bot = this.#bot(k.bot), kept = { ids: [k.id], attached: k.by === "person" };
       let r = shown.get(k.id);
-      if (r !== undefined) r.kept = kept;
-      else rows.push(r = { id: `k.${k.id}`, on: this.#kept.on, ...(k.session !== undefined && views.has(k.session) ? { session: k.session } : {}), name: k.name, low: k.name.toLowerCase(), kind: libraryKind(k.name), at: k.at, size: k.size, kept });
+      if (r !== undefined) { r.kept = kept; if (bot !== undefined) r.bot = bot; }
+      else rows.push(r = { id: `k.${k.id}`, on: this.#kept.on, ...(k.session !== undefined && views.has(k.session) ? { session: k.session } : {}), ...(bot === undefined ? {} : { bot }), name: k.name, low: k.name.toLowerCase(), kind: libraryKind(k.name), at: k.at, size: k.size, kept });
       groups.set(key, r);
     }
   }
 
+  #bot(id: string | undefined): Row["bot"] { const name = id === undefined ? undefined : this.o.botName?.(id); return name === undefined ? undefined : { id: id!, name: name.slice(0, 200) }; }
+
   #changed(): void { this.#rows = undefined; this.#save(); }
 
   #save(): void {
-    if (this.#closed || this.#saving !== undefined) return;
+    if (this.#closed || this.#saving !== undefined || this.#newer) return;
     this.#saving = setTimeout(() => {
       this.#saving = undefined;
-      const text = JSON.stringify({ v: 1, sessions: Object.fromEntries(this.#known), ...(this.#own.size === 0 ? {} : { own: Object.fromEntries(this.#own) }) });
+      const sessions = Object.fromEntries([...this.#known, ...this.#apart]);
+      const own = Object.fromEntries([...this.#own, ...this.#otherOwn]);
+      const text = JSON.stringify({ ...this.#extra, v: 1, sessions, ...(Object.keys(own).length === 0 ? {} : { own }) });
       const path = join(this.o.home, "library.json");
       void writeFile(`${path}.new`, text, { mode: 0o600 }).then(() => rename(`${path}.new`, path)).catch((err: unknown) => { this.o.log?.(`library: the list wasn't kept: ${err instanceof Error ? err.message : String(err)}`); });
     }, this.o.waits?.saveMs ?? 5_000);
@@ -424,9 +449,20 @@ export class Library {
 
   async #load(): Promise<void> {
     try {
-      const saved = Saved.parse(JSON.parse(await readFile(join(this.o.home, "library.json"), "utf8")));
-      for (const [id, k] of Object.entries(saved.sessions)) this.#known.set(id, k);
-      for (const [c, files] of Object.entries(saved.own ?? {})) this.#own.set(c, files);
+      const raw = JSON.parse(await readFile(join(this.o.home, "library.json"), "utf8"));
+      if (raw?.v > 1) { this.#newer = true; return; }
+      const { v, sessions, own, ...extra } = Saved.parse(raw);
+      this.#extra = extra;
+      for (const [id, k] of Object.entries(sessions)) {
+        const known = Known.safeParse(k);
+        if (known.success) this.#known.set(id, known.data);
+        else this.#apart.set(id, k);
+      }
+      for (const [c, files] of Object.entries(own ?? {})) {
+        const made = z.array(Made).safeParse(files);
+        if (made.success) this.#own.set(c, made.data);
+        else this.#otherOwn.set(c, files);
+      }
     } catch { /* none, or not one of ours: made again */ }
   }
 }

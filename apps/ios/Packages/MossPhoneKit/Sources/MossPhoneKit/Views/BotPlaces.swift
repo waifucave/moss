@@ -5,7 +5,7 @@ import SwiftUI
 enum BotPlace: String, CaseIterable, Identifiable {
     case plugins, routines, computer, agents, library, screen
     var id: String { rawValue }
-    var title: String { rawValue.capitalized }
+    var title: String { phoneText(rawValue.capitalized) }
     var icon: MossIcon {
         switch self {
         case .plugins: .plugin
@@ -64,7 +64,7 @@ struct BotPlacesPage: View {
                 }
             }
             .padding(.horizontal, 22).padding(.top, 14)
-            Text(ordering ? "Drag a block to move it" : "Tap and hold a block to pin it to the tab bar")
+            Text(ordering ? phoneText("Drag a block to move it") : phoneText("Tap and hold a block to pin it to the tab bar"))
                 .font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).padding(.top, 24).padding(.horizontal, 32)
         }
         .background(Color.cardsPage)
@@ -102,8 +102,8 @@ struct BotPlacesPage: View {
 
     @ViewBuilder private func menu(_ place: BotPlace) -> some View {
         let on = bar.pinned.contains(place)
-        Button { withAnimation(.snappy(duration: 0.25)) { ordering = true } } label: { Label("Reorder", moss: .swapVertical) }
-        Button { bar.toggle(place) } label: { Label(on ? "Unpin from tab bar" : "Pin to tab bar", moss: on ? .unpin : .pin) }
+        Button { withAnimation(.snappy(duration: 0.25)) { ordering = true } } label: { Label(phoneText("Reorder"), moss: .swapVertical) }
+        Button { bar.toggle(place) } label: { Label(on ? phoneText("Unpin from tab bar") : phoneText("Pin to tab bar"), moss: on ? .unpin : .pin) }
             .disabled(!on && bar.pinned.count >= BotPlacesBar.most)
     }
 
@@ -160,7 +160,7 @@ struct BotPlacePage: View {
             case .library: LibraryView(client: client)
             case .computer:
                 if let settings { ComputersPage(model: settings) }
-            case .agents: SideAgents(client: client, cards: cards, hostID: hostID, drafts: conversation.draftStore).padding(.horizontal, 20).background(Color.cardsPage)
+            case .agents: SideAgents(client: client, cards: cards, hostID: hostID, drafts: conversation.draftStore).padding(.horizontal, 20).fadesUnderTabs(page: .cardsPage).background(Color.cardsPage)
             case .screen:
                 BotScreenPage(bot: bot, client: client)
             }
@@ -176,7 +176,7 @@ private struct PluginsPage: View {
     @State private var help: SettingsEntry?
     var body: some View {
         CardList { PluginsTab(model: model) }
-            .overlay { if !model.loadedSettings { DaybreakConnecting(loading: "Opening plugins", compact: true, retry: { await model.load() }) } }
+            .overlay { if !model.loadedSettings { DaybreakConnecting(loading: phoneText("Opening plugins"), compact: true, retry: { await model.load() }) } }
             .task { await model.load() }
             .task(id: model.hostRevision) { if model.hostRevision > 0, !model.olderMoss { await model.host.refresh() } }
             .navigationDestination(for: SettingsPage.self) { page in
@@ -187,7 +187,7 @@ private struct PluginsPage: View {
                 default: ModelPluginsPage(model: model)
                 }
             }
-            .alert(help?.title ?? "", isPresented: Binding(get: { help != nil }, set: { if !$0 { help = nil } }), presenting: help) { _ in Button("OK", role: .cancel) {} } message: { Text($0.help ?? "") }
+            .alert(phoneText(help?.title ?? ""), isPresented: Binding(get: { help != nil }, set: { if !$0 { help = nil } }), presenting: help) { _ in Button("OK", role: .cancel) {} } message: { Text(phoneText($0.help ?? "")) }
     }
 }
 
@@ -204,7 +204,7 @@ struct ComputersPage: View {
                             MossGlyph(.laptop, size: 24).frame(width: 28)
                             Text(c.computer)
                             Spacer(minLength: 8)
-                            Text(c.online ? "Online" : "Offline").foregroundStyle(Theme.subtle)
+                            Text(c.online ? phoneText("Online") : phoneText("Offline")).foregroundStyle(Theme.subtle)
                             MossGlyph(.chevronRight, size: 16).foregroundStyle(Theme.subtle)
                         }
                         .foregroundStyle(Color.primary).frame(minHeight: 44).contentShape(.rect)

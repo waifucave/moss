@@ -286,6 +286,16 @@ describe("Sheets: MOSS's own build", () => {
     expect(container.querySelector("[data-office-unbundled]")?.textContent).toContain("Based on GridCraft by the ArtCraft team (MIT or Apache-2.0), built by MOSS");
   });
 
+  test("Documents starts with the person's chosen signature", async () => {
+    const w = world(), docs = appById("wordcraft")!;
+    await w.api.settings.set("commentAuthor", "  Reader  ");
+    const editor = new FakeEditor(docs);
+    render(<TestLayer runtime={runtimeWith({ api: () => w.api })} pluginId="office"><OfficePanel app={docs} editor={editor} bundle={async () => BUNDLED} /></TestLayer>);
+    await act(() => settle());
+    expect(editor.started).toHaveLength(1);
+    expect(editor.canvas.getAttribute("data-author")).toBe("Reader");
+  });
+
   test("MOSS's look reaches the editor, and a light↔dark switch reaches it live", async () => {
     const w = world();
     const editor = new FakeEditor(sheets);

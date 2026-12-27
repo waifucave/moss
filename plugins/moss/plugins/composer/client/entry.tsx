@@ -1,3 +1,4 @@
+import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 // The composer on the runtime: the `composer` entry, for a session's live tab (MOSS Code's window has no bot's tab, spec
 // §9.4: the session is a code session, read with `sessions.read`). It sends the user's
 // message through `useUserSend` (the app counts it as the user's only from a real key press or click, §5.5),
@@ -13,7 +14,7 @@
 //
 // Attachments: the + button picks through the page's `files` door, and pictures dropped or pasted into the box are taken
 // the same way (a drop also arrives as grants, beside the composer's own files — one picture, once). PNG, JPEG and WebP
-// pictures ride a message to a session (`user.send`'s images), at most four; in a coding session any other file goes too
+// pictures ride a message to a session (`user.send`'s images), at most eight; in a coding session any other file goes too
 // (its files, at most eight). Their bytes are read when attached, the chips clear only when the send lands, and anything
 // else (a folder, a file over the bounds) is refused in a line by the box.
 //
@@ -191,7 +192,7 @@ function optionsOf(catalog: unknown): { id: string; name: string; current?: stri
 
 /** A message carries at most this many pictures (the desktop app's own check): a coding session's, and any other. */
 export const SESSION_PICTURES = 8;
-export const MAX_PICTURES = 4;
+export const MAX_PICTURES = SESSION_PICTURES;
 /** One picture is at most this many bytes (the desktop app's `sendImages` bound). */
 export const MAX_PICTURE_BYTES = 7_500_000;
 
@@ -261,7 +262,7 @@ export function lastAnswer(events: readonly Record<string, unknown>[]): string |
 /** When a message was said, short: the time today, else the day. */
 const shortTime = (at: number): string => {
   const d = new Date(at);
-  return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : d.toLocaleDateString([], { day: "numeric", month: "short" });
+  return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString(windowLanguage(), { hour: "2-digit", minute: "2-digit" }) : d.toLocaleDateString(windowLanguage(), { day: "numeric", month: "short" });
 };
 
 /** Why a send didn't go, for the person: the engine's own sentence when the app marked one (a computer that is off, an older MOSS…), else

@@ -156,10 +156,15 @@ pub fn drop_items(storage: &Arc<dyn SecretStorage>, old: &PairedComputer, new: &
     Ok(())
 }
 
-pub fn list(storage: &Arc<dyn SecretStorage>) -> Result<Vec<PairedComputer>, CoreError> {
+// Edit the stored rows, not their UI projection. A phone may learn a new route
+// while another version's app kind, fields or entire record are invisible to it.
+fn rows(storage: &Arc<dyn SecretStorage>) -> Result<Vec<Value>, CoreError> {
     let Some(raw) = storage.load(COMPUTERS.into())? else { return Ok(vec![]) };
-    let v: Value = serde_json::from_slice(&raw).map_err(|_| CoreError::storage("the computers item isn't JSON"))?;
-    Ok(v.as_array().map(|a| a.iter().filter_map(from_json).collect()).unwrap_or_default())
+    serde_json::from_slice(&raw).map_err(|_| CoreError::storage("the computers item isn't a list"))
+}
+
+pub fn list(storage: &Arc<dyn SecretStorage>) -> Result<Vec<PairedComputer>, CoreError> {
+    Ok(rows(storage)?.iter().filter_map(from_json).collect())
 }
 
 /// Held over each read, change and write of the list, so one change never undoes another.
@@ -167,36 +172,49 @@ static LIST: Mutex<()> = Mutex::new(());
 
 pub fn put(storage: &Arc<dyn SecretStorage>, c: PairedComputer) -> Result<(), CoreError> {
     let _held = LIST.lock().unwrap_or_else(PoisonError::into_inner);
-    let mut all = list(storage)?;
-    all.retain(|x| x.id != c.id);
-    all.push(c);
+    let mut all = rows(storage)?;
+    let mut next = to_json(&c);
+    // Keep additions only on the same pairing. No fields of an old pairing
+    // are inherited by the credentials that replace it.
+    for row in all.iter().filter(|row| row["id"] == c.id) {
+        let old = from_json(row).ok_or_else(|| CoreError::storage("this paired environment needs a newer MOSS"))?;
+        if old.public_key == c.public_key && old.app == c.app && old.group == c.group && old.pair_id == c.pair_id && old.paired_at == c.paired_at {
+            if let (Some(out), Some(fields)) = (next.as_object_mut(), row.as_object()) {
+                for (key, value) in fields {
+                    out.entry(key.clone()).or_insert_with(|| value.clone());
+                }
+            }
+        }
+    }
+    all.retain(|row| row["id"] != c.id);
+    all.push(next);
     save(storage, &all)
 }
 
-/// Keeps where a paired computer was last reached, for the next dial and the next start of the app. Only for a computer
-/// still in the list, and only these two fields: its key and everything that says who it is stay as the pairing left them.
+/// A route update touches only these two fields and only for a pairing this phone can read.
 pub fn keep_routes(storage: &Arc<dyn SecretStorage>, id: &str, relay: Option<String>, addrs: Vec<String>) -> Result<(), CoreError> {
     let _held = LIST.lock().unwrap_or_else(PoisonError::into_inner);
-    let mut all = list(storage)?;
-    let Some(c) = all.iter_mut().find(|c| c.id == id) else { return Ok(()) };
-    if c.relay == relay && c.addrs == addrs {
+    let mut all = rows(storage)?;
+    let Some(row) = all.iter_mut().find(|row| row["id"] == id && from_json(row).is_some()) else { return Ok(()) };
+    if row["relay"] == json!(relay) && row["addrs"] == json!(addrs) {
         return Ok(());
     }
-    (c.relay, c.addrs) = (relay, addrs);
+    row["relay"] = json!(relay);
+    row["addrs"] = json!(addrs);
     save(storage, &all)
 }
 
 pub fn remove(storage: &Arc<dyn SecretStorage>, id: &str) -> Result<Option<PairedComputer>, CoreError> {
     let _held = LIST.lock().unwrap_or_else(PoisonError::into_inner);
-    let mut all = list(storage)?;
-    let gone = all.iter().position(|x| x.id == id).map(|i| all.remove(i));
+    let mut all = rows(storage)?;
+    let Some(i) = all.iter().position(|row| row["id"] == id && from_json(row).is_some()) else { return Ok(None) };
+    let gone = from_json(&all.remove(i));
     save(storage, &all)?;
     Ok(gone)
 }
 
-fn save(storage: &Arc<dyn SecretStorage>, all: &[PairedComputer]) -> Result<(), CoreError> {
-    let v = Value::Array(all.iter().map(to_json).collect());
-    storage.save(COMPUTERS.into(), serde_json::to_vec(&v).expect("JSON"))?;
+fn save(storage: &Arc<dyn SecretStorage>, all: &[Value]) -> Result<(), CoreError> {
+    storage.save(COMPUTERS.into(), serde_json::to_vec(all).expect("JSON"))?;
     Ok(())
 }
 
@@ -264,6 +282,46 @@ mod tests {
         let mut want = items_of(&second);
         want.sort();
         assert_eq!(names, want);
+    }
+
+    #[test]
+    fn a_route_change_preserves_unfamiliar_fields_and_rows_without_pairing_them() {
+        let st: Arc<dyn SecretStorage> = Arc::new(Store::default());
+        let c = computer("p1", "g1");
+        let mut known = to_json(&c);
+        known["later"] = json!({"order": [1, 2]});
+        let mut other = to_json(&c);
+        other["id"] = json!("elsewhere");
+        other["app"] = json!("later");
+        let future = json!({"next": 1});
+        st.save(COMPUTERS.into(), serde_json::to_vec(&json!([known, other, future])).unwrap()).unwrap();
+        assert_eq!(list(&st).unwrap().len(), 1);
+        keep_routes(&st, &c.id, None, vec!["192.0.2.1:4000".into()]).unwrap();
+        assert_eq!(rows(&st).unwrap()[0]["later"], known["later"]);
+        put(&st, c.clone()).unwrap();
+        assert_eq!(rows(&st).unwrap().last().unwrap()["later"], known["later"]);
+        remove(&st, &c.id).unwrap();
+        assert!(list(&st).unwrap().is_empty());
+        assert_eq!(rows(&st).unwrap(), vec![other, future]);
+    }
+
+    #[test]
+    fn a_phone_keeps_group_additions_and_other_environments_pending_items() {
+        use crate::group::{self, Opened, GROUP, REPLACES};
+        let st: Arc<dyn SecretStorage> = Arc::new(Store::default());
+        let before = json!({"extra": 1, "own": {"a": [{"stay": 1, "after": [], "extra": true}]}, "set": {"later": [3]}, "taken": []});
+        st.save(GROUP.into(), serde_json::to_vec(&before).unwrap()).unwrap();
+        group::paired(&st, "b", Opened::default()).unwrap();
+        let after: Value = serde_json::from_slice(&st.load(GROUP.into()).unwrap().unwrap()).unwrap();
+        assert_eq!(after["extra"], 1);
+        assert_eq!(after["own"]["a"], before["own"]["a"]);
+        assert_eq!(after["set"]["later"], before["set"]["later"]);
+        let pending = json!({"a": [{"later": 1}], "b": [{"later": 2}]});
+        st.save(REPLACES.into(), serde_json::to_vec(&pending).unwrap()).unwrap();
+        group::drop_replaced(&st, "b", None).unwrap();
+        assert!(group::replaced(&st, "a").unwrap().is_empty());
+        let left: Value = serde_json::from_slice(&st.load(REPLACES.into()).unwrap().unwrap()).unwrap();
+        assert_eq!(left, json!({"a": [{"later": 1}]}));
     }
 
     #[test]

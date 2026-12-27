@@ -133,3 +133,29 @@ test("an Android pairing without an OS withdraws offline and retries without kee
   expect(events).toEqual(["PUT", "DELETE", "DELETE"]);
   expect(await store.list()).toHaveLength(0);
 });
+
+test("while the person is at another environment that tells them of their sessions, this one knows what it tells; away, or an older MOSS there, it knows of nothing", async () => {
+  const net = new FakeLinkNetwork();
+  let time = 0, tells: "all" | "needs" | undefined = "needs";
+  const a = net.endpoint("a"), b = net.endpoint("b");
+  await a.connect("b");
+  const registry = { get: (id: string): DeviceRecord => ({ id, kind: "desktop", runsCore: true, name: id, publicKey: "", addedAt: 1, addedBy: "code" }), list: () => [] };
+  const make = (name: string, desk?: () => Promise<"all" | "needs" | undefined>) => new PhoneAlerts({ store: new MemorySecretStore(), device: () => name, account: () => undefined, now: () => time, registry: () => registry, front: () => false, ...(desk === undefined ? {} : { desk }) });
+  const first = make("a"), second = make("b", async () => tells), stop = first.share(a), end = second.share(b);
+  // (A report has what was known when it went: the second one after a change says it.)
+  const report = async () => { for (let i = 0; i < 2; i++) { second.presenceChanged(); await Bun.sleep(1); } };
+  try {
+    await report();
+    expect([first.deskElsewhere(), second.deskElsewhere()]).toEqual(["needs", undefined]);
+    tells = "all";
+    await report();
+    expect(first.deskElsewhere()).toBe("all");
+    tells = undefined;
+    await report();
+    expect(first.deskElsewhere()).toBeUndefined();
+    tells = "all";
+    await report();
+    time += 21_000;
+    expect(first.deskElsewhere()).toBeUndefined();
+  } finally { stop(); end(); }
+});

@@ -291,4 +291,14 @@ class BasicReplyActionsTest {
         assertEquals(listOf("https://www.cp.pt/"), opened)
         assertTrue(sent.isEmpty())
     }
+
+    /** A started session stands once at its start; said again within two minutes with no word of the person's between it isn't drawn twice, later it is. */
+    @Test fun aSessionShownAgainLaterIsDrawnAgain() {
+        fun start(id: String, at: Long) = ChatMessage.agentOpened(id, "a1", null, "Write the notes", at)
+        fun said(id: String, at: Long, role: MessageRole = MessageRole.bot) = ChatMessage(id, role, "Here it is.", at)
+        val near = com.waifucave.moss.phone.ui.repeatedSessions(listOf(said("m1", 1_000), start("s", 5_000), said("m2", 60_000), said("m3", 200_000)))
+        assertEquals(setOf("m1" to "a1", "m2" to "a1"), near)
+        assertEquals("a word of the person's parts them", emptySet<Pair<String, String>>(), com.waifucave.moss.phone.ui.repeatedSessions(listOf(start("s", 5_000), said("u", 6_000, MessageRole.user), said("m2", 60_000))))
+        assertEquals("its own block a second time", setOf("s2" to "a1"), com.waifucave.moss.phone.ui.repeatedSessions(listOf(start("s", 5_000), start("s2", 500_000))))
+    }
 }

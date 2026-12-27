@@ -1,3 +1,4 @@
+import { windowText } from "../window-text";
 // A card the router placed in MOSS's window (spec §3.5, §5.5, §6.10): drawn by the core's own sealed frame, one
 // single-use `moss-sealed://` page per card that MOSS's main process mints, serves and answers. The window knows the
 // card's id, its bot and its kind; never its words, which live in the frame alone. A press on its buttons is judged
@@ -45,9 +46,9 @@ export function CardFrame(props: { card: CardRow; bare?: boolean; /** It stands 
   return (
     <div className={props.boxed === true ? "box-card" : props.bare === true ? "bell-card" : "card"} data-device-confirmation={props.card.own || undefined} data-card-painted={painted && measured || undefined} data-card={props.card.id} data-card-place={props.card.place}>
       {src !== undefined
-        ? <iframe data-card-frame={props.card.id} src={src} aria-label="A card that needs you" style={{ height: fit }} />
-        : <p className="card__wait">Opening the card…</p>}
-      {props.card.away !== undefined && said === undefined ? <p className="card__said" role="status" data-card-away>{`${props.card.away} can't be reached now. You can answer once it is back.`}</p> : null}
+        ? <iframe data-card-frame={props.card.id} src={src} aria-label={windowText("moss.bots.aCardThatNeedsYou")} style={{ height: fit }} />
+        : <p className="card__wait">{windowText("moss.bots.openingTheCard")}</p>}
+      {props.card.away !== undefined && said === undefined ? <p className="card__said" role="status" data-card-away>{windowText("moss.bots.named.cardOffline", { away: props.card.away })}</p> : null}
       {said !== undefined ? <p className="card__said" role="status" data-card-said>{said}</p> : null}
       {props.card.session !== undefined ? <CardSession session={props.card.session} /> : null}
     </div>
@@ -60,7 +61,7 @@ function CardSession({ session }: { session: string }) {
   return <button type="button" className="card__session" disabled={now === "opening"} onClick={() => {
     setNow("opening");
     void (bridge().openCodingSession?.(session) ?? Promise.resolve(false)).then((ok) => setNow(ok ? undefined : "failed"), () => setNow("failed"));
-  }}>{now === "opening" ? "Opening MOSS Code" : now === "failed" ? "Couldn’t open MOSS Code." : "Open its session"}<MossIcon name="open" size={14} /></button>;
+  }}>{now === "opening" ? windowText("moss.bots.openingMOSSCode") : now === "failed" ? windowText("moss.bots.couldnTOpenMOSSCode") : windowText("moss.bots.openItsSession")}<MossIcon name="open" size={14} /></button>;
 }
 
 /** The conversation kept in view above the strip until a card is opened (the css says the same on `.messages`: `min-height: 120px`). */
@@ -144,7 +145,7 @@ export function Strip(props: { cards: CardRow[]; botName: (id: string) => string
   const room = measured ?? windowHeight - UNMEASURED_ABOVE;
   const whole = props.cards.length > 1 && windowHeight > 0 ? wholeCards(props.cards, keeper, heights, room) : new Set(props.cards.map((c) => c.id));
   return (
-    <section ref={box} className="strip" aria-label="Needs you" data-room={Math.round(room)} data-opened={opened !== undefined && keeper === opened ? "" : undefined} data-folded={whole.size < props.cards.length ? "" : undefined}>
+    <section ref={box} className="strip" aria-label={windowText("moss.bots.needsYou")} data-room={Math.round(room)} data-opened={opened !== undefined && keeper === opened ? "" : undefined} data-folded={whole.size < props.cards.length ? "" : undefined}>
       {props.cards.map((c) => {
         const name = c.bot !== undefined ? props.botName(c.bot) : undefined;
         const folded = !whole.has(c.id);
@@ -152,9 +153,9 @@ export function Strip(props: { cards: CardRow[]; botName: (id: string) => string
           <div key={c.id} className="strip__item" data-folded={folded ? "" : undefined} data-size={heights[c.id] ?? startHeight(c)}>
             {c.own === true && !folded ? null : (
               <p className="strip__who">
-                {c.own === true ? null : name !== undefined ? <><strong>{name}</strong> needs you</> : "MOSS needs you"}
-                {c.bot !== undefined && c.own !== true ? <button type="button" className="text-button" onClick={() => props.onOpen(c.bot!)}>Open</button> : null}
-                {folded ? <button type="button" className="text-button strip__open" data-open-card onClick={() => setOpened(c.id)}>Show what it asks</button> : null}
+                {c.own === true ? null : name !== undefined ? <><strong>{name}</strong> {windowText("moss.bots.needsYouOther")}</> : windowText("moss.bots.mOSSNeedsYou")}
+                {c.bot !== undefined && c.own !== true ? <button type="button" className="text-button" onClick={() => props.onOpen(c.bot!)}>{windowText("moss.bots.open")}</button> : null}
+                {folded ? <button type="button" className="text-button strip__open" data-open-card onClick={() => setOpened(c.id)}>{windowText("moss.bots.showWhatItAsks")}</button> : null}
               </p>
             )}
             {folded ? null : <CardFrame card={c} room={room} {...(heights[c.id] !== undefined ? { height: heights[c.id]! } : {})} />}

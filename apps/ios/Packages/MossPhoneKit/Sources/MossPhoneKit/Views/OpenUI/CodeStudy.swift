@@ -24,16 +24,16 @@ struct CWQuiz: View {
                 if let hint = question.hint { DisclosureGroup("Hint") { Text(verbatim: hint) }.id(index) }
                 if !question.choices.contains(question.answer) { Text("Answer unavailable") }
                 else if graded {
-                    Text(verbatim: scores[index] ? "Correct" : "Answer · " + question.answer).bold()
+                    Text(verbatim: scores[index] ? phoneText("Correct") : phoneText("Answer · {0}", question.answer)).bold()
                     if let explanation = question.explanation { Text(verbatim: explanation) }
-                    Button(index + 1 == questions.count ? "Finish" : "Next question") { picked = nil; index += 1 }.buttonStyle(.bordered)
+                    Button(index + 1 == questions.count ? phoneText("Finish") : phoneText("Next question")) { picked = nil; index += 1 }.buttonStyle(.bordered)
                 } else {
                     Button("Check answer") {
                         if let picked, scores.count == index { scores.append(question.choices[picked] == question.answer) }
                     }.buttonStyle(.borderedProminent).disabled(picked == nil)
                 }
             } else {
-                Text("\(scores.filter { $0 }.count) of \(questions.count) correct")
+                Text(phoneText("{0} of {1} correct", scores.filter { $0 }.count, questions.count))
                 Button("Restart") { scores = []; index = 0; picked = nil }
             }
         }.disabled(block.live)
@@ -51,7 +51,7 @@ struct CWDeck: View {
         let queue = pending ?? Array(cards.indices)
         VStack(alignment: .leading, spacing: 12) {
             if let i = queue.first, cards.indices.contains(i) {
-                Text("\(queue.count) remaining").font(.caption)
+                Text(phoneText("{0} remaining", queue.count)).font(.caption)
                 Text(verbatim: cards[i].front).font(.headline)
                 if flipped {
                     Text(verbatim: cards[i].back)

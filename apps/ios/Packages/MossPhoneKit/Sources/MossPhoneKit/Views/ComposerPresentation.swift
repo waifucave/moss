@@ -91,7 +91,7 @@ struct ComposerAttachmentPresentation<Content: View>: UIViewRepresentable {
             self.close = close
             autoresizingMask = [.flexibleWidth, .flexibleHeight]
             isAccessibilityElement = true
-            accessibilityLabel = "Close"
+            accessibilityLabel = phoneText("Close")
             accessibilityTraits = .button
         }
         required init?(coder: NSCoder) { nil }

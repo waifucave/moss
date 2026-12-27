@@ -4,7 +4,7 @@
 import { isPicked } from "../shared/picked";
 import { fitted, fittedCells } from "../shared/fit";
 import { changedText, hashOf, IN_A_PANEL } from "../shared/last-saved";
-import type { DownloadStatus } from "@waifucave/moss-plugin-sdk";
+import type { DownloadStatus, ToolCaller } from "@waifucave/moss-plugin-sdk";
 import { APPS, appForFile, appNamed, baseName, extOf, samePath, type OfficeApp } from "../shared/apps";
 import { copyFormat, looksLike } from "../shared/save";
 import type { SaveAnswer, ToPanel } from "../shared/wire";
@@ -24,7 +24,7 @@ export interface ToolDeps {
   guards: SaveGuards;
   downloads: { status(name: string): Promise<DownloadStatus> };
   /** The session whose call is served (`tools.currentCaller`): its own panel and its own copies are what the call means. */
-  caller?: () => Promise<string>;
+  caller?: () => Promise<string | ToolCaller>;
   /** The tools without a panel (headless.ts): absent, a panel that isn't showing is refused as it always was. */
   headless?: Headless;
   /** How long OfficeOpen waits for the editor's round trip of the document, to say what it can't keep (tests shorten it). */
@@ -218,10 +218,39 @@ async function relay(d: ToolDeps, frame: Frame, msg: ToPanel, timeoutMs = d.time
 
 const result = (m: { msg: unknown }): unknown => (m.msg as { result?: unknown } | null)?.result;
 
+/** Documents' CLI takes --author. Both panels and the Sheets CLI take a per-command author. */
+function commentAuthor(app: OfficeApp, command: unknown, author?: string) {
+  if (app.id === "wordcraft" && (command === "review.newComment" || command === "review.reply")) return author;
+  if (app.id === "gridcraft" && (command === "review.newComment" || command === "review.replyComment" || command === "review.newNote")) return author;
+  return undefined;
+}
+
+function signed(params: unknown, author?: string) {
+  if (!author || (params != null && (typeof params !== "object" || Array.isArray(params)))) return params;
+  return { ...((params ?? {}) as Record<string, unknown>), author };
+}
+
+function signedRequest(app: OfficeApp, method: unknown, params: unknown, author?: string) {
+  // Sheets also accepts a command id directly as a request method.
+  if (app.id === "gridcraft") {
+    const direct = commentAuthor(app, method, author);
+    if (direct) return signed(params, direct);
+  }
+  if (method !== "engine.execute" && method !== "command" && !(app.id === "gridcraft" && method === "ui.menu.invoke")) return params;
+  if (!params || typeof params !== "object") return params;
+  const request = params as Record<string, unknown>;
+  const by = commentAuthor(app, typeof request.command === "string" ? request.command : request.id, author);
+  return by ? { ...request, params: signed(request.params, by) } : params;
+}
+
 export async function runTool(deps: ToolDeps, name: string, raw: unknown): Promise<ToolResult> {
   const args = (raw !== null && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   try {
-    const me = await deps.caller?.();
+    const caller = await deps.caller?.();
+    const me = typeof caller === "string" ? caller : caller?.sessionId;
+    const author = typeof caller === "object"
+      ? caller.botName?.trim() || caller.bot?.trim() || (caller.sessionKind === "coding" ? "MOSS Code" : "Agent")
+      : undefined;
     const d: Served = { ...deps, ...(me !== undefined ? { me } : {}) };
     switch (name) {
       case "OfficeStatus":
@@ -278,17 +307,22 @@ export async function runTool(deps: ToolDeps, name: string, raw: unknown): Promi
         const app = appOf(args);
         if (typeof args.command !== "string" || args.command === "") refuse("OfficeExecute needs a command (see OfficeCommands)");
         const at = await place(d, app, given(args.path));
-        if (at === "copy") return text(await d.headless!.execute(app, args.command as string, args.params, args.path, me));
+        const by = commentAuthor(app, args.command, author);
+        const params = signed(args.params, by);
+        if (at === "copy") {
+          const input = app.id === "wordcraft" ? args.params : params;
+          return text(await d.headless!.execute(app, args.command as string, input, args.path, me, by));
+        }
         const frame = await readyFrame(d, app, at);
         const line = lineOf(d, app, frame);
-        return text(`${line}\n${fitted(result(await relay(d, frame, { op: "call", method: "execute", args: [args.command, args.params ?? {}] })))}`);
+        return text(`${line}\n${fitted(result(await relay(d, frame, { op: "call", method: "execute", args: [args.command, params ?? {}] })))}`);
       }
       case "OfficeRequest": {
         const app = appOf(args);
         if (typeof args.method !== "string" || args.method === "") refuse("OfficeRequest needs a method");
         const frame = await shownPanel(d, app, "OfficeRequest");
         const line = lineOf(d, app, frame);
-        return text(`${line}\n${fitted(result(await relay(d, frame, { op: "call", method: "request", args: [args.method, args.params ?? {}] })))}`);
+        return text(`${line}\n${fitted(result(await relay(d, frame, { op: "call", method: "request", args: [args.method, signedRequest(app, args.method, args.params, author) ?? {}] })))}`);
       }
       case "OfficeScreenshot": {
         const app = appOf(args);

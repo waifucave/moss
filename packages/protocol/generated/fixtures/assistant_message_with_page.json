@@ -1,0 +1,12 @@
+{
+  "seq": 7,
+  "sessionId": "s_fixture",
+  "ts": 1781270000000,
+  "threadId": "main",
+  "type": "assistant_message",
+  "text": "here's the form",
+  "page": {
+    "callId": "call-1",
+    "from": "Acme Charts"
+  }
+}

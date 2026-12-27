@@ -72,7 +72,7 @@ fun TopBar(waiting: Int, plusLabel: String, onDrawer: (() -> Unit)?, onBell: () 
             if (onDrawer != null) PanelButton(onDrawer, rail)
         },
         actions = {
-            if (waiting > 0) RoundButton(MossIcon.Bell.vector, if (waiting == 1) "1 thing needs you" else "$waiting things need you", waiting, onClick = onBell)
+            if (waiting > 0) RoundButton(MossIcon.Bell.vector, if (waiting == 1) phoneText("1 thing needs you") else phoneText("{0} things need you", waiting), waiting, onClick = onBell)
             RoundButton(MossIcon.Plus.vector, plusLabel, onClick = onPlus)
         },
     )
@@ -98,7 +98,7 @@ fun SearchField(text: String, onText: (String) -> Unit, prompt: String, onCancel
                 )
             }
         }
-        TextButton(onClick = onCancel) { Text("Cancel", color = c.text) }
+        TextButton(onClick = onCancel) { Text(phoneText("Cancel"), color = c.text) }
     }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 }
@@ -123,7 +123,7 @@ fun NeedsYouTag() {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(7.dp).background(c.waiting, CircleShape))
         Spacer(Modifier.width(4.dp))
-        Text("Needs you", style = MossType.line, fontWeight = FontWeight.Medium, color = c.waitingText, maxLines = 1)
+        Text(phoneText("Needs you"), style = MossType.line, fontWeight = FontWeight.Medium, color = c.waitingText, maxLines = 1)
     }
 }
 
@@ -157,19 +157,19 @@ fun UnreachableNotice(computer: String?, since: Long?, onRetry: () -> Unit, modi
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(MossIcon.WifiOff.vector, null, tint = c.text, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(10.dp))
-            Text("Can't reach ${computer ?: "your environment"}", style = MossType.title, color = c.text, modifier = Modifier.semantics { heading() })
+            Text(phoneText("Can't reach {0}", computer ?: phoneText("your environment")), style = MossType.title, color = c.text, modifier = Modifier.semantics { heading() })
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            "Check that it is on and awake, and that it has a network connection. This phone and your environment don't need to be on the same network.",
+            phoneText("Check that it is on and awake, and that it has a network connection. This phone and your environment don't need to be on the same network."),
             style = MossType.line, color = c.secondary,
         )
         if (since != null) {
             Spacer(Modifier.height(6.dp))
-            Text("Last connected ${TimeText.relative(since, now)}.", style = MossType.footnote, color = c.secondary)
+            Text(phoneText("Last connected {0}.", TimeText.relative(since, now)), style = MossType.footnote, color = c.secondary)
         }
         Spacer(Modifier.height(10.dp))
-        FilledTonalButton(onClick = onRetry, modifier = Modifier.fillMaxWidth()) { Text("Try again") }
+        FilledTonalButton(onClick = onRetry, modifier = Modifier.fillMaxWidth()) { Text(phoneText("Try again")) }
     }
 }
 

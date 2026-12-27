@@ -226,6 +226,8 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     public var device: String?
     /// A file the message carries, drawn as its own card.
     public var file: ChatFile?
+    /// A connector's page a bot sent with it (`ConnectorPageView`).
+    public var page: SentPage? = nil
     /// A question asked here (`role == .question`), with how it ended.
     public var question: AskedQuestion?
     /// The person's message is their answer to (or skip of) this question (its `callId`).
@@ -242,6 +244,30 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     /// A note about a command that waited for the person (`role == .note`): how it stands, drawn as the person's own
     /// sentence and the command below it; `text` stays the note's label and words, for a phone that can't read it.
     public var approval: CommandApproval?
+    /// Only a classified failure of this conversation can offer the action.
+    public var shortenChat = false
+    public var retryTurn = false
+    public var failureDetails: String?
+    public var error = false
+
+    public static func turnError(id: String, text: String, at: Int64) -> ChatMessage {
+        var m = ChatMessage(id: id, role: .note, text: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Something went wrong." : text, at: at)
+        m.error = true
+        return m
+    }
+
+    public static func interrupted(id: String, at: Int64) -> ChatMessage {
+        var m = ChatMessage(id: id, role: .note, text: DeliveryWords.interrupted, at: at)
+        m.forBot = true
+        return m
+    }
+
+    var stands: MessageRole { error ? .bot : role }
+    static func settled(_ all: [ChatMessage]) -> [ChatMessage] {
+        guard all.contains(where: \.error) else { return all }
+        let last = all.lastIndex { $0.error || $0.role == .user || $0.role == .bot }
+        return all.enumerated().filter { !$1.error || $0 == last }.map(\.element)
+    }
     /// The latest explicit delivery state. A missing state does not imply the model took this message.
     public var delivery: Delivery?
     /// The files this reply showed (`send_file`, or its Markdown pictures): drawn under the words.
@@ -433,6 +459,10 @@ public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
     var isListed: Bool { bot == nil && (parent == nil || placed == true) }
     /// A session a bot started: a list shows it only over one that stands under it (`SessionsListModel.inLists`).
     var isBots: Bool { bot != nil && kind == "agent" }
+    /// A task a bot gave to a copy of itself: it runs beside the chat as an agent does, and there is nothing to open.
+    var isTask: Bool { kind == "side-thread" && backend == "fork" }
+    /// What a bot has at work beside its chat: its coding agents, and the tasks that go on.
+    var isBotsWork: Bool { bot != nil && (kind == "agent" || kind == "coding" || (isTask && status != .stopped && status != .failed)) }
     /// What it is called while it has no title.
     var untitled: String { chat ? "New chat" : "Untitled" }
     /// What stands beside its environment: its folder, or that it is a chat.
@@ -519,7 +549,7 @@ public struct PhoneRoutine: Identifiable, Decodable, Sendable {
         public let type: String?
         public init(summary: String, type: String? = "schedule") { self.summary = summary; self.type = type }
         /// In words where it is a schedule of a plain form ("Weekdays at 9:00"), else as the engine says it.
-        public var words: String { type == "schedule" ? RoutineSchedule(summary).words() : summary }
+        public var words: String { type == "schedule" ? RoutineSchedule(summary).words(locale: PhoneWords.current.locale) : summary }
     }
     public let id, bot, name, state: String
     public let triggers: [Trigger]

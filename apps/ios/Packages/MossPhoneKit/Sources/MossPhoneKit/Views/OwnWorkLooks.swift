@@ -21,7 +21,7 @@ struct OwnWorkLooks: View {
                 if let next = listing.next, on {
                     Text(OwnWorkListing.nextWords(next, now: now)).font(.footnote).foregroundStyle(Theme.subtle).accessibilityIdentifier("look-next")
                 }
-                if lines.isEmpty { Text("\(Sealed.visible(bot.name)) hasn't done anything by itself yet.").foregroundStyle(Theme.subtle) }
+                if lines.isEmpty { Text(phoneText("{0} hasn't done anything by itself yet.", Sealed.visible(bot.name))).foregroundStyle(Theme.subtle) }
                 ForEach(all ? lines : Array(lines.prefix(10))) { line in
                     switch line {
                     case .look(let look): row(look)

@@ -71,6 +71,7 @@ import { PressPoints, pressDownFor } from "./press-point";
 import { BrowserAreaFrames, isBrowserEvent, ViewBindings } from "./ui/browser-calls";
 import { FRESH_LIMIT_MS, NOT_CHECKED_REASON, NOT_SHOWN_REASON, ownCardPage, pinVisible } from "./sealed-pages";
 import { translate } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import { AtDesk } from "./at-desk";
 import { clickPlace, KeptNotices, Notifications, type AboutSession } from "./notify";
 import { gateAnswer, RegistryReadOrder } from "./registry-gate";
 import { CardKeys, CardNotes, isCardKey, nextLevel, stepOf } from "./card-extras";
@@ -375,7 +376,7 @@ const { catchUp, bringWatch, notice: releaseNotice } = createRelease({
   },
   changed: (n) => {
     for (const w of appWindows()) runtime.rootMessage(w.id, { type: "respot" });
-    tray?.show({ safeMode: runtime.safeMode, strings: runtime.coreStrings(), ...(n === undefined ? {} : { status: n.kind === "waiting" || n.kind === "switching" ? "Waiting to switch to a newer MOSS…" : n.kind === "engine-down" ? "MOSS Code is waiting for the new engine to start" : n.kind === "offline" ? "Offline: MOSS Code can't update yet" : "Updating MOSS Code…" }) });
+    tray?.show({ safeMode: runtime.safeMode, strings: runtime.coreStrings(), ...(n === undefined ? {} : { status: translate(runtime.coreStrings(), n.kind === "waiting" || n.kind === "switching" ? "moss.core.tray.waiting" : n.kind === "engine-down" ? "moss.core.tray.engineDown" : n.kind === "offline" ? "moss.core.tray.offline" : "moss.core.tray.updating") }) });
   },
   log: (line) => log(line),
 });
@@ -390,6 +391,9 @@ function personAway(): boolean {
   }
   return headless || powerMonitor.getSystemIdleTime() * 1000 >= AWAY_INSTALL_MS;
 }
+/** Whether the person is at this computer, for the engine (`app.atDesk`). */
+const atDesk = new AtDesk(process.platform);
+let screenIsLocked = false;
 /** When a downloaded update installs (updater.ts): at the person's "Relaunch to update" or Quit; by itself only while nobody is there. */
 const installs = new InstallGate({
   status: async () => {
@@ -595,8 +599,8 @@ async function ready(): Promise<void> {
   endTalksWithSleep(powerMonitor, () => endTalks({ sleep: true }));
   // (A run without a screen of a person's has nobody to be away.)
   if (!headless) watchAway({ idle: () => powerMonitor.getSystemIdleTime(), away: (on) => windowPause.setAway(on) });
-  powerMonitor.on("lock-screen", () => windowPause.setScreenLocked(true));
-  powerMonitor.on("unlock-screen", () => windowPause.setScreenLocked(false));
+  powerMonitor.on("lock-screen", () => { screenIsLocked = true; windowPause.setScreenLocked(true); });
+  powerMonitor.on("unlock-screen", () => { screenIsLocked = false; windowPause.setScreenLocked(false); });
   if (process.platform === "darwin") {
     powerMonitor.on("user-did-resign-active", () => windowPause.setUserInactive(true));
     powerMonitor.on("user-did-become-active", () => windowPause.setUserInactive(false));
@@ -2289,6 +2293,7 @@ function makePair(): Pair {
     const r = notifications.notify({ ...parsed.data, ...(raw.urgent === true ? { urgent: true } : {}) }, front());
     return { ok: true, ...r };
   });
+  p.handle("app.atDesk", () => ({ active: atDesk.active(headless ? undefined : powerMonitor.getSystemIdleTime(), screenIsLocked) }));
   p.handle("app.notify.close", (params) => {
     const id = (params as { id?: unknown } | undefined)?.id;
     notifications.close(typeof id === "string" ? id : undefined);
@@ -2392,6 +2397,7 @@ function makePair(): Pair {
       const parsed = UiSettingsChangedEvent.safeParse(params);
       if (parsed.success) {
         runtime.setChoices(parsed.data.settings as never);
+        refreshMenuLanguage();
         takeNewSessionKey(parsed.data.settings);
         applyThemeSource(parsed.data.settings.appearance);
       } else log("pair: ignored a ui_settings_changed event that isn't one");
@@ -2986,6 +2992,7 @@ async function loadRegistry(client: DaemonClient): Promise<void> {
     layerLinks.closeGone(new Set(plugins.map((p) => p.id)));
   } else log("pair: an empty UI list while a shell is showing; keeping it until it lasts");
   runtime.setChoices((settings.success ? settings.data : { picks: [], lists: [] }) as never);
+  refreshMenuLanguage();
   if (gate.apply && engineAway.takeBack()) runtime.engineBack();
   if (settings.success) {
     // An engine that has just come up hears again what was said before it.
@@ -5055,6 +5062,14 @@ function shortcut(event: Electron.Event, input: Input, win: BrowserWindow): void
   else runtime.command(win.id, "open-settings");
 }
 
+function refreshMenuLanguage(): void {
+  setMenu();
+  if (trayState !== undefined) {
+    trayState = { ...trayState, strings: runtime.coreStrings() };
+    refreshTray();
+  }
+}
+
 function setMenu(): void {
   if (process.platform !== "darwin") {
     Menu.setApplicationMenu(null);
@@ -5066,7 +5081,7 @@ function setMenu(): void {
       submenu: [
         { role: "about" },
         { type: "separator" },
-        { label: "Settings…", accelerator: "Command+,", click: () => void show({ kind: "settings" }) },
+        { label: translate(runtime.coreStrings(), "moss.core.menu.settings"), accelerator: "Command+,", click: () => void show({ kind: "settings" }) },
         // The setup guide again, whenever the person wants it (core, like the guide itself).
         { label: translate(runtime.coreStrings(), "moss.core.welcome.menu"), click: () => void openPage("welcome") },
         { type: "separator" },
@@ -5074,7 +5089,7 @@ function setMenu(): void {
         { role: "hideOthers" },
         { role: "unhide" },
         { type: "separator" },
-        { label: `Quit ${identity.productName}`, accelerator: "Command+Q", click: () => void requestQuit("menu") },
+        { label: translate(runtime.coreStrings(), "moss.core.menu.quit", { app: identity.productName }), accelerator: "Command+Q", click: () => void requestQuit("menu") },
       ],
     },
     { role: "editMenu" },

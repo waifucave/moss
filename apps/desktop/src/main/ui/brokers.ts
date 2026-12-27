@@ -15,6 +15,7 @@
 // Sealed card frames are outside both (E-M3).
 import type { OpenTarget } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { SessionId, TreePath } from "@waifucave/moss-protocol";
+import { USER_SEND_PICTURES_MAX } from "@waifucave/moss-protocol/raster-picture";
 import { STALL_CREDIT_MAX_MS } from "@waifucave/moss-app-release/stall-watch";
 
 export interface MenuItem {
@@ -602,14 +603,13 @@ export function sendTarget(v: unknown): { bot: string } | { session: string } | 
 }
 
 /** As many pictures as a message to a coding session carries: no provider takes fewer in one request (Mistral's eight), so none of them is left out
- *  for their number. They go to the engine one by one (`sent-with.ts`); a bot's go with the words, at most four (`user.send`). */
+ *  for their number. A coding session can stage them one by one (`sent-with.ts`); a bot's go with the words (`user.send`). */
 export const SESSION_PICTURES_MAX = 8;
-const WORDS_PICTURES_MAX = 4;
 
 /** The images that may go with the user's words: at most `most`, PNG, JPEG or WebP, each at most 7.5 MB. */
-export function sendImages(v: unknown, most = WORDS_PICTURES_MAX): { mediaType: "image/png" | "image/jpeg" | "image/webp"; data: string }[] | { error: string } {
+export function sendImages(v: unknown, most = USER_SEND_PICTURES_MAX): { mediaType: "image/png" | "image/jpeg" | "image/webp"; data: string }[] | { error: string } {
   if (v === undefined) return [];
-  if (!Array.isArray(v) || v.length > most) return { error: `at most ${most === WORDS_PICTURES_MAX ? "four" : "eight"} pictures` };
+  if (!Array.isArray(v) || v.length > most) return { error: `at most ${most === 8 ? "eight" : most} pictures` };
   const out: { mediaType: "image/png" | "image/jpeg" | "image/webp"; data: string }[] = [];
   for (const i of v) {
     const m = (i as { mediaType?: unknown })?.mediaType;

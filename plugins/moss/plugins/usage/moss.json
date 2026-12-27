@@ -6,7 +6,7 @@
   "capabilities": ["usage.read"],
   "client": { "entry": "client/index.tsx" },
   "contributes": {
-    "locales": [{ "lang": "en", "file": "locales/en.json" }],
+    "locales": [{ "lang": "en", "file": "locales/en.json" }, { "lang": "ja", "file": "locales/ja.json" }],
     "ui": [
       { "spot": "island.tab", "id": "tab", "component": "UsageTabEntry", "title": "Usage", "order": 800, "attention": "never" },
       { "spot": "settings.section", "id": "settings", "component": "UsageSection", "title": "Usage", "order": 800, "declares": { "usage.sources": { "shape": "list" } } }

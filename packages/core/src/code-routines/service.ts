@@ -33,7 +33,7 @@ const LAST_WORDS_MAX = 1_500;
 /** The shortest pause between two runs: each is a whole session. */
 const EVERY_MIN_MS = 5 * 60_000;
 
-const Going = z.record(z.string(), z.object({ session: z.string(), startedAt: z.number(), after: z.number() }));
+const Going = z.looseObject({ session: z.string(), startedAt: z.number(), after: z.number() });
 
 export interface CodeRoutinesOptions {
   home: string;
@@ -77,14 +77,19 @@ export class CodeRoutines {
   readonly #changes = new Listeners<void>();
   readonly #offs: Unsubscribe[] = [];
   readonly #engine: RoutineEngine;
-  #going: z.infer<typeof Going>;
+  #going: Record<string, z.infer<typeof Going>> = {};
+  readonly #other = new Map<string, unknown>();
   /** Since when a run waits for the person, by routine. */
   readonly #waits = new Map<string, number>();
   #due: ReturnType<typeof setTimeout> | undefined;
   #closed = false;
 
   constructor(private readonly o: CodeRoutinesOptions) {
-    this.#going = this.#read(this.#file("going.json"), Going);
+    for (const [id, raw] of Object.entries(this.#read(this.#file("going.json"), z.record(z.string(), z.unknown())))) {
+      const row = Going.safeParse(raw);
+      if (row.success) this.#going[id] = row.data;
+      else this.#other.set(id, raw);
+    }
     this.#engine = new RoutineEngine({
       home: o.home, computer: o.self(), clock: o.clock, computerLevel: () => o.level(), places: { files: this.#folder, state: this.#kept }, refuse, levelOnlyLowers: true,
       bots: { has: (id) => id === OWNER, runSideThread: (_owner, run) => this.#run(run.routine, run.name, run.onSession) },
@@ -243,7 +248,7 @@ export class CodeRoutines {
   async #run(id: string, name: string, onSession?: (session: string) => void): Promise<RoutineRunView> {
     const startedAt = this.o.clock.now(), { session, after } = await this.#sessionFor(id, name), going = { session, startedAt, after };
     this.#going = { ...this.#going, [id]: going };
-    this.#keep("going.json", this.#going);
+    this.#keep("going.json", { ...this.#going, ...Object.fromEntries(this.#other) });
     this.#changed();
     onSession?.(session);
     return this.#ended(id, going);
@@ -283,7 +288,7 @@ export class CodeRoutines {
     const passed = this.#engine.passedOver(id), { [id]: _over, ...rest } = this.#going;
     this.#waits.delete(id);
     this.#going = rest;
-    this.#keep("going.json", rest);
+    this.#keep("going.json", { ...rest, ...Object.fromEntries(this.#other) });
     this.#changed();
     // Its agent rests, unless the person has joined in meanwhile.
     if (host.get(session)?.status === "idle" && !host.history(session).some((r) => r.type === "input" && r.input.from === "user")) await host.stop(session, "the run ended").catch(() => {});

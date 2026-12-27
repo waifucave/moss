@@ -11,7 +11,7 @@ import type { McpChannel } from "../../src/contracts/plugin-host";
 import type { Contribution } from "../../src/contracts/plugin-registry";
 import type { UserInput } from "../../src/contracts/session-host";
 import { CURRENT_PROTOCOL } from "../../src/agent/mcp/current-protocol";
-import { WindowWords } from "../../src/mcp-apps/window-words";
+import { pagePlaceOf, WindowWords } from "../../src/mcp-apps/window-words";
 import { PluginMcp } from "../../src/runtime-sdk/turn-loop/plugin-mcp";
 
 const folder = mkdtempSync(join(tmpdir(), "moss-shown-to-"));
@@ -84,11 +84,11 @@ describe.each([["host", "older"], ["stdio", "older"], ["http", "older"], ["stdio
     expect(s.open()).toBe(0);
   });
 
-  test("lists its page to MOSS Code's sessions alone, and the page is read as somebody who is shown one", async () => {
+  test("lists its page to a coding session and to a bot (MOSS and MOSS Code alike), never to an agent it delegated to, and the page is read as somebody who is shown one", async () => {
     const s = server(era), mcp = await connector(type, s);
     try {
-      expect(mcp.servers("coding")[0]!.tools.map((t) => [t.name, t.ui?.resourceUri])).toEqual([["issue_write", "ui://issues/write"]]);
-      for (const kind of ["bot", "side-thread", "agent"] as const) expect(mcp.servers(kind)[0]!.tools.map((t) => [t.name, t.ui])).toEqual([["issue_write", undefined]]);
+      for (const kind of ["coding", "bot", "side-thread"] as const) expect(mcp.servers(kind)[0]!.tools.map((t) => [t.name, t.ui?.resourceUri])).toEqual([["issue_write", "ui://issues/write"]]);
+      expect(mcp.servers("agent")[0]!.tools.map((t) => [t.name, t.ui])).toEqual([["issue_write", undefined]]);
       expect(mcp.uiTools("acme-issues", "issue_write").map((t) => t.name)).toEqual(["issue_write", "ui_get"]);
       expect((await mcp.readUi("acme-issues", "issue_write", "ui://issues/write", ME))[0]!.text).toBe("<p>form</p>");
       expect(s.told.find((t) => t.method === (era === "current" ? "resources/read" : "initialize"))!.extensions).toEqual(WORD);
@@ -106,7 +106,7 @@ test("a server with no page has the one connection, whoever asks", async () => {
   } finally { mcp.close(); }
 });
 
-test("a message counts as written in the window only where the engine heard it from there", () => {
+test("a message counts as written where a page can be shown only where the engine heard it from there", () => {
   const words = new WindowWords();
   const said = (id: string, more: Partial<UserInput> = {}): UserInput => ({ from: "user", text: "open an issue", device: "d", sentAt: 1, clientMessageId: id, ...more });
   words.heard("from-window");
@@ -118,4 +118,15 @@ test("a message counts as written in the window only where the engine heard it f
   expect(words.from({ from: "routine", routine: "r", name: "Nightly", sideThread: "t", text: "go" })).toBe(false);
   expect(words.from({ from: "session", session: "s_two", text: "open an issue" })).toBe(false);
   expect(words.from({ from: "plugin", pluginId: "acme", text: "go" })).toBe(false);
+});
+
+test("MOSS's window shows the pages its bots send, and none of a coding session's", () => {
+  const words = new WindowWords(), app = { kind: "user", client: "app" } as const, phone = { kind: "user", client: "ios", device: "d" } as const;
+  const said = (id: string): UserInput => ({ from: "user", text: "open an issue", device: "d", sentAt: 1, clientMessageId: id });
+  for (const [id, ctx] of [["code", { caller: app, window: true, pages: true }], ["moss", { caller: app, pages: true }], ["phone", { caller: phone, pages: true }], ["older phone", { caller: phone }]] as const) {
+    const place = pagePlaceOf(ctx);
+    if (place !== undefined) words.heard(id, place);
+  }
+  const shows = (bot: boolean) => ["code", "moss", "phone", "older phone"].filter((id) => words.from(said(id), bot));
+  expect([shows(false), shows(true)]).toEqual([["code", "phone"], ["code", "moss", "phone"]]);
 });

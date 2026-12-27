@@ -1,3 +1,4 @@
+import { windowText } from "./window-text";
 // The core's session events as the view's items, so the view never reads the core's shapes directly. The events are
 // lane B's (on `lane/b-m0`):
 // - the inherited stream (`packages/protocol/src/events.ts`): user_message, turn_started, assistant_delta and
@@ -206,6 +207,8 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
   let failedNote: NoteItem | undefined;
   /** What the engine said about this turn's failure (the provider's reason, or MOSS's): the failed turn's one line. */
   let failedWhy: string | undefined;
+  let failureCode: string | undefined;
+  let failureDetail: string | undefined;
   /** The messages that can carry a delivery mark, by the seq of the event each was first shown as. */
   const marked = new Map<number, ConversationItem & { delivery?: Delivery }>();
   /** Routine runs whose report arrived as a notification (not drawn): the bot's next written reply carries the
@@ -280,6 +283,8 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         for (const n of seqsOf(e.messages)) taken(marked.get(n));
         failedNote = undefined;
         failedWhy = undefined;
+        failureCode = undefined;
+        failureDetail = undefined;
         turn = { running: true, phase: "thinking" };
         startedAt = num(e.ts);
         break;
@@ -348,7 +353,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         const had = byId.get(`p${proposal}`), session = str(e.session), root = str(e.root);
         // (What became of it, where a page begins after the card itself: a line of its own.)
         if (had?.kind === "proposal") Object.assign(had, { state, ...(session === undefined ? {} : { session }) });
-        else add<ProposalItem>({ id: `p${proposal}`, kind: "proposal", at, proposal, state, title, task: str(e.task) ?? "", ...(root === undefined ? {} : { root }), ...(e.worktree === true ? { worktree: true } : {}), ...(session === undefined ? {} : { session }) });
+        else add<ProposalItem>({ id: `p${proposal}`, kind: "proposal", at, proposal, state, title, task: str(e.task) ?? "", ...(root === undefined ? {} : { root }), ...(e.worktree === true ? { worktree: true } : {}), ...(e.conversation === true ? { knows: true } : {}), ...(session === undefined ? {} : { session }) });
         break;
       }
       case "thinking_delta":
@@ -378,7 +383,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         const start = SESSIONS.test(call.name) ? startOf(readObject(str(e.argsJson))) : undefined;
         if (start) {
           call.does = "does:Sessions:start";
-          call.started = { title: oneLine(start.title, 120) ?? oneLine(str(start.task)?.split("\n")[0], 120) ?? S.newSession };
+          call.started = { title: oneLine(start.title, 120) ?? oneLine(str(start.task)?.split("\n")[0], 120) ?? S.newSession, ...(start.begin_with === "conversation" ? { knows: true as const } : {}) };
         } else if (STARTS.test(call.name)) {
           const role = oneLine(roleOf(readObject(str(e.argsJson))), 120);
           if (role) call.started = { title: role };
@@ -466,7 +471,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
       case "approval_resolved": {
         // Only an old session from the app MOSS replaces holds these (the archive): no sealed card exists for them, so they read as notes.
         const tool = str(e.toolName);
-        const text = type === "approval_requested" ? `Asked to use ${tool ?? "a tool"}${str(e.summary) ? `: ${str(e.summary)}` : ""}` : e.approved === true ? "Allowed" : "Denied";
+        const text = type === "approval_requested" ? `Asked to use ${tool ?? "a tool"}${str(e.summary) ? `: ${str(e.summary)}` : ""}` : e.approved === true ? windowText("moss.conversation.dynamic.allowed") : windowText("moss.conversation.dynamic.denied");
         add<NoteItem>({ id: `n${key}`, kind: "note", at, text, tone: "info" });
         break;
       }
@@ -512,7 +517,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         streaming = undefined;
         for (const it of items) if (it.kind === "tool" && (it.call.status === "running" || it.call.status === "waiting")) it.call.status = "interrupted";
         // One line: the reason the engine gave just before the turn's end, or the plain one when it gave none.
-        if (e.stopReason === "error") failedNote = add<NoteItem>({ id: `n${key}`, kind: "note", at, text: failedWhy ?? "The turn ended with an error.", tone: "error" });
+        if (e.stopReason === "error") failedNote = add<NoteItem>({ id: `n${key}`, kind: "note", at, text: failedWhy ?? windowText("moss.conversation.dynamic.endedError"), tone: "error", ...(failureDetail ? { failureDetail } : {}) });
         failedWhy = undefined;
         turn = { running: false };
         break;
@@ -521,6 +526,19 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         // No internet: the model MOSS runs itself answered, or the message waits. The runtime's other notices aren't shown here.
         const text = str(e.text)?.trim();
         if ((e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended") && text) add<NoteItem>({ id: `n${key}`, kind: "note", at, text, tone: "info" });
+        break;
+      }
+      case "agent_error": {
+        const words = str(e.message)?.trim();
+        if (!words) break;
+        failureCode = str(e.code);
+        failureDetail = failureCode === "malformed_request" || failureCode === "history_still_invalid" ? str(e.detail) : undefined;
+        if (failedNote !== undefined && items.at(-1) === failedNote) {
+          failedNote.text = words;
+          if (failureDetail) failedNote.failureDetail = failureDetail;
+          else delete failedNote.failureDetail;
+        }
+        else failedWhy = words;
         break;
       }
       case "hook_notice": {
@@ -639,7 +657,10 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
     }
   }
   // The failed turn's note offers Try again only while it is the last thing in the transcript and no turn runs.
-  if (failedNote !== undefined && items[items.length - 1] === failedNote && !turn.running) failedNote.retry = true;
+  if (failedNote !== undefined && items[items.length - 1] === failedNote && !turn.running) {
+    if (failureCode === "malformed_request" || failureCode === "context_overflow") failedNote.shorten = true;
+    else if (failureCode === undefined || ["server", "network", "request_conflict", "process_death", "connection_closed", "protocol_decode"].includes(failureCode)) failedNote.retry = true;
+  }
   const waits = (item: ConversationItem) => options.waitingAbove === true && item.kind === "user" && item.delivery?.state === "queued";
   const visible = nested.size || options.waitingAbove ? items.filter((item) => !waits(item) && (item.kind !== "tool" || !nested.has(item.call))) : items;
   const sent = items.reduce((n, i) => (i.kind === "user" && i.seq !== undefined && i.seq > n ? i.seq : n), 0);

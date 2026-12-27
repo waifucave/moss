@@ -1,11 +1,9 @@
-// The test build's two runs (scripts/build.ts --test-build only; index.ts calls them behind the compile-time
-// `__MOSS_TEST_BUILD__`, so a real build carries neither): the UI test's smoke (draw the window offscreen against the
-// test's engine, write what it drew, quit) and the renders for the owner (scene by scene, light and dark, two sizes,
-// PNGs). Both are headless: the window is offscreen and never shown, nothing takes the focus, nothing sounds.
+// Test build only (scripts/build.ts --test-build, the compile-time __MOSS_TEST_BUILD__ in index.ts).
+// The smoke and render runs are headless. Only the hosted Mac's native window check uses a visible window.
 import { awaitMenuComposite, cardFits, cardInk, cardLayout } from "./menu-card-probe";
 import { edgeStudy, watchPaint } from "./edge-cost";
 import { app, nativeTheme, type BrowserWindow, type NativeImage } from "electron";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { EngineConnection } from "./connection";
 import type { MossEngine } from "./engine";
@@ -13,6 +11,50 @@ import { SMALL_MIN, SMALL_SIZE } from "@waifucave/moss-app-release/small-window"
 import { type CardSet, PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, IDLE_WORK_FILE, LEASE_FILE, LOCAL_FILES_FILE, type LocalFiles, LONG_MODELS_FILE, REPLIES_FILE, TURN_FILE } from "./render-marker";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** The hosted Mac's visible-window run. Keep its usual capture first, then ask macOS for its own
+ * full-screen transition. No debugging port on a visible window. */
+export async function nativeDay(win: BrowserWindow, home: string): Promise<void> {
+  if (process.platform !== "darwin" || process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_ENVIRONMENT !== "github-hosted") return;
+  const mark = (name: string) => join(home, "native-" + name);
+  const picture = process.env.MOSS_PROVIDER_PICTURE;
+  if (picture === "light" || picture === "dark") {
+    const long = process.env.MOSS_PROVIDER_LONG === "1";
+    if (!await until(() => win.webContents.executeJavaScript("Boolean(window.__mossTest && !document.querySelector('.start-page') && document.querySelector('[data-bot-row]'))").catch(() => false), 30_000)) return;
+    win.setBounds({ x: 0, y: 33, width: 1512, height: 949 });
+    await win.webContents.executeJavaScript('window.__mossTest.go({ bot: "luna", panel: false })');
+    if (!await until(async () => nativeTheme.shouldUseDarkColors === (picture === "dark") && await win.webContents.executeJavaScript(`(() => {
+      const b = document.querySelector('${long ? ".error-card__words" : "[data-shorten]"}'), r = b?.getBoundingClientRect();
+      return !document.querySelector('.start-page') && r && r.width > 0 && b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+        && document.querySelectorAll(".error-card").length === 1 && document.querySelector(".error-card").getBoundingClientRect().width === 340
+        && document.querySelectorAll(".error-card [role=alert]").length === 1
+        && document.body.innerText.includes("${long ? "monthly spending limit" : "Nothing was lost"}") && !document.body.innerText.includes("tool_result") && devicePixelRatio === 2;
+    })()`), 20_000)) return;
+    await win.webContents.executeJavaScript("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))");
+    await win.webContents.capturePage();
+    writeFileSync(mark("words"), JSON.stringify(win.getBounds()));
+    return;
+  }
+  if (!await until(() => existsSync(mark("start")), 120_000)) return;
+  const entered = new Promise<void>(resolve => win.once("enter-full-screen", () => resolve()));
+  win.setFullScreen(true);
+  await entered;
+  for (const [name, scale] of [["full", 1], ["large", 1.5]] as const) {
+    win.webContents.setZoomFactor(scale);
+    // setZoomFactor returns before the renderer reflows. A snapshot of the old frame would
+    // also fit, and the two pictures would show the same text size.
+    const [width, height] = win.getContentSize();
+    const fits = await until(async () => win.isFullScreen() && await win.webContents.executeJavaScript(`(() => {
+      if (Math.abs(innerWidth * ${scale} - ${width}) > 2 || Math.abs(innerHeight * ${scale} - ${height}) > 2) return false;
+      const fits = sel => { const r = document.querySelector(sel)?.getBoundingClientRect(); return r && r.width > 0 && r.height > 0 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1; };
+      return document.documentElement.scrollWidth <= innerWidth + 1 && ['[data-bot-row]', '[data-composer] textarea', '[data-talk]', '[data-find-open]', '.bell > button'].every(fits);
+    })()`), 10_000);
+    await win.webContents.executeJavaScript("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))");
+    await win.webContents.capturePage();
+    writeFileSync(mark(name), fits ? "fits" : "overflow");
+    if (!await until(() => existsSync(mark(name + "-taken")), 30_000)) return;
+  }
+}
 
 async function until(what: () => boolean | Promise<boolean>, ms: number): Promise<boolean> {
   const end = Date.now() + ms;
@@ -130,15 +172,15 @@ const PAIR_DONE = `(async () => {
   await new Promise((r) => setTimeout(r, 300));
 })()`;
 
-/** A bot's panel is Settings' own frame and size: as wide and as high as Settings' sheet makes its dialog in the same layer (at most
- *  1024 by 800, less where the window is smaller); and `inside(name, el)`: an element lies within the panel's box, or the render fails. */
+/** A bot's panel is Settings' own frame and fills the window as Settings does, under the top bar; and `inside(name, el)`: an element lies within the panel's box, or the render fails. */
 const PANEL_BOX = `
   const layer = p.parentElement, cs = getComputedStyle(layer);
   const roomW = layer.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
   const roomH = layer.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
   const box = p.getBoundingClientRect();
-  const wantW = Math.min(roomW, 1024), wantH = Math.min(roomH, 800);
+  const wantW = roomW, wantH = roomH;
   if (Math.abs(box.width - wantW) > 1 || Math.abs(box.height - wantH) > 1) throw new Error("the panel is " + Math.round(box.width) + " by " + Math.round(box.height) + " px, not Settings' " + Math.round(wantW) + " by " + Math.round(wantH));
+  if (!p.querySelector(".cl-settings__back") || !p.querySelector(".ma2-bot-panel__who canvas, .ma2-bot-panel__who svg")) throw new Error("the way back or the bot's face is not over the list");
   if (!p.classList.contains("cl-settings") || !p.querySelector(".cl-settings__nav [role=tablist].cl-settings__sections")) throw new Error("the panel is not drawn in Settings' frame and list of tabs");
   const inside = (name, el) => {
     if (!el) throw new Error("no " + name);
@@ -238,8 +280,12 @@ export interface Scene {
   /** A real press (the window's own input events, as a person's click) on this element once `run` has run, then `after` runs: a page that only a person's own press may act on. */
   press?: string;
   after?: string;
+  /** A person's press on this element inside the connector's page that stands in the conversation, and what the page says after it. */
+  inPage?: { press: string; says: string };
   /** The rows the press opens, each with a face and a name: every frame the window paints is looked at, and the first that has a row has its face. */
   opens?: { row: string; name: string };
+  /** Another screen's bright picture fills the page: the window's own ground is looked for in its top bar alone. */
+  bright?: true;
   /** Pressed first, when it is there (a pairing the last scene left is cancelled or closed). */
   clear?: string;
   /** The engine answers `account.status` signed out for this scene (the fake engine reads the marker file in the render folder). */
@@ -674,6 +720,8 @@ const POLISH_NAMES = `(async () => {
 // 8: the strip is as wide as the iPhone's (LIST_WIDTH), in every window; each face stands 66 points under the last.
 /** Opens the first routine to be edited, in the strip on the right. */
 const ROUTINE_EDIT = `(async () => { for (let i = 0; i < 60; i++) { const b = document.querySelector(".side [data-routine-edit]"); if (b) { b.click(); return; } await new Promise((r) => setTimeout(r, 100)); } throw new Error("no routine to edit"); })()`;
+/** The strip's page takes the window. */
+const FILL = `(async () => { await new Promise((r) => setTimeout(r, 400)); const b = document.querySelector('.side [aria-label="Fill the window"]'); if (!b) throw new Error("the page can't fill the window"); b.click(); await new Promise((r) => setTimeout(r, 500)); })()`;
 const POLISH_WIDTH = `(async () => {
   await new Promise((r) => setTimeout(r, 300));
   const w = Math.round(document.querySelector(".list").getBoundingClientRect().width);
@@ -809,12 +857,16 @@ export const SCENES: readonly Scene[] = [
   { name: "ma2-panel", go: { bot: "juniper", panel: true } },
   { name: "ma2-panel-routines", go: { bot: "juniper", panel: true, side: "routines" } },
   { name: "ma2-panel-library", go: { bot: "juniper", panel: true, side: "files" } },
+  { name: "ma2-panel-library-beside", go: { bot: "juniper", panel: true, side: "files" }, run: `(async () => { const until = async (s) => { for (let i = 0; i < 100; i++) { const e = document.querySelector(s); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error("no " + s); }; (await until('.library-page [data-item="k.file_2"]')).click(); await until('.cl-library__whole'); await new Promise((r) => setTimeout(r, 500)); })()` },
   { name: "ma2-panel-memory", go: { bot: "juniper", panel: true, side: "memory" } },
   { name: "ma2-panel-agents", go: { bot: "juniper", panel: true, side: "agents" } },
+  // Those pages with the whole window, and a routine made by hand in its bot's card.
+  ...(["routines", "agents", "screen"] as const).map((side): Scene => ({ name: `ma2-panel-${side}-filled`, go: { bot: "juniper", panel: true, side }, run: FILL, ...(side === "screen" ? { bright: true } : {}) })),
+  { name: "ma2-panel-routine-new", go: { bot: "juniper", panel: true, side: "routines" }, run: `(async () => { for (let i = 0; i < 60; i++) { const b = document.querySelector(".side [data-routine-new]"); if (b) { b.click(); return; } await new Promise((r) => setTimeout(r, 100)); } throw new Error("no plus on a bot's routines"); })()` },
   { name: "ma2-panel-names", go: { bot: "juniper", panel: true }, run: `document.querySelector('.side__rail [aria-label="Screen"]').click()` },
-  // The bell's list, and two files of the library as tabs at the top with the second in front.
+  // The bell's list, and a file of the chat as a tab at the top.
   { name: "ma2-bell", go: { bot: "maple", panel: false }, run: `(async () => { const until = async (s) => { for (let i = 0; i < 100; i++) { const e = document.querySelector(s); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error("no " + s); }; (await until('.bell > button')).click(); await until('.bell__list li'); await new Promise((r) => setTimeout(r, 500)); })()` },
-  { name: "ma2-file-tabs", go: { bot: "juniper", panel: true, side: "files" }, run: `(async () => { const until = async (s) => { for (let i = 0; i < 100; i++) { const e = document.querySelector(s); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error("no " + s); }; (await until('.library [title="Trip plan.pdf"]')).click(); await until('.top-tab'); (await until('.library [title="Harbour.jpg"]')).click(); await until('.file-page img'); await new Promise((r) => setTimeout(r, 500)); })()` },
+  { name: "ma2-file-tabs", go: { bot: "ada", panel: false }, run: `(async () => { const until = async (f, what) => { for (let i = 0; i < 100; i++) { const e = f(); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error("no " + what); }; const sent = () => [...document.querySelectorAll(".messages .reply-files__chip[data-n], .messages .reply-files__picture:is(button)")]; (await until(() => sent()[0], "file in the chat")).click(); await until(() => document.querySelector(".top-tab, .side__file"), "tab"); await new Promise((r) => setTimeout(r, 500)); })()` },
   // Replies in the chat, the same as a thread, and a message held (its reactions, Reply and Copy).
   { name: "ma2-replies", replies: true, go: { bot: "cobalt", panel: false } },
   { name: "ma2-replies-thread", replies: true, go: { bot: "cobalt", panel: false }, run: `(async () => { const until = async (s) => { for (let i = 0; i < 100; i++) { const e = document.querySelector(s); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error('no ' + s); }; (await until('.said-quote:not([disabled])')).click(); await until('.thread .bubble'); await new Promise((r) => setTimeout(r, 1200)); })()` },
@@ -998,7 +1050,7 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
     if (!document.querySelector(".composer__why")) throw new Error("No reason for the empty picture");
   })()` }];
   // MOSS's look in one short run: a chat, one read half way, a card, a question, the strip's pages, the settings and a bot's look.
-  if (only === "design") return SCENES.filter((x) => ["conversation", "long-scrolled", "question", "ma2-panel", "ma2-panel-routines", "ma2-panel-library", "ma2-panel-names", "ma2-bell", "ma2-file-tabs", "ma2-replies", "ma2-replies-thread", "ma2-replies-held", "settings-screen", "ma2-settings-bot"].includes(x.name))
+  if (only === "design") return SCENES.filter((x) => ["conversation", "long-scrolled", "question", "ma2-panel", "ma2-panel-routines", "ma2-panel-routine-new", "ma2-panel-routines-filled", "ma2-panel-agents", "ma2-panel-agents-filled", "ma2-panel-screen-filled", "ma2-panel-library", "ma2-panel-names", "ma2-bell", "ma2-file-tabs", "ma2-replies", "ma2-replies-thread", "ma2-replies-held", "settings-screen", "ma2-settings-bot"].includes(x.name))
     // The first window's card takes a moment to say how high it is.
     .map((x) => x.name !== "conversation" || x.run !== undefined ? x : { ...x, run: `(async () => { for (let i = 0; i < 100 && !(document.querySelector(".card iframe")?.offsetHeight > 100); i++) await new Promise((r) => setTimeout(r, 100)); await new Promise((r) => setTimeout(r, 600)); })()` });
   // A connector of 25 tools (render.ts gives the fake engine one): on the Plugins page, on its page in Settings and on the Tools tab, each from
@@ -1099,6 +1151,14 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
       { name: "environment-screen-large", go, run: steps(list), press: laptop, after: steps(`${control} (await find('.side__head button[aria-label="Fill the window"]')).click(); await new Promise((r) => setTimeout(r, 500)); if (!document.querySelector(".window[data-side-full]")) throw new Error("the panel did not fill the window");`) },
     ];
   }
+  // A connector's page in a bot's message (MCP Apps): as it opens, after a person's press in it, scrolled away and back, and one that is gone.
+  if (only === "bot-page") return [
+    { name: "bot-page-open", go: { bot: "fern", panel: false, strip: false }, run: "new Promise((r) => setTimeout(r, 1500))" },
+    { name: "bot-page-pressed", go: { bot: "fern", panel: false, strip: false }, run: "new Promise((r) => setTimeout(r, 1500))", inPage: { press: "#n", says: "Walks, week 2" } },
+    { name: "bot-page-told", go: { bot: "fern", panel: false, strip: false }, run: "new Promise((r) => setTimeout(r, 1500))", inPage: { press: "#t", says: "Told" } },
+    { name: "bot-page-again", go: { bot: "fern", panel: false, strip: false }, run: "(async () => { const m = document.querySelector('.messages'), w = (ms) => new Promise((r) => setTimeout(r, ms)); await w(1500); m.scrollTop = 0; await w(400); m.scrollTop = m.scrollHeight; await w(400); })()" },
+    { name: "bot-page-gone", go: { bot: "cobalt", panel: false, strip: false }, run: "new Promise((r) => setTimeout(r, 1000))" },
+  ];
   if (only === "bot-blocks") return [...([["choices", "maple"], ["links", "fern"], ["map", "cobalt"], ["session", "onyx"], ["photos", "kite"], ["choices", "brook"], ["choices", "juniper"], ["map", "ada"]] as const).map(([part, bot]) => ({
     name: `bot-blocks-${({ brook: "choices-long", juniper: "words-choices", ada: "words-all" } as Record<string, string>)[bot] ?? part}`, go: { bot, panel: false, strip: false },
     run: `(async () => {
@@ -1320,6 +1380,25 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
       if (!input.isAttached()) input.attach("1.3");
       await input.sendCommand("Input.dispatchMouseEvent", { type, ...point, ...(type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }) });
     };
+    // A connector's page is in a process of its own: its press goes through that frame's own session, as a card's in the acceptance run. The latest frame's.
+    let pageSession: string | undefined, listens = false;
+    const pressInPage = async (at: { x: number; y: number }): Promise<boolean> => {
+      if (app.isPackaged || !win.webContents.isOffscreen()) throw new Error("A page's press needs the offscreen fixture");
+      const input = win.webContents.debugger;
+      if (!input.isAttached()) input.attach("1.3");
+      if (!listens) {
+        listens = true;
+        input.on("message", (_e, method, params: { sessionId?: string; targetInfo?: { url?: string } }) => { if (method === "Target.attachedToTarget" && params.targetInfo?.url?.startsWith("moss-page://") === true) pageSession = params.sessionId; else if (method === "Target.detachedFromTarget" && params.sessionId === pageSession) pageSession = undefined; });
+      }
+      // Asked anew each time: a frame that came with a reload isn't told of by itself.
+      pageSession = undefined;
+      for (const autoAttach of [false, true]) await Promise.race([input.sendCommand("Target.setAutoAttach", { autoAttach, waitForDebuggerOnStart: false, flatten: true }), sleep(2_000)]);
+      for (let i = 0; i < 30 && pageSession === undefined; i++) await sleep(100);
+      if (pageSession === undefined) return false;
+      const session = pageSession;
+      for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) { await Promise.race([input.sendCommand("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", clickCount: 1, buttons: type === "mousePressed" ? 1 : 0 }, session).catch((err: unknown) => { o.log(`render: a page's press: ${String(err)}`); }), sleep(2_000)]); await sleep(80); }
+      return true;
+    };
     const pressOn = async (selector: string): Promise<boolean> => {
       const at = await win.webContents.executeJavaScript(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`).catch(() => null) as { x: number; y: number } | null;
       if (at === null) return false;
@@ -1530,6 +1609,18 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             if (!(await pressOn(scene.press))) { scriptFailed = true; o.log(`render: ${scene.name}: nothing to press at ${scene.press}`); }
             else if (scene.after !== undefined) await win.webContents.executeJavaScript(scene.after).catch((err: unknown) => { scriptFailed = true; o.log(`render: ${scene.name} script failed: ${String(err)}`); });
           }
+          if (scene.inPage !== undefined) {
+            const page = win.webContents.mainFrame.framesInSubtree.find((f) => !f.detached && f.url.startsWith("moss-page://"));
+            const mid = (selector: string) => `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })()`;
+            const on = await page?.executeJavaScript(mid(scene.inPage.press)) as { x: number; y: number; w: number; h: number } | undefined;
+            const pressed = on !== undefined && await pressInPage({ x: Math.round(on.x + on.w / 2), y: Math.round(on.y + on.h / 2) });
+            let says = "";
+            for (let i = 0; i < 30 && !says.includes(scene.inPage.says); i++) { await sleep(100); says = String(await page?.executeJavaScript("document.body.innerText").catch(() => "")); }
+            if (!says.includes(scene.inPage.says)) { scriptFailed = true; o.log(`render: ${scene.name}: the page doesn't say "${scene.inPage.says}" after the press, but: ${says.slice(0, 200).replaceAll("\n", " | ")} (${pressed ? "pressed" : "no page to press"})`); }
+            // As high as it said it is: nothing of it is cut off, and it has no bar of its own.
+            const high = await page?.executeJavaScript("[innerHeight, document.documentElement.scrollHeight]").catch(() => undefined) as [number, number] | undefined;
+            if (high === undefined || high[1] > high[0]) { scriptFailed = true; o.log(`render: ${scene.name}: the page is ${high?.[1]} high in a frame of ${high?.[0]}`); }
+          }
           if (scene.opens !== undefined) {
             // A slow machine paints the open list late: looked for until a painted frame has it as the picture does.
             const rows = await win.webContents.executeJavaScript(ROWS_AT(scene.opens)) as RowAt[];
@@ -1652,7 +1743,8 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             const pixels = image.toBitmap();
             let dark = 0;
             let samples = 0;
-            for (let i = 0; i + 3 < pixels.length; i += 4 * 101) {
+            const upTo = scene.bright === true ? Math.round(pixels.length * 0.07) : pixels.length;
+            for (let i = 0; i + 3 < upTo; i += 4 * 101) {
               if (pixels[i + 3]! < 128) continue;
               samples++;
               if (pixels[i]! + pixels[i + 1]! + pixels[i + 2]! < 3 * 128) dark++;

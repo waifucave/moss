@@ -231,11 +231,11 @@ internal fun BasicReply(part: BasicPart, message: ChatMessage, reply: ReplyInter
                     pending = true
                     scope.launch { try { failed = !reply.send(words) } finally { pending = false } }
                 }
-                // One the conversation already shows as started stands there alone.
-                "session" -> { val opened = LocalOpenedSessions.current; SessionBlocks(part.rows.filter { (opened[it.session] ?: message.id) == message.id }) }
+                // One whose start is shown right here doesn't stand twice.
+                "session" -> { val repeated = LocalRepeatedSessions.current; SessionBlocks(part.rows.filter { message.id to it.session.orEmpty() !in repeated }) }
                 "links" -> BlockColumn {
                     part.rows.forEach { item ->
-                        LinkBlock(item.title, item.caption ?: item.url?.let { runCatching { java.net.URI(it).host }.getOrNull() }.orEmpty(), enabled = !pending) {
+                        LinkBlock(item.title, item.caption ?: item.url?.let { runCatching { java.net.URI(it).host }.getOrNull() }.orEmpty(), enabled = !pending, url = item.url) {
                             if (item.url != null) failed = runCatching { uri.openUri(item.url) }.isFailure
                         }
                     }
@@ -243,7 +243,7 @@ internal fun BasicReply(part: BasicPart, message: ChatMessage, reply: ReplyInter
                 "photos" -> Photos(part.rows, message.files, openFile)
                 "map" -> BasicPlaces(part.rows)
             }
-            if (failed) Text("That didn’t work. Try again.", style = MossType.footnote, color = c.secondary)
+            if (failed) Text(phoneText("That didn’t work. Try again."), style = MossType.footnote, color = c.secondary)
         }
     }
 }
@@ -309,11 +309,11 @@ private fun Photos(items: List<BasicItem>, files: List<ChatReplyFile>, openFile:
                     }.getOrNull()
                 } }
                 val shape = picture?.let { it.width.toFloat() / it.height.coerceAtLeast(1) } ?: 1f
-                val name = item.title.ifEmpty { file?.name ?: "Photo" }
+                val name = item.title.ifEmpty { file?.name ?: phoneText("Photo") }
                 Column(Modifier.width((PHOTO_HIGH * shape).coerceIn(140.dp, room * 0.88f)).fillMaxHeight().clip(BUBBLE_SHAPE).background(c.botBubble).bubbleRim()
                     .clickable(enabled = openFile != null && file != null && picture != null, role = Role.Button) { file?.let { openFile?.invoke(it) } }) {
                     if (picture != null) Image(picture, name, Modifier.fillMaxWidth().height(PHOTO_HIGH), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-                    else Box(Modifier.fillMaxWidth().height(PHOTO_HIGH), contentAlignment = Alignment.Center) { Text("Photo unavailable", style = MossType.line, color = c.quiet) }
+                    else Box(Modifier.fillMaxWidth().height(PHOTO_HIGH), contentAlignment = Alignment.Center) { Text(phoneText("Photo unavailable"), style = MossType.line, color = c.quiet) }
                     if (item.title.isNotEmpty() || item.caption != null) Column(Modifier.padding(start = BubbleSize.horizontal, end = BubbleSize.horizontal, top = 10.dp, bottom = BubbleSize.vertical), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         if (item.title.isNotEmpty()) Text(item.title, style = MossType.chat, color = c.text)
                         item.caption?.let { Text(it, style = MossType.footnote, color = c.quiet) }

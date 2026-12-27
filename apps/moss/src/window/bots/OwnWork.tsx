@@ -1,3 +1,5 @@
+import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
+import { windowText } from "../window-text";
 // A bot's page, "On its own" (the owner, 2026-12-24): whether it starts things by itself, and what it did over the last 30 days (`bot.looks`): the looks
 // that found nothing are one quiet line between, opened by a press. The phones have the same (`OwnWork.swift`, `OwnWork.kt`), and the same rows in their tests.
 import { useEffect, useState } from "react";
@@ -6,7 +8,7 @@ import { bridge } from "../bridge";
 import { Pending, Waiting } from "../settings/card";
 import type { BotEdit, BotLookRow, BotRecordRow } from "../../shared/view";
 
-const LOOK_WORDS: Record<BotLookRow["outcome"], string> = { running: "Looking now", nothing: "Nothing to do", did: "", stopped: "Stopped at its limit", failed: "Didn't finish" };
+const LOOK_WORDS: Record<BotLookRow["outcome"], string> = { get running() { return windowText("moss.bots.look_words.running"); }, get nothing() { return windowText("moss.bots.look_words.nothing"); }, did: "", get stopped() { return windowText("moss.bots.look_words.stopped"); }, get failed() { return windowText("moss.bots.look_words.failed"); } };
 
 /** A line of the list: one look, or the ones that found nothing between two of those. */
 export type LookLine = { look: BotLookRow } | { quiet: BotLookRow[]; words: string };
@@ -21,27 +23,27 @@ export function lookLines(looks: readonly BotLookRow[]): LookLine[] {
     const last = out.at(-1);
     if (last !== undefined && "quiet" in last) last.quiet.push(l); else out.push({ quiet: [l], words: "" });
   });
-  for (const l of out) if ("quiet" in l) l.words = `Looked ${l.quiet.length === 1 ? "once" : ""}${l.quiet.length === 1 ? (acted ? " more" : "") : `${l.quiet.length} ${acted ? "more " : ""}times`}, nothing to do`;
+  for (const l of out) if ("quiet" in l) l.words = windowText(acted ? "moss.bots.quietAgain" : "moss.bots.quietChecks", { count: l.quiet.length });
   return out;
 }
 
 const DAY = 86_400_000;
 const sameDay = (a: number, b: number): boolean => new Date(a).toDateString() === new Date(b).toDateString();
-const clock = (at: number): string => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const clock = (at: number): string => new Date(at).toLocaleTimeString(windowLanguage(), { hour: "numeric", minute: "2-digit" });
 /** When it was, the same everywhere: "Today 4:26 PM", "Wed", "Dec 18". */
 export function lookDay(at: number, now = Date.now()): string {
-  if (sameDay(at, now)) return `Today ${clock(at)}`;
-  return now - at < 6 * DAY ? new Date(at).toLocaleDateString([], { weekday: "short" }) : new Date(at).toLocaleDateString([], { month: "short", day: "numeric" });
+  if (sameDay(at, now)) return windowText("moss.bots.find.today", { hour: clock(at) });
+  return now - at < 6 * DAY ? new Date(at).toLocaleDateString(windowLanguage(), { weekday: "short" }) : new Date(at).toLocaleDateString(windowLanguage(), { month: "short", day: "numeric" });
 }
 /** "Next look around 6 PM", by the nearest hour. */
 export function nextLookLine(at: number, now = Date.now()): string {
-  const hour = Math.round(at / 3_600_000) * 3_600_000, day = sameDay(hour, now) ? "" : sameDay(hour, now + DAY) ? "tomorrow " : `${new Date(hour).toLocaleDateString([], { weekday: "short" })} `;
-  return `Next look ${day}around ${new Date(hour).toLocaleTimeString([], { hour: "numeric" })}`;
+  const hour = Math.round(at / 3_600_000) * 3_600_000, day = sameDay(hour, now) ? "" : sameDay(hour, now + DAY) ? windowText("moss.bots.tomorrow") : `${new Date(hour).toLocaleDateString(windowLanguage(), { weekday: "short" })} `;
+  return windowText("moss.bots.nextCheck", { day, time: new Date(hour).toLocaleTimeString(windowLanguage(), { hour: "numeric" }) });
 }
 
 function Look(props: { look: BotLookRow }) {
   const l = props.look, end = LOOK_WORDS[l.outcome];
-  const under = l.said !== undefined ? `Wrote: ${l.said}` : l.outcome === "did" ? "Done, without a message to you" : l.found !== undefined ? end : undefined;
+  const under = l.said !== undefined ? windowText("moss.bots.dynamic.wrote", { message: l.said }) : l.outcome === "did" ? windowText("moss.bots.dynamic.silentDone") : l.found !== undefined ? end : undefined;
   return (
     <li className="ma2-look" data-look={l.outcome}>
       <span className="muted small">{lookDay(l.at)}</span>
@@ -75,22 +77,22 @@ export function OwnWork(props: { rec: BotRecordRow; edit: (patch: BotEdit, said:
     <>
       <section className="settings-section" data-settings="own-work">
         <div className="ma2-row">
-          <span className="ma2-row__label">Starts things by itself</span>
+          <span className="ma2-row__label">{windowText("moss.bots.startsThingsByItself")}</span>
           <label className="ma2-switch">
             <input
-              type="checkbox" role="switch" data-own-work checked={rec.ownWork !== false} aria-label={`${rec.name} starts things by itself`}
-              onChange={(e) => void edit({ ownWork: e.target.checked }, e.target.checked ? `${rec.name} starts things by itself.` : `${rec.name} waits for you to write.`)}
+              type="checkbox" role="switch" data-own-work checked={rec.ownWork !== false} aria-label={windowText("moss.bots.named.startsTasks", { name: rec.name })}
+              onChange={(e) => void edit({ ownWork: e.target.checked }, e.target.checked ? windowText("moss.bots.dynamic.proactive", { name: rec.name }) : windowText("moss.bots.dynamic.passive", { name: rec.name }))}
             />
             <span aria-hidden="true" />
           </label>
         </div>
       </section>
-      <section className="settings-section" data-settings="looks" aria-label="What it did">
-        <p className="ma2-looks__title">What it did</p>
-        {seen === undefined ? <Pending /> : seen === "waiting" ? <Waiting what="own work" /> : (
+      <section className="settings-section" data-settings="looks" aria-label={windowText("moss.bots.whatItDid")}>
+        <p className="ma2-looks__title">{windowText("moss.bots.whatItDid")}</p>
+        {seen === undefined ? <Pending /> : seen === "waiting" ? <Waiting what={windowText("moss.bots.dynamic.own")} /> : (
           <>
             {seen.next !== undefined && rec.ownWork !== false ? <p className="muted small ma2-looks__next" data-next-look>{nextLookLine(seen.next)}</p> : null}
-            {lines.length === 0 ? <p className="muted small" data-looks-empty>{rec.name} hasn't done anything by itself yet.</p> : (
+            {lines.length === 0 ? <p className="muted small" data-looks-empty>{rec.name} {windowText("moss.bots.hasnTDoneAnythingByItselfYet")}</p> : (
               <ul className="ma2-memory" data-looks>
                 {(all ? lines : lines.slice(0, LINES)).map((l) => "look" in l ? <Look key={l.look.at} look={l.look} /> : (
                   <li key={l.quiet[0]!.at} data-quiet-looks={l.quiet.length}>
@@ -100,7 +102,7 @@ export function OwnWork(props: { rec: BotRecordRow; edit: (patch: BotEdit, said:
                 ))}
               </ul>
             )}
-            {!all && lines.length > LINES ? <button type="button" className="text-button ma2-looks__all" data-all-looks onClick={() => setAll(true)}>Show all</button> : null}
+            {!all && lines.length > LINES ? <button type="button" className="text-button ma2-looks__all" data-all-looks onClick={() => setAll(true)}>{windowText("moss.bots.showAll")}</button> : null}
           </>
         )}
       </section>

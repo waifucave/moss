@@ -1,10 +1,10 @@
 import SwiftUI
 
 extension CodeTab {
-    static let icons: [(CodeTab, String, MossIcon)] = [
-        (.home, "Home", .home), (.canvas, "Canvas", .canvas),
-        (.environments, "Environments", .monitor)
-    ]
+    static var icons: [(CodeTab, String, MossIcon)] { [
+        (.home, phoneText("Home"), .home), (.canvas, phoneText("Canvas"), .canvas),
+        (.environments, phoneText("Environments"), .monitor)
+    ] }
 }
 
 /// Edits stay inside this screen. The shared design changes only after the
@@ -65,7 +65,7 @@ struct ShardCreator: View {
                 Button("Cancel") { dismiss() }.disabled(saving)
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button(dirty ? "Save" : "Done", action: save)
+                Button(dirty ? phoneText("Save") : phoneText("Done"), action: save)
                     .disabled(saving || (dirty && (!model.canSaveShard || changedElsewhere)))
                     .accessibilityIdentifier("shard-save")
             }
@@ -91,10 +91,10 @@ struct ShardCreator: View {
             .frame(height: 146)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Your shard")
-            .accessibilityValue("\(recipe?.shape ?? ""), \(recipe?.pieces.count ?? 0) pieces, \(mood.rawValue)")
+            .accessibilityValue(phoneText("{0}, {1} pieces, {2}", recipe?.shape ?? "", recipe?.pieces.count ?? 0, mood.rawValue))
             .accessibilityIdentifier("shard-preview")
             Picker("Mood", selection: $mood) {
-                ForEach(ShardMood.allCases, id: \.self) { state in Text(state.rawValue.capitalized).tag(state) }
+                ForEach(ShardMood.allCases, id: \.self) { state in Text(phoneText(state.rawValue.capitalized)).tag(state) }
             }
             .pickerStyle(.menu)
             .accessibilityIdentifier("shard-mood")
@@ -103,7 +103,7 @@ struct ShardCreator: View {
 
     private var shuffleRow: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Button("Shuffle", moss: .shuffle) {
+            Button(phoneText("Shuffle"), moss: .shuffle) {
                 choose(ShardDesign(seed: UUID().uuidString.lowercased()))
             }
             .buttonStyle(.bordered).controlSize(.large)
@@ -134,7 +134,7 @@ struct ShardCreator: View {
                     Button { draft.shape = shape } label: {
                         VStack(spacing: 7) {
                             ShardFrame(size: 32, time: nil).environment(\.personalShard, draft.withShape(shape))
-                            Text(shape.capitalized).font(.footnote)
+                            Text(phoneText(shape.capitalized)).font(.footnote)
                         }
                         .frame(maxWidth: .infinity).padding(.vertical, 10)
                         .background(Theme.softButton, in: .rect(cornerRadius: 16))
@@ -206,7 +206,7 @@ private struct ShardPlacements: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(scheme == .dark ? "Dark" : "Light").font(.headline)
+            Text(scheme == .dark ? phoneText("Dark") : phoneText("Light")).font(.headline)
             HStack {
                 ShardFrame(size: 36, time: nil)
                 VStack(alignment: .leading) {

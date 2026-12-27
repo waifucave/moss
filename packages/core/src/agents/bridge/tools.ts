@@ -26,6 +26,8 @@ export interface BridgeToolDef {
   /** A plugin tool its manifest preloads (`tools: { <name>: "preload" }`): offered to the model from the start, as a
    *  bot's is (`anthropic/alwaysLoad`), never only behind a tool search. */
   preload?: boolean;
+  /** Digest of a preloaded plugin's own text, before the bridge adds its attribution. In-process only. */
+  descriptionDigest?: string;
   /** A plugin tool's declared title (its listing's `title`, plain and bounded), for the conversation only: never listed
    *  to the agent (`listedBridgeTool`). */
   displayTitle?: string;
@@ -50,6 +52,7 @@ export function listedBridgeTool(t: BridgeToolDef): { name: string; description:
 /** Who a bridge call runs for (the review's K-M2 item 7): a plugin tool an agent calls runs under its bot's approval
  *  rules, at the delegation's level on its computer, with the turn's origin. */
 export interface BridgeCallContext {
+  descriptionShown?: string;
   background?: import("../background").AgentBackground;
   bot?: string;
   computer: string;
@@ -70,6 +73,8 @@ export interface BridgeCallContext {
  *  (their `scope` by its kind, their `onlyBackends` by its backend) and where its calls are judged. */
 export interface AgentSessionFacts {
   id: string;
+  /** For the embedded runtime's tool descriptions only. Approval checks use the call context. */
+  descriptionLevel?: Level;
   /** `agent` for a bot's delegation, `coding` for a session the user started. */
   kind: "agent" | "coding";
   /** The backend's id (`moss-code`, `moss`, `claude-code`, `codex`, …). */

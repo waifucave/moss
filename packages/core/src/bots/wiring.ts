@@ -12,7 +12,7 @@ import type { AgentOffers } from "../agents/manager";
 import { homedir } from "node:os";
 import { composerOffersMethods, type ComposerOffersDeps } from "../sessions/composer-offers";
 import { stageTargetOf } from "./staged-files";
-import { BOTS_METHODS, BUNDLED_ROOT_PLUGIN, isUserTurn, topPluginIdOf, type Level, type SessionView } from "@waifucave/moss-protocol";
+import { BOTS_METHODS, BUNDLED_ROOT_PLUGIN, isForkedTask, isUserTurn, topPluginIdOf, type Level, type SessionView } from "@waifucave/moss-protocol";
 import type { ApprovalBroker } from "../contracts/approval-broker";
 import type { Clock } from "../contracts/clock";
 import { ContractError } from "../contracts/common";
@@ -44,6 +44,7 @@ import { RoutineEngine, type RoutineEngineOptions } from "../routines/engine";
 import type { Offline } from "../local-model/offline";
 import { routineMethods } from "../routines/rpc";
 import { routineToolDef, type RoutineToolDeps } from "../routines/tool";
+import { forkToolDef } from "./fork-tool";
 import { WebhookIngress, type WebhookIngressOptions } from "../routines/webhooks";
 import { readUiSettings } from "../plugin-host/ui-settings";
 import { workshopToolDefs, type PluginWorkshop } from "../registry/workshop";
@@ -60,7 +61,7 @@ import { recordToolDefs, type RecordToolsDeps } from "./records-tools";
 import { botSource, type BotSource } from "./source";
 import { DEFAULT_BOT_ID } from "./default-bot";
 import { registerBotOwnership } from "../runtime-sdk/turn-loop/only-backends";
-import { TASK_NOTIFICATION_FRAME } from "../runtime-sdk/turn-loop/input";
+import { formatTurnInput, TASK_NOTIFICATION_FRAME } from "../runtime-sdk/turn-loop/input";
 import type { EnvironmentNames } from "../tree/environment-names";
 import { brokerCardOpener, type CardOpener } from "../devices/rpc";
 import { deleteKeptHere, deleteSession, letGoOfCopies, sessionDeletionMethods, type SessionDeletionMethodsDeps } from "../deletion/session-rpc";
@@ -313,6 +314,11 @@ export { AGENT_REPORT_LABEL };
 export function placedAgentReport(host: Pick<DurableSessionHost, "get" | "runsElsewhere">, computer: string, input: DeliveredInput, meta: { deliveryId?: string; engine?: boolean } | undefined): DeliveredInput | undefined {
   if (meta?.engine !== true || input.from !== "task-notification") return undefined;
   const agent = host.get(input.agent);
+  // A copy's task that ended after its bot had moved: the environment that runs the bot now knows that session as no agent's.
+  if (agent !== undefined && isForkedTask(agent) && !host.runsElsewhere(agent.id)) {
+    const text = formatTurnInput(input, "bot", undefined, () => ({ title: agent.title, environment: computer }));
+    return { from: "notice", label: AGENT_REPORT_LABEL, text, ...(meta.deliveryId === undefined ? {} : { deliveryId: meta.deliveryId }) } as DeliveredInput;
+  }
   if (agent === undefined || agent.kind === "bot" || agent.computer.toLowerCase() === computer.toLowerCase() || host.runsElsewhere(agent.id)) return undefined;
   const tokens = input.usage === undefined ? "" : `, ${input.usage.inputTokens} tokens in, ${input.usage.outputTokens} out`;
   const text = `${TASK_NOTIFICATION_FRAME}\nThe report of your agent ${agent.title === undefined ? agent.id : `${agent.title} (${agent.id})`}, which ran on ${agent.computer} (${input.backend}): ${input.stopReason}${tokens}. Its transcript is kept on ${computer}, at ${input.transcript}.\n\n${input.text}`;
@@ -413,6 +419,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
     home: o.home, clock: o.clock, computer: o.computer, epoch: () => main.epoch(),
     // Archived or removed, not only switched off (bots/service.ts `letGo`): before the service exists, as before it.
     botLetGo: (bot) => letGo === undefined || letGo(bot),
+    forkReport: (id, text, goesOn) => (botsUp === undefined ? (goesOn ? undefined : text) : botsUp.forkReport(id, text, goesOn)),
     ...(o.titles === undefined ? {} : { titles: o.titles }),
     ...(o.replyFiles === undefined ? {} : { replyFiles: o.replyFiles }),
     ...(o.icons === undefined ? {} : { icons: o.icons }),
@@ -641,6 +648,8 @@ export function createBotSide(o: BotSideOptions): BotSide {
         bot, level: () => bots.runLevel(sessionId), unasked: () => unaskedTurn(host, sessionId, sentOffNow(sessionId)),
         person: () => host.turnInputs(sessionId, sentOffNow(sessionId)).some((i) => isUserTurn(originOf(i))),
       }));
+      // A copy of the conversation has it too, as it has all of its tools; a run that knows nothing of the conversation has no use for one.
+      if (bot !== undefined && (host.get(sessionId)?.kind === "bot" || bots.isCopy(sessionId))) defs.push(forkToolDef(bots, sessionId));
       // The plugin workshop's tools: a bot's own sessions (its conversation and side threads), never an agent's.
       if (o.workshop !== undefined && bot !== undefined && host.get(sessionId)?.kind !== "agent") {
         const shop = workshopToolDefs(o.workshop, { bot, sessionId });

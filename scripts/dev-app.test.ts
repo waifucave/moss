@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describeDevAppPlan, DEV_APP_BUNDLE, devAppPaths, devAppPlan, devAppSignSteps, devAppStale, electronBinaryMissing, MICROPHONE_USAGE } from "./dev-app";
+import { describeDevAppPlan, DEV_APP_BUNDLE, devAppEnv, devAppPaths, devAppPlan, devAppSignSteps, devAppStale, electronBinaryMissing, MICROPHONE_USAGE } from "./dev-app";
 import { appPeerRequirement } from "../packages/core/src/platform/peer-signature";
 import { hostRequirement } from "../packages/core/src/host/world";
 import { appRequirement } from "../packages/core/src/bundled-identities";
@@ -14,6 +14,7 @@ describe("the dev app's plan", () => {
   test("builds, then runs apps/desktop under Electron on ~/.moss-dev with the dev profile, on every OS", () => {
     for (const [platform, os] of [["darwin", "macos"], ["linux", "linux"], ["win32", "windows"]] as const) {
       expect(plan([], platform)).toEqual({
+        program: "code",
         os,
         home: "/home/u/.moss-dev",
         build: true,
@@ -45,6 +46,32 @@ describe("the dev app's plan", () => {
       "  run      /x/electron apps/desktop",
       "  as       MOSS Code Dev (com.waifucave.moss.code.dev), MOSS_HOME=/home/u/.moss-dev MOSS_PROFILE=dev",
     ]);
+  });
+});
+
+describe("dev:moss", () => {
+  test("the bots app has the development home, profile, service and user data on every system", () => {
+    const scripts = JSON.parse(readFileSync(join(import.meta.dir, "../package.json"), "utf8")).scripts;
+    expect(scripts["dev:moss"]).toBe("bun run scripts/dev-app.ts --moss");
+    for (const os of ["darwin", "linux", "win32"] as const) {
+      const p = plan(["--moss", "--dry-run"], os);
+      expect(p).toMatchObject({ program: "moss", build: true, dryRun: true, args: ["apps/moss"] });
+      const env = devAppEnv(p, { MOSS_PROFILE: "dist", MOSS_DAEMON_BIN: "other", MOSS_KEYCHAIN_SERVICE: "other", MOSS_USER_DATA: "other", MOSS_APP_TOKEN: "other", ELECTRON_RUN_AS_NODE: "1", MOSS_TEST_KEYCHAIN: "other" });
+      expect(env).toEqual({ MOSS_HOME: p.home, MOSS_PROFILE: "dev", MOSS_USER_DATA: join(p.home, "moss-user-data") });
+      const lines = describeDevAppPlan(p, "electron").join("\n");
+      expect(lines).toContain("MOSS Dev (com.waifucave.moss.dev)");
+      expect(lines).toContain("com.waifucave.moss.core.dev");
+      expect(lines).toContain("(in apps/moss) bun run build");
+      expect(lines).not.toContain("MOSS Code");
+      if (os === "darwin") expect(lines).toContain("MOSS Dev.app/Contents/MacOS/Electron apps/moss");
+    }
+  });
+
+  test("only the development home, and flags after -- go to the app", () => {
+    expect(() => plan(["--moss"], "linux", { MOSS_HOME: "/home/u/.moss" })).toThrow("dist home");
+    expect(() => plan(["--moss"], "linux", { MOSS_HOME: "/elsewhere" })).toThrow("Unset MOSS_HOME");
+    expect(plan(["--moss", "--no-build", "--", "--new-bot"])).toMatchObject({ build: false, args: ["apps/moss", "--new-bot"] });
+    expect(plan(["--", "--moss"]).program).toBe("code");
   });
 });
 

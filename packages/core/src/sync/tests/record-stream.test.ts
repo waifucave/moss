@@ -144,6 +144,24 @@ async function world(names: string[]) {
 }
 
 describe("the signed record stream", () => {
+  test("a restart and an edit keep a newer stream's bookkeeping outside the active records", async () => {
+    const w = await world(["Studio", "Laptop"]), a = w.at("Studio");
+    await a.set("k:first", "one");
+    const file = join(a.home, "sync", "test-records.json");
+    const saved = await Bun.file(file).json();
+    saved.next = true;
+    saved.records[0].annotation = "later";
+    saved.records.push({ nextKind: 1 });
+    await Bun.write(file, JSON.stringify(saved));
+    await a.restart();
+    await a.set("k:other", "two");
+    const after = await Bun.file(file).json();
+    expect(after.next).toBe(true);
+    expect(after.records).toContainEqual(saved.records[0]);
+    expect(after.records).toContainEqual({ nextKind: 1 });
+    expect(a.stream.ids()).toEqual(["k:first", "k:other"]);
+  });
+
   test("a record set on one environment appears on the others; an edit and a removal follow; nothing echoes back", async () => {
     const w = await world(["Studio", "Laptop", "Server"]);
     await w.link("Studio", "Laptop");

@@ -110,6 +110,8 @@ export interface ProposalItem extends ItemBase {
   /** The folder it works in, in the tree. */
   root?: string;
   worktree?: boolean;
+  /** It would begin with this whole conversation. */
+  knows?: boolean;
   /** The one it became. */
   session?: string;
 }
@@ -194,7 +196,7 @@ export interface ToolCall {
   /** The files it changed (a coding agent's call). */
   edits?: FileEdit[];
   /** The session it started: what that one is for, and its id once it is there. */
-  started?: { title: string; session?: string };
+  started?: { title: string; session?: string; /** With this whole conversation. */ knows?: true };
   /** The terminal it opened beside the conversation: its name, and which tab it is. */
   opened?: { title: string; tab: string };
   /** Sites a web tool's result named, with the icon the tool reported. */
@@ -366,6 +368,8 @@ export interface NoteItem extends ItemBase {
   variant?: "line" | "divider";
   /** The error that ends the conversation's latest turn, with nothing after it: the host may offer Try again here. */
   retry?: true;
+  shorten?: true;
+  failureDetail?: string;
   delivery?: Delivery;
 }
 
@@ -493,7 +497,7 @@ export interface ConversationActions {
   onSendOn?: (text: string) => Promise<unknown>;
   /** Send the message that began the failed turn again (the host checks all of it and refuses what it can't). It rejects
    *  with the host's reason, a short plain sentence. */
-  onTryAgain?: () => Promise<unknown>;
+  onTryAgain?: (action?: "shorten") => Promise<unknown>;
 }
 
 /** Formatting the host pins (tests and the gallery pin both, so output is stable). */

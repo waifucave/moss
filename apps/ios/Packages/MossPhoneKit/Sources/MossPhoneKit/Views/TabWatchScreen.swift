@@ -10,32 +10,36 @@ public struct TabWatchScreen: View {
     @Bindable var model: TabWatchModel
     /// It is part of a page (the bot's Screen) and no sheet of its own: no title and no Done.
     var within = false
+    /// That page has the window: the picture runs from edge to edge, and the page's head says what it shows.
+    var filled = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
 
     public init(model: TabWatchModel) { self.model = model }
-    init(model: TabWatchModel, within: Bool) { self.model = model; self.within = within }
+    init(model: TabWatchModel, within: Bool, filled: Bool = false) { self.model = model; self.within = within; self.filled = filled }
 
     public var body: some View {
         VStack(spacing: 12) {
-            HStack {
-                if URL(string: model.tab.url)?.isFileURL == true {
-                    MossGlyph(AttachmentSymbol.forName(model.tab.name)).accessibilityHidden(true)
-                } else {
-                    SiteMark(icon: model.tab.icon)
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(model.tab.name).font(.headline).fadesWhenLong(wrapLines: 2)
-                    if let host = URL(string: model.tab.url)?.host {
-                        Text(host).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1)
+            if !filled {
+                HStack {
+                    if URL(string: model.tab.url)?.isFileURL == true {
+                        MossGlyph(AttachmentSymbol.forName(model.tab.name)).accessibilityHidden(true)
+                    } else {
+                        SiteMark(icon: model.tab.icon)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(model.tab.name).font(.headline).fadesWhenLong(wrapLines: 2)
+                        if let host = URL(string: model.tab.url)?.host {
+                            Text(host).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1)
+                        }
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
 
             if model.relayed {
-                Text(TabWatchModel.relayWords).font(.footnote).foregroundStyle(Theme.subtle)
+                Text(phoneText(TabWatchModel.relayWords)).font(.footnote).foregroundStyle(Theme.subtle)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("tab-relay-note")
             }
@@ -43,21 +47,21 @@ public struct TabWatchScreen: View {
             screen
                 .frame(maxWidth: .infinity)
                 .aspectRatio(aspect, contentMode: .fit)
-                .background(Theme.softButton, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(Theme.softButton, in: RoundedRectangle(cornerRadius: filled ? 0 : 10, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: filled ? 0 : 10, style: .continuous))
                 // Touches and typing reach the tab only while the person holds it.
                 .overlay { TabTouchSurface(active: model.held) { g, size in model.handle(g, in: size) } }
                 .background { TabKeyboard(active: model.held, onText: { model.type($0) }, onReturn: { model.pressReturn() }, onBackspace: { model.pressBackspace() }).frame(width: 1, height: 1).accessibilityHidden(true) }
                 .accessibilityIdentifier("tab-picture")
 
-            status
+            if !filled || model.state != .live { status }
             control
             if model.tab.heldByUser {
                 Text("You are using this tab on your environment.").font(.footnote).foregroundStyle(Theme.subtle)
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 16).padding(.top, 8)
+        .padding(.horizontal, filled ? 0 : 16).padding(.top, filled ? 0 : 8)
         .modifier(SheetBar(shown: !within) { dismiss() })
         .task { model.start() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { model.resume() } }
@@ -76,7 +80,7 @@ public struct TabWatchScreen: View {
                 Text(words).font(.callout).multilineTextAlignment(.center).foregroundStyle(Theme.subtle).padding(24)
             }
         case .starting where model.framesShown == 0:
-            DaybreakConnecting(loading: "Opening the tab", compact: true, retry: { model.retry() })
+            DaybreakConnecting(loading: phoneText("Opening the tab"), compact: true, retry: { model.retry() })
         default:
             picture
         }
@@ -87,7 +91,7 @@ public struct TabWatchScreen: View {
             TabVideoRepresentable(view: model.video)
         } else if let image = model.picture {
             Image(uiImage: image).resizable().aspectRatio(contentMode: .fit)
-                .accessibilityLabel("Live view of \(model.tab.name)")
+                .accessibilityLabel(phoneText("Live view of {0}", model.tab.name))
         } else {
             Color.clear
         }
@@ -97,7 +101,7 @@ public struct TabWatchScreen: View {
     @ViewBuilder private var control: some View {
         VStack(spacing: 8) {
             if model.held {
-                Text(TabWatchModel.holdingWords).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
+                Text(phoneText(TabWatchModel.holdingWords)).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
                     .accessibilityIdentifier("tab-holding-note")
                 Button("Give back") { Task { await model.giveBack() } }
                     .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary).frame(minHeight: 44)
@@ -120,7 +124,7 @@ public struct TabWatchScreen: View {
     @ViewBuilder private var status: some View {
         switch model.state {
         case .starting: Text("Connecting to your environment…").font(.footnote).foregroundStyle(Theme.subtle)
-        case .live: Label("Live", moss: .dot).font(.footnote).foregroundStyle(Theme.subtle)
+        case .live: Label(phoneText("Live"), moss: .dot).font(.footnote).foregroundStyle(Theme.subtle)
         case .ended(let words), .failed(let words):
             VStack(spacing: 8) {
                 if model.framesShown > 0 { Text(words).font(.footnote).foregroundStyle(Theme.subtle) }

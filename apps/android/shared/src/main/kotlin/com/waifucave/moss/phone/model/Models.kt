@@ -225,6 +225,10 @@ data class ChatMessage(
     val backend: String? = null,
     /** A note about a command that waited for the person (`role == note`): how it stands, drawn as the person's own sentence and the command below it; `text` stays the note's label and words, for a phone that can't read it. */
     val approval: CommandApproval? = null,
+    val shortenChat: Boolean = false,
+    val turnError: Boolean = false,
+    val retryTurn: Boolean = false,
+    val failureDetails: String? = null,
     /** The person's own message: it waits for the next turn, or it was dropped. `null`: nothing is drawn. */
     val delivery: Delivery? = null,
     /** The files this reply showed (`send_file`, or its Markdown pictures): drawn under the words. */
@@ -273,6 +277,8 @@ data class ChatMessage(
     /** The bot corrected it; its sender took it back: then nothing of it is here but its place. */
     val edited: Boolean = false,
     val takenBack: Boolean = false,
+    /** The page of a connector a bot sent with it. */
+    val page: SentPage? = null,
 ) {
     val rowId: String get() = row ?: id
 
@@ -453,6 +459,10 @@ data class SessionRow(
     val isListed: Boolean get() = bot == null && (parent == null || placed)
     /** A session a bot started: a list shows it only over one that stands under it (`SessionsListModel.inLists`). */
     val isBots: Boolean get() = bot != null && kind == "agent"
+    /** A task a bot gave to a copy of itself: it runs beside the chat as an agent does, and there is nothing to open. */
+    val isTask: Boolean get() = kind == "side-thread" && backend == "fork"
+    /** What a bot has at work beside its chat: its coding agents, and the tasks that go on. */
+    val isBotsWork: Boolean get() = bot != null && (kind == "agent" || kind == "coding" || isTask && status != SessionStatus.stopped && status != SessionStatus.failed)
     /** The person can put it under another one: a session in no project, and no chat. */
     val nests: Boolean get() = (kind == "coding" || kind == "agent") && bot == null && sideOf == null && codingProject == null && !chat && archived != true
     val motion: SessionMotion get() = sessionMotion(status, waiting)

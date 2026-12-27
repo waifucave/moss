@@ -1,10 +1,27 @@
 // The core's own text, in English (spec §5.5: the `locales` point's built-in table). Packs translate it like any
 // plugin's keys, except the `moss.card.` and `moss.ok.` keys, which only trusted tables may (strings.ts). The core
 // root, the welcome guide and safe mode's plugin manager read these; so do the main process's menus and dialogs.
+import kitEnglish from "../../../../../packages/plugin-sdk/src/ui/locales/en.json" with { type: "json" };
+import kitJapanese from "../../../../../packages/plugin-sdk/src/ui/locales/ja.json" with { type: "json" };
+import ja from "./locales/ja.json" with { type: "json" };
 import type { LocaleValue } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { WORK_WORDS } from "../../../../../packages/app-release/src/menu-work";
 
 export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
+  ...kitEnglish.strings,
+  "moss.core.guide.join": "Already have MOSS somewhere else? Pair it here",
+  "moss.core.guide.provider": "Choose a provider",
+  "moss.core.guide.check": "Check again",
+  "moss.core.guide.repair": "Repair sign-in",
+  "moss.core.guide.back": "Back",
+  "moss.core.guide.saveFailed": "Couldn’t save the model. Try again.",
+  "moss.core.guide.shard": "Make your shard",
+  "moss.core.guide.use": "Use this",
+  "moss.core.guide.failed": "Couldn’t load your shard. ",
+  "moss.core.guide.retry": "Try again",
+  "moss.core.guide.welcome": "I’m your first shard.",
+  "moss.core.guide.intro": "Choose a provider, a model and a look for your shard.",
+  "moss.core.guide.new": "I’m new",
   // The core root
   "moss.core.root.empty": "Nothing fills this window. A shell plugin may have been turned off or removed.",
   "moss.core.root.starting": "Starting MOSS…",
@@ -28,6 +45,9 @@ export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
   "moss.core.notices.title": "From MOSS",
   "moss.core.notices.dismiss": "Dismiss",
   "moss.core.notices.dismiss-all": "Dismiss all",
+  "moss.core.notices.review-folder": "Allow changes again",
+  "moss.core.notices.reviewing": "Waiting for your answer",
+  "moss.core.notices.review-failed": "MOSS couldn't clear this folder. Check the list with moss device folders.",
   "moss.core.notices.repeats": "said {count} times",
   "moss.core.notices.more": "and {count} more",
   "moss.core.notices.now": "now",
@@ -169,6 +189,12 @@ export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
   "moss.core.terminal.cancel": "Cancel",
 
   // The main process
+  "moss.core.menu.settings": "Settings…",
+  "moss.core.menu.quit": "Quit {app}",
+  "moss.core.tray.waiting": "Waiting to switch to a newer MOSS…",
+  "moss.core.tray.engineDown": "MOSS Code is waiting for the new engine to start",
+  "moss.core.tray.offline": "Offline: MOSS Code can't update yet",
+  "moss.core.tray.updating": "Updating MOSS Code…",
   "moss.core.tray.open": "Open MOSS Code",
   ...Object.fromEntries(Object.entries(WORK_WORDS).map(([key, words]) => [`moss.core.work.${key}`, words])),
   "moss.core.tray.hide-item": "Hide {title}",
@@ -200,4 +226,4 @@ export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
 };
 
 /** The core's built-in tables, by language. */
-export const CORE_STRINGS: Readonly<Record<string, Readonly<Record<string, LocaleValue>>>> = { en: CORE_STRINGS_EN };
+export const CORE_STRINGS: Readonly<Record<string, Readonly<Record<string, LocaleValue>>>> = { en: CORE_STRINGS_EN, ja: { ...ja.strings, ...kitJapanese.strings } };

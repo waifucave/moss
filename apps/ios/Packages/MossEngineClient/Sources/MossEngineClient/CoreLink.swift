@@ -67,6 +67,8 @@ public enum LinkItem: Sendable, Equatable {
     case message(ChatMessage)
     /// The active tool's drawing only. A matching result retires the drawing.
     case toolActivity(callId: String, icon: MossIcon?)
+    /// A call that drew a page: it ended, and a coding session shows its page there. (A bot sends one with a message of its own.)
+    case drew(ChatMessage)
     /// A turn started; `messages` are the seqs of the messages it starts with (no longer queued).
     case turnStarted(messages: [UInt64])
     case turnEnded
@@ -191,6 +193,8 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func sendReply(session: String, text: String, clientMessageId: String, images: [String], files: [String], to message: String, on: HeldBubble?) async throws -> UInt64
     func react(session: String, message: String, piece: String, emoji: String?, words: String) async throws
     func thread(session: String, message: String) async throws -> LinkPage
+    func openPage(session: String, call: String) async throws -> ConnectorPage
+    func pageMessage(session: String, call: String, message: String, pressed: Bool) async throws -> ConnectorPageReply
     func stageFile(session: String, name: String, data: Data) async throws -> (name: String, path: String)
     func stageImage(session: String, mediaType: String, data: Data) async throws -> String
     /// A file a reply listed (`session.replyFile`): the full bytes, fetched in chunks by the core.
@@ -198,7 +202,7 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func libraryPreview(_ id: String) async throws -> Data?
     /// Whether files of a conversation can be opened now (`library.files`).
     func libraryFiles(_ ids: [String]) async throws -> [KeptFile]
-    func library(_ query: String, cursor: String?) async throws -> LibraryPage
+    func library(_ ask: LibraryAsk, cursor: String?) async throws -> LibraryPage
     func librarySpace() async throws -> LibrarySpace
     func removeFromLibrary(_ files: [String]) async throws
     func memory(bot: String) async throws -> [BotMemoryFile]
@@ -356,7 +360,7 @@ public protocol CoreLink: AnyObject, Sendable {
 
 public extension ConnectionLink {
     func libraryFiles(_ ids: [String]) async throws -> [KeptFile] { [] }
-    func library(_ query: String, cursor: String?) async throws -> LibraryPage { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
+    func library(_ ask: LibraryAsk, cursor: String?) async throws -> LibraryPage { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
     func librarySpace() async throws -> LibrarySpace { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
     func libraryPreview(_ id: String) async throws -> Data? { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
     func memory(bot: String) async throws -> [BotMemoryFile] { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }

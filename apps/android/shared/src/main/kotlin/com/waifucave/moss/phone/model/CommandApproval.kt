@@ -1,9 +1,11 @@
 package com.waifucave.moss.phone.model
 
+import com.waifucave.moss.phone.ui.phoneText
+
 /**
  * How a bot's command that waited for the person stands (`CommandApprovalNote`, in a `note` event's `approval`), read in
  * the person's own words. The sentences are the desktop window's, word for word (`approvalNote()` in
- * apps/moss/src/main/engine.ts); a test reads that file and fails when its words change. They are kept here and nowhere else.
+ * apps/moss/src/main/engine.ts); a test reads that file and fails when its words change. The same keys serve both phone apps.
  */
 data class CommandApproval(
     val outcome: Outcome,
@@ -28,12 +30,17 @@ data class CommandApproval(
     }
 
     /** The bot's name, or "the bot" when unknown. */
-    private fun name(who: String?) = who?.trim()?.takeIf { it.isNotEmpty() } ?: "the bot"
+    private fun name(who: String?) = who?.trim()?.takeIf { it.isNotEmpty() } ?: phoneText("the bot")
 
     /** The sentence for the person; `who` is the bot's name. `null` for an outcome this phone doesn't know. */
     fun sentence(who: String?): String? {
         val n = name(who)
-        fun fill(t: String) = t.replace("\${who}", n).replace("\${Who}", n.replaceFirstChar { it.uppercase() }).replace("\${exit}", exitCode?.toString() ?: "unknown")
+        fun fill(template: String) = when (template) {
+            Words.allowed -> phoneText(template, n)
+            Words.stopped -> phoneText(template, n.replaceFirstChar { it.uppercase() })
+            Words.finishedExit -> phoneText(template, exitCode?.toString() ?: phoneText("unknown"))
+            else -> phoneText(template)
+        }
         return when (outcome) {
             Outcome.Running -> fill(Words.running)
             Outcome.Allowed -> fill(Words.allowed)
@@ -58,15 +65,15 @@ data class CommandApproval(
             return if (flat.length > 120) flat.take(119) + "…" else flat
         }
 
-    /** The eleven sentences. `${who}` is the bot's name (or "the bot"), `${Who}` the same capitalised, `${exit}` the exit code (or "unknown"). */
+    /** The same eleven templates as the desktop. The slot holds the name or exit code. */
     object Words {
         const val running = "You allowed this command; it is running."
-        const val allowed = "You allowed this command; \${who} will run it."
+        const val allowed = "You allowed this command; {0} will run it."
         const val declined = "You declined this command."
         const val finished = "The command you allowed finished."
-        const val finishedExit = "The command you allowed finished with exit \${exit}."
+        const val finishedExit = "The command you allowed finished with exit {0}."
         const val stoppedPaused = "The command you allowed was stopped when the bots were paused."
-        const val stopped = "\${Who} stopped the command you allowed."
+        const val stopped = "{0} stopped the command you allowed."
         const val timedOut = "The command you allowed ran past its time limit and was ended."
         const val cutOff = "The command you allowed was cut off before it finished."
         const val notRun = "The command you allowed didn't run."

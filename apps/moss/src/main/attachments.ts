@@ -4,12 +4,13 @@
 //  - A PNG, JPEG or WebP up to 10 MB goes as a picture; any other file, and a picture over 10 MB, goes as a file for the engine to
 //    carry (`user.send`'s `files`). A picture that falls to a file for its size comes back with a plain `note`.
 //  - An id leaves when the window says so (`release`: a chip's x, or its composer going away), when a send takes it, or, as a floor
-//    that never refuses, when the store is over its bound: the OLDEST goes (the window's own bounds, 4 pictures and 10 files in a
+//    that never refuses, when the store is over its bound: the OLDEST goes (the window's own bounds, 8 pictures and 10 files in a
 //    message, are lower than the store's, so a floor eviction only ever drops what the window already forgot).
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { basename, extname, isAbsolute } from "node:path";
 import { STAGE_IMAGE_MAX_BYTES } from "@waifucave/moss-protocol";
+import { USER_SEND_PICTURES_MAX } from "@waifucave/moss-protocol/raster-picture";
 import { PICTURE_MAX_BYTES, UNREADABLE, type Dropped } from "./dropped";
 export { PICTURE_MAX_BYTES } from "./dropped";
 
@@ -17,9 +18,9 @@ export type PickedImage = { name: string; mediaType: "image/png" | "image/jpeg" 
 export type PickedFile = { name: string; path: string };
 export interface Taken { id: string; name: string; kind: "image" | "file"; note?: string; /** A small picture of it (a data URL). */ preview?: string }
 
-/** The store's bounds: twice what one message may carry (the window caps a message at 4 pictures and 10 files). */
-export const STORE_IMAGES_MAX = 8;
+/** Enough for the current message and the next batch before the window releases the extras. */
 export const STORE_FILES_MAX = 20;
+export const STORE_IMAGES_MAX = USER_SEND_PICTURES_MAX + STORE_FILES_MAX;
 
 export class PickedAttachments {
   readonly images = new Map<string, PickedImage>();

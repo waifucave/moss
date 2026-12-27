@@ -37,28 +37,28 @@ struct CodeSessionHeader: View {
         typealias Entry = SessionMenu.Entry
         let row = session.row
         var own = [
-            Entry(title: row.pinned == true ? "Unpin" : "Pin", icon: row.pinned == true ? .unpin : .pin) { change(.pinned(row.pinned != true)) },
-            Entry(title: "Rename", icon: .pencil) {
+            Entry(title: row.pinned == true ? phoneText("Unpin") : phoneText("Pin"), icon: row.pinned == true ? .unpin : .pin) { change(.pinned(row.pinned != true)) },
+            Entry(title: phoneText("Rename"), icon: .pencil) {
                 title = row.title ?? ""
                 renaming = true
             },
         ]
-        if session.client != nil, MoveModel.can(row) { own.append(Entry(title: "Move", icon: .monitor) { moving = true }) }
-        if let branchOff, row.archived != true { own.append(Entry(title: Branches.menu, icon: .branch, act: branchOff)) }
-        if SessionNest.upper(of: row, in: sessions.rows) != nil { own.append(Entry(title: "Move to top level", icon: .outdent) { change(.under(nil)) }) }
-        if !SessionNest.places(for: row, in: sessions.rows).isEmpty { own.append(Entry(title: "Nest under", icon: .indent) { nesting = true }) }
-        own.append(Entry(title: "Copy session ID", icon: .copy) { UIPasteboard.general.string = row.id })
-        if row.isProjectLead { own.append(Entry(title: "Finish project", icon: .checkCircle, off: finishing) { finish = true }) }
-        own.append(Entry(title: "Archive", icon: .archive, removes: true) { change(.archived(true)) })
+        if session.client != nil, MoveModel.can(row) { own.append(Entry(title: phoneText("Move"), icon: .monitor) { moving = true }) }
+        if let branchOff, row.archived != true { own.append(Entry(title: phoneText(Branches.menu), icon: .branch, act: branchOff)) }
+        if SessionNest.upper(of: row, in: sessions.rows) != nil { own.append(Entry(title: phoneText("Move to top level"), icon: .outdent) { change(.under(nil)) }) }
+        if !SessionNest.places(for: row, in: sessions.rows).isEmpty { own.append(Entry(title: phoneText("Nest under"), icon: .indent) { nesting = true }) }
+        own.append(Entry(title: phoneText("Copy session ID"), icon: .copy) { UIPasteboard.general.string = row.id })
+        if row.isProjectLead { own.append(Entry(title: phoneText("Finish project"), icon: .checkCircle, off: finishing) { finish = true }) }
+        own.append(Entry(title: phoneText("Archive"), icon: .archive, removes: true) { change(.archived(true)) })
         var panels: [Entry] = []
         // A chat has files of its own, and no changes to a project.
-        if !row.chat { panels.append(Entry(title: "Changes", icon: .fileDiff) { panel = .changes }) }
-        panels.append(Entry(title: "Files", icon: .folder) { panel = .files })
-        if session.client != nil, FoldersModel.can(row) { panels.append(Entry(title: "Folders", icon: .folder) { foldering = true }) }
-        panels.append(Entry(title: "Options", icon: .gear) { panel = .options })
-        if session.cards != nil, asksBeside || !sessions.beside.of(row.id).isEmpty { panels.append(Entry(title: SideAsk.menu, icon: .chat) { side = Side(chat: nil) }) }
+        if !row.chat { panels.append(Entry(title: phoneText("Changes"), icon: .fileDiff) { panel = .changes }) }
+        panels.append(Entry(title: phoneText("Files"), icon: .folder) { panel = .files })
+        if session.client != nil, FoldersModel.can(row) { panels.append(Entry(title: phoneText("Folders"), icon: .folder) { foldering = true }) }
+        panels.append(Entry(title: phoneText("Options"), icon: .gear) { panel = .options })
+        if session.cards != nil, asksBeside || !sessions.beside.of(row.id).isEmpty { panels.append(Entry(title: phoneText(SideAsk.menu), icon: .chat) { side = Side(chat: nil) }) }
         return [
-            .init(id: 0, entries: [Entry(title: row.chat ? "New chat" : "New session", icon: .edit, act: session.create)]),
+            .init(id: 0, entries: [Entry(title: row.chat ? phoneText("New chat") : phoneText("New session"), icon: .edit, act: session.create)]),
             .init(id: 1, title: name, entries: own),
             .init(id: 2, entries: panels),
         ]
@@ -72,12 +72,12 @@ struct CodeSessionHeader: View {
     var asksBeside = false
 
     var body: some View {
-        let row = session.row, name = row.title ?? (row.chat ? row.untitled : "Session")
+        let row = session.row, name = row.title ?? (row.chat ? phoneText(row.untitled) : phoneText("Session"))
         VStack(spacing: 8) {
         // At 3× the leading disc starts at 60 px and spans 132 px. The title
         // starts at 228 px, leaving 12 pt after the disc on every phone width.
         HStack(spacing: 12) {
-            RoundButton(icon: .sidebar, label: "Sessions", action: session.open)
+            RoundButton(icon: .sidebar, label: phoneText("Sessions"), action: session.open)
                 .accessibilityIdentifier("sidebar-open")
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).font(.subheadline.weight(.semibold))
@@ -217,7 +217,7 @@ struct CodeAnswerActions: View {
                 Button { model.branch(from: message) } label: {
                     MossGlyph(.branch, size: 21).dynamicTypeSize(...ComposerMetrics.iconCap).padding(.leading, 3)
                         .frame(width: 44, height: 44, alignment: .leading).contentShape(.rect)
-                }.accessibilityLabel(Branches.title).accessibilityIdentifier("branch-answer")
+                }.accessibilityLabel(phoneText(Branches.title)).accessibilityIdentifier("branch-answer")
             }
             Text(Date(timeIntervalSince1970: Double(message.at) / 1000),
                  format: .dateTime.weekday(.wide).hour().minute())

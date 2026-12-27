@@ -47,8 +47,9 @@ async function appConn(path: string, token: string) {
 
 type Block = { type: string; text?: string; id?: string; name?: string; input?: unknown; tool_use_id?: string; content?: unknown; is_error?: boolean };
 export interface Asked { body: { system?: unknown; tools?: { name: string; defer_loading?: boolean }[]; messages: { role: string; content: string | Block[] }[] }; text: string }
-/** What the stand-in answers next: words, or a call. */
-type Said = { say: string } | { call: string; input: Record<string, unknown> };
+/** What the stand-in answers next: words, a call, or several calls in one step. */
+type Call = { call: string; input: Record<string, unknown> };
+type Said = { say: string } | Call | { calls: Call[] };
 /** Or what follows from what it was asked. */
 type Answer = Said | ((asked: Asked) => Said);
 
@@ -68,11 +69,13 @@ function anthropic(): { url: string; asked: Asked[]; /** What the safety reviewe
       const next = judging ? { say: JSON.stringify({ verdict: stand.verdict, reason: "a row" }) } : script?.shift() ?? { say: "ok" }, a = typeof next === "function" ? next({ body, text }) : next;
       const events: [string, object][] = [
         ["message_start", { message: { id: `msg_${++n}`, type: "message", role: "assistant", model: body.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 5, output_tokens: 1 } } }],
-        ["content_block_start", { index: 0, content_block: "call" in a ? { type: "tool_use", id: `toolu_${n}`, name: a.call, input: {} } : { type: "text", text: "" } }],
-        ...("call" in a ? [["content_block_delta", { index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify(a.input) } }] as [string, object]]
-          : (a.say.match(/[\s\S]{1,7}/g) ?? []).map((t) => ["content_block_delta", { index: 0, delta: { type: "text_delta", text: t } }] as [string, object])),
-        ["content_block_stop", { index: 0 }],
-        ["message_delta", { delta: { stop_reason: "call" in a ? "tool_use" : "end_turn", stop_sequence: null }, usage: { output_tokens: 5 } }],
+        ...(("say" in a ? [a] : "calls" in a ? a.calls : [a]) as (Call | { say: string })[]).flatMap((b, index): [string, object][] => [
+          ["content_block_start", { index, content_block: "call" in b ? { type: "tool_use", id: `toolu_${n}${index === 0 ? "" : `_${index}`}`, name: b.call, input: {} } : { type: "text", text: "" } }],
+          ...("call" in b ? [["content_block_delta", { index, delta: { type: "input_json_delta", partial_json: JSON.stringify(b.input) } }] as [string, object]]
+            : (b.say.match(/[\s\S]{1,7}/g) ?? []).map((t) => ["content_block_delta", { index, delta: { type: "text_delta", text: t } }] as [string, object])),
+          ["content_block_stop", { index }],
+        ]),
+        ["message_delta", { delta: { stop_reason: "say" in a ? "end_turn" : "tool_use", stop_sequence: null }, usage: { output_tokens: 5 } }],
         ["message_stop", {}],
       ];
       return new Response(events.map(([type, d]) => `event: ${type}\ndata: ${JSON.stringify({ type, ...d })}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });

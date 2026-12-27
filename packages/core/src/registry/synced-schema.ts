@@ -47,7 +47,7 @@ export type SyncedPlugin = z.infer<typeof SyncedPluginSchema>;
 
 /** `synced.json` (signed with the registry's records, `state.ts`): each record as this computer last wrote or received
  *  it, and whether it is in place here (`here`: installed here at its tree, or bundled here), and the tree held back (`heldAt`). */
-export const SyncedListSchema = z.object({
+export const SyncedListSchema = z.looseObject({
   v: z.literal(1),
   plugins: z.record(TopPluginId, z.looseObject({
     value: SyncedPluginSchema, here: z.literal(true).optional(),

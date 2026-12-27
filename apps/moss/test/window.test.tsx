@@ -55,7 +55,7 @@ function stub(v: MossView, page: ConversationPage | { waiting: true }): MossBrid
     retryEngine: async () => {}, view: async () => v, onHanded: (fn) => { handTo = fn; return () => {}; }, onView: (fn) => { viewTo.push(fn); return () => {}; }, showing: () => {}, pendingShow: async () => pendingBot, onShow: (fn) => { showTo.push(fn); return () => {}; }, conversation: async () => page, onMessage: (fn) => { messageTo.push(fn); return () => {}; },
     send: async (bot, text) => { sent.push({ bot, text }); return { ok: true }; }, pickAttachments: async () => [], dropAttachments: async () => [], releaseAttachments: () => {}, createBot: async () => ({ ok: false, why: "no" }), markRead: () => {}, placeBot: (bot, to) => { placed.push({ bot, ...to }); }, pinBot: (bot, pinned) => { placed.push({ bot, pinned }); },
     routines: async () => ({ rows: [], away: [] }), routineInstructions: async () => ({ ok: false, why: "no" }), runRoutine: async () => ({ ok: false, why: "no" }),
-    editRoutine: async () => ({ ok: false, why: "no" }), botHome: async () => ({ entries: [] }), memory: async () => ({ waiting: true }), memoryFile: async () => ({ ok: false, why: "no" }),
+    createRoutine: async () => ({ ok: false, why: "no" }), editRoutine: async () => ({ ok: false, why: "no" }), memory: async () => ({ waiting: true }), memoryFile: async () => ({ ok: false, why: "no" }),
     pictures: async () => [], openPicture: async () => false, closePicture: () => {}, onPictureFrame: none,
     cardFrame: async (id) => frameOf?.(id), onCardHeight: (fn) => { heightTo.push(fn); return () => {}; }, onCardSaid: (fn) => { saidTo.push(fn); return () => {}; }, talk: () => {}, plugins: async () => [], setAvailability: async () => false,
     addPlugin: async () => ({ ok: false, why: "no" }), settings: async () => ({ account: "waiting", signIns: "waiting", computers: "waiting", devices: "waiting" }),
@@ -68,6 +68,7 @@ function stub(v: MossView, page: ConversationPage | { waiting: true }): MossBrid
     answer: async (bot, callId, answers, notes) => { answered.push({ bot, callId, answers, ...(notes !== undefined ? { notes } : {}) }); return answerWhy === undefined ? { ok: true } : { ok: false, why: answerWhy }; },
     stop: async (bot) => { stopped.push(bot); return { ok: true }; }, openLink: async (url) => { opened.push(url); return true; },
     noticesSeen: async (id) => { noticeCalls.push(`seen:${id ?? "*"}`); return true; }, noticesDismiss: async (id) => { noticeCalls.push(`dismiss:${id ?? "*"}`); return true; },
+    reviewFolder: async (id) => { noticeCalls.push(`review:${id}`); return true; },
   };
 }
 
@@ -77,6 +78,29 @@ async function draw(v: MossView, page: ConversationPage | { waiting: true }) {
   await act(async () => { await new Promise((res) => setTimeout(res, 30)); });
   return r;
 }
+
+test("the first view arriving late cannot hide a bot just added by another window", async () => {
+  const first = Promise.withResolvers<MossView>();
+  const api = stub(view(), { bot: "juniper", messages: [], hasMore: false });
+  api.view = () => first.promise;
+  window.moss = api;
+  const r = render(h(App));
+  await act(async () => { viewTo.at(-1)!(view()); });
+  await act(async () => first.resolve(view({ bots: view().bots.slice(0, 1) })));
+  expect(r.container.querySelectorAll("[data-bot-row]")).toHaveLength(2);
+  r.unmount();
+});
+
+test("removing a bot while its look is open closes the editor even after Bring back", async () => {
+  const r = await draw(view(), { bot: "juniper", messages: [], hasMore: false });
+  await act(async () => { fireEvent.click(r.container.querySelector("[data-bot-row=juniper]")!); });
+  await act(async () => { fireEvent.click(r.container.querySelector(".conversation__capsule")!); });
+  expect(r.container.querySelectorAll("[data-bot-look=juniper]")).toHaveLength(1);
+  await act(async () => { viewTo.at(-1)!(view({ bots: view().bots.slice(1) })); });
+  await act(async () => { viewTo.at(-1)!(view()); });
+  expect(r.container.querySelectorAll("[data-bot-look]")).toHaveLength(0);
+  r.unmount();
+});
 
 describe("the person's order of the bots", () => {
   const four = () => view({ bots: [
@@ -736,6 +760,49 @@ describe("MOSS's window", () => {
     } finally { r.unmount(); }
   });
 
+  test("one alert in a bot chat, gone after a message, the next failure has its own words", async () => {
+    const failure = (id: string, text: string) => [
+      { id, from: "note" as const, text, failed: true as const, why: true as const, recovery: "shorten" as const, failureDetail: "tool_result", at: 1 },
+      { id: id + ":failed", from: "note" as const, text: "Failed", failed: true as const, at: 2 },
+    ];
+    messageTo = [];
+    const r = await draw(view(), { bot: "juniper", hasMore: false, messages: failure("f", "First") });
+    const cards = () => [...r.container.querySelectorAll("[data-failed] [role=alert]")].map((e) => e.textContent);
+    expect(cards()).toEqual(["First"]);
+    expect(r.container.querySelector("details")?.open).toBe(false);
+    const alert = r.container.querySelector("[role=alert]");
+    await act(async () => { for (const f of messageTo) {
+      f("juniper", { from: "note", id: "delivery", text: "Offline", at: 2 });
+      f("juniper", { from: "note", id: "end:failed", text: "Failed", failed: true, at: 2 });
+    } });
+    expect(r.container.querySelector("[role=alert]")).toBe(alert);
+    expect(cards()).toEqual(["First"]);
+    for (const m of [{ id: "after", from: "user", text: "Next", at: 3 }, ...failure("n", "Second"), { id: "done", from: "bot", text: "Done", at: 5 }]) {
+      await act(async () => { for (const f of messageTo) f("juniper", m as never); });
+      expect(cards()).toEqual(m.from === "note" ? ["Second"] : []);
+    }
+    r.unmount();
+  });
+
+  test("the latest history error can shorten once, and a repeated refusal never resends", async () => {
+    const why = { id: "why", from: "note" as const, text: "MOSS couldn't send this chat.", at: Date.now(), why: true as const };
+    const end = { id: "end", from: "note" as const, text: "Failed", at: Date.now(), failed: true as const };
+    for (const recovery of ["shorten", "none"] as const) {
+      const r = await draw(view(), { bot: "juniper", hasMore: false, messages: [{ ...why, recovery }, end] });
+      const actions: unknown[] = [];
+      (window as unknown as { moss: MossBridge }).moss.retry = async (bot, action) => { actions.push([bot, action]); return { ok: true }; };
+      expect(r.container.querySelector("[data-try-again]")).toBeNull();
+      const button = r.container.querySelector<HTMLButtonElement>("[data-shorten]");
+      if (recovery === "shorten") {
+        expect(button?.textContent).toBe("Shorten chat");
+        await act(async () => { button!.click(); });
+        expect(actions).toEqual([["juniper", "shorten"]]);
+        expect(r.container.textContent).toContain("Chat shortened");
+      } else expect(button).toBeNull();
+      r.unmount();
+    }
+  });
+
   test("a failed turn shows Try again while it is the last thing; one press asks for it once, and an older failure offers none", async () => {
     retried = [];
     const failed = { id: "f1", from: "note" as const, text: "The turn ended with an error.", at: Date.now(), failed: true as const };
@@ -1358,7 +1425,7 @@ describe("the engine's notices in the window", () => {
   const notices = (over: Partial<NonNullable<MossView["notices"]>> = {}): MossView["notices"] => ({
     unseen: 2,
     items: [
-      { id: "n-2", text: `A command from Studio made more in /work/app than MOSS could check. ${EVIL}`, where: "Studio · /work/app", at: now - 120_000, count: 3, seen: false },
+      { id: "n-2", text: `A command from Studio made more in /work/app than MOSS could check. ${EVIL}`, reviewFolder: true, where: "Studio · /work/app", at: now - 120_000, count: 3, seen: false },
       { id: "n-1", text: "Two relays are on, so MOSS keeps no mail for your environments that are off. Turn one off.", at: now - 3_600_000, count: 1, seen: false },
     ],
     ...over,
@@ -1402,6 +1469,10 @@ describe("the engine's notices in the window", () => {
     expect(r.container.querySelectorAll("[data-notices-list] img, [data-notices-list] b, [data-notices-list] script").length).toBe(0);
     expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined();
     expect(noticeCalls).toEqual(["seen:*"]);
+    expect(items[1]!.querySelector("[data-review-folder]")).toBeNull();
+    await act(async () => items[0]!.querySelector<HTMLButtonElement>("[data-review-folder]")!.click());
+    expect(noticeCalls).toEqual(["seen:*", "review:n-2"]);
+    expect(items[0]!.isConnected).toBe(true);
     r.unmount();
   });
 

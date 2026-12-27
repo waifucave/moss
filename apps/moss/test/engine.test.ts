@@ -107,6 +107,20 @@ describe("the bots, from the engine", () => {
 });
 
 describe("the conversation", () => {
+  test("a damaged history offers shortening on this bot without resending the message", async () => {
+    const { engine, e } = await setup();
+    const failure = (code: string) => messageOf({ type: "agent_error", code, message: "reason", seq: 4, threadId: "main", sessionId: "s", ts: 1 });
+    expect(failure("malformed_request")?.recovery).toBe("shorten");
+    expect(failure("context_overflow")?.recovery).toBe("shorten");
+    expect(messageOf({ type: "turn_completed", seq: 5, sessionId: "s", ts: 1, stopReason: "aborted" })).toBeUndefined();
+    expect(messageOf({ type: "agent_error", code: "malformed_request", message: "reason", detail: "tool_result", seq: 4, threadId: "main", sessionId: "s", ts: 1 }))
+      .toMatchObject({ why: true, failed: true, text: "reason", failureDetail: "tool_result", recovery: "shorten" });
+    for (const code of ["billing", "history_still_invalid", "refusal", "bad_request", "image_limit", "access_denied"]) expect(failure(code)?.recovery).toBe("none");
+    expect(await engine.retry("juniper", "shorten")).toEqual({ ok: true });
+    expect(e.calls().filter((c) => c.method === "session.compact" || c.method === "session.resend")).toMatchObject([
+      { method: "session.compact", params: { id: e.bots.get("juniper")!.mainSession } },
+    ]);
+  });
   test("plain messages, the person's file as an attachment, and the token out of the words", async () => {
     const { engine } = await setup();
     const page = await engine.conversation("juniper");
@@ -857,14 +871,13 @@ describe("the engine's notices", () => {
 });
 
 describe("the library, from the engine", () => {
-  test("its list a page at a time: who sent a file, what the person sent, and what lies on an environment that is off", async () => {
+  test("the page's own calls go through the one gate: a list a page at a time, a file's opening; nothing else of the library's", async () => {
     const { engine } = await setup();
-    expect(await engine.library("")).toEqual({ asking: false, next: "2", items: [
-      { id: "k.file_1", name: "Trip plan.pdf", kind: "document", at: 3_000, size: 1_240_000, of: "Juniper", kept: { on: "Studio", files: ["file_1"] } },
-      { id: "k.file_2", name: "Harbour.jpg", kind: "picture", at: 2_000, of: "Juniper", attached: true, kept: { on: "Studio", files: ["file_2"] } },
-    ] });
-    expect(await engine.library("", "2")).toEqual({ asking: false, items: [{ id: "o.c1.Budget.xlsx", name: "Budget.xlsx", kind: "sheet", at: 1_000, of: "Plan the year", away: "Laptop" }] });
-    expect(await engine.library("harbour")).toMatchObject({ items: [{ id: "k.file_2" }] });
+    const list = async (p: object) => ((await engine.settingsCall("library.list", { ...p })) as { value: { items: { id: string; bot?: { id: string } }[]; cursor?: string } }).value;
+    expect(await list({})).toMatchObject({ items: [{ id: "k.file_1", bot: { id: "juniper" } }, { id: "k.file_2" }], cursor: "2" });
+    expect((await list({ cursor: "2" })).items.map((i) => i.id)).toEqual(["o.c1.Budget.xlsx"]);
+    expect(await engine.settingsCall("library.open", { id: "o.c1.Budget.xlsx", action: "open" })).toEqual({ ok: true, value: { name: "Budget.xlsx", why: "Laptop can't be reached." } });
+    expect(await engine.settingsCall("library.place", { name: "x", extension: "docx" })).toEqual({ ok: false });
   });
 
   test("a picture's preview, and a file's opening with the reason when it can't be got", async () => {

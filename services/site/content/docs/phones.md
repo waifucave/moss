@@ -52,11 +52,18 @@ Open **Settings** and search for a setting by name. Each app shows the settings 
 - In MOSS Code on iPhone or Android, open **Settings** → **Shard** to [edit your shard](/docs/shard/).
 - Send up to ten files in a message, up to 50 MiB each.
 - In either app, open [files in replies](/docs/reply-files/) and answer [approval cards](/docs/where-cards-show/). Scroll to the end of a long card to answer it.
-- In MOSS on iPhone, keep the app open and connected to let a bot use [the phone’s browser](/docs/computers/).
 
 If a bot asks for a password or key, use its [private entry card](/docs/secrets/). Type the value on the phone and tap **Save**. It goes to the environment’s credential store. The app keeps no copy on your phone.
 
 **Keep your phone locked.** Anyone with your unlocked phone can use its pairings.
+
+## Use the built-in browser on your phone
+
+Keep MOSS or MOSS Code open and connected on your iPhone, Android phone or tablet. Ask your bot or coding agent to attach to [that environment](/docs/computers/) and open a page. You’ll see the page as the agent works.
+
+Touch the page to take over. You can scroll, type or sign in yourself. Tap **Give back** to let the agent continue, or **Done** to leave the page. If the link ends while you’re using the tab, it stays open for you until you leave.
+
+Each tab has its own sign-ins. Some sites ignore automated clicks and typing. Tabs on the phone don’t save downloads. If Android doesn’t offer the browser, update Android System WebView and reopen the app.
 
 ## Watching and controlling an environment
 

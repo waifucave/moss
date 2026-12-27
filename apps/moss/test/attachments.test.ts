@@ -13,6 +13,18 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const file = (name: string, body = "x"): string => { const p = join(dir, name); writeFileSync(p, body); return p; };
 
 describe("the store of picked attachments", () => {
+  test("eight clipboard pictures are kept in order, and a ninth gets a reason", async () => {
+    const files = Array.from({ length: 9 }, (_, i) => new File([new Uint8Array([i])], i + ".png", { type: "image/png" }));
+    const parts = await readDrop(files.slice(0, 8), () => "");
+    if (!Array.isArray(parts)) throw new Error(parts.why);
+    const a = new PickedAttachments();
+    const got = await a.takeDrop(parts, async () => undefined, () => "preview");
+    if (!Array.isArray(got)) throw new Error(got.why);
+    expect(got.map(t => t.name)).toEqual(files.slice(0, 8).map(f => f.name));
+    expect(a.images.size).toBe(8);
+    expect(await readDrop(files, () => "")).toEqual({ why: "Paste up to 8 pictures at a time." });
+  });
+
   test("a screenshot without a path keeps its bytes in main, beside a file with a path", async () => {
     const a = new PickedAttachments();
     const bytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);

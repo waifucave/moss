@@ -48,7 +48,10 @@ class MainActivity : ComponentActivity() {
         val engine = Engines.client(this, PhoneApp.code)
         // A recreation (a turned screen) keeps the Intent it was started with: that link was taken the first time.
         if (savedInstanceState == null) offer(intent)
-        setContent { MossCodeApp(engine, foreground = foreground, askNotifications = ::askNotifications, links = links) }
+        setContent {
+            MossCodeApp(engine, foreground = foreground, askNotifications = ::askNotifications, links = links)
+            com.waifucave.moss.phone.browser.PhoneBrowserSheet(engine.phoneBrowser)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

@@ -23,6 +23,16 @@ describe("reading an agent's record", () => {
   const home = mkdtempSync(join(tmpdir(), "moss-m7-records-"));
   afterEach(() => rmSync(join(home, "run"), { recursive: true, force: true }));
 
+  test("a reattach keeps a new field but refuses a level it does not know", () => {
+    const record = { v: 1 as const, sessionId: "agent_aaaaaaaa", backend: "fake", computer: "Studio", root: "home/Studio/p", startedAt: 1, extra: { style: "later" } };
+    writeAgentRecord(home, record);
+    expect(readAgentRecord(home, record.sessionId)).toEqual(record);
+    for (const field of ["chosen", "level"]) {
+      const read = () => JSON.stringify({ ...record, [field]: "later" });
+      expect(readAgentRecordFully(home, record.sessionId, read)).toEqual({ kind: "malformed" });
+    }
+  });
+
   test("a record is read; a missing one is missing; one that doesn't parse or has the wrong shape is malformed", () => {
     writeAgentRecord(home, { v: 1, sessionId: "agent_aaaaaaaa", backend: "fake", computer: "Studio", root: "home/Studio/p", startedAt: 1 });
     expect(readAgentRecordFully(home, "agent_aaaaaaaa")).toMatchObject({ kind: "ok", record: { backend: "fake" } });

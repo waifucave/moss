@@ -7,9 +7,9 @@ struct CodeSnapshot: View {
     let source: String?
     var body: some View {
         VisualFlow {
-            Text(verbatim: "Snapshot · " + time).foregroundStyle(Theme.subtle).font(.footnote)
+            Text(verbatim: phoneText("Snapshot · {0}", time)).foregroundStyle(Theme.subtle).font(.footnote)
             CodeLink(url: source)
-            CodeAsk(label: "Ask for update", message: "Update \(subject) from a public source, with the time and source. No booking or purchase.")
+            CodeAsk(label: phoneText("Ask for update"), message: "Update \(subject) from a public source, with the time and source. No booking or purchase.")
         }
     }
 }
@@ -131,7 +131,7 @@ struct CWWeather: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(verbatim: place).font(.headline)
-            Text(verbatim: now.isEmpty ? "Observation unavailable" : now).font(.title2.bold())
+            Text(verbatim: now.isEmpty ? phoneText("Observation unavailable") : now).font(.title2.bold())
             CodeTimeline(rows: forecast)
             CodeSnapshot(subject: "Weather in " + place, time: asOf, source: source)
         }
@@ -235,8 +235,8 @@ struct CWReservation: View {
         let when = day ?? date
         VStack(alignment: .leading, spacing: 10) {
             Text(verbatim: title).font(.headline)
-            CodeDay(label: "Date", day: Binding(get: { when }, set: { day = $0; selected = nil }))
-            Stepper("Guests · " + VisualWords.number(count), value: Binding(get: { count }, set: { guests = $0; selected = nil }), in: 1...100)
+            CodeDay(label: phoneText("Date"), day: Binding(get: { when }, set: { day = $0; selected = nil }))
+            Stepper(phoneText("Guests · {0}", VisualWords.number(count)), value: Binding(get: { count }, set: { guests = $0; selected = nil }), in: 1...100)
             if count == party && date == when {
                 if slots.isEmpty { Text("No confirmed times") }
                 VisualFlow {
@@ -247,12 +247,12 @@ struct CWReservation: View {
                 if let selected, slots.indices.contains(selected) {
                     let slot = slots[selected]
                     Text(verbatim: slot.title + " · " + slot.summary)
-                    CodeLink(url: slot.url, label: "Review on site")
+                    CodeLink(url: slot.url, label: phoneText("Review on site"))
                     Text("No reservation made").font(.footnote)
                 }
                 CodeSnapshot(subject: "Availability at \(title) on \(date) for \(VisualWords.number(count)) guests", time: asOf, source: source)
             } else {
-                CodeAsk(label: "Check availability", message: "Check public availability at \(title) on \(when) for \(VisualWords.number(count)) guests. Do not book.")
+                CodeAsk(label: phoneText("Check availability"), message: "Check public availability at \(title) on \(when) for \(VisualWords.number(count)) guests. Do not book.")
             }
         }
     }

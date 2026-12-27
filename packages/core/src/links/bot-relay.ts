@@ -159,7 +159,7 @@ function relayParams(session: string, p: UserRelayParams): RelayParams {
 async function sendOn(link: Pick<Link, "request">, self: string, params: RelayParams, timeoutMs: number, person?: true): Promise<{ seq: number }> {
   const { id, message, ...sent } = params, began = performance.now(), door = DEVICES_METHODS.linkAgentPlace.name;
   try {
-    return (await link.request<{ result: { seq: number } }>(door, { computer: self, call: "session.act", params: { method: SESSIONS_METHODS.sessionSend.name, params: { id, message }, sent, ...(windowWords.has(message.clientMessageId) ? { window: true } : {}), ...(person === undefined ? {} : { person }) } }, { timeoutMs })).result;
+    return (await link.request<{ result: { seq: number } }>(door, { computer: self, call: "session.act", params: { method: SESSIONS_METHODS.sessionSend.name, params: { id, message }, sent, ...windowWords.carried(message.clientMessageId), ...(person === undefined ? {} : { person }) } }, { timeoutMs })).result;
   } catch (err) {
     if (!servesNo(err, door) && !(err instanceof ContractError && err.code === "invalid" && (err.message.endsWith(NOT_ASKED) || err.message.endsWith(NOT_CARRIED)))) throw err;
     const left = Math.floor(timeoutMs - (performance.now() - began));

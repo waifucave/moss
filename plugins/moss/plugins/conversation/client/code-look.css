@@ -1733,9 +1733,14 @@ button.cl-conv-working__beside[aria-expanded="true"] > span {
 }
 
 .cl-conv-proposal__where {
-  /* (The foot stands 2 further out than the text over it.) */
-  padding-inline-start: 2px;
+  /* (The foot stands 8 further out than the text over it.) */
+  padding-inline-start: 8px;
   overflow-wrap: anywhere;
+}
+
+/* (What it knows at first, under where it works.) */
+.cl-conv-proposal__where > span {
+  display: block;
 }
 
 .cl-conv-proposal__aside {

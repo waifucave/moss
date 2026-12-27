@@ -70,6 +70,53 @@ const textOf = (r: ToolResult) => (r.content[0] as { text: string }).text;
 const deps = (frames: Frames, files = fakeFiles(), extra: Partial<ToolDeps> = {}): ToolDeps => ({ frames, files, guards: new SaveGuards(), checkWaitMs: 0, downloads: downloads({ gridcraft: "ready" }), ...extra });
 
 describe("the office tools", () => {
+  test("a renamed bot signs the next reply with its new name and leaves the first comment alone", async () => {
+    const frames = new Frames();
+    const view = await panel(frames, "wordcraft", { session: "s1" });
+    let botName = "MOSS";
+    const d = deps(frames, fakeFiles(), { caller: async () => ({ sessionId: "s1", sessionKind: "bot", bot: "alpha", botName }) });
+    await runTool(d, "OfficeExecute", { app: "documents", command: "review.newComment", params: { text: "When?" } });
+    botName = "Reviewer";
+    await runTool(d, "OfficeRequest", { app: "documents", method: "engine.execute", params: { command: "review.reply", params: { id: 2, text: "Today" } } });
+    expect(view.asked.map(a => a.m)).toEqual([
+      { op: "call", method: "execute", args: ["review.newComment", { text: "When?", author: "MOSS" }] },
+      { op: "call", method: "request", args: ["engine.execute", { command: "review.reply", params: { id: 2, text: "Today", author: "Reviewer" } }] },
+    ]);
+  });
+
+  for (const [label, caller, expected] of [
+    ["a named bot", { sessionId: "s1", sessionKind: "bot", bot: "alpha", botName: "MOSS" }, "MOSS"],
+    ["a coding session", { sessionId: "s1", sessionKind: "coding" }, "MOSS Code"],
+    ["a bot on an older core", { sessionId: "s1", sessionKind: "bot", bot: "alpha" }, "alpha"],
+    ["a side thread with a blank name", { sessionId: "s1", sessionKind: "side-thread", bot: "alpha", botName: "  " }, "alpha"],
+  ] as const) {
+    test(`Documents signs a comment from ${label}`, async () => {
+      const frames = new Frames();
+      const view = await panel(frames, "wordcraft", { session: "s1" });
+      const d = deps(frames, fakeFiles(), { caller: async () => caller });
+      await runTool(d, "OfficeExecute", { app: "documents", command: "review.newComment", params: { text: "When?" } });
+      expect(view.asked[0]?.m).toEqual({ op: "call", method: "execute", args: ["review.newComment", { text: "When?", author: expected }] });
+    });
+  }
+
+  test("Sheets signs new comments, replies and notes through both tool paths", async () => {
+    const frames = new Frames();
+    const view = await panel(frames, "gridcraft", { session: "s1" });
+    const d = deps(frames, fakeFiles(), { caller: async () => ({ sessionId: "s1", sessionKind: "bot", bot: "alpha", botName: "MOSS" }) });
+    const input = { cell: "B2", text: "Confirm the total" };
+    const marked = { ...input, author: "MOSS" };
+    await runTool(d, "OfficeExecute", { app: "sheets", command: "review.newComment", params: input });
+    await runTool(d, "OfficeRequest", { app: "sheets", method: "engine.execute", params: { command: "review.replyComment", params: input } });
+    await runTool(d, "OfficeRequest", { app: "sheets", method: "review.newNote", params: input });
+    await runTool(d, "OfficeExecute", { app: "sheets", command: "review.showComments", params: { on: true } });
+    expect(view.asked.map(a => a.m)).toEqual([
+      { op: "call", method: "execute", args: ["review.newComment", marked] },
+      { op: "call", method: "request", args: ["engine.execute", { command: "review.replyComment", params: marked }] },
+      { op: "call", method: "request", args: ["review.newNote", marked] },
+      { op: "call", method: "execute", args: ["review.showComments", { on: true }] },
+    ]);
+  });
+
   test("OfficeStatus: what is downloaded, which panels are open, their file and unsaved state", async () => {
     const frames = new Frames();
     await panel(frames, "gridcraft", { session: "s1", state: { name: "Budget.xlsx", target: "home/S/Budget.xlsx", dirty: true } });

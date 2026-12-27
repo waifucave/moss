@@ -2,10 +2,6 @@ package com.waifucave.moss.phone.ui
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -118,37 +114,37 @@ internal fun BotPlacesPage(bot: Bot, bar: BotPlacesBar, openPanel: () -> Unit, o
                 Box(Modifier.animateItem()) {
                     Column(Modifier.fillMaxWidth().heightIn(min = 110.dp).alpha(if (dragged == place) 0.35f else 1f).clip(BLOCK).background(c.botBubble)
                         .then(if (ordering) Modifier.semantics {
-                            customActions = listOf(CustomAccessibilityAction("Move earlier") { bar.move(place, bar.order.indexOf(place) - 1); true }, CustomAccessibilityAction("Move later") { bar.move(place, bar.order.indexOf(place) + 1); true })
-                        } else Modifier.combinedClickable(role = Role.Button, onLongClickLabel = "More", onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu = true }) { open(place) })
+                            customActions = listOf(CustomAccessibilityAction(phoneText("Move earlier")) { bar.move(place, bar.order.indexOf(place) - 1); true }, CustomAccessibilityAction(phoneText("Move later")) { bar.move(place, bar.order.indexOf(place) + 1); true })
+                        } else Modifier.combinedClickable(role = Role.Button, onLongClickLabel = phoneText("More"), onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu = true }) { open(place) })
                         .padding(19.dp).testTag("place-" + place.name)) {
-                        Text(place.title, style = MossType.chat.copy(fontWeight = FontWeight.Medium), color = c.text)
+                        Text(phoneText(place.title), style = MossType.chat.copy(fontWeight = FontWeight.Medium), color = c.text)
                         Spacer(Modifier.weight(1f).heightIn(min = 12.dp))
                         // The bot's own colour for its screen alone: the others belong to all of MOSS.
                         Icon(place.icon.vector, null, Modifier.size(26.dp), tint = if (place == PhoneTab.Screen && accent != null) CardPalette.readable(CardPalette.bubble(accent, c.dark), c.botBubble, c.dark) else c.text)
                     }
                     DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(24.dp), containerColor = c.card) {
-                        DropdownMenuItem({ Text("Reorder") }, { menu = false; ordering = true }, leadingIcon = { Icon(MossIcon.SwapVertical.vector, null) })
-                        DropdownMenuItem({ Text(if (on) "Unpin from tab bar" else "Pin to tab bar") }, { menu = false; bar.toggle(place) }, enabled = on || !bar.full,
+                        DropdownMenuItem({ Text(phoneText("Reorder")) }, { menu = false; ordering = true }, leadingIcon = { Icon(MossIcon.SwapVertical.vector, null) })
+                        DropdownMenuItem({ Text(if (on) phoneText("Unpin from tab bar") else phoneText("Pin to tab bar")) }, { menu = false; bar.toggle(place) }, enabled = on || !bar.full,
                             leadingIcon = { Icon((if (on) MossIcon.Unpin else MossIcon.Pin).vector, null) })
                     }
                 }
             }
             item(span = { GridItemSpan(2) }) {
-                Text(if (ordering) "Drag a block to move it" else "Tap and hold a block to pin it to the tab bar", style = MossType.footnote, color = c.quiet, textAlign = TextAlign.Center,
+                Text(if (ordering) phoneText("Drag a block to move it") else phoneText("Tap and hold a block to pin it to the tab bar"), style = MossType.footnote, color = c.quiet, textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().padding(top = 9.dp, start = 10.dp, end = 10.dp))
             }
         }
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
             PanelButton(openPanel, rail = true)
             Spacer(Modifier.weight(1f))
-            if (ordering) RoundButton(MossIcon.Check.vector, "Done") { ordering = false }
-            else RoundButton(MossIcon.Gear.vector, "Settings", onClick = onSettings)
+            if (ordering) RoundButton(MossIcon.Check.vector, phoneText("Done")) { ordering = false }
+            else RoundButton(MossIcon.Gear.vector, phoneText("Settings"), onClick = onSettings)
         }
         // Where the message box stands on the chat's page: it opens the search over all bots.
         if (!ordering) Row(Modifier.align(Alignment.BottomCenter).padding(bottom = LocalTabSpace.current + 10.dp).padding(horizontal = 22.dp).fillMaxWidth().heightIn(min = 48.dp)
             .shadowed().clip(CircleShape).background(c.messageBox).clickable(role = Role.Button, onClick = onSearch).testTag("places-search").padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(MossIcon.Search.vector, null, Modifier.size(22.dp), tint = c.text)
-            Text("Search", style = MossType.chat, color = c.quiet, textAlign = TextAlign.Center, modifier = Modifier.weight(1f).padding(end = 22.dp))
+            Text(phoneText("Search"), style = MossType.chat, color = c.quiet, textAlign = TextAlign.Center, modifier = Modifier.weight(1f).padding(end = 22.dp))
         }
     }
 }
@@ -167,7 +163,7 @@ internal fun PlacePage(title: String, nav: @Composable () -> Unit, actions: @Com
     Scaffold(containerColor = c.background, topBar = {
         CenterAlignedTopAppBar(modifier = Modifier.softTop(), title = { NameText(title, MossType.title, c.text) }, navigationIcon = { Box(Modifier.padding(start = 8.dp)) { nav() } }, actions = { actions(); Spacer(Modifier.width(8.dp)) },
             colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent))
-    }, bottomBar = { foot?.let { Box(Modifier.imePadding().padding(bottom = LocalTabSpace.current)) { it() } } }) { pad -> body(pad) }
+    }, bottomBar = { foot?.let { Box(Modifier.then(if (LocalTabSpace.current == 0.dp) Modifier.navigationBarsPadding() else Modifier).imePadding().padding(bottom = LocalTabSpace.current)) { it() } } }) { pad -> body(pad) }
 }
 
 /** A page with nothing on it: one line, what will be there or what to do. */
@@ -193,26 +189,26 @@ internal fun ComputersPage(model: SettingsModel, nav: @Composable () -> Unit) {
     val c = MossTheme.colors
     val open = LocalOpenEnvironmentScreen.current
     if (inFront()) LaunchedEffect(model) { model.load() }
-    PlacePage("Computer", nav) { pad ->
+    PlacePage(phoneText("Computer"), nav) { pad ->
         val all = model.environments
-        if (all.isEmpty()) { if (model.loadedSettings) EmptyPage("Your environments show up here.") else Loading { model.load() }; return@PlacePage }
+        if (all.isEmpty()) { if (model.loadedSettings) EmptyPage(phoneText("Your environments show up here.")) else Loading { model.load() }; return@PlacePage }
         LazyColumn(Modifier.fillMaxSize().testTag("computers"), contentPadding = PaddingValues(start = 19.dp, end = 19.dp, top = pad.calculateTopPadding() + 10.dp, bottom = LocalTabSpace.current + 20.dp)) {
             item {
                 RowsCard {
                     all.forEachIndexed { i, one ->
                         if (i > 0) RowLine(60.dp)
-                        Row(Modifier.fillMaxWidth().clickable(enabled = one.online && open != null, role = Role.Button, onClickLabel = "Open its screen") { open?.invoke(one.computer) }.heightIn(min = 54.dp).padding(horizontal = 18.dp, vertical = 8.dp).testTag("computer-" + one.computer),
+                        Row(Modifier.fillMaxWidth().clickable(enabled = one.online && open != null, role = Role.Button, onClickLabel = phoneText("Open its screen")) { open?.invoke(one.computer) }.heightIn(min = 54.dp).padding(horizontal = 18.dp, vertical = 8.dp).testTag("computer-" + one.computer),
                             verticalAlignment = Alignment.CenterVertically) {
                             Icon(MossIcon.Laptop.vector, null, Modifier.size(24.dp), tint = if (one.online) c.text else c.quiet)
                             Spacer(Modifier.width(18.dp))
                             FadingText(one.computer, MossType.chat, if (one.online) c.text else c.quiet, Modifier.weight(1f))
-                            Text(if (one.online) "Online" else "Offline", style = MossType.line, color = c.quiet)
+                            Text(if (one.online) phoneText("Online") else phoneText("Offline"), style = MossType.line, color = c.quiet)
                             Spacer(Modifier.width(8.dp))
                             Icon(MossIcon.ChevronRight.vector, null, Modifier.size(16.dp), tint = c.quiet)
                         }
                     }
                 }
-                Text("See and use an environment\u2019s screen from here.", style = MossType.footnote, color = c.quiet, modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp))
+                Text(phoneText("See and use an environment’s screen from here."), style = MossType.footnote, color = c.quiet, modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp))
             }
         }
     }
@@ -223,9 +219,9 @@ internal fun ComputersPage(model: SettingsModel, nav: @Composable () -> Unit) {
 internal fun BotScreenPage(bot: Bot, model: ConversationModel, nav: @Composable () -> Unit) {
     // Looked at again while the page is open: the bot may begin or end with a tab.
     if (inFront()) LaunchedEffect(model) { while (true) { model.refreshBrowser(); delay(4_000) } }
-    PlacePage("Screen", nav) { pad ->
+    PlacePage(phoneText("Screen"), nav) { pad ->
         val tab = model.browserTab
-        if (tab == null) EmptyPage("When ${bot.name} uses a tool that shows its work, like the browser, you can watch it here.")
+        if (tab == null) EmptyPage(phoneText("When {0} uses a tool that shows its work, like the browser, you can watch it here.", bot.name))
         else {
             val watched = remember(tab.id, model) { model.watchModel() } ?: return@PlacePage
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = pad.calculateTopPadding() + 10.dp, bottom = LocalTabSpace.current + 20.dp).padding(horizontal = 19.dp)) { TabWatchInPlace(watched) }
@@ -238,15 +234,15 @@ internal val LIVE = Color(0xFF34C759)
 internal class AgentsOf(val bot: Bot, val agents: List<SessionRow>)
 /** What runs or waits for the person stands first, then the newest; and the bot whose agent moved last. */
 internal fun agentsByBot(bots: List<Bot>, sessions: List<SessionRow>): List<AgentsOf> {
-    val by = sessions.filter { it.bot != null && it.kind == "coding" && it.archived != true }.sortedWith(compareByDescending<SessionRow> { it.stillGoing }.thenByDescending { it.updatedAt }).groupBy { it.bot }
+    val by = sessions.filter { it.isBotsWork && it.archived != true }.sortedWith(compareByDescending<SessionRow> { it.stillGoing }.thenByDescending { it.updatedAt }).groupBy { it.bot }
     return bots.mapNotNull { bot -> by[bot.id]?.let { AgentsOf(bot, it) } }.sortedByDescending { g -> g.agents.maxOf { it.updatedAt } }
 }
 /** It runs, waits on something, or waits for the person. */
-internal val SessionRow.stillGoing: Boolean get() = badge == SessionBadge.running || badge == SessionBadge.waiting || badge == SessionBadge.needsYou
+internal val SessionRow.stillGoing: Boolean get() = badge == SessionBadge.running || badge == SessionBadge.waiting || badge == SessionBadge.needsYou || isTask
 /** So many of a bot's agents stand there at once, and all that still do something. */
 internal const val AGENTS_FIRST = 3
-internal fun shownAgents(all: List<SessionRow>, whole: Boolean): List<SessionRow> =
-    if (whole || all.size <= AGENTS_FIRST + 1) all else all.filterIndexed { i, row -> i < AGENTS_FIRST || row.stillGoing }
+internal fun shownAgents(all: List<SessionRow>, whole: Boolean, first: Int = AGENTS_FIRST): List<SessionRow> =
+    if (whole || all.size <= first + 1) all else all.filterIndexed { i, row -> i < first || row.stillGoing }
 
 @Composable
 internal fun AgentsPage(client: EngineClient, cards: CardsModel, hostID: String, draftStore: HostDraftStore, nav: @Composable () -> Unit) {
@@ -262,71 +258,40 @@ internal fun AgentsPage(client: EngineClient, cards: CardsModel, hostID: String,
             delay(5_000)
         }
     }
-    PlacePage("Agents", nav) { pad ->
+    PlacePage(phoneText("Agents"), nav) { pad ->
         val all = groups
         when {
-            failed -> EmptyPage("Your environment can\u2019t be reached right now.")
+            failed -> EmptyPage(phoneText("Your environment can’t be reached right now."))
             all == null -> Loading { }
-            all.isEmpty() -> EmptyPage("When a bot hands work to a coding agent, you can follow it here.")
+            all.isEmpty() -> EmptyPage(phoneText("When a bot hands work to a coding agent, you can follow it here."))
             else -> {
-                val places = all.flatMap { it.agents }.map { it.computer }.distinct().size > 1
                 val list = rememberLazyListState()
-                LazyColumn(Modifier.fillMaxSize().softFoot(LocalTabSpace.current) { list.canScrollForward }.testTag("agents"), list, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = pad.calculateTopPadding() + 8.dp, bottom = LocalTabSpace.current + 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    items(all, key = { it.bot.id }) { group ->
-                        val shown = shownAgents(group.agents, group.bot.id in whole)
-                        RowsCard(Modifier.testTag("agents-" + group.bot.id)) {
-                            Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 6.dp).semantics(mergeDescendants = true) { heading() }, verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) { BotFace(group.bot.name, group.bot.face, (group.bot.state ?: BotState.idle).faceMood, 28.dp) }
-                                Spacer(Modifier.width(12.dp))
-                                NameText(group.bot.name, MossType.chat.copy(fontWeight = FontWeight.SemiBold), c.text)
+                BoxWithConstraints {
+                    // Two blocks stand beside each other where there is room; two rows of a bot's agents are there at once, three where one stands alone.
+                    val beside = if (maxWidth - 40.dp >= 520.dp) 2 else 1
+                    LazyColumn(Modifier.fillMaxSize().softFoot(LocalTabSpace.current) { list.canScrollForward }.testTag("agents"), list, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = pad.calculateTopPadding() + 8.dp, bottom = LocalTabSpace.current + 24.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
+                        items(all, key = { it.bot.id }) { group ->
+                            val shown = shownAgents(group.agents, group.bot.id in whole, if (beside == 2) 4 else AGENTS_FIRST)
+                            Column(Modifier.testTag("agents-" + group.bot.id), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp).semantics(mergeDescendants = true) { heading() }, verticalAlignment = Alignment.CenterVertically) {
+                                    BotFace(group.bot.name, group.bot.face, (group.bot.state ?: BotState.idle).faceMood, 28.dp)
+                                    Spacer(Modifier.width(10.dp))
+                                    NameText(group.bot.name, MossType.chat.copy(fontWeight = FontWeight.SemiBold), c.text)
+                                }
+                                for (line in shown.chunked(beside)) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    for (row in line) SessionBlock(row.id, if (row.isTask) phoneText("A copy of it") else AgentLook.of(row.backend).name, null, Modifier.weight(1f), given = row) {
+                                        opened = ConversationModel(ConversationModel.Source.OfSession(row), client, hostID = hostID, draftStore = draftStore); true
+                                    }
+                                    repeat(beside - line.size) { Spacer(Modifier.weight(1f)) }
+                                }
+                                val more = group.agents.size - shown.size
+                                if (more > 0) Text(phoneText("Show {0} more", more), style = MossType.line, color = c.quiet, modifier = Modifier.clickable(role = Role.Button) { whole = whole + group.bot.id }.heightIn(min = 48.dp).padding(horizontal = 4.dp, vertical = 14.dp).testTag("agents-more"))
                             }
-                            shown.forEachIndexed { i, row ->
-                                if (i > 0) RowLine(58.dp)
-                                AgentLine(row, places) { opened = ConversationModel(ConversationModel.Source.OfSession(row), client, hostID = hostID, draftStore = draftStore) }
-                            }
-                            val more = group.agents.size - shown.size
-                            if (more > 0) {
-                                RowLine(58.dp)
-                                Text("Show $more more", style = MossType.line, color = c.quiet, modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { whole = whole + group.bot.id }.heightIn(min = 48.dp).padding(start = 58.dp, top = 14.dp).testTag("agents-more"))
-                            } else Spacer(Modifier.height(6.dp))
                         }
                     }
                 }
             }
         }
     }
-    opened?.let { model ->
-        androidx.compose.ui.window.Dialog({ opened = null }, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
-            LaunchedEffect(model) { model.run() }
-            ConversationScreen(model, cards, onBack = { opened = null })
-        }
-    }
-}
-
-@Composable
-private fun AgentLine(row: SessionRow, places: Boolean, open: () -> Unit) {
-    val c = MossTheme.colors
-    val look = AgentLook.of(row.backend)
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).heightIn(min = 60.dp).padding(horizontal = 14.dp, vertical = 10.dp).testTag("agent-" + row.id), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) { AgentMark(row.backend, 24.dp) }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            FadingText(row.title ?: look.name, MossType.chat, c.text, maxLines = 2)
-            FadingText(listOfNotNull(look.name, row.computer.takeIf { places }).joinToString(" · "), MossType.footnote, c.quiet)
-        }
-        row.word?.let { word ->
-            Spacer(Modifier.width(10.dp))
-            val dot = when (row.badge) { SessionBadge.running, SessionBadge.waiting -> LIVE; SessionBadge.needsYou -> c.waiting; SessionBadge.failed -> c.destructive; else -> null }
-            if (dot != null) { BreathingDot(dot, row.badge == SessionBadge.running); Spacer(Modifier.width(6.dp)) }
-            Text(word, style = MossType.footnote, color = if (dot == null) c.quiet else c.text)
-        }
-    }
-}
-
-@Composable
-private fun BreathingDot(colour: Color, breathes: Boolean) {
-    val still = LocalStill.current || animationsOff()
-    val a = remember { Animatable(1f) }
-    if (breathes && !still) LaunchedEffect(Unit) { a.animateTo(0.35f, infiniteRepeatable(tween(900), RepeatMode.Reverse)) }
-    Box(Modifier.size(8.dp).graphicsLayer { alpha = a.value }.background(colour, CircleShape))
+    LinkedSession(opened, cards) { opened = null }
 }

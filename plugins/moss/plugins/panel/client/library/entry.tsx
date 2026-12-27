@@ -1,7 +1,9 @@
+import { windowText } from "../window-text";
 // The library on the runtime: `main` keyed `library`. The list, the previews and the file shown are the engine's (`library.*`); it
 // answers at once from memory and says when it is still looking (`asking`), so the page asks again until it isn't.
+// `LibraryFiles` is the page itself, for MOSS Code's layer and for the bots' own window alike: each gives it its host.
 import { AppView, Spot, useCore, useKept, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type HTMLAttributes, type ReactNode } from "react";
 import { fieldText } from "./local";
 import { Library } from "./Library";
 import { L } from "./strings";
@@ -16,6 +18,31 @@ export interface LibraryEntryProps {
   /** Only what this session made, in its side panel: with nothing of the page around it. */
   session?: string;
 }
+/** A viewer or an editor as the page looks at it: what it opens, in its fields. */
+export interface LibraryPart { ref: string; fields: Record<string, unknown> }
+/** What the page stands in. */
+export interface LibraryHost {
+  /** The engine's calls (`library.*`); undefined until there is a connection. */
+  core?: { call(method: string, params?: unknown): Promise<any> };
+  viewers: readonly LibraryPart[];
+  editors: readonly LibraryPart[];
+  /** Draws one of those. */
+  part(name: "file.view" | "file.edit", ref: string, props: Record<string, unknown>, more?: { fill?: true; key?: string }): ReactNode;
+  /** An HTML page as it looks, apart from the window; without it its source shows. */
+  page?(item: LibraryItem): ReactNode;
+  /** The window takes pictures as data alone, and shows no video and no sound: those open in their own app. */
+  asData?: true;
+  whose?: readonly LibraryFrom[];
+  bots?: readonly { id: string; name: string }[];
+  none?: string;
+  /** Goes to a session; a sentence for the person when that couldn't be done. */
+  onSession(id: string): void | Promise<string | undefined>;
+  onBot?(id: string): void;
+  onPlugins?(): void;
+  onStart?(item: LibraryItem): void;
+  /** What makes a file of the list one to drag out of the window, where the app hands files on. */
+  drag?(item: LibraryItem): HTMLAttributes<HTMLElement>;
+}
 interface Page { items: LibraryItem[]; more: boolean; cursor?: string; asking: boolean }
 
 const PAGE = 60;
@@ -25,11 +52,13 @@ const kindsOf = (f: LibraryFilter): LibraryKind[] | undefined => (f === "all" ? 
 
 const extOf = (name: string): string => (name.lastIndexOf(".") <= 0 ? "" : name.slice(name.lastIndexOf(".") + 1).toLowerCase());
 /** What New makes, in this order; what isn't named comes after. */
-const MAKES = ["docx", "pptx", "xlsx", "figcraft", "svg"];
+const MAKES = ["docx", "pptx", "xlsx", "figcraft", "svg", "whiteboard", "datapage"];
 const placeOf = (makes: string): number => (MAKES.includes(makes) ? MAKES.indexOf(makes) : MAKES.length);
 const MADE_KIND: Record<string, LibraryKind> = { docx: "document", xlsx: "sheet", pptx: "slides", svg: "picture" };
 /** A script, style, picture or frame of the page's from an address on the internet. */
 const PARTS_AWAY = /<(?:script|link|img|iframe|video|audio|source)\b[^>]*\s(?:src|href)\s*=\s*["']?(?:https?:)?\/\/|@import\s+(?:url\()?["']?https?:/i;
+
+const asPicture = (b: Blob): Promise<string> => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(r.error); r.readAsDataURL(b); });
 
 const PREVIEWS_KEPT = 400;
 const previews = new Map<string, Promise<LibraryPreview>>();
@@ -38,12 +67,27 @@ const movedTo = new Map<string, string>();
 
 export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
   const core = useCore();
+  const { entries: viewers } = useSpotEntries("file.view");
+  const { entries: editors } = useSpotEntries("file.edit");
+  return <LibraryFiles {...props} host={{
+    ...(core === undefined ? {} : { core }), viewers, editors,
+    part: (name, ref, given, more) => <Spot key={more?.key} name={name} entry={ref} props={given} {...(more?.fill === undefined ? {} : { fill: true })} />,
+    page: (item) => <AppView key={`${item.id} ${item.at}`} fill className="cl-library__made" call={{ session: item.session ?? "library", callId: `page:${item.at}:${item.id}` }} fallback={<p className="cl-library__say" role="alert">{L.noPage}</p>} />,
+    onSession: (id) => props.navigate?.({ route: "agent", params: { session: id } }),
+    onPlugins: () => props.navigate?.({ route: "plugins", params: { tab: "find" } }),
+    onStart: (i) => props.navigate?.({ route: "new", params: { library: i.name } }),
+  }} />;
+}
+
+export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params" | "now" | "session"> & { host: LibraryHost }) {
+  const { core, viewers, editors } = host;
   const made = props.session;
   // (What the panel is set to is its own, beside the page's.)
   const keptAt = made === undefined ? "library" : "library.made";
   const [query, setQuery] = useKept<string>(`${keptAt}.query`, "");
   const [filter, setFilter] = useKept<LibraryFilter>(`${keptAt}.filter`, "all");
   const [from, setFrom] = useKept<LibraryFrom>(`${keptAt}.from`, "all");
+  const [bot, setBot] = useKept<string | null>(`${keptAt}.bot`, null);
   const [sort, setSort] = useKept<LibrarySort>(`${keptAt}.sort`, "newest");
   const [look, setLook] = useKept<LibraryLook>(`${keptAt}.look`, "grid");
   const [page, setPage] = useState<{ of: string; items: LibraryItem[]; more: boolean; cursor?: string; asking: boolean } | undefined>(undefined);
@@ -53,8 +97,6 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
   const [source, setSource] = useState(false);
   /** The piece a viewer asked for last. */
   const [piece, setPiece] = useState<{ id: string; ask: number; at: number; dataBase64: string; next?: number } | undefined>(undefined);
-  const { entries: viewers } = useSpotEntries("file.view");
-  const { entries: editors } = useSpotEntries("file.edit");
   /** A new file: `item` as the page shows it until the list has it, `placed` once it was given its place. */
   const [draft, setDraft] = useState<{ key: string; item: LibraryItem; entry: string; extension: string; name: string; placed?: true } | undefined>(undefined);
   /** What was renamed here, by the id it had, for as long as the engine's list still has it under that. */
@@ -75,7 +117,7 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
   /** Goes on at once, or after the person says so when the file edited here has changes that aren't saved. */
   const leave = (go: () => void) => { const then = () => { setLeaving(undefined); setDirty(false); setPlace(undefined); setDraft(undefined); setSave(undefined); setSaving(undefined); go(); }; if (dirty) setLeaving(() => then); else then(); };
   const words = query.trim();
-  const ask = useMemo(() => ({ ...(made === undefined ? {} : { session: made }), ...(words === "" ? {} : { query: words.slice(0, 200) }), ...(kindsOf(filter) === undefined ? {} : { kinds: kindsOf(filter) }), ...(from === "all" ? {} : { from }), ...(sort === "newest" ? {} : { sort }) }), [made, words, filter, from, sort]);
+  const ask = useMemo(() => ({ ...(made === undefined ? {} : { session: made }), ...(words === "" ? {} : { query: words.slice(0, 200) }), ...(kindsOf(filter) === undefined ? {} : { kinds: kindsOf(filter) }), ...(from === "all" ? {} : from === "sessions" || from === "own" ? { from } : { by: from.slice(3) }), ...(bot === null ? {} : { bot }), ...(sort === "newest" ? {} : { sort }) }), [made, words, filter, from, bot, sort]);
   const of = JSON.stringify(ask);
 
   // The first files, asked again while the page is open; what was scrolled to stays under them.
@@ -143,7 +185,7 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
   /** The text of a file on its card, drawn by the viewer that reads its kind. */
   const draw = useCallback((item: LibraryItem, text: string) => {
     const e = viewers.find((v) => v.fields.text === true && Array.isArray(v.fields.extensions) && v.fields.extensions.includes(extOf(item.name)));
-    return e === undefined ? undefined : <Spot name="file.view" entry={e.ref} props={{ id: item.id, name: item.name, extension: extOf(item.name), text, small: true }} />;
+    return e === undefined ? undefined : host.part("file.view", e.ref, { id: item.id, name: item.name, extension: extOf(item.name), text, small: true });
   }, [viewers]);
 
   // The file another page asked for.
@@ -195,6 +237,11 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
     });
     read().then((r) => {
       if (!live) return;
+      if (bytes.length > 0 && host.asData === true) {
+        if (r.mediaType?.startsWith("image/") === true) asPicture(new Blob(bytes, { type: r.mediaType })).then((data) => { if (live) setShown({ id, is: { url: data, mediaType: r.mediaType! } }); }, () => { if (live) setShown({ id, is: { why: L.failed } }); });
+        else setShown({ id, is: {} });
+        return;
+      }
       if (bytes.length > 0 && r.mediaType !== undefined) url = URL.createObjectURL(new Blob(bytes, { type: r.mediaType }));
       setShown({ id, is: { ...(r.text === undefined ? {} : { text: r.text, ...(selected!.kind === "page" && PARTS_AWAY.test(r.text) ? { partsAway: true } : {}) }), ...(r.cut === undefined ? {} : { cut: true }), ...(url === undefined ? {} : { url, mediaType: r.mediaType! }), ...(r.why === undefined ? {} : { why: r.why }) } });
     }, () => live && setShown({ id, is: { why: L.failed } }));
@@ -244,23 +291,24 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
   const shownItems = useMemo(() => renamedItems.flatMap((i) => (gone.size === 0 || i.kept === undefined || !i.kept.files.every((f) => gone.has(f)) ? [i] : i.id.startsWith("k.") ? [] : [(({ kept: _kept, ...own }) => own)(i)])), [renamedItems, gone]);
   const listed = draft?.placed === true ? renamedItems.find((i) => i.id === draft.item.id) : undefined;
   const beside = draft === undefined ? now : listed ?? draft.item;
-  const view = edited !== undefined ? <Spot key={edited.id} name="file.edit" entry={edited.entry} fill props={{ id: edited.id, extension: edited.extension, ...("path" in edited ? { path: edited.path } : {}), ...(place === undefined ? {} : { place }), ...(save === undefined ? {} : { save }), onPlace, onRenamed, onState: (_id: string, s: { dirty: boolean; saved?: number }) => {
+  const view = edited !== undefined ? host.part("file.edit", edited.entry, { id: edited.id, extension: edited.extension, ...("path" in edited ? { path: edited.path } : {}), ...(place === undefined ? {} : { place }), ...(save === undefined ? {} : { save }), onPlace, onRenamed, onState: (_id: string, s: { dirty: boolean; saved?: number }) => {
     setDirty(s.dirty);
     if (!s.dirty) setSaved((n) => n + 1);
     if (s.saved === undefined || s.saved !== saving) return;
     setSaving(undefined);
     if (!s.dirty) leaving?.();
-  } }} />
+  } }, { fill: true, key: edited.id })
     : now === undefined || now.off === true || at === undefined ? undefined
-    : reads !== undefined ? (source || shown?.id !== now.id || shown.is.text === undefined ? undefined : <Spot name="file.view" entry={reads.ref} props={{ id: at, name: now.name, extension, text: shown.is.text }} />)
-    : viewer !== undefined ? <Spot name="file.view" entry={viewer} fill props={{ id: at, name: now.name, extension, onNeed, ...(piece === undefined || piece.id !== at ? {} : { piece }) }} />
-      : now.kind === "page" && !source ? <AppView key={at} fill className="cl-library__made" call={{ session: now.session ?? "library", callId: `page:${now.at}:${now.id}` }} fallback={<p className="cl-library__say" role="alert">{L.noPage}</p>} /> : undefined;
+    : reads !== undefined ? (source || shown?.id !== now.id || shown.is.text === undefined ? undefined : host.part("file.view", reads.ref, { id: at, name: now.name, extension, text: shown.is.text }))
+    : viewer !== undefined ? host.part("file.view", viewer, { id: at, name: now.name, extension, onNeed, ...(piece === undefined || piece.id !== at ? {} : { piece }) }, { fill: true })
+      : now.kind === "page" && !source && host.page !== undefined ? host.page(now) : undefined;
   return (
     <Library
       {...(made === undefined ? {} : { made: true })}
-      {...(view === undefined ? {} : { viewer: view })} {...(now?.kind === "page" || (reads !== undefined && shown?.is.text !== undefined) ? { source: { on: source, onChange: setSource } } : {})}
+      {...(view === undefined ? {} : { viewer: view })} {...((now?.kind === "page" && host.page !== undefined) || (reads !== undefined && shown?.is.text !== undefined) ? { source: { on: source, onChange: setSource } } : {})}
       items={shownItems} loading={mine === undefined || (mine.items.length === 0 && mine.asking)} more={mine?.more ?? false} onMore={onMore}
-      draw={draw} query={query} onQuery={setQuery} filter={filter} onFilter={setFilter} from={from} onFrom={setFrom} sort={sort} onSort={setSort} look={look} onLook={setLook} preview={preview}
+      draw={draw} query={query} onQuery={setQuery} filter={filter} onFilter={setFilter} from={from} onFrom={setFrom} {...(host.whose === undefined ? {} : { whose: host.whose })} {...(host.none === undefined ? {} : { none: host.none })} {...(host.onBot === undefined ? {} : { onBot: (id: string) => leave(() => host.onBot!(id)) })}
+      {...(host.bots === undefined ? {} : { bots: { all: host.bots, ...(bot === null ? {} : { on: bot }), onPick: (id: string | undefined) => setBot(id ?? null) } })} sort={sort} onSort={setSort} look={look} onLook={setLook} preview={preview}
       {...(beside === undefined ? {} : { selected: beside })} {...(shown !== undefined && draft === undefined && shown.id === now?.id ? { shown: shown.is } : {})}
       news={editors.flatMap((e) => { const title = fieldText(e.fields.title); return typeof e.fields.makes === "string" && title !== undefined ? [{ id: e.ref, title, makes: e.fields.makes }] : []; }).sort((a, b) => placeOf(a.makes) - placeOf(b.makes))}
       onNew={(entry) => leave(() => {
@@ -277,16 +325,16 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
         setDeleting({ id: beside.id, busy: true });
         (core.call as (m: string, p: unknown) => Promise<unknown>)("library.remove", { files: beside.kept!.files }).then(() => { setDeleting(undefined); setGone((was) => new Set([...was, ...beside.kept!.files])); setSelected((was) => (was?.id === beside.id ? undefined : was)); setSaved((n) => n + 1); }, (err: unknown) => { setDeleting(undefined); setProblem(err instanceof Error && err.message !== "" ? err.message : L.removeFailed); });
       } } })}
-      onPlugins={() => leave(() => props.navigate?.({ route: "plugins", params: { tab: "find" } }))}
-      onStart={(i) => props.navigate?.({ route: "new", params: { library: i.name } })}
+      {...(host.onPlugins === undefined ? {} : { onPlugins: () => leave(() => host.onPlugins!()) })}
+      {...(host.onStart === undefined ? {} : { onStart: host.onStart })} {...(host.drag === undefined ? {} : { drag: host.drag })}
       onSelect={(i) => { if (i === undefined || i.id !== beside?.id) leave(() => setSelected(i)); }}
       onOpen={(action) => {
         if (core === undefined || beside === undefined) return;
         setProblem(undefined);
-        (core.call("library.open", { id: beside.id, action }) as Promise<{ name: string; exists?: boolean; why?: string }>).then((r) => { if (r.exists !== true) setProblem(r.why ?? `${r.name} isn't there any more.`); }, () => setProblem(L.failed));
+        (core.call("library.open", { id: beside.id, action }) as Promise<{ name: string; exists?: boolean; why?: string }>).then((r) => { if (r.exists !== true) setProblem(r.why ?? windowText("moss.panel.named.missingFile", { name: r.name })); }, () => setProblem(L.failed));
       }}
       {...(problem === undefined ? {} : { problem })}
-      onSession={(id) => props.navigate?.({ route: "agent", params: { session: id } })}
+      onSession={(id) => { setProblem(undefined); void Promise.resolve(host.onSession(id)).then((why) => { if (typeof why === "string") setProblem(why); }); }}
       now={props.now ?? Date.now()}
     />
   );

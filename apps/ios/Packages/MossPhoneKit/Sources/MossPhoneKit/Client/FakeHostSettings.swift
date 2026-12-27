@@ -21,9 +21,10 @@ struct FakeHostSettings {
         var model: String?
         var effort: String?
         var own: String?
-        var view: PhoneRoutine { PhoneRoutine(id: id, bot: "alpha", name: name, state: state, triggers: [.init(summary: schedule)], model: model, effort: effort, own: own, lately: own == nil ? nil : .init(runs: 9, brought: 2)) }
+        var bot = "alpha"
+        var view: PhoneRoutine { PhoneRoutine(id: id, bot: bot, name: name, state: state, triggers: [.init(summary: schedule)], model: model, effort: effort, own: own, lately: own == nil ? nil : .init(runs: 9, brought: 2)) }
         var wire: [String: Any] {
-            var o: [String: Any] = ["id": id, "bot": "alpha", "name": name, "state": state, "triggers": [["type": "schedule", "summary": schedule]]]
+            var o: [String: Any] = ["id": id, "bot": bot, "name": name, "state": state, "triggers": [["type": "schedule", "summary": schedule]]]
             o["model"] = model; o["effort"] = effort; o["own"] = own
             return o
         }
@@ -179,11 +180,16 @@ struct FakeHostSettings {
             guard routines.contains(where: { $0.id == id && $0.state == "active" }) else { throw Refused(words: "the routine is paused") }
             return .json(json(["session": "s_side_1"]))
         case "routine.remove":
-            guard let i = routines.firstIndex(where: { $0.id == id }), p["bot"] as? String == "alpha" else { throw Refused(words: "no routine \(id) of this bot on this environment") }
+            guard let i = routines.firstIndex(where: { $0.id == id }), p["bot"] as? String == routines[i].bot else { throw Refused(words: "no routine \(id) of this bot on this environment") }
             routines.remove(at: i)
             return .json(json([String: Any]()))
+        case "routine.create":
+            guard let bot = p["bot"] as? String, let name = p["name"] as? String, let line = p["schedule"] as? String, let text = p["instructions"] as? String else { throw Refused(words: "a routine needs a name, a schedule and instructions") }
+            if case .written = RoutineSchedule(line) { throw Refused(words: "the schedule \u{201C}\(line)\u{201D} doesn't read") }
+            routines.append(Routine(id: "\(bot)-made-\(routines.count)", name: name, state: "active", schedule: line, text: text, model: p["model"] as? String, effort: p["effort"] as? String, bot: bot))
+            return .json(json(["routine": routines[routines.count - 1].wire]))
         case "routine.get", "routine.edit":
-            guard let i = routines.firstIndex(where: { $0.id == id }), p["bot"] as? String == "alpha" else { throw Refused(words: "no routine \(id) of this bot on this environment") }
+            guard let i = routines.firstIndex(where: { $0.id == id }), p["bot"] as? String == routines[i].bot else { throw Refused(words: "no routine \(id) of this bot on this environment") }
             if let patch = p["patch"] as? [String: Any] {
                 if let s = patch["schedule"] as? String, case .written = RoutineSchedule(s) { throw Refused(words: "the schedule \u{201C}\(s)\u{201D} doesn't read") }
                 if let v = patch["name"] as? String { routines[i].name = v }

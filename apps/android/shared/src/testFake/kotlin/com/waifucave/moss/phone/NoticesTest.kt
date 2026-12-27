@@ -19,20 +19,23 @@ class NoticesTest {
 
     /** The desktop's `NOTICE_WORDS`, read from the repository's view.ts, so a word cannot drift. */
     @Test fun theWordsAreTheDesktops() {
-        var dir: File? = File("").absoluteFile
-        var file: File? = null
-        while (dir != null && file == null) { File(dir, "apps/moss/src/shared/view.ts").takeIf { it.isFile }?.let { file = it }; dir = dir.parentFile }
-        val ts = (file ?: error("view.ts not found")).readText()
+        val path = "apps/moss/src/shared/view.ts"
+        val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, path).isFile }
+        val ts = File(root, path).readText()
+        val words = DesktopWords(root)
         val block = Regex("""NOTICE_WORDS\s*=\s*\{(.*?)\}\s*as const""", RegexOption.DOT_MATCHES_ALL).find(ts)?.groupValues?.get(1) ?: error("NOTICE_WORDS not found in view.ts")
-        fun word(key: String) = Regex("""\b$key:\s*"([^"]*)"""").find(block)?.groupValues?.get(1) ?: error("$key not in NOTICE_WORDS")
-        println("NOTICE_WORDS read from ${file}: $block")
-        assertEquals(word("row"), NoticeWords.row)
-        assertEquals(word("title"), NoticeWords.title)
-        assertEquals(word("dismiss"), NoticeWords.dismiss)
-        assertEquals(word("dismissAll"), NoticeWords.dismissAll)
-        assertEquals(word("repeats"), NoticeWords.repeatsTemplate)
-        assertEquals(word("more"), NoticeWords.moreTemplate)
-        assertEquals(word("unseen"), NoticeWords.unseenTemplate)
+        fun check(key: String, english: String) {
+            val id = "moss.bots.notice_words.$key"
+            assertTrue("$id is not the getter for $key", block.contains("get $key() { return windowText(\"$id\"); }"))
+            words.check(id, english)
+        }
+        check("row", NoticeWords.row)
+        check("title", NoticeWords.title)
+        check("dismiss", NoticeWords.dismiss)
+        check("dismissAll", NoticeWords.dismissAll)
+        check("repeats", NoticeWords.repeatsTemplate)
+        check("more", NoticeWords.moreTemplate)
+        check("unseen", NoticeWords.unseenTemplate)
     }
 
     @Test fun theDetailLineHasNamesRepeatsAndMore() {

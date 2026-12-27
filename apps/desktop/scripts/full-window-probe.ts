@@ -15,6 +15,7 @@ import type { MossClient } from "../../../scripts/acceptance/client";
 import { serveFeed } from "../../../scripts/acceptance/feed-update-step";
 import { toCodingSession } from "../../../scripts/acceptance/ui-steps";
 import { writeFeed } from "../../../scripts/acceptance/update-row-step";
+import { languageScenes } from "./language-scenes";
 import { startWalkModel, type Call, type Turn } from "./walk-model";
 
 const OUT = process.env.PICTURES_OUT ?? join(process.cwd(), ".pictures-out");
@@ -264,6 +265,26 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
   await end();
   say(`the sidebar: ${await page<string>("[...document.querySelectorAll('.cl-sidebar__project-name, .cl-sidebar__agent .cl-sidebar__title')].map((e) => e.innerText).join(' | ')")}`);
 
+  if (ONLY.includes("window-languages")) {
+    await scene("window-languages", 180_000, async () => {
+      const frame = await until("the window root", 15_000, async () => (await docs()).find(d => d.url === "moss-core://app/"));
+      try {
+        await languageScenes({
+          press, shoot, escape, point, page,
+          ready: (selector, text) => until(selector, 15_000, () => doc(selector, text)),
+          narrow: async () => {
+            await cdp.send("Emulation.setDeviceMetricsOverride", { width: 760, height: H, deviceScaleFactor: 2, mobile: false }, frame.session);
+            await until("narrow window", 10_000, async () => await page<number>("innerWidth") <= 760 ? true : undefined);
+          },
+          restore: async () => {
+            await cdp.send("Emulation.clearDeviceMetricsOverride", {}, frame.session);
+            await until("restored width", 10_000, async () => await page<number>("innerWidth") === W ? true : undefined);
+          },
+        });
+      } finally { await rpc.request("ui.set", { patch: { language: "en-US" } }); }
+    });
+  }
+
   // ---- The scenes, named as the pictures they stand beside.
   const pill = (sel: string) => async () => { await escape(); await escape(); await end(); await press(sel, sel); };
   await scene("session", 120_000, async () => shoot("session", async () => { await end(); await point(".cl-conv-bot__actions"); }));
@@ -300,6 +321,10 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
 
   const panel = "button.cl-panel-toggle[aria-label=Panel]";
   if (ONLY.includes("whiteboard")) await scene("whiteboard", 180_000, async () => (await import("./whiteboard-scene")).whiteboardScene({ cdp, press, doc, shoot }));
+  if (ONLY.includes("data-page")) await scene("data-page", 240_000, async () => (await import("./data-page-scene")).dataPageScene({
+    cdp, press, doc, shoot, turns, shop, computer, ask: async (words, n) => { await send(work, words); await ended(work, n); await end(); },
+    history: async () => (await rpc.request<{ events: { type: string; name?: string; callId?: string; isError?: boolean }[] }>("session.history", { id: work, limit: 500 })).events,
+  }));
   await scene("panel-start", 90_000, async () => { await press("the panel", panel); await sleep(1_200); await shoot("panel-start", end); });
   await scene("panel-browser", 90_000, async () => { await press("Browser", "[data-panel-option*=browser]"); await sleep(1_500); await shoot("panel-browser", end); });
   await scene("panel-tasks", 90_000, async () => {

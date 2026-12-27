@@ -178,6 +178,11 @@ enum Records {
     }
     private static func kind(_ i: MossPhoneCore.SessionItem) -> LinkItem {
         if let action = i.action {
+            if action.page {
+                var m = ChatMessage(id: i.id, role: .agent, text: "", at: i.at)
+                m.page = MossPhoneKit.SentPage(call: action.callId, from: "")
+                return .drew(m)
+            }
             return .toolActivity(callId: action.callId, icon: action.name.map { MossIcon.tool(named: $0) })
         }
         func m(_ role: MessageRole, _ text: String) -> LinkItem {
@@ -188,10 +193,12 @@ enum Records {
             guard !text.isEmpty || !files.isEmpty else { return .other }
             // A message that arrived `queued` waits for the next turn; later events change that (the client's `DeliveryTracker`).
             return .message(ChatMessage(id: i.id, role: .user, text: text, at: i.at, answersQuestion: answers, delivery: disposition == .queued ? .queued : nil, files: files.map(replyFile)))
-        case .assistant(let text, let files):
+        case .assistant(let text, let files, let page):
             let mapped = files.map(replyFile)
-            if text.isEmpty && mapped.isEmpty { return .other }
-            return .message(ChatMessage(id: i.id, role: .agent, text: text, at: i.at, files: mapped))
+            if text.isEmpty && mapped.isEmpty && page == nil { return .other }
+            var message = ChatMessage(id: i.id, role: .agent, text: text, at: i.at, files: mapped)
+            message.page = page.map { MossPhoneKit.SentPage(call: $0.call, from: $0.from) }
+            return .message(message)
         case .replyFiles(let files, let caption):
             let mapped = files.map(replyFile)
             guard !mapped.isEmpty else { return .other }
@@ -205,14 +212,20 @@ enum Records {
             return .message(.report(id: i.id, title: session.map { "From session \($0)" } ?? "From another session", text: text, at: i.at))
         case .routine(let name, let text, let failed):
             return .message(.routine(id: i.id, name: name, text: text, failed: failed, at: i.at))
-        case .fromPlugin(let text), .turnError(let text): return m(.note, text)
+        case .fromPlugin(let text): return m(.note, text)
+        case .turnError(let text, let shorten, let retry, let details):
+            var note = ChatMessage.turnError(id: i.id, text: text, at: i.at)
+            note.shortenChat = shorten
+            note.retryTurn = retry
+            note.failureDetails = details
+            return .message(note)
         // A command that waited for the person carries its outcome: the conversation says it in the person's words; the words stay for a note it can't read.
         case .note(_, let text, let approval):
             guard let a = approval else { return m(.note, text) }
             return .message(ChatMessage(id: i.id, role: .note, text: text, at: i.at, approval: Self.approval(a)))
         case .turnEnded(let reason):
             // Ended by the person's Stop: the "Interrupted" note.
-            return reason == "aborted" ? .turnAborted(ChatMessage(id: i.id, role: .note, text: DeliveryWords.interrupted, at: i.at)) : .turnEnded
+            return reason == "aborted" ? .turnAborted(.interrupted(id: i.id, at: i.at)) : .turnEnded
         case .turnStarted(let messages): return .turnStarted(messages: messages)
         case .turnStep(let text): return .turnStep(text)
         case .replyBubble(let text, let first, let to): return .replyBubble(text, first: first, answers: to.map { link($0, i.session) })
@@ -454,6 +467,12 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     func react(session: String, message: String, piece: String, emoji: String?, words: String) async throws {
         try await mapped { try await c.react(session: session, message: message, piece: piece, emoji: emoji, words: words) }
     }
+    func openPage(session: String, call: String) async throws -> ConnectorPage {
+        try await mapped { let p = try await c.openPage(session: session, call: call); return ConnectorPage(html: p.html, csp: p.csp, maxHeight: CGFloat(p.maxHeight), from: p.from) }
+    }
+    func pageMessage(session: String, call: String, message: String, pressed: Bool) async throws -> ConnectorPageReply {
+        try await mapped { let r = try await c.pageMessage(session: session, call: call, message: message, pressed: pressed); return ConnectorPageReply(messages: r.messages, height: r.height.map { CGFloat($0) }, openLink: r.openLink.flatMap(URL.init(string:))) }
+    }
     func thread(session: String, message: String) async throws -> LinkPage { try await mapped { Records.page(try await c.thread(session: session, message: message)) } }
     func stageFile(session: String, name: String, data: Data) async throws -> (name: String, path: String) {
         try await mapped { let f = try await c.stageFile(session: session, name: name, data: data); return (f.computersName, f.path) }
@@ -472,11 +491,11 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
             return MossPhoneKit.FilePiece(size: Int64(clamping: p.size), bytes: p.bytes, next: p.next.map { Int64(clamping: $0) })
         }
     }
-    func library(_ query: String, cursor: String?) async throws -> MossPhoneKit.LibraryPage {
+    func library(_ ask: MossPhoneKit.LibraryAsk, cursor: String?) async throws -> MossPhoneKit.LibraryPage {
         try await mapped {
-            let page = try await c.libraryList(query: query, cursor: cursor)
+            let page = try await c.libraryList(ask: .init(words: ask.words, kinds: ask.kinds, by: ask.by?.rawValue, bot: ask.bot, sort: ask.sort == .newest ? nil : ask.sort.rawValue), cursor: cursor)
             return MossPhoneKit.LibraryPage(items: page.items.map { i in
-                MossPhoneKit.LibraryItem(id: i.id, name: i.name, kind: i.kind, at: i.at, size: i.size.map { Int64(clamping: $0) }, on: i.on, off: i.off, of: i.of, attached: i.attached, own: i.own, kept: i.kept)
+                MossPhoneKit.LibraryItem(id: i.id, name: i.name, kind: i.kind, at: i.at, size: i.size.map { Int64(clamping: $0) }, on: i.on, off: i.off, of: i.of, session: i.session, chat: i.chat, bot: i.bot, attached: i.attached, own: i.own, kept: i.kept)
             }, next: page.next, asking: page.asking)
         }
     }

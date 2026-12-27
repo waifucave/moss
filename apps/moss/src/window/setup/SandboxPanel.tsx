@@ -1,3 +1,4 @@
+import { windowText } from "../window-text";
 // Where the Windows sandbox for bots' commands stands, and its one button (the guide's Windows step and a Settings row). The sentences and the
 // button's words are the engine's (`sandbox.state`); this only draws them, asks again while the setup is going, and presses the button when the
 // person does. Nothing is drawn off Windows. A No at Windows' prompt leaves the sentence and the button: everything else works.
@@ -29,7 +30,7 @@ export function SandboxPanel(props: { onRow?: (row: SandboxRow) => void }) {
   if (row === undefined || !row.supported) return null;
   const press = async (): Promise<void> => {
     setNote(undefined);
-    try { if (!take(await bridge().setUpSandbox())) setNote("MOSS didn't answer. Try again in a moment."); } catch { setNote("MOSS didn't answer. Try again in a moment."); }
+    try { if (!take(await bridge().setUpSandbox())) setNote(windowText("moss.bots.mOSSDidnTAnswerTryAgainIn")); } catch { setNote(windowText("moss.bots.mOSSDidnTAnswerTryAgainIn")); }
   };
   return (
     <div className="ma2-sandbox" data-sandbox={row.working ? "working" : row.kind}>

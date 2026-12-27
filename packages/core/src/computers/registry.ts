@@ -47,7 +47,7 @@ export interface SelfState {
 
 export interface SelfStateStore {
   load(): SelfState;
-  save(state: SelfState): void;
+  save(state: SelfState, pickedLevel?: boolean): void;
 }
 
 /** A store that keeps nothing (tests, and a computer before its home is set up). */
@@ -230,7 +230,7 @@ export class CoreComputerRegistry implements ComputerRegistry {
     }
     if (c.level === level) return;
     c.level = level;
-    this.#saveSelf();
+    this.#saveSelf(true);
     this.#listeners.emit({ type: "computer", computer: structuredClone(c) });
   }
 
@@ -381,9 +381,9 @@ export class CoreComputerRegistry implements ComputerRegistry {
     return c;
   }
 
-  #saveSelf(): void {
+  #saveSelf(pickedLevel = false): void {
     const c = this.#computers.get(this.#self)!;
-    this.#store.save({ name: c.name, level: c.level, aliases: [...c.aliases] });
+    this.#store.save({ name: c.name, level: c.level, aliases: [...c.aliases] }, pickedLevel);
   }
 
   async #checkRaise(name: string, level: Level, proof: LevelRaiseProof | undefined): Promise<string | null> {

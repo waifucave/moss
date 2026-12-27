@@ -4,17 +4,24 @@ import { readFromPage, writeFromPage } from "../../creative/client/large";
 import { align, alignments, board, bounds, center, colors, emptyBoard, family, group, make, move, overlap, remove, stroke, uid, type Board, type Box, type Item, type Kind, type Point } from "../shared/board";
 import { drawings, paints, svg } from "../shared/drawing";
 import { base, bytesOf, CHANNEL, extension, picture } from "../shared/files";
-import { L } from "../locales/en";
+import { L } from "../locales/words";
 import { usePage, type Props } from "./page";
 
-const format = { ext: "whiteboard", title: L.whiteboard, untitled: L.untitled, empty: emptyBoard, parse: board };
+const format = { ext: "whiteboard", get title() { return L.whiteboard; }, get untitled() { return L.untitled; }, empty: emptyBoard, parse: board };
 const tools = { choose: "pointer", pan: "hand", note: "note", rect: "square", ellipse: "ellipse", diamond: "shape-diamond", arrow: "arrow-up-right", pen: "pencil", text: "type", image: "image", frame: "frame" } as const;
 type Tool = keyof typeof tools;
 const shortcuts: Record<string, Tool> = { v: "choose", h: "pan", n: "note", r: "rect", o: "ellipse", d: "diamond", a: "arrow", p: "pen", t: "text", f: "frame" };
 const size = (a: Point, b: Point) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) });
 const idAt = (e: EventTarget) => (e as Element).closest?.("[data-object]")?.getAttribute("data-object") ?? undefined;
-const zoom = (z: number) => Math.max(.02, Math.min(8, z));
+const zoom = (z: number) => Math.max(Number.EPSILON, Math.min(8, z));
 interface Camera extends Point { z: number }
+/** Reserve the file strip and the drawing tools. A narrow panel has its zoom controls above the tools. */
+export function fittedCamera(items: Item[], width: number, height: number): Camera {
+  const top = 62, bottom = width <= 670 ? 130 : 78;
+  const box = bounds(items, 28);
+  const z = items.length ? Math.min(1, width / box.w, Math.max(1, height - top - bottom) / box.h) : 1;
+  return { z, x: width / 2 - center(box).x * z, y: (height + top - bottom) / 2 - center(box).y * z };
+}
 interface Drag { start: Point; base: Board; kind: "move" | "pan" | "box" | "size" | "draw" | "make"; ids: string[]; points: Point[]; adding?: Item; camera: Camera }
 
 function Button({ icon, label, on, act, hint }: { icon: MossIconName; label: string; on?: boolean; act(): void; hint?: string }) {
@@ -36,6 +43,7 @@ export function BoardEditor(props: Props) {
   const space = useRef(false);
   const b = preview ?? page.value;
   const live = useRef(page.value);
+  const manual = useRef(false);
   live.current = page.value;
   const items = b.items.filter(i => selected.includes(i.id));
   const one = items.length === 1 ? items[0] : undefined;
@@ -44,15 +52,16 @@ export function BoardEditor(props: Props) {
   const root = () => surface.current!.getBoundingClientRect();
   const focus = () => surface.current?.focus({ preventScroll: true });
   function fit() {
-    const r = root(), box = bounds(live.current.items, 28);
+    manual.current = false;
+    const r = root();
     if (!r.width || !r.height) return;
-    const z = live.current.items.length ? zoom(Math.min(1.35, r.width / box.w, (r.height - 152) / box.h)) : 1;
-    view({ z, x: r.width / 2 - center(box).x * z, y: (r.height - 14) / 2 - center(box).y * z });
+    view(fittedCamera(live.current.items, r.width, r.height));
   }
   useLayoutEffect(() => {
     drag.current = undefined; show(undefined); edit(undefined); select([]); setFrom(undefined);
-    fit();
-    const observer = new ResizeObserver(() => { if (!drag.current) fit(); });
+    // An open starts a new history. An agent's undoable edit keeps the person's chosen view.
+    if (!page.past.length || !manual.current) fit();
+    const observer = new ResizeObserver(() => { if (!manual.current && !drag.current) fit(); });
     observer.observe(surface.current!);
     return () => observer.disconnect();
   }, [page.fit]);
@@ -60,6 +69,7 @@ export function BoardEditor(props: Props) {
   const screen = (e: { clientX: number; clientY: number }) => ({ x: e.clientX - root().left, y: e.clientY - root().top });
   const middle = () => ({ x: root().width / 2, y: root().height / 2 });
   function scale(factor: number, anchor = middle()) {
+    manual.current = true;
     view(c => {
       const z = zoom(c.z * factor), world = at(anchor, c);
       return { x: anchor.x - world.x * z, y: anchor.y - world.y * z, z };
@@ -69,6 +79,7 @@ export function BoardEditor(props: Props) {
     const el = surface.current!;
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
+      manual.current = true;
       if (e.ctrlKey || e.metaKey) scale(Math.exp(-e.deltaY * .01), screen(e));
       else view(c => ({ ...c, x: c.x - e.deltaX, y: c.y - e.deltaY }));
     };
@@ -149,7 +160,10 @@ export function BoardEditor(props: Props) {
     const last = at(screen(e), d.camera), dx = last.x - d.start.x, dy = last.y - d.start.y;
     const rect = size(d.start, last);
     let next: Board | undefined;
-    if (d.kind === "pan") view({ ...d.camera, x: d.camera.x + dx * camera.z, y: d.camera.y + dy * camera.z });
+    if (d.kind === "pan" && (dx || dy)) {
+      manual.current = true;
+      view({ ...d.camera, x: d.camera.x + dx * camera.z, y: d.camera.y + dy * camera.z });
+    }
     if (d.kind === "move" && (dx || dy)) next = move(d.base, d.ids, dx, dy);
     if (d.kind === "size") next = { ...d.base, items: d.base.items.map(i => d.ids.includes(i.id) ? { ...i, w: Math.max(32, i.w + dx), h: Math.max(28, i.h + dy) } : i) };
     if (d.kind === "box") {
@@ -196,7 +210,7 @@ export function BoardEditor(props: Props) {
     } else if (key.startsWith("arrow")) {
       const dx = (Number(key === "arrowright") - Number(key === "arrowleft")) * n, dy = (Number(key === "arrowdown") - Number(key === "arrowup")) * n;
       if (items.length) page.commit(move(b, selected, dx, dy));
-      else view(c => ({ ...c, x: c.x - dx * 24, y: c.y - dy * 24 }));
+      else { manual.current = true; view(c => ({ ...c, x: c.x - dx * 24, y: c.y - dy * 24 })); }
     } else if (shortcuts[key]) choose(shortcuts[key]);
     else return;
     e.preventDefault(); e.stopPropagation();

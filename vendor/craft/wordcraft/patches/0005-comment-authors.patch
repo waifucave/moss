@@ -1,0 +1,117 @@
+diff --git a/apps/wordcraft-web/src/web.rs b/apps/wordcraft-web/src/web.rs
+--- a/apps/wordcraft-web/src/web.rs
++++ b/apps/wordcraft-web/src/web.rs
+@@ -169,7 +169,10 @@
+                     // browser's own preference, which a visit outside the host would restore.
+                     let mut author = None;
+                     if app_bridge.is_some()
+-                        && let Some(name) = query_param("author")
++                        && let Some(name) = quiet_canvas
++                            .get_attribute("data-author")
++                            .and_then(|name| wordcraft_engine::cmd::file::normalize_author(&name).ok())
++                            .or_else(|| query_param("author"))
+                     {
+                         let own = app.session.author.clone();
+                         crate::host::Bridge::set_author(&mut app, &name);
+diff --git a/crates/engine/src/cmd/review.rs b/crates/engine/src/cmd/review.rs
+--- a/crates/engine/src/cmd/review.rs
++++ b/crates/engine/src/cmd/review.rs
+@@ -26,9 +26,9 @@
+ 
+ pub fn specs() -> Vec<CommandSpec> {
+     vec![
+-        CommandSpec::new("review.newComment", "New Comment", "Review › Comments", new_comment).key(super::mac_or("Mod+Alt+A / Mod+Alt+M", "Mod+Alt+M")).params(r#"{"text": string}"#),
++        CommandSpec::new("review.newComment", "New Comment", "Review › Comments", new_comment).key(super::mac_or("Mod+Alt+A / Mod+Alt+M", "Mod+Alt+M")).params(r#"{"text": string, "author"?: string (this comment only)}"#),
+         CommandSpec::new("review.reply", "Reply", "Review › Comments", reply)
+-            .params(r#"{"id": non-negative 32-bit JSON integer, "text": string}"#)
++            .params(r#"{"id": non-negative 32-bit JSON integer, "text": string, "author"?: string (this reply only)}"#)
+             .when(comments_change),
+         CommandSpec::new("review.editComment", "Edit Comment", "Review › Comments", edit_comment)
+             .params(r#"{"id": non-negative 32-bit JSON integer, "text": string}"#)
+diff --git a/crates/engine/src/cmd/review/comments.rs b/crates/engine/src/cmd/review/comments.rs
+--- a/crates/engine/src/cmd/review/comments.rs
++++ b/crates/engine/src/cmd/review/comments.rs
+@@ -2,6 +2,17 @@
+     BTreeMap, BTreeSet, CmdError, CmdResult, Comment, InlineObject, Paragraph, PartKind, Pos, Selection, Session, StoryRef, Value, json, now_iso, p,
+     para_block, pos_json, sel_result,
+ };
++
++/// A command signs only its own comment. The session's editing identity and preferences
++/// still belong to the person at the keyboard, including while a bot is replying.
++fn signature(s: &Session, v: &Value) -> Result<(String, String), CmdError> {
++    if v.get("author").is_none() {
++        return Ok((s.author.clone(), s.user_initials()));
++    }
++    let author = crate::cmd::file::normalize_author(p::req_str(v, "author")?)?;
++    let initials = author.split_whitespace().filter_map(|word| word.chars().next()).collect();
++    Ok((author, initials))
++}
+ 
+ pub(super) fn new_comment(s: &mut Session, v: &Value) -> CmdResult {
+     let text = p::str(v, "text").unwrap_or("").to_string();
+@@ -19,14 +30,14 @@
+     } else {
+         (a, b)
+     };
++    let (author, initials) = signature(s, v)?;
+     let part = s.doc.try_add_part(PartKind::Comment, vec![para_block(Paragraph::with_text(&text, Default::default()))])?;
+     let id = comment_id(s)?;
+-    let initials = s.user_initials();
+     let now = now_iso();
+     s.doc.comments.insert(
+         id,
+         Comment {
+-            author: s.author.clone(),
++            author,
+             initials,
+             date: now.clone(),
+             date_utc: Some(now),
+@@ -61,14 +72,14 @@
+         return Err(CmdError::Params("no such comment".into()));
+     }
+     let text = p::req_str(v, "text")?;
++    let (author, initials) = signature(s, v)?;
+     let part = s.doc.try_add_part(PartKind::Comment, vec![para_block(Paragraph::with_text(text, Default::default()))])?;
+     let id = comment_id(s)?;
+-    let initials = s.user_initials();
+     let now = now_iso();
+     s.doc.comments.insert(
+         id,
+         Comment {
+-            author: s.author.clone(),
++            author,
+             initials,
+             date: now.clone(),
+             date_utc: Some(now),
+diff --git a/crates/engine/src/cmd/review/tests.rs b/crates/engine/src/cmd/review/tests.rs
+--- a/crates/engine/src/cmd/review/tests.rs
++++ b/crates/engine/src/cmd/review/tests.rs
+@@ -1021,6 +1021,28 @@
+         }
+     }
+     ids
++}
++
++#[test]
++fn moss_comment_authors_survive_a_save_without_changing_the_next_signature() {
++    let mut s = Session::new(Document::new());
++    s.author = "Reader".into();
++    s.initials = "RD".into();
++    s.run("document.setText", &json!({"text": "Draft"})).unwrap();
++    let id = s.run("review.newComment", &json!({"text": "Check", "author": "  Review Bot\n"})).unwrap()["id"].clone();
++    s.run("review.reply", &json!({"id": id, "text": "Checked", "author": "Second Bot"})).unwrap();
++    assert!(s.run("review.reply", &json!({"id": id, "text": "Blank", "author": "   "})).is_err());
++    s.run("review.reply", &json!({"id": id, "text": "Thanks"})).unwrap();
++    assert_eq!(s.author, "Reader");
++    assert_eq!(s.initials, "RD");
++    let back = wordcraft_docx::read(&wordcraft_docx::write(&s.doc).unwrap()).unwrap();
++    assert_eq!(back.comments.len(), 3);
++    for (name, initials) in [("Review Bot", "RB"), ("Second Bot", "SB"), ("Reader", "RD")] {
++        assert!(back.comments.values().any(|c| c.author == name && c.initials == initials), "{name}");
++    }
++    s.run("file.privacyOptions", &json!({"removePersonalInfo": true})).unwrap();
++    let private = wordcraft_docx::read(&wordcraft_docx::write(&s.doc).unwrap()).unwrap();
++    assert!(private.comments.values().all(|c| c.author == "Author"));
+ }
+ 
+ /// #1345: deleting a comment anchored in a header removes its anchors there, not just in the

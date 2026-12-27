@@ -60,7 +60,7 @@ struct VisualBlock<Fallback: View>: View {
             .onChange(of: live) { gate.turnChanged() }
             .environment(\.visualInset, inset + extra)
             .accessibilityElement(children: .contain)
-            .accessibilityLabel(style == .fullWidth ? "Interactive reply" : VisualStrings.region)
+            .accessibilityLabel(phoneText(style == .fullWidth ? "Interactive reply" : VisualStrings.region))
     }
 
     /// The gate's latest send and open (a redraw brings new closures), and how it tells this view a send went.

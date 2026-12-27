@@ -85,6 +85,8 @@ import type { AcpStartSpec, AgentWire } from "./backend";
 import { AcpAgentBackend } from "./backend";
 import { levelNotesOf } from "./level-modes";
 import { besideOf } from "./beside";
+import { cacheOf, cantKnow, knowingRecord, knowingWords, OR_THE_TASK, type KnowingStart } from "./begins-knowing";
+import { forkSaved } from "./saved-fork";
 import type { HookSession, HookSource } from "../runtime-sdk/turn-loop/hooks";
 import { acpHookCall } from "./acp-hook-call";
 import { BridgeTokens } from "./bridge/tokens";
@@ -410,6 +412,9 @@ export interface AgentRequest {
   id?: string;
   /** How deep in a chain of messages between sessions its task is, as the environment that asks counts it (exchange-depth.ts). */
   depth?: number;
+  /** The session whose whole conversation it begins with (begins-knowing.ts), and whether its folder is a worktree made for it. */
+  copyOf?: string;
+  inWorktree?: true;
 }
 
 /** What one adapter ask came to: `stop` set, the start ends there with that line (a combined card's no). */
@@ -706,6 +711,7 @@ export class AgentManager {
   #facts(e: Entry): AgentSessionFacts {
     const off = this.#o.host.pluginsOff?.(e.id) ?? [], model = this.#modelOf(e);
     return {
+      ...(e.backend.id === MOSS_CODE_ID ? { descriptionLevel: this.#levelOf(e) } : {}),
       ...(model === undefined ? {} : { model }),
       ...(off.length === 0 ? {} : { off }), ...(e.daemon.held === undefined ? {} : { held: e.daemon.held }),
       id: e.id, kind: e.bot === undefined ? "coding" : "agent", backend: e.backend.id, ...(e.bot === undefined ? {} : { bot: e.bot }), computer: e.computer, root: e.rootPath,
@@ -1221,6 +1227,28 @@ export class AgentManager {
     }
   }
 
+  /** Refuses a start with `of`'s conversation where that can't be (`cantKnow`). */
+  checkKnowing(of: string, start: KnowingStart): void {
+    const why = this.#cantKnow(of, start);
+    if (why !== undefined) throw new ContractError("refused", why);
+  }
+
+  #cantKnow(of: string, start: KnowingStart): string | undefined {
+    const view = this.#o.host.get(of), backends = this.#o.backends(), backend = backends.find((b) => b.id === view?.backend);
+    return cantKnow(view, this.movable(of), backend === undefined ? {} : besideOf(backend), start, this.#o.computer, (id) => (backends.find((b) => b.id === id) as { name?: string } | undefined)?.name ?? id);
+  }
+
+  /** What a session begun with `of`'s conversation has of it: its record's part, and how its calls pick their computer. */
+  async #knowing(of: string, req: AgentRequest, rootPath: string): Promise<{ record: Partial<DaemonAgentRecord>; spec: Pick<SessionSpec, "shellMode" | "attachedComputer"> }> {
+    this.checkKnowing(of, { backend: req.backend, computer: this.#o.computer, root: req.inWorktree === true ? this.#o.host.get(of)?.root ?? req.root : req.root });
+    const read = readAgentRecordFully(this.#o.home, of, this.#o.readRecord), view = this.#o.host.get(of)!;
+    if (read.kind !== "ok") throw new ContractError("refused", "The session's record can't be read.");
+    const own = (this.#o.backends().find((b) => b.id === req.backend) as { inProcess?: boolean } | undefined)?.inProcess === true;
+    const words = knowingWords({ id: of, ...(view.title === undefined ? {} : { title: view.title }), byPerson: req.by === undefined, was: await this.startRoot(view.root!).catch(() => view.root!), ...(req.root === view.root ? {} : { at: rootPath, ...(req.inWorktree === true ? { worktree: true } : {}) }) });
+    const copy = own ? await forkSaved(this.#o.home, read.record.agentSessionId!) : undefined;
+    return { record: knowingRecord(read.record, copy, words), spec: { ...(view.shellMode === undefined ? {} : { shellMode: view.shellMode }), ...(view.attachedComputer === undefined ? {} : { attachedComputer: view.attachedComputer }) } };
+  }
+
   async #start(req: AgentRequest, outside?: ListedSession, named?: string): Promise<StartedAgent> {
     // The environment that holds the folder, unless the caller names one (a person's start always does, or means this one).
     const folder = req.caller.kind === "user" ? undefined : this.#o.tree.resolve(req.root);
@@ -1271,14 +1299,16 @@ export class AgentManager {
     const who = { ...(bot === undefined ? {} : { bot }), ...(parent === undefined ? {} : { parent }) };
     const definition = definitionOf(req);
     const visual = req.visual === true && req.caller.kind === "user" ? { visual: true as const } : {};
-    const daemon: DaemonAgentRecord = { v: 1, sessionId: id, backend: backend.id, pluginId: backend.pluginId, computer, root: req.root, startedAt, ...who, ...(level === undefined ? {} : { level }), ...definition, ...(held === undefined ? {} : { held }), ...visual, ...chat };
+    const knows = req.copyOf === undefined ? undefined : await this.#knowing(req.copyOf, req, rootPath);
+    const daemon: DaemonAgentRecord = { v: 1, sessionId: id, backend: backend.id, pluginId: backend.pluginId, computer, root: req.root, startedAt, ...who, ...(level === undefined ? {} : { level }), ...definition, ...(held === undefined ? {} : { held }), ...(knows === undefined ? visual : {}), ...chat, ...knows?.record };
+    if (daemon.agentSessionId !== undefined) this.#began(id, daemon.agentSessionId);
     if (!openMember) writeAgentRecord(this.#o.home, daemon);
     const record: AgentRecordFile = {
       v: 1, sessionId: id, backend: backend.id, computer, root: req.root, startedAt, ...who,
       ...(req.model === undefined ? {} : { model: req.model }), ...(req.effort === undefined ? {} : { effort: req.effort }), ...definition,
     };
     if (!openMember) transcript.writeRecord(record);
-    const entry = this.#entry(id, backend, transcript, record, daemon, rootPath, outside ? { agentSessionId: outside.sessionId } : undefined);
+    const entry = this.#entry(id, backend, transcript, record, daemon, rootPath, outside ? { agentSessionId: outside.sessionId } : daemon.agentSessionId === undefined ? undefined : { agentSessionId: daemon.agentSessionId });
     if (req.title !== undefined) entry.title = req.title.slice(0, 120);
     // MOSS's own coding agent records how its calls pick their computer when it is first made, and, attached, where it starts:
     // its delegating session's current computer.
@@ -1299,6 +1329,7 @@ export class AgentManager {
       ...(shellMode === undefined ? {} : { shellMode }), ...(attachedComputer === undefined ? {} : { attachedComputer }),
       ...(bot !== undefined || req.chat === true || shows === undefined ? {} : { transcript: shows }),
       ...(startLevel === undefined ? {} : { level: startLevel }), ...(req.chat === true ? { chat: {}, ...(req.private === true ? { private: true as const } : {}) } : {}),
+      ...(knows === undefined ? {} : { ...knows.spec, branchOf: req.copyOf! }), ...(daemon.definition === undefined ? {} : { definition: daemon.definition }),
     };
     if (outside && req.caller.kind === "user") {
       // Load before publishing a tab. No empty session is left on a failed load.
@@ -1608,7 +1639,7 @@ export class AgentManager {
     if (read.kind !== "ok") throw new ContractError("refused", "The session's record can't be read.");
     // (Its bridge keeps its name, which the conversation it goes on from names its tools by.)
     const { agentSessionId: _was, heard: _said, fork: _fork, first: _first, ...rest } = read.record;
-    writeAgentRecord(this.#o.home, { ...rest, sessionId: as, ...(agentSessionId === undefined ? {} : { agentSessionId }), ...o });
+    writeAgentRecord(this.#o.home, { ...rest, sessionId: as, ...(agentSessionId === undefined ? {} : { agentSessionId, ...(_was === undefined ? {} : { cacheOf: cacheOf(read.record) }) }), ...o });
     if (agentSessionId !== undefined) this.#began(as, agentSessionId);
   }
 
@@ -2149,11 +2180,11 @@ export class AgentManager {
   }
 
   /** The approval level the person chose for this session (`session.setLevel`), when it has one: its view's `level` (a session
-   *  run here for another computer: what that computer was told). A value this release doesn't know reads as none. */
+   *  run here for another computer: what that computer was told). Only an absent value follows the environment. */
   #chosenOf(e: Entry): Level | undefined {
     if (e.bot !== undefined) return undefined;   // a bot's agent follows its bot and its computer
     const v = e.peer === undefined ? (this.#o.host.get(e.id) ?? e.opening)?.level : e.chosen;
-    return v !== undefined && (LEVELS as readonly string[]).includes(v) ? (v as Level) : undefined;
+    return sessionLevel(v);
   }
 
   /** The level in force: the session's own (a raise still waiting for its turn's end is not yet), else its computer's now, else
@@ -2659,6 +2690,7 @@ export class AgentManager {
       // commands write its working folder and temp), only temp; its file tools ask at the bot's level, as the bot's do.
       fence: this.#fenceOf(e, opensAt(this.#levelOf(e), this.#o.opensOn?.())),
       ...(reattach ? { reattach } : fork ? { fork } : {}),
+      ...(e.daemon.cacheOf === undefined ? {} : { cacheOf: e.daemon.cacheOf }),
       begunAnew: () => {
         if (e.daemon.agentSessionId !== undefined && this.#reattachOf(e, e.daemon.agentSessionId) !== undefined) this.#owe(e);
       },
@@ -3669,7 +3701,7 @@ export class AgentManager {
     const was = view.planning;
     const rest = e ?? this.#sized(sessionId);
     if (was === undefined && (this.#remote.has(sessionId) || rest === undefined || !this.#canPlan({ ...rest, id: sessionId }))) throw new ContractError("refused", "this session's agent has no plan mode");
-    const own = view.level !== undefined && (LEVELS as readonly string[]).includes(view.level) ? view.level as Level : undefined;
+    const own = sessionLevel(view.level);
     const now = e === undefined ? own ?? this.#o.levelOf?.(view.computer) ?? "read-only" : this.#levelOf(e);
     const follows = planning.then === undefined && (was === undefined ? own === undefined : was.follows === true);
     this.#recordLevel(sessionId, "read-only", { then: planning.then ?? was?.then ?? now, ...(follows ? { follows: true as const } : {}) });
@@ -3757,7 +3789,7 @@ export class AgentManager {
         const e = this.#entries.get(id);
         if (e !== undefined) e.bridgeLink = link;
       },
-      call: async (id, c) => {
+      call: async (id, c, descriptionShown) => {
         let e: Entry;
         try {
           e = await this.#holdForBridge(id);
@@ -3815,7 +3847,7 @@ export class AgentManager {
                   const start = this.#startOf(e, p);
                   if ("refused" in start) return start;
                   // By the level, as its own acts; with nothing to judge it, none begins.
-                  const v = (await judged({ served: `mcp__moss__${SESSIONS.name}`, input: { task }, startsSession: { folder: start.root, agent: start.backend, ...(p.model === undefined ? {} : { model: p.model }) } }))
+                  const v = (await judged({ served: `mcp__moss__${SESSIONS.name}`, input: { task }, startsSession: { folder: start.root, agent: start.backend, ...(p.model === undefined ? {} : { model: p.model }), ...(start.copyOf === undefined ? {} : { knows: true as const }) } }))
                     ?? { allowed: false as const, message: "The start was refused: this environment has no approvals to judge it." };
                   if (!v.allowed) return { refused: v.message };
                   const { session } = await this.#o.sessionStart!(start, { session: e.id, atMost: this.#levelOf(e) });
@@ -3890,6 +3922,7 @@ export class AgentManager {
           return { content: r.content, isError: r.isError };
         }
         const r = await source.call(id, c, {
+          ...(descriptionShown === undefined ? {} : { descriptionShown }),
           ...(e.background ? { background: e.background } : {}),
           computer: e.computer, origin: e.driver.currentOrigin() ?? "agent",
           ...(e.bot === undefined ? {} : { bot: e.bot }), ...(this.#routineLevelOf(e) === undefined ? {} : { level: this.#routineLevelOf(e)! }), ...(signal ? { signal } : {}),
@@ -4274,8 +4307,12 @@ export class AgentManager {
     if (root === undefined || computer === undefined) return { refused: "Name the folder by its whole path, or as home/<environment>/… for one of another environment." };
     const mine = p.agent === undefined || p.agent === e.backend.id ? this.#o.host.get(e.id) : undefined;
     const model = p.model ?? mine?.model, effort = p.effort ?? (p.model === undefined ? mine?.effort : undefined);
+    if (p.knows === true) {
+      const why = this.#cantKnow(e.id, { backend: p.agent ?? e.backend.id, computer, root, ...(p.worktree ? { worktree: {} } : {}) });
+      if (why !== undefined) return { refused: `${why} ${OR_THE_TASK}` };
+    }
     return {
-      backend: p.agent ?? e.backend.id, computer, root, ...(model === undefined ? {} : { model }), ...(effort === undefined ? {} : { effort }), ...(p.worktree ? { worktree: {} } : {}), ...(p.title === undefined ? {} : { title: p.title }),
+      ...(p.knows === true ? { copyOf: e.id } : {}), backend: p.agent ?? e.backend.id, computer, root, ...(model === undefined ? {} : { model }), ...(effort === undefined ? {} : { effort }), ...(p.worktree ? { worktree: {} } : {}), ...(p.title === undefined ? {} : { title: p.title }),
     };
   }
 
@@ -4330,6 +4367,11 @@ export class AgentManager {
     if ("refused" in r) throw new ContractError("refused", r.refused);
     return { said: `Sent to ${r.delivered}: ${deliveryOutcome(r.disposition, r.waitingFor, r.waitingForBackend)}.` };
   }
+}
+
+/** Keep an unfamiliar choice recorded, without taking it for permission to follow a higher level. */
+function sessionLevel(value: string | undefined): Level | undefined {
+  return value === undefined ? undefined : LEVELS.find((level) => level === value) ?? "read-only";
 }
 
 /** The level a coding session begins at: its environment's, and never above that of the session whose agent starts it, or made the routine it is a run of. */

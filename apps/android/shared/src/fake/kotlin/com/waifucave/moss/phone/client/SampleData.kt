@@ -299,7 +299,7 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
             delivery = Delivery.NotDelivered("its turn failed")),
         ChatMessage("d5", MessageRole.user, "Then archive the old branch.", ago(120),
             delivery = Delivery.NotDelivered(DeliveryWords.stoppedBeforeRunWhy)),
-        ChatMessage("d6", MessageRole.note, DeliveryWords.interrupted, ago(100)),
+        ChatMessage("d6", MessageRole.note, DeliveryWords.interrupted, ago(100), forBot = true),
         ChatMessage.agentNotStarted("d7", "codex", "The tool was refused: the person declined it.", ago(60)),
     )
 

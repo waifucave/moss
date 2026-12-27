@@ -29,7 +29,7 @@ internal enum class Daybreak(val mood: FaceMood) {
 internal fun Sunrise(app: PhoneApp, phase: Daybreak) {
     val moving = !LocalStill.current && !animationsOff() && inFront()
     val lift = if (moving) rememberInfiniteTransition(label = "Breathing").animateFloat(
-        0f, -5f, infiniteRepeatable(tween(1650), RepeatMode.Reverse), label = "Lift"
+        0f, -5f, infiniteRepeatable(tween(1650), RepeatMode.Reverse), label = phoneText("Lift")
     ) else null
     Box(Modifier.widthIn(max = 345.dp).fillMaxWidth().aspectRatio(5f / 3),
         contentAlignment = Alignment.Center) {

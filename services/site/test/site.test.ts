@@ -267,7 +267,7 @@ describe("the commands the docs print", () => {
     expect(section.length).toBeGreaterThan(100);
     // The verbs, from the usage's command lines (`  moss task status <id> | result <id> | cancel <id>`): never from its prose.
     const usageVerbs = new Set(TASK_USAGE.split("\n").filter((l) => l.startsWith("  moss task ")).flatMap((l) => l.trim().slice("moss task ".length).split(" | ").map((part) => part.split(/\s+/)[0]!)));
-    expect([...usageVerbs].sort()).toEqual(["cancel", "result", "start", "status", "wait"]);
+    expect([...usageVerbs].sort()).toEqual(["cancel", "edit", "result", "start", "status", "wait"]);
     const usageFlags = new Set([...TASK_USAGE.matchAll(/--[a-z]+/g)].map((m) => m[0]));
     const printed = commands.filter((c) => c.startsWith("moss task "));
     expect(printed.length).toBeGreaterThan(5);
@@ -512,6 +512,7 @@ describe("site.json", () => {
 });
 
 describe("removing MOSS, as the page says", () => {
+  const appWords: Record<string, string> = JSON.parse(readFileSync(join(REPO_ROOT, "apps", "moss", "src", "window", "locales", "en.json"), "utf8")).strings;
   const page = readFileSync(join(SITE_DIR, "content", "docs", "uninstall.md"), "utf8");
   // The Homebrew casks' lines are checked by reading them, not here: CI's map runs no site test when the cask templates change.
 
@@ -565,7 +566,8 @@ describe("removing MOSS, as the page says", () => {
     expect(keeps).toContain("files your bots or agents wrote outside MOSS's folder");
     expect(src("packages", "core", "src", "deletion", "erase-command.ts")).toContain('export const ERASE_WORD = "ERASE"');
     expect(page).toContain("`moss erase`");
-    expect(src("plugins", "moss", "plugins", "settings", "client", "strings.ts")).toContain('eraseEverything: "Erase everything"');
+    expect(src("plugins", "moss", "plugins", "settings", "client", "strings.ts")).toContain('get eraseEverything() { return t("moss.settings.eraseEverything"); }');
+    expect(JSON.parse(src("plugins", "moss", "plugins", "settings", "locales", "en.json")).strings["moss.settings.eraseEverything"]).toBe("Erase everything");
   });
 
   test("deleting, as the archiving page says it", () => {
@@ -574,9 +576,12 @@ describe("removing MOSS, as the page says", () => {
     const settings = src("apps", "moss", "src", "window", "settings", "SettingsPage.tsx");
     // A bot's own settings are its panel (bots/BotPanel.tsx); the archived bots are a tab of Settings.
     const panel = src("apps", "moss", "src", "window", "bots", "BotPanel.tsx");
-    expect(panel).toContain(">Delete the conversation with {rec.name}</button>");
-    expect(panel).toContain(">Delete {rec.name}</button>");
-    expect(settings).toContain('title: "Archived bots"');
+    expect(panel).toContain('>{windowText("moss.bots.deleteTheConversationWith")} {rec.name}</button>');
+    expect(panel).toContain('>{windowText("moss.bots.delete")} {rec.name}</button>');
+    expect(settings).toContain('title: windowText("moss.bots.archivedBots")');
+    expect(appWords["moss.bots.deleteTheConversationWith"]).toBe("Delete the conversation with");
+    expect(appWords["moss.bots.delete"]).toBe("Delete");
+    expect(appWords["moss.bots.archivedBots"]).toBe("Archived bots");
     expect(src("packages", "core", "src", "deletion", "session-rpc.ts")).toContain('"Your other environments keep their copies until you delete it there too. This environment never takes them back."');
     expect(archiving).toContain("Your other environments keep their copies until you delete it there too, and this environment never takes them back.");
     expect(src("packages", "cli", "src", "delete-cli.ts")).toContain('export const DELETE_WORD = "DELETE"');
@@ -587,7 +592,12 @@ describe("removing MOSS, as the page says", () => {
     const panel = readFileSync(join(REPO_ROOT, "apps", "moss", "src", "window", "bots", "BotPanel.tsx"), "utf8");
     const page = readFileSync(join(SITE_DIR, "content", "docs", "first-bot.md"), "utf8");
     expect(panel).toContain('export const BOT_TABS = ["model", "visual-answers", "own-work", "instructions", "memory", "archive"] as const;');
-    expect(panel).toContain('{ model: "Model", "visual-answers": "Visual answers", "own-work": "On its own", instructions: "Instructions", memory: "Memory", archive: "Archive and delete" }');
+    const titles = { model: "Model", "visual-answers": "Visual answers", "own-work": "On its own", instructions: "Instructions", memory: "Memory", archive: "Archive and delete" };
+    for (const [tab, title] of Object.entries(titles)) {
+      const key = `moss.bots.bot_tab_titles.${tab}`;
+      expect(panel).toContain(`get ${tab.includes("-") ? JSON.stringify(tab) : tab}() { return windowText("${key}"); }`);
+      expect(appWords[key]).toBe(title);
+    }
     // The look and the name are a page of their own since the design of 2026-12-24.
     expect(page).toContain("Press the bot's name at the top of its conversation to change its [look](/docs/faces/) and its name.");
     expect(page).toContain("Each open starts on **Model**");
@@ -598,8 +608,10 @@ describe("removing MOSS, as the page says", () => {
   test("a local model server, as the setup page says it", () => {
     const guide = readFileSync(join(REPO_ROOT, "apps", "moss", "src", "window", "setup", "SetupGuide.tsx"), "utf8");
     const setup = readFileSync(join(SITE_DIR, "content", "docs", "setup.md"), "utf8");
-    expect(guide).toContain('checkAgain: "Check again"');
-    expect(guide).toContain("isn't running: start it, then check again.");
+    expect(guide).toContain('get checkAgain() { return windowText("moss.bots.guide.checkAgain"); }');
+    expect(guide).toContain('windowText("moss.bots.guide.localStopped", { name })');
+    expect(appWords["moss.bots.guide.checkAgain"]).toBe("Check again");
+    expect(appWords["moss.bots.guide.localStopped"]).toBe("{name} isn't running: start it, then check again.");
     expect(setup).toContain("press **Check again**");
     expect(readFileSync(join(REPO_ROOT, "packages", "core", "src", "setup-state.ts"), "utf8")).toContain("A local server that answers is a provider the person has");
   });

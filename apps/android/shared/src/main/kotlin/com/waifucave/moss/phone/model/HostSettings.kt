@@ -204,6 +204,8 @@ object HostCalls {
     fun editRoutine(id: String, bot: String, patch: RoutinePatch) = HostRequest("routine.edit", of("bot" to bot, "id" to id, "patch" to patch.json)) { o, visible ->
         o.getJSONObject("routine").routine(visible)
     }
+    /** One the person makes by hand (`routine.create`): [routine] has its name, schedule and instructions, and what else they chose. */
+    fun createRoutine(bot: String, routine: RoutinePatch) = HostRequest("routine.create", routine.json.put("bot", bot)) { o, visible -> o.getJSONObject("routine").routine(visible) }
     fun runRoutine(id: String) = HostRequest("routine.runNow", of("id" to id)) { _, _ -> }
     fun removeRoutine(id: String, bot: String) = HostRequest("routine.remove", of("bot" to bot, "id" to id)) { _, _ -> }
 
