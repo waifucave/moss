@@ -63,9 +63,9 @@ struct NameContrast {
         }
         var best = (x: Int((frame.minX * scale).rounded()) - margin, y: Int((frame.minY * scale).rounded()) - margin)
         if somewhere {
-            var top = -Double.infinity
-            for y in stride(from: best.y, through: Int((frame.maxY - wide.height) * scale) - margin, by: 2) {
-                for x in stride(from: best.x, through: max(best.x, Int((frame.maxX - wide.width) * scale) - margin), by: 2) {
+            var top = -Double.infinity; let start = best
+            for y in stride(from: start.y, through: Int((frame.maxY - wide.height) * scale) - margin, by: 2) {
+                for x in stride(from: start.x, through: max(start.x, Int((frame.maxX - wide.width) * scale) - margin), by: 2) {
                     let f = fit(x, y); if f > top { top = f; best = (x, y) }
                 }
             }
