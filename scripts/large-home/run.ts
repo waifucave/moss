@@ -2,6 +2,8 @@
 // GitHub Mac, the source engine and fake streaming provider from ui-probe, one disposable home.
 import type { ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { wakeupCounter } from "../check-idle-wakeups";
 import { cpus } from "node:os";
 import { join } from "node:path";
 import type { Cdp } from "../acceptance/cdp";
@@ -115,11 +117,14 @@ export async function run(ctx: Context) {
   await measure("moss for work", () => moss.open(bots[1]!.id, "prepare", OTHER));
   if (!process.env.MEASURE_PAIR || process.env.MEASURE_INSTANT) {
     await Bun.sleep(20_000);
+    const footprint = wakeupCounter();
+    const used = () => Math.round(footprint(roots.engine).footprint / 104857.6) / 10;
     let before = sample(roots);
     for (let i = 0; i < 3; i++) {
       await Bun.sleep(10_000);
       const after = sample(roots);
       cost("idle", before, after);
+      report("before_mib", used());
       before = after;
     }
     if (process.env.MEASURE_STORES) {
@@ -167,6 +172,7 @@ export async function run(ctx: Context) {
         report(round + "_requests_ms", requests().map(r => (r.at ?? sent) - sent));
         report(round + "_answers_ms", working.map((_, i) => seen.get(i)));
         report(round + "_tool_counts", requests().map(r => r.tools.length).sort((a, b) => a - b));
+        report(round + "_tool_sets", requests().map(r => createHash("sha256").update(JSON.stringify([...r.tools].sort())).digest("hex").slice(0, 16)).sort());
       });
       if (process.env.MEASURE_POINTS) await measure("both rewind points", async () => {
         const { git, points } = await client.request<{ git: boolean; points: { text: string }[] }>("session.points", { id: working[0] });
@@ -176,6 +182,19 @@ export async function run(ctx: Context) {
         const from = sample(roots);
         await Bun.sleep(10_000);
         cost("ten_rest", from, sample(roots));
+        report("ten_mib", used());
+        if (process.env.FULL_WINDOW_SCENES === "compare-rest") {
+          // Also sample after the 30-second rewind cleanup has run.
+          await Bun.sleep(20_000);
+          let previous = sample(roots);
+          for (let i = 0; i < 3; i++) {
+            await Bun.sleep(10_000);
+            const next = sample(roots);
+            cost("settled", previous, next);
+            report("settled_mib", used());
+            previous = next;
+          }
+        }
       });
     } else await measure("ten replies", async () => {
       const from = ctx.fake.requests.length;

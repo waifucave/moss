@@ -30,7 +30,7 @@ const CORE = join(import.meta.dir, "..", "packages", "core", "src");
 /** A process's wakeup counts since it started (`proc_pid_rusage`, `RUSAGE_INFO_V0`). */
 interface Wakeups { interrupt: number; packageIdle: number }
 
-export function wakeupCounter(): (pid: number) => Wakeups {
+export function wakeupCounter(): (pid: number) => Wakeups & { footprint: number } {
   if (process.platform !== "darwin") throw new Error("check:idle-wakeups measures on macOS only");
   const lib = dlopen("/usr/lib/libproc.dylib", { proc_pid_rusage: { args: [FFIType.i32, FFIType.i32, FFIType.ptr], returns: FFIType.i32 } });
   return (pid) => {
@@ -38,7 +38,8 @@ export function wakeupCounter(): (pid: number) => Wakeups {
     const info = new BigUint64Array(12);
     const r = lib.symbols.proc_pid_rusage(pid, 0, ptr(info));
     if (r !== 0) throw new Error(`proc_pid_rusage(${pid}) failed (${r}): is the process gone, or not yours?`);
-    return { packageIdle: Number(info[4]), interrupt: Number(info[5]) };
+    // The large-home study also reads ri_phys_footprint (after pageins, wired and resident).
+    return { packageIdle: Number(info[4]), interrupt: Number(info[5]), footprint: Number(info[9]) };
   };
 }
 

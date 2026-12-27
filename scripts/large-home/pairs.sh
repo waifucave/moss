@@ -12,12 +12,12 @@ if [ "$1" = prepare ]; then
   if [ "$FULL_WINDOW_SCENES" = compare-head ]; then before=$after; after=$GITHUB_SHA; fi
   # Same code for the loader experiment. For a product change compare against
   # the shared version that already has the measured window improvements.
-  if [[ "$FULL_WINDOW_SCENES" =~ ^compare-(bundle|first|catalog|checkout|preparation)$ ]]; then
+  if [[ "$FULL_WINDOW_SCENES" =~ ^compare-(bundle|first|catalog|checkout|preparation|rest)$ ]]; then
     NODE_OPTIONS=--max-old-space-size=6144 bun run typecheck:scripts
     before=993df9d5d47b6db3cf7bd5f94b6252182e40411c
     after=$GITHUB_SHA
     if [[ "$FULL_WINDOW_SCENES" =~ ^compare-(bundle|catalog|preparation)$ ]]; then after=$before; fi
-    if [ "$FULL_WINDOW_SCENES" = compare-checkout ]; then after=6aed12584c758812d323adf78760534d8b43a903; fi
+    if [[ "$FULL_WINDOW_SCENES" =~ ^compare-(checkout|rest)$ ]]; then after=6aed12584c758812d323adf78760534d8b43a903; fi
   fi
   # The shared version is the merge's second parent. Pin both tested sources
   # so a change to the probe itself never becomes one of the two app builds.
@@ -69,6 +69,7 @@ if [ "$1" = prepare ]; then
     ')
     cp scripts/large-home/*.ts "$at/scripts/large-home/"
     cp scripts/acceptance/ui-probe.ts "$at/scripts/acceptance/"
+    cp scripts/check-idle-wakeups.ts "$at/scripts/"
     if [ "$FULL_WINDOW_SCENES" = compare-preparation ]; then
       # One launch with a new sign-in, one with the same provider already
       # signed in. Time the two branches of the same Promise.all separately.
@@ -141,6 +142,7 @@ for round in 1 2 3 4 5; do
       cd "$RUNNER_TEMP/compare-$side"
       export MEASURE_HEAD="$(git rev-parse HEAD)" MEASURE_PAIR="$round-$side"
       if [ "$FULL_WINDOW_SCENES" = compare-answers ]; then export MEASURE_INSTANT=1; fi
+      if [ "$FULL_WINDOW_SCENES" = compare-rest ]; then export MEASURE_INSTANT=1 MEASURE_POINTS=1; fi
       echo "[pair] $MEASURE_PAIR $MEASURE_HEAD"
       result=0
       if [[ "$FULL_WINDOW_SCENES" =~ ^compare-(checkout|preparation)$ ]]; then
