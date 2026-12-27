@@ -219,7 +219,8 @@ final class PhoneBrowserTests: XCTestCase {
             do { _ = try await opening.value; if round > 1 { print("round \(round): the page was there before the close") } } catch { XCTAssertEqual(error as? PhoneBrowserError, .closed) }
             // The next one opens as if nothing had been.
             let tab = try await backend.openTab(html: page)
-            XCTAssertEqual(tab.title, "Test page")
+            // (WebKit may give the title a moment after the page.)
+            await until("its title, round \(round)") { await backend.listTabs().first { $0.id == tab.id }?.title == "Test page" }
             guard case .json(let read) = try await backend.run(.read(maxText: nil, maxElements: nil), in: tab.id) else { return XCTFail("no reading") }
             XCTAssertTrue(read.contains("Press me"))
             try await backend.closeTab(id: tab.id)

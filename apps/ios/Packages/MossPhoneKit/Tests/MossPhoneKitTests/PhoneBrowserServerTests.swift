@@ -86,6 +86,7 @@ final class PhoneBrowserServerTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(asked), 15, "nobody waited for the busy page")
     }
 
+    @MainActor
     func testAnOldStreamsAnswersDontReachTheNextOne() async throws {
         let wire = Wire()
         let backend = WebKitBrowserBackend()
