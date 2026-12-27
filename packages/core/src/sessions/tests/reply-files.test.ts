@@ -229,9 +229,9 @@ describe("the phone's view and caps", () => {
   const ev = (files: ReplyFile[]) => AssistantMessageEvent.parse({ seq: 3, sessionId: "s", ts: 1, threadId: "main", type: "assistant_message", text: "hi", files });
 
   test("the phone's view carries no written path and no tree path", () => {
-    const view = phoneViewOf(ev([{ n: 1, written: "/Users/me/secret/cat.png", treePath: "home/Studio/Users/me/secret/cat.png", name: "cat.png", kind: "picture", state: "ok", size: 9, preview: "QUJD" }]));
+    const view = phoneViewOf(ev([{ n: 1, written: "/Users/me/secret/cat.png", treePath: "home/Studio/Users/me/secret/cat.png", name: "cat.png", kind: "picture", state: "ok", size: 9, preview: "QUJD", title: "Mochi", caption: "On the warm step" }]));
     expect(JSON.stringify(view)).not.toContain("/Users/me");
-    expect((view as { files: ReplyFile[] }).files[0]).toMatchObject({ n: 1, name: "cat.png", preview: "QUJD" });
+    expect((view as { files: ReplyFile[] }).files[0]).toMatchObject({ n: 1, name: "cat.png", preview: "QUJD", title: "Mochi", caption: "On the warm step" });
     expect((view as { files: ReplyFile[] }).files[0]!.written).toBeUndefined();
   });
 

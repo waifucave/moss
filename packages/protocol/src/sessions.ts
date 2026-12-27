@@ -2113,7 +2113,7 @@ export const SESSIONS_EVENTS = {
   }),
   replyFiles: defineEvent({
     type: "reply_files", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: ReplyFilesEvent,
-    fixture: { type: "reply_files", seq: 21, sessionId: "s_alpha", ts: 1781270009000, threadId: "main", caption: "the build", files: [{ n: 1, written: "~/build/app.dmg", treePath: "home/Studio/build/app.dmg", name: "app.dmg", size: 5600000, kind: "file", state: "ok" }] },
+    fixture: { type: "reply_files", seq: 21, sessionId: "s_alpha", ts: 1781270009000, threadId: "main", caption: "the build", files: [{ n: 1, written: "~/build/app.dmg", treePath: "home/Studio/build/app.dmg", name: "app.dmg", size: 5600000, kind: "file", state: "ok", title: "Version 2", caption: "For both kinds of Mac" }] },
     doc: "The files one `send_file` call showed the person, at the call's place.",
   }),
   sessionProposal: defineEvent({
