@@ -3762,8 +3762,10 @@ async function main(): Promise<void> {
       // conversation (session.compact, the app's own method) the other two (before the child is switched off below).
       await turn(c, botSession, "ACCEPTANCE-ECHO: call the echo tool", 150_000);
       const chat = JSON.stringify((await history(c, botSession)).filter((e) => (e.seq ?? 0) > before));
+      const noteAsked = fake?.requests ?? [];
       for (const note of ["ACCEPTANCE-POINTS-NOTE", "ACCEPTANCE-POINTS-PAGE-NOTE"]) {
-        if (!(fake?.requests ?? []).some((r) => r.lastUserText.includes(note))) wrong.push(`${note} never reached Alpha's model`);
+        // (One that comes while she works stands behind a tool's result, not in the message.)
+        if (!noteAsked.some((r) => r.lastUserText.includes(note) || r.afterResults?.includes(note) === true)) wrong.push(`${note} never reached Alpha's model (${noteAsked.length} requests since; their messages: ${noteAsked.map((r) => JSON.stringify((r.afterResults ?? r.lastUserText).slice(-90))).join(", ").slice(0, 1500)})`);
         if (chat.includes(note)) wrong.push(`${note} is drawn in Alpha's chat, and it is for her alone`);
       }
       await c.request("session.compact", { id: botSession }, 120_000).catch((err: unknown) => wrong.push(`session.compact failed: ${why(err)}`));
