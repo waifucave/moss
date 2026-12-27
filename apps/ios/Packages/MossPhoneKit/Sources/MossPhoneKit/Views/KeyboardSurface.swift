@@ -24,6 +24,8 @@ struct TranscriptPan: UIViewRepresentable {
         private let touch = TouchDown()
         /// What the drag was short of when it was recognised, until the system has gone it.
         private var owed: CGFloat = 0
+        /// Where the conversation stood then.
+        private var stood: CGFloat = 0
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -91,15 +93,17 @@ struct TranscriptPan: UIViewRepresentable {
                 if gesture.numberOfTouches <= 1, abs(missing) > TouchDown.slack {
                     gesture.setTranslation(CGPoint(x: moved.x, y: moved.y + missing), in: nil)
                     owed = missing
+                    stood = transcript?.contentOffset.y ?? 0
                 } else { owed = 0 }
             } else if gesture.state == .changed {
                 // (The system went that way itself, with the finger's next step.)
                 owed = 0
             } else if gesture.state == .ended, owed != 0, let scroll = transcript {
-                // The finger was up before the app had caught up, and no step of it came.
+                // The finger was up before the app had caught up, and no step of it came. At times the system goes the way as it ends.
+                defer { owed = 0 }
+                guard abs(scroll.contentOffset.y - stood) < abs(owed) / 2 else { return updateViewport() }
                 let top = -scroll.adjustedContentInset.top, end = max(top, scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height)
                 scroll.contentOffset.y = min(max(scroll.contentOffset.y - owed, top), end)
-                owed = 0
             }
             updateViewport()
             if gesture.state != .began && gesture.state != .changed { dismissing = false }
