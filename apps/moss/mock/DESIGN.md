@@ -428,7 +428,7 @@ To build: the card must come from the start itself, whether or not the bot write
 
 ## A computer's screen on the phone, and the bot's (iPhone, 2026-12-27)
 
-"also make a proper mocup with a fake screen on the phone"; "make to the bots screen also".
+"also make a proper mocup with a fake screen on the phone"; "make to the bots screen also". Asked whether the bot's Screen page and the MOSS Code block are good as they are, the owner said "ok" (2026-12-27).
 
 - To look at it: `-scenario everything`, then the grid, Computer, Studio (or `-environmentScreen Studio`); and the grid, Screen. The computer is made up and drawn by the app (`Client/FakeMac.swift`, debug builds only): a desktop with a browser, files, notes, pictures and a terminal that take clicks, drags, scrolling, typing and a right-click.
 - A computer's screen opens at once over the whole page, on its main display (the owner: "why when i open the computer first shows a screen size pic and then imediately the screen control, screen size is useless stuff"). The list of displays and their sizes is gone everywhere, Settings too; another display is chosen from the button under the picture. A cross at the top right leaves altogether (the owner: "replace done byax xmark"); on a bot's screen it stays "Give back", in words. When the screen can't be had, one line says why, with "Try again". The picture's corners are 12.
