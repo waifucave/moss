@@ -872,7 +872,7 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *remote-screen* ]]; then
       TEST_RUNNER_MOSS_SCREEN_PICTURES=1 TEST_RUNNER_MOSS_SCREEN_DEVICE="$device" xcodebuild test -project MOSSPhone.xcodeproj -scheme "$S" -destination "id=$udid" \
         -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO "${only[@]}" > "$log" 2>&1 \
         || { picture_failure=1; echo "@@FAIL $S's screen on $device"; }
-      grep -E "Test Case|error:|Executed" "$log" | cut -c1-600 | tail -40
+      grep -E "Test Case|error:|Executed|^REMOTE " "$log" | cut -c1-600 | tail -40
       bundle="$MOSS"; [ "$S" = MOSS ] || bundle="$CODE"
       container="$(xcrun simctl get_app_container "$udid" "$bundle.uitests.xctrunner" data)" && cp "$container"/tmp/*-remote-screen-"$device"-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL $S's screen on $device: no pictures"; }
       print_new
