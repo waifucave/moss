@@ -7,7 +7,7 @@ import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { boot, removeTemps, tempDir } from "../../bots/tests/fixtures";
 import { routineFilePath } from "../engine";
 import { copyCostLine, quietCopyCost, warmReportCost } from "../copy-cost";
-import { ENDING_QUESTION, endingOf } from "../ending";
+import { ENDING_QUESTION, endingOf, SMALL_ENDING } from "../ending";
 import { parseWhen } from "../once";
 import { routineMethods } from "../rpc";
 
@@ -159,6 +159,37 @@ describe("what comes of a run", () => {
     await answered("I stopped it: its window is gone.", "REPORT");
     await answered("The price fell to 340.", "Yes, they wait for that.");
     expect(w.reports().map((r) => r.text)).toEqual(["I stopped it: its window is gone.", "The price fell to 340."]);
+    await w.b.shutdown();
+  });
+
+  test("on the model MOSS runs itself, an answer to that question that doesn't come, or doesn't stop, leaves the run's own words as its report", async () => {
+    const w = await world();
+    await w.tells("hello");
+    await w.call("CreateRoutine", WATCH);
+    await w.ends();
+    const id = w.mine()[0]!.id;
+    const asked = async (said: string) => {
+      const from = w.sides("Parcel").length;
+      w.clock.advance(Math.max(0, w.engine.get(id)!.nextRunAt! - w.clock.now())); await w.settle();
+      expect(w.sides("Parcel").length).toBe(from + 1);
+      const d = w.b.drivers.for(w.sides("Parcel").at(-1)!.id);
+      d.emit({ type: "continuity_warning", threadId: "main", warning: "local_model", text: "No internet: the local model answers." });
+      d.end({ text: said }); await w.settle();
+      expect((d.turns.at(-1)!.input as Told).text).toBe(ENDING_QUESTION);
+      return d;
+    };
+    await asked("The parcel is in Porto.");
+    w.clock.advance(SMALL_ENDING.ms - 1); await w.settle();
+    expect(w.reports()).toEqual([]);
+    w.clock.advance(1); await w.settle();
+    expect(w.reports().map((r) => r.text)).toEqual(["The parcel is in Porto."]);
+    const long = await asked("The parcel is in Faro.");
+    long.emit({ type: "assistant_delta", threadId: "main", delta: "and ".repeat(SMALL_ENDING.characters / 4 + 1) }); await w.settle();
+    expect(w.reports().map((r) => r.text)).toEqual(["The parcel is in Porto.", "The parcel is in Faro."]);
+    // Each run is over, its turn with it, and the log says why it was cut.
+    expect(w.sides("Parcel").map((s) => s.status)).toEqual(["stopped", "stopped"]);
+    expect(w.engine.runs(id).runs.map((r) => r.outcome)).toEqual(["done", "done"]);
+    expect(w.b.warnings.filter((x) => x.includes("short question")).map((x) => [x.includes("time limit after 60.0 s: 0 characters written, nothing more was coming"), x.includes("length limit"), x.includes("more was still coming")])).toEqual([[true, false, false], [false, true, true]]);
     await w.b.shutdown();
   });
 

@@ -10,6 +10,10 @@ export const LOOK_WORDS = "[To look at an app, attach to it: that works behind o
 export const ENDING_WORDS = "[You can't message the person from here, also where what you do says to: your report goes to your conversation, and you tell them there. Your last message decides whether anything reaches it. When there is something the person or you need to know there, begin it with REPORT: and say it. When all is as it should be, nothing is new, or what you do says to stay silent then, make it the single word NOTHING: a line like \"all looks well\" is no report.]";
 export const ENDING_QUESTION = "[Does your conversation need to hear what you just wrote? If all is as it should be, nothing is new, or what you do says to stay silent then, answer with the single word NOTHING, and nobody is told. Otherwise answer with the single word REPORT, and it goes there as you wrote it.]";
 
+/** The most the model MOSS runs itself has for that question: a small model that writes on, or one that doesn't answer, would hold the run and every other
+ *  chat that waits for it. After either the run's own words are its report. (One word is asked for; on a slow computer it takes a few seconds.) */
+export const SMALL_ENDING = { ms: 60_000, characters: 600 };
+
 /** What the run wanted to send the person and couldn't: nothing goes out from a run, and the tool says so. Its words, the latest last; "" where it didn't try. */
 export function wantedToSay(records: readonly { type: string; event?: unknown }[]): string {
   return records.flatMap((r) => {
