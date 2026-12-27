@@ -103,7 +103,7 @@ final class NameContrastUITests: XCTestCase {
     /// The person's own bubble wears the bot's colour: white in the dark and black in the light, the hardest ground its name can have.
     func testOverThePersonsOwnLongMessages() {
         let pad = UIDevice.current.userInterfaceIdiom == .pad
-        over(["-scenario", "longSaid", "-scrollTo", "l5"], "own", [("ink", true, false, "0"), ("ink", true, false, "40"), ("ink,flat,tile", true, pad, "20"), ("gold", true, false, "20"),
+        over(["-scenario", "longSaid", "-scrollTo", "l5"], "own", [("ink", true, false, "0"), ("ink", true, false, "40"), ("ink,flat,tile", true, pad, "20"), ("gold", true, false, "20"), ("iris", true, false, "20"),
             ("ink", false, false, "0"), ("ink", false, false, "40"), ("ink", false, pad, "20"), ("iris", false, false, "20")])
     }
     private func over(_ chat: [String], _ name: String, _ looks: [(look: String, dark: Bool, turned: Bool, by: String)]) {
