@@ -233,14 +233,14 @@ private fun AmountLine(title: String, words: String, own: Boolean = false, note:
     val c = MossTheme.colors
     Row(Modifier.fillMaxWidth().testTag(tag ?: if (own) "usage-own" else "usage-line").semantics(mergeDescendants = true) {}
         .padding(start = if (own) 32.dp else 16.dp, end = 16.dp, top = 10.dp, bottom = 10.dp)) {
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).alignByBaseline()) {
             Text(title, color = if (own) c.secondary else c.text)
             Text(words, style = MossType.footnote, color = c.secondary)
             note?.let { Text(it, style = MossType.footnote, color = c.secondary) }
         }
         share?.let {
             val part = phoneText("{0}% of all", it)
-            Text("$it%", Modifier.padding(start = 12.dp).semantics { contentDescription = part }, style = MossType.footnote, color = c.secondary)
+            Text("$it%", Modifier.alignByBaseline().padding(start = 12.dp).semantics { contentDescription = part }, style = MossType.footnote, color = c.secondary)
         }
     }
 }
