@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
@@ -202,6 +203,9 @@ internal class ConnectorPages(private val model: ConversationModel) {
     private val heights = HashMap<String, Int>()
     /** Counts each time a page became another height: a conversation read at its end stays there. */
     var grown by mutableIntStateOf(0); private set
+    private val stood = HashMap<String, Int>()
+    /** How high a page's row stands. A page says its height before the row has it, and the name under it comes without a word: the end is kept once the row stands so. */
+    fun stands(call: String, height: Int) { if ((stood.put(call, height) ?: height) != height) grown++ }
     /** The one that has the keyboard is being touched. */
     val typedInto get() = open.values.any { it.web?.let { w -> w.touched && w.isFocused } == true }
     fun page(call: String): OpenPage {
@@ -240,7 +244,7 @@ internal fun ConnectorPageRow(sent: SentPage, ask: suspend (String) -> Boolean) 
     DisposableEffect(page) { page.inSight++; onDispose { page.inSight-- } }
     LaunchedEffect(page) { page.start(context, c.dark) }
     LaunchedEffect(page, c.dark) { page.themed(c.dark) }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxWidth().onSizeChanged { pages.stands(sent.call, it.height) }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (page.state == OpenPage.State.Gone) {
             Row(Modifier.bubbleRim().padding(horizontal = 16.dp, vertical = 11.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(phoneText("The page can’t be shown now."), style = MossType.footnote, color = c.secondary, modifier = Modifier.weight(1f, fill = false))
