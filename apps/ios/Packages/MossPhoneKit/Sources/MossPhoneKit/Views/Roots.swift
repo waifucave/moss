@@ -87,7 +87,11 @@ public struct AppLaunch {
             case "visualReply": l.scenario = .visualReply
             case "cardColours": l.scenario = .cardColours
             case "approvals": l.scenario = .approvals
+<<<<<<< HEAD
             case "longSaid": l.scenario = .longSaid
+=======
+            case "warnings": l.scenario = .warnings
+>>>>>>> ctl-join-next334
             case "delivery": l.scenario = .delivery
             case "screenShare": l.scenario = .screenShare
             case "notices": l.scenario = .notices

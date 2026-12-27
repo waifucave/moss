@@ -4,6 +4,27 @@ import XCTest
 /// A coding session's message box on the phone: the commands of a typed `/`, the messages that wait, the side chat, and the hints.
 @MainActor
 final class MessageBoxTests: XCTestCase {
+    func testWarningsStandUntilTheNextMessageAndACodingSessionKeepsItsLines() async {
+        let client = FakeEngineClient(scenario: .warnings)
+        let m = ConversationModel(source: .bot(SampleData.bots[0]), client: client)
+        await m.load()
+        XCTAssertEqual(m.messages.compactMap(\.warning), [.modelEnded, .localModel, .plan, .allowance, .internet])
+        // Of each kind only the newest.
+        m.apply(.message(subject: "s_alpha", .warning(.internet, id: "again", text: "Again.", at: 5)))
+        XCTAssertEqual(m.messages.filter { $0.warning == .internet }.map(\.text), ["Again."])
+        // The person's next message takes them all away, and the bot's the one said since.
+        m.apply(.message(subject: "s_alpha", ChatMessage(id: "hi", role: .user, text: "Hi", at: 6)))
+        XCTAssertTrue(m.messages.allSatisfy { $0.warning == nil })
+        m.apply(.message(subject: "s_alpha", .warning(.internet, id: "more", text: "Still none.", at: 7)))
+        XCTAssertEqual(m.messages.last?.warning, .internet)
+        m.apply(.message(subject: "s_alpha", ChatMessage(id: "yes", role: .bot, text: "It is.", at: 8)))
+        XCTAssertTrue(m.messages.allSatisfy { $0.warning == nil })
+        let code = await model("c3", client)
+        code.apply(.message(subject: "c3", .warning(.internet, id: "line", text: "No internet.", at: 4)))
+        code.apply(.message(subject: "c3", ChatMessage(id: "on", role: .user, text: "Go on", at: 5)))
+        XCTAssertTrue(code.messages.contains { $0.text == "No internet." && $0.warning == nil })
+    }
+
     func testOneFailureAtTheEndOfABotChatAndNoInterruptedLine() async {
         let client = FakeEngineClient(scenario: .quiet)
         let m = ConversationModel(source: .bot(SampleData.bots[0]), client: client)

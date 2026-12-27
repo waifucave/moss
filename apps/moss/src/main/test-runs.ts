@@ -955,6 +955,7 @@ export const SCENES: readonly Scene[] = [
   { name: "status-return-answer", go: { bot: "maple", panel: false, strip: false, calm: false }, history: "answer" },
   { name: "long-scrolled", go: { bot: "maple", panel: false, strip: false }, run: `(() => { const m = document.querySelector(".messages"); m.scrollTop = Math.round(m.scrollHeight * 0.4); })()` },
   // No internet: the one card, in the chat that asked, under the line that says his message waits (MOSS_RENDER_SCENES=no-internet).
+  { name: "warnings", cards: "warnings", go: { bot: "juniper", panel: false, strip: false }, run: `new Promise((r) => setTimeout(r, 1500))` },
   { name: "no-internet", cards: "offline", go: { bot: "juniper", panel: false, strip: false }, run: `new Promise((r) => setTimeout(r, 1500))` },
   // Claude Opus 5.6 refused for want of data retention: one card offers Opus 5.5 (MOSS_RENDER_SCENES=model-refused).
   { name: "model-refused", cards: "retention", go: { bot: "juniper", panel: false, strip: false }, run: `new Promise((r) => setTimeout(r, 1500))` },

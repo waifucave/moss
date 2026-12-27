@@ -103,10 +103,10 @@ final class NameContrastUITests: XCTestCase {
     /// The person's own bubble wears the bot's colour: white in the dark and black in the light, the hardest ground its name can have.
     func testOverThePersonsOwnLongMessages() {
         let pad = UIDevice.current.userInterfaceIdiom == .pad
-        over(["-scenario", "longSaid", "-scrollTo", "l5"], "own", [("ink", true, false, "0"), ("ink", true, false, "40"), ("ink,flat,tile", true, pad, "20"), ("gold", true, false, "20"), ("iris", true, false, "20"),
+        over(["-scenario", "longSaid", "-scrollTo", "l15"], "own", covered: true, [("ink", true, false, "0"), ("ink", true, false, "40"), ("ink,flat,tile", true, pad, "20"), ("gold", true, false, "20"), ("iris", true, false, "20"),
             ("ink", false, false, "0"), ("ink", false, false, "40"), ("ink", false, pad, "20"), ("iris", false, false, "20")])
     }
-    private func over(_ chat: [String], _ name: String, _ looks: [(look: String, dark: Bool, turned: Bool, by: String)]) {
+    private func over(_ chat: [String], _ name: String, covered: Bool = false, _ looks: [(look: String, dark: Bool, turned: Bool, by: String)]) {
         continueAfterFailure = true
         executionTimeAllowance = 480
         for (look, dark, turned, by) in looks {
@@ -119,11 +119,22 @@ final class NameContrastUITests: XCTestCase {
             AuditRunner.settle(app, name: "bar", size: nil)
             let image = upright(XCUIScreen.main.screenshot().image, turned: turned), frame = bar.frame
             let read = NameContrast.read(bar.label, in: CGRect(x: frame.minX, y: frame.minY + 40, width: frame.width, height: frame.height - 40), somewhere: true, size: nil, of: image)
+            // It counts only where a message lies beside the name, and so under it.
+            if covered { XCTAssertGreaterThan(offThePage(CGRect(x: frame.minX - 14, y: frame.maxY - 30, width: 2, height: 24), of: image, dark: dark), 60, "a message lies there, \(tag)") }
             print("IW NAME bar, \(tag): \(read?.words ?? "the letters weren't found") (bar \(frame), picture \(image.size))")
             AuditRunner.printPart("bar-" + tag.replacingOccurrences(of: " ", with: "-"), frame.insetBy(dx: -90, dy: -30), of: image)
             XCTAssertGreaterThanOrEqual(read?.worst ?? 0, NameContrast.needed, tag)
             app.terminate()
         }
+    }
+    /// How far the farthest spot of a part is from the bare page, 0 to 255.
+    private func offThePage(_ part: CGRect, of image: UIImage, dark: Bool) -> Int {
+        let w = Int(part.width), h = Int(part.height)
+        var bytes = [UInt8](repeating: 0, count: w * h * 4)
+        guard let c = CGContext(data: &bytes, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return 0 }
+        c.translateBy(x: 0, y: CGFloat(h)); c.scaleBy(x: 1, y: -1)
+        UIGraphicsPushContext(c); image.draw(at: CGPoint(x: -part.minX, y: -part.minY)); UIGraphicsPopContext()
+        return stride(from: 0, to: bytes.count, by: 4).flatMap { bytes[$0..<$0 + 3] }.map { dark ? Int($0) : 255 - Int($0) }.max() ?? 0
     }
     /// A turned iPad's picture comes as the panel holds it.
     private func upright(_ image: UIImage, turned: Bool) -> UIImage {
