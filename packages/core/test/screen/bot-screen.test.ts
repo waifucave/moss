@@ -5,7 +5,7 @@ import { SCREEN_BOT_PICTURE_MAX, type Caller, type ScreenBot } from "@waifucave/
 import type { DeliveredInput } from "../../src/contracts/session-host";
 import type { MethodContext } from "../../src/rpc/handler";
 import { mountScreen } from "../../src/screen";
-import { BotScreens, botScreenHandlers, screenEndedText, screenGivenBackText, screenTakenText, shrinkForLink } from "../../src/screen/bot-screen";
+import { BotScreens, botScreenHandlers, sayable, screenEndedText, screenGivenBackText, screenTakenText, shrinkForLink } from "../../src/screen/bot-screen";
 import { FakeHelper, FakeTransport, until } from "./fakes";
 
 const PHONE = "p".repeat(32), OTHER = "q".repeat(32);
@@ -166,4 +166,15 @@ describe("the screen taken over from a bot", () => {
 
 test("the sentences name the environment and say when to go on", () => {
   for (const line of [screenTakenText("Studio"), screenGivenBackText("Studio"), screenEndedText("Studio")]) expect(line).toContain("Studio");
+});
+
+test("a title is shown when it says what is being done; code, a file or a bare name is not, and the device says the app instead", () => {
+  for (const said of ["Writing in Notes", "Choosing seats on Coast Railway", "Reading example.com", "メモに書いています"]) expect(sayable(said)).toBe(said);
+  expect(sayable("  Looking for a train\non Coast Railway. ")).toBe("Looking for a train on Coast Railway");
+  expect(sayable("Booking the seats…")).toBe("Booking the seats");
+  for (const poor of [undefined, 3, "", "script", "Run the script", "Run code", "step 2", "click_button", "update.mjs", "Run update.mjs", "await app.click(3)", "const app = cua", "src/a/b.ts"]) expect(sayable(poor)).toBeUndefined();
+  const { screens } = setup();
+  screens.began("s_1", "Run the script");
+  screens.acted("alpha", "s_1", { on: "app", app: "Notes" });
+  expect(screens.view("alpha")).toEqual({ bot: "alpha", on: "app", app: "Notes" });
 });

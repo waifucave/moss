@@ -27,6 +27,9 @@ export const FILES: Readonly<Record<string, (size: number) => Picture>> = {
   // The plugin's own picture, on every system it has a plugin for: its page, a session's connectors, and its rows in Settings.
   "plugins/moss/plugins/opensky/assets/icon.png": plugin,
   "plugins/moss/plugins/opensky-browser/assets/icon.png": plugin,
+  // Beside what a bot does on a screen, on the iPhone, the iPad and Android (24 and 28 points wide).
+  "apps/ios/Packages/MossPhoneKit/Sources/MossPhoneKit/Resources/AgentMarks.xcassets/opensky.imageset/opensky.png": plugin,
+  "apps/android/shared/src/main/res/drawable-nodpi/opensky.png": plugin,
   // OpenSky for Chrome and Edge: the toolbar and the browser's lists; the stores want room around the large one (96 of its 128 px).
   "extensions/winter-for-chrome/assets/icons/16.png": () => logo(16),
   "extensions/winter-for-chrome/assets/icons/32.png": () => logo(32),

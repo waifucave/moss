@@ -41,6 +41,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.painterResource
+import com.waifucave.moss.phone.R
 import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.model.Bot
 import com.waifucave.moss.phone.model.BotState
@@ -265,7 +267,7 @@ internal fun BotScreenPage(bot: Bot, model: ConversationModel, client: EngineCli
     }
 }
 
-/** The bot's own picture with its pointer, what it does and where, and Take over. */
+/** The bot's own picture with its pointer, what it does, and Take over. */
 @Composable
 internal fun BotAtWork(screen: BotScreenModel, onTake: () -> Unit) {
     val c = MossTheme.colors
@@ -281,14 +283,11 @@ internal fun BotAtWork(screen: BotScreenModel, onTake: () -> Unit) {
                 screen.now?.pointer?.let { BotPointer(screen.bot, it) }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 12.dp, start = 4.dp, end = 4.dp), Arrangement.spacedBy(12.dp), Alignment.Top) {
-            Text(screen.title, Modifier.weight(1f), style = MossType.body, color = c.text, maxLines = 2)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 3.dp)) {
-                Box(Modifier.size(7.dp).background(LIVE, CircleShape))
-                Text(phoneText("Live"), style = MossType.footnote, color = c.text)
-            }
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp, start = 4.dp, end = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            FadingText(screen.title, MossType.body, c.text, Modifier.weight(1f), maxLines = if (LocalDensity.current.fontScale > 1.3f) 2 else 1)
+            // What it works the screen with.
+            Image(painterResource(R.drawable.opensky), "OpenSky", Modifier.size(28.dp))
         }
-        if (screen.place != screen.title) FadingText(screen.place, MossType.footnote, c.quiet, Modifier.padding(top = 2.dp, start = 4.dp, end = 4.dp))
         Box(Modifier.padding(top = 18.dp).fillMaxWidth().heightIn(min = 48.dp).clip(CircleShape).background(c.softButton).clickable(role = Role.Button, onClick = onTake).testTag("screen-take-over"), Alignment.Center) {
             Text(phoneText("Take over"), style = MossType.body, color = c.text)
         }

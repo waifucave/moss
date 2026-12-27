@@ -51,7 +51,7 @@ import UIKit
     private var spots: [(rect: CGRect, act: Act, shape: String)] = []
     private var watchers: [ObjectIdentifier: () -> Void] = [:]
     /// What a bot does now, in words.
-    private(set) var doing = "Coast Railway: trains on Friday"
+    private(set) var doing = "Looking for a train on Coast Railway"
     /// What the bot's page shows of it: a new picture each time it is asked.
     var now: BotScreenNow {
         if taken { return BotScreenNow(whole: true, app: app, doing: doing, taken: true) }
@@ -259,15 +259,15 @@ import UIKit
         windows = [.init(app: .notes, rect: App.notes.first), .init(app: .browser, rect: App.browser.first)]
         page = .trains; seats = []; note = 0; focus = .none; scrolled = [:]
         notes[0] = "Weekend at the coast\n\nBring the good camera"
-        doing = "Coast Railway: trains on Friday"; _ = frame(scale: 1)
+        doing = "Looking for a train on Coast Railway"; _ = frame(scale: 1)
         await wait(2)
         await click(.train(0)); if Task.isCancelled { return }
-        doing = "Coast Railway: choosing seats"
+        doing = "Choosing seats on Coast Railway"
         await click(.seat(35)); await click(.seat(36)); await click(.book); if Task.isCancelled { return }
-        doing = "Coast Railway: seats booked"
+        doing = "Booked the train on Coast Railway"
         await wait(1.5)
         await click(.noteText); if Task.isCancelled { return }
-        doing = "Notes: Weekend at the coast"
+        doing = "Writing in Notes"
         for word in "\n\nTrain on Friday, 9:40\nCoach 4, seats 35 and 36".split(separator: " ", omittingEmptySubsequences: false) {
             if Task.isCancelled { return }
             write(notes[note].hasSuffix("camera") ? String(word) : " " + word); await wait(0.45)

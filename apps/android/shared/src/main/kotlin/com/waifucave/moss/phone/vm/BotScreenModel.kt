@@ -77,8 +77,6 @@ class BotScreenModel(val bot: Bot, private val client: EngineClient, private val
     /** The screen it works on, as the person takes it over. */
     fun takeOver() = ScreenDisplaysModel(client, on, bot.id)
 
-    /** The app and, where it isn't the connected one, the environment. */
-    val place: String get() = listOfNotNull(now?.let { it.app ?: phoneText("Whole screen") }, on).joinToString(" · ")
-    /** What it does; the app where it doesn't say. */
-    val title: String get() = now?.doing ?: now?.app ?: phoneText("Whole screen")
+    /** What it does, in one line; where the bot said none, what it uses. */
+    val title: String get() = now?.doing ?: now?.app?.let { phoneText("Using {0}", it) } ?: phoneText("Using this computer")
 }

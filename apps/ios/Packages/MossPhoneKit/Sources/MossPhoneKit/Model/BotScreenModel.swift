@@ -79,8 +79,6 @@ final class BotScreenModel {
     /// The screen it works on, as the person takes it over.
     func takeOver() -> ScreenDisplaysModel { ScreenDisplaysModel(client: client, on: on, bot: bot.id) }
 
-    /// The app and, where it isn't the connected one, the environment.
-    var place: String { [now.map { $0.app ?? phoneText("Whole screen") }, on].compactMap(\.self).joined(separator: " · ") }
-    /// What it does; the app where it doesn't say.
-    var title: String { now?.doing ?? now?.app ?? phoneText("Whole screen") }
+    /// What it does, in one line; where the bot said none, what it uses.
+    var title: String { now?.doing ?? now?.app.map { phoneText("Using {0}", $0) } ?? phoneText("Using this computer") }
 }

@@ -54,7 +54,11 @@ struct BotSideStrip: View {
                         Text(shownFile?.name ?? phoneText(entry.rawValue)).font(.headline).lineLimit(1).truncationMode(.middle).accessibilityAddTraits(.isHeader)
                         if let looks, wideScreen {
                             Text(verbatim: [looks.title, looks.address].filter { !$0.isEmpty }.joined(separator: " · ")).font(.subheadline).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1).padding(.leading, 14)
-                            HStack(spacing: 6) { Circle().fill(.green).frame(width: 7, height: 7); Text("Live").font(.footnote) }.fixedSize().padding(.leading, 14)
+                            if looks.live {
+                                HStack(spacing: 6) { Circle().fill(.green).frame(width: 7, height: 7); Text("Live").font(.footnote) }.fixedSize().padding(.leading, 14)
+                            } else {
+                                Image("opensky", bundle: .module).resizable().scaledToFit().frame(width: 24, height: 24).accessibilityLabel(Text(verbatim: "OpenSky")).padding(.leading, 14)
+                            }
                         }
                         Spacer(minLength: 8)
                         Button { full.toggle() } label: { MossGlyph(full ? .collapse : .expand, size: 22).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 44, height: 44).contentShape(.circle) }

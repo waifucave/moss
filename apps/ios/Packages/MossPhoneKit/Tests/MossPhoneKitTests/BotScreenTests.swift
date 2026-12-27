@@ -19,7 +19,7 @@ import UIKit
         #expect(m.read && m.now == nil && !m.away)
         await c.setBotScreen(BotScreenNow(app: "Notes", doing: "Write the list", number: 4, picture: picture(), pointer: CGPoint(x: 0.25, y: 0.5)), bot: bot.id)
         await m.look()
-        #expect(m.title == "Write the list" && m.place == "Notes")
+        #expect(m.title == "Write the list")
         #expect(m.image != nil && m.now?.pointer == CGPoint(x: 0.25, y: 0.5))
         let first = m.image
         await m.look()
@@ -30,11 +30,14 @@ import UIKit
         #expect(m.now == nil && m.image == nil)
     }
 
-    @Test func theWholeScreenIsSaidWhereNoAppIsKnown() async {
+    @Test func whatItUsesIsSaidWhereItSaidNothing() async {
         let (c, bot) = await client(), m = BotScreenModel(bot: bot, client: c)
         await c.setBotScreen(BotScreenNow(whole: true), bot: bot.id)
         await m.look()
-        #expect(m.title == "Whole screen" && m.place == "Whole screen")
+        #expect(m.title == "Using this computer")
+        await c.setBotScreen(BotScreenNow(app: "Notes"), bot: bot.id)
+        await m.look()
+        #expect(m.title == "Using Notes")
     }
 
     @Test func anEnvironmentThatIsAwayIsSaid() async {

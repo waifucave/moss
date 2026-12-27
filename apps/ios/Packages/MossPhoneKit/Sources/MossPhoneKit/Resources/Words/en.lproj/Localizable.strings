@@ -3052,7 +3052,8 @@
 "Which environment becomes the main one?" = "Which environment becomes the main one?";
 "White" = "White";
 "Whiteboard" = "Whiteboard";
-"Whole screen" = "Whole screen";
+"Using this computer" = "Using this computer";
+"Using {0}" = "Using {0}";
 "Whose" = "Whose";
 "Whose and order" = "Whose and order";
 "Why" = "Why";

@@ -59,7 +59,7 @@ struct BotScreenPage: View {
     var full = false
     var onLooks: ((Looks?) -> Void)?
     /// What stands on it, in the head's words.
-    struct Looks: Equatable { let title, address: String }
+    struct Looks: Equatable { let title, address: String; var live = true }
     @State private var screen: BotScreenModel
     @State private var watched: TabWatchModel?
     @State private var askedTab = false
@@ -106,7 +106,7 @@ struct BotScreenPage: View {
     }
 
     private var looks: Looks? {
-        if screen.now != nil { return Looks(title: screen.title, address: screen.place) }
+        if screen.now != nil { return Looks(title: screen.title, address: "", live: false) }
         return watched.map { Looks(title: $0.tab.name, address: URL(string: $0.tab.url)?.host ?? "") }
     }
 
@@ -120,14 +120,12 @@ struct BotScreenPage: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     picture(radius: 12)
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    HStack(spacing: 12) {
                         Text(verbatim: screen.title).font(strip ? .subheadline : .body).fadesWhenLong(wrapLines: 2).frame(maxWidth: .infinity, alignment: .leading)
-                        HStack(spacing: 6) { Circle().fill(.green).frame(width: 7, height: 7); Text("Live").font(.footnote) }.fixedSize()
+                        // What it works the screen with.
+                        Image("opensky", bundle: .module).resizable().scaledToFit().frame(width: strip ? 24 : 28, height: strip ? 24 : 28).accessibilityLabel(Text(verbatim: "OpenSky"))
                     }
                     .padding(.top, 12).padding(.horizontal, 4)
-                    if screen.place != screen.title {
-                        Text(verbatim: screen.place).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1).padding(.top, 2).padding(.horizontal, 4)
-                    }
                     takeOver
                 }
                 .frame(maxWidth: strip ? .infinity : ReadingColumn.width, alignment: .leading).frame(maxWidth: .infinity)

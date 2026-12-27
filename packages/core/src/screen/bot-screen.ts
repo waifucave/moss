@@ -83,7 +83,8 @@ export class BotScreens {
 
   /** A call of the session begins; `title` is what the bot calls it. */
   began(session: string, title: unknown): void {
-    if (typeof title === "string" && title.trim() !== "") this.#doing.set(session, title.replace(/\s+/g, " ").trim().slice(0, 80).toWellFormed());
+    const said = sayable(title);
+    if (said !== undefined) this.#doing.set(session, said);
     else this.#doing.delete(session);
   }
 
@@ -264,6 +265,20 @@ export class BotScreens {
       }
     } finally { this.#busy.delete(bot); }
   }
+}
+
+/**
+ * What a call is called, as a line for the person ("Writing in Notes"); undefined where it is no such line (code, a file's name, a bare name, "Run the script").
+ * The device then says "Using Notes" or "Using this computer" in its own language, from what `ScreenBot` tells.
+ */
+export function sayable(title: unknown): string | undefined {
+  if (typeof title !== "string") return undefined;
+  const line = title.replace(/\s+/g, " ").trim().replace(/(?:\.+|…|。)$/, "").trim();
+  if (line === "" || /[{}`;=|\\]|\w\(|\w_\w|:\/\/|\w\/\w+\/\w/.test(line)) return undefined;
+  // One word of Latin letters is a name or a command; a language written without spaces says it all in one.
+  if (/^[\x21-\x7e]+$/.test(line)) return undefined;
+  if (/^(?:\w+ )?(?:(?:a|the|this|my|some) )?(?:js|javascript|scripts?|code|snippet|command|call|step|\S+\.(?:[cm]?[jt]sx?|py|sh|rb))(?: \d+)?$/i.test(line)) return undefined;
+  return line.slice(0, 80).toWellFormed();
 }
 
 /** OpenSky's word after a look or an act, to a host that asks for it (its access.mjs, `look`). The pointer is a part of the picture's width and height. */
