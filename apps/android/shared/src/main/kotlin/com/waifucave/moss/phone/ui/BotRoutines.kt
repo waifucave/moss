@@ -268,7 +268,9 @@ private fun Schedule(model: RoutineEditModel, fields: TextFieldColors) {
     var day by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(phoneText("When"), style = MossType.footnote, color = c.secondary, modifier = Modifier.semantics { heading() })
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        // At large letters four words don't stand side by side: they are moved sideways, as the tabs over the list are.
+        if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f) PlaceTabs(RoutineEditModel.Form.entries.map { Triple(it, phoneText(it.title), "routine-form-" + it.name) }, model.form) { model.form = it }
+        else SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             RoutineEditModel.Form.entries.forEachIndexed { i, f ->
                 SegmentedButton(selected = model.form == f, onClick = { model.form = f }, shape = SegmentedButtonDefaults.itemShape(i, RoutineEditModel.Form.entries.size), icon = {},
                     colors = SegmentedButtonDefaults.colors(activeContainerColor = c.text.copy(alpha = 0.1f), activeContentColor = c.text, inactiveContainerColor = c.card, inactiveContentColor = c.text)) { Text(phoneText(f.title)) }
