@@ -257,8 +257,9 @@ enum AuditRunner {
     /// a search field at the foot.
     static func hiding(_ element: XCUIElementSnapshot, within: [XCUIElementSnapshot], under bars: [XCUIElementSnapshot]) -> ScrollingBox? {
         if let box = boxCutting(element, within: within) { return box }
+        // (The clock's zone over a page's bar is under the same bar, as in `underChrome`.)
         guard bars.contains(where: { bar in
-            let over = bar.elementType == .searchField ? footOf(bar) : bar.elementType == .navigationBar ? CGRect(x: bar.frame.minX, y: bar.frame.minY, width: bar.frame.width, height: bar.frame.height + topBarSoftEdge) : bar.frame
+            let over = bar.elementType == .searchField ? footOf(bar) : bar.elementType == .navigationBar ? CGRect(x: bar.frame.minX, y: min(0, bar.frame.minY), width: bar.frame.width, height: bar.frame.maxY - min(0, bar.frame.minY) + topBarSoftEdge) : bar.frame
             return (bar.identifier == "phone-tabs" || bar.elementType == .navigationBar || bar.elementType == .searchField) && over.intersects(element.frame) && !within.contains { $0.identifier == bar.identifier && $0.frame == bar.frame }
         }),
               let box = within.first(where: { scrolls.contains($0.elementType) }) else { return nil }
