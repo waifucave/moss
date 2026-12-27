@@ -47,7 +47,7 @@ struct OutsideDoors: ViewModifier {
                 }
             }
             .sheet(item: $doors.moving) { moving in
-                FilePlaces(title: moving.bots ? "Choose a bot" : "Choose a session", places: places, current: moving.from) { id in
+                FilePlaces(title: moving.bots ? phoneText("Choose a bot") : phoneText("Choose a session"), places: places, current: moving.from) { id in
                     let same = id == moving.from
                     doors.moved(to: id)
                     if !same { choose(id) }
@@ -113,8 +113,8 @@ struct HandedLine: View {
     var behindQuestion = false
 
     static func words(_ files: [String], title: String, behindQuestion: Bool) -> String {
-        guard behindQuestion else { return "For \(title)" }
-        return files.count == 1 ? "\(files[0]) is kept until you answer" : "\(files.count) files are kept until you answer"
+        guard behindQuestion else { return phoneText("For {0}", title) }
+        return files.count == 1 ? phoneText("{0} is kept until you answer", files[0]) : phoneText("{0} files are kept until you answer", files.count)
     }
 
     var body: some View {
@@ -126,7 +126,7 @@ struct HandedLine: View {
             }
             .fontWeight(.semibold)
             .frame(minHeight: 44)
-            .accessibilityLabel(model.kind == .bot ? "Choose another bot" : "Choose another session")
+            .accessibilityLabel(model.kind == .bot ? phoneText("Choose another bot") : phoneText("Choose another session"))
             .accessibilityIdentifier("handed-change")
         }
         .font(.subheadline)

@@ -1,0 +1,92 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, expect, test } from "bun:test";
+import { MossEngine } from "../src/main/engine";
+import { SealedFrames } from "../src/main/sealed";
+
+GlobalRegistrator.register();
+const { act, render, fireEvent } = await import("@testing-library/react");
+const { SettingsPage } = await import("../src/window/settings/SettingsPage");
+const { showLanguage, windowText } = await import("../src/window/window-text");
+const { S } = await import("../../../plugins/moss/plugins/settings/client/strings");
+const { listedWords } = await import("../../../plugins/moss/plugins/settings/client/listed-words");
+const { L } = await import("../../../plugins/moss/plugins/panel/client/library/strings");
+const { scheduleWords, specOf, whenOf } = await import("../src/window/panel/when");
+afterAll(async () => { showLanguage("en-US"); await GlobalRegistrator.unregister(); });
+
+test("Office and connector labels follow the selected language without translating names or saved values", () => {
+  const author = {
+    id: "plugin:office.commentAuthor", kind: "text", change: "yes", section: "plugin:office", title: "Your name in Documents",
+    value: "Settings", help: "Signs your comments and tracked changes the next time Documents opens. Leave blank to use the editor’s name.",
+  };
+  try {
+    showLanguage("ja");
+    expect(listedWords(author)).toMatchObject({ title: "Documentsで使う名前", value: "Settings" });
+    expect(listedWords(author).help).toContain("コメントと変更履歴");
+    expect(listedWords({ ...author, id: "plugin:other.commentAuthor" }).title).toBe(author.title);
+    expect(windowText("moss.bots.connector.gone", { from: "Settings" })).toBe("現在、Settingsからのページを表示できません。");
+    expect(windowText("moss.bots.connector.ask")).toBe("もう一度頼む");
+  } finally { showLanguage("en-US"); }
+  expect(listedWords(author)).toEqual(author);
+  expect(windowText("moss.bots.connector.ask")).toBe("Ask for it again");
+});
+
+test("the shared Library and routine editor change language without rewriting a schedule", () => {
+  try {
+    showLanguage("ja-JP");
+    expect([L.bots, L.from["by.bots"], L.from["by.sessions"]]).toEqual(["すべてのボット", "ボットから", "セッションから"]);
+    expect(scheduleWords("every 1h")).toBe("1時間ごと");
+    expect(scheduleWords("every 12h")).toBe("12時間ごと");
+    expect(scheduleWords("30 16 * * 1-5")).toContain("平日");
+    expect(scheduleWords("0 9 1 * *")).toBe("0 9 1 * *");
+    expect(specOf(whenOf("30 16 * * 1-5"))).toBe("30 16 * * 1-5");
+    expect(windowText("moss.bots.pages.hello", { name: "Settings" })).toBe("Settingsに挨拶してみましょう。");
+  } finally { showLanguage("en-US"); }
+  expect([L.bots, L.from["by.bots"], L.from["by.sessions"]]).toEqual(["All bots", "From your bots", "From sessions"]);
+  expect(scheduleWords("every 1h")).toBe("Every hour");
+  expect(scheduleWords("every 12h")).toBe("Every 12 hours");
+});
+
+test("MOSS chooses a language through the environment's settings and redraws its open page", async () => {
+  const engine = new MossEngine(new SealedFrames("moss"));
+  const writes: unknown[] = [];
+  let language = "en-US";
+  const api = {
+    settings: async () => ({ account: { signedIn: false }, signIns: [], computers: [], devices: [] }),
+    settingsCall: async (method: string, params: { value?: string }) => {
+      if (method === "settings.list") return { ok: true, value: { computers: [{ computer: "Desk", self: true, entries: [{
+        id: "ui.language", section: "appearance", title: "Language", kind: "choice", change: "yes", value: language,
+        choices: ["en-US", "ja"].map(value => ({ value, title: value })),
+      }] }] } };
+      if (method === "settings.set") {
+        writes.push(params);
+        language = params.value!;
+        engine.notification("core.event", { type: "ui_settings_changed", settings: { language } });
+        return { ok: true, value: { applied: true } };
+      }
+      return { ok: true, value: { plugins: [], points: [] } };
+    },
+  };
+  (window as unknown as { moss: unknown }).moss = new Proxy(api, { get: (t, key) => Reflect.get(t, key) ?? (() => Promise.resolve({ waiting: true })) });
+  const page = () => <SettingsPage bots={[]} section="appearance" settingsRev={engine.view().settingsRev ?? 0} />;
+  showLanguage(language);
+  // Resolve the settings read inside act, in this test's own document.
+  const container = document.body.appendChild(document.createElement("div"));
+  const view = render(page(), { container });
+  await act(async () => { await Promise.resolve(); });
+  try {
+    const change = view.getByRole("button", { name: "Change" });
+    await act(async () => { fireEvent.click(change); });
+    const pick = view.getByRole("radio", { name: /日本語/ });
+    await act(async () => { fireEvent.click(pick); });
+    expect(writes).toEqual([{ computer: "Desk", id: "ui.language", value: "ja" }]);
+    showLanguage(engine.view().language);
+    await act(async () => { view.rerender(page()); });
+    expect(view.getByRole("button", { name: "変更" })).toBeDefined();
+    expect(windowText("moss.bots.newBot")).toBe("新しいボット");
+    expect(S.title).toBe("設定");
+    showLanguage("ja-JP");
+    expect(S.title).toBe("設定");
+    showLanguage("en-US");
+    expect(S.title).toBe("Settings");
+  } finally { await act(async () => { view.unmount(); }); container.remove(); }
+});

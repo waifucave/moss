@@ -1,3 +1,4 @@
+import { windowText } from "./window-text";
 // The Library: MOSS Code's own page (plugins/moss/plugins/panel/client/library), as wide as the window, with every file of the person's bots,
 // sessions and agents and their own. Here only what it stands in: the engine's calls through main's one gate, the bots, and the ways out of it.
 import { useEffect, useMemo, useState } from "react";
@@ -41,9 +42,9 @@ export function Library({ bots, file, onBot }: { bots: readonly BotRow[]; /** Th
   const names = JSON.stringify(bots.map((b) => ({ id: b.id, name: b.name })));
   const host = useMemo((): LibraryHost => ({
     core: CORE, viewers: VIEWERS, editors: [], asData: true, whose: WHOSE, bots: JSON.parse(names) as { id: string; name: string }[],
-    none: "What your bots and agents make, and what you send them, shows here.",
+    get none() { return windowText("moss.bots.pages.libraryEmpty"); },
     part: (_name, _ref, given) => <div className="cl-conv-md library-page__read"><MarkdownText text={String(given.text ?? "")} onOpenLink={openLink} {...(given.small === true ? { bare: true } : {})} /></div>,
-    onSession: async (id) => ((await bridge().openCodingSession?.(id).catch(() => false)) === true ? undefined : "MOSS Code couldn’t be opened."),
+    onSession: async (id) => ((await bridge().openCodingSession?.(id).catch(() => false)) === true ? undefined : windowText("moss.bots.pages.codeFailed")),
     onBot,
     // (A session's own file is handed on as any other of the library: by its id, whichever bot stands with it.)
     drag: (item) => dragOf({ bot: item.bot?.id ?? (JSON.parse(names) as { id: string }[])[0]?.id ?? "", name: item.name, kind: item.kind === "picture" ? "image" : "file", library: item.id }),

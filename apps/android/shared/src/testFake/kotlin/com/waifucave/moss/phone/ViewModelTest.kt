@@ -566,7 +566,7 @@ class ViewModelTest {
         m.stop()
         testScheduler.runCurrent()
         assertNull(m.statusLine)
-        assertEquals("Interrupted", m.messages.last().text)
+        assertFalse(m.messages.any { it.text == DeliveryWords.interrupted })
         job.cancel()
     }
 

@@ -23,6 +23,15 @@ import org.junit.Test
 
 /** The core's typed delivery events as the screens' marks and notes, through `Typed` (what the real client calls). */
 class DeliveryMappingTest {
+    @Test fun onlyAHistoryFailureOffersShortening() {
+        for (shorten in listOf(true, false)) {
+            val m = message(item(5, ItemKind.TurnError("Chat", shorten, !shorten, null)))!!
+            assertTrue(m.turnError)
+            assertEquals(!shorten, m.retryTurn)
+            assertEquals(MessageRole.note, m.role)
+            assertEquals(shorten, m.shortenChat)
+        }
+    }
     private fun item(seq: Int, kind: ItemKind) = SessionItem("s1#$seq", "s1", seq.toULong(), 1L, false, kind)
     private fun user(seq: Int, d: Disposition?) = item(seq, ItemKind.User("hi", null, null, d, emptyList()))
     private fun delivery(seq: Int, named: Int, state: DeliveryState, why: String? = null) =
@@ -67,7 +76,7 @@ class DeliveryMappingTest {
 
     @Test fun aBotsOwnMessageItTookBackLeaves() {
         val t = DeliveryTracker()
-        Typed.observe(item(1, ItemKind.Assistant("From platform 3.", emptyList())), t, bot = true)
+        Typed.observe(item(1, ItemKind.Assistant("From platform 3.", emptyList(), null)), t, bot = true)
         assertEquals(listOf(MarkChange(1, Delivery.TakenBack)), Typed.observe(delivery(2, 1, DeliveryState.TAKEN_BACK), t, bot = true))
     }
 
@@ -75,13 +84,13 @@ class DeliveryMappingTest {
     @Test fun aMessageSaysWhatItAnswersItsReactionsAndThatItWasCorrected() {
         val to = ReplyNote("m3-aaaaa", "m1-aaaaa", ReplySaid(true, "at what time?", emptyList(), false), com.waifucave.moss.phonecore.HeldBubble("1", "At nine?"))
         val note = MessageNote("m5-aaaaa", to, listOf(ReactionMark("1", "\uD83D\uDC4D")), "\u2705", 9L, false)
-        val said = Typed.message(item(5, ItemKind.Assistant("At nine.", emptyList())).copy(note = note), true) { null }!!
+        val said = Typed.message(item(5, ItemKind.Assistant("At nine.", emptyList(), null)).copy(note = note), true) { null }!!
         assertEquals(listOf("m5-aaaaa", "s1#3", "s1#1", "\u2705"), listOf(said.message, said.replyTo, said.thread, said.reaction))
         assertEquals(ReplyLink.Said(true, "at what time?"), said.replied)
         assertEquals(HeldBubble("1", "At nine?"), said.repliedOn)
         assertEquals(mapOf("1" to "\uD83D\uDC4D"), said.reactions)
         assertEquals(true, said.edited)
-        assertEquals(ChatMessage("s1#5", MessageRole.bot, "At nine.", 1L), Typed.message(item(5, ItemKind.Assistant("At nine.", emptyList())), true) { null })
+        assertEquals(ChatMessage("s1#5", MessageRole.bot, "At nine.", 1L), Typed.message(item(5, ItemKind.Assistant("At nine.", emptyList(), null)), true) { null })
         val gone = Typed.message(item(5, ItemKind.MessageGone(false)).copy(note = MessageNote("m5-aaaaa", null, emptyList(), null, null, false)), true) { null }!!
         assertEquals(listOf(true, "m5-aaaaa", ""), listOf(gone.takenBack, gone.message, gone.text))
     }
@@ -110,6 +119,7 @@ class DeliveryMappingTest {
     }
 
     @Test fun anAbortedTurnIsInterruptedAndAnotherEndIsNothing() {
+        assertNull(Typed.message(item(3, ItemKind.TurnEnded("aborted")), true) { null })
         val m = message(item(4, ItemKind.TurnEnded("aborted")))!!
         assertEquals(MessageRole.note, m.role)
         assertEquals("Interrupted", m.text)

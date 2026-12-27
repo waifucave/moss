@@ -1,3 +1,4 @@
+import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 // The bot's one continuous conversation (spec §6.3): every message kind in the order the computer
 // running the bot placed it, the answer streaming in, thinking titles, and the turn's own status.
 //
@@ -448,7 +449,7 @@ export function ConversationView(props: ConversationViewProps) {
   // The clock the view was opened at, when the host passes none: never a new one per render.
   const [openedAt] = useState(() => Date.now());
   const now = props.now ?? openedAt;
-  const format = props.format ?? {};
+  const format = { ...props.format, locale: props.format?.locale ?? windowLanguage() };
   const renderers = useMemo(() => ({ ...DEFAULT_RENDERERS, ...props.renderers }), [props.renderers]);
   // A row is drawn again only when its unit's data changed: a streamed word redraws the streaming row, not the whole
   // transcript (its cost grew with the conversation). Each unit that holds the same data keeps its object, and the

@@ -138,6 +138,7 @@ public actor CoreEngineClient: EngineClient {
 
     /// The phone's own browser tabs, when this app serves them to the computer (`browser.phone`).
     private let phoneBrowser: PhoneBrowserBackend?
+    private var browserServer: PhoneBrowserServer?
     private let phoneName: String
 
     public init(factory: CoreFactory, app: MossPhoneKit.PhoneApp, clientName: String? = nil,
@@ -270,6 +271,7 @@ public actor CoreEngineClient: EngineClient {
         invalidatePrompts()
         conn?.disconnect()
         conn = nil
+        browserServer = nil
         generation += 1
         up = false
         lastUp = nil
@@ -339,6 +341,8 @@ public actor CoreEngineClient: EngineClient {
             // The computer's tabs on this phone: its requests served by the web views, one at a time, in order.
             if let backend = phoneBrowser {
                 let server = PhoneBrowserServer(backend: backend, computer: phoneName) { try link.sendPhoneMessage($0) }
+                browserServer = server
+                await server.inFront(inView)
                 Task {
                     await server.start()
                     while let item = await link.nextPhoneItem() {
@@ -408,6 +412,7 @@ public actor CoreEngineClient: EngineClient {
     public func inFront(_ front: Bool) async {
         inView = front
         conn?.inFront(front)
+        await browserServer?.inFront(front)
         keepLog()
     }
 
@@ -513,6 +518,9 @@ public actor CoreEngineClient: EngineClient {
         switch item {
         case .toolActivity(let callId, let icon):
             emit(.toolActivity(subject: session, callId: callId, icon: icon))
+        case .drew(let m):
+            emit(.toolActivity(subject: session, callId: m.page?.call ?? "", icon: nil))
+            if bot == nil { emit(.message(subject: session, m)) }
         case .message(let m) where m.role == .thinking:
             // A bot's conversation has no reasoning rows; a coding session's live ones are told only when they change.
             guard bot == nil, let t = m.thinking, thinkingChanged(m.id, t) else { return }
@@ -616,6 +624,7 @@ public actor CoreEngineClient: EngineClient {
             let note: ChatMessage
             switch item.item {
             case .message(let m), .turnAborted(let m): note = m
+            case .drew(let m) where !botSession: note = m
             default: return nil
             }
             // A bot's conversation has no reasoning rows.
@@ -1322,7 +1331,7 @@ public actor CoreEngineClient: EngineClient {
         if botSession { return isSaid(item, botSession: true) }
         switch item {
         case .message(let m): return !m.takenBack
-        case .turnAborted: return true
+        case .turnAborted, .drew: return true
         default: return false
         }
     }
@@ -1491,6 +1500,8 @@ public actor CoreEngineClient: EngineClient {
         let c = try await link()
         do { try await c.react(session: session, message: message, piece: piece, emoji: emoji, words: words) } catch let e as LinkError where e.isNotOffered { throw RepliesNotOffered() }
     }
+    public func openPage(session: String, call: String) async throws -> ConnectorPage { try await link().openPage(session: session, call: call) }
+    public func pageMessage(session: String, call: String, message: String, pressed: Bool) async throws -> ConnectorPageReply { try await link().pageMessage(session: session, call: call, message: message, pressed: pressed) }
     public func thread(session: String, message: String) async throws -> MessagePage {
         let c = try await link()
         let p: LinkPage
@@ -1552,6 +1563,7 @@ public actor CoreEngineClient: EngineClient {
         case .takeBack(let seq): (method, more) = ("session.takeBack", ["seq": seq])
         case .sendNow(let seq): (method, more) = ("session.sendWaiting", ["seq": seq])
         case .compact: (method, more) = ("session.compact", [:])
+        case .resend: (method, more) = ("session.resend", ["session": session])
         case .sideChat: (method, more) = ("session.sideChat", [:])
         case .anew(let seq): (method, more) = ("session.branch", ["place": "folder", "instead": seq])
         case .branch(let seq?, let place): (method, more) = ("session.branch", ["place": place.rawValue, "seq": seq])
@@ -1559,7 +1571,7 @@ public actor CoreEngineClient: EngineClient {
         case .folder(let path, let on): (method, more) = (on ? "session.addFolder" : "session.removeFolder", ["folder": path])
         }
         let data: Data
-        do { data = try await boxCall(method, more.merging(["id": session]) { $1 }, c) }
+        do { data = try await boxCall(method, act == .resend ? more : more.merging(["id": session]) { $1 }, c) }
         catch let e as MessageBoxNotOffered { if case .folder = act { throw EnvironmentRefused(words: "Update MOSS on your environment to change folders from here.") }; throw e }
         catch LinkError.rpc(let code, let words, let data) {
             // Why not, in that environment's own words.
@@ -1802,7 +1814,7 @@ public actor CoreEngineClient: EngineClient {
 
     public func filePiece(_ at: FileAt, offset: Int64) async throws -> FilePiece { try await fileWords { try await link().filePiece(at, offset: offset) } }
     public func libraryPreview(_ id: String) async throws -> Data? { try await link().libraryPreview(id) }
-    public func library(_ query: String, cursor: String?) async throws -> LibraryPage { try await link().library(query, cursor: cursor) }
+    public func library(_ ask: LibraryAsk, cursor: String?) async throws -> LibraryPage { try await link().library(ask, cursor: cursor) }
     public func librarySpace() async throws -> LibrarySpace { try await link().librarySpace() }
     public func memory(bot: String) async throws -> [BotMemoryFile] { try await link().memory(bot: bot) }
     public func memoryText(bot: String, path: String) async throws -> String { try await link().memoryText(bot: bot, path: path) }

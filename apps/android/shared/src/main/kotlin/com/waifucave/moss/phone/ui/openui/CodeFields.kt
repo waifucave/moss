@@ -1,5 +1,7 @@
 package com.waifucave.moss.phone.ui.openui
 
+import com.waifucave.moss.phone.ui.phoneText
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -46,7 +48,7 @@ fun CwToggle(name: String, value: OpenUIBinding<Boolean?>) {
 internal fun CodeDay(day: String, label: String, change: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     OutlinedButton(onClick = { open = true }, enabled = !LocalVisualBlock.current.live,
-        modifier = Modifier.semantics { contentDescription = label }) { Text(day.ifEmpty { "Choose date" }) }
+        modifier = Modifier.semantics { contentDescription = label }) { Text(day.ifEmpty { phoneText("Choose date") }) }
     if (open) {
         val date = runCatching { LocalDate.parse(day).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli() }.getOrNull()
         val state = rememberDatePickerState(initialSelectedDateMillis = date)
@@ -54,8 +56,8 @@ internal fun CodeDay(day: String, label: String, change: (String) -> Unit) {
             TextButton(enabled = state.selectedDateMillis != null, onClick = {
                 state.selectedDateMillis?.let { change(java.time.Instant.ofEpochMilli(it).atOffset(ZoneOffset.UTC).toLocalDate().toString()) }
                 open = false
-            }) { Text("Done") }
-        }, dismissButton = { TextButton(onClick = { open = false }) { Text("Cancel") } }) { DatePicker(state) }
+            }) { Text(phoneText("Done")) }
+        }, dismissButton = { TextButton(onClick = { open = false }) { Text(phoneText("Cancel")) } }) { DatePicker(state) }
     }
 }
 

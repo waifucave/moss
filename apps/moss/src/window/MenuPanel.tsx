@@ -1,3 +1,4 @@
+import { showLanguage, windowText } from "./window-text";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { FaceCanvas, faceCss, makeBot, NEUTRAL } from "@waifucave/moss-plugin-sdk/ui/faces";
@@ -15,9 +16,9 @@ export function MenuSettings({ initial: prefs, onChange }: { initial: MenuPrefer
     void bridge().menuPreferences?.({ enabled, shortcut }).then(next => { if (next) onChange(next); });
   };
   return <>
-    <Row label="Show bot in menu bar"><Toggle label="Show bot in menu bar" on={prefs.enabled} onChange={on => change(on, prefs.shortcut)} /></Row>
-    <Row label="Shortcut" {...(prefs.unavailable ? { detail: "Shortcut unavailable. Choose another letter." } : {})}>
-      <select className="cl-settings__input cl-settings__input--short" aria-label="Shortcut" disabled={!prefs.enabled} value={prefs.shortcut} onChange={e => change(prefs.enabled, e.target.value)}>
+    <Row label={windowText("moss.bots.showBotInMenuBar")}><Toggle label={windowText("moss.bots.showBotInMenuBar")} on={prefs.enabled} onChange={on => change(on, prefs.shortcut)} /></Row>
+    <Row label={windowText("moss.bots.shortcut")} {...(prefs.unavailable ? { detail: windowText("moss.bots.shortcutUnavailableChooseAnotherLetter") } : {})}>
+      <select className="cl-settings__input cl-settings__input--short" aria-label={windowText("moss.bots.shortcut")} disabled={!prefs.enabled} value={prefs.shortcut} onChange={e => change(prefs.enabled, e.target.value)}>
         {Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ", letter => <option key={letter} value={prefs.shortcut.slice(0, -1) + letter}>{keys(letter).join(" ")}</option>)}
       </select>
     </Row>
@@ -36,8 +37,9 @@ export function MenuPanel({ preview, work }: { preview?: string; work?: AtWork[]
   const api = bridge();
   useEffect(() => {
     let updated = false;
-    const off = api.onView(v => { updated = true; setView(v); });
-    void api.view().then(v => { if (!updated) setView(v); });
+    const show = (v: MossView) => { showLanguage(v.language); setView(v); };
+    const off = api.onView(v => { updated = true; show(v); });
+    void api.view().then(v => { if (!updated) show(v); });
     if (preview) setPrefs({ selected: preview, enabled: true, shortcut: "Command+Option+Shift+M", tip: true });
     else void api.menuPreferences?.().then(setPrefs);
     return off;
@@ -87,34 +89,34 @@ export function MenuPanel({ preview, work }: { preview?: string; work?: AtWork[]
   // On the neutral bot's black or white the send arrow flips too; on every other colour it is the panel's text.
   const tint = { "--tint": faceCss(look), ...(look.colorName === NEUTRAL[0] ? { "--tint-ink": "var(--on-primary)" } : {}) };
   const at = work ?? view.atWork ?? [];
-  const working = at.length > 0 ? <div className="menu-work" role="group" aria-label="At work here">{at.map(w => {
+  const working = at.length > 0 ? <div className="menu-work" role="group" aria-label={windowText("moss.bots.atWorkHere")}>{at.map(w => {
     const { who, does } = workParts(w);
     return <div key={w.session + (w.on ?? "")} role="status" aria-label={workLine(w)} title={workLine(w)}><MossIcon name="computer-use" size={15} />{who && <b>{who}</b>}<span>{does}</span>
-      {!w.unreached && <button aria-label={"Stop " + w.name} onClick={() => api.menuAction?.({ stopWork: w.session })}>{WORK_WORDS.stop}</button>}</div>;
+      {!w.unreached && <button aria-label={windowText("moss.bots.menuStop", { name: w.name })} onClick={() => api.menuAction?.({ stopWork: w.session })}>{WORK_WORDS.stop}</button>}</div>;
   })}</div> : null;
   return <div className="menu-bar-panel" ref={box} style={tint as CSSProperties}>
-    <button className="menu-full icon-button" aria-label="Open conversation in MOSS" onClick={() => api.menuAction?.({ open: "conversation" })}>
+    <button className="menu-full icon-button" aria-label={windowText("moss.bots.openConversationInMOSS")} onClick={() => api.menuAction?.({ open: "conversation" })}>
       <MossIcon name="sidebar" size={17} />
     </button>
     {bot ? <>
       <div className="menu-face" role="img" aria-label={bot.name + ", " + mood}>
         <FaceCanvas name={bot.name} face={bot.face} mood={!reduced && greeting ? "listening" : mood} size={44} />
       </div>
-      <button className="menu-name" aria-label={"Switch bot, " + bot.name} aria-expanded={list} onClick={() => showList(!list)}><span>{bot.name}</span></button>
+      <button className="menu-name" aria-label={windowText("moss.bots.menuSwitch", { name: bot.name })} aria-expanded={list} onClick={() => showList(!list)}><span>{bot.name}</span></button>
       {list && <div className="menu-bots">{view.bots.map(b => {
-        const status = view.cards.some(c => c.bot === b.id) ? "needs you" : b.unread ? "unread" : undefined;
+        const status = view.cards.some(c => c.bot === b.id) ? windowText("moss.bots.dynamic.needs") : b.unread ? windowText("moss.bots.menuUnread") : undefined;
         return <button key={b.id} aria-pressed={b.id === bot.id} aria-label={status ? b.name + ", " + status : b.name}
           onClick={() => { select(b.id); showList(false); }}><span>{b.name}</span>{status && <MossIcon name="dot" size={20} />}</button>;
       })}</div>}
       {working}
       <div className="menu-field">
         {prefs.tip && !prefs.unavailable && <div className="menu-tip">
-          <button aria-label="Dismiss shortcut tip" onClick={() => { setPrefs({ ...prefs, tip: false }); api.menuAction?.({ dismiss: true }); }}><MossIcon name="close" size={12} /></button>
-          <div><strong>Toggle with {keys(prefs.shortcut).map(k => <kbd key={k}>{k}</kbd>)}</strong>
-          <div>Change the shortcut in <button onClick={() => api.menuAction?.({ open: "settings" })}>Settings</button></div></div>
+          <button aria-label={windowText("moss.bots.dismissShortcutTip")} onClick={() => { setPrefs({ ...prefs, tip: false }); api.menuAction?.({ dismiss: true }); }}><MossIcon name="close" size={12} /></button>
+          <div><strong>{windowText("moss.bots.toggleWith")} {keys(prefs.shortcut).map(k => <kbd key={k}>{k}</kbd>)}</strong>
+          <div>{windowText("moss.bots.changeTheShortcutIn")} <button onClick={() => api.menuAction?.({ open: "settings" })}>{windowText("moss.bots.settings")}</button></div></div>
         </div>}
         <Conversation key={bot.id} compact bot={bot} cards={cards} talk={view.talk} panelOpen={false} onPanel={() => {}} />
       </div>
-    </> : <>{working}<p>{view.botsLoading ? "Loading bots" : "Add a bot in MOSS"}</p></>}
+    </> : <>{working}<p>{view.botsLoading ? windowText("moss.bots.loadingBots") : windowText("moss.bots.addABotInMOSS")}</p></>}
   </div>;
 }

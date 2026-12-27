@@ -60,7 +60,7 @@ struct BasicPlaces: View {
             } label: {
                 MossGlyph(.open, size: 17).foregroundStyle(Theme.subtle).frame(width: 17 + 2 * ChatRhythm.horizontal).frame(maxHeight: .infinity).contentShape(.rect)
             }
-            .buttonStyle(.plain).accessibilityLabel("Open \(title) in Maps")
+            .buttonStyle(.plain).accessibilityLabel(phoneText("Open {0} in Maps", title))
         }
         .fixedSize(horizontal: false, vertical: true)
         .background(Theme.cardGround, in: BubbleRim.shape).bubbleRim()

@@ -108,7 +108,7 @@ internal fun BotQuestion(run: QuestionRun, accent: String?, answer: (Map<String,
                     // Plain words, without a ground.
                     TextButton(onClick = { run.end(part)?.let(answer) }, enabled = run.draft.answer(part).isNotEmpty(), contentPadding = PaddingValues(horizontal = 15.dp),
                         colors = ButtonDefaults.textButtonColors(contentColor = c.text, disabledContentColor = c.quiet)) {
-                        Text("Done", style = MossType.chat)
+                        Text(phoneText("Done"), style = MossType.chat)
                     }
                 }
             }

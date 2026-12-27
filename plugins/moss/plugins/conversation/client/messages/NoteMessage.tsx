@@ -35,8 +35,8 @@ function sourceText(from: Exclude<NoteSource, { kind: "core" }>): string {
 export function NoteMessage({ item, ctx }: { item: NoteItem; ctx: MessageContext }) {
   const tone = item.tone ?? "info";
   // Try again on the latest failed turn: one click sends the message again; the host's reason shows when it can't.
-  const tryAgain = item.retry === true ? ctx.actions.onTryAgain : undefined;
-  const [again, setAgain] = useState<{ state: "idle" | "sending" } | { state: "refused"; why: string }>({ state: "idle" });
+  const [again, setAgain] = useState<{ state: "idle" | "sending" | "shortened" } | { state: "refused"; why: string }>({ state: "idle" });
+  const tryAgain = (item.retry || item.shorten) && again.state !== "shortened" ? ctx.actions.onTryAgain : undefined;
   const from = item.from && item.from.kind !== "core" ? item.from : undefined;
   if (item.variant === "divider") {
     return (
@@ -71,9 +71,10 @@ export function NoteMessage({ item, ctx }: { item: NoteItem; ctx: MessageContext
             {": "}
           </>
         )}
-        {item.text}
+        {again.state === "shortened" ? S.shortenedChat : item.text}
       </span>
       <DeliveryMark delivery={item.delivery} />
+      {item.failureDetail && <details><summary>{S.failureDetails}</summary>{item.failureDetail}</details>}
       {tryAgain && (
         <>
           <button
@@ -82,16 +83,16 @@ export function NoteMessage({ item, ctx }: { item: NoteItem; ctx: MessageContext
             disabled={again.state === "sending"}
             onClick={() => {
               setAgain({ state: "sending" });
-              tryAgain().then(
-                () => setAgain({ state: "idle" }),
+              tryAgain(item.shorten ? "shorten" : undefined).then(
+                () => setAgain({ state: item.shorten ? "shortened" : "idle" }),
                 (err: unknown) => {
                   const why = err instanceof Error && err.message.trim() !== "" ? err.message.slice(0, 200) : undefined;
-                  setAgain({ state: "refused", why: why ?? S.tryAgainRefused });
+                  setAgain({ state: "refused", why: item.shorten ? S.shortenFailed : why ?? S.tryAgainRefused });
                 },
               );
             }}
           >
-            {again.state === "sending" ? S.tryAgainSending : S.tryAgain}
+            {item.shorten ? (again.state === "sending" ? S.shorteningChat : S.shortenChat) : again.state === "sending" ? S.tryAgainSending : S.tryAgain}
           </button>
           {again.state === "refused" && <span className="cl-conv-note__retry-why" role="alert">{again.why}</span>}
         </>

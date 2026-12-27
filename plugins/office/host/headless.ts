@@ -261,7 +261,7 @@ export class Headless extends Desks<Copy> {
     return `Opened ${baseName(path)} with ${app.editor}'s command-line program (${programPath(app.id, this.#platform())}; no panel; the file is changed only by OfficeSave).${importOnly ? ` ${app.title} can't write .${e}: saving it needs OfficeSave with a path ending .${app.native}.` : ""}${notes.length > 0 ? ` ${notes.join(" ")}` : ""}${await this.notesFor(app.id, by, path)}`;
   }
 
-  async execute(app: OfficeApp, command: string, params: unknown, path: unknown, by = ""): Promise<string> {
+  async execute(app: OfficeApp, command: string, params: unknown, path: unknown, by = "", author?: string): Promise<string> {
     const c = await this.#copyFor(app, path, true, by);
     const prog = await this.program(app);
     const cli = CLI[app.id];
@@ -270,7 +270,7 @@ export class Headless extends Desks<Copy> {
     const cmd = p === undefined ? command : `${command}=${p}`;
     let said: string;
     try {
-      said = await this.#exec(prog, ["run", cli.in, c.file, "--cmd", cmd, cli.out, out], c.dir);
+      said = await this.#exec(prog, ["run", cli.in, c.file, ...(app.id === "wordcraft" && author ? ["--author", author] : []), "--cmd", cmd, cli.out, out], c.dir);
       renameSync(join(c.dir, out), join(c.dir, c.file));
     } catch (e) {
       // A run that failed, timed out or printed too much leaves the copy as it was.

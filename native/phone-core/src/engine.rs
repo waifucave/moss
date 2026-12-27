@@ -527,7 +527,8 @@ pub enum ItemKind {
     /// `files`: what they attached, drawn as a reply's files are, with the state `attached`; fetched by `file` (`attached_file`).
     User { text: String, device: Option<String>, answers_question: Option<String>, disposition: Option<Disposition>, files: Vec<ReplyFile> },
     /// The bot's or the agent's reply (`assistant_message`), with the pictures its Markdown images named.
-    Assistant { text: String, files: Vec<ReplyFile> },
+    /// `page`: a connector's page a bot sent with it (`open_page`); `text` says what matters where it can't be shown.
+    Assistant { text: String, files: Vec<ReplyFile>, page: Option<crate::pages::SentPage> },
     /// The files one `send_file` call showed (`reply_files`), at the call's place.
     ReplyFiles { files: Vec<ReplyFile>, caption: Option<String> },
     /// A message from another bot (`bot_message`).
@@ -547,7 +548,7 @@ pub enum ItemKind {
     /// "Command approval" note): the apps draw it in their own words and ignore `label` and `text` then.
     Note { label: Option<String>, text: String, approval: Option<CommandApproval> },
     /// Something went wrong in the turn (`agent_error`).
-    TurnError { text: String },
+    TurnError { text: String, shorten: bool, retry: bool, details: Option<String> },
     /// A turn ended (`turn_completed`): `end_turn`, `aborted`, `error`.
     TurnEnded { reason: String },
     QuestionAsked { question: AskQuestion },
@@ -1147,6 +1148,8 @@ pub struct ToolAction {
     pub parent_call_id: Option<String>,
     pub name: Option<String>,
     pub failed: Option<bool>,
+    /// The result names a page the engine holds for this call (`open_page`).
+    pub page: bool,
 }
 
 fn tool_action(v: &Value, kind: &str) -> Option<ToolAction> {
@@ -1161,7 +1164,7 @@ fn tool_action(v: &Value, kind: &str) -> Option<ToolAction> {
     let parent = call_id(v, "parentCallId", 256)
         .or_else(|| call_id(v, "threadId", 256).filter(|thread| thread != "main"))
         .filter(|p| p != &id);
-    Some(ToolAction { call_id: id, parent_call_id: parent, name, failed })
+    Some(ToolAction { call_id: id, parent_call_id: parent, name, failed, page: kind == "tool_result" && failed == Some(false) && crate::pages::names_page(v) })
 }
 
 /// One event of a session's log.
@@ -1256,7 +1259,7 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
     let msg = |k: &str| text(v, k, MESSAGE_MAX);
     let kind = match kind_name {
         "user_message" => ItemKind::User { text: msg("text")?, device: value(v, "device", 64), answers_question: call_id(v, "answersQuestion", 200), disposition: disposition(v), files: attached(v) },
-        "assistant_message" => ItemKind::Assistant { text: msg("text")?, files: reply_files(v) },
+        "assistant_message" => ItemKind::Assistant { text: msg("text")?, files: reply_files(v), page: crate::pages::sent_page(v) },
         "reply_files" => {
             let files = reply_files(v);
             if files.is_empty() {
@@ -1278,7 +1281,12 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
         "note" => ItemKind::Note { label: text(v, "label", 200).filter(|l| !l.trim().is_empty()), text: msg("text").unwrap_or_default(), approval: command_approval(v) },
         // The model MOSS runs itself answered, for want of a connection: said in the conversation. Its other notices stay as they were.
         "continuity_warning" if matches!(raw_str(v, "warning"), Some("local_model" | "waiting_for_internet" | "model_ended")) => ItemKind::Note { label: None, text: msg("text")?, approval: None },
-        "agent_error" => ItemKind::TurnError { text: text(v, "message", 2000).unwrap_or_default() },
+        "agent_error" => ItemKind::TurnError {
+            text: text(v, "message", 2000).unwrap_or_default(),
+            shorten: matches!(raw_str(v, "code"), Some("malformed_request" | "context_overflow")),
+            retry: matches!(raw_str(v, "code"), Some("server" | "network" | "request_conflict" | "process_death" | "connection_closed" | "protocol_decode")),
+            details: if matches!(raw_str(v, "code"), Some("malformed_request" | "history_still_invalid")) { text(v, "detail", 300) } else { None },
+        },
         "turn_completed" => ItemKind::TurnEnded { reason: raw_str(v, "stopReason").map(other).unwrap_or_default() },
         "question_asked" => ItemKind::QuestionAsked { question: ask(v, seq, int(v, "ts").unwrap_or(0))? },
         "question_resolved" => ItemKind::QuestionResolved {
@@ -2918,7 +2926,7 @@ impl SessionItem {
         let kind = match &self.kind {
             ItemKind::User { text, device, answers_question, disposition, files } =>
                 text.len() + files.iter().map(|f| f.name.len()).sum::<usize>() + opt(device) + opt(answers_question) + if let Some(Disposition::Other { value }) = disposition { value.len() } else { 0 },
-            ItemKind::Assistant { text, .. } | ItemKind::FromPlugin { text } | ItemKind::TurnError { text } => text.len(),
+            ItemKind::Assistant { text, .. } | ItemKind::FromPlugin { text } | ItemKind::TurnError { text, .. } => text.len(),
             ItemKind::ReplyFiles { files, .. } => files.iter().map(|f| f.name.len() + f.preview.as_ref().map_or(0, String::len)).sum::<usize>(),
             ItemKind::FromSession { session, text } => opt(session) + text.len(),
             ItemKind::Agent { agent, text } => opt(agent) + text.len(),

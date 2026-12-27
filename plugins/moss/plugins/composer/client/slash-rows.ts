@@ -1,3 +1,4 @@
+import { windowText } from "./window-text";
 // What the slash menu shows for what is typed, apart from the DOM. Everything a line can begin with is one `SlashEntry`, whoever brings it:
 // MOSS's own commands and the session's settings, the agent's commands and skills, the plugins' commands. With only `/` typed the menu is
 // the short one (skills, settings, "All commands"); a letter more makes it one list of everything that matches.
@@ -58,7 +59,11 @@ export const ALL_SKILLS = "all-skills";
 export const ALL_COMMANDS = "all-commands";
 const SKILLS_FIRST = 3;
 
-const W = { skills: "Skills", allSkills: "All skills", allCommands: "All commands" };
+const W = {
+  get skills() { return windowText("moss.composer.slash.skills"); },
+  get allSkills() { return windowText("moss.composer.slash.allSkills"); },
+  get allCommands() { return windowText("moss.composer.slash.allCommands"); },
+};
 
 export interface SlashMenuInput {
   entries: readonly SlashEntry[];

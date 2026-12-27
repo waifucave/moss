@@ -108,8 +108,8 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
     LaunchedEffect(closeRequest) {
         if (closeRequest != 0) {
             presetOpen = false
-            focusManager.clearFocus()
-            keyboard?.hide()
+            // Only what the box has itself: a connector's page that was touched has the keyboard by now.
+            if (focused) { focusManager.clearFocus(); keyboard?.hide() }
         }
     }
     LaunchedEffect(again) { if (again > 0) { withFrameNanos { }; focus.requestFocus(); keyboard?.show() } }
@@ -125,7 +125,10 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
     var spoken by remember(model) { mutableStateOf(false) }
     if (dictation.isOn) spoken = true else if (model.draft.isEmpty()) spoken = false
     // What can be done just now, once the environment says it.
-    val hint = dictationHint(dictation, model.hint?.words ?: model.placeholder)
+    val source = model.source
+    val placeholder = if (source is ConversationModel.Source.OfBot && model.openThread == null)
+        phoneText("Message {0}", source.bot.name) else phoneText(model.placeholder)
+    val hint = dictationHint(dictation, model.hint?.let { phoneText(it.words) } ?: placeholder)
     LaunchedEffect(model.opens) {
         val sheet = when (model.opens) { BoxPanel.Model -> Controls.MODEL; BoxPanel.Permissions -> Controls.LEVEL; else -> return@LaunchedEffect }
         model.opens = null
@@ -140,7 +143,7 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
     val plus: @Composable () -> Unit = {
         Box(
             Modifier.size(44.dp).clip(CircleShape).clickable(enabled = hasRows, role = Role.Button) { onPicker(!pickerOpen) }
-                .semantics { contentDescription = "Add to message" }.testTag("composer-plus"),
+                .semantics { contentDescription = phoneText("Add to message") }.testTag("composer-plus"),
             contentAlignment = Alignment.Center,
         ) { Icon(MossIcon.Plus.vector, null, tint = c.text, modifier = Modifier.size(24.dp).alpha(if (pickerOpen) 0f else 1f)) }
     }
@@ -154,7 +157,7 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
                 modifier = Modifier.fillMaxWidth().testTag("composer-input").focusRequester(focus).onFocusChanged {
                     focused = it.isFocused
                 }
-                    .semantics { contentDescription = model.placeholder },
+                    .semantics { contentDescription = placeholder },
             )
         }
     }
@@ -169,7 +172,7 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
             val mic = ComposerRules.showsMic(model.isRunning, model.draft, dictation.here, focused || spoken, dictation.isOn)
             if (mic) DictationButton(dictation, box, focused)
             when (primary) {
-                ComposerRules.Primary.stop -> InverseCircle(36.dp, "Stop", onClick = { scope.launch { model.stop() } }) {
+                ComposerRules.Primary.stop -> InverseCircle(36.dp, phoneText("Stop"), onClick = { scope.launch { model.stop() } }) {
                     if (model.isInterrupting) CircularProgressIndicator(Modifier.size(18.dp), color = c.onInverse, strokeWidth = 2.dp)
                     else Icon(MossIcon.Stop.vector, null, tint = c.onInverse, modifier = Modifier.size(20.dp))
                 }
@@ -177,7 +180,7 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
                     QuietStop(model.isInterrupting) { scope.launch { model.stop() } }
                     SendWhileWorking(joins = model.box?.joins == true, enabled = model.canSend, sendFill, sendInk, sendSize, send)
                 }
-                ComposerRules.Primary.send -> InverseCircle(sendSize, "Send", enabled = model.canSend, fill = sendFill, onClick = { send(false) }) { Icon(MossIcon.ArrowUp.vector, null, tint = sendInk, modifier = Modifier.size(20.dp)) }
+                ComposerRules.Primary.send -> InverseCircle(sendSize, phoneText("Send"), enabled = model.canSend, fill = sendFill, onClick = { send(false) }) { Icon(MossIcon.ArrowUp.vector, null, tint = sendInk, modifier = Modifier.size(20.dp)) }
                 // Nothing to press on a phone without it: the slot stays, so the hint keeps its place.
                 ComposerRules.Primary.microphone -> if (!mic) Spacer(Modifier.size(44.dp))
             }
@@ -191,7 +194,7 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
         keyboard?.hide()
     }) {
         model.quote?.let { QuoteStrip(it) { model.replyTo(null) } }
-        if (model.anew != null) QuoteStrip("Edit message", edits = true) { model.leaveAnew() }
+        if (model.anew != null) QuoteStrip(phoneText("Edit message"), edits = true) { model.leaveAnew() }
         model.box?.let { b ->
             if (b.waiting.isNotEmpty()) WaitingMessages(b.waiting, b.joins, sendNow = { m -> scope.launch { model.sendNow(m) } }, takeBack = { m -> scope.launch { model.takeBack(m) } })
         }
@@ -201,7 +204,7 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
         if (model.commandRows.isNotEmpty()) CommandList(model.commandRows) { model.draft = "/${it.name} " }
         ComposerFrame(tall, field, { if (hasRows || twoRow) plus() else Spacer(Modifier.width(44.dp)) }, trailing, above = if (attached && !twoRow) ({ AttachedSquares(model) }) else null, ground = if (twoRow) c.softButton else c.messageBox) {
             val group = ModelGroup.groupOf(offers.model, ModelGroup.groups(offers.models))
-            ModelEffortChip(group?.base?.shortName ?: group?.title ?: "Model and effort", offers.effort,
+            ModelEffortChip(group?.base?.shortName ?: group?.title ?: phoneText("Model and effort"), offers.effort,
                 onClick = { dictation.end(); onControls(if (offers.efforts.size > 1) Controls.SLIDER else Controls.MODEL) }, modifier = Modifier.weight(1f))
             // A side chat only reads: it has no level to choose.
             if (model.currentSession?.sideOf == null) LevelButton(PermissionLevel.of(model.level), model.computerName, model.isChat, onClick = { dictation.end(); onControls(Controls.LEVEL) })
@@ -257,10 +260,15 @@ internal fun InverseCircle(size: Dp, label: String?, enabled: Boolean = true, on
 private fun AttachedSquares(model: ConversationModel) {
     val c = MossTheme.colors
     val shape = RoundedCornerShape(15.dp)
-    val square: @Composable (String, () -> Unit, @Composable () -> Unit) -> Unit = { name, remove, content ->
+    val zoom = LocalFileZoom.current
+    val square: @Composable (String, String, android.graphics.Bitmap?, () -> Unit, @Composable () -> Unit) -> Unit = { name, path, small, remove, content ->
+        // A picture or a film grows out of its square.
+        val kind = zoomKind(name, picture = small != null)
+        val opens = if (zoom == null || kind == null || model.copy(path) == null) Modifier else Modifier.zoomPlace(path, 15.dp).clip(shape)
+            .clickable(role = Role.Button) { zoom.shown = ZoomedFile(path, name, kind, small) { model.copy(path) } }.semantics { contentDescription = phoneText("Show {0}", name) }
         Box(Modifier.size(56.dp)) {
-            Box(Modifier.fillMaxSize().clip(shape).background(c.cardGround).bubbleRim(shape), contentAlignment = Alignment.Center) { content() }
-            Box(Modifier.align(Alignment.TopEnd).size(28.dp).clip(CircleShape).clickable(role = Role.Button, onClick = remove).semantics { contentDescription = "Remove $name" }, contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().then(opens).clip(shape).background(c.cardGround).bubbleRim(shape), contentAlignment = Alignment.Center) { content() }
+            Box(Modifier.align(Alignment.TopEnd).size(28.dp).clip(CircleShape).clickable(role = Role.Button, onClick = remove).semantics { contentDescription = phoneText("Remove {0}", name) }, contentAlignment = Alignment.Center) {
                 Box(Modifier.size(20.dp).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.85f), CircleShape), contentAlignment = Alignment.Center) {
                     Icon(MossIcon.Close.vector, null, tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(14.dp))
                 }
@@ -268,11 +276,13 @@ private fun AttachedSquares(model: ConversationModel) {
         }
     }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 8.dp, end = 8.dp, top = 8.dp).testTag("attachments"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (image in model.staged) square("picture", { model.unstage(image) }) {
-            val picture = remember(image.path) { BitmapFactory.decodeByteArray(image.thumbnail, 0, image.thumbnail.size)?.asImageBitmap() }
-            if (picture != null) Image(picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        for (image in model.staged) {
+            val picture = remember(image.path) { BitmapFactory.decodeByteArray(image.thumbnail, 0, image.thumbnail.size) }
+            square("picture", image.path, picture, { model.unstage(image) }) {
+                if (picture != null) Image(picture.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            }
         }
-        for (file in model.stagedFiles) square(file.name, { model.unstageFile(file) }) {
+        for (file in model.stagedFiles) square(file.name, file.path, null, { model.unstageFile(file) }) {
             // Beside the cross, not under it.
             Box(Modifier.fillMaxSize().background(c.fileGround).padding(end = 11.dp, top = 9.dp), contentAlignment = Alignment.Center) {
                 Icon(FileKind.sign(file.name).vector, null, tint = c.fileInk, modifier = Modifier.size(26.dp))
@@ -284,16 +294,17 @@ private fun AttachedSquares(model: ConversationModel) {
 @Composable
 private fun StagedStrip(model: ConversationModel) {
     val c = MossTheme.colors
+    val zoom = LocalFileZoom.current
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 40.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         for (image in model.staged) {
             Box {
                 val bmp = remember(image.path) { BitmapFactory.decodeByteArray(image.thumbnail, 0, image.thumbnail.size) }
-                if (bmp != null) Image(bmp.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)))
+                if (bmp != null) Image(bmp.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.size(56.dp).then(if (zoom == null || model.copy(image.path) == null) Modifier else Modifier.zoomPlace(image.path, 12.dp).clickable(role = Role.Button) { zoom.shown = ZoomedFile(image.path, "picture", ZoomKind.Picture, bmp) { model.copy(image.path) } }.semantics { contentDescription = phoneText("Show picture") }).clip(RoundedCornerShape(12.dp)))
                 else Box(Modifier.size(56.dp).background(c.softButton, RoundedCornerShape(12.dp)))
                 Box(
                     Modifier.align(Alignment.TopEnd).offset(6.dp, (-6).dp).size(24.dp).clip(CircleShape).clickable { model.unstage(image) }
-                        .semantics { contentDescription = "Remove picture" },
+                        .semantics { contentDescription = phoneText("Remove picture") },
                 ) { Icon(MossIcon.Dismiss.vector, null, tint = c.inverse) }
             }
         }
@@ -318,7 +329,7 @@ private fun FileChip(file: com.waifucave.moss.phone.model.StagedFile, onRemove: 
         }
         Box(
             Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onRemove)
-                .semantics { contentDescription = "Remove ${file.name}" },
+                .semantics { contentDescription = phoneText("Remove {0}", file.name) },
             contentAlignment = Alignment.Center,
         ) { Icon(MossIcon.Dismiss.vector, null, tint = c.inverse, modifier = Modifier.size(22.dp)) }
     }
@@ -371,11 +382,11 @@ fun ComposerPicker(model: ConversationModel, open: Boolean = true, onClose: () -
 
     if (!open) return
     val sessionRows: @Composable ColumnScope.() -> Unit = {
-        if (offers.pictures && camera) DropdownMenuItem({ Text("Camera") }, { onClose(); takePhoto() }, leadingIcon = { Icon(MossIcon.Camera.vector, null) })
-        if (offers.pictures) DropdownMenuItem({ Text("Photos") }, {
+        if (offers.pictures && camera) DropdownMenuItem({ Text(phoneText("Camera")) }, { onClose(); takePhoto() }, leadingIcon = { Icon(MossIcon.Camera.vector, null) })
+        if (offers.pictures) DropdownMenuItem({ Text(phoneText("Photos")) }, {
             onClose(); photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }, leadingIcon = { Icon(MossIcon.Image.vector, null) })
-        if (offers.files) DropdownMenuItem({ Text("Files") }, { onClose(); pickFile.launch(arrayOf("*/*")) }, leadingIcon = { Icon(MossIcon.Paperclip.vector, null) })
+        if (offers.files) DropdownMenuItem({ Text(phoneText("Files")) }, { onClose(); pickFile.launch(arrayOf("*/*")) }, leadingIcon = { Icon(MossIcon.Paperclip.vector, null) })
         offers.commands.forEach { command ->
             DropdownMenuItem({ Text(command.title) }, { scope.launch { model.run(command) }; onClose() }, leadingIcon = { Icon(MossIcon.Plugin.vector, null) })
         }
@@ -400,23 +411,23 @@ fun ComposerPicker(model: ConversationModel, open: Boolean = true, onClose: () -
                             scope.launch { model.setMode(mode) }
                         }
                     }
-                    if (offers.pictures && camera) PickerRow("Camera", MossIcon.Camera.vector) { onClose(); takePhoto() }
-                    if (offers.pictures) PickerRow("Photos", MossIcon.Image.vector) {
+                    if (offers.pictures && camera) PickerRow(phoneText("Camera"), MossIcon.Camera.vector) { onClose(); takePhoto() }
+                    if (offers.pictures) PickerRow(phoneText("Photos"), MossIcon.Image.vector) {
                         onClose(); photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     }
-                    if (offers.files) PickerRow("Files", MossIcon.Paperclip.vector) { onClose(); pickFile.launch(arrayOf("*/*")) }
-                    if (offers.commands.isNotEmpty()) PickerRow("Plugins", MossIcon.Plugin.vector, chevron = true) { page = Page.plugins }
-                    if (model.kind == ConversationKind.bot && offers.efforts.isNotEmpty()) PickerRow("Effort", MossIcon.Speed.vector, value = offers.effort?.replaceFirstChar { it.uppercase() }, chevron = true) { page = Page.effort }
-                    if (model.kind == ConversationKind.bot && offers.models.isNotEmpty()) PickerRow("Model", MossIcon.Chip.vector, value = ModelGroup.summary(offers.model, offers.models), chevron = true) { page = Page.model }
+                    if (offers.files) PickerRow(phoneText("Files"), MossIcon.Paperclip.vector) { onClose(); pickFile.launch(arrayOf("*/*")) }
+                    if (offers.commands.isNotEmpty()) PickerRow(phoneText("Plugins"), MossIcon.Plugin.vector, chevron = true) { page = Page.plugins }
+                    if (model.kind == ConversationKind.bot && offers.efforts.isNotEmpty()) PickerRow(phoneText("Effort"), MossIcon.Speed.vector, value = offers.effort?.replaceFirstChar { it.uppercase() }, chevron = true) { page = Page.effort }
+                    if (model.kind == ConversationKind.bot && offers.models.isNotEmpty()) PickerRow(phoneText("Model"), MossIcon.Chip.vector, value = ModelGroup.summary(offers.model, offers.models), chevron = true) { page = Page.model }
                 }
                 Page.effort -> {
-                    PickerBack("Effort") { page = Page.rows }
+                    PickerBack(phoneText("Effort")) { page = Page.rows }
                     offers.efforts.forEach { level ->
                         PickerRow(level.replaceFirstChar { it.uppercase() }, MossIcon.Speed.vector, selected = level == offers.effort) { scope.launch { model.setEffort(level) }; onClose() }
                     }
                 }
                 Page.model -> {
-                    PickerBack("Model") { page = Page.rows }
+                    PickerBack(phoneText("Model")) { page = Page.rows }
                     // Each model once; a model with faster modes offers them as a choice under its row, once it is the one in use.
                     ModelGroup.groups(offers.models).forEach { group ->
                         val here = group.contains(offers.model)
@@ -434,7 +445,7 @@ fun ComposerPicker(model: ConversationModel, open: Boolean = true, onClose: () -
                     }
                 }
                 Page.plugins -> {
-                    PickerBack("Plugins") { page = Page.rows }
+                    PickerBack(phoneText("Plugins")) { page = Page.rows }
                     offers.commands.forEach { command -> PickerRow(command.title, MossIcon.Plugin.vector) { scope.launch { model.run(command) }; onClose() } }
                 }
             }
@@ -489,7 +500,7 @@ private fun PickerBack(title: String, onClick: () -> Unit) {
     val c = MossTheme.colors
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(22.dp)).clickable(role = Role.Button, onClick = onClick)
-            .semantics(mergeDescendants = true) { contentDescription = "Back from $title" }.padding(horizontal = 8.dp),
+            .semantics(mergeDescendants = true) { contentDescription = phoneText("Back from {0}", title) }.padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(MossIcon.ChevronLeft.vector, null, tint = c.text)
@@ -520,20 +531,20 @@ fun PlanComposer(question: AskQuestion, plan: String, then: PermissionLevel?, on
             .background(c.softButton, shape).border(0.5.dp, c.stroke, shape).padding(16.dp).testTag("plan"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text("Plan", style = MossType.footnote, fontWeight = FontWeight.SemiBold, color = c.secondary, modifier = Modifier.semantics { heading() })
+        Text(phoneText("Plan"), style = MossType.footnote, fontWeight = FontWeight.SemiBold, color = c.secondary, modifier = Modifier.semantics { heading() })
         Box(Modifier.weight(1f, fill = false).heightIn(max = 420.dp).verticalScroll(rememberScrollState()).testTag("plan-text")) { MarkdownText(plan, bubble = true) }
         HorizontalDivider(color = c.stroke)
         Box(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-            if (words.isEmpty()) Text("What should change?", style = MossType.body, color = c.secondary)
+            if (words.isEmpty()) Text(phoneText("What should change?"), style = MossType.body, color = c.secondary)
             BasicTextField(words, { words = it; run.say(it) }, textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(c.text), maxLines = 5,
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "What should change?" }.testTag("plan-words"))
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = phoneText("What should change?") }.testTag("plan-words"))
         }
         if (then != null) Row(
             Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { sheet = "level" }.testTag("plan-then"),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("Goes on with", style = MossType.footnote, color = c.secondary)
-            Text(then.title, style = MossType.footnote, color = c.text, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.weight(1f))
+            Text(phoneText("Goes on with"), style = MossType.footnote, color = c.secondary)
+            Text(phoneText(then.title), style = MossType.footnote, color = c.text, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.weight(1f))
             Icon(MossIcon.ChevronRight.vector, null, tint = c.secondary, modifier = Modifier.size(16.dp))
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -549,11 +560,11 @@ fun PlanComposer(question: AskQuestion, plan: String, then: PermissionLevel?, on
         }
     }
     when (sheet) {
-        "level" -> BottomSheet("Goes on with", "plan-levels", { sheet = null }) {
+        "level" -> BottomSheet(phoneText("Goes on with"), "plan-levels", { sheet = null }) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.softButton)) {
                 PermissionLevel.choices(false, null).forEachIndexed { i, level ->
                     if (i > 0) RowLine()
-                    SheetRow(level.title, level.detail, selected = level == then, tag = "plan-level-" + level.id, icon = level.icon(), risk = level.needsConfirmation) {
+                    SheetRow(phoneText(level.title), phoneText(level.detail), selected = level == then, tag = "plan-level-" + level.id, icon = level.icon(), risk = level.needsConfirmation) {
                         if (level.needsConfirmation && level != then) sheet = "confirm" else { if (level != then) scope.launch { onThen(level) }; sheet = null }
                     }
                 }

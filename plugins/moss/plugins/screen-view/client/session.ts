@@ -1,3 +1,4 @@
+import { windowText } from "./window-text";
 // A remote screen session in this plugin's component, without React (so a test drives it with fakes): the engine calls are the app's door for
 // parts (`useCore().call` of `screen.remote.watch` and `.stop`; the app's `tree-calls.ts` must class them, each by the capability
 // `screen.remote`, or the call goes to the layer door, which refuses an app-only call); the session's frames
@@ -52,13 +53,13 @@ export async function startSession(deps: SessionDeps, computer: string, asked: D
   try {
     a = await deps.core.call("screen.remote.watch", { computer, ...(asked !== undefined ? { display: asked.id } : {}), window: WINDOW, viewerPlugin: deps.plugin ?? VIEWER_PLUGIN });
   } catch (e) {
-    return { ok: false, why: said(e, `${computer}'s screen couldn't be watched.`) };
+    return { ok: false, why: said(e, windowText("moss.screen-view.dynamic.unavailable", { computer })) };
   }
   if (a.displays !== undefined) return displaysOf(a);
   const { displays: [only], away } = displaysOf({ ...a, displays: a.only !== undefined ? [a.only] : [] });
   const display = asked ?? only;
   const stop = (): Promise<unknown> => Promise.resolve(deps.core.call("screen.remote.stop", { session: a.session })).catch(() => undefined);
-  if (display === undefined) { await stop(); return { ok: false, why: `${computer} didn't say which display it shows.` }; }
+  if (display === undefined) { await stop(); return { ok: false, why: windowText("moss.screen-view.dynamic.missing", { computer }) }; }
   const name = `screen.remote/${a.session}/${a.viewer}`;
   let read: ReadableStream<Uint8Array>;
   let write: WritableStream<Uint8Array>;
@@ -68,7 +69,7 @@ export async function startSession(deps: SessionDeps, computer: string, asked: D
   } catch (e) {
     // A session whose streams didn't open is ended at once, not left to wait out its attach.
     await stop();
-    return { ok: false, why: said(e, `${computer}'s screen couldn't be opened.`) };
+    return { ok: false, why: said(e, windowText("moss.screen-view.dynamic.openFailed", { computer })) };
   }
   const writer = write.getWriter();
   const reader = read.getReader();

@@ -1,3 +1,4 @@
+import { windowText } from "../window-text";
 // The small parts MOSS's own pages share (Settings' MOSS-only tabs, a bot's panel): a titled section, and the lines for a read on its way.
 import type { ReactNode } from "react";
 import { HelpMark } from "@waifucave/moss-plugin-sdk/ui/help-mark";
@@ -14,7 +15,7 @@ export function Card(props: { title: string; children: ReactNode; note?: string;
 }
 
 export function Waiting(props: { what: string }) {
-  return <p className="muted">Loading the {props.what}…</p>;
+  return <p className="muted">{windowText("moss.bots.loadingThe")} {props.what}…</p>;
 }
 
 /** A read still on its way: draws nothing, and says so (`data-loading`), so what is pressed below it is pressed once the

@@ -53,7 +53,7 @@ function make(o: WorldOptions = {}) {
   const say = (id: string, text: string) => host.sendUser(id, { text, device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
   const sessions = async (id: string, input: object) => { const r = await w.manager.bridgeHandlers().call(id, { callId: crypto.randomUUID(), tool: "Sessions", input }); return [r.isError, (r.content[0] as { text: string }).text] as const; };
   /** The one it started. */
-  const begun = (text: string) => /^Session (\S+) works on it now/.exec(text)![1]!;
+  const begun = (text: string) => { const id = /^Session (\S+) works on it now/.exec(text)?.[1]; if (id === undefined) throw new Error(`no session was begun: ${text}`); return id; };
   return { w, host, proposals, judged, idle, start, say, sessions, begun };
 }
 

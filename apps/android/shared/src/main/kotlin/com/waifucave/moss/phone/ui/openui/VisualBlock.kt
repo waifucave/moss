@@ -1,5 +1,7 @@
 package com.waifucave.moss.phone.ui.openui
 
+import com.waifucave.moss.phone.ui.phoneText
+
 import androidx.compose.material3.LocalContentColor
 import com.waifucave.moss.phone.model.ChatReplyFile
 import com.waifucave.moss.phone.ui.MossTheme
@@ -116,7 +118,7 @@ fun VisualBlock(
         LocalCodingReply provides coding, LocalVisualBlock provides api, LocalCardAccent provides botAccent, LocalNeutralReply provides neutralReply(),
     ) {
         val drawn: @Composable () -> Unit = {
-            Box(Modifier.fillMaxWidth().semantics { contentDescription = if (coding) "Interactive reply" else VisualStrings.REGION; isTraversalGroup = true }) {
+            Box(Modifier.fillMaxWidth().semantics { contentDescription = phoneText(if (coding) "Interactive reply" else VisualStrings.REGION); isTraversalGroup = true }) {
                 OpenUIView(
                     source = code,
                     isStreaming = false,

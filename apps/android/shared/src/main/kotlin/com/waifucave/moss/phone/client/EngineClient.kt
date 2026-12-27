@@ -113,6 +113,9 @@ interface EngineClient {
     /** `session.react`: the person's reaction to one piece of a message of a bot's conversation; [emoji] `null` takes it back. [words]: what the piece says, so
      *  the bot is told what was meant. Throws [MessageBoxNotOffered] on an older MOSS, as [thread] does. */
     suspend fun react(session: String, message: String, piece: String, emoji: String?, words: String): Unit = throw MessageBoxNotOffered()
+    /** `mcpApp.open` and `mcpApp.request`: a connector's page by the call it was drawn for, and one message of it (JSON). [pressed]: the app saw the person press in it. */
+    suspend fun openPage(session: String, call: String): ConnectorPage = throw MessageBoxNotOffered()
+    suspend fun pageMessage(session: String, call: String, message: String, pressed: Boolean): ConnectorPageReply = throw MessageBoxNotOffered()
     /** `session.thread`: the whole thread of replies a message is in, oldest first, also what isn't loaded. */
     suspend fun thread(session: String, message: String): MessagePage = throw MessageBoxNotOffered()
     /** The same message, but it waits for the running turn's end even where the agent would take it now (`wait`). */

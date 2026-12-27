@@ -67,7 +67,7 @@ struct CodeQuestionView: View {
                     if let pv = o.preview {
                         ScrollView([.vertical, .horizontal]) { Text(verbatim: pv).font(.caption.monospaced()).fixedSize().padding(8) }
                             .frame(maxHeight: 96).background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))
-                            .accessibilityLabel("Preview: \(pv)")
+                            .accessibilityLabel(phoneText("Preview: {0}", pv))
                     }
                 }
                 .multilineTextAlignment(.leading).padding(.top, 4)
@@ -84,7 +84,7 @@ struct CodeQuestionView: View {
         HStack(alignment: .bottom, spacing: 12) {
             mark(part.options.count, on: hasOwn)
             TextField("", text: Binding(get: { run.other(at) }, set: { run.write($0) }),
-                      prompt: Text(part.options.isEmpty ? "Type your answer" : "Something else").foregroundStyle(Theme.subtle), axis: .vertical)
+                      prompt: Text(part.options.isEmpty ? phoneText("Type your answer") : phoneText("Something else")).foregroundStyle(Theme.subtle), axis: .vertical)
                 .font(.body).lineLimit(1...4).focused($writing).submitLabel(.send).disabled(sending)
                 .padding(.vertical, 4)
                 .accessibilityLabel("Answer with your own words")
@@ -100,7 +100,7 @@ struct CodeQuestionView: View {
                     }
                     .contentShape(.circle.inset(by: -7))
                 }
-                .buttonStyle(.plain).disabled(sending).accessibilityLabel(others ? "Send answer" : "Next")
+                .buttonStyle(.plain).disabled(sending).accessibilityLabel(others ? phoneText("Send answer") : phoneText("Next"))
             }
         }
         .modifier(Row(on: writing || hasOwn))
@@ -140,14 +140,14 @@ struct CodeQuestionView: View {
     private var foot: some View {
         HStack(spacing: 4) {
             if all > 1 {
-                arrow(.chevronLeft, "Previous question", on: at > 0) { turn(to: at - 1) }
-                Text("\(at + 1) of \(all)").font(.subheadline.monospacedDigit()).foregroundStyle(Theme.subtle).accessibilityLabel("Question \(at + 1) of \(all)")
-                arrow(.chevronRight, "Next question", on: at < all - 1) { turn(to: at + 1) }
+                arrow(.chevronLeft, phoneText("Previous question"), on: at > 0) { turn(to: at - 1) }
+                Text(phoneText("{0} of {1}", at + 1, all)).font(.subheadline.monospacedDigit()).foregroundStyle(Theme.subtle).accessibilityLabel(phoneText("Question {0} of {1}", at + 1, all))
+                arrow(.chevronRight, phoneText("Next question"), on: at < all - 1) { turn(to: at + 1) }
             }
             if part.multiSelect {
                 // It gives way to the buttons where the card is narrow.
                 ViewThatFits(in: .horizontal) {
-                    Text("\(draft.count(for: at)) selected").font(.subheadline.monospacedDigit()).foregroundStyle(Theme.subtle).fixedSize().padding(.leading, all > 1 ? 4 : 12)
+                    Text(phoneText("{0} selected", draft.count(for: at))).font(.subheadline.monospacedDigit()).foregroundStyle(Theme.subtle).fixedSize().padding(.leading, all > 1 ? 4 : 12)
                     Color.clear.frame(width: 0, height: 1)
                 }
             }
@@ -159,7 +159,7 @@ struct CodeQuestionView: View {
             if part.multiSelect {
                 let ready = draft.isAnswered(at)
                 Button(action: run.goOn) {
-                    Text(!others ? "Next" : all > 1 ? "Send all" : "Send").font(.body.weight(.semibold)).fixedSize()
+                    Text(!others ? phoneText("Next") : all > 1 ? phoneText("Send all") : phoneText("Send")).font(.body.weight(.semibold)).fixedSize()
                         .foregroundStyle(ready ? Color(uiColor: .systemBackground) : Theme.subtle)
                         .padding(.horizontal, 18).frame(height: 38).background(ready ? Color.primary : Color.primary.opacity(0.08), in: Capsule())
                         .frame(height: 44)

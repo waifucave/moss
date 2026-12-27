@@ -33,6 +33,7 @@ export const SAME_PATHS = [
   "scripts/craft/stage-web.ts",
   "scripts/craft/names.ts",
   "scripts/craft/digests.ts",
+  "scripts/craft/editor-pictures.mjs",
   "scripts/craft/package-release.ts",
 ] as const;
 
@@ -40,6 +41,8 @@ export const SAME_PATHS = [
 export const MOVED: Readonly<Record<string, string>> = {
   "vendor/craft/release/README.md": "README.md",
   "vendor/craft/release/release.yml": ".github/workflows/release.yml",
+  "plugins/office/test/fixtures/moss-theme-dark.json": "scripts/craft/fixtures/moss-theme-dark.json",
+  "plugins/office/test/fixtures/moss-theme-light.json": "scripts/craft/fixtures/moss-theme-light.json",
   LICENSE: "LICENSE",
 };
 

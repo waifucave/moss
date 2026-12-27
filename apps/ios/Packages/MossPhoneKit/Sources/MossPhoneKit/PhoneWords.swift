@@ -1,0 +1,84 @@
+import Foundation
+import Observation
+import SwiftUI
+
+/// The language is a preference of this app on this device. No setting is sent to the environment.
+@Observable
+final class PhoneWords {
+    static let current = PhoneWords()
+    private static let key = "moss.phone.language"
+    private static let japanese = Bundle.module.url(forResource: "ja", withExtension: "lproj").flatMap(Bundle.init(url:))
+    private let defaults: UserDefaults
+    private(set) var choice: String
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        choice = defaults.string(forKey: Self.key) ?? "system"
+    }
+
+    func choose(_ language: String) {
+        choice = ["en", "ja"].contains(language) ? language : "system"
+        defaults.set(choice, forKey: Self.key)
+    }
+
+    static func resolve(_ choice: String, system: String) -> String {
+        if choice == "en" || choice == "ja" { return choice }
+        return Locale(identifier: system).language.languageCode?.identifier == "ja" ? "ja" : "en"
+    }
+
+    var language: String { Self.resolve(choice, system: Locale.preferredLanguages.first ?? "en") }
+    var locale: Locale {
+        if choice == "system", Locale.current.language.languageCode?.identifier == language { return .current }
+        return Locale(identifier: language == "ja" ? "ja_JP" : "en_US")
+    }
+
+    /// Only call with a UI sentence, never a message, name or command. Insert the arguments once,
+    /// after choosing a trusted resource. A brace or percent sign in a name stays literal.
+    func text(_ english: String, _ arguments: [Any] = []) -> String {
+        let pattern = language == "ja"
+            ? Self.japanese?.localizedString(forKey: english, value: english, table: nil) ?? english
+            : english
+        guard !arguments.isEmpty else { return pattern }
+        var result = ""
+        var start = pattern.startIndex
+        for match in pattern.matches(of: #/\{([0-9]+)\}/#) {
+            guard let index = Int(match.1), arguments.indices.contains(index) else { continue }
+            result += pattern[start..<match.range.lowerBound]
+            result += String(describing: arguments[index])
+            start = match.range.upperBound
+        }
+        result += pattern[start...]
+        return result
+    }
+}
+
+func phoneText(_ english: String, _ arguments: Any...) -> String {
+    PhoneWords.current.text(english, arguments)
+}
+
+public extension View {
+    /// LocalizedStringKey literals read the same generated tables from the app bundle.
+    /// Keep the view tree, active sheet and draft intact when changing languages.
+    func phoneLanguage() -> some View {
+        modifier(PhoneLanguageModifier())
+    }
+}
+
+private struct PhoneLanguageModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        content.environment(\.locale, PhoneWords.current.locale)
+    }
+}
+
+extension CardOption {
+    /// Limit translations to the app's own controls for this kind of answer.
+    var phoneLabel: String {
+        switch kind {
+        case .approve where ["Allow", "Allow once", "Always", "Always allow", "Approve", "Confirm", "Continue", "Yes", "Unlock"].contains(label):
+            return phoneText(label)
+        case .deny where ["Deny", "Refuse", "No", "Not now", "Cancel", "Don’t unlock", "Reject"].contains(label):
+            return phoneText(label)
+        default: return label
+        }
+    }
+}

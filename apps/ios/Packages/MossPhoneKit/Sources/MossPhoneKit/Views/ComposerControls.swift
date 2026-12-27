@@ -13,22 +13,22 @@ enum PermissionLevel: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .plan: "Plan"
-        case .readOnly: "Read only"
-        case .ask: "Ask before every action"
-        case .askRisky: "Ask before risky actions"
-        case .acceptEdits: "Ask before risky actions, edits allowed"
-        case .automatic: "Fully automatic"
+        case .plan: phoneText("Plan")
+        case .readOnly: phoneText("Read only")
+        case .ask: phoneText("Ask before every action")
+        case .askRisky: phoneText("Ask before risky actions")
+        case .acceptEdits: phoneText("Ask before risky actions, edits allowed")
+        case .automatic: phoneText("Fully automatic")
         }
     }
     var detail: String {
         switch self {
-        case .plan: "Looks around and writes a plan; nothing changes until you start it"
-        case .readOnly: "Looks around, never changes anything"
-        case .ask: "Asks before it does anything"
-        case .askRisky: "Asks only before actions that could do harm"
-        case .acceptEdits: "Edits files freely, asks before other risky actions"
-        case .automatic: "Works without asking, as you would yourself."
+        case .plan: phoneText("Looks around and writes a plan; nothing changes until you start it")
+        case .readOnly: phoneText("Looks around, never changes anything")
+        case .ask: phoneText("Asks before it does anything")
+        case .askRisky: phoneText("Asks only before actions that could do harm")
+        case .acceptEdits: phoneText("Edits files freely, asks before other risky actions")
+        case .automatic: phoneText("Works without asking, as you would yourself.")
         }
     }
     /// The same levels in a chat, whose commands and changes stay in its own folder: they decide over its tools outside it
@@ -37,8 +37,8 @@ enum PermissionLevel: String, CaseIterable, Identifiable {
         guard chat else { return title }
         switch self {
         case .plan, .readOnly, .automatic: return title
-        case .ask: return "Ask before every tool"
-        case .askRisky, .acceptEdits: return "Ask when needed"
+        case .ask: return phoneText("Ask before every tool")
+        case .askRisky, .acceptEdits: return phoneText("Ask when needed")
         }
     }
     /// The level's line for one session: the engine's own for its agent, else the level's.
@@ -46,11 +46,11 @@ enum PermissionLevel: String, CaseIterable, Identifiable {
     func detail(chat: Bool) -> String {
         guard chat else { return detail }
         switch self {
-        case .readOnly: return "Reads what you send, never changes anything"
-        case .ask: return "Connectors, plugins and other apps ask each time"
-        case .askRisky, .acceptEdits: return "Connectors, plugins and other apps ask before anything risky"
+        case .readOnly: return phoneText("Reads what you send, never changes anything")
+        case .ask: return phoneText("Connectors, plugins and other apps ask each time")
+        case .askRisky, .acceptEdits: return phoneText("Connectors, plugins and other apps ask before anything risky")
         case .plan: return detail
-        case .automatic: return "Works without asking. Your secrets stay closed."
+        case .automatic: return phoneText("Works without asking. Your secrets stay closed.")
         }
     }
     /// The levels to choose from. "Edits allowed" is nothing of its own in a chat: it stands there only where it is the level.
@@ -97,22 +97,22 @@ enum PermissionLevel: String, CaseIterable, Identifiable {
 enum ComposerControls {
     /// What the sheet says when the session carries no level it knows.
     static func followsLine(_ computer: String?) -> String {
-        guard let computer, !computer.isEmpty else { return "Same as your environment" }
-        return "Same as \(computer)"
+        guard let computer, !computer.isEmpty else { return phoneText("Same as your environment") }
+        return phoneText("Same as {0}", computer)
     }
     /// The approval sheet's question, and what its "Learn more" opens in place.
-    static func permissionQuestion(chat: Bool = false) -> String { "What may this \(chat ? "chat" : "session") do without asking?" }
+    static func permissionQuestion(chat: Bool = false) -> String { phoneText("What may this {0} do without asking?", chat ? phoneText("chat") : phoneText("session")) }
     /// What fully automatic comes to for an agent of another maker.
-    static let ownModeLine = "At fully automatic another maker's agent works in its own mode that asks nothing: your read rules and Always block then hold for MOSS's own tools alone."
+    static var ownModeLine: String { phoneText("At fully automatic another maker's agent works in its own mode that asks nothing: your read rules and Always block then hold for MOSS's own tools alone.") }
     static func permissionMore(chat: Bool = false) -> String {
-        "This is for this \(chat ? "chat" : "session") alone: your other \(chat ? "chats and " : "")sessions keep theirs. You still get a card for whatever it asks about.\(chat ? "" : " \(ownModeLine)")"
+        phoneText("This is for this {0} alone: your other {1}sessions keep theirs. You still get a card for whatever it asks about.{2}", chat ? phoneText("chat") : phoneText("session"), chat ? phoneText("chats and ") : "", chat ? "" : " \(ownModeLine)")
     }
     /// The model and effort sheet's title (the desktop's own words for that menu).
-    static let modelSheetTitle = "Advanced"
+    static var modelSheetTitle: String { phoneText("Advanced") }
     /// The open composer's hint: where the session's work happens.
     static func workHint(computer: String?) -> String? {
         guard let computer, !computer.isEmpty else { return nil }
-        return "Work on \(computer)"
+        return phoneText("Work on {0}", computer)
     }
 }
 
@@ -120,13 +120,13 @@ enum ComposerControls {
 enum EffortWord {
     static func label(_ level: String) -> String {
         switch level {
-        case "xhigh": return "Extra high"
+        case "xhigh": return phoneText("Extra high")
         default: return level.prefix(1).uppercased() + level.dropFirst()
         }
     }
     /// The level that works on longer than the others (offered only where the model lists it; never a default): it can cost more.
     static func costsMore(_ level: String?) -> Bool { level == "persistent" }
-    static let costsMoreLine = "Can cost more."
+    static var costsMoreLine: String { phoneText("Can cost more.") }
 }
 
 // MARK: The second row's controls
@@ -641,8 +641,8 @@ struct AutomaticConfirmation: View {
         VStack(spacing: 16) {
             MossGlyph(.shieldAlert, size: 40, relativeTo: .title).foregroundStyle(Theme.waitingText).padding(.top, 24)
             Text("Switch to fully automatic?").font(.title3.weight(.semibold)).multilineTextAlignment(.center)
-            Text(chat ? "This chat will use your connectors, plugins and other apps without asking. Your secrets and private files stay closed to it."
-                 : "This session will run commands and change files without asking. It works in any folder, on the network and with the tools you are signed in to.")
+            Text(chat ? phoneText("This chat will use your connectors, plugins and other apps without asking. Your secrets and private files stay closed to it.")
+                 : phoneText("This session will run commands and change files without asking. It works in any folder, on the network and with the tools you are signed in to."))
                 .font(.subheadline).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).padding(.horizontal, 8)
             VStack(spacing: 10) {
                 Button(action: onConfirm) {

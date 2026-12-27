@@ -19,6 +19,22 @@ describe("tools.currentCaller", () => {
     expect(await call({ process: "own", caller: { kind: "session", sessionId: "s_1", sessionKind: "agent" }, invocation })).toMatchObject({ sessionKind: "agent" });
   });
 
+  test("the id stays fixed and the display name is the one at the time of each call", async () => {
+    let name: string | { en: string } | undefined = { en: "MOSS" };
+    const route = createApiRouter({ registry: { get: () => record }, handlers: [toolsApi(id => id === "alpha" ? name : undefined)] });
+    const read = () => route({
+      pluginId: "luna", process: "shared", path: "tools.currentCaller", args: [],
+      caller: { kind: "session", sessionId: "s1", sessionKind: "bot", bot: "alpha" },
+      invocation: { id: "i1", server: "scene", tool: "scene_read" },
+    } as never);
+    const first = await read();
+    name = "Reviewer";
+    expect(await read()).toEqual({ sessionId: "s1", sessionKind: "bot", bot: "alpha", botName: "Reviewer" });
+    expect(first).toEqual({ sessionId: "s1", sessionKind: "bot", bot: "alpha", botName: "MOSS" });
+    name = undefined;
+    expect(await read()).toEqual({ sessionId: "s1", sessionKind: "bot", bot: "alpha" });
+  });
+
   test("outside a tool call it is refused: acting as the plugin, a session's handler that is no tool call, a peer or the core", async () => {
     expect(await say(call({}))).toBe("not serving a tool call");
     expect(await say(call({ caller: { kind: "session", sessionId: "s_1", sessionKind: "coding" } }))).toBe("not serving a tool call");

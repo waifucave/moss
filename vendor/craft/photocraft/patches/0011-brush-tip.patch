@@ -1,0 +1,90 @@
+diff --git a/crates/ui-egui/src/panels/options_bar/paint.rs b/crates/ui-egui/src/panels/options_bar/paint.rs
+--- a/crates/ui-egui/src/panels/options_bar/paint.rs
++++ b/crates/ui-egui/src/panels/options_bar/paint.rs
+@@ -434,7 +434,13 @@
+     // gives the keyboard back (#17611). Read before the bar runs, while the field still holds the focus.
+     let opacity_widget = ui.data(|data| data.get_temp::<egui::Id>(brush_opacity_widget()));
+     let leave_opacity = opacity_widget.filter(|id| brush && ui.memory(|memory| memory.has_focus(*id)) && plain_enter_pressed(ui));
+-    let out = bar.show(ui);
++    let out = bar.show_with_symmetry(ui, |ui| {
++        if let Some(input) = &props.symmetry
++            && let Some(command) = crate::symmetry_ui::show_menu(input, ui)
++        {
++            props.out.send(PaintEvent::Symmetry(command));
++        }
++    });
+     // A measuring run moves no focus: the request is made again until a run takes it.
+     if brush && props.focus_opacity && focus::request(ui.ctx(), FocusTarget::Doc(BRUSH_OPACITY)) {
+         // The request moved egui's focus in this pass: the widget holding it is Opacity's text.
+@@ -468,11 +474,6 @@
+     }
+     if let Some(range) = out.invalid_entry {
+         props.out.send(PaintEvent::InvalidEntry(range));
+-    }
+-    if let Some(input) = &props.symmetry
+-        && let Some(command) = crate::symmetry_ui::show_menu(input, ui)
+-    {
+-        props.out.send(PaintEvent::Symmetry(command));
+     }
+ }
+ 
+diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
+--- a/crates/ui-egui/src/quiet.rs
++++ b/crates/ui-egui/src/quiet.rs
+@@ -301,7 +301,10 @@
+ pub(crate) fn options_took(rect: Rect) {
+     STATE.with_borrow_mut(|s| {
+         if let Some(took) = &mut s.took {
+-            took.size = rect.size();
++            // An empty measurement must not hide a card that was already placed.
++            if rect.is_positive() && rect.is_finite() {
++                took.size = rect.size();
++            }
+             took.several |= rect.height() > ONE_LINE;
+         }
+     });
+@@ -753,7 +756,7 @@
+     // As wide as the options, which are drawn once to know it.
+     let size = if known { vec2(was.x.min(room), was.y) } else { vec2(room, OPTIONS - 2.0 * OPTIONS_PAD.y) } + 2.0 * OPTIONS_PAD;
+     let rect = Rect::from_min_size(pos2(places.canvas.center().x - size.x / 2.0, bar.min.y - parts::GAP - size.y), size);
+-    let mut inner = egui::UiBuilder::new().id_salt("quiet_options_body").max_rect(Rect::from_min_size(rect.min + OPTIONS_PAD, vec2(room, size.y - 2.0 * OPTIONS_PAD.y)));
++    let mut inner = egui::UiBuilder::new().id_salt(("quiet_options_body", tool)).max_rect(Rect::from_min_size(rect.min + OPTIONS_PAD, vec2(room, size.y - 2.0 * OPTIONS_PAD.y)));
+     if known {
+         ui.interact(rect, ui.scope_id().with("quiet_options"), Sense::click_and_drag());
+         parts::surface(ui.painter(), rect, parts::CARD_R, look);
+@@ -764,6 +767,10 @@
+     let mut inner = ui.new_child(inner);
+     inner.set_clip_rect(rect.intersect(ui.clip_rect()));
+     crate::panels::options_bar(app, &mut inner);
++    if !known && STATE.with_borrow(|s| s.took.is_some_and(|took| took.size.y > 0.0)) {
++        // The invisible sizing pass of a new tool is not a frame to show.
++        ui.ctx().request_discard("place the new tool's options");
++    }
+     if STATE.with_borrow(|s| s.took.is_none_or(|took| (took.size - was).length() > 0.5)) {
+         ui.ctx().request_repaint();
+     }
+diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
+--- a/crates/ui-egui/src/quiet_tests.rs
++++ b/crates/ui-egui/src/quiet_tests.rs
+@@ -158,8 +158,9 @@
+             let mut h = panel(width);
+             press(&mut h, "options");
+             for tool in Tool::ALL.into_iter().filter(|t| *t != Tool::EditToolbar) {
+-                h.state_mut().ui.tool = tool;
++                crate::tool_memory::select(h.state_mut(), tool);
+                 h.run_steps(8);
++                assert_eq!(h.state().ui.tool, tool, "the selected tool at {width}");
+                 let names = options_of(&h, tool, width, &mut out);
+                 match wide.remove(&format!("{tool:?}")) {
+                     None => drop(wide.insert(format!("{tool:?}"), names)),
+@@ -189,6 +190,10 @@
+                 let all: Vec<Rect> = h.query_all_by_label(name).map(|node| node.rect()).filter(|r| bubble.contains_rect(*r)).collect();
+                 assert!(!all.is_empty() && all.iter().all(|r| (r.center().y - all[0].center().y).abs() < 6.0), "{name} at {width}: {all:?}");
+             }
++            let tip = ["Angle", "Pressure controls size", "Set painting symmetry options"].map(|name| {
++                h.query_all_by_label(name).map(|node| node.rect()).find(|r| bubble.contains_rect(*r)).unwrap_or_else(|| panic!("{name} at {width}"))
++            });
++            assert!(tip.iter().all(|r| (r.center().y - tip[0].center().y).abs() < 6.0), "brush tip at {width}: {tip:?}");
+             assert!(h.query_by_label("Home").is_none());
+         });
+     }

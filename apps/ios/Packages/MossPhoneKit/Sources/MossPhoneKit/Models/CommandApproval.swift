@@ -2,7 +2,7 @@ import Foundation
 
 /// How a bot's command that waited for the person stands (`CommandApprovalNote`, in a `note` event's `approval`), read
 /// in the person's own words. The sentences are the desktop window's, word for word (`approvalNote()` in
-/// apps/moss/src/main/engine.ts); a test reads that file and fails when its words change. They are kept here and nowhere else.
+/// apps/moss/src/main/engine.ts); a test reads that file and fails when its words change. The same keys serve both phone apps.
 public struct CommandApproval: Hashable, Sendable {
     public enum Outcome: Hashable, Sendable {
         case allowed, declined, running, finished, stopped, timedOut, cutOff, notRun, lapsed
@@ -21,16 +21,15 @@ public struct CommandApproval: Hashable, Sendable {
         self.outcome = outcome; self.exitCode = exitCode; self.stoppedBy = stoppedBy; self.command = command
     }
 
-    /// The eleven sentences. `${who}` is the bot's name (or "the bot"), `${Who}` the same with its first letter capitalised,
-    /// `${exit}` the exit code (or "unknown").
+    /// The same eleven templates as the desktop. The slot holds the name or exit code.
     enum Words {
         static let running = "You allowed this command; it is running."
-        static let allowed = "You allowed this command; ${who} will run it."
+        static let allowed = "You allowed this command; {0} will run it."
         static let declined = "You declined this command."
         static let finished = "The command you allowed finished."
-        static let finishedExit = "The command you allowed finished with exit ${exit}."
+        static let finishedExit = "The command you allowed finished with exit {0}."
         static let stoppedPaused = "The command you allowed was stopped when the bots were paused."
-        static let stopped = "${Who} stopped the command you allowed."
+        static let stopped = "{0} stopped the command you allowed."
         static let timedOut = "The command you allowed ran past its time limit and was ended."
         static let cutOff = "The command you allowed was cut off before it finished."
         static let notRun = "The command you allowed didn't run."
@@ -40,11 +39,14 @@ public struct CommandApproval: Hashable, Sendable {
 
     /// The sentence for the person; `who` is the bot's name, "the bot" when unknown. `nil` for an outcome this phone doesn't know.
     public func sentence(who: String?) -> String? {
-        let name = who.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 } ?? "the bot"
-        func fill(_ t: String) -> String {
-            t.replacingOccurrences(of: "${who}", with: name)
-                .replacingOccurrences(of: "${Who}", with: String(name.prefix(1)).uppercased() + String(name.dropFirst()))
-                .replacingOccurrences(of: "${exit}", with: exitCode.map(String.init) ?? "unknown")
+        let name = who.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 } ?? phoneText("the bot")
+        func fill(_ template: String) -> String {
+            switch template {
+            case Words.allowed: return phoneText(template, name)
+            case Words.stopped: return phoneText(template, String(name.prefix(1)).uppercased() + String(name.dropFirst()))
+            case Words.finishedExit: return phoneText(template, exitCode.map(String.init) ?? phoneText("unknown"))
+            default: return phoneText(template)
+            }
         }
         switch outcome {
         case .running: return fill(Words.running)

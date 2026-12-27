@@ -1,0 +1,21 @@
+diff --git a/crates/pdf/src/write/raster.rs b/crates/pdf/src/write/raster.rs
+--- a/crates/pdf/src/write/raster.rs
++++ b/crates/pdf/src/write/raster.rs
+@@ -244,7 +244,7 @@
+ 
+ /// PhotoCraft spot-plate metadata namespace. The packet encoder is shared so applications pass
+ /// neutral plate facts instead of assembling XML inside a PDF export path.
+-pub const SPOT_PLATES_NAMESPACE: &str = "urn:moss:photo:spot-plates:1.0/";
++pub const SPOT_PLATES_NAMESPACE: &str = "urn:MOSSPhoto:spot-plates:1.0/";
+ 
+ /// Add spot-plate metadata to a PDF XMP packet. An unparseable caller packet is preserved as-is;
+ /// with no caller packet a complete XMP packet is created. An empty plate list returns the
+@@ -360,7 +360,7 @@
+         let mut differences = String::new();
+         let mut procs = String::new();
+         let mut cmap = String::from(
+-            "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /PhotoCraftUnicode def\n/CMapType 2 def\n1 begincodespacerange\n<00> <FF>\nendcodespacerange\n",
++            "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /MOSSPhoto def\n/CMapType 2 def\n1 begincodespacerange\n<00> <FF>\nendcodespacerange\n",
+         );
+         let chars: Vec<_> = self.chars.iter().take(count).collect();
+         for (block, chunk) in chars.chunks(100).enumerate() {

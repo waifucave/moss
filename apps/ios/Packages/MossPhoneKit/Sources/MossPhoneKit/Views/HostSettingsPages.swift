@@ -21,7 +21,7 @@ struct HelpMark: View {
             MossGlyph(.help, size: 20).foregroundStyle(Theme.subtle).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("About \(title)")
+        .accessibilityLabel(phoneText("About {0}", title))
         .alert(title, isPresented: $open) { Button("OK", role: .cancel) {} } message: { Text(text) }
     }
 }
@@ -110,8 +110,8 @@ struct PluginsTab: View {
         Section {
             ForEach(plugins.filter { !$0.provider }) { PluginRow(model: model, plugin: $0) }
             let many = plugins.filter(\.provider)
-            if !many.isEmpty { PageRow(page: .modelPlugins, title: "Model providers", value: "\(many.count)", id: "settings-model-plugins") }
-        } header: { HelpHeader(title: "Installed plugins", help: "Each runs with only the OKs you gave it. Turn one off to stop everything it adds.") }
+            if !many.isEmpty { PageRow(page: .modelPlugins, title: phoneText("Model providers"), value: "\(many.count)", id: "settings-model-plugins") }
+        } header: { HelpHeader(title: phoneText("Installed plugins"), help: phoneText("Each runs with only the OKs you gave it. Turn one off to stop everything it adds.")) }
     }
 }
 
@@ -134,7 +134,7 @@ private struct PluginRow: View {
 struct ModelPluginsPage: View {
     @Bindable var model: SettingsModel
     var body: some View {
-        PageList(title: "Model providers") { ForEach(model.host.plugins.filter(\.provider)) { PluginRow(model: model, plugin: $0) } }
+        PageList(title: phoneText("Model providers")) { ForEach(model.host.plugins.filter(\.provider)) { PluginRow(model: model, plugin: $0) } }
     }
 }
 
@@ -146,18 +146,18 @@ struct PluginPage: View {
     private var host: HostSettingsModel { model.host }
     var body: some View {
         let plugin = host.plugins.first { $0.id == id }
-        PageList(title: plugin?.name ?? "Plugin") {
+        PageList(title: plugin?.name ?? phoneText("Plugin")) {
             if let plugin {
                 Section {
                     VStack(alignment: .leading, spacing: 4) {
-                        Toggle(plugin.setUp == nil ? plugin.name : "Turn on", isOn: Binding(get: { plugin.enabled }, set: { on in Task { await host.setPlugin(plugin, enabled: on) } }))
+                        Toggle(plugin.setUp == nil ? plugin.name : phoneText("Turn on"), isOn: Binding(get: { plugin.enabled }, set: { on in Task { await host.setPlugin(plugin, enabled: on) } }))
                             .tint(Theme.switchTint)
                             .disabled(host.busy.contains("plugin:" + id))
                             .accessibilityIdentifier("settings-plugin-switch")
                         if plugin.state != .running, plugin.state != .off { HostNote(text: plugin.stateWords) }
                         HostNote(text: plugin.reason)
                         HostNote(text: host.notes["plugin:" + id])
-                        if plugin.macAsks, !plugin.enabled { HostNote(text: "macOS asks on \(here). Connect it there: MOSS, Settings, Plugins.") }
+                        if plugin.macAsks, !plugin.enabled { HostNote(text: phoneText("macOS asks on {0}. Connect it there: MOSS, Settings, Plugins.", here)) }
                     }
                     .padding(.vertical, plugin.macAsks && !plugin.enabled ? 8 : 0)
                     if plugin.setUp == nil { fields }
@@ -174,7 +174,7 @@ struct PluginPage: View {
                 if let up = plugin.setUp {
                     SetUpSteps(steps: up.steps)
                     if !model.fields(ofPlugin: id).isEmpty {
-                        Section { fields } header: { FormHeader("Settings") } footer: {
+                        Section { fields } header: { FormHeader(phoneText("Settings")) } footer: {
                             if let place = model.place { Text(place).foregroundStyle(Theme.subtle).cardNote().accessibilityIdentifier("settings-set-up-place") }
                         }
                     }
@@ -183,7 +183,7 @@ struct PluginPage: View {
                 ToolsOfPlugin(model: model, plugin: id)
                 if plugin.removable, model.there == nil {
                     Section {
-                        PressRow(title: "Remove plugin", destructive: true, disabled: host.busy.contains("remove:" + id), id: "settings-plugin-remove") { Task { await host.remove(plugin) } }
+                        PressRow(title: phoneText("Remove plugin"), destructive: true, disabled: host.busy.contains("remove:" + id), id: "settings-plugin-remove") { Task { await host.remove(plugin) } }
                         HostNote(text: host.notes["remove:" + id])
                     }
                 }
@@ -191,7 +191,7 @@ struct PluginPage: View {
                 // Opened from a card, before the environment has answered.
                 Waits(model: model)
             } else if let there = model.there {
-                Text("\(there) is off or can't be reached. Its settings show here once it's back.").foregroundStyle(Theme.subtle)
+                Text(phoneText("{0} is off or can't be reached. Its settings show here once it's back.", there)).foregroundStyle(Theme.subtle)
             } else {
                 Text("This plugin was removed.").foregroundStyle(Theme.subtle)
             }
@@ -208,7 +208,7 @@ struct PluginPage: View {
         }
     }
 
-    private var here: String { model.named ?? "your environment" }
+    private var here: String { model.named ?? phoneText("your environment") }
     private var fields: some View { ForEach(model.fields(ofPlugin: id)) { entry in SettingEntryRow(model: model, entry: entry, onHelp: { onHelp(entry) }) } }
 
     /// The sign-ins that follow. The maker's page sends the person back to an address on the environment, so none begins on this phone.
@@ -217,11 +217,11 @@ struct PluginPage: View {
         Section {
             ForEach(all) { FadingDetailRow(label: $0.name ?? plugin.name, value: $0.words) }
             if all.isEmpty || !all.allSatisfy(\.signedIn) {
-                Text("Finish the sign-in on \(here): MOSS, Settings, Plugins, \(plugin.name).").foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
+                Text(phoneText("Finish the sign-in on {0}: MOSS, Settings, Plugins, {1}.", here, plugin.name)).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
                     .padding(.vertical, 8)
                     .accessibilityIdentifier("settings-sign-in-there").id("sign-in")
             }
-        } header: { FormHeader("Sign-ins") }
+        } header: { FormHeader(phoneText("Sign-ins")) }
     }
 }
 
@@ -243,9 +243,9 @@ struct SetUpThereSheet: View {
         }
         .task { await model.run() }
         .task(id: model.hostRevision) { if model.hostRevision > 0 { await model.host.refresh() } }
-        .alert(helpEntry?.title ?? "", isPresented: Binding(get: { helpEntry != nil }, set: { if !$0 { helpEntry = nil } }), presenting: helpEntry) { _ in
+        .alert(phoneText(helpEntry?.title ?? ""), isPresented: Binding(get: { helpEntry != nil }, set: { if !$0 { helpEntry = nil } }), presenting: helpEntry) { _ in
             Button("OK", role: .cancel) { helpEntry = nil }
-        } message: { Text($0.help ?? "") }
+        } message: { Text(phoneText($0.help ?? "")) }
     }
 }
 
@@ -273,7 +273,7 @@ private struct SetUpSteps: View {
                 .padding(.vertical, 8)
                 .accessibilityElement(children: .contain)
             }
-        } header: { FormHeader("Before it works") }
+        } header: { FormHeader(phoneText("Before it works")) }
     }
 }
 
@@ -301,8 +301,8 @@ struct Waits: View {
 
 // MARK: Tools
 
-private let toolsHelp = "Ask follows your environment's level. Always block refuses every use, and the bot is told. A tool that only reads may run without a card at Ask; a connector's tool at Ask shows a card each time below Fully automatic. An always-allowed tool also runs in routines, and after its plugin is updated."
-private let offeredHelp = "Off hides a tool and refuses calls to it. On demand lets bots look it up when they need it. Always on gives it to them from the start."
+private var toolsHelp: String { phoneText("Ask follows your environment's level. Always block refuses every use, and the bot is told. A tool that only reads may run without a card at Ask; a connector's tool at Ask shows a card each time below Fully automatic. An always-allowed tool also runs in routines, and after its plugin is updated.") }
+private var offeredHelp: String { phoneText("Off hides a tool and refuses calls to it. On demand lets bots look it up when they need it. Always on gives it to them from the start.") }
 
 /// The Tools tab: each plugin that gives bots tools.
 struct ToolsTab: View {
@@ -312,11 +312,11 @@ struct ToolsTab: View {
             if let groups = model.host.tools {
                 if groups.isEmpty { Text("No plugin gives your bots tools yet.").foregroundStyle(Theme.subtle) }
                 ForEach(groups) { g in
-                    PageRow(page: .tools(server: g.server), title: g.name, line: g.tools.contains(where: \.isNew) ? "It has new tools" : "",
-                            value: g.permission?.title ?? "Mixed", id: "settings-tools-\(g.server)")
+                    PageRow(page: .tools(server: g.server), title: g.name, line: g.tools.contains(where: \.isNew) ? phoneText("It has new tools") : "",
+                            value: g.permission.map { phoneText($0.title) } ?? phoneText("Mixed"), id: "settings-tools-\(g.server)")
                 }
             } else { ProgressView().frame(maxWidth: .infinity, minHeight: 44) }
-        } header: { HelpHeader(title: "What each tool may do", help: toolsHelp) }
+        } header: { HelpHeader(title: phoneText("What each tool may do"), help: toolsHelp) }
         footer: { Text("Always allow runs a tool without asking, for every bot here.").foregroundStyle(Theme.subtle).cardNote() }
         .task { await model.host.loadTools() }
     }
@@ -332,26 +332,26 @@ private struct ToolChoices: View {
     let availability: ToolAvailability?
     let declared: ToolAvailability?
     var body: some View {
-        FadingLabeledControl(label: "What it may do") {
-            FadingMenuPicker(accessibilityLabel: "What it may do", currentTitle: permission?.title ?? "Mixed",
-                             options: ToolPermission.allCases.map { MenuOption(id: $0.rawValue, title: $0.title, selected: $0 == permission) }) { id in
+        FadingLabeledControl(label: phoneText("What it may do")) {
+            FadingMenuPicker(accessibilityLabel: phoneText("What it may do"), currentTitle: permission.map { phoneText($0.title) } ?? phoneText("Mixed"),
+                             options: ToolPermission.allCases.map { MenuOption(id: $0.rawValue, title: phoneText($0.title), selected: $0 == permission) }) { id in
                 if let next = ToolPermission(rawValue: id) { Task { await host.setTool(server: server, tool: tool, permission: next) } }
             }
         }
         if offers {
             HStack(spacing: 0) {
-                FadingLabeledControl(label: "Offered") {
-                    FadingMenuPicker(accessibilityLabel: "Offered to bots and agents", currentTitle: availability.map { words($0, short: true) } ?? "Mixed",
+                FadingLabeledControl(label: phoneText("Offered")) {
+                    FadingMenuPicker(accessibilityLabel: phoneText("Offered to bots and agents"), currentTitle: availability.map { words($0, short: true) } ?? phoneText("Mixed"),
                                      options: ToolAvailability.allCases.map { MenuOption(id: $0.rawValue, title: words($0), selected: $0 == availability) }) { id in
                         if let next = ToolAvailability(rawValue: id) { Task { await host.setTool(server: server, tool: tool, availability: next) } }
                     }
                 }
-                HelpMark(title: "Offered to bots and agents", text: availability == .onDemand ? offeredHelp + " A conversation already running may keep it loaded until it starts over." : offeredHelp)
+                HelpMark(title: phoneText("Offered to bots and agents"), text: availability == .onDemand ? offeredHelp + phoneText(" A conversation already running may keep it loaded until it starts over.") : offeredHelp)
             }
         }
         HostNote(text: host.note(server: server, tool: tool))
     }
-    private func words(_ a: ToolAvailability, short: Bool = false) -> String { !short && a == declared ? a.title + " (default)" : a.title }
+    private func words(_ a: ToolAvailability, short: Bool = false) -> String { !short && a == declared ? phoneText(a.title) + phoneText(" (default)") : phoneText(a.title) }
 }
 
 /// What a tool may do, picked in its own row.
@@ -360,8 +360,8 @@ private struct PermissionMenu: View {
     let permission: ToolPermission?
     let onPick: (ToolPermission) async -> Void
     var body: some View {
-        FadingMenuPicker(accessibilityLabel: label, currentTitle: permission?.title ?? "Mixed",
-                         options: ToolPermission.allCases.map { MenuOption(id: $0.rawValue, title: $0.title, selected: $0 == permission) }) { id in
+        FadingMenuPicker(accessibilityLabel: label, currentTitle: permission.map { phoneText($0.title) } ?? phoneText("Mixed"),
+                         options: ToolPermission.allCases.map { MenuOption(id: $0.rawValue, title: phoneText($0.title), selected: $0 == permission) }) { id in
             if let next = ToolPermission(rawValue: id) { Task { await onPick(next) } }
         }
     }
@@ -373,9 +373,9 @@ private struct GroupChoice: View {
     let server: String
     let part: HostToolPart
     @Environment(\.dynamicTypeSize) private var typeSize
-    private var name: some View { Text("All \(part.tools.count) tools").foregroundStyle(Color.primary) }
+    private var name: some View { Text(phoneText("All {0} tools", part.tools.count)).foregroundStyle(Color.primary) }
     private var menu: some View {
-        PermissionMenu(label: "\(part.title ?? ""): all \(part.tools.count) tools", permission: part.permission) { await host.setTools(server: server, part: part, permission: $0) }
+        PermissionMenu(label: phoneText("{0}: all {1} tools", part.title ?? "", part.tools.count), permission: part.permission) { await host.setTools(server: server, part: part, permission: $0) }
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -421,13 +421,13 @@ private struct ToolRuleRow: View {
     /// Under its tool's own row, where no heading says what it is.
     var quiet = false
     var body: some View {
-        let who = host.botName(rule.bot), at = rule.environments.isEmpty ? "" : ", on \(rule.environments.joined(separator: ", ")) only"
+        let who = host.botName(rule.bot), at = rule.environments.isEmpty ? "" : phoneText(", on {0} only", rule.environments.joined(separator: ", "))
         HStack(spacing: 8) {
-            Text(quiet ? "Always allowed: \(who)\(at)" : who + at).font(quiet ? .footnote : .body).foregroundStyle(quiet ? Theme.subtle : Color.primary).fixedSize(horizontal: false, vertical: true)
+            Text(quiet ? phoneText("Always allowed: {0}{1}", who, at) : who + at).font(quiet ? .footnote : .body).foregroundStyle(quiet ? Theme.subtle : Color.primary).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             Button("Take back") { Task { await host.takeBack(server: server, tool: tool, bot: rule.bot) } }
                 .buttonStyle(.plain).font(quiet ? .footnote : .body).foregroundStyle(Theme.subtle).frame(minWidth: 44, minHeight: 44)
-                .accessibilityLabel("Take back \(who)\(who.hasSuffix("s") ? "'" : "'s") Always allow")
+                .accessibilityLabel(phoneText("Take back {0}{1} Always allow", who, who.hasSuffix("s") ? "'" : "'s"))
         }
     }
 }
@@ -446,7 +446,7 @@ private struct ToolsOfPlugin: View {
                     HostNote(text: g.unmarkedLine)
                     if part.title != nil, part.tools.count > 1 { GroupChoice(host: host, server: g.server, part: part) }
                     ForEach(part.tools) { t in ToolChoiceRow(host: host, server: g.server, tool: t) }
-                } header: { HelpHeader(title: (several ? [g.name, part.title] : [part.title ?? "Tools"]).compactMap(\.self).joined(separator: ": "), help: toolsHelp) }
+                } header: { HelpHeader(title: (several ? [g.name, part.title] : [part.title ?? phoneText("Tools")]).compactMap(\.self).joined(separator: ": "), help: toolsHelp) }
             }
         }
         ForEach(waiting) { g in
@@ -460,20 +460,20 @@ struct PluginToolsPage: View {
     let server: String
     var body: some View {
         let group = model.host.tools?.first { $0.server == server }
-        PageList(title: group?.name ?? "Tools") {
+        PageList(title: group?.name ?? phoneText("Tools")) {
             if let group {
                 Section {
                     ToolChoices(host: model.host, server: server, tool: nil, permission: group.permission, offers: group.offers, availability: group.availability, declared: nil)
-                } header: { FormHeader("All tools") }
+                } header: { FormHeader(phoneText("All tools")) }
                 ForEach(group.parts) { part in
                     Section {
                         HostNote(text: group.unmarkedLine)
                         if part.title != nil, part.tools.count > 1 { GroupChoice(host: model.host, server: server, part: part) }
                         ForEach(part.tools) { t in
-                            PageRow(page: .tool(server: server, name: t.name), title: t.title, line: t.isNew ? "New" : t.availability.map { $0 == .off ? "Not offered" : $0.title } ?? "",
-                                    value: t.permission.title, id: "settings-tool-\(t.name)")
+                            PageRow(page: .tool(server: server, name: t.name), title: t.title, line: t.isNew ? phoneText("New") : t.availability.map { $0 == .off ? phoneText("Not offered") : phoneText($0.title) } ?? "",
+                                    value: phoneText(t.permission.title), id: "settings-tool-\(t.name)")
                         }
-                    } header: { FormHeader(part.title ?? "Each tool") }
+                    } header: { FormHeader(part.title ?? phoneText("Each tool")) }
                 }
             }
         }
@@ -487,7 +487,7 @@ struct ToolPage: View {
     let name: String
     var body: some View {
         let tool = model.host.tools?.first { $0.server == server }?.tools.first { $0.name == name }
-        PageList(title: tool?.title ?? "Tool") {
+        PageList(title: tool?.title ?? phoneText("Tool")) {
             if let tool {
                 Section {
                     ToolChoices(host: model.host, server: server, tool: name, permission: tool.permission, offers: tool.availability != nil, availability: tool.availability, declared: tool.declared)
@@ -495,7 +495,7 @@ struct ToolPage: View {
                 if !tool.rules.isEmpty {
                     Section {
                         ForEach(tool.rules, id: \.bot) { r in ToolRuleRow(host: model.host, server: server, tool: name, rule: r) }
-                    } header: { FormHeader("Always allowed for") }
+                    } header: { FormHeader(phoneText("Always allowed for")) }
                 }
             }
         }
@@ -521,12 +521,12 @@ struct PrivateFilesTab: View {
                         Button("Remove") { Task { await host.removePrivate(r) } }
                             .buttonStyle(.plain).foregroundStyle(Theme.subtle).frame(minWidth: 44, minHeight: 44)
                             .disabled(host.busy.contains("reads:" + r.rule))
-                            .accessibilityLabel("Remove \(r.place)")
+                            .accessibilityLabel(phoneText("Remove {0}", r.place))
                     }
                     HostNote(text: host.notes["reads:" + r.rule])
                 }
             }
-        } header: { HelpHeader(title: "Private files", help: "Bots and coding sessions can't read these on this environment. A folder covers everything in it.") }
+        } header: { HelpHeader(title: phoneText("Private files"), help: phoneText("Bots and coding sessions can't read these on this environment. A folder covers everything in it.")) }
         Section {
             HStack(spacing: 8) {
                 TextField("Folder or file", text: $draft, prompt: Text("~/Private").foregroundStyle(Theme.subtle))
@@ -538,7 +538,7 @@ struct PrivateFilesTab: View {
                     .frame(minWidth: 44, minHeight: 44).accessibilityIdentifier("settings-private-add")
             }
             HostNote(text: host.notes["reads.add"])
-        } header: { FormHeader("Folder or file") }
+        } header: { FormHeader(phoneText("Folder or file")) }
     }
 }
 
@@ -548,20 +548,20 @@ struct PrivateFilesTab: View {
 struct KeysTabMore: View {
     @Bindable var model: SettingsModel
     var body: some View {
-        Section { PageRow(page: .provider(nil), title: "Add a provider", id: "settings-add-provider") }
+        Section { PageRow(page: .provider(nil), title: phoneText("Add a provider"), id: "settings-add-provider") }
         if model.app == .moss {
             Section {
                 ForEach(model.host.secrets ?? []) { s in
                     PageRow(page: .secret(s.name), title: s.name, line: line(s), id: "settings-secret-\(s.name)")
                 }
-                PageRow(page: .secret(nil), title: "Add a secret", id: "settings-add-secret")
-            } header: { HelpHeader(title: "Saved secrets", help: "Passwords and tokens for your bots. A bot uses one by its name and never sees it.") }
+                PageRow(page: .secret(nil), title: phoneText("Add a secret"), id: "settings-add-secret")
+            } header: { HelpHeader(title: phoneText("Saved secrets"), help: phoneText("Passwords and tokens for your bots. A bot uses one by its name and never sees it.")) }
             .id("secrets")
             .task { await model.host.loadSecrets() }
         }
     }
     private func line(_ s: SavedSecret) -> String {
-        [s.purpose, s.lastUsed.map { "Last used " + Date(timeIntervalSince1970: Double($0) / 1000).formatted(date: .abbreviated, time: .omitted) } ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        [s.purpose, s.lastUsed.map { phoneText("Last used ") + Date(timeIntervalSince1970: Double($0) / 1000).formatted(date: .abbreviated, time: .omitted) } ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
 
@@ -573,12 +573,12 @@ struct AddProviderPage: View {
         let all = model.host.providers
         let q = query.trimmingCharacters(in: .whitespaces)
         let found = (all ?? []).filter { q.isEmpty || $0.name.localizedStandardContains(q) }
-        PageList(title: "Add a provider") {
+        PageList(title: phoneText("Add a provider")) {
             if all == nil { ProgressView().frame(maxWidth: .infinity, minHeight: 88) }
-            else if found.isEmpty { Text(q.isEmpty ? "Every provider here has its key." : "No provider matches.").foregroundStyle(Theme.subtle) }
+            else if found.isEmpty { Text(q.isEmpty ? phoneText("Every provider here has its key.") : phoneText("No provider matches.")).foregroundStyle(Theme.subtle) }
             ForEach(found) { p in PageRow(page: .provider(p.id), title: p.name, id: "settings-provider-\(p.id)") }
         }
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find a provider")
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: phoneText("Find a provider"))
         .task { await model.host.loadProviders() }
     }
 }
@@ -601,13 +601,13 @@ struct ProviderKeyPage: View {
     @State private var provider: KeylessProvider?
     private var host: HostSettingsModel { model.host }
     var body: some View {
-        PageList(title: provider?.name ?? "Provider") {
+        PageList(title: provider?.name ?? phoneText("Provider")) {
             if let provider, provider.onComputer {
-                Section { HostNote(text: "Turn it on on a computer.") }
+                Section { HostNote(text: phoneText("Turn it on on a computer.")) }
             } else if let provider {
                 Section {
-                    TypedOnce(label: "Paste a key", input: input)
-                    PressRow(title: "Save", disabled: host.busy.contains("key"), id: "settings-key-save") {
+                    TypedOnce(label: phoneText("Paste a key"), input: input)
+                    PressRow(title: phoneText("Save"), disabled: host.busy.contains("key"), id: "settings-key-save") {
                         guard let key = input.take() else { return }
                         Task { if await host.saveKey(provider, key: key) { await model.reloadSettings(); onSaved() } }
                     }
@@ -639,17 +639,17 @@ struct SecretPage: View {
     }
     private var ready: Bool { SavedSecret.named(chosen) && !purpose.trimmingCharacters(in: .whitespaces).isEmpty && !host.busy.contains("secret") }
     var body: some View {
-        PageList(title: name ?? "Add a secret") {
+        PageList(title: name ?? phoneText("Add a secret")) {
             Section {
                 if name == nil {
                     TextField("Name", text: $newName, prompt: Text("Name").foregroundStyle(Theme.subtle))
                         .textInputAutocapitalization(.never).autocorrectionDisabled().frame(minHeight: 44).accessibilityIdentifier("settings-secret-name")
-                    if !chosen.isEmpty, !SavedSecret.named(chosen) { HostNote(text: "A name has letters, numbers, dots and dashes only.") }
+                    if !chosen.isEmpty, !SavedSecret.named(chosen) { HostNote(text: phoneText("A name has letters, numbers, dots and dashes only.")) }
                 }
                 TextField("What it is for", text: $purpose, prompt: Text("What it is for").foregroundStyle(Theme.subtle))
                     .frame(minHeight: 44).accessibilityIdentifier("settings-secret-purpose")
-                TypedOnce(label: name == nil ? "Secret" : "New secret", input: input)
-                PressRow(title: name == nil ? "Save" : "Replace", disabled: !ready, id: "settings-secret-save") {
+                TypedOnce(label: name == nil ? phoneText("Secret") : phoneText("New secret"), input: input)
+                PressRow(title: name == nil ? phoneText("Save") : phoneText("Replace"), disabled: !ready, id: "settings-secret-save") {
                     let kept = chosen, use = Self.fitted(purpose)
                     guard let value = input.take() else { return }
                     Task { if await host.saveSecret(name: kept, purpose: use, value: value) { onDone() } }
@@ -658,8 +658,8 @@ struct SecretPage: View {
             }
             if let name {
                 Section {
-                    PressRow(title: "Remove", destructive: true, disabled: host.busy.contains("secret"), id: "settings-secret-remove") { asking = true }
-                        .confirmationDialog("Remove \(name)?", isPresented: $asking, titleVisibility: .visible) {
+                    PressRow(title: phoneText("Remove"), destructive: true, disabled: host.busy.contains("secret"), id: "settings-secret-remove") { asking = true }
+                        .confirmationDialog(phoneText("Remove {0}?", name), isPresented: $asking, titleVisibility: .visible) {
                             Button("Remove for good", role: .destructive) { Task { if await host.removeSecret(name) { onDone() } } }
                             Button("Cancel", role: .cancel) {}
                         }
@@ -684,22 +684,22 @@ struct DevicesTab: View {
     var body: some View {
         Section {
             ForEach(model.host.devices) { d in
-                PageRow(page: .device(d.id), title: d.name, line: Self.line(d, now: now, apps: false, paired: d.isTwin(in: model.host.devices)), whole: true, value: d.isMain ? "Main" : d.isCaller ? "This device" : "", id: "settings-device-\(d.id)")
+                PageRow(page: .device(d.id), title: d.name, line: Self.line(d, now: now, apps: false, paired: d.isTwin(in: model.host.devices)), whole: true, value: d.isMain ? phoneText("Main") : d.isCaller ? phoneText("This device") : "", id: "settings-device-\(d.id)")
             }
         } header: {
             if model.host.devices.contains(where: \.isCaller) {
-                HelpHeader(title: "Your devices", help: "Your devices are one group: pair a new one with any of them and all have it. A device you remove, or that leaves, is out on all of them. The main environment runs your bots. Each change asks you on a card first.")
+                HelpHeader(title: phoneText("Your devices"), help: phoneText("Your devices are one group: pair a new one with any of them and all have it. A device you remove, or that leaves, is out on all of them. The main environment runs your bots. Each change asks you on a card first."))
             } else {
-                HelpHeader(title: "Paired devices", help: "Every device sees every bot. The main environment runs them. Removing a device or choosing another main environment asks you on a card first.")
+                HelpHeader(title: phoneText("Paired devices"), help: phoneText("Every device sees every bot. The main environment runs them. Removing a device or choosing another main environment asks you on a card first."))
             }
         }
     }
     /// What it is and whether it is on; its own page (`apps`) names the apps it has too.
     /// `paired`: when it was paired, where two of one name have to be told apart.
     static func line(_ d: HostDevice, now: Int64, apps: Bool = true, paired: Bool = false) -> String {
-        if d.isUnconfirmed { return d.kind.rawValue + " · Not confirmed, so it isn't let in" }
-        let since = paired ? d.added.map { ["Paired " + Date(timeIntervalSince1970: Double($0) / 1000).formatted(date: .abbreviated, time: .shortened)] } ?? [] : []
-        let seen = d.online ? "Online now" : d.lastSeen.map { "Last seen " + TimeText.divider(at: $0, now: now) } ?? "Not seen yet"
+        if d.isUnconfirmed { return phoneText(d.kind.rawValue) + phoneText(" · Not confirmed, so it isn't let in") }
+        let since = paired ? d.added.map { [phoneText("Paired ") + Date(timeIntervalSince1970: Double($0) / 1000).formatted(date: .abbreviated, time: .shortened)] } ?? [] : []
+        let seen = d.online ? phoneText("Online now") : d.lastSeen.map { phoneText("Last seen ") + TimeText.divider(at: $0, now: now) } ?? phoneText("Not seen yet")
         return ([d.kind.rawValue] + (apps ? d.apps : []).map { $0 == .moss ? "MOSS" : "MOSS Code" } + since + [seen]).joined(separator: " · ")
     }
 }
@@ -713,7 +713,7 @@ struct DevicePage: View {
     private var host: HostSettingsModel { model.host }
     var body: some View {
         let device = host.devices.first { $0.id == id }
-        PageList(title: device?.name ?? "Device") {
+        PageList(title: device?.name ?? phoneText("Device")) {
             if let device {
                 let typed = (draft ?? device.name).trimmingCharacters(in: .whitespaces)
                 let save = { Task { if await host.rename(device, to: typed) { draft = nil } } }
@@ -727,26 +727,26 @@ struct DevicePage: View {
                                 .accessibilityIdentifier("settings-device-save")
                         }
                     } }
-                    Text(DevicesTab.line(device, now: now, paired: device.isTwin(in: model.host.devices)) + (device.isMain ? " · Main" : "") + (device.isUnconfirmed ? ". If it is yours, pair it again on the environment." : "")).font(.footnote).foregroundStyle(Theme.subtle)
-                } header: { FormHeader(device.isUnconfirmed ? "Device" : "Name") }
+                    Text(DevicesTab.line(device, now: now, paired: device.isTwin(in: model.host.devices)) + (device.isMain ? phoneText(" · Main") : "") + (device.isUnconfirmed ? phoneText(". If it is yours, pair it again on the environment.") : "")).font(.footnote).foregroundStyle(Theme.subtle)
+                } header: { FormHeader(device.isUnconfirmed ? phoneText("Device") : phoneText("Name")) }
                 let offers = device.offers(in: host.devices), busy = host.busy.contains("device:" + id)
                 Section {
-                    if offers.contains(.makeMain) { PressRow(title: "Make main", disabled: busy, id: "settings-device-main") { Task { await host.makeMain(device) } } }
-                    if offers.contains(.transferMain) { PressRow(title: "Transfer main", disabled: busy, id: "settings-device-transfer") { passing.toggle() } }
-                    if offers.contains(.remove) { PressRow(title: "Remove", destructive: true, disabled: busy, id: "settings-device-remove") { Task { await host.remove(device) } } }
-                    if offers.contains(.leave) { PressRow(title: "Leave", destructive: true, disabled: busy, id: "settings-device-leave") { Task { await host.leave(device) } } }
+                    if offers.contains(.makeMain) { PressRow(title: phoneText("Make main"), disabled: busy, id: "settings-device-main") { Task { await host.makeMain(device) } } }
+                    if offers.contains(.transferMain) { PressRow(title: phoneText("Transfer main"), disabled: busy, id: "settings-device-transfer") { passing.toggle() } }
+                    if offers.contains(.remove) { PressRow(title: phoneText("Remove"), destructive: true, disabled: busy, id: "settings-device-remove") { Task { await host.remove(device) } } }
+                    if offers.contains(.leave) { PressRow(title: phoneText("Leave"), destructive: true, disabled: busy, id: "settings-device-leave") { Task { await host.leave(device) } } }
                     HostNote(text: host.notes["device:" + id])
                 }
                 if passing, offers.contains(.transferMain) {
                     Section {
                         // One that is off can't be asked.
                         ForEach(host.devices.filter { $0.kind == .environment && !$0.isMain && !$0.isUnconfirmed }) { next in
-                            PressRow(title: next.online ? next.name : "\(next.name) · Off", disabled: busy || !next.online, id: "settings-device-to-\(next.id)") {
+                            PressRow(title: next.online ? next.name : phoneText("{0} · Off", next.name), disabled: busy || !next.online, id: "settings-device-to-\(next.id)") {
                                 passing = false
                                 Task { await host.makeMain(next, from: device) }
                             }
                         }
-                    } header: { FormHeader("Which environment becomes the main one?") }
+                    } header: { FormHeader(phoneText("Which environment becomes the main one?")) }
                 }
             } else { Text("This device was removed.").foregroundStyle(Theme.subtle) }
         }

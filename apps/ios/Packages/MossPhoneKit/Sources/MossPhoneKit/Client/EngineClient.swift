@@ -88,6 +88,9 @@ public protocol EngineClient: AnyObject, Sendable {
     /// `session.react`: the person's reaction to one piece of a message of a bot's conversation; `emoji` `nil` takes it back. `words`: what the piece says, so
     /// the bot is told what was meant.
     func react(session: String, message: String, piece: String, emoji: String?, words: String) async throws
+    /// `mcpApp.open` and `mcpApp.request`: a connector's page by the call it was drawn for, and one message of it (JSON). `pressed`: the app saw the person press in it.
+    func openPage(session: String, call: String) async throws -> ConnectorPage
+    func pageMessage(session: String, call: String, message: String, pressed: Bool) async throws -> ConnectorPageReply
     /// `session.thread`: the whole thread of replies a message is in, oldest first, also what isn't loaded.
     func thread(session: String, message: String) async throws -> MessagePage
     /// The same message, but it waits for the running turn's end even where the agent would take it now (`wait`).
@@ -296,6 +299,8 @@ public extension EngineClient {
     }
     func react(session: String, message: String, piece: String, emoji: String?, words: String) async throws { throw RepliesNotOffered() }
     func thread(session: String, message: String) async throws -> MessagePage { throw RepliesNotOffered() }
+    func openPage(session: String, call: String) async throws -> ConnectorPage { throw RepliesNotOffered() }
+    func pageMessage(session: String, call: String, message: String, pressed: Bool) async throws -> ConnectorPageReply { throw RepliesNotOffered() }
     func sendWaiting(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws { throw MessageBoxNotOffered() }
     func messageBox(session: String) async throws -> MessageBox { throw MessageBoxNotOffered() }
     @discardableResult

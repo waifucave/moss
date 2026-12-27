@@ -1,3 +1,4 @@
+import { kitText } from "../kit-text";
 // The page an app window opens on, and the way it becomes the app: a small grey logo that breathes on a plain page, a card at the
 // bottom when there is something to say, and, once the app is there, the logo turning gold and a soft ring running out from it with
 // the app inside. No React and no engine: both desktop roots use it before anything else runs.
@@ -63,7 +64,7 @@ export function startCard(host: HTMLElement, product: Product, actions: Actions)
   const buttons = element("div", "start-actions");
   const close = element("button", "start-close");
   close.type = "button";
-  close.setAttribute("aria-label", "Close");
+  close.setAttribute("aria-label", kitText("moss.kit.setup.close"));
   close.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
   close.onclick = () => down();
   card.append(words, buttons, close);
@@ -74,8 +75,8 @@ export function startCard(host: HTMLElement, product: Product, actions: Actions)
     say(phase: Phase, reason?: string) {
       if (phase === "starting") { down(); return; }
       const failed = phase === "failed";
-      title.textContent = failed ? "Can’t reach " + (actions.environment?.() || "this environment") : "Still starting";
-      line.textContent = failed ? reason ?? `${product} hasn’t started. Quit it and open it again.` : "This is taking a little longer.";
+      title.textContent = failed ? kitText("moss.kit.setup.reach", { name: actions.environment?.() || kitText("moss.kit.setup.here") }) : kitText("moss.kit.setup.starting");
+      line.textContent = failed ? reason ?? kitText("moss.kit.setup.failed", { product }) : kitText("moss.kit.setup.waiting");
       const action = (label: string, run: () => void, className = "") => {
         const b = element("button", className, label);
         b.type = "button";
@@ -83,10 +84,10 @@ export function startCard(host: HTMLElement, product: Product, actions: Actions)
         return b;
       };
       buttons.replaceChildren(...(failed ? [
-        action("Try again", actions.retry, "start-primary"),
-        action("Switch environment", () => actions.settings(true)),
-        action("Open Settings", () => actions.settings(false)),
-      ] : [action("Keep waiting", () => down())]));
+        action(kitText("moss.kit.setup.retry"), actions.retry, "start-primary"),
+        action(kitText("moss.kit.setup.change"), () => actions.settings(true)),
+        action(kitText("moss.kit.setup.settings"), () => actions.settings(false)),
+      ] : [action(kitText("moss.kit.setup.wait"), () => down())]));
       card.setAttribute("data-up", "");
     },
   };

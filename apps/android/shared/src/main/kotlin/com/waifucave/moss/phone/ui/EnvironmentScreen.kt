@@ -37,11 +37,11 @@ internal fun EnvironmentScreenRow(name: String? = null) {
     val c = MossTheme.colors
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button) { open(name) }.testTag("environment-screen")
-            .semantics { if (name != null) contentDescription = "$name's screen" },
+            .semantics { if (name != null) contentDescription = phoneText("{0}'s screen", name) },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Icon(MossIcon.Monitor.vector, null, tint = c.text)
-        Text("Screen", style = MossType.name, color = c.text)
+        Text(phoneText("Screen"), style = MossType.name, color = c.text)
     }
 }
 
@@ -73,7 +73,7 @@ private fun EnvironmentScreenPage(model: EnvironmentScreenModel, client: EngineC
             pair != null -> PairingScreen(pair, appName, sampleCode = sampleCode, onCancel = { pairing = null }) { added -> pairing = null; model.paired(added) }
             model.step is EnvironmentScreenModel.Step.Displays -> ScreenFlow(client, name, opensOnly = true, on = (model.step as EnvironmentScreenModel.Step.Displays).on, onBack = onDone)
             else -> Column(Modifier.fillMaxSize().systemBarsPadding()) {
-                ScreenHeader("Screen", onDone)
+                ScreenHeader(phoneText("Screen"), onDone)
                 when (val step = model.step) {
                     is EnvironmentScreenModel.Step.Choosing -> Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
                         step.names.forEach { one ->
@@ -84,9 +84,9 @@ private fun EnvironmentScreenPage(model: EnvironmentScreenModel, client: EngineC
                             }
                         }
                     }
-                    EnvironmentScreenModel.Step.Unpaired -> Words("This phone isn't paired with $name yet.", "Pair with $name", "environment-screen-pair") { pairing = PairingModel(client, app) }
-                    is EnvironmentScreenModel.Step.Refused -> Words(step.words, "Try again", "environment-screen-retry") { scope.launch { model.retry() } }
-                    EnvironmentScreenModel.Step.Failed -> Words(if (name.isEmpty()) "No environment can be reached right now." else "$name can't be reached right now.", "Try again", "environment-screen-retry") {
+                    EnvironmentScreenModel.Step.Unpaired -> Words(phoneText("This phone isn't paired with {0} yet.", name), phoneText("Pair with {0}", name), "environment-screen-pair") { pairing = PairingModel(client, app) }
+                    is EnvironmentScreenModel.Step.Refused -> Words(step.words, phoneText("Try again"), "environment-screen-retry") { scope.launch { model.retry() } }
+                    EnvironmentScreenModel.Step.Failed -> Words(if (name.isEmpty()) phoneText("No environment can be reached right now.") else phoneText("{0} can't be reached right now.", name), phoneText("Try again"), "environment-screen-retry") {
                         scope.launch { model.retry() }
                     }
                     else -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Loading { model.start() } }

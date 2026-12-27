@@ -104,7 +104,7 @@ internal fun BotSearch(model: BotsListModel, onOpen: (Bot) -> Unit, onMatch: (Bo
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp).testTag("search-tabs"), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             for (one in SearchTab.entries) Box(Modifier.clip(CircleShape).background(if (tab == one) c.barPill else Color.Transparent).clickable(role = Role.Tab) { tab = one }
                 .semantics { selected = tab == one }.heightIn(min = 48.dp).padding(horizontal = 15.dp).testTag("search-" + one.name), contentAlignment = Alignment.Center) {
-                Text(one.title, style = MossType.chat.copy(fontWeight = FontWeight.Medium), color = if (tab == one) c.text else c.quiet)
+                Text(phoneText(one.title), style = MossType.chat.copy(fontWeight = FontWeight.Medium), color = if (tab == one) c.text else c.quiet)
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -123,7 +123,7 @@ internal fun BotSearch(model: BotsListModel, onOpen: (Bot) -> Unit, onMatch: (Bo
                         Column(Modifier.weight(1f)) {
                             Column(Modifier.padding(end = 20.dp, top = 10.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    NameText(if (hit.message.role == MessageRole.user) "You to ${hit.bot.name}" else hit.bot.name, MossType.chat.copy(fontWeight = FontWeight.Medium), c.text, Modifier.weight(1f))
+                                    NameText(if (hit.message.role == MessageRole.user) phoneText("You to {0}", hit.bot.name) else hit.bot.name, MossType.chat.copy(fontWeight = FontWeight.Medium), c.text, Modifier.weight(1f))
                                     Text(TimeText.stamp(hit.message.at, now), style = MossType.footnote, color = c.quiet)
                                 }
                                 var over by remember(hit.id, words) { mutableStateOf(false) }
@@ -140,14 +140,14 @@ internal fun BotSearch(model: BotsListModel, onOpen: (Bot) -> Unit, onMatch: (Bo
                     }
                 } else items(pieces, key = { it.id }) { piece -> FoundRow(piece, now) { onMatch(piece.hit.bot, piece.hit.message.id) } }
                 if (reading) item("reading") { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), color = c.text) }
-                if (incomplete) item("incomplete") { Text("Some messages couldn’t be searched.", style = MossType.footnote, color = c.quiet, modifier = Modifier.padding(20.dp)) }
+                if (incomplete) item("incomplete") { Text(phoneText("Some messages couldn’t be searched."), style = MossType.footnote, color = c.quiet, modifier = Modifier.padding(20.dp)) }
             }
             if (!reading && !incomplete && bots.isEmpty() && messages.isEmpty() && pieces.isEmpty())
-                EmptyLine(if (words.isEmpty()) "No ${tab.title.lowercase()} yet." else "Nothing found for “$words”.", Modifier.align(Alignment.Center))
+                EmptyLine(if (words.isEmpty()) phoneText("No {0} yet.", phoneText(tab.title).lowercase()) else phoneText("Nothing found for “{0}”.", words), Modifier.align(Alignment.Center))
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FootSearch(typed, tab.prompt, Modifier.weight(1f), focus) { typed = it }
-            RoundButton(MossIcon.Close.vector, "Close the search", onClick = dismiss)
+            FootSearch(typed, phoneText(tab.prompt), Modifier.weight(1f), focus) { typed = it }
+            RoundButton(MossIcon.Close.vector, phoneText("Close the search"), onClick = dismiss)
         }
     }
 }
@@ -187,7 +187,7 @@ private fun FoundRow(piece: FoundPiece, now: Long, open: () -> Unit) {
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
     Box {
-        Row(Modifier.fillMaxWidth().combinedClickable(role = Role.Button, onLongClickLabel = if (piece.url == null) null else "More", onLongClick = { if (piece.url != null) menu = true }, onClick = open).heightIn(min = 60.dp).padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().combinedClickable(role = Role.Button, onLongClickLabel = if (piece.url == null) null else phoneText("More"), onLongClick = { if (piece.url != null) menu = true }, onClick = open).heightIn(min = 60.dp).padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (piece.url == null) FileSign(piece.name) else Box(Modifier.size(40.dp).background(c.softButton, RoundedCornerShape(13.dp)), contentAlignment = Alignment.Center) { Icon(MossIcon.Link.vector, null, Modifier.size(22.dp), tint = c.quiet) }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -196,8 +196,8 @@ private fun FoundRow(piece: FoundPiece, now: Long, open: () -> Unit) {
             }
         }
         DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(24.dp), containerColor = c.card) {
-            DropdownMenuItem({ Text("Open link") }, { menu = false; MarkdownParser.safeLink(piece.url!!)?.let { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(it))) } } })
-            DropdownMenuItem({ Text("Copy link") }, { menu = false; copyMessage(context, piece.url!!, mine = true) })
+            DropdownMenuItem({ Text(phoneText("Open link")) }, { menu = false; MarkdownParser.safeLink(piece.url!!)?.let { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(it))) } } })
+            DropdownMenuItem({ Text(phoneText("Copy link")) }, { menu = false; copyMessage(context, piece.url!!, mine = true) })
         }
     }
 }

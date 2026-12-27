@@ -24,6 +24,7 @@
     "moss.delegation.taskLabel": "A task from a terminal",
     "moss.delegation.copy": "Copy",
     "moss.delegation.copied": "Copied",
-    "moss.delegation.copyLabel": "Copy {name}"
+    "moss.delegation.copyLabel": "Copy {name}",
+    "moss.delegation.entry.settings.title": "Other apps"
   }
 }

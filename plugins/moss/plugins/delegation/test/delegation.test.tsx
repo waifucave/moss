@@ -110,7 +110,7 @@ describe("the section", () => {
 
 describe("the words", () => {
   test("the manifest declares locales/en.json, every key asked for is in it, every tool has a line", () => {
-    expect((manifest.contributes as { locales?: unknown }).locales).toEqual([{ lang: "en", file: "locales/en.json" }]);
+    expect((manifest.contributes as { locales?: unknown }).locales).toEqual([{ lang: "en", file: "locales/en.json" }, { lang: "ja", file: "locales/ja.json" }]);
     expect(LocaleSchema.safeParse(en).success).toBe(true);
     for (const key of Object.keys(EN)) expect(key.startsWith("moss.")).toBe(true);
     for (const x of TOOLS) expect(`moss.delegation.tool.${x}` in EN).toBe(true);

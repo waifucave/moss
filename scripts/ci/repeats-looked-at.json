@@ -1,0 +1,7 @@
+{
+  "about": "Proven landings that were tested in full all the same and were red (scripts/ci/proven.ts: one in ten, chosen by its content). While one of them since `since` is not in `looked`, by the number of its run with what it was, every landing runs in full. An entry counts once it is on main. `since` moves on only when every red repeat before it has been looked at.",
+  "since": "2026-12-26T00:00:00Z",
+  "looked": {
+    "51960198923": "The trial's: gallery 6 of 10, what lies under the small window's bar showed through it by 2 of 255. The picture took in the desktop at the window's round corner; mended in 1452e02062. The same content was green before and after."
+  }
+}

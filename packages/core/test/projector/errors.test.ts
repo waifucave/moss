@@ -418,7 +418,7 @@ describe("status-less provider failures are classed by the runtime's own code (a
     }));
     const err = out.find((e) => (e as TC).type === "agent_error") as TC;
     expect(err.code).toBe("bad_request");
-    expect(err.message).toBe(`The provider refused this message. Try again, or choose another model. It said: ${CREDIT}`);
+    expect(err.message).toBe(`Your account with the provider has no credit left or has reached its spending limit. Add credit there, or choose another model. It said: ${CREDIT}`);
     expect(err.detail).toBe(`the provider refused the request: ${CREDIT}`);
     expect((out.at(-1) as TC).stopReason).toBe("error");
   });

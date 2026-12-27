@@ -143,11 +143,11 @@ internal fun BotTable(table: TableWords, edge: Dp = 0.dp, kept: KeptHeads? = nul
         content = {
             // A row is read whole, each value after its head; its links are there to open.
             for (row in rows) Box(Modifier.testTag(if (row < 0) "table-heads" else "table-row").clearAndSetSemantics {
-                if (row < 0) { contentDescription = "Table: " + table.head.joinToString(", ") { it.text }; heading() }
+                if (row < 0) { contentDescription = phoneText("Table: ") + table.head.joinToString(", ") { it.text }; heading() }
                 else {
                     contentDescription = table.said(table.rows[row])
                     val links = table.rows[row].flatMap { words -> words.getLinkAnnotations(0, words.length).mapNotNull { (it.item as? LinkAnnotation.Url)?.url } }
-                    if (links.isNotEmpty()) customActions = links.map { url -> CustomAccessibilityAction("Open ${MarkdownParser.hostOf(url)}") { uri.openUri(url); true } }
+                    if (links.isNotEmpty()) customActions = links.map { url -> CustomAccessibilityAction(phoneText("Open {0}", MarkdownParser.hostOf(url))) { uri.openUri(url); true } }
                 }
             })
             for (row in rows) for (col in 0 until columns) Text(cell(row, col), Modifier.clearAndSetSemantics { text = cell(row, col); hideFromAccessibility() }, style = styleOf(row, col),

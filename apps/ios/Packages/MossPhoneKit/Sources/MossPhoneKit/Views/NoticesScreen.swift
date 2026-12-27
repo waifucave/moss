@@ -9,7 +9,7 @@ struct NoticesRow: View {
         Button(action: onOpen) {
             HStack(spacing: 13) {
                 MossGlyph(.info, size: 22).foregroundStyle(.secondary).frame(width: 48)
-                Text(NoticeWords.row).font(.body.weight(.semibold))
+                Text(phoneText(NoticeWords.row)).font(.body.weight(.semibold))
                 Spacer(minLength: 8)
                 if unseen > 0 { Text(NoticeWords.unseen(unseen)).font(.subheadline).foregroundStyle(Theme.waitingText) }
                 MossGlyph(.chevronRight, size: 15).foregroundStyle(.tertiary)
@@ -19,7 +19,7 @@ struct NoticesRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(NoticeWords.row + (unseen > 0 ? ", " + NoticeWords.unseen(unseen) : ""))
+        .accessibilityLabel(phoneText(NoticeWords.row) + (unseen > 0 ? ", " + NoticeWords.unseen(unseen) : ""))
         .accessibilityAddTraits(.isButton)
     }
 }
@@ -37,20 +37,20 @@ struct NoticesSheet: View {
                         Text(n.text).font(.body).fixedSize(horizontal: false, vertical: true)
                         if let detail = n.detail { Text(detail).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
                         // A visible button as well as the swipe: a swipe alone is not found by everyone.
-                        Button(NoticeWords.dismiss) { Task { await model.dismiss(n.id) } }
+                        Button(phoneText(NoticeWords.dismiss)) { Task { await model.dismiss(n.id) } }
                             .font(.subheadline).buttonStyle(.borderless).frame(maxWidth: .infinity, alignment: .trailing)
                     }
                     .padding(.vertical, 4)
                     .swipeActions(edge: .trailing) {
-                        Button(NoticeWords.dismiss, role: .destructive) { Task { await model.dismiss(n.id) } }
+                        Button(phoneText(NoticeWords.dismiss), role: .destructive) { Task { await model.dismiss(n.id) } }
                     }
                 }
             }
-            .overlay { if model.notices.isEmpty { ContentUnavailableView { Label(NoticeWords.title, moss: .info, size: 48) } } }
-            .navigationTitle(NoticeWords.title)
+            .overlay { if model.notices.isEmpty { ContentUnavailableView { Label(phoneText(NoticeWords.title), moss: .info, size: 48) } } }
+            .navigationTitle(phoneText(NoticeWords.title))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { if !model.notices.isEmpty { Button(NoticeWords.dismissAll) { Task { await model.dismissAll() } } } }
+                ToolbarItem(placement: .cancellationAction) { if !model.notices.isEmpty { Button(phoneText(NoticeWords.dismissAll)) { Task { await model.dismissAll() } } } }
                 ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone) }
             }
         }

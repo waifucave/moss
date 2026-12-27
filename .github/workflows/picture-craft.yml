@@ -37,6 +37,10 @@ on:
         description: "The git ref to run (a branch, tag or commit); empty is the ref this run was dispatched on"
         type: string
         default: ""
+      office_authors:
+        description: "Picture a bot's signed comments in Documents and Sheets and check each pinned Sheets program"
+        type: boolean
+        default: false
       canvas_previews:
         description: "Also compile the seven canvas previews with the MOSS icons in CI (Linux only)"
         type: boolean
@@ -68,6 +72,34 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  sheets-program:
+    if: inputs.office_authors
+    name: Sheets program · ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-x64, runner: ubuntu-24.04 }
+          - { target: linux-arm64, runner: ubuntu-24.04-arm }
+          - { target: darwin-arm64, runner: macos-15 }
+          - { target: windows-x64, runner: windows-2025 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Check the release program, notices and signed workbook
+        run: bun scripts/craft/sheets-program.ts ${{ matrix.target }}
+
   pictures:
     name: picture-craft · the panels beside the Files panel · ${{ inputs.os || 'linux' }}
     runs-on: ${{ inputs.os == 'windows' && 'windows-latest' || inputs.os == 'macos' && 'macos-latest' || 'ubuntu-24.04' }}
@@ -205,6 +237,7 @@ jobs:
         shell: bash
         env:
           EDITORS: ${{ inputs.editors }}
+          MOSS_OFFICE_AUTHOR_PICTURES: ${{ inputs.office_authors && '1' || '0' }}
           MOSS_MOCHI_SAMPLE: ${{ steps.mochi.outputs.ref != '' && format('{0}/.mochi-maker/samples/mochi', github.workspace) || '' }}
         run: |
           set -u
@@ -215,7 +248,9 @@ jobs:
           if [ -n "$EDITORS" ]; then args+=(--craft-editors "$EDITORS"); fi
           set +e
           if [ "$RUNNER_OS" = Linux ]; then
-            xvfb-run -a scripts/with-private-secret-service.sh bun scripts/acceptance/run.ts "${args[@]}"
+            screen=()
+            if [ "$MOSS_OFFICE_AUTHOR_PICTURES" = 1 ]; then screen=(-s "-screen 0 3200x2100x24"); fi
+            xvfb-run -a "${screen[@]}" scripts/with-private-secret-service.sh bun scripts/acceptance/run.ts "${args[@]}"
           else
             bun scripts/acceptance/run.ts "${args[@]}"
           fi
@@ -280,6 +315,14 @@ jobs:
           name: design-review
           path: ${{ runner.temp }}/design-review
           include-hidden-files: true
+          retention-days: 30
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: inputs.office_authors && !cancelled()
+        with:
+          name: office-authors
+          path: ${{ runner.temp }}/craft-pictures/*-author-*.png
           retention-days: 30
           if-no-files-found: error
 

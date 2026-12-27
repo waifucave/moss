@@ -27,7 +27,7 @@ struct ProjectStartSheet: View {
                         ProgressView("Opening project")
                     } else {
                         ContentUnavailableView {
-                            Label("Project created", moss: .people)
+                            Label(phoneText("Project created"), moss: .people)
                         } description: {
                             Text("The session list hasn’t refreshed yet.")
                         } actions: {
