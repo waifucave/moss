@@ -218,16 +218,19 @@ describe("the window's delivery marks", () => {
     expect([...r.container.querySelectorAll(".held__menu button")].map((b) => b.textContent)).toEqual(["Copy"]);
   });
 
-  test("an agent the bot started has its session's block once, also when the bot names it again", async () => {
+  test("an agent the bot started has its session's block once at its start, and again where the bot shows it later", async () => {
     const live: { fn?: (b: string, m: Message) => void } = {};
     const session = (title: string) => ["```moss-bot", JSON.stringify({ type: "session", id: "c_abc12345", title }), "```"].join("\n");
     (window as unknown as { moss: MossBridge }).moss = bridgeFor({ bot: "kite", hasMore: false, messages: [
       { id: "s:5", from: "bot", text: session("Move the settings page"), at: 1_005, opened: "c_abc12345" },
       { id: "s:6", from: "bot", text: `It is on its way.\n\n${session("The settings")}`, at: 1_006 },
+      { id: "s:7", from: "user", text: "How is it going?", at: 1_007 },
+      { id: "s:8", from: "bot", text: `Nearly there.\n\n${session("Asked for")}`, at: 1_008 },
+      { id: "s:9", from: "bot", text: `It is done.\n\n${session("Much later")}`, at: 1_008 + 20 * 60_000 },
     ] }, live);
     const r = render(h(Conversation, { bot, cards: [], panelOpen: false, onPanel: () => {} }));
     await settle();
-    expect([...r.container.querySelectorAll(".basic-session .basic-session__words > .basic-session__name")].map((n) => n.textContent)).toEqual(["Move the settings page"]);
+    expect([...r.container.querySelectorAll(".basic-session .basic-session__words > .basic-session__name")].map((n) => n.textContent)).toEqual(["Move the settings page", "Asked for", "Much later"]);
     expect(r.container.textContent).toContain("It is on its way.");
   });
 });

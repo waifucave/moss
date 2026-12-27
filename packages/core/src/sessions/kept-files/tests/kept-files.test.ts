@@ -18,6 +18,7 @@ function group(names: string[]) {
   const g = {
     root, main: names[0]! as string | undefined, off: new Set<string>(), older: new Set<string>(), free: new Map<string, number>(), asked: [] as string[], said: [] as string[],
     /** Stops a read after so many pieces. */ cut: undefined as number | undefined,
+    /** How long an offer is on its way. */ slowOffer: 0,
     engines: new Map<string, KeptFiles>(),
     home: (name: string) => join(root, name, "moss"),
     start(name: string): KeptFiles {
@@ -29,6 +30,7 @@ function group(names: string[]) {
           if (g.off.has(computer) || g.off.has(name)) throw new ContractError("offline", "no link");
           if (g.older.has(computer)) throw new ContractError("not_found", "the peer serves no `link.library`");
           g.asked.push(`${name}>${computer} ${call}`);
+          if (call === "offer" && g.slowOffer > 0) await Bun.sleep(g.slowOffer);
           if (call === "read" && g.cut !== undefined && g.cut-- <= 0) { g.cut = undefined; throw new ContractError("offline", "the link dropped"); }
           return g.engines.get(computer)!.answer(name, call, structuredClone(params));
         },
@@ -180,6 +182,21 @@ test("a content that is damaged or gone where it lies is asked for once, holds u
     await until(async () => (await studio.waiting()).length === 0);
     expect([await text(studio, bad), await text(studio, anew)]).toEqual(["the plan", "the plan"]);
   }
+});
+
+test("over a slow link too a damaged content is asked for once: that it didn't come is said before it is asked for again", async () => {
+  const g = group(["Studio", "Laptop"]), laptop = g.engines.get("Laptop")!, studio = g.engines.get("Studio")!;
+  g.off.add("Studio");
+  const bad = id(await laptop.take({ from: { path: g.file("x.txt", "the plan") }, name: "x.txt", by: "session" }));
+  writeFileSync(lies(g, "Laptop", "the plan"), "the PLAN");
+  // Longer on its way than the wait after a file that didn't come.
+  g.slowOffer = 150;
+  g.off.delete("Studio");
+  laptop.handOn();
+  await until(async () => (await studio.waiting())[0]?.damaged === 1);
+  await quiet(g);
+  expect(g.asked.filter((a) => a === "Studio>Laptop read")).toHaveLength(1);
+  expect(await studio.where(bad)).toEqual({ none: true });
 });
 
 test("one that is damaged and deleted by the person is counted no more", async () => {

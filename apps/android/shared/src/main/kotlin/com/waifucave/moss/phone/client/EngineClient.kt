@@ -113,6 +113,9 @@ interface EngineClient {
     /** `session.react`: the person's reaction to one piece of a message of a bot's conversation; [emoji] `null` takes it back. [words]: what the piece says, so
      *  the bot is told what was meant. Throws [MessageBoxNotOffered] on an older MOSS, as [thread] does. */
     suspend fun react(session: String, message: String, piece: String, emoji: String?, words: String): Unit = throw MessageBoxNotOffered()
+    /** `mcpApp.open` and `mcpApp.request`: a connector's page by the call it was drawn for, and one message of it (JSON). [pressed]: the app saw the person press in it. */
+    suspend fun openPage(session: String, call: String): ConnectorPage = throw MessageBoxNotOffered()
+    suspend fun pageMessage(session: String, call: String, message: String, pressed: Boolean): ConnectorPageReply = throw MessageBoxNotOffered()
     /** `session.thread`: the whole thread of replies a message is in, oldest first, also what isn't loaded. */
     suspend fun thread(session: String, message: String): MessagePage = throw MessageBoxNotOffered()
     /** The same message, but it waits for the running turn's end even where the agent would take it now (`wait`). */
@@ -168,7 +171,7 @@ interface EngineClient {
     /** The small picture (JPEG) of a file of the library (`library.preview`), by its id in the list; one a message carries by `k.` and its id. null: there is none now. */
     suspend fun libraryPreview(id: String): ByteArray? = null
     /** The library's list, newest first (`library.list`): [query], words of a name; [cursor]: where the last page ended. */
-    suspend fun library(query: String, cursor: String?): com.waifucave.moss.phone.model.LibraryPage = throw UnsupportedOperationException("library.list")
+    suspend fun library(ask: com.waifucave.moss.phone.model.LibraryAsk, cursor: String?): com.waifucave.moss.phone.model.LibraryPage = throw UnsupportedOperationException("library.list")
     /** What the kept files take, and where. */
     suspend fun librarySpace(): com.waifucave.moss.phone.model.LibrarySpace = throw UnsupportedOperationException("library.space")
     /** Deletes files the library keeps, on every environment. */

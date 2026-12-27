@@ -32,9 +32,9 @@ const escapeHidden = (text: string): string =>
 const json = (value: unknown): string => `${escapeHidden(JSON.stringify(value, null, 2))}\n`;
 
 /** The `auth` a declarative provider declares: its API key, or nothing for a sign-in the core runs by a flow of its own. */
-function declarativeAuth(authKinds: readonly string[], protocol: keyof typeof GENERIC_ENDPOINT_ADAPTERS, name: string): AuthEntry[] {
+function declarativeAuth(provider: string, authKinds: readonly string[], protocol: keyof typeof GENERIC_ENDPOINT_ADAPTERS, name: string): AuthEntry[] {
   if (!authKinds.includes("api-key")) return [];
-  const placement = keyPlacementFor(protocol);
+  const placement = keyPlacementFor(provider, protocol);
   return [{ method: "api-key", secret: API_KEY_SECRET, help: `Your ${name} API key. MOSS keeps it in your credential store and adds it to ${name}'s requests itself.`, ...(placement !== undefined ? { placement } : {}) }];
 }
 
@@ -102,7 +102,7 @@ export function modelPluginFiles(catalog: WinterCatalog, providerId: string): Ge
         ? { settings: Object.fromEntries(keys.map((k) => [k, { type: "string", title: k, description: `Your ${name} ${k}, as its endpoint names it (${provider.endpointTemplate}).`, required: true }])) }
         : {}),
       ...(capabilities.length > 0 ? { capabilities } : {}),
-      contributes: { models: [{ provider: providerId, name, catalog: "catalog.json", auth: declarativeAuth(provider.authKinds, entry.endpoint.protocol, name), endpoint: entry.endpoint }], ...own.contributes },
+      contributes: { models: [{ provider: providerId, name, catalog: "catalog.json", auth: declarativeAuth(provider.id, provider.authKinds, entry.endpoint.protocol, name), endpoint: entry.endpoint }], ...own.contributes },
     };
   } else {
     if (code === undefined) throw new Error(`${providerId} runs on ${provider.adapterId}, a code plugin's adapter, and bundled.ts has no template for it`);

@@ -70,10 +70,10 @@ test("a routine paused from a chat shows paused in the open side panel", async (
   const r = render(panel(0));
   await settle();
   expect(r.container.textContent).toContain("Morning");
-  const before = r.container.querySelector(".routines")!.innerHTML;
+  const before = r.container.querySelector("[data-routine=r_morning]")!.outerHTML;
   paused = true;
   r.rerender(panel(1));
   await settle();
-  expect(r.container.querySelector(".routines")!.innerHTML).not.toBe(before);
+  expect(r.container.querySelector("[data-routine=r_morning]")!.outerHTML).not.toBe(before);
   r.unmount();
 });

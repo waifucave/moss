@@ -14,6 +14,7 @@ import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import type { WireEvent } from "../../sessions/wire";
 import { MossFence } from "../../fence/fence";
 import { personReadRules } from "../../fence/person-reads";
+import { windowWords } from "../../mcp-apps/window-words";
 import { botPaths } from "../paths";
 import { MethodError, sessionsMethods, type MethodContext } from "../rpc";
 import { ALPHA_FOLDER, boot, pluginFromFolder, removeTemps, tempDir } from "./fixtures";
@@ -57,6 +58,15 @@ describe("the sessions area's methods", () => {
     expect((await call(M.botGet, { id: "alpha" })).bot).toMatchObject({ name: "Ally", effort: "high", userLayer: ["name", "effort"] });
     expect((await fails(M.botSetUserLayer, { id: "alpha", patch: { name: "Evil" } }, aBot)).code).toBe(MOSS_ERR.NOT_THE_USER);
     expect((await fails(M.botSetUserLayer, { id: "alpha", patch: { model: "not-a-model" } })).code).toBe(ERR.INVALID_PARAMS);
+    await b.shutdown();
+  });
+
+  test("session.send takes a message from each place that shows pages, and knows which it was", async () => {
+    const { b, call } = await setup();
+    const from = [["code", theUser, { window: true, pages: true }], ["moss", theUser, { pages: true }], ["phone", thePhone, { pages: true }], ["cli", theCli, {}]] as const;
+    const shows = (bot: boolean) => from.filter(([id]) => windowWords.from({ from: "user", text: "x", device: "d", sentAt: 1, clientMessageId: `page-${id}` }, bot)).map(([id]) => id);
+    for (const [id, caller, ctx] of from) await call(M.sessionSend, { id: "b_alpha", message: { text: `hi from ${id}`, clientMessageId: `page-${id}` } }, caller, ctx);
+    expect([shows(true), shows(false)]).toEqual([["code", "moss", "phone"], ["code", "phone"]]);
     await b.shutdown();
   });
 

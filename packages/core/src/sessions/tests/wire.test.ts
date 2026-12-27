@@ -8,6 +8,7 @@ import { MossSessionEvent, SessionEvent, UserMessageEvent, UserMessageStamp } fr
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import type { SessionRecord } from "../../contracts/session-host";
+import { crashNoticeText } from "../../plugin-host/crash-notice";
 import { DurableSessionHost } from "../durable-host";
 import { projectRecord, projectRecords, WIRE_EVENT_TYPES } from "../wire";
 
@@ -187,11 +188,13 @@ describe("how a message stands, as clients read it (lead L10, M6)", () => {
     expect(projectRecord(old, { kind: "bot" })).toMatchObject({ type: "turn_started", messages: [2] });
   });
 
-  test("what a bot alone is told isn't in its conversation: an agent's report and messages, another bot's, session's or plugin's words, a refused start", () => {
+  test("what a bot alone is told isn't in its conversation: an agent's report and messages, another bot's, session's or plugin's words, the engine's notes to it, a refused start", () => {
     const told: unknown[] = [
       { from: "task-notification", agent: "s_1", backend: "codex", stopReason: "end_turn", text: "Done", transcript: "t" },
       { from: "agent", agent: "s_1", text: "Halfway" }, { from: "bot", bot: "luna", session: "b_luna", text: "Hello" },
       { from: "session", session: "s_2", text: "Hello" }, { from: "plugin", pluginId: "weather", text: "Rain" },
+      { from: "notice", label: "Not delivered", text: "It ended." }, { from: "task", task: "bash_1", status: "completed", text: "Built." },
+      { from: "note", label: "Browser", text: "The person took over the tab.", by: { kind: "core" } },
     ];
     const record = (input: unknown) => ({ type: "input", disposition: "turn", seq: 5, sessionId: "b_alpha", ts: 1, input }) as unknown as SessionRecord;
     for (const input of told) {
@@ -204,7 +207,15 @@ describe("how a message stands, as clients read it (lead L10, M6)", () => {
     for (const input of [
       { from: "user", text: "Hi", device: "d", sentAt: 1, clientMessageId: "c" }, { from: "plugin", pluginId: "weather", text: "Rain", app: { callId: "call_1" } },
       { from: "routine", routine: "daily", name: "Daily", sideThread: "s1", text: "ok" }, { from: "note", label: "Forecast", text: "Rain", by: { kind: "plugin", pluginId: "weather" } },
+      { from: "note", label: "Paused by itself", text: "Your plan is nearly used.", by: { kind: "core" } },
+      { from: "notice", label: "Command approval", text: "It ran.", approval: { callId: "call_1", tool: "Bash", command: "ls", outcome: "finished", exitCode: 0 } },
     ]) expect(projectRecord(record(input), { kind: "bot" })).toMatchObject({ text: input.text });
+    // A plugin a bot built that stands still after a crash is a tool of the person's that is gone: they read that, the bot also where its log is.
+    const stopped = record({ from: "notice", label: "Plugin stopped", text: crashNoticeText("Weather", "weather", "it crashed 3 times", true) });
+    expect(projectRecord(stopped, { kind: "bot" })).toMatchObject({ type: "note", text: "Weather stopped: it crashed 3 times." });
+    expect(projectRecord(stopped, { kind: "bot", botsOwn: true })?.text).toContain("PluginStatus weather has the log.");
+    // What the person answered about an app they know themselves: no conversation says it.
+    for (const kind of ["bot", "coding"] as const) expect(projectRecord(record({ from: "notice", label: "App access", text: "The person lets you use Notes." }), { kind })).toBeUndefined();
     const refused: SessionRecord = { type: "driver", seq: 5, sessionId: "b_alpha", ts: 1, event: { type: "agent_start_refused", backend: "codex", reason: "The person declined it." } };
     expect(projectRecord(refused, { kind: "bot" })).toBeUndefined();
   });

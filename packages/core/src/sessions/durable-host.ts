@@ -4930,7 +4930,7 @@ export class DurableSessionHost implements SessionHost {
 
   /** A bot's message to the person, sent with its tool: in the conversation at once and durable, after the pictures its words show were looked at. A long one
    *  of several bubbles comes bubble by bubble, unless it was followed as it was written. `why`: not sent, the turn is over or the person wrote. */
-  async say(id: string, m: { text: string; replyTo?: string }): Promise<{ message: BotMessage; noSuch?: true } | { why: string }> {
+  async say(id: string, m: { text: string; replyTo?: string; page?: { callId: string; from: string } }): Promise<{ message: BotMessage; noSuch?: true } | { why: string }> {
     const s = this.#botTalk(id), running = s.running;
     const over = (): { why: string } | undefined => (running === undefined || s.running !== running || running.abort.signal.aborted ? { why: "the person wrote meanwhile, or your turn is over" } : undefined);
     if (running === undefined) return over()!;
@@ -4945,7 +4945,7 @@ export class DurableSessionHost implements SessionHost {
     const text = s.reply?.logged(m.text) ?? m.text;
     running!.times?.answered();
     const record = this.#record(s, { type: "driver", event: {
-      type: "assistant_message", threadId: "main", text, sent: true, ...(files === undefined || files.length === 0 ? {} : { files }),
+      type: "assistant_message", threadId: "main", text, sent: true, ...(files === undefined || files.length === 0 ? {} : { files }), ...(m.page === undefined ? {} : { page: m.page }),
       ...(reply === undefined ? {} : { replyTo: { message: reply.message, thread: reply.thread, ...(reply.on === undefined ? {} : { on: reply.on }) } }),
     } }, true);
     if (!(await this.settled(id))) return { why: "it couldn't be saved on this environment" };

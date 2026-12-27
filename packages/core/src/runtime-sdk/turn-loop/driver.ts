@@ -65,7 +65,9 @@ import { botChatCacheLife } from "../../sessions/cache-life";
 import { createProjector, type Projector } from "../../projector";
 import { ToolDisplays } from "../tool-display";
 import { ToolApps, type AppSite, type McpAppsService } from "../../mcp-apps/service";
+import type { PageCall } from "../../mcp-apps/again";
 import type { UiResourceContent } from "../../mcp-apps/resource";
+import { windowWords } from "../../mcp-apps/window-words";
 import { clearQueuedInput, hostInputFoldedCount } from "../fold";
 import { createHostPromptQueue, type HostPromptQueue } from "../prompt-queue";
 import { rowForTag, testProviderNameFor, toolsRefusedFor } from "../provider-selection";
@@ -90,10 +92,10 @@ import { withBackgroundStart } from "../../plugin-host/background";
 import { copyWords, FORK_NAME, FROM_THE_CHAT, inACopy, NO_CHAT_HERE, notInACopy, TASK_WITHOUT_CHAT, taskWords, type CopiedChat, type CopyPoint } from "./copied-chat";
 import { forkSaved } from "../../agents/saved-fork";
 import { mossSessions } from "../sessions";
-import { formatTurnInput, ROUTINE_REPORT_FRAME, TASK_NOTIFICATION_FRAME, type AgentAbout } from "./input";
+import { formatPageContext, formatTurnInput, ROUTINE_REPORT_FRAME, TASK_NOTIFICATION_FRAME, type AgentAbout } from "./input";
 import { besideMessage, BOT_TURN_LINE } from "../../bots/basic-replies";
 import { cutOffLine, INTO_YOUR_THREAD, NEW_WAY, ONLY_SENT, personLine, reactionInput } from "../../bots/messages/lines";
-import { MESSAGE_TOOL, messageTools, replyIdOf, TALKING_NAMES, TALKING_TOOLS, type PersonMessages } from "../../bots/messages/tools";
+import { MESSAGE_TOOL, messageTools, pageLine, replyIdOf, TALKING_NAMES, TALKING_TOOLS, type PersonMessages } from "../../bots/messages/tools";
 import { inOwnThread, ROUTINE_REPORT_OWN } from "../../bots/messages/ways";
 import { WordsOfCall } from "../../bots/messages/writing";
 import { botPageCalls, type PageCallDoors } from "./page-calls";
@@ -390,6 +392,8 @@ export interface BotDriverDeps {
   kept?(ctx: BotSessionContext): string | undefined;
   /** The bots' own conversations open here, by session: what a run that begins as a copy of one asks (`BotSessionContext.copyOf`). `botDriverFactory` keeps it. */
   chats?: Map<string, { copyBase(): Promise<CopiedChat | undefined>; copyOver(): void }>;
+  /** The doors of a page a bot's tool drew before MOSS started again (`McpAppsDeps.again`), by session: its session's own, as for a page drawn now. `botDriverFactory` keeps it. */
+  pagesAgain?: Map<string, (callId: string, call: PageCall) => Promise<AppSite | undefined>>;
   /** A session's reply-file checks for its `send_file` tool (`sessions/reply-files.ts`); without it the tool is not offered. */
   replyFiles?(ctx: BotSessionContext): ReplyFilesDeps | undefined;
   /** `get_file` for a session (`sessions/get-file-tool.ts`). */
@@ -1064,6 +1068,9 @@ export class BotSessionDriver implements SessionDriver {
   #origin: TurnOrigin | undefined;
   /** The input that started the turn. */
   #started: TurnInput | undefined;
+  /** The turn's own input came from a window or phone that can show a tool's page, and nothing else has joined it since: a plugin's server is
+   *  told so, live, at each of this turn's calls (`mcp-apps/window-words.ts`, `route`'s `pages`). In doubt it isn't said. */
+  #showsPages = false;
   /** What the runtime was given that is no input of the host's (its own task notification, a core tool's note) and that a
    *  reopen or an interrupt kept from the model: it leads the next turn. The host's own inputs are never carried: one
    *  not taken goes back to the host's line (`InputBook`). */
@@ -1127,7 +1134,10 @@ export class BotSessionDriver implements SessionDriver {
     this.#ctx = ctx;
     this.#d = deps;
     this.#restClock = deps.rest?.clock ?? new SystemClock();
-    if (ctx.kind === "bot" && deps.small === undefined) deps.chats?.set(ctx.sessionId, this);
+    if (ctx.kind === "bot" && deps.small === undefined) {
+      deps.chats?.set(ctx.sessionId, this);
+      deps.pagesAgain?.set(ctx.sessionId, (callId, call) => this.#pageAgain(callId, call));
+    }
     this.#fileFence = deps.fileFence?.(ctx);
     this.#stoppedWrites = deps.stoppedWrites?.(ctx, () => this.#origin);
     const shell = deps.tree === undefined ? undefined : (deps.tree.shell ?? shellModeOf(ctx.shellMode));
@@ -2581,6 +2591,8 @@ export class BotSessionDriver implements SessionDriver {
         ...this.#pauseEnds(),
         ...(this.#d.epoch === undefined ? {} : { epoch: () => this.#d.epoch!() }),
         ...(this.#d.mcp?.level === undefined ? {} : { level: () => this.#d.mcp?.level?.(ctx) }),
+        // A bot's own conversation alone: a background child's calls are its parent's, asked for on its behalf and never a page's own.
+        ...(background ? {} : { pages: () => this.#showsPages }),
       });
       // Only a parent call has a start function. Child calls go through the same
       // routed server with the original runner and cannot delegate again.
@@ -2785,14 +2797,36 @@ export class BotSessionDriver implements SessionDriver {
     return judge === undefined ? undefined : mintHereJudge(command, judge(ctx, origin, signal));
   }
 
+  /** The doors of a page drawn before MOSS started again. Undefined: the tool names no such page here any more, or its connector is gone. */
+  async #pageAgain(callId: string, call: PageCall): Promise<AppSite | undefined> {
+    // Its connector may still be starting, as MOSS is.
+    await this.#d.mcp?.settled?.(AbortSignal.timeout(8_000), this.#ctx).catch(() => undefined);
+    const server = this.#mcpServers().find((s) => s.server === call.server), tool = server?.tools.find((t) => t.name === call.tool);
+    if (server === undefined || tool?.ui?.resourceUri !== call.resourceUri) return undefined;
+    return this.#siteOf(this.#ctx, () => this.#origin ?? "user", server, call.resourceUri, call);
+  }
+
   /** MCP Apps: for one plugin server of this session, what happens when a call of its succeeds: a tool that names a page is
    *  bound (the site: this server's doors only, a page's call asking this session's own gate, hooks and approval). */
-  #appsFor(ctx: BotSessionContext, origin: () => TurnOrigin | undefined, server: BotMcpServer, apps: ToolApps): { put: (callId: string, call: { tool: string; input: Record<string, unknown>; result: { content: unknown[]; isError?: boolean } }) => void; drop: (callId: string) => void } | undefined {
+  #appsFor(ctx: BotSessionContext, origin: () => TurnOrigin | undefined, server: BotMcpServer, apps: ToolApps): { put: (callId: string, call: { tool: string; input: Record<string, unknown>; result: { content: unknown[]; isError?: boolean } }) => string | undefined; drop: (callId: string) => void } | undefined {
     const svc = this.#d.mcpApps;
-    const ui = this.#d.mcp?.ui;
-    const runner = this.#d.mcp?.runner;
-    if (svc === undefined || ui === undefined || runner === undefined) return undefined;
-    // The driver's own pieces: a page's call goes through the very functions a model's call does (`page-calls.ts`).
+    if (svc === undefined) return undefined;
+    return {
+      drop: (callId) => apps.drop(callId),
+      put: (callId, call) => {
+        const resourceUri = server.tools.find((t) => t.name === call.tool)?.ui?.resourceUri, site = resourceUri === undefined ? undefined : this.#siteOf(ctx, origin, server, resourceUri, call);
+        if (site === undefined) return undefined;
+        apps.put(callId, svc.bind(ctx.sessionId, callId, site));
+        // The model knows no call's id by itself: said here, or it could never name the page.
+        return this.#ownThread ? pageLine(callId) : undefined;
+      },
+    };
+  }
+
+  /** The doors of one page: this server's tools and pages alone, and for its own calls the very functions a model's call goes through (`page-calls.ts`). */
+  #siteOf(ctx: BotSessionContext, origin: () => TurnOrigin | undefined, server: BotMcpServer, resourceUri: string, call: Pick<PageCall, "tool" | "input" | "result">): AppSite | undefined {
+    const ui = this.#d.mcp?.ui, runner = this.#d.mcp?.runner;
+    if (ui === undefined || runner === undefined) return undefined;
     const doors: PageCallDoors = {
       preTool: (raw, id, signal) => this.#preTool(raw, id, signal),
       postTool: (raw, id, signal) => this.#postTool(raw, id, signal),
@@ -2800,18 +2834,10 @@ export class BotSessionDriver implements SessionDriver {
       here: (command, signal) => this.#hereFor(ctx, origin, command, signal),
     };
     return {
-      drop: (callId) => apps.drop(callId),
-      put: (callId, call) => {
-        const resourceUri = server.tools.find((t) => t.name === call.tool)?.ui?.resourceUri;
-        if (resourceUri === undefined) return;
-        const site: AppSite = {
-          pluginId: server.plugin, server: server.server, tool: call.tool, resourceUri, input: call.input, result: call.result,
-          listTools: async () => ui.tools(server.server, call.tool).map((t) => ({ name: t.name, ...(t.ui === undefined ? {} : { _meta: { ui: t.ui } }) })),
-          readResource: (uri) => ui.read(server.server, call.tool, uri, ctx.caller),
-          ...botPageCalls({ ctx, server, runner, doors, ...(this.#d.mcp?.level === undefined ? {} : { level: () => this.#d.mcp?.level?.(ctx) }) }),
-        };
-        apps.put(callId, svc.bind(ctx.sessionId, callId, site));
-      },
+      pluginId: server.plugin, server: server.server, tool: call.tool, resourceUri, input: call.input, result: call.result, hears: true,
+      listTools: async () => ui.tools(server.server, call.tool).map((t) => ({ name: t.name, ...(t.ui === undefined ? {} : { _meta: { ui: t.ui } }) })),
+      readResource: (uri) => ui.read(server.server, call.tool, uri, ctx.caller),
+      ...botPageCalls({ ctx, server, runner, doors, ...(this.#d.mcp?.level === undefined ? {} : { level: () => this.#d.mcp?.level?.(ctx) }) }),
     };
   }
 
@@ -2977,6 +3003,7 @@ export class BotSessionDriver implements SessionDriver {
     const messages = this.#d.messages!, session = this.#ctx.copyOf ?? this.#ctx.sessionId;
     return messageTools({
       messages, session,
+      page: async (callId) => this.#d.mcpApps?.sent(session, callId),
       answers: (given) => this.#answers(given),
       out: (text) => this.#hooks.messageOut(this.#hookSession, text),
       ready: () => this.#recordChain.catch(() => {}),
@@ -3541,6 +3568,7 @@ export class BotSessionDriver implements SessionDriver {
     count("bot turn started");
     this.#origin = ctl.origin;
     this.#started = input;
+    this.#showsPages = windowWords.from(input, this.#ctx.kind === "bot");
     const hs = this.#hookSession;
     let inc: Incarnation;
     // A server just installed or enabled is listed first (briefly), so the open below gives the runtime its tools.
@@ -3605,6 +3633,8 @@ export class BotSessionDriver implements SessionDriver {
       ...(silent.length === 0 ? [] : [formatTurnInput({ from: "notice", label: "Tools not read again", text: toolsNotAnsweredNote(silent) }, this.#ctx.kind)]),
       ...notes.map((n) => formatTurnInput({ from: "note", label: n.label, text: n.text, by: { kind: "hook", pluginId: n.pluginId, hook: n.hook } }, this.#ctx.kind)),
       ...carried,
+      // What a page of this conversation told the bot since it was last told, once each (MCP Apps, `mcp-apps/`).
+      ...(this.#d.mcpApps?.takeContext(this.#ctx.sessionId) ?? []).map(formatPageContext),
       ...(kept === undefined ? [] : [kept.text]),
     ];
     const own = this.#ownThread, before = own && this.#readState().ownThread !== true && this.#d.messages!.wayBefore(this.#ctx.sessionId);
@@ -3727,6 +3757,8 @@ export class BotSessionDriver implements SessionDriver {
     if (t.interrupted || inc === undefined || t.inc !== inc || inc.queue.closed) return;
     t.owed += 1;
     t.unfolded.push(p);
+    // Whatever joins may not be the person's window or phone, or may not be known to be: no longer told that a page can be shown.
+    this.#showsPages = false;
     this.#push(inc, p.text);
   }
 
@@ -3921,7 +3953,7 @@ export class BotSessionDriver implements SessionDriver {
     if (this.#stopped) return;
     this.#stopped = true;
     this.#cancelRest?.();
-    if (this.#d.chats?.get(this.#ctx.sessionId) === this) this.#d.chats.delete(this.#ctx.sessionId);
+    if (this.#d.chats?.get(this.#ctx.sessionId) === this) { this.#d.chats.delete(this.#ctx.sessionId); this.#d.pagesAgain?.delete(this.#ctx.sessionId); }
     await this.interrupt();
     const inc = this.#inc;
     if (inc !== undefined) await this.#closeIncarnation(inc, "end");
@@ -3941,7 +3973,7 @@ export class BotSessionDriver implements SessionDriver {
   async release(): Promise<void> {
     this.#cancelRest?.();
     this.#children.stopAll();
-    if (this.#d.chats?.get(this.#ctx.sessionId) === this) this.#d.chats.delete(this.#ctx.sessionId);
+    if (this.#d.chats?.get(this.#ctx.sessionId) === this) { this.#d.chats.delete(this.#ctx.sessionId); this.#d.pagesAgain?.delete(this.#ctx.sessionId); }
     const inc = this.#inc;
     if (inc !== undefined) await this.#closeIncarnation(inc, "end");
     await this.#sweepCopies(true);
@@ -3957,7 +3989,7 @@ export class BotSessionDriver implements SessionDriver {
 
 /** Lane D's `DriverFactory` for bots and side threads. */
 export function botDriverFactory(deps: BotDriverDeps): (ctx: BotSessionContext) => BotSessionDriver {
-  const kept: BotDriverDeps = { ...deps, chats: deps.chats ?? new Map() };
+  const kept: BotDriverDeps = { ...deps, chats: deps.chats ?? new Map(), pagesAgain: deps.pagesAgain ?? new Map() };
   return (ctx) => new BotSessionDriver(ctx, kept);
 }
 

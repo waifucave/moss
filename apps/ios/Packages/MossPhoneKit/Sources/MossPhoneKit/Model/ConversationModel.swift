@@ -164,6 +164,8 @@ public final class ConversationModel {
     public var kind: ConversationKind { if case .bot = source { return .bot } else { return .codingSession } }
 
     @ObservationIgnored private let client: EngineClient
+    /// The connectors' pages open in this conversation (`ConnectorPageView`).
+    @ObservationIgnored private(set) lazy var pages = ConnectorPages(client: client, session: sessionID)
     @ObservationIgnored private(set) var sessionID: String
     @ObservationIgnored private let draftSessionID: String
     @ObservationIgnored private let hostID: String

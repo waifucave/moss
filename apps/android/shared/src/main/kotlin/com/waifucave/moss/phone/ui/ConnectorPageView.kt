@@ -1,0 +1,251 @@
+package com.waifucave.moss.phone.ui
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.MutableContextWrapper
+import android.net.Uri
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.ViewGroup
+import android.webkit.*
+import android.widget.FrameLayout
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.waifucave.moss.phone.model.ConnectorPage
+import com.waifucave.moss.phone.model.ConnectorPageReply
+import com.waifucave.moss.phone.model.PageRules
+import com.waifucave.moss.phone.model.SentPage
+import com.waifucave.moss.phone.vm.ConversationModel
+import java.util.Locale
+import java.util.TimeZone
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * One open page (MCP Apps) in a web view of its own: nothing kept, no camera, microphone or place, no way out, and only the hosts it declared. What it says
+ * goes to the engine, which judges it. A link or a message of its counts only after the person's touch or key in it, which the app saw.
+ */
+internal class OpenPage(height: Int, private val grew: () -> Unit, private val scope: CoroutineScope, private val read: suspend () -> ConnectorPage, private val ask: suspend (String, Boolean) -> ConnectorPageReply) {
+    enum class State { Waiting, Shown, Gone }
+    var state by mutableStateOf(State.Waiting); private set
+    /** In dp, which is what a page's own pixels are. */
+    var height by mutableIntStateOf(height); private set
+    var web by mutableStateOf<PressedWebView?>(null); private set
+    var from by mutableStateOf(""); private set
+    var open: (String) -> Unit = {}
+    /** (Not `id`, which a view has as well.) */
+    private val place = UUID.randomUUID().toString()
+    /** A row shows it now: it isn't put away then. */
+    var inSight = 0
+    private var port: WebMessagePort? = null
+    private var maxHeight = 1_200
+    private var dark = false
+    private var begun = false
+    private var ready = false
+
+    suspend fun start(context: Context, dark: Boolean) {
+        this.dark = dark
+        if (begun && state != State.Gone) return
+        begun = true
+        state = State.Waiting
+        try {
+            val page = read()
+            from = page.from; maxHeight = page.maxHeight
+            web = view(context.applicationContext, page)
+            state = State.Shown
+        } catch (e: CancellationException) { begun = false; throw e } catch (_: Exception) { state = State.Gone }
+    }
+
+    /** Its web view goes, and what the system kept for it; its place and height stay. */
+    fun close() {
+        port?.close(); port = null
+        web?.let { (it.parent as? ViewGroup)?.removeView(it); it.stopLoading(); it.clearCache(true); it.destroy() }
+        web = null; begun = false; ready = false
+        if (state == State.Shown) state = State.Waiting
+    }
+
+    // Scripts: the page's own, in a frame with no origin, under the engine's policy. Nothing of the app is put into its reach.
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun view(context: Context, page: ConnectorPage) = PressedWebView(MutableContextWrapper(context)).apply {
+        layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        // Typed into, also right after a touch.
+        isFocusable = true; isFocusableInTouchMode = true
+        isVerticalScrollBarEnabled = false; isHorizontalScrollBarEnabled = false; overScrollMode = WebView.OVER_SCROLL_NEVER
+        settings.apply {
+            javaScriptEnabled = true
+            allowFileAccess = false; allowContentAccess = false; domStorageEnabled = false; setGeolocationEnabled(false)
+            cacheMode = WebSettings.LOAD_NO_CACHE
+            javaScriptCanOpenWindowsAutomatically = false; setSupportMultipleWindows(false); mediaPlaybackRequiresUserGesture = true
+        }
+        CookieManager.getInstance().setAcceptCookie(false)
+        webChromeClient = object : WebChromeClient() { override fun onPermissionRequest(request: PermissionRequest) = request.deny() }
+        val at = PageRules.host(place)
+        webViewClient = object : WebViewClient() {
+            // Not on the main thread: it reads nothing that changes.
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                val url = request.url
+                if (url.host == at && url.path == "/" && request.isForMainFrame) return served(PageRules.outer(place), PageRules.outerPolicy(place))
+                if (url.host == at && url.path == "/view" && !request.isForMainFrame) return served(page.html, page.csp)
+                if (!request.isForMainFrame && PageRules.mayLoad(url.scheme, url.host, url.port, page.csp)) return null
+                return WebResourceResponse("text/plain", "utf-8", 403, "Not declared", PageRules.headers, ByteArray(0).inputStream())
+            }
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = request.isForMainFrame
+            override fun onPageFinished(view: WebView, url: String) { if (Uri.parse(url).host == at) join() }
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean { close(); state = State.Gone; return true }
+        }
+        loadUrl("https://$at/")
+    }
+
+    private fun served(html: String, policy: String) =
+        WebResourceResponse("text/html", "utf-8", 200, "OK", PageRules.headers + ("Content-Security-Policy" to policy), html.byteInputStream())
+
+    /** Our own document gets its port: the one way between it and the app. */
+    private fun join() {
+        val w = web ?: return
+        if (port != null) return
+        val (mine, theirs) = w.createWebMessageChannel()
+        port = mine
+        mine.setWebMessageCallback(object : WebMessagePort.WebMessageCallback() {
+            override fun onMessage(port: WebMessagePort, message: WebMessage) { message.data?.let(::heard) }
+        })
+        w.postWebMessage(WebMessage("", arrayOf(theirs)), Uri.parse("https://" + PageRules.host(place)))
+    }
+    private fun say(message: String) { port?.postMessage(WebMessage(message)) }
+
+    private fun heard(message: String) {
+        val m = PageRules.json(message) ?: return
+        val method = m.optString("method")
+        val pressed = (method == "ui/message" || method == "ui/open-link") && web?.takePress() == true
+        if (method == "ui/initialize") ready = false
+        scope.launch {
+            val r = try { ask(message, pressed) } catch (e: CancellationException) { throw e } catch (_: Exception) {
+                if (m.has("id") && method != "") say(JSONObject().put("jsonrpc", "2.0").put("id", m.get("id")).put("error", JSONObject().put("code", -32000).put("message", "the host couldn't do that")).toString())
+                return@launch
+            }
+            for (x in r.messages) say(PageRules.placed(x, m.opt("id").takeIf { method == "ui/initialize" }, context()))
+            if (method == "ui/notifications/initialized") ready = true
+            r.height?.takeIf { it > 0 }?.coerceIn(48, maxHeight)?.let { if (it != height) { height = it; grew() } }
+            if (pressed) r.openLink?.let { open(it) }
+        }
+    }
+
+    fun themed(dark: Boolean) {
+        if (this.dark == dark) return
+        this.dark = dark
+        if (ready) say(JSONObject().put("jsonrpc", "2.0").put("method", "ui/notifications/host-context-changed").put("params", context()).toString())
+    }
+    private fun context() = JSONObject().put("theme", if (dark) "dark" else "light").put("platform", "mobile").put("displayMode", "inline")
+        .put("availableDisplayModes", JSONArray().put("inline")).put("locale", Locale.getDefault().toLanguageTag()).put("timeZone", TimeZone.getDefault().id)
+        .put("containerDimensions", JSONObject().put("maxHeight", maxHeight).apply { web?.let { if (it.width > 0) put("width", (it.width / it.resources.displayMetrics.density).toInt()) } })
+}
+
+/** A web view that knows when the person touched it or pressed a key in it. One press pays for one message. */
+internal class PressedWebView(val base: MutableContextWrapper) : WebView(base) {
+    private var pressedAt = 0L
+    /** A finger is on it. */
+    var touched = false; private set
+    /** Touched, it has the keyboard as well: what one types next is for the page. Asked of Compose, which keeps the focus of the views in it. */
+    var takesKeys: () -> Unit = {}
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN || e.actionMasked == MotionEvent.ACTION_UP) pressedAt = SystemClock.uptimeMillis()
+        when (e.actionMasked) { MotionEvent.ACTION_DOWN -> touched = true; MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> touched = false }
+        if (e.actionMasked == MotionEvent.ACTION_UP) post { if (!isFocused || rootView.findFocus() !== this) takesKeys() }
+        return super.dispatchTouchEvent(e)
+    }
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) pressedAt = SystemClock.uptimeMillis()
+        return super.dispatchKeyEvent(e)
+    }
+    fun takePress(): Boolean { val at = pressedAt; pressedAt = 0; return at != 0L && SystemClock.uptimeMillis() - at <= 1_500 }
+}
+
+/** The pages of a conversation. One opens as it comes into sight, and the last few stay open, so one that is scrolled back to is as the person left it. */
+internal class ConnectorPages(private val model: ConversationModel) {
+    private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
+    private val open = LinkedHashMap<String, OpenPage>()
+    private val heights = HashMap<String, Int>()
+    /** Counts each time a page became another height: a conversation read at its end stays there. */
+    var grown by mutableIntStateOf(0); private set
+    /** The one that has the keyboard is being touched. */
+    val typedInto get() = open.values.any { it.web?.let { w -> w.touched && w.isFocused } == true }
+    fun page(call: String): OpenPage {
+        open.remove(call)?.let { open[call] = it; return it }
+        val page = OpenPage(heights[call] ?: 96, { grown++ }, scope, { model.openPage(call) }, { message, pressed -> model.pageMessage(call, message, pressed) })
+        open[call] = page
+        if (open.size > KEPT) open.entries.firstOrNull { it.value.inSight == 0 && it.key != call }?.let { old -> heights[old.key] = old.value.height; open.remove(old.key); old.value.close() }
+        return page
+    }
+    fun close() { scope.cancel(); open.values.forEach { it.close() }; open.clear() }
+    companion object { const val KEPT = 4 }
+}
+internal val LocalConnectorPages = staticCompositionLocalOf<ConnectorPages?> { null }
+/** Asks the bot or agent for a page that can't be shown any more. */
+internal val LocalAskForPage = staticCompositionLocalOf<suspend (String) -> Boolean> { { false } }
+
+@Composable
+internal fun rememberConnectorPages(model: ConversationModel): ConnectorPages {
+    val pages = remember(model) { ConnectorPages(model) }
+    DisposableEffect(pages) { onDispose { pages.close() } }
+    return pages
+}
+
+/** A page in its place in the conversation: as wide as the bubbles may be, as high as it asks, with the rim of a reply's other parts and whose it is under it. */
+@Composable
+internal fun ConnectorPageRow(sent: SentPage, ask: suspend (String) -> Boolean) {
+    val pages = LocalConnectorPages.current ?: return
+    val c = MossTheme.colors
+    val context = LocalContext.current
+    val uri = LocalUriHandler.current
+    val page = remember(pages, sent.call) { pages.page(sent.call) }
+    val scope = rememberCoroutineScope()
+    var asked by remember(sent.call) { mutableStateOf(false) }
+    val from = sent.from.ifEmpty { page.from }
+    page.open = { runCatching { uri.openUri(it) } }
+    DisposableEffect(page) { page.inSight++; onDispose { page.inSight-- } }
+    LaunchedEffect(page) { page.start(context, c.dark) }
+    LaunchedEffect(page, c.dark) { page.themed(c.dark) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (page.state == OpenPage.State.Gone) {
+            Row(Modifier.bubbleRim().padding(horizontal = 16.dp, vertical = 11.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("The page can’t be shown now.", style = MossType.footnote, color = c.secondary, modifier = Modifier.weight(1f, fill = false))
+                if (!asked) Text("Ask for it again", style = MossType.footnote, color = c.text, modifier = Modifier.clickable(role = Role.Button) {
+                    asked = true
+                    scope.launch { if (!ask(if (from.isEmpty()) "Show me that page again." else "Show me the page from $from again.")) asked = false }
+                })
+            }
+        } else Box(Modifier.fillMaxWidth().height(page.height.dp).clip(BUBBLE_SHAPE).background(c.botBubble).bubbleRim().testTag("connector-page")) {
+            page.web?.let { web ->
+                key(web) {
+                    val keys = remember { FocusRequester() }
+                    DisposableEffect(Unit) { web.takesKeys = { keys.requestFocus() }; onDispose { web.takesKeys = {} } }
+                    AndroidView(factory = { at -> FrameLayout(at).also { (web.parent as? ViewGroup)?.removeView(web); web.base.baseContext = at; it.addView(web) } },
+                        onRelease = { it.removeView(web); web.base.baseContext = it.context.applicationContext }, modifier = Modifier.focusRequester(keys).fillMaxSize())
+                }
+            }
+        }
+        if (from.isNotEmpty()) NameText(from, MossType.caption, c.secondary, Modifier.padding(start = 6.dp).testTag("connector-page-from"))
+    }
+}

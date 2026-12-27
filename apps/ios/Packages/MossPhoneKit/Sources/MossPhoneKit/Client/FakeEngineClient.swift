@@ -364,6 +364,8 @@ public actor FakeEngineClient: EngineClient {
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
             if let replyPage, let sample = BasicReplySamples.messages(replyPage) { conversations["s_alpha"] = sample }
+            if replyPage == "connector-page" { conversations["s_alpha"] = ConnectorPageSample.chat; conversations["c2"] = ConnectorPageSample.session }
+            if replyPage == "connector-page-gone" { conversations["s_alpha"] = ConnectorPageSample.gone }
             if let replyPage, replyPage.hasPrefix("widgets-") {
                 let key = String(replyPage.dropFirst("widgets-".count))
                 if let example = CodeReplySamples.pages[key] {
@@ -492,11 +494,11 @@ public actor FakeEngineClient: EngineClient {
         case .everything:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             sessionList += SampleData.botAgents
-            for bot in ["luna", "juniper", "tansy", "wren", "ember", "fig"] {
+            for bot in ["luna", "juniper", "tansy", "wren", "ember", "fig", "pip"] {
                 conversations["s_" + bot] = (SampleData.found(for: bot) + SampleData.more(for: bot) + (conversations["s_" + bot] ?? SampleData.conversation(for: bot))).sorted { $0.at < $1.at }
             }
             replyFileBytes = SampleData.foundBytes
-            for bot in ["juniper", "tansy", "wren", "ember", "fig"] {
+            for bot in ["juniper", "tansy", "wren", "ember", "fig", "pip"] {
                 for message in SampleData.more(for: bot) { for file in message.files { replyFileBytes["\(message.id)#\(file.n)"] = file.preview.flatMap { Data(base64Encoded: $0) } ?? Data(message.text.utf8) } }
             }
             libraryItems = []
@@ -504,7 +506,7 @@ public actor FakeEngineClient: EngineClient {
                 for message in SampleData.found(for: bot.id) + SampleData.more(for: bot.id) where message.role != .user {
                     for file in message.files {
                         let id = "s." + message.id.replacingOccurrences(of: "#", with: ".") + ".\(file.n)"
-                        libraryItems.append(LibraryItem(id: id, name: file.name, kind: SampleData.libraryKind(file), at: message.at, size: file.size, on: SampleData.computerName, of: bot.name))
+                        libraryItems.append(LibraryItem(id: id, name: file.name, kind: SampleData.libraryKind(file), at: message.at, size: file.size, on: SampleData.computerName, of: bot.name, bot: bot.id))
                         libraryBytes[id] = replyFileBytes["\(message.id)#\(file.n)"]
                     }
                 }
@@ -986,9 +988,18 @@ public actor FakeEngineClient: EngineClient {
     public func screenNow(bot: String) async throws -> BotScreenNow? { scenario == .everything ? SampleData.screen : nil }
     public func routines(bot: String) async throws -> RoutineListing {
         try await maybeFail()
-        if scenario == .everything, bot != "alpha" { return RoutineListing(routines: SampleData.routines(for: bot), away: routinesAway) }
+        if scenario == .everything, bot != "alpha" {
+            // Kept with the others once they were asked for, so that what is changed on them stays changed.
+            let own = withHost { host in
+                if !host.routines.contains(where: { $0.bot == bot }) {
+                    host.routines += SampleData.routines(for: bot).map { .init(id: $0.id, name: $0.name, state: $0.state, schedule: $0.schedule ?? "", text: "Do it, then tell me in one line how it went.", own: $0.own, bot: bot) }
+                }
+                return host.routines.filter { $0.bot == bot }.map(\.view)
+            }
+            return RoutineListing(routines: own, away: routinesAway)
+        }
         guard bot == "alpha", botList.contains(where: { $0.id == bot }) else { return RoutineListing(routines: [], away: routinesAway) }
-        return RoutineListing(routines: withHost { $0.routines.map(\.view) }, away: routinesAway)
+        return RoutineListing(routines: withHost { $0.routines.filter { $0.bot == bot }.map(\.view) }, away: routinesAway)
     }
 
     public func looks(session: String) async throws -> OwnWorkListing {
@@ -1518,11 +1529,16 @@ public actor FakeEngineClient: EngineClient {
     private var libraryLooks = 0
     public func setLibraryLooks(_ n: Int) { libraryLooks = n }
     public func setLibrary(_ items: [LibraryItem]) { libraryItems = items }
-    public func library(_ query: String, cursor: String?) async throws -> LibraryPage {
+    public func library(_ ask: LibraryAsk, cursor: String?) async throws -> LibraryPage {
         try await maybeFail()
         if libraryLooks > 0 { libraryLooks -= 1; return LibraryPage(items: [], next: nil, asking: true) }
-        let words = query.lowercased().split(separator: " ")
-        let all = libraryItems.filter { i in words.allSatisfy { i.name.lowercased().contains($0) } }, from = cursor.flatMap(Int.init) ?? 0, to = min(from + 60, all.count)
+        let words = ask.words.lowercased().split(separator: " ")
+        func by(_ i: LibraryItem) -> LibraryAsk.By { i.attached || i.own ? .person : i.session == nil && i.bot != nil ? .bots : .sessions }
+        var all = libraryItems.filter { i in
+            words.allSatisfy { i.name.lowercased().contains($0) } && (ask.kinds.isEmpty || ask.kinds.contains(i.kind)) && (ask.by == nil || ask.by == by(i)) && (ask.bot == nil || ask.bot == i.bot)
+        }
+        switch ask.sort { case .newest: break; case .oldest: all.sort { $0.at < $1.at }; case .name: all.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
+        let from = cursor.flatMap(Int.init) ?? 0, to = min(from + 60, all.count)
         return LibraryPage(items: Array(all[min(from, to)..<to]), next: to < all.count ? String(to) : nil)
     }
     public func librarySpace() async throws -> LibrarySpace { try await maybeFail(); return LibrarySpace(on: "Studio", bytes: 1_240_000_000, waiting: scenario == .readme ? 0 : 2) }

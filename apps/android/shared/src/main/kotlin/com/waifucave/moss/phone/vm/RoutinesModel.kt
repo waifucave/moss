@@ -61,6 +61,7 @@ class RoutinesModel(val bot: Bot, internal val client: EngineClient) {
         return false
     }
     internal fun keep(r: PhoneRoutine) { if (r.bot == bot.id) routines = routines?.map { if (it.id == r.id) r else it } }
+    internal fun add(r: PhoneRoutine) { if (r.bot == bot.id) routines = routines.orEmpty().filter { it.id != r.id } + r }
     internal fun mustAsk() { asks = true }
 
     /** The bot is asked in its own conversation; true once the message is sent. */
@@ -82,6 +83,10 @@ class RoutinesModel(val bot: Bot, internal val client: EngineClient) {
  * what they changed is sent.
  */
 class RoutineEditModel(first: PhoneRoutine, private val list: RoutinesModel) {
+    /** Made by hand: it has no file yet. */
+    val isNew: Boolean = first.id.isEmpty()
+    /** The bot it is of. */
+    val bot: Bot get() = list.bot
     enum class Form(val title: String) { at("At a time"), every("Every"), once("Once"), written("Written") }
     var routine by mutableStateOf(first)
         private set
@@ -120,6 +125,7 @@ class RoutineEditModel(first: PhoneRoutine, private val list: RoutinesModel) {
     suspend fun load() {
         why = null
         if (models.isEmpty()) models = try { list.client.newBotOptions().models } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+        if (isNew) { loaded = ""; return }
         try {
             val got = list.client.host(HostCalls.routine(routine.id, list.bot.id))
             // The file may have changed since the list was read: what stands there now is what is edited.
@@ -155,18 +161,29 @@ class RoutineEditModel(first: PhoneRoutine, private val list: RoutinesModel) {
             model = if (model != routine.model) RoutinePatch.Pick(model) else null,
             effort = if (kept != routine.effort) RoutinePatch.Pick(kept) else null)
     }
-    val canSave: Boolean get() = loaded != null && !saving && !patch.isEmpty && name.isNotBlank() && instructions.isNotBlank() && (routine.schedule == null || schedule.complete)
+    /** Something was written or chosen that isn't kept yet. */
+    val changed: Boolean get() = if (isNew) name.isNotBlank() || instructions.isNotBlank() else !patch.isEmpty
+    /** A new one as it is made: all of it. */
+    private val whole: RoutinePatch get() = RoutinePatch(name.trim(), schedule.spec, instructions.trim(), model = model?.let(RoutinePatch::Pick), effort = effort?.takeIf { model != null && it in efforts }?.let(RoutinePatch::Pick))
+    val canSave: Boolean get() = if (isNew) loaded != null && !saving && name.isNotBlank() && instructions.isNotBlank() && schedule.complete else loaded != null && !saving && !patch.isEmpty && name.isNotBlank() && instructions.isNotBlank() && (routine.schedule == null || schedule.complete)
 
     /** True once it is kept. */
     suspend fun save(): Boolean {
         if (!canSave) return false
         saving = true; why = null
-        try { list.keep(list.client.host(HostCalls.editRoutine(routine.id, list.bot.id, patch))); return true }
+        try {
+            if (isNew) list.add(list.client.host(HostCalls.createRoutine(list.bot.id, whole))) else list.keep(list.client.host(HostCalls.editRoutine(routine.id, list.bot.id, patch)))
+            return true
+        }
         catch (e: CancellationException) { throw e }
         catch (e: SettingsRefused) { why = Sealed.visible(e.words) }
-        catch (e: HostSettingsNotOffered) { why = e.message }
+        catch (e: HostSettingsNotOffered) { why = if (isNew) "Update MOSS on ${list.place} to make a routine here. Until then, ask ${list.bot.name}." else e.message }
         catch (_: Exception) { why = "That may not have been saved. Close this and look before you try again." }
         finally { saving = false }
         return false
+    }
+    companion object {
+        /** A new one of a bot's: every day at 9:00 to begin with. */
+        fun newIn(list: RoutinesModel) = RoutineEditModel(PhoneRoutine("", list.bot.id, "", "active", listOf("0 9 * * *"), schedule = "0 9 * * *"), list)
     }
 }

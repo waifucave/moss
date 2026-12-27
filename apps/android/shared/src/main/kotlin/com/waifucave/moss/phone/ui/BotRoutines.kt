@@ -12,6 +12,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,65 +35,105 @@ import java.text.DateFormatSymbols
 import java.util.Calendar
 import java.util.Date
 
-/** A bot's routines: when each runs and how it stands, and what the person does with it. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** Every bot's routines, a card for each bot in the order of the person's list: when each runs and how it stands, and what the person does with it. The iPhone's `BotRoutines`. */
 @Composable
-internal fun BotRoutines(bot: Bot, client: EngineClient, nav: @Composable () -> Unit, onChat: () -> Unit = {}) {
-    val model = remember(bot.id, client) { RoutinesModel(bot, client) }
-    var editing by remember(bot.id) { mutableStateOf<RoutineEditModel?>(null) }
+internal fun BotRoutines(bot: Bot, all: List<Bot>, client: EngineClient, nav: @Composable () -> Unit, onChat: () -> Unit = {}) {
+    val bots = if (all.any { it.id == bot.id }) all else listOf(bot) + all
+    val models = remember(client, bots.map { it.id to it.name }) { bots.map { RoutinesModel(it, client) } }
+    var editing by remember { mutableStateOf<RoutineEditModel?>(null) }
     val scope = rememberCoroutineScope()
     val c = MossTheme.colors
-    LaunchedEffect(model) { model.load() }
-    var shown by remember(bot.id) { mutableStateOf(RoutineKind.Active) }
+    suspend fun load() = kotlinx.coroutines.coroutineScope { models.forEach { m -> launch { m.load() } } }
+    LaunchedEffect(models) { load() }
+    var shown by rememberSaveable { mutableStateOf(RoutineKind.All) }
+    var words by rememberSaveable { mutableStateOf("") }
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
-    PlacePage("Routines", nav, actions = { RoundButton(MossIcon.Plus.vector, "Ask ${bot.name} for a routine", onClick = onChat) }) { pad ->
-        val rows = model.routines
+    PlacePage("Routines", nav, foot = { FootSearch(words, "Search routines", Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 10.dp), tag = "routines-search") { words = it } }) { pad ->
+        val cards = routineCards(models, shown, words)
         when {
-            model.failed -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { TextButton(onClick = { scope.launch { model.load() } }) { Text("Couldn’t load routines. Try again", color = c.text) } }
-            rows == null -> Loading { model.load() }
-            rows.isEmpty() -> EmptyPage(model.away ?: "Ask ${bot.name} to make one.")
-            else -> LazyColumn(Modifier.fillMaxSize().softFoot(LocalTabSpace.current) { list.canScrollForward }, list, contentPadding = PaddingValues(start = 20.dp, top = pad.calculateTopPadding() + 4.dp, end = 20.dp, bottom = 20.dp + LocalTabSpace.current),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                item {
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        for (kind in RoutineKind.entries) Box(Modifier.clip(CircleShape).background(if (shown == kind) c.barPill else androidx.compose.ui.graphics.Color.Transparent).clickable(role = Role.Tab) { shown = kind }
-                            .semantics { selected = shown == kind }.heightIn(min = 48.dp).padding(horizontal = 16.dp).testTag("routines-" + kind.name), contentAlignment = Alignment.Center) {
-                            Text(kind.title, style = MossType.chat.copy(fontWeight = FontWeight.Medium), color = if (shown == kind) c.text else c.quiet)
-                        }
-                    }
-                }
-                items(rows.filter { RoutineKind.of(it) == shown }, key = { it.id }) { r -> RoutineRow(r, model, { editing = RoutineEditModel(r, model) }, onChat) }
-                model.away?.let { item { Text(it, style = MossType.footnote, color = c.quiet) } }
+            models.all { it.failed } -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { TextButton(onClick = { scope.launch { load() } }) { Text("Couldn\u2019t load routines. Try again", color = c.text) } }
+            models.none { it.routines != null } -> Loading { load() }
+            else -> LazyColumn(Modifier.fillMaxSize().softFoot(pad.calculateBottomPadding()) { list.canScrollForward }.testTag("routines"), list, contentPadding = PaddingValues(start = 20.dp, top = pad.calculateTopPadding() + 4.dp, end = 20.dp, bottom = 20.dp + pad.calculateBottomPadding()),
+                verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                item("kinds") { PlaceTabs(RoutineKind.entries.map { Triple(it, it.title, "routines-" + it.name) }, shown) { shown = it } }
+                if (cards.isEmpty()) item("none") { EmptyLine(if (words.isNotBlank()) "Nothing found." else when (shown) { RoutineKind.Active -> "None is active."; RoutineKind.Paused -> "None is paused."; else -> "None is completed." }, Modifier.padding(top = 40.dp)) }
+                items(cards, key = { it.first.bot.id }) { (model, rows) -> RoutineCard(model, rows, model.bot.id == bot.id, { editing = RoutineEditModel.newIn(model) }, { editing = RoutineEditModel(it, model) }, onChat) }
             }
         }
     }
-    editing?.let { e -> RoutineEditor(e, bot) { editing = null } }
+    editing?.let { e ->
+        val model = models.firstOrNull { it.bot.id == e.bot.id } ?: return@let
+        RoutineEditor(e, e.bot, { act -> editing = null; scope.launch { act(model, e.routine) } }) { editing = null }
+    }
 }
 
 /** Which of them are shown, by how they stand. */
-internal enum class RoutineKind(val title: String) { Active("Active"), Paused("Paused"), Done("Completed");
+internal enum class RoutineKind(val title: String) { All("All"), Active("Active"), Paused("Paused"), Done("Completed");
     companion object { fun of(r: PhoneRoutine) = when (r.state) { "paused" -> Paused; "active", "waiting-for-ok" -> Active; else -> Done } }
+}
+/** Each bot with those of its routines that are shown. A bot's own name finds all of its; one without any has its card where nothing narrows the page. */
+internal fun routineCards(models: List<RoutinesModel>, shown: RoutineKind, words: String): List<Pair<RoutinesModel, List<PhoneRoutine>>> {
+    val said = words.trim()
+    return models.map { m ->
+        val named = m.bot.name.contains(said, true)
+        m to m.routines.orEmpty().filter { r -> (shown == RoutineKind.All || RoutineKind.of(r) == shown) && (said.isEmpty() || named || r.name.contains(said, true) || r.whens.any { it.contains(said, true) }) }
+    }.filter { (m, rows) -> rows.isNotEmpty() || (shown == RoutineKind.All && (said.isEmpty() || m.bot.name.contains(said, true))) }
+}
+
+/** The tabs over a page's cards: one word each, the picked one on a grey ground. Where they don't fit they are moved sideways. */
+@Composable
+internal fun <T> PlaceTabs(items: List<Triple<T, String, String>>, picked: T, modifier: Modifier = Modifier, pick: (T) -> Unit) {
+    val c = MossTheme.colors
+    Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        for ((choice, title, tag) in items) Box(Modifier.clip(CircleShape).background(if (picked == choice) c.barPill else androidx.compose.ui.graphics.Color.Transparent).clickable(role = Role.Tab) { pick(choice) }
+            .semantics { selected = picked == choice }.heightIn(min = 48.dp).padding(horizontal = 16.dp).testTag(tag), contentAlignment = Alignment.Center) {
+            Text(title, style = MossType.chat.copy(fontWeight = FontWeight.Medium), color = if (picked == choice) c.text else c.quiet)
+        }
+    }
+}
+
+/** One bot: its face and name, a plus for a new one, and its routines under each other. */
+@Composable
+private fun RoutineCard(model: RoutinesModel, rows: List<PhoneRoutine>, isOpen: Boolean, onNew: () -> Unit, onEdit: (PhoneRoutine) -> Unit, onChat: () -> Unit) {
+    val c = MossTheme.colors
+    val bot = model.bot
+    RowsCard(Modifier.testTag("routines-of-" + bot.id)) {
+        Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) { BotFace(bot.name, bot.face, (bot.state ?: BotState.idle).faceMood, 28.dp) }
+            Spacer(Modifier.width(12.dp))
+            Box(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }) { NameText(bot.name, MossType.chat.copy(fontWeight = FontWeight.SemiBold), c.text) }
+            IconButton(onNew, Modifier.testTag("routine-new-" + bot.id)) { Icon(MossIcon.Plus.vector, "New routine for ${bot.name}", Modifier.size(22.dp), tint = c.text) }
+        }
+        rows.forEachIndexed { i, r ->
+            if (i > 0) RowLine(58.dp)
+            RoutineRow(r, model, isOpen, { onEdit(r) }, onChat)
+        }
+        model.away?.let { Text(it, style = MossType.footnote, color = c.quiet, modifier = Modifier.padding(start = 58.dp, end = 14.dp, top = 6.dp, bottom = 6.dp).testTag("routines-away")) }
+        Spacer(Modifier.height(6.dp))
+    }
 }
 
 @Composable
-private fun RoutineRow(r: PhoneRoutine, model: RoutinesModel, onEdit: () -> Unit, onChat: () -> Unit) {
+private fun RoutineRow(r: PhoneRoutine, model: RoutinesModel, isOpen: Boolean, onEdit: () -> Unit, onChat: () -> Unit) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf(false) }
     var going by remember(r.id) { mutableStateOf(false) }
     val edits = r.editable && !model.asks
-    Row(Modifier.fillMaxWidth().testTag("routine-${r.id}").clip(BUBBLE_SHAPE).background(c.botBubble).bubbleRim().then(if (edits) Modifier.clickable(role = Role.Button, onClickLabel = "Edit", onClick = onEdit) else Modifier).padding(start = 18.dp, top = 12.dp, bottom = 12.dp, end = 6.dp),
+    // The open bot is asked in the conversation behind this page; another one's row says that it was asked.
+    fun ask(what: String) { menu = false; scope.launch { if (model.ask(r, what) && isOpen) onChat() } }
+    Row(Modifier.fillMaxWidth().testTag("routine-${r.id}").then(if (edits) Modifier.clickable(role = Role.Button, onClickLabel = "Edit", onClick = onEdit) else Modifier).heightIn(min = 60.dp).padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Icon((if (r.schedule != null) MossIcon.Clock else MossIcon.Bolt).vector, null, Modifier.size(24.dp), tint = if (r.state == "active") c.text else c.quiet)
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) { Icon((if (r.state == "paused") MossIcon.Pause else if (r.schedule != null) MossIcon.Clock else MossIcon.Bolt).vector, null, Modifier.size(22.dp), tint = c.text) }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             FadingText(r.name, MossType.chat, c.text, maxLines = 2)
             Text((listOf(r.whens.joinToString(", ")) + if (r.state == "active") emptyList() else listOf(when (r.state) {
                 "waiting-for-ok" -> "Waiting for approval"
                 "bot-removed" -> "Bot removed"
                 "duplicate" -> "A copy of another routine"
                 else -> r.state.replaceFirstChar { it.uppercase() }
-            })).filter { it.isNotEmpty() }.joinToString(" · "), style = MossType.line, color = c.quiet)
+            })).filter { it.isNotEmpty() }.joinToString(" · "), style = MossType.footnote, color = c.quiet)
             r.own?.let { own ->
                 val did = if (r.runs != null && r.brought != null) " · ${r.brought} of ${r.runs} runs brought something" else ""
                 Text("${model.bot.name}’s idea: $own$did", color = c.quiet, style = MossType.footnote, modifier = Modifier.testTag("routine-own-${r.id}"))
@@ -100,36 +141,42 @@ private fun RoutineRow(r: PhoneRoutine, model: RoutinesModel, onEdit: () -> Unit
             r.pausedWhy?.let { Text(it, color = c.quiet, style = MossType.footnote) }
             model.notes[r.id]?.let { Text(it, color = c.quiet, style = MossType.footnote, modifier = Modifier.testTag("routine-note-${r.id}")) }
         }
-        Box {
-            IconButton(onClick = { menu = true }, enabled = model.busy == null) { Icon(MossIcon.More.vector, "Options for ${r.name}", tint = c.text) }
-            DropdownMenu(menu, { menu = false }) {
-                @Composable fun choice(title: String, act: suspend () -> Unit) = DropdownMenuItem({ Text(title) }, onClick = { menu = false; scope.launch { act() } })
+        if (edits) IconButton(onEdit, Modifier.testTag("routine-edit-${r.id}"), enabled = model.busy == null) { Icon(MossIcon.Edit.vector, "Edit ${r.name}", Modifier.size(22.dp), tint = c.quiet) }
+        // An older MOSS changes none from here, and a copy can't be changed: its bot is asked.
+        else if (model.asks || isOpen || r.state != "duplicate") Box {
+            IconButton(onClick = { menu = true }, enabled = model.busy == null) { Icon(MossIcon.Edit.vector, "Options for ${r.name}", Modifier.size(22.dp), tint = c.quiet) }
+            DropdownMenu(menu, { menu = false }, shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp), containerColor = c.card) {
+                @Composable fun choice(title: String, act: () -> Unit) = DropdownMenuItem({ Text(title) }, onClick = { menu = false; act() })
                 if (model.asks) {
-                    choice("Ask ${model.bot.name} to run it now") { if (model.ask(r, "run")) onChat() }
-                    if (r.state == "active") choice("Ask ${model.bot.name} to pause it") { if (model.ask(r, "pause")) onChat() }
-                    if (r.state == "paused") choice("Ask ${model.bot.name} to resume it") { if (model.ask(r, "resume")) onChat() }
-                    choice("Ask ${model.bot.name} to remove it") { if (model.ask(r, "remove")) onChat() }
+                    choice("Ask ${model.bot.name} to run it now") { ask("run") }
+                    if (r.state == "active") choice("Ask ${model.bot.name} to pause it") { ask("pause") }
+                    if (r.state == "paused") choice("Ask ${model.bot.name} to resume it") { ask("resume") }
+                    choice("Ask ${model.bot.name} to remove it") { ask("remove") }
                 } else {
-                    if (r.state == "active") choice("Run now") { model.run(r) }
-                    if (r.state == "active" || r.state == "waiting-for-ok") choice("Pause") { model.pause(r, true) }
-                    if (r.state == "paused") choice("Resume") { model.pause(r, false) }
-                    if (r.editable) choice("Edit") { onEdit() } else choice("Ask ${model.bot.name} about it") { onChat() }
+                    if (isOpen) choice("Ask ${model.bot.name} about it") { onChat() }
                     if (r.state != "duplicate") choice("Remove") { going = true }
                 }
             }
         }
     }
-    if (going) AlertDialog(onDismissRequest = { going = false }, containerColor = c.card, title = { Text("Remove “${r.name}”?") }, text = { Text("It doesn’t run any more. What its runs did stays.") },
-        confirmButton = { TextButton(onClick = { going = false; scope.launch { model.remove(r) } }, modifier = Modifier.testTag("routine-remove-yes")) { Text("Remove", color = c.text) } },
-        dismissButton = { TextButton(onClick = { going = false }) { Text("Cancel", color = c.text) } })
+    if (going) AsksRemove(r.name, { going = false }) { going = false; scope.launch { model.remove(r) } }
+}
+
+/** Before a routine goes for good. */
+@Composable
+private fun AsksRemove(name: String, onNo: () -> Unit, onYes: () -> Unit) {
+    val c = MossTheme.colors
+    AlertDialog(onDismissRequest = onNo, containerColor = c.card, title = { Text("Remove “$name”?") }, text = { Text("It doesn’t run any more. What its runs did stays.") },
+        confirmButton = { TextButton(onClick = onYes, modifier = Modifier.testTag("routine-remove-yes")) { Text("Remove", color = c.destructive) } },
+        dismissButton = { TextButton(onClick = onNo) { Text("Cancel", color = c.text) } })
 }
 
 private fun effortLabel(level: String) = if (level == "xhigh") "Extra high" else level.replaceFirstChar { it.uppercase() }
 
-/** A routine's name, when it runs, what it does and the model it runs on. */
+/** A routine's name, when it runs, what it does and the model it runs on; and of one that is there, what is done with it as it stands ([onNow], the sheet closes for it). */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-internal fun RoutineEditor(model: RoutineEditModel, bot: Bot, onDone: () -> Unit) {
+internal fun RoutineEditor(model: RoutineEditModel, bot: Bot, onNow: (suspend (RoutinesModel, PhoneRoutine) -> Unit) -> Unit = {}, onDone: () -> Unit) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     val fields = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.text, unfocusedBorderColor = c.stroke, cursorColor = c.text, focusedLabelColor = c.text)
@@ -138,9 +185,9 @@ internal fun RoutineEditor(model: RoutineEditModel, bot: Bot, onDone: () -> Unit
         Column(Modifier.fillMaxWidth().imePadding().testTag("routine-editor")) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onDone) { Text("Cancel", color = c.text) }
-                Text("Edit routine", style = MossType.title, color = c.text, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.weight(1f).semantics { heading() })
+                Text(if (model.isNew) "New routine" else "Edit routine", style = MossType.title, color = c.text, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.weight(1f).semantics { heading() })
                 TextButton(onClick = { scope.launch { if (model.save()) onDone() } }, enabled = model.canSave) {
-                    Text("Save", color = if (model.canSave) c.text else c.secondary, fontWeight = FontWeight.SemiBold)
+                    Text(if (model.isNew) "Create" else "Save", color = if (model.canSave) c.text else c.secondary, fontWeight = FontWeight.SemiBold)
                 }
             }
             Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -148,6 +195,7 @@ internal fun RoutineEditor(model: RoutineEditModel, bot: Bot, onDone: () -> Unit
                     model.why?.let { Text(it, color = c.secondary); TextButton(onClick = { scope.launch { model.load() } }) { Text("Try again", color = c.text) } } ?: Loading { model.load() }
                     return@Column
                 }
+                if (model.isNew) Text("New for ${bot.name}", style = MossType.footnote, color = c.secondary)
                 OutlinedTextField(model.name, { model.name = it.take(200) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("routine-name"), colors = fields)
                 if (model.routine.schedule != null) Schedule(model, fields)
                 else model.routine.whens.forEach { Text(it, color = c.text) }
@@ -159,9 +207,30 @@ internal fun RoutineEditor(model: RoutineEditModel, bot: Bot, onDone: () -> Unit
                 if (group != null && group.hasModes) Picker("Speed", group.speedOf(model.model) ?: "Standard", fields, group.speeds.map { sp -> sp.label to { model.model = sp.choice.id } })
                 if (model.efforts.isNotEmpty()) Picker("Effort", model.effort?.takeIf { it in model.efforts }?.let(::effortLabel) ?: "Default", fields,
                     listOf<Pair<String, () -> Unit>>("Default" to { model.effort = null }) + model.efforts.map { e -> effortLabel(e) to { model.effort = e } })
+                if (!model.isNew) {
+                    // Not while something changed isn't saved: it would be lost.
+                    val free = !model.changed && !model.saving
+                    var going by remember { mutableStateOf(false) }
+                    Column(Modifier.fillMaxWidth().clip(BUBBLE_SHAPE).background(c.softButton)) {
+                        val state = model.routine.state
+                        if (state == "active") { NowRow("Run now", MossIcon.Play, "routine-run", free) { onNow { m, r -> m.run(r) } }; RowLine(52.dp) }
+                        if (state == "paused") NowRow("Resume", MossIcon.Play, "routine-resume", free) { onNow { m, r -> m.pause(r, false) } }
+                        else NowRow("Pause", MossIcon.Pause, "routine-pause", free) { onNow { m, r -> m.pause(r, true) } }
+                    }
+                    TextButton(onClick = { going = true }, enabled = !model.saving, modifier = Modifier.testTag("routine-remove")) { Text("Remove", color = c.destructive) }
+                    if (going) AsksRemove(model.routine.name, { going = false }) { going = false; onNow { m, r -> m.remove(r) } }
+                }
                 model.why?.let { Text(it, style = MossType.footnote, color = c.secondary, modifier = Modifier.testTag("routine-why")) }
             }
         }
+    }
+}
+
+@Composable
+private fun NowRow(words: String, icon: MossIcon, tag: String, enabled: Boolean, act: () -> Unit) {
+    val ink = if (enabled) MossTheme.colors.text else MossTheme.colors.quiet
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = act).heightIn(min = 52.dp).padding(horizontal = 18.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon.vector, null, Modifier.size(20.dp), tint = ink); Spacer(Modifier.width(14.dp)); Text(words, style = MossType.chat, color = ink)
     }
 }
 

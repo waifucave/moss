@@ -56,7 +56,7 @@ On macOS the binary is signed with the team's certificate, because a Keychain it
 - **After it, every process on `~/.moss-dev` must be that signed binary.** Plain `bun` is asked for each item.
 - `keychainService()` (`profile.ts`) takes `MOSS_KEYCHAIN_SERVICE` only for a home that is not a profile's own. That is how tests stay off the real Keychain.
 
-`bun run dev:app` runs MOSS Code Dev from a signed copy of Electron. The dev apps carry no engine: start the dev engine first.
+`bun run dev:moss` opens MOSS Dev, the bots app. It starts the dev engine if needed and stops only the one it started when the app exits. `bun run dev:app` opens MOSS Code Dev and needs a running dev engine. On macOS each uses its own signed copy of Electron.
 
 Both refuse `~/.moss` and the homes of the older apps by their real paths (`other-installs.ts`).
 

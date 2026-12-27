@@ -48,7 +48,7 @@ class EngineFlowTests: XCTestCase {
         XCTAssertEqual(try items.count(), 0)
     }
 
-    private func eventually(_ what: String, seconds: Double = 30, _ f: @MainActor () async -> Bool) async throws {
+    func eventually(_ what: String, seconds: Double = 30, _ f: @MainActor () async -> Bool) async throws {
         let end = Date().addingTimeInterval(seconds)
         while Date() < end {
             if await f() { return }
@@ -319,7 +319,8 @@ class EngineFlowTests: XCTestCase {
         let atConnect = (try await harness.run("raiseCard", ["title": "Waiting at connect \(app.rawValue)"]) as! [String: Any])["cardId"] as! String
 
         // Pairing: the four words the phone shows are the engine's own, then both sides confirm.
-        let client = MossEngine.client(app: app, service: service, deviceName: "iPhone test", relays: false)
+        let browser = PhoneBrowserHost()
+        let client = MossEngine.client(app: app, service: service, deviceName: "iPhone test", relays: false, phoneBrowser: browser.backend)
         let proposal = try await client.beginPairing(code: qr)
         let engineWords = try await harness.run("words", ["pairingId": pairingId]) as? [String]
         XCTAssertEqual(proposal.words, engineWords)
@@ -631,7 +632,7 @@ class EngineFlowTests: XCTestCase {
             print("IW a sent file came back from the library: it lies on \(kept?.on ?? "no named one")")
             // Every file of the person's in one list: found by its name, opened from there, deleted once for every device.
             var found: MossPhoneKit.LibraryItem?
-            try await eventually("the library lists it") { found = (try? await client.library("notes", cursor: nil))?.items.first { $0.kept.contains(id) }; return found != nil }
+            try await eventually("the library lists it") { found = (try? await client.library(LibraryAsk("notes"), cursor: nil))?.items.first { $0.kept.contains(id) }; return found != nil }
             let listed = try XCTUnwrap(found)
             XCTAssertEqual([listed.name, listed.on], ["notes.txt", "Studio"])
             let space = try await client.librarySpace()
@@ -720,6 +721,8 @@ class EngineFlowTests: XCTestCase {
         watch.stop()
         reader.cancel()
         try await eventually("the engine told the app to stop the encoder") { ((try? await harness.run("tabStreams", ["tab": tabId])) as? [String])?.last == "off" }
+
+        try await browserOnPhone(harness, client: client, host: browser, session: XCTUnwrap(codingSession ?? (bot?["mainSession"] as? String)))
 
         // The engine restarts on the same home: the phone dials back, and the conversation keeps working.
         let before = conversation.messages.count

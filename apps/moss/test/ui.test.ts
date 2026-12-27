@@ -75,16 +75,25 @@ afterAll(() => {
   for (const d of tmp) rmSync(d, { recursive: true, force: true });
 });
 
-async function smoke(e: FakeEngine, home: string, bot: string): Promise<{ facts: Facts | undefined; output: string }> {
+async function smoke(e: FakeEngine, home: string, bot: string, dev = false): Promise<{ facts: Facts | undefined; output: string }> {
   const out = join(home, "smoke.json");
   const env: NodeJS.ProcessEnv = { ...process.env, MOSS_HOME: home, MOSS_USER_DATA: join(home, "user-data"), MOSS_TEST_FRONT: "1", MOSS_TEST_BOT: bot, MOSS_TEST_CARDS: "2", MOSS_TEST_FREE_BOT: "cobalt", ELECTRON_ENABLE_LOGGING: "1" };
   delete env.MOSS_PROFILE;
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.MOSS_APP_TOKEN;
-  const child = spawn(electron(), [root, `--moss-smoke=${out}`], { env, stdio: ["ignore", "pipe", "pipe"] });
-  pid = child.pid;
+  const flag = `--moss-smoke=${out}`;
+  // The contributor command gets a private OS home. Its already-running engine is this test's, on ~/.moss-dev.
+  const child = dev
+    ? spawn(process.execPath, ["run", "dev:moss", "--no-build", flag], { cwd: join(root, "../.."), env: { ...env, HOME: dirname(home) }, stdio: ["ignore", "pipe", "pipe"] })
+    : spawn(electron(), [root, flag], { env, stdio: ["ignore", "pipe", "pipe"] });
+  pid = dev ? undefined : child.pid;
   let output = "";
-  child.stdout.on("data", (d: Buffer) => { output += d.toString(); });
+  child.stdout.on("data", (d: Buffer) => {
+    output += d.toString();
+    // The engine proves the pid of Electron, not that of the command that started it.
+    const found = dev && /MOSS Dev started \(pid (\d+)\)/.exec(output);
+    if (found) pid = Number(found[1]);
+  });
   child.stderr.on("data", (d: Buffer) => { output += d.toString(); });
   await new Promise<void>((resolve) => {
     const t = setTimeout(() => { child.kill("SIGKILL"); resolve(); }, 90_000);
@@ -97,6 +106,19 @@ async function smoke(e: FakeEngine, home: string, bot: string): Promise<{ facts:
 let pid: number | undefined;
 
 describe.skipIf(!enabled)("MOSS in Electron, headless, against the fake engine", () => {
+  if (ci && process.platform === "linux") test("bun run dev:moss opens the bots window on the dev engine", async () => {
+    const user = mkdtempSync(join(tmpdir(), "moss-dev-ui-"));
+    tmp.push(user);
+    const home = join(user, ".moss-dev");
+    const e = await startFakeEngine({ home, picturePng: await pagePng(), frameMs: 300, peerPid: () => pid });
+    try {
+      const { facts, output } = await smoke(e, home, "juniper", true);
+      expect(facts, output).toMatchObject({ ok: true, name: "MOSS Dev", visibleWindows: 0, origin: "moss-app://app", hello: { surface: "moss" }, columns: ["list", "conversation", "panel"], rows: 8 });
+      expect(facts!.bubbles).toBeGreaterThan(0);
+      expect(existsSync(join(user, ".moss"))).toBe(false);
+    } finally { await e.close(); }
+  }, 120_000);
+
   test("connects as moss and draws the three columns with the bots, a conversation, its cards and the side panel", async () => {
     const home = mkdtempSync(join(tmpdir(), "mu-"));
     tmp.push(home);
@@ -141,9 +163,9 @@ describe.skipIf(!enabled)("MOSS in Electron, headless, against the fake engine",
       } else {
         expect({ cards: f.cards.sort(), frames: f.cardFrames, behindBell: f.behindBell }, output).toEqual({ cards: ["conversation", "strip"], frames: 2, behindBell: 0 });
       }
-      // The strip on the right: the live picture, and in its place the routines.
+      // The strip on the right: the live picture, and in its place every bot's routines, Juniper's five and Fern's one.
       expect(f.picture).toBe(1);
-      expect(f.panel).toBe(5);
+      expect(f.panel).toBe(6);
       // MOSS registered its own key, said where it is, and reported its presence showing Juniper.
       const methods = e.calls().map((c) => c.method);
       for (const m of ["device.programKey.set", "release.record", "presence.report", "events.subscribe", "card.placement"]) expect(methods, m).toContain(m);

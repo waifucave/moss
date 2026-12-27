@@ -5,9 +5,10 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,6 +32,8 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.client.EngineClient
+import com.waifucave.moss.phone.model.Bot
+import com.waifucave.moss.phone.model.LibraryAsk
 import com.waifucave.moss.phone.model.LibraryItem
 import com.waifucave.moss.phone.model.byteCount
 import com.waifucave.moss.phone.vm.LibraryModel
@@ -42,76 +45,95 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** What kind of file it is, as the filter has them. */
-internal enum class LibraryKind(val title: String) { Pictures("Pictures"), Documents("Documents"), Tables("Tables"), Other("Other");
-    companion object { fun of(item: LibraryItem) = when (item.kind) { "picture" -> Pictures; "document", "page", "slides" -> Documents; "sheet" -> Tables; else -> Other } }
+/** What kind of file it is, as the tabs have them; [asked]: as the engine names them. */
+internal enum class LibraryKind(val title: String, val asked: List<String>) {
+    All("All", emptyList()), Pictures("Pictures", listOf("picture")), Documents("Documents", listOf("document", "slides", "page")), Tables("Tables", listOf("sheet")), Other("Other", listOf("video", "sound", "file"))
 }
-/** Two rows of a phone's page stand in the grid. */
-internal const val LIBRARY_LATEST = 6
-/** How the files stand: the latest as squares, the others as rows; narrowed all as rows, so that names can be read, and pictures alone all as squares. */
-internal fun libraryParts(items: List<LibraryItem>, kind: LibraryKind?, of: String?, searched: Boolean): Pair<List<LibraryItem>, List<LibraryItem>> {
-    val found = items.filter { (kind == null || LibraryKind.of(it) == kind) && (of == null || it.of == of) }
-    val tiles = if (kind == LibraryKind.Pictures) found else if (kind != null || of != null || searched) emptyList() else found.take(LIBRARY_LATEST)
-    return tiles to found.drop(tiles.size)
+/** How the files stand: the newest as squares, two full rows of them, the others as blocks; narrowed all as blocks, so that names can be read, and pictures alone all as squares. */
+internal fun libraryParts(items: List<LibraryItem>, kind: LibraryKind, narrowed: Boolean, columns: Int): Pair<List<LibraryItem>, List<LibraryItem>> {
+    val tiles = if (kind == LibraryKind.Pictures) items else if (narrowed) emptyList() else items.take(2 * columns)
+    return tiles to items.drop(tiles.size)
 }
+/** So many stand beside each other. */
+internal fun libraryColumns(width: Float): Int = maxOf(3, ((width + 12) / 126).toInt())
+/** Where a file leads: to its session, and to the chat of the bot it is of where the app has bots. */
+internal class LibraryWays(val session: suspend (String) -> Boolean, val bot: ((String) -> Unit)? = null)
 private fun LibraryItem.whose() = if (attached) "You" else if (own) "Yours" else of
 
 /**
- * The Library: every file that was sent, by any bot or the person, the newest first. The latest stand in a grid at the top, the older ones as
- * rows of a card under it; at the foot the search and, beside it, what to show (a kind of file, one bot's).
+ * The Library, one for both apps: every file of the person's bots, sessions and agents, what they sent and what they made. The newest stand in a
+ * grid of two full rows, each older one is a block; over them a tab for each kind, at the foot the search and beside it whose, which bot's and the
+ * order. The iPhone's `LibraryView`.
  */
 @Composable
-internal fun LibraryPage(client: EngineClient, nav: @Composable () -> Unit) {
+internal fun LibraryPage(client: EngineClient, bots: List<Bot>, ways: LibraryWays, nav: @Composable () -> Unit) {
     val c = MossTheme.colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val model = remember(client) { LibraryModel(client).also { it.kept.onThisPhone(context) } }
-    var kind by remember { mutableStateOf<LibraryKind?>(null) }
-    var from by remember { mutableStateOf<String?>(null) }
-    val searched = model.query.isNotBlank()
-    if (inFront()) LaunchedEffect(model, model.query) { if (model.loaded) delay(250); model.follow() }
-    val (tiles, rows) = remember(model.items, kind, from, searched) { libraryParts(model.items, kind, from, searched) }
-    // What is narrowed to may stand further down than what was read.
-    LaunchedEffect(kind, from, model.items.size) { if (kind != null || from != null) model.items.lastOrNull()?.let { model.more(it) } }
+    var kind by remember { mutableStateOf(LibraryKind.All) }
+    val ask = model.ask
+    val narrowed = ask.copy(words = ask.words.trim()) != LibraryAsk()
+    // (Words are waited for a moment as they are typed; a tab or a choice asks at once.)
+    var words by remember { mutableStateOf("") }
+    if (inFront()) LaunchedEffect(model, ask) { if (model.loaded && ask.words != words) delay(250); words = ask.words; model.follow() }
     fun press(item: LibraryItem) { if (model.kept.coming[model.key(item)] != null) model.kept.stop(model.key(item)) else if (!model.away(item)) scope.launch { model.open(item)?.let { view(context, it, item.kind == "picture") } } }
+    var lost by remember { mutableStateOf(false) }
+    fun leads(item: LibraryItem): Pair<String, () -> Unit>? {
+        val session = item.session; val bot = item.bot; val toBot = ways.bot
+        if (session != null) {
+            val go: () -> Unit = { scope.launch { lost = !ways.session(session) } }
+            return (if (item.chat) "Go to chat" else "Go to session") to go
+        }
+        if (bot == null || toBot == null) return null
+        val go: () -> Unit = { toBot(bot) }
+        return "Go to chat" to go
+    }
     PlacePage("Library", nav, foot = {
         Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FootSearch(model.query, "Search files", Modifier.weight(1f)) { model.query = it }
-            LibraryFilter(model.items, kind, from, { kind = it }, { from = it })
+            LibraryFilter(ask, if (ways.bot == null) emptyList() else bots) { model.ask = it }
         }
     }) { pad ->
         if (!model.loaded) { Loading { model.load() }; return@PlacePage }
         val list = androidx.compose.foundation.lazy.rememberLazyListState()
-        LazyColumn(Modifier.fillMaxSize().softFoot(pad.calculateBottomPadding()) { list.canScrollForward }.testTag("library"), list, contentPadding = PaddingValues(start = 19.dp, end = 19.dp, top = pad.calculateTopPadding() + 10.dp, bottom = pad.calculateBottomPadding() + 20.dp)) {
-            model.error?.let { item { Text(it, Modifier.padding(bottom = 10.dp), color = c.destructive, style = MossType.footnote) } }
-            if (kind != null || from != null) item("chips") {
-                Row(Modifier.padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    kind?.let { Chip(it.title) { kind = null } }
-                    from?.let { Chip(it) { from = null } }
+        BoxWithConstraints {
+            val columns = libraryColumns(maxWidth.value - 38)
+            val (tiles, rows) = libraryParts(model.items, kind, narrowed, columns)
+            val beside = if (columns > 3) 2 else 1
+            LazyColumn(Modifier.fillMaxSize().softFoot(pad.calculateBottomPadding()) { list.canScrollForward }.testTag("library"), list, contentPadding = PaddingValues(start = 19.dp, end = 19.dp, top = pad.calculateTopPadding() + 4.dp, bottom = pad.calculateBottomPadding() + 20.dp)) {
+                item("kinds") { PlaceTabs(LibraryKind.entries.map { Triple(it, it.title, "library-" + it.name) }, kind, Modifier.padding(bottom = 12.dp)) { kind = it; model.ask = ask.copy(kinds = it.asked) } }
+                model.error?.let { item("error") { Text(it, Modifier.padding(bottom = 10.dp), color = c.destructive, style = MossType.footnote) } }
+                if (ask.by != null || ask.bot != null || ask.sort != LibraryAsk.Sort.newest) item("chips") {
+                    Row(Modifier.padding(bottom = 14.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ask.by?.let { Chip(it.title) { model.ask = ask.copy(by = null) } }
+                        bots.firstOrNull { it.id == ask.bot }?.let { Chip(it.name) { model.ask = ask.copy(bot = null) } }
+                        if (ask.sort != LibraryAsk.Sort.newest) Chip(ask.sort.title) { model.ask = ask.copy(sort = LibraryAsk.Sort.newest) }
+                    }
                 }
-            }
-            if (model.items.isEmpty() || tiles.isEmpty() && rows.isEmpty()) item("none") {
-                EmptyLine(if (model.failed) "Your environment can\u2019t be reached right now." else if (searched || kind != null || from != null) "Nothing found." else "What your bots send you shows up here.", Modifier.padding(top = 40.dp))
-            }
-            items(tiles.chunked(3), key = { it.first().id }) { line ->
-                Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    line.forEach { item -> LibraryTile(model, item, Modifier.weight(1f)) { press(item) } }
-                    repeat(3 - line.size) { Spacer(Modifier.weight(1f)) }
+                if (model.items.isEmpty()) item("none") {
+                    EmptyLine(if (model.failed) "Your environment can\u2019t be reached right now." else if (narrowed) "Nothing found." else "What your bots and agents make, and what you send them, shows up here.", Modifier.padding(top = 40.dp))
                 }
-            }
-            if (rows.isNotEmpty() && tiles.isNotEmpty()) item("earlier") { Text("Earlier", style = MossType.line, color = c.quiet, modifier = Modifier.padding(start = 18.dp, top = 8.dp, bottom = 8.dp)) }
-            itemsIndexed(rows, key = { _, it -> it.id }) { i, item ->
-                LaunchedEffect(item.id, model.items.size) { model.more(item) }
-                // One card, cut at its rows.
-                val top = if (i == 0) BUBBLE_RADIUS else 0.dp; val foot = if (i == rows.lastIndex) BUBBLE_RADIUS else 0.dp
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(top, top, foot, foot)).background(c.botBubble)) {
-                    if (i > 0) RowLine(70.dp)
-                    LibraryLine(model, item) { press(item) }
+                items(tiles.chunked(columns), key = { it.first().id }) { line ->
+                    LaunchedEffect(line.last().id, model.items.size) { model.more(line.last()) }
+                    Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        line.forEach { item -> LibraryTile(model, item, leads(item), Modifier.weight(1f)) { press(item) } }
+                        repeat(columns - line.size) { Spacer(Modifier.weight(1f)) }
+                    }
                 }
+                if (rows.isNotEmpty() && tiles.isNotEmpty()) item("earlier") { Text("Earlier", style = MossType.line, color = c.quiet, modifier = Modifier.padding(start = 18.dp, top = 8.dp, bottom = 8.dp)) }
+                items(rows.chunked(beside), key = { it.first().id }) { line ->
+                    LaunchedEffect(line.last().id, model.items.size) { model.more(line.last()) }
+                    Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        line.forEach { item -> LibraryLine(model, item, leads(item), Modifier.weight(1f)) { press(item) } }
+                        repeat(beside - line.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+                if (model.items.isNotEmpty() && !narrowed) model.foot?.let { item("foot") { Text(it, Modifier.padding(horizontal = 18.dp, vertical = 12.dp), color = c.quiet, style = MossType.footnote) } }
             }
-            if (model.items.isNotEmpty()) model.foot?.let { item { Text(it, Modifier.padding(horizontal = 18.dp, vertical = 12.dp), color = c.quiet, style = MossType.footnote) } }
         }
     }
+    if (lost) AlertDialog(onDismissRequest = { lost = false }, containerColor = c.card, title = { Text("Couldn\u2019t open it") }, text = { Text("Its session can\u2019t be reached right now.") }, confirmButton = { TextButton(onClick = { lost = false }) { Text("OK", color = c.text) } })
     AsksBeforeLarge(model.kept)
     model.deleting?.let { item ->
         AlertDialog(onDismissRequest = { model.deleting = null }, containerColor = c.card, title = { Text("Delete ${item.name}?") },
@@ -147,21 +169,25 @@ internal fun FootSearch(query: String, prompt: String, modifier: Modifier = Modi
 }
 
 @Composable
-private fun LibraryFilter(items: List<LibraryItem>, kind: LibraryKind?, from: String?, pick: (LibraryKind?) -> Unit, pickOf: (String?) -> Unit) {
+private fun LibraryFilter(ask: LibraryAsk, bots: List<Bot>, pick: (LibraryAsk) -> Unit) {
     val c = MossTheme.colors
     var open by remember { mutableStateOf(false) }
-    val on = kind != null || from != null
+    val on = ask.by != null || ask.bot != null || ask.sort != LibraryAsk.Sort.newest
     Box {
-        Box(Modifier.size(48.dp).shadowed().clip(CircleShape).background(if (on) c.inverse else c.messageBox).clickable(role = Role.Button) { open = true }.semantics { contentDescription = "Filter" }.testTag("library-filter"), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(48.dp).shadowed().clip(CircleShape).background(if (on) c.inverse else c.messageBox).clickable(role = Role.Button) { open = true }.semantics { contentDescription = "Whose and order" }.testTag("library-filter"), contentAlignment = Alignment.Center) {
             Icon(MossIcon.FilterLines.vector, null, Modifier.size(22.dp), tint = if (on) c.onInverse else c.text)
         }
         DropdownMenu(open, { open = false }, shape = RoundedCornerShape(24.dp), containerColor = c.card, modifier = Modifier.testTag("library-choices")) {
-            @Composable fun choice(words: String, chosen: Boolean, act: () -> Unit) = DropdownMenuItem({ Text(words) }, { open = false; act() }, trailingIcon = if (chosen) ({ Icon(MossIcon.Check.vector, "Chosen", Modifier.size(18.dp)) }) else null)
-            choice("All kinds", kind == null) { pick(null) }
-            for (k in LibraryKind.entries.filter { k -> items.any { LibraryKind.of(it) == k } }) choice(k.title, kind == k) { pick(k) }
+            @Composable fun choice(words: String, chosen: Boolean, to: LibraryAsk) = DropdownMenuItem({ Text(words) }, { open = false; pick(to) }, trailingIcon = if (chosen) ({ Icon(MossIcon.Check.vector, "Chosen", Modifier.size(18.dp)) }) else null)
+            choice("All files", ask.by == null, ask.copy(by = null))
+            for (by in LibraryAsk.By.entries) if (by != LibraryAsk.By.bots || bots.isNotEmpty()) choice(by.title, ask.by == by, ask.copy(by = by))
             HorizontalDivider(color = c.stroke)
-            choice("Everyone's", from == null) { pickOf(null) }
-            for (name in items.filter { !it.attached && !it.own }.mapNotNull { it.of }.distinct().sorted()) choice(name, from == name) { pickOf(name) }
+            for (sort in LibraryAsk.Sort.entries) choice(sort.title, ask.sort == sort, ask.copy(sort = sort))
+            if (bots.size > 1) {
+                HorizontalDivider(color = c.stroke)
+                choice("All bots", ask.bot == null, ask.copy(bot = null))
+                for (bot in bots) choice(bot.name, ask.bot == bot.id, ask.copy(bot = bot.id))
+            }
         }
     }
 }
@@ -189,10 +215,10 @@ private fun LibraryPreview(model: LibraryModel, item: LibraryItem, sign: android
 }
 
 @Composable
-private fun LibraryTile(model: LibraryModel, item: LibraryItem, modifier: Modifier, press: () -> Unit) {
+private fun LibraryTile(model: LibraryModel, item: LibraryItem, leads: Pair<String, () -> Unit>?, modifier: Modifier, press: () -> Unit) {
     val c = MossTheme.colors
     val shape = RoundedCornerShape(20.dp)
-    LibraryHold(model, item, modifier, press) {
+    LibraryHold(model, item, leads, modifier, press) {
         LibraryPreview(model, item, 34.dp, Modifier.fillMaxWidth().aspectRatio(1f).clip(shape).bubbleRim(shape))
         Spacer(Modifier.height(7.dp))
         FadingText(FileKind.short(item.name), MossType.footnote, c.text)
@@ -201,10 +227,10 @@ private fun LibraryTile(model: LibraryModel, item: LibraryItem, modifier: Modifi
 }
 
 @Composable
-private fun LibraryLine(model: LibraryModel, item: LibraryItem, press: () -> Unit) {
+private fun LibraryLine(model: LibraryModel, item: LibraryItem, leads: Pair<String, () -> Unit>?, modifier: Modifier, press: () -> Unit) {
     val c = MossTheme.colors
-    LibraryHold(model, item, Modifier.fillMaxWidth(), press) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 18.dp, end = 16.dp, top = 9.dp, bottom = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+    LibraryHold(model, item, leads, modifier.clip(BUBBLE_SHAPE).background(c.botBubble).bubbleRim(), press) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 14.dp, end = 14.dp, top = 9.dp, bottom = 9.dp), verticalAlignment = Alignment.CenterVertically) {
             val shape = RoundedCornerShape(13.dp)
             LibraryPreview(model, item, 22.dp, Modifier.size(40.dp).clip(shape))
             Spacer(Modifier.width(12.dp))
@@ -222,19 +248,23 @@ internal fun libraryWords(model: LibraryModel, item: LibraryItem): String {
     return listOfNotNull(item.whose(), FileKind.word(item.name), item.size?.let(::byteCount), SimpleDateFormat("d MMM", Locale.getDefault()).format(Date(item.at))).joinToString(" · ")
 }
 
-/** A press opens it, a hold deletes one that the library keeps. */
+/** A press opens it; a hold leads back to where it is from, and deletes one that the library keeps. */
 @Composable
-private fun LibraryHold(model: LibraryModel, item: LibraryItem, modifier: Modifier, press: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+private fun LibraryHold(model: LibraryModel, item: LibraryItem, leads: Pair<String, () -> Unit>?, modifier: Modifier, press: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val c = MossTheme.colors
     var menu by remember { mutableStateOf(false) }
     val coming = model.kept.coming[model.key(item)] != null
     val keeps = item.kept.isNotEmpty()
+    val more = keeps || leads != null
     Box(modifier) {
-        Column(Modifier.combinedClickable(enabled = !model.away(item) || keeps, onLongClickLabel = if (keeps) "Delete" else null, onLongClick = { if (keeps) menu = true }, onClick = press)
+        Column(Modifier.combinedClickable(enabled = !model.away(item) || more, onLongClickLabel = if (more) "More" else null, onLongClick = { if (more) menu = true }, onClick = press)
             .semantics(mergeDescendants = true) {
                 contentDescription = (if (coming) "Stop getting " else "") + "${item.name}, ${model.line(item)}"
-                if (keeps) customActions = listOf(CustomAccessibilityAction("Delete") { model.deleting = item; true })
+                customActions = listOfNotNull(leads?.let { (words, go) -> CustomAccessibilityAction(words) { go(); true } }, if (keeps) CustomAccessibilityAction("Delete") { model.deleting = item; true } else null)
             }, content = content)
-        DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(24.dp), containerColor = c.card) { DropdownMenuItem({ Text("Delete", color = c.destructive) }, { menu = false; model.deleting = item }) }
+        DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(24.dp), containerColor = c.card) {
+            leads?.let { (words, go) -> DropdownMenuItem({ Text(words) }, { menu = false; go() }) }
+            if (keeps) DropdownMenuItem({ Text("Delete", color = c.destructive) }, { menu = false; model.deleting = item })
+        }
     }
 }

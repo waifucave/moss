@@ -3,6 +3,7 @@
 // (`LEVELS`) and `*` for every other level. The core serves a session the text for its level, else `*`, else the tool's
 // own `description`; a tool without the field is served exactly as before. The same level rides each `tools/call` as
 // `_meta["moss/level"]`, so the server can follow the choice in its replies.
+import { createHash } from "node:crypto";
 import { LEVELS, type Level } from "@waifucave/moss-protocol";
 import { MCP_LIST_DESCRIPTION_MAX } from "../../computers/mcp-listing";
 
@@ -13,6 +14,12 @@ export const LEVEL_META = "moss/level";
 /** The `tools/call` `_meta` key that carries the calling session's id, so a server one process serves to
  *  every session at once (OpenSky) can keep each session's work its own. */
 export const SESSION_META = "moss/session";
+/** The exact level and description already listed to this runtime. A server may leave out a
+ *  duplicate introduction only when its own current text gives the same digest. */
+export const DESCRIPTION_SHOWN_META = "moss/descriptionShown";
+export function descriptionDigest(level: Level, description: string): string {
+  return createHash("sha256").update(JSON.stringify([level, description])).digest("hex");
+}
 /** The default key: every level with no text of its own. */
 export const ANY_LEVEL = "*";
 

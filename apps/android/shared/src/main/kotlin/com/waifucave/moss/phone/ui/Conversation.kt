@@ -513,13 +513,15 @@ fun ConversationScreen(
         linked = destination
         destination != null
     }
+    val connectorPages = rememberConnectorPages(model)
     KeepSessions(model.messages, model.linkedSessions)
     LinkedSession(linked, cards) { linked = null }
     AsksBeforeLarge(model.keptFiles)
     CompositionLocalProvider(LocalReplyInterface provides reply, LocalKeptFiles provides model.keptFiles, LocalOpenSession provides openLinked,
         // A card in a bot's conversation leads to its agent's session; one in that session is there already.
         LocalOpenCardSession provides (if (bot != null) openLinked else null), LocalLinkedSessions provides model.linkedSessions,
-        LocalHolding provides holding, LocalOpenedSessions provides remember(model.messages) { model.messages.filter { it.opened != null }.asReversed().associate { it.opened!! to it.id } }) {
+        LocalConnectorPages provides connectorPages, LocalAskForPage provides model::sendPress,
+        LocalHolding provides holding, LocalRepeatedSessions provides remember(model.messages) { repeatedSessions(model.messages) }) {
     // Both headers float over the transcript.
     Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
     Column(Modifier.fillMaxSize()) {
@@ -528,6 +530,7 @@ fun ConversationScreen(
         ComposerOverlay(
             Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(keyboardInsets)
                 .then(if (imeOpen) Modifier.imeNestedScroll() else Modifier),
+            grown = { connectorPages.grown },
             anchor = {
                 if (positioned && following && !list.isScrollInProgress && latest.value > 0) {
                     // Anchor the last item in the next measure, including a reply taller than the viewport.
@@ -539,7 +542,9 @@ fun ConversationScreen(
                 LazyColumn(
                     state = list, modifier = Modifier.fillMaxSize().dismissOnDown(taps = true, drags = !imeOpen || android.os.Build.VERSION.SDK_INT < 30) {
                         if (!hostView.hasPrivateFocus()) {
-                            closeRequest++; pickerOpen = false; focusManager.clearFocus(); keyboard?.hide()
+                            closeRequest++; pickerOpen = false
+                            // (A touch in the page that has the keyboard leaves it there.)
+                            if (!connectorPages.typedInto) { focusManager.clearFocus(); keyboard?.hide() }
                         }
                     }
                         .then(if (bot == null) Modifier.fadingEdges(list, top = headerHeight, bottom = composerH) else Modifier.softEdges({ list.canScrollBackward }, { list.canScrollForward }, top = headerHeight, bottom = composerH).behindThread(flight)).testTag("conversation-list"),
@@ -1021,6 +1026,7 @@ internal fun MessageRow(
                         } } }
                     }
                 }
+                message.page?.let { ConnectorPageRow(it, LocalAskForPage.current) }
                 message.file?.let { FileCard(it) }
                 if (message.files.isNotEmpty()) {
                     val claimed = pieces.orEmpty().filterIsInstance<ReplyPiece.Part>().filter { it.part.type == "photos" }.flatMap { it.part.rows }.mapNotNull { it.file }.toSet()
@@ -1321,12 +1327,14 @@ private fun pictureOf(f: ChatReplyFile, small: ByteArray?): android.graphics.Bit
 @Composable
 private fun ComposerOverlay(
     modifier: Modifier,
+    /** Changes as something in the conversation grew by itself (a connector's page): then too it stays at its end. */
+    grown: () -> Int,
     anchor: () -> Unit,
     body: @Composable (composerHeight: Dp) -> Unit,
     composer: @Composable () -> Unit,
     overlay: @Composable (composerHeight: Dp) -> Unit,
 ) {
-    val previousRoom = remember { intArrayOf(-1) }
+    val previousRoom = remember { intArrayOf(-1, 0) }
     SubcomposeLayout(modifier) { constraints ->
         val width = constraints.maxWidth
         val height = constraints.maxHeight
@@ -1334,8 +1342,9 @@ private fun ComposerOverlay(
         val bar = subcompose("composer", composer).map { it.measure(loose) }
         val barHeight = bar.maxOfOrNull { it.height } ?: 0
         val room = height - barHeight
-        if (previousRoom[0] >= 0 && room != previousRoom[0]) anchor()
-        previousRoom[0] = room
+        val grew = grown()
+        if (previousRoom[0] >= 0 && (room != previousRoom[0] || grew != previousRoom[1])) anchor()
+        previousRoom[0] = room; previousRoom[1] = grew
         val barDp = barHeight.toDp()
         val full = Constraints(minWidth = width, maxWidth = width, minHeight = height, maxHeight = height)
         val under = subcompose("body") { body(barDp) }.map { it.measure(full) }
@@ -1352,6 +1361,7 @@ private fun ComposerOverlay(
 private fun ActionRow(action: ToolAction, open: Boolean, running: Boolean, toggle: () -> Unit) {
     val c = MossTheme.colors
     val nested = action.childCount > 0
+    Column {
     Row(Modifier.fillMaxWidth().padding(start = (action.depth.coerceAtMost(5) * 16).dp)
         .then(if (nested) Modifier.clickable(onClick = toggle) else Modifier)
         .heightIn(min = if (nested) 48.dp else 36.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1363,6 +1373,8 @@ private fun ActionRow(action: ToolAction, open: Boolean, running: Boolean, toggl
         NameText(action.name.orEmpty(), MossType.line, c.text, Modifier.weight(1f))
         val status = when (action.failed) { true -> "Failed"; false -> "Done"; null -> "Started" }
         Text(if (nested) "${action.childCount} · $status" else status, color = c.secondary, style = MossType.footnote)
+    }
+    if (action.page) ConnectorPageRow(SentPage(action.callId, ""), LocalAskForPage.current)
     }
 }
 

@@ -271,6 +271,8 @@ export const McpAppOpen = z.strictObject({
   /** The ways the page says it can be shown; it is in no other. Absent: it didn't say it here (it may as it starts). */
   modes: z.array(z.enum(["inline", "fullscreen", "pip"])).max(3).optional(),
   maxHeight: z.number().int().positive().max(MCP_APP_HEIGHT_MAX),
+  /** Whose page it is: its connector's name (absent from an older MOSS). */
+  from: utf16(255, 1).optional(),
 });
 export type McpAppOpen = z.infer<typeof McpAppOpen>;
 export const McpAppReply = z.strictObject({
@@ -285,14 +287,14 @@ export type McpAppReply = z.infer<typeof McpAppReply>;
 
 export const APP_METHODS = {
   mcpAppOpen: defineMethod({
-    name: "mcpApp.open", owner: "E", roles: ["app"], userOnly: true, windowOnly: true,
+    name: "mcpApp.open", owner: "E", roles: ["app", "remote"], userOnly: true, windowOnly: true,
     chat: NOT_A_SETTING.opens,
     params: z.strictObject({ session: SessionId, callId: utf16(128, 1) }),
     result: McpAppOpen,
     doc: "The page an MCP tool's result names (its `ui://` resource, read from its own server), with the content policy its declared domains allow, for the window's isolated view.",
   }),
   mcpAppRequest: defineMethod({
-    name: "mcpApp.request", owner: "E", roles: ["app"], userOnly: true, windowOnly: true,
+    name: "mcpApp.request", owner: "E", roles: ["app", "remote"], userOnly: true, windowOnly: true,
     chat: NOT_A_SETTING.programs,
     params: z.strictObject({
       session: SessionId, callId: utf16(128, 1), message: z.unknown(),

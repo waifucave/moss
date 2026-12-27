@@ -39,6 +39,13 @@ describe("readHistoryPage", () => {
     }
   });
 
+  test("a phone gets which page a result names, and not what a plugin says of the result", () => {
+    const { store, sessionId } = boot();
+    store.append(sessionId, { sessionId, threadId: "main", callId: "c1", type: "tool_result", output: "12 points", isError: false, app: { resourceUri: "ui://charts/open" }, display: { kind: "chart", label: "Points", value: "12" } });
+    const event = readHistoryPage(store, { sessionId }).events.find((e) => e.type === "tool_result")!;
+    for (const e of [phoneViewOf(event), filterRemoteStreamEvent(event)] as Record<string, unknown>[]) expect([e.app, e.display, e.output]).toEqual([{ resourceUri: "ui://charts/open" }, undefined, "12 points"]);
+  });
+
   test("the allowlist is exactly the 21 persisted content/control types", () => {
     // Widening cast: HISTORY_EVENT_TYPES is a ReadonlySet<SessionEvent["type"]>, so the plain
     // string[] literal below (not a member of that narrower union type) would otherwise fail

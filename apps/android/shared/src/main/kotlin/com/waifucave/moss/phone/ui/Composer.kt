@@ -108,8 +108,8 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
     LaunchedEffect(closeRequest) {
         if (closeRequest != 0) {
             presetOpen = false
-            focusManager.clearFocus()
-            keyboard?.hide()
+            // Only what the box has itself: a connector's page that was touched has the keyboard by now.
+            if (focused) { focusManager.clearFocus(); keyboard?.hide() }
         }
     }
     LaunchedEffect(again) { if (again > 0) { withFrameNanos { }; focus.requestFocus(); keyboard?.show() } }

@@ -122,6 +122,30 @@ final class RoutineTests: XCTestCase {
         XCTAssertEqual(m.routines![0].schedule, "0 9 * * 1-5")
     }
 
+    func testOneMadeByHandIsTheEnginesOwnCallAndStandsWithTheOthers() async {
+        let fake = FakeEngineClient(scenario: .quiet)
+        let m = await loaded(fake)
+        let e = RoutineEditModel(newIn: m)
+        await e.load()
+        XCTAssertEqual(e.schedule, .at(hour: 9, minute: 0, days: RoutineSchedule.everyDay))
+        XCTAssertFalse(e.canSave, "it needs a name and what it does")
+        e.name = "Water the plants"; e.instructions = "Remind me."
+        XCTAssertTrue(e.canSave)
+        let saved = await e.save()
+        XCTAssertTrue(saved)
+        let last = await fake.hostCalls.last
+        XCTAssertEqual(last?.method, "routine.create")
+        XCTAssertEqual(last?.params, #"{"bot":"alpha","instructions":"Remind me.","name":"Water the plants","schedule":"0 9 * * *"}"#)
+        XCTAssertEqual(m.routines?.map(\.name), ["Morning summary", "Weekly review", "Water the plants"])
+        // An environment whose MOSS doesn't make one from here yet says so in the form, which keeps what was written.
+        await fake.setOlderSettings(true)
+        let late = RoutineEditModel(newIn: m)
+        await late.load(); late.name = "Later"; late.instructions = "Do it."
+        let refused = await late.save()
+        XCTAssertFalse(refused)
+        XCTAssertEqual(late.why, "Update MOSS on Studio to make a routine here. Until then, ask Alpha."); XCTAssertEqual(late.name, "Later")
+    }
+
     func testAnOlderEnvironmentIsAskedThroughTheBot() async {
         let fake = FakeEngineClient(scenario: .quiet)
         await fake.setOlderSettings(true)
