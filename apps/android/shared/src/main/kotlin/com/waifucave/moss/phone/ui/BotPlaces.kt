@@ -170,7 +170,7 @@ private fun MossCodeBlock(enabled: Boolean) {
             Text("MOSS Code", style = MossType.chat.copy(fontWeight = FontWeight.Medium), color = c.text, modifier = Modifier.weight(1f))
             Icon(MossIcon.ArrowUpRight.vector, null, Modifier.size(18.dp), tint = c.quiet)
         }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.weight(1f).heightIn(min = 12.dp))
         Icon(MossIcon.Code.vector, null, Modifier.size(26.dp), tint = c.text)
     }
     if (missing) AlertDialog(onDismissRequest = { missing = false }, containerColor = c.card, title = { Text(phoneText("MOSS Code isn’t on this phone")) },
