@@ -46,6 +46,8 @@ const { PhoneFolderHarness } = await import(join(import.meta.dir, "phone-folder"
 const { ConnectorPageHarness } = await import(join(import.meta.dir, "connector-page"));
 const connectorPage = new ConnectorPageHarness();
 const phoneFolder = new PhoneFolderHarness();
+const { BotScreenHarness } = await import(join(import.meta.dir, "bot-screen"));
+const botScreen = new BotScreenHarness();
 const { PhoneBrowserHarness } = await import(join(import.meta.dir, "phone-browser"));
 
 const args = process.argv.slice(2);
@@ -89,6 +91,7 @@ class ReplyDriver {
     await Bun.sleep(150);
     if (ctl.signal.aborted) return { reason: "interrupted" as const };
     if (await connectorPage.turn(input, { session: this.sessionId, pages: daemon.mossParts.pages(), say: (id: string, m: { text: string }) => daemon.mossParts.bots()!.host.say(id, m), record: (e) => ctl.record(e) })) return { reason: "end_turn" as const };
+    if (await botScreen.turn(input, { session: this.sessionId, screens: daemon.mossParts.botScreens(), signal: ctl.signal, record: (e: { type: string; text: string }) => ctl.record(e) })) return { reason: "end_turn" as const, text: "" };
     if (String(input.text ?? "").trim() === "ask me") {
       asked += 1;
       const notThisTool: ToolGate = async () => ({ behavior: "deny", message: "only the question tool here" });
@@ -145,6 +148,8 @@ async function boot(): Promise<void> {
       agents: { defaultModel: () => "winter-test/calls", backends: () => [fakeAgent(), /* chats are with MOSS's own agent */ chatAgent({ home, clock })] },
       // A tab a bot has open is watchable from a paired phone: the engine's own browser over the fake app port, and this
       // harness's app connection as the program that runs the pages (it sends the encoder's chunks).
+      // Its screen, by the core's stand-in for the helper: nothing of this machine's own is seen or touched.
+      screen: { helper: { spawn: botScreen.helper.spawn } },
       browser: { app: () => fakeApp, pagesOwnerIs: () => true, attachSocketPaths: [browser.socket] },
     },
   });
@@ -318,6 +323,13 @@ async function run(cmd: Record<string, unknown>): Promise<unknown> {
     case "appSend":
       // The computer's person sends in a session (to try the fake brains without a phone).
       return ok("session.send", { id: cmd.session, message: { text: cmd.text, clientMessageId: `app-${Date.now()}` } });
+    case "worksOnScreen":
+      // From here on this bot works on the screen when it is told to (`bot-screen.ts`).
+      botScreen.of(String(cmd.session), String(cmd.bot));
+      return true;
+    case "screenActs":
+      // How often it acted there, and how often it was refused.
+      return botScreen.acts();
     case "pageTold":
       // How often a connector's page told a bot something (`connector-page.ts`).
       return connectorPage.told();
