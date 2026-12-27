@@ -83,6 +83,10 @@ public struct PhoneBrowserError: Error, Equatable, Sendable, CustomStringConvert
     public var description: String { message }
     public static let held = PhoneBrowserError("held", "The person is using this tab; try again when they give it back.")
     public static func noTab(_ id: String) -> PhoneBrowserError { .init("no_tab", "There is no tab \(id) on the phone.") }
+    /// What a command that waited is told when its tab goes.
+    static let closed = PhoneBrowserError("tab_closed", "The tab was closed before this was done.")
+    /// The page was given up on.
+    static let stuck = PhoneBrowserError("stuck", "The page in this tab stopped answering: a script of its own may be running without end. Close the tab, or open another one.")
 }
 
 /// The phone's tabs, as the computer drives them. `WebKitBrowserBackend` is the real one.

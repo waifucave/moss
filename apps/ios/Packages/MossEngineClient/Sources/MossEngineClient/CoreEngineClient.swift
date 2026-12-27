@@ -338,7 +338,7 @@ public actor CoreEngineClient: EngineClient {
                     await self.handle(e, gen: gen)
                 }
             }
-            // The computer's tabs on this phone: its requests served by the web views, one at a time, in order.
+            // The computer's tabs on this phone: its requests served by the web views, each tab's one after another.
             if let backend = phoneBrowser {
                 let server = PhoneBrowserServer(backend: backend, computer: phoneName) { try link.sendPhoneMessage($0) }
                 browserServer = server
@@ -347,7 +347,7 @@ public actor CoreEngineClient: EngineClient {
                     await server.start()
                     while let item = await link.nextPhoneItem() {
                         switch item {
-                        case .request(let r): await server.receive(r)
+                        case .request(let r): await server.take(r)
                         // The computer's stream is over (or a newer one replaced it): the tabs its bot opened go.
                         case .streamEnded: await server.streamEnded()
                         }

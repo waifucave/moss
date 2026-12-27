@@ -16,7 +16,8 @@ extension EngineFlowTests {
                 print("IW phone browser \(name) passed")
             } catch {
                 // Said here: what XCTest names in the end can be an error of the system's own, from the window going away with the test.
-                XCTFail("phone browser \(name): \(error)")
+                // How far the tab came tells the system's late start (nothing after "asked for navigate") from a page that broke off or doesn't answer.
+                XCTFail("phone browser \(name): \(error); the newest tab: \(host.backend.howFar)")
                 throw error
             }
         }

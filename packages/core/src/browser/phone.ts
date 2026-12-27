@@ -141,7 +141,9 @@ class PhoneStream {
     const answer = new Promise<unknown>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.asked.delete(id);
-        reject(new BrowserError("app_failed", "the phone didn't answer in time"));
+        reject(new BrowserError("app_failed", method === "tab.command"
+          ? "the phone didn't answer in time: the page in this tab may be stuck. Close the tab, or open another one."
+          : "the phone didn't answer in time"));
       }, timeout);
       this.asked.set(id, { resolve, reject, timer });
     });

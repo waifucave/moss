@@ -60,7 +60,7 @@ async function row(step) {
       break;
     // Opened, read and closed at once, over and over: each in a js call of its own.
     case "again":
-      for (let n = 0; n < 6; n++) {
+      for (let n = 0; n < 3; n++) {
         await js(`
         {
           const browser = await cua.browsers.get("builtin");

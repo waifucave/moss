@@ -24,9 +24,17 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
         var held = false
         var loaded: CheckedContinuation<Void, Error>?
         var onChange: (Tab) -> Void = { _ in }
+        /// How far it came, for the log.
+        var onStep: (String) -> Void = { _ in }
+        /// What waits for the page's answer: each is ended once, by the answer, by the limit or because the tab goes.
+        private var asked: [Int: (Error) -> Void] = [:]
+        private var asks = 0
+        /// The page was given up on: until it answers after all or another one comes, nothing more waits for it.
+        private(set) var stuck = false
+        private let answerLimit: Duration
         private var titleObservation: NSKeyValueObservation?
-        init(id: String, web: WKWebView) {
-            self.id = id; self.web = web; super.init()
+        init(id: String, web: WKWebView, answerLimit: Duration) {
+            self.id = id; self.web = web; self.answerLimit = answerLimit; super.init()
             web.navigationDelegate = self
             // WebKit can deliver the title after didFinish, and a page can change it without navigating.
             titleObservation = web.observe(\.title) { [weak self] _, _ in
@@ -44,13 +52,65 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
             loaded = nil
             if let error { k.resume(throwing: error) } else { k.resume() }
         }
-        private func step(_ what: String) { steps.notice("\(self.id, privacy: .public): \(what, privacy: .public)") }
+        private func step(_ what: String) { onStep(what) }
+
+        /// Asks the page and waits for its answer, at most `answerLimit`. The web view isn't held by what waits: a page that never answers goes with its tab.
+        private func answer<T>(_ ask: (WKWebView, @escaping (Result<T, Error>) -> Void) -> Void) async throws -> T {
+            if stuck { throw PhoneBrowserError.stuck }
+            asks += 1
+            let n = asks
+            let limit = Task { [weak self, answerLimit] in
+                do { try await Task.sleep(for: answerLimit) } catch { return }
+                guard let self, let end = self.asked[n] else { return }
+                self.stuck = true
+                self.step("the page doesn't answer")
+                end(PhoneBrowserError.stuck)
+            }
+            defer { limit.cancel() }
+            return try await withCheckedThrowingContinuation { (k: CheckedContinuation<T, Error>) in
+                var waits: CheckedContinuation<T, Error>? = k
+                let end: (Result<T, Error>) -> Void = { [weak self] r in
+                    self?.asked[n] = nil
+                    let was = waits
+                    waits = nil
+                    was?.resume(with: r)
+                }
+                asked[n] = { end(.failure($0)) }
+                ask(web) { [weak self] r in
+                    if let self, self.stuck { self.stuck = false; self.step("the page answers again") }
+                    end(r)
+                }
+            }
+        }
+        /// A script in the page, its value plain (nothing: nil).
+        func js(_ script: String, _ arguments: [String: Any], in world: WKContentWorld) async throws -> Any? {
+            let value: Any = try await answer { web, done in web.callAsyncJavaScript(script, arguments: arguments, in: nil, in: world) { done($0) } }
+            let seen = Mirror(reflecting: value)
+            return seen.displayStyle == .optional ? seen.children.first?.value : value
+        }
+        func picture(_ config: WKSnapshotConfiguration) async throws -> UIImage {
+            try await answer { web, done in
+                web.takeSnapshot(with: config) { image, error in
+                    if let image { done(.success(image)) } else { done(.failure(error ?? PhoneBrowserError("screenshot", "The page could not be photographed."))) }
+                }
+            }
+        }
+        /// The tab goes, or its page did: whatever waits is told why, at once.
+        func end(_ error: Error) {
+            settle(error)
+            for end in Array(asked.values) { end(error) }
+        }
         func webView(_ w: WKWebView, didStartProvisionalNavigation n: WKNavigation!) { step("asks for the page"); onChange(self) }
-        func webView(_ w: WKWebView, didCommit n: WKNavigation!) { step("the page came"); loader += 1 }
+        func webView(_ w: WKWebView, didCommit n: WKNavigation!) { step("the page came"); stuck = false; loader += 1 }
         func webView(_ w: WKWebView, didFinish n: WKNavigation!) { step("the page is there"); settle(nil); onChange(self) }
         func webView(_ w: WKWebView, didFail n: WKNavigation!, withError e: Error) { step("the page broke off (\((e as NSError).code))"); settle(e); onChange(self) }
         func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) { step("no page (\((e as NSError).code))"); settle(e); onChange(self) }
-        func webViewWebContentProcessDidTerminate(_ w: WKWebView) { step("its program ended") }
+        func webViewWebContentProcessDidTerminate(_ w: WKWebView) {
+            step("its program ended")
+            end(PhoneBrowserError("crashed", "The page in this tab broke off. Load it again, close the tab, or open another one."))
+            stuck = false
+            onChange(self)
+        }
         // Only web pages: a link or a redirect to anything else is not followed.
         func webView(_ w: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
             guard let url = action.request.url?.absoluteString else { return .cancel }
@@ -67,9 +127,13 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
     /// The size a tab is laid out at when no sheet shows it (an iPhone's).
     public static let defaultSize = CGSize(width: 390, height: 700)
     private static let loadTimeout: Duration = .seconds(30)
+    /// What a page gets to answer: what the engine waits for the phone (`PHONE_ASK_MS`).
+    public static let answerLimit: Duration = .seconds(30)
+    private let answerLimit: Duration
     private static let waitMax = 15_000
 
-    public init() {
+    public init(answerLimit: Duration = WebKitBrowserBackend.answerLimit) {
+        self.answerLimit = answerLimit
         let url = Bundle.module.url(forResource: "tab-page-script", withExtension: "js")
         pageSource = (url.flatMap { try? String(contentsOf: $0, encoding: .utf8) }) ?? ""
     }
@@ -99,11 +163,12 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         let web = WKWebView(frame: CGRect(origin: .zero, size: Self.defaultSize), configuration: config)
-        let tab = Tab(id: id ?? "pt_\(counter)", web: web)
+        let tab = Tab(id: id ?? "pt_\(counter)", web: web, answerLimit: answerLimit)
         tab.onChange = { [weak self] t in self?.emit(.changed(t.view)) }
+        tab.onStep = { [weak self, id = tab.id] what in self?.note(id, what) }
         tabs[tab.id] = tab
         order.append(tab.id)
-        steps.notice("\(tab.id, privacy: .public): made")
+        note(tab.id, "made")
         emit(.changed(tab.view))
         return tab
     }
@@ -120,7 +185,8 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
         adopted.remove(id)
         tabs[id] = nil
         order.removeAll { $0 == id }
-        tab.settle(CancellationError())
+        note(id, "closed")
+        tab.end(PhoneBrowserError.closed)
         tab.web.stopLoading()
         emit(.closed(id: id))
     }
@@ -142,7 +208,8 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
             adopted.remove(id)
             tabs[id] = nil
             order.removeAll { $0 == id }
-            tab.settle(CancellationError())
+            note(id, "closed")
+            tab.end(PhoneBrowserError.closed)
             tab.web.stopLoading()
             emit(.closed(id: id))
         }
@@ -153,7 +220,8 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
         adopted.remove(id)
         tabs[id] = nil
         order.removeAll { $0 == id }
-        tab.settle(CancellationError())
+        note(id, "closed")
+        tab.end(PhoneBrowserError.closed)
         tab.web.stopLoading()
         emit(.closed(id: id))
     }
@@ -165,6 +233,22 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
         c.onTermination = { [weak self] _ in Task { @MainActor in self?.subscribers[id] = nil } }
         return stream
     }
+    /// The last things that happened to the tabs, and when; the many small calls of a page that answers leave nothing.
+    private var came: [(at: Date, tab: String, what: String)] = []
+    private func note(_ id: String, _ what: String) {
+        steps.notice("\(id, privacy: .public): \(what, privacy: .public)")
+        if let last = came.last, last.tab == id, last.what.hasPrefix("asked for "), what == "\(last.what.dropFirst("asked for ".count)) is done", Date().timeIntervalSince(last.at) < 2 { came.removeLast(); return }
+        came.append((Date(), id, what))
+        if came.count > 12 { came.removeFirst() }
+    }
+    /// How far the newest tab came: every stage with the seconds since its first one.
+    public var howFar: String {
+        guard let id = came.last?.tab else { return "no tab was opened" }
+        let mine = came.filter { $0.tab == id }
+        func after(_ at: Date) -> String { String(format: "%.1f s", at.timeIntervalSince(mine[0].at)) }
+        return mine.map { "\($0.what) at \(after($0.at))" }.joined(separator: ", ") + ", now at \(after(Date()))"
+    }
+
     private func emit(_ e: PhoneTabEvent) { for c in subscribers.values { c.yield(e) } }
 
     // MARK: Commands
@@ -172,8 +256,8 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
     public func run(_ command: PhoneTabCommand, in id: String) async throws -> PhoneTabResult {
         guard let tab = tabs[id] else { throw PhoneBrowserError.noTab(id) }
         if tab.held { throw PhoneBrowserError.held }
-        steps.notice("\(id, privacy: .public): asked for \(command.name, privacy: .public)")
-        defer { steps.notice("\(id, privacy: .public): \(command.name, privacy: .public) is done") }
+        note(id, "asked for \(command.name)")
+        defer { note(id, "\(command.name) is done") }
         switch command {
         case .navigate(let url):
             guard PhoneBrowserRules.allowed(url: url), let u = URL(string: url) else { throw PhoneBrowserError("bad_url", "Only http and https pages can be opened.") }
@@ -210,7 +294,7 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
             if let ref {
                 _ = try await page(tab, "scrollTo", ["ref": ref])
             } else {
-                _ = try await tab.web.callAsyncJavaScript("window.scrollBy(dx, dy); return true;", arguments: ["dx": dx, "dy": dy], in: nil, contentWorld: world)
+                _ = try await tab.js("window.scrollBy(dx, dy); return true;", ["dx": dx, "dy": dy], in: world)
             }
             return .ok
         case .wait(let ms, let text, let selector, let timeoutMs):
@@ -221,7 +305,7 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
 
     /// Starts a navigation and waits for it to finish (30 s at most).
     func load(_ tab: Tab, _ start: (WKWebView) -> Void) async throws {
-        tab.settle(CancellationError())
+        tab.settle(PhoneBrowserError("replaced", "Another page was asked for in this tab."))
         let timeout = Task { [weak tab] in
             do { try await Task.sleep(for: Self.loadTimeout) } catch { return }
             tab?.settle(PhoneBrowserError("timeout", "The page took too long to load."))
@@ -236,7 +320,7 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
     private func screenshot(_ tab: Tab, png: Bool, quality: Int?) async throws -> PhoneTabResult {
         let config = WKSnapshotConfiguration()
         config.afterScreenUpdates = true
-        let image: UIImage = try await tab.web.takeSnapshot(configuration: config)
+        let image = try await tab.picture(config)
         let data = png ? image.pngData() : image.jpegData(compressionQuality: CGFloat(min(max(quality ?? 70, 1), 100)) / 100)
         guard let data else { throw PhoneBrowserError("screenshot", "The page could not be photographed.") }
         return .screenshot(data: data, mime: png ? "image/png" : "image/jpeg", width: Int(image.size.width), height: Int(image.size.height))
@@ -247,7 +331,9 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
         guard !pageSource.isEmpty else { throw PhoneBrowserError("script", "The page script is missing from this build.") }
         let raw: Any?
         do {
-            raw = try await tab.web.callAsyncJavaScript("return (\(pageSource))(op, base, args);", arguments: ["op": op, "base": tab.nextRef, "args": args], in: nil, contentWorld: world)
+            raw = try await tab.js("return (\(pageSource))(op, base, args);", ["op": op, "base": tab.nextRef, "args": args], in: world)
+        } catch let e as PhoneBrowserError {
+            throw e
         } catch {
             throw PhoneBrowserError("script", "The page's script failed: \(error.localizedDescription)")
         }
@@ -279,7 +365,7 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
             label = r["label"] as? String ?? ""
         }
         guard let px, let py else { throw PhoneBrowserError("bad_args", "A click needs an element or a point.") }
-        let hit = try await tab.web.callAsyncJavaScript(Self.clickScript, arguments: ["x": px, "y": py], in: nil, contentWorld: world) as? [String: Any] ?? [:]
+        let hit = try await tab.js(Self.clickScript, ["x": px, "y": py], in: world) as? [String: Any] ?? [:]
         if hit["none"] != nil { throw PhoneBrowserError("nothing", "There is nothing at that point.") }
         return .json(try Self.json(["clicked": label.isEmpty ? (hit["label"] as? String ?? "") : label]))
     }
@@ -309,7 +395,7 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
             let k = facts(a)
             if PhoneBrowserRules.isSecure(type: k.type, autocomplete: k.autocomplete) { throw PhoneBrowserError("secure", "That is a password or secret field; the person types it themselves.") }
         }
-        let ok = try await tab.web.callAsyncJavaScript("return document.execCommand('insertText', false, text);", arguments: ["text": text], in: nil, contentWorld: world) as? Bool ?? false
+        let ok = try await tab.js("return document.execCommand('insertText', false, text);", ["text": text], in: world) as? Bool ?? false
         if !ok { throw PhoneBrowserError("not_typable", "Nothing there takes typed text.") }
         if submit { try await sendKey(tab, "Enter") }
         return .ok
@@ -328,7 +414,7 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
         }
         return true;
         """
-        _ = try await tab.web.callAsyncJavaScript(js, arguments: ["key": key], in: nil, contentWorld: world)
+        _ = try await tab.js(js, ["key": key], in: world)
     }
 
     private func wait(_ tab: Tab, ms: Int?, text: String?, selector: String?, timeoutMs: Int?) async throws {

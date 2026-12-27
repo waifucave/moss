@@ -53,6 +53,53 @@ final class PhoneBrowserServerTests: XCTestCase {
         XCTAssertEqual(wire.messages.compactMap { $0["ev"] as? String }, ["ready", "ready"])
     }
 
+    /// A page busy with itself for twenty seconds, on a real web view, and the requests taken as the client takes them from the link.
+    @MainActor
+    func testAPageWhoseScriptDoesntEndHoldsUpNoOtherTabAndCanBeClosedAtOnce() async throws {
+        let wire = Wire()
+        let s = server(WebKitBrowserBackend(), wire)
+        let (requests, link) = AsyncStream<String>.makeStream()
+        let taking = Task { for await r in requests { await s.take(r) } }
+        defer { link.finish(); taking.cancel() }
+        func answer(_ id: Int) -> [String: Any]? { wire.messages.first { ($0["id"] as? Int) == id } }
+        link.yield(#"{"id":1,"method":"tab.open","params":{"id":"busy"}}"#)
+        await until("the tab") { answer(1) != nil }
+        link.yield(#"{"id":2,"method":"tab.command","params":{"id":"busy","command":{"kind":"cdp","method":"Runtime.evaluate","params":{"expression":"(() => { const end = Date.now() + 20000; while (Date.now() < end) {} return 1; })()"}}}}"#)
+        // One more for the same tab waits its turn behind it.
+        link.yield(#"{"id":3,"method":"tab.command","params":{"id":"busy","command":{"kind":"cdp","method":"Page.getFrameTree"}}}"#)
+        try await Task.sleep(for: .seconds(1))
+        let asked = Date()
+        link.yield(#"{"id":4,"method":"tab.open","params":{"id":"next"}}"#)
+        link.yield(#"{"id":5,"method":"tab.command","params":{"id":"next","command":{"kind":"cdp","method":"Runtime.evaluate","params":{"expression":"6 * 7"}}}}"#)
+        link.yield(#"{"id":6,"method":"tab.list","params":{}}"#)
+        for _ in 0..<400 where answer(5) == nil { try await Task.sleep(for: .milliseconds(25)) }
+        XCTAssertEqual(((answer(5)?["value"] as? [String: Any])?["result"] as? [String: Any])?["value"] as? Int, 42, "the other tab's page answers")
+        XCTAssertEqual(((answer(6)?["value"] as? [String: Any])?["tabs"] as? [Any])?.count, 2)
+        XCTAssertNil(answer(2), "the busy page is still at it")
+        XCTAssertNil(answer(3), "a tab's requests keep their order")
+        link.yield(#"{"id":7,"method":"tab.command","params":{"id":"busy","command":{"kind":"close"}}}"#)
+        await until("the busy tab closed, and what waited on it told") { answer(7) != nil && answer(2) != nil && answer(3) != nil }
+        XCTAssertEqual(answer(7)?["ok"] as? Bool, true)
+        XCTAssertEqual((answer(2)?["error"] as? [String: Any])?["code"] as? String, "tab_closed")
+        XCTAssertEqual((answer(2)?["error"] as? [String: Any])?["message"] as? String, "The tab was closed before this was done.")
+        XCTAssertEqual((answer(3)?["error"] as? [String: Any])?["code"] as? String, "no_tab")
+        XCTAssertLessThan(Date().timeIntervalSince(asked), 15, "nobody waited for the busy page")
+    }
+
+    func testAnOldStreamsAnswersDontReachTheNextOne() async throws {
+        let wire = Wire()
+        let backend = WebKitBrowserBackend()
+        let s = server(backend, wire)
+        await s.receive(#"{"id":1,"method":"tab.open","params":{"id":"busy"}}"#)
+        let late = await s.take(#"{"id":2,"method":"tab.command","params":{"id":"busy","command":{"kind":"cdp","method":"Runtime.evaluate","params":{"expression":"(() => { const end = Date.now() + 10000; while (Date.now() < end) {} return 1; })()"}}}}"#)
+        try await Task.sleep(for: .seconds(1))
+        await s.streamEnded()
+        await late?.value
+        XCTAssertFalse(wire.messages.contains { ($0["id"] as? Int) == 2 })
+        let left = await backend.listTabs()
+        XCTAssertTrue(left.isEmpty)
+    }
+
     func testARefusedRequestAnswersAKnownErrorCode() async throws {
         let wire = Wire()
         let s = server(FakePhoneBrowserBackend(), wire)

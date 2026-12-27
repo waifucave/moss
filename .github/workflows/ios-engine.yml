@@ -367,7 +367,7 @@ jobs:
             python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); print(sys.argv[1], "passed", s.get("passedTests"), "failed", s.get("failedTests"), "skipped", s.get("skippedTests")); sys.exit(1 if s.get("skippedTests",0) or s.get("failedTests",0) or not s.get("passedTests") else 0)' "$RUNNER_TEMP/$r.json"
           done
       - name: How far the phone's own browser came
-        if: always() && (matrix.part == 'moss' || matrix.part == 'code')
+        if: failure() && (matrix.part == 'moss' || matrix.part == 'code')
         run: xcrun simctl spawn "$SIM" log show --style compact --last 15m --predicate 'subsystem BEGINSWITH "com.waifucave.moss" AND category == "browser"' 2>&1 | cut -c1-160 | tail -120 || true
       - name: Logs
         if: always()

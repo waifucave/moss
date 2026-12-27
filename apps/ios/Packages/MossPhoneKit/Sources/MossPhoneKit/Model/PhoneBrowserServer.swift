@@ -18,6 +18,12 @@ public actor PhoneBrowserServer {
     private var partChars = 0
     private var eventTask: Task<Void, Never>?
     private var foreground = true
+    /// The last request of each tab: the next one waits for it, those of other tabs don't.
+    private var turns: [String: Task<Void, Never>] = [:]
+    /// Tabs asked for whose opening hasn't begun.
+    private var asked: Set<String> = []
+    /// Which of the computer's streams this is: what an earlier one asked for is answered to nobody.
+    private var stream = 0
 
     /// The link can outlive the window. Ask the engine to check tab.list again when that changes.
     public func inFront(_ front: Bool) {
@@ -45,33 +51,54 @@ public actor PhoneBrowserServer {
 
     // MARK: Messages in
 
-    /// One write from the computer: a request, or a piece of one.
-    public func receive(_ text: String) async {
-        guard let msg = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] else { return }
+    /// One write from the computer, and its answer waited for.
+    public func receive(_ text: String) async { await take(text)?.value }
+
+    /// One write from the computer: a request, or a piece of one. It is answered in its own time: a tab's requests one after another, in the order they
+    /// came, and none waits for another tab. A close waits for nothing: it ends what its tab is still at.
+    @discardableResult
+    public func take(_ text: String) -> Task<Void, Never>? {
+        guard let msg = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] else { return nil }
         if let part = (msg["part"] as? NSNumber)?.intValue, let of = (msg["of"] as? NSNumber)?.intValue, let data = msg["data"] as? String {
             if part == 0 { parts = []; partsOf = of; partChars = 0 }
-            guard of == partsOf, part == parts.count, of > 0, of <= 64 else { parts = []; return }
+            guard of == partsOf, part == parts.count, of > 0, of <= 64 else { parts = []; return nil }
             partChars += data.count
-            guard partChars <= Self.messageBytes else { parts = []; return }
+            guard partChars <= Self.messageBytes else { parts = []; return nil }
             parts.append(data)
-            guard parts.count == partsOf else { return }
+            guard parts.count == partsOf else { return nil }
             let whole = parts.joined()
             parts = []
-            await receive(whole)
-            return
+            return take(whole)
         }
-        guard let id = (msg["id"] as? NSNumber)?.intValue, let method = msg["method"] as? String else { return }
+        guard let id = (msg["id"] as? NSNumber)?.intValue, let method = msg["method"] as? String else { return nil }
+        let params = msg["params"] as? [String: Any] ?? [:], tab = params["id"] as? String ?? "", from = stream
+        let closes = method == "tab.command" && (params["command"] as? [String: Any])?["kind"] as? String == "close"
+        if method == "tab.open" { asked.insert(tab) }
+        let before = closes || tab.isEmpty ? nil : turns[tab]
+        let turn = Task {
+            await before?.value
+            await answer(id, method, params, from: from)
+        }
+        if !closes, !tab.isEmpty { turns[tab] = turn }
+        return turn
+    }
+
+    private func answer(_ id: Int, _ method: String, _ params: [String: Any], from: Int) async {
+        guard from == stream else { return }
+        defer { if method == "tab.open", from == stream, let tab = params["id"] as? String { asked.remove(tab) } }
         guard foreground else {
             reply(["id": id, "ok": false, "error": ["code": "no_app", "message": "Bring the app to the front on the phone to use its browser."]], id: id)
             return
         }
-        let params = msg["params"] as? [String: Any] ?? [:]
         do {
             let value = try await serve(method, params)
+            guard from == stream else { return }
             reply(["id": id, "ok": true, "value": value], id: id)
         } catch let e as PhoneBrowserError {
+            guard from == stream else { return }
             reply(["id": id, "ok": false, "error": ["code": Self.wireCode(e.code), "message": e.message]], id: id)
         } catch {
+            guard from == stream else { return }
             reply(["id": id, "ok": false, "error": ["code": "app_failed", "message": "\(error.localizedDescription)"]], id: id)
         }
     }
@@ -101,6 +128,8 @@ public actor PhoneBrowserServer {
     /// are closed, except one the person is holding, which stays as theirs until they close it.
     public func streamEnded() async {
         parts = []; partsOf = 0; partChars = 0
+        stream += 1
+        turns = [:]; asked = []
         let ids = Array(owners.keys)
         owners = [:]
         await backend.abandon(tabs: ids)
@@ -115,13 +144,20 @@ public actor PhoneBrowserServer {
             return ["tabs": tabs]
         case "tab.open":
             guard let id = p["id"] as? String, !id.isEmpty else { throw PhoneBrowserError("bad_args", "tab.open needs an id.") }
+            // It was closed before its turn came.
+            guard asked.remove(id) != nil else { throw PhoneBrowserError.closed }
             // A failed open (a duplicate id among them) leaves what was there as it was.
-            let previous = owners[id]
+            let previous = owners[id], from = stream
             owners[id] = p["owner"] ?? ["kind": "user"]
             do {
                 let t = try await backend.openTab(id: id, url: p["url"] as? String)
+                // Closed, or its stream over, while it was on its way.
+                guard from == stream, owners[id] != nil else {
+                    await backend.abandon(tabs: [id])
+                    throw PhoneBrowserError.closed
+                }
                 return await view(t)
-            } catch { owners[id] = previous; throw error }
+            } catch { if from == stream { owners[id] = previous }; throw error }
         case "tab.command":
             guard let id = p["id"] as? String, let c = p["command"] as? [String: Any], let kind = c["kind"] as? String else { throw PhoneBrowserError("bad_args", "tab.command needs an id and a command.") }
             return try await command(id, kind, c)
@@ -131,6 +167,7 @@ public actor PhoneBrowserServer {
     }
 
     private func command(_ id: String, _ kind: String, _ c: [String: Any]) async throws -> Any {
+        if kind == "close", owners[id] == nil, asked.remove(id) != nil { return NSNull() }
         // Only a tab this computer's bot opened on this stream: one the person adopted (or opened) is never reachable, even after
         // they give it back.
         guard owners[id] != nil else { throw PhoneBrowserError.noTab(id) }
@@ -141,6 +178,7 @@ public actor PhoneBrowserServer {
             let owner = owners[id]
             owners[id] = nil
             do { try await backend.closeTab(id: id) } catch { owners[id] = owner; throw error }
+            turns[id] = nil
             return NSNull()
         case "navigate":
             guard let url = c["url"] as? String else { throw PhoneBrowserError("bad_args", "navigate needs a url.") }
