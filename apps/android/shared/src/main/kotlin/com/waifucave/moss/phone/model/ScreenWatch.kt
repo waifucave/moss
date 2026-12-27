@@ -44,10 +44,6 @@ data class ComputerDisplay(
 
     /** The size input and the cursor are measured in. */
     val size: Dim get() = Dim(width, height)
-    /** What a list names it by. */
-    val name: String get() = if (main) "Main display" else "Display"
-    /** Its size in points, as a person reads it. */
-    val sizeText: String get() = "${Math.round(width)} × ${Math.round(height)}"
 }
 
 /** `screen.displays`' answer: the displays, and the computer's words when the list is empty for a reason. */
@@ -257,6 +253,7 @@ class ScreenPointer(val display: Dim) {
     private var lastAt = Pt.zero
     private var lastTime = 0.0
     private var lastCount = 0
+    private var lastScroll: Double? = null
 
     /** The computer's cursor moved: the phone's pointer follows it (brought onto the display), unless a drag is under way. */
     fun follow(cursor: Pt) {
@@ -327,8 +324,13 @@ class ScreenPointer(val display: Dim) {
                 } else click(ScreenButton.right, now)
             is ScreenGesture.Pan -> if (direct) directDrag(g.phase, g.at, surface, now) else trackpadMove(g.phase, g.delta, k)
             is ScreenGesture.Press -> if (direct) directDrag(g.phase, g.at, surface, now) else trackpadDrag(g.phase, g.delta, k, now)
-            is ScreenGesture.Scroll ->
-                if (g.dx == 0.0 && g.dy == 0.0) emptyList() else listOf(ScreenInput.Wheel(g.dx * k, g.dy * k))
+            is ScreenGesture.Scroll -> {
+                if (g.dx == 0.0 && g.dy == 0.0) return emptyList()
+                // What scrolls is what lies under the pointer: with direct touch the fingers bring it there first.
+                val begins = direct && (lastScroll?.let { now - it > 0.4 } ?: true)
+                lastScroll = now
+                listOfNotNull(if (begins) moveTo(g.at, surface) else null) + ScreenInput.Wheel(g.dx * k, g.dy * k)
+            }
             // A wheel turned DOWN scrolls the computer's view down, which is a negative step in the computer's own sign.
             is ScreenGesture.Wheel ->
                 if (g.dx == 0.0 && g.dy == 0.0) emptyList() else listOf(ScreenInput.Wheel(0.0 - g.dx * WHEEL_NOTCH, 0.0 - g.dy * WHEEL_NOTCH))

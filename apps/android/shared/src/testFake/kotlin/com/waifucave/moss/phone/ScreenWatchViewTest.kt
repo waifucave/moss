@@ -63,11 +63,17 @@ class ScreenWatchViewTest {
 
     @Before fun begin() = forgetTheSharedFolder()
 
+    private var left = 0
+
     private fun open() {
-        rule.runOnUiThread { rule.activity.actionBar?.hide() }
-        rule.setContent { MossTheme(false) { CompositionLocalProvider(LocalStill provides true) { ScreenFlow(client, "Studio", openDisplay = 1L) {} } } }
+        start()
         rule.waitUntil(10_000) { rule.onNodeWithContentDescription("Keyboard").isShown() }
         rule.waitForIdle()
+    }
+
+    private fun start() {
+        rule.runOnUiThread { rule.activity.actionBar?.hide() }
+        rule.setContent { MossTheme(false) { CompositionLocalProvider(LocalStill provides true) { ScreenFlow(client, "Studio") { left += 1 } } } }
     }
 
     private fun androidx.compose.ui.test.SemanticsNodeInteraction.isShown() = try { fetchSemanticsNode(); true } catch (e: AssertionError) { false }
@@ -105,7 +111,7 @@ class ScreenWatchViewTest {
     @Test fun anotherDisplayIsShownInTheSamePlaceAndTheFirstIsLetGo() {
         open()
         val first = watch
-        rule.onNodeWithContentDescription("More").performClick()
+        rule.onNodeWithContentDescription("Display").performClick()
         // By its action, as the other tests press what a menu holds: a menu is a window of its own.
         rule.onNodeWithTag("screen-show-2").performSemanticsAction(SemanticsActions.OnClick)
         // The watch is asked for on the main thread, which runs only while the test waits for it.
@@ -158,6 +164,12 @@ class ScreenWatchViewTest {
         assertEquals(ScreenClip.Text("https://example.com/a"), ScreenClipboard.clip(rule.activity, ClipData.newRawUri("", Uri.parse("https://example.com/a"))))
     }
 
+    @Test fun theWayTouchesPointIsTheOneChosenBefore() {
+        com.waifucave.moss.phone.ui.ScreenTouch.choose(rule.activity, false)
+        open()
+        assertTrue(rule.onNodeWithText("Drag to move the pointer", substring = true).isShown())
+    }
+
     @Test fun soundIsOneButtonAndOffAtFirst() {
         open()
         rule.waitUntil(10_000) { rule.onNodeWithContentDescription("Sound").isShown() }
@@ -173,9 +185,9 @@ class ScreenWatchViewTest {
         rule.waitUntil(15_000) { rule.mainClock.advanceTimeBy(100); Thread.sleep(20); org.robolectric.shadows.ShadowLooper.idleMainLooper(100, java.util.concurrent.TimeUnit.MILLISECONDS); rule.waitForIdle(); rule.onNodeWithContentDescription("More").isShown() }
         rule.onNodeWithContentDescription("More").performClick()
         rule.waitUntil(15_000) { org.robolectric.shadows.ShadowLooper.idleMainLooper(200, java.util.concurrent.TimeUnit.MILLISECONDS); rule.waitForIdle(); rule.onNodeWithTag("screen-numbers").isShown() }
-        assertTrue(rule.onNodeWithTag("screen-show-2").isShown())
+        assertFalse("they have a button of their own", rule.onNodeWithTag("screen-show-2").isShown())
         fun top(tag: String) = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.top
-        assertTrue("the figures are the heading over Direct touch", top("screen-show-2") < top("screen-numbers") && top("screen-numbers") < top("screen-direct-touch"))
+        assertTrue("the figures are the heading over Direct touch", top("screen-numbers") < top("screen-direct-touch"))
         menu("screen-direct-touch", "more")
     }
 
@@ -200,9 +212,10 @@ class ScreenWatchViewTest {
 
     @Test fun theButtonTurnsThePhoneAndLeavingLeavesItAsItIsHeld() {
         open()
-        rule.onNodeWithContentDescription("Turn the picture").performClick()
+        rule.onNodeWithContentDescription("More").performClick()
+        menu("screen-turn")
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, rule.activity.requestedOrientation)
-        rule.onNodeWithContentDescription("Back").performClick()
+        rule.runOnUiThread { rule.activity.setContentView(android.view.View(rule.activity)) }
         rule.waitForIdle()
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, rule.activity.requestedOrientation)
     }
@@ -214,9 +227,19 @@ class ScreenWatchViewTest {
         assertFalse(rule.onNodeWithText("Studio").isShown())
         val room = rule.onNodeWithTag("screen-touches").fetchSemanticsNode().size
         assertEquals(rule.onRoot().fetchSemanticsNode().size.height, room.height)
-        // The buttons stand beside the picture, never over it.
+        // The buttons stand beside the picture, never over it: the cross and the keyboard at the top of the right side, more at its foot, the middle free.
         val picture = rule.onNodeWithTag("screen-picture").fetchSemanticsNode().boundsInRoot
-        assertTrue("$picture", rule.onNodeWithContentDescription("Done").fetchSemanticsNode().boundsInRoot.left >= picture.right)
+        val dp = rule.density.density
+        val all = listOf("Done", "Keyboard", "More").map { rule.onNodeWithContentDescription(it).fetchSemanticsNode().boundsInRoot }
+        for (b in all) assertTrue("$b $picture", b.left >= picture.right)
+        assertEquals(22f, all[0].top / dp, 1f)
+        assertEquals(412f - 22f, all[2].bottom / dp, 1f)
+        assertTrue("$all", all[1].top > all[0].bottom && all[2].top - all[1].bottom > 120 * dp)
+        // What has no room there is under More.
+        rule.onNodeWithContentDescription("More").performClick()
+        rule.waitForIdle()
+        for (tag in listOf("screen-turn", "screen-show-1", "screen-show-2", "screen-copy", "screen-paste", "screen-sound", "screen-direct-touch")) assertTrue(tag, rule.onNodeWithTag(tag).isShown())
+        menu("screen-copy", "side-more")
         picture("side")
         rule.onNodeWithContentDescription("Keyboard").performClick()
         rule.waitForIdle()
@@ -248,5 +271,110 @@ class ScreenWatchViewTest {
         assertTrue("$picture $keyboard", keyboard.top >= picture.bottom && keyboard.bottom < rule.onRoot().fetchSemanticsNode().size.height / 2)
         val control = rule.onNodeWithText("You're in control").fetchSemanticsNode().boundsInRoot
         assertTrue("$keyboard $control", control.top >= keyboard.bottom)
+    }
+
+    // How it opens, how it is left, and what is said when it can't be had
+
+    @Test fun itOpensOnTheMainDisplayWhereverTheComputerListsItAndLeavesInOneGo() {
+        client.screens.displays = client.screens.displays.reversed()
+        open()
+        assertEquals("the main one, not the first", listOf(1L), client.screens.asked)
+        assertFalse("no list of displays", rule.onNodeWithText("Main display").isShown())
+        rule.onNodeWithContentDescription("Done").performClick()
+        assertEquals(1, left)
+        // The system's own way back is the same one step.
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+        assertEquals(2, left)
+    }
+
+    @Test fun whenItCannotBeHadOneLineSaysWhyAndTryAgainOpensIt() {
+        val words = "Screen viewing isn't allowed on this Mac yet: allow Screen Recording for MOSS Screen in MOSS's Settings."
+        client.screens.refusal = words
+        start()
+        rule.waitUntil(10_000) { rule.waitForIdle(); rule.onNodeWithText(words).isShown() }
+        assertTrue(rule.onNodeWithContentDescription("Done").isShown())
+        assertFalse("no buttons of a screen that isn't there", rule.onNodeWithContentDescription("Keyboard").isShown())
+        // Its displays may be others by the time it can.
+        client.screens.refusal = null
+        client.screens.displays = client.screens.displays.map { it.copy(main = !it.main) }
+        rule.onNodeWithTag("screen-again").performClick()
+        rule.waitUntil(10_000) { rule.waitForIdle(); rule.onNodeWithContentDescription("Keyboard").isShown() }
+        assertEquals(listOf(1L, 2L), client.screens.asked)
+    }
+
+    @Test fun aComputerWithNoDisplayAndAnOlderOneSaySoOnTheSamePage() {
+        client.screens.displays = emptyList()
+        start()
+        rule.waitUntil(10_000) { rule.waitForIdle(); rule.onNodeWithText("Your environment has no screen to share right now.").isShown() }
+        client.screens.offered = false
+        rule.onNodeWithTag("screen-again").performClick()
+        rule.waitUntil(10_000) { rule.waitForIdle(); rule.onNodeWithText("Your environment doesn't share its screen with this phone yet. Update MOSS on the environment.").isShown() }
+        assertTrue(rule.onNodeWithContentDescription("Done").isShown())
+    }
+
+    // What the fingers send, as the page's own line says it
+
+    /** What [touch] on the picture sent, in the order it came. */
+    private fun sent(touch: androidx.compose.ui.test.TouchInjectionScope.() -> Unit): List<ScreenInput> {
+        // Apart from the touch before it: no double click.
+        rule.mainClock.advanceTimeBy(600); Thread.sleep(500)
+        val before = watch.inputs.size
+        rule.onNodeWithTag("screen-touches").performTouchInput(touch)
+        rule.waitForIdle()
+        return watch.inputs.drop(before)
+    }
+
+    private fun kinds(all: List<ScreenInput>) = all.map {
+        when (it) {
+            is ScreenInput.Down -> "down ${it.button} ${it.clicks}"
+            is ScreenInput.Up -> "up ${it.button} ${it.clicks}"
+            is ScreenInput.Move -> "move"
+            is ScreenInput.Wheel -> if (it.dy > 0) "wheel up" else "wheel down"
+            else -> "$it"
+        }
+    }.fold(listOf<String>()) { all2, k -> if (all2.lastOrNull() == k) all2 else all2 + k }
+
+    private fun androidx.compose.ui.test.TouchInjectionScope.twoFingers(by: Offset) {
+        down(0, center - Offset(60f, 0f)); down(1, center + Offset(60f, 0f))
+        repeat(8) { updatePointerBy(0, by / 8f); updatePointerBy(1, by / 8f); move() }
+        up(0); up(1)
+    }
+
+    @Test fun likeATrackpadTheFingersDoWhatTheLineSays() {
+        open()
+        rule.onNodeWithContentDescription("More").performClick()
+        menu("screen-direct-touch")
+        assertTrue(rule.onNodeWithText("Drag to move the pointer", substring = true).isShown())
+        // It is the person's choice from now on: the next opening has it too.
+        assertEquals(false, com.waifucave.moss.phone.ui.ScreenTouch.chosen(rule.activity))
+        assertEquals(listOf("down left 1", "up left 1"), kinds(sent { down(center); up() }))
+        assertEquals("two fingers' tap", listOf("down right 1", "up right 1"), kinds(sent { down(0, center - Offset(60f, 0f)); down(1, center + Offset(60f, 0f)); up(0); up(1) }))
+        val drag = sent { down(center); repeat(10) { moveBy(Offset(20f, 10f)) }; up() }
+        assertEquals("a drag moves the pointer", listOf("move"), kinds(drag))
+        val k = 1440.0 / width
+        (drag.last() as ScreenInput.Move).let { assertEquals(720 + 200 * k, it.x, 2.0); assertEquals(450 + 100 * k, it.y, 2.0) }
+        assertEquals("hold, then drag, to drag", listOf("down left 1", "move", "up left 1"), kinds(sent { down(center); advanceEventTime(900); repeat(10) { moveBy(Offset(-20f, 0f)) }; up() }))
+        assertEquals("two fingers down", listOf("wheel up"), kinds(sent { twoFingers(Offset(0f, 200f)) }))
+        assertEquals("two fingers up", listOf("wheel down"), kinds(sent { twoFingers(Offset(0f, -200f)) }))
+        assertEquals("a pinch sends nothing", emptyList<String>(), kinds(sent { pinch(center - Offset(40f, 0f), center - Offset(200f, 0f), center + Offset(40f, 0f), center + Offset(200f, 0f)) }))
+        assertTrue(width > 1164)
+    }
+
+    @Test fun withDirectTouchTheyDoItWhereTheyAre() {
+        open()
+        assertTrue("on to begin with", rule.onNodeWithText("Tap to click, tap with two fingers to right-click, drag to drag. Drag with two fingers to scroll, pinch to zoom.").isShown())
+        fun at(i: ScreenInput) = when (i) { is ScreenInput.Move -> i.x to i.y; is ScreenInput.Down -> i.x to i.y; is ScreenInput.Up -> i.x to i.y; else -> error("$i") }
+        fun near(x: Double, y: Double, i: ScreenInput) { assertEquals("$i", x, at(i).first, 3.0); assertEquals("$i", y, at(i).second, 3.0) }
+        val tap = sent { val p = percentOffset(0.25f, 0.25f); down(p); up() }
+        assertEquals(listOf("move", "down left 1", "up left 1"), kinds(tap)); near(360.0, 225.0, tap[1])
+        val two = sent { val p = percentOffset(0.5f, 0.75f); down(0, p - Offset(60f, 0f)); down(1, p + Offset(60f, 0f)); up(0); up(1) }
+        assertEquals(listOf("move", "down right 1", "up right 1"), kinds(two)); near(720.0, 675.0, two[1])
+        val drag = sent { down(percentOffset(0.25f, 0.5f)); repeat(10) { moveBy(Offset(width / 20f, 0f)) }; up() }
+        assertEquals(listOf("move", "down left 1", "move", "up left 1"), kinds(drag))
+        near(360.0, 450.0, drag[1]); near(1080.0, 450.0, drag.last())
+        val scroll = sent { twoFingers(Offset(0f, 200f)) }
+        assertEquals("what is under the fingers scrolls", listOf("move", "wheel up"), kinds(scroll))
+        assertEquals(720.0, at(scroll[0]).first, 3.0)
     }
 }

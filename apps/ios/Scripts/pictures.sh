@@ -827,6 +827,33 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *wide-* ]]; then
   alone "$WIDE" "$SIM"
 fi
 
+# A computer's screen in both apps (UITests/Shared/RemoteScreenUITests.swift): on the phone, on the largest one, whose width is a tablet's to iOS once it is
+# turned (there also the turning itself), and on an iPad.
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *remote-screen* ]]; then
+  xcrun simctl ui "$SIM" appearance light
+  BIG="$(Scripts/pick-sim.sh "iPhone 17 Pro Max")"
+  TABLET="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
+  before="$SIM"
+  for on in "iphone:$SIM" "promax:$BIG" "ipad:$TABLET"; do
+    device="${on%%:*}"; udid="${on#*:}"
+    if ! echo "remote-screen-$device" | grep -Eq "${PICTURES_ONLY}"; then continue; fi
+    [ "$udid" = "$before" ] || { alone "$before" "$udid"; before="$udid"; }
+    xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+    for S in MOSS MOSSCode; do
+      log="$DD/remote-screen-$device-$S.log"
+      only=("-only-testing:${S}UITests/RemoteScreenUITests/testPictures")
+      [ "$device" = iphone ] || only+=("-only-testing:${S}UITests/RemoteScreenUITests")
+      TEST_RUNNER_MOSS_SCREEN_PICTURES=1 TEST_RUNNER_MOSS_SCREEN_DEVICE="$device" xcodebuild test -project MOSSPhone.xcodeproj -scheme "$S" -destination "id=$udid" \
+        -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO "${only[@]}" > "$log" 2>&1 \
+        || { picture_failure=1; echo "@@FAIL $S's screen on $device"; }
+      grep -E "Test Case|error:|Executed" "$log" | cut -c1-600 | tail -40
+      bundle="$MOSS"; [ "$S" = MOSS ] || bundle="$CODE"
+      container="$(xcrun simctl get_app_container "$udid" "$bundle.uitests.xctrunner" data)" && cp "$container"/tmp/*-remote-screen-"$device"-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL $S's screen on $device: no pictures"; }
+    done
+  done
+  [ "$before" = "$SIM" ] || alone "$before" "$SIM"
+fi
+
 # MOSS Code on an iPad (the same way).
 if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *code-ipad-* ]]; then
   PAD="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
