@@ -65,7 +65,7 @@ ${r.unread === true ? html`<span class="botrow__unread"><span class="visually-hi
 </ul>`;
 }
 
-const SENTENCE = "MOSS is an app for your environment where you talk to AI bots. Each one has a face, a memory and a job, and gets things done with your files, your commands and the web, asking you first before anything risky.";
+const SENTENCE = "MOSS is an app for talking with bots that do things for you, with your files, your commands and the web. They ask you before anything risky. It works across all your devices: a bot on one can be used from the others, and can work on them too.";
 
 function actions(config: SiteConfig): Html {
   if (config.release.state === "released") {
@@ -359,5 +359,5 @@ ${download(config)}
 ${developers(config)}`;
 }
 
-export const LANDING_TITLE = "MOSS: bots that do the work on your environment";
+export const LANDING_TITLE = "MOSS: bots that do the work on your computer";
 export const LANDING_DESCRIPTION = SENTENCE;

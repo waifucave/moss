@@ -18,7 +18,7 @@ The opening is a bot list: the headline, "Bots that do the work on your computer
 
 | Section | The one thing |
 | :- | :- |
-| Opening | MOSS is an app where you talk to AI bots that do things on your environment, and it is not out yet. |
+| Opening | MOSS is an app for talking with bots that do things for you, it works across all your devices, and it is not out yet. |
 | Bots | Each bot has its own face, one long conversation, a memory and routines. |
 | What a bot can do | Files, commands, the web, a browser in the background, routines, other bots and coding agents. And your apps, by connecting them or on your screen. |
 | You stay in charge | Before anything risky the bot asks on a card, and you choose how much it may do alone. A real card is shown. |
