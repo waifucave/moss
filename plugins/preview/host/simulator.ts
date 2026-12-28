@@ -62,6 +62,11 @@ export interface Pace {
 export const PACE: Pace = { quiet: 600, patience: 1500, limit: 8000, empty: 3000, poll: 150, find: 3000, free: 10 * 60_000, idle: 5 * 60_000, answer: 90_000, step: 16 };
 
 const SHORT_MS = 30_000;
+// In the hosted traces the incoming page normally appeared around 100 ms. On
+// two missed swipes it appeared at 776 and 780 ms. The latter still had contact
+// but only 45 of 330 points left to travel. Reserve most of the distance for
+// after this measured interval, plus two 32 ms steps. Never stop or tap again.
+const BACK_START_MS = 780 + 2 * 32;
 /** Installing an app and starting one: right after a simulator started, on a busy Mac, either takes minutes. */
 const START_MS = 5 * 60_000;
 const PASTE_MAX = 20_000;
@@ -344,7 +349,7 @@ export class Simulators {
    * One or two fingers along their ways: seen points, each with its time in ms from the start. On a Mac that stalls the stroke takes longer; it doesn't
    * jump ahead, since a finger that is down, somewhere else and up again is no swipe to iOS.
    */
-  async #fingers(d: Device, g: Glass, ways: readonly { x: number; y: number; ms: number }[][]): Promise<void> {
+  async #fingers(d: Device, g: Glass, ways: readonly { x: number; y: number; ms: number }[][], releaseMoving = false): Promise<void> {
     const own = ways.map((w) => w.map((p) => {
       const q = toPanel(p, g);
       return { x: Math.max(0, Math.min(g.width - 1, q.x)), y: Math.max(0, Math.min(g.height - 1, q.y)), ms: p.ms };
@@ -373,6 +378,9 @@ export class Simulators {
         const now = Date.now();
         t = Math.min(end, t + Math.min(now - last, 2 * this.#pace.step));
         last = now;
+        // A back swipe ends in motion. Let the lift carry the last step, instead of sending
+        // a stationary pair of samples a couple of milliseconds apart at the very end.
+        if (releaseMoving && t === end) break;
         await this.#send(d, phase("move", where(t)));
         if (t - shown >= 50) { shown = t; this.#show(d, g, where(t), false); }
         if (t >= end) break;
@@ -423,9 +431,24 @@ export class Simulators {
       stop = { x: way.x === 0 ? start.x : inside(start.x + way.x * far.x, size.width), y: way.y === 0 ? start.y : inside(start.y + way.y * far.y, size.height) };
     }
     const hold = (a.hold ?? 0) * 1000;
-    await this.#fingers(d, reading.glass, [[{ ...start, ms: 0 }, ...(hold > 0 ? [{ ...start, ms: hold }] : []), { ...stop, ms: hold + 300 }]]);
+    // Keep the first move of a back swipe in the edge band. At full speed even one frame
+    // can put it 18 points inside the page, or twice that when the Mac misses a frame.
+    const edge = start.x <= 2 && stop.x - start.x > 32 && Math.abs(stop.y - start.y) < stop.x - start.x;
+    const down = edge ? { x: Math.max(1, start.x), y: start.y } : start;
+    const way = [{ ...down, ms: 0 }];
+    if (hold > 0) way.push({ ...down, ms: hold });
+    if (edge) {
+      way.push({ x: 2, y: start.y, ms: hold + 32 });
+      const advance = (dx: number, ms: number) => way.push({
+        x: 2 + dx, y: start.y + (stop.y - start.y) * dx / (stop.x - 2), ms: hold + ms,
+      });
+      advance(Math.min(30, (stop.x - 2) * 0.1), 96);
+      advance(Math.min(80, (stop.x - 2) * 0.2), BACK_START_MS);
+    }
+    way.push({ ...stop, ms: hold + (edge ? BACK_START_MS : 0) + 300 });
+    await this.#fingers(d, reading.glass, [way], edge);
     const r = (p: Point) => `${Math.round(p.x)},${Math.round(p.y)}`;
-    return { say: `Swiped from ${r(start)} to ${r(stop)}`, before: reading };
+    return { say: `Swiped from ${r(down)} to ${r(stop)}`, before: reading };
   }
 
   async #path(d: Device, a: Args): Promise<Act> {

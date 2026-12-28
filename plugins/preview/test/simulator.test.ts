@@ -415,12 +415,21 @@ describe("touching and typing", () => {
     const ways = t.s.lines.filter((l) => String(l.type).startsWith("touch1")).map((l) => l.x as number);
     expect(ways.at(-1)).toBe(300);
     expect(Math.max(...ways.slice(1).map((x, i) => x - ways[i]!))).toBeLessThanOrEqual(300 * 32 / 300 + 1);
+    // At most 32 ms of the path can pass per acknowledgement. Even 24 moves
+    // in (768 ms), most of the stroke remains for a late navigation transition.
+    expect(ways[24]!).toBeLessThan(75);
+    expect(ways.every((x, i) => !i || x > ways[i - 1]!)).toBe(true);
   });
 
   test("a swipe that begins on the very edge is the system's own", async () => {
     const t = make();
     await t.use({ do: "swipe", ...one, x: 0, y: 400, toX: 300, toY: 400 });
     expect(t.s.lines.find((l) => l.type === "touch1-down")).toMatchObject({ edge: "left" });
+    const touches = t.s.lines.filter(l => String(l.type).startsWith("touch1"));
+    expect(touches[1]!.x as number).toBeLessThanOrEqual(2);
+    expect(touches.at(-2)!.x as number).toBeLessThan(300);
+    expect(touches.at(-1)).toMatchObject({ type: "touch1-up", x: 300, edge: "left" });
+    expect(touches.filter(l => l.type === "touch1-down")).toHaveLength(1);
   });
 
   test("field comparison allows composition, smart quotes and insertion, while a replacement covers the whole value", async () => {
