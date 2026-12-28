@@ -848,7 +848,7 @@ fun ConversationScreen(
                             Spacer(Modifier.width(8.dp))
                             Text(phoneText(e), style = MossType.footnote, color = c.secondary, modifier = Modifier.weight(1f))
                             if (model.failedSend != null) {
-                                FilledTonalButton(onClick = { scope.launch { model.retry() } }, contentPadding = PaddingValues(horizontal = 14.dp)) {
+                                FilledTonalButton(onClick = { scope.launch { model.retry() } }, enabled = model.canSend, contentPadding = PaddingValues(horizontal = 14.dp)) {
                                     Text(phoneText("Retry"), style = MossType.footnote, fontWeight = FontWeight.SemiBold)
                                 }
                             }

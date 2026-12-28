@@ -105,8 +105,9 @@ class ConversationModel(
         private set
     /** What is new to the person in this coding session; a bot's conversation has none, nor has an archived session. */
     val fresh: SessionFresh? = (source as? Source.OfSession)?.session?.takeIf { it.archived != true }?.let { s -> SessionFresh(s.seen) { client.markSeen(s.id, it) } }
-    /** The person's messages on their way from this phone. */
-    private var sending = 0
+    /** A bot's echo can come before or after send returns. It only controls the bubble animation. */
+    private var awaitingEcho = 0
+    private var sending by mutableStateOf(false)
     // History may contain unfinished calls. Only IDs observed live in this turn can animate.
     internal var runningActions by mutableStateOf<Set<String>>(emptySet())
         private set
@@ -121,9 +122,13 @@ class ConversationModel(
     var errorText by mutableStateOf<String?>(null)
         private set
     /** A message that did not go: its words stay in the composer, and Retry sends it again under the same id (never twice). */
-    var failedSend by mutableStateOf<Pair<String, String>?>(null)
-        private set
-    private var failedWaits = false
+    private data class Outgoing(val session: String, val text: String, val images: List<String>, val files: List<String>,
+                                val reply: String?, val on: HeldBubble?)
+    private data class Failed(val message: Outgoing, val id: String, val waits: Boolean)
+    private var failed by mutableStateOf<Failed?>(null)
+    val failedSend: Pair<String, String>? get() = failed?.takeIf {
+        anew == null && question == null && it.message == outgoing()
+    }?.let { it.message.text to it.id }
     private var failedTurn by mutableStateOf<Long?>(null)
     private var retriedThrough = -1L
     var retryingTurn by mutableStateOf(false)
@@ -133,7 +138,7 @@ class ConversationModel(
     val canRetryTurn: Boolean get() {
         val row = currentSession ?: return false
         return row.kind == "coding" && row.sideOf == null && row.bot == null && row.archived != true &&
-            row.status == SessionStatus.idle && canPress && !reconnecting && failedSend == null && sending == 0 &&
+            row.status == SessionStatus.idle && canPress && !reconnecting && failedSend == null && !sending &&
             box?.waiting.isNullOrEmpty() && newest?.shortenChat != true && failedTurn != null && !retryingTurn && client.code.controls.value.features.isNotEmpty()
     }
 
@@ -270,7 +275,7 @@ class ConversationModel(
         is Source.OfSession -> source.session.title ?: if (source.session.chat) source.session.untitled else "Session"
     }
     val isRunning: Boolean get() = turnLine != null
-    val canSend: Boolean get() = draft.isNotBlank() && !gone
+    val canSend: Boolean get() = draft.isNotBlank() && !gone && !sending
 
     /** What this conversation keeps of its replies' interfaces (the verdict on each block, what was typed in it); in memory only. */
     val blocks = ReplyBlocks()
@@ -664,7 +669,7 @@ class ConversationModel(
         var m = message
         val coming = if (m.role == MessageRole.bot && m.text.isNotEmpty()) kept.lastOrNull { it.coming } else null
         if (source is Source.OfBot) {
-            if (m.role == MessageRole.user && m.device == null && sending > 0) { m = m.copy(sent = true); sending-- }
+            if (m.role == MessageRole.user && m.device == null && awaitingEcho > 0) { m = m.copy(sent = true); awaitingEcho-- }
             if (m.role == MessageRole.bot) m = came(m, coming) else { m = m.copy(cameAt = uptime()); movedRevision++ }
         }
         if (coming != null) m = m.copy(row = coming.rowId)
@@ -718,7 +723,7 @@ class ConversationModel(
         turnLine = null
         runningActions = emptySet()
         asks(null)
-        failedSend = null
+        failed = null
         errorText = notice
     }
 
@@ -741,14 +746,21 @@ class ConversationModel(
         return try { client.thread(sessionID, message).messages } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
     }
 
+    private fun outgoing(): Outgoing {
+        val inThread = thread.messages
+        val to = answering ?: inThread.lastOrNull { it.message != null && !it.takenBack }?.id
+        val reply = to?.let { at -> (kept + inThread).firstOrNull { it.id == at }?.message }
+        return Outgoing(sessionID, MessageQuote.compose(quote, draft.trim()), staged.map { it.path },
+            stagedFiles.map { it.path }, reply, answeringOn)
+    }
+
     /**
      * Sends the draft. The field clears only when the send was accepted: a refused prompt stays in it (and so does a picture).
      * [queue]: it waits for the running turn's end, also where the agent would take it now.
      */
     suspend fun send(queue: Boolean = false): Boolean {
-        if (gone) return false
+        if (!canSend) return false
         val body = draft.trim()
-        if (body.isEmpty()) return false
         anew?.let { return sendAnew(body, it) }
         var waits = queue && isRunning && box != null
         if (quote == null) SlashCommands.meant(body, commands)?.let { (command, rest) ->
@@ -756,7 +768,17 @@ class ConversationModel(
             val does = command.does as? SlashCommand.Does.Agent ?: return run(command, rest)
             waits = waits || (does.own && isRunning)
         }
+        return deliver(waits)
+    }
+
+    private suspend fun deliver(waits: Boolean): Boolean {
+        sending = true
+        return try { sendDraft(waits) } finally { sending = false }
+    }
+
+    private suspend fun sendDraft(waits: Boolean): Boolean {
         showAll()
+        val body = draft.trim()
         // What is written while a bot's question waits is its answer. Pictures, files and a quote can't go in one: they are a message.
         val asked = question
         if (source is Source.OfBot && asked != null && staged.isEmpty() && stagedFiles.isEmpty() && quote == null && answering == null && openThread == null) {
@@ -768,37 +790,40 @@ class ConversationModel(
         }
         val sent = draft
         val sentQuote = quote
-        val inThread = thread.messages
-        val on = answeringOn
-        val to = answering ?: inThread.lastOrNull { it.message != null && !it.takenBack }?.id
-        val text = MessageQuote.compose(sentQuote, body)
-        val id = failedSend?.takeIf { it.first == text }?.second ?: makeID()
+        val to = answering
+        val message = outgoing()
+        val id = failed?.takeIf { it.message == message }?.id ?: makeID()
+        val previousFailure = failedTurn
+        val sentImages = staged
+        val sentFiles = stagedFiles
         return try {
-            sending++
-            val images = staged.map { it.path }
-            val files = stagedFiles.map { it.path }
-            val answered = to?.let { at -> (kept + inThread).firstOrNull { it.id == at }?.message }
-            if (waits) client.sendWaiting(sessionID, text, id, images, files)
-            else if (answered != null) client.send(sessionID, text, id, images, files, answered, on) else client.send(sessionID, text, id, images, files)
-            failedTurn = null
-            retryNotice = null
+            if (source is Source.OfBot) awaitingEcho++
+            with(message) {
+                if (waits) client.sendWaiting(session, text, id, images, files)
+                else if (reply != null) client.send(session, text, id, images, files, reply, on)
+                else client.send(session, text, id, images, files)
+            }
+            if (failedTurn == previousFailure) { failedTurn = null; retryNotice = null }
             if (answering == to) { answering = null; answeringOn = null }
             sentRevision++
             if (draft.trim() == body) draft = ""
             // The keyboard stays up, so the next message may already have been begun behind this one: only its words are left.
             else if (draft.startsWith(sent)) draft = draft.removePrefix(sent)
             if (quote == sentQuote) replyTo(null)
-            staged = emptyList(); stagedFiles = emptyList(); dropCopies()
+            staged = staged.filterNot { image -> sentImages.any { it === image } }
+            stagedFiles = stagedFiles.filterNot { file -> sentFiles.any { it === file } }
+            dropCopies()
             errorText = null
-            failedSend = null
+            failed = null
             nextHint()
             true
-        } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            // The words stay in the composer so nothing is lost.
-            failedSend = text to id
-            failedWaits = waits
-            sending = (sending - 1).coerceAtLeast(0)
-            errorText = "Your message wasn't sent. It is still here."
+        } catch (e: Exception) {
+            awaitingEcho = (awaitingEcho - 1).coerceAtLeast(0)
+            if (!gone) {
+                failed = Failed(message, id, waits)
+                errorText = "Your message wasn't sent. It is still here."
+            }
+            if (e is CancellationException) throw e
             false
         }
     }
@@ -1302,8 +1327,10 @@ class ConversationModel(
         try { asks(client.pendingQuestion(sessionID)) } catch (e: CancellationException) { throw e } catch (e: Exception) {}
     }
 
-    /** Sends the message that failed again. */
-    suspend fun retry() { send(queue = failedWaits) }
+    /** Only the very same message. A new question or a newly offered command must never take a retry. */
+    suspend fun retry() {
+        if (canSend && failedSend != null) deliver(failed?.waits == true && isRunning && box != null)
+    }
 
     suspend fun stop() {
         isInterrupting = true

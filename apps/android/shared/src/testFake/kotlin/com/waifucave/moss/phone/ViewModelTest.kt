@@ -195,6 +195,53 @@ class ViewModelTest {
         assertEquals(CardNote.answeredElsewhere, m.note(card))
     }
 
+    @Test fun twoTapsDuringASlowSendOnlySendOnceAndKeepTheNextFile() = runTest {
+        val c = fake(Scenario.quiet)
+        val accepted = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val calls = mutableListOf<List<String>>()
+        val slow = object : EngineClient by c {
+            override suspend fun send(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>) {
+                calls.add(files)
+                accepted.await()
+            }
+        }
+        val m = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots[0]), slow)
+        m.draft = "Hello"
+        m.stageFile("first.txt", 1) { byteArrayOf(1) }
+        val first = m.stagedFiles.single().path
+        val sending = backgroundScope.launch { m.send() }
+        testScheduler.runCurrent()
+        assertFalse(m.canSend)
+        val second = backgroundScope.launch { m.send() }
+        testScheduler.runCurrent()
+        m.stageFile("next.txt", 1) { byteArrayOf(2) }
+        m.draft += "Next"
+        accepted.complete(Unit)
+        sending.join(); second.join()
+        assertEquals(listOf(listOf(first)), calls)
+        assertEquals("Next", m.draft)
+        assertEquals("next.txt", m.stagedFiles.single().name)
+        assertTrue(m.canSend)
+    }
+
+    @Test fun retryCannotSendAnEditedDraftAndAChangedAttachmentGetsANewId() = runTest {
+        val c = fake(Scenario.quiet)
+        var ids = 0
+        val m = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots[0]), c, makeID = { "m-${++ids}" })
+        m.draft = "See this"
+        m.stageFile("one.txt", 1) { byteArrayOf(1) }
+        c.failNext = IllegalStateException()
+        assertFalse(m.send())
+        m.draft += " later"
+        m.retry()
+        assertTrue(c.sent.isEmpty())
+        m.draft = "See this"
+        m.unstageFile(m.stagedFiles.single())
+        m.stageFile("two.txt", 1) { byteArrayOf(2) }
+        assertTrue(m.send())
+        assertEquals("m-2", c.sent.single().third)
+    }
+
     @Test fun failedSendKeepsTextAndRetryUsesTheSameId() = runTest {
         val c = FakeEngineClient(Scenario.sendFails)
         var n = 0

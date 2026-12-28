@@ -126,6 +126,21 @@ class MessageBoxTest {
         assertEquals(listOf(row.id), client.code.resent)
     }
 
+    @Test fun aTurnStartedOnThisPhoneCanStillBeRetriedAfterItFails() = runTest {
+        val client = FakeEngineClient(Scenario.quiet)
+        val row = SampleData.sessions.first { it.id == "c3" }.copy(status = SessionStatus.idle)
+        val m = ConversationModel(ConversationModel.Source.OfSession(row), client)
+        m.draft = "Check it"
+        assertTrue(m.send())
+        m.apply(EngineEvent.Message(row.id, ChatMessage("c3#99", MessageRole.user, "Check it", 1)))
+        m.apply(EngineEvent.StatusLine(row.id, "Working"))
+        m.apply(EngineEvent.StatusLine(row.id, null, 102, true))
+        assertTrue(m.canRetryTurn)
+        m.retryTurn()
+        assertEquals(listOf(row.id), client.code.resent)
+        assertEquals(1, client.sent.size)
+    }
+
     @Test fun retryingAFailedTurnKeepsTheDraftAndDoesNotReplayIt() = runTest {
         val client = FakeEngineClient(Scenario.quiet)
         val row = SampleData.sessions.first { it.id == "c3" }.copy(status = SessionStatus.idle)
