@@ -214,9 +214,10 @@ test("a recorded environment that is paired but off fails the call and stays; on
   const failed = (await off.hooks.handOff[0]!.hooks[0]!(raw as never, "o1", sig)) as { hookSpecificOutput: { toolResult: { content: string; isError: boolean } } };
   expect(failed.hookSpecificOutput.toolResult).toEqual({ content: "Error: environment offline: Beta is offline", isError: true });
   expect(ran).toEqual([]);
-  expect(off.instructions).not.toContain("no longer one of the user's");
+  expect(off.instructions).not.toContain("no longer paired");
   const lost = session("dev_not_paired_0000");
-  expect(lost.instructions).toContain("The environment you were attached to is no longer one of the user's, so you are attached to Alpha, where this session runs.");
-  expect(lost.instructions).toContain("attach_environment");
+  expect(lost.instructions).toContain("Your previous environment is no longer paired.");
+  expect(lost.instructions).toContain("session host, online, attached");
+  expect(lost.tools.find(t => t.name === "attach_environment")!.description).toContain("Switch to an online environment");
   expect(lost.door.computerFor({ name: "Bash", input: { command: "ls" } })).toBe(alpha.node.registry.self().device);
 }, 60_000);
