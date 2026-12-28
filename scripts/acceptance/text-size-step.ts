@@ -16,7 +16,12 @@ const SEGMENT = (size: TextSize): string => `${SETTINGS} [role=radiogroup][aria-
 const NARROW = { width: 1024, height: 720 };
 
 interface Card { id: string; kind: string; session?: string }
-interface Drawn { url: string; ratio: number; width: number; over: number; shown: boolean }
+interface Drawn { card: boolean; url: string; ratio: number; width: number; over: number; shown: boolean }
+
+// Button count alone cannot show that the menu closed: its three ready buttons also meet a minimum of two.
+export function textButtonsReady(seen: string[], open: boolean, expanded: unknown): boolean {
+  return expanded === String(open) && seen.length >= (open ? 3 : 2) && seen.every((x) => x.endsWith(": yes"));
+}
 
 export async function textSizeStep(ctx: ExampleCtx): Promise<string> {
   const { rpc } = ctx;
@@ -25,14 +30,15 @@ export async function textSizeStep(ctx: ExampleCtx): Promise<string> {
   const near = (a: number, b: number, by: number): boolean => Math.abs(a - b) <= by;
   const root = async (): Promise<string> => (await ctx.cdp.documents()).find((d) => d.url === ROOT_URL)?.session ?? fail("the window's own document isn't there");
   /** The documents of the main window: its page and every frame in it. */
-  const inWindow = async (): Promise<Drawn[]> => {
+  const inWindow = async (cardId?: string): Promise<Drawn[]> => {
     const top = await root();
     const under = (s: string | undefined): boolean => { for (let at = s, n = 0; at !== undefined && n < 16; at = ctx.cdp.frames.get(at)?.parent, n++) if (at === top) return true; return false; };
     const all = await Promise.all((await ctx.cdp.documents()).filter((d) => under(d.session)).map(async (d) => {
       const v = await ctx.cdp.evaluate(d.session, "JSON.stringify([devicePixelRatio, innerWidth, document.documentElement.scrollWidth - document.documentElement.clientWidth, innerWidth > 0 && innerHeight > 0])").catch(() => undefined);
       if (typeof v !== "string") return undefined;
       const [ratio, width, over, shown] = JSON.parse(v) as [number, number, number, boolean];
-      return { url: d.url.replace(/[?#].*/, "").replace(/(moss-sealed:\/\/card\/)[^/]*/, "$1…"), ratio, width, over, shown };
+      const card = cardId !== undefined && d.url.startsWith(`moss-sealed://card/${encodeURIComponent(cardId)}/button`);
+      return { card, url: d.url.replace(/[?#].*/, "").replace(/(moss-sealed:\/\/card\/)[^/]*/, "$1…"), ratio, width, over, shown };
     }));
     return all.filter((d): d is Drawn => d !== undefined && d.shown);
   };
@@ -56,13 +62,13 @@ export async function textSizeStep(ctx: ExampleCtx): Promise<string> {
   };
 
   /** The window's page and every frame of it, drawn at `size`; the page has as many of its own pixels fewer or more. */
-  const drawnAt = async (size: TextSize, how: string, width = page.width): Promise<Drawn[]> => {
-    const factor = TEXT_FACTORS[size];
+  const drawnAt = async (size: TextSize, how: string, cardId?: string): Promise<Drawn[]> => {
+    const factor = TEXT_FACTORS[size], width = page.width;
     let last: Drawn[] = [];
     return until(`the window and every frame in it drawn at ${size}, ${how}`, 15_000, async () => {
-      last = await inWindow();
+      last = await inWindow(cardId);
       const top = last.find((d) => d.url === ROOT_URL);
-      return top !== undefined && last.length > 1 && last.every((d) => near(d.ratio, page.ratio * factor, 0.01)) && near(top.width, width / factor, 2) ? last : undefined;
+      return top !== undefined && last.length > 1 && (cardId === undefined || last.some((d) => d.card)) && last.every((d) => near(d.ratio, page.ratio * factor, 0.01)) && near(top.width, width / factor, 2) ? last : undefined;
     }, async () => `wanted ${(page.ratio * factor).toFixed(3)} and ${Math.round(width / factor)} wide; ${await whereItIs()}; ${said(last)}`);
   };
   /** Where a press lands: DevTools' points may be the window's or the page's own pixels, which a larger text tells apart. Measured, not guessed. */
@@ -114,28 +120,32 @@ export async function textSizeStep(ctx: ExampleCtx): Promise<string> {
     const file = `at-${size}.txt`;
     await ctx.rpc.request("session.send", { id: session, message: { text: `ACCEPTANCE-CALLS ${JSON.stringify([{ tool: "Bash", input: { command: `touch ${file}`, description: `Keep a note at ${size}` } }])}`, clientMessageId: randomUUID() } }, 30_000);
     const card = await until(`the card at ${size}`, 90_000, async () => (await ctx.rpc.request<{ cards: Card[] }>("card.list")).cards.find((c) => c.session === session));
-    // The engine names the card before the window has drawn it: its frames are waited for, then their size is looked at (run 52392694065).
-    await until(`the card at ${size}, its sealed frames in the window`, 15_000, async () => ((await inWindow()).some((d) => d.url.startsWith("moss-sealed://card/")) ? true : undefined), async () => said(await inWindow()));
-    await drawnAt(size, "its card's sealed frames among them");
+    // Measure the current card in the same window snapshot as its zoom (run 52392694065).
+    await drawnAt(size, "its card's sealed frames among them", card.id);
     // Each sealed button says itself that it shows whole and takes a press (its page's own reading, the one a press is held to), the menu's too.
-    const ready = async (what: string, least: number): Promise<void> => {
-      let seen: string[] = [];
+    const ready = async (what: string, open: boolean): Promise<void> => {
+      let seen: string[] = [], expanded: unknown;
       await until(`${what} at ${size}, each ready for a press`, 15_000, async () => {
         const all = await Promise.all((await ctx.cdp.documents()).filter((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/button`)).map(async (d) =>
           String(await ctx.cdp.evaluate(d.session, "innerWidth === 0 ? '' : (document.querySelector('.seal-button')?.innerText ?? '?').trim() + ': ' + document.body.dataset.ready").catch(() => ""))));
         seen = all.filter((x) => x !== "");
-        return seen.length >= least && seen.every((x) => x.endsWith(": yes")) ? true : undefined;
-      }, async () => seen.join(", "));
+        expanded = undefined;
+        for (const d of await treeDocs(ctx.cdp)) {
+          expanded = await ctx.cdp.evaluate(d.session, "document.querySelector('.cl-answer-split__arrow')?.getAttribute('aria-expanded')").catch(() => undefined);
+          if (typeof expanded === "string") break;
+        }
+        return textButtonsReady(seen, open, expanded) ? true : undefined;
+      }, async () => `expanded=${expanded}, ${seen.join(", ")}`);
     };
     const arrow = async (): Promise<void> => {
       for (const d of await treeDocs(ctx.cdp)) { const c = await ctx.cdp.centerOf(d.session, ".cl-answer-split__arrow").catch(() => undefined); if (c !== undefined) return click(d.session, c.x, c.y); }
       fail(`the card at ${size} has no arrow beside its answer`);
     };
-    await ready("the card's buttons", 2);
+    await ready("the card's buttons", false);
     await arrow();
-    await ready("the card's buttons and its menu's", 3);
+    await ready("the card's buttons and its menu's", true);
     await arrow();
-    await ready("the card's buttons, the menu closed", 2);
+    await ready("the card's buttons, the menu closed", false);
     let last: { x: number; y: number } | undefined;
     const at = await until("its button, at rest", 30_000, async () => {
       for (const d of await ctx.cdp.documents()) {
