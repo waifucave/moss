@@ -126,6 +126,7 @@ import type { ApprovalBroker } from "./contracts/approval-broker";
 import type { FencedSpawner } from "./fence/spawn";
 import { laneMethodHandlers, personMethods, type MossHandler } from "./ipc/moss";
 import { MossUsageCounter } from "./usage/counter";
+import { sessionToolCount } from "./usage/tool-calls";
 import { costsNothing } from "./usage/free";
 import { mossUsageDbPath, UsageLedger } from "./usage/ledger";
 import { usageMethods } from "./usage/rpc";
@@ -1001,6 +1002,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
                 recordReplyFiles: (id, files, caption) => d.host.recordReplyFiles(id, files, caption),
           };
           const routingFactory = agentRouting(routingInput);
+          const countTool = sessionToolCount(id => d.host.get(id), () => usageLedger);
           // ONE implementation of exec_command, write_stdin and apply_patch (exec-tools/): the harnesses' group calls it; a command here runs under the
           // same sandbox a MOSS Code session in that folder gets (`AgentManager.execSandboxOf`), on another computer through the door.
           const exec = mossExecToolsFor({
@@ -1038,6 +1040,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             // The book keeps the device (a name only where no device was known).
             attachedOf: (session: string) => { const at = attachments.get(session); return at === undefined ? undefined : (n.registry.byDevice(at) ?? n.registry.get(at))?.device; },
             mossCode: {
+              countTool,
               execTool: b.execTool,
               // A coding session recorded as attached gets the door (agents/moss-code/routing.ts): the same one a bot's calls meet.
               routing: routingFactory,
@@ -1074,6 +1077,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
               ...(windowsAgent ?? {}), openHere: () => opensAt(d.levelOf(here)),
             },
             inProcess: {
+              countTool,
               home: input.mossHome, spawn: a.spawn, readRules, defaultModel: a.defaultModel, ...(a.fillProvider ? { provider: a.fillProvider } : {}),
               // The plugins' tool hooks cover a delegation's calls as a bot's: a guard a bot holds covers the agents it starts.
               ...(a.hooks ? { hooks: a.hooks } : {}), computer: () => here,

@@ -18,6 +18,7 @@
 //   before the approval: a guard denies, a rewrite is what the approval is asked on and what runs; `tool.after` may
 //   change the result. Without them, a guard a bot holds would not cover the agents it starts.
 import { judgedAsk } from "../../approvals/command-start";
+import { ToolCalls, type SessionToolCount } from "../../usage/tool-calls";
 import { openEnv } from "../../fence/open-env";
 import { judgesAt, opensAt, openSandbox } from "../../fence/open-level";
 import { noDefaultModelReason } from "../../default-model";
@@ -81,6 +82,7 @@ export const IN_PROCESS_QUIRKS: AgentQuirks = {
 
 /** The seam lane K's in-process agents share (`EmbeddedSessionDeps`: home, spawn hook, provider fill). */
 export interface InProcessBackendDeps extends EmbeddedSessionDeps {
+  countTool?: SessionToolCount;
   /** The model when the delegation names none (the user's default). */
   defaultModel(): string;
   /** The delegating bot's pause switch (lane K's `AgentPauseGate`, from lane D's gate; the owner's ruling of November
@@ -240,8 +242,11 @@ class InProcessSession implements AgentSession {
   #interruptOut: Promise<void> | undefined;
   #pump: Promise<void> | undefined;
   readonly #toolKinds = new Map<string, string>();
+  readonly #calls?: ToolCalls;
 
   constructor(readonly spec: AgentStartSpec, readonly deps: InProcessBackendDeps, id: string) {
+    const countTool = deps.countTool;
+    if (countTool) this.#calls = new ToolCalls((name, field) => countTool(spec.sessionId, name, field));
     this.agentSessionId = id;
     this.#level = (spec as AgentStartSpec & { level?: Level }).level;
   }
@@ -613,6 +618,7 @@ class InProcessSession implements AgentSession {
   }
 
   #accept(msg: Record<string, unknown>): void {
+    this.#calls?.frame(msg);
     this.#emit({ type: "progress" });
     // A cancelled turn the runtime is still running: the interrupt goes again (one at a time). One sent before the
     // runtime took the prompt up found no turn to stop, and the turn would run on (a slow runner's flake).

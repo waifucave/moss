@@ -8,7 +8,8 @@
 // `bridgeMossParts` is what the daemon passes to `createMossServer`: the gate and the session's bot for the hello,
 // and the five methods, each refused unless the connection is still its session token's live one (review 5: the
 // revoke's close may not have reached the connection yet; a re-mint leaves the session a token, but not this one).
-import { MOSS_ERR, type ReachableSession } from "@waifucave/moss-protocol";
+import { CROSS_SESSION_TOOLS, MOSS_ERR, type ReachableSession } from "@waifucave/moss-protocol";
+import { invalidCall, type SessionToolCount } from "../../usage/tool-calls";
 import { bridgeMethodHandlers, MossRpcError, type BridgeGate, type MossConn, type MossHandler } from "../../ipc/moss";
 import type { BridgeMessage } from "../../sessions/send-message";
 import type { BridgeTokens } from "./tokens";
@@ -36,20 +37,26 @@ export interface BridgeMossParts {
   handlers: Record<string, MossHandler>;
 }
 
-export function bridgeMossParts(tokens: BridgeTokens, h: BridgeHandlers): BridgeMossParts {
+export function bridgeMossParts(tokens: BridgeTokens, h: BridgeHandlers, count?: SessionToolCount): BridgeMossParts {
   const methods: Record<string, MossHandler> = {
     ...bridgeMethodHandlers({
       tools: (id) => h.tools(id),
-      call: (id, c) => h.call(id, c),
+      call: async (id, c) => {
+        count?.(id, c.tool, "calls");
+        const answer = await h.call(id, c);
+        if (count && answer.isError && invalidCall(answer.content)) count(id, c.tool, "invalid");
+        return answer;
+      },
       sendMessage: async (id, m) => {
         await h.sendMessage(id, m);
       },
-      glossary: (id, q) => h.glossary(id, q),
+      glossary: (id, q) => { count?.(id, "Glossary", "calls"); return h.glossary(id, q); },
     }),
     // Answers what the send said beside `ok` (`said`), so an agent's bridge process tells the agent what became of it.
     "bridge.sendMessage": async (conn, p) => {
       if (conn.caller.kind !== "session") throw new MossRpcError(MOSS_ERR.ROLE_REFUSED, "not a bridge connection");
       const m = p as BridgeMessage;
+      count?.(conn.caller.sessionId, CROSS_SESSION_TOOLS.send, "calls");
       const sent = await h.sendMessage(conn.caller.sessionId, {
         ...(m.text === undefined ? {} : { text: m.text }), ...(m.to === undefined ? {} : { to: m.to }), ...(m.summary === undefined ? {} : { summary: m.summary }), ...(m.notifyWhenIdle === true ? { notifyWhenIdle: true } : {}),
       });
@@ -58,6 +65,7 @@ export function bridgeMossParts(tokens: BridgeTokens, h: BridgeHandlers): Bridge
     // Mounted here, inside the live-token check below, as the other four are.
     "bridge.listSessions": (conn) => {
       if (conn.caller.kind !== "session") throw new MossRpcError(MOSS_ERR.ROLE_REFUSED, "not a bridge connection");
+      count?.(conn.caller.sessionId, CROSS_SESSION_TOOLS.list, "calls");
       return h.listSessions(conn.caller.sessionId);
     },
   };
