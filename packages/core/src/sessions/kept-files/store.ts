@@ -53,6 +53,8 @@ export class KeptStore {
   /** Being taken, by the id that was given for it. */
   readonly #begun = new Map<string, Promise<void>>();
   #writing: Promise<void> = Promise.resolve();
+  /** After an interrupted append, the next record must start on its own line. */
+  #needsNewline = false;
   /** One at a time: a content coming in with its record, and one leaving with its last. */
   #turn: Promise<unknown> = Promise.resolve();
   readonly #dir: string;
@@ -261,7 +263,13 @@ export class KeptStore {
       await mkdir(this.#dir, { recursive: true, mode: 0o700 });
       const h = await open(join(this.#dir, "kept.jsonl"), "a", 0o600);
       // (On the disk before another environment lets go of its copy.)
-      try { await h.appendFile(`${JSON.stringify(line)}\n`); await h.sync(); } finally { await h.close(); }
+      try {
+        const prefix = this.#needsNewline ? "\n" : "";
+        this.#needsNewline = true;
+        await h.appendFile(`${prefix}${JSON.stringify(line)}\n`);
+        this.#needsNewline = false;
+        await h.sync();
+      } finally { await h.close(); }
     });
     this.#writing = wrote.catch(() => {});
     return wrote.then(() => true, (err: unknown) => { this.#log(`the record wasn't written: ${said(err)}`); return false; });
@@ -273,6 +281,7 @@ export class KeptStore {
     await mkdir(this.#dir, { recursive: true, mode: 0o700 }).catch(() => {});
     const file = join(this.#dir, "kept.jsonl"), text = await readFile(file, "utf8").catch(() => "");
     if (text === "") return;
+    this.#needsNewline = !text.endsWith("\n");
     const copying = new Map<string, Copying>();
     /** Let go of by a line of the record, by content. */
     const left = new Map<string, Kept>();
@@ -309,6 +318,7 @@ export class KeptStore {
       const now: z.input<typeof Line>[] = [...[...this.#kept.values()].map((kept) => ({ kept })), ...this.gone().map((gone) => ({ gone })), ...[...this.#damaged].map((damaged) => ({ damaged })), ...[...copying.values()].map((c) => ({ copying: c }))];
       await writeFile(`${file}.new`, now.map((l) => `${JSON.stringify(l)}\n`).join(""), { mode: 0o600 });
       await rename(`${file}.new`, file);
+      this.#needsNewline = false;
     }
     // One whose copy the engine's end cut off: made again while the original is what it was at the sending. An original that isn't there now can be on
     // a disk or an environment that isn't connected yet: it is looked for again at the next start, for a month.

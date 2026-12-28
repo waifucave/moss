@@ -69,6 +69,20 @@ test("a sent file is what it was when it was sent", async () => {
   expect(await text(k, one)).toBe("first");
 });
 
+test("the first file handed on after a torn journal line still opens after another restart", async () => {
+  const g = group(["Studio", "Laptop"]);
+  await g.stop("Studio");
+  const journal = join(g.home("Studio"), "library", "kept.jsonl");
+  writeFileSync(journal, '{"copying":{"id":"fi');
+  const studio = g.start("Studio");
+  const sent = id(await g.engines.get("Laptop")!.take({ from: { path: g.file("draft.txt", "a draft") }, name: "draft.txt", by: "person" }));
+  await until(() => g.contents("Studio") === 1 && g.contents("Laptop") === 0);
+  expect(await text(studio, sent)).toBe("a draft");
+  g.off.add("Laptop");
+  await g.stop("Studio");
+  expect(await text(g.start("Studio"), sent)).toBe("a draft");
+});
+
 test("the second copy takes no space, and goes only with the last that has it", async () => {
   const g = group(["Studio", "Laptop"]);
   const studio = g.engines.get("Studio")!, laptop = g.engines.get("Laptop")!, path = g.file("a.bin", Buffer.alloc(200_000, 7));
