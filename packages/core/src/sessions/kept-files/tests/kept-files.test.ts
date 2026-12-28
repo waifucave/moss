@@ -97,6 +97,28 @@ test("the second copy takes no space, and goes only with the last that has it", 
   expect([g.contents("Studio"), (await studio.list()).bytes]).toEqual([0, 0]);
 });
 
+test("a damaged copy on the main environment is repaired before the sender lets go", async () => {
+  const g = group(["Studio", "Laptop"]), studio = g.engines.get("Studio")!, laptop = g.engines.get("Laptop")!;
+  const path = g.file("plan.txt", "the plan");
+  const first = id(await studio.take({ from: { path }, name: "plan.txt", by: "session" }));
+  writeFileSync(lies(g, "Studio", "the plan"), "the PLAN"); // same size
+  const second = id(await laptop.take({ from: { path }, name: "again.txt", by: "person" }));
+  await until(() => g.contents("Laptop") === 0);
+  g.off.add("Laptop");
+  expect([await text(studio, first), await text(studio, second)]).toEqual(["the plan", "the plan"]);
+  expect(g.asked.filter((a) => a === "Studio>Laptop read")).toHaveLength(1);
+});
+
+test("keeping the same content here again repairs a damaged copy of the same size", async () => {
+  const g = group(["Studio"]), studio = g.engines.get("Studio")!;
+  const path = g.file("notes.txt", "draft");
+  const first = id(await studio.take({ from: { path }, name: "notes.txt", by: "session" }));
+  writeFileSync(lies(g, "Studio", "draft"), "DRAFT");
+  const second = id(await studio.take({ from: { path }, name: "copy.txt", by: "person" }));
+  expect([await text(studio, first), await text(studio, second)]).toEqual(["draft", "draft"]);
+  expect(g.contents("Studio")).toBe(1);
+});
+
 test("the main environment is off when it is sent: it opens from where it lies, and goes to the library when that one is back, also after a restart", async () => {
   const g = group(["Studio", "Laptop", "Desktop"]);
   g.off.add("Studio");

@@ -48,7 +48,7 @@ export class KeptStore {
   /** The contents that aren't what their records say (or aren't there): neither opened nor handed on. */
   readonly #damaged = new Set<string>();
   /** When a content was last found to be what its record says: how it stood on the disk then. */
-  readonly #sound = new Map<string, number>();
+  readonly #sound = new Map<string, string>();
   readonly ready: Promise<void>;
   /** Being taken, by the id that was given for it. */
   readonly #begun = new Map<string, Promise<void>>();
@@ -132,15 +132,26 @@ export class KeptStore {
   /** Looks at a content that couldn't be handed on: whether it is still what its record says. One that isn't is damaged from now on. */
   async check(k: Kept): Promise<boolean> {
     if (this.#damaged.has(k.sha)) return false;
-    let whole = false;
-    try {
-      const st = await stat(this.pathOf(k));
-      if (st.size === k.size && this.#sound.get(k.sha) === st.mtimeMs) return true;
-      whole = st.size === k.size && await shaOf(this.pathOf(k)) === k.sha;
-      if (whole) this.#sound.set(k.sha, st.mtimeMs);
-    } catch (err) { if (!["ENOENT", "EIO"].includes((err as { code?: string }).code ?? "")) return true; } // (it couldn't be looked at now)
+    const whole = await this.#whole(k);
+    if (whole === undefined) return true; // couldn't check the sending disk now, leave it for the next offer
     if (!whole && this.get(k.id) !== undefined) await this.#spoiled(k.sha);
     return whole;
+  }
+
+  /** A record alone doesn't prove we can let the sender discard its copy. Reuse a
+   *  previous check only while the same file is still there and unchanged. */
+  async #whole(k: Kept): Promise<boolean | undefined> {
+    try {
+      const st = await stat(this.pathOf(k), { bigint: true });
+      if (st.size !== BigInt(k.size)) return false;
+      const stamp = `${st.ino}:${st.mtimeNs}:${st.ctimeNs}`;
+      if (this.#sound.get(k.sha) === stamp) return true;
+      if (await shaOf(this.pathOf(k)) !== k.sha) return false;
+      this.#sound.set(k.sha, stamp);
+      return true;
+    } catch (err) {
+      return ["ENOENT", "EIO"].includes((err as { code?: string }).code ?? "") ? false : undefined;
+    }
   }
 
   async #spoiled(sha: string): Promise<void> {
@@ -153,7 +164,13 @@ export class KeptStore {
   /** One another environment kept whose content is here already. */
   async add(k: Kept): Promise<boolean> {
     await this.ready;
-    return this.#inTurn(async () => !this.#gone.has(k.id) && this.has(k.sha) && await this.#keep(k));
+    return this.#inTurn(async () => {
+      if (this.#gone.has(k.id) || !this.has(k.sha)) return false;
+      const whole = await this.#whole(k);
+      if (whole === false) await this.#spoiled(k.sha);
+      if (!whole) return false;
+      return this.get(k.id)?.sha === k.sha || await this.#keep(k);
+    });
   }
 
   /** Where a content coming from another environment is put together, and how much of it is there from before. */
@@ -242,11 +259,15 @@ export class KeptStore {
     const h = await open(part, "r+");
     try { await h.sync(); } finally { await h.close(); }
     return this.#inTurn(async () => {
+      if (this.#gone.has(k.id)) { await rm(part, { force: true }); return false; }
       const at = this.pathOf(k);
-      if (!this.#damaged.has(k.sha) && (await stat(at).catch(() => undefined))?.size === k.size) await rm(part, { force: true });
+      if (!this.#damaged.has(k.sha) && await this.#whole(k)) await rm(part, { force: true });
       else { await mkdir(join(at, ".."), { recursive: true, mode: 0o700 }); await rename(part, at); }
       // (The same content came again: those that were damaged are whole with it.)
-      if (this.#damaged.has(k.sha) && await this.#write({ mended: k.sha })) this.#damaged.delete(k.sha);
+      if (this.#damaged.has(k.sha)) {
+        if (!(await this.#write({ mended: k.sha }))) return false;
+        this.#damaged.delete(k.sha);
+      }
       return this.#keep(k);
     });
   }

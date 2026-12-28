@@ -279,7 +279,7 @@ export class KeptFiles {
     for (const f of o.damaged) { if (this.#store.isGone(f.id)) gone.push(f.id); else if (await this.#store.add(f)) kept.push(f.id); }
     for (const f of o.files) {
       if (this.#store.isGone(f.id)) gone.push(f.id);
-      else if (this.#store.get(f.id)?.sha === f.sha || await this.#store.add(f)) kept.push(f.id);
+      else if (await this.#store.add(f)) kept.push(f.id);
       else if (!(await this.#store.room(f.size))) full.push(f.id);
       else {
         // That it didn't come is always said once before it is asked for again, however late this offer is.
