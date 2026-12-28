@@ -36,6 +36,8 @@ const OLD_MS = 55 * MINUTE, SHARED_MS = 10 * MINUTE;
 /** How long the one before stays open beside the next, for what is on its way. */
 const BESIDE_MS = 5_000;
 const HELLO_MS = 30_000;
+/** Looked at so often whether the computer slept: a connection from before a sleep may be dead without a word, so it counts as gone. */
+const AWAKE_MS = 30_000, SLEPT_MS = 20_000;
 const AGAIN_MS = [5_000, 30_000, 2 * MINUTE, 10 * MINUTE] as const;
 /** While no key is there it is looked for so often; nothing leaves the computer for that. */
 const KEY_MS = MINUTE;
@@ -82,6 +84,7 @@ export class SlackLine {
   #now: Connection | undefined;
   readonly #open = new Set<Connection>();
   #timer: (() => void) | undefined;
+  #awake: (() => void) | undefined;
   #tries = 0;
   /** Since when it was never without a connection. */
   #since: number | undefined;
@@ -110,7 +113,9 @@ export class SlackLine {
   want(on: boolean): void {
     if (on === this.#wanted) return;
     this.#wanted = on;
-    if (on) { void this.#next(); return; }
+    if (on) { this.#stayAwake(); void this.#next(); return; }
+    this.#awake?.();
+    this.#awake = undefined;
     this.#timer?.();
     this.#timer = undefined;
     for (const c of [...this.#open]) this.#end(c);
@@ -119,6 +124,25 @@ export class SlackLine {
     this.#notices = [];
     this.#tries = 0;
     this.#set("off");
+  }
+
+  #stayAwake(): void {
+    const due = this.#o.now() + AWAKE_MS;
+    this.#awake = this.#o.after(AWAKE_MS, () => {
+      if (this.#o.now() - due > SLEPT_MS) this.#afresh();
+      this.#stayAwake();
+    });
+  }
+  /** After a sleep: what is open counts as gone, and a new one is opened at once. */
+  #afresh(): void {
+    for (const c of [...this.#open]) this.#end(c);
+    this.#now = undefined;
+    this.#since = undefined;
+    this.#tries = 0;
+    if (this.#state !== "no-key" && this.#state !== "refused") this.#set("away");
+    this.#timer?.();
+    this.#timer = undefined;
+    void this.#next();
   }
 
   /** Once it is clear how it stands, or after so long. */

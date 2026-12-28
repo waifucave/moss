@@ -38,7 +38,9 @@ export function watchWorld<F, M>(source: () => MessageSource<F, M>, answer: (too
     }
     now = end;
   };
-  return { get watch() { return watch; }, asked, runs, logs, o, start, pass, after, now: () => now, disk: () => disk, looks: (tool: string) => asked.filter((a) => a.tool === tool) };
+  /** The computer sleeps so long: nothing runs meanwhile. */
+  const skip = (ms: number): void => { now += ms; };
+  return { skip, get watch() { return watch; }, asked, runs, logs, o, start, pass, after, now: () => now, disk: () => disk, looks: (tool: string) => asked.filter((a) => a.tool === tool) };
 }
 export const MINUTE = 60_000;
 export const HOUR = 60 * MINUTE;

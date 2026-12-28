@@ -219,6 +219,19 @@ describe("Slack tells of a message itself", () => {
     expect(s.line.connected).toBe(true);
   });
 
+  test("a look at the clock that comes late means a sleep: the connection from before it counts as gone", async () => {
+    const s = world();
+    await s.proved();
+    const since = s.line.since!;
+    s.w.skip(20 * MINUTE);
+    await s.w.pass(1);
+    expect(s.sockets[0]!.closed).toBe(true);
+    expect(s.sockets).toHaveLength(2);
+    expect(s.line.connected).toBe(false);
+    s.hello();
+    expect(s.line.since!).toBeGreaterThan(since);
+  });
+
   test("the next connection breaks off before it spoke: it is opened again, and the one there is stays", async () => {
     const s = world();
     await s.proved();

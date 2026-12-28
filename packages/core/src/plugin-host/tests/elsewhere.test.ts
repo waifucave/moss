@@ -4,6 +4,7 @@ import { apiCallAllowed } from "@waifucave/moss-plugin-sdk";
 import type { ElsewhereEvent } from "@waifucave/moss-plugin-sdk";
 import { SystemClock } from "../../clock/system-clock";
 import { makeLinkCluster } from "../../links/testing";
+import { mountSyncStreams } from "../../sync/streams";
 import { Elsewhere, ELSEWHERE_MAX_BYTES } from "../elsewhere";
 
 let stops: (() => unknown)[] = [];
@@ -56,6 +57,18 @@ describe("a plugin on the person's other environments", () => {
     expect(await laptop.tell("moss/slack", { hello: 1 })).toEqual([studio.id]);
     there.off();
     expect(await laptop.tell("moss/slack", { hello: 1 })).toEqual([]);
+  });
+
+  test("an engine that doesn't know the stream refuses it, and that counts as nobody", async () => {
+    const c = await makeLinkCluster(["Laptop", "Studio"], { clock: new SystemClock() });
+    stops.push(() => c.close());
+    const dev = c.devices.get("Laptop")!, there = c.devices.get("Studio")!, door = new Elsewhere();
+    // (As an engine from before has it: `sync.push` for its own streams alone.)
+    mountSyncStreams(there.transport, "live:", { heads: () => ({}), pull: () => ({}), push: () => ({ ok: true }) });
+    door.join({ transport: dev.transport, registry: dev.registry });
+    stops.push(() => door.leave());
+    await dev.transport.connect(there.id);
+    expect(await door.api()["elsewhere.tell"]!({ pluginId: "moss/slack" } as never, [{ hello: 1 }])).toEqual([]);
   });
 
   test("a message over the limit is refused where it is told", async () => {
