@@ -42,7 +42,7 @@ A routine is a Markdown file: its triggers and settings in the frontmatter, its 
 - Times are in the routine's own time zone, or else the person's; never the computer's.
 - Runs missed while the computer was off run once, unless the file says to skip them.
 - A routine can have an approval level of its own. One above its environment's level waits for the person's OK, and one that a routine makes never gets more than that routine has.
-- A plugin's trigger looks by itself, without a model: a page (`trigger-page`), a Slack message and a mail (in `slack` and `google`, over the SDK's `message-watch`). It starts a run only for what is new.
+- A plugin's trigger looks by itself, without a model: a page (`trigger-page`), a Slack message and a mail (in `slack` and `google`, over the SDK's `message-watch`). It starts a run only for what is new. Where the person added their Slack app's key, Slack tells MOSS itself (`slack/src/line.ts`, Socket Mode): its events are hints alone, each message is read again with the person's own sign-in, and the look stays as the way without it.
 - A webhook trigger comes in through `services/forwarder`. Its key stays in the secret store and never reaches the model.
 
 ## A task for a copy of the bot

@@ -216,7 +216,7 @@ struct FakeHostSettings {
                     guard fields["in"]?.range(of: "(^|/)[CGUW][A-Z0-9]{6,}", options: .regularExpression) != nil else {
                         throw Refused(words: "Slack finds neither a person nor a channel called \u{201C}\(said)\u{201D} for the signed-in person. Write the name as Slack shows it, or its link or id")
                     }
-                    routines[i].form = RoutineTrigger(type: form.type, title: form.title, fields: fields, names: SampleData.slackPeople.first { $0.value == fields["in"] }.map { ["in": $0.key] }, form: form.form)
+                    routines[i].form = RoutineTrigger(type: form.type, title: form.title, fields: fields, names: SampleData.slackPeople.first { $0.value == fields["in"] }.map { ["in": $0.key] }, note: form.note, form: form.form)
                     routines[i].starts = .init(summary: SampleData.slackWords(fields), type: form.type)
                 }
                 if let v = patch["name"] as? String { routines[i].name = v }

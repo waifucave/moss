@@ -82,7 +82,7 @@ If the text needs scripts, MOSS opens the page in a temporary tab in the built-i
 
 ## Watched messages
 
-While a routine [waits for a message](/docs/routines/#when-a-message-comes), your environment asks Google or Slack for new ones with your own sign-in, every 2 minutes for Slack and every 15 for Gmail unless the routine says otherwise. Nothing goes through WaifuCave. MOSS keeps the time and the ids of what it saw, not the messages. A new message goes to your bot, so also to the company whose model it runs on. Pause or remove the routine to stop it.
+While a routine [waits for a message](/docs/routines/#when-a-message-comes), your environment asks Google or Slack for new ones with your own sign-in, every 2 minutes for Slack and every 15 for Gmail unless the routine says otherwise. If you added Slack's key for being told at once, your environment instead keeps a connection open to Slack while such a routine waits, and Slack sends it each new message you can read. MOSS keeps those in memory only, to know where to look. Nothing goes through WaifuCave. MOSS keeps the time and the ids of what it saw, not the messages. A new message goes to your bot, so also to the company whose model it runs on. Pause or remove the routine to stop it.
 
 ## Updates come from GitHub
 

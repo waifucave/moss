@@ -154,7 +154,7 @@ internal class FakeHostSettings(name: String, now: Long) {
                     (patch.opt("instructions") as? String)?.let { r.text = it }
                     (patch.opt("paused") as? Boolean)?.let { r.state = if (it) "paused" else "active" }
                 }
-                answer("routine" to r.wire(p.getString("bot")), "instructions" to r.text + "\n", "trigger" to r.form?.let { t -> JSONObject().put("type", t.type).put("title", t.title).put("fields", JSONObject(t.fields)).put("names", if (t.names.isEmpty()) null else JSONObject(t.names)).put("form", JSONArray(t.form.map { f ->
+                answer("routine" to r.wire(p.getString("bot")), "instructions" to r.text + "\n", "trigger" to r.form?.let { t -> JSONObject().put("type", t.type).put("title", t.title).put("fields", JSONObject(t.fields)).put("names", if (t.names.isEmpty()) null else JSONObject(t.names)).put("note", t.note).put("form", JSONArray(t.form.map { f ->
                     JSONObject().put("key", f.key).put("title", f.title).put("required", if (f.required) true else null).put("example", f.example).put("max", f.max) })) })
             }
             "settings.icon" -> answer("png" to if (id == "opensky:com.example.notebook") SampleData.APP_ICON_PNG else if (id.startsWith("opensky:connect")) SampleData.openSkyLogo ?: JSONObject.NULL else SampleData.CONNECT_ICONS[id] ?: JSONObject.NULL)
@@ -240,7 +240,8 @@ private fun connectorTools(here: String): List<FakeHostSettings.Tool> {
 private val ANNA_WRITES = com.waifucave.moss.phone.model.RoutineTrigger("slack", "When a Slack message comes", mapOf("in" to "U0ANNA00001"), listOf(
     com.waifucave.moss.phone.model.RoutineTrigger.Field("in", "Channel or person", true, "https://example.slack.com/archives/C0123456789", 200),
     com.waifucave.moss.phone.model.RoutineTrigger.Field("from", "From", max = 200), com.waifucave.moss.phone.model.RoutineTrigger.Field("words", "With the words", max = 200),
-    com.waifucave.moss.phone.model.RoutineTrigger.Field("every", "Looks every", example = "30m", max = 20)), mapOf("in" to "Anna Example"))
+    com.waifucave.moss.phone.model.RoutineTrigger.Field("every", "Looks every", example = "30m", max = 20)), mapOf("in" to "Anna Example"),
+    "MOSS looks by itself. With one more key Slack tells it at once, and anywhere: Settings, Plugins, Slack says how. It can be added at any time.")
 /** Whom this Slack knows, by name. */
 private val SLACK_PEOPLE = linkedMapOf("Anna Example" to "U0ANNA00001", "Anna Sample" to "U0ANNA00009", "Ben Sample" to "U0BEN000002")
 private fun slackWords(f: Map<String, String>) =

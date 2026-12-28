@@ -207,6 +207,7 @@ final class RoutineTests: XCTestCase {
         XCTAssertEqual(e.trigger?.title, "When a Slack message comes")
         XCTAssertEqual(e.trigger?.form.map(\.key), ["in", "from", "words", "every"])
         XCTAssertEqual(e.values, ["in": "Anna Example"], "whom it waits for by name, not by the id")
+        XCTAssertTrue(e.trigger?.note?.hasPrefix("MOSS looks by itself.") == true, "how it works now, in the plugin's words")
         XCTAssertFalse(e.canSave, "nothing is changed")
         e.values["from"] = "  "
         XCTAssertFalse(e.canSave, "an empty field that was empty is no change")
@@ -238,6 +239,7 @@ final class RoutineTests: XCTestCase {
         // An older environment names nobody: the id, as it was.
         let old = Data(#"{"type":"slack","title":"When a Slack message comes","fields":{"in":"U0ANNA00001"},"form":[{"key":"in","title":"Channel or person"}]}"#.utf8)
         XCTAssertEqual(try JSONDecoder().decode(RoutineTrigger.self, from: old).shown, ["in": "U0ANNA00001"])
+        XCTAssertNil(try JSONDecoder().decode(RoutineTrigger.self, from: old).note)
     }
 
     func testAPluginsRefusalIsShownInItsWordsAndWhatWasTypedStays() async {

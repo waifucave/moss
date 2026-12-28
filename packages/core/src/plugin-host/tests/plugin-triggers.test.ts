@@ -49,6 +49,8 @@ describe("a plugin's routine trigger", () => {
       "export const ping = {",
       "  arm(args) {",
       "    console.log(`armed ${args.routine} ${args.type}`);",
+      "    setTimeout(() => { api.routines.say(args.routine, \"ping\", { summary: \"When it pings, told at once\", note: \"It tells by itself.\" }).catch((e) => console.log(`say failed: ${e.message}`)); }, 0);",
+      "    setTimeout(() => { api.routines.say(args.routine, \"schedule\", {}).catch((e) => console.log(`refused: ${e.message}`)); }, 0);",
       "    setTimeout(() => { api.routines.fire(args.routine, \"ping\", `pinged ${args.fields.word}`, { messages: 2, in: \"Ping, #hello\" }).catch((e) => console.log(`fire failed: ${e.message}`)); }, 0);",
       "  },",
       "  disarm(args) { console.log(`disarmed ${args.routine}`); },",
@@ -99,6 +101,11 @@ describe("a plugin's routine trigger", () => {
       // Approved: its host half starts at once (a routine here uses its trigger), the routine is armed through it, and it fires.
       await until(() => runs.length === 1).catch((e: Error) => { throw new Error(`${e.message}\nhost: ${lines.join(" | ")}\nlog: ${logOf()}\nstatus: ${JSON.stringify(ph.host.status("pinger"))}`); });
       expect(logOf()).toContain("armed r_pinged01 ping");
+      // What it says of itself since then stands in the list and in the form; of a trigger that isn't its own it can't say anything.
+      await until(() => engine!.read("r_pinged01", "alpha").trigger?.note !== undefined);
+      expect(engine.read("r_pinged01", "alpha")).toMatchObject({ trigger: { type: "ping", note: "It tells by itself." }, routine: { triggers: [{ type: "ping", summary: "When it pings, told at once" }] } });
+      await until(() => logOf().includes("refused: pinger adds no schedule trigger"));
+      expect(logOf()).not.toContain("say failed");
       expect(runs[0]).toMatchObject({ routine: "r_pinged01", name: "Pinged", computer: "Studio" });
       expect(runs[0]!.text).toContain("Say what the ping said.");
       expect(runs[0]!.text).toContain("pinged hello");
