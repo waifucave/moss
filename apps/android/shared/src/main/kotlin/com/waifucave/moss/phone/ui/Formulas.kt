@@ -13,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -173,7 +174,8 @@ internal object Formulas {
     }
     private val PAGES = Regex("""\d{3,}(?:\.\d*)?\s*(?:em|ex|pt|mu|cm|mm|in|bp|pc)|\d{2,}(?:\.\d*)?\s*(?:cm|in|pc)""")
 
-    fun read(source: String): Read = synchronized(kept) { kept[source] } ?: judged(source).also { synchronized(kept) { kept[source] = it } }
+    fun read(source: String): Read = synchronized(kept) { kept[source] } ?:
+        (readPart(ReplyPart.Formula, source) { judged(source) } ?: Read(false, source)).also { synchronized(kept) { kept[source] = it } }
 
     private fun judged(source: String): Read {
         val tex = tex(source)
@@ -234,21 +236,29 @@ internal fun formulaPictures(words: List<AnnotatedString>, style: TextStyle, ink
         val line = letters.measure("x", style.copy(lineHeight = TextUnit.Unspecified))
         line.firstBaseline - line.size.height / 2f
     }
-    return remember(sources, measurer, middle, dark) {
-        sources.mapNotNull { source ->
+    // Dropping one picture exposes its original inline text, including the delimiters. A new
+    // source starts fresh. This also covers a failure in a later measure or draw pass.
+    val failed = remember(sources) { mutableStateMapOf<String, Boolean>() }
+    val available = remember(sources, measurer, middle, dark) {
+        sources.mapNotNull { source -> readPart(ReplyPart.Formula, source) {
             val tex = Formulas.tex(source).let { if (Formulas.display(source)) "$$$it$$" else "$$it$" }
-            val size = measurer.measure(tex, config, dark) ?: return@mapNotNull null
-            val content = measurer.inlineContent(tex, config, dark) ?: return@mapNotNull null
+            val size = measurer.measure(tex, config, dark) ?: return@readPart null
+            val content = measurer.inlineContent(tex, config, dark) ?: return@readPart null
+            if (!size.contentWidthPx.toFloat().isFinite() || !size.heightPx.toFloat().isFinite() || !size.baselinePx.toFloat().isFinite() ||
+                size.contentWidthPx <= 0f || size.heightPx <= 0f || size.widthPx > 16_000f || size.heightPx > 16_000f) return@readPart null
             // The renderer keeps some room beside a formula; the words' own spaces are enough.
             val beside = ((size.widthPx - size.contentWidthPx) / 2).roundToInt()
             val half = max(size.baselinePx - middle, size.heightPx - size.baselinePx + middle)
             val room = with(density) { Placeholder(ceil(size.contentWidthPx).toSp(), (2 * half).toSp(), PlaceholderVerticalAlign.TextCenter) }
-            val drawn: @Composable () -> Unit = { content.children("") }
+            val drawn: @Composable () -> Unit = {
+                Box(Modifier.replyDrawing(ReplyPart.Formula, source) { failed[source] = true }) { content.children("") }
+            }
             source to FormulaPicture(size, room, drawn, InlineTextContent(room) {
                 Box(Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).offset { IntOffset(-beside, (half + middle - size.baselinePx).roundToInt()) }) { drawn() }
             })
-        }.toMap()
+        } }.toMap()
     }
+    return if (failed.isEmpty()) available else available.filterKeys { it !in failed }
 }
 
 internal fun Map<String, FormulaPicture>.inline(): Map<String, InlineTextContent> = entries.associate { Formulas.id(it.key) to it.value.inline }
@@ -284,10 +294,12 @@ internal fun FormulaWords(words: AnnotatedString, style: TextStyle, share: Float
         out
     }
     @Composable fun line(part: AnnotatedString) = text(part, if (Formulas.marks(part).isEmpty()) Modifier else Modifier.semantics { contentDescription = Formulas.said(part) }, inline)
-    if (parts.size == 1 && parts[0].first != null) return line(parts[0].first!!)
+    val single = parts.singleOrNull()?.first
+    if (single != null) return line(single)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for ((part, source) in parts) if (part != null) line(part) else {
-            val picture = pictures.getValue(source!!)
+        for ((part, source) in parts) if (part != null) line(part) else if (source != null) {
+            val picture = pictures[source]
+            if (picture == null) { line(AnnotatedString(source)); continue }
             Box(if (centred) Modifier.fillMaxWidth() else Modifier, contentAlignment = Alignment.Center) {
                 val scroll = rememberScrollState()
                 Box(Modifier.testTag("reply-formula").semantics { contentDescription = Formulas.read(source).said }.fadesAtTheEnd(scroll, style.color, shade = false).horizontalScroll(scroll)) {

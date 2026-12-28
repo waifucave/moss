@@ -79,7 +79,9 @@ object MarkdownTables {
 
     /** The answer with the table it ends in made whole while it is still being written: the heads stand as soon as they come, and
      *  the bars and dashes under them are never seen as words. Any other text as it is. */
-    fun whole(text: String): String {
+    fun whole(text: String): String = readPart(ReplyPart.Table, text) { complete(text) } ?: text
+
+    private fun complete(text: String): String {
         val lines = text.trimEnd().split("\n")
         if (!BAR.containsMatchIn(lines.last()) || Regex("\n[ \t]*\n[ \t]*$").containsMatchIn(text)) return text
         var top = lines.size - 1
@@ -167,5 +169,5 @@ object MarkdownTables {
     internal fun holds(blocks: List<MdBlock>): Boolean = blocks.any { it is MdBlock.Table || it is MdBlock.Quote && holds(it.blocks) || it is MdBlock.ListBlock && it.items.any(::holds) }
 
     /** The answer as a page, when it has a table in it; else `null`, and its words are enough. */
-    fun page(text: String): String? = MarkdownParser.parse(text, tables = true).takeIf(::holds)?.let(::body)
+    fun page(text: String): String? = readPart(ReplyPart.Table, text) { MarkdownParser.parse(text, tables = true).takeIf(::holds)?.let(::body) }
 }

@@ -34,6 +34,9 @@ import com.waifucave.moss.phone.model.ReplyLink
 import com.waifucave.moss.phone.ui.ConversationScreen
 import com.waifucave.moss.phone.ui.LocalNow
 import com.waifucave.moss.phone.ui.LocalStill
+import com.waifucave.moss.phone.ui.LocalReplyReader
+import com.waifucave.moss.phone.ui.ReplyReader
+import com.waifucave.moss.phone.ui.ordinaryReader
 import com.waifucave.moss.phone.ui.MossTheme
 import com.waifucave.moss.phone.ui.readQuestions
 import com.waifucave.moss.phone.vm.CardsModel
@@ -57,10 +60,10 @@ class ReplyThreadTest {
     private val fake = FakeEngineClient(Scenario.quiet).apply { keepsThreads = true; setConversation("s_ember", SampleData.threadConversation) }
     private lateinit var model: ConversationModel
 
-    private fun open() {
+    private fun open(reader: ReplyReader = ordinaryReader) {
         model = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots.first { it.id == "ember" }), fake)
         val cards = CardsModel(fake, PhoneApp.moss, now = { SampleData.now })
-        compose.setContent { MossTheme(false) { CompositionLocalProvider(LocalNow provides SampleData.now, LocalStill provides true) { ConversationScreen(model, cards, onBack = {}) } } }
+        compose.setContent { MossTheme(false) { CompositionLocalProvider(LocalNow provides SampleData.now, LocalStill provides true, LocalReplyReader provides reader) { ConversationScreen(model, cards, onBack = {}) } } }
         compose.waitUntil(10_000) { model.messages.isNotEmpty() }
         settle()
     }
@@ -101,6 +104,18 @@ val far = ChatMessage("b", MessageRole.bot, "Yes.", 2, replyTo = "a", thread = "
         settle()
         compose.onNodeWithTag("reply-thread").assertDoesNotExist()
         assertNull(model.openThread)
+    }
+
+    @Test fun aReplyThatCannotBeReadStaysInTheThread() {
+        val words = SampleData.threadConversation.first { it.id == "ember-9" }.text
+        open(throwingReader(words))
+        compose.onNodeWithTag("plain-reply", useUnmergedTree = true).assertExists()
+        compose.onAllNodesWithTag("reply-line").onLast().performClick()
+        settle()
+        compose.onNode(hasText(words) and hasAnyAncestor(hasTestTag("reply-thread")), useUnmergedTree = true).assertExists()
+        compose.onNodeWithContentDescription("Close the thread").performClick()
+        settle()
+        compose.onNodeWithTag("plain-reply", useUnmergedTree = true).assertExists()
     }
 
     @Test fun theThreadOwnsAccessibilityUntilItCloses() {

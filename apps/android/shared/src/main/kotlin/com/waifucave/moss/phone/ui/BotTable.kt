@@ -54,6 +54,7 @@ import kotlin.math.ceil
 
 /** A table's words as they are drawn, and the writer's own alignment of its columns. */
 internal class TableWords(val head: List<AnnotatedString>, val rows: List<List<AnnotatedString>>, own: List<ColumnEnd?>) {
+    fun plain() = (listOf(head) + rows).joinToString("\n") { row -> row.joinToString(" | ") { it.text } }
     val ends = MarkdownTables.ends(rows.map { row -> row.map { it.text } }, own)
     val spokenHeading get() = phoneText("Table: ") + head.joinToString(", ") { Formulas.said(it) }
     /** A row as it is read out: what it is about, then each cell after its head. */
@@ -124,7 +125,7 @@ private fun Modifier.keepsHeads(kept: KeptHeads, grows: Boolean, code: Boolean =
 }
 
 internal fun tableBaselineOffsets(baselines: List<Int>): List<Int> {
-    val lowest = baselines.max()
+    val lowest = baselines.maxOrNull() ?: return emptyList()
     return baselines.map { if (it == AlignmentLine.Unspecified) 0 else lowest - it }
 }
 
@@ -144,6 +145,11 @@ internal const val TABLE_HEAD = .68f
  */
 @Composable
 internal fun BotTable(table: TableWords, edge: Dp = 0.dp, kept: KeptHeads? = null, code: Boolean = false) {
+    var failed by remember(table.head, table.rows) { mutableStateOf(false) }
+    if (failed) {
+        PlainReply(table.plain(), bubble = !code)
+        return
+    }
     if (largeText()) return TableAsLists(table, edge)
     val c = MossTheme.colors
     val density = LocalDensity.current
@@ -160,11 +166,17 @@ internal fun BotTable(table: TableWords, edge: Dp = 0.dp, kept: KeptHeads? = nul
     val cellPictures = formulaPictures(table.rows.flatten(), CELL, c.text)
     fun pictures(row: Int) = if (row < 0) headPictures else cellPictures
     val sizes = remember(table.head, table.rows, density, headPictures, cellPictures) {
-        fun wide(words: AnnotatedString, style: TextStyle) = if (words.isEmpty()) 0f else ceil(measurer.measure(words, style, softWrap = false,
-            placeholders = (if (style == HEAD) headPictures else cellPictures).rooms(words)).size.width.toFloat()) + 1
-        val natural = List(columns) { col -> rows.maxOf { wide(cell(it, col), styleOf(it, col)) } }
-        val word = List(columns) { col -> rows.maxOf { row -> wordsOf(cell(row, col)).maxOfOrNull { wide(it, styleOf(row, col)) } ?: 0f } }
-        natural to word
+        readPart(ReplyPart.Table, table.head.firstOrNull()?.text) {
+            fun wide(words: AnnotatedString, style: TextStyle) = if (words.isEmpty()) 0f else ceil(measurer.measure(words, style, softWrap = false,
+                placeholders = (if (style == HEAD) headPictures else cellPictures).rooms(words)).size.width.toFloat()) + 1
+            val natural = List(columns) { col -> rows.maxOf { wide(cell(it, col), styleOf(it, col)) } }
+            val word = List(columns) { col -> rows.maxOf { row -> wordsOf(cell(row, col)).maxOfOrNull { wide(it, styleOf(row, col)) } ?: 0f } }
+            natural to word
+        }
+    }
+    if (sizes == null) {
+        PlainReply(table.plain(), bubble = !code)
+        return
     }
     val letter = with(density) { CELL.fontSize.toPx() } * .54f
     // A column that holds a formula wider than words ever make it keeps all of it in sight.
@@ -178,6 +190,7 @@ internal fun BotTable(table: TableWords, edge: Dp = 0.dp, kept: KeptHeads? = nul
     val ink = c.text
     Layout(
         modifier = Modifier
+            .replyDrawing(ReplyPart.Table, table.head.firstOrNull()?.text.orEmpty()) { failed = true }
             .layout { measurable, bounds ->
                 room = bounds.maxWidth
                 val child = measurable.measure(bounds)
