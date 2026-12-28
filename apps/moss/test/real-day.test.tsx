@@ -231,6 +231,31 @@ function source() {
   return { engine: new MossEngine(new SealedFrames("moss")), client, calls, release: () => slow.resolve(page("slow")) };
 }
 
+test("closing Screen before the first frame releases that stream without closing the new one", async () => {
+  const { engine, client } = source();
+  const slow = Promise.withResolvers<{ stream: string }>();
+  const closed: string[] = [];
+  let first = true;
+  await engine.attach({
+    async request<T>(method: string, params?: unknown): Promise<T> {
+      if (method === "picture.open") {
+        if (first) { first = false; return await slow.promise as T; }
+        return { stream: "new" } as T;
+      }
+      if (method === "picture.close") closed.push((params as { stream: string }).stream);
+      return client.request<T>(method, params);
+    },
+  });
+  const opening = engine.openPicture("desk");
+  engine.closePicture("desk");
+  expect(await engine.openPicture("desk")).toBe(true);
+  slow.resolve({ stream: "old" });
+  expect(await opening).toBe(false);
+  expect(closed).toEqual(["old"]);
+  engine.closePicture("desk");
+  expect(closed).toEqual(["old", "new"]);
+});
+
 test("a slow opening cannot take live replies from the last bot opened, including after reconnect", async () => {
   const { engine, client, calls, release } = source();
   await engine.attach(client);
