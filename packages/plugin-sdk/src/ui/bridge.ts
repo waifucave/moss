@@ -30,6 +30,9 @@ export interface MountContext {
   window: { narrow: boolean };
   /** The app draws without graphics: what blurs the page beneath it is drawn opaque. Kept live too. */
   opaque?: boolean;
+  /** How much larger than usual the window's pages are drawn (MOSS Code's text size): a pixel of the page is this many points of the window. Kept
+   *  live too; left out where it is 1. */
+  textFactor?: number;
   /** The bots this computer knows, for the default shell until the plugin API's `bots` reaches layers (E-M2). */
   bots?: readonly { id: string; name: string }[];
 }
@@ -233,7 +236,7 @@ export type LayerMessage =
   | { type: "child-reload"; child: string; url: string; /** The frame's `allow` flags as main has them now (its item's). */ isolated?: true; autoplay?: true; microphone?: true;
     /** What stood there wasn't the part yet: the frame's height so far says nothing of its own. */ first?: true }
   /** The window's width class changed (`MountContext.window`), to every frame of the window. */
-  | { type: "window"; narrow: boolean; opaque?: boolean }
+  | { type: "window"; narrow: boolean; opaque?: boolean; textFactor?: number }
   /** A child frame's content height, for the parent to size it (§5.5: the core sizes the frame). */
   | { type: "child-size"; child: string; height: number }
   /** A document that loads again stands there with all it draws (`reportDrawn`), so it may take the old one's place. `late`: it didn't say so in

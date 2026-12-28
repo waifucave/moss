@@ -2,7 +2,7 @@
 // the width kept is ONE value, told once on release. Geometry is a stub (the test document lays nothing out).
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
-import { clampPanelWidth, keptWidthOf, panelLimits, PANEL_MIN } from "../client/PanelResize";
+import { clampPanelWidth, CONVERSATION_MIN, conversationMin, keptWidthOf, panelLimits, PANEL_MIN } from "../client/PanelResize";
 import { BotTab, Window, type WindowProps } from "../client/Window";
 
 const proto = HTMLElement.prototype as unknown as { getBoundingClientRect: () => DOMRect };
@@ -50,6 +50,13 @@ describe("the limits", () => {
     expect(panelLimits(600, 247, true)).toEqual({ min: 320, max: 552 });
     expect(clampPanelWidth(100, { min: 320, max: 715 })).toBe(320);
     expect(clampPanelWidth(900, { min: 320, max: 715 })).toBe(715);
+  });
+
+  test("with larger text the conversation keeps as much of the window as ever: in a window 1024 wide the panel still stands beside it", () => {
+    expect([conversationMin(), conversationMin(1), conversationMin(0.9), conversationMin(1.125)]).toEqual([CONVERSATION_MIN, CONVERSATION_MIN, CONVERSATION_MIN, 320]);
+    // 1024 points at Large are 910 of the page's own pixels, the sidebar 265 of them.
+    expect(910 - 265).toBeGreaterThanOrEqual(conversationMin(1.125) + PANEL_MIN);
+    expect(panelLimits(910, 265, false, 1.125)).toEqual({ min: 320, max: 325 });
   });
 
   test("a stored value counts only as a width in range", () => {

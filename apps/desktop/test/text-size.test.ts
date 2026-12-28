@@ -87,7 +87,7 @@ describe("what stands over the page", () => {
       partOf: () => "acme/part", capabilitiesOf: () => new Set(["browser", "sessions.read"]),
       placeOf: () => ({ windowId: 7, steps: [{ parent: { processId: 1, routingId: 1 }, child: "m1" }] }),
       webOf: () => ({ windowId: 7, plugin: { id: "acme/part" }, web: {} }),
-      send: (_to: unknown, m: { type: string; id: string }) => { if (m.type === "rect-query") queueMicrotask(() => heard.get("moss:rect-reply")!({ senderFrame: top }, { id: m.id, rect: { x: 200, y: 40, width: 800, height: 600 } })); },
+      send: (_to: unknown, m: { type: string; id: string }) => { if (m.type === "rect-query") heard.get("moss:rect-reply")!({ senderFrame: top }, { id: m.id, rect: { x: 200, y: 40, width: 800, height: 600 } }); },
       ownDocument: () => ({ windowId: 7, frame }),
     };
     const hooks = {
@@ -137,6 +137,21 @@ describe("what stands over the page", () => {
   test("a point of the page is the same place in the window", () => {
     expect(pointInWindow({ x: 100, y: 41 }, 1.125)).toEqual({ x: 113, y: 46 });
     expect(pointInWindow({ x: 100, y: 41 }, 1)).toEqual({ x: 100, y: 41 });
+  });
+});
+
+describe("two things that touch, where a point isn't whole pixels", () => {
+  // A sealed button reads that something lies over it when a neighbour is drawn on the pixel they share, and takes no press: they stand a hair apart there.
+  const css = readFileSync(join(repo, "packages/plugin-sdk/src/ui/answers/answers.css"), "utf8");
+  const at = css.indexOf("@media not ((resolution: 1dppx) or (resolution: 2dppx) or (resolution: 3dppx))");
+  test("the split answer's halves and its menu's rows stand apart there, and only there", () => {
+    expect(at).toBeGreaterThan(0);
+    expect(css.slice(at)).toMatch(/\.cl-answer-split,\s*\.cl-answers__menu \{\s*gap: 2px;/);
+    for (const rule of [".cl-answer-split {", ".cl-answers__menu {"]) {
+      const own = css.slice(css.indexOf(rule), css.indexOf("}", css.indexOf(rule)));
+      expect(css.indexOf(rule)).toBeLessThan(at);
+      expect(own).not.toContain("gap");
+    }
   });
 });
 

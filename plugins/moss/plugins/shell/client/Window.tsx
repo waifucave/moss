@@ -189,6 +189,8 @@ export interface WindowProps {
   translucent?: boolean;
   /** The app draws without graphics, where a blur lets the sharp page through: the bars are opaque. */
   opaque?: boolean;
+  /** How much larger than usual the window's pages are drawn (its text size): what is measured in the window's own points goes by it. */
+  textFactor?: number;
   /** The person's own colour as this window's variables (`person-colour.ts`): what this look accents wears it. */
   person?: Readonly<Record<string, string>>;
   /** The width the person kept for the side panel (one for the whole app), or none for the drawn default. */
@@ -272,7 +274,7 @@ function DialogLayer({ children, aside, onClose }: { children: ReactNode; aside:
 
 const STANDARD_SHAPE: ChromeShape = { bar: "standard", panel: "column", vars: {} };
 
-export function Window({ controlsEnd = 0, sidebar, sidebarHidden = false, small = false, onShowSidebar, places, search, sidebarNotice = false, notices = false, bell, person, title, onTitleMenu, afterTabs, barTools, wideConversation = false, tabs, toggles, children, side, panel, panelFull = false, dialog, dialogAside = false, cardPending = false, onCloseDialog, opaque, translucent = false, status, skin, shape = STANDARD_SHAPE, chrome, barFill, provides, onSidebarWidth, safeArea, pageBar, plainBar = false, onBarHeight, panelWidth, onPanelWidth, sidebarKept, onSidebarKept }: WindowProps) {
+export function Window({ controlsEnd = 0, sidebar, sidebarHidden = false, small = false, onShowSidebar, places, search, sidebarNotice = false, notices = false, bell, person, title, onTitleMenu, afterTabs, barTools, wideConversation = false, tabs, toggles, children, side, panel, panelFull = false, dialog, dialogAside = false, cardPending = false, onCloseDialog, opaque, textFactor, translucent = false, status, skin, shape = STANDARD_SHAPE, chrome, barFill, provides, onSidebarWidth, safeArea, pageBar, plainBar = false, onBarHeight, panelWidth, onPanelWidth, sidebarKept, onSidebarKept }: WindowProps) {
   // The colours stay as the last skin left them while the paint fades out, so text never jumps ahead of its ground.
   const [shown, setShown] = useState(skin);
   useEffect(() => { if (skin) setShown(skin); }, [skin]);
@@ -368,7 +370,7 @@ export function Window({ controlsEnd = 0, sidebar, sidebarHidden = false, small 
     return () => ro.disconnect();
   }, [sidebarHidden]);
   // The panel's edge: a handle, and the width a kept value (clamped to the room) gives it; a narrow window shows the column as a drawer.
-  const resize = usePanelResize({ shapePanel: shape.panel, asideShown: Boolean(panel) && !panelsPlaced, kept: panelWidth, onKeep: onPanelWidth, root: rootBox, sidebar: sidebarBox, panel: panelBox, rev: sidebarHidden });
+  const resize = usePanelResize({ shapePanel: shape.panel, asideShown: Boolean(panel) && !panelsPlaced, kept: panelWidth, onKeep: onPanelWidth, root: rootBox, sidebar: sidebarBox, panel: panelBox, rev: sidebarHidden, textFactor });
   if (resize.width !== undefined) chromeVars["--cl-panel-w"] = `${resize.width}px`;
   // The sidebar's edge, the same: the stock sidebar is drawn at the kept width (held to the room) or the default.
   const sideResize = useSidebarResize({ kept: sidebarKept, onKeep: onSidebarKept, root: rootBox, sidebar: sidebarBox, rev: sidebarHidden });

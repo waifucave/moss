@@ -3350,6 +3350,7 @@ ipcMain.on(TEXT_FACTOR_TAKEN, (event) => {
 function windowAtTextSize(win: BrowserWindow): void {
   const id = win.id;
   const factor = textFactorOf(id);
+  runtime.setTextFactor(id, factor);
   runtime.setWindowWidth(id, win.getContentBounds().width / factor);
   if (process.platform === "darwin") runtime.setFrameMetrics(id, { top: TITLE_BAR_HEIGHT, start: 80 / factor, end: 0 });
   else if (process.platform === "linux" && session_ === "wayland") runtime.setFrameMetrics(id, { top: TITLE_BAR_HEIGHT, start: 0, end: 0 }); // the system frame carries the window buttons

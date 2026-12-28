@@ -204,6 +204,9 @@ body {
 /* A command or a file's start stands in a box of its own, with a rim: on the card's ground, or on the one a part gives it (a card that is lifted off the page). */
 .codeblock { padding: 7px 12px 5px; background: var(--moss-card-code-background, transparent); border: 1px solid light-dark(color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 8%, transparent), color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 5.5%, transparent)) }
 .plainblock { font-family: inherit }
+/* Where a point isn't a whole number of the screen's pixels (another text size, Windows at 125 or 150 per cent) the page is laid out up to a pixel wider than
+   the frame that shows it, and the box's end rim stood outside. */
+@media not ((resolution: 1dppx) or (resolution: 2dppx) or (resolution: 3dppx)) { .codeblock { margin-inline-end: 1px } }
 [data-code="keyword"] { color: var(--seal-code-keyword) }
 [data-code="string"] { color: var(--seal-code-string) }
 [data-code="number"] { color: var(--seal-code-number) }

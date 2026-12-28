@@ -123,6 +123,8 @@ export interface ShellProps {
   translucent?: boolean;
   /** The app draws without graphics: the bars are opaque. */
   opaque?: boolean;
+  /** How much larger than usual the window's pages are drawn (its text size). */
+  textFactor?: number;
   start?: ShellStart;
   /** An act of the window a plugin asked for through `shell.*` (main checked the capability and the user's press): applied once per `n`. */
   act?: { n: number; act: ShellAct };
@@ -1503,6 +1505,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     <Window
       translucent={props.translucent}
       opaque={props.opaque}
+      textFactor={props.textFactor}
       person={person}
       panelWidth={panelWidth}
       onPanelWidth={keepPanelWidth}

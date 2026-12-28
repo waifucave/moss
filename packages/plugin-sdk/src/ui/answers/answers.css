@@ -193,3 +193,13 @@ button[type="button"].cl-answers__choice:hover {
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-label);
 }
+
+/* Where a point isn't a whole number of the screen's pixels (another text size, Windows at 125 or 150 per cent), two things that touch share the pixel
+   between them, and the later one is drawn there: a sealed button of the app's then reads that something lies over it and takes no press. There, and only
+   there, they stand a hair apart; between the halves it shows nothing, since both stand on one ground. */
+@media not ((resolution: 1dppx) or (resolution: 2dppx) or (resolution: 3dppx)) {
+  .cl-answer-split,
+  .cl-answers__menu {
+    gap: 2px;
+  }
+}

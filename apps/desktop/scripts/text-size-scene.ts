@@ -162,6 +162,9 @@ export async function textSizeScene(t: Tools): Promise<void> {
       await resize(at.w, at.h, size);
       await sleep(1_500);
       await shoot("card", size, at, () => t.point(undefined));
+      const read = await Promise.all((await sealed()).filter((d) => d.url.includes("/button")).map(async (d) => String(await t.cdp.evaluate(d.session, "(document.querySelector('.seal-button')?.innerText ?? '?').trim() + ': ' + document.body.dataset.ready").catch(() => "?"))));
+      t.say(`text-size: card-${at.w}-${size}: ${read.join(", ")}`);
+      if (!read.length || read.some((r) => !r.endsWith(": yes"))) problems.push(`the card at ${size}, ${at.w}: not every button is ready for a press (${read.join(", ")})`);
     }
   }
 

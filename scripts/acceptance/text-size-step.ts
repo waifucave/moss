@@ -100,6 +100,25 @@ export async function textSizeStep(ctx: ExampleCtx): Promise<string> {
     const card = await until(`the card at ${size}`, 90_000, async () => (await ctx.rpc.request<{ cards: Card[] }>("card.list")).cards.find((c) => c.session === session));
     await drawnAt(size, "its card's sealed frames among them");
     if (!(await inWindow()).some((d) => d.url.startsWith("moss-sealed://card/"))) fail(`the card at ${size} has no sealed frame in the window`);
+    // Each sealed button says itself that it shows whole and takes a press (its page's own reading, the one a press is held to), the menu's too.
+    const ready = async (what: string, least: number): Promise<void> => {
+      let seen: string[] = [];
+      await until(`${what} at ${size}, each ready for a press`, 15_000, async () => {
+        const all = await Promise.all((await ctx.cdp.documents()).filter((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/button`)).map(async (d) =>
+          String(await ctx.cdp.evaluate(d.session, "innerWidth === 0 ? '' : (document.querySelector('.seal-button')?.innerText ?? '?').trim() + ': ' + document.body.dataset.ready").catch(() => ""))));
+        seen = all.filter((x) => x !== "");
+        return seen.length >= least && seen.every((x) => x.endsWith(": yes")) ? true : undefined;
+      }, async () => seen.join(", "));
+    };
+    const arrow = async (): Promise<void> => {
+      for (const d of await treeDocs(ctx.cdp)) { const c = await ctx.cdp.centerOf(d.session, ".cl-answer-split__arrow").catch(() => undefined); if (c !== undefined) return click(d.session, c.x, c.y); }
+      fail(`the card at ${size} has no arrow beside its answer`);
+    };
+    await ready("the card's buttons", 2);
+    await arrow();
+    await ready("the card's buttons and its menu's", 3);
+    await arrow();
+    await ready("the card's buttons, the menu closed", 2);
     let last: { x: number; y: number } | undefined;
     const at = await until("its button, at rest", 30_000, async () => {
       for (const d of await ctx.cdp.documents()) {
