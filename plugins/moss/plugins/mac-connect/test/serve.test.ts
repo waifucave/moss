@@ -57,4 +57,14 @@ describe("the person's own apps", () => {
     for (const k of Object.keys(USAGE)) expect(plist).toContain(`<key>${k}</key><string>`);
     expect(read("mac-connect", "moss.build.json").helper["darwin-arm64"].entitlements).toEqual(["com.apple.security.automation.apple-events", "com.apple.security.personal-information.addressbook", "com.apple.security.personal-information.calendars"]);
   });
+  test("conditional inputs match the native calls", () => {
+    const tool = (name: string) => parts.flatMap(({ part }) => part.tools).find(t => t.name === name)!;
+    for (const name of ["draft_mail", "send_mail"]) {
+      expect(tool(name).input.subject).toMatchObject({ description: "Required unless replying." });
+      expect(tool(name).required).toEqual(["text"]);
+    }
+    expect(tool("add_person").description).toContain("firstName, lastName or organisation");
+    expect(tool("control_music").input.volume).toEqual({ type: "integer", minimum: 0, maximum: 100 });
+    expect(tool("add_to_playlist").input.songs).toMatchObject({ minItems: 1 });
+  });
 });

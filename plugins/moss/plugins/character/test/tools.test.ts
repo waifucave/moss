@@ -35,3 +35,16 @@ test("a call goes to the figures and comes back with the first answer; a refused
   expect(await ask(api, { status: true }, 20)).toBeUndefined();
   expect(ANSWER_MS).toBeGreaterThanOrEqual(1_000);
 });
+
+test("status includes later names and a missing switch never turns an outfit off", async () => {
+  const names = Array.from({ length: 25 }, (_, i) => "part" + i);
+  const status = await runFigureTool("figure_status", {}, async () => ({
+    ok: true, catalogue: { motions: names, outfits: names.map(name => ({ name, on: true })) },
+  }));
+  expect(status.content[0]!.text).toContain("part24; outfit parts");
+  expect(status.content[0]!.text).toContain("part24 (on)");
+  for (const on of [undefined, "true"]) {
+    const bad = await runFigureTool("toggle_outfit", { part: "hat", on }, async () => { throw new Error("unexpected cue"); });
+    expect(bad.isError).toBe(true);
+  }
+});
