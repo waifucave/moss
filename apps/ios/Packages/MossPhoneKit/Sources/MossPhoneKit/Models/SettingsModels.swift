@@ -94,6 +94,7 @@ public struct SettingsEntry: Identifiable, Hashable, Sendable {
     public var change: SettingChange
     public var asOf: Int64
 
+    public var downloadBytes: Int64?
     public var knownKind: SettingKind? { SettingKind(rawValue: kind) }
 
     public func shown(in app: PhoneApp) -> Bool {
@@ -117,7 +118,7 @@ public struct SettingsEntry: Identifiable, Hashable, Sendable {
         belongs: SettingBelongs = .computer,
         hereLine: String? = nil,
         change: SettingChange = .yes,
-        asOf: Int64 = 0
+        asOf: Int64 = 0, downloadBytes: Int64? = nil
     ) {
         self.id = id
         self.section = section
@@ -133,6 +134,7 @@ public struct SettingsEntry: Identifiable, Hashable, Sendable {
         self.set = set
         self.belongs = belongs
         self.hereLine = hereLine
+        self.downloadBytes = downloadBytes
         self.change = change
         self.asOf = asOf
     }

@@ -188,7 +188,11 @@ public struct SettingsScreen: View {
             Button("Cancel", role: .cancel) { model.cancelConfirmation() }
             Button("Confirm") { Task { await model.confirmPending() } }
         } message: { pending in
-            Text(phoneText("Change {0} to {1}?", phoneText(pending.entry.title), phoneText(pending.choice.title)))
+            if let bytes = pending.entry.downloadBytes {
+                Text(phoneText("Download the local model ({0}) on {1}?", ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file), pending.computer))
+            } else {
+                Text(phoneText("Change {0} to {1}?", phoneText(pending.entry.title), phoneText(pending.choice.title)))
+            }
         }
         .task {
             // Code observes the account setting while its main window is open.

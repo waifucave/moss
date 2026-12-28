@@ -70,6 +70,7 @@ fun SettingsScreen(
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     val now = nowMs()
+    val configurationPage = "configuration"
     var helpEntry by remember { mutableStateOf<SettingsEntry?>(null) }
     var choicePickerEntry by remember { mutableStateOf<SettingsEntry?>(null) }
     var addHostModel by remember { mutableStateOf<PairingModel?>(null) }
@@ -245,7 +246,7 @@ fun SettingsScreen(
                 if (model.app == PhoneApp.code && model.there == null && model.environments.any { it.isSelf && !it.older } &&
                     (q.isEmpty() || phoneText("Settings as JSON").matchesSetting(q))) {
                     Spacer(Modifier.height(16.dp))
-                    SettingsGroup { TabLink("configuration", phoneText("Settings as JSON"), "") { page = "configuration" } }
+                    SettingsGroup { TabLink(configurationPage, phoneText("Settings as JSON"), "") { page = configurationPage } }
                 }
                 if (q.isNotEmpty() && model.app == PhoneApp.code && "Shard".matchesSetting(q)) { Spacer(Modifier.height(26.dp)); SettingsGroup { ShardRow { previewShard = true } } }
             }
@@ -604,7 +605,11 @@ private fun PendingConfirmationDialog(model: SettingsModel) {
     AlertDialog(
         onDismissRequest = { model.cancelConfirmation() },
         title = { Text(phoneText(pending.entry.title)) },
-        text = { Text(phoneText("Change {0} to {1}?", phoneText(pending.entry.title), phoneText(pending.choice.title))) },
+        text = {
+            val bytes = pending.entry.downloadBytes
+            Text(if (bytes != null) phoneText("Download the local model ({0}) on {1}?", byteCount(bytes), pending.computer)
+                else phoneText("Change {0} to {1}?", phoneText(pending.entry.title), phoneText(pending.choice.title)))
+        },
         confirmButton = {
             TextButton(onClick = { scope.launch { model.confirmPending() } }) { Text(phoneText("Confirm"), color = c.text) }
         },

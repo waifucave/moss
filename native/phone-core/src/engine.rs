@@ -3085,6 +3085,7 @@ pub enum SettingBelongs {
 /// One entry of an environment's settings list (`SettingsEntry`). `kind` is an open string; the app skips an unknown kind.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct SettingsEntry {
+    pub download_bytes: Option<i64>,
     pub id: String,
     pub section: String,
     pub title: String,
@@ -3201,6 +3202,7 @@ pub fn settings_entry(v: &Value) -> Option<SettingsEntry> {
         _ => SettingChange::No,
     };
     Some(SettingsEntry {
+        download_bytes: int(v, "downloadBytes").filter(|n| *n > 0),
         id,
         section,
         title,

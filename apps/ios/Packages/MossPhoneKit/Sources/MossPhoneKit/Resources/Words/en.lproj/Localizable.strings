@@ -840,6 +840,11 @@
 "Dotted" = "Dotted";
 "Down arrow" = "Down arrow";
 "Download" = "Download";
+"Download the local model ({0}) on {1}?" = "Download the local model ({0}) on {1}?";
+"Download the local model (%@) on %@?" = "Download the local model (%1$@) on %2$@?";
+"Download the local model (%@) on %lld?" = "Download the local model (%1$@) on %2$lld?";
+"Download the local model (%lld) on %@?" = "Download the local model (%1$lld) on %2$@?";
+"Download the local model (%lld) on %lld?" = "Download the local model (%1$lld) on %2$lld?";
 "Downloads aren't saved from a tab on this phone." = "Downloads aren't saved from a tab on this phone.";
 "Draft" = "Draft";
 "Drag a block to move it" = "Drag a block to move it";

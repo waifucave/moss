@@ -76,6 +76,7 @@ data class SettingsEntry(
     val hereLine: String? = null,
     val change: SettingChange = SettingChange.no,
     val asOf: Long = 0L,
+    val downloadBytes: Long? = null,
 ) {
     val knownKind: SettingKind?
         get() = when (kind) {

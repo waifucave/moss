@@ -840,6 +840,11 @@
 "Dotted" = "点線";
 "Down arrow" = "下矢印";
 "Download" = "ダウンロード";
+"Download the local model ({0}) on {1}?" = "{1}にローカルモデル（{0}）をダウンロードしますか？";
+"Download the local model (%@) on %@?" = "%2$@にローカルモデル（%1$@）をダウンロードしますか？";
+"Download the local model (%@) on %lld?" = "%2$lldにローカルモデル（%1$@）をダウンロードしますか？";
+"Download the local model (%lld) on %@?" = "%2$@にローカルモデル（%1$lld）をダウンロードしますか？";
+"Download the local model (%lld) on %lld?" = "%2$lldにローカルモデル（%1$lld）をダウンロードしますか？";
 "Downloads aren't saved from a tab on this phone." = "この端末ではタブからダウンロードしたファイルは保存されません。";
 "Draft" = "下書き";
 "Drag a block to move it" = "ブロックをドラッグして移動";

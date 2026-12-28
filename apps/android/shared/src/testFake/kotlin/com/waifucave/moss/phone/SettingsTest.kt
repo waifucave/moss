@@ -124,6 +124,19 @@ class SettingsTest {
         assertEquals(SettingValue.Text("automatic"), m.entry("levels.default")?.value)
     }
 
+    @Test fun downloadWaitsForThePersonWithTheSizeFromTheEnvironment() = runTest {
+        val c = FakeEngineClient()
+        val m = SettingsModel(c, "1.0", PhoneApp.code)
+        m.load()
+        val choice = SettingChoice(SettingValue.Text("on"), "Download now")
+        val entry = SettingsEntry("model.localFiles", "models", "Local model download", apps = listOf("moss-code"), kind = "choice",
+            choices = listOf(choice), value = SettingValue.Text("waiting"), change = SettingChange.yes, downloadBytes = 12345L)
+        m.choose(entry, choice.value, choice)
+        assertEquals(12345L, m.pendingConfirmation?.entry?.downloadBytes)
+        m.cancelConfirmation()
+        assertTrue(c.settingsSetCalls.isEmpty())
+    }
+
     @Test fun hereAndNoEntriesSendNothing() = runTest {
         val c = FakeEngineClient()
         val m = SettingsModel(c, "1.0 (1)", PhoneApp.moss)

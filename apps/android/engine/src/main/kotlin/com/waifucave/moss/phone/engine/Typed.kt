@@ -403,6 +403,7 @@ object Typed {
         belongs = settingBelongs(e.belongs),
         hereLine = e.hereLine,
         change = settingChange(e.change),
+        downloadBytes = e.downloadBytes,
         asOf = e.asOf,
     )
 
