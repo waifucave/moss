@@ -74,10 +74,17 @@ class SendKeepsKeyboardTest {
         compose.runOnUiThread { model.draft = "Please check the totals again." }
         compose.waitForIdle()
         val top = first.assertIsDisplayed().getUnclippedBoundsInRoot().top
-        send()
-        compose.waitUntil(10_000) { model.draft.isEmpty() }
-        compose.waitForIdle()
-        assertEquals(top, first.assertIsDisplayed().getUnclippedBoundsInRoot().top)
+        // The fake keeps working after a send. Its dots request frames forever,
+        // so drive the clock and check the reading position on each frame.
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Send").performClick()
+        repeat(30) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            assertEquals(top, first.assertIsDisplayed().getUnclippedBoundsInRoot().top)
+        }
+        assertEquals("", model.draft)
+        assertEquals("Please check the totals again.", model.messages.last().text)
     }
 
     @Test fun withTheKeyboardDownASendOpensNothing() {
