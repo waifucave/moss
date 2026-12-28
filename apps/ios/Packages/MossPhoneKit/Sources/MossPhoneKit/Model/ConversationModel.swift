@@ -1267,11 +1267,20 @@ public final class ConversationModel {
     static func read(_ url: URL, upTo limit: Int64) -> Data? {
         guard let h = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? h.close() }
+        return read(upTo: limit) { try h.read(upToCount: $0) }
+    }
+
+    /// An error partway through a file from a provider isn't the end of the file.
+    static func read(upTo limit: Int64, chunk: (Int) throws -> Data?) -> Data? {
         var out = Data()
-        while Int64(out.count) <= limit {
-            guard let chunk = try? h.read(upToCount: 512 * 1024), !chunk.isEmpty else { break }
-            out.append(chunk)
-        }
+        do {
+            while Int64(out.count) <= limit {
+                let remaining = limit - Int64(out.count)
+                let count = min(StagingLimits.chunkSize - 1, Int(clamping: remaining)) + 1
+                guard let part = try chunk(count), !part.isEmpty else { break }
+                out.append(part)
+            }
+        } catch { return nil }
         return out
     }
 

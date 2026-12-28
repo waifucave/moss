@@ -866,6 +866,29 @@ final class ViewModelTests: XCTestCase {
         XCTAssertEqual(m.staged.count, 1)
     }
 
+    func testAReadErrorDoesNotSendTheBeginningOfAFileAsTheWholeFile() async {
+        var calls = 0
+        let bytes = ConversationModel.read(upTo: 100) { _ in
+            calls += 1
+            if calls == 1 { return Data([1, 2, 3]) }
+            throw CocoaError(.fileReadUnknown)
+        }
+        XCTAssertNil(bytes)
+        let c = fake()
+        let m = ConversationModel(source: .bot(SampleData.bots[0]), client: c)
+        await m.stageFile(name: "Clip.mov", size: 12, data: bytes)
+        XCTAssertEqual(m.errorText, "That file couldn't be read.")
+        let staged = await c.stagedFiles
+        XCTAssertTrue(staged.isEmpty)
+    }
+
+    func testAFileReadStopsOneByteOverTheLimitAndAcceptsEmptyFiles() {
+        let over = ConversationModel.read(upTo: 3) { Data(count: $0) }
+        XCTAssertEqual(over?.count, 4)
+        let empty = ConversationModel.read(upTo: 3) { _ in nil }
+        XCTAssertEqual(empty, Data())
+    }
+
     func testFileOverTheLimitIsRefusedWithAPlainLine() async {
         let c = fake()
         let m = ConversationModel(source: .bot(SampleData.bots[0]), client: c)
