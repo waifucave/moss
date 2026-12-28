@@ -152,6 +152,9 @@ export class PanelController {
     }));
   }
 
+  /** The content version acknowledged by this panel's own host, for an outside-change indicator. */
+  get savedVersion(): string | undefined { return this.#was; }
+
   subscribe(fn: () => void): () => void {
     this.#listeners.add(fn);
     return () => this.#listeners.delete(fn);
@@ -649,7 +652,11 @@ export class PanelController {
       if (!looksLike(format, r.bytes)) throw new Error(`the editor's file isn't a .${format} file, so nothing was written`);
       const { path } = g as { path?: string };
       const target: Target = { kind: "grant", token: g.token, name: g.name, writable: true, ...(path !== undefined ? { path } : {}) };
-      const was = await this.#write(target, r.bytes);
+      // Library SVG saves can return the original tree path through EditPlace. Keep the
+      // opened version check even though the panel reached it through its Save As route.
+      const current = this.view.target;
+      const same = path !== undefined && path === current?.path;
+      const was = await this.#write(target, r.bytes, same && this.#was !== undefined ? { was: this.#was } : {});
       // An export is a copy: the document keeps its own name, file and unsaved state.
       if (apart || !this.#o.app.copies.includes(format)) {
         this.#stillUnsaved(wasDirty);

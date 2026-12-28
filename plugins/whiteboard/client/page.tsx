@@ -34,6 +34,7 @@ export function usePage<T>(format: Format<T>, props: Props) {
   const place = useMemo(() => props.edit && new EditPlace(() => edit.current!, () => false), [props.edit?.id]);
   useEffect(() => place?.given(props.edit?.place), [place, props.edit?.place]);
   useEffect(() => () => place?.end(), [place]);
+  useEffect(() => { if (state.file) place?.file(state.file.path, state.file.hash); }, [place, state.file]);
   const dirty = state.value !== state.saved;
   const name = state.file?.name ?? untitled;
   useTabTitle(name);
@@ -161,7 +162,7 @@ export function usePage<T>(format: Format<T>, props: Props) {
     ready={!busy} dirty={dirty} busy={busy} note={note}
     menu={[[...(!place ? [{ id: "open", label: L.open, run: () => open() }] : []),
       { id: "save", label: L.save, keys: "⌘ S", run: () => save() },
-      ...(!place ? [{ id: "save-as", label: L.saveAs, run: () => save(true) }] : [])], extra]}
+      ...(!place || props.edit?.onFile ? [{ id: "save-as", label: L.saveAs, run: () => save(true) }] : [])], extra]}
     undo={{ id: "undo", label: L.undo, run: () => history(false) }}
     redo={{ id: "redo", label: L.redo, run: () => history(true) }}
     main={{ id: "save", label: L.save, run: () => save() }}

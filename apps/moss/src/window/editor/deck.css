@@ -1,0 +1,9 @@
+.editor-tab { position: absolute; z-index: 2; inset: 1px 0 0; background: var(--bg); border-radius: inherit; overflow: hidden; }
+.editor-tab iframe { display: block; border: 0; width: 100%; height: 100%; color-scheme: light dark; }
+.editor-tab > p { text-align: center; margin-top: 20%; color: var(--muted); }
+.middle:has(> .editor-tab:not([hidden])) > .file-page { z-index: 3; pointer-events: none; }
+.middle:has(> .editor-tab:not([hidden])) > .file-page > * { pointer-events: auto; }
+.middle:has(> .editor-tab:not([hidden])) > .conversation[hidden] > :is(.composer, .file-talk) { display: none; }
+.editor-tab[data-wide] { left: 36%; border-radius: 0; border-left: 1px solid var(--line); }
+.middle:has(> .editor-tab[data-wide]:not([hidden])) > .conversation { position: absolute; inset: 0 64% 0 0; min-width: 0; }
+.middle:has(> .editor-tab[data-wide]:not([hidden])) > .conversation .conversation__actions { display: none; }

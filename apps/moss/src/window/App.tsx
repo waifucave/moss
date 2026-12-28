@@ -1,7 +1,7 @@
 import { showLanguage, windowText } from "./window-text";
 // MOSS's window (spec §6.10, the owner's picture of 2026-11-16): the bots on the left, the selected bot's one
 // conversation in the middle, its screen and routines on the right when asked for. Built in and fixed: no plugin part is
-// mounted anywhere in it. What it shows comes from MOSS's main process as plain data (shared/view.ts).
+// mounted in the chat document. Editors are separate frames on their own origins.
 import { MenuPreview } from "./MenuPreview";
 import { MenuPanel } from "./MenuPanel";
 import { startConnection, startStill, type StartState } from "@waifucave/moss-plugin-sdk/start";
@@ -16,6 +16,8 @@ import { Conversation } from "./conversation/Conversation";
 import { Strip } from "./cards/CardFrame";
 import { MossIcon, OverWaitsLine, UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { EnvironmentScreen, HostSlot } from "./panel/EnvironmentScreen";
+import { BesideEditor, useEditorWidth } from "./editor/layout";
+import { EditorDeck, OpenEditor, useEditorOpen, editing } from "./editor/Deck";
 import { FilePreview, FilesOf, useFileDrops } from "./drags";
 import { FilePage, FileTabs, sentFile, shownFile, useFileTabs } from "./FileTabs";
 import { SideButton, SideStrip, type SideEntry } from "./SideStrip";
@@ -278,6 +280,8 @@ export function App() {
   const screenAlone = environment.open && environment.front && bot === undefined && panel;
   const panelShown = screenAlone;
   const botId = bot?.id;
+  const openEditor = useEditorOpen(tabs.open, botId, side, setSide);
+  const editorWidth = useEditorWidth();
   /** The strip's own cards, asked for by a key: which, and how often. */
   const [asked, setAsked] = useState<{ what: "new" | "find"; n: number }>();
   const ask = (what: "new" | "find"): void => setAsked((a) => ({ what, n: (a?.n ?? 0) + 1 }));
@@ -330,8 +334,10 @@ export function App() {
       {edges.handles(panelShown)}
       {!MAC && <div className="conversation__actions">{corner}</div>}
       <BotList {...(asked !== undefined ? { asked } : {})} view={listView} page={settings !== undefined ? { page: "settings" } : shown ?? { page: "plugins" }} onPage={openPage} newAsked={newAsked} onFound={(id, message) => { setSeek({ bot: id, message }); }} onCustomize={(id) => { setSettings(undefined); setBotPanel(undefined); fromMenu.current = true; setLook(id); }} onBotSettings={(id) => { setSettings(undefined); setBotPanel(id); }} />
-      <div className="middle">
+      <BesideEditor.Provider value={editorWidth.wide && !!front && editing(front)}>
+      <div className="middle" ref={editorWidth.page}>
         <FileTabs tabs={tabs} />
+        <EditorDeck tabs={tabs} />
         {!waiting && banner !== "" ? <p className="banner" role="status">{shownView.connection.reason ?? banner}</p> : null}
         {/* The default model's provider is signed out and the guide isn't up (skipped before): one plain line, with the way in. */}
         {shownView.setup?.signedOut !== undefined && guide !== "open" ? <div className="banner" data-signed-out-banner><SignedOutLine tag={shownView.setup.signedOut} notRunning={shownView.setup.signedOutWhy === "not-running"} {...(shownView.setup.localNotHere !== undefined ? { localNotHere: shownView.setup.localNotHere } : {})} onSignIn={() => { setGuideStep("providers"); setGuide("open"); }} /></div> : null}
@@ -347,6 +353,7 @@ export function App() {
           </>
           : <main className="conversation conversation--empty" data-col="conversation">{strip}<p className="muted">{shownView.pieces.bots === "waiting" ? windowText("moss.bots.waitingForTheEngineSBots") : shownView.botsLoading === true ? windowText("moss.bots.loadingYourBots") : windowText("moss.bots.makeABotWithToStart")}</p></main>}
       </div>
+      </BesideEditor.Provider>
       {guide === "open" ? (
         // A card waiting in this window (an approval, a plugin's OK, the old home's copy) comes first: the guide, which
         // covers the whole window, steps aside (kept as it is, its step too) and is back once no card waits.
@@ -380,9 +387,11 @@ export function App() {
           <HostSlot host={environmentHost.current} />
         </aside>
       ) : null}
+      <OpenEditor.Provider value={openEditor}>
       {bot !== undefined ? <SideStrip bots={view.bots} open={side.open} readAgain={panelCloses + (view.routinesRev ?? 0)} {...(side.file !== undefined ? { file: side.file } : {})} {...(side.owner !== undefined ? { owner: side.owner } : {})} wide={side.wide === true} onFile={(file, owner) => { if (file !== undefined && MAC) tabs.open(sentFile(owner ?? bot.id, file)); else setSide((s) => ({ ...s, file, owner })); }} onBot={toBot} onWide={(wide) => setSide((s) => ({ ...s, wide }))} {...(side.at !== undefined ? { at: side.at } : {})} bot={bot} onPlugin={(id) => setSettings({ section: "plugins", item: id })} onSettings={() => setBotPanel(bot.id)}
         environment={{ open: environment.open, front: environment.front, asked: environment.asked, host: environmentHost.current, onChange: onEnvironment }}
         onAt={(at) => { setSide((s) => ({ open: true, ...(at !== undefined ? { at, wide: s.wide } : {}) })); setEnvironment((e) => at === "environment" ? { ...e, open: true, front: true } : { open: false, front: false, asked: e.asked }); }} /> : null}
+      </OpenEditor.Provider>
       {/* Settings and a bot's panel are dialogs over the window, as in MOSS Code. A card waiting in the window comes first: they step
           aside (kept as they are) and are back once no card waits. */}
       {settings !== undefined ? (

@@ -1,13 +1,28 @@
 // MOSS's one preload, in every frame of its window (sandboxed, in an isolated world). It gives MOSS's own page
 // (`moss-app://app/`, top frame only) the fixed bridge of shared/view.ts `MossBridge`, and a sealed card's frame
-// (`moss-sealed://card/…`) its own channel, and nothing to any other document. There is no generic call: the page can ask
+// (`moss-sealed://card/…`) its own channel. Each built-in editor frame has a separate bridge for its plugin.
+// There is no generic call on the window bridge: the page can ask
 // only for what the bridge lists, and nothing it can reach answers a card or signs.
 import { contextBridge, ipcRenderer, webUtils } from "electron";
+import type { EditorPort } from "../shared/editors";
 import { readDrop } from "./dropped";
 import { atRoot } from "./at-root";
 import type { Attached, MossBridge, MossView, Message, PictureFrameView, ShowWhat, ShownFile } from "../shared/view";
 
 const where = location.protocol;
+
+// Only the isolated editor receives the calls of its own plugin. Main identifies the frame.
+if (where === "moss-editor:" && window.parent === window.top && window !== window.top) {
+  const editor: EditorPort = {
+    info: () => ipcRenderer.invoke("moss:editor-info"),
+    api: (method, params) => ipcRenderer.invoke("moss:editor-api", method, params, navigator.userActivation.isActive),
+    event: receive => { ipcRenderer.on("moss:editor-event", (_e, method, params) => receive(method, params)); },
+    placed: id => ipcRenderer.invoke("moss:editor-placed", id),
+    held: value => ipcRenderer.send("moss:editor-held", value),
+    place: (name, extension) => ipcRenderer.invoke("moss:editor-place", name, extension),
+  };
+  contextBridge.exposeInMainWorld("editor", editor);
+}
 
 // The trusted pointer-down report (§5.5): in every frame, a trusted pointerdown in this frame's own document is reported
 // to the main process, which saw the press itself come to the window and binds the report to the sending frame. No
@@ -98,6 +113,8 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     onHanded: (fn) => listen<[string, Attached[], string | undefined]>("moss:handed", fn),
     openShown: (file, action) => ipcRenderer.invoke("moss:open-shown", { file: named(file), action }),
     libraryPreview: (id) => ipcRenderer.invoke("moss:library-preview", { id }),
+    editorOpen: (file, mode) => ipcRenderer.invoke("moss:editor-open", { file: named(file), mode }),
+    editorClose: (src) => ipcRenderer.send("moss:editor-close", { src }),
     fileLook: (file) => ipcRenderer.invoke("moss:file-look", { file: named(file) }),
     libraryPage: (id) => ipcRenderer.invoke("moss:library-page", { id }),
     dragOut: (file, start) => ipcRenderer.invoke("moss:drag-out", { file: named(file), start }),

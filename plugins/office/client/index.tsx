@@ -59,6 +59,8 @@ export function OfficePanel({ aside, save, app, documentId, usedLast, session, e
   }, [ed]);
   useTabTitle(view.name ?? (view.editor === "ready" ? `Untitled ${app.untitled.toLowerCase()}` : undefined));
   useEffect(() => aside?.onDirty(view.dirty), [view.dirty]);
+  const target = view.target?.path ?? (view.target?.kind === "grant" ? view.target.token : undefined);
+  useEffect(() => { if (target) aside?.place.file(target, ctl.savedVersion); }, [target, ctl.savedVersion]);
   useEffect(() => { if (save !== undefined) void ctl.save().then((r) => aside?.onSaved(save, r.saved)); }, [save]);
   useHoldAwake(view.dirty || view.held !== undefined);
 

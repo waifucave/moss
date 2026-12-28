@@ -17,6 +17,8 @@ export interface EditProps {
   onState?: (id: string, state: { dirty: boolean; saved?: number }) => void;
   /** The person gave the file another name in the editor: it lies at `path` now, and is the same document still. */
   onRenamed?: (id: string, path: string) => void;
+  /** A completed open or save. Lets the host distinguish its own writes from changes on disk. */
+  onFile?: (path: string, version?: string) => void;
 }
 
 /** `path`: where the file lies, as the page said it. A file from the picker has none. */
@@ -50,6 +52,8 @@ export class EditPlace {
     this.#file = grantOf(path);
     this.props().onRenamed?.(this.props().id, path);
   }
+
+  file(path: string, version?: string): void { this.props().onFile?.(path, version); }
 
   /** The page's answer. */
   given(place: EditProps["place"]): void {
