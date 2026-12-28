@@ -13,6 +13,7 @@ import { replyExamples, replyFence } from "./reply-examples";
 // The model is the acceptance run's fake provider, behind a small relay of this script's own on the fake's port: a session's plain
 // words are handed to the fake as its scripted directives (so the transcripts show what a person would type), and the fake's
 // answers come back as ordinary prose and titles. Nothing here reaches the network.
+import { AsyncLocalStorage } from "node:async_hooks";
 import { spawnSync, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
@@ -45,7 +46,12 @@ const WORDS = `(() => {
   return out.join("\\n");
 })()`;
 const J = JSON.stringify;
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+/** The scene a step belongs to: one that ran out of its time goes no further, so it presses nothing in the scenes after it. */
+const inScene = new AsyncLocalStorage<{ over: boolean }>();
+const sleep = async (ms: number) => {
+  await new Promise<void>((r) => setTimeout(r, ms));
+  if (inScene.getStore()?.over === true) throw new Error("its scene is over");
+};
 const say = (line: string) => console.log(`pictures: ${line}`);
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 400);
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "page";
@@ -501,20 +507,30 @@ async function dumpState(cdp: Cdp, nn: string, scene: string): Promise<void> {
 const started = Date.now();
 /** The scenes that were not taken, with why: the run fails and names them (a scene that skips itself proves nothing). */
 const missed: string[] = [];
+/** The window made ready for the next scene (`cleanWindow`), once there are sessions to stand in. */
+let ready: (() => Promise<void>) | undefined;
+/** The sessions the scene under way started, and those a failed scene left behind (still at work, or waiting on a card). */
+let begun: string[] = [];
+const left: string[] = [];
 async function scene(cdp: Cdp, nn: string, name: string, budgetMs: number, fn: () => Promise<void>): Promise<boolean> {
   if (Date.now() - started > BUDGET_MS) { say(`SKIPPED ${nn} ${name}: the run's budget is spent`); missed.push(`${nn} ${name}`); return false; }
+  await ready?.().catch((e: unknown) => say(`before ${nn} ${name}: the window was not made ready (${why(e)})`));
+  begun = [];
   const t0 = Date.now();
+  const state = { over: false };
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    await Promise.race([fn(), new Promise<never>((_, bad) => { timer = setTimeout(() => bad(new Error(`not done within ${Math.round(budgetMs / 1000)} s`)), budgetMs); })]);
+    await Promise.race([inScene.run(state, fn), new Promise<never>((_, bad) => { timer = setTimeout(() => bad(new Error(`not done within ${Math.round(budgetMs / 1000)} s`)), budgetMs); })]);
     say(`scene ${nn} ${name}: done in ${Math.round((Date.now() - t0) / 1000)} s`);
     return true;
   } catch (e) {
+    state.over = true;
     say(`SKIPPED ${nn} ${name}: ${why(e)}`);
     missed.push(`${nn} ${name}: ${why(e)}`);
+    left.push(...begun);
     await dumpState(cdp, nn, slug(name));
     return false;
-  } finally { if (timer !== undefined) clearTimeout(timer); }
+  } finally { state.over = true; if (timer !== undefined) clearTimeout(timer); }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -574,6 +590,38 @@ function cardSweeper(rpc: MossClient, cdp: Cdp): { stop: () => void; answered: (
     })().finally(() => { busy = false; });
   }, 700);
   return { stop: () => clearInterval(timer), answered: () => kinds };
+}
+
+/** What lies over the window: Settings, the search, a menu. */
+const OVER = ".cl-settings, .cl-search, [role=menu]";
+
+/** The window as every scene finds it, whatever the one before it left: nothing it started still at work, no card waiting (MOSS Code opens no
+ *  menu and no Settings over a card that waits in the session in front), nothing lying over the window, the panel closed, its usual size and
+ *  look, and `home`'s session in front once there is one. */
+async function cleanWindow(rpc: MossClient, cdp: Cdp, home: (() => Promise<void>) | undefined): Promise<void> {
+  if (FRONT !== undefined) writeFileSync(FRONT, "front");
+  if (APPEARANCE !== undefined) writeFileSync(APPEARANCE, "system");
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }, (await rootDoc(cdp)).session).catch(() => undefined);
+  const look = (await rpc.request<{ appearance?: string }>("ui.settings", {}).catch(() => ({ appearance: undefined }))).appearance;
+  if (look !== undefined && look !== "system") await rpc.request("ui.set", { patch: { appearance: "system" } }).catch((e: unknown) => say(`between scenes: the look was not put back (${why(e)})`));
+  for (const id of left.splice(0)) {
+    say(`between scenes: ${id}, from a scene that failed, is stopped`);
+    await rpc.request("session.interrupt", { id }).catch((e: unknown) => say(`between scenes: ${id} was not stopped (${why(e)})`));
+  }
+  const waiting = async () => (await rpc.request<{ cards: CardRow[] }>("card.list")).cards;
+  for (let tries = 0; tries < 5; tries++) {
+    const cards = await waiting();
+    if (cards.length === 0) break;
+    if (tries > 0) await sleep(1_500);
+    for (const card of cards) await answerCard(rpc, cdp, card, "deny");
+  }
+  const still = await waiting();
+  if (still.length > 0) say(`between scenes: ${still.length} card(s) still wait: ${still.map((c) => `${c.id} (${c.kind})`).join(", ")}`);
+  for (let i = 0; i < 4 && (await docWith(cdp, OVER)) !== undefined; i++) await escape(cdp);
+  if ((await docWith(cdp, ".cl-settings")) !== undefined) await press(cdp, "Settings' close button", ".cl-settings__close", undefined, 5_000);
+  await home?.();
+  const open = "button.cl-panel-toggle[aria-label=Panel][aria-pressed=true]";
+  if ((await docWith(cdp, open)) !== undefined) await press(cdp, "the panel toggle", open, undefined, 5_000);
 }
 
 function git(dir: string, args: string[], env: Record<string, string>): void {
@@ -774,7 +822,11 @@ export async function run(ctx: Ctx): Promise<void> {
   // 2. A lived-in home: sessions with titles and a turn each, made through the engine's own doors as the app makes them.
   const sweeper = cardSweeper(rpc, cdp);
   const made: { id: string; what: string }[] = [];
-  const start = async (dir: string, phrase: string): Promise<string> => (await rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: rootOf(dir), model: MODEL, prompt: phrase }, 60_000)).session;
+  const start = async (dir: string, phrase: string): Promise<string> => {
+    const id = (await rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: rootOf(dir), model: MODEL, prompt: phrase }, 60_000)).session;
+    begun.push(id);
+    return id;
+  };
   const turnEnded = (id: string, n: number) => until(`turn ${n} of ${id}`, 150_000, async () => ((await turnsDone(rpc, id)) >= n ? true : undefined), 700);
   const send = (id: string, text: string) => rpc.request("session.send", { id, message: { text, clientMessageId: randomUUID() } }, 30_000);
   let webSession: string | undefined;
@@ -814,6 +866,7 @@ export async function run(ctx: Ctx): Promise<void> {
     say(`the web-app Edit ${after.includes("session.clear();\n  redirect(res, \"/login\")") ? "applied" : "did NOT apply"} on disk`);
   });
   sweeper.stop();
+  if (!README) ready = () => cleanWindow(rpc, cdp, undefined);
 
   await scene(cdp, "02", "start page with sessions", 3 * 60_000, async () => {
     await press(cdp, "the start tab", "button.cl-tab--start", undefined, 30_000).catch((e: unknown) => say(`02: ${why(e)}`));
@@ -955,6 +1008,9 @@ export async function run(ctx: Ctx): Promise<void> {
     upstream.close();
     return;
   }
+  // From here on every scene begins in the web-app's session.
+  const home = webSession ?? made[made.length - 1]?.id;
+  ready = () => cleanWindow(rpc, cdp, home === undefined ? undefined : () => openSession(home));
   await scene(cdp, "02", "the side panels", 5 * 60_000, async () => {
     const holder = await until("the panel toggles", 20_000, () => docWith(cdp, "button.cl-panel-toggle"));
     const labels = (await cdp.evaluate(holder.session, "[...document.querySelectorAll('button.cl-panel-toggle')].map((b) => b.getAttribute('aria-label') || '')")) as string[];
@@ -973,8 +1029,8 @@ export async function run(ctx: Ctx): Promise<void> {
 
   // 8. A session as a person sees it all day, at the size of a laptop's window and at a narrow one (every text and picture invented).
   const LOOK = [1512, 949, 2000 / 1512] as const;
-  await scene(cdp, "08", "the look of a session", 9 * 60_000, async () => {
-    const id = (await rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: rootOf(web), model: MODEL, prompt: table[3]!.phrase }, 60_000)).session;
+  const looked = await scene(cdp, "08", "the look of a session", 9 * 60_000, async () => {
+    const id = await start(web, table[3]!.phrase);
     made.push({ id, what: "the look of a session (web-app)" });
     await turnEnded(id, 1);
     const pictures = ["02-start-page-sessions-light", "02-session-tools-light", "02-session-tools-dark", "02-start-page-sessions-dark", "01-start-page-empty-light"].filter((f) => shots.includes(`${f}.png`));
@@ -1104,13 +1160,12 @@ export async function run(ctx: Ctx): Promise<void> {
     await press(cdp, "the folder", "[data-start=folder]");
     await shoot(cdp, "08", "look-new-session-folder", undefined, ...LOOK);
     await escape(cdp);
-    // Back in a session, where the next scenes start.
-    const back = webSession ?? made[made.length - 1]?.id;
-    if (back !== undefined) await openSession(back);
   });
 
   // The search window over the session: opened by the sidebar, words said in a session (the engine reads its records), and an action done by it.
   await scene(cdp, "08", "the search", 3 * 60_000, async () => {
+    // Words of the long answer above; without it, words of an answer that was there before.
+    const words = looked ? "Still open" : "Three screens still use";
     const open = async () => {
       await press(cdp, "the sidebar's Search", ".cl-sidebar__action", "Search", 30_000);
       return until("the search's field", 10_000, () => docWith(cdp, ".cl-search__field"));
@@ -1118,13 +1173,13 @@ export async function run(ctx: Ctx): Promise<void> {
     const at = await open();
     await until("its first rows", 10_000, () => docWith(cdp, ".cl-search__row"));
     await shoot(cdp, "08", "look-search", undefined, ...LOOK);
-    await cdp.send("Input.insertText", { text: "still open" }, at.session);
+    await cdp.send("Input.insertText", { text: words.toLowerCase() }, at.session);
     await until("the words said in a session", 20_000, () => docWith(cdp, ".cl-search__said"));
     say(`08: found by its words: ${String(await cdp.evaluate(at.session, "document.querySelector('.cl-search__row[data-said]').innerText.replace(/\\n/g, ' | ')"))}`);
     await shoot(cdp, "08", "look-search-said", undefined, ...LOOK);
     await press(cdp, "the session it found", ".cl-search__row[data-said]");
     // The message that holds the words stands in sight, wherever in the session it is.
-    const inSight = () => cdp.evaluate(at.session, `(() => { const v = document.querySelector('.cl-conv__viewport'); if (!v) return false; const o = v.getBoundingClientRect(); return [...v.querySelectorAll('.cl-conv__unit')].some((u) => { const r = u.getBoundingClientRect(), t = u.textContent.toLowerCase(); return t.includes('still') && t.includes('open') && r.height > 0 && r.top < o.bottom - 80 && r.top >= o.top - 1; }); })()`);
+    const inSight = () => cdp.evaluate(at.session, `(() => { const v = document.querySelector('.cl-conv__viewport'); if (!v) return false; const o = v.getBoundingClientRect(); return [...v.querySelectorAll('.cl-conv__unit')].some((u) => { const r = u.getBoundingClientRect(), t = u.textContent.toLowerCase(); return ${J(words.toLowerCase().split(" "))}.every((w) => t.includes(w)) && r.height > 0 && r.top < o.bottom - 80 && r.top >= o.top - 1; }); })()`);
     await until("the words it found, in sight", 20_000, async () => ((await inSight()) === true ? true : undefined));
     // Still there once every row has its own height.
     await sleep(1_500);
@@ -1132,7 +1187,7 @@ export async function run(ctx: Ctx): Promise<void> {
     await shoot(cdp, "08", "look-search-found", undefined, ...LOOK);
     await press(cdp, "back", "button[aria-label=Back]");
     await press(cdp, "forward", "button[aria-label=Forward]");
-    await until("that session again", 20_000, async () => ((await cdp.evaluate(at.session, "[...document.querySelectorAll('.cl-conv__unit')].some((u) => u.textContent.includes('Still open'))")) === true ? true : undefined));
+    await until("that session again", 20_000, async () => ((await cdp.evaluate(at.session, "[...document.querySelectorAll('.cl-conv__unit')].some((u) => u.textContent.includes(" + J(words) + "))")) === true ? true : undefined));
     const key = async (name: string, code: number) => { for (const type of ["keyDown", "keyUp"] as const) await cdp.send("Input.dispatchKeyEvent", { type, key: name, code: name, windowsVirtualKeyCode: code }, at.session); };
     // The words as a new session's first message, in the window itself, and back.
     await open();
@@ -1150,9 +1205,6 @@ export async function run(ctx: Ctx): Promise<void> {
     await press(cdp, "the look's switch", ".cl-search__row", "Switch to ");
     const after = await until("the look the search set", 10_000, async () => { const now = await look(); return now !== before ? now : undefined; });
     say(`08: the look was ${before}, the search set ${after}`);
-    await rpc.request("ui.set", { patch: { appearance: "system" } }).catch((e: unknown) => say(`08: the look was not put back (${why(e)})`));
-    const back = webSession ?? made[made.length - 1]?.id;
-    if (back !== undefined) await openSession(back);
   });
 
   // 3. The composer's model menu, open (and its Effort section when the model lists efforts).
