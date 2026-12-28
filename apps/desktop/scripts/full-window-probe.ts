@@ -280,10 +280,13 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
       await open(id);
     },
   }));
+  let asked: string | undefined;
   if (ONLY.includes("card-ground")) await scene("card-ground", 1_200_000, async () => (await import("./card-ground-scene")).cardGroundScene({
     cdp, rpc, press, doc, docs, key, point, page, until, say, out: OUT,
     card: async () => {
-      const id = await start(tower);
+      // The one before is ended with its card: the app would lay its own card for it over the window.
+      if (asked !== undefined) await rpc.request("session.interrupt", { id: asked });
+      const id = asked = await start(tower);
       await rpc.request("session.setLevel", { id, level: "ask" });
       await send(id, "please put a reading list in my home folder");
       await open(id);

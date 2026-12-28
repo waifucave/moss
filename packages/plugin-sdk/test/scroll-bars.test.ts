@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
-import { PAGE_CSS, sealedPage } from "../src/sealed-look";
+import { PAGE_CSS, sealedPage, SYSTEM_BAR_CSS } from "../src/sealed-look";
 import { THIN_BARS_ATTRIBUTE, THIN_BAR_INKS, THIN_BAR_PX, markThinBars, thinBarsCss, thinBarsInPage, thinBarsOn } from "../src/scroll-bars";
 
 const repo = join(import.meta.dir, "../../..");
@@ -75,6 +75,9 @@ describe("MOSS's thin scroll bars", () => {
     const on = sealedPage({ ...input, bars: true }, "<p>x</p>", "seal-title", true, "");
     expect(on.startsWith(`<!doctype html>\n<html lang="en" class="seal-title" ${THIN_BARS_ATTRIBUTE}="thin">`)).toBe(true);
     expect(on).toContain(`<style>${PAGE_CSS}</style>\n<style>${thinBarsCss(THIN_BAR_INKS.sealed)}</style>`);
+    // Without them the system's own bar has the card's ink on a clear track, whatever look its frame declares; never both.
+    expect(off).toContain(`<style>${SYSTEM_BAR_CSS}</style>`);
+    expect(on).not.toContain("scrollbar-color");
     // The buttons' and the own card's pages keep their bars hidden (`scrollbar-width: none`, which the thin rule never overrides).
     expect(PAGE_CSS).toContain(".seal-approve, .seal-deny { overflow: hidden; scrollbar-width: none }");
     expect(PAGE_CSS).toContain(".seal-own { scrollbar-width: none; overflow-x: hidden }");

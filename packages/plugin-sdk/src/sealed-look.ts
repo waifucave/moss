@@ -399,6 +399,11 @@ dl.rows dd { margin: 0; min-width: 0; overflow-wrap: anywhere }
 /** A card that asks with its title: the question in the text's colour and regular weight, as a tool card's question. The sentence under it is a field's plain text, on every card alike. */
 export const TITLED_STYLE = "<style>.seal-title body { font-size: var(--moss-card-font-size, 14px); font-weight: 400; color: var(--moss-card-text, var(--seal-text)) }</style>\n";
 
+/** The system's own scroll bar of a page longer than its frame, where MOSS draws no thin ones: it would follow the root's one word (a white bar on a dark
+ *  card), so it has the card's own ink on a clear track, as the thin ones have. What scrolls inside the page keeps the system's, in the page's look. */
+export const SYSTEM_BAR_CSS = `:root { scrollbar-color: color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 34%, transparent) transparent }
+body { scrollbar-color: auto }`;
+
 /** A sealed page. With `scheme` it is born in that look (its root's `data-scheme`): a framed page can't read the window's, since its own
  *  `prefers-color-scheme` follows the one word its frame declares. With `bars` (its OS draws classic scroll bars: `thinBarsOn(process.platform)`), its root carries the thin bars' mark and the
  *  page their rule, mixed from the card's own text colour (scroll-bars.ts); without it the page is what it always was. */
@@ -412,7 +417,7 @@ export function sealedPage(input: { cardId: string; token: string; tokens?: Read
 <meta name="color-scheme" content="${extraClass === "seal-own" ? "light dark" : "light"}">
 ${style === "" ? "" : `<style>${style}</style>`}
 <style>${PAGE_CSS}</style>
-${bars ? `<style>${thinBarsCss(THIN_BAR_INKS.sealed)}</style>\n` : ""}${script ? `<script>${extra}</script>` : ""}
+${bars ? `<style>${thinBarsCss(THIN_BAR_INKS.sealed)}</style>\n` : `<style>${SYSTEM_BAR_CSS}</style>\n`}${script ? `<script>${extra}</script>` : ""}
 ${script && extraClass === "seal-title" ? `<script>${TITLE_SCRIPT}</script>` : ""}
 </head>
 <body data-token="${esc(input.token)}">

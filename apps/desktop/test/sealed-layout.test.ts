@@ -121,12 +121,14 @@ describe.if(enabled)("a waiting card's page has the card's ground while the look
       const frame = /const style: CSSProperties = \{ border: "none", display: "block", colorScheme: "([a-z ]+)" \}/.exec(sdk)?.[1];
       expect(frame).toBeDefined();
       // The page as the app makes it: in the look the app draws in at that moment.
-      const made = (look: "dark" | "light") => {
+      const made = (look: "dark" | "light", text = "Allow?") => {
         codePages.SEALED_LOOK_NOW.read = () => look;
-        try { return codePages.fieldPage({ cardId: "card_x", token: TOKEN, field: "title", value: { type: "text", text: "Allow?" }, titled: true }); } finally { delete codePages.SEALED_LOOK_NOW.read; }
+        try { return codePages.fieldPage({ cardId: "card_x", token: TOKEN, field: "title", value: { type: "text", text }, titled: true }); } finally { delete codePages.SEALED_LOOK_NOW.read; }
       };
       const DARK = "rgb(242, 242, 242)", LIGHT = "rgb(31, 31, 31)";
-      const looks: { name: string; window: "dark" | "light"; then?: string; before?: string; told?: string; text: string }[] = [
+      const looks: { name: string; window: "dark" | "light"; then?: string; before?: string; told?: string; text: string; long?: true }[] = [
+        { name: "longer than its frame, in dark", window: "dark", told: "dark", text: DARK, long: true },
+        { name: "longer than its frame, in light", window: "light", told: "light", text: LIGHT, long: true },
         { name: "came in dark", window: "dark", told: "dark", text: DARK },
         { name: "came in light", window: "light", told: "light", text: LIGHT },
         { name: "light to dark, both told", window: "light", before: "light", then: "dark", told: "dark", text: DARK },
@@ -139,12 +141,12 @@ describe.if(enabled)("a waiting card's page has the card's ground while the look
         { name: "a page just made, told nothing yet, in light", window: "light", text: LIGHT },
       ];
       const input = join(dir, "in.json"), out = join(dir, "out.json");
-      writeFileSync(input, JSON.stringify({ cases: looks.map((l) => ({ ...l, kind: "look", frame, html: made(l.window) })) }));
+      writeFileSync(input, JSON.stringify({ cases: looks.map((l) => ({ ...l, kind: "look", frame, html: made(l.window, l.long ? "Words that go on for longer than their place. ".repeat(60) : undefined) })) }));
       const env: NodeJS.ProcessEnv = { ...process.env, MOSS_LAYOUT_IN: input, MOSS_LAYOUT_OUT: out };
       delete env.ELECTRON_RUN_AS_NODE;
       const r = spawnSync(electron(), [`--user-data-dir=${join(dir, "user-data")}`, join(import.meta.dir, "sealed-layout", "main.mjs")], { env, encoding: "utf8", timeout: 120_000, killSignal: "SIGKILL" });
       expect(existsSync(out), `status ${String(r.status)}, signal ${String(r.signal)}\n${`${r.stdout ?? ""}${r.stderr ?? ""}`.slice(-2000)}`).toBe(true);
-      const got = JSON.parse(readFileSync(out, "utf8")) as { name: string; error?: string; inside: number[]; beside: number[]; text: string }[];
+      const got = JSON.parse(readFileSync(out, "utf8")) as { name: string; error?: string; inside: number[]; beside: number[]; clear: number; text: string }[];
       expect(got.map((g) => g.name)).toEqual(looks.map((l) => l.name));
       const faults = got.flatMap((g, i) => {
         if (g.error !== undefined) return [`${g.name}: ${g.error}`];
@@ -152,7 +154,9 @@ describe.if(enabled)("a waiting card's page has the card's ground while the look
         return [
           // The window's own ground was drawn at all (#336699, whatever the screen's profile makes of it: blue the strongest, red the weakest).
           ...(g.beside[2]! > g.beside[1]! && g.beside[1]! > g.beside[0]! ? [] : [`${g.name}: the window's ground reads ${g.beside.join(",")}`]),
-          ...(apart > 2 ? [`${g.name}: the frame's ground is ${g.inside.join(",")} on ${g.beside.join(",")}`] : []),
+          // A scroll bar's track is clear: only its handle is drawn over the card. (A long page's words may stand where the ground is read.)
+          ...(looks[i]!.long && g.clear < 0.25 ? [`${g.name}: its scroll bar covers the card (${Math.round(g.clear * 100)} % of its place is the card's ground)`] : []),
+          ...(apart > 2 && !looks[i]!.long ? [`${g.name}: the frame's ground is ${g.inside.join(",")} on ${g.beside.join(",")}`] : []),
           ...(g.text === looks[i]!.text ? [] : [`${g.name}: the words are ${g.text}, not ${looks[i]!.text}`]),
         ];
       });

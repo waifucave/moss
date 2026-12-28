@@ -132,7 +132,10 @@ async function asLook(win, c) {
   const image = await win.webContents.capturePage();
   const { width, height } = image.getSize(), bits = image.toBitmap(), scale = width / 600;
   const at = (x, y) => { const i = (Math.round(y * scale) * width + Math.round(x * scale)) * 4; return [bits[i + 2], bits[i + 1], bits[i]]; };
-  return { size: [width, height], inside: at(410, 25), beside: at(430, 25), text: await frame.executeJavaScript(`getComputedStyle(document.body).color`) };
+  // The right side of the frame, where a page longer than it has its scroll bar: how much of it is the window's own ground.
+  const ground = at(430, 25), side = Array.from({ length: 56 }, (_, i) => at(415, 22 + i));
+  const clear = side.filter((p) => p.every((v, i) => Math.abs(v - ground[i]) <= 2)).length / side.length;
+  return { size: [width, height], clear, inside: at(410, 25), beside: ground, text: await frame.executeJavaScript(`getComputedStyle(document.body).color`) };
 }
 
 app.whenReady().then(async () => {
