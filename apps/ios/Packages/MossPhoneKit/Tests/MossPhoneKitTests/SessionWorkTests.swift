@@ -302,7 +302,7 @@ final class SessionWorkTests: XCTestCase {
 
     func testEffortHelpOnlyExplainsRecognisedChoices() {
         XCTAssertNotNil(ModelEffortSheet.explanation("high"))
-        XCTAssertNil(ModelEffortSheet.explanation("provider-specific"))
+        XCTAssertEqual(ModelEffortSheet.explanation("provider-specific"), phoneText("Higher effort gives the model more time to reason and may use more tokens."))
     }
 
     func testOnlyFinishedSuccessfulCommandsFoldTogether() {

@@ -1272,6 +1272,7 @@
 "Keeping 1 session current" = "Keeping 1 session current";
 "Keeping bots current" = "Keeping bots current";
 "Keeping sessions current" = "Keeping sessions current";
+"Keeps working longer on difficult tasks. This can cost more." = "Keeps working longer on difficult tasks. This can cost more.";
 "Kept" = "Kept";
 "Kept planning" = "Kept planning";
 "Kept {0} days" = "Kept {0} days";
@@ -2734,6 +2735,7 @@
 "The matching line is no longer in this file." = "The matching line is no longer in this file.";
 "The microphone is in use" = "The microphone is in use";
 "The microphone is off" = "The microphone is off";
+"The model chooses how long to reason for each task." = "The model chooses how long to reason for each task.";
 "The model couldn't produce the required format. Ask for a simpler result." = "The model couldn't produce the required format. Ask for a simpler result.";
 "The model declined to answer this. Ask in another way, or choose another model." = "The model declined to answer this. Ask in another way, or choose another model.";
 "The model kept pausing, so MOSS stopped it. Send a message to go on." = "The model kept pausing, so MOSS stopped it. Send a message to go on.";
