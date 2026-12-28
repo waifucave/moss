@@ -182,7 +182,11 @@ export function leftOutLine(id: string, f: ValidationIssue): string | undefined 
 /** Reads a top-level plugin folder. */
 export async function readPluginFolder(
   folder: string,
-  opts: { source: PluginSource; dev?: boolean; bundled?: boolean; apiVersion?: string; codeFieldsOf?: CodeFieldsOf; fillsOf?: FillsOf; provenance?: PluginProvenance; homes?: { userHome: string; mossHome: string } },
+  opts: {
+    source: PluginSource; dev?: boolean; bundled?: boolean; apiVersion?: string; codeFieldsOf?: CodeFieldsOf; fillsOf?: FillsOf; provenance?: PluginProvenance; homes?: { userHome: string; mossHome: string };
+    /** What the records keep of a plugin's last OK, asked only for a bundled one. */
+    keptOk?: (id: string) => OkSnapshot | undefined;
+  },
 ): Promise<ReadFolder> {
   const name = basename(folder);
   const base = { source: opts.source, folder, ...(opts.dev ? { dev: true } : {}), ...(opts.provenance ? { provenance: opts.provenance } : {}) };
@@ -208,11 +212,15 @@ export async function readPluginFolder(
   const id = tree.top.id ?? name;
   // Loader configs: what their `extends`, `paths` and package maps reach is code; reaching outside the tree makes the
   // whole plugin invalid (#234's review, F2): a plugin never pulls code or config in from elsewhere.
-  const loader = await during(`registry: loader reach ${id}`, () => folderLoaderReachInTurns(folder, entries.map((e) => e.path)));
+  // MOSS's own plugins are the same files at every start, and reading their hundreds of scripts again took a second of it. For the very tree the records
+  // hold, what its configs reach is in them already; the files were hashed just above. Nothing is judged by it for a bundled plugin (below).
+  const kept = opts.bundled === true ? opts.keptOk?.(id) : undefined;
+  const reached = kept?.okHash === hash ? kept.codePaths : undefined;
+  const loader = reached !== undefined ? undefined : await during(`registry: loader reach ${id}`, () => folderLoaderReachInTurns(folder, entries.map((e) => e.path)));
   // Every plugin but a bundled one, which ships with the app and extends the repository's shared tsconfig: a development
   // folder's code runs in plugin processes too (#234's check 5, K3).
   const judged = opts.bundled !== true;
-  const loaderIssues = judged ? loaderOutsideIssues(loader) : [];
+  const loaderIssues = judged && loader !== undefined ? loaderOutsideIssues(loader) : [];
   // P5: a folder it names outside its sandbox that holds a home makes it invalid here (read 44).
   const homeIssues = opts.homes !== undefined ? outsideHomeIssues(tree.top.manifest, opts.homes) : [];
   const topIssues = [...tree.top.issues, ...tree.issues.filter((i) => !i.file.startsWith("plugins/")), ...loaderIssues, ...homeIssues];
@@ -236,7 +244,7 @@ export async function readPluginFolder(
   // The `fills` lines are what the points it fills give it, in their declarers' words: one it didn't show at its OK asks
   // again, on an edit, an update, or the declarer's change of its words (`classifyChange`).
   const fills = treeOk ? fillsOkLines([tree.top, ...tree.children.map((c) => c.report)], opts.fillsOf) : [];
-  const snapshot = treeOk ? { ...blocking(`registry: OK snapshot ${id}`, () => okSnapshot(hash, entries, tree, ownPointsFirst(tree, opts.codeFieldsOf ?? catalogCodeFields), loader.inside)), okLines: treeOkLines(folder, tree, opts.fillsOf), fills } : undefined;
+  const snapshot = treeOk ? { ...blocking(`registry: OK snapshot ${id}`, () => okSnapshot(hash, entries, tree, ownPointsFirst(tree, opts.codeFieldsOf ?? catalogCodeFields), reached ?? loader?.inside)), okLines: treeOkLines(folder, tree, opts.fillsOf), fills } : undefined;
   return { id, inputs, ...(snapshot ? { snapshot } : {}), parses, tree };
 }
 
@@ -452,7 +460,8 @@ export class PluginFolders {
     }
     for (const id of fillers) {
       const folder = this.#byFolder.get(id);
-      if (folder !== undefined) await this.refresh(folder);
+      // A bundled plugin has no OK card and never asks again, and nothing else of its reading looks at these words.
+      if (folder !== undefined && this.#o.core.get(id)?.source !== "bundled") await this.refresh(folder);
     }
   }
 
@@ -869,9 +878,11 @@ export class PluginFolders {
     const drop = !s.dev && !s.bundled && stored === undefined ? this.#droppedBy.get(id) : undefined;
     const provenance: PluginProvenance = update?.provenance ?? stored?.provenance ?? this.#installedBy.get(id)
       ?? (drop !== undefined ? { by: "bot", at: this.#now(), bot: drop } : { by: s.bundled ? "bundled" : "found", at: this.#now() });
+    let read: { id: string; ok: OkSnapshot | undefined } | undefined;
     const r = await readPluginFolder(s.folder, {
       source: s.source, bundled: s.bundled ?? false, provenance,
       homes: homesOf(this.#o.pluginsDir),
+      keptOk: (of) => (read = { id: of, ok: this.#o.store.loadOk(of) }).ok,
       ...(s.dev ? { dev: true } : {}),
       ...(this.#o.apiVersion ? { apiVersion: this.#o.apiVersion } : {}),
       ...(this.#o.codeFieldsOf ? { codeFieldsOf: this.#o.codeFieldsOf } : {}),
@@ -890,7 +901,7 @@ export class PluginFolders {
     }
     // Bundled plugins and development folders are OK'd as they are; a found folder waits for the user's OK unless the
     // records hold one (an install the user made, or an earlier OK), in which case what changed since then decides.
-    const ok = this.#o.store.loadOk(r.id);
+    const ok = read?.id === r.id ? read.ok : this.#o.store.loadOk(r.id);
     const known = stored?.okHash !== undefined || stored?.refusedHash !== undefined;
     // An update that put back the very tree the user OK'd (its new version refused or failed) runs on that OK again.
     const restored = update !== undefined && stored?.okHash !== undefined && stored.okHash === update.treeHash && r.inputs.find((i) => i.id === r.id)?.treeHash === update.treeHash;
