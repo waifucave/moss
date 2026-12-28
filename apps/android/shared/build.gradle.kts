@@ -35,6 +35,7 @@ android {
             isIncludeAndroidResources = true
             all {
                 it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+                it.systemProperty("moss.notificationCycles", providers.gradleProperty("notificationCycles").getOrElse("1"))
                 it.maxHeapSize = "3g"
                 // The job's log is the evidence: each test's line, and what it prints.
                 it.testLogging {
