@@ -38,7 +38,7 @@ function Invoke-Limited([string]$Name, [string]$Exe, [string[]]$ArgList, [int]$S
 # Runs `exe args` with a time limit like Invoke-Limited, but streams its output into the log as it comes (a long suite is read
 # while it runs) and, when the limit ends it, says so in one plain line (a `^C` or a cancelled step says nothing). Returns the exit
 # code, or 124 when the limit ended it; what it printed is left in $script:StreamedText. Counts the rows that had failed (`(fail)` lines) so the line can say "no row failed before it".
-function Invoke-Streamed([string]$Name, [string]$Exe, [string[]]$ArgList, [int]$Seconds) {
+function Invoke-Streamed([string]$Name, [string]$Exe, [string[]]$ArgList, [int]$Seconds, [scriptblock]$OnQuiet) {
   Write-Host "== $Name"
   $out = [System.IO.Path]::GetTempFileName(); $err = [System.IO.Path]::GetTempFileName()
   $start = Get-Date
@@ -58,6 +58,9 @@ function Invoke-Streamed([string]$Name, [string]$Exe, [string[]]$ArgList, [int]$
     }
   }
   $ended = $false
+  $lastLength = 0
+  $quiet = [Diagnostics.Stopwatch]::StartNew()
+  $nextReport = 60
   while (-not $p.HasExited) {
     if (((Get-Date) - $start).TotalSeconds -ge $Seconds) {
       & taskkill.exe /T /F /PID $p.Id | Out-Null
@@ -65,6 +68,15 @@ function Invoke-Streamed([string]$Name, [string]$Exe, [string[]]$ArgList, [int]$
       break
     }
     & $drain
+    # Observe a quiet child from the job, outside its output, row count and time limits.
+    if ($state.text.Length -ne $lastLength) {
+      $lastLength = $state.text.Length
+      $quiet.Restart()
+      $nextReport = 60
+    } elseif ($OnQuiet -and $quiet.Elapsed.TotalSeconds -ge $nextReport) {
+      & $OnQuiet ([int]$quiet.Elapsed.TotalSeconds) | Out-Host
+      $nextReport += 120
+    }
     Start-Sleep -Seconds 2
   }
   $p.WaitForExit()
