@@ -25,12 +25,16 @@ const CODEX = rec("moss/model-codex-oauth", "bundled", { contributes: { models: 
 const XAI = rec("moss/model-xai-oauth", "bundled", { contributes: { models: [{ provider: "xai-oauth", auth: [{ method: "custom", handler: "signIn" }] }] } });
 const THIRD = rec("acme/models", "folder", { contributes: { models: [{ provider: "acme", auth: [{ method: "api-key", secret: "key" }] }] }, auth: [{ method: "api-key", secret: "extra" }] });
 
+const KEY_OR_SAVED = [{ method: "api-key", secret: "gcp-service-account" }, { method: "custom", handler: "savedKey" }];
+const GEMINI = rec("moss/model-vertex", "bundled", { contributes: { models: [{ provider: "vertex", auth: [KEY_OR_SAVED[0]] }] } });
+const CLAUDE_GOOGLE = rec("moss/model-vertex-anthropic", "bundled", { contributes: { models: [{ provider: "vertex-anthropic", auth: KEY_OR_SAVED }] } });
+
 const LOCAL = rec("acme/local", "folder", { contributes: { models: [{ provider: "acme-local" }] } });
 /** A plugin whose only sign-in is the manifest's own: it covers both providers the plugin serves. */
 const SHARED = rec("acme/shared", "folder", { contributes: { models: [{ provider: "acme-a" }, { provider: "acme-b" }] }, auth: [{ method: "api-key", secret: "account" }] });
 
 function world(o: { oauth?: () => OAuthRun; xaiDevice?: Parameters<typeof createPluginAuth>[0]["xaiDevice"]; invoke?: (req: { handler: string }) => unknown } = {}) {
-  const records = new Map([GROQ, CODEX, XAI, THIRD, LOCAL, SHARED].map((r) => [r.id, r]));
+  const records = new Map([GROQ, CODEX, XAI, THIRD, LOCAL, SHARED, GEMINI, CLAUDE_GOOGLE].map((r) => [r.id, r]));
   const secrets = new DaemonStore();
   const pluginSecrets = new MemorySecretStore();
   const events: { id: string; auth: PluginAuthView }[] = [];
@@ -51,6 +55,36 @@ function world(o: { oauth?: () => OAuthRun; xaiDevice?: Parameters<typeof create
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
+
+describe("a Google Cloud key, for Gemini and for Claude", () => {
+  const FILE = JSON.stringify({ type: "service_account", project_id: "my-project", private_key: "test key\n", client_email: "moss@my-project.iam.gserviceaccount.com", token_uri: "https://oauth2.googleapis.com/token" }, null, 2);
+  const listed = async (w: ReturnType<typeof world>) => (await w.auth.list(CLAUDE_GOOGLE.id)).map((v) => [v.index, v.method, v.state]);
+
+  test("the file is taken as it is pasted, on its lines, and anything else is refused with what to paste", async () => {
+    const w = world();
+    expect(await w.auth.signIn(CLAUDE_GOOGLE.id, 0, FILE)).toEqual({ state: "signed-in" });
+    expect(await readCredentialMaterial(w.secrets, "vertex-anthropic:default")).toEqual({ kind: "api-key", key: JSON.stringify(JSON.parse(FILE)) });
+    await expect(w.auth.signIn(CLAUDE_GOOGLE.id, 0, "AIza-not-a-file")).rejects.toThrow("Paste the whole JSON file Google gave you");
+  });
+
+  test("the key saved for Gemini is offered while Claude has none, taken over with one press, and stays Gemini's too", async () => {
+    const w = world({ invoke: (req) => { expect(req.handler).toBe("savedKey"); return { flow: "core", id: "google-cloud-key" }; } });
+    expect(await listed(w)).toEqual([[0, "api-key", "signed-out"]]);
+    await w.auth.signIn(GEMINI.id, 0, FILE);
+    expect(await listed(w)).toEqual([[0, "api-key", "signed-out"], [1, "custom", "signed-out"]]);
+    expect((await w.auth.list(CLAUDE_GOOGLE.id))[1]).toMatchObject({ secret: "savedKey", name: "The key saved for Gemini on Google Cloud" });
+    expect(await w.auth.signIn(CLAUDE_GOOGLE.id, 1)).toEqual({ state: "signed-in" });
+    expect(await listed(w)).toEqual([[0, "api-key", "signed-in"]]);
+    expect(w.refreshed).toContain("vertex-anthropic");
+    expect(await readCredentialMaterial(w.secrets, "vertex:default")).toBeDefined();
+    // Removing it here removes this copy alone, and it is offered again.
+    await w.auth.signOut(CLAUDE_GOOGLE.id, 0);
+    expect(await w.secrets.get("vertex-anthropic:default")).toBeNull();
+    expect(await listed(w)).toEqual([[0, "api-key", "signed-out"], [1, "custom", "signed-out"]]);
+    // No view and no event carries any of the key.
+    expect(JSON.stringify([w.events, await w.auth.list(CLAUDE_GOOGLE.id), w.logs])).not.toContain("test key");
+  });
+});
 
 describe("keylessProviders: only a local server is had with no key (2026-11-24)", () => {
   test("a bundled local provider (local-none) is keyless; a bundled REMOTE one with no key entry (uncloseai, whose keyless beta closed) is not", async () => {

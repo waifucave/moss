@@ -1,0 +1,99 @@
+{
+  "manifest": 1,
+  "name": "Claude on Google Cloud",
+  "description": "Claude on Google Cloud's models, through its own adapter. Generated from the SDK's catalog; its host module is hand-written.",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "guide": [
+    {
+      "text": "Turn on Claude in Model Garden: open the page, choose your project, find each Claude model you want and press Enable. The project needs billing.",
+      "url": "https://console.cloud.google.com/vertex-ai/model-garden"
+    },
+    {
+      "text": "Make a service account in the same project and give it the role Agent Platform User.",
+      "url": "https://console.cloud.google.com/iam-admin/serviceaccounts"
+    },
+    {
+      "text": "Open the account, then Keys, Add key, JSON. Paste the whole file as this provider's key under Keys and sign-ins."
+    },
+    {
+      "text": "For Claude Opus 5.6, share data with Anthropic for the project. Without it Google refuses that model alone.",
+      "url": "https://platform.claude.com/docs/en/build-with-claude/claude-on-vertex-ai"
+    }
+  ],
+  "settings": {
+    "projectId": {
+      "type": "string",
+      "title": "Project ID",
+      "description": "Leave it empty to use the project your key belongs to."
+    },
+    "claudeLocation": {
+      "type": "enum",
+      "title": "Where Claude runs",
+      "description": "Every choice except Anywhere costs 10% more. Ohio, Belgium and Singapore run only Opus 4.6, Sonnet 4.6 and Haiku 4.5 (Singapore without Haiku 4.5).",
+      "default": "global",
+      "options": [
+        {
+          "value": "global",
+          "title": "Anywhere (cheapest)"
+        },
+        {
+          "value": "us",
+          "title": "Only in the US"
+        },
+        {
+          "value": "eu",
+          "title": "Only in Europe"
+        },
+        {
+          "value": "us-east5",
+          "title": "Only in Ohio (older models)"
+        },
+        {
+          "value": "europe-west1",
+          "title": "Only in Belgium (older models)"
+        },
+        {
+          "value": "asia-southeast1",
+          "title": "Only in Singapore (older models)"
+        }
+      ]
+    }
+  },
+  "host": {
+    "entry": "host/index.ts",
+    "runtime": "bun",
+    "process": "own"
+  },
+  "capabilities": [
+    "network:aiplatform.googleapis.com",
+    "network:aiplatform.us.rep.googleapis.com",
+    "network:aiplatform.eu.rep.googleapis.com",
+    "network:us-east5-aiplatform.googleapis.com",
+    "network:europe-west1-aiplatform.googleapis.com",
+    "network:asia-southeast1-aiplatform.googleapis.com",
+    "network:oauth2.googleapis.com"
+  ],
+  "contributes": {
+    "models": [
+      {
+        "provider": "vertex-anthropic",
+        "name": "Claude on Google Cloud",
+        "catalog": "catalog.json",
+        "auth": [
+          {
+            "method": "api-key",
+            "secret": "gcp-service-account",
+            "help": "A Google Cloud service account key: the whole JSON file. Only this plugin's own process reads it, to sign in to Google. Give the account the role Agent Platform User, and turn the Claude models on in Model Garden first."
+          },
+          {
+            "method": "custom",
+            "handler": "savedKey"
+          }
+        ],
+        "adapter": "adapter"
+      }
+    ]
+  }
+}

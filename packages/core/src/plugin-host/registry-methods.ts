@@ -74,8 +74,9 @@ export function pluginLogTail(home: string, pluginId: string, n: number): string
 /** What the person does by hand first, as its manifest's `guide` says it, and whether macOS asks. */
 function setUpOf(r: PluginRecord): Pick<PluginSummary, "setUp" | "macAsks"> {
   if (macPart(r.id) !== undefined) return process.platform === "darwin" ? { macAsks: true } : {};
-  const connector = setUpList([r])[0]?.id;
-  const m = (r.manifest ?? {}) as { guide?: NonNullable<PluginSummary["setUp"]>["steps"]; contributes?: { mcpServers?: Record<string, { oauth?: unknown }> } };
+  const m = (r.manifest ?? {}) as { guide?: NonNullable<PluginSummary["setUp"]>["steps"]; contributes?: { mcpServers?: Record<string, { oauth?: unknown }>; models?: unknown[] } };
+  // A model provider with steps of its own (Claude on Google Cloud) is no connector: no card names it, and it goes by its own id.
+  const connector = setUpList([r])[0]?.id ?? (Array.isArray(m.contributes?.models) ? r.id : undefined);
   if (connector === undefined || m.guide === undefined) return {};
   const signIn = Object.values(m.contributes?.mcpServers ?? {}).some((s) => s.oauth !== undefined);
   return { setUp: { steps: m.guide, connector, ...(signIn ? { signIn: true as const } : {}) } };

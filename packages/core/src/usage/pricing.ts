@@ -38,6 +38,9 @@ const TWIN_PROVIDER: Readonly<Record<string, string>> = {
   console: "anthropic",
 };
 
+/** The clouds whose price is their chosen place's: read from the catalog in use, not the compiled one. */
+const PLACED: ReadonlySet<string> = new Set(["bedrock", "vertex-anthropic"]);
+
 export class UsagePricer {
   private readonly byProvider = new Map<string, Map<string, WinterModelDescriptor>>();
   private readonly byKey = new Map<string, WinterModelDescriptor>();
@@ -57,8 +60,8 @@ export class UsagePricer {
   /** The catalog row a `provider` + `model` names: the exact key, the provider's upstream id or alias, the twin
    *  provider's, then (Anthropic ids only) a dated id without its date and dashed versions as dotted. */
   descriptorFor(provider: string | undefined, model: string): WinterModelDescriptor | undefined {
-    if (this.live && (provider === "bedrock" || model.startsWith("bedrock/"))) {
-      const key = model.includes("/") ? model : "bedrock/" + model;
+    if (this.live && (PLACED.has(provider ?? "") || PLACED.has(model.slice(0, Math.max(0, model.indexOf("/")))))) {
+      const key = model.includes("/") ? model : provider + "/" + model;
       const row = activeCatalog().models.find((m) => m.key === key);
       if (row?.pricing) return row;
     }

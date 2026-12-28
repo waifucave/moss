@@ -658,6 +658,18 @@
         "typescript": "5.9.3",
       },
     },
+    "plugins/moss/plugins/model-vertex-anthropic": {
+      "name": "@waifucave/moss-plugin-model-vertex-anthropic",
+      "version": "0.0.0",
+      "dependencies": {
+        "@waifucave/clover-provider-catalog": "0.0.161",
+        "@waifucave/clover-provider-runtime": "0.0.161",
+      },
+      "devDependencies": {
+        "@types/bun": "1.4.4",
+        "typescript": "5.9.3",
+      },
+    },
     "plugins/moss/plugins/model-xai": {
       "name": "@waifucave/moss-plugin-model-xai",
       "version": "0.0.0",
@@ -1872,6 +1884,8 @@
     "@waifucave/moss-plugin-model-openrouter": ["@waifucave/moss-plugin-model-openrouter@workspace:plugins/moss/plugins/model-openrouter"],
 
     "@waifucave/moss-plugin-model-vertex": ["@waifucave/moss-plugin-model-vertex@workspace:plugins/moss/plugins/model-vertex"],
+
+    "@waifucave/moss-plugin-model-vertex-anthropic": ["@waifucave/moss-plugin-model-vertex-anthropic@workspace:plugins/moss/plugins/model-vertex-anthropic"],
 
     "@waifucave/moss-plugin-model-xai": ["@waifucave/moss-plugin-model-xai@workspace:plugins/moss/plugins/model-xai"],
 

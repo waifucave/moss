@@ -3,9 +3,9 @@
 // * DECLARATIVE (212): each runs on the generic adapter its endpoint names, as a session's registry built from the
 //   plugins resolves it: one turn per plugin against its protocol's loopback fake, at the endpoint path it declares,
 //   with the key in the header its manifest's placement says (or none for a local runner).
-// * CODE (6): the conformance kit's model adapter cases (`runModelAdapterConformance`) on each plugin's own adapter:
+// * CODE (7): the conformance kit's model adapter cases (`runModelAdapterConformance`) on each plugin's own adapter:
 //   it speaks interface 1, reads only its context, sends every request through the keyed fetch, never sets a
-//   credential header itself, and stops on an abort. Bedrock and Vertex sign, so they run in a real process of their
+//   credential header itself, and stops on an abort. Bedrock, Vertex and Claude on Google Cloud sign, so they run in a real process of their
 //   own from their `host/process.ts`, reading their secret there; the kit then checks the host side made no request.
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
@@ -158,7 +158,7 @@ describe("conformance: every declarative model plugin, on its generic adapter", 
   }, 120_000);
 });
 
-// --- the six code plugins ----------------------------------------------------------------------------
+// --- the seven code plugins --------------------------------------------------------------------------
 
 /** A code plugin's adapter in a real process of its own, from its `host/process.ts` (Bedrock, Vertex). */
 async function ownProcessAdapter(id: string, secrets: { get(name: string): Promise<CredentialMaterial | null> }, hosts: string[]) {
@@ -217,8 +217,8 @@ function declaredFetch(hosts: string[], routes: Record<string, FakeServer>) {
 const holding = (recorded: RecordedRequest, answer: () => Response): Response => (recorded.body.includes("hold") ? stalledResponse(10_000) : answer());
 
 describe("conformance: every code model plugin, on the model adapter interface", () => {
-  test("the six code plugins are the ones tested here", () => {
-    expect(Object.keys(CODE_PLUGINS).sort()).toEqual(["azure-openai", "bedrock", "codex-oauth", "google", "vertex", "xai-oauth"]);
+  test("the seven code plugins are the ones tested here", () => {
+    expect(Object.keys(CODE_PLUGINS).sort()).toEqual(["azure-openai", "bedrock", "codex-oauth", "google", "vertex", "vertex-anthropic", "xai-oauth"]);
   });
 
   test("moss/model-google, keyless on the keyed fetch (x-goog-api-key)", async () => {
@@ -300,6 +300,35 @@ describe("conformance: every code model plugin, on the model adapter interface",
     }
   }, 30_000);
 
+  /** Claude on Google Cloud, answered here: Google's token endpoint as the Vertex fake has it, and a turn at the model's address in `global`. */
+  async function claudeOnGoogle(tokenHost?: string) {
+    const { privateKeyPem, publicKey } = await vertexFake.generateTestKeyPair();
+    const opts = { publicKey, project: "moss-test-project", location: "global", tokenUri: "", verified: [] as { header: Record<string, unknown>; claims: Record<string, unknown> }[], stream: {} };
+    const token = vertexFake.vertexFakeRoutes(opts).filter((r) => r.path === "/token");
+    const fake = await startFake({ routes: [...token, {
+      path: `/v1/projects/${opts.project}/locations/global/publishers/anthropic/models/claude-haiku-5-5:streamRawPredict`, method: "POST",
+      handler: (_req: Request, rec: RecordedRequest) => holding(rec, () => anthropicFake.anthropicTurnResponse({ blocks: [{ type: "text", chunks: ["ok"] }], stopReason: "end_turn" })),
+    }] });
+    opts.tokenUri = tokenHost === undefined ? vertexFake.vertexTokenUrl(fake.url) : `https://${tokenHost}/token`;
+    const material: CredentialMaterial = { kind: "gcp-service-account", clientEmail: "moss-test@moss-test-project.iam.gserviceaccount.com", privateKeyPem, tokenUri: opts.tokenUri };
+    return { opts, fake, secrets: { get: async (name: string): Promise<CredentialMaterial | null> => (name === "gcp-service-account" ? material : null) } };
+  }
+
+  test("moss/model-vertex-anthropic, signing in a process of its own (a service account's JWT, verified by the fake)", async () => {
+    const { opts, fake, secrets } = await claudeOnGoogle();
+    try {
+      const proc = await ownProcessAdapter("vertex-anthropic", secrets, [new URL(fake.url).host]);
+      try {
+        await kit("moss/model-vertex-anthropic", proc, () => ({ connection: { providerId: "vertex-anthropic", baseUrl: fake.url, local: true, project: opts.project, location: opts.location }, fetch: createKeyedFetch({ hosts: [new URL(fake.url).host] }), stallTimeoutMs: 5000, log: () => {} }), "claude-haiku-5-5", { ownProcess: true, fakeRequests: () => fake.requests.length });
+      } finally {
+        await proc.close();
+      }
+      expect(opts.verified.length).toBeGreaterThan(0);
+    } finally {
+      await fake.close();
+    }
+  }, 30_000);
+
   // The production path (agent SDK 0.0.65): the plugin's own adapter as its own process runs it in the plugin host,
   // every request out through the keyed fetch on the plugin's DECLARED hosts at the provider's real endpoint, never a
   // loopback base URL. It signs, so the kit's own-process cases apply (it sets its own credential header).
@@ -338,6 +367,19 @@ describe("conformance: every code model plugin, on the model adapter interface",
       expect(hosts.some((h) => h.includes("*"))).toBe(false);
       const routes = { "us-central1-aiplatform.googleapis.com": fake, "oauth2.googleapis.com": fake };
       await kit("moss/model-vertex (declared hosts)", await codeAdapter("vertex"), () => ({ connection: { providerId: "vertex", project: opts.project, location: opts.location }, fetch: declaredFetch(hosts, routes), secrets, stallTimeoutMs: 5000, log: () => {} }), row.upstreamId, { signs: true });
+      expect(opts.verified.length).toBeGreaterThan(0);
+    } finally {
+      await fake.close();
+    }
+  }, 30_000);
+
+  test("moss/model-vertex-anthropic on its declared hosts: the place's own address and Google's token endpoint, nothing else", async () => {
+    const { opts, fake, secrets } = await claudeOnGoogle("oauth2.googleapis.com");
+    try {
+      const hosts = await declaredHosts("vertex-anthropic");
+      expect(hosts.some((h) => h.includes("*"))).toBe(false);
+      const routes = { "aiplatform.googleapis.com": fake, "oauth2.googleapis.com": fake };
+      await kit("moss/model-vertex-anthropic (declared hosts)", await codeAdapter("vertex-anthropic"), () => ({ connection: { providerId: "vertex-anthropic", project: opts.project, location: opts.location }, fetch: declaredFetch(hosts, routes), secrets, stallTimeoutMs: 5000, log: () => {} }), "claude-haiku-5-5", { signs: true });
       expect(opts.verified.length).toBeGreaterThan(0);
     } finally {
       await fake.close();

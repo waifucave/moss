@@ -73,6 +73,22 @@ export function choicesOf(entry: FamilyDefault | undefined): FamilyChoice[] {
   return [{ model: entry.model, ...(entry.effort !== undefined ? { effort: entry.effort } : {}) }, ...(entry.then ?? [])];
 }
 
+/** A cloud that serves one maker's models alone recommends that maker's, as the maker does, though it isn't the maker: Claude on Google Cloud. Its single
+ *  regions run only the older models, so there the same tier's older one stands in (`then`), and the older light one (`light`). */
+export const FAMILY_CLOUDS: Readonly<Record<string, { family: string; then: readonly FamilyChoice[]; light: readonly FamilyChoice[] }>> = {
+  "vertex-anthropic": { family: "claude", then: [{ model: "claude-opus-4.6", effort: "medium" }], light: [{ model: "claude-haiku-4.5" }] },
+};
+
+/** A family's ordered list on one provider: its default or its light model with the fallbacks, and what a cloud adds. */
+export function choicesOn(providerId: string, familyId: string, which: "default" | "light"): FamilyChoice[] {
+  const cloud = FAMILY_CLOUDS[providerId], own = choicesOf((which === "default" ? FAMILY_DEFAULTS : FAMILY_LIGHT_MODELS)[familyId]);
+  return own.length === 0 || cloud?.family !== familyId ? own : [...own, ...(which === "default" ? cloud.then : cloud.light)];
+}
+
+/** Whether a provider recommends a family's models: one of its makers, or a cloud that serves it alone. */
+export const recommendsFamily = (family: { id: string; vendorProviders?: readonly string[] }, providerId: string): boolean =>
+  (family.vendorProviders ?? []).includes(providerId) || FAMILY_CLOUDS[providerId]?.family === family.id;
+
 /** A family default that took another's place by the owner's word: a home whose default is exactly the old one, as the engine wrote it (2026-11-20 on),
  *  is moved to the new one ONCE (`default-model.ts`, exception iv). The person's later choice of the old one stands. */
 export const MOVED_DEFAULTS: Readonly<Record<string, { from: FamilyChoice; to: string }>> = {

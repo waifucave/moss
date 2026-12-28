@@ -305,13 +305,14 @@ export const PROVIDER_AUTH_FAMILY: Readonly<Record<string, "api-key" | "custom">
 
 // Presence only. A signing plugin's record must never enter the session credential broker's
 // inventory. The plugin reads its own item inside its signing process.
-export const BEDROCK_PRESENCE: CredentialSlot = { provider: "bedrock", kind: "keychain", secretName: "bedrock:default" };
-let signingActive: (() => boolean) | undefined;
+export const SIGNING_PRESENCE: readonly CredentialSlot[] = ["bedrock", "vertex-anthropic"].map((provider) => ({ provider, kind: "keychain", secretName: `${provider}:default` }));
+/** Which of them are served now. */
+let signingActive: (() => readonly CredentialSlot[]) | undefined;
 export function setSigningPresenceSource(active: typeof signingActive): void { signingActive = active; }
 
 export async function credentialPresenceFrom(
   store: SecretStore,
-  inventory: readonly CredentialSlot[] = signingActive?.() ? [...MOSS_CREDENTIAL_INVENTORY, BEDROCK_PRESENCE] : MOSS_CREDENTIAL_INVENTORY,
+  inventory: readonly CredentialSlot[] = [...MOSS_CREDENTIAL_INVENTORY, ...signingActive?.() ?? []],
 ): Promise<CredentialPresence> {
   // WS-19: the inventory went from 4 rows to ~150, and this probe runs on every session
   // create/open and every `selectRuntimeFor`. Sequential awaits would turn one presence probe into
@@ -342,7 +343,7 @@ export async function credentialPresenceFrom(
     const required = ANTHROPIC_ACCOUNT_REQUIRED_KIND[row.slot.secretName];
     if (row.material && (required === undefined || row.material.kind === required)) {
       byProvider[row.slot.provider] = row.slot.kind;
-      const authFamily = row.slot === BEDROCK_PRESENCE ? "cloud-credential-chain" : authFamilies[row.slot.provider];
+      const authFamily = SIGNING_PRESENCE.includes(row.slot) ? "cloud-credential-chain" : authFamilies[row.slot.provider];
       if (authFamily !== undefined) authByProvider[row.slot.provider] = { authFamily };
     }
   }

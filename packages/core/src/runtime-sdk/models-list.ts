@@ -21,7 +21,7 @@
 //
 // Owner: lane A. The method's spec is the protocol's (`SESSIONS_METHODS.modelsList`).
 import { z } from "zod";
-import { choicesOf, FAMILY_DEFAULTS, FAMILY_LIGHT_MODELS } from "./model-plugins/family-defaults";
+import { choicesOn, recommendsFamily } from "./model-plugins/family-defaults";
 import { ModelListing, SESSIONS_METHODS, Text, type SessionOption } from "@waifucave/moss-protocol";
 import { modelEnded, type WinterCatalog, type WinterModelDescriptor } from "@waifucave/clover-provider-catalog";
 import { ContractError } from "../contracts/common";
@@ -31,6 +31,7 @@ import { activeCatalog } from "./model-plugins/catalog-source";
 import { newestFirst, newestOf } from "./model-order";
 import { modelPluginId } from "./model-plugins/bundled";
 import { bedrockModelName } from "./model-plugins/bedrock";
+import { CLAUDE_ON_GOOGLE, claudeOnGoogleName } from "./model-plugins/google-cloud";
 import { installedModelPlugins } from "./model-plugins";
 import { effortVocabularyOf, imagesAcceptedBy, toolsRefusedFor } from "./provider-selection";
 import { chatModels, isLocalServerProvider, localModelOffer, localServers, type LocalServerAnswer } from "./model-plugins/local-servers";
@@ -147,7 +148,7 @@ export function catalogModelListings(
     const own = p.id === LOCAL_PROVIDER_ID ? localModel() : undefined;
     if (p.id === LOCAL_PROVIDER_ID && own === undefined) continue;
     const facts = providerFacts(p.id, p.displayName);
-    const families = (catalog.families ?? []).filter(f => f.vendorProviders?.includes(p.id));
+    const families = (catalog.families ?? []).filter(f => recommendsFamily(f, p.id));
     if (local !== undefined && isLocalServerProvider(catalog, p.id)) {
       // Its live models replace its catalog rows; a server that doesn't answer offers none.
       // Only models that can chat: an embedding model a server lists too is left out (`chatModels`).
@@ -163,7 +164,7 @@ export function catalogModelListings(
     const retired = rows.filter((row) => modelEnded(row) && inUse.has(row.key));
     // What a phone shows before "Other models": each family's default and light model, its current ones by its own list, and its newest.
     const usual = new Set(families.flatMap((f) => [
-      ...[...choicesOf(FAMILY_DEFAULTS[f.id]), ...choicesOf(FAMILY_LIGHT_MODELS[f.id])].map((c) => c.model),
+      ...[...choicesOn(p.id, f.id, "default"), ...choicesOn(p.id, f.id, "light")].map((c) => c.model),
       ...f.slots.map((slot) => slot.canonicalModelId),
       newestOf(rows.filter((row) => row.modelFamily === f.id && !modelEnded(row)))?.canonicalModelId ?? "",
     ]));
@@ -171,14 +172,15 @@ export function catalogModelListings(
       if (toolsRefusedFor(row)) continue;
       const variant = variantOfRow(catalog, row, accountTiers);
       if (variant === null) continue;
+      const name = row.providerId === "bedrock" && row.modelFamily === "claude" ? bedrockModelName(row) : row.providerId === CLAUDE_ON_GOOGLE ? claudeOnGoogleName(row) : row.displayName || row.upstreamId;
       const prefix = [p.displayName, ...families.map(f => f.id)].find(word =>
-        word && row.displayName.toLowerCase().startsWith(word.toLowerCase()) && /^[ -]/.test(row.displayName.slice(word.length)));
-      const shortName = prefix && row.displayName.slice(prefix.length + 1).trim();
+        word && name.toLowerCase().startsWith(word.toLowerCase()) && /^[ -]/.test(name.slice(word.length)));
+      const shortName = prefix && name.slice(prefix.length + 1).trim();
       out.push({
         id: row.key,
         ...(usual.size ? { usual: usual.has(row.canonicalModelId ?? "") } : {}),
         ...(shortName ? { shortName } : {}),
-        name: row.providerId === "bedrock" && row.modelFamily === "claude" ? bedrockModelName(row) : row.displayName || row.upstreamId,
+        name,
         provider: p.id,
         providerName: facts.providerName,
         plugin: facts.plugin,

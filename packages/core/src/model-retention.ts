@@ -1,6 +1,6 @@
 // A model that needs 30-day data retention, asked for by an organisation that allows none: Claude Opus 5.6, which new chats with Claude start on
 // (Anthropic's 400, `projector/errors.ts` `DATA_RETENTION`). A chat with a model of its own says what is wrong and which model works
-// (`data_retention`'s sentence). A chat that only runs on the default doesn't stop there (the owner, 2026-12-23): one card offers Claude Opus 5.5,
+// (`data_retention`'s sentence). Google Cloud asks the same of the project in words of its own, a 403 ("requires data sharing"). A chat that only runs on the default doesn't stop there (the owner, 2026-12-23): one card offers Claude Opus 5.5,
 // and one press makes it the default and answers the message that waited. One per engine, so the person is asked once whatever number of chats wait.
 //
 // Not now: the message is sent once more, refused, and says so; no card again for that model until the engine starts again.
@@ -9,6 +9,7 @@ import type { ApprovalRequest } from "./contracts/approval-broker";
 import type { TurnControl, TurnEnd, TurnInput } from "./contracts/session-host";
 import type { DriverFactory } from "./bots/service";
 import { isWeak, providerOfTag } from "./default-model";
+import { CLAUDE_ON_GOOGLE, claudeOnGoogleName } from "./runtime-sdk/model-plugins/google-cloud";
 import { isDataRetentionRefusal, DATA_RETENTION_TEXT } from "./projector/errors";
 
 /** The model that works without retention, by the catalog's canonical id (Anthropic's own page names it). */
@@ -21,17 +22,18 @@ export function withoutRetention(catalog: Pick<WinterCatalog, "models">, refused
   const provider = providerOfTag(refused);
   const from = catalog.models.find((m) => m.key === refused);
   const to = catalog.models.find((m) => m.providerId === provider && m.canonicalModelId === WITHOUT_RETENTION && m.variant === undefined && m.status !== "blocked" && !modelEnded(m) && !isWeak(m));
-  return to === undefined || to.key === refused ? undefined : { from: { model: refused, name: from?.displayName ?? refused }, to: { model: to.key, name: to.displayName } };
+  return to === undefined || to.key === refused ? undefined : { from: { model: refused, name: from ? claudeOnGoogleName(from) : refused }, to: { model: to.key, name: claudeOnGoogleName(to) } };
 }
 
-export function retentionCard(session: string, bot: string | undefined, from: string, to: string): ApprovalRequest {
+export function retentionCard(session: string, bot: string | undefined, from: string, to: string, onGoogle = false): ApprovalRequest {
+  const why = onGoogle ? `${from} needs data sharing with Anthropic, which isn't on for your Google Cloud project.` : `${from} needs 30-day data retention, which your organisation doesn't allow.`;
   return {
     kind: "change", change: "default-model", session, ...(bot === undefined ? {} : { bot }), origin: "user", computers: [], effect: "other",
     fields: {
       title: { type: "text", text: `Use ${to} instead?` },
-      what: { type: "text", text: `${from} needs 30-day data retention, which your organisation doesn't allow. ${to} works without it and becomes your default.` },
+      what: { type: "text", text: `${why} ${to} works without it and becomes your default.` },
     },
-    words: { title: `Use ${to}?`, line: `${from} needs 30-day data retention, which your organisation doesn't allow. ${to} works without it.` },
+    words: { title: `Use ${to}?`, line: `${why} ${to} works without it.` },
     options: [{ id: "keep", kind: "deny", label: "Not now" }, { id: "use", kind: "approve", label: `Use ${to.replace(/^Claude /, "")}` }],
   };
 }
@@ -39,7 +41,7 @@ export function retentionCard(session: string, bot: string | undefined, from: st
 export interface RetentionOfferDeps {
   catalog(): Pick<WinterCatalog, "models">;
   /** Shows the card in a session's chat; `answered`: true for the press, false for Not now, undefined when it ended otherwise. */
-  ask(session: string, from: string, to: string, answered: (use: boolean | undefined) => void): string | undefined;
+  ask(session: string, from: string, to: string, answered: (use: boolean | undefined) => void, onGoogle: boolean): string | undefined;
   withdraw(card: string): void;
   /** Makes a model the default. */
   use(model: string): Promise<unknown>;
@@ -72,7 +74,7 @@ export class RetentionOffer {
     if (at === undefined || at.model !== model || at.card.session !== o.session) {
       if (at !== undefined) this.#forget();
       let id: string | undefined;
-      id = this.#d.ask(o.session, other.from.name, other.to.name, (use) => { if (this.#refused?.card.id === id) void this.#answered(use); });
+      id = this.#d.ask(o.session, other.from.name, other.to.name, (use) => { if (this.#refused?.card.id === id) void this.#answered(use); }, providerOfTag(model) === CLAUDE_ON_GOOGLE);
       if (id === undefined) return false;
       const timer = setInterval(() => this.look(), this.#d.lookMs ?? 3_000);
       timer.unref?.();

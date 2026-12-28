@@ -162,11 +162,14 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
     return {
       id: `${r.pluginId}#${r.index}`, name: r.name, method: r.method, connected,
       status: r.account ?? (r.method === "api-key" ? S.keysSaved : S.keysSignedIn),
+      ...(r.saved !== undefined && !connected ? { saved: `${r.pluginId}#${r.saved}` } : {}),
       ...(r.method === "core" && !connected ? { byAccount: { signedIn: r.account !== undefined, waiting: r.state === "refreshing", ...(r.reason !== undefined ? { why: r.reason } : {}) } } : {}),
       lines: r.method === "core" ? <TodayLine text={connected ? todayLine(plans.find((p) => r.pluginId.endsWith(`/model-${p.source}`) && p.window === "other@1440"), Date.now()) : undefined} /> : <KeyLines row={r} onChanged={load} />,
     };
   });
   const byId = (id: string) => signIns?.find((r) => `${r.pluginId}#${r.index}` === id);
+  /** A row's own sign-in, or the one that takes a saved key over for it. */
+  const signInOf = (id: string) => byId(id) ?? signIns?.flatMap((r) => (r.saved !== undefined && `${r.pluginId}#${r.saved}` === id ? [{ ...r, index: r.saved }] : []))[0];
   const sandboxCall = useMemo(() => (m: string): Promise<unknown> => (m === "sandbox.setup" ? bridge().setUpSandbox() : bridge().sandbox()).then(fail), []);
   // "Use moss in the terminal": MOSS's own call (main lets the switch through only right after the person's press).
   const terminalCall = useMemo(() => (m: string, p: unknown): Promise<unknown> => (m === "cli.path.set" ? bridge().setCliPath((p as { on: boolean }).on) : bridge().cliPath()).then(fail), []);
@@ -319,7 +322,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
         return "ok" in res ? res.why : res.state === "signed-in" ? windowText("moss.bots.dynamic.keySaved") : windowText("moss.bots.dynamic.keyRefused");
       }}
       onKeySignIn={async (id) => {
-        const r = byId(id);
+        const r = signInOf(id);
         if (r === undefined) return undefined;
         const res = await bridge().signIn(r.pluginId, r.index);
         load();
@@ -609,6 +612,11 @@ function KeyOrSignInRow(props: { row: SignIn; onChanged: () => void }) {
     if (e.key === "Enter") { e.preventDefault(); void sendKey(); }
     if (e.key === "Escape") { setDraft(""); setEditing(false); }
   };
+  const useSaved = async (index: number): Promise<void> => {
+    const res = await bridge().signIn(r.pluginId, index);
+    setNote("ok" in res ? res.why : res.state === "signed-in" ? windowText("moss.bots.keySaved") : windowText("moss.bots.theKeyWasnTTaken"));
+    props.onChanged();
+  };
   const browser = async (): Promise<void> => {
     const res = await bridge().signIn(r.pluginId, r.index);
     setNote("ok" in res ? res.why : res.state === "signed-in" ? windowText("moss.bots.signedIn") : windowText("moss.bots.finishSigningInInYourBrowser"));
@@ -635,6 +643,7 @@ function KeyOrSignInRow(props: { row: SignIn; onChanged: () => void }) {
         <span className={`chip${signedIn ? " chip--on" : " chip--paused"}`}>{signedIn ? (r.account ?? (r.method === "api-key" ? S.keysSaved : S.keysSignedIn)) : r.method === "api-key" ? windowText("moss.bots.noKey") : windowText("moss.bots.signedOut")}</span>
       </span>
       <span className="ma2-key__do">
+        {askKey && !signedIn && r.saved !== undefined ? <button type="button" className="text-button" data-key-use="saved" onClick={() => void useSaved(r.saved!)}>{windowText("moss.bots.useSavedKey")}</button> : null}
         {askKey ? (
           <>
             <input

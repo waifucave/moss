@@ -65,6 +65,7 @@
     "moss.core.welcome.how-none": "キー不要",
     "moss.core.welcome.how-account": "MOSSアカウントで無料",
     "moss.core.welcome.use-provider": "{provider}を使う",
+    "moss.core.welcome.use-saved-key": "Gemini用に保存済みのキーを使う",
     "moss.core.welcome.account-discord": "Discordでログイン",
     "moss.core.welcome.account-google": "Googleでログイン",
     "moss.core.welcome.signed-in": "ログイン済み",

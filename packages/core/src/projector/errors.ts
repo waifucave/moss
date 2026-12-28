@@ -323,8 +323,9 @@ export function agentErrorDetail(code: string | undefined, message: string): str
 /** Anthropic's 400 for a model that needs 30-day data retention, asked for by an organisation or workspace that allows none (Claude Opus 5.6, Fable 5.2;
  *  https://platform.claude.com/docs/en/api/errors#data-retention-required, read 2026-12-23): "In order to access this model, your organization or
  *  workspace must have data retention enabled." The same page names Claude Opus 5.5 as one that works without. Nothing structured tells it from
- *  another refused request, so its words do; a changed wording reads as `bad_request` with the vendor's sentence, as before. */
-const DATA_RETENTION = /must have data retention enabled/i;
+ *  another refused request, so its words do. Google Cloud refuses Opus 5.6 with a 403 of its own, "requires data sharing", until the project shares with Anthropic
+ *  (https://platform.claude.com/docs/en/build-with-claude/claude-on-vertex-ai, read 2026-12-27); a changed wording reads as `bad_request` with the vendor's sentence, as before. */
+const DATA_RETENTION = /must have data retention enabled|requires data sharing/i;
 /** Whether a failure's words are that refusal: the vendor's own, or this module's sentence for it. */
 export function isDataRetentionRefusal(text: string | undefined): boolean {
   return text !== undefined && (DATA_RETENTION.test(text) || text.includes(DATA_RETENTION_TEXT));
@@ -337,7 +338,7 @@ const USAGE_LIMIT_DETAIL = /usage limit reached/i;
 const USAGE_LIMIT_MESSAGE = "your plan's usage limit is reached";
 
 const compose = (code: AgentErrorCode, detail?: string): ClassifiedError => {
-  if (code === "bad_request" && detail !== undefined && DATA_RETENTION.test(detail)) return { code: "data_retention", message: CLASS_MESSAGE.data_retention };
+  if ((code === "bad_request" || code === "auth") && detail !== undefined && DATA_RETENTION.test(detail)) return { code: "data_retention", message: CLASS_MESSAGE.data_retention };
   const prefix = code === "rate_limit" && detail !== undefined && USAGE_LIMIT_DETAIL.test(detail) ? USAGE_LIMIT_MESSAGE : CLASS_MESSAGE[code];
   return { code, message: detail === undefined ? prefix : `${prefix}: ${detail}` };
 };
@@ -426,7 +427,7 @@ export function classifyResult(result: ResultFrame): ClassifiedError {
   // Billing can arrive as 400 or 429 and a busy account as 402. The
   // runtime parsed the full response before it was shortened for this frame.
   if (runtime === "billing" || runtime === "rate_limit" || runtime === "auth" && status === 400) return compose(runtime, detail);
-  if (status === 403 && runtime === "auth") return compose("access_denied");
+  if (status === 403 && runtime === "auth") return isDataRetentionRefusal(detail) ? compose("auth", detail) : compose("access_denied");
   if (taxonomy === "bad_request" || status === 400 || status === 409 || status === 413 || status === 422 || (status == null && runtime === "bad_request")) {
     const specific = requestFailure(result.result, status);
     if (specific !== undefined) return compose(specific);

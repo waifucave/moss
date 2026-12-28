@@ -2,7 +2,7 @@
 // Nothing here reads a key, a setting or the credential store; `settings.ts` decides WHICH provider, this answers WHAT the
 // provider offers.
 import { modelEnded, type WinterCatalog, type WinterModelDescriptor } from "@waifucave/clover-provider-catalog";
-import { choicesOf, FAMILY_DEFAULTS, FAMILY_LIGHT_MODELS } from "./family-defaults";
+import { choicesOf, choicesOn, FAMILY_DEFAULTS, FAMILY_LIGHT_MODELS, recommendsFamily } from "./family-defaults";
 
 type CatalogView = Pick<WinterCatalog, "families" | "models">;
 
@@ -17,7 +17,7 @@ export interface LightChoice {
 
 /** The families whose vendors include the provider and that declare a light model, in catalog order. */
 export function lightFamiliesOf(catalog: CatalogView, providerId: string): string[] {
-  return (catalog.families ?? []).filter((f) => (f.vendorProviders ?? []).includes(providerId) && FAMILY_LIGHT_MODELS[f.id] !== undefined).map((f) => f.id);
+  return (catalog.families ?? []).filter((f) => recommendsFamily(f, providerId) && FAMILY_LIGHT_MODELS[f.id] !== undefined).map((f) => f.id);
 }
 
 /** The family a model of this provider belongs to: the catalog row's own `modelFamily` (the one a sonnet-5 and a sonnet-5.5
@@ -44,7 +44,7 @@ const served = (m: Pick<WinterModelDescriptor, "providerId" | "status" | "endsOn
  *  first of the light entry and its fallbacks (`choicesOf`) with a row of that provider that isn't blocked or deprecated.
  *  Absent where the provider offers none of them (an OAuth sign-in's or an aggregator's catalog may not). */
 export function lightModelOn(catalog: CatalogView, providerId: string, familyId: string): LightChoice | undefined {
-  for (const light of choicesOf(FAMILY_LIGHT_MODELS[familyId])) {
+  for (const light of choicesOn(providerId, familyId, "light")) {
     const row = catalog.models.find((m) => served(m, providerId) && m.canonicalModelId === light.model);
     if (row !== undefined) return { tag: row.key, family: familyId, ...(light.effort !== undefined ? { effort: light.effort } : {}) };
   }
@@ -82,7 +82,7 @@ export function lightModelForJob(catalog: CatalogView, providerId: string, famil
   const other = lightModelsServedOn(catalog, providerId)[0];
   if (other !== undefined) return other;
   if (job !== "reviewer") return undefined;
-  for (const def of choicesOf(FAMILY_DEFAULTS[familyId])) {
+  for (const def of choicesOn(providerId, familyId, "default")) {
     const row = catalog.models.find((m) => served(m, providerId) && m.canonicalModelId === def.model);
     if (row !== undefined) return { tag: row.key, family: familyId };
   }

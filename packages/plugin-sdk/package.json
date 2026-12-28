@@ -31,6 +31,7 @@
     "./faces-kit": "./src/ui/faces/living-bots.js",
     "./ui/help-mark": "./src/ui/HelpMark.tsx",
     "./guide-steps": "./src/ui/GuideSteps.tsx",
+    "./saved-key": "./src/saved-key.ts",
     "./ui/icon-art": "./src/ui/icons/art.ts",
     "./ui/icon-element": "./src/ui/icons/element.ts",
     "./ui/testing": "./src/ui/testing.tsx",

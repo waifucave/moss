@@ -20,7 +20,7 @@ interface ProviderView {
   id: string;
   name: string;
   terms?: { url: string } | { text: string };
-  auth: { index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string; help?: string; reason?: string; from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } }[];
+  auth: { index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; saved?: number; account?: string; help?: string; reason?: string; from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } }[];
   /** The catalog providers it serves: added when the engine's setup counts one (a local server that answers). */
   providers?: string[];
   /** A local server's plugin: whether it answers now. */
@@ -367,6 +367,19 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
           }, { "data-needs-terms": "", "data-moss-save": `${p.id}#${a.index}` });
           save.disabled = !accepted;
           if (a.help !== undefined) row.append(el("p", { class: "moss-page__note" }, a.help));
+          if (a.saved !== undefined) {
+            const use = button(t("welcome.use-saved-key"), async () => {
+              try {
+                await call("welcome.signIn", { id: p.id, index: a.saved });
+                await draw();
+                page.status.textContent = t("welcome.key-saved");
+              } catch (err) {
+                page.status.textContent = t("welcome.failed", { error: message(err) });
+              }
+            }, { "data-needs-terms": "", "data-moss-use-saved": `${p.id}#${a.saved}` });
+            use.disabled = !accepted;
+            row.append(use);
+          }
           row.append(el("label", { class: "moss-page__field" }, t("welcome.key-label", { provider: p.name }), field), save);
         } else {
           const go = button(t("welcome.sign-in"), async () => {
