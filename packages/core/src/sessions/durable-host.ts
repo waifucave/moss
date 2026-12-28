@@ -797,6 +797,15 @@ function deliveryIdOf(input: TurnInput): string | undefined {
   return typeof id === "string" && id.length > 0 && id.length <= DELIVERY_ID_MAX ? id : undefined;
 }
 
+/** Rebuild the same bounded retry index whether the whole session is replayed or only its stopped log is opened. */
+function rememberSend(ids: Pick<Hosted, "clientIds" | "deliveryIds">, r: SessionRecord): void {
+  if (r.type !== "input" || r.requeues !== undefined || (r as { late?: unknown }).late === true) return;
+  const entry = { seq: r.seq, disposition: r.disposition };
+  if (r.input.from === "user") rememberClientId(ids.clientIds, r.input.clientMessageId, entry);
+  const deliveryId = deliveryIdOf(r.input);
+  if (deliveryId !== undefined) rememberDeliveryId(ids.deliveryIds, deliveryId, entry);
+}
+
 /** An owed delivery as its record holds it. */
 function owedOf(event: { type: string; [key: string]: unknown }): Owed | undefined {
   const input = event["input"] as (DeliveredInput & { deliveryId?: unknown }) | undefined;
@@ -911,9 +920,7 @@ class Replay {
           putBack(r.disposition === "note" ? this.pending : this.queue, { seq: r.seq, input: r.input, order });
           break;
         }
-        if (r.input.from === "user") rememberClientId(this.clientIds, r.input.clientMessageId, { seq: r.seq, disposition: r.disposition });
-        const deliveryId = deliveryIdOf(r.input);
-        if (deliveryId !== undefined) rememberDeliveryId(this.deliveryIds, deliveryId, { seq: r.seq, disposition: r.disposition });
+        rememberSend(this, r);
         switch (r.disposition) {
           case "turn":
           case "queued":
@@ -1493,7 +1500,10 @@ export class DurableSessionHost implements SessionHost {
    *  a resend of it would return that `seq` and record nothing. `user.send` asks before staging a resend's pictures
    *  again (they would only be left over). Undefined for a session or an id this host doesn't know. */
   sentAs(id: string, clientMessageId: string): { seq: number } | undefined {
-    const seen = this.#sessions.get(id)?.clientIds.get(clientMessageId);
+    const s = this.#sessions.get(id);
+    if (s === undefined) return undefined;
+    this.#logOf(s);
+    const seen = s.clientIds.get(clientMessageId);
     return seen === undefined ? undefined : { seq: seen.seq };
   }
 
@@ -1505,6 +1515,7 @@ export class DurableSessionHost implements SessionHost {
     if (stopped?.meta.handing !== undefined) throw handingRefusal(stopped.meta.handing);
     if (stopped !== undefined && this.#resumable(stopped)) {
       // A resend the log already holds is answered by it, never by a second start.
+      this.#logOf(stopped);
       const seen = stopped.clientIds.get(input.clientMessageId);
       if (seen) return this.#answered(stopped, seen);
       await this.#resume(stopped);
@@ -1718,6 +1729,7 @@ export class DurableSessionHost implements SessionHost {
         throw new ContractError("invalid", `a delivery id is 1 to ${DELIVERY_ID_MAX} characters`);
       }
       if (deliveryId.startsWith(ENGINE_DELIVERY_PREFIX) && opts.engine !== true) throw new ContractError("invalid", `a delivery id starting "${ENGINE_DELIVERY_PREFIX}" is the engine's own`);
+      this.#logOf(known);
       const seen = seenDelivery(known.deliveryIds, deliveryId);
       if (seen !== undefined) return this.#answered(known, seen);
     }
@@ -2172,6 +2184,8 @@ export class DurableSessionHost implements SessionHost {
   reopenStopped(id: string, driver: SessionDriver): void {
     const s = this.#sessions.get(id);
     if (!s || s.view.status !== "stopped") throw new ContractError("conflict", `session ${id} isn't stopped`);
+    this.#logOf(s);
+    delete s.loggedIds;
     s.stopping = false;
     delete s.stopReason;
     delete s.driver;
@@ -4678,6 +4692,8 @@ export class DurableSessionHost implements SessionHost {
             const log = new SessionLogFile(sessionLogPath(this.#home, meta.bot, meta.id), meta.id, this.#warn);
             log.load((r) => { replay.apply(r); indexReport(s, r); });
             s.log = log;
+            s.clientIds = replay.clientIds;
+            s.deliveryIds = replay.deliveryIds;
             this.#hear(s, log);
             s.copy = this.#isCopy(meta, replay.copy === true);
             // A copy's owed deliveries are the computer running it's to deliver.
@@ -4701,7 +4717,7 @@ export class DurableSessionHost implements SessionHost {
   #logOf(s: Hosted): SessionLogFile {
     if (s.log === undefined) {
       const log = new SessionLogFile(sessionLogPath(this.#home, s.meta.bot, s.meta.id), s.meta.id, this.#warn);
-      log.load((r) => indexReport(s, r));
+      log.load((r) => { indexReport(s, r); rememberSend(s, r); });
       s.log = log;
       this.#hear(s, log);
     }
