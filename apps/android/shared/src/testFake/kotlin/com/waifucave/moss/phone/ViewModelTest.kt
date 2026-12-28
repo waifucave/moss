@@ -27,6 +27,39 @@ class ViewModelTest {
         assertEquals(3, m.unreadCount)
     }
 
+    @Test fun reconnectAndMissedEventsReplaceTheWholeBotListAndItsOrder() = runTest {
+        for (gap in listOf(EngineEvent.Connection(ConnectionState.Connected), EngineEvent.EventsMissed)) {
+            val c = fake(Scenario.quiet)
+            var reads = 0
+            val client = object : EngineClient by c {
+                override fun events() = kotlinx.coroutines.flow.flowOf(EngineEvent.StatusLine("s_alpha", "Thinking"), gap)
+                override suspend fun bots(): List<Bot> {
+                    if (++reads == 1) return c.bots()
+                    return c.bots().filter { it.id != "luna" }.map { it.copy(state = BotState.idle) }
+                }
+                override suspend fun botOrder() = if (reads > 1) BotOrder(listOf("alpha")) else BotOrder()
+            }
+            val m = BotsListModel(client, MemoryPinStore())
+            m.run()
+            assertEquals(2, reads)
+            assertFalse(m.rows.any { it.id == "luna" })
+            assertNull(m.rows.first { it.id == "alpha" }.statusLine)
+            assertTrue(m.isPinned("alpha"))
+        }
+    }
+
+    @Test fun botListThatFailedToOpenComesBackWithoutAManualReload() = runTest {
+        val c = fake(Scenario.quiet)
+        c.failNext = IllegalStateException()
+        val client = object : EngineClient by c {
+            override fun events() = kotlinx.coroutines.flow.flowOf(EngineEvent.Connection(ConnectionState.Connected))
+        }
+        val m = BotsListModel(client, MemoryPinStore())
+        m.run()
+        assertFalse(m.loadFailed)
+        assertTrue(m.rows.isNotEmpty())
+    }
+
     @Test fun sessionsGroupedByProject() = runTest {
         val m = SessionsListModel(fake())
         m.load()
