@@ -476,8 +476,10 @@ jobs:
         if: env.WORKSPACES == 'true' && runner.os != 'Linux'
         run: bun scripts/workspaces.ts run test
 
+      # On an own run workspaceslinux gives this exact suite to workspaces-pr or workspaces-at-once.
+      # Both gates require that job. Keep ARM here, and keep both architectures here in full runs.
       - name: Workspaces · test (on a private Secret Service)
-        if: env.WORKSPACES == 'true' && runner.os == 'Linux'
+        if: env.WORKSPACES == 'true' && runner.os == 'Linux' && (matrix.target != 'linux-x64' || needs.changes.outputs.workspaceslinux != 'true')
         run: scripts/with-private-secret-service.sh bun scripts/workspaces.ts run test
 
       # A server's install and self-update on Windows (#244): the cli's suite runs on macOS in its own job, so the
@@ -784,8 +786,8 @@ jobs:
         with:
           bun-version-file: .bun-version
 
-      - name: The private Secret Service's tools
-        run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends dbus gnome-keyring libsecret-1-0
+      - name: The private Secret Service's tools and the display (Linux)
+        run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends dbus gnome-keyring libsecret-1-0 xvfb xauth weston
 
       - name: Install dependencies
         shell: bash

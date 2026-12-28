@@ -56,7 +56,7 @@ describe("the two parts of an own run", () => {
 });
 
 describe("same checks, different start order", () => {
-  const { jobs } = readWorkflow() as unknown as { jobs: Record<string, { needs?: string | string[]; steps?: { run: string }[]; [k: string]: unknown }> };
+  const { jobs } = readWorkflow() as unknown as { jobs: Record<string, { needs?: string | string[]; steps?: { run: string; if?: string }[]; [k: string]: unknown }> };
   const twins = { "typecheck-own": "typecheck", "workspaces-pr": "workspaces-at-once", "core-linux-own": "core-linux-at-once", "scripts-own": "scripts" };
   test("full runs start the long jobs beside the Linux checks. Both gates still require them", () => {
     for (const event of ["workflow_dispatch", "merge_group"] as const) {
@@ -71,6 +71,23 @@ describe("same checks, different start order", () => {
       expect(full.checks).toBeLessThanOrEqual(180);
     }
   });
+  test("the dedicated Linux x64 workspace check owns that suite once, in either start order", () => {
+    const command = "scripts/with-private-secret-service.sh bun scripts/workspaces.ts run test";
+    const step = jobs.machine!.steps!.find((s) => s.run === command);
+    expect(step?.if).toBe("env.WORKSPACES == 'true' && runner.os == 'Linux' && (matrix.target != 'linux-x64' || needs.changes.outputs.workspaceslinux != 'true')");
+    for (const atOnce of [false, true]) {
+      const p = planForOwn(["apps/desktop/src/main/index.ts"], { force: ["workspaces", "app"], atOnce });
+      expect(p.own.outputs.workspaceslinux).toBe(true);
+      expect(p.own.areas.workspaces).toBe(true);
+      expect(p.jobs.find((j) => j.id === "machine")?.checks).toBe(3);
+      const id = atOnce ? "workspaces-at-once" : "workspaces-pr";
+      expect(p.jobs.filter((j) => j.id.startsWith("workspaces")).map((j) => j.id)).toEqual([id]);
+      expect(jobs[id]!.steps!.filter((s) => s.run === command)).toHaveLength(1);
+      for (const gate of ["gate", "lane-gate"]) expect(jobs[gate]!.needs).toContain(id);
+    }
+    expect(planForOwn(undefined).own.outputs.workspaceslinux).toBe(false);
+  });
+
   test("the four jobs share all their steps and limits, stay in both gates and hold up no Mac", () => {
     for (const [id, twin] of Object.entries(twins)) {
       const { if: before, ...plain } = jobs[id]!;
