@@ -113,7 +113,7 @@ internal fun WorkName(board: WorkBoard?, key: String?, fallback: String, modifie
         }
     }
     FadingText(label ?: fallback, MossType.body, MossTheme.colors.text,
-        modifier.then(if (key == null) Modifier else Modifier.trackVisibility { visible = it }), maxLines = 2)
+        modifier.then(if (key == null) Modifier else Modifier.trackVisibility { visible = it }), maxLines = if (largeText()) Int.MAX_VALUE else 2)
 }
 
 @Composable
@@ -225,17 +225,20 @@ private fun TaskStatus(row: WorkRow) {
     Text(detail.joinToString(" · "), color = MossTheme.colors.secondary)
 }
 
+internal fun AgentProgress.summary(): String {
+    val count = phoneText("{0} running · {1} finished", running, finished)
+    return count + (tokens?.takeIf { it > 0 }?.let { phoneText(" · {0} tokens", it) } ?: "")
+}
+
 @Composable
 internal fun AgentStep(board: WorkBoard, progress: AgentProgress) {
-    val count = phoneText("{0} running · {1} finished", progress.running, progress.finished)
     Row(Modifier.fillMaxWidth().clickable { board.open(board.list?.activeGroup) }
         .heightIn(min = 48.dp).padding(vertical = 6.dp).testTag("agent-step"),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Icon(MossIcon.Agent.vector, null, tint = MossTheme.colors.secondary)
         Column(Modifier.weight(1f)) {
             Text(phoneText("Agents"), style = MossType.name, color = MossTheme.colors.text)
-            Text(count + (progress.tokens?.takeIf { it > 0 }?.let { phoneText(" · {0} tokens", it) } ?: ""),
-                style = MossType.footnote, color = MossTheme.colors.secondary)
+            Text(progress.summary(), style = MossType.footnote, color = MossTheme.colors.secondary)
         }
         Icon(MossIcon.ChevronRight.vector, null, tint = MossTheme.colors.secondary)
     }

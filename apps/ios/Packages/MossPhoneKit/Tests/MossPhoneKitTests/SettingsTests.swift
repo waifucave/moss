@@ -116,6 +116,18 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(codeCalls[0].value, .number(16))
     }
 
+    func testDownloadWaitsForThePersonAndShowsTheSizeFromTheEnvironment() async throws {
+        let (client, model) = make(app: .code)
+        await model.load()
+        let choice = SettingChoice(value: .text("on"), title: "Download now")
+        let entry = SettingsEntry(id: "model.localFiles", section: "models", title: "Local model download", kind: "choice", choices: [choice], value: .text("waiting"), downloadBytes: 12345)
+        await model.choose(entry, value: choice.value, choice: choice)
+        XCTAssertEqual(model.pendingConfirmation?.entry.downloadBytes, 12345)
+        model.cancelConfirmation()
+        let calls = await client.settingsSetCalls
+        XCTAssertTrue(calls.isEmpty)
+    }
+
     func testConfirmOptionSendsNothingUntilConfirmed() async throws {
         let (client, model) = make(app: .moss)
         await model.load()

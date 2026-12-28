@@ -20,6 +20,8 @@ public enum SettingsPage: Hashable, Sendable {
     case provider(String?)
     case secret(String?)
     case device(String)
+    /// A choice's own page, opened at once (for pictures).
+    case choices(String)
 }
 
 /// One result of the search over every setting: the setting and the tab it is under.

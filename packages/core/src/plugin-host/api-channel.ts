@@ -17,9 +17,9 @@ import { handler, type MethodHandler } from "../rpc/handler";
 import { fetchChannel, type FetchChannelOptions } from "./fetch-daemon";
 import { socketChannel } from "./socket-daemon";
 import type { InvocationTable } from "./invocations";
+import { LISTENER_ARG } from "./api-members";
 
-/** The placeholder a host sends where a listener goes. */
-export const LISTENER_ARG = "$listener";
+export { LISTENER_ARG };
 
 const isListenerArg = (v: unknown) => typeof v === "object" && v !== null && !Array.isArray(v) && Object.keys(v).length === 1 && (v as Record<string, unknown>)[LISTENER_ARG] === true;
 

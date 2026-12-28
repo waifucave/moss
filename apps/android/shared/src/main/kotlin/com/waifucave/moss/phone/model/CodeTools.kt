@@ -33,7 +33,7 @@ enum class CodePage(val title: String) {
     Projects("Projects"), MoveProject("Move to project"), Routines("Routines"), Memory("Instructions and memory"),
     Export("Export session"), Turns("Answers"), Transcript("Transcript"), Label("Session label"), Icon("Session icon"),
     Tools("Session tools"), Context("Context"), Style("Output style"), Branch("Folder and branch"),
-    Rewind("Restore files"), Browser("Browser"), Help("Commands"), Copy("Copy last answer"),
+    Rewind("Restore files"), Browser("Browser"), Simulator("Device preview"), Help("Commands"), Copy("Copy last answer"),
     Tasks("Background tasks"), Overview("Overview"), Move("Move"), Folders("Folders"), New("New session"),
     Plugins("Plugins"), Connectors("Connectors"), Files("Files"), Options("Options")
 }

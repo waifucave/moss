@@ -32,6 +32,8 @@ enum OverviewOrder {
     }
 }
 
+private struct FolderProgram: Decodable, Identifiable, Sendable { let id: String; let name: String }
+
 struct WorkOverview: View {
     let board: WorkBoard
     let controls: SessionControls
@@ -46,6 +48,7 @@ struct WorkOverview: View {
     @State private var repository: RepositoryChanges?
     @State private var arranging = false
     @State private var folded = Set<String>()
+    @State private var programs: [FolderProgram] = []
 
     private var repositories: [String] {
         var names = Set<String>()
@@ -83,6 +86,12 @@ struct WorkOverview: View {
         }
         .navigationTitle("Overview").navigationBarTitleDisplayMode(.inline)
         .modifier(WatchesWork(board: board))
+        .task(id: board.id) {
+            programs = (try? await board.client.host(HostRequest<[FolderProgram]>.make("session.programs") { data, visible in
+                struct Reply: Decodable { let programs: [FolderProgram] }
+                return try JSONDecoder().decode(Reply.self, from: data).programs.map { FolderProgram(id: $0.id, name: visible($0.name)) }
+            })) ?? []
+        }
         .task {
             account = try? await board.client.overviewOrder()
             ready = true
@@ -138,6 +147,18 @@ struct WorkOverview: View {
             Text(controls.row.computer)
             if let root = controls.row.root {
                 Menu {
+                    if !programs.isEmpty {
+                        Menu(phoneText("Open in")) {
+                            ForEach(programs) { program in
+                                Button(program.name) {
+                                    Task {
+                                        do { try await board.client.host(HostRequest<Void>.make("session.folderOpen", ["id": board.id, "program": program.id]) { _, _ in }) }
+                                        catch { board.failed = true }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     Button(phoneText("Copy folder path"), menu: .copy) { UIPasteboard.general.string = root }
                     if board.features.contains("terminals") {
                         Button(phoneText("Terminal"), menu: .terminal) { board.showing = .terminal }

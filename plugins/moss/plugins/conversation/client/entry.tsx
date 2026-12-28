@@ -702,7 +702,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         {...(kindOf?.session === props.session && kindOf.computer !== undefined ? { environment: kindOf.computer, notHere: kindOf.listed === true } : {})}
         {...(connectors?.session === props.session ? { connectors: connectors.pictures } : {})}
         loaded={loadedFor === props.session}
-        {...(archived ? {} : { sent })}
+        {...(archived ? {} : { sent, coding: (shownKind ?? props.sessionKind) === "coding" })}
         {...(leads || began !== "" ? { members } : {})}
         {...(props.opening !== undefined ? { opening: props.opening } : {})}
         onOpenLink={(url) => void openLink(url)}

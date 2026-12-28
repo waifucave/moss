@@ -368,6 +368,24 @@ export class PreviewHost {
     });
   }
 
+  /** A phone starts input on its first gesture, scoped to the watch it opened. */
+  phoneInput(a: unknown): Promise<Done> {
+    return this.#serial(async () => {
+      const session = this.#session;
+      if (!session || !isObject(a) || typeof a.owner !== "string" || !a.owner.startsWith("phone-") ||
+          a.owner !== session.owner || !isObject(a.input)) return refuse("Device preview is closed.");
+      if (!session.input.live && !await session.input.start()) return refuse("Simulator input is unavailable.");
+      const action = { ...a.input, udid: session.udid };
+      switch (a.input.kind) {
+        case "tap": return this.tap(action);
+        case "swipe": return this.swipe(action);
+        case "type": return this.type(action);
+        case "key": return this.key(action);
+        default: return refuse("Unknown simulator action.");
+      }
+    });
+  }
+
   async #open(a: unknown, phone = false): Promise<OpenAnswer> {
     const owner = isObject(a) && typeof a.owner === "string" ? a.owner : undefined;
     if (this.#session && this.#session.owner !== owner) return { kind: "failed", message: "Device preview is open in another panel. Close it there first." };
@@ -560,6 +578,7 @@ const ready = (): PreviewHost => {
 /** What the panel calls (`host.call(name, args)`), by name. */
 export const ui = {
   phoneOpen: (a: unknown) => ready().phoneOpen(a),
+  phoneInput: (a: unknown) => ready().phoneInput(a),
   status: (a?: unknown) => ready().status(isObject(a) && typeof a.udid === "string" ? a.udid : undefined),
   touch: (a: unknown) => ready().touch(a),
   fetchTool: () => ready().fetchTool(),

@@ -242,7 +242,7 @@ function Provider(props: { row: ProviderRow; setup?: SetupRow; onCheck?: () => v
           <fieldset className="setup__ways" disabled={!accepted}>
             <ul className="kv ma2-keys">
               {p.auth.map((a) => (
-                <SignInRow key={a.index} underName row={{ pluginId: p.pluginId, name: p.name, index: a.index, method: a.method, state: a.state, ...(a.account !== undefined ? { account: a.account } : {}), ...(a.reason !== undefined ? { reason: a.reason } : {}) }} onChanged={props.onChanged} />
+                <SignInRow key={a.index} underName row={{ pluginId: p.pluginId, name: p.name, index: a.index, method: a.method, state: a.state, ...(a.saved !== undefined ? { saved: a.saved } : {}), ...(a.account !== undefined ? { account: a.account } : {}), ...(a.reason !== undefined ? { reason: a.reason } : {}) }} onChanged={props.onChanged} />
               ))}
             </ul>
             {p.auth.map((a) => (a.help !== undefined && a.method !== "core" && a.state !== "signed-in" ? <p key={`h${a.index}`} className="muted small">{a.help}</p> : null))}

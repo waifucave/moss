@@ -21,25 +21,61 @@ struct ReportSourceLink: View {
     }
 }
 
-/// Session IDs only, in memory, scoped to the currently paired host.
+/// In-memory history belongs to one linked environment. Store destinations, never drafts or model objects.
 struct SessionTrail {
-    private var ids: [String] = []
-    private var index = -1
-    mutating func open(_ id: String) {
-        guard index < 0 || ids[index] != id else { return }
-        ids = Array(ids.prefix(index + 1).suffix(49)) + [id]
-        index = ids.count - 1
+    enum Place: Equatable {
+        case home, canvas, environments, library, notices, cards, newSession, newProject, search, archive, shard
+        case settings([SettingsPage]), directory(DirectoryPlace), session(String)
+        case panel(String, CodePanel), work(String, WorkBoard.Place)
+        var sessionID: String? {
+            switch self {
+            case .session(let id), .panel(let id, _), .work(let id, _): id
+            default: nil
+            }
+        }
+        var overlay: Bool {
+            switch self {
+            case .home, .session, .canvas, .environments: false
+            default: true
+            }
+        }
     }
-    mutating func go(to spot: Int) { if ids.indices.contains(spot) { index = spot } }
-    func destination(_ step: Int, among rows: [SessionRow]) -> (index: Int, id: String)? {
+
+    private var places: [Place] = []
+    private var index = -1
+    mutating func open(_ place: Place) {
+        guard index < 0 || places[index] != place else { return }
+        // Dismissing a sheet or backing out of a Settings page doesn't erase the way forward.
+        if index > 0, places[index].overlay, places[index - 1] == place {
+            index -= 1
+            return
+        }
+        places = Array(places.prefix(index + 1).suffix(49)) + [place]
+        index = places.count - 1
+    }
+    mutating func go(to spot: Int) { if places.indices.contains(spot) { index = spot } }
+    func destination(_ step: Int, among rows: [SessionRow]) -> (index: Int, place: Place)? {
         guard step == 1 || step == -1, index >= 0 else { return nil }
         var spot = index + step
-        while ids.indices.contains(spot) {
-            if ids[spot] != ids[index], rows.contains(where: { $0.id == ids[spot] && $0.archived != true }) { return (spot, ids[spot]) }
+        while places.indices.contains(spot) {
+            let item = places[spot]
+            let valid = item.sessionID.map { id in rows.contains { $0.id == id && $0.archived != true } } ?? true
+            if item != places[index], valid { return (spot, item) }
             spot += step
         }
         return nil
     }
+}
+
+@MainActor @Observable
+final class CodePageSelection {
+    var panel: (String, CodePanel)?
+    var work: (String, WorkBoard.Place)?
+    var settings: [SettingsPage] = []
+}
+
+extension EnvironmentValues {
+    @Entry var codePages: CodePageSelection? = nil
 }
 
 public struct SessionPullLine: Codable, Hashable, Sendable {

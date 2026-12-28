@@ -36,6 +36,13 @@ Nothing but a person can answer macOS's question, so this is pressed once on an 
 4. Ask it to send you an iMessage. The same for iMessage; the message arrives.
 5. Ask "What did (somebody) write me last?". After Connect, System Settings opens at Full Disk Access: switch on MOSS Connect. MOSS notices within some seconds. If macOS offers to quit and reopen MOSS Connect, either answer is right.
 6. After the next update of MOSS, ask step 2 again: no question comes.
+7. "Remind me two minutes before each appointment", then add one on your iPhone that begins in five minutes. The bot writes two minutes before. Move another one, and take one out: the first is told for its new time, the second not at all. No question of macOS comes while the routine is made.
+8. The same with the Mac asleep: one that begins ten minutes after you open it is still told.
+
+How the calendar is watched (`mac-connect/src/calendar-watch.ts`, `mac/Changes.swift`): macOS posts `EKEventStoreChanged` to a running program whenever the calendars change, a sync from another device included
+(https://developer.apple.com/documentation/eventkit/ekeventstorechangednotification). MOSS Connect runs while such a routine waits. Whether the notice reaches it with no window, and what a sleep does to it, was never seen on a real Mac.
+
+Mail has nothing of the kind for another program. Even asking macOS whether MOSS Connect may use Mail needs Mail to run, and a look is a search over the whole inbox in Mail's own process. So no routine waits for Apple Mail.
 
 ## Services MOSS signs in to by itself
 
@@ -128,8 +135,9 @@ Read on 2026-12-27 for the triggers of routines that wait for a message (`plugin
 
 * **Slack, one place:** `slack_read_channel` takes `oldest`; reading a channel is allowed 50 times a minute and more (https://docs.slack.dev/ai/slack-mcp-server/, "Rate limits").
   For an app that searches too, another page has 5 reads a minute of 100 messages, and that limits come quickly to calls made "outside of a user initiated action"
-  (https://docs.slack.dev/reference/methods/assistant.search.context, "Rate limiting"). **Slack may slow down the person's sign-in, or their whole workspace, if it is read too often, which is why MOSS looks so seldom:** each routine every
-  15 minutes (10 at the closest), all of them together once a minute at most, each look one read unless more than 100 messages came, and with longer and longer rests when Slack asks for them.
+  (https://docs.slack.dev/reference/methods/assistant.search.context, "Rate limiting"). The tight limit of one a minute is for apps given out outside
+  the Marketplace; "internal apps", as the person's own is, keep 50 and more (https://docs.slack.dev/reference/methods/conversations.history, read on 2026-12-28). **Slack may still slow down the person's sign-in, or their whole workspace,**
+  so MOSS stays under the five: each routine every 2 minutes (1 at the closest), all of them together four times a minute at most, each look one read unless more than 100 messages came, and with longer and longer rests when Slack asks for them (its Retry-After at least).
 * **Slack, everywhere:** only by its search, which "is intended to be used in response to user interactions", isn't real-time and has a daily limit for each person
   (https://docs.slack.dev/apis/web-api/real-time-search-api, https://docs.slack.dev/reference/methods/assistant.search.context). So nothing looks with it again and again. It is asked who wrote
   `from:me` only while the person or their bot makes or changes such a routine, since Slack's server names nobody as the signed-in person. Without an answer a channel's routine must name

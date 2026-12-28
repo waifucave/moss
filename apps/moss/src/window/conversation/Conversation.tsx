@@ -555,9 +555,7 @@ export function Conversation(props: { /** While the window is small: where the m
             <h1>{bot.name}</h1><MossIcon name="chevron-right" size={14} />
           </button>
         </div>
-        <div className="conversation__actions">
-          {props.corner}
-        </div>
+        {props.corner !== undefined && <div className="conversation__actions">{props.corner}</div>}
       </UltraThinMaterial>}
       {props.strip}
       <div className="messages" inert={inThread !== undefined} data-moss-transcript={props.compact ? undefined : ""} role="log" aria-live="polite" ref={scroller} onScroll={onScroll} onLoadCapture={followEnd} data-older={older} data-count={messages.length} data-reading-page={state === "loading" && !messages.length && !props.cards.length || undefined} {...(quiet ? { style: { display: "none" }, "aria-hidden": true } : {})}>

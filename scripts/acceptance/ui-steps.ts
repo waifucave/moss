@@ -5,6 +5,7 @@
 // The inputs are trusted input events (`Input.dispatchKeyEvent`/`dispatchMouseEvent`), which the main process sees
 // as the person's key presses and clicks: if one doesn't register with the send gate, it is this driver that is wrong,
 // never the gate.
+import { backgroundTimer, whileWindowClosed } from "./background-timer";
 import { reopening } from "./reopening";
 import { randomBytes } from "node:crypto";
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -2959,6 +2960,12 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
         async () => `plugin.get: ${JSON.stringify(await rpc.request("plugin.get", { id }).catch((e: unknown) => String(e))).slice(0, 600)}`);
     };
     const n = (a: Record<string, string>, k: string) => Number(a[`data-${k}`]);
+    let reopened: ReturnType<typeof reopening> | undefined;
+    const endReopening = () => {
+      const timing = reopened?.end();
+      reopened = undefined;
+      return timing;
+    };
     try {
       for (const id of ids) await install(id);
       // 1. Each part is mounted, in a hidden window of its own, and counts.
@@ -2966,15 +2973,19 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       await waitPart(BACKGROUND_IDS.quiet, "counting", (a) => n(a, "ticks") >= 5);
       for (const id of ids) if (!ctx.appLog().includes(`background: ${id}#ticker started`)) fail(`the app log has no "background: ${id}#ticker started" line`);
       said.push(`each part was mounted in a window of its own that is never shown (the app log says so; its page reports ${first["data-vis"]}) and counted`);
-      // 2. Its timer keeps its real rate while hidden: 100 ms ticks, about 30 in 3 s (a throttled page would count about 3).
-      const t0 = await waitPart(BACKGROUND_IDS.sound, "read");
-      await sleep(3_000);
-      const t1 = await waitPart(BACKGROUND_IDS.sound, "read again");
-      const ticked = n(t1, "ticks") - n(t0, "ticks");
-      // A shared CI runner can starve the page: MOSS_ACCEPT_TICK_MIN lowers the bar there (ci.yml sets it to 10; a throttled page counts about 3).
-      const tickMin = /^\d+$/.test(process.env.MOSS_ACCEPT_TICK_MIN ?? "") ? Number(process.env.MOSS_ACCEPT_TICK_MIN) : 20;
-      if (ticked < tickMin) fail(`the hidden part counted ${ticked} ticks in 3 s of a 100 ms timer (a slowed timer counts about 3; the bar is ${tickMin})`);
-      said.push(`its 100 ms timer counted ${ticked} ticks in 3 s while hidden`);
+      // 2. Judge the timer by the gaps the part saw, in both states of the main window.
+      const measure = async (when: string, ms: number) => {
+        const first = await waitPart(BACKGROUND_IDS.sound, `before measuring ${when}`);
+        await sleep(ms);
+        const last = await waitPart(BACKGROUND_IDS.sound, `after measuring ${when}`);
+        const { ok, detail } = backgroundTimer(first, last);
+        const line = `background timer ${when} over ${ms} ms: ${detail}`;
+        console.error(`acceptance: ${line}`);
+        if (!ok) fail(line);
+        said.push(line);
+        return last;
+      };
+      await measure("while hidden", 3_000);
       // 3. Sound: the holder's tone runs with no press, and is muted at the output; the other plugin's context never runs.
       const tone = await waitPart(BACKGROUND_IDS.sound, "making its tone", (a) => a["data-ctx"] === "running" && n(a, "rms") > 0.01 && n(a, "time") > 0.5, 30_000);
       if (/audio: played unmuted/.test(ctx.appLog())) fail("a page's sound played unmuted in a muted build");
@@ -2985,23 +2996,25 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       said.push(`acc-background's tone ran with no press (context ${tone["data-ctx"]}, level ${tone["data-rms"]}, clock ${tone["data-time"]} s), muted at the app's output; acc-background-quiet's context stayed ${silent!["data-ctx"]}`);
       // 4. The main window closed and opened again: the same part, still counting.
       const before = await waitPart(BACKGROUND_IDS.sound, "read before the window closes");
-      ctx.mainWindow!("close");
-      await until("the main window closed", 20_000, async () => (/window: the test seam closes the main window/.test(ctx.appLog()) ? true : undefined), () => dumpFrames(cdp));
-      await sleep(2_500);
-      const during = await waitPart(BACKGROUND_IDS.sound, "still there with the main window closed");
-      if (n(during, "ticks") - n(before, "ticks") < 15) fail(`with the main window closed the part counted ${n(during, "ticks") - n(before, "ticks")} ticks in 2.5 s`);
       let drawing: string | undefined, bent = false;
-      const reopened = reopening({ ask: () => cdp.send("Target.getTargets", {}), gone: async () => {
-        // The window's own page: the island and the render windows are the same document with no start page.
-        const app = (await cdp.documents()).find((d) => d.url === "moss-core://app/");
-        if (app !== undefined && drawing === undefined) drawing = String(await cdp.evaluate(app.session, `(() => { const slow = document.createElement("canvas").getContext("webgl"), fast = document.createElement("canvas").getContext("webgl", { failIfMajorPerformanceCaveat: true }); const i = slow?.getExtension("WEBGL_debug_renderer_info"); return "drawn by " + (i ? slow.getParameter(i.UNMASKED_RENDERER_WEBGL) : "no WebGL") + ", fast " + (fast !== null); })()`).catch(() => "unread"));
-        if (app !== undefined && await cdp.evaluate(app.session, `document.querySelector(".start-bend") !== null`).catch(() => false) === true) bent = true;
-        return app === undefined ? false : (await cdp.evaluate(app.session, `document.getElementById("moss-start") === null && document.querySelector("iframe") !== null`).catch(() => false)) === true;
-      } });
-      ctx.mainWindow!("open");
-      await until("the shell drawn again", 60_000, () => composerDoc(cdp), () => dumpFrames(cdp));
-      reopened.shell();
-      await until("the start page gone", 60_000, () => reopened.gone(), () => dumpFrames(cdp));
+      const during = await whileWindowClosed(async () => {
+        ctx.mainWindow!("close");
+        await until("the main window closed", 20_000, async () => (/window: the test seam closes the main window/.test(ctx.appLog()) ? true : undefined), () => dumpFrames(cdp));
+        return measure("with the main window closed", 2_500);
+      }, async () => {
+        const back = reopening({ ask: () => cdp.send("Target.getTargets", {}), gone: async () => {
+          // The window's own page: the island and the render windows are the same document with no start page.
+          const app = (await cdp.documents()).find((d) => d.url === "moss-core://app/");
+          if (app !== undefined && drawing === undefined) drawing = String(await cdp.evaluate(app.session, `(() => { const slow = document.createElement("canvas").getContext("webgl"), fast = document.createElement("canvas").getContext("webgl", { failIfMajorPerformanceCaveat: true }); const i = slow?.getExtension("WEBGL_debug_renderer_info"); return "drawn by " + (i ? slow.getParameter(i.UNMASKED_RENDERER_WEBGL) : "no WebGL") + ", fast " + (fast !== null); })()`).catch(() => "unread"));
+          if (app !== undefined && await cdp.evaluate(app.session, `document.querySelector(".start-bend") !== null`).catch(() => false) === true) bent = true;
+          return app === undefined ? false : (await cdp.evaluate(app.session, `document.getElementById("moss-start") === null && document.querySelector("iframe") !== null`).catch(() => false)) === true;
+        } });
+        reopened = back;
+        ctx.mainWindow!("open");
+        await until("the shell drawn again", 60_000, () => composerDoc(cdp), () => dumpFrames(cdp));
+        back.shell();
+        await until("the start page gone", 60_000, () => back.gone(), () => dumpFrames(cdp));
+      });
       const after = await waitPart(BACKGROUND_IDS.sound, "after the window opened again", (a) => n(a, "ticks") > n(during, "ticks"));
       if (after["data-started"] !== before["data-started"]) fail(`the part started again when the main window opened (${before["data-started"]} then ${after["data-started"]}): it should have outlived it`);
       said.push("the main window was closed and opened again: the same part (one start time) kept counting through it");
@@ -3010,12 +3023,13 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       await until("its background part gone", 30_000, async () => ((await part(BACKGROUND_IDS.sound)) === undefined && ctx.appLog().includes(`background: ${BACKGROUND_IDS.sound}#ticker stopped`) ? true : undefined), () => dumpFrames(cdp));
       if ((await part(BACKGROUND_IDS.quiet)) === undefined) fail("turning one plugin off took the other plugin's background part with it");
       said.push("turned off, its background part was gone and the other plugin's stayed");
-      const back = `${reopened.end()}; ${drawing}, the window ${bent ? "bent" : "never bent"} by the start page`;
+      const back = `${endReopening()}; ${drawing}, the window ${bent ? "bent" : "never bent"} by the start page`;
       console.error(`acceptance: ${back}`);
       said.push(back);
       if (/window: shown while headless/.test(ctx.appLog())) fail("a window was shown while headless");
       return said.join("; ");
     } finally {
+      endReopening();
       for (const id of ids) await rpc.request("plugin.remove", { id }).catch(() => undefined);
       rmSync(parent, { recursive: true, force: true });
     }

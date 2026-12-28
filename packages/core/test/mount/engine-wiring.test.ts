@@ -98,11 +98,15 @@ describe("the engine's mount pieces, wired", () => {
     const requests = s.w.requests("Beta", "b_luna");
     await requests("mount.create", { path: "proj/out.txt", exclusive: true }, signal);
     await requests("mount.write", { path: "proj/out.txt", offset: 0, data: Buffer.from("made").toString("base64") }, signal);
+    expect(await requests("mount.fsync", { path: "proj/out.txt" }, signal)).toEqual({ ok: true });
+    expect(await errnoOf(requests("mount.fsync", { path: "proj/missing" }, signal))).toBe("not_found");
+    expect(await errnoOf(requests("mount.fsync", { path: "elsewhere/out.txt" }, signal))).toBe("EROFS");
     expect(readFileSync(join(s.beta.home, "proj", "out.txt"), "utf8")).toBe("made");
     // Outside the grant's folder: EROFS here, nothing touched there.
     expect(await errnoOf(requests("mount.mkdir", { path: "elsewhere" }, signal))).toBe("EROFS");
     await s.w.writes.after({ session: "b_luna", toolUseId: "t1", command: cmd });
     expect(s.w.writable("Beta", "b_luna")).toBe(false);
+    expect(await errnoOf(requests("mount.fsync", { path: "proj/out.txt" }, signal))).toBe("EROFS");
     expect(await errnoOf(requests("mount.write", { path: "proj/out.txt", offset: 0, data: Buffer.from("again").toString("base64") }, signal))).toBe("EROFS");
     // On Beta itself the grant is gone: a change sent with its id (as a peer could) is refused there.
     const r = s.opts.tree.mountReach("home/Beta/proj/out.txt", caller("b_luna"));

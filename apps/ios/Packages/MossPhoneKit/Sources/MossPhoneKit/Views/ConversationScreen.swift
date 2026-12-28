@@ -45,6 +45,7 @@ public struct ConversationScreen: View {
     @State private var room = ChatRoom()
     /// Where the bar over the conversation ends, on the screen.
     @State private var head: CGFloat = 0
+    @State private var headerHeight: CGFloat = 0
     /// Until when nothing makes room: the conversation is on its way to its end from further up.
     @State private var gliding = 0.0
     @State private var rows = RowBlocks()
@@ -288,6 +289,9 @@ public struct ConversationScreen: View {
                 }
                 .padding(.horizontal, ReplyStyle.of(model.kind).sideMargin).padding(.top, 8)
                 .inReadingColumn()
+                .modifier(CodeSend(last: topBot == nil ? messages.last { $0.role == .user }?.id : nil,
+                                   enabled: topBot == nil && followsEnd && !userScrolling && !reduceMotion && !Motion.stillForTests && waitingCards.isEmpty,
+                                   room: room))
                 .environment(\.replyInterface, replyInterface)
                 .environment(\.keptFiles, model.keptFiles)
                 .environment(\.connectorPages, model.pages)
@@ -307,24 +311,30 @@ public struct ConversationScreen: View {
                 }
             }
             .safeAreaBar(edge: .top, spacing: 0) {
-                VStack(spacing: 0) {
-                    ChatHeader(bar: BotTopBar(bot: topBot,
-                        portrait: headerPose?.0 == portrait ? headerPose?.1 : nil, session: sessionControls,
-                        waiting: model.question != nil || !privateRequests.isEmpty || waitingCards.contains { cards.note(for: $0) == nil },
-                        working: model.turnLine != nil, edge: edges, mood: botMood, messageBox: { [room] in room.field.minY },
-                        onBrowser: model.browserTab != nil ? { watching = model.watchModel() } : nil,
-                        siteIcon: model.browserTab?.icon,
-                        branchOff: model.branches == nil ? nil : { model.branching = .init(seq: nil) }, asksBeside: model.asksBeside), reconnecting: model.reconnecting)
-                    if let controls = sessionControls, let project = controls.row.codingProject {
-                        ProjectMembers(project: project, controls: controls, cards: cards)
+                // iOS hosts the safe-area bar separately. Removing its controls also removes their accessibility
+                // elements. Keep their exact space so the chat stays put for the return animation.
+                if model.openThread != nil {
+                    Color.clear.frame(height: headerHeight).accessibilityHidden(true).allowsHitTesting(false)
+                } else {
+                    VStack(spacing: 0) {
+                        ChatHeader(bar: BotTopBar(bot: topBot,
+                            portrait: headerPose?.0 == portrait ? headerPose?.1 : nil, session: sessionControls,
+                            waiting: model.question != nil || !privateRequests.isEmpty || waitingCards.contains { cards.note(for: $0) == nil },
+                            working: model.turnLine != nil, edge: edges, mood: botMood, messageBox: { [room] in room.field.minY },
+                            onBrowser: model.browserTab != nil ? { watching = model.watchModel() } : nil,
+                            siteIcon: model.browserTab?.icon,
+                            branchOff: model.branches == nil ? nil : { model.branching = .init(seq: nil) }, asksBeside: model.asksBeside), reconnecting: model.reconnecting)
+                        if let controls = sessionControls, let project = controls.row.codingProject {
+                            ProjectMembers(project: project, controls: controls, cards: cards)
+                        }
                     }
-                }
-                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { head = $0 }
-                .background {
-                    if sessionControls?.row.codingProject != nil {
-                        Color(uiColor: .systemBackground).ignoresSafeArea(edges: .top)
-                    } else if sessionControls != nil {
-                        SessionTitleGround()
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { head = $0.maxY; headerHeight = $0.height }
+                    .background {
+                        if sessionControls?.row.codingProject != nil {
+                            Color(uiColor: .systemBackground).ignoresSafeArea(edges: .top)
+                        } else if sessionControls != nil {
+                            SessionTitleGround()
+                        }
                     }
                 }
             }
@@ -382,18 +392,34 @@ public struct ConversationScreen: View {
                 await FrameClock.presented()
                 proxy.scrollTo(row, anchor: .top)
                 await FrameClock.presented()
-                if !Task.isCancelled { proxy.scrollTo(row, anchor: .top) }
+                if !Task.isCancelled {
+                    proxy.scrollTo(row, anchor: .top)
+                    if let q = sessionControls?.row.inputQuestion, let session = sessionControls?.row.id, target == "\(session)#\(q.seq)" {
+                        await FrameClock.presented()
+                        if !Task.isCancelled { proxy.scrollTo(q, anchor: .center) }
+                    }
+                }
                 // The rows that were in view before it say that they went.
                 for _ in 0..<3 { await FrameClock.presented() }
                 atTarget = true
                 if model.pinnedTarget == target { model.pinnedTarget = nil }
             }
-            // The person's own message always brings the end into view; anything else (an answer, a status line) only when
-            // they were at the end already, so reading further up is never pulled away.
-            // Their own message takes them to the end as they send it; it is drawn at once. (One that waited over the box comes in here later, when
-            // the agent takes it: they may be reading again by then.)
+            // Count a queued message now, never again when it enters the transcript.
+            // Code jumps straight back from an earlier row. Only the new row moves.
             .onChange(of: model.sentRevision) { _, _ in
-                if topBot != nil, followsEnd { withAnimation(following) { proxy.scrollTo("end", anchor: .bottom) }; return }
+                if topBot == nil {
+                    guard !followsEnd else { return }
+                    var jump = Transaction(animation: nil)
+                    jump.disablesAnimations = true
+                    withTransaction(jump) {
+                        leftInitialPosition = true
+                        atEnd = true
+                        unseenAnswer = false
+                        proxy.scrollTo("end", anchor: .bottom)
+                    }
+                    return
+                }
+                if followsEnd { withAnimation(following) { proxy.scrollTo("end", anchor: .bottom) }; return }
                 gliding = ProcessInfo.processInfo.systemUptime + 0.6
                 leftInitialPosition = true
                 atEnd = true
@@ -407,7 +433,7 @@ public struct ConversationScreen: View {
                 if followsEnd {
                     // On its way there already for the message just sent.
                     if last.role == .user, ProcessInfo.processInfo.systemUptime < gliding { return }
-                    withAnimation(following) { proxy.scrollTo("end", anchor: .bottom) }
+                    withAnimation(last.role == .user ? nil : following) { proxy.scrollTo("end", anchor: .bottom) }
                 } else if !atEnd, last.role == .bot || last.role == .agent {
                     unseenAnswer = true
                 }
@@ -460,6 +486,7 @@ public struct ConversationScreen: View {
             }
             // Under an open thread the chat can't be touched, so it isn't read out either. (Not `accessibilityHidden(false)` without one: that
             // would show VoiceOver what a part of the page hides by itself, the ground behind a session's title.)
+            .allowsHitTesting(model.openThread == nil)
             .accessibilityHidden(true, isEnabled: model.openThread != nil)
             .overlay {
                 if model.openThread != nil {
@@ -842,6 +869,7 @@ struct BubbleColumn: ViewModifier {
 }
 
 struct MessageRow: View, Equatable {
+    @Environment(\.workBoard) private var questionBoard
     @State private var galleryFiles: Set<Int> = []
     let message: ChatMessage
     let botName: String
@@ -906,8 +934,17 @@ struct MessageRow: View, Equatable {
                 VStack(alignment: .leading, spacing: 4) {
                     // An agent's report names the agent and how it ended ("Codex finished") above its words.
                     if let title = message.title { Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle).accessibilityHidden(true) }
-                    MarkdownText(blocks: style.hasBubble ? Markdown.cachedBlocks(text).map(Markdown.keepingLines) : Markdown.cachedBlocks(text),
-                                 speaker: message.title ?? botName, readAsOne: true, renderFence: nestedFence).hugging(style.hasBubble).tint(Theme.link)
+                    if let board = questionBoard, let q = board.question, message.id == "\(board.id)#\(q.seq)",
+                       let passage = QuestionPassage(q, in: text) {
+                        if !passage.before.isEmpty { MarkdownText(passage.before, renderFence: nestedFence) }
+                        MarkdownText(passage.question, renderFence: nestedFence)
+                            .padding(.vertical, 4).background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+                            .id(q).accessibilityIdentifier("pending-question-line")
+                        if !passage.after.isEmpty { MarkdownText(passage.after, renderFence: nestedFence) }
+                    } else {
+                        MarkdownText(blocks: style.hasBubble ? Markdown.cachedBlocks(text).map(Markdown.keepingLines) : Markdown.cachedBlocks(text),
+                                     speaker: message.title ?? botName, readAsOne: true, renderFence: nestedFence).hugging(style.hasBubble).tint(Theme.link)
+                    }
                 }
                 .replyBubble(style: style, wide: ChatRhythm.wide(Markdown.cachedBlocks(text)))
             }

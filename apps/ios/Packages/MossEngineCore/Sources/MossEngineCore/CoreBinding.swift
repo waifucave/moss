@@ -343,7 +343,7 @@ enum Records {
         }
     }
     static func settingChoice(_ c: MossPhoneCore.SettingChoice) -> MossPhoneKit.SettingChoice {
-        MossPhoneKit.SettingChoice(value: settingValue(c.value), title: c.title, confirm: c.confirm)
+        MossPhoneKit.SettingChoice(value: settingValue(c.value), title: c.title, confirm: c.confirm, detail: c.detail, off: c.off)
     }
     static func settingsEntry(_ e: MossPhoneCore.SettingsEntry) -> MossPhoneKit.SettingsEntry {
         let change: MossPhoneKit.SettingChange
@@ -375,7 +375,7 @@ enum Records {
             belongs: belongs,
             hereLine: e.hereLine,
             change: change,
-            asOf: e.asOf
+            asOf: e.asOf, downloadBytes: e.downloadBytes
         )
     }
     static func settingsComputer(_ l: MossPhoneCore.SettingsComputerList) -> MossPhoneKit.SettingsComputerList {

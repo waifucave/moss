@@ -42,6 +42,7 @@ import { SUGGEST, waitsToLoad, type AgentSessionFacts, type BridgeToolSource } f
 import type { PluginPartsSource } from "../placement";
 import { WELL_BEHAVED_QUIRKS } from "../../contracts/fakes/agent-backend";
 import { projectRecords } from "../../sessions/wire";
+import { NOT_OPENED_AGAIN } from "../heard";
 import { waitFor, World, type WorldOptions } from "./world";
 
 setDefaultTimeout(60_000);
@@ -757,6 +758,132 @@ describeWithEmbeddedRuntime("a plugin's tool from a coding session on MOSS's cod
   const newLog = () => ({ opened: 0, live: 0, maxLive: 0, prompts: [] as string[] });
   const say = (w: World, id: string, text: string, n: number) => w.host.sendUser(id, { text, device: "d".repeat(16), clientMessageId: `m-fo-${n}-${Math.random()}`, sentAt: w.clock.now() });
   const turnEnds = (w: World, id: string) => w.host.history(id).filter((x) => x.type === "turn_ended") as unknown as { end: { reason: string; failure?: string; text?: string } }[];
+
+  // The actual manager, bridge refresh, in-memory ACP server and session. Only the worker stands in:
+  // it answers the handshake, then goes silent while the saved session's model is being set.
+  async function stalledOpening(second: "answer" | "silent" | "refuse" | "after-prompt" | "closing" | "working", cold = false) {
+    const log = newLog(), lines: string[] = [], ids: string[] = [], settings: number[] = [];
+    const close = Promise.withResolvers<void>();
+    let closing = false;
+    const make = agents((n, turn) => (n === 2 && second === "after-prompt") || (cold && n === 1 && turn === 2) ? "crash" : "ok", log)!;
+    const query = ((args: Parameters<typeof make>[0]) => {
+      const { sessionId, resume, env } = args.options;
+      ids.push((resume ?? sessionId)!);
+      if (sessionId) {
+        const dir = join(env!["MOSS_HOME"]!, "projects", "test");
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, sessionId + ".jsonl"), "{}\n");
+      }
+      const q = make(args);
+      const n = log.opened;
+      if (n === 2 && second === "closing") {
+        const finish = q.return.bind(q);
+        q.return = async (value) => { closing = true; await close.promise; return finish(value); };
+      }
+      if (n === 2 && second === "working") {
+        const frames = q[Symbol.asyncIterator]();
+        return Object.assign((async function* () {
+          yield { type: "assistant", message: { content: [{ type: "text", text: "Working" }] } };
+          yield* frames;
+        })(), { supportedModels: async () => [], setModel: async () => { settings.push(n); await new Promise<void>(() => {}); } });
+      }
+      q.setModel = async () => {
+        settings.push(n);
+        if (n === 2 && second === "refuse") throw new Error("model unavailable");
+        if ((n === 2 && second !== "after-prompt") || (n === 3 && second === "silent")) await new Promise<void>(() => {});
+      };
+      return q;
+    }) as typeof make;
+    const { w, p, changed } = await setup({ ...codeBackend(spawn, query), log: l => lines.push(l) });
+    const { sessionId: id } = await code(w, "first");
+    const ends = () => turnEnds(w, id).map(x => x.end);
+    await waitFor(() => ends().length === 1, "the first answer");
+    if (cold) {
+      await say(w, id, "the worker exits", 1);
+      await waitFor(() => ends()[1]?.reason === "failed", "the previous worker to exit");
+    }
+    await p.registry.setEnabled("toolbox", false);
+    await changed();
+    await say(w, id, "one more", 2);
+    await waitFor(() => settings.includes(2), "the saved session's settings");
+    return { w, id, log, lines, ids, settings, ends, closing: () => closing, close };
+  }
+
+  test("silent saved opening: the old worker ends before one replacement gets the original message once", async () => {
+    const { w, id, log, lines, ids, ends } = await stalledOpening("answer");
+    w.clock.advance(10_000);
+    expect(lines.filter(l => l.includes(id) && l.includes("waiting") && l.includes("session/set_config_option"))).toHaveLength(1);
+    w.clock.advance(19_999);
+    expect(log.opened).toBe(2);
+    w.clock.advance(1);
+    await waitFor(() => ends().length === 2, "the answer on the replacement");
+    expect(ends()[1]).toMatchObject({ reason: "end_turn", text: "answer 3.1" });
+    expect(ids).toEqual([ids[0]!, ids[0]!, ids[0]!]);
+    expect(log.maxLive).toBe(1);
+    expect(log.prompts.filter(x => x.includes("one more"))).toEqual(["3:one more"]);
+    expect(w.host.history(id).filter(x => x.type === "input")).toHaveLength(2);
+    expect(lines.filter(l => l.includes("fresh worker"))).toHaveLength(1);
+  });
+
+  test("silent saved opening: the driver's cold start and tool refresh share one extra attempt", async () => {
+    const { w, log, settings, ends } = await stalledOpening("silent", true);
+    w.clock.advance(30_000);
+    await waitFor(() => settings.includes(3), "the cold replacement");
+    w.clock.advance(30_000);
+    await waitFor(() => ends().length === 3, "the second opening failed");
+    expect(ends()[2]).toMatchObject({ reason: "failed", text: NOT_OPENED_AGAIN });
+    expect(log.opened).toBe(3);
+    expect(log.prompts.some(x => x.includes("one more"))).toBe(false);
+  });
+
+  test("silent saved opening: a second silence gives the usual error and no third try", async () => {
+    const { w, log, settings, ends } = await stalledOpening("silent");
+    w.clock.advance(30_000);
+    await waitFor(() => settings.includes(3), "the replacement's settings");
+    w.clock.advance(30_000);
+    await waitFor(() => ends().length === 2, "the failed opening");
+    expect(ends()[1]).toMatchObject({ reason: "failed", text: NOT_OPENED_AGAIN });
+    expect([log.opened, log.live, log.prompts.length]).toEqual([3, 0, 1]);
+  });
+
+  for (const attempt of [2, 3]) test(`silent saved opening: Stop during worker ${attempt} needs no clock advance`, async () => {
+    const { w, id, log, settings, ends } = await stalledOpening("silent");
+    if (attempt === 3) w.clock.advance(30_000);
+    await waitFor(() => settings.includes(attempt), "the worker waiting for its settings");
+    await w.host.interrupt(id, { by: "user" });
+    await waitFor(() => ends().length === 2, "the interruption");
+    expect(ends()[1]?.reason).toBe("interrupted");
+    w.clock.advance(60_000);
+    expect([log.opened, log.prompts.length]).toEqual([attempt, 1]);
+  });
+
+  for (const how of ["refuse", "after-prompt"] as const) test(`saved opening: no replacement on ${how}`, async () => {
+    const { log, ends } = await stalledOpening(how);
+    await waitFor(() => ends().length === 2, "the failure");
+    expect(ends()[1]?.reason).toBe("failed");
+    expect([log.opened, log.prompts.length]).toEqual([2, how === "refuse" ? 1 : 2]);
+  });
+
+  test("silent saved opening: work already observed rules out another worker", async () => {
+    const { w, log, ends } = await stalledOpening("working");
+    w.clock.advance(30_000);
+    await waitFor(() => ends().length === 2, "the failed opening");
+    expect(ends()[1]).toMatchObject({ reason: "failed", text: NOT_OPENED_AGAIN });
+    expect(log.opened).toBe(2);
+  });
+
+  test("silent saved opening: Stop while closing never waits for the worker or starts another", async () => {
+    const { w, id, log, close, closing, ends } = await stalledOpening("closing");
+    try {
+      w.clock.advance(30_000);
+      await waitFor(closing, "the silent worker draining");
+      await w.host.interrupt(id, { by: "user" });
+      await waitFor(() => ends().length === 2, "the interruption");
+      expect(ends()[1]?.reason).toBe("interrupted");
+    } finally { close.resolve(); }
+    await waitFor(() => log.live === 0, "the worker closed");
+    expect([log.opened, log.prompts.length]).toEqual([2, 1]);
+  });
 
   test("a failed turn leaves the session open: the next message runs a turn in the same session, the agent started afresh (it had said nothing), the failure cleared", async () => {
     const log = newLog();

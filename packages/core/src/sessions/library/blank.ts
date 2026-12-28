@@ -5,12 +5,12 @@ import type { z } from "zod";
 
 export type BlankKind = z.infer<typeof LIBRARY_METHODS.libraryCreate.params>["extension"];
 
-/** A small, stored ZIP of the fixed XML parts below. No compression, directories or extra fields. */
-function archive(parts: Record<string, string>): Buffer {
+/** A small, stored ZIP of fixed XML or JSON parts. No compression, directories or extra fields. */
+function archive(parts: Record<string, string>, prefix = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'): Buffer {
   const local: Buffer[] = [], directory: Buffer[] = [];
   let at = 0;
   for (const [path, xml] of Object.entries(parts)) {
-    const name = Buffer.from(path), data = Buffer.from('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' + xml);
+    const name = Buffer.from(path), data = Buffer.from(prefix + xml);
     const header = Buffer.alloc(30), central = Buffer.alloc(46);
     header.writeUInt32LE(0x04034b50);
     header.writeUInt16LE(20, 4);
@@ -90,6 +90,11 @@ function slides(): Buffer {
 
 export function blankFile(kind: BlankKind): Buffer {
   switch (kind) {
+    // FigCraft v0.20 (vendor/craft/pins.json), crates/format and crates/doc: one empty page, no assets or history.
+    case "figcraft": return archive({ "document.json": JSON.stringify({
+      format: "figcraft", version: 1, name: "Untitled", pages: [1], current_page: 1, next_id: 2,
+      nodes: { "1": { id: 1, name: "Page 1", type: "page", width: 0, height: 0 } },
+    }) }, "");
     case "whiteboard": return Buffer.from(JSON.stringify({ version: 1, items: [], arrows: [] }));
     case "datapage": return Buffer.from(JSON.stringify({ version: 1, columns: [], rows: [] }));
     case "svg": return Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720"></svg>');

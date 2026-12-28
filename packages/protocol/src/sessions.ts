@@ -1036,13 +1036,30 @@ export const SESSIONS_METHODS = {
     name: "session.watchSimulator", owner: "D", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.looking,
     params: z.strictObject({ id: SessionId, udid: utf16(36, 36) }),
     result: z.object({ watch: utf16(64, 1) }),
-    doc: "Watch an already booted simulator using the enabled Device Preview plugin. A phone receives pictures only.",
+    doc: "Watch an already booted simulator using the enabled Device Preview plugin. The watch belongs to the calling phone connection.",
   }),
   sessionSimulatorFrames: defineMethod({
     name: "session.simulatorFrames", owner: "D", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.looking,
     params: z.strictObject({ watch: utf16(64, 1) }),
     result: z.object({ data: utf16(350_000).optional(), ended: z.literal(true).optional() }),
     doc: "Read a bounded base64 piece of the simulator's AVCC stream on this connection. An empty reply just means no new picture.",
+  }),
+  sessionSimulatorInput: defineMethod({
+    name: "session.simulatorInput", owner: "D", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.session,
+    params: z.strictObject({
+      watch: utf16(64, 1),
+      input: z.discriminatedUnion("kind", [
+        z.strictObject({ kind: z.literal("tap"), x: z.number().min(0).max(1), y: z.number().min(0).max(1),
+          frameWidth: z.number().int().min(1).max(20000), frameHeight: z.number().int().min(1).max(20000) }),
+        z.strictObject({ kind: z.literal("swipe"), fromX: z.number().min(0).max(1), fromY: z.number().min(0).max(1),
+          toX: z.number().min(0).max(1), toY: z.number().min(0).max(1),
+          frameWidth: z.number().int().min(1).max(20000), frameHeight: z.number().int().min(1).max(20000) }),
+        z.strictObject({ kind: z.literal("key"), code: z.enum(["Enter", "Backspace", "Tab", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]) }),
+        z.strictObject({ kind: z.literal("type"), text: utf16(1024, 1).regex(/^[\t\n\x20-\x7e]+$/) }),
+      ]),
+    }),
+    result: Ok,
+    doc: "Send one gesture, key or plain text to the running simulator this phone is watching. Coordinates are fractions of the picture.",
   }),
   sessionStopSimulator: defineMethod({
     name: "session.stopSimulator", owner: "D", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.looking,
@@ -1083,13 +1100,15 @@ export const SESSIONS_METHODS = {
     doc: "The files a session delivered to its outputs folder (`<home>/outputs/<session>`), newest first: names and kinds only, never their content. A coding session kept on another environment is asked there.",
   }),
   sessionPrograms: defineMethod({
-    name: "session.programs", owner: "D", roles: ["app"], userOnly: true,
+    name: "session.programs", owner: "D", roles: ["app", "remote"], userOnly: true,
+    roleParams: { remote: z.strictObject({}) },
     chat: NOT_A_SETTING.session,
     params: z.object({}), result: z.object({ programs: z.array(z.object({ id: utf16(32, 1), name: utf16(64, 1) })).max(40) }),
     doc: "The editors and terminals installed on this environment that a session's folder opens in.",
   }),
   sessionFolderOpen: defineMethod({
-    name: "session.folderOpen", owner: "D", roles: ["app"], userOnly: true,
+    name: "session.folderOpen", owner: "D", roles: ["app", "remote"], userOnly: true,
+    roleParams: { remote: z.strictObject({ id: SessionId, program: utf16(32, 1) }) },
     chat: NOT_A_SETTING.session,
     params: SessionParams.extend({ /** One of `session.programs`; none: the file manager. */ program: utf16(32, 1).optional() }), result: Ok,
     doc: "The person's own app shows a session's folder in this computer's file manager, or opens it in one of the programs `session.programs` names. Refused for a session whose folder is on another computer.",
@@ -1716,7 +1735,9 @@ export const SESSIONS_METHODS = {
     name: "routine.get", owner: "D", roles: ["app", "remote"], userOnly: true, windowOnly: true,
     chat: "reads",
     params: z.object({ bot: BotId, id: utf16(128, 1) }),
-    result: z.object({ routine: RoutineView, instructions: z.string(), /** Where a plugin's trigger alone starts it and that plugin is on. Absent on an environment from before 2026-12-28. */ trigger: RoutineTriggerForm.optional() }),
+    result: z.object({ routine: RoutineView, instructions: z.string(), /** Where a plugin's trigger alone starts it and that plugin is on. Absent on an environment from before 2026-12-28. */ trigger: RoutineTriggerForm.optional(),
+      /** Where a call of its own web address starts it: the address, once the service calls come through has given one. Shown to the person alone, never logged; a call needs the routine's key too, which isn't here (`routine.webhookKey`). */
+      webhook: z.object({ url: utf16(4096, 1).optional(), /** Its key was given once already: another one takes its place. */ keyGiven: z.literal(true).optional() }).optional() }),
     doc: "One routine of the bot on this computer with its instructions and what starts it, read from its file as it is now, for the person's edit (`routine.edit`), so an edit never writes over text the person couldn't see. The person's window and their paired phone only.",
   }),
   routineRemove: defineMethod({

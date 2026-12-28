@@ -74,8 +74,9 @@ export function pluginLogTail(home: string, pluginId: string, n: number): string
 /** What the person does by hand first, as its manifest's `guide` says it, and whether macOS asks. */
 function setUpOf(r: PluginRecord): Pick<PluginSummary, "setUp" | "macAsks"> {
   if (macPart(r.id) !== undefined) return process.platform === "darwin" ? { macAsks: true } : {};
-  const connector = setUpList([r])[0]?.id;
-  const m = (r.manifest ?? {}) as { guide?: NonNullable<PluginSummary["setUp"]>["steps"]; contributes?: { mcpServers?: Record<string, { oauth?: unknown }> } };
+  const m = (r.manifest ?? {}) as { guide?: NonNullable<PluginSummary["setUp"]>["steps"]; contributes?: { mcpServers?: Record<string, { oauth?: unknown }>; models?: unknown[] } };
+  // A model provider with steps of its own (Claude on Google Cloud) is no connector: no card names it, and it goes by its own id.
+  const connector = setUpList([r])[0]?.id ?? (Array.isArray(m.contributes?.models) ? r.id : undefined);
   if (connector === undefined || m.guide === undefined) return {};
   const signIn = Object.values(m.contributes?.mcpServers ?? {}).some((s) => s.oauth !== undefined);
   return { setUp: { steps: m.guide, connector, ...(signIn ? { signIn: true as const } : {}) } };
@@ -481,9 +482,11 @@ export function pluginRegistryMethods(o: {
       return { plugins: all.map((r) => (partly.has(r.id) ? { ...summaryOf(r, keptIcon(r.id)), partlyRemoved: true as const } : summaryOf(r, keptIcon(r.id)))), adultConfirmed: registry.adultConfirmed, ...(computer !== undefined && o.self !== undefined ? { computer: o.self() } : {}) };
     }),
     [M.pluginConnectorList.name]: handler(M.pluginConnectorList, () => { const parts = [...partList(registry.list()).map(({ finds: _, ...p }) => { const picture = o.partPicture?.(p.plugin); return picture === undefined ? p : { ...p, picture }; }), ...setUpList(registry.list())]; return { connectors: connectorList(registry.list()), ...(parts.length > 0 ? { parts } : {}) }; }),
-    [M.pluginGet.name]: handler(M.pluginGet, ({ id }, ctx) => {
+    [M.pluginGet.name]: handler(M.pluginGet, ({ id, logTail }, ctx) => {
       const r = asItIs(must(id));
       const d = detailOf(r, o.home, o.indexes?.isPinned(id) ?? false, o.pluginList?.computersOf(id), o.pluginList?.okFromOf?.(id), keptIcon(id), isPhoneCaller(ctx.caller));
+      // Phone details normally omit the log. Only the Log page asks for its last lines, with the same redaction as plugin.logs.
+      if (logTail && isPhoneCaller(ctx.caller)) d.logTail = pluginLogTail(o.home, id, 100).map((line) => redactReadText(line).split(REDACTED).join("…"));
       return { plugin: partlyRemovedIds(o.home, [r]).has(id) ? { ...d, partlyRemoved: true as const } : d };
     }),
     [M.pluginSetEnabled.name]: handler(M.pluginSetEnabled, async ({ id, enabled, bots, part, computer }, ctx) => {

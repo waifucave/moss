@@ -28,6 +28,8 @@ import com.waifucave.moss.phone.engine.Engines
 import com.waifucave.moss.phone.model.ConnectionState
 import com.waifucave.moss.phone.model.PhoneApp
 import com.waifucave.moss.phone.vm.PairingModel
+import com.waifucave.moss.phone.ui.ScreenFrameCounts
+import org.junit.After
 import com.waifucave.moss.phonecore.RelayChoice
 import java.io.File
 import java.net.Socket
@@ -53,6 +55,12 @@ class ScreenOnEngineTest {
     private val context = instrumentation.targetContext
     private val app = if (context.packageName.endsWith(".code.android")) PhoneApp.code else PhoneApp.moss
     private var card = JSONObject()
+    private val frames = ScreenFrameCounts()
+
+    @After fun totals() {
+        ScreenFrameCounts.observing = null
+        Log.i("MossE2E", "screen on $app: final $frames")
+    }
 
     private fun runner(path: String): JSONObject = Socket("10.0.2.2", 8790).use { s ->
         s.soTimeout = 180_000
@@ -72,12 +80,19 @@ class ScreenOnEngineTest {
 
     /** The picture, where it is on the phone's screen. */
     private fun picture(): RectF {
-        val n = compose.onNode(hasTestTag("screen-picture"), useUnmergedTree = true).fetchSemanticsNode()
+        val n = try {
+            compose.onNode(hasTestTag("screen-picture"), useUnmergedTree = true).fetchSemanticsNode()
+        } catch (failure: AssertionError) {
+            // Capture before ActivityScenario closes the page. A failed screenshot must not replace the assertion.
+            runCatching { keep("screen-on-engine-missing-picture") }.onFailure { failure.addSuppressed(it) }
+            Log.i("MossE2E", "screen on $app: picture lookup failed, $frames")
+            throw failure
+        }
         val at = n.positionOnScreen
         return RectF(at.x, at.y, at.x + n.size.width, at.y + n.size.height)
     }
     /** A point of the card, as a place on the phone. */
-    private fun on(x: Int, y: Int): PointF = picture().let {
+    private fun on(x: Int, y: Int, bounds: RectF = picture()): PointF = bounds.let {
         PointF(it.left + it.width() * (card.getInt("x") + x) / card.getInt("ofWidth"), it.top + it.height() * (card.getInt("y") + y) / card.getInt("ofHeight"))
     }
 
@@ -122,13 +137,26 @@ class ScreenOnEngineTest {
     }
 
     private fun shot(): Bitmap = instrumentation.uiAutomation.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false)
-    /** The card as the phone shows it now. */
+    /** All forty pixels belong to one screenshot. Looking up the live node for each pixel
+     *  mixed later layouts into that screenshot and added dozens of UI synchronizations. */
     private fun shown(): List<Int> {
-        val b = shot(); val y = on(0, 20).y.toInt()
-        return (0 until 40).map { b.getPixel(on(it * 20 + 10, 20).x.toInt(), y) }
+        val bounds = picture()
+        val b = shot()
+        val y = on(0, 20, bounds).y.toInt()
+        return (0 until 40).map { b.getPixel(on(it * 20 + 10, 20, bounds).x.toInt(), y) }
     }
     /** What it shows is another picture each time. */
-    private suspend fun moves(what: String) { val first = shown(); delay(1_000); assertFalse(what, first == shown()) }
+    private suspend fun moves(what: String) {
+        val first = shown()
+        val started = SystemClock.uptimeMillis()
+        val before = frames.toString()
+        delay(1_000)
+        val second = shown()
+        val changed = first.indices.count { first[it] != second[it] }
+        val elapsed = SystemClock.uptimeMillis() - started
+        Log.i("MossE2E", "screen on $app: motion $before -> $frames changedBars=$changed elapsedMs=$elapsed")
+        assertFalse("$what ($before -> $frames)", first == second)
+    }
     private suspend fun eventually(what: String, holds: () -> Boolean) {
         val end = SystemClock.uptimeMillis() + 30_000
         while (!holds()) {
@@ -171,6 +199,7 @@ class ScreenOnEngineTest {
 
     @Test fun thePhoneWatchesAndDrivesTheRunnersScreen(): Unit = runBlocking {
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, "android.permission.POST_NOTIFICATIONS")
+        ScreenFrameCounts.observing = frames
         card = runner("/screen/show")
         pair()
         val intent = Intent().setClassName(context, context.packageName + ".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

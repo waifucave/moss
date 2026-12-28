@@ -68,6 +68,12 @@ function readPid(path: string): number {
   catch { return -1; }
 }
 
+/** For reporting only. A live pid recorded in the lock is not proof of process identity. */
+export function liveRecordedPid(lockPath: string, platform: NodeJS.Platform): number | null {
+  const pid = readPid(pidPath(lockPath, platform));
+  return Number.isInteger(pid) && pid > 0 && pidAlive(pid) ? pid : null;
+}
+
 /** A held lock. `release(onOwned)` clears the pid and runs `onOwned` (the socket cleanup) while the
  *  lock is still held, then lets go. The lock file itself is never removed: with a kernel lock it is
  *  only a name, and unlinking it after letting go would race a new daemon onto a fresh file. */

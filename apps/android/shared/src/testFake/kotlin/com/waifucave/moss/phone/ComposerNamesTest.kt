@@ -120,6 +120,34 @@ class ComposerNamesTest {
 
     private fun nameNodes(): List<SemanticsNode> = compose.onAllNodesWithTag("name", useUnmergedTree = true).fetchSemanticsNodes()
 
+    @Test fun sessionHeadingAtOrdinarySize() = heading(code = true, scale = 1f)
+    @Test fun sessionHeadingAtLargestSize() = heading(code = true, scale = 2f)
+    @Test fun botHeadingAtOrdinarySize() = heading(code = false, scale = 1f)
+    @Test fun botHeadingAtLargestSize() = heading(code = false, scale = 2f)
+
+    private fun heading(code: Boolean, scale: Float) {
+        val name = if (code) SampleData.longNameSessions.first().title!! else SampleData.longNameBots.first().name
+        val launch = FakeLaunch.of(if (code) Screen.session else Screen.conversation, scenario = Scenario.longNames,
+            openID = if (code) "ln1" else "longbot", scrollTop = true)
+        show(launch, code, scale)
+        val top = if (code) "session-top" else "bot-top"
+        val title = if (code) "session-title" else "name"
+        compose.waitUntil(20_000) {
+            compose.onAllNodesWithTag(title, useUnmergedTree = true).fetchSemanticsNodes().any { textOf(it) == name } &&
+                compose.onAllNodesWithTag("conversation-list").fetchSemanticsNodes().any { it.children.isNotEmpty() }
+        }
+        compose.waitForIdle()
+        val bar = compose.onNodeWithTag(top).fetchSemanticsNode().boundsInRoot
+        val node = compose.onAllNodesWithTag(title, useUnmergedTree = true).fetchSemanticsNodes().first { textOf(it) == name && it.boundsInRoot.top < bar.bottom }
+        val layout = requireNotNull(layoutOf(node))
+        assertEquals(if (scale == 1f) 1 else 2, layout.lineCount)
+        assertFalse(layout.isLineEllipsized(layout.lineCount - 1))
+        assertTrue(node.size.height >= layout.multiParagraph.height - 1)
+        assertTrue(node.boundsInRoot.bottom <= bar.bottom + 1)
+        val first = compose.onNodeWithTag("conversation-list").fetchSemanticsNode().children.first().boundsInRoot
+        assertTrue("transcript $first starts below $bar", first.top >= bar.bottom - 1)
+    }
+
     @Test fun aLongBotNameFadesOutInsteadOfEndingInAnEllipsis() {
         show(FakeLaunch.of(Screen.search, scenario = Scenario.longNames))
         compose.waitUntil(20_000) { nameNodes().any { textOf(it).startsWith("Quarterly Receipts") } }

@@ -98,8 +98,9 @@ test("a page opens in its sandbox, with Source and Open in browser still availab
 test("the grid shows small stills of a film and GIF without reading either whole file", async () => {
   const g = globalThis as unknown as Record<string, unknown>, observer = g.IntersectionObserver;
   g.IntersectionObserver = class {
-    constructor(private show: (entries: { isIntersecting: boolean }[]) => void) {}
-    observe() { this.show([{ isIntersecting: true }]); }
+    constructor(private show: (entries: { target: Element; isIntersecting: boolean }[]) => void) {}
+    observe(target: Element) { this.show([{ target, isIntersecting: true }]); }
+    unobserve() {}
     disconnect() {}
   };
   ALL.push({ id: "o.a1.Preview.webm", name: "Preview.webm", kind: "video", at: 900, computer: "Studio", session: "a1", title: "Clips" },

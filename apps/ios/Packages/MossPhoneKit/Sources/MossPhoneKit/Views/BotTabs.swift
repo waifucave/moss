@@ -21,14 +21,16 @@ struct BotTabs: View {
     let bar: BotPlacesBar
     @Binding var tab: BotTab
     @Binding var shortcut: BotPlace?
+    @Binding var threadOwner: ConversationModel?
     @State private var morePath = NavigationPath()
     @Environment(\.botControls) private var controls
     @Environment(\.drawerDocked) private var docked
 
-    init(tab: Binding<BotTab>, shortcut: Binding<BotPlace?>, bot: Bot, client: any EngineClient, cards: CardsModel, link: LinkKeeper,
+    init(tab: Binding<BotTab>, shortcut: Binding<BotPlace?>, threadOwner: Binding<ConversationModel?>, bot: Bot, client: any EngineClient, cards: CardsModel, link: LinkKeeper,
          autoSend: String?, hostID: String, draftStore: HostDraftStore, settings: SettingsModel? = nil, bar: BotPlacesBar) {
         self._tab = tab
         self._shortcut = shortcut
+        self._threadOwner = threadOwner
         self.bot = bot
         self.client = client
         self.cards = cards
@@ -88,6 +90,10 @@ struct BotTabs: View {
         }
         .tint(Color.primary)
         .phoneTabs($tab, items: items)
+        .onChange(of: model.openThread, initial: true) { _, open in
+            if open != nil { threadOwner = model }
+            else if threadOwner === model { threadOwner = nil }
+        }
         // A narrow window can have either page unpinned. Use its existing destination without changing the person's pins.
         .onChange(of: shortcut) { _, place in
             guard let place else { return }
@@ -99,7 +105,10 @@ struct BotTabs: View {
         // The one that was looked at left the bar: it is among the blocks.
         .onChange(of: items.map(\.1)) { if !items.contains(where: { $0.0 == tab }) { tab = docked ? .chat : .more } }
         .task { model.start() }
-        .onDisappear { model.stopListening() }
+        .onDisappear {
+            if threadOwner === model { threadOwner = nil }
+            model.stopListening()
+        }
     }
 
     private func page(_ place: BotPlace) -> some View {

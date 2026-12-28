@@ -10,7 +10,7 @@
 //   (`credentialInventory()`: `<provider>:default`, `openai:default`, `codex-oauth:default`, `anthropic:default`,
 //   `anthropic:console`), read as the daemon reads it (`readCredentialMaterial`): an api-key record gives its key,
 //   an OAuth record its access token, a bearer record its token;
-// * a signing plugin's own secret (Bedrock's `aws`, Vertex's `gcp-service-account`) is its provider's
+// * a signing plugin's own secret (Bedrock's `aws`, the two Google Cloud ones' `gcp-service-account`) is its provider's
 //   `<provider>:default` record, handed over as stored: the plugin's own process parses it (`materialOfSecret`);
 // * every other plugin's keys are its own items in the secret store, never a provider slot
 //   (`secretStoreCredentials` in `plugin-api.ts`); `fallback` serves them.
@@ -23,6 +23,7 @@ import type { PluginRecord, PluginRegistry } from "../../contracts/plugin-regist
 import type { ProviderRefresher } from "../host-credentials";
 import { credentialInventory, DEFAULT_CREDENTIAL_ACCOUNT_ID } from "../keychain";
 import { CODE_PLUGINS } from "./bundled";
+import { CLAUDE_ON_GOOGLE, GEMINI_ON_GOOGLE, googleMaterial, projectOfKey } from "./google-cloud";
 import { isBundledMoss } from "./load";
 import type { ModelPluginApiOptions } from "./plugin-api";
 import type { KeyedToken, KeyedTokenSource } from "@waifucave/clover-provider-runtime";
@@ -67,7 +68,7 @@ function tokenOf(material: Awaited<ReturnType<typeof readCredentialMaterial>>): 
 export interface KeychainModelPluginCredentials extends Pick<ModelPluginApiOptions, "tokens" | "secret"> {
   /** Fills a code adapter's connection with what its sign-in holds beside the token (Codex's account id), read from
    *  its slot at the call, so a sign-in made after the daemon started serves its first turn whole. */
-  connectionFor<C extends { account?: string }>(pluginId: string, connection: C): Promise<C>;
+  connectionFor<C extends { account?: string; project?: string }>(pluginId: string, connection: C): Promise<C>;
   /** Reads the OAuth sign-ins' account ids once (the code plugins with an `oauth-pkce` entry: Codex): what
    *  `connectionFor` falls back on when a read fails. Every later read refreshes them. */
   prime(): Promise<void>;
@@ -125,11 +126,18 @@ export function keychainModelPluginCredentials(opts: KeychainModelPluginCredenti
           if (item?.kind === "api-key" && typeof item.key === "string") return item.key;
         } catch { /* The signing adapter reports an unusable record. */ }
       }
+      if (raw && (slot.provider === CLAUDE_ON_GOOGLE || slot.provider === GEMINI_ON_GOOGLE)) return googleMaterial(raw);
       return raw === null || raw.length === 0 ? undefined : raw;
     },
     async connectionFor(pluginId, connection) {
       const slot = slotOf(pluginId);
       if (slot === undefined || connection.account !== undefined) return connection;
+      if (slot.provider === CLAUDE_ON_GOOGLE) {
+        // The project the person named, else the one their key belongs to.
+        if (connection.project !== undefined) return connection;
+        const project = projectOfKey(await opts.secrets.get(slot.account));
+        return project === undefined ? connection : { ...connection, project };
+      }
       if (CODE_PLUGINS[slot.provider]?.auth.some((a) => a.method === "oauth-pkce") === true) {
         try {
           const material = await readCredentialMaterial(opts.secrets, slot.account);

@@ -7,14 +7,14 @@
 //   * `moss.json`: one `models[]` entry, minimal (provider, name, catalog, auth and an endpoint or an adapter);
 //   * `catalog.json`: the provider's rows and the rest of its record (provider-catalog's catalog file, format 1).
 //
-// DECLARATIVE (data, no code): every provider on one of the SDK's generic adapters, 214 of 220. Its entry names a
+// DECLARATIVE (data, no code): every provider on one of the SDK's generic adapters, 214 of 221. Its entry names a
 // compatible `endpoint` and the core runs it on the generic adapter for that protocol.
 //
-// CODE: the six providers whose adapter is their own (`CODE_PLUGINS`). Each has a host module exporting `adapter`,
+// CODE: the seven providers whose adapter is their own (`CODE_PLUGINS`). Each has a host module exporting `adapter`,
 // the SDK's family adapter for it as a `ModelAdapter`, which the core calls through the plugin host:
 //   * keyless on the keyed fetch (`modelAdapterFromProviderAdapter`): Azure OpenAI, Google, Codex, xAI's subscription;
-//   * signing with its secret in a process of its own (`modelAdapterFromSigningAdapter`): Bedrock (SigV4) and Vertex
-//     (a service account's JWT), declared `host.process: "own"` on Bun (spec §5.2): only there does `secrets.get`
+//   * signing with its secret in a process of its own (`modelAdapterFromSigningAdapter`): Bedrock (SigV4), Vertex and
+//     Claude on Google Cloud (a service account's JWT), declared `host.process: "own"` on Bun (spec §5.2): only there does `secrets.get`
 //     exist, and no other plugin shares the process that holds the secret.
 // Their `host/` folders are hand-written; the generator writes and checks only `moss.json` and `catalog.json`.
 //
@@ -30,6 +30,7 @@
 // `uncloseai`) keeps its sign-in in its catalog record (`authKinds`) and declares no `auth` entry for now.
 import { join } from "node:path";
 import { CODEX } from "@waifucave/clover-provider-runtime";
+import { CLAUDE_ON_GOOGLE_HOSTS, claudeOnGoogleKeyHelp, SAVED_KEY_HANDLER } from "./google-cloud";
 
 /** Where the bundled `moss` tree keeps its children: the one place lane A's code and tests resolve them from. */
 export const BUNDLED_CHILDREN_DIR = join(import.meta.dir, "..", "..", "..", "..", "..", "plugins", "moss", "plugins");
@@ -62,7 +63,6 @@ export interface CodePluginTemplate {
 
 const keyHelp = (name: string): string => `Your ${name} API key. MOSS keeps it in your credential store and adds it to ${name}'s requests itself; this plugin never sees it.`;
 
-/** The six providers whose adapter is their own, by provider id. */
 /** The AWS regions Bedrock answers in, as the bedrock plugin declares their hosts. */
 export const BEDROCK_REGIONS: readonly string[] = [
   "us-east-1", "us-east-2", "us-west-1", "us-west-2", "us-gov-east-1", "us-gov-west-1", "ca-central-1", "ca-west-1", "mx-central-1", "sa-east-1",
@@ -80,6 +80,7 @@ export const VERTEX_LOCATIONS: readonly string[] = [
   "me-central1", "me-central2", "me-west1",
 ];
 
+/** The seven providers whose adapter is their own, by provider id. */
 export const CODE_PLUGINS: Readonly<Record<string, CodePluginTemplate>> = {
   "azure-openai": {
     capabilities: ["network:*.openai.azure.com", "network:*.cognitiveservices.azure.com"],
@@ -115,6 +116,12 @@ export const CODE_PLUGINS: Readonly<Record<string, CodePluginTemplate>> = {
     // every request goes out through the plugin's `net.fetch`, and a location off the list is refused there.
     capabilities: [...VERTEX_LOCATIONS.map((l) => `network:${l}-aiplatform.googleapis.com`), "network:oauth2.googleapis.com"],
     auth: [{ method: "api-key", secret: "gcp-service-account", help: "A Google Cloud service account key for Vertex AI, as JSON. Only this plugin's own process reads it, to sign its token requests." }],
+  },
+  // Claude on Google Cloud: the same key, Anthropic's protocol, and exactly the hosts of the places it can run in (`google-cloud.ts`).
+  "vertex-anthropic": {
+    process: "own",
+    capabilities: CLAUDE_ON_GOOGLE_HOSTS.map((h) => `network:${h}`),
+    auth: [{ method: "api-key", secret: "gcp-service-account", help: claudeOnGoogleKeyHelp }, { method: "custom", handler: SAVED_KEY_HANDLER }],
   },
 };
 

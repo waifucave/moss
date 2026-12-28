@@ -28,7 +28,7 @@ struct SessionsSidebar: View {
     @State private var newestFirst = true
     @State private var selected: String?
     @Environment(\.searchOpensAtLaunch) private var searchOpens
-    @State private var archived = false
+    @Binding var archived: Bool
     /// The sessions whose own ones are folded away.
     @State private var folded: Set<String> = []
     @State private var foldedFolders = Set<Project.Location>()
@@ -36,13 +36,15 @@ struct SessionsSidebar: View {
     @State private var deleteTarget: SessionRow?
     @State private var archiveFailed = false
     @State private var query = ""
-    @State private var searching = false
+    @Binding var searching: Bool
     @State private var directoryProjects: [ProjectInfo] = []
     @State private var directoryRoutines: [CodeSchedule] = []
     @State private var searchProject: String?
-    @State private var showLibrary = false
+    @Binding var showLibrary: Bool
     @State private var available = Set<String>()
-    @State private var place: DirectoryPlace?
+    @Binding var place: DirectoryPlace?
+    var back: (() -> Void)?
+    var forward: (() -> Void)?
     @State private var plans: [PlanUsage.Reading] = []
     private var since: Int64? { if case .unreachable(let s) = model.connection { return s } else { return nil } }
     private var waiting: Set<String> { Set(cards.cards.filter { cards.note(for: $0) == nil }.compactMap(\.session)) }
@@ -157,6 +159,8 @@ struct SessionsSidebar: View {
                         // The system's menu is lower than the screen: with three environments ten rows are all it shows without scrolling, nine in the menus within it.
                         Menu {
                             // No section of their own: the system drops the identifiers of a menu's rows within one.
+                            if let back { Button(phoneText("Back"), menu: .arrowLeft, action: back).keyboardShortcut("[", modifiers: .command) }
+                            if let forward { Button(phoneText("Forward"), menu: .arrowRight, action: forward).keyboardShortcut("]", modifiers: .command) }
                             Button(phoneText("New session"), menu: .edit, action: onNew).keyboardShortcut("n")
                             Button(phoneText("New project"), menu: .peopleAdd, action: onNewProject)
                                 .accessibilityIdentifier("new-project")
@@ -357,7 +361,14 @@ struct SessionsSidebar: View {
                     if CodeAction.matching(query, available: available).isEmpty { Text("No matching actions").padding(.horizontal, 24) }
                 } else if rows.isEmpty {
                     if !query.isEmpty { Text("No matching titles or folders").font(.footnote).foregroundStyle(Theme.subtle) }
-                    else { ContentUnavailableView { Label(phoneText("No sessions"), moss: .terminal, size: 48) } }
+                    else {
+                        VStack(spacing: 12) {
+                            MossGlyph(.terminal, size: 48).accessibilityHidden(true)
+                            Text("No sessions").font(.title2.bold()).foregroundStyle(Color.primary)
+                                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(maxWidth: .infinity).padding(24)
+                    }
                 } else if order == .label {
                     let unpinned = rows.filter { $0.pinned != true }
                     ForEach(rows.filter { $0.pinned == true }) { row in

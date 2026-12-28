@@ -110,6 +110,7 @@ struct HostRail: View {
     let cards: CardsModel
     let current: String?
     let onPick: (Bot) -> Void
+    let onBotLook: (Bot) -> Void
     let onBotSettings: (Bot) -> Void
     let onNew: () -> Void
     let onSettings: () -> Void
@@ -250,7 +251,8 @@ struct HostRail: View {
 
     private func choices(_ row: BotRow) -> [MenuDoor.Item] {
         let pinned = model.isPinned(row.id)
-        return [.init(id: "rail-settings-" + row.id, title: phoneText("Bot settings"), icon: .gear) { onBotSettings(row.bot) },
+        return [.init(id: "rail-look-" + row.id, title: phoneText("Customize"), icon: .palette) { onBotLook(row.bot) },
+                .init(id: "rail-settings-" + row.id, title: phoneText("Bot settings"), icon: .gear) { onBotSettings(row.bot) },
                 .init(id: "rail-pin-" + row.id, title: pinned ? phoneText("Unpin") : phoneText("Pin"), icon: pinned ? .unpin : .pin) { model.togglePin(row.id) }]
     }
 

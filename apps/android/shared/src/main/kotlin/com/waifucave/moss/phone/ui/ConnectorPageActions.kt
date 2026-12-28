@@ -4,6 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -122,9 +124,11 @@ internal fun SessionPageLinks(item: SessionConnector, session: String, client: E
     var selected by remember(session, item.id) { mutableStateOf<SessionPage?>(null) }
     Column {
         for (page in item.pages) {
-            TextButton(onClick = { selected = page }, modifier = Modifier.testTag("open-connector-page")) {
-                FadingText(page.name, MossType.body, MossTheme.colors.text)
-            }
+            ListItem(
+                headlineContent = { FadingText(page.name, MossType.body, MossTheme.colors.text, maxLines = 2) },
+                trailingContent = { Icon(MossIcon.ChevronRight.vector, null, Modifier.size(18.dp), tint = MossTheme.colors.secondary) },
+                modifier = Modifier.testTag("open-connector-page").clickable(role = Role.Button) { selected = page },
+            )
         }
     }
     selected?.let { entry ->

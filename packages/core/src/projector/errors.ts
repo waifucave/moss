@@ -52,6 +52,8 @@ export interface ClassifiedError { code: AgentErrorCode; message: string }
 
 /** What a chat with a model of its own says (`data_retention`). */
 export const DATA_RETENTION_TEXT = "this model needs 30-day data retention, which your organisation doesn't allow. Claude Opus 5.5 works without it: pick it as the model";
+/** The same on Google Cloud, which asks it of the project in words of its own. */
+export const DATA_SHARING_TEXT = "this model needs data sharing with Anthropic, which isn't on for your Google Cloud project. Claude Opus 5.5 works without it: pick it as the model";
 
 /** One sentence per class. Never interpolates foreign text. Since 2026-12-25 the person reads `failure-words.ts` instead (`agent_error.message`);
  *  this one, with its detail, is `agent_error.detail`: what a model, role health and the log read. */
@@ -323,11 +325,14 @@ export function agentErrorDetail(code: string | undefined, message: string): str
 /** Anthropic's 400 for a model that needs 30-day data retention, asked for by an organisation or workspace that allows none (Claude Opus 5.6, Fable 5.2;
  *  https://platform.claude.com/docs/en/api/errors#data-retention-required, read 2026-12-23): "In order to access this model, your organization or
  *  workspace must have data retention enabled." The same page names Claude Opus 5.5 as one that works without. Nothing structured tells it from
- *  another refused request, so its words do; a changed wording reads as `bad_request` with the vendor's sentence, as before. */
-const DATA_RETENTION = /must have data retention enabled/i;
+ *  another refused request, so its words do. Google Cloud refuses Opus 5.6 with a 403 of its own, "requires data sharing", until the project shares with Anthropic
+ *  (https://platform.claude.com/docs/en/build-with-claude/claude-models-on-google-cloud/google-managed#data-sharing, read 2026-12-28); a changed wording reads as `bad_request` with the vendor's sentence, as before. */
+const DATA_SHARING = /requires data sharing/i, DATA_RETENTION = /must have data retention enabled/i;
+/** Whether it is Google Cloud's kind: the vendor's words, or this module's sentence for them. */
+export const isDataSharingRefusal = (text: string): boolean => DATA_SHARING.test(text) || text.includes(DATA_SHARING_TEXT);
 /** Whether a failure's words are that refusal: the vendor's own, or this module's sentence for it. */
 export function isDataRetentionRefusal(text: string | undefined): boolean {
-  return text !== undefined && (DATA_RETENTION.test(text) || text.includes(DATA_RETENTION_TEXT));
+  return text !== undefined && (DATA_RETENTION.test(text) || text.includes(DATA_RETENTION_TEXT) || isDataSharingRefusal(text));
 }
 
 /** SDK 0.0.14's wording for a ChatGPT Codex `usage_limit_reached` 429 (`provider-runtime/src/errors.ts`
@@ -337,7 +342,7 @@ const USAGE_LIMIT_DETAIL = /usage limit reached/i;
 const USAGE_LIMIT_MESSAGE = "your plan's usage limit is reached";
 
 const compose = (code: AgentErrorCode, detail?: string): ClassifiedError => {
-  if (code === "bad_request" && detail !== undefined && DATA_RETENTION.test(detail)) return { code: "data_retention", message: CLASS_MESSAGE.data_retention };
+  if ((code === "bad_request" || code === "auth") && isDataRetentionRefusal(detail)) return { code: "data_retention", message: isDataSharingRefusal(detail!) ? DATA_SHARING_TEXT : CLASS_MESSAGE.data_retention };
   const prefix = code === "rate_limit" && detail !== undefined && USAGE_LIMIT_DETAIL.test(detail) ? USAGE_LIMIT_MESSAGE : CLASS_MESSAGE[code];
   return { code, message: detail === undefined ? prefix : `${prefix}: ${detail}` };
 };
@@ -426,7 +431,7 @@ export function classifyResult(result: ResultFrame): ClassifiedError {
   // Billing can arrive as 400 or 429 and a busy account as 402. The
   // runtime parsed the full response before it was shortened for this frame.
   if (runtime === "billing" || runtime === "rate_limit" || runtime === "auth" && status === 400) return compose(runtime, detail);
-  if (status === 403 && runtime === "auth") return compose("access_denied");
+  if (status === 403 && runtime === "auth") return isDataRetentionRefusal(detail) ? compose("auth", detail) : compose("access_denied");
   if (taxonomy === "bad_request" || status === 400 || status === 409 || status === 413 || status === 422 || (status == null && runtime === "bad_request")) {
     const specific = requestFailure(result.result, status);
     if (specific !== undefined) return compose(specific);

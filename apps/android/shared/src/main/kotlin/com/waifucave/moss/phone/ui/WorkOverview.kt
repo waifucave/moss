@@ -128,6 +128,7 @@ internal fun WorkOverview(row: SessionRow, board: WorkBoard, sessions: SessionsL
                 "environment" -> {
                     item { ListItem(headlineContent = { Text(row.computer) },
                         supportingContent = { Text(listOfNotNull(row.root, row.branch).joinToString(" · ")) }) }
+                    if (row.root != null) item { FolderPrograms(board.client, row.id, op) }
                     if (repositories.isNotEmpty()) item { WorkHeading(phoneText("Repositories")) }
                     items(repositories) { repo ->
                         SelectionContainer { Text(repo, Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) }

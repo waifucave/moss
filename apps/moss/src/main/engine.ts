@@ -12,6 +12,7 @@ import { readMadePage } from "../../../desktop/src/main/ui/app-page";
 //
 // Pure apart from the client it is given: the tests drive it under Bun.
 import { orderProviders } from "@waifucave/moss-protocol/provider-order";
+import { withSavedKey } from "@waifucave/moss-plugin-sdk/saved-key";
 import { arrangeBots, pinBot, placeBot, type OrderedBot, type OrderOfBots } from "@waifucave/moss-protocol/bot-order";
 import { AccessIcons, MessageId, MessageReactions, MessageReply, pairJoinNotice, type LibraryItem, UnlockEntries, type UnlockAbout } from "@waifucave/moss-protocol";
 import {
@@ -1608,9 +1609,9 @@ export class MossEngine {
     return { rows: r.routines.filter((x) => x.bot === bot).map((x) => ({ ...routineRowOf(x), ...(here === undefined || x.computer === here ? {} : { on: x.computer }) })), away: r.away ?? [] };
   }
 
-  async routineInstructions(bot: string, id: string): Promise<{ text: string; trigger?: RoutineTrigger } | { ok: false; why: string }> {
-    const r = await this.act<{ instructions: string; trigger?: RoutineTrigger }>("routine.get", { bot, id }, windowText("moss.bots.actions.routineRead"));
-    return r.ok ? { text: r.value.instructions, ...(r.value.trigger === undefined ? {} : { trigger: r.value.trigger }) } : r;
+  async routineInstructions(bot: string, id: string): Promise<{ text: string; trigger?: RoutineTrigger; webhook?: { url?: string; keyGiven?: true } } | { ok: false; why: string }> {
+    const r = await this.act<{ instructions: string; trigger?: RoutineTrigger; webhook?: { url?: string; keyGiven?: true } }>("routine.get", { bot, id }, windowText("moss.bots.actions.routineRead"));
+    return r.ok ? { text: r.value.instructions, ...(r.value.trigger === undefined ? {} : { trigger: r.value.trigger }), ...(r.value.webhook === undefined ? {} : { webhook: r.value.webhook }) } : r;
   }
 
   async runRoutine(id: string): Promise<{ ok: true } | { ok: false; why: string }> {
@@ -1626,6 +1627,18 @@ export class MossEngine {
   async editRoutine(bot: string, id: string, patch: RoutineEdit): Promise<{ ok: true; routine: RoutineRow } | { ok: false; why: string }> {
     const r = await this.act<{ routine: RoutineView }>("routine.edit", { bot, id, patch }, windowText("moss.bots.actions.routineChange"), patch.trigger === undefined ? 15_000 : TRIGGER_CHECK_MS);
     return r.ok ? { ok: true, routine: routineRowOf(r.value.routine) } : r;
+  }
+
+  /** The routine's web address with its key in it, handed to `copy` alone: neither is kept, logged or answered to the page. */
+  async copyRoutineAddress(id: string, again: boolean, copy: (text: string) => void): Promise<{ ok: true } | { ok: false; why: string }> {
+    const r = await this.act<{ url: string; key: string }>("routine.webhookKey", { id, ...(again ? { rotate: true } : {}) }, windowText("moss.bots.actions.routineAddress"), 30_000);
+    if (!r.ok) return r;
+    // (An error would quote it.)
+    if (!URL.canParse(r.value.url)) return { ok: false, why: windowText("moss.bots.actions.failed", { what: windowText("moss.bots.actions.routineAddress") }) };
+    const url = new URL(r.value.url);
+    url.searchParams.set("key", r.value.key);
+    copy(url.href);
+    return { ok: true };
   }
 
   async removeRoutine(bot: string, id: string): Promise<{ ok: true } | { ok: false; why: string }> {
@@ -1769,8 +1782,8 @@ export class MossEngine {
         const r = await this.client?.request<{ auth: { index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string; reason?: string; secret?: string; from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } }[] }>("plugin.auth.list", { id: p.id }, 5_000).catch(() => undefined);
         // A plugin with several sign-ins (Conversation's live-source keys) names each row by its
         // secret, or every row would read alike and none could be found by its source's name.
-        const several = (r?.auth ?? []).length > 1;
-        for (const a of r?.auth ?? []) rows.push({ pluginId: p.id, name: several && a.secret ? `${textOf(p.name)} · ${a.secret.replaceAll("-", " ").replace(/^./, (c) => c.toUpperCase())}` : textOf(p.name), index: a.index, method: a.method, state: a.state, ...(a.account !== undefined ? { account: a.account } : {}), ...(a.method === "core" && a.reason !== undefined ? { reason: a.reason } : {}), ...(several && a.secret ? { secret: a.secret } : {}), ...(a.from !== undefined ? { from: a.from } : {}), ...(a.renewsOn !== undefined ? { renewsOn: a.renewsOn } : {}) });
+        const auth = withSavedKey(r?.auth ?? []), several = auth.length > 1;
+        for (const a of auth) rows.push({ pluginId: p.id, name: several && a.secret ? `${textOf(p.name)} · ${a.secret.replaceAll("-", " ").replace(/^./, (c) => c.toUpperCase())}` : textOf(p.name), index: a.index, method: a.method, state: a.state, ...(a.saved !== undefined ? { saved: a.saved } : {}), ...(a.account !== undefined ? { account: a.account } : {}), ...(a.method === "core" && a.reason !== undefined ? { reason: a.reason } : {}), ...(several && a.secret ? { secret: a.secret } : {}), ...(a.from !== undefined ? { from: a.from } : {}), ...(a.renewsOn !== undefined ? { renewsOn: a.renewsOn } : {}) });
       }
       signIns = rows;
     }
@@ -2418,7 +2431,7 @@ export class MossEngine {
         ...(providers.length > 0 ? { providers } : {}),
         ...(auth?.local !== undefined ? { local: { running: auth.local.running === true, models: Number(auth.local.models) || 0 } } : {}),
         ...(terms !== undefined ? { terms } : {}),
-        auth: (auth?.auth ?? []).map((a) => ({ index: a.index, method: a.method, state: a.state, ...(a.account !== undefined ? { account: a.account } : {}), ...(a.method === "core" && a.reason !== undefined ? { reason: a.reason } : {}), ...(helps[a.index] !== undefined ? { help: helps[a.index]! } : {}) })),
+        auth: withSavedKey(auth?.auth ?? []).map((a) => ({ index: a.index, method: a.method, state: a.state, ...(a.saved !== undefined ? { saved: a.saved } : {}), ...(a.account !== undefined ? { account: a.account } : {}), ...(a.method === "core" && a.reason !== undefined ? { reason: a.reason } : {}), ...(helps[a.index] !== undefined ? { help: helps[a.index]! } : {}) })),
       };
     }));
     // The order both apps' guides share: added first, then the sign-ins and the big API-key providers, then by name.

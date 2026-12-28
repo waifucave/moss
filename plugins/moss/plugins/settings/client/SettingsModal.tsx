@@ -531,9 +531,10 @@ function KeyRowView({ row, props, item }: { row: KeyRow; props: SettingsModalPro
       <div className="cl-settings__control">
         {askKey ? (
           <KeyField name={row.name} onCancel={() => setEditing(false)} onSave={(key) => { if (!props.onKeySave) return; setEditing(false); say(props.onKeySave(row.id, key)); }} />
-        ) : row.method === "api-key" ? (
+        ) : row.method === "api-key" ? (<>
+          {row.saved !== undefined ? <button type="button" className="cl-settings__button" data-key-use="saved" onClick={() => say(props.onKeySignIn?.(row.saved!))}>{S.keysUseSaved}</button> : null}
           <button type="button" className="cl-settings__button" data-key-edit onClick={() => { setNote(undefined); if (props.onKeyDialog) say(props.onKeyDialog(row.id)); else setEditing(true); }}>{row.connected ? S.keysReplace : S.keysAddKey}</button>
-        ) : row.byAccount?.signedIn === true ? (
+        </>        ) : row.byAccount?.signedIn === true ? (
           <button type="button" className="cl-settings__button" data-key-use onClick={() => say(props.onKeySignIn?.(row.id))}>{S.keysUse(row.name)}</button>
         ) : row.byAccount !== undefined ? (
           (["discord", "google"] as const).map((by) => (

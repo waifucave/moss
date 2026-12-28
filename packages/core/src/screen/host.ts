@@ -21,6 +21,8 @@ import {
   SCREEN_CONTROL_LINE_MAX, SCREEN_STREAM_LABEL, SCREEN_WINDOW_DEFAULT, SCREEN_WINDOW_MAX, type ScreenControlClip, ScreenControlEvent, ScreenViewerClip, type ScreenControlMark, type ScreenControlNotice, type ScreenControlStats, ScreenInput, ScreenViewerNote,
   type ScreenDisplay, type ScreenEndReason, type ScreenLimit, type ScreenOs, type LinkPath,
 } from "@waifucave/moss-protocol";
+import type { Clock } from "../contracts/clock";
+import { KEY_REQUEST_MIN_MS, KeyframeRequests } from "../streams/keyframe-requests";
 import type { DeviceRegistry } from "../contracts/device-registry";
 import type { Link, LinkStream, LinkTransport } from "../contracts/link-transport";
 import { decodeStreamFrame, encodeStreamFrame } from "../browser/stream";
@@ -103,7 +105,7 @@ export const DEFAULT_SCREEN_TUNING: ScreenTuning = {
   highWaterMinBytes: 64 * 1024,
   lowWaterFraction: 0.25,
   keyframeRetryMs: 1000,
-  keyRequestMinMs: 500,
+  keyRequestMinMs: KEY_REQUEST_MIN_MS,
   ackTimeoutMs: 5000,
   ackSlowMs: 400,
   fps: 60,
@@ -132,6 +134,7 @@ export interface ScreenHostOptions {
   /** Device changes: a revoked device's sessions end. */
   devices?: Pick<DeviceRegistry, "watch">;
   now?: () => number;
+  keyframeClock?: Clock;
   newId?: () => string;
   tuning?: Partial<ScreenTuning>;
   helperTimeouts?: Partial<HelperTimeouts>;
@@ -217,7 +220,7 @@ interface Viewer {
   needKey: boolean;
   calmSince: number;
   loweredAt?: number;
-  keyRequestedAt?: number;
+  keyframes: KeyframeRequests;
   /** Frames sent and not yet acknowledged: their timestamps and when they were sent. */
   unacked: { ts: number; at: number }[];
   acks: ScreenAckReader;
@@ -779,6 +782,7 @@ export class ScreenHost {
     const id = this.newId();
     const stream = link.openStream(SCREEN_STREAM_LABEL, "screenshots", { v: 1, stream: id, display: display.id, acks: true, window, ...(relayed ? { relayed: true } : {}), ...(mode === "stills" ? { mode: "stills" } : {}) });
     const viewer: Viewer = {
+      keyframes: new KeyframeRequests(this.tuning.keyRequestMinMs, this.opts.keyframeClock, this.opts.now),
       id, device: a.device, display: display.id, link: stream, window, maxKbps, fullKbps, kbps: maxKbps, relayed, path, since: this.now(), counted: { at: this.now(), sent: 0 }, round: { n: 0, ms: 0 }, mode, backlog: 0, configSent: false, needKey: true,
       calmSince: this.now(), unacked: [], acks: new ScreenAckReader(), live: false, done: false, offData: () => {}, offEnd: () => {},
       sent: 0, bytes: 0, dropped: 0, lowered: 0, raised: 0,
@@ -929,6 +933,7 @@ export class ScreenHost {
     cap.keyAskedAt = undefined;
     cap.frames.clear();
     for (const v of cap.viewers) {
+      v.keyframes.cancel();
       v.unacked.length = 0;
       v.configSent = false;
       v.needKey = true;
@@ -1314,13 +1319,13 @@ export class ScreenHost {
     this.helper?.send({ op: "ack", timestamp, needKeyframe: false });
   }
 
-  /** The viewer can't decode what it has: deltas wait for a keyframe, which the helper is asked for now (the bitrate stays), at most once per `keyRequestMinMs` for this viewer. */
+  /** Ask the helper once per viewer interval, even if the screen stays still. */
   private keyRequest(cap: Capture, v: Viewer): void {
-    const now = this.now();
-    if (v.keyRequestedAt !== undefined && now - v.keyRequestedAt < this.tuning.keyRequestMinMs) return;
-    v.keyRequestedAt = now;
-    v.needKey = true;
-    this.askKey(cap, true);
+    v.keyframes.request(() => {
+      if (v.done || this.capture !== cap) return;
+      v.needKey = true;
+      this.askKey(cap, true);
+    });
   }
 
   /** Asks the helper for a keyframe, at most once per `keyframeRetryMs` unless `force` (a viewer joined or asked). */
@@ -1453,6 +1458,7 @@ export class ScreenHost {
   /** Takes a viewer out of every table; its control stream ends with it, after what it held is released. */
   private detach(v: Viewer): void {
     v.done = true;
+    v.keyframes.cancel();
     clearTimeout(v.directTimer);
     if (v.live) this.opts.log?.(`watch ${v.id} ended after ${Math.round((this.now() - v.since) / 1000)} s: ${v.sent} pictures sent (${Math.round(v.bytes / 1000)} KB), ${v.dropped} dropped, ${v.lowered} times lowered, ${v.path}${v.report !== undefined ? `; the viewer last saw ${reportWords(v.report)}` : ""}`);
     v.offData();

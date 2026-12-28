@@ -53,6 +53,13 @@ final class ComposerControlsTests: XCTestCase {
         XCTAssertFalse(EffortWord.costsMore(nil))
     }
 
+    func testProviderEffortsHaveHelpWithoutChangingTheirIds() {
+        for level in ["auto", "none", "ultra", "adaptive", "persistent", "provider-custom"] {
+            XCTAssertFalse(ModelEffortSheet.explanation(level)?.isEmpty ?? true)
+        }
+        XCTAssertNil(ModelEffortSheet.explanation(nil))
+    }
+
     func testTheOpenComposersHintSaysWhereTheWorkHappens() {
         XCTAssertEqual(ComposerControls.workHint(computer: "Studio"), "Work on Studio")
         XCTAssertNil(ComposerControls.workHint(computer: nil), "no computer known: the plain hint")

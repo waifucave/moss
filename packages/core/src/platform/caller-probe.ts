@@ -100,6 +100,12 @@ function responsibility(): Lib | null {
   });
 }
 
+/** Read the same macOS attribution used by the caller check for the doctor's report. */
+export function responsibleProcess(pid: number): number | null {
+  const result = responsibility()?.responsibility_get_pid_responsible_for_pid?.(pid);
+  return typeof result === "number" && result > 0 ? result : null;
+}
+
 function currentOs(): DaemonPlatform {
   return process.platform === "win32" ? "win32" : process.platform === "darwin" ? "darwin" : "linux";
 }

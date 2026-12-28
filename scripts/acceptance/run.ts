@@ -102,7 +102,7 @@ import { RUN_ROOT_FILE, ROWS_JOURNAL, describeEnd, installExitLine, lastLinesOf,
 import { engineLinesSince, engineLogTailsIn } from "./log-tail";
 import { coreEndpoint, killTree } from "./win";
 import { BRIDGE_ECHO, CHILD_REPORT, netCommand, newestDirective as newestDirectiveOf, REVIEW_MARK, startFakeAnthropic, type FakeProvider } from "./fake-anthropic";
-import { Cdp } from "./cdp";
+import { Cdp, FRAME_GONE } from "./cdp";
 import { foldNote } from "./fold-note";
 import { entryDifference } from "./entry-compare";
 import { holdCard } from "./hold-card";
@@ -227,7 +227,7 @@ import { FAKE_INDEX_URL, publishIndexVersion, publishNpm } from "./plugin-world"
 import { CAPABILITIES } from "../../packages/plugin-sdk/src/catalogs/capabilities";
 import { OUTSIDE_FOLDER, OUTSIDE_TOOL, outsideWrong, writeOutside, type ProbeAnswer } from "./outside-step";
 import { TIME_SCALE, scaled } from "./time-scale";
-import { islandAnswerAccepted, pressTurnedDownAsEarly, waitSealedReady } from "./sealed-press";
+import { islandAnswerAccepted, pressTurnedDownAsEarly, readFallback, waitSealedReady } from "./sealed-press";
 
 /** The checkout this harness is in. */
 const HARNESS_REPO = resolve(import.meta.dir, "..", "..");
@@ -2043,7 +2043,7 @@ async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log")
   const cardUrl = `moss-sealed://card/${encodeURIComponent(card.id)}/`;
   const tried: string[] = [];
   const deadline = Date.now() + scaled(45_000);
-  let fallbackChecked = false;
+  let checkedFallback: string | undefined;
   // A card with boxes is never answered by a part's button (the island's, a plugin page's): that button says "Review in MOSS" and brings MOSS Code's own
   // card forward, where the boxes are drawn and the person answers. So the island's review is pressed first (once), then the own card's Approve.
   // The review is for a card the ISLAND holds (placed island, or elsewhere with the island drawn): a card the router placed in a window in front (the strip or the
@@ -2188,15 +2188,13 @@ async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log")
     });
     if (found === undefined) continue;
     const isOwn = found.url.startsWith(`${cardUrl}own`);
-    // The page found can be drawn again before it is read (its session is then gone: "Session with given id not found", canvas row 128,
-    // run 45384059255): the card's page is looked for again, as for a press that brought no answer.
-    if (isOwn && !fallbackChecked) {
-      const checked = await fallbackLooksRight(cdp, found.session, card).then(() => true as const, (err: unknown) => { if (/Session with given id not found|Runtime\.evaluate: no answer/.test(String((err as Error)?.message))) return String((err as Error)?.message).includes("no answer") ? "slow" : false; throw err; });
-      // A fallback window just opened on a loaded runner can leave its one read unanswered (arrivals row 87, runs 47233523710 and 47252191175): the page is
-      // looked for and read again, inside the press's own deadline, as for a page drawn again.
+    // The fallback can close as the island becomes visible. The same card's current page and button
+    // are found again under the original deadline. A replacement fallback gets its own layout check.
+    if (isOwn && checkedFallback !== found.session) {
+      const checked = await fallbackLooksRight(cdp, found.session, card);
       if (checked === "slow") { tried.push("fallback: its page did not answer the look; looked for again"); continue; }
-      if (checked === false) { tried.push("fallback: its page was drawn again while it was read"); continue; }
-      fallbackChecked = true;
+      if (checked === "gone") { tried.push("fallback: its page closed during inspection, before the press"); continue; }
+      checkedFallback = found.session;
     }
     const s = found.session;
     const btn = await until("the card's Approve button", 10_000, () => cdp.centerOf(s, BUTTON), 300).catch(() => undefined);
@@ -2211,7 +2209,11 @@ async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log")
     const readySeen = await waitSealedReady(async () => { const v = await cdp.evaluate(s, "document.body.dataset.ready ?? 'none'").then((x) => String(x), () => undefined); return v; }, { timeoutMs: scaled(10_000), noneForMs: 3_000 });
     await sleep(readySeen === "none" ? 1_500 : 300);
     say(`${card.kind} card press: ${isOwn ? "fallback" : "island"} page ready=${readySeen} after ${Date.now() - readyWaitFrom} ms (${Date.now() - cardSeenAt} ms after the card was first looked for)`);
-    const state = await cdp.evaluate(s, "JSON.stringify({answering:document.body.dataset.answering??null,answered:document.body.dataset.answered??null,ready:document.body.dataset.ready??null,state:(document.querySelector('.state')||{}).textContent??null,w:innerWidth,h:innerHeight})").catch(() => "gone");
+    const state = await cdp.evaluate(s, "JSON.stringify({answering:document.body.dataset.answering??null,answered:document.body.dataset.answered??null,ready:document.body.dataset.ready??null,state:(document.querySelector('.state')||{}).textContent??null,w:innerWidth,h:innerHeight})").catch((err: unknown) => {
+      if (FRAME_GONE.test(String(err))) return "gone";
+      throw err;
+    });
+    if (state === "gone") { tried.push(`${isOwn ? "fallback" : "island"}: page closed before the press`); continue; }
     const clickedAt = readLog(appLog).length;
     await cdp.click(s, btn.x, btn.y).catch(() => undefined);
     tried.push(`${isOwn ? "fallback" : "island"} at ${Math.round(btn.x)},${Math.round(btn.y)} ready=${readySeen} after ${Date.now() - readyWaitFrom} ms ${String(state)}`);
@@ -2803,11 +2805,12 @@ function cardTiming(card: Card, appLog: string): string {
 
 /** The fallback card is a small window with the card's one line and a short preview, never the raw input: within the size
  *  limits (apps/desktop/src/main/index.ts FALLBACK_*), and its visible text holds no JSON key or literal `\\n`. */
-async function fallbackLooksRight(cdp: Cdp, session: string, card: Card): Promise<void> {
+async function fallbackLooksRight(cdp: Cdp, session: string, card: Card): Promise<void | "gone" | "slow"> {
   // The card's look and size are the new build's: an old build's card is pressed, not judged.
   if (oldHalf) { oldNotAsserted.add(`the ${card.kind} card's look and size`); return; }
-  const seen = await cdp.evaluate(session, "JSON.stringify({w:innerWidth,h:innerHeight,text:document.body.innerText})") as string;
-  const { w, h, text } = JSON.parse(seen) as { w: number; h: number; text: string };
+  const seen = await readFallback(cdp, session);
+  if (seen === "gone" || seen === "slow") return seen;
+  const { w, h, text } = seen;
   if (w > 480 || h > 600) fail(`the ${card.kind} card's fallback window is ${w}x${h}, over 480x600 [apps/desktop/src/main/index.ts FALLBACK_*]`);
   const raw = /"(?:old_string|new_string|file_path|content|command)"\s*:|\\n/.exec(text);
   if (raw !== null) fail(`the ${card.kind} card's fallback shows raw JSON ("${text.slice(Math.max(0, raw.index - 20), raw.index + 40).replace(/\n/g, " ")}") [apps/desktop/src/main/sealed-pages.ts ownCardPage]`);

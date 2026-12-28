@@ -455,6 +455,7 @@ extension View {
 /// One bar outside the changing destinations. Its position depends only on
 /// the window, never on a tab's navigation stack, list or composer.
 private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
+    @Environment(\.threadPresented) private var threadPresented
     @Binding var selection: Choice
     let items: [(Choice, String, MossIcon)]
     let shardChoice: Choice?
@@ -471,7 +472,7 @@ private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay {
-                    if !keyboard {
+                    if !keyboard && !threadPresented {
                         PhoneTabPreview(scrub: scrub, items: items, selected: selection,
                                         shardChoice: shardChoice, bottom: clearance + 44)
                     }
@@ -480,12 +481,15 @@ private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
                 // Reserve space without adding a scroll edge to the multiline
                 // Message field. Each destination owns its own scroll effects.
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if !keyboard {
+                    if !keyboard && !threadPresented {
                         PhoneTabRow(selection: $selection, items: items, shardChoice: shardChoice, scrub: scrub)
                             // Other tabs, another strip.
                             .id(items.map(\.1))
                             .overlay(alignment: .top) { PhoneTabName(scrub: scrub, items: items) }
                             .padding(.bottom, clearance)
+                    } else if !keyboard {
+                        // Keep the composer in place. The UIKit buttons themselves must leave the tree.
+                        Color.clear.frame(height: PhoneTabMetrics.row + clearance).accessibilityHidden(true)
                     }
                 }
                 .frame(width: page.size.width, height: page.size.height, alignment: .bottom)

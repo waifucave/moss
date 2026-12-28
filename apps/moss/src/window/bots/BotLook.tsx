@@ -1,6 +1,6 @@
 import { windowText } from "../window-text";
 // How a bot looks and what it is called, on a page of its own: it opens from the bot's name over its conversation (the owner, 2026-12-23)
-// and is no part of the bot's settings any more. Every pick is saved at once; the name with Return, or on the way out.
+// and first in its menu, and is no part of the bot's settings any more. Every pick is saved at once; the name with Return, or on the way out.
 import { useEffect, useRef, useState } from "react";
 import { bridge } from "../bridge";
 import { Face } from "../faces/Face";

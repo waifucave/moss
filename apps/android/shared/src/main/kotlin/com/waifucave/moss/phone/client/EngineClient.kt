@@ -255,6 +255,8 @@ interface EngineClient {
     suspend fun saveSecret(name: String, purpose: String, value: String) { throw NotSaved() }
     /** `plugin.auth.signIn` with a provider's key, once over the live link: whether the key was taken. */
     suspend fun saveProviderKey(plugin: String, index: Int, key: String): Boolean { throw NotSaved() }
+    /** The same with no key: the environment takes over the one it already has for another provider. */
+    suspend fun useSavedKey(plugin: String, index: Int) { throw NotSaved() }
 
     /** The state of the link now (`events()` tells the changes), and forgetting this computer. */
     suspend fun connectionState(): ConnectionState

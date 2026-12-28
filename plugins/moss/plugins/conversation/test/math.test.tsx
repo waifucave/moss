@@ -18,6 +18,14 @@ test("TeX survives Markdown inside lists, quotes and tables", () => {
   expect(container.querySelectorAll(".cl-conv-formula-block")).toHaveLength(2);
 });
 
+test("a formula over several lines is drawn, also in a quote and in a list", () => {
+  for (const text of ["It is\n$$\na+b\n$$\nin short.", "> $$\n> a+b\n> $$", "- $$\n  a+b\n  $$", "\\[\na \\\\\nb\n\\]"]) {
+    const { container, unmount } = render(<MarkdownText text={text} />);
+    expect({ text, drawn: container.querySelectorAll("math").length }).toEqual({ text, drawn: 1 });
+    unmount();
+  }
+});
+
 test("money, invalid formulas and code stay literal", () => {
   const { container } = render(<MarkdownText text={"it costs $5 and $10\n\n$\\badcommand$\n\n`$x$`\n\n```\n\\(x\\)\n```"} />);
   expect(container.querySelector("math")).toBeNull();

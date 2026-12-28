@@ -22,7 +22,7 @@
           "${plugin}/server.ts"
         ],
         "env": {
-          "MOSS_CONNECT_SOCKET": "${helperSocket}"
+          "CONNECT_SOCKET": "${helperSocket}"
         },
         "tools": {
           "*": "on-demand"

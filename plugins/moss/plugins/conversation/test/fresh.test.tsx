@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { ConversationView, type ConversationViewProps } from "../client/ConversationView";
 import type { ConversationItem } from "../client/types";
+import { slide } from "../client/send-motion";
 
 const ROW = 200, VIEW = 400;
 let top = 0, focused = true;
@@ -51,6 +52,81 @@ const words = () => (button()?.dataset.wide ? button()!.getAttribute("aria-label
 const frame = () => act(async () => { await new Promise((r) => setTimeout(r, 30)); });
 const scrollTo = async (y: number) => { top = y; fireEvent.scroll(document.querySelector(".cl-conv__viewport")!); await frame(); };
 const running = { turn: { running: true, phase: "working" as const } };
+
+function trackMotion() {
+  const calls: { el: HTMLElement; frames: Keyframe[]; how: KeyframeAnimationOptions }[] = [];
+  const proto = HTMLElement.prototype, old = Object.getOwnPropertyDescriptor(proto, "animate");
+  Object.defineProperty(proto, "animate", { configurable: true, value(this: HTMLElement, frames: Keyframe[], how: KeyframeAnimationOptions) {
+    calls.push({ el: this, frames, how });
+    return {};
+  } });
+  restore.push(() => { if (old) Object.defineProperty(proto, "animate", old); else Reflect.deleteProperty(proto, "animate"); });
+  return calls;
+}
+
+test("Code animates a queued message as it enters the log and composes a second send", () => {
+  const calls = trackMotion();
+  const items = [asked(1), said(2), said(3)];
+  const { set } = open(items, 3, { coding: true, sent: 1 });
+  set({ more: { coding: true, sent: 4 } });
+  expect(calls).toHaveLength(0);
+  const first = [...items, asked(4)];
+  set({ items: first });
+  expect(top).toBe(400);
+  const out = () => calls.filter(c => c.el.dataset.key === "u4");
+  expect(out()).toHaveLength(1);
+  set({ items: [...first] });
+  expect(out()).toHaveLength(1);
+  const second = [...first, asked(5)];
+  set({ items: second, more: { coding: true, sent: 5 } });
+  expect(top).toBe(600);
+  expect(out().map(c => [c.how.duration, c.how.composite, c.frames[0]?.translate])).toEqual([[220, "add", "0px 200px"], [220, "add", "0px 200px"]]);
+});
+
+test("Code jumps on send, including queueing, but an answer or taking a queued message leaves a reader alone", async () => {
+  const calls = trackMotion();
+  const items = [asked(1), said(2), said(3), said(4), said(5)];
+  const { set } = open(items, 5, { coding: true, sent: 1 });
+  await scrollTo(100);
+  const answered = [...items, said(6)];
+  set({ items: answered });
+  expect(top).toBe(100);
+  const mine = [...answered, asked(7)];
+  set({ items: mine, more: { coding: true, sent: 7 } });
+  expect(top).toBe(1000);
+  expect(button()).toBeNull();
+  await scrollTo(100);
+  set({ more: { coding: true, sent: 8 } });
+  expect(top).toBe(1000);
+  await scrollTo(100);
+  set({ items: [...mine, asked(8)] });
+  expect(top).toBe(100);
+  expect(calls).toHaveLength(0);
+});
+
+test("Reduce Motion pins immediately without animation, including a long message with a photo", () => {
+  const calls = trackMotion();
+  const media = spyOn(globalThis, "matchMedia").mockImplementation(() => ({ matches: true }) as MediaQueryList);
+  restore.push(() => media.mockRestore());
+  const items = [asked(1), said(2)];
+  const { set } = open(items, 2, { coding: true, sent: 1 });
+  set({ items: [...items, { kind: "user", id: "u3", at: at(3), seq: 3, text: "words ".repeat(600), attachments: [{ kind: "image", n: 1, name: "tree.png", path: "tree.png" }] }], more: { coding: true, sent: 3 } });
+  expect(top).toBe(200);
+  expect(calls).toHaveLength(0);
+});
+
+test("the slide ends at rest, never moves an approval, and caps a tall row at a screen", () => {
+  const calls = trackMotion();
+  const column = document.createElement("div");
+  column.innerHTML = '<div data-unit="approval"></div><div><div class="cl-conv-user__bubble"></div></div>';
+  const row = column.lastElementChild as HTMLElement;
+  slide(column, row, 3000, 400);
+  expect(calls.every(c => c.how.duration === 220 && c.el !== column.firstElementChild)).toBe(true);
+  expect(calls.find(c => c.el === row)?.frames.map(f => f.translate)).toEqual(["0px 400px", "0px 0px"]);
+  calls.length = 0;
+  slide(column, row, 0, 400);
+  expect(calls.find(c => c.el === row)?.frames[0]?.translate).toBe("0px 48px");
+});
 
 test("the line stands before the first thing that came since the person last saw the end; none in a session never opened, none for their own words", () => {
   open([asked(1), said(2), step(3), said(4)], 2);

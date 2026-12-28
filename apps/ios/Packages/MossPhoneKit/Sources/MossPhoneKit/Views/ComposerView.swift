@@ -395,6 +395,7 @@ struct ComposerView: View {
             }
             .cardViewport(cards, covered: covered)
             .scrollBounceBehavior(.basedOnSize)
+            .scrollIndicatorsFlash(onAppear: true)
             .frame(height: min(height, (bounds.isEmpty ? 700 : bounds.height) * 0.62))
             .clipShape(.rect(cornerRadius: 23, style: .continuous))
         }

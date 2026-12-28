@@ -90,6 +90,7 @@ struct NewLibraryDocument: View {
                         Text("Whiteboard").tag("whiteboard")
                         Text("Data page").tag("datapage")
                         Text("Vector drawing · SVG").tag("svg")
+                        if model.canDesign { Text("Design · FigCraft").tag("figcraft") }
                     }.pickerStyle(.inline)
                 } footer: {
                     Text("The new file is saved in the linked environment’s Library. An existing file keeps its name and contents.")

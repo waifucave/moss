@@ -7537,7 +7537,7 @@
      },
      "detail": {
       "type": "text",
-      "text": "Looks up, adds and changes your appointments, in every account your Mac has: Google, Outlook, iCloud. macOS names MOSS Connect when it asks: a part of MOSS, for this alone. This is on Beta."
+      "text": "Looks up, adds and changes your appointments, in every account your Mac has: Google, Outlook, iCloud. While a routine waits for an appointment, MOSS looks into your calendars by itself. macOS names MOSS Connect when it asks: a part of MOSS, for this alone. This is on Beta."
      },
      "computer": {
       "type": "text",
@@ -7607,7 +7607,7 @@
      "label": "What it does",
      "value": {
       "type": "text",
-      "text": "Looks up, adds and changes your appointments, in every account your Mac has: Google, Outlook, iCloud. macOS names MOSS Connect when it asks: a part of MOSS, for this alone. This is on Beta."
+      "text": "Looks up, adds and changes your appointments, in every account your Mac has: Google, Outlook, iCloud. While a routine waits for an appointment, MOSS looks into your calendars by itself. macOS names MOSS Connect when it asks: a part of MOSS, for this alone. This is on Beta."
      }
     }
    ]

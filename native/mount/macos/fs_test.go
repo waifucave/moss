@@ -39,11 +39,12 @@ type fcall struct {
 }
 
 type fakeEngine struct {
-	mu     sync.Mutex
-	nodes  map[string]*fnode
-	next   int
-	calls  []fcall
-	before func(method, path string) // run before a request is answered (outside the lock)
+	mu      sync.Mutex
+	nodes   map[string]*fnode
+	next    int
+	calls   []fcall
+	syncErr string
+	before  func(method, path string) // run before a request is answered (outside the lock)
 	// run after a request's answer is made and before it is sent (outside the lock): an engine that sends a note
 	// while an answer made before the change is still on its way.
 	after func(method, path string)
@@ -155,6 +156,14 @@ func (e *fakeEngine) answer(method string, params map[string]any) (any, string) 
 			e.next++
 		}
 		return map[string]any{"attr": e.attrOf(e.nodes[p])}, ""
+	case "mount.fsync":
+		if e.syncErr != "" {
+			return nil, e.syncErr
+		}
+		if _, ok := e.nodes[p]; !ok {
+			return nil, "ENOENT"
+		}
+		return map[string]any{"ok": true}, ""
 	case "mount.write":
 		n, ok := e.nodes[p]
 		if !ok {

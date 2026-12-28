@@ -10,7 +10,7 @@ import { MenuPanel } from "./menu-panel";
 // one window is its own page (`moss-app://app/`), and the only other documents in it are the sealed card frames MOSS's
 // own store mints (`moss-sealed://card/…`), whose presses MOSS's main process judges itself (press.ts) and answers with
 // MOSS's own key (answer-key.ts). Quitting MOSS stops nothing: the engine, the host and every bot keep working.
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerMonitor, protocol, safeStorage, screen, session, shell, systemPreferences, webContents, webFrameMain, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebFrameMain } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerMonitor, protocol, safeStorage, screen, session, shell, systemPreferences, webContents, webFrameMain, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebFrameMain } from "electron";
 import { randomUUID } from "node:crypto";
 import { hostname, release as osRelease } from "node:os";
 import { setupProgress } from "@waifucave/moss-app-release/setup-progress";
@@ -73,7 +73,8 @@ import { answerColours } from "./card-colours";
 import { thinBarsOn } from "@waifucave/moss-plugin-sdk/scroll-bars";
 import { alwaysSentence, summarize as summarizeCard } from "./card-summary";
 import { isTalkKey, Talk } from "./voice";
-import { CLEAR_BACKING, materialOf, materialOptions, type Material } from "./window-plan";
+import { CLEAR_BACKING, materialOf, materialOptions, titleBar, type Material } from "./window-plan";
+import { linuxSession } from "../../../desktop/src/main/window";
 import { runSmoke, runRender, runIdleMeasure, renderTheme, nativeDay } from "./test-runs";
 import { referencePicture } from "./reference-picture";
 
@@ -673,6 +674,12 @@ function followScreenUse(): void {
   smallWindow?.follow(useShown(engine.screenUses, "bot" in showing ? { bot: showing.bot } : {}));
 }
 
+function windowBar() {
+  const contrast = process.platform === "win32" && nativeTheme.inForcedColorsMode
+    ? { solid: systemPreferences.getColor("window"), symbol: systemPreferences.getColor("window-text") } : undefined;
+  return titleBar({ platform: process.platform, wayland: linuxSession(process.env) === "wayland", material: windowMaterial, dark: nativeTheme.shouldUseDarkColors, contrast });
+}
+
 async function openWindow(): Promise<BrowserWindow> {
   if (mainWindow !== undefined && !mainWindow.isDestroyed()) {
     if (!headless) { if (mainWindow.isMinimized()) mainWindow.restore(); mainWindow.show(); mainWindow.focus(); }
@@ -698,10 +705,11 @@ async function openWindow(): Promise<BrowserWindow> {
     // other processes (a card's buttons, a plugin's panel), and with no window manager nothing brings it up again.
     ...(onXvfb.on ? { x: 0, y: 160 } : {}),
     ...materialOptions(material, nativeTheme.shouldUseDarkColors ? "#000000" : "#FFFFFF"),
-    ...(process.platform === "darwin" ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 9, y: 13 } } : {}),
+    ...windowBar(),
     ...(headless ? { skipTaskbar: true, focusable: false } : {}),
     webPreferences: {
       preload: join(here, "preload.cjs"), session: windowSession, sandbox: true, contextIsolation: true, nodeIntegration: false,
+      ...(linuxSession(process.env) === "wayland" ? { additionalArguments: ["--moss-system-frame"] } : {}),
       nodeIntegrationInSubFrames: true, nodeIntegrationInWorker: false, webSecurity: true, allowRunningInsecureContent: false, webviewTag: false,
       spellcheck: false, navigateOnDragDrop: false, safeDialogs: true, autoplayPolicy: "user-gesture-required",
       backgroundThrottling: !headless, ...(offscreen ? { offscreen: args.renderScale === 2 ? { deviceScaleFactor: 2 } : true } : {}),
@@ -1283,6 +1291,12 @@ function wireBridge(): void {
     if (bot === undefined || id === undefined || patch === undefined) return { ok: false, why: windowText("moss.bots.engine.nothingChange") };
     if (!personPressed(w)) return { ok: false, why: windowText("moss.bots.engine.editPress") };
     return engine.editRoutine(bot, id, patch);
+  });
+  handle("moss:copy-routine-address", (w, a) => {
+    const bot = str(a.bot, 64), id = str(a.id, 128);
+    if (bot === undefined || id === undefined) return { ok: false, why: windowText("moss.bots.engine.routineMissing") };
+    if (!personPressed(w)) return { ok: false, why: windowText("moss.bots.engine.copyPress") };
+    return engine.copyRoutineAddress(id, a.again === true, (text) => clipboard.writeText(text));
   });
   handle("moss:remove-routine", (w, a) => {
     const bot = str(a.bot, 64), id = str(a.id, 128);
@@ -2013,7 +2027,11 @@ if (!app.requestSingleInstanceLock()) {
     // The app icon family: worn from the first paint, changed again every few hours when automatic, and
     // re-worn in the system's new appearance when the OS flips light/dark (the eyes follow it).
     applyAppIcon();
-    nativeTheme.on("updated", () => applyAppIcon());
+    nativeTheme.on("updated", () => {
+      applyAppIcon();
+      const buttons = windowBar().titleBarOverlay;
+      if (buttons && typeof buttons === "object" && mainWindow && !mainWindow.isDestroyed()) mainWindow.setTitleBarOverlay(buttons);
+    });
     setInterval(rotateAppIcon, APP_ICON_ROTATE_MS).unref?.();
     menuLanguage(engine.view().language);
     if (headless) log("audio: muted (headless: every page muted)");

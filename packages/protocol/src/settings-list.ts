@@ -108,6 +108,8 @@ const entryFields = {
   section: utf16(128, 1),
   title: utf16(200, 1),
   help: utf16(1000).optional(),
+  /** Full size of the environment’s local model, for confirmation before starting its download. */
+  downloadBytes: z.number().int().positive().optional(),
   apps: z.array(SettingsApp).min(1).max(2),
   kind: utf16(32, 1),
   choices: z.array(SettingChoice).max(64).optional(),

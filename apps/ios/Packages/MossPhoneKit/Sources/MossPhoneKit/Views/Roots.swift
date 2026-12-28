@@ -62,6 +62,7 @@ public struct AppLaunch {
             case "connectToken": l.scenario = .connectToken
             case "connectTokenKept": l.scenario = .connectTokenKept
             case "connectThere": l.scenario = .connectThere
+            case "claudeOnGoogle": l.scenario = .claudeOnGoogle
             case "settingsWait": l.scenario = .settingsWait
             case "settingsOff": l.scenario = .settingsOff
             case "connectAll": l.scenario = .connectAll
@@ -254,6 +255,8 @@ public struct MossRoot: View {
     @Environment(\.horizontalSizeClass) private var widthClass
     @State private var botTab: BotTab = .chat
     @State private var shortcut: BotPlace?
+    /// The drawer and commands belong to this window, even when two iPad windows have a thread open.
+    @State private var threadOwner: ConversationModel?
     @State private var drawerWidth: CGFloat = 0
     private static let dockWidth: CGFloat = 600
     /// The strip at the page's other side in a wide window, and what it shows.
@@ -466,6 +469,10 @@ public struct MossRoot: View {
             }
             return keys
         }
+        if let threadOwner, threadOwner.openThread != nil {
+            keys.close = { threadOwner.closeThread() }
+            return keys
+        }
         keys.open = { id in if let row = bots.rows.first(where: { $0.id == id }) { select(row.bot, on: host) } }
         keys.step = { step($0, on: host) }
         keys.new = { railOpen = false; showNewBot = true }
@@ -478,7 +485,6 @@ public struct MossRoot: View {
             }
         }
         if sideOpen { keys.close = { if sideFull && !mustFill { sideFull = false } else { sideOpen = false; sideFull = false } } } else if railOpen { keys.close = { railOpen = false } }
-        else if let threads = AttachedKeyboard.shared.threads, threads.openThread != nil { keys.close = { threads.closeThread() } }
         return keys
     }
 
@@ -506,6 +512,7 @@ public struct MossRoot: View {
         SideDrawer(open: $railOpen, width: HostRail.width, side: sideStrip(host), docksFrom: Self.dockWidth, ground: Theme.drawer) {
             HostRail(model: bots, cards: cards, current: selectedID,
                      onPick: { select($0, on: host) },
+                     onBotLook: { railOpen = false; lookBot = $0 },
                      onBotSettings: { railOpen = false; settingsBot = $0 },
                      onNew: { railOpen = false; showNewBot = true },
                      onSettings: { railOpen = false; showSettings = true },
@@ -513,7 +520,7 @@ public struct MossRoot: View {
         } content: {
             Group {
                 if let bot = bots.rows.first(where: { $0.id == selectedID })?.bot {
-                    BotTabs(tab: $botTab, shortcut: $shortcut, bot: bot, client: client, cards: cards, link: link, autoSend: launch.sendsOnOpen, hostID: host.id, draftStore: drafts, settings: settings, bar: placesBar)
+                    BotTabs(tab: $botTab, shortcut: $shortcut, threadOwner: $threadOwner, bot: bot, client: client, cards: cards, link: link, autoSend: launch.sendsOnOpen, hostID: host.id, draftStore: drafts, settings: settings, bar: placesBar)
                         .id("\(host.id)::\(bot.id)")
                         .environment(\.conversationScrollTo, searchTarget ?? launch.scrollTo)
                         .environment(\.botControls, BotControls(bot: bot, activity: bots.activity[bot.id],
@@ -592,7 +599,8 @@ public struct MossRoot: View {
                 .transaction(value: showSearch) { if searchFloats { $0.disablesAnimations = true } }
                 .sheet(isPresented: Binding(get: { showSearch && !searchFloats }, set: { showSearch = $0 })) { search(on: paired) }
                 .focusedSceneValue(\.phoneKeys, keys(paired))
-                .environment(\.stepBot, { step($0, on: paired) })
+                .environment(\.threadPresented, threadOwner?.openThread != nil)
+                .environment(\.stepBot, threadOwner?.openThread == nil ? { step($0, on: paired) } : nil)
                 .environment(\.escapeCloses, sideOpen || railOpen)
                 // A sheet over the stack covers its cards (the Needs You sheet's own cards are not under it).
                 .environment(\.cardsCovered, cardsCovered)
@@ -766,6 +774,11 @@ public struct MossCodeRoot: View {
     @State private var drafts: HostDraftStore
     @State private var path: [SessionRow] = []
     @State private var trail = SessionTrail()
+    @State private var pages = CodePageSelection()
+    @State private var directory: DirectoryPlace?
+    @State private var archivedSessions = false
+    @State private var searchingSessions = false
+    @State private var libraryOpen = false
     /// The session opened last on each environment.
     @State private var lastOpened: [String: String] = [:]
     /// The sessions list, revealed at the left.
@@ -852,6 +865,8 @@ public struct MossCodeRoot: View {
         if let removedHostID { drafts.clear(host: removedHostID) }
         if next?.id == paired?.id && (next != nil) == (paired != nil) { return }
         trail = SessionTrail()
+        pages = CodePageSelection()
+        directory = nil; libraryOpen = false; searchingSessions = false; archivedSessions = false
         bar.stop()
         ShardLibrary.shared.tabDesign = .standard
         settings = SettingsModel(client: client, app: .code)
@@ -985,12 +1000,58 @@ public struct MossCodeRoot: View {
         sidebarOpen = false
     }
 
+    private var currentPlace: SessionTrail.Place {
+        if showSettings { return .settings(pages.settings) }
+        if showCards { return .cards }
+        if showNotices { return .notices }
+        if showNew { return .newSession }
+        if showNewProject { return .newProject }
+        if previewShard { return .shard }
+        if sidebarOpen {
+            if let directory { return .directory(directory) }
+            if libraryOpen { return .library }
+            if searchingSessions { return .search }
+            if archivedSessions { return .archive }
+        }
+        switch tab {
+        case .canvas: return .canvas
+        case .environments: return .environments
+        case .home:
+            guard let id = path.last?.id else { return .home }
+            if let (session, panel) = pages.panel, id == session { return .panel(id, panel) }
+            if let (session, place) = pages.work, id == session { return .work(id, place) }
+            return .session(id)
+        }
+    }
+
     private func revisit(_ step: Int) -> (() -> Void)? {
         guard let spot = trail.destination(step, among: sessions.rows) else { return nil }
         return {
-            guard let row = sessions.rows.first(where: { $0.id == spot.id && $0.archived != true }) else { return }
             trail.go(to: spot.index)
-            openRow(row)
+            clearTheWay()
+            directory = nil; libraryOpen = false; searchingSessions = false; archivedSessions = false
+            pages.panel = nil; pages.work = nil; sidebarOpen = false
+            if let id = spot.place.sessionID, let row = sessions.rows.first(where: { $0.id == id && $0.archived != true }) {
+                openRow(row)
+            }
+            switch spot.place {
+            case .home: tab = .home; path = []
+            case .session: break
+            case .panel(let id, let panel): pages.panel = (id, panel)
+            case .work(let id, let place): pages.work = (id, place)
+            case .canvas: tab = .canvas
+            case .environments: tab = .environments
+            case .notices: showNotices = true
+            case .cards: showCards = true
+            case .settings(let saved): pages.settings = saved; showSettings = true
+            case .directory(let place): sidebarOpen = true; directory = place
+            case .archive: sidebarOpen = true; archivedSessions = true
+            case .library: sidebarOpen = true; libraryOpen = true
+            case .search: sidebarOpen = true; searchingSessions = true
+            case .newSession: showNew = true
+            case .newProject: showNewProject = true
+            case .shard: previewShard = true
+            }
         }
     }
 
@@ -1117,7 +1178,8 @@ public struct MossCodeRoot: View {
                         onSwitchHost: { host in
                             sidebarOpen = false
                             Task { if let next = await hostsRail.switchTo(host) { switchToHost(next) } }
-                        })
+                        }, archived: $archivedSessions, searching: $searchingSessions, showLibrary: $libraryOpen,
+                        place: $directory, back: revisit(-1), forward: revisit(1))
             .phoneTabs(Binding(get: { tab }, set: { destination in
                 tab = destination
                 sidebarOpen = false
@@ -1147,9 +1209,8 @@ public struct MossCodeRoot: View {
     private func living<V: View>(_ v: V, _ paired: PairedComputer) -> some View {
         v
             .onChange(of: path) { _, p in bar.show(p.last?.id); if let row = p.last { newSession.opened(row) }; keepLast(p.last, on: paired) }
-            .onChange(of: path.last?.id, initial: true) { _, id in
-                if let id, sessions.rows.contains(where: { $0.id == id && $0.archived != true }) { trail.open(id) }
-            }
+            .environment(\.codePages, pages)
+            .onChange(of: currentPlace, initial: true) { _, place in trail.open(place) }
             .onChange(of: scenePhase) { _, phase in sceneChanged(phase) }
             .task(id: paired.id) { bar.computer = paired.name; await bar.start() }
     }
@@ -1212,7 +1273,8 @@ public struct MossCodeRoot: View {
                     )
                     .environment(\.settingsOpensAt, settingsAt ?? launch.settingsTab)
                     .environment(\.codeSetting, selectedSetting)
-                    .onDisappear { settingsAt = nil; selectedSetting = nil }
+                    .environment(\.codePages, pages)
+                    .onDisappear { settingsAt = nil; selectedSetting = nil; pages.settings = [] }
                 }
                 .sheet(isPresented: $showNewProject) {
                     ProjectStartSheet(client: client, host: paired, sessions: sessions) { row in

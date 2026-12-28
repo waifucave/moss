@@ -19,7 +19,7 @@ on:
         options: [gridcraft, figcraft, vectorcraft, pdfcraft, lightcraft, wordcraft, deckcraft, filmcraft, effectcraft, photocraft]
         default: gridcraft
       targets:
-        description: "A comma list of web, darwin-arm64, windows-x64, linux-x64, linux-arm64"
+        description: "A comma list of web, darwin-arm64, windows-x64, linux-x64, linux-arm64, or phone-design alone for the FigCraft reader test"
         type: string
         default: "web,darwin-arm64,windows-x64,linux-x64,linux-arm64"
       pictures_of:
@@ -80,7 +80,8 @@ jobs:
           set -euo pipefail
           bun -e '
             const all = { "darwin-arm64": "macos-15", "windows-x64": "windows-2025", "linux-x64": "ubuntu-24.04", "linux-arm64": "ubuntu-24.04-arm" };
-            const asked = process.env.TARGETS.split(",").map((s) => s.trim()).filter(Boolean);
+            const reader = process.env.EDITOR_ID === "figcraft" && process.env.TARGETS === "phone-design";
+            const asked = reader ? [] : process.env.TARGETS.split(",").map((s) => s.trim()).filter(Boolean);
             if (["figcraft", "vectorcraft", "pdfcraft", "lightcraft", "wordcraft", "deckcraft", "filmcraft", "effectcraft", "photocraft"].includes(process.env.EDITOR_ID) && asked.some((t) => t !== "web")) throw new Error(`${process.env.EDITOR_ID} ships only the web target`);
             const unknown = asked.filter((t) => t !== "web" && !(t in all));
             if (unknown.length) { console.error("unknown targets: " + unknown.join(", ")); process.exit(1); }
@@ -135,7 +136,18 @@ jobs:
             echo "== $f"
             cargo run -q -p craft-theme --bin craft-theme -- check "$f"
           done
+      - name: Open the phone Library's Design file in the pinned headless engine
+        if: env.EDITOR_ID == 'figcraft'
+        run: |
+          set -euo pipefail
+          export MOSS_PHONE_DESIGN="$RUNNER_TEMP/Phone design.figcraft"
+          bun -e 'import { blankFile } from "./packages/core/src/sessions/library/blank.ts"; await Bun.write(process.env.MOSS_PHONE_DESIGN, blankFile("figcraft"));'
+          mkdir -p .craft-work/figcraft/crates/engine/tests
+          cp scripts/craft/phone-design.rs .craft-work/figcraft/crates/engine/tests/moss_phone_design.rs
+          cd .craft-work/figcraft
+          cargo test --locked -p figcraft-engine --test moss_phone_design -- --nocapture
       - name: The editor's web shell
+        if: inputs.targets != 'phone-design'
         working-directory: .craft-work/${{ env.EDITOR_ID }}
         run: cargo check -p "$EDITOR_ID-web" --target wasm32-unknown-unknown
       - name: VectorCraft's MOSS patch tests (text draws ink with the built-in craft-fonts faces; the tool bar fits its panel)

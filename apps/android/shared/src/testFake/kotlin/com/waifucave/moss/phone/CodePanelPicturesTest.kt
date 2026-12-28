@@ -1,5 +1,9 @@
 package com.waifucave.moss.phone
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Modifier
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.CompositionLocalProvider
@@ -57,9 +61,13 @@ class CodePanelPicturesTest(private val dark: Boolean) {
     fun agents() = agentPictures(1f)
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
     fun agentsLargest() = agentPictures(2f)
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun agentsScrolled() = agentPictures(1f, scroll = true)
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun agentsScrolledLargest() = agentPictures(2f, scroll = true)
 
     @OptIn(ExperimentalRoborazziApi::class)
-    private fun agentPictures(scale: Float) {
+    private fun agentPictures(scale: Float, scroll: Boolean = false) {
         compose.runOnUiThread {
             compose.activity.actionBar?.hide()
             // The sheet has its own window, so set the activity's font scale as well.
@@ -70,7 +78,7 @@ class CodePanelPicturesTest(private val dark: Boolean) {
         }
         val launch = FakeLaunch.of(Screen.session, scenario = Scenario.work, openID = "c3").still()
         val fake = launch.client().apply {
-            showAgentGroup()
+            showAgentGroup(history = scroll)
             code.order = "pins,agents,environment,connectors,outputs,changes,tasks"
         }
         compose.setContent {
@@ -88,6 +96,23 @@ class CodePanelPicturesTest(private val dark: Boolean) {
         }
         awaitTag("agent-step")
         compose.onNodeWithTag("agent-step").assertTextContains("1 running · 2 finished · 840 tokens")
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Unpin answer").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("agent-summary").assertDoesNotExist()
+        val time = compose.onNodeWithTag("answer-time").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        for (label in listOf("Read aloud", "Unpin answer")) {
+            val control = compose.onNodeWithContentDescription(label).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            org.junit.Assert.assertFalse("The time overlaps $label", time.overlaps(control))
+        }
+        if (scroll) {
+            compose.onNodeWithTag("conversation-list").performTouchInput { swipeDown(startY = bottom * .30f, endY = bottom * .8f) }
+            awaitTag("agent-summary")
+            compose.onNodeWithTag("agent-summary").assertTextContains("1 running · 2 finished · 840 tokens")
+            capture("scrolled")
+            compose.onNodeWithTag("agent-summary").performClick()
+            awaitTag("task-keyboard")
+            compose.onNodeWithTag("task-keyboard").assertTextContains("Check keyboard navigation")
+            return
+        }
         capture("step")
         compose.onNodeWithTag("agent-step").performClick()
         awaitTag("task-keyboard")
@@ -194,6 +219,38 @@ class CodePanelPicturesTest(private val dark: Boolean) {
         compose.onNodeWithTag("session-title", useUnmergedTree = true).assertTextEquals("Fix the flaky pairing test")
         compose.waitForIdle()
         capture("session") { compose.onNodeWithContentDescription("セッションの操作").assertIsDisplayed() }
+    }
+
+    /** A coding routine's form, its name and folder longer than their fields: the name's beginning shows, the folder's end. Both are written on. */
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun phoneRoutine() {
+        compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        val launch = FakeLaunch.of(Screen.search, scenario = Scenario.multiHost).still()
+        val fake = launch.client()
+        val name = "Look over the open changes and write what still waits"
+        val folder = "/Users/me/Projects/moss/apps/android/shared/src/main/kotlin"
+        kotlinx.coroutines.runBlocking { fake.code.saveRoutine(com.waifucave.moss.phone.model.CodingRoutine("changes", SampleData.computerName, name, "0 9 * * 1-5", folder, "codex", instructions = "Say it in five lines.")) }
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
+                Themed(dark, 1f) { MossCodeApp(fake, launch.launch, dark) }
+            }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Session list actions").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Session list actions").performClick()
+        compose.onNodeWithTag("list-menu-more").performClick()
+        compose.onNode(hasText("Routines") and hasClickAction() and hasAnyAncestor(isPopup())).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("routine-open").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("routine-open").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("routine-name").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("routine-name").assertTextContains(name)
+        compose.waitForIdle()
+        captureScreenRoboImage("build/outputs/roborazzi/code-tools-phone-routine-${if (dark) "dark" else "light"}.png")
+        compose.onNodeWithTag("routine-root").assertTextContains(folder)
+        compose.onNodeWithTag("routine-root").performScrollTo().performTextReplacement("/Users/me/moss")
+        compose.onNodeWithTag("routine-root").assertTextContains("/Users/me/moss")
+        compose.onNodeWithTag("routine-name").performScrollTo().performTextReplacement("Open changes")
+        compose.onNodeWithText("Save routine").performScrollTo().assertIsEnabled()
     }
 
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
@@ -331,6 +388,72 @@ class CodePanelPicturesTest(private val dark: Boolean) {
 
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
     fun phoneOutput() = output("phone")
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun codeSettingsSnapshot() = codeSettingsSnapshot(1f)
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun codeSettingsSnapshotLargest() = codeSettingsSnapshot(2f)
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun codeSettingsSnapshot(scale: Float) {
+        val fields = listOf("ui.codeTheme" to "warm", "ui.codeFont" to "monospace").map { (id, value) ->
+            com.waifucave.moss.phone.model.SettingsEntry(id, "appearance", id, apps = listOf("moss-code"), kind = "text",
+                value = com.waifucave.moss.phone.model.SettingValue.Text(value))
+        }
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
+                Themed(dark, scale) { MossTheme(dark) {
+                    Surface(Modifier.fillMaxSize(), color = MossTheme.colors.background, contentColor = MossTheme.colors.text) {
+                        Column {
+                            com.waifucave.moss.phone.ui.WorkHeading(phoneText("Settings as JSON"))
+                            com.waifucave.moss.phone.ui.CodeConfiguration(fields)
+                        }
+                    }
+                } }
+            }
+        }
+        val json = compose.onNodeWithTag("settings-json", useUnmergedTree = true).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val note = compose.onNodeWithText("Current MOSS Code values", substring = true, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val actions = listOf("Open with", "Share", "Save a copy").map { label ->
+            compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed().getUnclippedBoundsInRoot()
+        }
+        assertEquals(note.left, json.left)
+        assertEquals(json.left, actions.first().left)
+        if (scale > 1f) {
+            actions.forEach { assertEquals(json.left, it.left) }
+            check(actions.zipWithNext().all { (first, next) -> first.bottom <= next.top })
+        } else check(actions.all { it.top == actions.first().top })
+        captureScreenRoboImage("build/outputs/roborazzi/last-gaps-settings-${if (scale > 1f) "largest-" else ""}${if (dark) "dark" else "light"}.png")
+    }
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun saveWithoutOpeningViewer() = saveWithoutOpeningViewer(1f)
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun saveWithoutOpeningViewerLargest() = saveWithoutOpeningViewer(2f)
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun saveWithoutOpeningViewer(scale: Float) {
+        val client = com.waifucave.moss.phone.client.FakeEngineClient()
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
+                Themed(dark, scale) { MossTheme(dark) {
+                    Surface(modifier = Modifier.fillMaxSize(), color = MossTheme.colors.background, contentColor = MossTheme.colors.text) {
+                        Column {
+                            com.waifucave.moss.phone.ui.WorkHeading(phoneText("Outputs"))
+                            com.waifucave.moss.phone.ui.OutputRow(client, "c1", com.waifucave.moss.phone.model.SessionOutputs.Item("notes", "Notes.md", "document"))
+                        }
+                    }
+                } }
+            }
+        }
+        compose.onNodeWithTag("save-output").assertIsDisplayed().assertIsEnabled()
+        val name = compose.onNodeWithText("Notes.md", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val save = compose.onNodeWithText("Save a copy", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertEquals(name.left, save.left)
+        captureScreenRoboImage("build/outputs/roborazzi/last-gaps-output-${if (scale > 1f) "largest-" else ""}${if (dark) "dark" else "light"}.png")
+    }
     @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
     fun tabletOutput() = output("tablet")
 

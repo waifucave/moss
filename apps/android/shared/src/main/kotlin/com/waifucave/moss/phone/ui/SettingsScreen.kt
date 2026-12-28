@@ -70,6 +70,7 @@ fun SettingsScreen(
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     val now = nowMs()
+    val configurationPage = "configuration"
     var helpEntry by remember { mutableStateOf<SettingsEntry?>(null) }
     var choicePickerEntry by remember { mutableStateOf<SettingsEntry?>(null) }
     var addHostModel by remember { mutableStateOf<PairingModel?>(null) }
@@ -172,7 +173,7 @@ fun SettingsScreen(
         topBar = {
             CenterAlignedTopAppBar(
                 modifier = Modifier.softTop(),
-                title = { NameText(top?.title(model) ?: (if (bot != null && only == "look") phoneText("Customize") else bot?.name) ?: if (page == "") phoneText("This phone") else if (page == "about") phoneText("About") else current?.let { phoneText(it.title) } ?: phoneText("Settings"), MossType.title, c.text) },
+                title = { NameText(top?.title(model) ?: (if (bot != null && only == "look") phoneText("Customize") else bot?.name) ?: if (page == "") phoneText("This phone") else if (page == "about") phoneText("About") else if (page == "configuration") phoneText("Settings as JSON") else current?.let { phoneText(it.title) } ?: phoneText("Settings"), MossType.title, c.text) },
                 navigationIcon = {
                     Box(Modifier.padding(start = 8.dp)) {
                         if (nav != null && page == only && top == null) nav()
@@ -197,6 +198,12 @@ fun SettingsScreen(
                 .padding(pad)
                 .padding(bottom = 28.dp + LocalTabSpace.current),
         ) {
+            if (page == "configuration" && model.app == PhoneApp.code) {
+                val host = model.environments.firstOrNull { it.isSelf && !it.older && it.online }
+                if (host == null) CodeNote(phoneText("Couldn’t open or save these settings."))
+                else CodeConfiguration(host.entries)
+                return@Column
+            }
             if (top != null) {
                 HostPageBody(top, model, now, openPage, back = { n -> opened = opened.dropLast(n) }) { entry ->
                     SettingEntryRow(model, entry.copy(title = entry.tabName()), null, onHelp = { helpEntry = entry }, onOpenChoices = { choicePickerEntry = entry })
@@ -235,6 +242,11 @@ fun SettingsScreen(
                             TabLink("", phoneText(label), if (about) phoneText("About") else phoneText("This phone"), under = true) { page = if (about) "about" else ""; focus = label }
                         }
                     }
+                }
+                if (model.app == PhoneApp.code && model.there == null && model.environments.any { it.isSelf && !it.older } &&
+                    (q.isEmpty() || phoneText("Settings as JSON").matchesSetting(q))) {
+                    Spacer(Modifier.height(16.dp))
+                    SettingsGroup { TabLink(configurationPage, phoneText("Settings as JSON"), "") { page = configurationPage } }
                 }
                 if (q.isNotEmpty() && model.app == PhoneApp.code && "Shard".matchesSetting(q)) { Spacer(Modifier.height(26.dp)); SettingsGroup { ShardRow { previewShard = true } } }
             }
@@ -593,7 +605,11 @@ private fun PendingConfirmationDialog(model: SettingsModel) {
     AlertDialog(
         onDismissRequest = { model.cancelConfirmation() },
         title = { Text(phoneText(pending.entry.title)) },
-        text = { Text(phoneText("Change {0} to {1}?", phoneText(pending.entry.title), phoneText(pending.choice.title))) },
+        text = {
+            val bytes = pending.entry.downloadBytes
+            Text(if (bytes != null) phoneText("Download the local model ({0}) on {1}?", byteCount(bytes), pending.computer)
+                else phoneText("Change {0} to {1}?", phoneText(pending.entry.title), phoneText(pending.choice.title)))
+        },
         confirmButton = {
             TextButton(onClick = { scope.launch { model.confirmPending() } }) { Text(phoneText("Confirm"), color = c.text) }
         },
@@ -729,7 +745,7 @@ internal fun SettingEntryRow(
                         scope.launch { model.choose(entry, choice.value, choice) }
                     }
                 } else if (entry.choicesFrom != null) {
-                    val rowMod = if (editable) Modifier.clickable(role = Role.Button, onClick = onOpenChoices) else Modifier
+                    val rowMod = if (editable) Modifier.testTag("settings-choices-${entry.id}").clickable(role = Role.Button, onClick = onOpenChoices) else Modifier
                     Box(rowMod.fillMaxWidth()) {
                         SettingRowLayout(entry = entry, onHelp = onHelp, largeText = largeText) {
                             Row(
@@ -824,7 +840,7 @@ internal fun SettingEntryRow(
                                 keyboardType = KeyboardType.Decimal,
                                 alignEnd = !largeText,
                                 onDone = { scope.launch { model.setNumber(entry, model.draft(entry)) } },
-                                modifier = Modifier.widthIn(min = 72.dp, max = 140.dp),
+                                modifier = Modifier.widthIn(min = 72.dp, max = 140.dp).semantics { contentDescription = phoneText(entry.title) },
                             )
                             if (dirty) {
                                 TextButton(
@@ -866,7 +882,7 @@ internal fun SettingEntryRow(
                                 lines = if (entry.id == "coding.instructions") 6 else 1,
                                 alignEnd = !largeText,
                                 onDone = { scope.launch { model.setText(entry, model.draft(entry)) } },
-                                modifier = Modifier.widthIn(min = 96.dp, max = 180.dp),
+                                modifier = Modifier.widthIn(min = 96.dp, max = 180.dp).semantics { contentDescription = phoneText(entry.title) },
                             )
                             if (dirty) {
                                 TextButton(
@@ -1063,7 +1079,7 @@ internal fun FadingMenuTrigger(
     label: String,
     currentTitle: String,
     onClick: () -> Unit,
-    largeText: Boolean = false,
+    largeText: Boolean = LocalDensity.current.fontScale >= 1.5f,
 ) {
     val c = MossTheme.colors
     Row(
@@ -1080,7 +1096,7 @@ internal fun FadingMenuTrigger(
             MossType.body,
             c.secondary,
             // Large text has the row to itself: a choice is read to its end.
-            maxLines = if (largeText) 8 else 2,
+            maxLines = if (largeText) Int.MAX_VALUE else 2,
             textAlign = if (largeText) TextAlign.Start else TextAlign.End,
             modifier = if (largeText) Modifier.weight(1f, fill = false) else Modifier.widthIn(max = 200.dp),
         )
@@ -1174,7 +1190,8 @@ private fun SettingsChoicePickerScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 52.dp)
-                                    .clickable(role = Role.RadioButton) {
+                                    .testTag("settings-choice-${choice.value.displayText}")
+                                    .clickable(enabled = choice.off == null, role = Role.RadioButton) {
                                         scope.launch {
                                             model.choose(currentEntry, choice.value, choice)
                                             if (model.pendingConfirmation == null && model.error(currentEntry) == null) {
@@ -1187,7 +1204,10 @@ private fun SettingsChoicePickerScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                FadingText(if (entry.choicesFrom == null) phoneText(choice.title) else choice.title, MossType.body, c.text, maxLines = 2, modifier = Modifier.weight(1f))
+                                Column(Modifier.weight(1f)) {
+                                    FadingText(if (entry.choicesFrom == null) phoneText(choice.title) else choice.title, MossType.body, if (choice.off == null) c.text else c.secondary, maxLines = 2)
+                                    (choice.off ?: choice.detail)?.let { Text(modelWords(it), style = MossType.footnote, color = c.secondary) }
+                                }
                                 if (isSelected) Icon(MossIcon.Check.vector, null, tint = c.text, modifier = Modifier.size(20.dp))
                             }
                         }

@@ -171,6 +171,14 @@ export interface ReadFolder {
 
 const firstError = (issues: readonly ValidationIssue[]) => issues.find((i) => i.severity === "error" && i.refuses === "plugin")?.message;
 
+/** The log's line for a finding that keeps a part of a plugin, or the whole of it, out; undefined for a warning. */
+export function leftOutLine(id: string, f: ValidationIssue): string | undefined {
+  if (f.severity !== "error" || f.refuses === "none") return undefined;
+  const at = f.path.split("/").slice(1).map((s) => s.replace(/~1/g, "/").replace(/~0/g, "~").replace(/[^\x20-\x7e]/g, "?").slice(0, 80));
+  const part = f.refuses === "plugin" ? "" : ` ${(at[0] === "contributes" ? at.slice(1, f.refuses === "entry" ? 3 : 2) : at.slice(0, 1)).join(" ") || "part"}`;
+  return `plugins: ${id}'s${part === "" ? " whole plugin" : part} is left out, its manifest doesn't check: ${f.code}${at.length === 0 ? "" : ` at ${at.join("/")}`}`;
+}
+
 /** Reads a top-level plugin folder. */
 export async function readPluginFolder(
   folder: string,
@@ -378,6 +386,20 @@ export class PluginFolders {
   #put(inputs: RegistryInput[], removed: readonly string[]): void {
     this.#putOks = new Set();
     try { blocking("registry: put the plugins", () => this.#o.core.putAll(inputs, removed)); } finally { this.#putOks = undefined; }
+    this.#sayLeftOut(inputs);
+  }
+
+  /** What the manifest's check left out of each plugin, a bundled one's too, was last said for this tree. */
+  readonly #leftOutSaid = new Map<string, string>();
+  /** A plugin goes on without a part whose manifest doesn't check, so the log has a line for each: the plugin, the part and why, by the check's own word. Never the
+   *  finding's sentence, which may quote what the manifest says there. */
+  #sayLeftOut(inputs: readonly RegistryInput[]): void {
+    for (const i of inputs) {
+      const tree = i.treeHash ?? "";
+      if (this.#leftOutSaid.get(i.id) === tree) continue;
+      this.#leftOutSaid.set(i.id, tree);
+      for (const line of new Set((i.issues ?? []).flatMap((f) => leftOutLine(i.id, f) ?? []))) this.#o.log?.(line);
+    }
   }
 
   /** Reads every folder once: the bundled plugins, the plugins folder, and the development folders that are on. With

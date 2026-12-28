@@ -225,6 +225,7 @@ export { resolveAntExecutable, antExecutablePath } from "./runtime-sdk/bundle-la
 // is to work when the daemon does not — so the CLI reaches these two through the package barrel.
 export {
   diagnoseRuntimeState,
+  callerDoctorLine,
   repairRuntimeState,
   isDaemonLockHeld,
   DAEMON_RUNNING_REFUSAL,

@@ -32,6 +32,8 @@ class FakeEngineClient(
         connectToken, connectTokenKept,
         /** The same of a bot on another environment, Laptop, which is on. */
         connectThere,
+        /** Paired; Claude on Google Cloud has no key yet, one kept for Gemini fits it, and its place is Belgium. */
+        claudeOnGoogle,
         /** Paired, everything quiet. */
         idle, projects,
         /** Paired; the coding session c1 has two side chats, one with a question for the person. */
@@ -381,6 +383,7 @@ class FakeEngineClient(
                 val i = settingsEnvironments.indexOfFirst { it.computer == "Laptop" }
                 settingsEnvironments[i] = settingsEnvironments[i].let { it.copy(online = true, entries = it.entries + SampleData.setUpFields(token = false)) }
             }
+            Scenario.claudeOnGoogle -> settingsEnvironments[0] = settingsEnvironments[0].let { it.copy(entries = it.entries + SampleData.claudeOnGoogleFields) }
             Scenario.connectToken, Scenario.connectTokenKept -> {
                 cardList = mutableListOf(SampleData.setUpTokenCard)
                 settingsEnvironments[0] = settingsEnvironments[0].let { it.copy(entries = it.entries + SampleData.setUpFields(token = scenario == Scenario.connectTokenKept)) }
@@ -804,6 +807,7 @@ class FakeEngineClient(
     private val hostStates = mutableMapOf<String?, FakeHostSettings>()
     private val hostState get() = hostStates.getOrPut(activeHostId) { FakeHostSettings(paired?.name ?: SampleData.computerName, clock()).also {
         if (scenario == Scenario.connectToken || scenario == Scenario.connectTokenKept) it.addSetUp(token = scenario == Scenario.connectTokenKept)
+        if (scenario == Scenario.claudeOnGoogle) it.addClaudeOnGoogle()
     } }
     private val hostCards = mutableMapOf<String, HostRequest<*>>()
     /** Tests: an older MOSS that keeps these pages to its own window. */
@@ -870,6 +874,11 @@ class FakeEngineClient(
         return true
     }
 
+    override suspend fun useSavedKey(plugin: String, index: Int) {
+        if (!offersHostPages || index != 1) throw NotSaved()
+        hostState.plugins.first { it.id == plugin && it.savedKey }.stored = true
+    }
+
     // The one settings list (`settings.list`, `settings.choices`, `settings.set`)
 
     override suspend fun settingsList(computer: String?): List<SettingsComputerList> {
@@ -883,7 +892,7 @@ class FakeEngineClient(
         maybeFail()
         if (!offersSettingsList) throw SettingsNotOffered()
         settingsChoicesCalls.add(computer to list)
-        return SampleData.settingsChoicesByList[list] ?: emptyList()
+        return (if (scenario == Scenario.claudeOnGoogle && list == "models") SampleData.claudeOnGoogleModels else emptyList()) + (SampleData.settingsChoicesByList[list] ?: emptyList())
     }
 
     override suspend fun settingsSet(computer: String, id: String, value: SettingValue, confirmed: Boolean): SettingsEntry {
@@ -989,15 +998,18 @@ class FakeEngineClient(
     )
     private val pinnedAnswers = mutableListOf<AnswerPin>()
 
-    fun showAgentGroup() {
+    fun showAgentGroup(history: Boolean = false) {
         sessionList.replaceAll { if (it.id == "c3") it.copy(manyAgents = AgentProgress("split", 1, 2, 840)) else it }
         val answer = "The folder picker now remembers the last folder."
-        setConversation("c3", listOf(
-            ChatMessage("c3#1", MessageRole.user, "Check the folder picker on each platform.", SampleData.ago(75)),
-            ChatMessage("c3#2", MessageRole.agent, answer, SampleData.ago(60)),
-            ChatMessage("c3#3", MessageRole.note, "", SampleData.ago(50), action = ToolAction("split", null, "Workflow", null)),
+        val earlier = if (history) listOf(ChatMessage("c3#1", MessageRole.user,
+            "Please check these cases before the next build:\n" + (1..30).joinToString("\n") { "• Restore folder $it after restarting." },
+            SampleData.ago(120))) else emptyList()
+        setConversation("c3", earlier + listOf(
+            ChatMessage("c3#19", MessageRole.user, "Check the folder picker on each platform.", SampleData.ago(75)),
+            ChatMessage("c3#20", MessageRole.agent, answer, SampleData.ago(60)),
+            ChatMessage("c3#21", MessageRole.note, "", SampleData.ago(50), action = ToolAction("split", null, "Workflow", null)),
         ))
-        pinnedAnswers.add(AnswerPin(2, answer))
+        pinnedAnswers.add(AnswerPin(20, answer))
         jobs.clear()
         jobs.addAll(listOf(
             WorkRow("picker", "agent", "Check the folder picker", "running", SampleData.ago(50), many = WorkRow.Group(1, 2)),

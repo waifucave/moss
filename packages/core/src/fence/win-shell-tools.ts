@@ -295,7 +295,7 @@ export function agentShellTools(o: Omit<WindowsShellToolsOptions, "kind" | "proj
   return windowsShellTools({ ...o, kind: "side-thread", project: true });
 }
 
-/** The two tools, for a session on Windows. */
+/** The two tools, for a session on Windows: PowerShell first, the usual one there (the owner, 2026-12-18). */
 export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
   const toldRules = new Set<string>();
   const tool = (name: "Bash" | "PowerShell", shell: "bash" | "powershell", description: string): CoreToolDef => ({
@@ -420,8 +420,8 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
     return { text: `Command running in the background with ID: ${id}. Its output is being written to ${log} (read it with Read). You will be told when it ends; TaskStop with this id stops it.`, isError: false };
   };
   return [
-    tool("Bash", "bash", windowsShellDescription("Bash", o)),
     tool("PowerShell", "powershell", windowsShellDescription("PowerShell", o)),
+    tool("Bash", "bash", windowsShellDescription("Bash", o)),
   ];
 }
 
@@ -433,8 +433,8 @@ export function windowsShellDescription(name: "Bash" | "PowerShell", o: Pick<Win
   const bash = name === "Bash";
   const lines = [
     bash
-      ? `Runs a command in bash (Git for Windows' bash, with its usual tools: ls, cat, grep, sed, find, git) on this Windows environment${o.open === true ? "" : ", inside MOSS's sandbox"}.`
-      : `Runs a command in Windows PowerShell on this environment${o.open === true ? "" : ", inside MOSS's sandbox"}.`,
+      ? `Runs a command in bash (Git for Windows' bash, with its usual tools: ls, cat, grep, sed, find, git) on this Windows environment${o.open === true ? "" : ", inside MOSS's sandbox"}. For a command that needs bash, like a shell script; otherwise use PowerShell.`
+      : `Runs a command in Windows PowerShell on this environment${o.open === true ? "" : ", inside MOSS's sandbox"}. The usual shell here: use it unless a command needs bash.`,
     "",
     "Where it runs:",
     o.open === true

@@ -12,6 +12,7 @@ import { windowText } from "./window-text";
 // settings until B says where they live.
 import { readShard, SHARD_ID, type CoreClient, Spot, useCore, useHoldAwake, useKept, useOpenLink, usePluginApi, useSpotEntries, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import type { PluginDetail, PluginSummary, UiPluginView, UiSettings } from "@waifucave/moss-plugin-sdk";
+import { withSavedKey } from "@waifucave/moss-plugin-sdk/saved-key";
 import { filesOf, watchCopying, type LibrarySpace } from "./copying";
 import { deviceKind, fieldText, plain } from "./local";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -232,13 +233,13 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
     if (section !== "keys" || core === undefined || loaded === undefined) return;
     let live = true;
     const call = core.call as (m: string, p: unknown) => Promise<{ auth?: { index: number; method: KeyRow["method"]; state: string; account?: string; reason?: string; secret?: string }[] }>;
-    void Promise.all(loaded.plugins.filter((p) => p.enabled).map((p) => call("plugin.auth.list", { id: p.id }).then((r) => (r.auth ?? []).map((a): KeyRow => {
+    void Promise.all(loaded.plugins.filter((p) => p.enabled).map((p) => call("plugin.auth.list", { id: p.id }).then((r) => withSavedKey(r.auth ?? []).map((a, _i, all): KeyRow => {
       const connected = a.state === "signed-in";
       // A plugin with several sign-ins (Conversation's live-source keys) names each row by its secret,
       // or every row would read alike and none could be found by its source's name.
       const pluginName = plain(p.name);
-      const name = (r.auth?.length ?? 0) > 1 && a.secret ? `${pluginName} · ${secretName(a.secret)}` : pluginName;
-      return { id: `${p.id}#${a.index}`, name, method: a.method, connected, status: a.account ?? (a.method === "api-key" ? S.keysSaved : S.keysSignedIn), ...(a.method === "core" && !connected ? { byAccount: { signedIn: a.account !== undefined, waiting: a.state === "refreshing", ...(a.reason !== undefined ? { why: a.reason } : {}) } } : {}) };
+      const name = all.length > 1 && a.secret ? `${pluginName} · ${secretName(a.secret)}` : pluginName;
+      return { id: `${p.id}#${a.index}`, name, method: a.method, connected, status: a.account ?? (a.method === "api-key" ? S.keysSaved : S.keysSignedIn), ...(a.saved !== undefined && !connected ? { saved: `${p.id}#${a.saved}` } : {}), ...(a.method === "core" && !connected ? { byAccount: { signedIn: a.account !== undefined, waiting: a.state === "refreshing", ...(a.reason !== undefined ? { why: a.reason } : {}) } } : {}) };
     }), () => [] as KeyRow[]))).then((all) => live && setKeys(all.flat()));
     return () => { live = false; };
   }, [section, core, loaded, keysRev]);

@@ -103,6 +103,23 @@ val far = ChatMessage("b", MessageRole.bot, "Yes.", 2, replyTo = "a", thread = "
         assertNull(model.openThread)
     }
 
+    @Test fun theThreadOwnsAccessibilityUntilItCloses() {
+        open()
+        compose.onNodeWithTag("bot-top-title").assertExists()
+        compose.onAllNodesWithTag("reply-line").onLast().performClick()
+        settle()
+        compose.onNodeWithTag("reply-thread").assertIsDisplayed()
+        compose.onNodeWithTag("composer-input").assertExists()
+        compose.onNodeWithTag("bot-top-title").assertDoesNotExist()
+        compose.onNodeWithTag("reply-line").assertDoesNotExist()
+        compose.onNodeWithText("Ember took this message back").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Close the thread").performClick()
+        settle()
+        compose.onNodeWithTag("reply-thread").assertDoesNotExist()
+        compose.onNodeWithTag("bot-top-title").assertExists()
+        compose.onAllNodesWithTag("reply-line").onLast().assertIsFocused()
+    }
+
     @Test fun aHeldPieceTakesAReactionAndLetsItGo() {
         open()
         fun hold() { compose.onNode(hasContentDescription("Ember: It's in your calendar.", substring = true) and hasAnyAncestor(hasTestTag("transcript-ember-8"))).performTouchInput { longClick() }; settle() }

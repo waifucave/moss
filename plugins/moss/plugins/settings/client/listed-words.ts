@@ -13,15 +13,16 @@ for (const key of Object.keys(en.strings) as (keyof typeof en.strings)[]) {
   if (typeof value === "string" && !value.includes("{")) labels.set(value, key);
 }
 
-function label(text: string): string {
+/** A whole label the engine or a bundled plugin says in English, in the window's language. */
+export function label(text: string): string {
   const key = labels.get(text);
   return key === undefined ? text : windowText(key);
 }
 
 export function listedWords(entry: ListedSetting, computer?: string): ListedSetting {
   const { id } = entry;
-  const bedrock = id === "plugin:moss/model-bedrock.awsRegion" || id === "plugin:moss/model-bedrock.claudeLocation";
-  if (!bedrock && !/^(?:ui|model|coding|devices|sandbox|push|computer|computers|screen|links|talks|bots)\./.test(id) && id !== "opensky:locked" && id !== "opensky:unlock" && id !== "plugin:office.commentAuthor") return entry;
+  const cloud = id.startsWith("plugin:moss/model-bedrock.") || id.startsWith("plugin:moss/model-vertex-anthropic.");
+  if (!cloud && !/^(?:ui|model|coding|devices|sandbox|push|computer|computers|screen|links|talks|bots)\./.test(id) && id !== "opensky:locked" && id !== "opensky:unlock" && id !== "plugin:office.commentAuthor") return entry;
   const fixedChoices = !["ui.language", "ui.theme", "model.default"].includes(id);
   const title = id === "computer.level" && computer && entry.title === `${computer}'s level` ? S.levelFor(computer) : label(entry.title);
   // The list also goes to non-window readers. Keep their wording intact.
@@ -35,18 +36,20 @@ export function listedWords(entry: ListedSetting, computer?: string): ListedSett
   };
 }
 
-/** Only the two complete formats sent by the Bedrock model list. Keep the
+/** Only the two complete formats sent by the model lists of the two clouds. Keep the
  * model name, numeric precision, saved keys and other providers' text intact. */
 export function modelWords(choice: ListedChoice): ListedChoice {
-  if (!choice.value.startsWith("bedrock/")) return choice;
+  const google = choice.value.startsWith("vertex-anthropic/");
+  if (!google && !choice.value.startsWith("bedrock/")) return choice;
   const rate = choice.detail?.match(/^\$(\d+(?:\.\d+)?) in · \$(\d+(?:\.\d+)?) out \/ 1M tokens$/);
   if (rate) return { ...choice, detail: windowText("moss.settings.bedrock.rate", { input: rate[1]!, output: rate[2]! }) };
-  const ending = " " + en.strings["moss.settings.bedrock.elsewhere"];
+  const elsewhere = google ? "moss.settings.googleClaude.elsewhere" : "moss.settings.bedrock.elsewhere";
+  const ending = " " + en.strings[elsewhere];
   if (!choice.off?.endsWith(ending)) return choice;
   const missing = choice.off.slice(0, -ending.length).match(/^(.+) isn't available with “(.+)”\.$/);
   if (!missing) return choice;
   const reason = windowText("moss.settings.bedrock.missing", { name: missing[1]!, place: label(missing[2]!) });
-  return { ...choice, off: reason + " " + windowText("moss.settings.bedrock.elsewhere") };
+  return { ...choice, off: reason + " " + windowText(elsewhere) };
 }
 
 export function listedEnvironment(env: ListedEnvironment): ListedEnvironment {

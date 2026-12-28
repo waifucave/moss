@@ -6,7 +6,7 @@ let store = EKEventStore()
 private func calendars(_ type: EKEntityType, _ a: Args, _ key: String) throws -> [EKCalendar]? {
     guard let name = a.text(key) else { return nil }
     let found = store.calendars(for: type).filter { $0.calendarIdentifier == name || $0.title.localizedCaseInsensitiveCompare(name) == .orderedSame }
-    if found.isEmpty { throw Refused("There is no \(type == .event ? "calendar" : "list") named “\(name)” on this Mac.") }
+    if found.isEmpty { throw Refused("There is no \(type == .event ? "calendar" : "list") named “\(name)” on this Mac.", why: "no-calendar") }
     return found
 }
 private func said(_ c: EKCalendar) -> [String: Any] { ["id": c.calendarIdentifier, "name": c.title, "account": c.source?.title ?? "", "canChange": c.allowsContentModifications] }
@@ -19,6 +19,8 @@ private func said(_ e: EKEvent) -> [String: Any] {
     if let n = e.notes, !n.isEmpty { o["notes"] = cut(n, 2_000) }
     if let u = e.url { o["url"] = u.absoluteString }
     if e.hasRecurrenceRules { o["repeats"] = true }
+    if e.status == .canceled { o["cancelled"] = true }
+    if e.attendees?.first(where: \.isCurrentUser)?.participantStatus == .declined { o["declined"] = true }
     if let p = e.attendees, !p.isEmpty { o["people"] = p.prefix(50).map { $0.name ?? $0.url.absoluteString } }
     return o
 }
@@ -63,6 +65,7 @@ let calendarCalls: [String: Call] = [
         found.sort { $0.startDate < $1.startDate }
         return ["events": found.prefix(most).map { said($0) }, "more": max(0, found.count - most)]
     },
+    "calendar.watch": { a in Changes.shared.wait(since: a.text("since"), seconds: 40) },
     "calendar.add": { a in
         let e = EKEvent(eventStore: store)
         _ = try a.must("title"); _ = try a.must("start")

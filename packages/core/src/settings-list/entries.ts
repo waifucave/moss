@@ -400,15 +400,16 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
 
   const own = state.localModel;
   if (own !== undefined && own.state !== "unavailable" && s.setLocalModel !== undefined) {
-    put({ id: "model.local", section: "models", title: "Local model", help: `${own.name ?? "A small model"} runs on this environment. It answers when no provider is set up, and with no internet as you choose below. It is small: good for questions, notes and files, not for big jobs. What you write to it stays here. ${LOCAL_MODEL_LIMIT}`, apps: BOTH, kind: "toggle", value: own.state !== "off", belongs: "computer", rule: "open" }, async (value) => {
+    const files = state.localFiles;
+    const size = files && files.total > 0 ? { downloadBytes: files.total } : {};
+    put({ id: "model.local", ...(files?.at === "here" ? {} : size), section: "models", title: "Local model", help: `${own.name ?? "A small model"} runs on this environment. It answers when no provider is set up, and with no internet as you choose below. It is small: good for questions, notes and files, not for big jobs. What you write to it stays here. ${LOCAL_MODEL_LIMIT}`, apps: BOTH, kind: "toggle", value: own.state !== "off", belongs: "computer", rule: "open" }, async (value) => {
       if (typeof value !== "boolean") throw new ContractError("invalid", "Choose on or off.");
       await s.setLocalModel!(value);
     });
-    const files = state.localFiles;
     // Off, and nothing of it here: there is nothing to say.
     if (files !== undefined && s.setLocalFiles !== undefined && (own.state !== "off" || files.at === "here" || ("bytes" in files && files.bytes > 0))) {
       const { value, choices } = localFilesChoices(files);
-      put({ id: "model.localFiles", section: "models", title: "Local model download", help: "MOSS downloads the local model once, by itself, from its own releases on GitHub, and both apps use the one copy. Its first download needs 3 GB of free space.", apps: BOTH, kind: "choice", choices, value, belongs: "computer", rule: "open" }, async (value) => {
+      put({ id: "model.localFiles", ...size, section: "models", title: "Local model download", help: "MOSS downloads the local model once, by itself, from its own releases on GitHub, and both apps use the one copy. Its first download needs 3 GB of free space.", apps: BOTH, kind: "choice", choices, value, belongs: "computer", rule: "open" }, async (value) => {
         if (value === files.at) return;
         if (value !== "on" && value !== "paused" && value !== "removed" && value !== "again") throw new ContractError("invalid", "Choose download, pause or remove.");
         await s.setLocalFiles!(value);
@@ -658,8 +659,8 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
 
   if (state.helperLimit !== undefined && s.setHelperLimit !== undefined) {
     put({
-      id: "bots.helperLimit", section: "levels", title: "Helpers across bot sessions", apps: BOTH, kind: "number",
-      help: "How many helpers can work at once across all coding sessions started by bots on this environment. Each session can run up to 20.",
+      id: "bots.helperLimit", section: "levels", title: "Helpers across sessions", apps: BOTH, kind: "number",
+      help: "How many helpers can work at once across all coding sessions and chats on this environment. Each session can run up to 20.",
       min: 1, max: MAX_HELPERS, value: state.helperLimit, belongs: "computer", rule: "open",
     }, async (value) => {
       if (!Number.isInteger(value)) throw new ContractError("invalid", `Choose a whole number from 1 to ${MAX_HELPERS}.`);

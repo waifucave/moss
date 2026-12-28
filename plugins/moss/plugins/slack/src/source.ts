@@ -3,15 +3,18 @@
 // their bot makes or changes such a routine, and never while one waits.
 //
 // Slack may slow down the person's sign-in, or their whole workspace, if it is read too often, above all where nobody asked just then (docs/connectors.md). So
-// all the routines together look once a minute at most: the more of them, the less often each looks.
-import { asksForRest, cutMessage, holdsWords, often, readEvery, readWords, shapeOf, when, type LookFailure, type LookFound, type MessageSource, type ReadTool } from "@waifucave/moss-plugin-sdk/message-watch";
+// all the routines together look four times a minute at most: the more of them, the less often each looks. An app of the person's own workspace may read a
+// channel 50 times a minute, but another of Slack's pages names five for an app that searches too, so MOSS stays under that.
+import { asksForRest, restAsked, cutMessage, holdsWords, often, readEvery, readWords, shapeOf, when, type LookFailure, type LookFound, type MessageSource, type ReadTool } from "@waifucave/moss-plugin-sdk/message-watch";
 import { channelPage, isAfter, laterTs, namedIn, oneWriter, type Named, type SlackMessage } from "./answer";
 
-export const EVERY_MS = 15 * 60_000;
-export const EVERY_LEAST_MS = 10 * 60_000;
+export const EVERY_MS = 2 * 60_000;
+export const EVERY_LEAST_MS = 60_000;
 const PAGE = 100, PAGES = 2, AHEAD_S = 600;
 /** Between two looks, whichever routines they are for. */
-export const BETWEEN_MS = 60_000;
+export const BETWEEN_MS = 15_000;
+/** How long Slack is left alone the first time it asks for it, unless it asks for longer. */
+const REST_MS = 5 * 60_000;
 const ONE_PLACE = "Slack only lets MOSS watch one channel, or one person's direct messages to the signed-in person, not a person or words everywhere";
 const SLOWS = "Slack may slow down the person's sign-in, or their workspace, if it reads too often";
 const HOW = "`in` is its name as Slack shows it (#channel, or a person's name), its link or its id";
@@ -60,7 +63,7 @@ function fields(raw: Record<string, unknown>): SlackFields {
 
 /** What Slack's codes for a channel it doesn't open mean. Only its codes are looked at. */
 function refusal(said: string): LookFailure {
-  if (asksForRest(said)) return { why: "it asks MOSS to look less often for a while", rate: true };
+  if (asksForRest(said)) return { why: "it asks MOSS to look less often for a while", rate: true, ...restAsked(said) };
   if (/channel_not_found|not_in_channel|no_permission|access_denied|user_not_found|is_archived/i.test(said)) return { why: "it doesn't open that channel or conversation for the signed-in person", now: true };
   if (/missing_scope|not_allowed_token_type/i.test(said)) return { why: "the person's sign-in doesn't cover reading that conversation", now: true };
   return { why: `it refused the look (its answer was ${shapeOf(said)})` };
@@ -113,7 +116,7 @@ export function slackSource(): MessageSource<SlackFields, SlackMark> {
   const NOBODY = "it didn't say who the signed-in person is, so what they write themself can't be told apart in a channel. Name the one person to wait for in `from`";
 
   return {
-    type: "slack", service: "Slack", fields, betweenMs: BETWEEN_MS,
+    type: "slack", service: "Slack", fields, betweenMs: BETWEEN_MS, restMs: REST_MS,
     /** The person writes names, the calls take ids: looked up while the routine is made or changed, and kept beside each other in its file. */
     async resolve(raw, read) {
       const place = readWords(raw, "in"), from = readWords(raw, "from"), names = namesIn(raw), out: Record<string, unknown> = { ...raw }, kept: Record<string, string> = {};
@@ -139,7 +142,7 @@ export function slackSource(): MessageSource<SlackFields, SlackMark> {
       let cursor: string | undefined, label: string | undefined, pages = 0;
       do {
         const a = await ask(read, "slack_read_channel", { channel_id: f.in, limit: mark === undefined ? 20 : PAGE, response_format: "detailed", ...(mark === undefined ? {} : { oldest: mark.ts }), ...(cursor === undefined ? {} : { cursor }) });
-        if (!a.ok) return { why: a.says, ...(a.why === "later" ? asksForRest(a.says) ? { rate: true as const } : { connection: true as const } : { now: true as const }) };
+        if (!a.ok) return { why: a.says, ...(a.why === "later" ? asksForRest(a.says) ? { rate: true as const, ...restAsked(a.says) } : { connection: true as const } : { now: true as const }) };
         if (a.failed === true) return refusal(a.text);
         const page = channelPage(a.text, a.structured);
         if (page === undefined) return { why: `its answer has a form MOSS doesn't know (${shapeOf(a.text, a.structured)}). That is for MOSS's makers to put right` };

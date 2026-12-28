@@ -16,7 +16,7 @@ const roots: string[] = [];
 afterEach(() => { for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true }); });
 const code = async (p: Promise<unknown>): Promise<string> => p.then(() => "ok", (e: unknown) => `${(e as { code?: string }).code}:${(e as { detail?: { errno?: string } }).detail?.errno ?? ""}`);
 
-function setup() {
+function setup(syncFile?: (file: import("node:fs/promises").FileHandle) => Promise<void>) {
   const base = realpathSync(mkdtempSync(join(tmpdir(), "moss-mount-calls-")));
   roots.push(base);
   const home = join(base, "me");
@@ -25,12 +25,31 @@ function setup() {
   mkdirSync(mossHome, { recursive: true });
   writeFileSync(join(mossHome, "secrets.enc"), "secret");
   const fence = new MossFence({ os: hostOs(), home, mossHome, temp: join(base, "tmp"), canonical: (p) => { try { return realpathSync.native(p); } catch { return p; } } });
-  const h = new LocalHolder({ clock: { now: () => Date.now() }, name: () => "Studio", home, os: hostOs(), mossHome, botsRoot: join(mossHome, "bots"), fence, fileIdKey: new Uint8Array(32).fill(7) });
+  const h = new LocalHolder({ clock: { now: () => Date.now() }, name: () => "Studio", home, os: hostOs(), mossHome, botsRoot: join(mossHome, "bots"), fence, fileIdKey: new Uint8Array(32).fill(7), ...(syncFile && { syncFile }) });
   const t = (...parts: string[]) => ["home/Studio", ...parts].join("/");
   return { h, home, mossHome, t };
 }
 
 describe("the holder's calls for a mount (tree 1.2)", () => {
+  test("a flush waits for the checked file's full sync and returns its disk error without writing data", async () => {
+    let syncs = 0;
+    const { h, home, t } = setup(async file => {
+      expect((await file.stat()).size).toBe(5);
+      if (++syncs === 2) throw Object.assign(new Error("full"), { code: "ENOSPC" });
+      await file.sync();
+    });
+    const path = join(home, "work", "f");
+    writeFileSync(path, "hello");
+    const before = statSync(path);
+    const flush = () => h.writeAt(t("work", "f"), 0, { encoding: "base64", data: "" }, USER);
+    expect((await flush()).size).toBe(5);
+    expect(syncs).toBe(1);
+    expect(await code(flush())).toBe("failed:ENOSPC");
+    expect(syncs).toBe(2);
+    expect(statSync(path).mtimeMs).toBe(before.mtimeMs);
+    expect(readFileSync(path, "utf8")).toBe("hello");
+  });
+
   test("create exclusive, then a write at an offset (zeros in the gap), read back; non-exclusive keeps an existing file", async () => {
     const { h, home, t } = setup();
     const made = await h.create(t("work", "a.bin"), { ...USER, exclusive: true });

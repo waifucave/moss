@@ -135,7 +135,7 @@ struct LibraryView: View {
     var body: some View {
         // Pictures alone are all a grid; a search or a filter gives rows, so that names can be read.
         let found = model.items
-        let mode = letters.isAccessibilitySize ? nil : grid
+        let mode = grid
         let tiles = mode == true || (mode == nil && kind == .pictures) ? found : mode == false || narrowed ? [] : Array(found.prefix(2 * columns))
         let rows = Array(found.dropFirst(tiles.count))
         ScrollViewReader { page in ScrollView {
@@ -263,13 +263,11 @@ struct LibraryView: View {
                 Label(value == "file" ? phoneText("Other files") : phoneText(value.capitalized), moss: LibraryModel.icon(value)).tag(String?.some(value))
             }
         }.pickerStyle(.menu)
-        if !letters.isAccessibilitySize {
-            Picker("View", selection: $grid) {
-                Text("Automatic").tag(Bool?.none)
-                Label(phoneText("List"), moss: .list).tag(Bool?.some(false))
-                Label(phoneText("Grid"), moss: .grid).tag(Bool?.some(true))
-            }.pickerStyle(.menu)
-        }
+        Picker("View", selection: $grid) {
+            Text("Automatic").tag(Bool?.none)
+            Label(phoneText("List"), moss: .list).tag(Bool?.some(false))
+            Label(phoneText("Grid"), moss: .grid).tag(Bool?.some(true))
+        }.pickerStyle(.menu)
         if filters || kind != nil { Button("Clear filters") { clearFilters() } }
     }
 
@@ -288,7 +286,7 @@ struct LibraryView: View {
     private func chip(_ name: String, off: @escaping () -> Void) -> some View {
         Button(action: off) {
             HStack(spacing: 6) { Text(name).font(.subheadline); MossGlyph(.close, size: 14).foregroundStyle(Theme.subtle) }
-                .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 4).frame(minHeight: 34).background(Theme.softButton, in: .capsule).contentShape(.capsule)
+                .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 4).frame(minHeight: 44).background(Theme.softButton, in: .capsule).contentShape(.capsule)
         }
         .buttonStyle(.plain).accessibilityLabel(phoneText("{0}, remove", name))
     }
@@ -345,13 +343,13 @@ struct LibraryView: View {
                     .overlay { Preview(item: item, client: client, sign: strip ? 28 : 34, plays: true) }
                     .overlay { if let coming { FetchRing(coming: coming).foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity).background(.black.opacity(0.35)).environment(\.colorScheme, .dark) } }
                     .clipShape(shape).cardRim(strip ? 16 : 20).zoomSource(item.id, radius: strip ? 16 : 20).padding(.bottom, 5)
-                Text(verbatim: FileSign.short(item.name)).font(.footnote).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: 3)
-                Text(verbatim: away ? phoneText("{0} is off", item.on) : coming != nil || model.kept.refused[LibraryModel.key(item)] != nil ? model.line(item) : whose(item)).font(.caption).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 3)
+                Text(verbatim: FileSign.short(item.name)).font(.footnote).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: nil)
+                Text(verbatim: away ? phoneText("{0} is off", item.on) : coming != nil || model.kept.refused[LibraryModel.key(item)] != nil ? model.line(item) : whose(item)).font(.caption).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: nil)
             }
             .opacity(away ? 0.5 : 1)
             .contentShape(.rect)
         }
-        .buttonStyle(.plain).hoverEffect(.lift).contextMenu { more(item) }
+        .buttonStyle(.plain).hoverEffect(.lift).contextMenu { more(item) }.accessibilityActions { more(item) }
         .accessibilityLabel((coming == nil ? "" : phoneText("Stop getting ")) + "\(item.name), \(model.line(item))").accessibilityIdentifier("library-" + item.name)
     }
 
@@ -366,8 +364,8 @@ struct LibraryView: View {
                         Color.clear.frame(width: 40, height: 40).overlay { Preview(item: item, client: client, sign: 22) }
                             .clipShape(.rect(cornerRadius: 11, style: .continuous)).zoomSource(item.id, radius: 11)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(verbatim: FileSign.short(item.name)).font(strip ? .subheadline : .body).fadesWhenLong(wrapLines: 3)
-                            Text(verbatim: line(item)).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 3)
+                            Text(verbatim: FileSign.short(item.name)).font(strip ? .subheadline : .body).fadesWhenLong(wrapLines: nil)
+                            Text(verbatim: line(item)).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: nil)
                         }
                         Spacer(minLength: 0)
                         if let coming { FetchRing(coming: coming) }
@@ -377,7 +375,7 @@ struct LibraryView: View {
                     .background(strip ? Color(uiColor: .secondarySystemGroupedBackground) : Theme.botBubble, in: shape).cardRim(20).contentShape(shape)
                     .contentShape(.hoverEffect, shape).hoverEffect(.highlight)
                 }
-                .buttonStyle(.plain).contextMenu { more(item) }
+                .buttonStyle(.plain).contextMenu { more(item) }.accessibilityActions { more(item) }
                 .accessibilityLabel((coming == nil ? "" : phoneText("Stop getting ")) + "\(item.name), \(line(item))").accessibilityIdentifier("library-" + item.name)
             }
         }

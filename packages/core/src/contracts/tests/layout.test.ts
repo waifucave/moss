@@ -3,6 +3,8 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import * as protocol from "@waifucave/moss-protocol";
+import * as hostProtocol from "@waifucave/moss-protocol/plugin-host";
 import * as contracts from "../index";
 import * as conformance from "../conformance/index";
 import * as fakes from "../fakes/index";
@@ -16,10 +18,17 @@ const suites = readdirSync(join(root, "conformance")).filter((f) => f.endsWith("
 const specifiers = (file: string) => [...readFileSync(file, "utf8").matchAll(/^\s*(?:import|export)[^;]*?from\s+"([^"]+)"/gms)].map((m) => m[1]!);
 
 describe("the contracts' layout", () => {
+  test("the host entry exposes exactly the same protocol values as the main entry", () => {
+    const names = ["BUNDLED_ROOT_PLUGIN", "ERR", "MOSS_ERR", "isKindFamily", "kindCapability"] as const;
+    expect(Object.keys(hostProtocol).sort()).toEqual([...names]);
+    for (const name of names) expect(hostProtocol[name]).toBe(protocol[name]);
+  });
+
   test("they import only the protocol, node:crypto and each other", () => {
     for (const file of sources) {
       for (const spec of specifiers(file)) {
-        const ok = spec === "@waifucave/moss-protocol" || spec === "node:crypto" || spec.startsWith("./") || spec.startsWith("../")
+        const hostEntry = spec === "@waifucave/moss-protocol/plugin-host" && (file === join(root, "common.ts") || file === join(root, "plugin-host.ts"));
+        const ok = spec === "@waifucave/moss-protocol" || hostEntry || spec === "node:crypto" || spec.startsWith("./") || spec.startsWith("../")
           ? !spec.includes("plugin-sdk") || file.endsWith("sdk-types.ts")
           : false;
         expect({ file: file.slice(root.length + 1), spec, ok }).toEqual({ file: file.slice(root.length + 1), spec, ok: true });

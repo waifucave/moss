@@ -17,13 +17,15 @@ internal class FakeHostSettings(name: String, now: Long) {
     class Plugin(val id: String, val name: String, val source: String = "bundled", var enabled: Boolean = true, val reason: String? = null,
                  val model: Boolean = false, var stored: Boolean? = null,
                  /** What the person fills in before it can be on, and `plugin.list`'s `setUp`. */ var missing: String? = null, val connector: String = "",
-                 val steps: List<Pair<String, String?>> = emptyList(), val signIn: String? = null, val macAsks: Boolean = false)
+                 val steps: List<Pair<String, String?>> = emptyList(), val signIn: String? = null, val macAsks: Boolean = false,
+                 /** A key kept for another provider fits this one too. */ val savedKey: Boolean = false)
     class Device(val id: String, var name: String, val kind: String, val apps: List<String> = emptyList(), val isThis: Boolean = false, var isMain: Boolean = false,
                  val online: Boolean = false, val lastSeenAt: Long? = null, val isCaller: Boolean = false)
     class Routine(val id: String, var name: String, var state: String, var schedule: String, var text: String, val next: Long? = null, val last: Long? = null, val bot: String = "alpha",
                   val lately: Pair<Int, Int>? = null, var thread: String = "fork", var zone: String? = null, var why: String? = null,
                   /** What starts it where that is no schedule ([schedule] is then its words), and the form it is changed in: none where the environment is older or its plugin is off. */
-                  val starts: String? = null, var form: com.waifucave.moss.phone.model.RoutineTrigger? = null) {
+                  val starts: String? = null, var form: com.waifucave.moss.phone.model.RoutineTrigger? = null,
+                  /** Of one a call of its web address starts: the address, empty while there is none. */ val address: String? = null) {
         fun view(bot: String) = com.waifucave.moss.phone.model.PhoneRoutine(id, bot, name, state, listOf(schedule), next, pausedWhy = why, lastRunAt = last, schedule = schedule.takeIf { starts == null },
             runs = lately?.first, brought = lately?.second, once = schedule.startsWith("at "), thread = com.waifucave.moss.phone.model.RoutineThread.of(thread), zone = zone)
         /** As the engine answers it. */
@@ -50,6 +52,15 @@ internal class FakeHostSettings(name: String, now: Long) {
             "Copy the app's id into App id below." to null,
             "Press Turn on above, then sign in under Sign-ins." to null))
         plugins += Plugin("moss/mac-calendar", "Apple Calendar", enabled = false, macAsks = true)
+    }
+
+    /** Claude on Google Cloud as MOSS ships it, with a key kept for Gemini that fits it. */
+    fun addClaudeOnGoogle() {
+        plugins += Plugin("moss/model-vertex-anthropic", "Claude on Google Cloud", model = true, stored = false, savedKey = true, connector = "moss/model-vertex-anthropic", steps = listOf(
+            "Turn on Claude in Model Garden: open the page, choose your project, find each Claude model you want and press Enable. The project needs billing." to "https://console.cloud.google.com/vertex-ai/model-garden",
+            "Make a service account in the same project and give it the role Agent Platform User." to "https://console.cloud.google.com/iam-admin/serviceaccounts",
+            "Open the account, then Keys, Add key, JSON. Paste the whole file as this provider's key under Keys and sign-ins." to null,
+            "For Claude Opus 5.6, share data with Anthropic for the project. Without it Google refuses that model alone." to "https://platform.claude.com/docs/en/build-with-claude/claude-models-on-google-cloud/google-managed#data-sharing"))
     }
 
     val plugins = mutableListOf(
@@ -79,7 +90,7 @@ internal class FakeHostSettings(name: String, now: Long) {
         Routine("morning", "Morning brief", "active", "0 9 * * 1-5", "Read my calendar and the unread mail.\nWrite five lines: what is due today and what can wait.", now + 23 * 3_600_000, now - 3_600_000, lately = 9 to 2),
         Routine("week", "Weekly review", "paused", "0 17 * * 5", "Look over the week's notes and list what is still open.", thread = "main"),
         Routine("receipts", "Sort the week's receipts", "active", "0 18 * * 5", "File this week's receipts by month and tell me what is missing.", now + 2 * 86_400_000, bot = "luna"),
-        Routine("statement", "Check the bank statement", "active", "0 8 * * 1", "Compare the statement with the receipts.", now + 5 * 86_400_000, bot = "luna", thread = "new"),
+        Routine("statement", "Check the bank statement against this month's receipts", "active", "0 8 * * 1", "Compare the statement with the receipts.", now + 5 * 86_400_000, bot = "luna", thread = "new"),
         Routine("fares", "Watch flight prices", "active", "0 7 * * *", "Look up the fares for the spring trip and say when one falls.", now + 9 * 3_600_000, bot = "juniper", zone = "America/New_York"),
         Routine("visa", "Visa paperwork reminders", "paused", "30 8 * * 1", "Say what is still missing for the visa.", bot = "juniper"),
         Routine("passport", "Pick up the passport", "paused", "at ${java.time.Instant.ofEpochMilli((now - 26 * 3_600_000) / 3_600_000 * 3_600_000)}", "Remind them to pick up the passport.", bot = "juniper", thread = "main",
@@ -87,6 +98,9 @@ internal class FakeHostSettings(name: String, now: Long) {
         Routine("anna", "Tell me when Anna writes", "active", slackWords(ANNA_WRITES.fields), "Tell them in one line what she wants.", bot = "tansy", thread = "main", starts = "slack", form = ANNA_WRITES),
         // Its plugin is off, or its environment's MOSS older: what starts it is only said.
         Routine("tickets", "Tickets for the harbour concert", "active", "When example.com/tickets changes, looked at every 15 minutes", "Say when tickets are there.", bot = "tansy", thread = "new", starts = "page"),
+        // Made up: where a service would call; the second has none yet.
+        Routine("orders", "A new order came", "active", "a webhook URL with its key", "Say what was ordered.", bot = "ember", thread = "new", starts = "webhook", address = "https://hooks.example.com/t0sample/orders"),
+        Routine("door", "Somebody rang", "active", "a webhook URL with its key", "Say who it was.", bot = "ember", thread = "new", starts = "webhook", address = ""),
     )
     private val rules = mutableListOf("Read(~/Private/**)", "Read(~/Documents/taxes.pdf)")
     val secrets = mutableListOf(Secret("calendar", "Read the calendar", now - 86_400_000), Secret("home-hub", "Turn lights on and off"))
@@ -154,7 +168,7 @@ internal class FakeHostSettings(name: String, now: Long) {
                     (patch.opt("instructions") as? String)?.let { r.text = it }
                     (patch.opt("paused") as? Boolean)?.let { r.state = if (it) "paused" else "active" }
                 }
-                answer("routine" to r.wire(p.getString("bot")), "instructions" to r.text + "\n", "trigger" to r.form?.let { t -> JSONObject().put("type", t.type).put("title", t.title).put("fields", JSONObject(t.fields)).put("names", if (t.names.isEmpty()) null else JSONObject(t.names)).put("form", JSONArray(t.form.map { f ->
+                answer("routine" to r.wire(p.getString("bot")), "instructions" to r.text + "\n", "webhook" to r.address?.let { JSONObject().put("url", it.ifEmpty { null }) }, "trigger" to r.form?.let { t -> JSONObject().put("type", t.type).put("title", t.title).put("fields", JSONObject(t.fields)).put("names", if (t.names.isEmpty()) null else JSONObject(t.names)).put("form", JSONArray(t.form.map { f ->
                     JSONObject().put("key", f.key).put("title", f.title).put("required", if (f.required) true else null).put("example", f.example).put("max", f.max) })) })
             }
             "settings.icon" -> answer("png" to if (id == "opensky:com.example.notebook") SampleData.APP_ICON_PNG else if (id.startsWith("opensky:connect")) SampleData.openSkyLogo ?: JSONObject.NULL else SampleData.CONNECT_ICONS[id] ?: JSONObject.NULL)
@@ -171,6 +185,9 @@ internal class FakeHostSettings(name: String, now: Long) {
             "plugin.settings.set" -> asks("Change this setting?", "detail" to SealedValue.ListOf(listOf(p.getString("key"))))
             "plugin.auth.list" -> if (plugin?.signIn != null) answer("auth" to list(listOf(json("index" to 0, "method" to "oauth-pkce", "name" to plugin.signIn, "state" to "signed-out")))) else answer("auth" to list(listOfNotNull(plugin?.stored?.let {
                 json("index" to 0, "method" to "api-key", "secret" to "API key", "state" to if (it) "signed-in" else "signed-out")
+            }, plugin?.takeIf { it.savedKey && it.stored == false }?.let {
+                // Listed as the engine lists it: only while this one has no key of its own.
+                json("index" to 1, "method" to "custom", "secret" to "savedKey", "name" to "The key saved for Google Vertex AI", "state" to "signed-out")
             })))
             "notify.mutes" -> answer("muted" to list(muted))
             "notify.setMuted" -> { val x = p.getString("pluginId"); muted.remove(x); if (p.getBoolean("muted")) muted.add(x); answer("ok" to true) }

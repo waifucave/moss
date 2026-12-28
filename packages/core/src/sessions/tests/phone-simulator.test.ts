@@ -23,6 +23,11 @@ test("simulator pictures belong to the watching connection and stop when it leav
       hub.open(host, "frames/" + owner, { udid }, (event) => { if (event.type === "open") stream = event.id; });
       return { kind: "streaming", udid };
     },
+    input: async (owner, input) => {
+      expect(owner).toBe(watch);
+      expect(input).toMatchObject({ kind: "tap", x: 200, y: 300 });
+      return { ok: true };
+    },
     close: async (owner) => { closed.push(owner); },
   });
   const call = (c: MossConn, name: string, p: object) => Promise.resolve(methods["session." + name]!(c, p));
@@ -34,6 +39,9 @@ test("simulator pictures belong to the watching connection and stop when it leav
   await expect(call(other, "stopSimulator", { watch })).rejects.toThrow("available");
   await hub.write(stream, host, new Uint8Array([0, 0, 0, 2, 1, 7]));
   expect(await call(first, "simulatorFrames", { watch })).toEqual({ data: "AAAAAgEH" });
+  const touch = { watch, input: { kind: "tap", frameWidth: 400, frameHeight: 1200, x: 0.5, y: 0.25 } };
+  expect(await call(first, "simulatorInput", touch)).toEqual({ ok: true });
+  await expect(call(other, "simulatorInput", touch)).rejects.toThrow("available");
   const reading = call(first, "simulatorFrames", { watch });
   first.follows.forEach((f) => f());
   expect(await reading).toEqual({ ended: true });

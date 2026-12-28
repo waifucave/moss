@@ -3,6 +3,7 @@
 // and the cursor go over `screen.control`; the helper going away ends sessions with a reason; the last viewer leaving
 // stops the capture.
 import { afterEach, describe, expect, test } from "bun:test";
+import { FakeClock } from "../../src/contracts/fakes/clock";
 import { encodeStreamFrame } from "../../src/browser/stream";
 import { ScreenHost, ScreenError } from "../../src/screen";
 import { encodeScreenAck } from "../../src/screen/ack";
@@ -265,6 +266,34 @@ describe("two viewers share one capture", () => {
     helper.video(frameBytes(true, 3));
     await flush();
     expect(v.kinds()).toEqual(["config", "key", "key"]);
+  });
+
+  for (const end of ["stay", "leave", "end"]) test(`a still screen serves requests at 0 and 100 ms at 0 and 500 ms unless interrupted: ${end}`, async () => {
+    const clock = new FakeClock(), helper = new FakeHelper(), transport = new FakeTransport();
+    const host = new ScreenHost({ helper: { spawn: helper.spawn }, transport, now: () => clock.monotonic(), keyframeClock: clock });
+    hosts.push(host);
+    const { stream } = await host.watch({ device: A, display: 1 });
+    helper.video(configFrame());
+    helper.video(frameBytes(true, 1));
+    await flush();
+    const request = () => transport.streams[0]!.push(encodeScreenAck(1, { needKeyframe: true }));
+    const asks = () => helper.ops("keyframe").length;
+    request();
+    clock.advance(100);
+    request();
+    request();
+    clock.advance(100);
+    expect(asks()).toBe(1);
+    if (end === "leave") host.stop({ device: A, stream });
+    if (end === "end") helper.video(encodeStreamFrame({ kind: "ended", reason: "stopped" }));
+    expect(clock.pending()).toBe(end === "stay" ? 1 : 0);
+    clock.advance(299);
+    expect(asks()).toBe(1);
+    clock.advance(1);
+    expect(asks()).toBe(end === "stay" ? 2 : 1);
+    clock.advance(1_000);
+    expect(asks()).toBe(end === "stay" ? 2 : 1);
+    expect(clock.pending()).toBe(0);
   });
 
   test("an ack with flags bit 0 asks for a keyframe: deltas wait, the helper is asked once per half second, the bitrate stays", async () => {

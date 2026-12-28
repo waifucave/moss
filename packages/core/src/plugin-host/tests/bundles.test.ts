@@ -78,5 +78,12 @@ describe("writeHostBundles", () => {
     const out = await writeHostBundles(dir, { compiled: false, prebuilt: async () => undefined });
     expect(readFileSync(out.host, "utf8")).toContain("pluginHost.ping");
     expect(readFileSync(out.worker, "utf8").length).toBeGreaterThan(0);
+    // Neither entry handles the daemon's session methods. Importing the protocol
+    // index through even one shared constant builds those schemas in every worker.
+    for (const path of [out.host, out.worker]) {
+      const source = readFileSync(path, "utf8");
+      expect(source).not.toContain('"session.history"');
+      expect(source).not.toContain('"session.send"');
+    }
   });
 });

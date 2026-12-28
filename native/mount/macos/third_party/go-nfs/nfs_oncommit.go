@@ -1,3 +1,4 @@
+// MOSS: COMMIT and stable writes wait for the holder's sync.
 package nfs
 
 import (
@@ -9,7 +10,18 @@ import (
 	"github.com/willscott/go-nfs-client/nfs/xdr"
 )
 
-// onCommit - note this is a no-op, as we always push writes to the backing store.
+// The holder syncs the whole file, covering any offset and count the client asks for.
+func syncFile(fs billy.Filesystem, path string) error {
+	s, ok := fs.(interface{ Sync(string) error })
+	if !ok {
+		return &NFSStatusError{NFSStatusNotSupp, os.ErrInvalid}
+	}
+	if err := s.Sync(path); err != nil {
+		return &NFSStatusError{statusFromWriteError(err), err}
+	}
+	return nil
+}
+
 func onCommit(ctx context.Context, w *response, userHandle Handler) error {
 	w.errorFmt = wccDataErrorFormatter
 	handle, err := readOpaque(w.req.Body, maxHandleBytes)
@@ -24,6 +36,10 @@ func onCommit(ctx context.Context, w *response, userHandle Handler) error {
 	}
 	if !billy.CapabilityCheck(fs, billy.WriteCapability) {
 		return &NFSStatusError{NFSStatusServerFault, os.ErrPermission}
+	}
+
+	if err := syncFile(fs, fs.Join(path...)); err != nil {
+		return err
 	}
 
 	writer := bytes.NewBuffer([]byte{})
