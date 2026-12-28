@@ -344,6 +344,7 @@ val PICTURES = listOf(
     // The software of others in the app: the row under About, the list, and one licence.
     moss("licences", FakeLaunch.of(Screen.settings), press = "About MOSS").copy(path = listOf("settings-licences")),
     moss("licences-ja", FakeLaunch.of(Screen.settings), press = "About MOSS").copy(path = listOf("settings-licences")),
+    moss("licences-text", FakeLaunch.of(Screen.settings), press = "About MOSS").copy(path = listOf("settings-licences")),
     moss("licences-largest", FakeLaunch.of(Screen.settings), fontScale = 2f, press = "About MOSS").copy(path = listOf("settings-licences")),
     moss("61-settings-version", FakeLaunch.of(Screen.settings), press = "About MOSS").copy(path = listOf("settings-built")),
     moss("14-unpair-confirm", FakeLaunch.of(Screen.settings, confirmUnpair = true)),
@@ -985,6 +986,13 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
             }
             // An empty field shows its example once one is about to write in it.
             if ("-example" in picture.name) compose.onNodeWithTag("routine-field-every").performScrollTo().performClick()
+            if (picture.name.endsWith("-ja")) compose.runOnIdle { com.waifucave.moss.phone.ui.PhoneWords.choose("ja") }
+            compose.waitForIdle()
+        }
+        // The list is read off the page's own thread, which idle doesn't wait for.
+        if (picture.name.startsWith("moss-licences")) {
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("licence-row").fetchSemanticsNodes().isNotEmpty() }
+            if ("-text" in picture.name) compose.onAllNodesWithTag("licence-row")[0].performClick()
             if (picture.name.endsWith("-ja")) compose.runOnIdle { com.waifucave.moss.phone.ui.PhoneWords.choose("ja") }
             compose.waitForIdle()
         }
