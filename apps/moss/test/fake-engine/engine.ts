@@ -121,6 +121,7 @@ export interface FakeEngineOptions {
   routinesAway?: string[];
   /** The plugin's trigger that starts a routine, by its id (`routine.get`'s `trigger`). */
   routineTriggers?: Record<string, RoutineTriggerForm>;
+  helperTitle?: string;
   routineOn?: string;
   /** The lease `main.get` answers at first (default: held here, on Studio). */
   lease?: Record<string, unknown>;
@@ -292,6 +293,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     bots: () => bots.list().map((b) => ({ id: b.id, name: typeof b.name === "string" ? b.name : b.name.en })), mode: () => attachMode, model: "anthropic/claude-sonnet",
     tools: () => PLUGINS.filter((p) => Object.keys(p.tools).length > 0).map((p) => ({ pluginId: p.id, name: p.name, server: p.server, tools: tools.list().filter((r) => r.server === p.server) })),
   });
+  if (o.helperTitle) settings.here.push({ id: "bots.helperLimit", section: "levels", title: o.helperTitle, apps: ["moss", "moss-code"], kind: "number", min: 1, max: 200, value: 60, belongs: "computer", change: "yes" });
   for (const p of PLUGINS) tools.declare(p.server, { ...p.tools } as Record<string, "preload" | "on-demand">);
   for (const v of TOOL_VALUES) {
     if (v.availability !== undefined) tools.setAvailability(v.server, v.tool, v.availability);
@@ -305,7 +307,12 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   const routineTriggers = new Map(Object.entries(o.routineTriggers ?? {}));
   const routinesFor = (bot: string): RoutineView[] => {
     if (!routines.has(bot)) routines.set(bot, routinesOf(bot, now).map((r, i) => (i === 0 && o.routineOn !== undefined ? { ...r, computer: o.routineOn } : r)));
-    return routines.get(bot)!;
+    const rows = routines.get(bot)!;
+    for (const row of rows) {
+      const trigger = routineTriggers.get(row.id);
+      if (trigger?.type === "page") row.triggers = [{ type: trigger.type, summary: trigger.title }];
+    }
+    return rows;
   };
   /** Each bot's conversation, as its main session's events. */
   const talk = new Map<string, Record<string, unknown>[]>();
