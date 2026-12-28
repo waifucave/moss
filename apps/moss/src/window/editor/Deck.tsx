@@ -66,6 +66,6 @@ function EditorTab({ file, tabs }: { file: OpenFile; tabs: Tabs }) {
   if (failed && !file.draft) return null;
   return <section className="editor-tab" data-wide={wide || undefined} aria-label={file.name} hidden={!front} inert={!front}>
     {failed ? <p role="alert">{windowText("moss.bots.editor.unavailable")}</p> :
-      src && <iframe title={file.name} ref={iframe} src={src} allow={editorOf(file.name)?.plugin === "media" ? "cross-origin-isolated" : undefined} sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer" />}
+      src && <iframe aria-label={file.name} ref={iframe} src={src} allow={editorOf(file.name)?.plugin === "media" ? "cross-origin-isolated" : undefined} sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer" />}
   </section>;
 }

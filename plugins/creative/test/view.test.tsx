@@ -35,7 +35,7 @@ async function mount(app: string) {
   const found = spyOn(globalThis, "fetch").mockImplementation((async () => Response.json({ glue: "g.js", wasm: "w.wasm", app: "a" })) as unknown as typeof fetch);
   function Beside() {
     const [piece, setPiece] = useState<ViewPiece | undefined>(undefined);
-    return <CreativeView app={editor.app} editor={editor as unknown as EditorLike} props={{ id: "a", name: "plan.pdf", ...(piece === undefined ? {} : { piece }), onNeed: (id, ask, at) => setPiece(at < 0 ? undefined : { id, ask, at, dataBase64: "JVBERg==" }) }} />;
+    return <CreativeView app={editor.app} editor={editor as unknown as EditorLike} props={{ id: "a", name: "plan.pdf", ...(piece === undefined ? {} : { piece }), onNeed: async (id, ask, at) => setPiece(at < 0 ? undefined : { id, ask, at, dataBase64: "JVBERg==" }) }} />;
   }
   render(<TestLayer runtime={runtimeWith({ api: () => api })} pluginId="creative"><Beside /></TestLayer>);
   await act(() => settle());

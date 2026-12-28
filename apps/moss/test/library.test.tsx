@@ -65,7 +65,7 @@ test("the seven shared creation tiles and Open use the window's editor tabs, kee
   expect(ed.map(([name]) => name.split(".").pop())).toEqual(["docx", "pptx", "xlsx", "figcraft", "svg", "whiteboard", "datapage"]);
   await act(async () => { fireEvent.click(page.container.querySelector('[data-item="k.file_2"]')!); });
   await settle();
-  expect(page.container.querySelector("iframe")?.getAttribute("title")).toBe("Ticket.pdf");
+  expect(page.container.querySelector("iframe")?.getAttribute("aria-label")).toBe("Ticket.pdf");
   await act(async () => { fireEvent.click(page.getByRole("button", { name: "Open" })); });
   expect(ed.at(-1)).toEqual(["Ticket.pdf", "k.file_2"]);
   expect(calls.some(([method]) => method === "library.open")).toBe(false);

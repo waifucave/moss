@@ -74,7 +74,7 @@ export async function editorPictures(x: MossUnitCtx, out: string) {
         await x.until(name + " preview contents", 50000, async () => {
           const doc = (await cdp.documents()).find(d => d.url.split(/[?#]/)[0] === preview);
           if (!doc) return;
-          const state = await cdp.evaluate(doc.session, "document.querySelector('[role=alert]') ? 'failed' : !!document.querySelector('[data-office-view][data-shown], [data-creative-view][data-shown], .work-preview > *')");
+          const state = await cdp.evaluate(doc.session, "document.querySelector('[role=alert], [data-moss-stopped]') ? 'failed' : !!document.querySelector('[data-office-view][data-shown], [data-creative-view][data-shown], .work-preview > *')");
           if (state === "failed") throw new Error(name + " preview failed");
           return state ? true : undefined;
         });

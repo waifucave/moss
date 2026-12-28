@@ -32,5 +32,5 @@ export function Preview({ view }: { view: ViewProps }) {
     if (src && view.piece) box.current?.contentWindow?.postMessage({ piece: view.piece }, src);
   }, [view.piece, src]);
   return failed ? <p role="alert">{windowText("moss.bots.editor.unavailable")}</p> :
-    src ? <iframe ref={box} title={view.name} src={src} className="file-frame" sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer" /> : null;
+    src ? <iframe ref={box} aria-label={view.name} src={src} className="file-frame" sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer" /> : null;
 }
