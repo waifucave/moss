@@ -945,6 +945,16 @@ final class ScreenWatchTests: XCTestCase {
 }
 
 extension ScreenWatchTests {
+    func testFanUsesTheWholeHeightOnceTheNavigationBarIsGone() {
+        var fan = ScreenFanPull()
+        let actions = ScreenFanAct.allCases
+        fan.move(from: CGPoint(x: 6, y: 150), to: CGPoint(x: 90, y: 150), height: 300, acts: actions)
+        fan.move(from: CGPoint(x: 6, y: 201), to: CGPoint(x: 34, y: 65), height: 402, acts: actions)
+        XCTAssertEqual(fan.middle, 201)
+        XCTAssertEqual(fan.aim, .search)
+        XCTAssertEqual(fan.out, 1)
+    }
+
     func testFanStaysOutOnTheWayBackToEitherEndAtEveryHeight() {
         let actions = ScreenFanAct.allCases
         for y in [CGFloat(0), 400, 800] {

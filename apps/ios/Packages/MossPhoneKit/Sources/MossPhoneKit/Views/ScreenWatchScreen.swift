@@ -113,6 +113,7 @@ public struct ScreenWatchScreen: View {
                 if !model.fanActions.isEmpty, model.seen {
                     ScreenFan(acts: model.fanActions, typing: typing, act: fan)
                         .id(model.fanActions)
+                        .ignoresSafeArea(.container, edges: wide ? .vertical : [])
                 }
             }
             .toolbar(wide ? .hidden : .visible, for: .navigationBar)

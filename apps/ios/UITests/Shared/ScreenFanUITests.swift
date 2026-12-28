@@ -11,7 +11,9 @@ final class ScreenFanUITests: XCTestCase {
         app.launchArguments = ["-screen", code ? "environments" : "home", "-scenario", "screenShare",
                                "-environmentScreen", "Studio", "-stillMotion", "-screenSays"] + options
         app.launch()
-        XCTAssertTrue(item(target).waitForExistence(timeout: 45), target)
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 45))
+        let ready = target == "screen-fan-edge" ? item(target) : app.buttons[target].firstMatch
+        XCTAssertTrue(ready.waitForExistence(timeout: 45), target)
     }
 
     private func slide(_ dx: CGFloat, _ dy: CGFloat) {
@@ -55,7 +57,10 @@ final class ScreenFanUITests: XCTestCase {
                     if way == "side" { XCUIDevice.shared.orientation = .landscapeLeft }
                     Thread.sleep(forTimeInterval: 1.5)
                     XCTAssertTrue(item("screen-fan-screenshot").waitForExistence(timeout: 10))
-                    XCTAssertTrue(item(target).isSelected, target)
+                    let choice = app.buttons[target].firstMatch
+                    XCTAssertTrue(choice.isSelected, target)
+                    XCTAssertGreaterThanOrEqual(choice.frame.minY, app.frame.minY, "the top circle is whole")
+                    XCTAssertLessThanOrEqual(choice.frame.maxY, app.frame.maxY, "the bottom circle is whole")
                     let file = "moss-fan-\(device)-\(way)-\(look)-\(end).png"
                     try XCUIScreen.main.screenshot().pngRepresentation.write(to: FileManager.default.temporaryDirectory.appendingPathComponent(file))
                 }

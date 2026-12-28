@@ -1007,6 +1007,11 @@ if [ "$LABEL" = after ] && [ "${PICTURES_ONLY:-}" = '^moss-fan-' ]; then
     device="${on%%:*}"; udid="${on#*:}"
     if [ "$device" = ipad ]; then alone "$SIM" "$TABLET"; fi
     xcrun simctl ui "$udid" appearance light
+    # Show the mark at rest as well. Launch the fake host before XCTest requests its first accessibility tree.
+    xcrun simctl install "$udid" "$PROD/MOSS.app" || exit 1
+    ( SIM="$udid"; shoot light moss "$MOSS" "fan-$device-closed" )
+    [ -s "$OUT/moss-fan-$device-closed-light.png" ] || picture_failure=1
+    xcrun simctl terminate "$udid" "$MOSS" || exit 1
     log="$DD/fan-$device.log"
     TEST_RUNNER_MOSS_FAN_DEVICE="$device" xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$udid" \
       -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO -only-testing:MOSSUITests/ScreenFanUITests > "$log" 2>&1 &

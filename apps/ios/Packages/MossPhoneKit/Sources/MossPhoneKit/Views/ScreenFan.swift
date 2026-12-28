@@ -45,7 +45,8 @@ struct ScreenFanPull {
     }
 
     mutating func move(from start: CGPoint, to p: CGPoint, height: CGFloat, acts: [ScreenFanAct]) {
-        if middle == nil { middle = Self.center(start.y, height: height) }
+        // The navigation bar can still be leaving as the phone turns.
+        middle = Self.center(start.y, height: height)
         if out < 1 { out = min(1, max(0, (p.x - start.x) / 70)) }
         let y = p.y - (middle ?? start.y)
         guard out == 1, hypot(p.x, y) > 56 else { aim = nil; return }
@@ -81,7 +82,8 @@ struct ScreenFan: View {
         GeometryReader { page in
             let size = page.size
             ZStack(alignment: .topLeading) {
-                if let middle = pull.middle {
+                if let origin = pull.middle {
+                    let middle = ScreenFanPull.center(origin, height: size.height)
                     Color.black.opacity(0.45 * pull.out)
                         .overlay {
                             RadialGradient(colors: [.black.opacity(0.6 * pull.out), .clear],
