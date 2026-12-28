@@ -70,14 +70,15 @@ final class BotTopUITests: XCTestCase {
         let app = launch(["-scenario", "quiet", "-scrollTop"])
         let bubble = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You: Can you ship the docs fix tonight?'")).firstMatch
         XCTAssertTrue(bubble.waitForExistence(timeout: 30))
+        let underTheName = element(app, "bot-top-name").frame.maxY + 40
         bubble.swipeLeft()
-        // A reply is written in the message's thread (2026-12-24).
+        // A reply is written in the message's thread (2026-12-24). While it is open what lies behind it isn't read out, the bot's name too.
         let thread = element(app, "reply-thread")
         XCTAssertTrue(thread.waitForExistence(timeout: 10))
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
         // Beside its messages, under the bar with the bot's name: with the keyboard up the button begins behind that bar and ends at the message box.
         XCTAssertTrue(app.buttons["Close thread"].exists)
-        app.windows.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 40, dy: element(app, "bot-top-name").frame.maxY + 40)).tap()
+        app.windows.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 40, dy: underTheName)).tap()
         XCTAssertTrue(thread.waitForNonExistence(timeout: 10))
         bubble.press(forDuration: 0.8)
         XCTAssertTrue(app.buttons["Reply"].waitForExistence(timeout: 10))

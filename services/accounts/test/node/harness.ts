@@ -2,10 +2,17 @@
 // service's own and the core's (lane H's AccountClient). Import it as "@waifucave/moss-service-accounts/harness".
 // It answers with the same `url`, `issuer` and `jwks` as the core's `startFakeAccountService`, so a test can swap one
 // for the other. The signing key is made here, in memory, for this run.
+//
+// The child is watched (`watchWorkerChild`, services/shared/testing): both its streams are read to the end, and
+// when it ends on its own the watcher says so at once (its code or signal, how long it lived, its last lines) and
+// every promise through `guard()` fails with that reason instead of a row waiting out its own time. The Worker
+// is never started again: a dead one stays a failure, only an honest and quick one.
 
 import { generateKeyPairSync } from "node:crypto";
 import { existsSync, rmdirSync } from "node:fs";
 import { dirname, join } from "node:path";
+
+import { watchWorkerChild } from "../../../shared/testing/worker-child";
 
 export interface AccountServiceHarness {
   /** The service's origin, http://127.0.0.1:<port>; also its issuer. */
@@ -14,6 +21,10 @@ export interface AccountServiceHarness {
   /** `{"keys":[...]}`: the public half of this run's signing key, for `verifyAccountToken`. */
   jwks: string;
   stop(): Promise<void>;
+  /** `guard(promise)` fails at once with why, if the Worker ended on its own while `promise` was running. */
+  guard<T>(promise: Promise<T>): Promise<T>;
+  /** Why the Worker ended on its own, or null while it runs (and after a `stop()` the test asked for). */
+  failure(): Error | null;
   /** The Worker's own last lines (stdout and stderr, at most 40, each cut at 300 characters), oldest first. */
   lastLines(): string[];
   /** Prints `lastLines()` to stderr under a heading naming why; a test run calls it when a row fails. */
@@ -42,7 +53,6 @@ export async function startAccountService(options: AccountServiceOptions): Promi
   const kid = `harness-${crypto.randomUUID().slice(0, 8)}`;
   const signingJwks = JSON.stringify({ keys: [{ ...key.privateKey.export({ format: "jwk" }), kid }] });
   const jwks = JSON.stringify({ keys: [{ ...key.publicKey.export({ format: "jwk" }), kid, alg: "EdDSA", use: "sig" }] });
-  const ring = new LineRing();
   const child = Bun.spawn([Bun.which("node")!, join(serviceDir, "test/node/serve.mjs")], {
     cwd: serviceDir,
     env: {
@@ -61,31 +71,20 @@ export async function startAccountService(options: AccountServiceOptions): Promi
     stderr: "pipe",
   });
   // The Worker's stderr still reaches this process's stderr as it did when it was inherited; both streams are also
-  // kept in the ring, for the report of a failed start or a failed row.
-  void ring.drain(child.stderr, (text) => process.stderr.write(text));
-  const urlLine = deferred<string>();
-  void ring.drain(child.stdout, undefined, (line) => {
-    if (line.startsWith('{"url"')) urlLine.resolve(line);
-  });
-  void child.exited.then(() => urlLine.reject(new Error("the account service's harness exited before it was listening")));
-  const report = (why: string) => {
-    const lines = ring.lines();
-    process.stderr.write(`accounts harness: the Worker's last ${lines.length} lines (${why})\n${lines.map((line) => `  | ${line}`).join("\n")}\n`);
-  };
+  // kept to their last lines, for the report of a failed start or a Worker that ends on its own.
+  const watch = watchWorkerChild(child, { label: "accounts" });
   const stop = async () => {
-    await child.stdin.end();
-    const exited = await Promise.race([child.exited, Bun.sleep(10_000).then(() => null)]);
-    if (exited === null) child.kill();
+    await watch.stop();
     removeEmptyStateFolders(serviceDir);
   };
   let url: string;
   try {
-    ({ url } = JSON.parse(await urlLine.promise) as { url: string });
-    await routeReady(url);
+    ({ url } = JSON.parse(await watch.nextLine()) as { url: string });
+    // A Worker that ends during the wait fails the start at once, with why, instead of after every probe.
+    await watch.guard(routeReady(url));
   } catch (err) {
-    report(`the start failed: ${err instanceof Error ? err.message : String(err)}`);
-    child.kill();
-    removeEmptyStateFolders(serviceDir);
+    if (!watch.failure()) watch.report(`the start failed: ${err instanceof Error ? err.message : String(err)}`);
+    await stop();
     throw err;
   }
   return {
@@ -93,8 +92,10 @@ export async function startAccountService(options: AccountServiceOptions): Promi
     issuer: url,
     jwks,
     stop,
-    lastLines: () => ring.lines(),
-    report,
+    guard: (promise) => watch.guard(promise),
+    failure: () => watch.failure(),
+    lastLines: () => watch.lastLines(),
+    report: (why) => watch.report(why),
   };
 }
 
@@ -148,62 +149,4 @@ async function routeReady(origin: string): Promise<void> {
     await Bun.sleep(readyPauses[probes - 1] ?? 3_000);
   }
   throw new Error(`${readyRoute} did not answer as the Worker does, twice in a row, within ${readyLimitMs} ms or ${readyMaxProbes} probes (last: ${last})`);
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  promise.catch(() => {});
-  return { promise, resolve, reject };
-}
-
-/** A value that would be a secret if it were one: a token, a bearer header, a long key-like run, or key=value for a secret's name. */
-const secretLike = /eyJ[\w-]{8,}|bearer\s+\S+|[\w-]{40,}|(?:secret|token|password|passwd|api[_-]?key|anon[_-]?key|jwks|private)["']?\s*[:=]\s*\S+/i;
-
-/** The last lines of the Worker's output: 40 at most, a line cut at 300 characters or at its first secret-like value. */
-class LineRing {
-  static readonly maxLines = 40;
-  static readonly maxChars = 300;
-  #kept: string[] = [];
-
-  lines(): string[] {
-    return [...this.#kept];
-  }
-
-  #add(raw: string, onLine?: (line: string) => void): void {
-    const line = raw.replace(/\r$/, "");
-    onLine?.(line);
-    const hit = secretLike.exec(line);
-    const shown = hit ? `${line.slice(0, hit.index)}[cut: a secret-like value follows]` : line;
-    this.#kept.push(shown.length > LineRing.maxChars ? `${shown.slice(0, LineRing.maxChars)}...` : shown);
-    if (this.#kept.length > LineRing.maxLines) this.#kept.shift();
-  }
-
-  /** Reads a stream to its end, line by line; `echo` gets the raw text as it comes, `onLine` each whole line. */
-  async drain(stream: ReadableStream<Uint8Array>, echo?: (text: string) => void, onLine?: (line: string) => void): Promise<void> {
-    const decoder = new TextDecoder();
-    let pending = "";
-    try {
-      const reader = stream.getReader();
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        const text = decoder.decode(value, { stream: true });
-        echo?.(text);
-        pending += text;
-        let newline: number;
-        while ((newline = pending.indexOf("\n")) >= 0) {
-          this.#add(pending.slice(0, newline), onLine);
-          pending = pending.slice(newline + 1);
-        }
-      }
-    } catch {
-      // The stream ended with the process.
-    }
-    if (pending) this.#add(pending, onLine);
-  }
 }

@@ -10,12 +10,15 @@ import { fileURLToPath } from "node:url";
 
 import { createTestHarness } from "wrangler";
 
-import { workerReady } from "../../../shared/testing/worker-ready.mjs";
+import { watchOrigin, workerReady } from "../../../shared/testing/worker-ready.mjs";
 
 const { vars, secrets } = JSON.parse(process.env.CLOUD_E2E ?? "{}");
 const server = createTestHarness({ root: fileURLToPath(new URL("../..", import.meta.url)), workers: [{ configPath: "./wrangler.jsonc", vars, secrets }] });
 const { url } = await server.listen();
-process.stdout.write(`${JSON.stringify({ url: await workerReady(url, { label: "cloud" }) })}\n`);
+const origin = await workerReady(url, { label: "cloud" });
+// If workerd ends behind this process, this process ends too, so the test's watcher reports it at once (see watchOrigin).
+watchOrigin(origin, "cloud");
+process.stdout.write(`${JSON.stringify({ url: origin })}\n`);
 
 for await (const _ of createInterface({ input: process.stdin })) {
   // Stdin only says when to stop.

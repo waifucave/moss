@@ -491,6 +491,7 @@
       "devDependencies": {
         "@types/bun": "1.4.4",
         "@waifucave/moss-plugin-sdk": "workspace:*",
+        "@waifucave/moss-service-shared": "workspace:*",
         "typescript": "5.9.3",
       },
     },
