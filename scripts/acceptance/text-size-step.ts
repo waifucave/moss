@@ -82,13 +82,18 @@ export async function textSizeStep(ctx: ExampleCtx): Promise<string> {
   };
   const click = (doc: string, x: number, y: number) => ctx.cdp.click(doc, x * press, y * press);
   const choose = async (size: TextSize): Promise<void> => {
-    const at = await until(`Text size's ${size}`, 20_000, async () => {
+    // Pressed only where a person would see it: a card that waits over Settings takes the press, and is named here instead.
+    let over = "it isn't drawn";
+    const at = await until(`Text size's ${size} in sight`, 20_000, async () => {
       for (const d of await treeDocs(ctx.cdp)) {
         const c = await ctx.cdp.centerOf(d.session, SEGMENT(size)).catch(() => undefined);
-        if (c !== undefined) return { doc: d.session, ...c };
+        if (c === undefined) continue;
+        const top = await ctx.cdp.evaluate(d.session, `(() => { const e = document.elementFromPoint(${c.x}, ${c.y}); return e?.closest('${SEGMENT(size)}') ? '' : (e?.closest('[data-settings-cards]') ? 'the cards that wait over Settings: ' : '') + (e ? e.tagName + '.' + e.className : 'nothing'); })()`).catch(() => "unread");
+        if (top === "") return { doc: d.session, ...c };
+        over = String(top);
       }
       return undefined;
-    });
+    }, async () => `at its place: ${over}`);
     await click(at.doc, at.x, at.y);
   };
   const closeSettings = async (): Promise<void> => {

@@ -116,6 +116,11 @@ export async function until<T>(what: string, ms: number, probe: () => Promise<T 
 }
 
 /** The moss tree's documents (the shell, the sidebar, the Plugins page), and Alpha's own frames (her controls). */
+/** Deletes a session a row made, and answers the card the engine asks with: one left open lies over Settings, and over the window, in the rows after. */
+export async function deleteSession(ctx: Pick<ExampleCtx, "rpc" | "approveCard">, id: string): Promise<void> {
+  const { card } = await ctx.rpc.request<{ card?: string }>("session.delete", { id, confirm: true });
+  if (card !== undefined) await ctx.approveCard(card);
+}
 export const treeDocs = async (cdp: Cdp) => (await cdp.documents()).filter((d) => d.url.startsWith("moss-plugin://moss/") || d.url.startsWith("moss-plugin://alpha"));
 /** An added (plugin) panel put open or closed by its title. The side panel is one row of tabs: a panel is open when it has a tab, and the
  *  shell gives a plugin no button of its own. Opening: the tab is fronted if there is one; else the panel is shown (its button), the row's

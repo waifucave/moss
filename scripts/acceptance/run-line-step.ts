@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { picture } from "./code-voice-step";
 import { answersTo } from "./fake-anthropic";
-import { fail, sleep, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { deleteSession, fail, sleep, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
 
 export const RUN_LINE_STEP = "a shell command in an agent's reply: shown it runs nothing, one press on Run runs exactly that line in a terminal of the session, its last lines stand under the block, what waits for the person is answered in the terminal, and the block says how it ended; a block of several lines has Copy alone";
 
@@ -127,7 +127,7 @@ export async function runLineStep(ctx: ExampleCtx): Promise<string> {
   } catch (err) {
     return fail(`${err instanceof Error ? err.message : String(err)} (passed before it: ${done.join("; ") || "nothing"})`);
   } finally {
-    if (session !== undefined) await rpc.request("session.delete", { id: session, confirm: true }).catch(() => undefined);
+    if (session !== undefined) await deleteSession(ctx, session).catch(() => undefined);
     await toSessionTab(ctx).catch(() => undefined);
   }
 }

@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import { picture } from "./code-voice-step";
-import { fail, sleep, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { deleteSession, fail, sleep, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { marksAtRest } from "./marks-at-rest";
 import { readPng } from "./ui-steps";
 
@@ -179,8 +179,8 @@ export async function agentTerminalStep(ctx: ExampleCtx): Promise<string> {
     return fail(`${err instanceof Error ? err.message : String(err)} (passed before it: ${done.join("; ") || "nothing"})`);
   } finally {
     void site?.stop(true);
-    if (proposed !== undefined) await rpc.request("session.delete", { id: proposed, confirm: true }).catch(() => undefined);
-    if (session !== undefined) await rpc.request("session.delete", { id: session, confirm: true }).catch(() => undefined);
+    if (proposed !== undefined) await deleteSession(ctx, proposed).catch(() => undefined);
+    if (session !== undefined) await deleteSession(ctx, session).catch(() => undefined);
     await toSessionTab(ctx).catch(() => undefined);
   }
 }
