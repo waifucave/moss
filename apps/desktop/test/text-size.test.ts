@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_PREFS, readPrefs, writePrefs } from "../src/main/prefs";
-import { leastSize, pointInWindow, rectInWindow, TEXT_FACTORS, TEXT_SIZES, textSizeIn, trafficLights } from "../src/main/text-size";
+import { buttonsRoom, leastSize, pointInWindow, rectInWindow, TEXT_FACTORS, TEXT_SIZES, textSizeIn, trafficLights } from "../src/main/text-size";
 import { NARROW_BELOW } from "../src/main/ui/runtime";
 import { mainWindowPlan, TITLE_BAR_HEIGHT, windowButtons } from "../src/main/window";
 import { wholePixels } from "../../../packages/plugin-sdk/src/ui/whole-pixels";
@@ -67,6 +67,10 @@ describe("the window", () => {
       expect(Math.abs((bar - 15) / 2 - at.y)).toBeLessThanOrEqual(1);
       expect(windowButtons({ ...input, platform: "win32", textFactor: TEXT_FACTORS[size] })?.height).toBe(Math.round(bar));
     }
+  });
+  test("the page leaves the Mac's buttons their 80 points at every size, in whole pixels of its own", () => {
+    expect(TEXT_SIZES.map((size) => buttonsRoom(TEXT_FACTORS[size]))).toEqual([89, 80, 71]);
+    for (const size of TEXT_SIZES) expect(Math.abs(buttonsRoom(TEXT_FACTORS[size]) * TEXT_FACTORS[size] - 80)).toBeLessThan(0.5);
   });
   test("a window 1024 wide keeps its sidebar beside the conversation at every size", () => {
     for (const size of TEXT_SIZES) expect(1024 / TEXT_FACTORS[size]).toBeGreaterThanOrEqual(NARROW_BELOW);

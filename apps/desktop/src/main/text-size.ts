@@ -35,6 +35,10 @@ export const pointInWindow = (p: Point, factor: number): Point => (factor === 1 
 /** The Mac's three buttons: as far from the window's edge as ever, in the middle of a title bar that is higher or lower. */
 export const trafficLights = (barHeight: number, factor: number): Point => ({ x: 17, y: 15 + Math.round((barHeight * factor - barHeight) / 2) });
 
+/** The room those buttons take of the page's first row, in the page's own pixels: a whole number, since the app's own bell and the one the window draws
+ *  in its place both stand by it, and one of them would round it. */
+export const buttonsRoom = (factor: number): number => Math.round(80 / factor);
+
 /** A window's least size: with larger text its page needs as many of its own pixels as before. */
 export const leastSize = (least: { width: number; height: number }, factor: number): { width: number; height: number } => {
   const f = Math.max(1, factor);
