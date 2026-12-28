@@ -2572,7 +2572,13 @@ function hostDeps(): HostRuntimeDeps {
     client: () => pair?.client,
     leave: () => { hostLock?.release(); exitApp(); },
     tabInput: (id, events) => browserHost().input(id, events),
-    front: (front) => { if (front === engineFront) return; engineFront = front; log(`host: a window ${front ? "is" : "is no longer"} in front`); tellSurfaces(); },
+    front: (front) => {
+      if (front === engineFront) return;
+      engineFront = front;
+      log(`host: a window ${front ? "is" : "is no longer"} in front`);
+      for (const s of surfaces.values()) if (s.stepsAside) applyVisibility(s);
+      tellSurfaces();
+    },
     log,
   };
 }
@@ -4152,7 +4158,7 @@ function syncFourFingerTapUnguarded(): void {
   if (touches === undefined) return;
   if (fourFingerTap === undefined) {
     fourFingerTap = new FourFingerTap(touches, () => {
-      for (const s of surfaces.values()) if (s.tap) setSurfaceMode(s, afterTap(modeOf(s), { stepsAside: s.stepsAside }, surfaceWants(s), mainState()), "by the four-finger tap");
+      for (const s of surfaces.values()) if (s.tap) setSurfaceMode(s, afterTap(modeOf(s), frontRule(s), surfaceWants(s), mainState()), "by the four-finger tap");
     }, log);
     powerMonitor.on("resume", () => fourFingerTap?.reattach());
     powerMonitor.on("unlock-screen", () => fourFingerTap?.reattach());
@@ -4191,6 +4197,10 @@ function hideSurface(s: Surface): void {
   log(`focus: ${s.ref} folded while key: key back to the window it took it from`);
 }
 
+function frontRule(s: Surface) {
+  return { stepsAside: s.stepsAside, holdsPlacedCard: s.cards && islandHoldsCard(), hostFront: program === "host" ? engineFront : undefined };
+}
+
 function applyVisibility(s: Surface): void {
   if (s.win.isDestroyed()) return;
   // lane HS (R12): a plugin's overlay stands down while a card is pending here, so nothing it draws is over a sealed button
@@ -4202,7 +4212,7 @@ function applyVisibility(s: Surface): void {
   }
   if (down && s.win.isVisible()) hideSurface(s);
   if (s.wantsVisible === undefined) return;
-  const show = !down && surfaceShown({ stepsAside: s.stepsAside, holdsPlacedCard: s.cards && islandHoldsCard() }, s.wantsVisible, mainState(), modeOf(s));
+  const show = !down && surfaceShown(frontRule(s), s.wantsVisible, mainState(), modeOf(s));
   if (show && invisible !== undefined && !s.win.isVisible()) showInvisible(s.win);
   else if (show && (!headless || visibleSurface(visibleXvfb.on, s.id)) && !s.win.isVisible()) s.win.showInactive();
   else if (!show && s.win.isVisible()) hideSurface(s);
