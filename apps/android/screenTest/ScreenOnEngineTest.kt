@@ -85,7 +85,7 @@ class ScreenOnEngineTest {
         return RectF(at.x, at.y, at.x + n.size.width, at.y + n.size.height)
     }
     /** A point of the card, as a place on the phone. */
-    private fun on(x: Int, y: Int): PointF = picture().let {
+    private fun on(x: Int, y: Int, bounds: RectF = picture()): PointF = bounds.let {
         PointF(it.left + it.width() * (card.getInt("x") + x) / card.getInt("ofWidth"), it.top + it.height() * (card.getInt("y") + y) / card.getInt("ofHeight"))
     }
 
@@ -130,19 +130,24 @@ class ScreenOnEngineTest {
     }
 
     private fun shot(): Bitmap = instrumentation.uiAutomation.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false)
-    /** The card as the phone shows it now. */
+    /** All forty pixels belong to one screenshot. Looking up the live node for each pixel
+     *  mixed later layouts into that screenshot and added dozens of UI synchronizations. */
     private fun shown(): List<Int> {
-        val b = shot(); val y = on(0, 20).y.toInt()
-        return (0 until 40).map { b.getPixel(on(it * 20 + 10, 20).x.toInt(), y) }
+        val bounds = picture()
+        val b = shot()
+        val y = on(0, 20, bounds).y.toInt()
+        return (0 until 40).map { b.getPixel(on(it * 20 + 10, 20, bounds).x.toInt(), y) }
     }
     /** What it shows is another picture each time. */
     private suspend fun moves(what: String) {
         val first = shown()
+        val started = SystemClock.uptimeMillis()
         val before = frames.toString()
         delay(1_000)
         val second = shown()
         val changed = first.indices.count { first[it] != second[it] }
-        Log.i("MossE2E", "screen on $app: motion $before -> $frames changedBars=$changed")
+        val elapsed = SystemClock.uptimeMillis() - started
+        Log.i("MossE2E", "screen on $app: motion $before -> $frames changedBars=$changed elapsedMs=$elapsed")
         assertFalse("$what ($before -> $frames)", first == second)
     }
     private suspend fun eventually(what: String, holds: () -> Boolean) {
