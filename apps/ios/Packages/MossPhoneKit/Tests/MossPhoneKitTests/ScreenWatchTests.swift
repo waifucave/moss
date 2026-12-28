@@ -977,6 +977,112 @@ extension ScreenWatchTests {
         XCTAssertEqual(fan.out, 1)
     }
 
+    // MARK: The left edge
+
+    /// Upright, as the page lays it: the picture stands 12 points from the edge, and the menu's handle under it.
+    private var upright: ScreenEdge {
+        let picture = CGRect(x: 12, y: 8, width: 378, height: 236)
+        return ScreenEdge(size: CGSize(width: 402, height: 758), room: picture, picture: picture)
+    }
+
+    private final class Finger: UITouch {
+        var at = CGPoint.zero
+        override func location(in view: UIView?) -> CGPoint { at }
+    }
+    private final class Tap: UITapGestureRecognizer {
+        var at = CGPoint.zero, on: UIView?
+        override var view: UIView? { on }
+        override var state: UIGestureRecognizer.State { get { .ended } set {} }
+        override func location(in view: UIView?) -> CGPoint { at }
+    }
+    private final class Hold: UILongPressGestureRecognizer {
+        var at = CGPoint.zero, on: UIView?, now = UIGestureRecognizer.State.began
+        override var view: UIView? { on }
+        override var state: UIGestureRecognizer.State { get { now } set {} }
+        override func location(in view: UIView?) -> CGPoint { at }
+    }
+    private final class Pan: UIPanGestureRecognizer {
+        var at = CGPoint.zero, on: UIView?, now = UIGestureRecognizer.State.began
+        override var view: UIView? { on }
+        override var state: UIGestureRecognizer.State { get { now } set {} }
+        override func location(in view: UIView?) -> CGPoint { at }
+        override func translation(in view: UIView?) -> CGPoint { .zero }
+        override func setTranslation(_ translation: CGPoint, in view: UIView?) {}
+    }
+
+    /// The picture's touch surface at the Apple menu's place, 4 points in: a tap, two fingers' tap, a hold and a drag down are the computer's, where the
+    /// finger was put down. A pull to the right is the menu's, to its end, and the computer gets nothing of it.
+    func testOverThePictureOnlyAPullToTheRightIsTheMenus() {
+        let v = UIView(frame: CGRect(origin: .zero, size: upright.room.size))
+        let c = ScreenTouchSurface.Coordinator()
+        var sent: [ScreenGesture] = [], menu: [ScreenEdge.Touch] = []
+        c.parent = ScreenTouchSurface(active: true, zooms: true, onGesture: { g, _ in sent.append(g) }, onPinch: { _, _, _ in }, edge: upright, onEdge: { menu.append($0) })
+        let corner = CGPoint(x: 4, y: 4)
+        let tap = Tap(); tap.on = v; tap.at = corner
+        c.tapped(tap)
+        c.twoTapped(tap)
+        let hold = Hold(); hold.on = v; hold.at = corner
+        c.held(hold); hold.now = .ended; c.held(hold)
+        XCTAssertEqual(sent, [.tap(corner), .twoFingerTap(corner), .press(.began, at: corner, delta: .zero), .press(.ended, at: corner, delta: .zero)])
+        XCTAssertTrue(menu.isEmpty)
+
+        func drag(_ points: [CGPoint]) {
+            sent = []; menu = []
+            let pan = Pan(), finger = Finger()
+            pan.on = v; finger.at = points[0]
+            XCTAssertTrue(c.gestureRecognizer(pan, shouldReceive: finger))
+            for p in points.dropFirst() { pan.at = p; c.panned(pan); pan.now = .changed }
+            pan.now = .ended; c.panned(pan)
+        }
+        // Down, and with a slant: a sidebar scrolls, a selection grows.
+        for way in [CGVector(dx: 0, dy: 11), CGVector(dx: 7, dy: 9), CGVector(dx: 0, dy: -11), CGVector(dx: -4, dy: 10)] {
+            let start = CGPoint(x: 4, y: 100), known = CGPoint(x: start.x + way.dx, y: start.y + way.dy)
+            drag([start, known, CGPoint(x: 90, y: known.y)])
+            XCTAssertTrue(menu.isEmpty, "\(way)")
+            XCTAssertEqual(sent.first, .pan(.began, at: start, delta: .zero), "the press is where the finger went down")
+            XCTAssertEqual(sent.last, .pan(.ended, at: CGPoint(x: 90, y: known.y), delta: .zero))
+        }
+        drag([CGPoint(x: 4, y: 100), CGPoint(x: 15, y: 102), CGPoint(x: 60, y: 20)])
+        XCTAssertTrue(sent.isEmpty, "\(sent)")
+        // In the menu's own points: the picture begins 12 and 8 from the page's corner.
+        let start = CGPoint(x: 16, y: 108), last = CGPoint(x: 72, y: 28)
+        XCTAssertEqual(menu, [.pull(.began, from: start, to: CGPoint(x: 27, y: 110)), .pull(.changed, from: start, to: last), .pull(.ended, from: start, to: last)])
+        // Further in than the edge a drag to the right is a drag.
+        drag([CGPoint(x: 20, y: 100), CGPoint(x: 31, y: 100)])
+        XCTAssertTrue(menu.isEmpty)
+        XCTAssertEqual(sent.first, .pan(.began, at: CGPoint(x: 20, y: 100), delta: .zero))
+    }
+
+    func testTheHandleTakesATapWhereItIsAndMoreOnlyBesideThePicture() {
+        let h = upright.handle
+        XCTAssertGreaterThan(h.y, upright.room.maxY)
+        XCTAssertTrue(upright.opens(h))
+        XCTAssertTrue(upright.opens(CGPoint(x: 40, y: h.y + 40)), "a finger's room around it")
+        XCTAssertFalse(upright.opens(CGPoint(x: 13, y: 12)), "the Apple menu")
+        XCTAssertFalse(upright.opens(CGPoint(x: 13, y: h.y - 60)), "the edge away from the handle")
+        // A tablet on its side: the picture fills the page's width, and the handle lies over it.
+        let whole = CGRect(x: 0, y: 44, width: 1194, height: 746)
+        let tablet = ScreenEdge(size: CGSize(width: 1194, height: 834), room: CGRect(x: 0, y: 0, width: 1194, height: 834), picture: whole)
+        XCTAssertTrue(tablet.opens(tablet.handle))
+        XCTAssertFalse(tablet.opens(CGPoint(x: 20, y: tablet.handle.y)))
+        XCTAssertFalse(tablet.opens(CGPoint(x: 6, y: tablet.handle.y + 30)))
+        XCTAssertTrue(tablet.free(beyond: 0).isEmpty, "nothing of the menu lies over the picture")
+        // A phone on its side: the handle stands in the black beside the picture.
+        let side = ScreenEdge(size: CGSize(width: 750, height: 402), room: CGRect(x: 0, y: 0, width: 750, height: 402), picture: CGRect(x: 53, y: 0, width: 643, height: 402))
+        XCTAssertTrue(side.opens(CGPoint(x: 40, y: side.handle.y)))
+        XCTAssertEqual(side.free(beyond: 62).map(\.maxX).max(), 0, "beside the camera, up to the room")
+    }
+
+    func testBesideThePictureTheEdgeIsTheMenusAndTheKeysKeepTheirs() {
+        var edge = upright
+        edge.keys = CGRect(x: 12, y: 700, width: 378, height: 50)
+        let free = edge.free(beyond: 0)
+        func has(_ x: CGFloat, _ y: CGFloat) -> Bool { free.contains { $0.contains(CGPoint(x: x, y: y)) } }
+        XCTAssertTrue(has(4, 100)); XCTAssertFalse(has(13, 100), "the picture's")
+        XCTAssertTrue(has(20, 400)); XCTAssertTrue(has(40, edge.handle.y)); XCTAssertFalse(has(40, 400))
+        XCTAssertFalse(has(20, 720), "Escape")
+    }
+
     func testFanUsesTheWatchedSystemsShortcutsAndCurrentFrame() async {
         for os in [ComputerOs.macos, .windows, .linux] {
             let client = fake()

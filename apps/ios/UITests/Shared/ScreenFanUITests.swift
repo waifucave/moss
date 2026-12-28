@@ -16,8 +16,13 @@ final class ScreenFanUITests: XCTestCase {
         XCTAssertTrue(ready.waitForExistence(timeout: 45), target)
     }
 
+    /// The small handle, where the page draws it: the edge itself takes no tap.
+    private var handle: XCUICoordinate {
+        item("screen-fan-edge").coordinate(withNormalizedOffset: CGVector(dx: 0.23, dy: app.frame.height > app.frame.width ? 0.66 : 0.5))
+    }
+
     private func slide(_ dx: CGFloat, _ dy: CGFloat) {
-        let origin = item("screen-fan-edge").coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5))
+        let origin = handle
         origin.press(forDuration: 0.15, thenDragTo: origin.withOffset(CGVector(dx: dx, dy: dy)), withVelocity: 140, thenHoldForDuration: 0.45)
     }
 
@@ -30,7 +35,7 @@ final class ScreenFanUITests: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.65)).tap()
         XCTAssertTrue(item("screen-fan-search").waitForNonExistence(timeout: 5))
         XCTAssertTrue(item("screen-fan-edge").waitForExistence(timeout: 5))
-        item("screen-fan-edge").tap()
+        handle.tap()
         XCTAssertTrue(item("screen-fan-keyboard").waitForExistence(timeout: 5))
         item("screen-fan-keyboard").tap()
         XCTAssertTrue(item("screen-keys").waitForExistence(timeout: 10))

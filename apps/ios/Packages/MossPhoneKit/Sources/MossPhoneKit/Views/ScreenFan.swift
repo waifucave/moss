@@ -65,17 +65,67 @@ struct ScreenFanPull {
     mutating func open(height: CGFloat) { middle = height / 2; out = 1; stays = true }
 }
 
+/// The page's left edge, in the fan's points: which touches there are the menu's. All the others are the computer's.
+struct ScreenEdge: Equatable {
+    /// What a finger does to the menu.
+    enum Touch: Equatable { case tap, pull(ScreenGesturePhase, from: CGPoint, to: CGPoint) }
+
+    static let strip: CGFloat = 26
+    /// How far the handle takes a tap where the picture isn't under it.
+    static let reach: CGFloat = 44
+
+    var size: CGSize
+    /// All that takes the computer's touches, what is seen of its picture in there, and the row of keys.
+    var room: CGRect = .null
+    var picture: CGRect = .null
+    var keys: CGRect = .null
+
+    var handle: CGPoint { CGPoint(x: 6, y: size.height * (size.height > size.width ? 0.66 : 0.5)) }
+
+    /// A tap opens the menu on the handle alone: over the picture only where it is drawn.
+    func opens(_ p: CGPoint) -> Bool {
+        let off = abs(p.y - handle.y)
+        return (p.x <= 16 && off <= Self.reach / 2 + 4) || (p.x <= Self.reach && off <= Self.reach && !picture.contains(p))
+    }
+
+    /// A drag that began at the edge is the menu's when it goes to the right, and the computer's when it goes up, down or back.
+    func pulls(from start: CGPoint, to p: CGPoint) -> Bool {
+        start.x <= Self.strip && p.x - start.x > abs(p.y - start.y)
+    }
+
+    /// Where neither the computer nor the keys take touches, the edge and the handle are the menu's own. `beyond`: from the page to the phone's physical edge.
+    func free(beyond: CGFloat) -> [CGRect] {
+        let edge = CGRect(x: -beyond, y: 0, width: beyond + Self.strip, height: size.height)
+        let grip = CGRect(x: -beyond, y: handle.y - Self.reach, width: beyond + Self.reach, height: 2 * Self.reach)
+        return [room, keys].reduce([edge, grip]) { parts, taken in parts.flatMap { Self.cut($0, by: taken) } }
+    }
+
+    private static func cut(_ r: CGRect, by taken: CGRect) -> [CGRect] {
+        let x = r.intersection(taken)
+        guard !x.isNull, !x.isEmpty else { return [r] }
+        return [CGRect(x: r.minX, y: r.minY, width: r.width, height: x.minY - r.minY),
+                CGRect(x: r.minX, y: x.maxY, width: r.width, height: r.maxY - x.maxY),
+                CGRect(x: r.minX, y: x.minY, width: x.minX - r.minX, height: x.height),
+                CGRect(x: x.maxX, y: x.minY, width: r.maxX - x.maxX, height: x.height)].filter { !$0.isEmpty }
+    }
+}
+
 struct ScreenFan: View {
     let acts: [ScreenFanAct]
     let typing: Bool
+    /// Nil until the page knows where everything is.
+    let edge: ScreenEdge?
+    @Binding var pull: ScreenFanPull
+    /// Where the fan's own points are on the page.
+    let placed: (CGRect) -> Void
     let act: (ScreenFanAct) -> Void
-    @State private var pull = ScreenFanPull()
     @GestureState private var dragging = false
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.dynamicTypeSize) private var type
     @AccessibilityFocusState private var focus: ScreenFanAct?
 
-    private var spring: Animation? { still ? nil : .spring(response: 0.3, dampingFraction: 0.8) }
+    static func spring(still: Bool) -> Animation? { still ? nil : .spring(response: 0.3, dampingFraction: 0.8) }
+    private var spring: Animation? { Self.spring(still: still) }
     private func title(_ one: ScreenFanAct) -> String { one == .keyboard && typing ? phoneText("Hide keyboard") : one.title }
 
     var body: some View {
@@ -92,7 +142,7 @@ struct ScreenFan: View {
                         }
                         .ignoresSafeArea(.container, edges: .horizontal)
                         .contentShape(Rectangle())
-                        .onTapGesture { close() }
+                        .onTapGesture { if pull.stays { close() } }
                         .accessibilityLabel(phoneText("Close")).accessibilityAddTraits(.isButton)
                         .accessibilityAction { close() }.accessibilitySortPriority(-1)
                     if pull.stays && (type.isAccessibilitySize || size.height < 330 || size.width < 310) {
@@ -116,35 +166,29 @@ struct ScreenFan: View {
                 }
                 if !pull.stays {
                     Capsule().fill(.white.opacity(pull.middle == nil ? 0.65 : 0)).shadow(color: .black.opacity(0.65), radius: 2)
-                        .frame(width: 4, height: 44).position(x: 6, y: size.height * (size.height > size.width ? 0.66 : 0.5))
+                        .frame(width: 4, height: 44).position(ScreenEdge(size: size).handle)
                         .allowsHitTesting(false).accessibilityHidden(true)
                     // On either side of the camera the pull can still begin at the physical edge.
-                    Color.clear.frame(width: 26 + page.safeAreaInsets.leading).contentShape(Rectangle())
-                        .gesture(gesture(size.height))
-                        .onTapGesture { open(size.height) }
+                    let beyond = page.safeAreaInsets.leading
+                    if let edge { beside(edge, beyond, size.height) }
+                    // Read out, the whole edge is one button. It takes no touch of its own.
+                    Color.clear.frame(width: ScreenEdge.strip + beyond).allowsHitTesting(false)
                         .accessibilityElement().accessibilityLabel(phoneText("Screen controls")).accessibilityAddTraits(.isButton)
                         .accessibilityAction { open(size.height) }.accessibilityIdentifier("screen-fan-edge")
                         .accessibilityHidden(pull.middle != nil)
-                        .offset(x: -page.safeAreaInsets.leading)
+                        .offset(x: -beyond)
                 }
             }
             .frame(width: size.width, height: size.height, alignment: .topLeading)
             .coordinateSpace(.named("fan"))
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { placed($0) }
             .accessibilityElement(children: .contain)
             .accessibilityAddTraits(pull.middle == nil ? [] : .isModal)
             .accessibilityAction(.escape) { close() }
             .onChange(of: dragging) { _, down in if !down && !pull.stays { close() } }
             .onChange(of: pull.stays) { _, open in if open { focus = acts.first } }
-            #if DEBUG
-            // The simulator can hold a drag for pictures without invoking its action.
-            .onChange(of: size, initial: true) { _, size in
-                let args = ProcessInfo.processInfo.arguments
-                guard args.contains("-fanFirst") || args.contains("-fanLast") else { return }
-                let start = CGPoint(x: 6, y: size.height / 2)
-                pull.move(from: start, to: CGPoint(x: 90, y: start.y), height: size.height, acts: acts)
-                pull.move(from: start, to: CGPoint(x: 34, y: start.y + (args.contains("-fanFirst") ? -136 : 136)), height: size.height, acts: acts)
-            }
-            #endif
+            .onChange(of: acts) { _, _ in close(); hold(size) }
+            .onChange(of: size, initial: true) { _, size in hold(size) }
         }
         .environment(\.layoutDirection, .leftToRight)
         .sensoryFeedback(.selection, trigger: pull.aim) { _, now in now != nil }
@@ -184,6 +228,18 @@ struct ScreenFan: View {
         .accessibilityFocused($focus, equals: one).accessibilitySortPriority(Double(acts.count - n))
     }
 
+    /// The edge beside the computer's picture. Over the picture nothing of the menu's lies: ScreenTouchSurface tells its touches from the computer's there.
+    private func beside(_ edge: ScreenEdge, _ beyond: CGFloat, _ height: CGFloat) -> some View {
+        var free = Path()
+        for r in edge.free(beyond: beyond) { free.addRect(r.offsetBy(dx: beyond, dy: 0)) }
+        return Color.clear.frame(width: beyond + ScreenEdge.reach, height: height)
+            .contentShape(free)
+            .gesture(gesture(height))
+            .onTapGesture(coordinateSpace: .named("fan")) { p in if edge.opens(p) { open(height) } }
+            .accessibilityHidden(true)
+            .offset(x: -beyond)
+    }
+
     private func gesture(_ height: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 4, coordinateSpace: .named("fan"))
             .updating($dragging) { _, value, _ in value = true }
@@ -192,6 +248,17 @@ struct ScreenFan: View {
                 pull.move(from: g.startLocation, to: g.location, height: height, acts: acts)
                 if let one = withAnimation(spring, { pull.release() }) { act(one) }
             }
+    }
+
+    /// The simulator can hold a drag for pictures without invoking its action.
+    private func hold(_ size: CGSize) {
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        guard args.contains("-fanFirst") || args.contains("-fanLast") else { return }
+        let start = CGPoint(x: 6, y: size.height / 2)
+        pull.move(from: start, to: CGPoint(x: 90, y: start.y), height: size.height, acts: acts)
+        pull.move(from: start, to: CGPoint(x: 34, y: start.y + (args.contains("-fanFirst") ? -136 : 136)), height: size.height, acts: acts)
+        #endif
     }
 
     private func open(_ height: CGFloat) { withAnimation(spring) { pull.open(height: height) } }
