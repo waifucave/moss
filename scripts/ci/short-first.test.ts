@@ -1,12 +1,20 @@
 import { describe, expect, test } from "bun:test";
 import { planForOwn, readWorkflow } from "./plan";
-import { AFTER_ANOTHER, judge, partsOf, readTypical, report, sensitiveParts, SHORT_MINUTES, typicalOf, type Job } from "./short-first";
+import { AFTER_ANOTHER, elapsed, judge, partsOf, readTypical, report, sensitiveParts, SHORT_MINUTES, typicalOf, type Job } from "./short-first";
 
 const done = (name: string, conclusion = "success"): Job => ({ name, conclusion, status: "completed" });
 const pending = (name: string): Job => ({ name, conclusion: null, status: "queued" });
 const parts = { short: ["typecheck", "unit"], long: ["build"] };
 
 describe("the two parts of an own run", () => {
+  test("the time starts at the earliest job's creation even when all runners were busy", () => {
+    const now = Date.parse("2026-12-24T11:10:30Z");
+    const jobs = [{ ...pending("unit"), created_at: "2026-12-24T11:09:00Z" }, { ...done("changes"), created_at: "2026-12-24T11:00:00Z" }];
+    expect(elapsed(jobs, now)).toStartWith("10.5 minutes");
+    expect(elapsed([pending("unit")], now)).toBeUndefined();
+    expect(elapsed([{ ...pending("unit"), created_at: "unknown" }, ...jobs], now)).toStartWith("10.5 minutes");
+  });
+
   test("the median by leg counts green jobs only. New jobs stay short and jobs waiting for a package stay long", () => {
     const times = typicalOf(["a\tsuccess\t3", "a\tsuccess\t16", "a\tsuccess\t14.9", "a\tfailure\t1", "b\tsuccess\t14", "b\tsuccess\t16",
       "a :: step\tsuccess\t2", "gate\tsuccess\t1", "lane gate\tsuccess\t1", "short tests\tsuccess\t2", "c\tskipped\t-1"].join("\n"));

@@ -1,4 +1,4 @@
-import { closeSync, existsSync, mkdirSync, openSync, renameSync, statSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readSync, renameSync, statSync, writeSync } from "node:fs";
 import { open as openLater, rename as renameLater, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 import { format as formatArg } from "node:util";
@@ -40,6 +40,19 @@ export function daemonLogPathFor(home: string): string {
   return join(home, "logs", DAEMON_LOG_FILE);
 }
 
+/** Shutdown only. The pool may have appended a batch whose completion hasn't reached this thread.
+ *  Check both the offset and the bytes. A previous identical line with the same timestamp doesn't count. */
+export function logBatchLanded(path: string, offset: number, batch: Buffer): boolean {
+  let file: number | undefined;
+  try {
+    file = openSync(path, "r");
+    if (fstatSync(file).size !== offset + batch.length) return false;
+    const tail = Buffer.alloc(batch.length);
+    return readSync(file, tail, 0, tail.length, offset) === tail.length && tail.equals(batch);
+  } catch { return false; }
+  finally { if (file !== undefined) { try { closeSync(file); } catch { /* best effort */ } } }
+}
+
 export function installDaemonLogFile(home: string, opts: { maxBytes?: number; now?: () => Date; userHomeForTests?: string; later?: boolean } = {}): DaemonLogFileHandle {
   // Never a log inside another install's home (`other-installs.ts` names them).
   assertNotOtherInstallHome(home, opts.userHomeForTests);
@@ -62,9 +75,8 @@ export function installDaemonLogFile(home: string, opts: { maxBytes?: number; no
   };
   const put = (stamped: string): void => {
     if (fd === undefined) open();
-    if (bytes + stamped.length > maxBytes) rotate();
-    writeSync(fd!, stamped);
-    bytes += stamped.length;
+    if (bytes + Buffer.byteLength(stamped) > maxBytes) rotate();
+    bytes += writeSync(fd!, stamped);
   };
   const later = opts.later ?? process.platform === "win32";
   let queue: string[] = [];
@@ -80,7 +92,7 @@ export function installDaemonLogFile(home: string, opts: { maxBytes?: number; no
       while (queue.length > 0 && !closed) {
         file ??= await openLater(path, "a");
         if (closed) return;
-        if (bytes > 0 && bytes + queue[0]!.length > maxBytes) {
+        if (bytes > 0 && bytes + Buffer.byteLength(queue[0]!) > maxBytes) {
           await file.close();
           file = undefined;
           await renameLater(path, `${path}.1`).catch(() => undefined);
@@ -89,7 +101,12 @@ export function installDaemonLogFile(home: string, opts: { maxBytes?: number; no
         }
         let n = 0;
         let size = 0;
-        while (n < queue.length && (n === 0 || bytes + size + queue[n]!.length <= maxBytes)) size += queue[n++]!.length;
+        while (n < queue.length) {
+          const next = Buffer.byteLength(queue[n]!);
+          if (n > 0 && bytes + size + next > maxBytes) break;
+          size += next;
+          n++;
+        }
         going = queue.splice(0, n);
         queued -= size;
         await file.appendFile(going.join(""));
@@ -114,12 +131,12 @@ export function installDaemonLogFile(home: string, opts: { maxBytes?: number; no
     dropped = 0;
     return note;
   };
-  /** At the end of the process or the tee: what the disk hasn't taken, in place (a batch under way is written whole again, so a
-   *  line may be there twice, never missing). */
+  /** Replay an uncertain batch rather than lose a line. A completed append needs no second copy. */
   const drain = (): void => {
     if (closed) return;
     closed = true;
-    const rest = [...going, ...queue, ...(dropped > 0 ? [lostNote()] : [])];
+    const landed = going.length > 0 && logBatchLanded(path, bytes, Buffer.from(going.join("")));
+    const rest = [...(landed ? [] : going), ...queue, ...(dropped > 0 ? [lostNote()] : [])];
     queue = [];
     try { for (const line of rest) put(line); } catch { /* best effort, as every write here */ }
   };
@@ -131,10 +148,11 @@ export function installDaemonLogFile(home: string, opts: { maxBytes?: number; no
       const stamped = `${now().toISOString()} ${line}`;
       if (!later) { put(stamped); return; }
       // A disk that takes nothing: at most one file's worth waits, and the log says what it lost.
-      if (queued + stamped.length > maxBytes && queue.length > 0) { dropped++; return; }
-      if (dropped > 0) { const note = lostNote(); queue.push(note); queued += note.length; }
+      const size = Buffer.byteLength(stamped);
+      if (queued + size > maxBytes && queue.length > 0) { dropped++; return; }
+      if (dropped > 0) { const note = lostNote(); queue.push(note); queued += Buffer.byteLength(note); }
       queue.push(stamped);
-      queued += stamped.length;
+      queued += size;
       start();
     } catch {
       disabled = true;

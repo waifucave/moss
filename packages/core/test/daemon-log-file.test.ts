@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { daemonLogPathFor, installDaemonLogFile } from "../src/daemon-log-file";
+import { daemonLogPathFor, installDaemonLogFile, logBatchLanded } from "../src/daemon-log-file";
 import { SYNC_SINK, type SyncSink } from "../src/sync-clock";
 
 describe("daemon log file (tee of stdout/stderr into <home>/logs/daemon.log)", () => {
@@ -64,6 +64,21 @@ describe("daemon log file (tee of stdout/stderr into <home>/logs/daemon.log)", (
     const lines = readFileSync(path, "utf8").trimEnd().split("\n");
     expect(lines.map((l) => l.slice(25))).toEqual(said);
     expect(lines.map((l) => l.slice(0, 24))).toEqual([...lines].map((l) => l.slice(0, 24)).sort());
+  });
+
+  test("at shutdown only a complete append at its own byte offset counts, even with repeated lines", () => {
+    const path = join(home(), "daemon.log");
+    const batch = Buffer.from("one é\ntwo\n");
+    expect(logBatchLanded(path, 0, batch)).toBe(false);
+    writeFileSync(path, batch);
+    expect(logBatchLanded(path, 0, batch)).toBe(true);
+    expect(logBatchLanded(path, batch.length, batch)).toBe(false);
+    writeFileSync(path, Buffer.concat([batch, batch.subarray(0, -1)]));
+    expect(logBatchLanded(path, batch.length, batch)).toBe(false);
+    writeFileSync(path, Buffer.concat([batch, Buffer.alloc(batch.length)]));
+    expect(logBatchLanded(path, batch.length, batch)).toBe(false);
+    writeFileSync(path, Buffer.concat([batch, batch]));
+    expect(logBatchLanded(path, batch.length, batch)).toBe(true);
   });
 
   test("written later: past maxBytes the file becomes daemon.log.1 and a fresh one continues", async () => {

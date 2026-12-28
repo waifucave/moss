@@ -38,6 +38,21 @@ describe("the release's identity scan", () => {
   writeFileSync(guard, guardScript);
   chmodSync(guard, 0o755);
 
+  test("the unsigned installer probe catches a split marker in binary data and fails closed on a missing file", () => {
+    const probe = join(import.meta.dir, "ci-name-guard.sh");
+    const check = (...files: string[]) => Bun.spawnSync(["bash", probe, "artifacts", ...files]).exitCode;
+    const binary = join(work, "split marker");
+    const bytes = Buffer.alloc((8 << 20) + PLANTED.length);
+    try {
+      writeFileSync(binary, bytes);
+      expect(check(binary)).toBe(0);
+      expect(check(binary, join(work, "missing"))).not.toBe(0);
+      bytes.write(PLANTED, (8 << 20) - 3);
+      writeFileSync(binary, bytes);
+      expect(check(binary)).not.toBe(0);
+    } finally { rmSync(binary, { force: true }); }
+  });
+
   // The output directory is itself depth one. Reproduce the installer ZIP,
   // gzip member, tar and device model ZIP, keeping the model's real extension.
   function modelInstaller(payload: string, extra = false) {

@@ -68,7 +68,15 @@ export function partsOf(names: readonly string[], typical = readTypical()): Part
   return parts;
 }
 
-export interface Job { name: string; status: string; conclusion: string | null }
+export interface Job { name: string; status: string; conclusion: string | null; created_at?: string }
+
+/** Include the wait for a runner, even when the report itself started late. Never use this time for a verdict. */
+export function elapsed(jobs: readonly Job[], now: number): string | undefined {
+  const starts = jobs.map(j => Date.parse(j.created_at ?? "")).filter(Number.isFinite);
+  if (!starts.length) return undefined;
+  const minutes = Math.max(0, now - Math.min(...starts)) / 60_000;
+  return `${minutes.toFixed(1)} minutes since the first job was queued, including time waiting for runners.`;
+}
 export function judge(parts: Parts, jobs: readonly Job[]) {
   // A skipped alternative (e.g. the ordinary typecheck) may have the same display name as the selected job.
   const byName = new Map<string, Job[]>();
@@ -119,13 +127,15 @@ if (import.meta.main) {
   for (;;) {
     let jobs: Job[];
     try {
-      const rows = execFileSync("gh", ["api", "--paginate", path, "--jq", ".jobs[] | {name,status,conclusion}"],
+      const rows = execFileSync("gh", ["api", "--paginate", path, "--jq", ".jobs[] | {name,status,conclusion,created_at}"],
         { encoding: "utf8", timeout: 60_000, stdio: ["ignore", "pipe", "pipe"] });
       jobs = rows.trim().split("\n").map((l) => JSON.parse(l) as Job);
     } catch { console.log("The job list did not answer. No verdict yet."); Bun.sleepSync(60_000); continue; }
     const verdict = judge(parts, jobs);
     const lines = report(verdict);
     console.log(lines[0]);
+    const time = elapsed(jobs, Date.now());
+    if (time) { lines.push(time); if (verdict.short.open.length && !verdict.short.red.length) console.log(time); }
     if (verdict.short.open.length) console.log(`Waiting for ${verdict.short.open.length} short jobs, including ${verdict.short.open.slice(0, 3).join(", ")}`);
     if (verdict.short.red.length || !verdict.short.open.length) {
       for (const n of verdict.short.red) console.log(`::error title=short job red::${n}`);
