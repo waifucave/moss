@@ -18,8 +18,7 @@ const after = (ms: number, fn: () => void): (() => void) => { const t = setTimeo
 
 /** Each routine's line and form say which way is on. */
 function say(): void {
-  const note = noteOf(line);
-  for (const { routine, summary } of watch?.summaries() ?? []) void api?.routines.say?.(routine, "slack", { summary, note }).catch(() => undefined);
+  for (const { routine, summary, fields } of watch?.summaries() ?? []) void api?.routines.say?.(routine, "slack", { summary, note: noteOf(line, fields.in === undefined) }).catch(() => undefined);
 }
 
 export function start(given: Api): void {
@@ -66,7 +65,7 @@ export const slack = {
   arm(args: { routine: string; fields: Record<string, unknown> }) {
     const said = on().arm(args.routine, args.fields);
     line?.want(true);
-    return { ...said, note: noteOf(line) };
+    return { ...said, note: noteOf(line, slackSource().fields(args.fields).in === undefined) };
   },
   disarm(args: { routine: string }) { on().disarm(args.routine); hold(); },
 };

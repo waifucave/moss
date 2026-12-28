@@ -219,6 +219,17 @@ describe("Slack tells of a message itself", () => {
     expect(s.line.connected).toBe(true);
   });
 
+  test("the next connection breaks off before it spoke: it is opened again, and the one there is stays", async () => {
+    const s = world();
+    await s.proved();
+    await s.w.pass(4 * MINUTE + 1_000);
+    expect(s.sockets).toHaveLength(2);
+    s.last().socket.onclose?.({ code: 1006 });
+    expect(s.line.connected).toBe(true);
+    await s.w.pass(6_000);
+    expect(s.sockets).toHaveLength(3);
+  });
+
   test("after a gap one channel is read from where it stood, and anywhere is searched once", async () => {
     const s = world();
     await s.proved();
@@ -245,6 +256,8 @@ describe("Slack tells of a message itself", () => {
     expect(s.line.state).toBe("shared");
     expect(noteOf(s.line)).toContain("so MOSS looks as well");
     expect((await s.w.watch.check({ in: GENERAL })).summary).toContain("looked at every 2 minutes");
+    // A routine for everywhere can't look: it says that it misses those.
+    expect((await s.w.watch.check({ from: ANNA })).says).toContain("those are missed here");
   });
 
   test("nobody waits: the connection is let go", async () => {

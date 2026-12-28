@@ -175,9 +175,9 @@ export class MessageWatch<F, M> {
   }
 
   /** What each routine's line says now. */
-  summaries(): { routine: string; summary: string }[] {
+  summaries(): { routine: string; fields: F; summary: string }[] {
     const { source } = this.#o;
-    return [...this.#watches].map(([routine, w]) => ({ routine, summary: source.summary(w.fields, this.#kept[routine]?.label ?? this.#labels.get(w.key), source.everyMs(w.fields, this.#watches.size)) }));
+    return [...this.#watches].map(([routine, w]) => ({ routine, fields: w.fields, summary: source.summary(w.fields, this.#kept[routine]?.label ?? this.#labels.get(w.key), source.everyMs(w.fields, this.#watches.size)) }));
   }
 
   close(): void {

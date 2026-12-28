@@ -194,8 +194,8 @@ export class SlackLine {
     c.ended = true;
     c.late?.();
     this.#open.delete(c);
-    // One that was replaced already, or never spoke, ends nothing.
-    if (this.#now !== c && this.#now !== undefined) return;
+    // One that was replaced already ends nothing; one that was to take the place of another and never spoke is opened again.
+    if (this.#now !== c && this.#now !== undefined) { if (!c.hello && this.#wanted) this.#again(this.#wait()); return; }
     this.#now = undefined;
     this.#since = undefined;
     if (!this.#wanted) return;
