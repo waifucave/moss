@@ -301,6 +301,17 @@ describe("the menu over the box", () => {
   const type = (v: string) => { fireEvent.change(box(), { target: { value: v } }); box().setSelectionRange(v.length, v.length); };
   const marked = () => screen.queryAllByRole("option").filter((o) => o.getAttribute("aria-selected") === "true").map((o) => o.textContent);
 
+  test("All commands opens a command's choices even when it isn't in the short menu", () => {
+    const did: string[] = [];
+    render(<Box entries={[{ id: "output-style", name: "output-style", choices: () => [{ rows: [
+      { key: "short", label: "Short", pick: () => did.push("short") },
+      { key: "long", label: "Long", pick: () => did.push("long") },
+    ] }] }]} />);
+    type("/");
+    for (const key of ["ArrowDown", "ArrowRight", "Enter", "ArrowDown", "Enter"]) fireEvent.keyDown(box(), { key });
+    expect(did).toEqual(["long"]);
+    expect(box().value).toBe("");
+  });
 
   test("Tab completes a skill without dropping the words after it, including a plugin's full skill name", () => {
     const did: string[] = [];
