@@ -11,6 +11,7 @@ import { createPortal } from "react-dom";
 import { TerminalAway, TerminalPanel, TerminalTabs } from "./TerminalPanel";
 import { folderName, oscTitle } from "./title";
 import { kept, screenOf } from "./screen";
+import { S } from "./strings";
 import type { TerminalTab } from "./types";
 
 export interface TerminalEntryProps {
@@ -35,6 +36,10 @@ function Header({ slot, children }: { slot: HTMLElement | null | undefined; chil
 }
 
 export function TerminalEntry({ props }: { props: TerminalEntryProps }) {
+  return <SessionTerminal key={JSON.stringify([props.session, props.agentTab?.id])} props={props} />;
+}
+
+function SessionTerminal({ props }: { props: TerminalEntryProps }) {
   const api = usePluginApi();
   const term = api.terminal;
   const [tabs, setTabs] = useState<TerminalTab[]>([]);
@@ -43,13 +48,18 @@ export function TerminalEntry({ props }: { props: TerminalEntryProps }) {
   const [said, setSaid] = useState<Record<string, string>>({});
   const stops = useRef(new Map<string, () => void>());
   const counter = useRef(0);
+  const generation = useRef(0);
+  const [failed, setFailed] = useState(false);
   /** What each terminal shows, for the host's tab: the title its program set, else its folder's name. */
   const [shows, setShows] = useState<Record<string, string>>({});
 
   const open = async () => {
     if (!term || !props.session || !api.sessions?.get) return;
+    const mine = generation.current;
     const session = await api.sessions.get(props.session);
+    if (generation.current !== mine) return;
     const { terminalId } = await term.open({ computer: session.computer, ...(session.root ? { cwd: session.root } : {}), session: props.session, cols: COLS, rows: ROWS });
+    if (generation.current !== mine) { await term.close(terminalId); return; }
     counter.current += 1;
     const where = (session.chat === undefined ? folderName(session.root) : undefined) ?? session.computer;
     setShows((w) => ({ ...w, [terminalId]: where }));
@@ -77,15 +87,18 @@ export function TerminalEntry({ props }: { props: TerminalEntryProps }) {
   /** The agent's tab: heard first, so nothing it says while it is asked for is missed or shown twice. */
   const join = async ({ id, title }: { id: string; title: string }) => {
     if (!term?.join || !props.session) return;
-    const early: string[] = [];
+    let early = "";
     let over: { code: number | null } | undefined;
-    const stop = term.onData(id, (data, exited) => { early.push(data); if (exited) over = exited; });
+    stops.current.get(id)?.();
+    const stop = term.onData(id, (data, exited) => { early = kept(early, data); if (exited) over = exited; });
+    stops.current.set(id, stop);
     const was = await term.join(props.session, id).catch(() => undefined);
+    if (stops.current.get(id) !== stop) return;
+    stops.current.delete(id);
     stop();
-    if (was === undefined) return;
-    const rest = early.join("");
+    if (was === undefined) { setFailed(true); return; }
     // What came while it answered may stand in the answer already.
-    const data = rest !== "" && !was.data.endsWith(rest) ? kept(was.data, rest) : was.data;
+    const data = early !== "" && !was.data.endsWith(early) ? kept(was.data, early) : was.data;
     const exited = over ?? was.exited;
     setSaid((c) => ({ ...c, [id]: data }));
     setShows((w) => ({ ...w, [id]: title }));
@@ -94,10 +107,18 @@ export function TerminalEntry({ props }: { props: TerminalEntryProps }) {
     follow(id, title, true);
   };
 
+  const start = () => {
+    setFailed(false);
+    const mine = generation.current;
+    void (props.agentTab === undefined ? open() : join(props.agentTab)).catch(() => {
+      if (mine === generation.current) setFailed(true);
+    });
+  };
   useEffect(() => {
-    void (props.agentTab === undefined ? open() : join(props.agentTab));
+    start();
     const current = stops.current;
     return () => {
+      generation.current++;
       for (const stop of current.values()) stop();
       current.clear();
     };
@@ -107,7 +128,7 @@ export function TerminalEntry({ props }: { props: TerminalEntryProps }) {
   // Its environment is back, and it wasn't there to be joined before.
   const away = props.agentTab?.away, wasAway = useRef(away);
   useEffect(() => {
-    if (wasAway.current !== undefined && away === undefined && active === undefined && props.agentTab !== undefined) void join(props.agentTab);
+    if (wasAway.current !== undefined && away === undefined && active === undefined && props.agentTab !== undefined) start();
     wasAway.current = away;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [away]);
@@ -151,6 +172,7 @@ export function TerminalEntry({ props }: { props: TerminalEntryProps }) {
   // As a host's tab, the tab is titled with what this terminal shows.
   useTabTitle(props.single !== undefined && active !== undefined ? shows[active] : undefined);
 
+  if (!active && !away && failed) return <div className="cl-term__hint" role="status">{S.failed} <button type="button" onClick={start}>{S.retry}</button></div>;
   if (!active) return away === undefined ? null : <TerminalAway environment={away} />;
   return (
     <>
