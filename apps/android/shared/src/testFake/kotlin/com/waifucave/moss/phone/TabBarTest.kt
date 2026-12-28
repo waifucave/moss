@@ -196,6 +196,28 @@ class TabBarTest {
 
     // Conversations kept followed
 
+    @Test fun aLiveAnswerWhileTheBarOpensIsNotReplacedByAnOlderPage() = runTest {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val r = rig(client = { fake ->
+            object : EngineClient by fake {
+                override suspend fun history(session: String, before: Long?, limit: Int): com.waifucave.moss.phone.client.MessagePage {
+                    val page = fake.history(session, before, limit)
+                    if (session == "c1") gate.await()
+                    return page
+                }
+            }
+        })
+        val slow = r.bar.conversation(SampleData.tabBarSessions.first())
+        r.fake.inject("c1", "After the page", "live-1")
+        r.fake.inject("c2", "Independent", "live-2")
+        settle()
+        assertEquals("Independent", r.bar.conversation(SampleData.tabBarSessions[1]).messages.last().text)
+        gate.complete(Unit); settle()
+        assertEquals("After the page", slow.messages.last().text)
+        assertEquals(1, slow.messages.count { it.id == "live-1" })
+        assertEquals(1, r.fake.historyCalls.count { it == "c1" })
+    }
+
     @Test fun everyBarSessionIsReadOnceAndHearsEventsWhileAnotherIsShownAndSwitchingReadsNoHistory() = runTest {
         val r = rig()
         assertEquals(listOf("c1", "c2", "c3", "c4"), r.fake.historyCalls)

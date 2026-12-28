@@ -477,7 +477,7 @@ class ConversationModel(
     }
 
     suspend fun run() {
-        if (ownerDriven) { prepare(); return }
+        if (ownerDriven) return
         try {
             coroutineScope {
                 launch { while (true) { val wait = showDue(); if (wait == null) nudge.receive() else withTimeoutOrNull(wait) { nudge.receive() } } }
