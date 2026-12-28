@@ -1179,6 +1179,7 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
       console.log("Screen and Stop with notice " + withNotice + " without " + withoutNotice);
       if (view.contains(notice)) {
         if (withNotice !== withoutNotice) throw new Error("The overlay moved the screen or Stop");
+        if (getComputedStyle(notice).backgroundColor.startsWith("rgba(")) throw new Error("The remote image shows through the notice");
         const r = notice.getBoundingClientRect();
         if (document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) !== view) throw new Error("The notice takes the screen's press");
       }

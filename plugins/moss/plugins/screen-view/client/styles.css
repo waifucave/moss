@@ -153,7 +153,8 @@
   padding: var(--moss-space-xs) var(--moss-space-s);
   border: var(--moss-line-width) solid var(--moss-color-hairline);
   border-radius: var(--moss-radius-medium);
-  background: var(--moss-color-raised);
+  /* The raised colour in MOSS is translucent. The picture behind the words can be any colour. */
+  background: var(--moss-color-surface);
   color: var(--moss-color-text);
   font-size: var(--moss-font-size-label);
   text-align: center;
