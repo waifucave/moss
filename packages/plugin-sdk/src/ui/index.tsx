@@ -89,6 +89,8 @@ interface Runtime {
    *  cards). Never set in the app. */
   testOwnsCard?: (mount: string, cardId: string) => boolean;
   listeners: Set<(m: LayerMessage) => void>;
+  /** What the core said between the document's first moment and its root listening (`LayerRoot` takes it): said once, and lost otherwise. */
+  early?: LayerMessage[];
   /** The callbacks each child frame was handed, by child mount. */
   callbacks: Map<string, Map<string, (...args: unknown[]) => unknown>>;
   tokens: Map<string, Readonly<Record<string, TokenValue>>>;
@@ -114,7 +116,7 @@ function rt(): Runtime {
 }
 
 /** Sets the layer up (the app's layer boot calls it once, before rendering). Not for plugins. */
-export function configureLayer(input: { bridge: LayerBridge; localizeBundle?: (table: StringTable) => void; modules?: Record<string, ClientModule> | Map<string, ClientModule>; load?: Runtime["load"]; sleepAfterMs?: number; testApi?: Runtime["testApi"]; testKeptScope?: Runtime["testKeptScope"]; testOwnsCard?: Runtime["testOwnsCard"] }): void {
+export function configureLayer(input: { bridge: LayerBridge; /** What the core said since the document asked what it is. */ early?: readonly LayerMessage[]; localizeBundle?: (table: StringTable) => void; modules?: Record<string, ClientModule> | Map<string, ClientModule>; load?: Runtime["load"]; sleepAfterMs?: number; testApi?: Runtime["testApi"]; testKeptScope?: Runtime["testKeptScope"]; testOwnsCard?: Runtime["testOwnsCard"] }): void {
   const r: Runtime = {
     bridge: input.bridge,
     // A map is kept as given (a test layer adds the modules of the layers it sets up later).
@@ -124,6 +126,7 @@ export function configureLayer(input: { bridge: LayerBridge; localizeBundle?: (t
     ...(input.testKeptScope ? { testKeptScope: input.testKeptScope } : {}),
     ...(input.testOwnsCard ? { testOwnsCard: input.testOwnsCard } : {}),
     listeners: new Set(),
+    ...(input.early !== undefined ? { early: [] } : {}),
     callbacks: new Map(),
     tokens: new Map(),
     questions: [],
@@ -132,7 +135,8 @@ export function configureLayer(input: { bridge: LayerBridge; localizeBundle?: (t
     drawn: { waiting: 0, told: false, turn: 0 },
   };
   runtime = r;
-  input.bridge.onMessage((m) => {
+  const hear = (m: LayerMessage): void => {
+    r.early?.push(m);
     if (m.type === "strings") {
       setWindowStrings(m.strings);
       input.localizeBundle?.(m.strings);
@@ -168,7 +172,9 @@ export function configureLayer(input: { bridge: LayerBridge; localizeBundle?: (t
       r.bridge.rectReply(m.id, b === undefined ? null : { x: b.x, y: b.y, width: b.width, height: b.height });
     }
     for (const l of r.listeners) l(m);
-  });
+  };
+  input.bridge.onMessage(hear);
+  for (const m of input.early ?? []) hear(m);
   trackFocus();
 }
 
@@ -293,13 +299,28 @@ function usePart(): Part {
   return part;
 }
 
-class PartBoundary extends Component<{ name: string; stopped?: ReactNode; children: ReactNode }, { failed: boolean }> {
+/** A part's props as data, to tell whether they are others. */
+function dataOf(props: unknown): string {
+  try { return JSON.stringify(encodeProps(props ?? {}, () => "")); } catch { return ""; }
+}
+
+/** A part that threw says so in its place. It is drawn again when it is given other props (another file to show); with the same ones it would only throw
+ *  again. Where the host has its own way on (`stopped`), that stays: the person may be writing in it. */
+class PartBoundary extends Component<{ name: string; given: unknown; stopped?: ReactNode; children: ReactNode }, { failed: boolean }> {
   override state = { failed: false };
+  private failedWith: string | undefined;
   static getDerivedStateFromError(): { failed: boolean } {
     return { failed: true };
   }
   override componentDidCatch(error: Error, info: ErrorInfo): void {
+    this.failedWith = dataOf(this.props.given);
     console.error(`the part ${this.props.name} stopped`, error, info.componentStack);
+  }
+  override componentDidUpdate(before: { given: unknown }): void {
+    if (!this.state.failed || this.props.stopped !== undefined || this.failedWith === undefined || before.given === this.props.given) return;
+    if (dataOf(this.props.given) === this.failedWith) return;
+    this.failedWith = undefined;
+    this.setState({ failed: false });
   }
   override render(): ReactNode {
     if (this.state.failed) {
@@ -333,7 +354,7 @@ function EntryView({ part, component, props, stopped }: { part: Part; component:
   return (
     <PartContext.Provider value={part}>
       <PartPropsContext.Provider value={(props ?? undefined) as Record<string, unknown> | undefined}>
-        <PartBoundary name={`${part.entry.pluginId}#${part.entry.id}`} {...(stopped !== undefined ? { stopped } : {})}>
+        <PartBoundary name={`${part.entry.pluginId}#${part.entry.id}`} given={props} {...(stopped !== undefined ? { stopped } : {})}>
           <C props={(props ?? {}) as Record<string, unknown>} tokens={part.tokens} entry={part.entry} />
         </PartBoundary>
       </PartPropsContext.Provider>
@@ -395,12 +416,25 @@ export function LayerRoot({ info }: { info: MountInfo }) {
   const [sheets, setSheets] = useState<readonly ThemeSheet[]>(info.sheets ?? []);
   const [strings, setStrings] = useState<StringTable>(info.strings ?? EMPTY_STRINGS);
   const [mod, setMod] = useState<ClientModule | undefined>(() => r.modules.get(info.pluginId));
-  useEffect(() => onLayerMessage((m) => {
-    if (m.type === "props" && m.mount === info.mount) setProps(decodeProps(m.props, (id, args) => r.bridge.callback(id, args)));
-    if (m.type === "tokens" && m.tokens[info.mount] !== undefined) setTokens(m.tokens[info.mount]!);
-    if (m.type === "sheets") setSheets(m.sheets);
-    if (m.type === "strings") setStrings(m.strings);
-  }), [info.mount, r]);
+  /** Its props are there. The document that places a part says them a moment after it made the frame, and on a busy computer the frame's own can be ready
+   *  first: drawn then, a part had none, and one that reads a file's path of them stopped for good. */
+  const [given, setGiven] = useState(info.propsWait !== true);
+  useEffect(() => {
+    const hear = (m: LayerMessage): void => {
+      if (m.type === "props" && m.mount === info.mount) {
+        setProps(decodeProps(m.props, (id, args) => r.bridge.callback(id, args)));
+        setGiven(true);
+      }
+      if (m.type === "tokens" && m.tokens[info.mount] !== undefined) setTokens(m.tokens[info.mount]!);
+      if (m.type === "sheets") setSheets(m.sheets);
+      if (m.type === "strings") setStrings(m.strings);
+    };
+    const off = onLayerMessage(hear);
+    const early = r.early ?? [];
+    delete r.early;
+    for (const m of early) hear(m);
+    return off;
+  }, [info.mount, r]);
   useLayoutEffect(() => {
     document.documentElement.lang = strings.lang;
   }, [strings.lang]);
@@ -421,7 +455,7 @@ export function LayerRoot({ info }: { info: MountInfo }) {
       }
     });
   }, [info.pluginId, mod, r]);
-  useDrawing(mod === undefined && r.load !== undefined);
+  useDrawing((mod === undefined && r.load !== undefined) || !given);
   useEffect(() => tellDrawn(r), [r]);
   useLayoutEffect(() => {
     const style = document.documentElement.style;
@@ -432,6 +466,8 @@ export function LayerRoot({ info }: { info: MountInfo }) {
     document.documentElement.setAttribute("data-moss-spot", info.spot);
   }, [info.spot]);
   useEffect(() => {
+    // Nothing is drawn yet, so there is no height to tell (the first one says the part is there).
+    if (!given) return;
     // The core sizes the frame: report the content's height as it changes (the bottom of the part's own elements, so
     // a part that fills its frame reports the frame, and a small one its own size).
     const host = document.getElementById("moss-root") ?? document.body;
@@ -474,7 +510,7 @@ export function LayerRoot({ info }: { info: MountInfo }) {
       cancelAnimationFrame(frame);
       clearTimeout(timer);
     };
-  }, [r]);
+  }, [r, given]);
   const part: Part = useMemo(() => ({
     mount: info.mount,
     entry: { pluginId: info.pluginId, id: info.entryId, spot: info.spot, ...(info.key !== undefined ? { key: info.key } : {}) },
@@ -485,6 +521,7 @@ export function LayerRoot({ info }: { info: MountInfo }) {
   if (component === undefined) {
     return mod === undefined && r.load !== undefined ? null : <div className="moss-part-missing" role="status">{kitText("moss.kit.part.missing", { name: info.component ?? "" })}</div>;
   }
+  if (!given) return null;
   const view = <EntryView part={part} component={component} props={props} />;
   return (
     <StringsContext.Provider value={strings}>
@@ -550,6 +587,10 @@ function newInstanceId(): string {
   return `s${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
 }
 
+/** The spots big enough for a sentence: a page, a column, a box the person looks for. When the app refuses one for good it says so there; any other spot
+ *  is a control in a row, a corner, a line of a message: it stays empty, and the log has it. */
+const SAYS_SPOTS: ReadonlySet<string> = new Set(["sidebar", "main", "panel", "settings.section", "conversation", "composer", "file.preview"]);
+
 /** `<Spot name spotKey props>`: shows a spot this part declares (§5.5). */
 export function Spot({ name, spotKey, entry: entryRef, only, props, fallback, forBot, fill, stopped }: SpotProps) {
   const entry = entryRef ?? only;
@@ -571,16 +612,32 @@ export function Spot({ name, spotKey, entry: entryRef, only, props, fallback, fo
   const latest = useRef(0);
   const tries = useRef(0);
   const again = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** An ask is on its way (or waits to be made again), and the places left since that none of its answers may name yet. The app keeps a place until this
+   *  document lets it go, and hands the same one out again when it is asked for again: a page left and come back to at once, whose place was let go after
+   *  the second ask, stood on a place the app no longer had, and everything in it was refused for good. */
+  const asking = useRef(false);
+  const left = useRef<string[]>([]);
+  const letGo = useCallback((mounts: readonly string[]) => {
+    left.current.push(...mounts);
+    if (asking.current) return;
+    const gone = [...new Set(left.current)].filter((m) => !answered.current.includes(m));
+    left.current = [];
+    if (gone.length > 0) r.bridge.release(gone);
+  }, [r]);
+  const question = JSON.stringify([part.mount, name, spotKey ?? null, session ?? null, entry ?? null, forBot ?? null]);
+  /** The question the app refused, no more asked by itself: another one asked here since has nothing of it. */
+  const [refused, setRefused] = useState<string | undefined>(undefined);
   /** What the places shown now were asked for: they answer that, and nothing else (another session's, another bot's). */
   const shownFor = useRef<string | undefined>(undefined);
   /** No answer yet, and none refused for good. */
   const [unanswered, setUnanswered] = useState(true);
   useDrawing(unanswered);
   const resolve = useCallback(() => {
-    const asked = JSON.stringify([part.mount, name, spotKey ?? null, session ?? null, entry ?? null, forBot ?? null]);
+    const asked = question;
     if (again.current !== undefined) clearTimeout(again.current);
     again.current = undefined;
     const mine = ++latest.current;
+    asking.current = true;
     const h = { instance, ...(session !== undefined ? { session } : {}), ...(entry !== undefined ? { entry } : {}), ...(forBot !== undefined ? { bot: forBot } : {}) };
     void r.bridge.resolve(part.mount, name, spotKey, h)
       .then((v) => {
@@ -589,8 +646,9 @@ export function Spot({ name, spotKey, entry: entryRef, only, props, fallback, fo
           if (v.items.length > 0) r.bridge.release(v.items.map((i) => i.mount));
           return;
         }
-        // An older ask: the newer one's answer has the places now (the core kept the newer's and let the rest go).
-        if (mine !== latest.current) return;
+        // An older ask: the newer one's answer has the places now, and what this one was given beside them is let go.
+        if (mine !== latest.current) return letGo(v.items.map((i) => i.mount));
+        asking.current = false;
         // This very ask has the document loaded anew: as with the asks refused then (below), what shows stays. Drawn here, the new part would be a tall
         // empty box: this document can't frame it.
         if (v.loadsAnew === true) {
@@ -601,7 +659,9 @@ export function Spot({ name, spotKey, entry: entryRef, only, props, fallback, fo
         answered.current = v.items.map((i) => i.mount);
         shownFor.current = asked;
         setUnanswered(false);
+        setRefused(undefined);
         setView((old) => (sameView(old, v) ? old : v));
+        letGo([]);
       }, (err: unknown) => {
         if (!mounted.current || mine !== latest.current) return;
         // Asked while the document was loading again (not bound), or its connection not open: no answer. It is asked again, and what shows for this very
@@ -612,10 +672,19 @@ export function Spot({ name, spotKey, entry: entryRef, only, props, fallback, fo
           shownFor.current = undefined;
           setView(undefined);
         }
-        if (waits) again.current = setTimeout(resolve, retryWaitMs(tries.current++));
-        else setUnanswered(false);
+        if (waits) {
+          again.current = setTimeout(resolve, retryWaitMs(tries.current++));
+          return;
+        }
+        const had = answered.current;
+        answered.current = [];
+        asking.current = false;
+        letGo(had);
+        setUnanswered(false);
+        setRefused(asked);
+        console.warn(`the part ${name}${spotKey === undefined ? "" : `:${spotKey}`} of ${part.entry.pluginId} stopped: the app refused it (${err instanceof Error ? err.message : String(err)})`);
       });
-  }, [r, part.mount, name, spotKey, session, entry, forBot, instance]);
+  }, [r, part.mount, part.entry.pluginId, name, spotKey, session, entry, forBot, question, instance, letGo]);
   useEffect(() => {
     tries.current = 0;
     resolve();
@@ -636,18 +705,28 @@ export function Spot({ name, spotKey, entry: entryRef, only, props, fallback, fo
   useEffect(() => {
     const now = view?.items.map((i) => i.mount) ?? [];
     const gone = shown.current.filter((m) => !now.includes(m));
-    if (gone.length > 0) r.bridge.release(gone);
+    if (gone.length > 0) letGo(gone);
     shown.current = now;
-  }, [view, r]);
+  }, [view, letGo]);
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
       // What it showed and what it was last answered with (each mount once).
-      const all = [...new Set([...shown.current, ...answered.current])];
+      const all = [...new Set([...shown.current, ...answered.current, ...left.current])];
       if (all.length > 0) r.bridge.release(all);
     };
   }, [r]);
+  if (view === undefined && refused === question && (fill === true || SAYS_SPOTS.has(name))) {
+    return (
+      <div data-moss-spot={name} data-moss-key={spotKey} data-moss-refused="" style={{ display: "contents" }}>
+        <div className="moss-part-missing" role="status">
+          {kitText("moss.kit.part.refused")}{" "}
+          <button type="button" onClick={() => { tries.current = 0; resolve(); }}>{kitText("moss.kit.part.tryAgain")}</button>
+        </div>
+      </div>
+    );
+  }
   if (view === undefined || view.hidden || view.items.length === 0) {
     // `data-moss-pending`: not resolved yet (a host that holds a tab until it is drawn reads it, the shell's KeptTab).
     return <div data-moss-spot={name} data-moss-key={spotKey} data-moss-empty={view?.hidden ? "hidden" : view?.undeclared ? "waiting" : ""} data-moss-pending={view === undefined ? "" : undefined} style={{ display: "contents" }}>{view !== undefined && !view.hidden ? fallback : null}</div>;

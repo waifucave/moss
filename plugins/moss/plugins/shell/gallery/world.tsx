@@ -334,6 +334,8 @@ export interface WorldOptions {
   /** The engine's sentence for a refused send: every send of the user's words is then refused as the app hands it to a part
    *  (the app's mark, then the sentence; the desktop's engine-send.ts makes it). Without it the gallery gives no send. */
   sendRefusedBecause?: string;
+  /** The page or the panel the app refuses for good (`main:plugins`). */
+  refuses?: string;
   /** The shell's own kept settings (the side panel's width), by key: what a plugin's `settings.get` answers. */
   settings?: Record<string, unknown>;
   /** The signed-in person's name, instead of the usual short one (the sidebar's account row). */
@@ -681,6 +683,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
     entries: plugins.flatMap((p) => p.entries),
     component: (pluginId, name) => plugins.find((p) => p.pluginId === pluginId)?.client[name] as EntryComponent | undefined,
     uiSettings: () => ({ picks: [], lists: [] }),
+    ...(options.refuses !== undefined ? { refuses: (spot: string, key?: string) => `${spot}:${key}` === options.refuses } : {}),
     sessionKind: (id) => sessions.find((s) => s.id === id)?.kind,
     api,
     core: () => core,

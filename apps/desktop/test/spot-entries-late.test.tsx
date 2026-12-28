@@ -49,7 +49,8 @@ const SpotProbe = () => {
   spotKeyTo = set;
   return h(ui.Spot, { name: "panel", spotKey });
 };
-ui.configureLayer({ bridge, modules: { "late-plugin": { Probe, SpotProbe } }, sleepAfterMs: 30 });
+const SmallProbe = () => h(ui.Spot, { name: "composer.action", spotKey: "voice" });
+ui.configureLayer({ bridge, modules: { "late-plugin": { Probe, SpotProbe, SmallProbe } }, sleepAfterMs: 30 });
 const info = (mount: string, component = "Probe") => ({ mount, pluginId: "late-plugin", entryId: "page", component, spot: "main", props: {}, tokens: {}, context: CTX, css: [] });
 
 function heldTimers() {
@@ -348,6 +349,87 @@ describe("a <Spot>'s places after a late contribution", () => {
       expect(document.querySelector('[data-moss-entry="office#sheets"]')).not.toBeNull();
       view.unmount();
     } finally { t.restore(); }
+  });
+
+  const line = () => document.querySelector(".moss-part-missing")?.textContent ?? "";
+  const tryAgain = () => act(async () => { document.querySelector<HTMLButtonElement>(".moss-part-missing button")!.click(); });
+  /** The warnings of a row, which the app's log takes. */
+  const warned = async (run: () => Promise<void>) => {
+    const real = console.warn, said: string[] = [];
+    console.warn = (...a: unknown[]) => { said.push(a.map(String).join(" ")); };
+    try { await run(); } finally { console.warn = real; }
+    return said.filter((x) => x.startsWith("the part "));
+  };
+
+  test("refused for good, a page or a panel says so in one line, and Try again brings it", async () => {
+    const said = await warned(async () => {
+      const view = begun("m-spot-says");
+      await settle();
+      expect(line()).toBe("");
+      await refuseSpot(0, "bad request");
+      expect(line()).toBe("This part couldn't load. Try again");
+      await tryAgain();
+      expect(resolves.length).toBe(2);
+      await settleAll(() => resolves[1]!.resolve(frameView("mp1")));
+      expect([shows(), line()]).toEqual([true, ""]);
+      view.unmount();
+    });
+    expect(said).toEqual(["the part panel:sheets of late-plugin stopped: the app refused it (bad request)"]);
+  });
+
+  test("the line goes by itself when the app asks its parts anew, and another page asked for here never shows it", async () => {
+    await warned(async () => {
+      const view = begun("m-spot-back");
+      await settle();
+      await refuseSpot(0, "bad request");
+      await respot();
+      await settleAll(() => resolves[1]!.resolve(frameView("mp1")));
+      expect([shows(), line()]).toEqual([true, ""]);
+      await respot();
+      await refuseSpot(2, "bad request");
+      expect(line()).not.toBe("");
+      await act(async () => { spotKeyTo("slides"); });
+      expect(line()).toBe("");
+      view.unmount();
+    });
+  });
+
+  test("asked ten times more and refused each time: only then does it say so, and Try again starts over", async () => {
+    const t = heldTimers();
+    try {
+      await warned(async () => {
+        const view = begun("m-spot-tries");
+        await settle();
+        for (let i = 0; i < 10; i++) {
+          await refuseSpot(i, UNBOUND);
+          expect([line(), t.pending()]).toEqual(["", 1]);
+          await t.fire();
+        }
+        await refuseSpot(10, UNBOUND);
+        expect([line(), t.pending()]).toEqual(["This part couldn't load. Try again", 0]);
+        await tryAgain();
+        await settleAll(() => resolves[11]!.resolve(frameView("mp1")));
+        expect([shows(), line()]).toEqual([true, ""]);
+        view.unmount();
+      });
+    } finally { t.restore(); }
+  });
+
+  test("a part that is only slow shows nothing, and a small one that is refused stays empty and is named to the log", async () => {
+    const slow = begun("m-spot-slow");
+    await act(async () => { await new Promise((r) => setTimeout(r, 200)); });
+    expect(document.body.textContent).toBe("");
+    slow.unmount();
+    const said = await warned(async () => {
+      cleanup();
+      resolves.length = 0;
+      const view = render(h(ui.LayerRoot, { info: info("m-spot-small", "SmallProbe") }));
+      await settle();
+      await refuseSpot(0, "bad request");
+      expect(document.body.textContent).toBe("");
+      view.unmount();
+    });
+    expect(said).toEqual(["the part composer.action:voice of late-plugin stopped: the app refused it (bad request)"]);
   });
 
   test("a clear refusal of a resolve is not asked again", async () => {

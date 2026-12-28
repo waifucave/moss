@@ -1,0 +1,5 @@
+/* What stands in a part's place when the part itself doesn't: one line, with a button where asking again can bring it. */
+.moss-part-stopped, .moss-part-missing, .moss-web-placeholder { margin: 0; padding: 8px 12px; font-size: 12px; color: var(--moss-color-text-muted, GrayText); }
+.moss-part-stopped button, .moss-part-missing button { height: 24px; margin-left: 6px; padding: 0 8px; border: 0; border-radius: var(--moss-radius-medium, 6px); background: var(--moss-color-hover, transparent); color: var(--moss-color-text, CanvasText); font: inherit; }
+.moss-part-stopped button:hover, .moss-part-missing button:hover { background: var(--moss-color-selected, transparent); }
+.moss-part-stopped button:focus-visible, .moss-part-missing button:focus-visible { outline: 2px solid var(--moss-color-text-muted, GrayText); outline-offset: 1px; }

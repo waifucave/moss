@@ -281,6 +281,8 @@
     "moss.kit.part.stopped": "This part stopped.",
     "moss.kit.part.reload": "Reload",
     "moss.kit.part.missing": "This part has no component {name}.",
+    "moss.kit.part.refused": "This part couldn't load.",
+    "moss.kit.part.tryAgain": "Try again",
     "moss.kit.part.retired": "A bot's tab layout is retired with the bot tab: nothing draws it.",
     "moss.kit.part.plugin": "Plugin",
     "moss.card.fieldLabel": "What is asked",
