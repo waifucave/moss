@@ -426,8 +426,8 @@ fun ConversationScreen(
         val hidden = at.offset + at.size + layout.afterContentPadding - layout.viewportEndOffset
         if (hidden > 0) list.scrollBy(hidden.toFloat())
     }
-    LaunchedEffect(scrollTo, model.messages.firstOrNull()?.id, model.hasEarlier) {
-        if (scrollTo != null && botRow != null && model.hasEarlier && model.messages.none { it.id == scrollTo }) {
+    LaunchedEffect(scrollTo, model.startsAt, model.firstRead, model.messages.firstOrNull()?.id, model.hasEarlier) {
+        if (model.needsVersionPage || (scrollTo != null && botRow != null && model.hasEarlier && model.messages.none { it.id == scrollTo })) {
             model.loadEarlier()
         }
     }

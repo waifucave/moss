@@ -877,9 +877,16 @@ class ConversationModel(
     var anew by mutableStateOf<Anew?>(null)
         private set
     /** The place in the log a version is opened at; the end otherwise. */
-    var startsAt: Long? = null
+    var startsAt by mutableStateOf<Long?>(null)
+    /** Until we reach the shared prefix, a later question could look like the one that was edited. */
+    val needsVersionPage: Boolean get() {
+        val at = startsAt ?: return false
+        return firstRead && hasEarlier && (messages.firstNotNullOfOrNull { seqOf(it.id) } ?: Long.MAX_VALUE) > at
+    }
     /** The message that stands there, once it is read. */
-    val startsAtMessage: String? get() = startsAt?.let { at -> messages.firstOrNull { it.role == MessageRole.user && (seqOf(it.id) ?: -1) >= at }?.id }
+    val startsAtMessage: String? get() = startsAt?.takeUnless { needsVersionPage }?.let { at ->
+        messages.firstOrNull { it.role == MessageRole.user && (seqOf(it.id) ?: -1) >= at }?.id
+    }
 
     /** In a chat at rest: the person's first message after an answer, and the chat's first. */
     fun canWriteAnew(m: ChatMessage): Boolean {
