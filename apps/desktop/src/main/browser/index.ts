@@ -13,6 +13,8 @@
 import { app, BrowserWindow, dialog, Menu, net, type BaseWindow, type ContextMenuParams, type Rectangle } from "electron";
 import { randomBytes } from "node:crypto";
 import { AGENT_VIEWPORT, isBrowserUrlAllowed, partitionFor, type AppTabCommand, type AppTabEvent, type BrowserNetworkConfig, type StreamChunk, type TabOwner, type TabPlace, type TabView, type Viewport as Size } from "./contract";
+import { browserMenuWords } from "../native-words";
+import type { StringTable } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { HostWindow } from "./host-window";
 import { choosePopup } from "./popups";
 import { ScreenReaderSwitch, type ScreenReaderProbe } from "./screen-reader";
@@ -53,6 +55,7 @@ export interface TabMenuActions {
 }
 
 export interface BrowserHostOptions {
+  strings?(): StringTable;
   /** This computer's name, for the tabs' views. */
   computer: string;
   /** A headless run: no tab opens a real window. */
@@ -481,15 +484,16 @@ export class BrowserHost {
       return;
     }
     const f = params.editFlags;
+    const words = browserMenuWords(this.opts.strings?.());
     const menu = Menu.buildFromTemplate([
-      { label: "Back", enabled: c.navigationHistory.canGoBack(), click: actions.back },
-      { label: "Forward", enabled: c.navigationHistory.canGoForward(), click: actions.forward },
-      { label: "Reload", click: actions.reload },
+      { label: words.back, enabled: c.navigationHistory.canGoBack(), click: actions.back },
+      { label: words.forward, enabled: c.navigationHistory.canGoForward(), click: actions.forward },
+      { label: words.reload, click: actions.reload },
       { type: "separator" },
-      { label: "Cut", enabled: f.canCut, click: actions.cut },
-      { label: "Copy", enabled: f.canCopy, click: actions.copy },
-      { label: "Paste", enabled: f.canPaste, click: actions.paste },
-      { label: "Select All", enabled: f.canSelectAll, click: actions.selectAll },
+      { label: words.cut, enabled: f.canCut, click: actions.cut },
+      { label: words.copy, enabled: f.canCopy, click: actions.copy },
+      { label: words.paste, enabled: f.canPaste, click: actions.paste },
+      { label: words.selectAll, enabled: f.canSelectAll, click: actions.selectAll },
     ]);
     menu.popup({ window: at.window as BrowserWindow, x: at.x, y: at.y });
   }
