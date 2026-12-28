@@ -5,6 +5,7 @@
 // An arriving card never shows, restores, un-hides, focuses or opens MOSS's window by itself (`OwnChangeNotifier`): when
 // the window is not in front (hidden, minimized, behind, closed), MOSS leaves it as it is and shows ONE silent system
 // notification instead. Clicking that notification brings the window forward (`bringWindowForward`).
+import { windowText } from "../shared/window-words";
 import type { NotificationSwitches } from "../shared/view";
 
 export async function needsYouShown(read: () => Promise<NotificationSwitches | { waiting: true }>): Promise<boolean> {
@@ -43,6 +44,10 @@ export function bringWindowForward<W extends ClickableWindow>(
     opened.show();
     opened.focus();
   });
+}
+
+export function joinWords(name: string) {
+  return { title: windowText("moss.bots.notice.join", { name }), body: windowText("moss.bots.notice.compare") };
 }
 
 export interface OwnChangeNotice {
@@ -119,7 +124,7 @@ export class OwnChangeNotifier {
     const appName = this.deps.appName ?? "MOSS";
     const payload: OwnChangeNotification = card.notice !== undefined
       ? { title: card.notice.title, body: card.notice.body, silent: true }
-      : { title: `${card.botName ?? appName} needs you`, body: `Open ${appName} to answer.`, silent: true };
+      : { title: windowText("moss.bots.dynamic.needsYou", { name: card.botName ?? appName }), body: windowText("moss.bots.notice.answer", { app: appName }), silent: true };
 
     try {
       this.deps.showNotification(payload, () => this.deps.bringForward());

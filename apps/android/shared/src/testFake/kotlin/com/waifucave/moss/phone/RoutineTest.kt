@@ -12,6 +12,7 @@ import com.waifucave.moss.phone.ui.builtLine
 import com.waifucave.moss.phone.ui.routineCards
 import com.waifucave.moss.phone.vm.RoutineEditModel
 import com.waifucave.moss.phone.vm.RoutinesModel
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
@@ -197,6 +198,76 @@ class RoutineTest {
         assertFalse(e.save())
         assertEquals("the schedule \u201Cwhenever\u201D doesn't read", e.why); assertEquals("whenever", e.line)
         assertEquals("0 9 * * 1-5", m.routines!![0].schedule)
+    }
+
+    /** Tansy's, which a Slack message starts. */
+    private suspend fun waiting(fake: FakeEngineClient, id: String = "anna"): Pair<RoutinesModel, RoutineEditModel> {
+        val m = RoutinesModel(SampleData.bots.first { it.id == "tansy" }, fake).also { it.load() }
+        return m to RoutineEditModel(m.routines!!.first { it.id == id }, m).also { it.load() }
+    }
+
+    @Test fun whatAMessageStartsIsChangedInItsPluginsFieldsAndOnlyTheChangeIsSent() = runTest {
+        val fake = FakeEngineClient(Scenario.quiet)
+        val (m, e) = waiting(fake)
+        assertEquals("When a Slack message comes", e.trigger?.title)
+        assertEquals(listOf("in", "from", "words", "every"), e.trigger?.form?.map { it.key })
+        assertEquals(mapOf("in" to "U0ANNA00001"), e.values)
+        assertFalse("nothing is changed", e.canSave)
+        e.values = e.values + ("from" to "  ")
+        assertFalse("an empty field that was empty is no change", e.canSave)
+        e.values = e.values + ("words" to " parcel ")
+        assertEquals(RoutinePatch(trigger = RoutinePatch.Trigger("slack", mapOf("words" to "parcel"))), e.patch)
+        assertEquals("{\"trigger\":{\"type\":\"slack\",\"fields\":{\"words\":\"parcel\"}}}", e.patch.json.toString())
+        assertTrue(e.save())
+        assertEquals(listOf("When Anna Example writes to you in Slack (\u201Cparcel\u201D), looked at every 15 minutes"), m.routines!!.first { it.id == "anna" }.whens)
+        // One that is taken out goes as an empty one; one the plugin needs can't be.
+        val (_, again) = waiting(fake)
+        assertEquals("parcel", again.values["words"])
+        again.values = again.values + ("words" to "")
+        assertEquals(mapOf("words" to ""), again.patch.trigger?.fields)
+        again.values = again.values + ("in" to "")
+        assertFalse(again.canSave)
+    }
+
+    @Test fun aPluginsRefusalIsShownInItsWordsAndWhatWasTypedStays() = runTest {
+        val (m, e) = waiting(FakeEngineClient(Scenario.quiet))
+        e.values = e.values + ("in" to "Anna")
+        assertFalse(e.save())
+        assertTrue(e.why, e.why!!.startsWith("\u201CAnna\u201D isn't one place in Slack."))
+        assertEquals("Anna", e.values["in"]); assertFalse(e.checking)
+        assertNull(m.notes["anna"])
+    }
+
+    @Test fun aChangeThatIsStillCheckedSaysSoAndItsFormCanBeClosed() = runTest {
+        val fake = FakeEngineClient(Scenario.quiet)
+        for ((typed, note) in listOf("C0GENERAL01" to null, "Anna" to "isn't one place in Slack")) {
+            val (m, e) = waiting(fake)
+            e.values = e.values + ("in" to typed)
+            val held = kotlinx.coroutines.CompletableDeferred<Unit>().also { fake.checksHeld = it }
+            val save = async { e.save() }
+            testScheduler.runCurrent()
+            assertTrue(e.checking); assertFalse("it is sent once", e.canSave)
+            e.close()
+            assertEquals("Checking the change.", m.notes["anna"]); assertEquals("anna", m.busy)
+            held.complete(Unit)
+            assertFalse("the form is gone already", save.await())
+            assertNull(m.busy)
+            // What came of it stands beside the routine.
+            if (note == null) assertNull(m.notes["anna"]) else assertTrue(m.notes["anna"], note in m.notes["anna"]!!)
+        }
+    }
+
+    @Test fun anEnvironmentWithoutTheFieldShowsWhatStartsItAndANewOneOffersNone() = runTest {
+        val (m, e) = waiting(FakeEngineClient(Scenario.quiet), "tickets")
+        assertNull(e.trigger); assertNull(e.routine.schedule)
+        assertEquals(listOf("When example.com/tickets changes, looked at every 15 minutes"), e.routine.whens)
+        e.name = "Tickets"
+        assertEquals(RoutinePatch(name = "Tickets"), e.patch)
+        assertNull(RoutineEditModel.newIn(m).also { it.load() }.trigger)
+        // One in a form this app doesn't read is as one that isn't there.
+        val odd = """{"routine":{"id":"r","bot":"alpha","name":"Odd","state":"active","triggers":[{"type":"slack","summary":"When a message comes"}]},"instructions":"Look.","trigger":{"type":"slack","form":"?"}}"""
+        val got = HostCalls.routine("r", "alpha").answer(odd) { it }
+        assertNull(got.trigger); assertEquals("Look.", got.instructions)
     }
 
     @Test fun anOlderEnvironmentIsAskedThroughTheBot() = runTest {

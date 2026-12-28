@@ -9,6 +9,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SessionWorkTest {
+    @Test fun aSplitTaskOpensOnlyItsOwnAgents() = runTest {
+        val client = FakeEngineClient(FakeEngineClient.Scenario.work).apply { showAgentGroup() }
+        val list = client.work("c3")
+        val group = requireNotNull(list.activeGroup)
+        assertEquals(listOf(group), list.top)
+        assertEquals(listOf("running", "done", "failed"), list.agentsOf(group.id).map { it.state })
+        val other = group.copy(id = "another")
+        assertNull(list.copy(tasks = list.tasks + other).activeGroup)
+        assertNull(list.copy(tasks = listOf(group.copy(state = "done"))).activeGroup)
+        val board = WorkBoard("c3", client, this)
+        board.readPins()
+        assertEquals(2L, board.pins?.single()?.seq)
+        client.pin("c3", 2, false)
+        board.readPins()
+        assertEquals(emptyList<AnswerPin>(), board.pins)
+    }
+
     @Test fun onlyAConfirmedListedCodingSessionGoes() = runTest {
         val client = FakeEngineClient(FakeEngineClient.Scenario.work)
         val model = com.waifucave.moss.phone.vm.SessionsListModel(client)

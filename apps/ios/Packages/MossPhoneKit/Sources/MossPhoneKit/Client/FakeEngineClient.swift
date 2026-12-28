@@ -251,6 +251,10 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var typedValuesTaken = 0
     /// When set, the next call that can fail throws it, once.
     public private(set) var failNext: Failure?
+    public func voiceReady() async throws -> Bool {
+        ProcessInfo.processInfo.arguments.contains("-botVoiceSheet") || ProcessInfo.processInfo.arguments.contains("-botVoiceReady")
+    }
+
     public func setFail(_ f: Failure?) { failNext = f }
 
     private let waitForComputer: Bool
@@ -377,6 +381,24 @@ public actor FakeEngineClient: EngineClient {
                 call, result,
                 ChatMessage(id: "c3#4", role: .agent, text: "All 12 tests passed. I’ll run them again when a file changes.", at: SampleData.ago(12)),
             ]
+            if ProcessInfo.processInfo.arguments.contains("-agentGroup"), let index = sessionList.firstIndex(where: { $0.id == "c3" }) {
+                sessionList[index].many = AgentGroup(call: "split", running: 1, finished: 2, tokens: 840)
+                let answer = "The folder picker now remembers the last folder."
+                var split = ChatMessage(id: "c3#3", role: .note, text: "", at: SampleData.ago(50))
+                split.step = WorkStep(call: "split", name: "Workflow")
+                conversations["c3"] = [
+                    ChatMessage(id: "c3#1", role: .user, text: "Check the folder picker on each platform.", at: SampleData.ago(75)),
+                    ChatMessage(id: "c3#2", role: .agent, text: answer, at: SampleData.ago(60)), split,
+                ]
+                pinnedAnswers = [.init(seq: 2, text: answer)]
+                sectionOrder = "pins,agents,environment,connectors,outputs,changes,tasks"
+                jobs = [
+                    .init(id: "picker", kind: "agent", title: "Check the folder picker", state: "running", startedAt: SampleData.ago(50), canStop: false, many: .init(running: 1, finished: 2)),
+                    .init(id: "keyboard", kind: "agent", title: "Check keyboard navigation", state: "running", startedAt: SampleData.ago(44), canStop: false, note: "Testing the arrow keys", of: "picker"),
+                    .init(id: "recent", kind: "agent", title: "Restore the last folder", state: "done", startedAt: SampleData.ago(42), endedAt: SampleData.ago(20), canStop: false, of: "picker"),
+                    .init(id: "empty", kind: "agent", title: "Open an empty folder", state: "failed", startedAt: SampleData.ago(40), endedAt: SampleData.ago(15), canStop: false, of: "picker"),
+                ]
+            }
         case .codeLayout:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -1054,6 +1076,9 @@ public actor FakeEngineClient: EngineClient {
     /// Environments that can't be asked for their routines now.
     public private(set) var routinesAway: [String]?
     public func setRoutinesAway(_ names: [String]?) { routinesAway = names }
+    /// The check of a routine's changed trigger doesn't end while this is on.
+    private var checksHeld = ProcessInfo.processInfo.arguments.contains("-slowCheck")
+    public func holdChecks(_ on: Bool) { checksHeld = on }
     public func memory(bot: String) async throws -> [BotMemoryFile] {
         try await maybeFail()
         return scenario == .everything ? SampleData.memory(for: bot).map { BotMemoryFile(path: $0.name + ".md", at: $0.at) } : []
@@ -1093,7 +1118,7 @@ public actor FakeEngineClient: EngineClient {
             // Kept with the others once they were asked for, so that what is changed on them stays changed.
             let own = withHost { host in
                 if !host.routines.contains(where: { $0.bot == bot }) {
-                    host.routines += SampleData.routines(for: bot).map { .init(id: $0.id, name: $0.name, state: $0.state, schedule: $0.schedule ?? "", text: "Do it, then tell me in one line how it went.", lately: $0.lately, bot: bot, thread: $0.thread ?? .fork, zone: $0.zone, why: $0.pausedWhy) }
+                    host.routines += SampleData.routines(for: bot).map { .init(id: $0.id, name: $0.name, state: $0.state, schedule: $0.schedule ?? "", text: "Do it, then tell me in one line how it went.", lately: $0.lately, bot: bot, thread: $0.thread ?? .fork, zone: $0.zone, why: $0.pausedWhy, starts: $0.schedule == nil ? $0.triggers.first : nil, form: $0.id == "tansy-anna" ? SampleData.annaWrites : nil) }
                 }
                 return host.routines.filter { $0.bot == bot }.map(\.view)
             }
@@ -2523,6 +2548,7 @@ public actor FakeEngineClient: EngineClient {
         try await maybeFail()
         if olderSettings || !hostPagesOffered { throw HostSettingsNotOffered() }
         hostCalls.append((request.method, request.params))
+        if request.method == "routine.edit", request.params.contains(#""trigger""#) { while checksHeld { try await Task.sleep(for: .milliseconds(20)) } }
         // Three calls may name another environment, which answers them itself.
         let named = ["plugin.list", "plugin.setEnabled", "plugin.auth.list"].contains(request.method)
             ? ((try? JSONSerialization.jsonObject(with: Data(request.params.utf8))) as? [String: Any])?["computer"] as? String : nil

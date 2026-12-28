@@ -166,7 +166,7 @@ enum Records {
         row.repository = r.repository
         row.pulls = r.pulls?.map { SessionPullLine(number: $0.number, repo: $0.repo, state: $0.state, checks: $0.checks) }
         row.shows = r.shows.map { SessionRequest(n: $0.n, what: $0.what, path: $0.path, url: $0.url, tab: $0.tab) }
-        row.many = r.manyAgents.map { AgentGroup(running: $0.running, finished: $0.finished, tokens: $0.tokens) }
+        row.many = r.manyAgents.map { AgentGroup(call: $0.call, running: $0.running, finished: $0.finished, tokens: $0.tokens) }
         row.terminals = r.terminals?.map { SessionTab(id: $0.id, title: $0.title, running: $0.running, away: $0.away) }
         return row
     }

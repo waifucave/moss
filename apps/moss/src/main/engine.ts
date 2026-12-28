@@ -1,3 +1,4 @@
+import { joinWords } from "./needs-you";
 import { sessionStates, windowText } from "../shared/window-words";
 import { readMadePage } from "../../../desktop/src/main/ui/app-page";
 // MOSS's seam to the engine (spec §3.6 "What the engine gives MOSS as plain data", §6.10): every piece the window shows,
@@ -703,7 +704,7 @@ export class MossEngine {
     if (place.kind === "strip" && place.program === "moss") {
       const own = this.cards.get(id);
       if (own?.kind === "change" && own.origin === "user" && own.change === "device-add" && this.sealed.isPending(id)) {
-        const notice = pairJoinNotice(this.sealed.get(id)?.fields ?? {});
+        const notice = pairJoinNotice(this.sealed.get(id)?.fields ?? {}, joinWords);
         for (const l of this.ownChangeListeners) l(id, notice);
       }
       return;
@@ -712,7 +713,7 @@ export class MossEngine {
       // A change the person made themselves (a device added from another computer) waits for a window: MOSS leaves the window as it is and shows a notification; once the person opens MOSS, the router places the card in its strip.
       const own = this.cards.get(id);
       if (own?.kind === "change" && own.origin === "user" && own.change === "device-add" && this.sealed.isPending(id)) {
-        const notice = pairJoinNotice(this.sealed.get(id)?.fields ?? {});
+        const notice = pairJoinNotice(this.sealed.get(id)?.fields ?? {}, joinWords);
         for (const l of this.ownChangeListeners) l(id, notice);
         return;
       }

@@ -721,6 +721,8 @@ class FakeEngineClient(
     override suspend fun memoryText(bot: String, path: String): String { maybeFail(); return SampleData.memory.first { it.first.path == path }.second }
     /** Environments that can't be asked for their routines now. */
     var routinesAway = emptyList<String>()
+    /** The check of a routine's changed trigger ends with this. */
+    var checksHeld: CompletableDeferred<Unit>? = null
     override suspend fun routines(bot: String): com.waifucave.moss.phone.model.RoutineListing {
         maybeFail()
         return com.waifucave.moss.phone.model.RoutineListing(hostState.routines.filter { it.bot == bot }.map { it.view(bot) }, routinesAway)
@@ -828,6 +830,7 @@ class FakeEngineClient(
         maybeFail()
         if (!offersHostPages || !offersSettingsList || keepsInstructions && request.method == "bot.instructions.set") throw HostSettingsNotOffered()
         hostCalls.add(request.method to request.params.toString())
+        if (request.method == "routine.edit" && request.params.optJSONObject("patch")?.has("trigger") == true) checksHeld?.await()
         // Three calls may name another environment, which answers them itself.
         val named = if (request.method in setOf("plugin.list", "plugin.setEnabled", "plugin.auth.list")) request.params.opt("computer") as? String else null
         val there = named.takeIf { knowsOthers && it != paired?.name }
@@ -993,6 +996,24 @@ class FakeEngineClient(
         WorkRow("types", "command", "Check types", "done", SampleData.ago(120), endedAt = SampleData.ago(88)),
     )
     private val pinnedAnswers = mutableListOf<AnswerPin>()
+
+    fun showAgentGroup() {
+        sessionList.replaceAll { if (it.id == "c3") it.copy(manyAgents = AgentProgress("split", 1, 2, 840)) else it }
+        val answer = "The folder picker now remembers the last folder."
+        setConversation("c3", listOf(
+            ChatMessage("c3#1", MessageRole.user, "Check the folder picker on each platform.", SampleData.ago(75)),
+            ChatMessage("c3#2", MessageRole.agent, answer, SampleData.ago(60)),
+            ChatMessage("c3#3", MessageRole.note, "", SampleData.ago(50), action = ToolAction("split", null, "Workflow", null)),
+        ))
+        pinnedAnswers.add(AnswerPin(2, answer))
+        jobs.clear()
+        jobs.addAll(listOf(
+            WorkRow("picker", "agent", "Check the folder picker", "running", SampleData.ago(50), many = WorkRow.Group(1, 2)),
+            WorkRow("keyboard", "agent", "Check keyboard navigation", "running", SampleData.ago(44), of = "picker", note = "Testing the arrow keys"),
+            WorkRow("recent", "agent", "Restore the last folder", "done", SampleData.ago(42), endedAt = SampleData.ago(20), of = "picker"),
+            WorkRow("empty", "agent", "Open an empty folder", "failed", SampleData.ago(40), endedAt = SampleData.ago(15), of = "picker"),
+        ))
+    }
     var outputReads = 0
         private set
     override suspend fun work(id: String): SessionWork {

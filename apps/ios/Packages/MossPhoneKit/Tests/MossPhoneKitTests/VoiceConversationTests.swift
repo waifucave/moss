@@ -45,6 +45,51 @@ private final class VoiceDeviceDouble: TalkDevice {
 
 @MainActor
 final class VoiceConversationTests: XCTestCase {
+    func testBotUsesMainSessionAndKeepsListeningOnLockUntilTheEnvironmentEndsIt() async {
+        let spoke = expectation(description: "Cut before the new reply")
+        let wrote = expectation(description: "Speech during playback")
+        let ended = expectation(description: "Ended once")
+        let client = VoiceSessionDouble(wrote: wrote, ended: ended)
+        let device = VoiceDeviceDouble(spoke)
+        var requests = 0
+        let bot = Bot(id: "alpha", name: "Alpha", face: BotFaceSpec(color: "coral"), mainSession: "s_alpha")
+        let model = VoiceConversationModel(client: client, bot: bot, permit: { requests += 1; return true }, make: { device })
+        XCTAssertEqual(requests, 0)
+        await model.begin()
+        let sessions = await client.sessions
+        XCTAssertEqual(sessions, [bot.mainSession])
+        XCTAssertEqual(requests, 1)
+        model.leaveForeground(background: false)
+        model.leaveForeground(background: true)
+        XCTAssertEqual(model.phase, .live)
+        XCTAssertFalse(device.closed)
+        device.samples.yield(Data([1, 0]))
+        client.replies.yield(VoiceAudio(pcm: Data([2, 0]), cut: true))
+        await fulfillment(of: [spoke, wrote], timeout: 3)
+        XCTAssertEqual(device.playback.first?.cut, true)
+        client.replies.yield(VoiceAudio(ended: true))
+        await fulfillment(of: [ended], timeout: 3)
+        XCTAssertTrue(device.closed)
+        XCTAssertEqual(model.phase, .ended)
+    }
+
+    func testLockDuringPermissionDoesNotStartBotAudio() async {
+        let client = VoiceSessionDouble(wrote: XCTestExpectation(), ended: XCTestExpectation())
+        let bot = Bot(id: "alpha", name: "Alpha", mainSession: "s_alpha")
+        var permission: CheckedContinuation<Bool, Never>?
+        let model = VoiceConversationModel(client: client, bot: bot, permit: {
+            await withCheckedContinuation { permission = $0 }
+        }, make: { XCTFail("No background start"); throw SessionPanelUnavailable() })
+        let opening = Task { await model.begin() }
+        while permission == nil { await Task.yield() }
+        model.leaveForeground(background: true)
+        permission?.resume(returning: true)
+        await opening.value
+        let sessions = await client.sessions
+        XCTAssertTrue(sessions.isEmpty)
+        XCTAssertEqual(model.phase, .ended)
+    }
+
     func testOpeningIsByPressAndBothDirectionsStopTogether() async {
         let spoke = expectation(description: "Played one frame")
         let wrote = expectation(description: "Sent one frame")

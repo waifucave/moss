@@ -202,7 +202,7 @@ object HostCalls {
             optJSONObject("lately")?.optInt("runs"), optJSONObject("lately")?.optInt("brought"), optBoolean("once"), RoutineThread.of(text("thread")), text("zone")?.let(visible))
     }
     fun routine(id: String, bot: String) = HostRequest("routine.get", of("bot" to bot, "id" to id)) { o, visible ->
-        RoutineText(o.getJSONObject("routine").routine(visible), o.getString("instructions"))
+        RoutineText(o.getJSONObject("routine").routine(visible), o.getString("instructions"), RoutineTrigger.of(o.optJSONObject("trigger")))
     }
     fun editRoutine(id: String, bot: String, patch: RoutinePatch) = HostRequest("routine.edit", of("bot" to bot, "id" to id, "patch" to patch.json)) { o, visible ->
         o.getJSONObject("routine").routine(visible)

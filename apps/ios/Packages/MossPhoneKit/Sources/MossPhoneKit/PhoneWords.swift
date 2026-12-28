@@ -26,7 +26,9 @@ final class PhoneWords {
         return Locale(identifier: system).language.languageCode?.identifier == "ja" ? "ja" : "en"
     }
 
-    var language: String { Self.resolve(choice, system: Locale.preferredLanguages.first ?? "en") }
+    // Let iOS negotiate the app's localizations, including its per-app override
+    // and a second supported language when the first preference isn't shipped.
+    var language: String { Self.resolve(choice, system: Bundle.main.preferredLocalizations.first ?? "en") }
     var locale: Locale {
         if choice == "system", Locale.current.language.languageCode?.identifier == language { return .current }
         return Locale(identifier: language == "ja" ? "ja_JP" : "en_US")

@@ -67,17 +67,18 @@ test("a file name every system takes", () => {
 
 describe("session.export", () => {
   const folder = () => { const d = mkdtempSync(join(tmpdir(), "moss-export-")); temps.push(d); return d; };
-  function page(o: { path?: string; kind?: string; gesture?: boolean; count?: number }) {
+  function page(o: { path?: string; kind?: string; gesture?: boolean; count?: number; title?: string; fallback?: string }) {
     const events = Array.from({ length: o.count ?? 0 }, (_, seq) => ({ seq, type: "user_message", ts: T, text: `message ${seq}.` }));
     const asked: string[] = [];
     const named: string[] = [];
     const r = {
       caller: { windowId: 1, pluginId: "moss/sidebar", capabilities: new Set(["sessions.read"]) }, method: "session.export", params: { id: "agent_1" }, tokens: new PickTokens(),
       takeGesture: () => o.gesture !== false, layer: async () => "layer", log: () => {}, refuse: (why: string) => new Error(why),
+      exportFallback: () => o.fallback ?? "Session",
       saveAs: async (_w: number, name: string) => { named.push(name); return o.path; },
       request: async (m: string, p: any) => {
         asked.push(m);
-        if (m === "session.get") return { session: { ...SESSION, kind: o.kind ?? "coding" } };
+        if (m === "session.get") return { session: { ...SESSION, title: o.title ?? SESSION.title, kind: o.kind ?? "coding" } };
         if (m === "agent.backends") return { backends: [{ id: "moss-code", name: "MOSS" }] };
         const end = p.before ?? events.length;
         return { events: events.slice(Math.max(0, end - p.limit), end), hasMore: end - p.limit > 0 };
@@ -85,6 +86,14 @@ describe("session.export", () => {
     } as unknown as TreeRoute;
     return { go: () => routeCall(r), asked, named };
   }
+
+  test("Save suggests a translated filename only for a session without a usable title", async () => {
+    for (const [title, expected] of [["", "セッション.md"], ["con", "セッション.md"], ["Session", "Session.md"]] as const) {
+      const p = page({ title, fallback: "セッション" });
+      await p.go();
+      expect(p.named).toEqual([expected]);
+    }
+  });
 
   test("writes the whole session where the person chose, in the place of what was there, and answers the name alone", async () => {
     const d = folder();

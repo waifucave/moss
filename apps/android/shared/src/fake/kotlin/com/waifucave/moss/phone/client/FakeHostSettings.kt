@@ -22,13 +22,15 @@ internal class FakeHostSettings(name: String, now: Long) {
     class Device(val id: String, var name: String, val kind: String, val apps: List<String> = emptyList(), val isThis: Boolean = false, var isMain: Boolean = false,
                  val online: Boolean = false, val lastSeenAt: Long? = null, val isCaller: Boolean = false)
     class Routine(val id: String, var name: String, var state: String, var schedule: String, var text: String, val next: Long? = null, val last: Long? = null, val bot: String = "alpha",
-                  val lately: Pair<Int, Int>? = null, var thread: String = "fork", var zone: String? = null, var why: String? = null) {
-        fun view(bot: String) = com.waifucave.moss.phone.model.PhoneRoutine(id, bot, name, state, listOf(schedule), next, pausedWhy = why, lastRunAt = last, schedule = schedule,
+                  val lately: Pair<Int, Int>? = null, var thread: String = "fork", var zone: String? = null, var why: String? = null,
+                  /** What starts it where that is no schedule ([schedule] is then its words), and the form it is changed in: none where the environment is older or its plugin is off. */
+                  val starts: String? = null, var form: com.waifucave.moss.phone.model.RoutineTrigger? = null) {
+        fun view(bot: String) = com.waifucave.moss.phone.model.PhoneRoutine(id, bot, name, state, listOf(schedule), next, pausedWhy = why, lastRunAt = last, schedule = schedule.takeIf { starts == null },
             runs = lately?.first, brought = lately?.second, once = schedule.startsWith("at "), thread = com.waifucave.moss.phone.model.RoutineThread.of(thread), zone = zone)
         /** As the engine answers it. */
         fun wire(bot: String) = JSONObject().put("id", id).put("bot", bot).put("name", name).put("state", state).put("nextRunAt", next).put("lastRunAt", last).put("pausedWhy", why).put("thread", thread).put("zone", zone)
             .put("once", if (schedule.startsWith("at ")) true else null).put("lately", lately?.let { JSONObject().put("runs", it.first).put("brought", it.second) })
-            .put("triggers", JSONArray().put(JSONObject().put("type", "schedule").put("summary", schedule)))
+            .put("triggers", JSONArray().put(JSONObject().put("type", starts ?: "schedule").put("summary", schedule)))
     }
     data class Secret(val name: String, val purpose: String, val lastUsed: Long? = null)
 
@@ -92,6 +94,9 @@ internal class FakeHostSettings(name: String, now: Long) {
         Routine("visa", "Visa paperwork reminders", "paused", "30 8 * * 1", "Say what is still missing for the visa.", bot = "juniper"),
         Routine("passport", "Pick up the passport", "paused", "at ${java.time.Instant.ofEpochMilli((now - 26 * 3_600_000) / 3_600_000 * 3_600_000)}", "Remind them to pick up the passport.", bot = "juniper", thread = "main",
             why = "It didn't run: its environment was asleep. Its bot is told as soon as it can work."),
+        Routine("anna", "Tell me when Anna writes", "active", slackWords(ANNA_WRITES.fields), "Tell them in one line what she wants.", bot = "tansy", thread = "main", starts = "slack", form = ANNA_WRITES),
+        // Its plugin is off, or its environment's MOSS older: what starts it is only said.
+        Routine("tickets", "Tickets for the harbour concert", "active", "When example.com/tickets changes, looked at every 15 minutes", "Say when tickets are there.", bot = "tansy", thread = "new", starts = "page"),
     )
     private val rules = mutableListOf("Read(~/Private/**)", "Read(~/Documents/taxes.pdf)")
     val secrets = mutableListOf(Secret("calendar", "Read the calendar", now - 86_400_000), Secret("home-hub", "Turn lights on and off"))
@@ -142,12 +147,20 @@ internal class FakeHostSettings(name: String, now: Long) {
                         r.schedule = it; r.zone = null
                         if (r.why != null) { r.why = null; r.state = "active" }
                     }
+                    patch.optJSONObject("trigger")?.let { t ->
+                        val form = r.form?.takeIf { it.type == t.getString("type") } ?: throw SettingsRefused("what starts the routine has changed meanwhile; open it again")
+                        val typed = t.getJSONObject("fields")
+                        val fields = (form.fields + typed.keys().asSequence().associateWith(typed::getString)).filterValues { it.isNotEmpty() }
+                        if (!Regex("(^|/)[CGUW][A-Z0-9]{6,}").containsMatchIn(fields["in"].orEmpty())) throw SettingsRefused("\u201C${fields["in"].orEmpty()}\u201D isn't one place in Slack. Slack only lets MOSS watch one channel, or one person's direct messages to the signed-in person, not a person or words everywhere.")
+                        r.form = form.copy(fields = fields); r.schedule = slackWords(fields)
+                    }
                     (patch.opt("name") as? String)?.let { r.name = it }
                     (patch.opt("thread") as? String)?.let { r.thread = it }
                     (patch.opt("instructions") as? String)?.let { r.text = it }
                     (patch.opt("paused") as? Boolean)?.let { r.state = if (it) "paused" else "active" }
                 }
-                answer("routine" to r.wire(p.getString("bot")), "instructions" to r.text + "\n")
+                answer("routine" to r.wire(p.getString("bot")), "instructions" to r.text + "\n", "trigger" to r.form?.let { t -> JSONObject().put("type", t.type).put("title", t.title).put("fields", JSONObject(t.fields)).put("form", JSONArray(t.form.map { f ->
+                    JSONObject().put("key", f.key).put("title", f.title).put("required", if (f.required) true else null).put("example", f.example).put("max", f.max) })) })
             }
             "settings.icon" -> answer("png" to if (id == "opensky:com.example.notebook") SampleData.APP_ICON_PNG else if (id.startsWith("opensky:connect")) SampleData.openSkyLogo ?: JSONObject.NULL else SampleData.CONNECT_ICONS[id] ?: JSONObject.NULL)
             "plugin.setEnabled" -> {
@@ -230,3 +243,11 @@ private fun connectorTools(here: String): List<FakeHostSettings.Tool> {
             FakeHostSettings.Tool(name(it), it, if (it == "Delete a page" || it == "Share a page") "deny" else "ask", isNew = it == "Create a view", rules = kept)
         }
 }
+
+/** What starts Tansy's "Tell me when Anna writes": Slack's trigger, as its plugin describes it. */
+private val ANNA_WRITES = com.waifucave.moss.phone.model.RoutineTrigger("slack", "When a Slack message comes", mapOf("in" to "U0ANNA00001"), listOf(
+    com.waifucave.moss.phone.model.RoutineTrigger.Field("in", "Channel or person", true, "https://example.slack.com/archives/C0123456789", 200),
+    com.waifucave.moss.phone.model.RoutineTrigger.Field("from", "From", max = 200), com.waifucave.moss.phone.model.RoutineTrigger.Field("words", "With the words", max = 200),
+    com.waifucave.moss.phone.model.RoutineTrigger.Field("every", "Looks every", example = "30m", max = 20)))
+private fun slackWords(f: Map<String, String>) =
+    "When Anna Example writes to you in Slack${f["words"]?.let { " (\u201C$it\u201D)" }.orEmpty()}, looked at every ${if (f["every"] == "30m") 30 else 15} minutes"

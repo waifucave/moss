@@ -54,6 +54,9 @@
 "1 background command" = "バックグラウンドコマンド1件";
 "1 command" = "コマンド1件";
 "1 file" = "ファイル1件";
+"1 file, {0}" = "ファイル1件（{0}）";
+"1 file, %@" = "ファイル1件（%1$@）";
+"1 file, %lld" = "ファイル1件（%1$lld）";
 "1 more" = "ほか1件";
 "1 more it only read or named" = "読み取りまたは参照のみ、ほか1件";
 "1 needs you" = "確認待ち1件";
@@ -73,10 +76,10 @@
 "A conversation already running may keep it loaded until it ends." = "進行中の会話では、終了まで読み込まれたままになることがあります。";
 "A copy of another routine" = "他のルーチンのコピー";
 "A copy of it" = "ボットのコピー";
-"A folder and a branch of its own, from the last commit." = "最新のコミットから専用のフォルダとブランチを作成します。";
+"A folder and a branch of its own, from the last commit." = "最新のコミットから専用のフォルダとブランチを作ります。";
 "A message" = "メッセージ";
 "A message that was taken back" = "取り消されたメッセージ";
-"A name has letters, numbers, dots and dashes only." = "名前には英数字、ピリオド、ハイフンのみを使えます。";
+"A name has letters, numbers, dots and dashes only." = "名前には英数字、ピリオド、ハイフンのみ使えます。";
 "A new session" = "新しいセッション";
 "A picture that doesn't open ({0})" = "開けない画像（{0}）";
 "A picture that doesn't open (%@)" = "開けない画像（%1$@）";
@@ -93,6 +96,7 @@
 "A small model that answers when no provider is set up or there is no internet." = "プロバイダーが未設定のときやオフラインのときに回答する小型モデルです。";
 "A tool stopped with an error. Check what it finished before continuing." = "ツールがエラーで停止しました。続ける前に、どこまで完了したか確認してください。";
 "A wave beside the microphone opens a talk with the session: you speak, its answer is said aloud, and one press ends it." = "マイクの横の波形を押して通話を開始します。話しかけると返信が読み上げられ、もう一度押すと終了します。";
+"AWS Region" = "AWS リージョン";
 "About" = "このアプリについて";
 "About " = "約";
 "About {0}" = "{0}について";
@@ -239,6 +243,7 @@
 "Answered by a plugin" = "プラグインが回答しました";
 "Answers" = "回答";
 "Answers this request" = "このリクエストに回答します";
+"Anywhere (about 9% less)" = "指定なし（約9%割安）";
 "Anywhere (cheapest)" = "指定なし（最安）";
 "App" = "アプリ";
 "App icon" = "アプリアイコン";
@@ -443,12 +448,14 @@
 "Changes" = "変更内容";
 "Changes apply from the next message." = "次のメッセージから反映されます。";
 "Changes in this turn" = "このターンの変更";
+"Channel or person" = "チャンネルまたは相手";
 "Chart" = "グラフ";
 "Chat" = "チャット";
 "Chat or folder" = "チャットまたはフォルダ";
 "Chat shortened. Send a message to continue." = "チャットを要約しました。続けるにはメッセージを送信してください。";
 "Chats" = "チャット";
 "Check GitHub before trying again." = "再試行の前にGitHubを確認してください。";
+"Check Voice in Settings on your linked environment." = "接続先の環境で設定の「音声」を確認してください。";
 "Check Wi-Fi or mobile data." = "Wi-Fiかモバイル通信を確認してください。";
 "Check again" = "再確認";
 "Check answer" = "答えを確認";
@@ -472,6 +479,8 @@
 "Checkbox" = "チェックボックス";
 "Checking branch" = "ブランチを確認中";
 "Checking requests" = "リクエストを確認中";
+"Checking that this works. It can take two minutes. You can close this." = "この設定で動くか確認しています。最長2分かかることがあります。閉じてもかまいません。";
+"Checking the change." = "変更を確認しています。";
 "Checking the code" = "コードを確認中";
 "Checking…" = "確認中…";
 "Checks" = "チェック";
@@ -479,6 +488,7 @@
 "Choose" = "選択";
 "Choose New project in the session list to get started." = "セッション一覧で「新規プロジェクト」を選んで始めてください。";
 "Choose a bot" = "ボットを選択";
+"Choose a different AWS Region or change where Claude runs." = "別の AWS リージョンを選ぶか、Claude の実行場所を変更してください。";
 "Choose a folder" = "フォルダを選択";
 "Choose a folder instead" = "代わりにフォルダを選択";
 "Choose a recent folder or enter a path relative to your home folder." = "最近のフォルダを選ぶか、ホームフォルダからの相対パスを入力してください。";
@@ -492,6 +502,7 @@
 "Choose image" = "画像を選択";
 "Choose local video" = "端末の動画を選択";
 "Choose terminal" = "ターミナルを選択";
+"Choose the Region you use to connect to Amazon Bedrock." = "Amazon Bedrock への接続に使うリージョンを選んでください。";
 "Choose the model this session runs on" = "このセッションで使うモデルを選択";
 "Choose…" = "選択…";
 "Chosen" = "選択済み";
@@ -754,7 +765,7 @@
 "Custom" = "カスタム";
 "Customize" = "カスタマイズ";
 "Cut short. Show all" = "一部省略。すべて表示";
-"Cut short: the rest was too long to keep." = "長すぎるため一部を省略しました。";
+"Cut short: the rest was too long to keep." = "長すぎるため、続きは保存されませんでした。";
 "Cut short: {0} more characters. Show all" = "残り{0}文字。すべて表示";
 "Cut short: %@ more characters. Show all" = "残り%1$@文字。すべて表示";
 "Cut short: %lld more characters. Show all" = "残り%1$lld文字。すべて表示";
@@ -872,6 +883,7 @@
 "Egg" = "卵";
 "Ellipse" = "楕円";
 "Ember" = "赤橙";
+"Empty" = "空";
 "Empty data page" = "空のデータページ";
 "Empty file" = "空のファイル";
 "Empty folder" = "空のフォルダ";
@@ -1037,6 +1049,9 @@
 "Font of code" = "コードのフォント";
 "Footer" = "フッター";
 "For Claude Opus 5.6, share data with Anthropic for the project. Without it Google refuses that model alone." = "Claude Opus 5.6 を使うには、プロジェクトで Anthropic とのデータ共有を有効にします。有効でない場合、Google はこのモデルだけを拒否します。";
+"For example, {0}" = "例：{0}";
+"For example, %@" = "例：%1$@";
+"For example, %lld" = "例：%1$lld";
 "For review · " = "レビュー用・";
 "For {0}" = "対象：{0}";
 "For %@" = "対象：%1$@";
@@ -1065,6 +1080,7 @@
 "Fully automatic" = "全自動";
 "Functions" = "関数";
 "Gem" = "宝石";
+"Geographic and single-Region requests cost 10% more than Anywhere. Choosing Anywhere saves about 9%." = "地域やリージョンを指定すると「指定なし」より料金が10%高くなります。「指定なし」を選ぶと約9%節約できます。";
 "Get it" = "取得";
 "Get it on mobile data?" = "モバイル通信で取得しますか？";
 "Get started" = "始める";
@@ -1100,6 +1116,7 @@
 "Good evening" = "こんばんは";
 "Good morning" = "おはようございます";
 "Got it" = "覚えた";
+"GovCloud requests stay in the US and cost 20% more than the global rate." = "GovCloud のリクエストは米国内で処理され、料金はグローバル料金より20%高くなります。";
 "Green" = "緑";
 "Grey" = "グレー";
 "Grid" = "グリッド";
@@ -1368,7 +1385,7 @@
 "Local voice unavailable" = "端末の音声を利用できません";
 "Locked. Type its password as you would there." = "ロック中です。環境で操作するときと同じようにパスワードを入力してください。";
 "Logs" = "ログ";
-"Look for the card to confirm." = "カードを開いて確認してください。";
+"Look for the card to confirm." = "カードで確認してください。";
 "Looking at how large the chat is" = "チャットのサイズを確認中";
 "Looking for simulators" = "シミュレータを検索中";
 "Looking for suggestions" = "提案を探しています";
@@ -1376,6 +1393,7 @@
 "Looking…" = "検索中…";
 "Looks around and writes a plan; nothing changes until you start it" = "調査して計画を立てます。開始するまで変更はしません";
 "Looks around, never changes anything" = "確認のみで、変更はしません";
+"Looks every" = "確認する間隔";
 "Low" = "低";
 "Lozenge" = "ひし形";
 "MCP server" = "MCPサーバー";
@@ -1775,11 +1793,20 @@
 "Online" = "オンライン";
 "Online now" = "オンライン";
 "Only a coding session in your session list can be deleted here." = "ここで削除できるのは、セッション一覧にあるコーディングセッションだけです。";
+"Only global routing is available from this AWS Region." = "この AWS リージョンではグローバルルーティングのみ利用できます。";
+"Only in Australia" = "オーストラリアのみ";
 "Only in Belgium (older models)" = "ベルギーのみ（旧モデル）";
+"Only in Canada" = "カナダのみ";
 "Only in Europe" = "ヨーロッパのみ";
+"Only in India" = "インドのみ";
+"Only in Japan" = "日本のみ";
+"Only in London" = "ロンドンのみ";
 "Only in Ohio (older models)" = "オハイオのみ（旧モデル）";
+"Only in Seoul" = "ソウルのみ";
+"Only in Singapore" = "シンガポールのみ";
 "Only in Singapore (older models)" = "シンガポールのみ（旧モデル）";
 "Only in the US" = "米国のみ";
+"Only in this AWS Region" = "この AWS リージョンのみ";
 "Only named in the conversation" = "会話で名前が出たのみ";
 "Only part of this folder was searched." = "フォルダの一部だけを検索しました。";
 "Only recent sessions were searched." = "最近のセッションだけを検索しました。";
@@ -2656,7 +2683,7 @@
 "That didn't work." = "うまくいきませんでした。";
 "That didn't work. The card is still waiting." = "操作できませんでした。カードはまだ回答待ちです。";
 "That didn't work. The question is still waiting." = "操作できませんでした。質問はまだ回答待ちです。";
-"That didn't work. Try again." = "操作できませんでした。もう一度お試しください。";
+"That didn't work. Try again." = "うまくいきませんでした。もう一度お試しください。";
 "That didn’t work." = "操作できませんでした。";
 "That didn’t work. Try again." = "うまくいきませんでした。もう一度お試しください。";
 "That environment is busy" = "環境が混み合っています";
@@ -2730,7 +2757,7 @@
 "The four words: %@" = "照合する4単語：%1$@";
 "The four words: %lld" = "照合する4単語：%1$lld";
 "The icon wasn't changed." = "アイコンを変更できませんでした。";
-"The key wasn't taken." = "キーが受け付けられませんでした。";
+"The key wasn't taken." = "キーを受け付けませんでした。";
 "The last turn failed." = "前のターンに失敗しました。";
 "The library can't be read now" = "現在ライブラリを読み込めません";
 "The lines of this change weren’t kept." = "この変更の内容は保存されていません。";
@@ -2752,6 +2779,7 @@
 "The page can’t be shown now." = "このページは現在表示できません。";
 "The page isn't taking input right now." = "現在、このページに入力できません。";
 "The page isn't taking your input right now." = "現在、このページに入力できません。";
+"The part that matters" = "注目する部分";
 "The password couldn’t be sent. Try again." = "パスワードを送信できませんでした。もう一度お試しください。";
 "The pictures exceed the model's limit. Send fewer or smaller pictures." = "画像がモデルの上限を超えています。枚数を減らすか、サイズを小さくしてください。";
 "The plugin couldn’t be updated." = "プラグインを更新できませんでした。";
@@ -2759,7 +2787,7 @@
 "The project environment is offline." = "プロジェクトの実行環境はオフラインです。";
 "The provider" = "プロバイダー";
 "The provider didn’t respond. MOSS tried the request again." = "プロバイダーから応答がなかったため、MOSSがリクエストを再試行しました。";
-"The provider kept this reasoning hidden." = "プロバイダーがこの推論を非公開にしました。";
+"The provider kept this reasoning hidden." = "この推論はプロバイダーが非公開にしています。";
 "The provider still isn't ready. Wait a few minutes before sending another message." = "プロバイダーはまだ利用できません。数分待ってから次のメッセージを送信してください。";
 "The pull request stays open on GitHub." = "プルリクエストはGitHubで開いたままです。";
 "The rule" = "ルール";
@@ -2935,7 +2963,7 @@
 "Two of its boxes are one and the same." = "重複したチェックボックスがあります。";
 "Type" = "種類";
 "Type / for commands" = "/ でコマンドを表示";
-"Type a folder or file, like ~/Private." = "~/Private などのフォルダ名またはファイル名を入力してください。";
+"Type a folder or file, like ~/Private." = "~/Privateのようにフォルダやファイルを入力してください。";
 "Type your answer" = "回答を入力";
 "Unassigned" = "未割り当て";
 "Unavailable" = "利用不可";
@@ -3143,9 +3171,12 @@
 "What %@ remembers about you and your work shows up here." = "%1$@があなたや作業について覚えていることをここに表示します。";
 "What %lld remembers about you and your work shows up here." = "%1$lldがあなたや作業について覚えていることをここに表示します。";
 "When" = "実行日時";
+"When a Slack message comes" = "Slackにメッセージが届いたとき";
 "When a bot hands work to a coding agent, you can follow it here." = "ボットがコーディングエージェントに作業を任せると、ここで進捗を確認できます。";
 "When a bot needs your answer, it shows up here." = "ボットへの回答が必要なときはここに表示されます。";
 "When a bot or an agent needs your answer, it shows here." = "ボットやエージェントへの回答が必要なときはここに表示されます。";
+"When a mail comes in Gmail" = "Gmailにメールが届いたとき";
+"When a web page changes" = "Webページが変わったとき";
 "When no one is there" = "無人のとき";
 "When there is no internet" = "オフラインのとき";
 "When two of your devices can't connect directly, a relay carries their traffic, end-to-end encrypted." = "デバイス同士が直接つながらないとき、エンドツーエンドで暗号化した通信を中継します。";
@@ -3163,6 +3194,8 @@
 "Will summarise after this turn" = "このターンの後で要約します";
 "Windows key" = "Windowsキー";
 "Wink" = "ウインク";
+"With the words" = "含まれる言葉";
+"Words in the subject" = "件名に含まれる言葉";
 "Work on " = "作業場所：";
 "Work on {0}" = "作業場所：{0}";
 "Work on %@" = "作業場所：%1$@";
@@ -3215,7 +3248,7 @@
 "Your bots" = "自分のボット";
 "Your bots and agents can read and change the files in this folder while MOSS is open. They see nothing else on this phone." = "MOSSが開いている間、ボットとエージェントはこのフォルダ内のファイルを読み書きできます。このスマートフォンの他のデータは見えません。";
 "Your bots' conversations stay up to date for a few minutes. Open MOSS to see them." = "ボットの会話を数分間最新に保ちます。MOSSを開いて確認してください。";
-"Your choice wasn't sent." = "選択内容を送信できませんでした。";
+"Your choice wasn't sent." = "選択を送信できませんでした。";
 "Your device couldn't fetch what it needs for your language. Check the internet connection, then tap the microphone again." = "言語データを取得できませんでした。インターネット接続を確認し、もう一度マイクをタップしてください。";
 "Your devices" = "自分のデバイス";
 "Your devices are one group: pair a new one with any of them and all have it. A device you remove, or that leaves, is out on all of them. The main environment runs your bots. Each change asks you on a card first." = "すべてのデバイスが同じグループに入ります。どれか1台とペアリングすれば全台に追加され、削除や離脱も全台に反映されます。ボットはメイン環境で動作します。変更のたびにカードで確認します。";
@@ -3237,7 +3270,9 @@
 "Your environment stopped sharing its screen." = "環境で画面共有が停止されました。";
 "Your environments show up here." = "ご利用の環境がここに表示されます。";
 "Your linked environment sends audio to the voice provider you chose. Your words become session messages. Approvals still need a tap. Leaving this screen ends voice." = "接続先の環境から選択した音声プロバイダーに音声が送信され、話した内容がセッションのメッセージになります。承認にはタップが必要です。この画面を離れると通話が終了します。";
-"Your message wasn't sent. It is still here." = "メッセージを送信できませんでした。入力内容は残っています。";
+"Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Android may pause the microphone when the screen locks." = "接続先の環境から選択した音声プロバイダーに音声が送信され、話した内容がチャットのメッセージになります。画面をロックすると、Android によってマイクが一時停止することがあります。";
+"Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Voice stays on when the screen locks. Close this sheet to end it." = "接続先の環境から選択した音声プロバイダーに音声が送信され、話した内容がチャットのメッセージになります。画面をロックしても通話は続きます。この画面を閉じると通話が終了します。";
+"Your message wasn't sent. It is still here." = "送信できませんでした。メッセージはここに残っています。";
 "Your name in Documents" = "Documentsで使う名前";
 "Your phone still needs to fetch your language. Check the internet connection, then tap the microphone again in a while." = "言語データの取得が必要です。インターネット接続を確認し、しばらくしてからもう一度マイクをタップしてください。";
 "Your plan with {0} is used up for now. Try again later, or choose another model." = "{0}のプランの利用枠を使い切りました。時間をおくか、別のモデルを選んでください。";
@@ -3470,6 +3505,11 @@
 "{0} files are kept until you answer" = "回答するまで{0}ファイルは残ります";
 "%@ files are kept until you answer" = "回答するまで%1$@ファイルは残ります";
 "%lld files are kept until you answer" = "回答するまで%1$lldファイルは残ります";
+"{0} files, {1}" = "ファイル{0}件（{1}）";
+"%@ files, %@" = "ファイル%1$@件（%2$@）";
+"%@ files, %lld" = "ファイル%1$@件（%2$lld）";
+"%lld files, %@" = "ファイル%1$lld件（%2$@）";
+"%lld files, %lld" = "ファイル%1$lld件（%2$lld）";
 "{0} finished" = "{0}件完了";
 "%@ finished" = "%1$@件完了";
 "%lld finished" = "%1$lld件完了";

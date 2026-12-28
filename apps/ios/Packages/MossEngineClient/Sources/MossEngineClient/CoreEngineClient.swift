@@ -1827,14 +1827,14 @@ public actor CoreEngineClient: EngineClient {
     }
     public func voiceReady() async throws -> Bool {
         struct Ready: Decodable { let on, available: Bool }
-        guard app == .code, let c = conn, c.state() == .up else { return false }
+        guard let c = conn, c.state() == .up else { return false }
         let r = try JSONDecoder().decode(Ready.self, from: try await boxCall("talk.phoneReady", [:], c))
         return c === conn && r.on && r.available
     }
 
     public func startVoice(_ session: String) async throws -> String {
         struct Began: Decodable { let id: String; let rate: Int }
-        guard app == .code, let c = conn, c.state() == .up else { throw SessionPanelUnavailable() }
+        guard let c = conn, c.state() == .up else { throw SessionPanelUnavailable() }
         let r = try JSONDecoder().decode(Began.self, from: try await boxCall("talk.phoneOpen", ["session": session], c))
         guard c === conn, r.rate == VoiceAudio.rate, !Task.isCancelled else {
             _ = try? await boxCall("talk.phoneEnd", ["id": r.id], c)

@@ -22,7 +22,10 @@ extension SampleData {
         case "juniper": return [PhoneRoutine(id: "juniper-prices", bot: bot, name: "Watch train prices", state: "active", triggers: [.init(summary: "0 7 * * *")], thread: .fork, zone: "America/New_York"), r("weather", "Weather for the weekend", "0 17 * * 4"),
                                 PhoneRoutine(id: "juniper-ferry", bot: bot, name: "Ferry timetable", state: "active", triggers: [.init(summary: "every 12h")], lately: .init(runs: 9, brought: 2), thread: .new),
                                 r("passport", "Pick up the passport", "at \(Date(timeIntervalSinceNow: 90_000).formatted(.iso8601))", "active", .main)]
-        case "tansy": return [r("dinner", "Plan next week's dinners", "0 10 * * 6")]
+        case "tansy": return [r("dinner", "Plan next week's dinners", "0 10 * * 6"),
+                              PhoneRoutine(id: "tansy-anna", bot: bot, name: "Tell me when Anna writes", state: "active", triggers: [.init(summary: slackWords(annaWrites.fields), type: "slack")], thread: .main),
+                              // Its plugin is off, or its environment's MOSS older: what starts it is only said.
+                              PhoneRoutine(id: "tansy-tickets", bot: bot, name: "Tickets for the harbour concert", state: "active", triggers: [.init(summary: "When example.com/tickets changes, looked at every 15 minutes", type: "page")], thread: .new)]
         case "ember": return [r("calendar", "Tomorrow's calendar", "0 21 * * *"), r("birthdays", "Remind me of birthdays", "0 9 * * 1"),
                               PhoneRoutine(id: "ember-cake", bot: bot, name: "Remind them of the cake", state: "paused", triggers: [.init(summary: "at \(Date(timeIntervalSinceNow: -90_000).formatted(.iso8601))")],
                                            pausedWhy: "It didn't run: its environment was asleep. Its bot is told as soon as it can work.", once: true, thread: .main)]
@@ -30,6 +33,14 @@ extension SampleData {
         case "wren": return [r("links", "Look for broken links", "0 6 * * 1"), r("numbers", "Weekly numbers", "0 9 * * 1")]
         default: return [r("tidy", "Tidy the downloads folder", "0 19 * * 5")]
         }
+    }
+    /// What starts Tansy's "Tell me when Anna writes": Slack's trigger, as its plugin describes it.
+    static let annaWrites = RoutineTrigger(type: "slack", title: "When a Slack message comes", fields: ["in": "U0ANNA00001"], form: [
+        .init(key: "in", title: "Channel or person", required: true, example: "https://example.slack.com/archives/C0123456789", max: 200),
+        .init(key: "from", title: "From", required: nil, example: nil, max: 200), .init(key: "words", title: "With the words", required: nil, example: nil, max: 200),
+        .init(key: "every", title: "Looks every", required: nil, example: "30m", max: 20)])
+    static func slackWords(_ f: [String: String]) -> String {
+        "When Anna Example writes to you in Slack\(f["words"].map { " (\u{201C}\($0)\u{201D})" } ?? ""), looked at every \(f["every"] == "30m" ? 30 : 15) minutes"
     }
     static func memory(for bot: String) -> [(name: String, text: String, at: Int64)] {
         let more: [(name: String, text: String, at: Int64)] = switch bot {

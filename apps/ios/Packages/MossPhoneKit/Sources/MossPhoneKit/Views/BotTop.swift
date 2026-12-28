@@ -38,6 +38,8 @@ struct SessionControls {
 extension EnvironmentValues {
     @Entry var closePrivateChat: (() -> Void)? = nil
     @Entry var sessionControls: SessionControls? = nil
+    @Entry var openBotVoice: (() -> Void)? = nil
+    @Entry var botVoiceOpen = false
     @Entry var botControls: BotControls? = nil
 }
 
@@ -62,6 +64,7 @@ struct BotTopBar: View {
     @Environment(\.drawerCoversPage) private var panelOpen
     @Environment(\.drawerDocked) private var docked
     @Environment(\.windowControls) private var windowControls
+    @Environment(\.openBotVoice) private var openVoice
     @Environment(\.botControls) private var controls
     @Environment(\.colorScheme) private var scheme
     static let faceSize: CGFloat = 64
@@ -125,7 +128,7 @@ struct BotTopBar: View {
                 .accessibilityAction { controls?.look() }
                 .accessibilityAction(named: phoneText("Bot settings")) { controls?.settings() }
                 .accessibilityIdentifier("bot-top-name")
-                .padding(.horizontal, onBrowser == nil ? 52 : 100)
+                .padding(.horizontal, onBrowser == nil && openVoice == nil ? 52 : 100)
             }
 
             HStack(spacing: 8) {
@@ -134,6 +137,16 @@ struct BotTopBar: View {
                         .accessibilityIdentifier("drawer-open")
                         // An iPad's window has its own buttons in this corner: ours stands beside them.
                         .padding(.leading, windowControls.width > 0 ? max(0, windowControls.width - 12 + 8) : 0)
+                }
+                if let openVoice, let bot {
+                    Button(action: openVoice) {
+                        MossGlyph(.voiceWave, size: 22).foregroundStyle(CardPalette.reply(bot.voiceAccent, .figure))
+                            .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular.interactive(), in: .circle)
+                    .accessibilityLabel("Voice conversation")
+                    .accessibilityIdentifier("bot-voice")
                 }
                 Spacer()
                 if let onBrowser {

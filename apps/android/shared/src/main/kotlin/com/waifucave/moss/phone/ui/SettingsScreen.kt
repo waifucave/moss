@@ -1287,6 +1287,7 @@ private fun String.matchesSetting(q: String) = contains(q, true) || phoneText(th
 
 @Composable
 private fun PhoneLanguagePicker() {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val label = phoneText("Language")
     val options = listOf("system" to phoneText("Use system language"), "en" to "English", "ja" to "日本語")
     var open by remember { mutableStateOf(false) }
@@ -1297,7 +1298,7 @@ private fun PhoneLanguagePicker() {
                 options.forEach { (id, name) ->
                     DropdownMenuItem(text = { Text(name) }, onClick = {
                         open = false
-                        PhoneWords.choose(id)
+                        PhoneWords.chooseInApp(context, id)
                     })
                 }
             }

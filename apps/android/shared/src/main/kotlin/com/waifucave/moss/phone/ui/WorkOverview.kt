@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.SessionsListModel
@@ -62,6 +63,7 @@ internal fun WorkOverview(row: SessionRow, board: WorkBoard, sessions: SessionsL
     }
     var outputs by remember { mutableStateOf<SessionOutputs?>(null) }
     var panel by remember { mutableStateOf<CodeAction?>(null) }
+    val groups = board.list?.tasks.orEmpty().filter { it.many != null }
     val agents = sessions.rows.filter { (it.parent == board.id || it.startedBy == board.id) && it.archived != true && it.sideOf == null }
     SessionActionPanel(row, sessions, panel, {}) { panel = null }
     LaunchedEffect(board, panel) {
@@ -69,7 +71,7 @@ internal fun WorkOverview(row: SessionRow, board: WorkBoard, sessions: SessionsL
     }
     LaunchedEffect(board) {
         outputs = workReply { board.client.outputs(board.id) }
-        board.pins = workReply { board.client.pins(board.id) }
+        board.readPins()
     }
     fun finish() {
         val previous = remote
@@ -87,7 +89,7 @@ internal fun WorkOverview(row: SessionRow, board: WorkBoard, sessions: SessionsL
         prefs.edit().putString("sections", changed.joinToString(",")).apply()
     }
     BackHandler(editing) { finish() }
-    LazyColumn {
+    LazyColumn(Modifier.testTag("work-overview")) {
         item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             TextButton(enabled = !op.busy, onClick = { if (editing) finish() else editing = true }) { Text(if (editing) phoneText("Finish reordering") else phoneText("Reorder")) }
             if (editing) TextButton(onClick = { keep(OverviewOrder.names) }) { Text(phoneText("Reset order")) }
@@ -104,7 +106,7 @@ internal fun WorkOverview(row: SessionRow, board: WorkBoard, sessions: SessionsL
             }
         } else for (key in order) {
             val show = when (key) {
-                "agents" -> agents.isNotEmpty()
+                "agents" -> agents.isNotEmpty() || groups.isNotEmpty()
                 "connectors" -> !options?.connectors.isNullOrEmpty()
                 "outputs" -> !outputs?.items.isNullOrEmpty()
                 "pins" -> !board.pins.isNullOrEmpty()
@@ -131,8 +133,11 @@ internal fun WorkOverview(row: SessionRow, board: WorkBoard, sessions: SessionsL
                         SelectionContainer { Text(repo, Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) }
                     }
                 }
-                "agents" -> items(agents) { agent -> ListItem(headlineContent = { Text(agent.title ?: agent.untitled) },
-                    supportingContent = { Text(agent.word.orEmpty()) }, modifier = Modifier.clickable { open(agent) }) }
+                "agents" -> {
+                    items(groups) { TaskLink(board, board, it) }
+                    items(agents) { agent -> ListItem(headlineContent = { Text(agent.title ?: agent.untitled) },
+                        supportingContent = { Text(agent.word.orEmpty()) }, modifier = Modifier.clickable { open(agent) }) }
+                }
                 "connectors" -> {
                     item { TextButton(onClick = { panel = CodeAction.Options }) { Text(phoneText("Manage connectors")) } }
                     items(options?.connectors.orEmpty()) { item -> ListItem(headlineContent = { Text(item.name) },
@@ -147,7 +152,7 @@ internal fun WorkOverview(row: SessionRow, board: WorkBoard, sessions: SessionsL
                 "pins" -> items(board.pins.orEmpty()) { pin -> ListItem(modifier = Modifier.clickable { board.pages = emptyList(); board.jump = pin.seq }, headlineContent = { Text(pin.text) },
                     trailingContent = { IconButton(onClick = { board.pin(pin.seq, false) }, enabled = !board.busy) { Icon(MossIcon.Unpin.vector, phoneText("Unpin answer")) } }) }
                 "tasks" -> board.list?.let { list ->
-                    items(list.top.filter { it.running }.take(3)) { TaskLink(board, board, it) }
+                    items(list.top.filter { it.running && it.many == null }.take(3)) { TaskLink(board, board, it) }
                     item { TextButton(onClick = { board.open() }) { Text(phoneText("All tasks ({0})", list.running + list.finished)) } }
                 }
             }

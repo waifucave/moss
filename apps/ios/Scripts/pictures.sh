@@ -339,6 +339,8 @@ for AP in light dark; do
     shoot $AP code $CODE side-ask-slash-off -screen session -open c5 -scenario branches -draft /bt -focus
   fi
   shoot $AP code $CODE sent-messages -screen session -open c3 -scenario quiet -sentMessages
+  shoot $AP code $CODE agents-step -screen session -open c3 -scenario work -agentGroup
+  shoot $AP code $CODE agents-step-largest -screen session -open c3 -scenario work -agentGroup -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE sent-messages-largest -screen session -open c3 -scenario quiet -sentMessages -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   # The session list's menu with three environments, and the list's foot behind the message field and the tabs.
   if [ "$LABEL" = after ] || grep -q 'func testListMenu(' UITests/MOSSCode/CodeLayoutPictures.swift; then
@@ -403,6 +405,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS home-unreachable -screen home -scenario unreachable
   shoot $AP moss $MOSS home-empty -screen home -scenario empty
   shoot $AP moss $MOSS conversation-resting -screen conversation
+  shoot $AP moss $MOSS bot-voice -screen conversation -open alpha -scenario quiet -botVoiceSheet
   shoot $AP moss $MOSS provider-words -screen conversation -scenario quiet -open alpha -settingsTab provider-words
   shoot $AP moss $MOSS provider-words-long -screen conversation -scenario quiet -open alpha -settingsTab provider-words-long
   shoot $AP moss $MOSS reply-quote -screen conversation -scenario quiet -draft "I can check that." -controls reply
@@ -464,6 +467,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS settings-largest -screen settings -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS settings-switch -screen settings -scenario threeHosts
   shoot $AP moss $MOSS settings-version -screen settings -scenario quiet -settingsTab phone
+  shoot $AP moss $MOSS settings-language-ja -screen settings -scenario quiet -settingsTab phone -moss.phone.language system -AppleLanguages '(fr,ja,en)'
   shoot $AP moss $MOSS settings-hosts -screen settings -scenario multiHost -settingsTab phone
   # The local model's download, its one line in Settings, Models.
   for STATE in waiting coming paused no-room; do
@@ -565,6 +569,16 @@ for AP in light dark; do
   # One whose time is in another zone, and one that didn't run.
   shoot $AP moss $MOSS bot-routine-zone -screen conversation -scenario everything -open juniper -settingsTab routine-edit:juniper-prices
   shoot $AP moss $MOSS bot-routine-didnt-run -screen conversation -scenario everything -open ember -settingsTab routine-edit:ember-cake
+  # One that a Slack message starts: its fields, a change that is still checked, one that was refused, and one whose trigger can only be read.
+  T="-screen conversation -scenario everything -open tansy -settingsTab"; LARGEST="-UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL"
+  shoot $AP moss $MOSS bot-routine-trigger $T routine-edit:tansy-anna
+  shoot $AP moss $MOSS bot-routine-trigger-ja $T routine-edit:tansy-anna -moss.phone.language ja
+  shoot $AP moss $MOSS bot-routine-trigger-largest $T routine-edit:tansy-anna $LARGEST
+  shoot $AP moss $MOSS bot-routine-trigger-asks $T routine-edit-asks:tansy-anna -slowCheck
+  shoot $AP moss $MOSS bot-routine-trigger-asks-ja $T routine-edit-asks:tansy-anna -slowCheck -moss.phone.language ja
+  shoot $AP moss $MOSS bot-routine-trigger-refused $T routine-edit-refused:tansy-anna
+  shoot $AP moss $MOSS bot-routine-trigger-refused-largest $T routine-edit-refused:tansy-anna $LARGEST
+  shoot $AP moss $MOSS bot-routine-trigger-read $T routine-edit:tansy-tickets
   shoot $AP moss $MOSS agents -screen conversation -open alpha -settingsTab agents
   shoot $AP moss $MOSS agents-largest -screen conversation -open alpha -settingsTab agents -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS films -screen conversation -scenario everything -open tansy
@@ -948,6 +962,7 @@ if [[ "${PICTURES_ONLY:-}" == *code-ipad-ring* ]] || { [ "$LABEL" = after ] && [
   alone "$SIM" "$PAD"
   # Only those asked for by name: the whole set takes half an hour.
   pad_tests=()
+  [[ "$PICTURES_ONLY" == *code-ipad-agents* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testAgents")
   [[ "$PICTURES_ONLY" == *code-ipad-usage* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testUsage")
   [[ "$PICTURES_ONLY" == *code-ipad-ring* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testPlanRing")
   [ "${#pad_tests[@]}" -gt 0 ] || pad_tests=("-only-testing:MOSSCodeUITests/CodePadPictures")

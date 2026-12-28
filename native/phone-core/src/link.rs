@@ -1442,7 +1442,7 @@ impl Inner {
             return live.request(method, params, Some(Duration::from_secs(15))).await;
         }
         let s = self.session(DIAL_TIMEOUT + HELLO_TIMEOUT).await?;
-        let t = self.options.call_timeout_ms;
+        let t = crate::engine::patience_ms(method, &params, self.options.call_timeout_ms);
         s.request(method, params, (t > 0).then(|| Duration::from_millis(t))).await
     }
 
