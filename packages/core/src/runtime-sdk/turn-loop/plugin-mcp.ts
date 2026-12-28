@@ -1037,13 +1037,20 @@ export class PluginMcp {
     return blocking("plugin MCP: refresh", () => this.#refreshNow());
   }
 
-  #refreshNow(): Promise<void> {
+  /** The environment node just loaded its server choices. They affect only
+   *  per-environment servers. Registry and settings changes still relist in full. */
+  placementsReady(): Promise<void> {
+    return blocking("plugin MCP: refresh", () => this.#refreshNow(true));
+  }
+
+  #refreshNow(placementsOnly = false): Promise<void> {
     if (this.#closed) return Promise.resolve();
     const { served, refused } = this.#keys();
     for (const { c, why } of refused) this.#o.log?.(`plugin MCP ${c.pluginId}/${this.#nameOf(c)}: refused, ${why}`);
     // A per-computer server's process starts only on a computer that ticks it: one this computer doesn't is neither
     // listed (a listing starts it) nor called here, and a channel left open to it is closed below.
     const want = new Map(served.filter(({ key, c }) => this.#runsHere(key, c) && !this.#notServed(key, c)).map(({ key, c }) => [key, c] as const));
+    const previous = this.#want;
     this.#want = want;
     let dropped = false;
     for (const key of [...this.#listed.keys()]) if (!want.has(key)) { this.#listed.delete(key); dropped = true; }
@@ -1057,7 +1064,18 @@ export class PluginMcp {
     for (const key of [...this.#failed]) if (!want.has(key)) this.#failed.delete(key);
     for (const key of [...this.#retries.keys()]) if (!want.has(key)) this.#clearRetry(key);
     this.#sayClashes();
-    return Promise.all([...want.keys()].map((key) => this.#listOne(key))).then(() => {});
+    return Promise.all([...want].map(([key, c]) => {
+      // Join an unchanged server's first listing instead of scheduling another
+      // one behind it. New, changed, failed and local servers take the usual path.
+      const old = previous.get(key);
+      if (placementsOnly && old?.pluginId === c.pluginId && !isLocal(c.value as HostServerEntry)
+          && !this.#failed.has(key) && JSON.stringify(old.value) === JSON.stringify(c.value)) {
+        const running = this.#inflight.get(key);
+        if (running) return running;
+        if (this.#listed.has(key)) return;
+      }
+      return this.#listOne(key);
+    })).then(() => {});
   }
 
   /** A change to a setting or key that these servers of `pluginId` name was heard: their `relist` is about to come (after the

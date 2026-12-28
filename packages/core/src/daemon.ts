@@ -5078,9 +5078,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     handlers: mossLaneHandlers, door: async (method, params, caller, here, more) => {
       if (daemonParts === undefined && caller.kind === "user" && caller.client === "app" && startPage.has(method)) {
         const ready = Promise.race([partsStart.promise, lateDoors()]);
-        // On Windows a press can beat even the first listing. Bring the tools
+        // A press can beat even the first listing. Bring the tools
         // forward while the page opens, including those still joining the line.
-        if (process.platform === "win32" && !preparing && (method === AGENTS_METHODS.agentRecent.name || method === AGENTS_METHODS.agentStart.name)) {
+        if (!preparing && (method === AGENTS_METHODS.agentRecent.name || method === AGENTS_METHODS.agentStart.name)) {
           preparing = true;
           starts.askUntil(id => id.startsWith("mcp:"), ready);
           void ready.then(() => { preparing = false; });
@@ -7875,6 +7875,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       console.error("[parts] the environment node, the browser and the agents are up");
       point("parts: the environment node, the browser and the agents are up");
       const startedParts = daemonParts;
+      // The node's choices are now available. Start the newly eligible servers
+      // alongside the remaining setup, before waking a waiting first turn.
+      if (!partsStopping) void pluginMcp?.placementsReady();
       // What was held for these sides goes on now; the rest of the start is about other things.
       partsStart.resolve();
       // What another of the person's environments may ask before it starts a session here: these agents and their models.
@@ -8011,9 +8014,6 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       }
       await nextPartsTurn();
       if (partsStopping || daemonParts !== startedParts) return void (await closeStarted());
-      // The node is up with its ticks loaded: list the plugins' servers again, so a per-computer server this computer
-      // ticks starts now (the registry's first listing ran before the node, when no server was ticked here yet).
-      void pluginMcp?.refresh();
       // Where the parts' start is: what waited on the parts (`partsReady`, the doors) runs next, in the same turn.
       point("parts: the start's last piece asked; what waited on the parts runs next");
     } catch (err) {
