@@ -25,6 +25,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.AlignmentLine
+import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
@@ -185,7 +187,14 @@ internal fun BotTable(table: TableWords, edge: Dp = 0.dp, kept: KeptHeads? = nul
         val x = IntArray(columns); var at = 0
         for (col in 0 until columns) { x[col] = at + before(col); at += before(col) + widths[col] + after(col) }
         val headed = table.head.isNotEmpty()
-        val high = cells.mapIndexed { r, row -> row.maxOf { it.height } + (if (headed && r == 0) 17.dp else 18.dp).roundToPx() }
+        // A formula taller than the letters pushes its cell's words down: the others go down with them, so a row stands on one line.
+        val drop = rows.mapIndexed { r, row ->
+            if (row < 0 || (0 until columns).none { Formulas.marks(cell(row, it)).isNotEmpty() }) return@mapIndexed List(columns) { 0 }
+            val stands = cells[r].map { it[FirstBaseline] }
+            val low = stands.max()
+            stands.map { if (it == AlignmentLine.Unspecified) 0 else low - it }
+        }
+        val high = cells.mapIndexed { r, row -> row.withIndex().maxOf { (col, cell) -> cell.height + drop[r][col] } + (if (headed && r == 0) 17.dp else 18.dp).roundToPx() }
         val y = IntArray(count); var down = 0
         for (r in 0 until count) { y[r] = down; down += high[r] }
         val heads = if (headed) high[0] else 0
@@ -209,7 +218,7 @@ internal fun BotTable(table: TableWords, edge: Dp = 0.dp, kept: KeptHeads? = nul
                 val head = headed && r == 0
                 val pinned = col == 0
                 // Heads stand at the foot of their row, cells at its top.
-                val top0 = y[r] + if (head) high[r] - cells[r][col].height - 7.dp.roundToPx() else 9.dp.roundToPx()
+                val top0 = y[r] + if (head) high[r] - cells[r][col].height - 7.dp.roundToPx() else 9.dp.roundToPx() + drop[r][col]
                 val z = if (head) (if (pinned) 7f else 5f) else if (pinned) 2f else 0f
                 cells[r][col].placeWithLayer(x[col], top0, z) {
                     if (pinned) translationX = scroll.value.toFloat()
@@ -221,7 +230,7 @@ internal fun BotTable(table: TableWords, edge: Dp = 0.dp, kept: KeptHeads? = nul
 }
 
 /** The far edge fades, with a soft shade, while there is more to see. */
-private fun Modifier.fadesAtTheEnd(scroll: ScrollState, ink: Color): Modifier = graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
+internal fun Modifier.fadesAtTheEnd(scroll: ScrollState, ink: Color): Modifier = graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
     drawContent()
     val left = scroll.maxValue - scroll.value
     val fade = 28.dp.toPx()

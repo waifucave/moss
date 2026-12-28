@@ -20,7 +20,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -287,7 +286,8 @@ internal fun FormulaWords(words: AnnotatedString, style: TextStyle, share: Float
         for ((part, source) in parts) if (part != null) line(part) else {
             val picture = pictures.getValue(source!!)
             Box(if (centred) Modifier.fillMaxWidth() else Modifier, contentAlignment = Alignment.Center) {
-                Box(Modifier.testTag("reply-formula").clearAndSetSemantics { contentDescription = Formulas.read(source).said }.horizontalScroll(rememberScrollState())) {
+                val scroll = rememberScrollState()
+                Box(Modifier.testTag("reply-formula").semantics { contentDescription = Formulas.read(source).said }.fadesAtTheEnd(scroll, style.color).horizontalScroll(scroll)) {
                     Box(with(density) { Modifier.requiredSize(picture.size.widthPx.toDp(), picture.size.heightPx.toDp()) }) { picture.drawn() }
                 }
             }

@@ -22,6 +22,10 @@ enum ReplyFormulaKey: AttributedStringKey {
 }
 
 extension AttributedString {
+    /// How high the tallest formula stands over the words' line; 0 without one.
+    func formulasRise(letters: CGFloat) -> CGFloat {
+        runs[ReplyFormulaKey.self].compactMap { formula, _ in formula.flatMap { FormulaDrawing.of($0, letters: letters, dark: false) } }.map { $0.image.size.height - $0.below }.max() ?? 0
+    }
     var hasFormula: Bool { runs[ReplyFormulaKey.self].contains { $0.0 != nil } }
     /// The words as they are said: a formula by what it means, one that can't be drawn as it is typed.
     var spoken: String {
@@ -426,7 +430,7 @@ struct FormulaWords: View {
         let picture = Image(uiImage: drawing.image)
         return ViewThatFits(in: .horizontal) {
             picture
-            ScrollView(.horizontal, showsIndicators: false) { picture }.scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            WideFormula(picture: picture)
         }
         .alignmentGuide(.firstTextBaseline) { $0[.bottom] - drawing.below }
         .frame(maxWidth: centred ? .infinity : nil)
@@ -434,5 +438,22 @@ struct FormulaWords: View {
         .accessibilityLabel(FormulaSpeech.said(formula) ?? formula.source)
         .accessibilityAddTraits(.isStaticText)
         .accessibilityIdentifier("reply-formula")
+    }
+}
+
+/// A formula wider than its room: it moves sideways, and its far edge fades while there is more, as a wide table's does.
+private struct WideFormula: View {
+    let picture: Image
+    @State private var ended = false
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) { picture }
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.x + $0.containerSize.width >= $0.contentSize.width - 1 } action: { _, now in ended = now }
+            .mask {
+                HStack(spacing: 0) {
+                    Rectangle()
+                    LinearGradient(colors: [.black, .black.opacity(ended ? 1 : 0)], startPoint: .leading, endPoint: .trailing).frame(width: BotTable.fade)
+                }
+            }
     }
 }
