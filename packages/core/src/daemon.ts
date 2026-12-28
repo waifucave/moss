@@ -8013,7 +8013,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       if (partsStopping || daemonParts !== startedParts) return void (await closeStarted());
       // The node is up with its ticks loaded: list the plugins' servers again, so a per-computer server this computer
       // ticks starts now (the registry's first listing ran before the node, when no server was ticked here yet).
-      void pluginMcp?.refresh();
+      void pluginMcp?.placementReady();
       // Where the parts' start is: what waited on the parts (`partsReady`, the doors) runs next, in the same turn.
       point("parts: the start's last piece asked; what waited on the parts runs next");
     } catch (err) {

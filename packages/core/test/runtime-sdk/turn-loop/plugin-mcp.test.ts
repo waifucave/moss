@@ -2150,6 +2150,32 @@ test("at a start the plugins are woken one after the other, MOSS's own first; ev
   } finally { mcp.close(); }
 });
 
+test("loading ticks joins the first listing, adds local servers and still honours a later change", async () => {
+  const entries = [entry("moss", "files", { type: "host" }), entry("moss", "here", { type: "host", perComputer: true })];
+  const registry = fakeRegistry(entries, { moss: "/nowhere" });
+  let local = false, calls = 0;
+  const wait = Promise.withResolvers<void>();
+  const fake = fakeHost(server => server === "files" ? [++calls === 1 ? "First" : "Changed"] : ["Local"]);
+  fake.gate((_plugin, server) => server === "files" ? wait.promise : undefined);
+  const mcp = new PluginMcp({ registry, host: fake.host, self: () => "Studio", computers: () => local ? ["Studio"] : [] });
+  try {
+    const first = mcp.refresh();
+    local = true;
+    const ready = mcp.placementReady();
+    wait.resolve();
+    await Promise.all([first, ready]);
+    await mcp.placementReady();
+    expect(calls).toBe(1);
+    expect(mcp.servers("coding").flatMap(s => s.tools.map(t => t.name))).toEqual(["First", "Local"]);
+    local = false;
+    await mcp.placementReady();
+    expect(mcp.servers("coding").map(s => s.server)).toEqual(["files"]);
+    await mcp.refresh();
+    expect(mcp.servers("coding")[0]!.tools[0]!.name).toBe("Changed");
+    expect(calls).toBe(2);
+  } finally { wait.resolve(); mcp.close(); }
+});
+
 test("a turn also brings forward a listing that hasn't reached the start line yet", async () => {
   const registry = fakeRegistry([entry("acme", "kit", { type: "host" })], { acme: "/nowhere" });
   const { host, opened } = fakeHost(() => ["Do"]);
