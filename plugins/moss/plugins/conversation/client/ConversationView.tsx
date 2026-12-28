@@ -148,7 +148,7 @@ export interface ConversationViewProps extends ConversationActions {
   loaded?: boolean;
   /** The person's own last message (`Projection.sent`), including one still waiting. */
   sent?: number;
-  /** In Code a send moves into place only while the person follows the end. */
+  /** Animate a new Code row only when already following the end. */
   coding?: boolean;
   /** Older items exist beyond what the host has handed over: the view asks for them as the reader nears the top, or when what it has doesn't fill the view. The
    *  button does the same by hand, and is the way on after `earlierFailed` (nothing is asked for by itself then). */
@@ -625,14 +625,15 @@ export function ConversationView(props: ConversationViewProps) {
     if (next.scrollToBottom) toBottom(el);
     setShowJump(next.showJump);
   }, [growth]);
-  // Outside Code, sending still takes the person to the end, even from further up.
+  // Sending takes the person straight to the end, even from further up. A queued
+  // message counts now. When the agent takes it they may be reading again.
   const sentTo = useRef<{ session: string | undefined; sent: number } | undefined>(undefined);
   useLayoutEffect(() => {
     const was = sentTo.current, sent = props.sent;
     // What the first page holds was sent before.
     sentTo.current = !loaded || sent === undefined ? undefined : { session: props.session, sent };
     const el = viewport.current;
-    if (props.coding || !el || was === undefined || sent === undefined || !loaded || was.session !== props.session || sent <= was.sent) return;
+    if (!el || was === undefined || sent === undefined || !loaded || was.session !== props.session || sent <= was.sent) return;
     hold.drop();
     following.current = true;
     toBottom(el);

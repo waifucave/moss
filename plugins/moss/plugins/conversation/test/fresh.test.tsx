@@ -64,7 +64,7 @@ function trackMotion() {
   return calls;
 }
 
-test("Code moves a queued message only as it enters the log, composes a second send, and leaves a reader still", async () => {
+test("Code animates a queued message as it enters the log and composes a second send", () => {
   const calls = trackMotion();
   const items = [asked(1), said(2), said(3)];
   const { set } = open(items, 3, { coding: true, sent: 1 });
@@ -81,10 +81,26 @@ test("Code moves a queued message only as it enters the log, composes a second s
   set({ items: second, more: { coding: true, sent: 5 } });
   expect(top).toBe(600);
   if (choice === "Slide") expect(out().map(c => [c.how.duration, c.how.composite, c.frames[0]?.translate])).toEqual([[220, "add", "0px 200px"], [220, "add", "0px 200px"]]);
-  calls.length = 0;
-  await scrollTo(580);
-  set({ items: [...second, asked(6)], more: { coding: true, sent: 6 } });
-  expect(top).toBe(580);
+});
+
+test("Code jumps on send, including queueing, but an answer or taking a queued message leaves a reader alone", async () => {
+  const calls = trackMotion();
+  const items = [asked(1), said(2), said(3), said(4), said(5)];
+  const { set } = open(items, 5, { coding: true, sent: 1 });
+  await scrollTo(100);
+  const answered = [...items, said(6)];
+  set({ items: answered });
+  expect(top).toBe(100);
+  const mine = [...answered, asked(7)];
+  set({ items: mine, more: { coding: true, sent: 7 } });
+  expect(top).toBe(1000);
+  expect(button()).toBeNull();
+  await scrollTo(100);
+  set({ more: { coding: true, sent: 8 } });
+  expect(top).toBe(1000);
+  await scrollTo(100);
+  set({ items: [...mine, asked(8)] });
+  expect(top).toBe(100);
   expect(calls).toHaveLength(0);
 });
 

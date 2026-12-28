@@ -385,10 +385,21 @@ public struct ConversationScreen: View {
                 atTarget = true
                 if model.pinnedTarget == target { model.pinnedTarget = nil }
             }
-            // Only a bot's conversation brings the person back from further up on send.
-            // Code follows the row below when it actually enters the transcript.
+            // Count a queued message now, never again when it enters the transcript.
+            // Code jumps straight back from an earlier row. Only the new row moves.
             .onChange(of: model.sentRevision) { _, _ in
-                guard topBot != nil else { return }
+                if topBot == nil {
+                    guard !followsEnd else { return }
+                    var jump = Transaction(animation: nil)
+                    jump.disablesAnimations = true
+                    withTransaction(jump) {
+                        leftInitialPosition = true
+                        atEnd = true
+                        unseenAnswer = false
+                        proxy.scrollTo("end", anchor: .bottom)
+                    }
+                    return
+                }
                 if followsEnd { withAnimation(following) { proxy.scrollTo("end", anchor: .bottom) }; return }
                 gliding = ProcessInfo.processInfo.systemUptime + 0.6
                 leftInitialPosition = true

@@ -31,7 +31,7 @@ final class MessageBoxUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["side-chats-title"].exists)
     }
 
-    func testSendingKeepsTheMessageBeingRead() {
+    func testSendingFromEarlierGoesToTheNewMessage() {
         app.launchArguments = ["-screen", "session", "-open", "c2", "-scenario", "bottomEdge", "-scrollTo", "intro", "-draft", "Please check the totals again."]
         app.launch()
         let bar = app.descendants(matching: .any)["chrome-composer"]
@@ -40,11 +40,13 @@ final class MessageBoxUITests: XCTestCase {
         AuditRunner.settle(app, name: "reading earlier", size: nil)
         let intro = app.descendants(matching: .any)["You: Can you check my notes?"].firstMatch
         XCTAssertTrue(intro.isHittable)
-        let y = intro.frame.minY
         send.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["You: Please check the totals again."].firstMatch.waitForExistence(timeout: 10))
+        let mine = app.descendants(matching: .any)["You: Please check the totals again."].firstMatch
+        XCTAssertTrue(mine.waitForExistence(timeout: 10))
         AuditRunner.settle(app, name: "after sending", size: nil)
-        XCTAssertEqual(intro.frame.minY, y, accuracy: 1)
+        XCTAssertFalse(intro.isHittable)
+        XCTAssertTrue(mine.isHittable)
+        XCTAssertLessThanOrEqual(mine.frame.maxY, bar.frame.minY + 1)
     }
 
     func testHoldingSendQueuesAndAWaitingMessageIsTakenBack() {

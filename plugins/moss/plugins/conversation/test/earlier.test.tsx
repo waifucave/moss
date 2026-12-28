@@ -212,14 +212,14 @@ test("a page that can't be read says so, isn't asked for by itself again, and th
   expect(rowOf("question 190.")).toBeDefined();
 });
 
-test("a coding session opened at an earlier message stays there through a reply and a send, and can return there again", async () => {
+test("a reply leaves the reader at the earlier message, sending takes them to the end, and they can return", async () => {
   const s = await open(300, { at: { seq: 20 * 6, ask: 1 } });
   expect(placeOf("question 20.")).toBe(0);
   await s.push({ type: "assistant_message", seq: 1_800, ts: 3_000, text: "one more" } as unknown as CoreEvent);
   expect(placeOf("question 20.")).toBe(0);
   await s.push({ type: "user_message", seq: 1_801, ts: 3_100, text: "mine" } as unknown as CoreEvent);
-  expect(placeOf("question 20.")).toBe(0);
-  await scrollTo(whole());
+  expect(viewportOf().scrollTop).toBe(whole() - SIGHT);
+  expect(placeOf("mine")).toBeLessThan(SIGHT);
   await s.again({ at: { seq: 20 * 6, ask: 2 } });
   expect(placeOf("question 20.")).toBe(0);
 });

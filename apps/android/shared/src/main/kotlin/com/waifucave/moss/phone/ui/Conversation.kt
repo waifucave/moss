@@ -425,13 +425,13 @@ fun ConversationScreen(
             scrollToEnd()
             return@LaunchedEffect
         }
-        if (bot != null && handledSend != model.sentRevision) {
+        // A send returns to the end immediately. A waiting message counts on
+        // send, not when it enters the list later, possibly under a reader.
+        val sentNow = handledSend != model.sentRevision
+        if (sentNow) {
             handledSend = model.sentRevision
             positioned = true
-            scrollToEnd()
-            return@LaunchedEffect
-        }
-        if (!positioned && model.messages.isNotEmpty()) {
+        } else if (!positioned && model.messages.isNotEmpty()) {
             if (scrollTo != null) {
                 val index = rows.indexOfFirst { it is Item.Msg && it.m.id == scrollTo }
                 if (index < 0) return@LaunchedEffect
@@ -450,9 +450,10 @@ fun ConversationScreen(
             following = !startsAtTop && scrollTo == null && !list.canScrollForward
             return@LaunchedEffect
         }
-        if (following && !list.isScrollInProgress && !liveCardShown()) {
+        val atEnd = following && !list.isScrollInProgress && !liveCardShown()
+        if (sentNow || atEnd) {
             scrollToEnd()
-            if (incoming && newestUser != null && cardPlaces.isEmpty()) {
+            if (atEnd && incoming && newestUser != null && cardPlaces.isEmpty()) {
                 val sent = rows.lastOrNull { it is Item.Msg && it.m.id == newestUser }
                 if (sent != null) codeSend?.start(scope, newestUser, rowKey(sent), list.layoutInfo)
             }

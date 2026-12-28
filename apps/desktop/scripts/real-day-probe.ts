@@ -692,11 +692,17 @@ export async function run(ctx: Day): Promise<void> {
       await see(answer, "Timing the packing."); await see(".cl-conv-tools__live", "View live output");
       await press(".cl-conv-tools__live"); await see(".cl-tasks__card[data-open] .cl-tasks__output", "Packing");
     });
-    await row("send-motion", "Send from the end, then further up", "The new row slides into place only at the end", async () => {
+    await row("send-motion", "Send from the end, then further up", "Sending returns to the end and a reply leaves the reader in place", async () => {
       await open(await start("List every barrel"));
       await done("Barrel 60 is ready for filling.");
       const view = "document.querySelector('.cl-composer__field').closest('.cl-agent-tab').querySelector('.cl-conv__viewport')";
       const moves = 'document.getAnimations().filter(a => a.id === "code-send")';
+      const readUp = async () => {
+        const top = await page<number>(`((v) => { v.scrollTop = 320; return v.scrollTop; })(${view})`);
+        if (top < 1) throw new Error("No earlier rows to read");
+        await see(".cl-conv__jump:not([data-going])");
+        return top;
+      };
       for (const scheme of ["dark", "light"]) {
         seam("APPEARANCE_FILE", scheme);
         await until(scheme, () => page<boolean>(`matchMedia("(prefers-color-scheme: dark)").matches === ${scheme === "dark"}`));
@@ -725,17 +731,29 @@ export async function run(ctx: Day): Promise<void> {
         await picture("send-after-" + scheme);
         const gap = await page<number>(`((v) => v.scrollHeight - v.clientHeight - v.scrollTop)(${view})`);
         if (Math.abs(gap) > 1) throw new Error(`the send left ${gap}px below the view`);
+
+        await readUp();
+        const question = scheme === "dark" ? "Is the storehouse open?" : "Where are the keys?";
+        const answerText = scheme === "dark" ? "The door is open." : "On the hook.";
+        turns.push({ phrase: question, rounds: [{ text: answerText, wait: 2200 }] });
+        await write(box, question);
+        await picture("send-reading-before-" + scheme);
+        await press(".cl-composer__send:not(:disabled)");
+        await until("own message at the end", () => page<boolean>(`((v) => {
+          const row = [...v.querySelectorAll(".cl-conv-user__bubble")].at(-1);
+          return row?.textContent === ${J(question)} && Math.abs(v.scrollHeight - v.clientHeight - v.scrollTop) <= 1;
+        })(${view})`));
+        await picture("send-reading-after-" + scheme);
+        const top = await readUp();
+        // The reply is below the fold. Check the reading position before going to it.
+        const jump = ".cl-conv__jump[data-wide]:not([data-running])";
+        await see(jump, "1 new reply");
+        if (Math.abs(await page<number>(view + ".scrollTop") - top) > 1) throw new Error("The answer moved the reader");
+        await picture("send-reply-" + scheme);
+        await press(jump);
+        await done(answerText);
+        await until("back at the end", () => page<boolean>(`((v) => Math.abs(v.scrollHeight - v.clientHeight - v.scrollTop) <= 1)(${view})`));
       }
-      const top = await page<number>(`((v) => { v.scrollTop = 320; return v.scrollTop; })(${view})`);
-      await ask("Check the storehouse");
-      // The reply is below the fold. A row outside content-visibility's paint
-      // range has no visible text until the reader goes there.
-      const jump = ".cl-conv__jump[data-wide]:not([data-running])";
-      await see(jump, "1 new reply");
-      if (top < 1 || Math.abs(await page<number>(view + ".scrollTop") - top) > 1) throw new Error("The reader moved");
-      await picture("send-reading");
-      await press(jump);
-      await done("The door is open.");
     });
   }
 

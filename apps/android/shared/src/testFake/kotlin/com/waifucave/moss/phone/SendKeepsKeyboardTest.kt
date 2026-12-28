@@ -10,6 +10,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.SampleData
+import com.waifucave.moss.phone.model.ChatMessage
+import com.waifucave.moss.phone.model.MessageRole
 import com.waifucave.moss.phone.model.PhoneApp
 import com.waifucave.moss.phone.ui.*
 import com.waifucave.moss.phone.vm.*
@@ -37,7 +39,7 @@ class SendKeepsKeyboardTest {
     private lateinit var model: ConversationModel
     private val field get() = compose.onNodeWithTag("composer-input", useUnmergedTree = true)
 
-    private fun show(code: Boolean, scenario: Scenario = Scenario.quiet, reading: Boolean = false) {
+    private fun show(code: Boolean, scenario: Scenario = Scenario.quiet, reading: Boolean = false): FakeEngineClient {
         val client = FakeEngineClient(scenario)
         val session = if (reading) "c1" else "c2"
         val source = if (code) ConversationModel.Source.OfSession(SampleData.sessions.first { it.id == session }) else ConversationModel.Source.OfBot(SampleData.bots.first())
@@ -50,6 +52,7 @@ class SendKeepsKeyboardTest {
         }
         compose.waitUntil(20_000) { model.offers != null }
         compose.waitForIdle()
+        return client
     }
     private fun send() { compose.onNodeWithContentDescription("Send").performClick(); compose.waitForIdle() }
 
@@ -68,23 +71,30 @@ class SendKeepsKeyboardTest {
     @Test fun aBotsComposerStaysOpen() = theFocusStays(code = false)
     @Test fun aSessionsComposerStaysOpen() = theFocusStays(code = true)
 
-    @Test fun sendingKeepsTheMessageBeingRead() {
-        show(code = true, scenario = Scenario.newRepliesDone, reading = true)
+    @Test fun anAnswerKeepsTheReadingPositionAndSendingGoesToTheEnd() {
+        val client = show(code = true, scenario = Scenario.newRepliesDone, reading = true)
         val first = compose.onNodeWithTag("transcript-c1#2", useUnmergedTree = true)
         compose.runOnUiThread { model.draft = "Please check the totals again." }
         compose.waitForIdle()
         val top = first.assertIsDisplayed().getUnclippedBoundsInRoot().top
+        compose.runOnUiThread { client.hear("c1", ChatMessage("c1#20", MessageRole.agent, "The totals agree.", SampleData.now)) }
+        compose.waitUntil(10_000) { model.messages.lastOrNull()?.id == "c1#20" }
+        compose.waitForIdle()
+        assertEquals(top, first.assertIsDisplayed().getUnclippedBoundsInRoot().top)
         // The fake keeps working after a send. Its dots request frames forever,
-        // so drive the clock and check the reading position on each frame.
+        // so drive the clock and check the view throughout the send.
         compose.mainClock.autoAdvance = false
         compose.onNodeWithContentDescription("Send").performClick()
-        repeat(30) {
+        repeat(30) { frame ->
             compose.mainClock.advanceTimeByFrame()
             compose.waitForIdle()
-            assertEquals(top, first.assertIsDisplayed().getUnclippedBoundsInRoot().top)
+            if (frame >= 3) {
+                compose.onNodeWithTag("transcript-" + model.messages.last().rowId, useUnmergedTree = true).assertIsDisplayed()
+            }
         }
         assertEquals("", model.draft)
         assertEquals("Please check the totals again.", model.messages.last().text)
+        compose.onNodeWithTag("jump-to-end").assertDoesNotExist()
     }
 
     @Test fun withTheKeyboardDownASendOpensNothing() {
