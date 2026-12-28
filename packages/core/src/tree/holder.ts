@@ -241,6 +241,8 @@ export interface LocalHolderOptions {
    *  phase. Absent, the phases are measured only under the mount trace seam (`MOSS_TEST_MOUNT_TRACE=1` in a test
    *  build), which logs them as one line each; otherwise not at all. */
   phases?: (p: HolderPhases) => void;
+  /** Tests can supply the disk's answer to an explicit file sync. */
+  syncFile?: (file: fsp.FileHandle) => Promise<void>;
   /** Tests only: how long a peer's read leaves its file open after its last use (ms); default `KEEP_OPEN_MS`. */
   keepOpenMs?: number;
 }
@@ -831,11 +833,19 @@ export class LocalHolder implements Holder {
       let off = 0;
       while (off < bytes.length) off += (await fh.write(bytes, off, bytes.length - off, offset + off)).bytesWritten;
       laps?.lap("write");
-      await fh.datasync();
-      laps?.lap("datasync");
+      try {
+        // A mount's explicit flush uses the existing durable writeAt with no bytes.
+        // Sync metadata too, on the very handle just checked, without writing or truncating.
+        if (bytes.length === 0) await (this.#o.syncFile ? this.#o.syncFile(fh) : fh.sync());
+        else await fh.datasync();
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException)?.code === "ENOSPC") throw new ContractError("failed", "No space left on the device.", { errno: "ENOSPC" });
+        throw diskError(e, path);
+      }
+      laps?.lap(bytes.length === 0 ? "sync" : "datasync");
       const st = await fh.stat();
       laps?.lap("stat");
-      this.changedAt(r.real);
+      if (bytes.length > 0) this.changedAt(r.real);
       laps?.lap("changedAt");
       const out = this.#statOf(this.#treePath(path), r.real, st);
       if (laps !== undefined) {

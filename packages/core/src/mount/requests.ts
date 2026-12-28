@@ -184,7 +184,17 @@ export function mountRequests(d: MountRequestDeps): MountRequests {
           const { holder, call } = read(p["path"] as string, signal);
           return { target: await holder.readlink(tree(p["path"] as string), call) };
         }
-        case "mount.fsync": return { ok: true }; // every answered write is already durable
+        case "mount.fsync": {
+          // WinFsp flushes are acknowledgements of its already durable writes.
+          // That request has no opener in the contract and cannot take a new grant.
+          if (d.commandOfLease !== undefined) return { ok: true };
+          // A zero-byte writeAt on the existing file crosses the same door as its writes,
+          // under the same grant. No create, truncate, attribute change or cached answer.
+          const c = change(paths, signal);
+          session = c.session;
+          await c.holder.writeAt(tree(paths[0]!), 0, { encoding: "base64", data: "" }, c.call);
+          return { ok: true };
+        }
         case "mount.mounted": throw new MountError("EINVAL", "this mount isn't one a launcher reports");
         default: break;
       }

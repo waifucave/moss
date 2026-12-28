@@ -483,6 +483,27 @@ func (f *linkFS) OpenFile(name string, flag int, perm os.FileMode) (billy.File, 
 	return &file{fs: f, name: name, p: p}, nil
 }
 
+// Sync waits for the holder, including when a previous write returned attributes we still have.
+func (f *linkFS) Sync(name string) error {
+	p, err := rel(name)
+	if err != nil || p == "" {
+		return pathErr("fsync", name, syscall.EINVAL)
+	}
+	if err := f.mustWrite("fsync", name); err != nil {
+		return err
+	}
+	var result struct {
+		OK bool `json:"ok"`
+	}
+	if err := f.l.call("mount.fsync", map[string]any{"path": p}, &result); err != nil {
+		return pathErr("fsync", name, err)
+	}
+	if !result.OK {
+		return pathErr("fsync", name, syscall.EIO)
+	}
+	return nil
+}
+
 func (f *linkFS) truncate(p string, size int64) error {
 	err := f.l.call("mount.setattr", map[string]any{"path": p, "size": size}, nil)
 	f.changed(p)

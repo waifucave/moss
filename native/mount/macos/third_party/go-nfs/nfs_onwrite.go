@@ -1,3 +1,4 @@
+// MOSS: leave unstable writes for COMMIT, acknowledge stable writes only after sync.
 package nfs
 
 import (
@@ -87,6 +88,14 @@ func onWrite(ctx context.Context, w *response, userHandle Handler) error {
 		return &NFSStatusError{statusFromWriteError(err), err}
 	}
 
+	committed := unstable
+	if writeStability(req.How) != unstable {
+		if err := syncFile(fs, fullPath); err != nil {
+			return err
+		}
+		committed = fileSync
+	}
+
 	writer := bytes.NewBuffer([]byte{})
 	if err := xdr.Write(writer, uint32(NFSStatusOk)); err != nil {
 		return &NFSStatusError{NFSStatusServerFault, err}
@@ -98,7 +107,7 @@ func onWrite(ctx context.Context, w *response, userHandle Handler) error {
 	if err := xdr.Write(writer, uint32(writtenCount)); err != nil {
 		return &NFSStatusError{NFSStatusServerFault, err}
 	}
-	if err := xdr.Write(writer, fileSync); err != nil {
+	if err := xdr.Write(writer, committed); err != nil {
 		return &NFSStatusError{NFSStatusServerFault, err}
 	}
 	if err := xdr.Write(writer, w.Server.ID); err != nil {
