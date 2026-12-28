@@ -23,7 +23,7 @@ test("the shared Settings table covers every Bedrock label the engine sends, inc
   for (const { value } of bedrockSettings.awsRegion.options) {
     const [, place] = bedrockFields([{ ...view, key: "awsRegion", value }, { ...view, key: "claudeLocation" }]);
     expect(labels).toContain(place!.description);
-    for (const option of place!.options!) expect(labels).toContain(option.title);
+    for (const option of place!.options!) expect(labels).toContain(typeof option === "string" ? option : option.title);
   }
 });
 
