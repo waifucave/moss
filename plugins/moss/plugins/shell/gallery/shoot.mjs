@@ -1331,10 +1331,12 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
         const mid = Math.round(y * dpr);
         // The shape's rows are those that differ from the bar's own colour (read in a row above the shape, inside the bar).
         const bar = at(8);
-        const own = at(mid), same = !far(own, bar, 8);
+        const own = at(mid + 11 * dpr), same = !far(own, bar, 8);
         const inside = (r) => (same ? !far(at(r), own, 8) : far(at(r), bar, 8));
-        let top = mid; while (top > 0 && inside(top - 1)) top--;
-        let bottom = mid; while (bottom < img.height - 1 && inside(bottom + 1)) bottom++;
+        // (Past what is drawn in the shape: the start tab is a picture alone, 20 high, and the column goes through it.)
+        const past = same ? 11 * dpr : 0;
+        let top = mid - past; while (top > 0 && inside(top - 1)) top--;
+        let bottom = mid + past; while (bottom < img.height - 1 && inside(bottom + 1)) bottom++;
         const gap = same ? bar : at(Math.min(img.height - 1, bottom + 3));
         let line = bottom + (same ? 1 + 4 * dpr : 1); while (line < img.height - 1 && !far(at(line), gap, 12)) line++;
         return { above: top - Math.round(first * dpr), below: line - bottom - 1, width: img.width };
