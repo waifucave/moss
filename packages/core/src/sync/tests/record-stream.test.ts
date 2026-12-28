@@ -144,6 +144,42 @@ async function world(names: string[]) {
 }
 
 describe("the signed record stream", () => {
+  test("a local edit that can't be read yet meets the other edit once it can be read", async () => {
+    const l = await lone([{ name: "Laptop", kind: "desktop" }]);
+    l.source.items.set("k:notes", "written here while away");
+    const read = l.source.read.bind(l.source);
+    l.source.read = (id) => {
+      if (id === "k:notes") throw new Error("the file isn't readable yet");
+      return read(id);
+    };
+    const other = l.signed("Laptop", "k:notes", "older edit");
+    expect(await l.push("Laptop", [other, l.signed("Laptop", "k:title", "new title")])).toEqual({
+      ok: true, took: 1, conflicts: 0, skipped: [{ id: "k:notes", reason: "failed" }],
+    });
+    expect(l.source.items.get("k:title")).toBe("new title");
+    expect(l.source.items.get("k:notes")).toBe("written here while away");
+    expect(l.stream.meta("k:notes")).toBeUndefined();
+    l.source.read = read;
+    expect(await l.push("Laptop", [other])).toEqual({ ok: true, took: 1, conflicts: 1 });
+    expect(l.source.items.get("k:notes")).toBe("written here while away");
+    expect(l.conflicts).toHaveLength(1);
+  });
+
+  test("an edit too large to sync stays here when a removal comes from elsewhere", async () => {
+    const l = await lone([{ name: "Laptop", kind: "desktop" }], { limits: { valueBytes: 16 } });
+    const original = l.signed("Laptop", "k:notes", "first");
+    await l.push("Laptop", [original]);
+    const local = "large local edit 📝";
+    await l.set("k:notes", local);
+    const removal = l.signed("Laptop", "k:notes", undefined, { vv: { [l.id("Laptop")]: 2 }, ts: DAY + 1_000 });
+    expect(await l.push("Laptop", [removal])).toMatchObject({ took: 0, skipped: [{ id: "k:notes", reason: "failed" }] });
+    expect(l.source.items.get("k:notes")).toBe(local);
+    expect(l.stream.meta("k:notes")?.deleted).toBe(false);
+    await l.set("k:notes", "shorter");
+    expect(await l.push("Laptop", [removal])).toMatchObject({ took: 1, conflicts: 1 });
+    expect(l.source.items.get("k:notes")).toBe("shorter");
+  });
+
   test("a restart and an edit keep a newer stream's bookkeeping outside the active records", async () => {
     const w = await world(["Studio", "Laptop"]), a = w.at("Studio");
     await a.set("k:first", "one");

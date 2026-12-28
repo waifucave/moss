@@ -706,8 +706,10 @@ export class RecordStream<V> {
         try {
           value = await this.#o.source.read(id);
         } catch (e) {
-          // A locked source stops the look; one item that can't be read is left as it is (never taken for removed).
-          if (isLocked(e)) throw e;
+          // A scan can pass over one unreadable item. Before a replace, leave the incoming
+          // version untaken too: we haven't accounted for a possible local edit. A source
+          // explicitly taking only (the empty plugin list at startup) has no edit to offer.
+          if (isLocked(e) || (rethrow && this.#o.source.offers?.(id) !== false)) throw e;
           this.#warn(`unread:${id}`, `${id} can't be read here (${errCode(e)}); it is left as it is`);
           continue;
         }
@@ -724,6 +726,7 @@ export class RecordStream<V> {
         const text = this.#o.source.encode(value);
         if (utf8(text).length > this.#limits.valueBytes) {
           this.#warn(`big:${id}`, `${id} is over ${this.#limits.valueBytes} bytes and doesn't sync`);
+          if (rethrow) throw new ContractError("failed", "the local edit is too large to sync");
           continue;
         }
         const mac = this.#mac(text);
