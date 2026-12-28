@@ -1,4 +1,5 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
+import { SessionLogFile } from "../event-log";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -154,4 +155,30 @@ test("Stop holds through a crash before an interrupted turn answers", async () =
   await next.sendUser(bot.id, user("next"));
   expect(resumed.turns).toMatchObject([{ input: { text: "next" }, folded: [{ text: "also" }] }]);
   await next.close();
+});
+
+test("an attachment retry is only answered from a confirmed message", async () => {
+  const host = new DurableSessionHost({ home: home(), clock: new FakeClock() });
+  host.open(code, new FakeSessionDriver());
+  await flush();
+  const input = user("with a picture");
+  const pending = host.sendUser(code.id, input);
+  const early = host.sentAs(code.id, input.clientMessageId);
+  const sent = await pending;
+  expect(early).toBeUndefined();
+  expect(host.sentAs(code.id, input.clientMessageId)).toEqual({ seq: sent.seq });
+  await host.close();
+});
+
+test("a read marker that can't be saved doesn't turn a delivered message into a failed send", async () => {
+  const host = new DurableSessionHost({ home: home(), clock: new FakeClock() });
+  const driver = new FakeSessionDriver();
+  host.open(code, driver);
+  const mark = spyOn(host, "setOwn").mockImplementation(() => { throw new Error("ENOSPC"); });
+  const input = user("go");
+  const first = await host.sendUser(code.id, input);
+  mark.mockRestore();
+  expect(await host.sendUser(code.id, input)).toEqual(first);
+  expect(driver.turns).toHaveLength(1);
+  await host.close();
 });

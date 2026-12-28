@@ -1507,9 +1507,9 @@ export class DurableSessionHost implements SessionHost {
   sentAs(id: string, clientMessageId: string): { seq: number } | undefined {
     const s = this.#sessions.get(id);
     if (s === undefined) return undefined;
-    this.#logOf(s);
+    const log = this.#logOf(s);
     const seen = s.clientIds.get(clientMessageId);
-    return seen === undefined ? undefined : { seq: seen.seq };
+    return seen === undefined || seen.seq >= log.told ? undefined : { seq: seen.seq };
   }
 
   /** The user's message. Also returns the record's `seq` (`session.send`'s result); a resend with a `clientMessageId`
@@ -1597,7 +1597,12 @@ export class DurableSessionHost implements SessionHost {
 
   /** Who writes in a coding session has seen it up to their words, on whichever device they wrote. */
   #wrote(s: Hosted, seq: number): void {
-    if (s.meta.kind === "coding" || s.meta.kind === "agent") this.setOwn(s.meta.id, { seen: seq });
+    if (this.#sessions.get(s.meta.id) !== s) return;
+    if (s.meta.kind === "coding" || s.meta.kind === "agent") {
+      // The message is already durable and may be running. A separate read marker cannot undo that send.
+      try { this.setOwn(s.meta.id, { seen: seq }); }
+      catch (err) { this.#warn(`session ${s.meta.id}: its read marker wasn't saved: ${errorText(err)}`); }
+    }
     this.#notePersonWrote(s);
   }
 
