@@ -931,6 +931,7 @@ describe("MOSS's window", () => {
     await act(async () => { await new Promise<void>((done) => requestAnimationFrame(() => done())); });
     expect(button.getAttribute("aria-expanded")).toBe("true");
     const first = r.container.querySelector<HTMLButtonElement>("#bot-sidebar .side__rail button")!;
+    expect(r.container.querySelector('#bot-sidebar [aria-label="Environment"]')).not.toBeNull();
     expect(document.activeElement === first).toBe(true);
     await act(async () => { fireEvent.keyDown(first, { key: "Escape" }); });
     expect(button.getAttribute("aria-expanded")).toBe("false");

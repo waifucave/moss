@@ -1304,7 +1304,7 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
   backdrop-filter: none;
   will-change: auto;
 }
-:root[data-opaque] :is(.conversation[data-floating]:not(:has(.card)) .conversation__capsule, .round-button, .jump, .conversation[data-floating] .composer__box) { background: var(--surface); backdrop-filter: none; will-change: auto; }
+:root[data-opaque] :is(.conversation[data-floating]:not(:has(.card)) .conversation__capsule, .round-button:where(:not(.window > .conversation__actions *)), .jump, .conversation[data-floating] .composer__box) { background: var(--surface); backdrop-filter: none; will-change: auto; }
 :root[data-opaque] :is(.composer__box[data-asking]::before, .composer__kept) { background: var(--surface); backdrop-filter: none; }
 :root[data-opaque] .soft-edge > i { backdrop-filter: none; }
 :root[data-opaque] .thread__ground { background: var(--bg); backdrop-filter: none; }

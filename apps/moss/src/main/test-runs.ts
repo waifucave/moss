@@ -1445,7 +1445,8 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
       const [red, green, blue] = meanOf(frame, 1, { x: 2, y: 2, w: 4, h: 4 });
       return red! > 180 && green! < 90 && blue! > 180;
     };
-    await win.webContents.executeJavaScript(`(() => { const m = document.documentElement.appendChild(document.createElement("div")); m.id = "moss-frame-mark"; m.style.cssText = "position:fixed;left:0;top:0;width:16px;height:16px;background:#f0f;z-index:2147483647"; })()`);
+    // Keep the probe's known colour when the rest of the window uses the system's forced palette.
+    await win.webContents.executeJavaScript(`(() => { const m = document.documentElement.appendChild(document.createElement("div")); m.id = "moss-frame-mark"; m.style.cssText = "position:fixed;left:0;top:0;width:16px;height:16px;forced-color-adjust:none;background:#f0f;z-index:2147483647"; })()`);
     const shown = await until(async () => await marked() === true, 30_000);
     await win.webContents.executeJavaScript(`document.getElementById("moss-frame-mark")?.remove()`);
     return shown && await until(async () => await marked() === false, 30_000);
