@@ -72,7 +72,8 @@ import kotlinx.coroutines.launch
 object ComposerRules {
     enum class Primary { stop, both, send, microphone }
     /** An attachment can go with or without words. A working agent may take it while Stop stays beside Send. */
-    fun primary(running: Boolean, draft: String, takes: Boolean = false, attached: Boolean = false): Primary = when {
+    fun primary(running: Boolean, draft: String, takes: Boolean = false, attached: Boolean = false, bot: Boolean = false): Primary = when {
+        running && bot && (draft.isNotBlank() || attached) -> Primary.send
         running -> if (takes && (draft.isNotEmpty() || attached)) Primary.both else Primary.stop
         draft.isNotEmpty() || attached -> Primary.send
         else -> Primary.microphone
@@ -126,7 +127,7 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
     // None for a message written anew: files are put into the chat it is sent to, which isn't there yet.
     val hasRows = if (model.anew != null) false else if (twoRow) model.opensSessions || offers.pictures || offers.files || offers.modes.isNotEmpty() || offers.commands.isNotEmpty() else ComposerRules.rows(offers, true).isNotEmpty()
     val attached = model.attached
-    val primary = ComposerRules.primary(model.isRunning, model.draft, takes = model.box != null, attached = attached)
+    val primary = ComposerRules.primary(model.isRunning, model.draft, takes = model.box != null, attached = attached, bot = !twoRow)
     val dictation = rememberDictation(model, covered = pickerOpen || voicePanel)
     // Spoken words in the box: the microphone stays beside Send until it is empty again.
     var spoken by remember(model) { mutableStateOf(false) }
@@ -169,7 +170,7 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
                     val queue = k.isShiftPressed
                     val working = model.isRunning && model.box != null
                     if (k.action == android.view.KeyEvent.ACTION_DOWN && k.repeatCount == 0 && !pickerOpen &&
-                        model.canSend && (!model.isRunning || working) && (!queue || working)) send(queue)
+                        model.canSend && (!twoRow || !model.isRunning || working) && (!queue || working)) send(queue)
                     true
                 }.onFocusChanged {
                     focused = it.isFocused

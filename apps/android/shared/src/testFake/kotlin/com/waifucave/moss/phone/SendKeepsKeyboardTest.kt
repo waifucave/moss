@@ -70,6 +70,17 @@ class SendKeepsKeyboardTest {
         assertEquals("nothing puts the keyboard away", 0, hidden)
     }
     @Test fun aBotsComposerStaysOpen() = theFocusStays(code = false)
+
+    @Test fun aFollowUpCanGoWhileTheBotIsStillAnswering() {
+        val client = show(code = false)
+        field.performClick(); field.performTextInput("First")
+        send()
+        compose.waitUntil(10_000) { model.isRunning }
+        field.performTextInput("One more detail")
+        send()
+        assertEquals(listOf("First", "One more detail"), client.sent.map { it.second })
+        compose.onNodeWithContentDescription("Stop").assertExists()
+    }
     @Test fun aSessionsComposerStaysOpen() = theFocusStays(code = true)
 
     @Test fun controlEnterOnATabletSendsOnceAndKeepsFocus() {
