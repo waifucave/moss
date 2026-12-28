@@ -37,4 +37,9 @@ fn a_changed_trigger_has_the_time_its_plugin_takes_to_look() {
     assert_eq!(engine::patience_ms("routine.edit", &trigger, 0), 0);
     assert_eq!(engine::patience_ms("routine.edit", &edit(json!({ "name": "Anna" })), 30_000), 30_000);
     assert_eq!(engine::patience_ms("routine.get", &trigger, 30_000), 30_000);
+    // One that is made has it too; one that a time starts asks nobody.
+    let made = json!({ "bot": "alpha", "name": "Mail", "instructions": "Tell me.", "trigger": { "type": "gmail", "fields": {} } });
+    assert_eq!(engine::patience_ms("routine.create", &made, 30_000), 130_000);
+    assert_eq!(engine::patience_ms("routine.create", &made, 0), 0);
+    assert_eq!(engine::patience_ms("routine.create", &json!({ "bot": "alpha", "name": "Mail", "instructions": "Tell me.", "schedule": "0 9 * * *" }), 30_000), 30_000);
 }

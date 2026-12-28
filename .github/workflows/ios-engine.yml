@@ -297,7 +297,10 @@ jobs:
       # (Its start takes most of the runner: over before the engine and its app talk to each other.)
       - &simulator
         name: Start the simulator
-        run: xcrun simctl bootstatus "$SIM" -b | tail -1
+        # (Its push service logs thousands of failed connections a second on a runner, and no app registers for push on a simulator: unloaded for this boot, as in simulator.py.)
+        run: |
+          xcrun simctl bootstatus "$SIM" -b | tail -1
+          xcrun simctl spawn "$SIM" launchctl remove com.apple.apsd || echo "::notice::Could not unload the simulator's push service"
       - name: Stage the pinned OpenSky js runtime for the phone browser
         if: matrix.part == 'moss' || matrix.part == 'code'
         run: bun plugins/moss/plugins/opensky-browser/scripts/fetch-runtime.ts

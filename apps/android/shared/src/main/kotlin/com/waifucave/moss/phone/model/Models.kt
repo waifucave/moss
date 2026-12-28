@@ -42,7 +42,11 @@ data class PhoneRoutine(val id: String, val bot: String, val name: String, val s
     /** Where it runs; null from a MOSS from before 2026-12-27, which has no choice of it. */
     val thread: RoutineThread? = null,
     /** The time zone its schedule is in, where that isn't the person's (`America/New_York`). */
-    val zone: String? = null) {
+    val zone: String? = null,
+    /** The type of the trigger that starts it, where that alone does. */
+    val trigger: String? = null,
+    /** The environment that has it. */
+    val computer: String? = null) {
     /** What starts it, in words where it is a schedule of a plain form ("Weekdays at 9:00"), else as the engine says it. */
     val whens: List<String> get() = schedules.map { if (it == schedule) RoutineSchedule.of(it).words() else it }
     /** Its only time passed without a run: [pausedWhy] says why. Nobody paused it, and it has nothing to resume. */

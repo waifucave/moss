@@ -408,7 +408,7 @@ export interface RoutineTrigger {
   names?: Record<string, string>;
   /** How it works now, in the plugin's words. */
   note?: string;
-  form: { key: string; title: string; required?: true; example?: string; max?: number }[];
+  form: { key: string; title: string; required?: true; example?: string; max?: number; /** It has this one value or none: a switch. */ only?: string }[];
 }
 
 /** One thing beside the time that can start a routine where its bot runs (`routine.starts`). */

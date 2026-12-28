@@ -14,6 +14,8 @@ public final class RoutinesModel {
     /// What came of the last press, beside its routine.
     public private(set) var notes: [String: String] = [:]
     public private(set) var asks = false
+    /// Why a new one wasn't made whose form was closed while it was checked.
+    public private(set) var notMade: String?
     public let bot: Bot
     @ObservationIgnored let client: any EngineClient
 
@@ -61,6 +63,7 @@ public final class RoutinesModel {
     func checks(_ id: String) { if busy == nil { busy = id }; notes[id] = RoutinesModel.checking }
     func checked(_ id: String, _ why: String?) { if busy == id { busy = nil }; notes[id] = why }
     static let checking = "Checking the change."
+    func made(_ name: String, _ why: String?) { notMade = why.map { phoneText("{0}: {1}", name, $0) } }
     var place: String { bot.computer.map(Sealed.visible) ?? "your environment" }
     static let unsure = "That didn't go through. Pull down to see how it stands, then try again."
 
@@ -110,6 +113,15 @@ public final class RoutineEditModel: Identifiable {
     @ObservationIgnored private var closed = false
     /// A routine that isn't there yet.
     public let isNew: Bool
+    /// What can start one beside a time, where the bot runs. None where that can't be read, as from an older MOSS: a time is all there is then.
+    public private(set) var starts: [RoutineStart] = []
+    /// The environment they are of.
+    public private(set) var startsOn: String?
+    /// What starts a new one: a time, or the type of one of `starts`.
+    public private(set) var kind = RoutineEditModel.time
+    public static let time = "schedule"
+    /// What was typed for each kind: it is there again when the person comes back to it.
+    @ObservationIgnored private var drafts: [String: [String: String]] = [:]
     @ObservationIgnored private let list: RoutinesModel
 
     public init(_ routine: PhoneRoutine, in list: RoutinesModel) {
@@ -139,7 +151,7 @@ public final class RoutineEditModel: Identifiable {
 
     public func load() async {
         why = nil
-        if isNew { loaded = ""; return }
+        if isNew { loaded = ""; list.made(name, nil); await look(); return }
         do {
             let got = try await list.client.host(.routine(id, bot: list.bot.id))
             // The file may have changed since the list was read: what stands there now is what is edited.
@@ -152,6 +164,42 @@ public final class RoutineEditModel: Identifiable {
         } catch is HostSettingsNotOffered { list.mustAsk(); why = "Update MOSS on \(list.place) to edit a routine here. Until then, ask \(list.bot.name)." }
         catch let e as SettingsRefused { why = Sealed.visible(e.words) }
         catch { why = "Couldn't read this routine." }
+        if loaded != nil, routine.schedule == nil { await look() }
+    }
+
+    /// Reads what can start one, and reads it again: a service may have been connected meanwhile. What can't be read leaves what was read before.
+    public func look() async {
+        guard let got = try? await list.client.host(.routineStarts(bot: list.bot.id)), !Task.isCancelled else { return }
+        startsOn = got.computer
+        if starts != got.starts { starts = got.starts }
+        takeStart()
+    }
+    /// Another thing starts it; what was typed for the one before is kept.
+    public func start(by next: String) {
+        guard isNew, !saving, next != kind else { return }
+        drafts[kind] = values
+        kind = next; values = drafts[next] ?? [:]; why = nil
+        takeStart()
+    }
+    private var start: RoutineStart? { starts.first { $0.type == kind } }
+    private func takeStart() {
+        guard isNew else { return }
+        let next = start.map { RoutineTrigger(type: $0.type, title: $0.title, fields: [:], form: $0.form) }
+        if trigger != next { trigger = next }
+    }
+    /// What was chosen can't start one there any more.
+    public var missing: Bool { isNew && kind != Self.time && start == nil }
+    /// The service that has to be connected first. (A routine on another environment than its bot is no matter of the bot's.)
+    public var connect: RoutineStart.Connect? {
+        if isNew { return start?.connect }
+        guard routine.triggers.count == 1, routine.computer == nil || routine.computer == startsOn else { return nil }
+        return starts.first { $0.type == routine.triggers[0].type }?.connect
+    }
+    /// The page it is connected on. None for one of the Mac's own apps: macOS asks at the environment.
+    public func connectPlace() async -> SetUpPlace? {
+        guard let connect, connect.card != true else { return nil }
+        let own = (try? await list.client.settingsList(computer: nil))?.first { $0.isSelf }?.computer
+        return SetUpPlace(plugin: connect.plugin, there: own == startsOn ? nil : startsOn)
     }
 
     public var schedule: RoutineSchedule {
@@ -181,19 +229,26 @@ public final class RoutineEditModel: Identifiable {
     public var zoneWords: String? { patch.schedule == nil ? routine.zoneWords : nil }
     public var canSave: Bool {
         loaded != nil && !saving && !patch.isEmpty && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (routine.schedule == nil || schedule.complete)
+            && !instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (isNew ? !missing && connect == nil : true)
+            && (routine.schedule == nil || (isNew && trigger != nil) || schedule.complete)
             && trigger?.form.contains { $0.required == true && filled($0.key).isEmpty } != true
     }
     /// The form goes while its change is still checked: that goes on, and what comes of it stands beside the routine.
-    public func close() { if checking, !closed { closed = true; list.checks(id) } }
+    public func close() { if checking, !closed { closed = true; if !isNew { list.checks(id) } } }
     /// True once it is kept and the form is there to be closed.
     public func save() async -> Bool {
         guard canSave else { return false }
         saving = true; why = nil; defer { saving = false }
         if isNew {
-            var whole = patch
-            whole.schedule = schedule.spec; whole.thread = thread
-            do { list.add(try await list.client.host(.createRoutine(bot: list.bot.id, whole))); return true }
+            let called = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            // One start: a time, or a trigger with what was filled in, which may be nothing.
+            var whole = RoutinePatch(name: called, instructions: instructions.trimmingCharacters(in: .whitespacesAndNewlines), thread: thread)
+            if let trigger { whole.trigger = .init(type: trigger.type, fields: Dictionary(trigger.form.map { ($0.key, filled($0.key)) }) { a, _ in a }.filter { !$0.value.isEmpty }) }
+            else { whole.schedule = schedule.spec }
+            // (Of a web address nobody is asked.)
+            checking = trigger != nil && kind != RoutineStart.webhook
+            defer { checking = false; if closed { list.made(called, why) } }
+            do { list.add(try await list.client.host(.createRoutine(bot: list.bot.id, whole))); return !closed }
             catch let e as SettingsRefused { why = Sealed.visible(e.words) }
             catch is HostSettingsNotOffered { why = "Update MOSS on \(list.place) to make a routine here. Until then, ask \(list.bot.name)." }
             catch { why = "That may not have been saved. Close this and look before you try again." }

@@ -201,7 +201,7 @@ struct BotPlacePage: View {
             switch place {
             case .plugins:
                 if let settings { PluginsPage(model: settings) }
-            case .routines: BotRoutines(bot: bot, client: client, own: false, onChat: onChat)
+            case .routines: BotRoutines(bot: bot, client: client, cards: cards, own: false, onChat: onChat)
             case .library: LibraryView(client: client)
             case .computer:
                 if let settings { ComputersPage(model: settings) }

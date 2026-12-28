@@ -301,6 +301,172 @@ final class RoutineTests: XCTestCase {
         XCTAssertNil(got.trigger); XCTAssertEqual(got.instructions, "Look.")
     }
 
+    /// A new one of Alpha's, with a name and what it does.
+    private func fresh(_ fake: FakeEngineClient) async -> (RoutinesModel, RoutineEditModel) {
+        let m = await loaded(fake), e = RoutineEditModel(newIn: m)
+        await e.load()
+        e.name = "Mail"; e.instructions = "Tell me."
+        return (m, e)
+    }
+
+    func testANewOneStartsByATimeOrAnythingItsEnvironmentOffers() async {
+        let made: [(String, [String: String], String)] = [
+            ("slack", ["in": "#general", "words": " invoice "], #"{"fields":{"in":"C0GENERAL01","words":"invoice"},"type":"slack"}"#),
+            ("page", ["url": "https://example.com/tickets", "part": "Tickets"], #"{"fields":{"part":"Tickets","url":"https:\/\/example.com\/tickets"},"type":"page"}"#),
+            ("gmail", ["from": "anna@example.com"], #"{"fields":{"from":"anna@example.com"},"type":"gmail"}"#),
+            ("calendar", ["before": "1h"], #"{"fields":{"before":"1h"},"type":"calendar"}"#),
+            ("calendar", [:], #"{"fields":{},"type":"calendar"}"#), ("webhook", [:], #"{"fields":{},"type":"webhook"}"#)]
+        for (type, typed, sent) in made {
+            let fake = FakeEngineClient(scenario: .quiet)
+            await fake.connectService("moss/google"); await fake.connectService("moss/mac-calendar")
+            let (m, e) = await fresh(fake)
+            XCTAssertEqual(e.starts.map(\.type), ["slack", "page", "gmail", "calendar", "webhook"]); XCTAssertEqual(e.kind, "schedule"); XCTAssertNil(e.trigger)
+            e.start(by: type)
+            XCTAssertEqual(e.trigger?.form.map(\.key), e.starts.first { $0.type == type }?.form.map(\.key)); XCTAssertNil(e.connect)
+            e.values = typed
+            if type == "slack" { e.values["in"] = "C0GENERAL01" }
+            XCTAssertTrue(e.canSave, type)
+            let saved = await e.save()
+            XCTAssertTrue(saved, e.why ?? type)
+            let last = await fake.hostCalls.last
+            XCTAssertEqual(last?.method, "routine.create")
+            // One start alone: no schedule goes with it.
+            XCTAssertEqual(last?.params, #"{"bot":"alpha","instructions":"Tell me.","name":"Mail","thread":"fork","trigger":"# + sent + "}")
+            XCTAssertEqual(m.routines?.last?.triggers.map(\.type), [type])
+        }
+    }
+
+    func testAPageNeedsItsAddressAndGoingBackToATimeSendsTheTimeAlone() async {
+        let fake = FakeEngineClient(scenario: .quiet), (_, e) = await fresh(fake)
+        e.start(by: "page")
+        XCTAssertFalse(e.canSave)
+        e.values["url"] = "https://example.com"
+        XCTAssertTrue(e.canSave)
+        // Each kind keeps what was typed for it.
+        e.start(by: "slack")
+        XCTAssertEqual(e.values, [:])
+        e.start(by: "page")
+        XCTAssertEqual(e.values, ["url": "https://example.com"])
+        e.start(by: RoutineEditModel.time)
+        XCTAssertNil(e.trigger); XCTAssertTrue(e.canSave)
+        let saved = await e.save()
+        XCTAssertTrue(saved)
+        let last = await fake.hostCalls.last
+        XCTAssertEqual(last?.params, #"{"bot":"alpha","instructions":"Tell me.","name":"Mail","schedule":"0 9 * * *","thread":"fork"}"#)
+    }
+
+    func testAnOlderMossOffersATimeWithoutAWordAndTheRoutineIsMadeAsBefore() async {
+        let fake = FakeEngineClient(scenario: .quiet)
+        await fake.setKnowsStarts(false)
+        let (_, e) = await fresh(fake)
+        let asked = await fake.hostCalls.last?.method
+        XCTAssertEqual(asked, "routine.starts")
+        XCTAssertEqual(e.starts, []); XCTAssertNil(e.why); XCTAssertFalse(e.missing); XCTAssertTrue(e.canSave)
+        let saved = await e.save()
+        XCTAssertTrue(saved)
+        let last = await fake.hostCalls.last
+        XCTAssertEqual(last?.params, #"{"bot":"alpha","instructions":"Tell me.","name":"Mail","schedule":"0 9 * * *","thread":"fork"}"#)
+    }
+
+    func testAServiceThatIsntConnectedLeadsToItsPageAndTheFormGoesOnOnceItIs() async {
+        let fake = FakeEngineClient(scenario: .quiet), (_, e) = await fresh(fake)
+        XCTAssertEqual(e.starts.map(\.type), ["slack", "page", "webhook", "gmail", "calendar"], "what can be used now comes first")
+        e.start(by: "gmail")
+        XCTAssertEqual(e.connect, .init(plugin: "moss/google", name: "Google")); XCTAssertEqual(e.startsOn, "Studio"); XCTAssertFalse(e.canSave)
+        let place = await e.connectPlace()
+        XCTAssertEqual(place, SetUpPlace(plugin: "moss/google", there: nil))
+        // One of the Mac's own apps is connected at the environment.
+        e.start(by: "calendar")
+        XCTAssertEqual(e.connect?.card, true)
+        let none = await e.connectPlace()
+        XCTAssertNil(none)
+        e.start(by: "gmail")
+        await fake.connectService("moss/google")
+        await e.look()
+        XCTAssertNil(e.connect); XCTAssertEqual(e.name, "Mail"); XCTAssertEqual(e.instructions, "Tell me."); XCTAssertEqual(e.kind, "gmail"); XCTAssertTrue(e.canSave)
+    }
+
+    func testWhatTheEngineRefusesStandsAtTheFormWhichStaysAsItWasTyped() async {
+        let fake = FakeEngineClient(scenario: .quiet)
+        await fake.connectService("moss/google")
+        let (m, e) = await fresh(fake)
+        e.start(by: "gmail"); e.values["every"] = "1m"
+        let saved = await e.save()
+        XCTAssertFalse(saved)
+        XCTAssertEqual(e.why, "MOSS looks every 10 minutes at the closest"); XCTAssertEqual(e.values["every"], "1m"); XCTAssertEqual(e.name, "Mail"); XCTAssertTrue(e.canSave); XCTAssertNil(m.notMade)
+        // Closed while it is checked: the bot's card says it, until the next form.
+        await fake.holdChecks(true)
+        let save = Task { await e.save() }
+        while !e.checking { await Task.yield() }
+        XCTAssertFalse(e.canSave, "it is sent once")
+        e.close()
+        XCTAssertNil(m.busy)
+        await fake.holdChecks(false)
+        let closes = await save.value
+        XCTAssertFalse(closes)
+        XCTAssertEqual(m.notMade, "Mail: MOSS looks every 10 minutes at the closest"); XCTAssertEqual(m.routines?.count, 2)
+        let next = RoutineEditModel(newIn: m)
+        await next.load()
+        XCTAssertNil(m.notMade)
+    }
+
+    func testTheBotsSignInIsASwitchInANewOneAndInOneThatIsThere() async throws {
+        let fake = FakeEngineClient(scenario: .quiet)
+        for on in [true, false] {
+            let (_, e) = await fresh(fake)
+            e.name = on ? "With" : "Without"
+            e.start(by: "page"); e.values["url"] = "https://example.com"
+            XCTAssertEqual(e.trigger?.form.first { $0.only != nil }?.key, "browser")
+            e.values["browser"] = "bot"
+            if !on { e.values["browser"] = "" }
+            let saved = await e.save()
+            XCTAssertTrue(saved)
+            let last = await fake.hostCalls.last?.params ?? ""
+            XCTAssertEqual(last.contains(#""browser":"bot""#), on); XCTAssertEqual(last.contains("browser"), on)
+        }
+        let m = await loaded(fake)
+        for (name, had, next) in [("With", "bot", ""), ("Without", nil, "bot")] as [(String, String?, String)] {
+            let e = RoutineEditModel(m.routines!.first { $0.name == name }!, in: m)
+            await e.load()
+            XCTAssertEqual(e.values["browser"], had); XCTAssertFalse(e.canSave)
+            e.values["browser"] = next
+            XCTAssertEqual(e.patch, RoutinePatch(trigger: .init(type: "page", fields: ["browser": next])))
+            let saved = await e.save()
+            XCTAssertTrue(saved)
+        }
+        // An older environment says nothing of a switch: a field to write in, as before.
+        let old = Data(#"{"type":"page","title":"When a web page changes","fields":{},"form":[{"key":"browser","title":"Use the bot’s sign-in (bot)","example":"bot","max":3}]}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(RoutineTrigger.self, from: old).form[0].only)
+    }
+
+    func testARoutineWhoseServiceIsntConnectedSaysSoOnItsBotsEnvironmentAlone() async throws {
+        let read = #"{"computer":"Studio","starts":[{"type":"slack","title":"When a Slack message comes","form":[],"connect":{"plugin":"moss/slack","name":"Slack"}},{"type":"odd"},{"type":"webhook","title":"Web address","form":[]}]}"#
+        let got = try HostRequest<RoutineStarts>.routineStarts(bot: "alpha").answer(read, visible: { $0 })
+        XCTAssertEqual(got.starts.map(\.type), ["slack", "webhook"], "one this app can't read is left out")
+        let fake = FakeEngineClient(scenario: .quiet), m = await loaded(fake)
+        for (computer, said) in [("Studio", "Google"), ("Attic", nil), (nil, "Google")] as [(String?, String?)] {
+            let e = RoutineEditModel(PhoneRoutine(id: "r", bot: "alpha", name: "Post", state: "active", triggers: [.init(summary: "When a mail comes", type: "gmail")], computer: computer), in: m)
+            await e.look()
+            XCTAssertEqual(e.connect?.name, said)
+        }
+    }
+
+    func testEveryKindAndFieldIsSaidInJapaneseWithTheDesktopsWords() throws {
+        var root = URL(fileURLWithPath: #filePath)
+        for _ in 0..<7 { root = root.deletingLastPathComponent() }
+        let words = try DesktopWords(root: root)
+        try words.check("moss.bots.routine.starts", "What starts it")
+        try words.check("moss.bots.routine.unavailable", "This trigger is no longer available here.")
+        try words.check("moss.bots.trigger.page.browser", "Use the bot’s sign-in")
+        try words.check("moss.bots.trigger.page.browserOlder", "Use the bot’s sign-in (bot)")
+        let store = try XCTUnwrap(UserDefaults(suiteName: "routine-starts-words"))
+        defer { store.removePersistentDomain(forName: "routine-starts-words") }
+        let ja = PhoneWords(defaults: store)
+        ja.choose("ja")
+        for word in SampleData.starts.flatMap({ [$0.title] + $0.form.map(\.title) }) { XCTAssertNotEqual(ja.text(word), word, "not said in Japanese") }
+        XCTAssertEqual(ja.text("Connect {0} on {1} to use this.", ["Google", "Studio"]), "利用するには、環境「Studio」でGoogleに接続してください。")
+    }
+
     func testAnOlderEnvironmentIsAskedThroughTheBot() async {
         let fake = FakeEngineClient(scenario: .quiet)
         await fake.setOlderSettings(true)

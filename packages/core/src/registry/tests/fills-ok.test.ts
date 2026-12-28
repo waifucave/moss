@@ -5,12 +5,15 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PLUGIN_API_VERSION, fillsLine, fillsOkLines, validateManifest } from "@waifucave/moss-plugin-sdk";
+import { PLUGIN_API_VERSION, catalogPointDecl, fillsLine, fillsOkLines, validateManifest } from "@waifucave/moss-plugin-sdk";
 import { FakeApprovalBroker } from "../../contracts/fakes/approval-broker";
 import { FakeClock } from "../../contracts/fakes/clock";
 import { MemorySecretStore } from "../../contracts/fakes/secret-store";
 import { classifyChange, updateAddsTrigger, workshopAdds, type OkSnapshot } from "../changes";
+import { RegistryCore } from "../core";
+import { PluginFolders, fillsFrom } from "../folders";
 import { openPluginRegistry } from "../open";
+import { fileRegistryStore } from "../state";
 
 const temps: string[] = [];
 afterAll(() => { for (const d of temps) rmSync(d, { recursive: true, force: true }); });
@@ -69,6 +72,35 @@ describe("a point's fills line", () => {
     } finally {
       opened.close();
     }
+  });
+
+  test("at a start, a filler of the person's is read again once its declarer is known, for its card's line; one MOSS ships has no card and is read once", async () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "moss-fills-start-")));
+    temps.push(home);
+    const shipped = join(home, "shipped"), own = join(home, "plugins");
+    write(join(shipped, "deck"), deck({ ok: "it is given what you type" }), true);
+    write(join(shipped, "fan"), fan(["deck.voices"]));
+    write(join(own, "guest"), fan(["deck.voices"]).replace('"id":"fan"', '"id":"guest"'));
+    const store = fileRegistryStore(join(home, "plugins-state"));
+    // Each reading of a folder asks its record once.
+    const read: string[] = [];
+    const load = store.loadOk.bind(store);
+    store.loadOk = (id) => { read.push(id); return load(id); };
+    const start = async () => {
+      const core: RegistryCore = new RegistryCore({ catalog: catalogPointDecl, store, onOk: (id, hash) => folders.okGiven(id, hash) });
+      const folders: PluginFolders = new PluginFolders({ core, store, pluginsDir: own, bundledDirs: [shipped], fillsOf: (point) => fillsFrom(core, point) });
+      await folders.scan();
+      return { core, folders };
+    };
+    const first = await start();
+    await first.folders.refresh(join(own, "guest"));
+    await first.core.approve("guest", first.core.get("guest")!.treeHash!);
+    read.length = 0;
+    const { core, folders } = await start();
+    expect(read.toSorted()).toEqual(["deck", "fan", "guest", "guest"]);
+    expect([core.get("fan")!.state, core.get("guest")!.state]).toEqual(["running", "running"]);
+    // What it is given is still said where its lines are shown.
+    for (const id of ["fan", "guest"]) expect(folders.okText(id, "macos", false, true).lines).toContain('Fills Deck Studio\'s (deck) "Deck voices": it is given what you type.');
   });
 
   test("a UI spot a plugin declares gives its `fills` line to the plugins that fill it through `ui`", () => {

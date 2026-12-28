@@ -487,7 +487,8 @@ export const RoutineTriggerForm = z.object({
   names: z.record(utf16(64, 1), utf16(200)).optional(),
   /** How it works now, in the plugin's words: shown small under the fields. */
   note: utf16(300).optional(),
-  form: z.array(z.object({ key: utf16(64, 1), title: utf16(200), required: z.literal(true).optional(), /** What it may look like, to show while it is empty. */ example: utf16(200).optional(), max: z.number().int().positive().optional() })).max(16),
+  form: z.array(z.object({ key: utf16(64, 1), title: utf16(200), required: z.literal(true).optional(), /** What it may look like, to show while it is empty. */ example: utf16(200).optional(), max: z.number().int().positive().optional(),
+    /** It has this one value or none: a switch, on with it and off without. An app from before 2026-12-29 shows a text field to write it in. */ only: utf16(200, 1).optional() })).max(16),
 });
 export type RoutineTriggerForm = z.infer<typeof RoutineTriggerForm>;
 
