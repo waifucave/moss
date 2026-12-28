@@ -6,7 +6,7 @@
 // edit uses (`loadSettings`/`saveSettings`, `PluginSettings.set`, `SyncedStores.replaceFromSync`), so the file watcher's live
 // reload and the plugins' own change events fire as for any change; there is no second reader of settings.json.
 import { settingTemplated, SYNCED_STORE_LIMIT_BYTES } from "@waifucave/moss-plugin-sdk";
-import type { Unsubscribe } from "../contracts/common";
+import { ContractError, type Unsubscribe } from "../contracts/common";
 import { AnyPluginId, BotId } from "@waifucave/moss-protocol";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -113,7 +113,7 @@ export function settingsSource(d: SettingsSourceDeps): SettingsSource {
       const parsed = storedSettings({ ...next, schemaVersion: 3 });
       if (!parsed.success) {
         log(`settings sync: ${id} from ${from} isn't a valid setting here; not applied`);
-        return;
+        throw new ContractError("failed", "This environment couldn't apply the setting.");
       }
       const was = getPath(cur, id);
       if ((was === undefined) === (value === undefined) && canonicalJson(was) === canonicalJson(value)) return;
@@ -263,19 +263,20 @@ export function pluginSettingsSource(d: PluginSettingsSourceDeps): PluginSetting
       if (s !== "unknown" && s.scope !== p.slot) return log(`plugin settings sync: ${p.pluginId}'s ${p.key} isn't a ${p.slot} setting here; ignored`);
       let size = Infinity;
       try { size = JSON.stringify(value ?? null).length; } catch { /* not JSON */ }
-      if (size > REMOTE_SETTING_MAX) return log(`plugin settings sync: ${p.pluginId}'s ${p.key} from ${from} is too large; ignored`);
+      if (size > REMOTE_SETTING_MAX) throw new ContractError("failed", "This plugin setting is too large to sync.");
       if (s !== "unknown" && d.settings() !== undefined && !(typeof value === "string" && s.choices && !s.choices.includes(value))) {
-        if (setValue(p, value, from)) changed(id);
+        if (!setValue(p, value, from)) throw new ContractError("failed", "This environment couldn't apply the plugin setting.");
+        changed(id);
         return;
       }
       // The plugin or the field isn't known here yet (the plugin list syncs separately), or the plugin host isn't up: the
       // value waits apart, and goes in through `set` with the full checks once the manifest is there.
-      if (value !== undefined && !isPlain(value)) return log(`plugin settings sync: ${p.pluginId}'s ${p.key} from ${from} isn't a plain value; ignored`);
-      if (p.slot === "bot" && !BotId.safeParse(p.bot).success) return log(`plugin settings sync: ${p.pluginId}'s ${p.key} names a bot that isn't one; ignored`);
+      if (value !== undefined && !isPlain(value)) throw new ContractError("failed", "This plugin setting isn't a plain value.");
+      if (p.slot === "bot" && !BotId.safeParse(p.bot).success) throw new ContractError("failed", "This plugin setting names an unknown bot.");
       const w = loadPending();
       if (value === undefined) delete w[id];
       else if (Object.hasOwn(w, id) || Object.keys(w).length < PENDING_MAX) w[id] = value;
-      else return log("plugin settings sync: too many values wait for plugins this environment doesn't have; one was ignored");
+      else throw new ContractError("failed", "Too many settings are waiting for plugins on this environment.");
       savePending();
     },
     settle() {
@@ -319,14 +320,18 @@ export function pluginStoresSource(d: PluginStoresSourceDeps): PartSource<Record
       // What the plugin just stored is kept here first: a version of it goes to the others only then.
       await d.stores.written(id);
       const v = d.stores.syncedView(id);
-      return Object.keys(v).length === 0 || bytes(v) > SYNCED_STORE_LIMIT_BYTES ? undefined : v;
+      if (bytes(v) > SYNCED_STORE_LIMIT_BYTES) throw new ContractError("failed", "The local plugin store is too large to sync.");
+      return Object.keys(v).length === 0 ? undefined : v;
     },
     async apply(id, value, from) {
-      if (value !== undefined && (!isObject(value) || bytes(value) > SYNCED_STORE_LIMIT_BYTES)) return log(`plugin store sync: ${id}'s store from ${from} is over ${SYNCED_STORE_LIMIT_BYTES} bytes or not an object; refused`);
+      // Returning normally tells the stream this version is on disk. A subsequent
+      // scan would then send our unchanged (possibly empty) store back as an edit.
       try {
+        if (value !== undefined && (!isObject(value) || bytes(value) > SYNCED_STORE_LIMIT_BYTES)) throw new ContractError("failed", "The plugin store is too large or isn't an object.");
         d.stores.replaceFromSync(id, value ?? {});
       } catch (err) {
-        return log(`plugin store sync: ${id}'s store from ${from} refused: ${err instanceof Error ? err.message : String(err)}`);
+        log(`plugin store sync: ${id}'s store from ${from} refused: ${err instanceof Error ? err.message : String(err)}`);
+        throw err;
       }
       await d.stores.written(id); // couldn't be written: not taken, and pulled again
     },
