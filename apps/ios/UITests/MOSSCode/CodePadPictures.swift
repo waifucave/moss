@@ -79,8 +79,8 @@ final class CodePadPictures: XCTestCase {
 
     func testUsage() throws {
         guard UIDevice.current.userInterfaceIdiom == .pad else { return }
-        for dark in [false, true] {
-            try usagePictures(dark: dark) { name, element in
+        for (japanese, dark) in [(false, false), (true, false), (false, true)] {
+            try usagePictures(japanese: japanese, dark: dark) { name, element in
                 XCTAssertTrue(element.wait(for: \.isHittable, toEqual: true, timeout: 20), name)
                 let look = name.hasSuffix("-ja") ? "" : dark ? "-dark" : "-light"
                 let url = FileManager.default.temporaryDirectory.appendingPathComponent("code-ipad-\(name)\(look).png")
