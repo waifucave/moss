@@ -316,7 +316,32 @@ struct ConnectorPageView: View {
 
 struct PageWeb: UIViewRepresentable {
     let view: PressedWebView
-    func makeUIView(context: Context) -> UIView { let v = UIView(); place(v); return v }
-    func updateUIView(_ v: UIView, context: Context) { place(v) }
-    private func place(_ v: UIView) { guard view.superview !== v else { return }; view.frame = v.bounds; view.autoresizingMask = [.flexibleWidth, .flexibleHeight]; v.addSubview(view) }
+    func makeUIView(context: Context) -> PagePlace { let p = PagePlace(); p.page = view; return p }
+    func updateUIView(_ p: PagePlace, context: Context) { p.page = view }
+}
+
+/// Where a page's web view stands. It takes the web view in once it is in the window itself, never while SwiftUI makes or updates it: that is in the
+/// middle of the layout, and a web view the person typed or pressed in gives up the focus when it is moved. The system then asks SwiftUI who takes the
+/// focus next, and with a `ViewThatFits` in the conversation that waits for the layout it is asked in: the app stood still for good.
+final class PagePlace: UIView {
+    var page: PressedWebView? { didSet { if page !== oldValue { due = true; setNeedsLayout() } } }
+    /// Taken in once each time it comes into the window: the place the page went to since doesn't lose it to this one.
+    private var due = false
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { due = true; take() }
+    }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        take()
+    }
+    private func take() {
+        guard due, window != nil, let page else { return }
+        due = false
+        guard page.superview !== self else { return }
+        page.frame = bounds
+        page.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        addSubview(page)
+    }
 }

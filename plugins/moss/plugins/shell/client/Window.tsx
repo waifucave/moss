@@ -7,10 +7,10 @@
 // (its skin and shape). The sidebar is the app's own and is drawn the same on every tab, whatever the bot's theme says.
 //
 // Sealed cards (§5.5) count a click only while nothing covers them:
-// - **Dialogs.** While any card this window will draw is waiting, no dialog opens (the bar says why). A dialog
-//   already open when a card comes stays open, on the same page: that includes a card raised from the dialog
-//   itself (pairing a device, removing one, a level change), which is never drawn under it. What waits in a conversation
-//   meanwhile is said by one line over the dialog; a press on it leads there, and the dialog steps aside (`dialogAside`:
+// - **Dialogs.** A dialog opens while a card waits, and one already open when a card comes stays open, on the same page: that
+//   includes a card raised from the dialog itself (pairing a device, removing one, a level change), which is never drawn under it.
+//   A card in the conversation takes no press while the dialog covers it, and stands there as before once it is closed. What waits
+//   in a conversation meanwhile is said by one line over the dialog; a press on it leads there, and the dialog steps aside (`dialogAside`:
 //   not drawn, all of it kept) until that is answered.
 // - **The title bar.** It is translucent, and the conversation scrolls under it. The bot tab tells the
 //   conversation how tall the bar is (`--cl-inset-top`), so its content starts below the bar and a card it
@@ -21,7 +21,7 @@
 // room.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { markKeyMoves } from "./key-moves";
-import { conversationChrome, ConversationEdge, UltraThinMaterial, useConversationDock, useOverWaits } from "@waifucave/moss-plugin-sdk/ui";
+import { conversationChrome, ConversationEdge, UltraThinMaterial, useConversationDock, useDims, useOverWaits } from "@waifucave/moss-plugin-sdk/ui";
 import { ChromeActionRow, ChromeContext, SidebarButton, type ChromeApi, type ChromePartId } from "./chrome";
 import { IconChevronDown, IconPlaceBack, IconPlaceForward, IconSidebar } from "./icons";
 import { usePanelResize } from "./PanelResize";
@@ -176,11 +176,7 @@ export interface WindowProps {
   dialog?: ReactNode;
   /** The dialog stands aside while the person looks at what waited under it. */
   dialogAside?: boolean;
-  /** Any card (an approval or a question) this window will draw is waiting: the shown session's, an agent's
-   *  in the panel, or one raised from a dialog (Settings asking for a level change or to remove a device).
-   *  No dialog opens while one does, and an open one closes through `onCloseDialog`. */
-  cardPending?: boolean;
-  /** Closes the dialog: on Escape, and when a card arrives or is already waiting. */
+  /** Closes the dialog: on Escape. */
   onCloseDialog?: () => void;
   /** The `status` bar at the bottom of the main column, when anything fills it (the inherited tiles, §12). */
   status?: ReactNode;
@@ -208,6 +204,7 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
 function DialogLayer({ children, aside, onClose }: { children: ReactNode; aside: boolean; onClose?: () => void }) {
   const layer = useRef<HTMLDivElement>(null);
   const { line } = useOverWaits(layer);
+  useDims(!aside);
   useLayoutEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const el = layer.current;
@@ -272,31 +269,13 @@ function DialogLayer({ children, aside, onClose }: { children: ReactNode; aside:
 
 const STANDARD_SHAPE: ChromeShape = { bar: "standard", panel: "column", vars: {} };
 
-export function Window({ controlsEnd = 0, sidebar, sidebarHidden = false, small = false, onShowSidebar, places, search, sidebarNotice = false, notices = false, bell, person, title, onTitleMenu, afterTabs, barTools, wideConversation = false, tabs, toggles, children, side, panel, panelFull = false, dialog, dialogAside = false, cardPending = false, onCloseDialog, opaque, translucent = false, status, skin, shape = STANDARD_SHAPE, chrome, barFill, provides, onSidebarWidth, safeArea, pageBar, plainBar = false, onBarHeight, panelWidth, onPanelWidth, sidebarKept, onSidebarKept }: WindowProps) {
+export function Window({ controlsEnd = 0, sidebar, sidebarHidden = false, small = false, onShowSidebar, places, search, sidebarNotice = false, notices = false, bell, person, title, onTitleMenu, afterTabs, barTools, wideConversation = false, tabs, toggles, children, side, panel, panelFull = false, dialog, dialogAside = false, onCloseDialog, opaque, translucent = false, status, skin, shape = STANDARD_SHAPE, chrome, barFill, provides, onSidebarWidth, safeArea, pageBar, plainBar = false, onBarHeight, panelWidth, onPanelWidth, sidebarKept, onSidebarKept }: WindowProps) {
   // The colours stay as the last skin left them while the paint fades out, so text never jumps ahead of its ground.
   const [shown, setShown] = useState(skin);
   useEffect(() => { if (skin) setShown(skin); }, [skin]);
   const vars: Record<string, string> = {};
   for (const [name, prop] of Object.entries(SKIN_VARS)) { const v = (skin ?? shown)?.[name]; if (v) vars[prop] = v; }
-  // A dialog asked for while a card waits stays shut, the bar saying so until the card is answered. A dialog that was open when a card
-  // came stays open, on the same page: the card is the engine's, placed outside the dialog (Settings reports no tab it shows, so the
-  // router never puts a card under it), and what the person started in Settings is confirmed where they did it. The ref is set while
-  // drawing so the first frame of a dialog opened with no card waiting is not held back.
-  const [held, setHeld] = useState(false);
-  const wantsDialog = dialog !== undefined && dialog !== null && dialog !== false;
-  const openedFree = useRef(false);
-  if (!wantsDialog) openedFree.current = false;
-  else if (!cardPending) openedFree.current = true;
-  useEffect(() => {
-    if (cardPending && wantsDialog && !openedFree.current) {
-      setHeld(true);
-      onCloseDialog?.();
-    }
-  }, [cardPending, wantsDialog, onCloseDialog]);
-  useEffect(() => {
-    if (!cardPending) setHeld(false);
-  }, [cardPending]);
-  const showDialog = wantsDialog && openedFree.current;
+  const showDialog = dialog !== undefined && dialog !== null && dialog !== false;
 
   // The parts a bot's layout placed (`chrome.*`): counted while mounted. They leave the standard bar; with no bar, a part nothing
   // placed is not shown, but the sidebar's button and a place to drag the window always are (a small fallback).
@@ -392,9 +371,7 @@ export function Window({ controlsEnd = 0, sidebar, sidebarHidden = false, small 
               <span className="cl-window__title-text" title={title}>{title}</span>
             </h1>
           )}
-          <span className="cl-window__note" role="status">
-            {cardPending && held ? S.dialogHeld : ""}
-          </span>
+          <span className="cl-window__room" aria-hidden="true" />
           {barTools}
           {toggles ? (
             <div className="cl-window__toggles" role="toolbar" aria-label={small ? S.smallTools : S.panelToggles}>

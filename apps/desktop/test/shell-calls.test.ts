@@ -136,6 +136,11 @@ describe("shell.* from a plugin's frame", () => {
     expect(() => call("togglePanel", { view: "office#../x" }, { id: "alpha" }).run()).toThrow();
   });
 
+  test("whether something dims the window: a plain yes, or nothing", () => {
+    expect(cleanReport({ state: state(), dimmed: true })?.dimmed).toBe(true);
+    for (const dimmed of [false, undefined, "yes", 1]) expect(cleanReport({ state: state(), dimmed })).not.toHaveProperty("dimmed");
+  });
+
   test("a report from the shell is kept as data: names, numbers, nothing else", () => {
     const r = cleanReport({ state: { ...state(), extra: "no", panels: { open: ["session", "../x", 3], available: ["browser"] }, safeArea: { left: 80, top: -5 } }, apps: [{ id: "archive", title: "Archive", icon: "x" }, { id: "bad id!", title: "no" }, "junk"] });
     expect(r?.state.panels).toEqual({ open: ["session"], available: ["browser"] });

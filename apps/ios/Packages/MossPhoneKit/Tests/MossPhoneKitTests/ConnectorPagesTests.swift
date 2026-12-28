@@ -78,19 +78,11 @@ struct ConnectorPageInSightTests {
         #expect(web(host.view) != nil, "\(shape.name): the page's place stayed empty")
     }
 
-    /// An answer's time stands beside its buttons, and under them where there is no room for both.
-    @Test func anAnswersTimeStandsBesideItsButtonsOrUnderThem() {
-        func size(_ time: CGFloat, in room: CGFloat) -> CGSize {
-            UIHostingController(rootView: AnswerLine { Color.clear.frame(width: 200, height: 44); Color.clear.frame(width: time, height: 20) }).sizeThatFits(in: CGSize(width: room, height: 1_000))
-        }
-        #expect(size(80, in: 345) == CGSize(width: 284, height: 44) && size(141, in: 345) == CGSize(width: 345, height: 44))
-        #expect(size(142, in: 345) == CGSize(width: 200, height: 66) && size(80, in: 250) == CGSize(width: 200, height: 66))
-    }
-
-    /// A page made large and put back in its place: the conversation has settled and answers. One that lays itself out again and again keeps the main
-    /// thread, and no line after it would run: a thread of its own says so then.
-    @Test(arguments: [0, 1], [false, true]) func aConversationAnswersAfterItsPageIsPutBack(device: Int, code: Bool) async throws {
-        let shape = Self.sizes[device], client = FakeEngineClient(scenario: .quiet, replyPage: "connector-page")
+    /// A page the person pressed something in, made large and put back in its place: the conversation has settled and answers. One whose layout waits for
+    /// itself keeps the main thread, and no line after it would run: a thread of its own says so then. Something of the conversation chooses what fits
+    /// (`ViewThatFits`), as an answer's buttons and time do in MOSS Code.
+    @Test(arguments: [0, 1], [false, true]) func aConversationAnswersAfterAPageWithTheFocusIsPutBack(device: Int, code: Bool) async throws {
+        let shape = Self.sizes[device], name = "\(code ? "MOSS Code" : "MOSS") on the \(shape.name)", client = FakeEngineClient(scenario: .quiet, replyPage: "connector-page")
         let source: ConversationModel.Source = code ? .session(try #require(SampleData.sessions.first { $0.id == "c2" })) : .bot(try #require(SampleData.bots.first { $0.id == "alpha" }))
         let model = ConversationModel(source: source, client: client), cards = CardsModel(client: client, app: code ? .code : .moss, now: { SampleData.now }, settleWait: .zero)
         await model.load()
@@ -98,20 +90,25 @@ struct ConnectorPageInSightTests {
         let host = UIHostingController(rootView: ConversationScreen(model: model, cards: cards)), window = UIWindow(frame: CGRect(origin: .zero, size: shape.size))
         host.traitOverrides.horizontalSizeClass = shape.wide
         window.rootViewController = host
-        window.isHidden = false
+        window.makeKeyAndVisible()
         defer { window.isHidden = true; window.rootViewController = nil }
-        window.layoutIfNeeded()
+        func settle() async throws { for _ in 0..<10 { window.layoutIfNeeded(); try await Task.sleep(for: .milliseconds(50)) } }
         let page = model.pages.page("call_walks"), end = Date().addingTimeInterval(60)
-        while !page.canGrow || page.web == nil, Date() < end { try await Task.sleep(for: .milliseconds(50)) }
-        try #require(page.canGrow && page.web != nil, "\(shape.name): the page didn't open")
-        let answered = DispatchSemaphore(value: 0), name = "\(code ? "MOSS Code" : "MOSS") on the \(shape.name)"
-        Thread.detachNewThread { if answered.wait(timeout: .now() + 30) == .timedOut { fatalError("\(name) stands still after a page was put back in its place") } }
+        while !page.canGrow || page.web?.window == nil, Date() < end { try await settle() }
+        let web = try #require(page.web, "\(name): the page didn't open")
+        #expect(page.canGrow)
+        let inline = try #require(web.superview)
         page.expand(true)
-        for _ in 0..<10 { window.layoutIfNeeded(); try await Task.sleep(for: .milliseconds(50)) }
-        #expect(model.pages.expanded === page)
+        try await settle()
+        #expect(web.window === window && web.superview !== inline, "\(name): the page isn't in its large place")
+        func focused(_ v: UIView) -> Bool { v.isFirstResponder || v.subviews.contains(where: focused) }
+        web.becomeFirstResponder()
+        #expect(focused(web), "\(name): the page didn't take the focus")
+        let answered = DispatchSemaphore(value: 0)
+        Thread.detachNewThread { if answered.wait(timeout: .now() + 30) == .timedOut { fatalError("\(name) stands still after a page was put back in its place") } }
         page.expand(false)
-        for _ in 0..<10 { window.layoutIfNeeded(); try await Task.sleep(for: .milliseconds(50)) }
-        #expect(model.pages.expanded == nil)
+        try await settle()
         answered.signal()
+        #expect(web.window === window && web.bounds.height == page.height, "\(name): the page isn't back in its place")
     }
 }

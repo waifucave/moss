@@ -272,9 +272,6 @@ export interface ComposerProps {
    *  one begins in the same folder, here or, by name, there (`onNew`). None: the environment's name alone. */
   environments?: { others: { name: string; kind?: string; hasDisplay?: boolean; off?: string }[]; onContinue?: (name: string) => void; onNew?: (name?: string) => void };
   place?: { folder?: { name: string; path: string }; branch?: string; computer?: { name: string; kind?: string; hasDisplay?: boolean } };
-  /** A sealed approval card waits in the conversation: menus close and the pills wait, so nothing of
-   *  the composer's competes with the card (review item 1). */
-  cardPending?: boolean;
   /** At most this many attachments ride one message. */
   maxAttachments?: number;
   placeholder?: string;

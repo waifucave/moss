@@ -53,6 +53,7 @@ export { agentMark, AGENT_MARK_NEUTRAL, isChromatic, type AgentMarkLook, type Ag
 export { faceAccentPaint, FaceCanvas, makeBot, MOODS, faceMotion, type FaceCanvasProps, type Mood } from "./faces";
 export { UltraThinMaterial, type UltraThinMaterialProps } from "./UltraThinMaterial";
 export { conversationChrome, ConversationEdge, useConversationDock } from "./conversation-chrome";
+export { useDimmed, useDims } from "./dims";
 export { OverStateContext, OverWaitsLine, useOverWaits, type OverState, type OverWaits } from "./over-waits";
 export { ModelChoice } from "./daybreak/choices";
 export { placeWords, useFill, useWordsAtCursor } from "./words-at-cursor";
@@ -1923,7 +1924,7 @@ function shellApi(mount: string): NonNullable<PluginApi["shell"]> {
 }
 
 /** For the `moss` shell: tells the core where the window is, for the plugin frames that read it (`shell.state`). */
-export function useShellReport(): (report: { state: ShellState; apps: readonly ShellApp[]; account?: ShellAccount; trail?: ShellTrailView; tabs?: ShellTabCounts }) => void {
+export function useShellReport(): (report: { state: ShellState; apps: readonly ShellApp[]; account?: ShellAccount; trail?: ShellTrailView; tabs?: ShellTabCounts; dimmed?: boolean }) => void {
   const part = usePart();
   return useCallback((report) => rt().bridge.shellReport(part.mount, report), [part.mount]);
 }
@@ -1936,22 +1937,23 @@ export type FloatingNow = Omit<Extract<LayerMessage, { type: "floating" }>, "typ
  *  `floating`: what of a session's panel floats in a small window now, and whether this system can;
  *  `small`: the window is small in a corner now;
  *  `notices`: the engine has notices for the person, whose bell the app draws in the window's first row (`notices`); `waiting`: there while
- *  the shell draws that bell itself, with what it lists. */
-export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; elsewhere: readonly string[]; notices: boolean; floating: FloatingNow; small: boolean; waiting?: readonly WaitingSession[] } {
+ *  the shell draws that bell itself, with what it lists; `noticesNew`: one of the notices hasn't been seen. */
+export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; elsewhere: readonly string[]; notices: boolean; noticesNew: boolean; floating: FloatingNow; small: boolean; waiting?: readonly WaitingSession[] } {
   const part = usePart();
   const [elsewhere, setElsewhere] = useState<readonly string[]>([]);
   const [notices, setNotices] = useState(false);
+  const [noticesNew, setNoticesNew] = useState(false);
   const [waiting, setWaiting] = useState<readonly WaitingSession[] | undefined>(undefined);
   const [floating, setFloating] = useState<FloatingNow>({});
   const [small, setSmall] = useState(false);
   useLayerMessage((m) => {
     if (m.type === "floating") { const { type: _type, ...now } = m; setFloating((was) => (JSON.stringify(was) === JSON.stringify(now) ? was : now)); }
     if (m.type === "small") setSmall(m.on);
-    if (m.type === "notices") { setNotices(m.any); setWaiting(m.waiting); }
+    if (m.type === "notices") { setNotices(m.any); setNoticesNew(m.unseen === true); setWaiting(m.waiting); }
     if (m.type === "session-windows") setElsewhere((was) => (was.length === m.sessions.length && was.every((s, i) => s === m.sessions[i]) ? was : [...m.sessions]));
   });
   const ask = useCallback((a: SessionWindowAsk) => rt().bridge.sessionWindow?.(part.mount, a), [part.mount]);
-  return { ask, elsewhere, notices, floating, small, ...(waiting !== undefined ? { waiting } : {}) };
+  return { ask, elsewhere, notices, noticesNew, floating, small, ...(waiting !== undefined ? { waiting } : {}) };
 }
 
 /** Batch ordinary typing. The app asks the shell to send the end of the batch before quitting. */

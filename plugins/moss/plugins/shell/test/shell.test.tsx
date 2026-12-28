@@ -1404,7 +1404,7 @@ describe("the shell", () => {
     await act(() => settle());
     expect(document.querySelector(".cl-window__dialog [data-stub='main:settings']")).toBeTruthy();
     expect(stubText("conversation")).toContain('"session":"code-1"');
-    expect(screen.getByRole("status").textContent).toBe("");
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
   describe("what waits in a conversation under Settings or another window over this one", () => {
@@ -1531,7 +1531,7 @@ describe("the shell", () => {
     fireEvent.click(screen.getByRole("button", { name: "go settings" }));
     await act(() => settle());
     expect(document.querySelector(".cl-window__dialog [data-stub='main:settings']")).toBeTruthy();
-    expect(screen.getByRole("status").textContent).toBe("");
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
   test("on the page that starts a session, a request another session waits with has its line; opened there it is a card this window draws, and gone once answered", async () => {

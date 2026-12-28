@@ -336,7 +336,7 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // press in the page's frame (`devices.manage`). Adding a device is the engine's sealed card, raised by the engine itself the moment a
   // pairing reaches its four words (the host draws them), and removing one is the card `device.revoke` raises: nothing
   // here applies either. `device.pair.confirm` is not this door's at all (`NEVER`): there is nothing for a page to confirm. Settings stays
-  // open while a card raised from it waits (the shell's `cardPending` only keeps one from opening over a waiting card).
+  // open while a card raised from it waits.
   "device.pair.begin": press(DEVICES_MANAGE),
   "device.pair.join": press(DEVICES_MANAGE),
   "device.pair.cancel": press(DEVICES_MANAGE),

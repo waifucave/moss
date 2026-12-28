@@ -37,6 +37,27 @@ const scaleTol = (m) => Math.max(1, m.scale);
 
 /** Screens whose transcript is longer than the view: read back to its start, the waiting card must stand at the view's lower edge. */
 const PINNED = new Set(["screen/card-under-bar-1512"]);
+/** Settings lies over the waiting card here: what is checked is that it covers every sealed button whole, not that a click reaches one. */
+const underSettings = (id) => id.startsWith("screen/settings-pending-card");
+
+/** Settings over a waiting card: the card is still drawn in its conversation, and what lies at each sealed button's corners and centre is Settings'
+ *  layer, so none of it can be pressed meanwhile. */
+async function checkUnderSettings(page, id) {
+  return page.evaluate((id) => {
+    const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
+    const layer = story?.querySelector(".cl-window__dialog");
+    const buttons = [...(story?.querySelectorAll('.cl-window__content .cl-conv__unit[data-pending] iframe[data-moss-sealed^="button:"]') ?? [])].filter((b) => b.getClientRects().length > 0);
+    if (!layer?.querySelector(".cl-settings")) return ["Settings isn't open"];
+    if (buttons.length === 0) return ["the waiting card has no button drawn under Settings"];
+    layer.scrollIntoView({ block: "center" });
+    return buttons.flatMap((b) => {
+      const r = b.getBoundingClientRect();
+      const points = [[r.left + r.width / 2, r.top + r.height / 2], [r.left + 1, r.top + 1], [r.right - 1, r.top + 1], [r.left + 1, r.bottom - 1], [r.right - 1, r.bottom - 1]];
+      const bare = points.filter(([x, y]) => !layer.contains(document.elementFromPoint(x, y)));
+      return bare.length > 0 ? [`the ${b.getAttribute("data-moss-sealed")} button isn't covered by Settings at ${bare.length} of its 5 points`] : [];
+    });
+  }, id);
+}
 /** One story per kind of panel: the line under the panel's tab row is one 1 px line (a plugin's panel, Changes, Terminal, Files, Browser, the picker). */
 const TAB_RULE = new Set(["screen/panel-tabs-1440", "screen/polish-compact-1440", "screen/polish-picker-1440", "screen/panel-options-1440", "screen/diff-1440", "screen/terminal-1440", "screen/files-1440", "screen/browser-1440"]);
 
@@ -992,7 +1013,10 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
         console.log(`  ${theme}/${id}: tab shape gaps above ${m.top.toFixed(2)} / below ${m.bottom.toFixed(2)}${m.textOff !== undefined ? `, title centre off by ${m.textOff.toFixed(2)}` : ""}${m.lineOff !== undefined ? `, other title line off by ${m.lineOff.toFixed(2)}` : ""}`);
       } else if (!m.hidden) problems.push(`${theme}/${id}: no selected tab to measure`);
     }
-    if (id.startsWith("screen/")) {
+    if (underSettings(id)) {
+      for (const f of await checkUnderSettings(page, id)) problems.push(`${theme}/${id}: ${f}`);
+      console.log(`  ${theme}/${id}: Settings over the waiting card checked`);
+    } else if (id.startsWith("screen/")) {
       const card = await checkCard(page, id, PINNED.has(id));
       if (card.has) {
         for (const f of card.failures) problems.push(`${theme}/${id}: ${f} [${JSON.stringify(card.diag)}]`);
@@ -1008,12 +1032,12 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
     }
     if (id.startsWith("screen/") || id.startsWith("conversation/")) for (const f of await checkCommand(page, id, theme)) problems.push(f);
     if (id.startsWith("screen/")) {
-      const layers = await checkLayers(page, id);
+      const layers = underSettings(id) ? { has: false } : await checkLayers(page, id);
       if (layers.has) {
         for (const f of layers.failures) problems.push(`${theme}/${id}: ${f}`);
         console.log(`  ${theme}/${id}: ${layers.units} pinned card(s) checked, ${layers.buttonsChecked} sealed button(s) checked inside their card's box and the view, ${layers.straddled} transcript line(s) pass under a card's faded edge`);
       }
-      const edges = await checkEdgePixels(page, id, theme);
+      const edges = underSettings(id) ? { has: false } : await checkEdgePixels(page, id, theme);
       if (edges.has) {
         for (const f of edges.failures) problems.push(`${theme}/${id}: ${f}`);
         console.log(`  ${theme}/${id}: edge pixels, ${edges.worst.join("; ")}`);

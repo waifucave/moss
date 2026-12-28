@@ -409,29 +409,9 @@ describe("model, voice and actions", () => {
     expect(container.querySelector("[data-own]")).toBeNull();
   });
 
-  test("a card arriving closes the menu, and the pills wait while it is pending (review item 1)", () => {
-    const props = { botName: "Alpha", value: "", onChange: () => undefined, onSend: () => undefined, model: MODELS, level: LEVEL };
-    const { rerender } = render(<Composer {...props} />);
-    fireEvent.click(screen.getByRole("button", { name: /^Model:/ }));
-    expect(screen.getByRole("menu")).toBeTruthy();
-    rerender(<Composer {...props} cardPending />);
-    expect(screen.queryByRole("menu")).toBeNull();
-    expect(document.querySelector(".cl-composer__menu-place")).toBeNull();
-    expect((screen.getByRole("button", { name: /^Model:/ }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: /^Approval level/ }) as HTMLButtonElement).disabled).toBe(true);
-    // One tried meanwhile says why nothing opens, until the card is answered.
-    expect(screen.queryByRole("status")).toBeNull();
-    fireEvent.pointerDown(screen.getByRole("button", { name: /^Model:/ }));
-    expect(screen.getByRole("status").textContent).toBe("Answer the card first. Then menus and commands work again.");
-    rerender(<Composer {...props} />);
-    expect(screen.queryByRole("status")).toBeNull();
-    rerender(<Composer {...props} cardPending />);
-    expect(screen.queryByRole("status")).toBeNull();
-  });
-
-  test("while a card waits the box takes a dropped and a pasted file, and shows what it holds, as at any time", () => {
+  test("the box takes a dropped and a pasted file, and shows what it holds", () => {
     const came: string[][] = [];
-    const { container } = render(<Composer botName="Alpha" value="" onChange={() => undefined} onSend={() => undefined} cardPending attachments={ATTACHMENTS} onRemoveAttachment={() => undefined} onAddFiles={(f) => { came.push(f.map((x) => x.name)); }} />);
+    const { container } = render(<Composer botName="Alpha" value="" onChange={() => undefined} onSend={() => undefined} attachments={ATTACHMENTS} onRemoveAttachment={() => undefined} onAddFiles={(f) => { came.push(f.map((x) => x.name)); }} />);
     expect(container.querySelectorAll(".cl-composer__box .cl-composer__attachment")).toHaveLength(ATTACHMENTS.length);
     fireEvent.drop(container.querySelector(".cl-composer")!, { dataTransfer: { types: ["Files"], files: [new File(["x"], "report.pdf")] } });
     fireEvent.paste(screen.getByRole("textbox"), { clipboardData: { files: [new File(["x"], "tide.png")], getData: () => "" } });

@@ -427,10 +427,31 @@ describe("the composer entry", () => {
     }
   });
 
-  test("a card in this session holds the pills", async () => {
-    const { approvals } = await mount();
-    act(() => approvals.set([card("c1", { session: "s_alpha" })]));
-    expect((screen.getByRole("button", { name: /^Model:/ }) as HTMLButtonElement).disabled).toBe(true);
+  test("a card in this session holds nothing back: the menus open while it waits, one that is open stays when it comes, a pick counts, and the card is left alone", async () => {
+    const { approvals, host } = await mount(session({ id: "code-1", kind: "coding", bot: undefined, backend: "moss-code", model: "openai/gpt-6" }), { commands: [], level: "applied" });
+    const waits = () => { act(() => approvals.set([card("c1", { session: "code-1" })])); };
+    const press = (name: RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+    press(/^Model:/);
+    waits();
+    expect(screen.getByRole("menu")).toBeTruthy();
+    press(/^Model:/);
+    expect(screen.queryByRole("menu")).toBeNull();
+    for (const name of [/^Add$/, /^Approval level/, /^Model:/]) {
+      const button = screen.getByRole("button", { name }) as HTMLButtonElement;
+      expect([name.source, button.disabled]).toEqual([name.source, false]);
+      press(name);
+      expect([name.source, screen.queryByRole("menu") !== null]).toEqual([name.source, true]);
+      if (name.source !== "^Model:") press(name);
+    }
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /Grok 5/ }));
+    expect(host).toEqual([["setModel", "xai/grok-5", ""]]);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "/" } });
+    expect(screen.getByRole("listbox", { name: "Commands" })).toBeTruthy();
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "" } });
+    // The box still says what the session waits for; the card waits as it did.
+    expect(document.body.textContent).toContain("Answer the card to go on");
+    expect(document.body.textContent).not.toContain("Answer the card first");
+    expect(approvals.cards().map((c) => c.id)).toEqual(["c1"]);
   });
 
   test("a plugin that fills `composer.action` for a key draws that button", async () => {
