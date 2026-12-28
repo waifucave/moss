@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { LinkView } from "@waifucave/moss-protocol";
 import type { Link, LinkPriority, LinkStream, LinkTransport } from "../../src/contracts/link-transport";
+import { FakeClock } from "../../src/contracts/fakes/clock";
 import { FakeLinkNetwork } from "../../src/contracts/fakes/link-transport";
 import type { AppTabCommand, StreamChunk, TabView } from "../../src/browser/contract";
 import type { AppTabPort } from "../../src/browser/service";
@@ -513,6 +514,60 @@ describe("frame acknowledgements", () => {
     const again = await streams.start({ tab: "tab_1", device: "phone", window: 8 });
     expect(again).toEqual(first);
     expect(first.window).toBe(5);
+  });
+
+  for (const end of ["stay", "leave", "end"]) test(`a still tab serves requests at 0 and 100 ms at 0 and 500 ms unless interrupted: ${end}`, async () => {
+    const clock = new FakeClock(), transport = new FakeTransport(), app = new FakeApp();
+    const streams = new TabStreams({ computer: "Studio", transport, app: () => app, now: () => clock.monotonic(), keyframeClock: clock });
+    const target = { tab: "tab_1", device: "phone" };
+    await streams.start(target);
+    const id = streams.list()[0]!.appStream;
+    streams.data(id, config);
+    streams.data(id, frame(true, 0));
+    await flush();
+    const request = () => transport.streams[0]!.ack(0, true);
+    const asks = () => app.of("stream-control").filter((c) => c.kind === "stream-control" && c.keyframe).length;
+    request();
+    clock.advance(100);
+    request();
+    request();
+    clock.advance(100);
+    expect(asks()).toBe(1);
+    if (end === "leave") await streams.stop(target);
+    if (end === "end") streams.data(id, { kind: "ended", reason: "stopped" });
+    expect(clock.pending()).toBe(end === "stay" ? 1 : 0);
+    clock.advance(299);
+    expect(asks()).toBe(1);
+    clock.advance(1);
+    expect(asks()).toBe(end === "stay" ? 2 : 1);
+    clock.advance(1_000);
+    expect(asks()).toBe(end === "stay" ? 2 : 1);
+    expect(clock.pending()).toBe(0);
+    streams.close();
+  });
+
+  test("two viewers share the encoder but keep independent keyframe deadlines", async () => {
+    const clock = new FakeClock(), transport = new FakeTransport(), app = new FakeApp();
+    const streams = new TabStreams({ computer: "Studio", transport, app: () => app, keyframeClock: clock });
+    await streams.start({ tab: "tab_1", device: "first" });
+    await streams.start({ tab: "tab_1", device: "second" });
+    const [a, b] = transport.streams;
+    const asks = () => app.of("stream-control").filter((c) => c.kind === "stream-control" && c.keyframe).length;
+    const joined = asks();
+    a!.ack(0, true);
+    clock.advance(100);
+    a!.ack(0, true);
+    b!.ack(0, true);
+    expect(asks()).toBe(joined + 2);
+    clock.advance(100);
+    b!.ack(0, true);
+    streams.deviceGone("first");
+    expect(clock.pending()).toBe(1);
+    clock.advance(399);
+    expect(asks()).toBe(joined + 2);
+    clock.advance(1);
+    expect(asks()).toBe(joined + 3);
+    streams.close();
   });
 
   test("an ack with flags bit 0 asks for a keyframe: deltas wait for it, the encoder is asked at once, at most every 500 ms, the bitrate is not lowered; plain acks ask for nothing", async () => {
