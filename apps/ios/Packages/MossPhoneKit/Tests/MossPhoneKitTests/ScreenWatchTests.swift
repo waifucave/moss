@@ -336,6 +336,24 @@ final class ScreenWatchTests: XCTestCase {
         m.stop()
     }
 
+    func testBackgroundReleasesHeldInputAndSessionUpdatesCannotRestartSound() async {
+        let (m, w, ears) = await hearing(fake())
+        defer { m.stop() }
+        m.setSound(true)
+        m.handle(.press(.began, at: CGPoint(x: 10, y: 10), delta: .zero), in: surface)
+        XCTAssertTrue(m.hardwareKey(down: true, hid: 0xE1, modifiers: [.shift]))
+        m.rest()
+        XCTAssertEqual(Array(w.inputs.suffix(2)), [.up(.left, x: 40, y: 40, clicks: 1), .keyUp(code: 56, flags: [.shift])])
+        w.say(.session(ScreenSession(sound: true, clip: false)))
+        await until("the session update") { m.session?.clip == false }
+        XCTAssertFalse(m.hears)
+        XCTAssertEqual(ears.all.count, 1)
+        XCTAssertEqual(w.sound, [true, false])
+        m.resume()
+        XCTAssertTrue(m.hears)
+        XCTAssertEqual(w.sound, [true, false, true])
+    }
+
     func testTheSoundRestsWithTheAppAndGoesWhereTheComputerCannotSendIt() async {
         let (m, w, ears) = await hearing(fake())
         m.rest()
