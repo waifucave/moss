@@ -27,6 +27,11 @@ export function Row({ label, detail, detailMark, help, mark, stacked, wraps, ico
   );
 }
 
+/** The place of a row that is still to come, so the ones under it don't move when it does. */
+export function RowToCome() {
+  return <div className="cl-settings__row" data-row-to-come aria-hidden />;
+}
+
 /** A page's subheading, with the question mark for what is useful but not needed. */
 export function Subhead({ title, help }: { title: string; help?: string }) {
   return (

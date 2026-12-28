@@ -809,6 +809,10 @@ function Page({ props }: { props: SettingsModalProps }) {
             <ShardProvider value={props.shard.value}><SessionShard size={32} calm /></ShardProvider>
             <button type="button" className="cl-settings__button" onClick={props.onEditShard}>{S.editShard}</button>
           </Row>}
+          {!props.shard && props.waiting && <Row label={S.shard} help={S.shardHelp}>
+            <span aria-hidden style={{ width: 32, height: 32 }} />
+            <button type="button" className="cl-settings__button" disabled>{S.editShard}</button>
+          </Row>}
           <Row label={S.theme}>
             <Choice label={S.theme} value={values.appearance.theme} options={["light", "dark", "system"] as const} labels={S.themes} onChange={(v) => onChange("appearance.theme", v)} />
           </Row>
@@ -834,10 +838,10 @@ function Page({ props }: { props: SettingsModalProps }) {
               <Choice label={S.textSize} value={values.appearance.textSize} options={["small", "default", "large"] as const} labels={S.textSizes} onChange={(v) => onChange("appearance.textSize", v)} path="appearance.textSize" />
             </Row>
           )}
-          <OwnRow door={props.door} id="ui.newSessionKey" item={props.item} />
+          <OwnRow door={props.door} id="ui.newSessionKey" item={props.item} waiting={props.waiting} />
           <OwnRow door={props.door} id="ui.newSessionKeyTaken" item={props.item} />
-          <OwnRow door={props.door} id="ui.codeTheme" item={props.item} />
-          <OwnRow door={props.door} id="ui.codeFont" item={props.item} />
+          <OwnRow door={props.door} id="ui.codeTheme" item={props.item} waiting={props.waiting} />
+          <OwnRow door={props.door} id="ui.codeFont" item={props.item} waiting={props.waiting} />
           {props.onOpenLanguage ? (
             <Row label={S.language} help={S.languageDetail}>
               <span className="cl-settings__value">{values.language.name}</span>
@@ -851,7 +855,7 @@ function Page({ props }: { props: SettingsModalProps }) {
     case "notifications":
       return (
         <>
-          {(props.app ?? "code") === "code" ? <OwnRow door={props.door} id="coding.notices" item={props.item} /> : null}
+          {(props.app ?? "code") === "code" ? <OwnRow door={props.door} id="coding.notices" item={props.item} waiting={props.waiting} /> : null}
           <Row label={S.notifyNeedsYou} help={S.notifyNeedsYouDetail}>
             <Toggle label={S.notifyNeedsYou} on={values.notifications.needsYou} onChange={(v) => onChange("notifications.needsYou", v)} path="notifications.needsYou" />
           </Row>

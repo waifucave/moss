@@ -17,6 +17,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { moveNotificationSettings } from "./notification-settings";
 import { themeSourceOf } from "./theme-source";
+import { buttonsRoom, leastSize, rectInWindow, TEXT_FACTOR, TEXT_FACTOR_NOW, TEXT_FACTOR_TAKEN, TEXT_FACTORS, TEXT_SIZE_PLUGIN, textSizeIn, trafficLights, type TextSize } from "./text-size";
 import { isCardFrame, tellCardPages } from "./sealed-scheme";
 import { captureOne, captureWindows, surfaceName as captureName, type CaptureDeps, type WindowLike } from "./capture";
 import { openWindow, OPEN_TARGETS } from "./open";
@@ -139,7 +140,7 @@ import { APP_EVENT_AREAS, focusedWindowOf, MAIN_WINDOW, previewMainState, mossFr
 import { bringWindowForward, isOwnChangeCard, needsYouSwitch, OwnChangeNotifier } from "./own-change";
 import { afterTap, afterTray, appIsRegular, mainWindowFront, surfaceShown, type MainWindowState, type PutAway } from "./front-rules";
 import { sealedTermsText } from "./sealed-terms";
-import { linuxSession, mainWindowPlan, surfaceDrawsOffscreen, surfaceWindowPlan, TITLE_BAR_HEIGHT, webPreferences, windowButtons, windowColours, windowsHasAcrylic } from "./window";
+import { linuxSession, mainWindowPlan, surfaceDrawsOffscreen, MAIN_WINDOW_MIN, surfaceWindowPlan, TITLE_BAR_HEIGHT, webPreferences, windowButtons, windowColours, windowsHasAcrylic } from "./window";
 
 // First of all, before any window or daemon connection: a debugging switch on the signed app would drive its renderer
 // around the daemon's check of who connects (debug-guard.ts).
@@ -701,6 +702,8 @@ async function ready(): Promise<void> {
   installIpc(runtime, {
     frameWatches,
     frameMetrics: (id, m) => runtime.setFrameMetrics(id, m),
+    textFactor: textFactorOf,
+    placesAgain: (again) => { placesAgain = again; },
     shellTabs: (id, tabs) => { shellTabCounts.set(id, tabs); },
     shellDimmed: (id, on) => {
       if (dimmedWindows.has(id) === on) return;
@@ -1215,7 +1218,7 @@ async function ready(): Promise<void> {
       const win = BrowserWindow.fromId(windowId);
       if (win === null || win.isDestroyed() || win.isFullScreen() || win.isMaximized()) return;
       const [x, y] = win.getPosition();
-      const r = windowDrags.start(windowId, { shell, titleHeight: TITLE_BAR_HEIGHT, cardPending: sealed.anyPending(), window: { x: x ?? 0, y: y ?? 0 } });
+      const r = windowDrags.start(windowId, { shell, titleHeight: TITLE_BAR_HEIGHT * textFactorOf(windowId), cardPending: sealed.anyPending(), window: { x: x ?? 0, y: y ?? 0 } });
       if (!r.ok) { log(`window: a drag was refused (${r.why})`); return; }
       // The pointer may be past the press already: the window catches up now, not at the next move.
       const cursor = cursorPoint(windowId);
@@ -2085,16 +2088,19 @@ async function showFallbackCard(cardId: string, strip = false): Promise<void> {
   // A headless or test run's card is never docked (nothing there is on a screen, and the press runs offscreen).
   // The window in front among the app's own (the main window or a session window): the strip is that window's.
   const dock = strip && !headless && !offscreenPress ? frontAppWindow() : undefined;
+  // The card is drawn at MOSS Code's text size, in a window as much larger or smaller.
+  const points = (page: number): number => Math.round(page * textFactor());
   const win = new BrowserWindow({
     ...(dock !== undefined ? { parent: dock } : {}),
-    width: FALLBACK_WIDTH, height: sealed.isSmall(cardId) ? FALLBACK_SMALL_HEIGHT : 280, useContentSize: true,
-    minWidth: FALLBACK_WIDTH, maxWidth: FALLBACK_WIDTH, minHeight: fallbackFloor(cardId), maxHeight: FALLBACK_MAX_HEIGHT,
+    width: points(FALLBACK_WIDTH), height: points(sealed.isSmall(cardId) ? FALLBACK_SMALL_HEIGHT : 280), useContentSize: true,
+    minWidth: points(FALLBACK_WIDTH), maxWidth: points(FALLBACK_WIDTH), minHeight: points(fallbackFloor(cardId)), maxHeight: points(FALLBACK_MAX_HEIGHT),
     title: identity.productName, show: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
     // The card alone: no title bar, no chrome, a transparent window with the page's own rounded card in it (the island's look).
     frame: false, transparent: true, hasShadow: true,
     skipTaskbar: true, backgroundColor: "#00000000",
     webPreferences: webPreferences({ preload: join(here, "preload.cjs"), partition: UI_PARTITION, headless, offscreen: offscreenPress }),
   });
+  followTextSize(win);
   watchWindow(win);
   win.on("closed", () => {
     const own = fallbacks.get(cardId);
@@ -2155,10 +2161,11 @@ async function showFallbackCard(cardId: string, strip = false): Promise<void> {
   held.token = mint.token;
 }
 
-/** A card's own window as tall as its page says, within the range. */
+/** A card's own window as tall as its page says (in the page's own pixels), within the range. */
 function fitFallback(cardId: string, win: BrowserWindow, height: number): void {
   const [width] = win.getContentSize();
-  win.setContentSize(width ?? FALLBACK_WIDTH, Math.min(FALLBACK_MAX_HEIGHT, Math.max(fallbackFloor(cardId), height)));
+  const factor = textFactorOf(win.id);
+  win.setContentSize(width ?? Math.round(FALLBACK_WIDTH * factor), Math.ceil(Math.min(FALLBACK_MAX_HEIGHT, Math.max(fallbackFloor(cardId), height)) * factor));
 }
 
 /** A window a test run shows so Chromium composites it (CDP input needs a compositing window), made invisible to the
@@ -2449,6 +2456,7 @@ function makePair(): Pair {
     // A plugin's setting changed (its key only): a surface of its that says `when.setting` reads them again.
     if (type === "plugin_settings_changed") {
       const id = (params as { pluginId?: unknown }).pluginId;
+      if (id === TEXT_SIZE_PLUGIN && pair.client) void readTextSize(pair.client);
       if (id === "moss/shell" && pair.client) void refreshMenuShard(pair.client);
       // The window's colour may be another one now: the bell's dot wears it.
       if (id === "moss/shell" && program === "code") for (const w of appWindows()) runtime.rootMessage(w.id, { type: "core-notices" });
@@ -3019,6 +3027,7 @@ async function loadRegistry(client: DaemonClient): Promise<void> {
     if (tray !== undefined && newSessionKey.isTaken !== undefined) sayKeyTaken(newSessionKey.isTaken);
     takeNewSessionKey(settings.data);
   }
+  void readTextSize(client);
   syncSurfaces();
   syncBackgrounds();
   log(`layers: ${plugins.length} plugin(s) with UI`);
@@ -3330,13 +3339,98 @@ function applyThemeSource(value: unknown): void {
   }
 }
 
+// The text size (text-size.ts): one factor on the windows below and every frame in them.
+/** MOSS Code's own windows, by id: the main window, the session windows and the app's own card windows. The island, the pill, the floating
+ *  picture and a render window (a bot's look at the app, at the size it asked for) aren't among them. */
+const textWindows = new Set<number>();
+let placesAgain: ((windowId: number) => void) | undefined;
+const textFactor = (): number => (program === "code" ? TEXT_FACTORS[prefs.textSize ?? "default"] : 1);
+const textFactorOf = (windowId: number): number => (textWindows.has(windowId) ? textFactor() : 1);
+/** Called as a window is made, before its page loads: the page's preload asks for the factor at once. */
+function followTextSize(win: BrowserWindow): void {
+  const id = win.id;
+  textWindows.add(id);
+  win.on("closed", () => textWindows.delete(id));
+}
+ipcMain.on(TEXT_FACTOR_NOW, (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  event.returnValue = win === null ? 1 : textFactorOf(win.id);
+});
+// The page is drawn anew: what stands over it is put where its parts are now, and once more when frames of other processes have been laid out too.
+ipcMain.on(TEXT_FACTOR_TAKEN, (event) => {
+  const id = BrowserWindow.fromWebContents(event.sender)?.id;
+  if (id === undefined || !textWindows.has(id)) return;
+  placesAgain?.(id);
+  setTimeout(() => { if (textWindows.has(id)) placesAgain?.(id); }, 300).unref?.();
+});
+
+/** What a window tells its page in the page's own pixels (its width, the room its buttons take), and what stands beside the page in points (its
+ *  buttons): both by the factor. */
+function windowAtTextSize(win: BrowserWindow): void {
+  const id = win.id;
+  const factor = textFactorOf(id);
+  runtime.setTextFactor(id, factor);
+  runtime.setWindowWidth(id, win.getContentBounds().width / factor);
+  if (process.platform === "darwin") runtime.setFrameMetrics(id, { top: TITLE_BAR_HEIGHT, start: buttonsRoom(factor), end: 0 });
+  else if (process.platform === "linux" && session_ === "wayland") runtime.setFrameMetrics(id, { top: TITLE_BAR_HEIGHT, start: 0, end: 0 }); // the system frame carries the window buttons
+}
+
+/** The person's choice, on every window at once. */
+function applyTextSize(size: TextSize): void {
+  if (program !== "code" || size === (prefs.textSize ?? "default")) return;
+  const { textSize: _was, ...rest } = prefs;
+  prefs = size === "default" ? rest : { ...rest, textSize: size };
+  writePrefs(prefsFile(), prefs, log);
+  const factor = textFactor();
+  log(`window: the text size is ${size}`);
+  for (const win of appWindows()) {
+    win.webContents.send(TEXT_FACTOR, factor);
+    windowAtTextSize(win);
+    if (process.platform === "darwin") win.setWindowButtonPosition(trafficLights(TITLE_BAR_HEIGHT, factor));
+    // A window that is small while an agent works with the screen has a least size of its own meanwhile.
+    if (smallWindows.get(win.id)?.small !== true) {
+      const least = leastSize(sessionWindows.sessionOf(win) === undefined ? MAIN_WINDOW_MIN : SESSION_WINDOW_MIN, factor);
+      win.setMinimumSize(least.width, least.height);
+    }
+    webViews.factorChanged(win.id);
+  }
+  colourWindowButtons();
+  for (const [cardId, card] of fallbacks.entries()) {
+    const win = card.win;
+    if (win === undefined || win.isDestroyed()) continue;
+    const width = Math.round(FALLBACK_WIDTH * factor), height = win.getContentSize()[1] ?? 0;
+    // The most first when it grows, the least first when it shrinks: a window is never asked for a size outside its own range.
+    win.setMinimumSize(1, 1);
+    win.setMaximumSize(width, Math.round(FALLBACK_MAX_HEIGHT * factor));
+    win.setContentSize(width, height);
+    win.setMinimumSize(width, Math.round(fallbackFloor(cardId) * factor));
+    win.webContents.send(TEXT_FACTOR, factor);
+  }
+}
+
+/** The choice as the engine has it: Settings, a phone and the `moss` command all write it there. */
+let textSizeRead = 0;
+async function readTextSize(client: DaemonClient): Promise<void> {
+  if (program !== "code") return;
+  const revision = ++textSizeRead;
+  try {
+    const r = await client.request<{ settings?: { key: string; value?: unknown }[] }>("plugin.settings.get", { id: TEXT_SIZE_PLUGIN }, 10_000);
+    if (revision === textSizeRead && pair.client === client) applyTextSize(textSizeIn(r.settings));
+  } catch { /* The last known size stays while the settings can't be read. */ }
+}
+
+/** The window's own buttons, where the system draws them over the page: in the look's colours, as high as the title bar. */
+function colourWindowButtons(): void {
+  const buttons = windowButtons({ platform: process.platform, acrylic: process.platform === "win32" && windowsHasAcrylic(osRelease()), wayland: session_ === "wayland", textFactor: textFactor(), ...windowColours(nativeTheme.shouldUseDarkColors) });
+  if (buttons !== undefined) for (const win of appWindows()) win.setTitleBarOverlay(buttons);
+}
+
 function syncAppearance(): void {
   nativeMark("before syncAppearance");
   const raw = process.platform === "darwin" || process.platform === "win32" ? systemPreferences.getAccentColor() : "";
   runtime?.setAppearance(nativeTheme.shouldUseDarkColors ? "dark" : "light", raw === "" ? undefined : systemAccentFromOs(raw));
   // The window's own buttons keep the colour they were given: a window that was open when the look changed is told the new one.
-  const buttons = windowButtons({ platform: process.platform, acrylic: process.platform === "win32" && windowsHasAcrylic(osRelease()), wayland: session_ === "wayland", ...windowColours(nativeTheme.shouldUseDarkColors) });
-  if (buttons !== undefined) for (const win of appWindows()) win.setTitleBarOverlay(buttons);
+  colourWindowButtons();
   nativeMark("after syncAppearance");
 }
 
@@ -3446,17 +3540,17 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
     dark,
     ...windowColours(dark),
     wayland: session_ === "wayland",
+    textFactor: textFactor(),
     webPreferences: webPreferences({ preload: join(here, "preload.cjs"), partition: UI_PARTITION, headless: headless && invisible === undefined, offscreen: args.capture !== undefined }),
   });
   const win = new BrowserWindow(plan.options);
   mainWindow = win;
   const id = win.id;
+  followTextSize(win);
   watchWindow(win);
   runtime.openWindow(id, { material: plan.material });
-  runtime.setWindowWidth(id, win.getContentBounds().width);
-  win.on("resize", () => runtime.setWindowWidth(id, win.getContentBounds().width));
-  if (process.platform === "darwin") runtime.setFrameMetrics(id, { top: TITLE_BAR_HEIGHT, start: 80, end: 0 });
-  else if (process.platform === "linux" && session_ === "wayland") runtime.setFrameMetrics(id, { top: TITLE_BAR_HEIGHT, start: 0, end: 0 }); // the system frame carries the window buttons
+  windowAtTextSize(win);
+  win.on("resize", () => runtime.setWindowWidth(id, win.getContentBounds().width / textFactorOf(id)));
   // A private chat goes with its window, without a question.
   let closing = false;
   win.on("close", (event) => {
@@ -3603,18 +3697,19 @@ async function openSessionWindow(session: string, bounds: Rect | undefined, focu
     dark,
     ...windowColours(dark),
     wayland: session_ === "wayland",
+    textFactor: textFactor(),
     webPreferences: webPreferences({ preload: join(here, "preload.cjs"), partition: UI_PARTITION, headless: headless && invisible === undefined, offscreen: args.capture !== undefined }),
   });
   const at = bounds ?? newWindowBounds({ ...(liveWin(mainWindow) ? { main: mainWindow.getBounds() } : {}), workArea: workAreaAt(undefined) });
-  const win = new BrowserWindow({ ...plan.options, x: at.x, y: at.y, width: at.width, height: at.height, minWidth: SESSION_WINDOW_MIN.width, minHeight: SESSION_WINDOW_MIN.height });
+  const least = leastSize(SESSION_WINDOW_MIN, textFactor());
+  const win = new BrowserWindow({ ...plan.options, x: at.x, y: at.y, width: at.width, height: at.height, minWidth: least.width, minHeight: least.height });
   const name = sessionWindows.add(session, win, at);
   const id = win.id;
+  followTextSize(win);
   watchWindow(win);
   runtime.openWindow(id, { material: plan.material, session });
-  runtime.setWindowWidth(id, win.getContentBounds().width);
-  win.on("resize", () => runtime.setWindowWidth(id, win.getContentBounds().width));
-  if (process.platform === "darwin") runtime.setFrameMetrics(id, { top: TITLE_BAR_HEIGHT, start: 80, end: 0 });
-  else if (process.platform === "linux" && session_ === "wayland") runtime.setFrameMetrics(id, { top: TITLE_BAR_HEIGHT, start: 0, end: 0 });
+  windowAtTextSize(win);
+  win.on("resize", () => runtime.setWindowWidth(id, win.getContentBounds().width / textFactorOf(id)));
   // Its place is kept as it changes (a restart opens it there again).
   for (const ev of ["moved", "resized", "move", "resize"] as const) win.on(ev as "moved", () => { if (!win.isDestroyed()) { sessionWindows.moved(session, smallWindows.get(id)?.placeOf() ?? win.getNormalBounds()); keepSessionWindows(); } });
   win.on("closed", () => {
@@ -3717,7 +3812,7 @@ function sessionWindowAsk(windowId: number, raw: unknown): void {
   }
   // A dragged tab let go: where the pointer is now decides (none on Wayland, where no window learns the pointer outside its own).
   const point = session_ === "wayland" ? undefined : screen.getCursorScreenPoint();
-  const decision = dropDecision({ from: isMain ? "main" : "session", point, source: from.getBounds(), ...(liveWin(mainWindow) && mainWindow.isVisible() && !mainWindow.isMinimized() ? { main: mainWindow.getBounds() } : {}), barHeight: TITLE_BAR_HEIGHT, ...(ask.outside === true ? { outside: true } : {}) });
+  const decision = dropDecision({ from: isMain ? "main" : "session", point, source: from.getBounds(), ...(liveWin(mainWindow) && mainWindow.isVisible() && !mainWindow.isMinimized() ? { main: mainWindow.getBounds() } : {}), barHeight: TITLE_BAR_HEIGHT * textFactor(), ...(ask.outside === true ? { outside: true } : {}) });
   log(`window: a tab's drop ${decision === "open" ? "opens its session in a window of its own" : decision === "back" ? "moves its session back to the main window" : "changes nothing"}`);
   if (decision === "open" && isMain) {
     const area = workAreaAt(point);
@@ -4399,7 +4494,7 @@ async function noticeMissedPress(win: BrowserWindow, windowId: number): Promise<
     if (!ok) continue;
     for (const b of own as { option?: unknown; x?: unknown; y?: unknown; width?: unknown; height?: unknown }[]) {
       if (typeof b.x !== "number" || typeof b.y !== "number" || typeof b.width !== "number" || typeof b.height !== "number") continue;
-      buttons.push({ frame: f, token, option: typeof b.option === "string" ? b.option : undefined, box: inWindow({ x: b.x, y: b.y, width: b.width, height: b.height }, offsets) });
+      buttons.push({ frame: f, token, option: typeof b.option === "string" ? b.option : undefined, box: rectInWindow(inWindow({ x: b.x, y: b.y, width: b.width, height: b.height }, offsets), textFactorOf(windowId)) });
     }
   }
   const hit = buttonAt(point, buttons);
@@ -4780,6 +4875,7 @@ const webViews = new WebViews((windowId) => {
     };
   },
   dark: () => nativeTheme.shouldUseDarkColors,
+  textFactor: textFactorOf,
   tokens: (mount) => runtime?.tokensOf(mount),
   ask: quiet ? undefined : async (windowId, connector, text) => {
     const win = BrowserWindow.fromId(windowId);

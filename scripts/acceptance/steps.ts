@@ -47,6 +47,7 @@ import { RUN_LINE_STEP } from "./run-line-step";
 import { QUESTION_KEPT_STEP } from "./question-kept-step";
 import { CHAT_STEP } from "./chat-step";
 import { CODE_SETTINGS_STEP } from "./code-settings-step";
+import { TEXT_SIZE_STEP } from "./text-size-step";
 import { SESSION_LEVEL_STEP } from "./session-level-step";
 import { CARD_ANSWERS_STEP } from "./card-answers-step";
 import { CONTEXT_CARD_STEP } from "./context-card-step";
@@ -250,6 +251,8 @@ export const FULL_STEPS = [
   RUN_LINE_STEP,
   // A question half answered while they look at another session (question-kept-step.ts; the `plugin-app` unit): likewise.
   QUESTION_KEPT_STEP,
+  // Its text size, kept by the app opened again (text-size-step.ts; the `plugin-app` unit): likewise.
+  TEXT_SIZE_STEP,
   // "Relaunch to update" in the sidebar (update-row-step.ts; the `reopen` unit): likewise.
   UPDATE_ROW_STEP,
   // The upgrade pair's old half leaves a bot's memory note, a routine on a schedule and a pairing (upgrade-kept-step.ts; the

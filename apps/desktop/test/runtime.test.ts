@@ -711,12 +711,23 @@ describe("sleeping frames, surfaces, and the brokers' part of the runtime", () =
     expect(s.sent.filter((x) => x.to === to(shell.shellFrame))).toEqual([{ to: to(shell.shellFrame), m: { type: "window", narrow: false, opaque: true } }]);
     s.rt.setOpaque(false);
     expect(s.sent.at(-1)!.m).toEqual({ type: "window", narrow: false });
+    // Its text size, the same: told when it changes, and nothing of one at Default.
+    s.sent.length = 0;
+    s.rt.setTextFactor(WIN, 1);
+    expect(s.sent).toEqual([]);
+    s.rt.setTextFactor(WIN, 1.125);
+    s.rt.setTextFactor(WIN, 1.125);
+    for (const f of [child, shell.shellFrame]) expect(s.sent.filter((x) => x.to === to(f))).toEqual([{ to: to(f), m: { type: "window", narrow: false, textFactor: 1.125 } }]);
+    s.rt.setTextFactor(WIN, 1);
+    expect(s.sent.at(-1)!.m).toEqual({ type: "window", narrow: false });
     // A document that mounts while the window is narrow learns it from its context.
     s.rt.setWindowWidth(WIN, 600);
     const url = s.rt.reload(shell.shellFrame, item.mount)!;
     const again = new URL(url).searchParams.get("mount")!;
     s.rt.serveDocument("fixture-composer", again);
-    expect(s.rt.describe(frame(url, shell.shellFrame), WIN, again).context.window).toEqual({ narrow: true });
+    const context = s.rt.describe(frame(url, shell.shellFrame), WIN, again).context;
+    expect(context.window).toEqual({ narrow: true });
+    expect("textFactor" in context).toBe(false);
   });
 
   test("an editor restarting its own document gives the replacement address only to its parent", () => {

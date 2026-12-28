@@ -9,7 +9,7 @@ import type { ListedChoice, ListedEnvironment, ListedSetting, SavedSecretRow, Se
 import { IconCheck, IconSearch } from "./icons";
 import { modelWords } from "./listed-words";
 import { placeOf, type SettingsAppName } from "./places";
-import { Choice, marks, Row, Saves, Subhead, TextBox, Toggle } from "./rows";
+import { Choice, marks, Row, RowToCome, Saves, Subhead, TextBox, Toggle } from "./rows";
 import { SetUp, useSetUp } from "./SetUp";
 import { S } from "./strings";
 import type { SettingsModalProps, SettingsPlugin } from "./types";
@@ -133,10 +133,11 @@ export function fieldWords(title: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** This environment's entry with this id, where a page of its own words draws one; nothing while the list has none. */
-export function OwnRow({ door, id, item }: { door: SettingsDoor | undefined; id: string; item?: string | undefined }) {
+/** This environment's entry with this id, where a page of its own words draws one; nothing where the list has none, its place while the list is `waiting`. */
+export function OwnRow({ door, id, item, waiting }: { door: SettingsDoor | undefined; id: string; item?: string | undefined; waiting?: boolean | undefined }) {
   const here = ownEnvironment(door);
   const entry = here?.entries.find((e) => e.id === id);
+  if (entry === undefined && waiting === true) return <RowToCome />;
   return here === undefined || door === undefined || entry === undefined ? null : <EntryRow entry={entry} computer={here.computer} door={door} item={item} />;
 }
 

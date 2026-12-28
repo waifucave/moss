@@ -169,6 +169,8 @@ export interface SettingsModalProps {
   app?: "moss" | "code";
   /** The settings list and its neighbours (door.ts); undefined while the host can't reach them. */
   door?: SettingsDoor;
+  /** The settings list hasn't answered yet: the rows it brings keep their places meanwhile, so none of them moves a control under a press. */
+  waiting?: boolean;
   shard?: { value: ShardDesign; save: (design: ShardDesign) => Promise<void> };
   onEditShard?: () => void;
   /** The sealed cards this page's own changes raised (a device added, a level changed, a plugin removed), placed over the page's body: a person confirms what they started where they started it. */

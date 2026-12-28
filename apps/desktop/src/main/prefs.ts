@@ -3,6 +3,7 @@
 // a write that fails is only logged: a choice that isn't kept is a nuisance, never a crash.
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { readKept, type KeptSessionWindow } from "./session-windows";
+import { textSizeOf, type TextSize } from "./text-size";
 
 export interface AppPrefs {
   /** The first version's switch, from when the Dispatch pill was the one surface that could be put away: read once, and applied to
@@ -17,6 +18,8 @@ export interface AppPrefs {
   /** The sessions open in windows of their own when the app last ran, each with its window's place (session-windows.ts): they open
    *  again there at the next start, each once, while the engine still has the session. Optional: a file from before reads as none. */
   sessionWindows?: KeptSessionWindow[];
+  /** The text size as the engine last said it (text-size.ts): a window opens in it before the engine answers. None: Default. */
+  textSize?: TextSize;
 }
 
 export const DEFAULT_PREFS: AppPrefs = { pillHidden: false, hiddenSurfaces: [], fourFingerTap: true, soundMuted: false };
@@ -30,6 +33,7 @@ export function readPrefs(file: string): AppPrefs {
       fourFingerTap: typeof raw.fourFingerTap === "boolean" ? raw.fourFingerTap : DEFAULT_PREFS.fourFingerTap,
       soundMuted: typeof raw.soundMuted === "boolean" ? raw.soundMuted : DEFAULT_PREFS.soundMuted,
       ...(raw.sessionWindows !== undefined ? { sessionWindows: readKept(raw.sessionWindows) } : {}),
+      ...(textSizeOf(raw.textSize) !== "default" ? { textSize: textSizeOf(raw.textSize) } : {}),
     };
   } catch {
     return { ...DEFAULT_PREFS };

@@ -4,7 +4,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { picture } from "./code-voice-step";
-import { fail, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { deleteSession, fail, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
 
 export const CHAT_STEP = "a chat in MOSS Code: started with the switch at the top, its command runs in the chat's own folder without a card; a message written anew goes on from there, both versions are reached with the arrows, the sidebar has one row for them, and one delete takes both with their folders";
 
@@ -138,8 +138,7 @@ export async function chatStep(ctx: ExampleCtx): Promise<string> {
     await shows(`ACCEPTANCE-REPLY-OK ${FIRST}`);
     done.push("the arrow went back to the first version, and the sidebar has one row for both");
 
-    const gone = await rpc.request<{ applied: boolean; card?: string }>("session.delete", { id: first, confirm: true });
-    if (gone.card !== undefined) await ctx.approveCard(gone.card);
+    await deleteSession(ctx, first);
     await until("both versions gone with their folders", 60_000, async () => ((await chats()).some((s) => s.id === first || s.id === second.id) || existsSync(folder(first!)) || existsSync(folder(second.id)) ? undefined : true));
     first = undefined;
     done.push("one delete took both versions and their folders");
@@ -147,8 +146,7 @@ export async function chatStep(ctx: ExampleCtx): Promise<string> {
   } catch (err) {
     return fail(`${err instanceof Error ? err.message : String(err)} (passed before it: ${done.join("; ") || "nothing"})`);
   } finally {
-    // (Its card too: one left open lies over the window in the rows after.)
-    if (first !== undefined) await rpc.request<{ card?: string }>("session.delete", { id: first, confirm: true }).then((d) => (d.card === undefined ? undefined : ctx.approveCard(d.card))).catch(() => undefined);
+    if (first !== undefined) await deleteSession(ctx, first).catch(() => undefined);
     await press("the switch back to code", ".cl-sidebar__switch-option[aria-label^=Code]").catch(() => undefined);
     await toSessionTab(ctx).catch(() => undefined);
   }

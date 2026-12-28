@@ -23,6 +23,10 @@ export const PANEL_STEP_BIG = DIVIDER_STEP_BIG;
 /** The conversation never goes below this, and the panel never takes more than this share of the area right of the sidebar. */
 export const CONVERSATION_MIN = 360;
 export const PANEL_MAX_SHARE = 0.6;
+/** The same at another text size: with larger text it is as much of the window as ever, so a panel that stands beside the conversation goes on
+ *  standing there; its lines hold fewer words. Smaller text takes nothing off. */
+export const conversationMin = (textFactor = 1): number => Math.round(CONVERSATION_MIN / Math.max(1, textFactor));
+
 /** Under this window width, or where the room beside the sidebar can't hold the conversation and the panel at their least, the panel is an overlay
  *  drawer, which may take up to this share of the window. */
 export const NARROW_WINDOW = 720;
@@ -42,13 +46,13 @@ export interface PanelLimits {
 
 /** What the window leaves for the panel: `win` is the window's width and `side` the sidebar's; an overlay (a drawer or a float) is not
  *  held to the conversation's room. */
-export function panelLimits(win: number, side: number, overlay: boolean): PanelLimits {
+export function panelLimits(win: number, side: number, overlay: boolean, textFactor = 1): PanelLimits {
   if (overlay) {
     const max = Math.floor(win * DRAWER_MAX_SHARE);
     return { min: Math.min(PANEL_MIN, max), max };
   }
   const area = Math.max(0, win - side);
-  return { min: PANEL_MIN, max: Math.max(PANEL_MIN, Math.floor(Math.min(area * PANEL_MAX_SHARE, area - CONVERSATION_MIN))) };
+  return { min: PANEL_MIN, max: Math.max(PANEL_MIN, Math.floor(Math.min(area * PANEL_MAX_SHARE, area - conversationMin(textFactor)))) };
 }
 
 export const clampPanelWidth = (px: number, l: PanelLimits): number => Math.round(Math.min(l.max, Math.max(l.min, px)));
@@ -67,6 +71,8 @@ interface Options {
   panel: RefObject<HTMLElement | null>;
   /** Changes when the sidebar's element comes or goes (the sidebar is hidden or shown): the geometry is read again. */
   rev?: unknown;
+  /** How much larger than usual the window's pages are drawn (its text size). */
+  textFactor?: number | undefined;
 }
 
 export interface PanelResize {
@@ -79,7 +85,7 @@ export interface PanelResize {
   handle: ReactNode;
 }
 
-export function usePanelResize({ shapePanel, asideShown, kept, onKeep, root, sidebar, panel, rev }: Options): PanelResize {
+export function usePanelResize({ shapePanel, asideShown, kept, onKeep, root, sidebar, panel, rev, textFactor }: Options): PanelResize {
   const [geo, setGeo] = useState({ win: 0, side: 0, panel: 0 });
   useLayoutEffect(() => {
     const els = [root.current, sidebar.current, panel.current];
@@ -119,9 +125,9 @@ export function usePanelResize({ shapePanel, asideShown, kept, onKeep, root, sid
     onKeep?.(px === undefined ? undefined : Math.min(PANEL_STORE_MAX, px));
   };
 
-  const narrow = geo.win > 0 && (geo.win < NARROW_WINDOW || geo.win - geo.side < CONVERSATION_MIN + PANEL_MIN);
+  const narrow = geo.win > 0 && (geo.win < NARROW_WINDOW || geo.win - geo.side < conversationMin(textFactor) + PANEL_MIN);
   const mode: PanelMode = narrow && shapePanel === "column" ? "drawer" : shapePanel;
-  const room = geo.win > 0 && mode !== "sheet" && asideShown ? panelLimits(geo.win, geo.side, mode !== "column") : undefined;
+  const room = geo.win > 0 && mode !== "sheet" && asideShown ? panelLimits(geo.win, geo.side, mode !== "column", textFactor) : undefined;
   // No room to move (a window about as narrow as the panel's least): no handle, and the width is the drawn default.
   const limits = room !== undefined && room.max > room.min ? room : undefined;
   const drawn = limits !== undefined && width !== undefined ? clampPanelWidth(width, limits) : undefined;

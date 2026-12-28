@@ -506,6 +506,20 @@ describe("settings on the runtime", () => {
     expect(screen.getByText("Tarot settings")).toBeTruthy();
   });
 
+  test("the rows the first settings list brings have their places before it: no control moves under a press", async () => {
+    let answer!: () => void;
+    const holdList = new Promise<void>(resolve => { answer = resolve; });
+    const rows = () => [...document.querySelectorAll(".cl-settings__page > .cl-settings__row")];
+    const placeOf = (name: string) => rows().indexOf(screen.getByRole("radiogroup", { name }).closest(".cl-settings__row")!);
+    await mount({ section: "appearance" }, { holdList });
+    const before = [placeOf("Light or dark"), placeOf("Text size")];
+    expect((screen.getByRole("button", { name: "Edit shard" }) as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => { answer(); await settle(); });
+    expect([placeOf("Light or dark"), placeOf("Text size")]).toEqual(before);
+    expect((screen.getByRole("button", { name: "Edit shard" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(document.querySelector("[data-row-to-come]")).toBeNull();
+  });
+
   test("phone rows arriving from the environment follow the desktop notification switches", async () => {
     const extra = { phoneAlerts: false };
     const { core } = await mount({ section: "notifications" }, extra);

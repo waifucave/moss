@@ -580,6 +580,7 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
       onOpenLink={(url) => void openLink(url)}
       saves={{ busy, failed }}
       {...(door ? { door } : {})}
+      {...(core && waitingForList ? { waiting: true } : {})}
       section={section}
       listed={added.loaded}
       onSection={(s) => {
