@@ -205,3 +205,21 @@ test("Send now leaves a queued message in place if its withdrawal cannot be writ
   expect(driver.turns).toMatchObject([{ input: { text: "first" } }, { input: { text: "next" } }]);
   await host.close();
 });
+
+test("a failed opening record leaves no live session and the same id can start again", async () => {
+  const options = { home: home(), clock: new FakeClock() };
+  const host = new DurableSessionHost(options);
+  const full = spyOn(SessionLogFile.prototype, "append").mockImplementation(() => { throw new Error("ENOSPC"); });
+  try {
+    expect(() => host.open(code, new FakeSessionDriver())).toThrow("ENOSPC");
+  } finally { full.mockRestore(); }
+  expect(host.get(code.id)).toBeUndefined();
+  expect(host.graph.has(code.id)).toBe(false);
+  const next = new DurableSessionHost(options);
+  expect(next.get(code.id)).toBeUndefined();
+  await next.close();
+  host.open(code, new FakeSessionDriver());
+  await host.sendUser(code.id, user("go"));
+  expect(host.history(code.id)[0]).toMatchObject({ type: "status", status: "ready" });
+  await host.close();
+});

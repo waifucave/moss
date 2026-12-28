@@ -1427,7 +1427,14 @@ export class DurableSessionHost implements SessionHost {
     s.driver = driver;
     this.#sessions.set(id, s);
     this.#graphAdd(s);
-    this.#record(s, { type: "status", status: "ready" });
+    try { this.#record(s, { type: "status", status: "ready" }); }
+    catch (err) {
+      // The opener owns its driver again. Leave no empty row for this process or the next one.
+      delete s.driver;
+      this.forget(id);
+      if (log.length === 0) this.#removeFiles(meta);
+      throw err;
+    }
     this.#emitView(s);
     return this.#viewOf(s);
   }
