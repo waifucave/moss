@@ -130,9 +130,6 @@ class EngineFlowTests: XCTestCase {
     @MainActor
     private func receiptPicture(_ name: String, conversation: ConversationModel, cards: CardsModel) async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        // A screen says to its cards whether the app is in front. In a window of a test's own it says no, and a card seen after that would never count.
-        let inFront = cards.appActive
-        defer { print("IW receipt \(name): its screen said the app is in front: \(cards.appActive), before: \(inFront)"); cards.setAppActive(inFront) }
         let window = UIWindow(windowScene: scene)
         let host = UIHostingController(rootView: ConversationScreen(model: conversation, cards: cards))
         window.rootViewController = host

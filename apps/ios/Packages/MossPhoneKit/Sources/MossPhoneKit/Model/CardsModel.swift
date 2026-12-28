@@ -127,7 +127,7 @@ public final class CardsModel {
     public func surfaceGone(_ id: String) {
         surfaces[id] = nil; presentedSurfaces.remove(id); presentations[id] = nil; frameRequest[id] = nil
     }
-    /// The app's scene phase: only an active app's surfaces count.
+    /// The app's scene phase, said by the app's root alone (`CardsHearTheApp`): only an active app's surfaces count.
     public func setAppActive(_ active: Bool) {
         guard active != appActive else { return }
         appActive = active

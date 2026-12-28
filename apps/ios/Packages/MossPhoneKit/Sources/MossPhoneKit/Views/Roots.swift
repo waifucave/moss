@@ -663,6 +663,7 @@ public struct MossRoot: View {
         .scrollEdgeEffectStyle(.soft, for: .vertical)
         .preferredColorScheme(launch.dark ? .dark : nil)
         .environment(\.linkReconnecting, link.reconnecting)
+        .modifier(CardsHearTheApp(cards: cards))
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             // Put away: ask iOS for the short time it grants so the link keeps working; no background mode is used.
@@ -1308,6 +1309,7 @@ public struct MossCodeRoot: View {
         .scrollEdgeEffectStyle(.soft, for: .vertical)
         .preferredColorScheme(launch.dark ? .dark : nil)
         .environment(\.linkReconnecting, link.reconnecting)
+        .modifier(CardsHearTheApp(cards: cards))
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active, checked, real else { return }
             Task {
