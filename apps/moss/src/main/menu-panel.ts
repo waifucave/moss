@@ -1,5 +1,6 @@
 import { MenuFlight, downImage, menuImage } from "../../../desktop/src/main/menu-flight";
 import { workSign } from "../../../desktop/src/main/work-sign";
+import { linuxSession } from "../../../desktop/src/main/window";
 import { workPixels } from "../../../../packages/app-release/src/menu-work";
 import { release } from "node:os";
 import { app, BrowserWindow, globalShortcut, nativeTheme, screen, Tray, type BrowserWindowConstructorOptions } from "electron";
@@ -116,7 +117,7 @@ export class MenuPanel {
       else this.close();
       return;
     }
-    this.anchor = trayAnchor(this.tray!, screen);
+    this.anchor = trayAnchor(this.tray, screen, linuxSession(process.env) ?? process.platform);
     this.area = screen.getDisplayMatching(this.anchor).workArea;
     this.height = this.motion.progress = 0;
     this.motion.closing = false;
