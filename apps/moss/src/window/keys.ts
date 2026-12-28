@@ -42,6 +42,7 @@ export function useWindowKeys(keys: WindowKeys): boolean {
       }
       clearTimeout(timer);
       const take = (act: () => void): void => { e.preventDefault(); e.stopPropagation(); act(); };
+      if (e.key === "Tab" && e.ctrlKey && !e.metaKey && !e.altKey && k.onNextTab !== undefined) { const next = k.onNextTab, by = e.shiftKey ? -1 : 1; take(() => next(by)); return; }
       if (main && !e.altKey && !e.shiftKey) {
         // By the key's place: the digits need Shift on some keyboards.
         const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code)?.[1];
@@ -53,7 +54,6 @@ export function useWindowKeys(keys: WindowKeys): boolean {
         else if (e.key.toLowerCase() === "w" && k.onCloseTab !== undefined) take(k.onCloseTab);
         return;
       }
-      if (e.key === "Tab" && e.ctrlKey && !e.metaKey && !e.altKey && k.onNextTab !== undefined) { const next = k.onNextTab, by = e.shiftKey ? -1 : 1; take(() => next(by)); return; }
       if (e.metaKey || e.ctrlKey) return;
       if (e.key === "Escape") {
         if (document.querySelector(OPEN) !== null) return;

@@ -1,5 +1,5 @@
 import { windowText } from "./window-text";
-// Files in the Mac's top bar: a file that is pressed (in a reply, in the right strip) opens as a tab, and
+// Files in the window's top bar: a file pressed in a conversation opens as a tab, and
 // fills the page while it is in front; without one in front the page is the chat. Only files stand there, no bots. The files are the window's, whichever bot is.
 import { shortName } from "./fileName";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
@@ -48,14 +48,25 @@ export function useFileTabs(): Tabs {
 
 export function FileTabs({ tabs }: { tabs: Tabs }) {
   const row = useRef<HTMLDivElement>(null), front = tabs.front?.key;
-  useEffect(() => { row.current?.querySelector(".top-tab[data-front]")?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [front, tabs.files.length]);
+  useEffect(() => {
+    const el = row.current;
+    if (!el) return;
+    const reveal = () => el.querySelector(".top-tab[data-front]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    reveal();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [front, tabs.files.length]);
   if (tabs.files.length === 0) return null;
   return (
-    <div className="top-tabs" role="tablist" aria-label={windowText("moss.bots.openFiles")} ref={row} style={SHAPE}>
+    <div className="top-tabs" role="tablist" aria-label={windowText("moss.bots.openFiles")} ref={row} style={SHAPE} onWheel={(event) => {
+      if (!event.ctrlKey && !event.shiftKey && !event.deltaX) event.currentTarget.scrollLeft += event.deltaY;
+    }}>
       {tabs.files.map((file) => { const { key, name } = file; return (
         <div key={key} className="top-tab" data-file={key === front ? JSON.stringify(shownFile(file)) : undefined} data-front={key === front || undefined} title={name} {...dragOf(shownFile(file))} onAuxClick={(e) => { if (e.button === 1) tabs.close(key); }}>
           {/* A press on the one in front goes back to the chat. */}
-          <button type="button" role="tab" className="top-tab__show" aria-selected={key === front} onClick={() => tabs.show(key === front ? undefined : key)}>{fileSign(name, 20)}<span className="top-tab__name">{shortName(name)}</span></button>
+          <button type="button" role="tab" className="top-tab__show" aria-label={name} aria-selected={key === front} onClick={() => tabs.show(key === front ? undefined : key)}>{fileSign(name, 20)}<span className="top-tab__name">{shortName(name)}</span></button>
           <button type="button" className="top-tab__close" aria-label={windowText("moss.bots.named.closeNamed", { name })} title={windowText("moss.bots.close")} onClick={() => tabs.close(key)}><MossIcon name="close" size={20} /></button>
         </div>); })}
     </div>

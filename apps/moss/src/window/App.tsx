@@ -55,7 +55,7 @@ export function App() {
   const [side, setSide] = useState<{ open: boolean; at?: SideEntry; file?: Attachment; owner?: string; wide?: boolean }>({ open: false });
   /** The Library stands there: always as wide as the window. */
   const library = side.open && side.at === "files" && side.file === undefined;
-  /** A Mac has room in its bar: a file opens as a tab there. Elsewhere it shows in the strip. */
+  /** Files from conversations stay in the window bar, independent of the sidebar Library. */
   const tabs = useFileTabs();
   // A bot or a page that is chosen comes to the front, before the files.
   const ofFile = useRef(false);
@@ -292,7 +292,7 @@ export function App() {
     } : tabs.front !== undefined ? () => tabs.show(undefined) : undefined,
   });
   const toBot = useCallback((id: string) => { setSide({ open: false }); setPage({ bot: id }); }, []);
-  const openFile = useCallback((file: Attachment) => { if (MAC && botId !== undefined) tabs.open(sentFile(botId, file)); else setSide({ open: true, at: "files", file }); }, [botId, tabs.open]);
+  const openFile = useCallback((file: Attachment) => { if (botId !== undefined) tabs.open(sentFile(botId, file)); }, [botId, tabs.open]);
   const front = tabs.front;
   useEffect(() => { bridge().fileInFront?.(front === undefined ? undefined : () => tabs.close(front.key)); }, [front, tabs.close]);
   // A bot that is opened is ready to be written to, unless the person is writing somewhere else.
@@ -328,13 +328,13 @@ export function App() {
       {!MAC && <div className="conversation__actions">{corner}</div>}
       <BotList {...(asked !== undefined ? { asked } : {})} view={listView} page={settings !== undefined ? { page: "settings" } : shown ?? { page: "plugins" }} onPage={openPage} newAsked={newAsked} onFound={(id, message) => { setSeek({ bot: id, message }); }} onBotSettings={(id) => { setSettings(undefined); setBotPanel(id); }} />
       <div className="middle">
-        {MAC && <FileTabs tabs={tabs} />}
+        <FileTabs tabs={tabs} />
         {!waiting && banner !== "" ? <p className="banner" role="status">{shownView.connection.reason ?? banner}</p> : null}
         {/* The default model's provider is signed out and the guide isn't up (skipped before): one plain line, with the way in. */}
         {shownView.setup?.signedOut !== undefined && guide !== "open" ? <div className="banner" data-signed-out-banner><SignedOutLine tag={shownView.setup.signedOut} notRunning={shownView.setup.signedOutWhy === "not-running"} {...(shownView.setup.localNotHere !== undefined ? { localNotHere: shownView.setup.localNotHere } : {})} onSignIn={() => { setGuideStep("providers"); setGuide("open"); }} /></div> : null}
         {bot && (!dialogOpen || dialogAside) && view.secretPrompts?.filter(p => p.bot === bot.id).map(p => <SecretEntry key={p.request} prompt={p} />)}
         {shownView.notice !== undefined ? <p className="banner banner--notice" role="status" data-notice>{shownView.notice}</p> : null}
-        {front !== undefined ? <FilePage key={front.key} open={front} {...(bot !== undefined ? { corner } : {})} strip={strip} /> : null}
+        {front !== undefined ? <FilePage key={front.key} open={front} {...(MAC && bot !== undefined ? { corner } : {})} strip={strip} /> : null}
         {shown !== undefined && "page" in shown && shown.page === "plugins" ? front !== undefined ? null : <PluginsPage strip={strip} />
           : bot !== undefined ? <>
             <FilePreview.Provider value={openFile}><FilesOf.Provider value={bot.id}><Conversation {...(small ? { smallStop } : {})} onCustomize={() => setLook(bot.id)} away={front !== undefined} {...(front?.bot === bot.id ? { about: shownFile(front) } : {})} {...(brought?.bot === bot.id ? { brought } : {})} onBrought={() => setBrought(undefined)} corner={MAC ? corner : undefined}

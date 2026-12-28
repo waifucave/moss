@@ -703,6 +703,7 @@ async function openWindow(): Promise<BrowserWindow> {
     ...(headless ? { skipTaskbar: true, focusable: false } : {}),
     webPreferences: {
       preload: join(here, "preload.cjs"), session: windowSession, sandbox: true, contextIsolation: true, nodeIntegration: false,
+      ...(linuxSession(process.env) === "wayland" ? { additionalArguments: ["--moss-system-frame"] } : {}),
       nodeIntegrationInSubFrames: true, nodeIntegrationInWorker: false, webSecurity: true, allowRunningInsecureContent: false, webviewTag: false,
       spellcheck: false, navigateOnDragDrop: false, safeDialogs: true, autoplayPolicy: "user-gesture-required",
       backgroundThrottling: !headless, ...(offscreen ? { offscreen: args.renderScale === 2 ? { deviceScaleFactor: 2 } : true } : {}),

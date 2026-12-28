@@ -923,6 +923,42 @@ describe("MOSS's window", () => {
     away.unmount();
   });
 
+  test("conversation files share the bar, Ctrl cycles and closes them, and the Library still opens beside its list", async () => {
+    const r = await draw(view(), { bot: "juniper", hasMore: false, messages: [{
+      id: "sent", from: "bot", text: "", at: 1, seq: 4, files: ["Plan.md", "Costs.csv"].map((name, i) => ({ name, n: i + 1, kind: "file" as const, state: "ok" })),
+    }] });
+    const press = async (selector: string) => { await act(async () => { r.container.querySelector<HTMLButtonElement>(selector)!.click(); }); };
+    const key = async (key: string, shiftKey = false) => { await act(async () => { fireEvent.keyDown(window, { key, ctrlKey: key !== "Escape", shiftKey }); }); };
+    const current = () => r.container.querySelector('.top-tab [aria-selected="true"]')?.getAttribute("aria-label");
+    const file = (n: number) => press(`.reply-files__chip[data-n="${n}"]`);
+    await file(1);
+    expect(current()).toBe("Plan.md");
+    expect(r.container.querySelectorAll(".bell")).toHaveLength(1);
+    expect(r.container.querySelector(".side__file")?.closest(".file-page")?.getAttribute("aria-label")).toBe("Plan.md");
+    await key("Escape");
+    await file(2);
+    expect(current()).toBe("Costs.csv");
+    await key("Tab");
+    expect(current()).toBe("Plan.md");
+    await key("Tab", true);
+    expect(current()).toBe("Costs.csv");
+    await press(".top-tab[data-front] .top-tab__show");
+    await file(2);
+    expect(r.container.querySelectorAll(".top-tab")).toHaveLength(2);
+    await key("w");
+    expect(current()).toBe("Plan.md");
+    await key("w");
+    expect(r.container.querySelector(".top-tabs, .file-page")).toBeNull();
+    expect(r.container.querySelector("main.conversation:not([hidden])")).not.toBeNull();
+    window.moss!.settingsCall = async (method) => ({ ok: true, value: method === "library.list" ? { items: [{ id: "k.library", name: "Notes.txt", kind: "document", at: 1, computer: "Studio" }], more: false, asking: false } : { text: "Notes" } });
+    await press('[aria-controls="bot-sidebar"]');
+    await press('.side__rail button[aria-label="Library"]');
+    await press('[data-item="k.library"]');
+    expect(r.container.querySelector(".cl-library__beside .cl-library__text")?.textContent).toBe("Notes");
+    expect(r.container.querySelector(".top-tabs, .file-page")).toBeNull();
+    r.unmount();
+  });
+
   test("a keyboard press enters the sidebar and Escape returns to its button", async () => {
     const r = await draw(view(), { bot: "juniper", hasMore: false, messages: [] });
     const button = r.container.querySelector<HTMLButtonElement>('[aria-controls="bot-sidebar"]')!;
