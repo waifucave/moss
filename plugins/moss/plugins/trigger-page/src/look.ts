@@ -5,7 +5,7 @@ import { linesOf, withoutMenus } from "./text";
 
 export type PageFetch = (url: string, init: { method: "GET"; redirect: "follow"; headers: Record<string, string>; signal: AbortSignal }) => Promise<Response>;
 export interface Seen { lines: string[]; etag?: string; modified?: string; scripts?: true; browser?: true }
-export interface Failure { why: string; connection?: true; restMs?: number; battery?: true; unavailable?: true }
+export interface Failure { why: string; signIn?: true; connection?: true; restMs?: number; battery?: true; unavailable?: true }
 export type Look = Seen | "same" | Failure;
 
 export const LOOK_TIMEOUT_MS = 60_000;
@@ -31,17 +31,21 @@ const pageLines = async (html: string) => linesOf(await convertFetchedHtml(witho
 const login = (url: string, to: string) => signsIn(new URL(to).pathname) && !signsIn(new URL(url).pathname);
 
 /** Read the rendered HTML just like the original response, including the heading levels. */
-export async function inBrowser(page: NetApi["page"], url: string, now: number): Promise<Seen | Failure> {
+export async function inBrowser(page: NetApi["page"], url: string, now: number, watch?: string): Promise<Seen | Failure> {
   const name = host(url);
   try {
-    const r = await page(url);
+    const r = await page(url, watch);
     if (r === "battery") return { why: "this page needs the built-in browser, which waits for power to be connected", battery: true };
     if (r === "unavailable") return { why: "the built-in browser isn't available on this environment", unavailable: true };
+    if (watch && (r.status === 401 || r.status === 403 || login(url, r.url) || /<input\b[^>]*\btype=["']?password\b/i.test(r.html))) {
+      return { signIn: true, why: `${name} needs a new sign-in in the bot’s built-in browser on this environment` };
+    }
     if (r.status < 200 || r.status >= 300) return failed(name, r.status, r.retryAfter ?? null, now);
     if (login(url, r.url)) return { why: `${name} asks for a sign-in` };
     const lines = await pageLines(r.html);
     return lines.length === 0 ? { why: "there is no text on the page after its scripts run" } : { lines, browser: true };
   } catch (err) {
+    if (watch) return { why: `${name} couldn't be read in the bot’s built-in browser`, connection: true };
     return { why: `${name} couldn't be read in the built-in browser: ${(err instanceof Error ? err.message : String(err)).slice(0, 200)}`, connection: true };
   }
 }

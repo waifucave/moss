@@ -50,7 +50,7 @@ describe("a plugin's trigger in the person's form", () => {
     });
     w.stop();
     const p = await world('  - {"type":"page","url":"https://example.com/"}');
-    expect((await p.get()).trigger).toMatchObject({ title: "When a web page changes", fields: { url: "https://example.com/" }, form: [{ key: "url", title: "Page", required: true }, { key: "part" }, { key: "every" }] });
+    expect((await p.get()).trigger).toMatchObject({ title: "When a web page changes", fields: { url: "https://example.com/" }, form: [{ key: "url", title: "Page", required: true }, { key: "part" }, { key: "every" }, { key: "browser", example: "bot" }] });
     p.stop();
   });
 

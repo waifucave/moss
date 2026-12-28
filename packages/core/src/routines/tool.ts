@@ -112,7 +112,7 @@ export function routineToolDefs(deps: RoutineToolDeps, caller: RoutineCaller): C
     const { type, ...fields } = (t !== null && typeof t === "object" && !Array.isArray(t) ? t : {}) as Record<string, unknown>;
     if (type === "webhook") return hooks ? { trigger: { type, fields: {} }, says: [] } : { refused: `${WEBHOOKS_UNAVAILABLE}: nothing would start it. Give it a schedule instead.` };
     if (!offered.some((o) => o.type === type)) return { refused: types.length === 0 ? "Only a schedule starts a routine here." : `The trigger's type is one of ${types.join(", ")}.` };
-    const said = await routines.checkTrigger(type as string, fields);
+    const said = await routines.checkTrigger(type as string, fields, caller.bot);
     return { trigger: { type: type as string, fields }, says: [...(said.summary === undefined ? [] : [`${said.summary}.`]), ...(said.says === undefined ? [] : [said.says.slice(0, 1_500)])] };
   };
   /** Its web address, where a call of one starts it; its key never reaches the model. */

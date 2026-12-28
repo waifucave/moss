@@ -7,18 +7,18 @@ import { FakeApp } from "./fakes";
 const first = "https://concert.example/porto", second = "https://concert.example/lisbon";
 const plugin = "moss/trigger-page";
 
-function fixture(limitMs?: number) {
+function fixture(limitMs?: number, bot?: string) {
   const app = new FakeApp(), opened: string[] = [], blocked: string[][] = [];
   let battery = false, i = 0, url = "", peak = 0;
   const port: AppTabPort = {
     open: async (a) => {
-      expect(a.owner).toEqual({ kind: "plugin", plugin });
+      expect(a.owner).toEqual(bot ? { kind: "bot", bot } : { kind: "plugin", plugin });
       expect(a.url).toBeUndefined();
       expect(a.place).toBe("headless");
       blocked.push(a.publicPage!);
       const tab = await app.open(a);
       peak = Math.max(peak, app.tabs.size);
-      return { ...tab, partition: `page-${a.id}` };
+      return bot ? tab : { ...tab, partition: `page-${a.id}` };
     },
     command: (id, command) => app.command(id, command), list: () => app.list(), configure: (c) => app.configure(c),
   };
@@ -38,7 +38,7 @@ function fixture(limitMs?: number) {
   };
   return {
     app, pages, opened, blocked, peak: () => peak, power: (onBattery: boolean) => { battery = onBattery; },
-    read: (at: string) => pages.read(plugin, at, () => ["*.closed.example"]),
+    read: (at: string) => pages.read(plugin, at, () => ["*.closed.example"], bot),
     wait: (fn: () => Promise<never>) => { answer = fn; },
   };
 }
@@ -53,6 +53,15 @@ describe("one-use public pages", () => {
     expect(f.peak()).toBe(1);
     expect(f.app.tabs.size).toBe(0);
     expect(f.app.commands.filter((c) => c.command.kind === "close")).toHaveLength(2);
+  });
+
+  test("a signed watch opens and closes a fresh hidden tab of the bot, leaving the bot's own tab alone", async () => {
+    const f = fixture(undefined, "alpha");
+    const own = await f.app.open({ id: "own", owner: { kind: "bot", bot: "alpha" }, place: "headless" });
+    expect(await f.read(first)).toMatchObject({ status: 200, url: first });
+    expect(f.peak()).toBe(2);
+    expect(await f.app.list()).toEqual([own]);
+    expect(f.blocked[0]).toContain("closed.example");
   });
 
   test("battery power opens nothing and a missing or older browser is unavailable", async () => {

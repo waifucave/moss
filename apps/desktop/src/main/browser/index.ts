@@ -20,7 +20,7 @@ import { NetworkFilter, policyFor, type AddressPolicy, type NetworkFilterOptions
 import { checkProxySetting, DEFAULT_PROXY_SETTING, type BrowserProxySetting } from "./proxy";
 import { appProxyRoutes, resetPacSession, runCommand } from "./system-proxy";
 import { PeerOwner } from "./peer-owner";
-import { guardPage, isSessionReady, prepareTabSession, resetViewportSession } from "./session";
+import { guardPage, isSessionReady, prepareTabSession, resetViewportSession, watchRequests } from "./session";
 import { TabStreamer, type StreamPageAssets, type StreamStats } from "./stream";
 import { BrowserTab, HostTab, OffscreenTab, tabWebPreferences, type TabEnv } from "./tab";
 import { Viewport, type ViewportAssets } from "./viewport";
@@ -89,6 +89,7 @@ export interface BrowserHostOptions {
 }
 
 export class BrowserHost {
+  private readonly reads = new Set<string>();
   private readonly tabs = new Map<string, BrowserTab>();
   private readonly views = new Map<string, { target?: ViewTarget; viewport?: Viewport; tab?: string }>();
   private readonly hostWindow = new HostWindow();
@@ -153,18 +154,19 @@ export class BrowserHost {
     if (this.tabs.has(args.id)) throw new Error(`there's already a tab ${args.id}`);
     const ordinary = partitionFor(args.owner); // refuses a bad owner before anything is made
     const read = args.publicPage !== undefined;
-    if (read && (args.owner.kind !== "plugin" || args.url !== undefined)) throw new Error("a public page starts in a plugin's blank tab");
-    const partition = read ? `page-${args.id}` : ordinary;
+    if (read && ((args.owner.kind !== "plugin" && args.owner.kind !== "bot") || args.url !== undefined || args.place !== "headless")) throw new Error("a page watch starts in a blank hidden tab");
+    const temporary = args.owner.kind === "plugin" ? args.publicPage : undefined;
+    const partition = temporary ? `page-${args.id}` : ordinary;
     if (args.url !== undefined && !isBrowserUrlAllowed(args.url)) throw new Error(`the browser doesn't open ${args.url}`);
     // Locked down, its traffic through the network filter for its owner (R13), before the tab exists: `isBrowserTab`
     // holds from `web-contents-created` on, and no page loads before its proxy is set.
-    const proxy = args.publicPage !== undefined ? await this.network.publicPageProxy(args.publicPage) : await this.network.proxyFor(this.policyOf(args.owner));
-    const session = await prepareTabSession(partition, proxy, args.publicPage);
+    const proxy = temporary ? await this.network.publicPageProxy(temporary) : await this.network.proxyFor(this.policyOf(args.owner));
+    const session = await prepareTabSession(partition, proxy, temporary);
     if (this.tabs.has(args.id)) throw new Error(`there's already a tab ${args.id}`);
     // The switch decides where a NEW tab starts, and never moves one (decision 93).
     // A one-use page has no view, popup or icon. Only its document's response goes back to the reader.
     const env: TabEnv = read ? {
-      ...this.env, windowOpen: () => ({ action: "deny" }),
+      ...this.env, reading: true, windowOpen: () => ({ action: "deny" }),
       report: (e) => {
         if (e.kind === "closed" || (e.kind === "cdp" && (e.method === "Page.frameNavigated" ||
           (e.method === "Network.responseReceived" && (e.params as { type?: string }).type === "Document")))) this.queue(e);
@@ -175,10 +177,14 @@ export class BrowserHost {
       : OffscreenTab.create(args.id, args.owner, env, partition);
     this.tabs.set(args.id, tab);
     if (read) {
+      this.reads.add(args.id);
+      if (!temporary) watchRequests(tab.contents, args.publicPage!);
       // The core closes it first in ordinary use. A disconnected core can't leave a page running.
       const end = setTimeout(() => tab.close(), 20_000);
       tab.contents.once("destroyed", () => {
         clearTimeout(end);
+        this.reads.delete(args.id);
+        if (!temporary) return;
         void session.closeAllConnections().catch(() => {});
         void session.clearStorageData().catch(() => {});
       });
@@ -237,7 +243,7 @@ export class BrowserHost {
 
   /** `app.tab.list`. */
   list(): TabView[] {
-    return [...this.tabs.values()].filter((t) => !t.closed && !t.partition.startsWith("page-")).map((t) => t.toView());
+    return [...this.tabs.values()].filter((t) => !t.closed && !this.reads.has(t.id)).map((t) => t.toView());
   }
 
   /** `app.browser.configure`: the proxy setting (R14) and the bots whose LAN setting is on. Each new connection takes

@@ -167,14 +167,14 @@ export interface DaemonPluginHost {
    *  armed through that plugin's handler, and armed again each time its host half starts (a restart, an update, a
    *  crash, a plugin added after the routine). Kept here whether or not the arm reached the plugin. */
   readonly triggers: {
-    arm(type: string, routine: string, fields: Record<string, unknown>): Promise<void>;
+    arm(type: string, routine: string, fields: Record<string, unknown>, bot?: string): Promise<void>;
     disarm(type: string, routine: string): Promise<void>;
     /** An enabled routine here uses a type the core keeps itself (a schedule, a webhook), or no longer does: nothing is armed through its plugin. */
     uses(type: string, routine: string, on: boolean): void;
     /** The types plugins add that a bot may give a routine: not the core's own two. */
     offered(): { type: string; title: string; fields?: Record<string, unknown> }[];
     /** Asks the plugin whether such a trigger can work (`TriggerHandler.check`); throws with why not. */
-    check(type: string, fields: Record<string, unknown>): Promise<{ summary?: string; says?: string }>;
+    check(type: string, fields: Record<string, unknown>, bot?: string): Promise<{ summary?: string; says?: string }>;
     /** What a trigger said of itself as it was armed for a routine, now or when its plugin started. */
     onSaid(fn: (routine: string, said: TriggerSaid) => void): () => void;
   };
@@ -667,7 +667,22 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   // An entry the core fills in itself changes: its reader's component is told as it is for a plugin's own entries.
   const offCoreEntries = (o.coreEntries ?? []).map((c) => c.watch(() => o.emit?.({ type: "plugin_point_changed", pluginId: c.reader, point: c.point })));
   const offPointEvents = pointChanges({ registry: o.registry, assetUrl: o.assetUrl ?? defaultAssetUrl }, (pluginId, point) => o.emit?.({ type: "plugin_point_changed", pluginId, point }), STORE_CHANGED_MS);
-  const areas = o.areas !== undefined ? areasParts({ home: o.home, dangerousAdded: o.dangerousAdded, audit: o.audit, ...o.areas }) : undefined;
+  // The host binds a single page to the routine's owner. Only a reference to that binding
+  // goes to the worker. Neither a trigger field nor a net.page argument chooses a bot.
+  const reads = new Map<string, { plugin: string; url: string; bot: string }>();
+  const bindRead = (plugin: string, fields: Record<string, unknown>, bot?: string) => {
+    if (!bot || fields.browser !== "bot" || typeof fields.url !== "string" || !URL.canParse(fields.url)
+      || !grantsInForce(o.registry.get(plugin)).includes("browser.page")) return undefined;
+    const url = new URL(fields.url);
+    if (url.protocol === "http:") url.protocol = "https:";
+    const id = crypto.randomUUID();
+    reads.set(id, { plugin, url: url.href, bot });
+    return { id, bot };
+  };
+  const areas = o.areas !== undefined ? areasParts({ pageOwner(plugin, id, url) {
+    const read = reads.get(id);
+    return read?.plugin === plugin && read.url === url ? read.bot : undefined;
+  }, home: o.home, dangerousAdded: o.dangerousAdded, audit: o.audit, ...o.areas }) : undefined;
   // `logs.*`: a plugin's own tree's log files, as `pluginLog` writes them.
   const logs = logsApi({ home: o.home, granted: (id) => grantsInForce(o.registry.get(id)) });
   // Turns (§5.4): the one-at-a-time queues, one set for both halves of every plugin. A plugin that stops loses its turns
@@ -912,7 +927,8 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   // One stopped (by the user, or the crash rules) stays stopped; one waiting out a crash's delay restarts on its own.
   // One that adds a routine's trigger starts at once too where an enabled routine uses its type, and only there.
   // What the routine engine wants armed (§7), by type and routine, with the fields; and who uses the types it keeps itself.
-  const wanted = new Map<string, Map<string, Record<string, unknown>>>(), used = new Map<string, Set<string>>();
+  type Wanted = { fields: Record<string, unknown>; bot?: string; read?: string };
+  const wanted = new Map<string, Map<string, Wanted>>(), used = new Map<string, Set<string>>();
   const routineUses = (pluginId: string): boolean =>
     (o.registry.get(pluginId)?.manifest?.contributes?.triggers ?? []).some(({ type }) => (wanted.get(type)?.size ?? 0) > 0 || (used.get(type)?.size ?? 0) > 0);
   let main: MainHere | undefined | "later" = o.main;
@@ -973,11 +989,18 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   /** What a trigger says of itself for a routine as it is armed: in words, or why it couldn't be. */
   const told = new Set<(routine: string, said: TriggerSaid) => void>();
   const tell = (routine: string, said: TriggerSaid): void => { for (const fn of told) fn(routine, said); };
-  const arming = async (t: { pluginId: string; handler: string }, type: string, routine: string, fields: Record<string, unknown>): Promise<void> => {
+  const arming = async (t: { pluginId: string; handler: string }, type: string, routine: string, request: Wanted): Promise<void> => {
+    if (request.read) reads.delete(request.read);
+    const watch = bindRead(t.pluginId, request.fields, request.bot);
+    request.read = watch?.id;
     try {
-      const said = await callTrigger(t, "arm", { routine, type, fields }) as { summary?: unknown } | undefined;
+      const said = await callTrigger(t, "arm", { routine, type, fields: request.fields, ...(watch && { watch }) }) as { summary?: unknown } | undefined;
       tell(routine, typeof said?.summary === "string" && said.summary.trim() !== "" ? { summary: said.summary.trim().slice(0, 300) } : {});
-    } catch (err) { tell(routine, { why: (err as Error).message.slice(0, 300) }); throw err; }
+    } catch (err) {
+      if (watch) reads.delete(watch.id);
+      tell(routine, { why: (err as Error).message.slice(0, 300) });
+      throw err;
+    }
   };
   /** Routines whose trigger no plugin that is on adds (its connector was turned off, say): their lists say so, once for each time it goes. */
   const unheld = new Set<string>(), NOT_ADDED = "the plugin that adds its trigger isn't on here";
@@ -993,8 +1016,8 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     for (const [type, routines] of wanted) {
       const t = triggerOf(type);
       if (t?.pluginId !== pluginId) continue;
-      for (const [routine, fields] of routines) {
-        void arming(t, type, routine, fields).catch((err: unknown) => log(`[plugin-host] ${pluginId}: arming its ${type} trigger for the routine ${routine} failed: ${(err as Error).message}`));
+      for (const [routine, request] of routines) {
+        void arming(t, type, routine, request).catch((err: unknown) => log(`[plugin-host] ${pluginId}: arming its ${type} trigger for the routine ${routine} failed: ${(err as Error).message}`));
       }
     }
   };
@@ -1002,10 +1025,13 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     if (s.state === "running" && !closed) armAll(s.pluginId);
   });
   const triggers: DaemonPluginHost["triggers"] = {
-    async arm(type, routine, fields) {
+    async arm(type, routine, fields, bot) {
       let routines = wanted.get(type);
       if (routines === undefined) wanted.set(type, (routines = new Map()));
-      routines.set(routine, fields);
+      const previous = routines.get(routine);
+      if (previous?.read) reads.delete(previous.read);
+      const request = { fields, bot };
+      routines.set(routine, request);
       const t = triggerOf(type);
       if (t === undefined) {
         log(`[plugin-host] the routine ${routine} uses the ${type} trigger, which no plugin here adds yet; it's armed when one does`);
@@ -1014,20 +1040,24 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
       }
       const state = host.status(t.pluginId).state;
       if (state === "stopped") throw new ContractError("plugin_stopped", `${t.pluginId}, which adds the ${type} trigger, is stopped; the routine is armed when it starts again`);
-      if (state === "running") return arming(t, type, routine, fields);
+      if (state === "running") return arming(t, type, routine, request);
       // Starting (or about to): armed when it runs.
       if (state === "idle") void host.ensureStarted(t.pluginId).catch((err: unknown) => log(`[plugin-host] ${t.pluginId}: ${(err as Error).message}`));
     },
     offered: () => o.registry.entries("triggers").filter((c) => c.state === "active").map((c) => c.value as { type: string; title: string; fields?: Record<string, unknown> }).filter((v) => v.type !== "schedule" && v.type !== "webhook"),
-    async check(type, fields) {
+    async check(type, fields, bot) {
       const t = triggerOf(type);
       if (t === undefined) throw new ContractError("not_found", `no plugin that is on adds the ${type} trigger`);
       await host.ensureStarted(t.pluginId);
-      try { return await callTrigger(t, "check", { type, fields }) as { summary?: string; says?: string } | undefined ?? {}; }
+      const watch = bindRead(t.pluginId, fields, bot);
+      try { return await callTrigger(t, "check", { type, fields, ...(watch && { watch }) }) as { summary?: string; says?: string } | undefined ?? {}; }
       catch (err) { if (isContractError(err) && err.code === "not_installed") return {}; throw err; }
+      finally { if (watch) reads.delete(watch.id); }
     },
     onSaid(fn) { told.add(fn); return () => { told.delete(fn); }; },
     async disarm(type, routine) {
+      const read = wanted.get(type)?.get(routine)?.read;
+      if (read) reads.delete(read);
       wanted.get(type)?.delete(routine);
       const t = triggerOf(type);
       if (t !== undefined && host.status(t.pluginId).state === "running") await callTrigger(t, "disarm", { routine, type });
