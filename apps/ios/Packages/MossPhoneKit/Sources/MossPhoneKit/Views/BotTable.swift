@@ -300,8 +300,13 @@ struct BotTable: View {
     private func row(_ at: Int, _ widths: [CGFloat], _ gap: CGFloat) -> some View {
         let cells = words.rows[at], last = at == words.rows.count - 1
         let links = cells.flatMap { $0.runs.compactMap(\.link) }
+        // A formula taller than the letters pushes its cell's words down: the others go down with them, so a row stands on one line.
+        let letters = cells.contains(where: \.hasFormula) ? FormulaWords.points(.subheadline, size) : 0
+        let rises = letters > 0 ? cells.map { max(UIFont.systemFont(ofSize: letters).ascender, $0.formulasRise(letters: letters)) } : []
+        let most = rises.max() ?? 0
         return line(cells, widths, gap, bottom: false) { cell, column in
             CellWords(words: cell, letters: .subheadline).font(.subheadline.weight(column == 0 ? .medium : .regular)).monospacedDigit().foregroundStyle(.primary).tint(Theme.link)
+                .padding(.top, rises.indices.contains(column) ? most - rises[column] : 0)
         }
         .overlay(alignment: .bottom) { if !last { Color.primary.opacity(0.09).frame(height: 1) } }
         .accessibilityElement(children: .ignore)
