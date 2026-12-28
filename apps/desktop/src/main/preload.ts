@@ -2,15 +2,29 @@
 // to the core's root (`moss-core://app/`) and to plugin layers (`moss-plugin://<layer>/`), and nothing to any
 // other document: an `about:blank` or srcdoc frame a plugin makes, a sealed card. The main process binds every call
 // to the frame it came from, so the bridge carries no authority of its own beyond the mount token in the URL.
-import { contextBridge, ipcRenderer, webUtils } from "electron";
+import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 import type { LayerBridge, LayerMessage } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { HELD_CHANNEL, tellHeld } from "./held-press";
 import { cardPageScheme } from "./sealed-scheme";
+import { TEXT_FACTOR, TEXT_FACTOR_NOW, TEXT_FACTOR_TAKEN } from "./text-size";
 import { bridgeWords } from "./ui/bridge-words";
 
 const where = location.protocol;
 const isRoot = where === "moss-core:" && location.host === "app" && window.top === window;
 const isLayer = where === "moss-plugin:";
+
+// The text size (text-size.ts): the window's own document draws at its window's factor, and every frame in it with it. For this window alone
+// (`webFrame`'s zoom is the window's, `webContents`'s is every window's with a page of the same address), asked again at each load, since a
+// load takes it back. At Default nothing is set.
+if (window.top === window && (isRoot || where === "moss-sealed:")) {
+  const draw = (factor: unknown): void => { if (typeof factor === "number" && factor > 0) webFrame.setZoomFactor(factor); };
+  const now: unknown = ipcRenderer.sendSync(TEXT_FACTOR_NOW);
+  if (now !== 1) draw(now);
+  ipcRenderer.on(TEXT_FACTOR, (_event, factor: unknown) => {
+    draw(factor);
+    ipcRenderer.send(TEXT_FACTOR_TAKEN);
+  });
+}
 
 // Where a press landed (§5.5): in EVERY frame, sealed cards and a plugin's own about:blank or srcdoc frames too, a trusted
 // pointerdown in this frame's own document is reported to the main process, which saw the press itself in the window and binds

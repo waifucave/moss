@@ -18,6 +18,7 @@ import { openLinkFor } from "./open-link";
 import { beforeItsCommitWasHeard, isServerPageUrl, serverOptInHeaders, serverPageAllowed, serverRequestHolder, type FrameLink } from "./server-frames";
 import { builtClientFile, dataFile, DOWNLOAD_FILE_MAX_BYTES, downloadFile, rangeResponse, entryIcon, isInside, mediaType, modelResponse, ownDataFile, ownDataPlugin, ownDataRequest, pluginFile } from "./files";
 import { SEALED_BARS, SEALED_PRESS_WORDS } from "../sealed-pages";
+import { pointInWindow, rectInWindow } from "../text-size";
 import { thinBarsOn } from "@waifucave/moss-plugin-sdk/scroll-bars";
 import { forPage } from "./not-yet";
 import { LayerError, isInstanceId, type FrameRef, type UiRuntime } from "./runtime";
@@ -484,6 +485,10 @@ export interface IpcHooks {
   shellTabs?(windowId: number, tabs: { panel: number; sessions: number }): void;
   /** The root's measured title-bar area, for the frame's variables. */
   frameMetrics(windowId: number, m: { top: number; start: number; end: number }): void;
+  /** The text size's factor of a window (text-size.ts): a place in its pages is that many times as far in its points. None: 1. */
+  textFactor?(windowId: number): number;
+  /** Handed over once: puts every native view of a window where its page last said, after the window's factor changed. */
+  placesAgain?(again: (windowId: number) => void): void;
   /** A command from the root (restart normally, open the plugin manager…). */
   rootCommand(windowId: number, name: string): void;
   /** A call from one of the core's own pages in the root (core-pages.ts checks it). */
@@ -781,7 +786,22 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     if (chain.some((r) => r === undefined)) throw new LayerError("the frame's place in the window isn't known");
     const point = menuPoint({ x: typeof a.x === "number" ? a.x : 0, y: typeof a.y === "number" ? a.y : 0 }, chain as Rect[]);
     if (point === undefined) throw new LayerError("no place for the menu");
-    return hooks.menu(place.windowId, checked.items, point);
+    return hooks.menu(place.windowId, checked.items, pointInWindow(point, factorOf(place.windowId)));
+  });
+  // A view stands in the window's points and its place comes in its page's own pixels: the text size's factor lies between. A part says its place
+  // when it changes, and with another factor the same place is somewhere else: each is kept as said, to be put there again.
+  const factorOf = (windowId: number): number => hooks.textFactor?.(windowId) ?? 1;
+  const placed = new Map<string, { windowId: number; again: () => void }>();
+  const inPoints = (r: Rect, chain: readonly (Rect | undefined)[], windowId: number): Rect | undefined => {
+    const at = chain.some((c) => c === undefined) ? undefined : viewRect(r, chain as Rect[]);
+    return at === undefined ? undefined : rectInWindow(at, factorOf(windowId));
+  };
+  hooks.placesAgain?.((windowId) => {
+    for (const [key, p] of [...placed]) {
+      if (p.windowId !== windowId) continue;
+      // (Its document may be gone, or in another place: then it says so itself, if it is there at all.)
+      try { p.again(); } catch { placed.delete(key); }
+    }
   });
   // A native view's frame (the MOSS Browser's live view): checked, clipped to the part's own frame, placed in the
   // window by each document above it. Reports from one part go in order, so a late answer never moves a view back.
@@ -801,15 +821,19 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     viewSeq.set(key, seq);
     const r = a.rect === null ? undefined : rect(a.rect);
     if (r === undefined) {
+      placed.delete(`view|${key}`);
       hooks.viewFrame(s.windowId, mount, name, undefined, used);
       return;
     }
-    const place = runtime.placeOf(s.frame);
-    void Promise.all(place.steps.map((step) => askRect(step.parent, step.child))).then((chain) => {
-      if (viewSeq.get(key) !== seq) return;
-      const bounds = chain.some((c) => c === undefined) ? undefined : viewRect(r, chain as Rect[]);
-      hooks.viewFrame(place.windowId, mount, name, bounds, used);
-    });
+    const put = (byUse: boolean): void => {
+      const place = runtime.placeOf(s.frame);
+      placed.set(`view|${key}`, { windowId: place.windowId, again: () => put(false) });
+      void Promise.all(place.steps.map((step) => askRect(step.parent, step.child))).then((chain) => {
+        if (viewSeq.get(key) !== seq) return;
+        hooks.viewFrame(place.windowId, mount, name, inPoints(r, chain, place.windowId), byUse);
+      });
+    };
+    put(used);
   });
   // A web page part's view (§5.5 "Web pages"): the place its part reports, clipped to the frame, as for a native view.
   const webSeq = new Map<string, number>();
@@ -822,15 +846,19 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     webSeq.set(mount, seq);
     const r = a.rect === null ? undefined : rect(a.rect);
     if (r === undefined) {
+      placed.delete(`web|${mount}`);
       hooks.webFrame(web.windowId, mount, web, undefined);
       return;
     }
-    const place = runtime.placeOf(s.frame);
-    void Promise.all(place.steps.map((step) => askRect(step.parent, step.child))).then((chain) => {
-      if (webSeq.get(mount) !== seq) return;
-      const bounds = chain.some((c) => c === undefined) ? undefined : viewRect(r, chain as Rect[]);
-      hooks.webFrame(place.windowId, mount, web, bounds);
-    });
+    const put = (): void => {
+      const place = runtime.placeOf(s.frame);
+      placed.set(`web|${mount}`, { windowId: place.windowId, again: put });
+      void Promise.all(place.steps.map((step) => askRect(step.parent, step.child))).then((chain) => {
+        if (webSeq.get(mount) !== seq) return;
+        hooks.webFrame(place.windowId, mount, web, inPoints(r, chain, place.windowId));
+      });
+    };
+    put();
   });
   // An MCP Apps page's view (§5.5 "MCP Apps"): the component `<AppView call>` reports the place it holds; the page is read
   // through the engine for that (session, call) and shown in a view of its own, clipped to the part's frame like a web
@@ -863,18 +891,22 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     };
     const call = { session, callId };
     const larger = typeof a.larger === "boolean" ? a.larger : undefined;
-    const placed = (bounds: Rect | undefined, windowId: number) => { const state = hooks.appFrame!(windowId, key, call, bounds, note, larger); return { state, ...hooks.appKnown?.(key) }; };
+    const show = (bounds: Rect | undefined, windowId: number) => { const state = hooks.appFrame!(windowId, key, call, bounds, note, larger); return { state, ...hooks.appKnown?.(key) }; };
     const r = a.rect === null ? undefined : rect(a.rect);
     if (r === undefined) {
       appSeq.delete(key);
+      placed.delete(`app|${key}`);
       if (a.gone === true && (madePageOf(callId) !== undefined || /^entry-[a-f0-9]{64}$/.test(callId)) && hooks.appGone !== undefined) { hooks.appGone(key); return { state: "hidden" }; }
-      return placed(undefined, s.windowId);
+      return show(undefined, s.windowId);
     }
-    const place = runtime.placeOf(s.frame);
-    const chain = await Promise.all(place.steps.map((step) => askRect(step.parent, step.child)));
-    if (appSeq.get(key) !== seq) return { state: "pending" };
-    const bounds = chain.some((c) => c === undefined) ? undefined : viewRect(r, chain as Rect[]);
-    return placed(bounds, place.windowId);
+    const put = async () => {
+      const place = runtime.placeOf(frame);
+      placed.set(`app|${key}`, { windowId: place.windowId, again: () => void put().catch(() => placed.delete(`app|${key}`)) });
+      const chain = await Promise.all(place.steps.map((step) => askRect(step.parent, step.child)));
+      if (appSeq.get(key) !== seq) return { state: "pending" };
+      return show(inPoints(r, chain, place.windowId), place.windowId);
+    };
+    return put();
   });
   // The Plugins page's picked folders, as one-use tokens (tree-calls.ts): their paths stay in main.
   const pickTokens = new PickTokens();

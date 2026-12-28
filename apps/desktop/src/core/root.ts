@@ -371,8 +371,13 @@ function reportTitlebar(): void {
   const wco = navigator.windowControlsOverlay;
   if (wco === undefined || !wco.visible) return;
   const r = wco.getTitlebarAreaRect();
-  root.frameMetrics({ top: r.height, start: r.x, end: Math.max(0, window.innerWidth - (r.x + r.width)) });
+  const m = { top: r.height, start: r.x, end: Math.max(0, window.innerWidth - (r.x + r.width)) };
+  const said = JSON.stringify(m);
+  if (said === titlebarSaid) return;
+  titlebarSaid = said;
+  root.frameMetrics(m);
 }
+let titlebarSaid = "";
 
 function drawBanner(): void {
   if (!info.context.safeMode || info.context.surface !== undefined) return;
@@ -447,6 +452,8 @@ async function start(): Promise<void> {
   }
   reportTitlebar();
   navigator.windowControlsOverlay?.addEventListener("geometrychange", reportTitlebar);
+  // The same area is another number of the page's own pixels when the text size changes, which moves the page's width, not the area.
+  if (navigator.windowControlsOverlay !== undefined) window.addEventListener("resize", reportTitlebar);
   await render();
 }
 
