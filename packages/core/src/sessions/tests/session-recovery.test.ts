@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
-import { DurableSessionHost } from "../durable-host";
+import { DurableSessionHost, INTERRUPT_GRACE_MS } from "../durable-host";
 
 const homes: string[] = [];
 const home = () => {
@@ -242,3 +242,53 @@ test("a fork keeps literal session ids in the person's message and the answer", 
   expect(records.find((r) => r.type === "turn_ended")).toMatchObject({ end: { text: code.id } });
   await host.close();
 });
+
+class SlowCompaction extends FakeSessionDriver {
+  readonly finish = Promise.withResolvers<{ compacted: boolean }>();
+  calls = 0;
+  compact() { this.calls++; return this.finish.promise; }
+}
+
+test("Stop releases a stalled compaction, and a late result cannot end the next turn", async () => {
+  const clock = new FakeClock(), host = new DurableSessionHost({ home: home(), clock });
+  const driver = new SlowCompaction();
+  host.open(code, driver);
+  let result: string | undefined;
+  void host.compact(code.id, "user").then((value) => { result = value; });
+  await flush();
+  expect(driver.calls).toBe(1);
+  await host.interrupt(code.id, { by: "user" });
+  await host.sendUser(code.id, user("after"));
+  clock.advance(INTERRUPT_GRACE_MS);
+  await flush();
+  expect(result).toBe("dropped");
+  expect(host.compactingOf(code.id)).toBeUndefined();
+  expect(driver.turns).toHaveLength(1);
+  driver.finish.resolve({ compacted: true });
+  await flush();
+  expect(host.get(code.id)?.status).toBe("prompting");
+  const ends = host.history(code.id).flatMap((r) => r.type === "driver" && r.event.type === "compaction" && r.event.phase === "ended" ? [r.event.outcome] : []);
+  expect(ends).toEqual(["dropped"]);
+  await host.close();
+});
+
+for (const end of ["stop", "release", "interrupt", "failure"] as const) {
+  test(`a compaction waiting on a turn gets an answer on ${end}`, async () => {
+    const host = new DurableSessionHost({ home: home(), clock: new FakeClock() });
+    const driver = new SlowCompaction();
+    host.open(code, driver);
+    await host.sendUser(code.id, user("go"));
+    let result: string | undefined;
+    void host.compact(code.id, "user").then((value) => { result = value; });
+    expect(host.compactingOf(code.id)).toBe("waits");
+    if (end === "failure") driver.end({ reason: "failed", failure: "error" });
+    else if (end === "interrupt") await host.interrupt(code.id, { by: "user" });
+    else if (end === "release") await host.release(code.id);
+    else await host.stop(code.id);
+    await flush();
+    expect(result).toBe(end === "failure" ? "failed" : "dropped");
+    expect(host.compactingOf(code.id)).toBeUndefined();
+    expect(driver.calls).toBe(0);
+    await host.close();
+  });
+}

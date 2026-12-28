@@ -666,7 +666,7 @@ interface Hosted {
   /** A turn's start the disk refused, to be tried again. */
   retry?: ReturnType<Clock["setTimeout"]>;
   /** A compaction `compact` started while the session was idle. */
-  compacting?: { reason: CompactReason; abort: AbortController; done: Promise<CompactOutcome>; preTokens?: number };
+  compacting?: { reason: CompactReason; abort: AbortController; done: Promise<CompactOutcome>; drop(): void; preTokens?: number };
   /** Compactions asked for while a turn ran (`full`, `user`): they run when it ends, before what waits. */
   deferredCompact: { reason: CompactReason; resolve: (outcome: CompactOutcome) => void }[];
   /** The runtime is compacting inside the running turn because the context filled (its `compaction` events). */
@@ -2096,6 +2096,7 @@ export class DurableSessionHost implements SessionHost {
     const s = this.#live(id);
     const stopping = s.running !== undefined || s.compacting !== undefined;
     // The user's interrupt stops any compaction between turns, forced ones too (their message alone doesn't).
+    this.#cancelDeferred(s);
     s.compacting?.abort.abort("interrupted");
     if (o.by === "user" && stopping) this.#holdLine(s);
     if (s.running) {
@@ -2169,7 +2170,9 @@ export class DurableSessionHost implements SessionHost {
     const id = s.meta.id;
     s.stopping = true;
     s.stopReason = reason;
+    this.#cancelDeferred(s);
     s.compacting?.abort.abort(reason);
+    s.compacting?.drop();
     if (s.running?.completed) this.#ended(s, s.running, s.running.completed);
     const running = s.running;
     running?.abort.abort(reason);
@@ -2424,6 +2427,7 @@ export class DurableSessionHost implements SessionHost {
       if (running === undefined || s.stopping) continue;
       // Nothing starts after this (the daemon is going): the turn's end, then what waits stays queued for the next daemon.
       s.releasing = true;
+      this.#cancelDeferred(s);
       running.abort.abort("released");
       this.#approvals?.withdrawSession(s.meta.id);
       this.#closeOpenCalls(s, running.openCalls);
@@ -2437,7 +2441,9 @@ export class DurableSessionHost implements SessionHost {
   async #release(s: Hosted): Promise<void> {
     const id = s.meta.id;
     s.releasing = true;
+    this.#cancelDeferred(s);
     s.compacting?.abort.abort("released");
+    s.compacting?.drop();
     try {
       const running = s.running;
       if (running) {
@@ -3629,7 +3635,8 @@ export class DurableSessionHost implements SessionHost {
     if (s.compacting) return s.compacting.done;
     // Paused, or not this computer's to run: nothing compacts until it may start turns again.
     if (!this.#gateOpen(s)) return "skipped";
-    if (s.running || s.releasing) {
+    if (s.releasing || s.running?.stoppedByUser) return "skipped";
+    if (s.running) {
       if (reason === "cache") return "skipped";
       return new Promise((resolve) => s.deferredCompact.push({ reason, resolve }));
     }
@@ -3697,20 +3704,41 @@ export class DurableSessionHost implements SessionHost {
     return s.compacting !== undefined && !(s.compacting.reason === "cache" && s.compacting.abort.signal.aborted);
   }
 
+  #cancelDeferred(s: Hosted, outcome: "dropped" | "failed" = "dropped"): void {
+    for (const request of s.deferredCompact.splice(0)) request.resolve(outcome);
+  }
+
   #runCompaction(s: Hosted, driver: CompactingDriver, reason: CompactReason): Promise<CompactOutcome> {
     const abort = new AbortController();
     let settle!: (outcome: CompactOutcome) => void;
     const done = new Promise<CompactOutcome>((resolve) => {
       settle = resolve;
     });
-    s.compacting = { reason, abort, done };
+    // Let a cooperative driver wind down first. A driver going away, or one that never answers Stop,
+    // cannot keep the session busy or write into a later turn.
+    let grace: ReturnType<Clock["setTimeout"]> | undefined;
+    const finish = (outcome: CompactOutcome) => {
+      if (s.compacting?.abort !== abort) return;
+      if (grace !== undefined) this.#clock.clearTimeout(grace);
+      const preTokens = s.compacting.preTokens;
+      delete s.compacting;
+      this.#tryRecord(s, { type: "driver", event: { type: "compaction", phase: "ended", reason, outcome, ...(outcome === "compacted" && preTokens !== undefined ? { preTokens } : {}) } });
+      if (!s.stopping && !s.releasing && !isEnded(s.view.status)) {
+        this.#setStatus(s, "idle");
+        this.#pump(s);
+      }
+      this.#out(s, () => settle(outcome), () => settle(outcome));
+    };
+    const drop = () => finish("dropped");
+    abort.signal.addEventListener("abort", () => { grace = this.#clock.setTimeout(drop, INTERRUPT_GRACE_MS); }, { once: true });
+    s.compacting = { reason, abort, done, drop };
     this.#tryRecord(s, { type: "driver", event: { type: "compaction", phase: "started", reason } });
     this.#setStatus(s, "prompting");
     void Promise.resolve()
-      .then(() => driver.compact({ reason, signal: abort.signal }))
+      .then((): Promise<Compacted> | Compacted => abort.signal.aborted ? { compacted: false } : driver.compact({ reason, signal: abort.signal }))
       .then(
         (r): CompactOutcome => {
-          if (r.compacted && r.fill !== undefined) this.#keepContext(s, r.fill);
+          if (s.compacting?.abort === abort && r.compacted && r.fill !== undefined) this.#keepContext(s, r.fill);
           return r.compacted ? "compacted" : abort.signal.aborted ? "dropped" : r.nothing === true ? "nothing" : "failed";
         },
         (err: unknown): CompactOutcome => {
@@ -3719,18 +3747,7 @@ export class DurableSessionHost implements SessionHost {
           return "failed";
         },
       )
-      .then((outcome) => {
-        if (s.compacting?.abort !== abort) return settle(outcome);
-        const preTokens = s.compacting.preTokens;
-        delete s.compacting;
-        this.#tryRecord(s, { type: "driver", event: { type: "compaction", phase: "ended", reason, outcome, ...(outcome === "compacted" && preTokens !== undefined ? { preTokens } : {}) } });
-        if (!s.stopping && !isEnded(s.view.status)) {
-          if (!s.releasing) this.#setStatus(s, "idle");
-          this.#pump(s);
-        }
-        // Who asked hears it once the drive holds it, as with every answer (`#out`): a look at the session at that word finds it made short.
-        this.#out(s, () => settle(outcome), () => settle(outcome));
-      })
+      .then(finish)
       .catch((err: unknown) => this.#warn(`session ${s.meta.id}: ending a compaction failed: ${errorText(err)}`));
     return done;
   }
@@ -4200,6 +4217,7 @@ export class DurableSessionHost implements SessionHost {
       return;
     }
     if (end.reason === "failed") {
+      this.#cancelDeferred(s, "failed");
       // What waited is dropped, recorded so (a replay never brings it back), and each sender is told why.
       this.#dropWaiting(s, `its turn failed (${end.failure ?? "error"}${end.text === undefined || end.text === "" ? "" : `: ${end.text.slice(0, 300)}`})`);
       if (s.meta.kind === "coding" || s.meta.kind === "agent") {
