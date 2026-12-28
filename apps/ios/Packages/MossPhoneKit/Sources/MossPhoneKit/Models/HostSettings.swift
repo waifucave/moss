@@ -418,7 +418,7 @@ private func page(_ url: String) -> URL? { URL(string: url).flatMap { $0.scheme 
 public extension HostRequest where Answer == [ServiceSignIn] {
     static func serviceSignIns(_ plugin: String, there: String? = nil) -> Self {
         make("plugin.auth.list", ["id": plugin].merging(there.map { ["computer": $0] } ?? [:]) { a, _ in a }) { data, visible in
-            return try JSONDecoder().decode(Wire.SignInList.self, from: data).auth.rows.filter { $0.method != "api-key" && $0.method != "core" }.map { r in
+            return try JSONDecoder().decode(Wire.SignInList.self, from: data).auth.rows.filter { $0.method != "api-key" && $0.method != "core" && $0.secret != "savedKey" }.map { r in
                 let words = r.state == "signed-in" ? r.account.map(visible) ?? "Signed in" : r.state == "expired" ? "The sign-in ended" : r.reason.map(visible) ?? "Signed out"
                 return ServiceSignIn(id: r.index, name: r.name.map(visible), signedIn: r.state == "signed-in", words: words)
             }

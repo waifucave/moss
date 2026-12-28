@@ -10,7 +10,7 @@ import type { TurnControl, TurnEnd, TurnInput } from "./contracts/session-host";
 import type { DriverFactory } from "./bots/service";
 import { isWeak, providerOfTag } from "./default-model";
 import { CLAUDE_ON_GOOGLE, claudeOnGoogleName } from "./runtime-sdk/model-plugins/google-cloud";
-import { isDataRetentionRefusal, DATA_RETENTION_TEXT } from "./projector/errors";
+import { DATA_RETENTION_TEXT, DATA_SHARING_TEXT, isDataRetentionRefusal, isDataSharingRefusal } from "./projector/errors";
 
 /** The model that works without retention, by the catalog's canonical id (Anthropic's own page names it). */
 const WITHOUT_RETENTION = "claude-opus-5.5";
@@ -138,4 +138,4 @@ export function withRetentionOffer(own: DriverFactory, offer: Pick<RetentionOffe
   };
 }
 
-export { DATA_RETENTION_TEXT, isDataRetentionRefusal };
+export { DATA_RETENTION_TEXT, DATA_SHARING_TEXT, isDataRetentionRefusal, isDataSharingRefusal };

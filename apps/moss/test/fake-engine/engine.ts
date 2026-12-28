@@ -282,7 +282,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   let authOrigin: { from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } } = {};
   let account: { signedIn: boolean; provider?: string; user?: { id: string; name?: string; email?: string } } = { signedIn: true, provider: "email", user: { id: "u_1", name: "Sam", email: "sam@example.test" } };
   /** The MOSS Cloud pictures' state. */
-  let cloud: "cloud-out" | "cloud-off" | "cloud-on" | undefined;
+  let cloud: "cloud-out" | "cloud-off" | "cloud-on" | "cloud-google" | undefined;
   let signInAnswer: { url: string } | { refuse: string } = { url: "https://accounts.example.test/start" };
   /** How agents reach other environments (`computers.mode`): attached unless a test sets it by folder. */
   let attachMode: "attached" | "by-folder" = "attached";
@@ -474,6 +474,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       const mine = params.id === "moss/model-moss-cloud", name = cloud === "cloud-out" ? {} : { account: "Sam" };
       if (method === "setup.state") return cloud === "cloud-on" ? { ready: true, missing: [], providers: ["moss-cloud"], default: { model: o.guide.model, source: "chosen", effort: o.guide.effort }, dismissed: false } : { ready: false, missing: ["provider"], providers: [], dismissed: false };
       if (method === "account.status") return cloud === "cloud-out" ? { signedIn: false } : account;
+      if (method === "plugin.auth.list" && cloud === "cloud-google" && params.id === "moss/model-vertex-anthropic") return { auth: [{ index: 0, method: "api-key", secret: "gcp-service-account", state: "signed-out" }, { index: 1, method: "custom", secret: "savedKey", name: "The key saved for Gemini on Google Cloud", state: "signed-out" }] };
       if (method === "plugin.auth.list" && mine) return { auth: [{ index: 0, method: "core", state: cloud === "cloud-on" ? "signed-in" : "signed-out", ...name }] };
       if (method === "plugin.auth.signIn" && mine) return { state: "refreshing" };
       if (method === "usage.plans") return { readings: [{ source: "moss-cloud", computer: "Studio", plan: "Free", window: "other@1440", usedPercent: 62, readAt: now, resetsAt: Math.ceil(now / 86_400_000) * 86_400_000 }] };
@@ -1169,7 +1170,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       connecting = set === "connect" || set === "connected" ? set : undefined;
       // As the engine says it when a plugin came, went or was turned on: what is open reads it again.
       if (was !== connecting) event("plugins", { type: "plugin_changed", id: "moss/google", state: connecting === "connected" ? "running" : "off" });
-      cloud = set === "cloud-out" || set === "cloud-off" || set === "cloud-on" ? set : undefined;
+      cloud = set === "cloud-out" || set === "cloud-off" || set === "cloud-on" || set === "cloud-google" ? set : undefined;
       const want = new Map((cloud !== undefined || set === "none" ? [] : set === "readme" ? readmeCardsAt(now) : set === "offline" ? [noInternetCardAt(now)] : set === "retention" ? [retentionCardAt(now)] : set === "app" ? appCardsAt(now) : set === "unlock" ? unlockCardsAt(now) : set === "connect" || set === "connected" ? connectCardsAt(now) : set === "wanted" || set === "wanted-plugin" ? [wantedCard(now, set)] : set === "start-model" ? [startModelCard(now)] : set === "edit-bot" ? [editBotCard(now)] : set === "agent" ? [agentCard(now)] : set === "start" || set === "start-old" || set === "invented" ? [askingCard(now, set)] : cardsAt(now, set === "three", set === "long")).map((c) => [c.id, c]));
       // A card that was resolved and is wanted again comes back under a new id (the window keeps the ids it has seen answered).
       for (const [base, id] of [...cardNow]) {

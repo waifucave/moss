@@ -191,13 +191,17 @@ describe("startModelPlugins", () => {
       }));
       expect(await turn()).toBe("hello");
       const before = started.plugins.providerKey(provider);
-      settings.set(id, "claudeLocation", "eu");
       settings.set(id, "projectId", "other-project");
       await started.plugins.refresh();
-      expect(started.plugins.providerKey(provider)).not.toBe(before);
+      const named = started.plugins.providerKey(provider);
+      expect(named).not.toBe(before);
+      expect(await turn()).toBe("hello");
+      settings.set(id, "claudeLocation", "eu");
+      await started.plugins.refresh();
+      expect(started.plugins.providerKey(provider)).not.toBe(named);
       expect(await turn()).toBe("hello");
       const path = (project: string, place: string) => `/v1/projects/${project}/locations/${place}/publishers/anthropic/models/claude-haiku-5-5:streamRawPredict`;
-      expect(sent.filter((x) => !x.startsWith("oauth2."))).toEqual([`aiplatform.googleapis.com${path("keys-project", "global")}`, `aiplatform.eu.rep.googleapis.com${path("other-project", "eu")}`]);
+      expect(sent.filter((x) => !x.startsWith("oauth2."))).toEqual([`aiplatform.googleapis.com${path("keys-project", "global")}`, `aiplatform.googleapis.com${path("other-project", "global")}`, `aiplatform.eu.rep.googleapis.com${path("other-project", "eu")}`]);
       expect(opts.verified.length).toBeGreaterThan(0);
       expect(JSON.stringify(fake.requests)).not.toContain("PRIVATE KEY");
       // The person's price is the place's, and a model that isn't served there is refused before a turn.

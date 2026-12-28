@@ -1,7 +1,7 @@
 // `plugin.auth.*` (runtime-sdk/plugin-auth.ts): a plugin's sign-ins, where each key lands, the OAuth and device flows
 // in the background, signing out, and the user-only gate. Every store here is in memory; no flow touches the network.
 import { describe, expect, test } from "bun:test";
-import type { PluginAuthView } from "@waifucave/moss-protocol";
+import { PLUGINS_METHODS, type PluginAuthView } from "@waifucave/moss-protocol";
 import type { SecretStore } from "../../src/auth/secret-store";
 import { readCredentialMaterial } from "../../src/auth/credential-material";
 import { MemorySecretStore } from "../../src/contracts/fakes/secret-store";
@@ -81,6 +81,12 @@ describe("a Google Cloud key, for Gemini and for Claude", () => {
     await w.auth.signOut(CLAUDE_GOOGLE.id, 0);
     expect(await w.secrets.get("vertex-anthropic:default")).toBeNull();
     expect(await listed(w)).toEqual([[0, "api-key", "signed-out"], [1, "custom", "signed-out"]]);
+    // A phone reads the same list and takes it over with its one press, no key said either way.
+    const phone = { caller: { kind: "user", client: "ios", device: "p".repeat(32) }, role: "remote" } as never, methods = pluginAuthMethods(w.auth);
+    expect(await methods["plugin.auth.list"]!({ id: CLAUDE_GOOGLE.id }, phone)).toMatchObject({ auth: [{ index: 0, method: "api-key" }, { index: 1, method: "custom", secret: "savedKey" }] });
+    expect(PLUGINS_METHODS.pluginAuthSignIn.roleParams.remote.safeParse({ id: CLAUDE_GOOGLE.id, index: 1, browser: true }).success).toBe(true);
+    expect(await methods["plugin.auth.signIn"]!({ id: CLAUDE_GOOGLE.id, index: 1, browser: true }, phone)).toEqual({ state: "signed-in" });
+    expect(await listed(w)).toEqual([[0, "api-key", "signed-in"]]);
     // No view and no event carries any of the key.
     expect(JSON.stringify([w.events, await w.auth.list(CLAUDE_GOOGLE.id), w.logs])).not.toContain("test key");
   });

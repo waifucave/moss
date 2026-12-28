@@ -84,9 +84,9 @@ const cloud = (process.env.MOSS_RENDER_SCENES ?? "").startsWith("cloud-");
 const site = cloud || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("site-");
 const readme = site || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("readme-");
 const guidePlugins = !site ? [] : readdirSync(join(import.meta.dir, "../../../plugins/moss/plugins")).filter((d) => d.startsWith("model-") && (cloud || d !== "model-moss-cloud")).map((d) => {
-  const m = JSON.parse(readFileSync(join(import.meta.dir, "../../../plugins/moss/plugins", d, "moss.json"), "utf8")) as { name: string; contributes: { models: { name?: string; provider: string; auth?: { method: string; help?: string }[] }[] } };
+  const m = JSON.parse(readFileSync(join(import.meta.dir, "../../../plugins/moss/plugins", d, "moss.json"), "utf8")) as { name: string; contributes: { models: { name?: string; provider: string; auth?: { method: string; handler?: string; help?: string }[] }[] } };
   const e = m.contributes.models[0]!;
-  return { id: `moss/${d}`, name: e.name ?? m.name, provider: e.provider, auth: (e.auth ?? []).map((a) => a.method), ...(e.auth?.[0]?.method === "core" && e.auth[0].help !== undefined ? { help: e.auth[0].help } : {}) };
+  return { id: `moss/${d}`, name: e.name ?? m.name, provider: e.provider, auth: (e.auth ?? []).filter((a) => a.handler !== "savedKey").map((a) => a.method), ...(e.auth?.[0]?.method === "core" && e.auth[0].help !== undefined ? { help: e.auth[0].help } : {}) };
 });
 const strip = process.env.MOSS_RENDER_SCENES?.startsWith("sidebar") === true;
 const engine = strip ? await startFakeEngine({ home, world: "strip", noCards: true, leaseWhileFile: join(resolve(out), LEASE_FILE), peerPid: () => pid }) : site

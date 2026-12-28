@@ -19,7 +19,7 @@
     },
     {
       "text": "For Claude Opus 5.6, share data with Anthropic for the project. Without it Google refuses that model alone.",
-      "url": "https://platform.claude.com/docs/en/build-with-claude/claude-on-vertex-ai"
+      "url": "https://platform.claude.com/docs/en/build-with-claude/claude-models-on-google-cloud/google-managed#data-sharing"
     }
   ],
   "settings": {

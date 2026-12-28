@@ -776,6 +776,19 @@ const MENU_LIST_CHECK = `(async () => {
 })()`;
 
 /** The guide's row for MOSS Cloud, opened. */
+const GOOGLE_CLAUDE = (find: string, open?: string): string => `(async () => {
+  for (let i = 0; i < 80; i++) {
+    ${open === undefined ? "" : `document.querySelector(${JSON.stringify(open)})?.click();`}
+    const box = document.querySelector(".setup input[type=search], [data-keys-find]");
+    if (box && box.value === "") { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(box, "Claude on Google"); box.dispatchEvent(new Event("input", { bubbles: true })); }
+    const row = document.querySelector(${JSON.stringify(find)});
+    const head = row?.querySelector(".setup__provider-head");
+    if (head && !row.classList.contains("is-open")) head.click();
+    if (row?.querySelector("[data-key-use=saved]")) { row.scrollIntoView({ block: "center" }); return; }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error("the saved key isn't offered for Claude on Google Cloud");
+})()`;
 const CLOUD_GUIDE = `(async () => {
   for (let i = 0; i < 40; i++) {
     const row = document.querySelector('[data-setup-provider="moss/model-moss-cloud"]');
@@ -1033,6 +1046,9 @@ export const SCENES: readonly Scene[] = [
   { name: "cloud-guide-off", cards: "cloud-off", go: { bot: "juniper", panel: false, strip: false, guide: "providers" }, run: CLOUD_GUIDE },
   { name: "cloud-settings-on", cards: "cloud-on", go: { page: "settings", section: "keys", strip: false, guide: false }, run: CLOUD_ROW(false) },
   { name: "cloud-guide-on", cards: "cloud-on", go: { bot: "juniper", panel: false, strip: false, guide: "providers" }, run: CLOUD_GUIDE },
+  // Claude on Google Cloud, with a key saved for Gemini that fits it: in the guide and on Keys and sign-ins.
+  { name: "cloud-google-guide", cards: "cloud-google", go: { bot: "juniper", panel: false, strip: false, guide: "providers" }, run: GOOGLE_CLAUDE('[data-setup-provider="moss/model-vertex-anthropic"]', "[data-more-providers]") },
+  { name: "cloud-google-settings", cards: "cloud-google", go: { page: "settings", section: "keys", strip: false, guide: false }, run: GOOGLE_CLAUDE('[data-key-row="moss/model-vertex-anthropic#0"]', "[data-keys-add-open]") },
   { name: "cloud-used-up", cards: "cloud-on", go: { bot: "juniper", panel: false, strip: false, guide: false }, run: `new Promise((r) => setTimeout(r, 1500))` },
   { name: "readme-chat", go: { bot: "moss", panel: false, strip: false }, run: README_CHAT },
   { name: "readme-conversation", go: { bot: "maple", panel: false, strip: false }, run: README_CONVERSATION },

@@ -168,7 +168,7 @@ object HostCalls {
     /** A step's page opens in the browser: a web address, nothing else. */
     private fun webPage(url: String) = runCatching { java.net.URI(url).let { it.scheme == "https" && it.host != null } }.getOrDefault(false)
     fun serviceSignIns(plugin: String, there: String? = null) = HostRequest("plugin.auth.list", of("id" to plugin, "computer" to there)) { o, visible ->
-        o.rows("auth").filter { it.text("method") != "api-key" && it.text("method") != "core" }.map { r ->
+        o.rows("auth").filter { it.text("method") != "api-key" && it.text("method") != "core" && it.text("secret") != "savedKey" }.map { r ->
             val state = r.text("state")
             ServiceSignIn(r.getInt("index"), r.text("name")?.let(visible), state == "signed-in", when (state) {
                 "signed-in" -> r.text("account")?.let(visible) ?: "Signed in"

@@ -74,7 +74,7 @@ struct FakeHostSettings {
         ("Turn on Claude in Model Garden: open the page, choose your project, find each Claude model you want and press Enable. The project needs billing.", "https://console.cloud.google.com/vertex-ai/model-garden"),
         ("Make a service account in the same project and give it the role Agent Platform User.", "https://console.cloud.google.com/iam-admin/serviceaccounts"),
         ("Open the account, then Keys, Add key, JSON. Paste the whole file as this provider's key under Keys and sign-ins.", nil),
-        ("For Claude Opus 5.6, share data with Anthropic for the project. Without it Google refuses that model alone.", "https://platform.claude.com/docs/en/build-with-claude/claude-on-vertex-ai")], connector: "moss/model-vertex-anthropic")
+        ("For Claude Opus 5.6, share data with Anthropic for the project. Without it Google refuses that model alone.", "https://platform.claude.com/docs/en/build-with-claude/claude-models-on-google-cloud/google-managed#data-sharing")], connector: "moss/model-vertex-anthropic")
     static func claudeOnGoogleFields(at: Int64) -> [SettingsEntry] {
         [SettingsEntry(id: "plugin:moss/model-vertex-anthropic.projectId", section: "plugin:moss/model-vertex-anthropic", title: "Project ID", help: "Leave it empty to use the project your key belongs to.", kind: "text", value: .text(""), belongs: .person, asOf: at),
          SettingsEntry(id: "plugin:moss/model-vertex-anthropic.claudeLocation", section: "plugin:moss/model-vertex-anthropic", title: "Where Claude runs",

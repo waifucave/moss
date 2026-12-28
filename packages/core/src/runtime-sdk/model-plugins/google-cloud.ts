@@ -37,7 +37,7 @@ export const CLAUDE_ON_GOOGLE_HOSTS: readonly string[] = [
   "oauth2.googleapis.com",
 ];
 
-const DOCS = "https://platform.claude.com/docs/en/build-with-claude/claude-on-vertex-ai";
+const DOCS = "https://platform.claude.com/docs/en/build-with-claude/claude-models-on-google-cloud/google-managed#data-sharing";
 /** What the plugin's manifest says beside its models: the steps, the two fields. */
 export const claudeOnGoogleManifest = {
   guide: [

@@ -1,7 +1,7 @@
 import type { ResultFrame } from "./conversation";
 import { accountProviders } from "../runtime-sdk/account-use";
 import { activeCatalog } from "../runtime-sdk/model-plugins/catalog-source";
-import { classifyResult, historyDetail, NOT_OPENED_AGAIN, NOT_STARTED, readableFailureText, requestFailure, runtimeFailureClass, sanitizeDetail, vendorFrameMessage, type AgentErrorCode } from "./errors";
+import { classifyResult, historyDetail, isDataSharingRefusal, NOT_OPENED_AGAIN, NOT_STARTED, readableFailureText, requestFailure, runtimeFailureClass, sanitizeDetail, vendorFrameMessage, type AgentErrorCode } from "./errors";
 
 /**
  * What the person reads when a turn failed: one sentence on what happened with what they can do, in MOSS, MOSS Code, the phones and the
@@ -12,7 +12,7 @@ import { classifyResult, historyDetail, NOT_OPENED_AGAIN, NOT_STARTED, readableF
  * `errors.ts` has made a code of. The runtime's class is asked first where it says more than the code: an account without credit comes as
  * a 400, and a provider that went silent has the code of one that can't be reached.
  */
-type Kind = AgentErrorCode | "silent" | "plan_used_up" | "not_sent" | "no_key";
+type Kind = AgentErrorCode | "silent" | "plan_used_up" | "not_sent" | "no_key" | "data_sharing";
 
 export interface Provider { name: string; /** A server on the person's own environment (Ollama, LM Studio). */ local: boolean }
 
@@ -68,6 +68,7 @@ const SENTENCE: Readonly<Record<Kind, (p: Provider) => string>> = {
   refusal: () => "The model declined to answer this. Ask in another way, or choose another model.",
   pause_turn_limit: () => "The model kept pausing, so MOSS stopped it. Send a message to go on.",
   data_retention: () => "This model needs 30-day data retention, which your organisation doesn't allow. Claude Opus 5.5 works without it: choose it as the model.",
+  data_sharing: () => "This model needs data sharing with Anthropic, which isn't on for your Google Cloud project. Claude Opus 5.5 works without it: choose it as the model.",
   aborted: () => "The answer was stopped before it was finished.",
   process_death: () => AGENT_GONE,
   protocol_decode: () => AGENT_GONE,
@@ -84,7 +85,7 @@ const NOT_SENT = "provider request failed (capability)";
 
 function kindOf(code: AgentErrorCode, raw: unknown): Kind {
   const text = typeof raw === "string" ? raw : "";
-  if (code === "data_retention") return code;
+  if (code === "data_retention") return isDataSharingRefusal(text) ? "data_sharing" : code;
   if (text.includes(NOT_SENT)) return "not_sent";
   const named = runtimeFailureClass(text);
   if (code === "bad_request" && /credit balance is too low|insufficient[_ ]quota|payment required/i.test(text)) return "billing";

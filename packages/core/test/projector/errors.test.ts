@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { AGENT_ERROR_CODES, AGENT_ERROR_DETAIL_MAX, agentErrorDetail, classifyResult, classifyThrown, codeForHttpStatus, runtimeFailureClass, sanitizeDetail } from "../../src/projector";
-import { CLASS_MESSAGE, NOT_OPENED_AGAIN, NOT_STARTED, RuntimeNeverUp } from "../../src/projector/errors";
+import { failureWords } from "../../src/projector/failure-words";
+import { CLASS_MESSAGE, isDataRetentionRefusal, NOT_OPENED_AGAIN, NOT_STARTED, RuntimeNeverUp } from "../../src/projector/errors";
 import type { AgentErrorCode } from "../../src/projector";
 import { accept, acceptError, assistantText, init, makeProjector, result } from "./harness";
 
@@ -311,6 +312,15 @@ describe("status-less provider failures are classed by the runtime's own code (a
   test("a model that needs data retention, for an organisation that allows none: what is wrong and which model works, not the raw refusal", () => {
     const c = classifyResult(midStream("bad_request", "invalid_request_error", "In order to access this model, your organization or workspace must have data retention enabled."));
     expect(c).toEqual({ code: "data_retention", message: "this model needs 30-day data retention, which your organisation doesn't allow. Claude Opus 5.5 works without it: pick it as the model" });
+  });
+
+  test("Google Cloud's refusal of the same model (a 403 of its own, for a project that doesn't share data) is that one too; any other 403 says access is denied", () => {
+    const refused = (message: string) => res({ is_error: true, terminal_reason: "api_error", api_error_status: 403, result: `provider request failed (auth): HTTP 403 — ${JSON.stringify({ error: { code: 403, message, status: "PERMISSION_DENIED" } })}` });
+    const c = refused("Publisher model claude-opus-5-6 requires data sharing to be enabled for this project.");
+    expect(classifyResult(c)).toEqual({ code: "data_retention", message: "this model needs data sharing with Anthropic, which isn't on for your Google Cloud project. Claude Opus 5.5 works without it: pick it as the model" });
+    expect(isDataRetentionRefusal(classifyResult(c).message)).toBe(true);
+    expect(failureWords("data_retention", c.result, "vertex-anthropic")).toStartWith("This model needs data sharing with Anthropic, which isn't on for your Google Cloud project.");
+    expect(classifyResult(refused("Permission denied on resource project.")).code).toBe("access_denied");
   });
 
   const cases: Array<[string, string, AgentErrorCode, string]> = [

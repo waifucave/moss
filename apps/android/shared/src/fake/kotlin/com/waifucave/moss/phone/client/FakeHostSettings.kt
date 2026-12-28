@@ -57,7 +57,7 @@ internal class FakeHostSettings(name: String, now: Long) {
             "Turn on Claude in Model Garden: open the page, choose your project, find each Claude model you want and press Enable. The project needs billing." to "https://console.cloud.google.com/vertex-ai/model-garden",
             "Make a service account in the same project and give it the role Agent Platform User." to "https://console.cloud.google.com/iam-admin/serviceaccounts",
             "Open the account, then Keys, Add key, JSON. Paste the whole file as this provider's key under Keys and sign-ins." to null,
-            "For Claude Opus 5.6, share data with Anthropic for the project. Without it Google refuses that model alone." to "https://platform.claude.com/docs/en/build-with-claude/claude-on-vertex-ai"))
+            "For Claude Opus 5.6, share data with Anthropic for the project. Without it Google refuses that model alone." to "https://platform.claude.com/docs/en/build-with-claude/claude-models-on-google-cloud/google-managed#data-sharing"))
     }
 
     val plugins = mutableListOf(

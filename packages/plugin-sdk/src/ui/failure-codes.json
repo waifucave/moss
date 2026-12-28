@@ -67,7 +67,8 @@
       "pause_turn_limit"
     ],
     "data_retention": [
-      "data_retention"
+      "data_retention",
+      "data_sharing"
     ],
     "aborted": [
       "aborted"

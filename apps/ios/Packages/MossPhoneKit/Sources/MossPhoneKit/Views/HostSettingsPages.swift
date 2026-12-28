@@ -633,6 +633,12 @@ struct ProviderKeyPage: View {
             }
         }
         .onAppear { provider = provider ?? host.providers?.first { $0.id == id }; host.clearNote("key") }
+        // Opened without the list before it.
+        .task(id: host.plugins.count) {
+            guard provider == nil, !host.plugins.isEmpty else { return }
+            await host.loadProviders()
+            provider = provider ?? host.providers?.first { $0.id == id }
+        }
         .onDisappear { input.clear() }
     }
 }
