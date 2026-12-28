@@ -119,7 +119,15 @@ public final class ConversationModel {
     @ObservationIgnored private var setBack: Int64?
     public private(set) var errorText: String?
     /// A message that did not go: its words stay in the composer, and Retry sends it again under the same id (never twice).
-    public private(set) var failedSend: (text: String, id: String, waits: Bool)?
+    public var failedSend: (text: String, id: String, waits: Bool)? { failed.map { ($0.message.text, $0.id, $0.waits) } }
+    // Two picture-only messages have the same words. A replacement attachment or another reply is a new message.
+    private struct Submission: Equatable {
+        let session, text: String
+        let images, files: [String]
+        let replyTo: String?
+        let on: HeldBubble?
+    }
+    private var failed: (message: Submission, id: String, waits: Bool)?
     var reply: MessageQuote?
     /// The message the next one answers (its `id`), in a bot's conversation.
     public var answering: String? { didSet { answeringOn = nil } }
@@ -794,12 +802,14 @@ public final class ConversationModel {
         let inThread = openThread != nil ? thread.messages : []
         let quoted = reply, on = answeringOn, to = answering ?? inThread.last { $0.message != nil && !$0.takenBack }?.id
         let text = quoted?.attaching(to: body) ?? body
-        let id = failedSend?.text == text ? failedSend!.id : makeID()
+        let images = staged.map(\.path), files = stagedFiles.map(\.path)
+        let answered = to.flatMap { target in (held + inThread).first(where: { $0.id == target })?.message }
+        let message = Submission(session: sessionID, text: text, images: images, files: files, replyTo: answered, on: on)
+        let id = failed.flatMap { $0.message == message ? $0.id : nil } ?? makeID()
         sending += 1
         do {
-            let images = staged.map(\.path), files = stagedFiles.map(\.path)
             if waits { try await client.sendWaiting(session: sessionID, text: text, clientMessageId: id, images: images, files: files) }
-            else if let to, let answered = (held + inThread).first(where: { $0.id == to })?.message {
+            else if let answered {
                 try await client.send(session: sessionID, text: text, clientMessageId: id, images: images, files: files, replyTo: answered, on: on)
             } else { try await client.send(session: sessionID, text: text, clientMessageId: id, images: images, files: files) }
             if reply == quoted { reply = nil }
@@ -817,13 +827,13 @@ public final class ConversationModel {
             stagedFiles.removeAll { files.contains($0.path) }
             handedOver.removeAll { images.contains($0.path) || files.contains($0.path) }
             errorText = nil
-            failedSend = nil
+            failed = nil
             nextHint()
             return true
         } catch {
             // The words stay in the composer so nothing is lost.
             sending = max(0, sending - 1)
-            failedSend = (text, id, waits)
+            failed = (message, id, waits)
             errorText = "Your message wasn't sent. It is still here."
             return false
         }

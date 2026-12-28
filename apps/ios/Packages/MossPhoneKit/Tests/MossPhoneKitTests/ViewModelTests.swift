@@ -327,6 +327,39 @@ final class ViewModelTests: XCTestCase {
         XCTAssertEqual(n, 1)
     }
 
+    func testReplacingAnAttachmentAfterALostReceiptSendsANewMessage() async throws {
+        let c = fake()
+        var n = 0
+        let bot = SampleData.bots[0]
+        let m = ConversationModel(source: .bot(bot), client: c, makeID: { n += 1; return "id-\(n)" })
+        await m.stage(Data([1]), thumbnail: Data([1]))
+        let first = try XCTUnwrap(m.staged.first)
+        await c.setFail(.init("down"))
+        await m.send()
+        let id = try XCTUnwrap(m.failedSend?.id)
+        // The environment kept the picture even though its answer never arrived.
+        try await c.send(session: bot.mainSession, text: "", clientMessageId: id, images: [first.path], files: [])
+        m.unstage(first)
+        await m.stage(Data([2]), thumbnail: Data([2]))
+        await m.send()
+        let sent = await c.sent
+        XCTAssertEqual(sent.map(\.clientMessageId), ["id-1", "id-2"])
+    }
+
+    func testSameWordsToADifferentReplyGetANewID() async {
+        let m = ConversationModel(source: .bot(SampleData.bots[0]), client: fake(.sendFails))
+        var a = rec(1, "Which?", at: 1, role: .bot)
+        a.message = "first"
+        m.apply(.message(subject: "s_alpha", a))
+        m.draft = "This"
+        await m.send()
+        let original = m.failedSend?.id
+        m.answering = a.id
+        await m.send()
+        XCTAssertNotNil(m.failedSend)
+        XCTAssertNotEqual(m.failedSend?.id, original)
+    }
+
     func testUnreachableComputerShowsInEveryList() async {
         let c = FakeEngineClient(scenario: .unreachable)
         let b = BotsListModel(client: c, store: MemoryPinStore())
