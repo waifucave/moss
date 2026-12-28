@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct CodeSessionHeader: View {
+    @Environment(\.dynamicTypeSize) private var letters
     @Environment(\.workBoard) private var board
     @Environment(SessionsListModel.self) private var sessions
     @State private var panel: CodePanel?
@@ -108,8 +109,9 @@ struct CodeSessionHeader: View {
             RoundButton(icon: .sidebar, label: phoneText("Sessions"), action: session.open)
                 .accessibilityIdentifier("sidebar-open")
             VStack(alignment: .leading, spacing: 2) {
-                Text(name).font(.subheadline.weight(.semibold))
-                    .fadesWhenLong(alwaysFade: true)
+                let title = Text(name).font(.subheadline.weight(.semibold))
+                if letters.isAccessibilitySize { title.modifier(Folded(open: false, lines: 2)) }
+                else { title.fadesWhenLong(alwaysFade: true) }
                 Text([row.computer, row.place].filter { !$0.isEmpty }.joined(separator: " • "))
                     .font(.caption).foregroundStyle(Theme.subtle).fadesWhenLong(alwaysFade: true)
             }
@@ -122,6 +124,7 @@ struct CodeSessionHeader: View {
             .accessibilityValue([row.computer, row.place].filter { !$0.isEmpty }.joined(separator: ", "))
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("session-title")
+            .accessibilityShowsLargeContentViewer { Text(verbatim: name) }
             if let onBrowser {
                 Button(action: onBrowser) { SiteMark(icon: siteIcon).frame(width: 44, height: 44) }
                     .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle)

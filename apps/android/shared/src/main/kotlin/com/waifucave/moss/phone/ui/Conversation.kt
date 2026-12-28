@@ -981,7 +981,9 @@ private data class SideChatsAt(val chat: String?, /** The answer a new one is as
 
 // Reserve the extra room for text by reducing the decorative shard at accessibility sizes.
 @Composable
-private fun sessionHeaderHeight() = if (largeText()) 96.dp else 64.dp
+private fun sessionHeaderHeight() = if (largeText()) with(LocalDensity.current) {
+    MossType.name.lineHeight.toDp() * 2 + MossType.footnote.lineHeight.toDp() + 14.dp
+} else 64.dp
 
 @Composable
 private fun ConversationHeader(model: ConversationModel, session: SessionRow, onBack: () -> Unit, create: (() -> Unit)?, sessions: com.waifucave.moss.phone.vm.SessionsListModel?, onArchived: () -> Unit, onBrowser: () -> Unit, onSideChats: (() -> Unit)? = null) {
@@ -1040,7 +1042,7 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
         if (side) RoundButton(MossIcon.ArrowLeft.vector, phoneText("All side chats"), onClick = onBack)
         else RoundButton(MossIcon.Sidebar.vector, phoneText("Open the side panel"), onClick = onBack)
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            NameText(session.codingProject?.takeIf { session.isProjectLead }?.name ?: if (side) session.sideTitle else session.title ?: if (session.chat) phoneText(session.untitled) else phoneText("Session"), MossType.name, c.text, Modifier.testTag("session-title"))
+            FadingText(session.codingProject?.takeIf { session.isProjectLead }?.name ?: if (side) session.sideTitle else session.title ?: if (session.chat) phoneText(session.untitled) else phoneText("Session"), MossType.name, c.text, Modifier.testTag("session-title"), maxLines = if (largeText()) 2 else 1)
             NameText(if (privateChat) phoneText("Private chat") else if (side) phoneText("Side chat") else listOf(session.computer, session.place).filter { it.isNotBlank() }.joinToString(" • "),
                 MossType.footnote, c.secondary, Modifier.testTag("session-subtitle"))
         }
