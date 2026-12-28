@@ -2253,7 +2253,8 @@ export function useKept<T>(key: string, initial: T | (() => T)): [T, (next: T | 
   // that way, run 45434352854), and a clear then left the new document nothing. So the value is not just dropped: a note of it is left
   // under another name, with this document's id and the time. A mount in ANOTHER document within KEPT_LEFT_MS takes it (a reload); a mount in
   // this same document (the user left the page and came back) never does, and starts from its initial value as before.
-  const latest = useRef(current.v);
+  // A change of key renders the new value before the old effect is cleaned up. The old note must still name its own value.
+  const latest = useMemo(() => ({ current: current.v }), [storeKey]); // eslint-disable-line react-hooks/exhaustive-deps
   latest.current = current.v;
   useEffect(() => () => {
     try {
@@ -2262,7 +2263,7 @@ export function useKept<T>(key: string, initial: T | (() => T)): [T, (next: T | 
     } catch {
       /* no storage */
     }
-  }, [storeKey]);
+  }, [storeKey, latest]);
   const set = useCallback((next: T | ((prev: T) => T)) => setState((s) => ({ k: s.k, v: typeof next === "function" ? (next as (prev: T) => T)(s.v) : next })), []);
   return [current.v, set];
 }

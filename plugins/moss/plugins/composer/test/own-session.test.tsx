@@ -159,6 +159,24 @@ test("a second Return during a slow send delivers the words once and leaves the 
   expect(field().value).toBe("next draft");
 });
 
+test("a document replaced just after a switch hands each session its own last words", async () => {
+  const b = await box();
+  await type("for alpha");
+  await b.goTo("code-b");
+  await type("for beta");
+  await b.goTo("code-a");
+  // A replacement document takes the note left as the old field went away.
+  const key = Array.from({ length: sessionStorage.length }, (_, i) => sessionStorage.key(i))
+    .find((k) => k?.startsWith("moss.kept.left:") && k.endsWith("composer.draft:code-b"))!;
+  const note = JSON.parse(sessionStorage.getItem(key)!);
+  cleanup();
+  forgetUnsent();
+  sessionStorage.setItem(key, JSON.stringify({ ...note, doc: "previous document" }));
+  const replacement = await box();
+  await replacement.goTo("code-b");
+  expect(field().value).toBe("for beta");
+});
+
 test("a message still on its way as the window goes on: taken, it is gone from its own box alone; refused, its words and why are there on the way back", async () => {
   for (const no of [undefined, "no"]) {
     let go!: () => void;
