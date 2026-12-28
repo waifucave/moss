@@ -187,6 +187,7 @@ fun MossApp(
     engine: EngineClient, launch: AppLaunch = AppLaunch(), dark: Boolean = isSystemInDarkTheme(), links: PairingLinkInbox = remember { PairingLinkInbox() },
     foreground: Foreground = remember { Foreground() }, askNotifications: () -> Unit = {},
 ) {
+    FormulaFonts()
     val context = LocalContext.current
     val sample = launch.sample
     val client = engine
@@ -551,6 +552,7 @@ fun MossCodeApp(
     foreground: Foreground = remember { Foreground() }, askNotifications: () -> Unit = {},
     links: PairingLinkInbox = remember { PairingLinkInbox() },
 ) {
+    FormulaFonts()
     val context = LocalContext.current
     val sample = launch.sample
     val client = engine

@@ -902,7 +902,7 @@ struct MessageRow: View, Equatable {
     /// An answer that is a table, or code, and nothing else.
     private var standsAlone: [ReplyPiece]? {
         guard style.hasBubble, visual != nil, message.role == .bot, !message.markdownOnly else { return nil }
-        let pieces = Markdown.pieces(Markdown.cachedBlocks(message.withWholeTable.text))
+        let pieces = Markdown.pieces(Markdown.cachedBlocks(replyText))
         guard pieces.count == 1, case .words(let blocks) = pieces[0], blocks.first?.row != nil || Markdown.codeAlone(blocks) != nil else { return nil }
         return pieces
     }
@@ -926,7 +926,7 @@ struct MessageRow: View, Equatable {
     }
 
     private var replyText: String {
-        if !style.hasBubble && message.coming { return Markdown.writingTable(message.text) }
+        if message.coming { return Markdown.writingTable(message.text) }
         if style.hasBubble && message.role == .bot && !message.markdownOnly { return message.withWholeTable.text }
         return message.text
     }
