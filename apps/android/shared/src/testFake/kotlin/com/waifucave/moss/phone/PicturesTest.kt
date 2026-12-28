@@ -42,6 +42,10 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -401,6 +405,11 @@ val PICTURES = listOf(
     moss("notifications", FakeLaunch.of(Screen.notices), waitFor = "Notifications"),
     moss("notifications-largest", FakeLaunch.of(Screen.notices), fontScale = 2f, waitFor = "Notifications"),
     moss("settings-largest", FakeLaunch.of(Screen.settings), fontScale = 2f),
+    code("settings-largest", FakeLaunch.of(Screen.settings), fontScale = 2f),
+    code("notices-largest", FakeLaunch.of(Screen.notices, scenario = Scenario.notices), fontScale = 2f, waitFor = "Dismiss all"),
+    code("library-largest", FakeLaunch.of(Screen.search, scenario = Scenario.keptFiles), fontScale = 2f).copy(path = listOf("open-library")),
+    code("routines-largest", FakeLaunch.of(Screen.search, scenario = Scenario.multiHost), fontScale = 2f).copy(press = "Session list actions", path = listOf("list-menu-more")),
+    moss("routines-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), fontScale = 2f, press = "Routines"),
     // Scrolled under the conversation's top at the largest text (the bot's face and name; a session's title and agent).
     moss("44-visual-trip-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply, scrollTo = "v2"), fontScale = 2f),
     moss("45-conversation-largest", FakeLaunch.of(Screen.conversation), fontScale = 2f),
@@ -962,6 +971,13 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
             if (picture.name.endsWith("-ja")) compose.runOnIdle { com.waifucave.moss.phone.ui.PhoneWords.choose("ja") }
             compose.waitForIdle()
         }
+        if (picture.name == "code-routines-largest") {
+            compose.onNode(hasText("Routines") and hasAnyAncestor(isPopup())).performScrollTo().performClick()
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("New routine").fetchSemanticsNodes().isNotEmpty() }
+        }
+        if (picture.name == "code-library-largest") {
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("library-filter").fetchSemanticsNodes().isNotEmpty() }
+        }
         // The small pictures are read off the page's own thread, which idle doesn't wait for: five of them stand on the first screen.
         if (picture.name.startsWith("moss-library") && "swiped" !in picture.name) compose.waitUntil(10_000) { compose.onAllNodesWithTag("library-small", useUnmergedTree = true).fetchSemanticsNodes().size >= if (picture.name == "moss-library") 5 else 2 }
         if (picture.name == "moss-place-screen-live") compose.waitUntil(10_000) { compose.onAllNodesWithText("Live").fetchSemanticsNodes().isNotEmpty() }
@@ -986,6 +1002,21 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
         captureScreenRoboImage("build/outputs/roborazzi/${picture.name}-${if (dark) "dark" else "light"}.png")
+        if (picture.name in setOf("moss-kind-command-largest", "code-78-quiet-lines-largest", "moss-settings-largest",
+                "code-settings-largest", "moss-library-largest", "code-library-largest", "moss-routines-largest",
+                "code-routines-largest", "moss-notifications-largest", "code-notices-largest")) {
+            // Read the merged tree that supplies TalkBack. A test tag is never a spoken name.
+            val actions = compose.onAllNodes(hasClickAction()).fetchSemanticsNodes()
+            check(actions.isNotEmpty()) { "No controls on ${picture.name}" }
+            for (action in actions) {
+                val info = action.config
+                val named = info.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { it.isNotBlank() } ||
+                    info.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text.isNotBlank() }
+                if (info.getOrNull(SemanticsProperties.Role) == Role.Button) {
+                    check(named) { "Unnamed button on ${picture.name} at ${action.boundsInRoot}" }
+                }
+            }
+        }
         if (picture.name == "moss-chat-files") com.waifucave.moss.phone.vm.Fetches.shared.pose(emptyMap())
     }
 }
