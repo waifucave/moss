@@ -14,7 +14,7 @@ if [ "$1" = prepare ]; then
   # the ten sessions at rest after the normal end-of-turn cleanup.
   if [[ "$FULL_WINDOW_SCENES" =~ ^compare-(first|checkout|rest)$ ]]; then
     NODE_OPTIONS=--max-old-space-size=6144 bun run typecheck:scripts
-    before=93947459fc0179decec516470de5b3f8f0a65262
+    before=993df9d5d47b6db3cf7bd5f94b6252182e40411c
     after=$GITHUB_SHA
   fi
   # The shared version is the merge's second parent. Pin both tested sources
@@ -56,28 +56,6 @@ if [ "$1" = prepare ]; then
     cp scripts/large-home/*.ts "$at/scripts/large-home/"
     cp scripts/acceptance/ui-probe.ts "$at/scripts/acceptance/"
     cp scripts/check-idle-wakeups.ts "$at/scripts/"
-    if [ "$FULL_WINDOW_SCENES" = compare-first ]; then
-      (cd "$at" && bun -e '
-        const path = "packages/core/src/agents/manager.ts", code = await Bun.file(path).text();
-        const line = "[e.memory] = await Promise.all([this.#memoryOf(e), this.#settleTools()]);";
-        if (code.split(line).length !== 2) throw new Error("cannot locate tool preparation");
-        await Bun.write(path, code.replace(line, `
-          const began = performance.now(), since = () => Math.round(performance.now() - began);
-          let memory = 0, tools = 0;
-          [e.memory] = await Promise.all([
-            this.#memoryOf(e).finally(() => { memory = since(); }),
-            this.#settleTools().finally(() => { tools = since(); })
-          ]);
-          this.#o.log?.("setup clocks " + JSON.stringify({memory, tools}));`));
-        const mcp = "packages/core/src/runtime-sdk/turn-loop/plugin-mcp.ts", source = await Bun.file(mcp).text();
-        const first = "await this.#startingSettled(Math.min(timeoutMs, MCP_STARTING_PLUGIN_WAIT_MS), signal);";
-        const last = "await this.#settledListings(timeoutMs, signal);";
-        if (source.split(first).length !== 2 || source.split(last).length !== 2) throw new Error("cannot locate first listings");
-        await Bun.write(mcp, source.replace(first, `const waiting = this.stillStarting().length; ${first}
-          const started = Date.now() - began;`).replace(last, `${last}
-          this.#o.log?.("setup clocks " + JSON.stringify({waiting, started, listed: Date.now() - began}));`));
-      ')
-    fi
     if [ "$FULL_WINDOW_SCENES" = compare-checkout ]; then
       # Generate the checkout before the engine or the window starts, as in
       # the larger fixture. Never block a running window's CDP connection on Git.
