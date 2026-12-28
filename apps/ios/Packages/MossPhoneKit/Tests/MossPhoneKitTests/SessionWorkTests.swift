@@ -363,6 +363,16 @@ final class SessionWorkTests: XCTestCase {
         XCTAssertEqual(text, "a🪴🎨b")
     }
 
+    func testReminderUsesExactUTF16QuestionEvenWhenItOccursTwice() {
+        let start = "🌱 Which one?\n" + String(repeating: "A long paragraph. ", count: 100)
+        let q = InputQuestion(seq: 1, start: Int64(start.utf16.count), end: Int64(start.utf16.count + 10))
+        let passage = QuestionPassage(q, in: start + "Which one? Then we can start.")
+        XCTAssertEqual(passage?.before, start)
+        XCTAssertEqual(passage?.question, "Which one?")
+        XCTAssertEqual(passage?.after, " Then we can start.")
+        XCTAssertNil(QuestionPassage(q, in: "short"))
+    }
+
     func testSessionHistorySkipsArchivedSessionsAndDropsForwardAfterAnotherChoice() throws {
         var trail = SessionTrail()
         var rows = ["a", "b", "c", "d"].map { SessionRow(id: $0, computer: "Studio", status: .idle, startedAt: 0, updatedAt: 1) }

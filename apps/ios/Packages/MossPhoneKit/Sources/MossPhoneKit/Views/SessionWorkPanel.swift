@@ -72,6 +72,7 @@ final class WorkBoard {
         } catch { retryFailed = message.id }
     }
     var jump: Int64?
+    var question: InputQuestion?
     var failed = false
     var busy = false
     private var reading = 0
@@ -167,6 +168,7 @@ struct ShowsWork: ViewModifier {
                     default: here.showing = .controls
                     }
                 }
+                .onChange(of: row.inputQuestion) { _, value in if here?.question != value { here?.question = nil } }
                 .onChange(of: here?.jump) { _, target in
                     if let target {
                         model.pinnedTarget = "\(row.id)#\(target)"
