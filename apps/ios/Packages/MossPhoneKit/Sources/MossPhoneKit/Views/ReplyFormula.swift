@@ -22,9 +22,10 @@ enum ReplyFormulaKey: AttributedStringKey {
 }
 
 extension AttributedString {
-    /// How high the tallest formula stands over the words' line; 0 without one.
+    /// How much room a line has above the words' line for its tallest formula; 0 without one. SwiftUI keeps a picture's whole height there, also
+    /// when it is lowered (`FormulaTests` measures it).
     func formulasRise(letters: CGFloat) -> CGFloat {
-        runs[ReplyFormulaKey.self].compactMap { formula, _ in formula.flatMap { FormulaDrawing.of($0, letters: letters, dark: false) } }.map { $0.image.size.height - $0.below }.max() ?? 0
+        runs[ReplyFormulaKey.self].compactMap { formula, _ in formula.flatMap { FormulaDrawing.of($0, letters: letters, dark: false) } }.map(\.image.size.height).max() ?? 0
     }
     var hasFormula: Bool { runs[ReplyFormulaKey.self].contains { $0.0 != nil } }
     /// The words as they are said: a formula by what it means, one that can't be drawn as it is typed.
@@ -263,8 +264,7 @@ final class FormulaDrawing {
         // Where `MathImage` puts the line, from the picture's foot.
         let high = max(layout.ascent + layout.descent, size / 2)
         let below = (picture.size.height - 2 * edge - high) / 2 + layout.descent + edge
-        // The picture knows its own line: lowered with `baselineOffset`, it would keep its whole height above the words' line as well.
-        return FormulaDrawing(picture.withRenderingMode(ink == nil ? .alwaysTemplate : .alwaysOriginal).withBaselineOffset(fromBottom: below), below)
+        return FormulaDrawing(picture.withRenderingMode(ink == nil ? .alwaysTemplate : .alwaysOriginal), below)
     }
 
     /// One nested past what anyone writes, or that asks for a size of pages, stays as typed.
@@ -367,7 +367,7 @@ extension Text {
         var all = Text(verbatim: "")
         for (formula, range) in words.runs[ReplyFormulaKey.self] {
             if let formula, let drawing = FormulaDrawing.of(formula, letters: letters, dark: dark) {
-                all = Text("\(all)\(Text(Image(uiImage: drawing.image)))")
+                all = Text("\(all)\(Text(Image(uiImage: drawing.image)).baselineOffset(-drawing.below))")
             } else { all = Text("\(all)\(plain(AttributedString(words[range])))") }
         }
         return all
