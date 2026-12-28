@@ -184,7 +184,7 @@ struct ShowsWork: ViewModifier {
                     case "clear": Task { await model.startOver(row) }
                     case "copy":
                         if let reply = model.messages.last(where: { ($0.role == .bot || $0.role == .agent) && !$0.coming && !$0.text.isEmpty && !$0.takenBack }) {
-                            UIPasteboard.general.string = reply.text
+                            UIPasteboard.general.setItems([Markdown.copied(reply.text)])
                         } else { model.noAnswerToCopy() }
                     case "terminal": if here.features.contains("terminals") { here.showing = .terminal }
                     case "agents": here.showing = .overview

@@ -14,6 +14,9 @@ struct MarkdownText: View {
     private let readAsOne: Bool
     private let renderFence: ((MarkdownBlock) -> AnyView?)?
     private var hugs = false
+    private var plan = false
+    /// Keep a plan's compact headings and spacing, with the same tables as a Code answer.
+    func inPlan() -> MarkdownText { var copy = self; copy.plan = true; return copy }
     @Environment(\.replyStyle) private var style
     /// In a bubble the column is as wide as its words, so a short reply is a short bubble.
     func hugging(_ on: Bool) -> MarkdownText { var copy = self; copy.hugs = on; return copy }
@@ -30,6 +33,7 @@ struct MarkdownText: View {
 
     /// Whether a fence here draws as something other than its code (its controls must stay reachable).
     private var headed: Bool { style.hasBubble && blocks.contains(where: \.isHeading) }
+    private var hasTable: Bool { blocks.contains { $0.row != nil } }
     private var drawsAFence: Bool { renderFence != nil && blocks.contains(where: Markdown.isVisualFence) }
 
     @ViewBuilder
@@ -41,11 +45,15 @@ struct MarkdownText: View {
                 Group {
                 if let renderFence, Markdown.isVisualFence(b), let drawn = renderFence(b) {
                     drawn
-                } else if style.hasBubble, let row = b.row {
+                } else if let row = b.row {
                     // In a quote, a list or an agent's report: a bot's own table stands in its own bubble (`Markdown.pieces`).
                     if row.header, let table = BotTableWords(Array(blocks.drop { $0.id != b.id })) {
-                        BotTable(words: table, taken: 2 * ChatRhythm.horizontal + (b.quoteDepth > 0 ? 12 : 0) + 24 * CGFloat(b.listDepth))
-                            .padding(.leading, (b.quoteDepth > 0 ? 12 : 0) + 24 * CGFloat(b.listDepth))
+                        let indent = (b.quoteDepth > 0 ? 12 : 0) + 24 * CGFloat(b.listDepth)
+                        if style.hasBubble && !plan {
+                            BotTable(words: table, taken: 2 * ChatRhythm.horizontal + indent).padding(.leading, indent)
+                        } else {
+                            CodeTable(words: table).padding(.leading, indent)
+                        }
                     }
                 } else if readAsOne, headed {
                     // A heading is one for VoiceOver too, so the blocks are read one by one, the first led by who says it.
@@ -62,7 +70,7 @@ struct MarkdownText: View {
             }
         }
         .frame(maxWidth: hugs ? nil : .infinity, alignment: .leading)
-        if readAsOne, !drawsAFence, !headed {
+        if readAsOne, !drawsAFence, !headed, !hasTable {
             let words = Markdown.plainText(blocks)
             column.accessibilityElement(children: .ignore).accessibilityLabel(speaker.map { "\($0): \(words)" } ?? words)
         } else {

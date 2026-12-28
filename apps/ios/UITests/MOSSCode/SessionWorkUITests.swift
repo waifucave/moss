@@ -4,6 +4,25 @@ import XCTest
 
 @MainActor
 final class SessionWorkUITests: XCTestCase {
+    func testTableInCodeReply() {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        for large in [false, true] {
+            app.launchArguments = ["-screen", "session", "-scenario", "quiet", "-open", "c1", "-stillMotion",
+                                   "-scrollTop", "-settingsTab", "code-table-normal", "-moss.phone.language", "en"]
+            if large { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
+            app.launch()
+            let grid = app.descendants(matching: .any)["code-table"].firstMatch
+            XCTAssertTrue(grid.waitForExistence(timeout: 40))
+            let row = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Page: Orders. Before: 2.4 s. Now: 0.6 s")).firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 10))
+            XCTAssertLessThanOrEqual(grid.frame.maxX, app.windows.firstMatch.frame.maxX + 1)
+            XCTAssertGreaterThanOrEqual(grid.frame.minX, -1)
+            XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "|---")).firstMatch.exists)
+            app.terminate()
+        }
+    }
+
     func testChooseWorktree() throws {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
