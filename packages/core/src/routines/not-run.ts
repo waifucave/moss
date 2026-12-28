@@ -86,11 +86,17 @@ const line = (id: string, o: Owed): string => [
   ...(o.why.includes("often") ? ["it runs again once you or the person start it (EditRoutine)"] : []), ...(o.once === undefined ? [] : ["it was to run once, and leaves your list now"]),
 ].join(" · ") + (o.why.includes("often") ? "" : `\n  It was to do this: ${JSON.stringify(o.does)}`);
 
-/** What the bot is told, once. */
-export function notRunText(runs: Readonly<Record<string, Owed>>): string {
-  const all = Object.entries(runs).sort((a, b) => a[1].last - b[1].last), more = all.length - TOLD_MOST;
-  return [
+/** Only the routines named in the notice can be retired when it reaches the conversation. */
+export function notRunBatch(runs: Readonly<Record<string, Owed>>) {
+  const all = Object.entries(runs).sort((a, b) => a[1].last - b[1].last);
+  const sent = all.slice(-TOLD_MOST), rest = all.slice(0, -TOLD_MOST);
+  const text = [
     "[Routines of yours didn't run when it was time. None of it is made up for by itself. Look at each and decide: do now what still matters, leave the rest, and write to the person only when there is something they should know.]",
-    ...all.slice(-TOLD_MOST).map(([id, o]) => line(id, o)), ...(more > 0 ? [`(And ${more} more, longer ago.)`] : []),
+    ...sent.map(([id, o]) => line(id, o)), ...(rest.length ? [`(${rest.length} more will follow.)`] : []),
   ].join("\n");
+  return { text, sent, rest };
+}
+
+export function notRunText(runs: Readonly<Record<string, Owed>>): string {
+  return notRunBatch(runs).text;
 }

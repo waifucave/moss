@@ -77,3 +77,27 @@ test("a wake while retrying a daily reminder keeps the retry within the grace", 
   expect(told).toEqual([]);
   engine.stop();
 });
+
+test("one-time reminders beyond the first notice stay due across restart, each told once", async () => {
+  const { engine, boot, clock, told, write, pass } = setup();
+  const ids = Array.from({ length: 31 }, (_, i) => `r_reminder${i}`);
+  for (const id of ids) write("at 2026-12-28 08:00", id);
+  clock.stall(2 * HOUR);
+  await engine.start();
+  await pass(0);
+  await pass(TELL_MS);
+  await flush(200);
+  expect(told).toHaveLength(1);
+  expect(told[0]!.match(/Remember r_reminder/g)).toHaveLength(30);
+  expect(engine.list(BOT)).toHaveLength(1);
+  engine.stop();
+  const again = boot();
+  await again.start();
+  await pass(TELL_MS);
+  await pass(2 * MIN);
+  expect(told).toHaveLength(2);
+  expect(told.join("\n").match(/(?<=Remember )r_reminder\d+/g)?.sort()).toEqual(ids.sort());
+  expect(again.list(BOT)).toEqual([]);
+  expect(again.done(BOT)).toHaveLength(ids.length);
+  again.stop();
+});

@@ -35,7 +35,7 @@ import { readOwnFile } from "../bots/own-file";
 import { checkedFields, mintRoutineId, onceOf, parseRoutine, patchRoutine, serializeRoutine, withRan, routineFileName, routineHash, triggerSummary, withId, withPaused, withZone, ROUTINE_FILE_MAX_BYTES, type RoutineFile, type RoutinePatch, type RoutineTrigger } from "./file";
 import { firesBetween, nextRunInZone } from "./zone";
 import { callsText, entryText, heldIn, howMany, withCall, withCalls, type Brought, type WaitingCalls } from "./calls";
-import { MOST_COUNTED, notRunText, owe, owedFrom, WHY_NOT, type Came, type Owed, type OwedRuns, type WhyNot } from "./not-run";
+import { MOST_COUNTED, notRunBatch, owe, owedFrom, WHY_NOT, type Came, type Owed, type OwedRuns, type WhyNot } from "./not-run";
 import { ENDING_WORDS, LOOK_WORDS } from "./ending";
 import { fixedSchedule, onceAt } from "./once";
 import { durationWords, timeWords } from "../clock/time-words";
@@ -1348,17 +1348,19 @@ export class RoutineEngine {
     }
     const telling = owed.telling?.[bot];
     if (telling === undefined) return;
-    await this.#o.bots.wake!(bot, { routine: Object.keys(telling.runs)[0]!, name: "Routines that didn't run", text: notRunText(telling.runs), at: now, delivery: `routines-not-run:${telling.id}`, missed: true });
+    const { sent, rest, text } = notRunBatch(telling.runs);
+    await this.#o.bots.wake!(bot, { routine: sent[0]![0], name: "Routines that didn't run", text, at: now, delivery: `routines-not-run:${telling.id}`, missed: true });
     // Told, on disk: a one-time one is over now.
-    for (const [id, o] of Object.entries(telling.runs)) {
+    for (const [id, o] of sent) {
       const l = this.#loaded.get(id);
-      if (o.once !== true || l === undefined || this.#didntRun(l) === undefined) continue;
+      if (o.once !== true || l === undefined || this.#didntRun(l) !== o) continue;
       this.#ran(l);
       await this.#goneOnce(id);
     }
-    delete owed.telling![bot];
+    if (rest.length === 0) delete owed.telling![bot];
+    else owed.telling![bot] = { id: randomBytes(9).toString("hex"), runs: Object.fromEntries(rest) };
     this.#saveState();
-    if (owed.due[bot] !== undefined) this.#tellSoon();
+    if (rest.length > 0 || owed.due[bot] !== undefined) this.#tellSoon();
   }
 
   async #run(l: Loaded, why: string, extra?: string | WaitingCalls, onSession?: (id: string) => void, once = false, plugin?: string, due?: number, came?: Came[]): Promise<RoutineRunView> {
