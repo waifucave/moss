@@ -106,7 +106,7 @@ const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 300).replace(/[.\s]+$/, "");
 
-interface Lane { input: Input; used: number; busy: number; shadowed: boolean }
+interface Lane { input: Input; device: Device; used: number; busy: number; shadowed: boolean }
 /** `after`: the screen at rest, when the action itself had to wait for it. */
 interface Act { say: string; before?: Reading | undefined; after?: { reading: Reading; changed: boolean; still: boolean } }
 
@@ -198,7 +198,7 @@ export class Simulators {
     let name = this.#freeName();
     for (const until = Date.now() + this.#pace.answer; name === undefined; name = this.#freeName()) await this.#makeRoom(until);
     const input = new Input(this.api.outside, d.udid, name, false);
-    lane = { input, used: Date.now(), busy: 1, shadowed: false };
+    lane = { input, device: d, used: Date.now(), busy: 1, shadowed: false };
     this.#lanes.set(d.udid, lane);
     if (!await input.start()) {
       this.#lanes.delete(d.udid);
@@ -706,7 +706,12 @@ export class Simulators {
       const said = await this.#start(a, session);
       return text(said);
     }
-    const d = this.#choose(await this.#list(), a, session);
+    // A live input process is bound to exactly one UDID. A tap or swipe on the
+    // session's current device needn't start simctl to enumerate every runtime.
+    // Explicit selections, discovery and lifecycle operations still use a fresh list.
+    const mine = a.simulator === undefined && ["tap", "swipe", "path", "type", "key", "button"].includes(a.do) ? this.#mine(session) : undefined;
+    const lane = mine === undefined ? undefined : this.#lanes.get(mine);
+    const d = lane?.input.live ? lane.device : this.#choose(await this.#list(), a, session);
     this.#claim(d, a, session);
     if (a.do === "stop") {
       return this.#inTurn(d.udid, async () => {

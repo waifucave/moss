@@ -209,6 +209,22 @@ describe("which simulator", () => {
     expect((await t.use({ do: "read" })).text).toBe("This Mac is too busy to say which simulators it has. Nothing was done. Try again in a moment.");
   });
 
+  test("a gesture uses the session's live device without listing runtimes and forgets it on shutdown", async () => {
+    const t = make();
+    const lists = () => t.run.calls.filter(c => c.args[1] === "list" && c.args[2] === "devices").length;
+    await t.use({ do: "read", ...one });
+    const initial = lists();
+    expect((await t.use({ do: "tap", name: "Greet" })).failed).toBe(false);
+    expect((await t.use({ do: "swipe", value: "up" })).failed).toBe(false);
+    expect(lists()).toBe(initial);
+    await t.use({ do: "tap", ...one, name: "Greet" });
+    expect(lists()).toBe(initial + 1);
+    t.host.simulators.gone(UDID);
+    expect((await t.use({ do: "tap", name: "Greet" })).failed).toBe(true);
+    expect(lists()).toBe(initial + 2);
+    expect(t.taps()).toHaveLength(2);
+  });
+
   test("start picks a stopped iPhone of its own, says how long it took, and it ends with its session", async () => {
     const t = make();
     expect((await t.use({ do: "start" })).text).toMatch(/^Started iPhone 17 Pro \(11111111\), iOS 26\.2, in \d+\.\d s\.$/);
