@@ -489,12 +489,6 @@ export const stories: Story[] = [
     ),
   },
   {
-    id: "composer/card-pending",
-    title: "While a card waits",
-    notes: "With a sealed card in the conversation, the pills wait and no menu opens.",
-    render: () => <Demo cardPending running initial="" />,
-  },
-  {
     id: "composer/minimal",
     title: "With no attach, model or level",
     notes: "A bot in a host that offers nothing else, with no button of a plugin's own.",

@@ -121,7 +121,6 @@
     "moss.shell.findOutside": "他のセッションを探す",
     "moss.shell.findOutsideAbout": "エージェントがMOSSの外で交わした会話を探します。",
     "moss.shell.findSessionAbout": "名前や会話の内容でセッションを検索します。",
-    "moss.shell.dialogHeld": "先に確認待ちのカードに回答してから、もう一度開いてください。",
     "moss.shell.views.session": "セッション",
     "moss.shell.views.terminal": "ターミナル",
     "moss.shell.views.diff": "変更内容",

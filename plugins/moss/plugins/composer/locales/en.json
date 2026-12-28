@@ -152,7 +152,6 @@
     "moss.composer.engineSaid": "the engine said: ",
     "moss.composer.modelRefused": "The model wasn't changed.",
     "moss.composer.dropHere": "Drop files to attach them",
-    "moss.composer.cardFirst": "Answer the card first. Then menus and commands work again.",
     "moss.composer.slashMenu": "Commands",
     "moss.composer.slashFilter": "Type to filter",
     "moss.composer.slashLoading": "Looking for commands…",

@@ -10,7 +10,7 @@ const css = readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8");
  *  it, and holds only the title and the panel toggles. */
 const LEAVES: string[] = [
   // The fade (docs/brand.md): a mask over a text's end, on the text itself, which holds nothing.
-  ".cl-window__title-text", ".cl-window__note", ".cl-agent-tab__where", ".cl-panel__title",
+  ".cl-window__title-text", ".cl-agent-tab__where", ".cl-panel__title",
   ".cl-window-icon", ".cl-window__bar", ".cl-tabs__scroll", ".cl-skin-paint__layer", ".cl-skin-paint__layer[data-out]", ".cl-panel-toggle__image", // a bar button's picture, drawn as a mask: it holds nothing
   // A name's fade (a mask over its end) and a divider's circle (its transform puts it on the line): text and a picture, they hold nothing.
   ".cl-tab__title", ".cl-tab__stem", ".cl-tab__tail", ".cl-divider__knob",
@@ -156,7 +156,7 @@ describe("the frame's material and its bar", () => {
   test("a page that fills the bar (page.bar) runs up under it, unless it stopped: the shell's own page then starts below the bar", () => {
     expect(decl(".cl-window[data-under-bar] .cl-window__content", "padding-top")).toBe("0");
     expect(decl(".cl-window[data-under-bar] .cl-window__content:has([data-start-stopped])", "padding-top")).toBe("var(--moss-plugin-moss-bar-height)");
-    expect(decl(".cl-window__page-bar + .cl-window__note", "flex")).toBe("0 1 auto");
+    expect(decl(".cl-window__page-bar + .cl-window__room", "flex")).toBe("0 1 auto");
   });
 
   test("the bar is translucent and blurs what passes under it; the bot tab tells the conversation its height", () => {

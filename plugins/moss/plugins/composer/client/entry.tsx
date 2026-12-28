@@ -935,7 +935,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const joining = useRef(0);
   const has = (id: string) => entries.some((e) => e.id === id && e.unavailable === undefined);
   const cramped = used !== undefined && percent(used) >= FULL && has("compact");
-  // While a card waits the commands wait with it: the box says what it waits for.
+  // While a card waits the box says so.
   const can: HintId[] = kind !== "coding" || host === undefined ? [] : cardPending ? ["card"] : [
     ...(cramped ? ["compact" as const] : []),
     ...(!running ? [
@@ -1028,7 +1028,6 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       {...(note !== undefined && !isAway(note, planOf!, away) ? { planNote: { note, onAway: () => setAway(putAway(note, planOf!)), ...(props.onOpenUsage !== undefined ? { onOpen: props.onOpenUsage } : {}) } } : {})}
       {...(props.task === true ? { task: true as const } : {})}
       onStop={host ? stop : undefined}
-      cardPending={cardPending}
       {...(slash ? { slash } : {})}
       {...(model && props.task !== true ? { model } : {})}
       {...(many === undefined || props.task === true ? {} : { many })}

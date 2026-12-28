@@ -160,16 +160,10 @@ button.cl-window__title:hover {
 }
 
 /* Why a dialog didn't open: a card waits. Empty otherwise, but always there, so it is announced. */
-.cl-window__note {
+/* The bar's empty room: what stands after it keeps to the bar's end. */
+.cl-window__room {
   flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
-  color: var(--moss-color-attention-text);
-  font-size: var(--moss-font-size-label);
-  text-overflow: clip;
-  animation: cl-fade-end linear both;
-  animation-timeline: scroll(self inline);
-  white-space: nowrap;
 }
 
 /* A page's own line and controls (the `page.bar` spot) in the title's place: the whole room up to the window's own
@@ -184,12 +178,12 @@ button.cl-window__title:hover {
 
 /* With a page's own line in the title's place, the line takes the room (its controls at the bar's right end): the note
    (empty unless a card holds a dialog back) keeps only what it says. */
-.cl-window__page-bar + .cl-window__note {
+.cl-window__page-bar + .cl-window__room {
   flex: 0 1 auto;
 }
 
-/* Saying nothing it takes no gap either: the line's last button stands where a session's last button does. */
-.cl-window__page-bar + .cl-window__note:empty {
+/* It takes no gap there either: the line's last button stands where a session's last button does. */
+.cl-window__page-bar + .cl-window__room {
   margin-left: calc(-1 * var(--moss-space-s));
 }
 
@@ -628,8 +622,8 @@ button.cl-tab--start[data-selected] {
   background: var(--moss-color-surface);
 }
 
-/* Dialogs cover the window, but never a card: the frame opens none while a card this window will draw
-   waits and closes any that is open when one arrives (`cardPending`). The layer stays inside the window.
+/* Dialogs cover the window, a waiting card in the conversation with it: a sealed button takes no press while it is
+   covered, and one line over the dialog says what waits. The layer stays inside the window.
    It never drags the window (the bar's and sidebar's drag areas would otherwise take clicks through it),
    and the dialog starts below the title bar's height, clear of the window's own controls. The same room is left
    below it, so it stands in the middle of the window. */
@@ -1613,10 +1607,6 @@ button.cl-tab--start[data-selected] {
 
 .cl-window[data-skin~="bar"] .cl-window__title,
 .cl-window[data-skin~="bar"] .cl-window__bar .cl-panel-toggle,
-.cl-window[data-skin~="bar"] .cl-window__note {
-  color: var(--cl-skin-bar-text);
-}
-
 /* The accent reaches the bar and the right panels only (the stock column and a layout's panel sheet): the sidebar, the dialog
    layer (Settings, key dialogs, OK cards), the plugin manager's page and the sealed frames keep MOSS's own look whatever a
    bot's skin says. */
@@ -2766,7 +2756,7 @@ button.cl-tab--start[data-selected] {
   text-box: trim-both cap alphabetic;
 }
 
-.cl-window[data-small] .cl-window__note:empty {
+.cl-window[data-small] .cl-window__room {
   display: none;
 }
 

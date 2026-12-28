@@ -130,7 +130,6 @@ export const S = {
   get findOutside() { return t("moss.shell.findOutside"); },
   get findOutsideAbout() { return t("moss.shell.findOutsideAbout"); },
   get findSessionAbout() { return t("moss.shell.findSessionAbout"); },
-  get dialogHeld() { return t("moss.shell.dialogHeld"); },
   // The panel host and its toggles.
   views: {
     get session() { return t("moss.shell.views.session"); },

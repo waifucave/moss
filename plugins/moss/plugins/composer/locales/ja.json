@@ -151,7 +151,6 @@
     "moss.composer.engineSaid": "エンジンからの応答：",
     "moss.composer.modelRefused": "モデルを変更できませんでした。",
     "moss.composer.dropHere": "ここにドロップして添付",
-    "moss.composer.cardFirst": "先にカードに回答してください。その後、メニューとコマンドを使えます。",
     "moss.composer.slashMenu": "コマンド",
     "moss.composer.slashFilter": "入力して絞り込む",
     "moss.composer.slashLoading": "コマンドを検索中…",

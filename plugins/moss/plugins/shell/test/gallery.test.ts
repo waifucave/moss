@@ -396,11 +396,10 @@ describe("the whole windows at 1440 px", () => {
     expect(frame("code").querySelector(".cl-window__side .cl-session")).toBeTruthy();
     expect(frame("settings").querySelector(".cl-window__dialog .cl-settings")).toBeTruthy();
     expect(frame("languages").querySelector(".cl-window__dialog .cl-languages")).toBeTruthy();
-    // Settings asked for while a card waits: no dialog, and the bar says why.
-    const held = frame("settings-pending-card");
-    expect(held.querySelector(".cl-window__dialog")).toBeNull();
-    expect(held.querySelector(".cl-window__note")?.textContent).toBe("Answer the waiting card first, then open it again.");
-    expect(held.querySelectorAll('iframe[data-moss-sealed^="button:"]').length).toBe(2);
+    // Settings asked for while a card waits: it opens, and the card stays in the conversation under it.
+    const over = frame("settings-pending-card");
+    expect(over.querySelector(".cl-window__dialog .cl-settings")).toBeTruthy();
+    expect(over.querySelectorAll('.cl-window__content iframe[data-moss-sealed^="button:"]').length).toBe(2);
     // Removing an environment that is off: its card is in Settings, with what happens to it before the press.
     const removal = frame("settings-device-away").querySelector(".cl-window__dialog .cl-settings__card")!;
     expect([...removal.querySelectorAll("iframe")].map((f) => f.getAttribute("data-moss-sealed"))).toEqual(["field:title", "field:detail", "field:what", "button:deny", "button:approve"]);

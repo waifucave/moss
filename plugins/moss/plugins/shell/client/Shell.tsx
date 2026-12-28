@@ -1556,7 +1556,6 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       panel={kind && model.shown ? <PanelHost kind={kind} views={views} front={model.front} row={row} options={optionsPage} onFindPlugin={(k) => navigate({ route: "plugins", params: { spot: "panel", key: k } })} /> : undefined}
       dialog={dialog ?? keptDialog ? <Spot name="main" spotKey="settings" props={{ route: "settings", params: (dialog ?? keptDialog)!.params, navigate, close: closeDialog }} /> : undefined}
       dialogAside={dialog === undefined}
-      cardPending={cardPending}
       onCloseDialog={closeDialog}
       status={status}
     >

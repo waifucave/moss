@@ -597,8 +597,7 @@ function cardSweeper(rpc: MossClient, cdp: Cdp): { stop: () => void; answered: (
 /** What lies over the window: Settings, the search, a menu. */
 const OVER = ".cl-settings, .cl-search, [role=menu]";
 
-/** The window as every scene finds it, whatever the one before it left: nothing it started still at work, no card waiting (MOSS Code opens no
- *  menu and no Settings over a card that waits in the session in front), nothing lying over the window, the panel closed, its usual size and
+/** The window as every scene finds it, whatever the one before it left: nothing it started still at work, no card waiting, nothing lying over the window, the panel closed, its usual size and
  *  look, and `home`'s session in front once there is one. */
 async function cleanWindow(rpc: MossClient, cdp: Cdp, home: (() => Promise<void>) | undefined): Promise<void> {
   if (FRONT !== undefined) writeFileSync(FRONT, "front");
@@ -1385,6 +1384,18 @@ export async function run(ctx: Ctx): Promise<void> {
     await until("the card's buttons in the window", 30_000, async () => (await cdp.documents()).some((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/button`)) ? true : undefined).catch(() => say("08: no sealed button of the card was found"));
     await sleep(2_000);
     await shoot(cdp, "08", "look-card", undefined, ...LOOK);
+    // The window's own menus and Settings open while it waits, over it too; it stands there as before once they are closed.
+    await press(cdp, "the model", ".cl-composer button[aria-label^='Model:']", undefined, 10_000);
+    await until("the model menu's rows, a card waiting", 15_000, () => docWith(cdp, "[role=menu] [role=menuitemradio]"));
+    await shoot(cdp, "08", "look-card-model-menu", undefined, ...LOOK);
+    await escape(cdp);
+    await press(cdp, "the Settings button", "button[aria-label=Settings]", undefined, 10_000);
+    await until("the Settings dialog, a card waiting", 30_000, () => docWith(cdp, ".cl-settings button.cl-settings__section"));
+    await sleep(1_500);
+    await shoot(cdp, "08", "look-card-settings", undefined, ...LOOK);
+    await press(cdp, "Settings' close button", ".cl-settings__close", undefined, 10_000);
+    await sleep(1_500);
+    await shoot(cdp, "08", "look-card-after", undefined, ...LOOK);
     await press(cdp, "the arrow", ".cl-answer-split__arrow", undefined, 10_000);
     await sleep(1_500);
     await shoot(cdp, "08", "look-card-menu", undefined, ...LOOK);
