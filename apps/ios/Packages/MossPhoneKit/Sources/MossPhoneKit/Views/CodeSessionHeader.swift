@@ -4,6 +4,8 @@ struct CodeSessionHeader: View {
     @Environment(\.workBoard) private var board
     @Environment(SessionsListModel.self) private var sessions
     @Environment(\.codePages) private var pages
+    @Environment(\.openSessionTabs) private var openTabs
+    @Environment(\.openEnvironmentScreen) private var openScreen
     @State private var panel: CodePanel?
     @State private var renaming = false
     @State private var title = ""
@@ -61,6 +63,9 @@ struct CodeSessionHeader: View {
             own.append(Entry(title: phoneText("Delete"), icon: .trash, removes: true, off: sessions.deleting.contains(row.id)) { deleteTarget = row })
         }
         var panels: [Entry] = []
+        if let openScreen, !row.computer.isEmpty {
+            panels.append(Entry(title: phoneText("Screen"), icon: .monitor) { openScreen(row.computer) })
+        }
         if let board, board.offersPanels {
             panels.append(Entry(title: phoneText("Overview"), icon: .panel) { board.showing = .overview })
             panels.append(Entry(title: phoneText("Go to message"), icon: .history) { board.showing = .messages })
@@ -84,6 +89,7 @@ struct CodeSessionHeader: View {
         panels.append(Entry(title: phoneText("Options"), icon: .gear) { panel = .options })
         if session.cards != nil, asksBeside || !sessions.beside.of(row.id).isEmpty { panels.append(Entry(title: phoneText(SideAsk.menu), icon: .chat) { side = Side(chat: nil) }) }
         var navigation = [Entry(title: row.chat ? phoneText("New chat") : phoneText("New session"), icon: .edit, act: session.create)]
+        if let openTabs { navigation.append(Entry(title: phoneText("Session tabs"), icon: .tabGroup, act: openTabs)) }
         if let back = session.back { navigation.append(Entry(title: phoneText("Back"), icon: .arrowLeft, act: back)) }
         if let forward = session.forward { navigation.append(Entry(title: phoneText("Forward"), icon: .arrowRight, act: forward)) }
         return [

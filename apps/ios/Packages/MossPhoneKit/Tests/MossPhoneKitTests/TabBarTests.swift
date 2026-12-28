@@ -26,6 +26,34 @@ func makeBar(_ scenario: FakeEngineClient.Scenario = .tabBar, store: BarStore = 
 final class TabBarTests: XCTestCase {
     // MARK: What is on the bar
 
+    func testCodeKeepsOnlyChosenSessionsBesideTheFixedDestinations() async throws {
+        let client = FakeEngineClient(scenario: .tabBar)
+        let list = SessionsListModel(client: client)
+        let store = MemoryBarStore()
+        let bar = TabBarModel(client: client, sessions: list, store: store, computer: "Studio")
+        bar.fixedDestinations = true
+        await bar.start()
+        defer { bar.stop() }
+        XCTAssertTrue(bar.items.isEmpty)
+        bar.add("c1"); bar.add("c3")
+        XCTAssertEqual(bar.items.map(\.id), ["c1", "c3"])
+        let one = try XCTUnwrap(bar.keptConversation("c1"))
+        one.draft = "Still here"
+        bar.show("c3")
+        XCTAssertEqual(bar.adjacentTab(1)?.id, "c1")
+        bar.show("c1")
+        XCTAssertEqual(bar.adjacentTab(-1)?.id, "c3")
+        XCTAssertEqual(bar.keptConversation("c1")?.draft, "Still here")
+        bar.show(nil)
+        XCTAssertEqual(bar.adjacentTab(-1)?.id, "c3")
+        bar.remove("c1")
+        XCTAssertNil(bar.keptConversation("c1"))
+        XCTAssertTrue(list.sessions.contains { $0.id == "c1" && $0.archived != true })
+        let again = TabBarModel(client: client, sessions: list, store: store, computer: "Studio")
+        again.fixedDestinations = true
+        XCTAssertEqual(again.items.map(\.id), ["c3"])
+    }
+
     func testUntilTheFirstEditTheBarShowsTheFourWithTheLatestActivity() async {
         let (c, list, bar) = await makeBar()
         XCTAssertEqual(bar.items.map(\.id), ["c1", "c2", "c3", "c4"], "the latest activity first")
