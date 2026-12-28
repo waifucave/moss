@@ -1077,6 +1077,17 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
     })()`,
     }));
   }
+  if (only === "page-watch-before" || only === "page-watch-after") return [
+    { name: only, go: { bot: "juniper", panel: true, side: "routines", strip: false }, run: routineOpen("juniper-prices") },
+    { name: `${only}-helpers`, go: { page: "settings", section: "levels", strip: false }, run: `(async () => {
+      for (let i = 0; i < 60; i++) {
+        const row = document.querySelector("[data-item='bots.helperLimit']");
+        if (row) { row.scrollIntoView({ block: "center" }); return; }
+        await new Promise(r => setTimeout(r, 50));
+      }
+      throw new Error("Missing helper limit");
+    })()` },
+  ];
   if (only === "paste-picture") return [{ name: only, go: { bot: "maple", panel: false, strip: false }, run: `(async () => {
     const box = document.querySelector(".composer textarea");
     const paste = (file) => {
@@ -1492,7 +1503,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
       // sets it back to the engine's (the fake's "system", light on a runner), which drew every scene after one of those light.
       renderTheme.held = theme;
       nativeTheme.themeSource = theme;
-      for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : only === "paste-picture" || only === "photo-row" || only?.startsWith("file-views") ? [{ name: "usual", width: 1512, height: 949 } as const] : readme ? SIZES.slice(0, 1) : website ? SIZES.slice(0, 2) : SIZES) {
+      for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : only === "paste-picture" || only === "photo-row" || only?.startsWith("file-views") || only === "page-watch-before" || only === "page-watch-after" ? [{ name: "usual", width: 1512, height: 949 } as const] : readme ? SIZES.slice(0, 1) : website ? SIZES.slice(0, 2) : SIZES) {
         win.setContentSize(size.width, size.height);
         const scenes = partOf(scenesFor(only), process.env.MOSS_RENDER_PART).flatMap(scene => scene.name === "menu-bar-card" && only === "menu-bar-card" && size.name === "usual"
           ? [1, 2, 3].map(n => ({ ...scene, name: scene.name + "-" + n, go: { ...scene.go, menu: "juniper-" + n } })) : [scene]);

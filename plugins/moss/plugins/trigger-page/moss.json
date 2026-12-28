@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Page trigger",
-  "description": "Runs a routine when a public web page changes. MOSS checks the page without a model and wakes the bot when the part it watches is different.",
+  "description": "Runs a routine when a web page changes. MOSS checks the page without a model and wakes the bot when the part it watches is different.",
   "engines": { "moss": "^1.0.0" },
   "host": { "entry": "host/index.ts", "runtime": "bun" },
   "capabilities": ["network:public", "browser.page"],
@@ -14,9 +14,10 @@
           "type": "object",
           "required": ["url"],
           "properties": {
-            "url": { "type": "string", "title": "Page", "examples": ["https://example.com/tickets"], "maxLength": 2000, "description": "A public page's address. Read it first. If scripts make the text, choose an environment with the built-in browser and power connected. No sign-ins." },
+            "url": { "type": "string", "title": "Page", "examples": ["https://example.com/tickets"], "maxLength": 2000, "description": "The page’s address. Pages that need scripts or a sign-in use the built-in browser on this environment while power is connected." },
             "part": { "type": "string", "title": "The part that matters", "maxLength": 200, "description": "The part that matters, by words copied from the page that will stay (\"Tickets\", \"Price\"): a heading stands for all that is under it, any other words for their line and the four after it. When the words themselves go, that is a change too. Without it the whole page is watched." },
-            "every": { "type": "string", "title": "Looks every", "examples": ["15m"], "maxLength": 20, "description": "How often to look, `<N>m`, `<N>h` or `<N>d`: 15m by default, 10m at the closest (30m for pages that need scripts), 1d at most." }
+            "every": { "type": "string", "title": "Looks every", "examples": ["15m"], "maxLength": 20, "description": "How often to look, `<N>m`, `<N>h` or `<N>d`: 15m by default, 10m at the closest (30m in the browser), 1d at most." },
+            "browser": { "type": "string", "title": "Use the bot’s sign-in (bot)", "examples": ["bot"], "maxLength": 3, "description": "Set to `bot` for a page the person signed in to in your built-in browser on this environment. Otherwise the watch is public." }
           }
         },
         "handler": "page"
