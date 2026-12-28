@@ -101,11 +101,17 @@ export async function previewHardwareUnit(): Promise<void> {
       row("runtime shutdown=confirmed");
     }
     // The agents' tool on the same helper, through the plugin's own code: a small app read as text, tapped by name, typed into, turned and left.
-    const tool = Bun.spawn([process.execPath, join(import.meta.dir, "simulator-real.ts"), helperCopy, phone.udid], { stdout: "inherit", stderr: "inherit" });
-    const limit = setTimeout(() => tool.kill("SIGKILL"), 15 * 60_000);
-    const code = await tool.exited;
-    clearTimeout(limit);
-    if (code !== 0) fail("the Simulator tool's checks ended with " + code + ": its FAIL lines are above");
+    // Separate cold boots, one at a time. The phone keeps its own deadline and never has to leave
+    // enough time in it for a second simulator to install and launch an app for the first time.
+    const failures: string[] = [];
+    for (const [family, minutes] of [["iPhone", 15], ["iPad", 8]] as const) {
+      const tool = Bun.spawn([process.execPath, join(import.meta.dir, "simulator-real.ts"), helperCopy, phone.udid, family], { stdout: "inherit", stderr: "inherit" });
+      const limit = setTimeout(() => tool.kill("SIGKILL"), minutes * 60_000);
+      const code = await tool.exited;
+      clearTimeout(limit);
+      if (code !== 0) failures.push(`${family} ended with ${code}`);
+    }
+    if (failures.length) fail(`Simulator checks: ${failures.join(", ")}. See the FAIL lines above.`);
   } finally {
     if (helperCopy) rmSync(helperCopy, { recursive: true, force: true });
     helperCopy = undefined;

@@ -406,8 +406,9 @@ describe("touching and typing", () => {
     const t = make();
     await t.use({ do: "swipe", ...one, x: 0, y: 400, toX: 300, toY: 400 });
     const touches = t.s.lines.filter(l => String(l.type).startsWith("touch1"));
-    expect(touches[0]).toMatchObject({ type: "touch1-down", x: 0, edge: "left" });
+    expect(touches[0]).toMatchObject({ type: "touch1-down", x: 1, edge: "left" });
     expect(touches[1]!.x as number).toBeLessThanOrEqual(2);
+    expect(touches.at(-2)!.x as number).toBeLessThan(300);
     expect(touches.at(-1)).toMatchObject({ type: "touch1-up", x: 300, edge: "left" });
     expect(touches.filter(l => l.type === "touch1-down")).toHaveLength(1);
   });

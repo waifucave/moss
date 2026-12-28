@@ -170,7 +170,7 @@ async function tablet(runtime: string): Promise<void> {
   }
 }
 
-try {
+async function phone(): Promise<void> {
   const none = await use({ do: "read" });
   check("with no simulator running it says how to start one", none.failed && none.text.includes('do: "start"'), none.text);
   const started = await use({ do: "start", ...(process.argv[3] !== undefined ? { simulator: process.argv[3] } : {}) });
@@ -178,7 +178,7 @@ try {
   if (started.failed) throw new Error("no simulator to go on with");
   check("the list shows it as this session's", / · running · this session/.test((await use({ do: "list" })).text));
 
-  const { udid, runtime } = (await host.devices()).devices.find((d) => d.state === "Booted" && d.name.startsWith("iPhone"))!;
+  const { udid } = (await host.devices()).devices.find((d) => d.state === "Booted" && d.name.startsWith("iPhone"))!;
   ran.length = 0;
   const opened = await use({ do: "open", value: app, then: "read" });
   row(`the first start took ${ran.join(", ")}`);
@@ -284,7 +284,14 @@ try {
   check("it locks", !locked.failed && !locked.text.includes('app "Sample"'), locked.text);
   const stopped = await use({ do: "stop" });
   check("it stops", !stopped.failed && (await use({ do: "list" })).text.includes("· running") === false, stopped.text);
-  if (!stopped.failed) await tablet(runtime);
+}
+
+try {
+  if (process.argv[4] === "iPad") {
+    const source = (await host.devices()).devices.find(d => d.udid === process.argv[3] && d.state === "Shutdown");
+    if (!source) throw new Error("The phone must be stopped before the tablet starts");
+    await tablet(source.runtime);
+  } else await phone();
   check("no process of the helper is left", running.size === 0, [...running.keys()].join(","));
 } finally {
   await host.dispose();

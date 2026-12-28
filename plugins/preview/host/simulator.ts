@@ -349,7 +349,7 @@ export class Simulators {
    * One or two fingers along their ways: seen points, each with its time in ms from the start. On a Mac that stalls the stroke takes longer; it doesn't
    * jump ahead, since a finger that is down, somewhere else and up again is no swipe to iOS.
    */
-  async #fingers(d: Device, g: Glass, ways: readonly { x: number; y: number; ms: number }[][]): Promise<void> {
+  async #fingers(d: Device, g: Glass, ways: readonly { x: number; y: number; ms: number }[][], releaseMoving = false): Promise<void> {
     const own = ways.map((w) => w.map((p) => {
       const q = toPanel(p, g);
       return { x: Math.max(0, Math.min(g.width - 1, q.x)), y: Math.max(0, Math.min(g.height - 1, q.y)), ms: p.ms };
@@ -378,6 +378,9 @@ export class Simulators {
         const now = Date.now();
         t = Math.min(end, t + Math.min(now - last, 2 * this.#pace.step));
         last = now;
+        // A back swipe ends in motion. Let the lift carry the last step, instead of sending
+        // a stationary pair of samples a couple of milliseconds apart at the very end.
+        if (releaseMoving && t === end) break;
         await this.#send(d, phase("move", where(t)));
         if (t - shown >= 50) { shown = t; this.#show(d, g, where(t), false); }
         if (t >= end) break;
@@ -432,13 +435,14 @@ export class Simulators {
     // can put it 18 points inside the page, or twice that when the Mac misses a frame.
     const edge = start.x <= 2 && stop.x - start.x > 32 && Math.abs(stop.y - start.y) < stop.x - start.x;
     const lead = edge ? 32 : 0;
-    const way = [{ ...start, ms: 0 }];
-    if (hold > 0) way.push({ ...start, ms: hold });
+    const down = edge ? { x: Math.max(1, start.x), y: start.y } : start;
+    const way = [{ ...down, ms: 0 }];
+    if (hold > 0) way.push({ ...down, ms: hold });
     if (edge) way.push({ x: 2, y: start.y, ms: hold + lead });
     way.push({ ...stop, ms: hold + lead + 300 });
-    await this.#fingers(d, reading.glass, [way]);
+    await this.#fingers(d, reading.glass, [way], edge);
     const r = (p: Point) => `${Math.round(p.x)},${Math.round(p.y)}`;
-    return { say: `Swiped from ${r(start)} to ${r(stop)}`, before: reading };
+    return { say: `Swiped from ${r(down)} to ${r(stop)}`, before: reading };
   }
 
   async #path(d: Device, a: Args): Promise<Act> {
