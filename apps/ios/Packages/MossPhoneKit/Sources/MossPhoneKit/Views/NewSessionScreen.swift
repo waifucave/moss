@@ -2,12 +2,12 @@ import SwiftUI
 
 /// MOSS Code's new session: the agent, its model and effort, and the folder.
 public struct NewSessionScreen: View {
-    @Environment(\.dynamicTypeSize) private var typeSize
     @Bindable var model: NewSessionModel
     let onStarted: (String) -> Void
     let onCancel: () -> Void
     /// The form appears again when the Agent picker's page goes back; only its first appearance loads the screen afresh.
     @State private var opened = false
+    @Environment(\.dynamicTypeSize) private var letters
 
     public init(model: NewSessionModel, onStarted: @escaping (String) -> Void, onCancel: @escaping () -> Void) {
         self.model = model; self.onStarted = onStarted; self.onCancel = onCancel
@@ -15,7 +15,7 @@ public struct NewSessionScreen: View {
 
     public var body: some View {
         NavigationStack {
-            form {
+            PhoneList {
                 if let note = model.note {
                     Section { Text(note).accessibilityIdentifier("start-note") }
                 } else if model.loadFailed {
@@ -57,13 +57,13 @@ public struct NewSessionScreen: View {
                                 Picker("Speed", selection: $model.model) {
                                     ForEach(g.speeds) { sp in Text(sp.label).tag(Optional(sp.choice.id)) }
                                 }
-                                .pickerStyle(.menu)
+                                .modifier(SessionChoiceStyle(large: letters.isAccessibilitySize))
                             }
                             if !model.efforts.isEmpty {
                                 Picker("Effort", selection: $model.effort) {
                                     ForEach(model.efforts, id: \.self) { e in Text(e.capitalized).tag(Optional(e)) }
                                 }
-                                .pickerStyle(.menu)
+                                .modifier(SessionChoiceStyle(large: letters.isAccessibilitySize))
                             }
                         }
                     } header: { FormHeader(model.creatingProject ? phoneText("Project lead") : phoneText("Agent")) }
@@ -74,7 +74,7 @@ public struct NewSessionScreen: View {
                             } label: {
                                 HStack {
                                     MossGlyph(.folder)
-                                    if typeSize.isAccessibilitySize {
+                                    if letters.isAccessibilitySize {
                                         Text(f).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
                                     } else {
                                         Text(f).foregroundStyle(.primary).fadesWhenLong()
@@ -94,8 +94,33 @@ public struct NewSessionScreen: View {
                     if let e = model.errorText { Section { Label(phoneText(e), moss: .alert).foregroundStyle(.secondary) } }
                 }
             }
+            // Room under the bar, as in Settings: the first section's header row sat inside the soft shadow of the bar's
+            // glass Start button, and the contrast audit read its grey against that shadow.
+            .contentMargins(.top, 20, for: .scrollContent)
             .navigationTitle(model.creatingProject ? phoneText("New project") : phoneText("New session"))
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { model.noted(); onCancel() } label: {
+                        MossGlyph(.close, size: 22)
+                    }
+                    .accessibilityLabel(model.note == nil ? phoneText("Cancel") : phoneText("Close"))
+                    .disabled(model.creatingProject && model.starting)
+                }
+                if model.note == nil {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button {
+                            Task { if let id = await model.start() { onStarted(id) } }
+                        } label: {
+                            startLabel(model.creatingProject ? phoneText("Create") : phoneText("Start"))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(model.creatingProject ? phoneText("Create") : phoneText("Start"))
+                        .disabled(!model.canStart)
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                }
+            }
             .task {
                 guard !opened else { return }
                 opened = true
@@ -104,22 +129,27 @@ public struct NewSessionScreen: View {
         }
     }
 
-    // The navigation bar caps the labels. Keep the same buttons when text grows,
-    // stacking them below the scrolling list so they never cover a row.
-    private func form<Rows: View>(@ViewBuilder rows: @escaping () -> Rows) -> some View {
-        VStack(spacing: 0) {
-            PhoneList(content: rows).contentMargins(.top, 20, for: .scrollContent)
-            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 16))
-            layout {
-                Button(model.note == nil ? phoneText("Cancel") : phoneText("Close")) { model.noted(); onCancel() }
-                    .disabled(model.creatingProject && model.starting)
-                if model.note == nil {
-                    Button(model.creatingProject ? phoneText("Create") : phoneText("Start")) {
-                        Task { if let id = await model.start() { onStarted(id) } }
-                    }.bold().disabled(!model.canStart)
-                }
+    /// The leading slot is only a circle on compact bars. Use the same named
+    /// close glyph as Settings there, and a check for Start at large sizes.
+    private func startLabel(_ title: String) -> some View {
+        Group {
+            if letters.isAccessibilitySize {
+                MossGlyph(.check, size: 22).dynamicTypeSize(...ComposerMetrics.iconCap)
+            } else {
+                Text(verbatim: title).font(.body.weight(.semibold)).fixedSize().padding(.horizontal, 14)
             }
-            .font(.body).buttonStyle(.glass).tint(.primary).controlSize(.large).padding(12)
         }
+        .foregroundStyle(Color.primary)
+        .frame(minWidth: 44, minHeight: 44)
+        .contentShape(.capsule)
+        .glassEffect(.regular.interactive(), in: .capsule)
+    }
+}
+
+private struct SessionChoiceStyle: ViewModifier {
+    let large: Bool
+    @ViewBuilder func body(content: Content) -> some View {
+        if large { content.pickerStyle(.navigationLink) }
+        else { content.pickerStyle(.segmented) }
     }
 }
