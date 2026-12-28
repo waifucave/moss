@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.ui.H264SurfaceDecoder
+import com.waifucave.moss.phone.ui.ScreenFrameCounts
 import com.waifucave.moss.phone.ui.ScreenSoundChange
 import com.waifucave.moss.phone.ui.ScreenSounding
 import com.waifucave.moss.phone.ui.decodeCursorPng
@@ -484,6 +485,8 @@ class ScreenWatchModel(
     // The stream
 
     private suspend fun run(g: Int) {
+        val counts = ScreenFrameCounts.observing
+        (video as? H264SurfaceDecoder)?.counts = counts
         val w = try { if (pictures) client.watchScreenPictures(display.id, on) else client.watchScreen(display.id, on) } catch (e: CancellationException) { throw e } catch (e: Exception) {
             if (g == generation) {
                 state = State.Failed(failureWords(e))
@@ -548,7 +551,9 @@ class ScreenWatchModel(
                     if (showsVideo) video.configure(piece.width, piece.height)
                 }
                 is TabPiece.Frame -> {
-                    val unsupported = show(codec, piece, w)
+                    counts?.received?.incrementAndGet()
+                    if (piece.key) counts?.keys?.incrementAndGet()
+                    val unsupported = show(codec, piece, w, counts)
                     // Shown or dropped, it is answered: the computer sends no more than a few frames ahead of these.
                     w.ack(piece.timestamp)
                     if (unsupported) {
@@ -612,15 +617,15 @@ class ScreenWatchModel(
     }
 
     /** Shows one frame; true when the phone has no decoder for the stream. */
-    private suspend fun show(codec: TabVideoCodec?, f: TabPiece.Frame, w: ScreenWatching): Boolean {
+    private suspend fun show(codec: TabVideoCodec?, f: TabPiece.Frame, w: ScreenWatching, counts: ScreenFrameCounts?): Boolean {
         val began = clock()
         when (codec) {
             TabVideoCodec.h264 -> when (video.decode(f.data, f.key, f.timestamp)) {
-                DecodeResult.shown -> shown(f.timestamp, began)
+                DecodeResult.shown -> { counts?.queued?.incrementAndGet(); shown(f.timestamp, began) }
                 // A frame the decoder lost: the computer is asked for another (a delta frame that merely waits for the first
                 // keyframe is not a loss).
-                DecodeResult.lost -> w.requestKeyframe()
-                DecodeResult.waiting -> {}
+                DecodeResult.lost -> { counts?.lost?.incrementAndGet(); w.requestKeyframe() }
+                DecodeResult.waiting -> { counts?.waiting?.incrementAndGet() }
                 DecodeResult.unsupported -> return true
             }
             TabVideoCodec.jpeg -> {
