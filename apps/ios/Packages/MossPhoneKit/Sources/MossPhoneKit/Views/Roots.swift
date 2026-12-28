@@ -506,6 +506,7 @@ public struct MossRoot: View {
         SideDrawer(open: $railOpen, width: HostRail.width, side: sideStrip(host), docksFrom: Self.dockWidth, ground: Theme.drawer) {
             HostRail(model: bots, cards: cards, current: selectedID,
                      onPick: { select($0, on: host) },
+                     onBotLook: { railOpen = false; lookBot = $0 },
                      onBotSettings: { railOpen = false; settingsBot = $0 },
                      onNew: { railOpen = false; showNewBot = true },
                      onSettings: { railOpen = false; showSettings = true },

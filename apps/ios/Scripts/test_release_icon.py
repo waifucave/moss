@@ -22,18 +22,30 @@ class StampTests(unittest.TestCase):
 
 
 class ReleaseIconTests(unittest.TestCase):
-    def test_builds_rotate_and_wrap(self):
-        self.assertEqual([icons.face_for_build(n) for n in range(1, 14)],
-                         [1, 2, 3, 4, 5, 6, 1, 2, 3, 4, 5, 6, 1])
-        with self.assertRaises(ValueError):
-            icons.face_for_build(0)
+    def test_each_version_wears_another_face_than_the_one_before(self):
+        before, worn = {}, []
+        # The same remainder three times, then others, and one without a commit.
+        for commit in ("0000000a", "00000010", "00000016", "abc12345", "5a25dc7e", ""):
+            face = icons.face_for(commit, before)
+            self.assertIn(face, range(1, 7))
+            self.assertNotEqual(face, worn[-1] if worn else None)
+            before = {"MOSS_COMMIT": commit, "MOSS_FACE": str(face)}
+            self.assertEqual(icons.face_for(commit, before), face)
+            worn.append(face)
+        self.assertEqual(worn[:3], [5, 6, 5])
+
+    def test_the_stamp_remembers_the_face(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "Stamp.xcconfig"
+            self.assertEqual(stamp.read(target), {})
+            stamp.write(target, face=4)
+            self.assertEqual((stamp.read(target)["MOSS_FACE"], stamp.read(target)["MOSS_COMMIT"]), ("4", stamp.commit()))
 
     def test_each_primary_uses_the_matching_three_appearances(self):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / icons.PRIMARY
-            for number in range(1, 8):
-                icons.stage(number, target)
-                face = (number - 1) % 6 + 1
+            for face in range(1, 7):
+                icons.stage(face, target)
                 source = icons.ASSETS / ("AppIcon.appiconset" if face == 1 else f"AppIcon{face}.appiconset")
                 for name in ("Contents.json", "icon-light.png", "icon-dark.png", "icon-tinted.png"):
                     self.assertEqual((target / name).read_bytes(), (source / name).read_bytes())
@@ -43,7 +55,7 @@ class ReleaseIconTests(unittest.TestCase):
             self.skipTest("Pass a built MOSS.app to check its compiled catalog")
         with (bundle / "Info.plist").open("rb") as stream:
             info = plistlib.load(stream)
-        stamped = dict(line.split(" = ") for line in stamp.STAMP.read_text().splitlines() if " = " in line)
+        stamped = stamp.read()
         self.assertEqual((info["CFBundleShortVersionString"], info["CFBundleVersion"], info["MossCommit"], info["MossBuiltAt"]),
                          (stamped["MARKETING_VERSION"], stamped["CURRENT_PROJECT_VERSION"], stamped["MOSS_COMMIT"], stamped["MOSS_BUILT_AT"]))
         catalog = info["CFBundleIcons"]
@@ -53,7 +65,7 @@ class ReleaseIconTests(unittest.TestCase):
         for key, entry in pinned.items():
             self.assertEqual(entry["CFBundleIconName"], key)
         with tempfile.TemporaryDirectory() as tmp:
-            icons.stage(icons.build_number(), Path(tmp))
+            icons.stage(int(stamped["MOSS_FACE"]), Path(tmp))
             for expected in Path(tmp).iterdir():
                 self.assertEqual((icons.ASSETS / icons.PRIMARY / expected.name).read_bytes(), expected.read_bytes())
 
