@@ -93,7 +93,8 @@ const IN_PROMPT: ReadonlySet<string> = new Set(["image/png", "image/jpeg", "imag
 export interface PromptPicture { mimeType: string; data: string; n?: number; path?: string }
 
 export interface OpenOptions {
-  listing?: OutsideSession[];
+  /** Discovery has no prompt or bridge. A load check names just the imported session. */
+  listing?: OutsideSession[] | { load: string };
   importHistory?: OutsideHistory;
   quirks: AgentQuirks;
   clock: Clock;
@@ -452,6 +453,17 @@ export class AcpAgentSession implements AgentSession {
       throw new ContractError("refused", `the agent speaks ACP version ${caps.protocolVersion}; MOSS speaks ${ACP_PROTOCOL_VERSION}`);
     }
     if (opts.listing) {
+      if (!Array.isArray(opts.listing)) {
+        if (!this.#quirks.sessions.load.supported || !caps.loadSession) throw new ContractError("refused", "This agent cannot open a saved session.");
+        this.#agentSessionId = opts.listing.load;
+        this.#replaying = true;
+        try {
+          await this.#call("session/load", { sessionId: this.#agentSessionId, cwd: opts.cwd, mcpServers: [] }, timeoutMs);
+        } finally {
+          this.#replaying = false;
+        }
+        return;
+      }
       const capabilities = obj(obj(init)?.agentCapabilities);
       if (!this.#quirks.sessions.list || !caps.loadSession || !obj(obj(capabilities?.sessionCapabilities)?.list)) {
         throw new ContractError("refused", "This agent does not offer both session listing and loading.");

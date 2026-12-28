@@ -58,7 +58,7 @@ type Begun = { view: SessionView; meta: HandedMeta; records: SessionRecord[] };
 
 export interface HandOverOptions {
   host: Pick<DurableSessionHost, "keepHere" | "follow" | "handedMeta" | "history" | "arrive" | "handed" | "keptHere" | "get" | "heard" | "deliver" | "list"> & Partial<Pick<DurableSessionHost, "settled">>;
-  manager: Pick<AgentManager, "takeRecord" | "dropRecord" | "reopen" | "start" | "startChat" | "firstWords">;
+  manager: Pick<AgentManager, "takeRecord" | "dropRecord" | "reopen" | "start" | "startChat" | "firstWords" | "checkImported">;
   self(): string;
   /** Whether a person starts sessions with this agent here. */
   startable?(backend: string): boolean;
@@ -71,6 +71,10 @@ export class HandOver {
   constructor(private readonly o: HandOverOptions) {}
 
   keepsHere(id: string): boolean { return this.o.host.keptHere(id); }
+
+  checkImported(agent: string, root: string, sid: string): Promise<void> {
+    return this.o.manager.checkImported(agent, root, sid);
+  }
 
   async arrive(h: Handed, records: SessionRecord[], to: { move: string; root: string; heard?: z.infer<typeof Heard> }): Promise<void> {
     const { id } = h.view;
