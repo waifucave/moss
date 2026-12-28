@@ -668,6 +668,8 @@ export class PluginMcp {
   #want = new Map<string, Contribution>();
   /** Each server's listing in flight (one per server at a time, so a slow one holds up only itself). */
   readonly #inflight = new Map<string, Promise<void>>();
+  /** A turn can ask while a listing is still checking its saved answer, before it joins the start line. */
+  readonly #requested = new WeakSet<Promise<void>>();
   /** A server asked to list again while its listing ran: it lists once more when that one ends. */
   readonly #againKeys = new Set<string>();
   /** Servers whose last listing failed: `settled` doesn't wait for them (a server that never answers would hold every
@@ -1309,7 +1311,8 @@ export class PluginMcp {
               if (latest === undefined || this.#closed || (this.#stoppedOnPurpose(latest.pluginId) && !this.#isCrashStopped(latest.pluginId))) return Promise.resolve(undefined);
               return this.#list(key, latest);
             });
-            const rank = this.#wakes(key, c);
+            const pending = this.#inflight.get(key);
+            const rank = pending && this.#requested.has(pending) ? undefined : this.#wakes(key, c);
             listed = await (rank === undefined || this.#o.starts === undefined ? list() : this.#o.starts.run(`mcp:${key}`, rank, list, c.pluginId));
           } catch (err) {
             // The channel closed under the listing: its plugin's worker went (a crash, a reload; the host closes its
@@ -1468,13 +1471,19 @@ export class PluginMcp {
     return hostProcessFor({ id: record.id, source: record.source, ...(runtime === undefined ? {} : { runtime }), ...(process === undefined ? {} : { process }) }) === "moss" ? START_RANK.moss : START_RANK.own;
   }
 
+  /** Bring forward only the current listings. Keep using any valid saved answer and leave later background starts alone. */
+  requestListings(): void {
+    for (const task of this.#inflight.values()) this.#requested.add(task);
+    this.#o.starts?.ask((id) => id.startsWith("mcp:"));
+  }
+
   /** Waits, at most `timeoutMs`, for the first listing of every server wanted but not yet listed (one just installed
    *  or enabled), so a turn that starts right after it sees its tools. A server whose last listing failed isn't
    *  waited for. Answers the plugins asked anew after a change that haven't answered by then: the turn goes on, and is told. */
   async settled(timeoutMs: number, signal?: AbortSignal): Promise<{ id: string; name: string }[]> {
     if (signal?.aborted) return [];
     // A turn needs them: what still stands in line is listed now.
-    this.#o.starts?.ask((id) => id.startsWith("mcp:"));
+    this.requestListings();
     const began = Date.now();
     await this.#startingSettled(Math.min(timeoutMs, MCP_STARTING_PLUGIN_WAIT_MS), signal);
     if (signal?.aborted) return [];

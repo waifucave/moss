@@ -160,6 +160,16 @@ export function checkWin(dist: string, version: string): void {
   const host = join(dirs.moss, "resources", HOST_TREE_DIR, hostExecutableName("win"));
   must("MOSS carries the host (resources/host/moss-host.exe)", existsSync(host) && statSync(host).size > 0);
   must("and it runs MOSS Code's own code", readFileSync(join(dirs.moss, "resources", HOST_TREE_DIR, "resources", "app.asar")).equals(readFileSync(join(dirs.code, "resources", "app.asar"))));
+  // Compare with the independently installed Code, including each locale. Missing files
+  // and a copy from the wrong version both fail before either host is started below.
+  for (const folder of ["", "locales"]) {
+    const files = readdirSync(join(dirs.code, folder)).filter(name => /\.(dll|pak|bin|dat|json|html|txt)$/i.test(name));
+    const wrong = files.filter(name => {
+      const copy = join(dirname(host), folder, name);
+      return !existsSync(copy) || !readFileSync(copy).equals(readFileSync(join(dirs.code, folder, name)));
+    });
+    must(`the host carries MOSS Code's ${files.length} ${folder || "Electron files"} byte for byte`, files.length > 0 && !wrong.length, wrong.join(", "));
+  }
   // The host as the task starts it (`MOSS Code.exe --moss-program=host`, and the one MOSS carries): the process that comes up has the installed
   // file's identity by the engine's own code (QueryFullProcessImageNameW + the final-path rule), so a stub, a re-launch or a path spelling that
   // breaks the match shows up here and not on a person's PC (scripts/release/host-identity-check.ts; fails on "no").

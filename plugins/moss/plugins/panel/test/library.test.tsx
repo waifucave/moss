@@ -55,6 +55,33 @@ const type = async (menu: string, choice: string) => { await press(menu); await 
 const names = () => [...document.querySelectorAll(".cl-library__name")].map((e) => e.textContent);
 
 describe("the library", () => {
+  test("one observer starts just the previews near the page and releases the rest on leaving", async () => {
+    const real = globalThis.IntersectionObserver;
+    const watching = new Set<Element>();
+    let count = 0, near!: (el: Element) => void;
+    globalThis.IntersectionObserver = class {
+      constructor(f: (entries: { target: Element; isIntersecting: boolean }[]) => void) {
+        count++;
+        near = (target) => f([{ target, isIntersecting: true }]);
+      }
+      observe(el: Element) { watching.add(el); }
+      unobserve(el: Element) { watching.delete(el); }
+      disconnect() { watching.clear(); }
+    } as never;
+    try {
+      const files = [item(101, "first.txt"), item(102, "next.txt")];
+      const w = mount({ "library.list": () => ({ items: files, more: false, asking: false }) });
+      await ready();
+      expect([count, watching.size, w.of("library.preview").length]).toEqual([1, 2, 0]);
+      const [first, next] = [...watching];
+      await act(async () => { near(first!); near(first!); await settle(); });
+      expect(w.of("library.preview")).toEqual([{ id: files[0]!.id }]);
+      expect([...watching]).toEqual([next!]);
+      cleanup();
+      expect(watching.size).toBe(0);
+    } finally { globalThis.IntersectionObserver = real; }
+  });
+
   test("the whole first page is named before the thumbnails answer", async () => {
     const files = Array.from({ length: 60 }, (_, i) => item(i, "entry-" + i + ".md"));
     const previews = Promise.withResolvers<{ text: string }>();
@@ -319,7 +346,7 @@ describe("the library", () => {
   test("a Markdown file reads as an answer does, on its card too, and its source is a press away", async () => {
     // Every card is in view.
     const real = globalThis.IntersectionObserver;
-    globalThis.IntersectionObserver = class { constructor(private readonly f: (all: { isIntersecting: boolean }[]) => void) {} observe() { this.f([{ isIntersecting: true }]); } disconnect() {} } as never;
+    globalThis.IntersectionObserver = class { constructor(private readonly f: (all: { target: Element; isIntersecting: boolean }[]) => void) {} observe(target: Element) { this.f([{ target, isIntersecting: true }]); } unobserve() {} disconnect() {} } as never;
     try { mount({}, {}, true); await ready(); } finally { globalThis.IntersectionObserver = real; }
     expect(document.querySelector('[data-item="o.s1.plan.md"] [data-reader="small"]')!.textContent).toBe("# The plan");
     await press(/^plan\.md/);

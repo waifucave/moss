@@ -10,7 +10,7 @@
 // names none: MOSS is packaged without a host, and says so.
 import { verifyAppleIcon } from "../../../scripts/verify-apple-icon.mjs";
 import { createHash } from "node:crypto";
-import { chmodSync, cpSync, existsSync, linkSync, lstatSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, existsSync, linkSync, lstatSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
 export const HOST_HELPER_STASH_ENV = "MOSS_HOST_HELPER_STASH";
@@ -94,9 +94,47 @@ export function linkHostFiles({ appOutDir, executable }) {
 /** The Linux apps laid out and not linked yet. */
 const laidOut = new Map();
 
+// Windows ships one x64 NSIS target. Its 7z archive does not preserve hard links.
+// Compare the finished files after signing, and compile the copies into the installer.
+// Leave the two programs, their resources and anything that differs alone.
+let windows;
+export function packWindowsHost(appOutDir, include) {
+  const host = join(appOutDir, "resources", HOST_TREE_DIR);
+  const copies = [];
+  let bytes = 0;
+  for (const folder of ["", "locales"]) {
+    if (!existsSync(join(host, folder))) continue;
+    for (const name of readdirSync(join(host, folder)).sort()) {
+      if (!/^[\w.-]+\.(?:dll|pak|bin|dat|json|html|txt)$/i.test(name)) continue;
+      const path = join(folder, name), own = join(appOutDir, path), copy = join(host, path);
+      if (!existsSync(own)) continue;
+      const a = lstatSync(own), b = lstatSync(copy);
+      if (!a.isFile() || !b.isFile() || a.size !== b.size || !readFileSync(own).equals(readFileSync(copy))) continue;
+      copies.push(path);
+      bytes += a.size;
+    }
+  }
+  const lines = copies.map(p => `!insertmacro mossHostCopy "${p.replaceAll("/", "\\")}"`);
+  if (copies.length) lines.unshift('CreateDirectory "$INSTDIR\\resources\\host\\locales"');
+  // electron-builder measures win-unpacked while the copies are absent.
+  lines.unshift(`!define MOSS_HOST_COPY_KB ${Math.round(bytes / 1024)}`);
+  writeFileSync(include, lines.join("\n") + "\n");
+  for (const path of copies) rmSync(join(host, path));
+  console.log(`  • Windows host files packed once  ${copies.length} files, ${bytes} bytes before compression`);
+  // Keep win-unpacked usable on its own and for the checks after packaging.
+  return () => {
+    for (const path of copies) copyFileSync(join(appOutDir, path), join(host, path));
+    rmSync(include);
+  };
+}
+
 /** electron-builder's `artifactBuildStarted`: the fuses are set by then (they are part of the program, so the two are equal only after
  *  that), and nothing is packed before the first of these. */
-export async function artifactBuildStarted() {
+export async function artifactBuildStarted(event) {
+  if (windows && event.targetPresentableName === "nsis") {
+    windows.installer = event.file;
+    windows.restore = packWindowsHost(windows.appOutDir, windows.include);
+  }
   for (const [appOutDir, executable] of laidOut) {
     laidOut.delete(appOutDir);
     const linked = linkHostFiles({ appOutDir, executable });
@@ -104,9 +142,20 @@ export async function artifactBuildStarted() {
   }
 }
 
+export async function artifactBuildCompleted(event) {
+  if (windows?.restore && windows.installer === event.file) {
+    windows.restore();
+    windows = undefined;
+  }
+}
+
 /** electron-builder's `afterPack`. */
 export default async function afterPack(context) {
   if (context.electronPlatformName === "linux" || context.electronPlatformName === "win32") {
+    if (context.electronPlatformName === "win32") {
+      windows = { appOutDir: context.appOutDir, include: join(context.packager.projectDir, "out", "host-copies.nsh") };
+      rmSync(windows.include, { force: true });
+    }
     const from = process.env[HOST_TREE_FROM_ENV];
     if (!from) {
       console.log("  • no host for MOSS (a plain dist: the release build names MOSS Code's unpacked app)");
