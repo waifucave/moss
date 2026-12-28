@@ -44,7 +44,7 @@ How each program is read, with its traps, is at the top of its reader: Codex's r
 
 ### Amazon Bedrock
 
-The catalog in runtime 0.0.161 includes prices for Claude's geographic profiles, including `us.` and `eu.`. Where global routing is available, a commercial geographic or single-Region request costs 10% more than the global rate. GovCloud's regional rate is 20% above global. Haiku 5.5 has a higher rate above 100,000 prompt tokens. See [AWS pricing](https://aws.amazon.com/bedrock/pricing/).
+The catalog includes, since agent runtime 0.0.161, prices for Claude's geographic profiles, including `us.` and `eu.`. Where global routing is available, a commercial geographic or single-Region request costs 10% more than the global rate. GovCloud's regional rate is 20% above global. Haiku 5.5 has a higher rate above 100,000 prompt tokens. See [AWS pricing](https://aws.amazon.com/bedrock/pricing/).
 
 Usage shows tokens only for Claude 3.5 Sonnet v2, which AWS no longer prices. Nova and gpt-oss-120b still use Northern Virginia's rate, which can understate cost elsewhere.
 
