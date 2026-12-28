@@ -208,6 +208,7 @@ private fun OptionsPanel(id: String, sessions: SessionsListModel) {
         items(shown.connectors) { item ->
             ListItem(headlineContent = { FadingText(item.name, MossType.body, c.text) },
                 trailingContent = { SettingsSwitch(item.on, true, Modifier.testTag("connector-" + item.id)) { set(SessionOption.Connector(item.id, it)) } })
+            SessionPageLinks(item, id, sessions.client)
         }
     }
 }

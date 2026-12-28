@@ -128,7 +128,7 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
                         CodePage.Style.takeIf { !box?.styles.isNullOrEmpty() }, CodePage.Turns, CodePage.Transcript, CodePage.Label, CodePage.Icon, CodePage.Export,
                         CodePage.Projects, CodePage.MoveProject.takeUnless { row.chat || row.isProjectLead || row.parent != null },
                         CodePage.Usage, CodePage.Memory, CodePage.Routines,
-                        CodePage.Options, CodePage.Plugins, CodePage.Help)
+                        CodePage.Options, CodePage.Connectors, CodePage.Plugins, CodePage.Help)
                     pages.filter { phoneText(it.title).contains(query, true) }.forEach { to ->
                         SheetRow(phoneText(to.title), null, false, "tool-" + to.name) { show(to) }
                     }
@@ -149,6 +149,7 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
                     val features = code.controls.collectAsState().value.features
                     options.connectors.forEach { item ->
                         CodeNote(item.name + if (item.on) phoneText(" · On") else phoneText(" · Off"))
+                        SessionPageLinks(item, id, model.engine)
                         if (item.signIn && "plugins" in features) TextButton(enabled = !action.busy, onClick = {
                             action.run(phoneText("Finish sign-in on {0}.", row.computer)) {
                                 code.connectorSignIn(id, item.id)

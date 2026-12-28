@@ -122,5 +122,18 @@ class ConnectorPageTest {
         val lost = compose.runOnIdle { moves.filter { " > null" in it } }
         check(lost.isEmpty()) { "the keyboard went from the page: $lost" }
         shot("$name-used")
+        compose.onNodeWithTag("page-larger").performClick()
+        compose.onNodeWithTag("page-back").assertIsDisplayed()
+        says("Walks, week 2")
+        touch(says("Ask model"))
+        says("Which day was longest?")
+        compose.onNodeWithTag("page-ask-once").performClick()
+        says("Saturday")
+        touch(says("Save week"))
+        says("week.txt")
+        compose.onNodeWithText("Cancel").performClick()
+        says("Not saved")
+        compose.onNodeWithTag("page-back").performClick()
+        says("Walks, week 2")
     }
 }

@@ -967,7 +967,8 @@ class FakeEngineClient(
 
     private val optionsBySession = mutableMapOf<String, SessionOptions>()
     override suspend fun sessionOptions(id: String) = optionsBySession[id]
-        ?: SessionOptions(false, listOf(SessionConnector("calendar", "Calendar", true), SessionConnector("issues", "Issues", true)))
+        ?: SessionOptions(false, listOf(SessionConnector("calendar", "Calendar", true), SessionConnector("issues", "Issues", true),
+            SessionConnector("walks", "Walks", true, pages = listOf(SessionPage("walks_overview", "Weekly distance")))))
     override suspend fun setSessionOption(id: String, change: SessionOption) {
         maybeFail()
         val now = sessionOptions(id)
