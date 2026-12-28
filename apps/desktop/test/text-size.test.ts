@@ -8,6 +8,7 @@ import { DEFAULT_PREFS, readPrefs, writePrefs } from "../src/main/prefs";
 import { leastSize, pointInWindow, rectInWindow, TEXT_FACTORS, TEXT_SIZES, textSizeIn, trafficLights } from "../src/main/text-size";
 import { NARROW_BELOW } from "../src/main/ui/runtime";
 import { mainWindowPlan, TITLE_BAR_HEIGHT, windowButtons } from "../src/main/window";
+import { wholePixels } from "../../../packages/plugin-sdk/src/ui/whole-pixels";
 
 const handlers = new Map<string, (event: unknown, arg: unknown) => unknown>();
 const heard = new Map<string, (event: unknown, arg: unknown) => void>();
@@ -152,6 +153,21 @@ describe("two things that touch, where a point isn't whole pixels", () => {
       expect(css.indexOf(rule)).toBeLessThan(at);
       expect(own).not.toContain("gap");
     }
+  });
+});
+
+describe("a card's sealed frame, where a point isn't whole pixels", () => {
+  test("it has the room its page asked for, wherever it stands", () => {
+    for (const ratio of [0.9, 1.125, 1.25, 1.5, 1.8, 2.25, 2.5]) for (let size = 1; size <= 200; size++) {
+      // The browser keeps a length in 64ths of a pixel and draws the frame from the nearest whole pixel to the nearest whole pixel.
+      const long = Math.floor(wholePixels(size, ratio) * ratio * 64) / 64;
+      for (let at = 0; at < 1; at += 1 / 16) expect(Math.round(at + long) - Math.round(at)).toBeGreaterThanOrEqual(size * ratio - 0.01);
+      expect(long - size * ratio).toBeLessThan(1.05);
+    }
+  });
+  test("where it is whole nothing changes", () => {
+    for (const ratio of [1, 2, 3]) for (const size of [0, 24, 28, 134.24]) expect(wholePixels(size, ratio)).toBe(size);
+    expect(wholePixels(0, 1.8)).toBe(0);
   });
 });
 

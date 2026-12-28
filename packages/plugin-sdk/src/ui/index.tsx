@@ -36,6 +36,7 @@ export * from "./bridge";
 export { HelpMark, type HelpMarkProps } from "./HelpMark";
 export { WEEKDAYS, weekday, momentWords, needsYouWords, routineStateWords, runTitle, runWord, scheduleWords, specOf, timeOf, useCodeRoutines, type CodeRoutineOpened, type CodeRoutineView, type RoutineEvery, type RoutineRunView, type RoutineTime } from "./code-routines";
 import { kitText } from "./kit-text";
+import { usePixelRatio, wholePixels } from "./whole-pixels";
 export { kitText };
 export { turnFailureText } from "./turn-failure";
 export { ProjectMark, PROJECT_COLOUR_WORDS, SESSION_ICONS, needsYouOf, projectStateWords, useProjects, type ProjectView, type ProjectState, type ProjectOpened, type ProjectSuggestion, type ProjectColour, type ProjectMissed, type ProjectToldAll } from "./projects";
@@ -2455,6 +2456,8 @@ function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fon
   const [guessed, setGuessed] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const frame = useRef<HTMLIFrameElement | null>(null);
+  const ratio = usePixelRatio();
+  const whole = (px: number): number => wholePixels(px, ratio);
   // How the frame got its size, for a reading of a frame that took no room: the page said it, or the wait gave it a few lines.
   const byPage = useRef(false);
   // The card's own style values (`card.*`, §5.5), by value so a new object each render doesn't ask for a new frame.
@@ -2523,17 +2526,17 @@ function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fon
   const style: CSSProperties = { border: "none", display: "block", colorScheme: "light dark" };
   if (kind === "field") {
     style.width = "100%";
-    style.height = box.height === undefined ? 0 : cap === undefined ? box.height : Math.min(box.height, cap);
+    style.height = box.height === undefined ? 0 : whole(cap === undefined ? box.height : Math.min(box.height, cap));
   } else if (look === "row" || look === "next") {
     style.width = "100%";
-    style.height = box.height ?? 0;
+    style.height = whole(box.height ?? 0);
   } else if (look === "check" || look === "cross" || look === "open") {
-    const side = Math.max(24, size ?? 30);
+    const side = whole(Math.max(24, size ?? 30));
     style.width = side;
     style.height = side;
   } else {
-    style.width = box.width ?? 0;
-    style.height = box.height ?? 0;
+    style.width = whole(box.width ?? 0);
+    style.height = whole(box.height ?? 0);
   }
   return <iframe ref={frame} src={src} onLoad={() => setLoaded(true)} data-moss-sealed={`${kind}:${name}`} data-moss-sealed-state={`${loaded ? "loaded" : "pending"}${box.height === undefined ? "" : byPage.current ? " said" : " fallback"}`} style={style} aria-label={kind === "field" ? kitText("moss.card.fieldLabel") : kitText("moss.card.answerLabel")} referrerPolicy="no-referrer" sandbox={undefined} />;
 }
