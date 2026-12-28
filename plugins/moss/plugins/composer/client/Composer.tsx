@@ -180,7 +180,7 @@ export function Composer(props: ComposerProps) {
     setFind("");
     setMenu(props.openSetting.menu);
   }, [props.openSetting, setMenu, setFind, setSlashDismissed]);
-  const line = slash ? slashLine(value) : undefined;
+  const line = slash ? slashLine(value, slash.entries) : undefined;
   const slashOpen = slash !== undefined && line !== undefined && !slashDismissed;
   // A line that is no longer a command line forgets an Esc.
   useEffect(() => {

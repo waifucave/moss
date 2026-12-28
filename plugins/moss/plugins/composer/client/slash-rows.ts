@@ -104,7 +104,7 @@ export function slashGroups(i: SlashMenuInput): { groups: SlashGroup[]; armed?: 
       ...(about ? { about } : {}),
       ...(e.unavailable !== undefined ? { off: true } : {}),
       ...(e.choices !== undefined && e.unavailable === undefined ? { choices: e.choices } : {}),
-      line: `/${e.name} `,
+      line: `/${e.name} ${i.rest}`,
       ...(e.unavailable !== undefined || e.still || e.run === undefined ? {} : {
         // One that takes text waits for it, unless its name is already written out.
         pick: () => (e.takes !== undefined && !(i.token.toLowerCase() === e.name.toLowerCase()) ? i.onLine(`/${e.name} `) : e.run!(i.token.toLowerCase() === e.name.toLowerCase() ? i.rest : "")),
