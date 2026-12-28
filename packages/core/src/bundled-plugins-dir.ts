@@ -249,6 +249,10 @@ export function readBundledPlugin(root: string, id: string, manifest: BundledMan
   return { ok: true, files, executable };
 }
 
+// A small group of file handles at a time, even on a tree of thousands of files.
+// Consume each group in manifest order so the first refusal stays deterministic.
+const READ_WIDTH = 8;
+
 /** `readBundledPlugin` with node:fs/promises: the same checks, the same refusal texts, the same files. */
 export async function readBundledPluginAsync(root: string, id: string, manifest: BundledManifest = bundledManifest(), skip?: (rel: string) => boolean): Promise<BundledPluginRead> {
   if (!validBundledPath(id) || id.includes("/")) return { ok: false, refusal: `${id}: not a top-level plugin name` };
@@ -258,11 +262,15 @@ export async function readBundledPluginAsync(root: string, id: string, manifest:
   if (extra.length > 0) return { ok: false, refusal: `${id}: its folder holds what the manifest doesn't name: ${extra.slice(0, 5).join(", ")}${extra.length > 5 ? ", …" : ""}` };
   const files = new Map<string, Uint8Array>();
   const executable = new Set<string>();
-  for (const rel of names) {
-    const r = await readBundledFileAsync(root, rel, manifest);
-    if (!r.ok) return { ok: false, refusal: r.refusal };
-    files.set(rel, r.bytes);
-    if (r.executable) executable.add(rel);
+  for (let i = 0; i < names.length; i += READ_WIDTH) {
+    const batch = names.slice(i, i + READ_WIDTH);
+    const reads = await Promise.all(batch.map(rel => readBundledFileAsync(root, rel, manifest)));
+    for (const [j, r] of reads.entries()) {
+      if (!r.ok) return { ok: false, refusal: r.refusal };
+      const rel = batch[j]!;
+      files.set(rel, r.bytes);
+      if (r.executable) executable.add(rel);
+    }
   }
   return { ok: true, files, executable };
 }

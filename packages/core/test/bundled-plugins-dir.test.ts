@@ -178,6 +178,19 @@ describe("a bundled file counts only through its verified bytes", () => {
 });
 
 describe("the async reads give the sync reads' answers", () => {
+  test("a multi-batch plugin keeps manifest order, including the first refusal", async () => {
+    const { plugins } = install();
+    const names = Array.from({ length: 23 }, (_, n) => `part-${String(n).padStart(2, "0")}.txt`);
+    for (const name of names) writeFileSync(join(plugins, "moss", name), name);
+    const manifest = measureBundledTree(plugins);
+    const read = await readBundledPluginAsync(plugins, "moss", manifest);
+    expect(read.ok && [...read.files.keys()]).toEqual(Object.keys(manifest.files).filter(p => p.startsWith("moss/")).sort());
+    for (const name of ["part-11.txt", "part-12.txt", "part-22.txt"]) writeFileSync(join(plugins, "moss", name), "changed");
+    const refused = await readBundledPluginAsync(plugins, "moss", manifest);
+    expect(refused).toEqual(readBundledPlugin(plugins, "moss", manifest));
+    expect(!refused.ok && refused.refusal).toContain("part-11.txt");
+  });
+
   test("a genuine tree, a changed byte, a size change, an extra file, a missing file and an unnamed plugin", async () => {
     const { plugins, manifest } = install();
     expect(await readBundledPluginAsync(plugins, "moss", manifest)).toEqual(readBundledPlugin(plugins, "moss", manifest));
