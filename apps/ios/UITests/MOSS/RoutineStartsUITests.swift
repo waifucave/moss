@@ -12,7 +12,11 @@ final class RoutineStartsUITests: XCTestCase {
     private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
     private func turn(_ element: XCUIElement) { element.switches.firstMatch.exists ? element.switches.firstMatch.tap() : element.tap() }
     private func reach(_ app: XCUIApplication, _ element: XCUIElement) {
-        for _ in 0..<6 where !(element.exists && element.isHittable) { app.swipeUp() }
+        // (Slowly: a swipe runs past the row, and the list lets go of what is out of sight.)
+        for _ in 0..<10 where !(element.exists && element.isHittable) {
+            let from = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.45))
+            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -170)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
     }
 
     /// Gmail's service isn't connected: its line, its page over the form, and the form as it was once the service is on.
