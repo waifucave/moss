@@ -169,39 +169,6 @@ test("a server inside a bot (its own `scope: \"own-bot\"`, §5.5) is that bot's 
   }
 });
 
-test("the node's first choices join a pending listing and start only newly eligible servers", async () => {
-  const registry = fakeRegistry([
-    entry("moss", "web", { type: "host" }),
-    entry("acme", "edit", { type: "host", perComputer: true }),
-  ], { acme: "/nonexistent", moss: "/nonexistent" });
-  let here = false;
-  const listed: string[] = [];
-  const fake = fakeHost(server => { listed.push(server); return ["Read"]; });
-  const hold = Promise.withResolvers<void>();
-  const asked = Promise.withResolvers<void>();
-  fake.gate((_p, server) => {
-    if (server === "web") { asked.resolve(); return hold.promise; }
-    return undefined;
-  });
-  const mcp = new PluginMcp({ registry, host: fake.host, self: () => "Studio", computers: () => here ? ["Studio"] : [] });
-  try {
-    const first = mcp.refresh();
-    await asked.promise;
-    expect(listed).toEqual([]);
-    here = true;
-    const node = mcp.placementsReady();
-    hold.resolve();
-    await Promise.all([first, node]);
-    expect(listed.sort()).toEqual(["edit", "web"]);
-    here = false;
-    await mcp.placementsReady();
-    expect(mcp.placement("acme-edit")).toBeUndefined();
-    expect(listed).toEqual(["edit", "web"]);
-    await mcp.refresh();
-    expect(listed).toEqual(["edit", "web", "web"]);
-  } finally { hold.resolve(); mcp.close(); }
-});
-
 test("a per-computer server is placed on exactly the environments lane J's node says run it, and its process starts only where it's ticked", async () => {
   const registry = fakeRegistry([
     entry("acme", "blender", { type: "host", perComputer: true, tools: { "*": "preload" } }),

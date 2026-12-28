@@ -7,7 +7,7 @@ import { cpSync, mkdirSync, mkdtempSync as mkdtempRaw, readFileSync, realpathSyn
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
-  bundledManifest, bundledPluginIds, bundledPluginsDir, EMPTY_BUNDLED_MANIFEST, formatBundledManifest, loadBundledManifest, loadEmbeddedManifest, measureBundledTree, nonPortablePath,
+  bundledManifest, bundledPluginIds, bundledPluginsDir, bundledReadWidth, EMPTY_BUNDLED_MANIFEST, formatBundledManifest, loadBundledManifest, loadEmbeddedManifest, measureBundledTree, nonPortablePath,
   parseBundledManifest, readBundledFile, readBundledFileAsync, readBundledPlugin, readBundledPluginAsync, validBundledPath, type BundledManifest,
 } from "../src/bundled-plugins-dir";
 
@@ -178,15 +178,23 @@ describe("a bundled file counts only through its verified bytes", () => {
 });
 
 describe("the async reads give the sync reads' answers", () => {
+  test("only the measured startup paths use parallel reads", () => {
+    const widths = (system: NodeJS.Platform) => [bundledReadWidth("new", system), bundledReadWidth("existing", system)];
+    expect(widths("darwin")).toEqual([1, 1]);
+    expect(widths("linux")).toEqual([8, 8]);
+    expect(widths("win32")).toEqual([1, 8]);
+    expect(widths("freebsd")).toEqual([1, 1]);
+  });
+
   test("a multi-batch plugin keeps manifest order, including the first refusal", async () => {
     const { plugins } = install();
     const names = Array.from({ length: 23 }, (_, n) => `part-${String(n).padStart(2, "0")}.txt`);
     for (const name of names) writeFileSync(join(plugins, "moss", name), name);
     const manifest = measureBundledTree(plugins);
-    const read = await readBundledPluginAsync(plugins, "moss", manifest);
+    const read = await readBundledPluginAsync(plugins, "moss", manifest, undefined, 8);
     expect(read.ok && [...read.files.keys()]).toEqual(Object.keys(manifest.files).filter(p => p.startsWith("moss/")).sort());
     for (const name of ["part-11.txt", "part-12.txt", "part-22.txt"]) writeFileSync(join(plugins, "moss", name), "changed");
-    const refused = await readBundledPluginAsync(plugins, "moss", manifest);
+    const refused = await readBundledPluginAsync(plugins, "moss", manifest, undefined, 8);
     expect(refused).toEqual(readBundledPlugin(plugins, "moss", manifest));
     expect(!refused.ok && refused.refusal).toContain("part-11.txt");
   });
