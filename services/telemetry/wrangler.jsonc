@@ -1,0 +1,23 @@
+{
+  "name": "moss-telemetry-local",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "send_metrics": false,
+  "observability": { "enabled": false },
+  "d1_databases": [{ "binding": "SUMS", "database_name": "moss-telemetry-local", "database_id": "local" }],
+  "ratelimits": [{ "name": "RATE", "namespace_id": "79101", "simple": { "limit": 6, "period": 60 } }],
+  "env": {
+    "production": {
+      "name": "moss-telemetry",
+      "workers_dev": false,
+      "preview_urls": false,
+      "observability": { "enabled": false },
+      "routes": [{ "pattern": "telemetry.waifucave.com", "custom_domain": true }],
+      "triggers": { "crons": ["0 0 * * *"] },
+      "d1_databases": [{ "binding": "SUMS", "database_name": "moss-telemetry", "database_id": "REPLACE_AT_DEPLOY" }],
+      "ratelimits": [{ "name": "RATE", "namespace_id": "79102", "simple": { "limit": 6, "period": 60 } }]
+    }
+  }
+}

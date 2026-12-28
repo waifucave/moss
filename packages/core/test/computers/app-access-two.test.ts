@@ -138,10 +138,10 @@ describe("with an older MOSS on one end", () => {
   }, 30_000);
 });
 
-test("where a session's call runs: an attached one follows its tool or stays home, a named environment, else the first that has it", () => {
+test("where a session's call runs: an attached one follows its environment, a named environment, else the first that has it", () => {
   const computers = ["Studio", "Laptop"];
   expect(callRunsOn({ self: "Studio", attached: { name: "Laptop", follows: true }, computers })).toBe("Laptop");
-  expect(callRunsOn({ self: "Studio", attached: { name: "Laptop", follows: false }, computers })).toBe("Studio");
+  expect(callRunsOn({ self: "Studio", attached: { name: "Laptop", follows: false }, computers })).toBe("Laptop");
   // Attached to a phone, whatever name it goes by: at home.
   expect(callRunsOn({ self: "Studio", attached: { name: "p".repeat(32), follows: true, phone: true }, computers })).toBe("Studio");
   expect(callRunsOn({ self: "Studio", named: "Laptop", computers })).toBe("Laptop");

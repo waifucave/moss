@@ -405,6 +405,8 @@ export interface RoutineTrigger {
   fields: Record<string, string>;
   /** What a field's value is called, where the value is an id: shown in its place. */
   names?: Record<string, string>;
+  /** How it works now, in the plugin's words. */
+  note?: string;
   form: { key: string; title: string; required?: true; example?: string; max?: number }[];
 }
 
@@ -646,6 +648,8 @@ export interface MossBridge {
   fileInFront?(close: (() => void) | undefined): void;
   /** Opens a shown file in its own app, or shows it in its folder. */
   openShown?(file: ShownFile, action: "open" | "reveal"): Promise<{ ok: boolean; why?: string }>;
+  editorOpen?(file: ShownFile, mode: "draft" | "open" | "preview"): Promise<string | undefined>;
+  editorClose?(src: string): void;
   fileLook?(file: ShownFile): Promise<FileLook>;
   libraryPage?(id: string): Promise<string | undefined>;
   /** A small preview of one of the library's files: a picture (a data URL) or a text's beginning. */
@@ -855,6 +859,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   dragOut: "none",
   fileInFront: "none",
   openShown: "none",
+  editorOpen: "none", editorClose: "none",
   fileLook: "none",
   libraryPage: "none",
   libraryPreview: "none",

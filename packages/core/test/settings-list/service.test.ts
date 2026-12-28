@@ -1,4 +1,5 @@
 // The one settings list's engine side (G1), row by row, over fake handlers.
+import { Telemetry } from "../../src/telemetry";
 import { deskLevelFrom } from "../../src/notify/desk-notices";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -83,6 +84,25 @@ function world(o: { betaOnline?: boolean; betaFeatures?: string[] | undefined; /
   });
   return { list, sources, calls, events, requests, levelProofs, registry, get level(): Level { return registry.self().level; }, get records() { return records; }, set records(r) { records = r; } };
 }
+
+test("the person alone turns on telemetry, and the preview is read live outside the record", async () => {
+  const { list, sources } = world();
+  const telemetry = sources.telemetry = new Telemetry({ url: "https://example.invalid", maySend: async () => false, save() {} });
+  const entries = (await list.list(phone, "Studio"))[0]!.entries.filter(e => e.section === "telemetry");
+  expect(entries.filter(e => e.kind === "toggle").map(e => e.value)).toEqual([false, false, false]);
+  const change = { computer: "Studio", id: "telemetry.tools", value: true };
+  expect((await refusal(list.set(app, { ...change, byBot: true }))).code).toBe("refused");
+  expect((await list.set(phone, change)).entry.value).toBe(true);
+  const before = await list.recordSource().read(SELF);
+  telemetry.tool("Read", true);
+  expect((await list.choicesHere("telemetry.preview")).map(c => c.title).join("")).toBe(telemetry.preview());
+  await list.refresh();
+  const record = await list.recordSource().read(SELF);
+  expect(record).toContain("telemetry.preview");
+  expect(record).toEqual(before);
+  await list.set(phone, { ...change, value: false });
+  expect(telemetry.preview()).toBe("[]");
+});
 
 const app: SettingsCaller = { kind: "app" };
 const cli: SettingsCaller = { kind: "cli" };

@@ -47,6 +47,8 @@ type Api = Pick<PluginApi, "downloads" | "host" | "streams"> & { readonly files?
 
 export interface ControllerOptions {
   documentId?: string;
+  /** A clip opened as its own file tab starts a sequence. Ordinary project imports stay in the bin. */
+  sequenceFrom?: string;
   api: Api;
   app: MediaApp;
   session?: string;
@@ -133,6 +135,9 @@ export class PanelController {
       void this.#channel?.send({ op: "mine", nonce: d.nonce }).catch(() => undefined);
     }));
   }
+
+  /** The content version acknowledged by this panel's own host, for an outside-change indicator. */
+  get savedVersion(): string | undefined { return this.#was; }
 
   subscribe(fn: () => void): () => void {
     this.#listeners.add(fn);
@@ -455,8 +460,13 @@ export class PanelController {
   async #importOne(name: string, bytes: Uint8Array, tree?: string): Promise<string> {
     const e = this.#o.editor;
     const rows = await e.mediaRows().catch(() => []);
+    const first = tree !== undefined && tree === this.#o.sequenceFrom && !rows.length && !this.view.target && !this.view.dirty;
     const imp = await e.importMedia(name, bytes);
     if (tree !== undefined) this.#loaded = [...this.#loaded.filter((m) => m.virtual !== imp.path), { virtual: imp.path, tree }];
+    if (first && e.app.id === "filmcraft") {
+      const items = imp.items.length ? imp.items : (await e.mediaRows()).filter(row => row.path === imp.path).map(row => row.item);
+      if (items.length) await e.call("execute", ["file.newSequenceFromClip", { items }]);
+    }
     let linked = 0;
     for (const row of rows.filter((r) => r.status !== "online" && baseName(r.path || r.name).toLowerCase() === baseName(name).toLowerCase())) {
       if ((await e.relink(row.item, imp.path)).online) {

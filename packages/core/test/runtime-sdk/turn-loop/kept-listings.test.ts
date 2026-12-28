@@ -19,7 +19,7 @@ const until = async (what: string, ok: () => boolean): Promise<void> => { for (l
 
 type Plugin = { tools: string[]; tree?: string; version?: string; granted?: string[]; dev?: true; fails?: true; /** It answers no question about its tools until then. */ waits?: Promise<void>; /** Its server is a program of its own, started so. */ program?: [string, ...string[]] };
 /** One start of the engine on `home`, with one plugin whose program is asleep until something starts it. */
-function started(home: string, plugin: Plugin, o: { self?: string; key?: Uint8Array; /** Its settings and sign-ins. */ besides?: () => string; awake?: boolean } = {}) {
+function started(home: string, plugin: Plugin, o: { self?: string; key?: Uint8Array; /** Its settings and sign-ins. */ besides?: () => string; awake?: boolean; off?: Set<string> } = {}) {
   const watchers = new Listeners<HostedStatus>(), changes = new Listeners<RegistryChange>(), woken: string[] = [], ran: string[] = [];
   let state: HostedStatus["state"] = "idle", running = 0;
   const set = (s: HostedStatus["state"]): void => { state = s; watchers.emit({ pluginId: "acme", state, crashes: 0 }); };
@@ -51,7 +51,8 @@ function started(home: string, plugin: Plugin, o: { self?: string; key?: Uint8Ar
   };
   const said: string[] = [];
   const kept = KeptListings.open({ home, macKey: o.key ?? KEY });
-  const mcp = new PluginMcp({ registry: registry as never, host: host as never, self: () => o.self ?? "Studio", kept: () => kept, log: (line) => void said.push(line), stdio: host as never, computers: () => [o.self ?? "Studio"], ...(o.besides === undefined ? {} : { besides: async () => o.besides!() }), ...(o.awake === undefined ? {} : { awake: () => o.awake! }) });
+  const mcp = new PluginMcp({ registry: registry as never, host: host as never, self: () => o.self ?? "Studio", kept: () => kept, log: (line) => void said.push(line), stdio: host as never, computers: () => [o.self ?? "Studio"], ...(o.besides === undefined ? {} : { besides: async () => o.besides!() }), ...(o.awake === undefined ? {} : { awake: () => o.awake! }),
+    ...(o.off === undefined ? {} : { availability: (_server: string, tool: string) => o.off?.has(tool) ? "off" as const : undefined }) });
   const names = (): string[] => mcp.servers("coding").flatMap((s) => s.tools.map((t) => t.name));
   const server = (): string => mcp.servers("coding")[0]!.server;
   return { mcp, plugin, said, woken, ran, names, running: () => running, start: () => set("running"), call: (tool: string) => mcp.call({ server: server(), tool, input: {}, as: BOT, session: "s1" }) };
@@ -76,6 +77,20 @@ test("the next start lists a plugin's tools and starts no plugin for it, however
   // Its log says so, as for a plugin that was asked.
   expect(next.said.filter((l) => l.includes("listed "))).toEqual([`plugin MCP acme/tools: listed ${next.names().length} tool(s): ${next.names().join(", ")} (as it last said; it isn't started for that)`]);
   next.mcp.close();
+});
+
+test("the first coding turn filters a saved listing by today's tool settings", async () => {
+  const plugin = { tools: ["draw", "paint"], tree: "t1" }, off = new Set(["draw"]);
+  const next = started(await before(plugin), plugin, { off });
+  try {
+    await next.mcp.refresh();
+    await next.mcp.settled(1_000);
+    expect([next.names(), next.woken]).toEqual([["paint"], []]);
+    off.add("paint");
+    expect(next.names()).toEqual([]);
+    off.delete("draw");
+    expect(next.names()).toEqual(["draw"]);
+  } finally { next.mcp.close(); }
 });
 
 test("a call starts the plugin and runs the tool", async () => {

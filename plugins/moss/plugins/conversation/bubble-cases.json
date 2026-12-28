@@ -1,5 +1,5 @@
 {
- "about": "How a bot's answer is cut into its bubbles: `parts` joined by an empty line is the answer, `bubbles` what each says (its letters and figures; a code block without its language, a list without its marks). The engine lets the parts go one by one (packages/core/src/bots/reply-bubbles.ts); the window (apps/moss replyPieces.ts), the iPhone (Markdown.pieces) and Android (replyPieces) draw the bubbles: a table and code stand in one of their own, below the words that come before them (`first`: what the engine lets go of the last part before it is whole). `tables`: how a table in a bot's answer is read and its columns set (`start`, `center`, `end`); `writing`: what is drawn of one that isn't finished (`head` and `rows`; none: only its `words`). `code`: what in a block of code has which colour (`pieces`, in its order; none: it stays plain) and how its language is written over it (`name`).",
+ "about": "How a bot's answer is cut into its bubbles: `parts` joined by an empty line is the answer, `bubbles` what each says (its letters and figures; a code block without its language, a list without its marks). The engine lets the parts go one by one (packages/core/src/bots/reply-bubbles.ts); the window (apps/moss replyPieces.ts), the iPhone (Markdown.pieces) and Android (replyPieces) draw the bubbles: a table and code stand in one of their own, below the words that come before them (`first`: what the engine lets go of the last part before it is whole). `tables`: how a table in a bot's answer is read and its columns set (`start`, `center`, `end`); `writing`: what is drawn of one that isn't finished (`head` and `rows`; none: only its `words`). `code`: what in a block of code has which colour (`pieces`, in its order; none: it stays plain) and how its language is written over it (`name`). `formulas`: the formulas in an answer as they were written, in their order (none: all of it is words).",
  "cases": [
   {
    "name": "three paragraphs",
@@ -258,6 +258,19 @@
     "2026 was dry.",
     "Rice keeps.",
     "npm test runs it."
+   ]
+  },
+  {
+   "name": "a formula over several lines is one bubble",
+   "parts": [
+    "The roots are:",
+    "$$\nx=1\n$$",
+    "That is all."
+   ],
+   "bubbles": [
+    "The roots are:",
+    "x=1",
+    "That is all."
    ]
   }
  ],
@@ -838,6 +851,88 @@
    "name": "brainfog",
    "code": "x = 1",
    "pieces": []
+  }
+ ],
+ "formulas": [
+  {
+   "name": "a formula among words",
+   "text": "The roots of $ax^2+bx+c=0$ are two.",
+   "formulas": [
+    "$ax^2+bx+c=0$"
+   ]
+  },
+  {
+   "name": "one on lines of its own",
+   "text": "So:\n\n$$\nx=\\frac{-b\\pm\\sqrt{b^2-4ac}}{2a}\n$$\n\nThat is all.",
+   "formulas": [
+    "$$\nx=\\frac{-b\\pm\\sqrt{b^2-4ac}}{2a}\n$$"
+   ]
+  },
+  {
+   "name": "the other two ways to write it",
+   "text": "With \\(a*b*c\\) and \\[\\sqrt{2}\\]",
+   "formulas": [
+    "\\(a*b*c\\)",
+    "\\[\\sqrt{2}\\]"
+   ]
+  },
+  {
+   "name": "in a list, a quote and a table",
+   "text": "- $x_i^2$ and \\(a*b*c\\)\n\n> \\[\\sqrt{2}\\]\n\n| Shape | Area |\n|---|---|\n| Half | $$\\frac{a}{b}$$ |",
+   "formulas": [
+    "$x_i^2$",
+    "\\(a*b*c\\)",
+    "\\[\\sqrt{2}\\]",
+    "$$\\frac{a}{b}$$"
+   ]
+  },
+  {
+   "name": "over the lines of a quote",
+   "text": "> It is\n> $$\n> a+b\n> $$\n> in short.",
+   "formulas": [
+    "$$\na+b\n$$"
+   ]
+  },
+  {
+   "name": "marks inside it are the formula's",
+   "text": "**Note** that $a_1*b_1$ and $a_2*b_2$ differ.",
+   "formulas": [
+    "$a_1*b_1$",
+    "$a_2*b_2$"
+   ]
+  },
+  {
+   "name": "side by side",
+   "text": "$x$$y$",
+   "formulas": [
+    "$x$",
+    "$y$"
+   ]
+  },
+  {
+   "name": "money",
+   "text": "It costs $5 and $10, or $ 3 a day, $7 at most.",
+   "formulas": []
+  },
+  {
+   "name": "a dollar that is written",
+   "text": "Only \\$5 and \\$10.",
+   "formulas": []
+  },
+  {
+   "name": "code keeps its own",
+   "text": "Write `$x$`, or:\n\n```\n\\(x\\) and $y$\n```",
+   "formulas": []
+  },
+  {
+   "name": "one over two paragraphs is none",
+   "text": "It begins $$a\n\nand ends b$$ here.",
+   "formulas": []
+  },
+  {
+   "name": "one that is still being written",
+   "text": "The area is $\\frac{1}{2",
+   "formulas": []
   }
  ]
 }

@@ -240,6 +240,14 @@ final class DeliveryTests: XCTestCase {
         XCTAssertTrue(went)
         let told = try await c.thread(session: s, message: "t1").messages.last
         XCTAssertEqual([told?.text, told?.replyTo, told?.thread], ["Good.", "t3", "t1"])
+        m.closeThread()
+        XCTAssertNil(m.restoreReplyLine)
+        m.threadGone()
+        XCTAssertEqual(m.restoreReplyLine, "t3")
+        m.open(threadOf: "t3", answer: true)
+        XCTAssertNil(m.restoreReplyLine)
+        m.threadGone()
+        XCTAssertNil(m.restoreReplyLine)
     }
 
     /// The bubble that was held is the one that is answered: the line says its words, and in the thread it is the one that stands out. A reply from before

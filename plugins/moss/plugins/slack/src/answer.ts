@@ -79,6 +79,17 @@ export function channelPage(text: string, structured?: unknown): ChannelPage | u
   return undefined;
 }
 
+/** The messages a search found; undefined where the answer doesn't read. */
+export function foundIn(text: string, structured?: unknown): ChannelPage | undefined {
+  for (const o of [structured, jsonOf(text)]) {
+    const r = isObject(o) ? o["results"] : undefined, list = isObject(r) ? r["messages"] : r;
+    if (list === undefined) continue;
+    const page = Array.isArray(list) ? channelPage("", { messages: list }) : typeof list === "string" ? channelPage(list) ?? (list.length <= 300 && NONE.test(list) ? { messages: [] } : undefined) : undefined;
+    if (page !== undefined) return page;
+  }
+  return undefined;
+}
+
 /** Who wrote what a search found, where all of it is one person's: the signed-in person, for what they wrote themselves. */
 export function oneWriter(text: string, structured?: unknown): string | undefined {
   for (const o of [structured, jsonOf(text), text]) {

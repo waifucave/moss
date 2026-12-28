@@ -69,6 +69,8 @@ public struct SettingsScreen: View {
                     switch page {
                     case .phone: phonePage
                     case .about: aboutPage
+                    case .licences: LicencesPage(appName: appName)
+                    case .licence(let part): LicencePage(part: part)
                     case .shard: ShardCreator(model: model)
                     case .tab(let id, let focus): tabPage(id, focus: focus)
                     case .plugin(let id, let focus): PluginPage(model: model, id: id, onHelp: { helpEntry = $0 }).id(focus)
@@ -214,6 +216,9 @@ public struct SettingsScreen: View {
     /// For pictures and tests (Debug): the pages a `-settingsTab` name opens, from the tab down (`plugins/weather`).
     static func place(_ name: String) -> [SettingsPage] {
         if name == "phone" { return [.phone] }
+        if name == "about" { return [.about] }
+        if name == "licences" { return [.about, .licences] }
+        if name == "licence" { return [.about, .licences] + Licences.kept.parts.prefix(1).map(SettingsPage.licence) }
         let part = name.split(separator: "|").map(String.init)
         guard let tab = part.first else { return [] }
         let first = SettingsPage.tab(tab, focus: nil)
@@ -306,7 +311,7 @@ public struct SettingsScreen: View {
 
     /// The tabs as cards: what is the person's, how it looks and tells, what bots can use, what they may do; then what plugins add.
     private var groups: [[SettingsSectionGroup]] {
-        let known = [["account", "keys", "models", "devices"], ["appearance", "notifications"], ["plugins", "tools", "opensky"], ["privacy", "levels"]]
+        let known = [["account", "keys", "models", "devices"], ["appearance", "notifications"], ["plugins", "tools", "opensky"], ["privacy", "telemetry", "levels"]]
         let rest = model.tabs.filter { tab in !known.contains { $0.contains(tab.id) } }
         return (known.map { ids in model.tabs.filter { ids.contains($0.id) } } + [rest]).filter { !$0.isEmpty }
     }
@@ -429,6 +434,7 @@ public struct SettingsScreen: View {
                 FadingDetailRow(label: phoneText("Version"), value: model.version)
                 if let built = model.built { FadingDetailRow(label: phoneText("Built"), value: built) }
             }
+            Section { NavigationLink(phoneText("Licences"), value: SettingsPage.licences).accessibilityIdentifier("settings-licences") }
         }
         .contentMargins(.top, 8, for: .scrollContent)
         .navigationTitle("About")
@@ -594,6 +600,7 @@ private struct KeyField: View {
 }
 
 struct SettingEntryRow: View {
+    @State private var report: String?
     @Bindable var model: SettingsModel
     let entry: SettingsEntry
     let onHelp: () -> Void
@@ -610,12 +617,13 @@ struct SettingEntryRow: View {
             switch entry.knownKind {
             case .toggle:
                 rowLayout {
-                    if editable {
+                    if editable || entry.section == "telemetry" {
                         Toggle(phoneText(entry.title), isOn: Binding(
                             get: { if case .bool(let b) = entry.value { return b }; return false },
                             set: { v in Task { await model.setToggle(entry, to: v) } }
                         ))
                         .labelsHidden()
+                        .disabled(!editable)
                         .tint(Theme.switchTint)
                     } else {
                         Text(phoneText(entry.value?.displayText ?? "Off"))
@@ -750,6 +758,16 @@ struct SettingEntryRow: View {
                 .padding(.top, 8)
                 if editable { KeyField(model: model, entry: entry) }
 
+            case .state where entry.id == "telemetry.preview":
+                Text(entry.value?.displayText ?? "").font(.footnote).foregroundStyle(Theme.subtle)
+                Button(phoneText(entry.title)) {
+                    Task {
+                        await model.loadChoices(for: entry)
+                        report = model.choicesError(for: entry) ?? model.choices(for: entry).map(\.title).joined()
+                    }
+                }.foregroundStyle(.primary)
+                .onChange(of: model.selectedList) { _, _ in report = nil }
+                if let report { Text(verbatim: report.isEmpty ? "[]" : report).font(.system(.footnote, design: .monospaced)).textSelection(.enabled) }
             case .state:
                 rowLayout {
                     Text(entry.value?.displayText ?? "—")
@@ -762,6 +780,9 @@ struct SettingEntryRow: View {
                 EmptyView()
             }
 
+            if entry.section == "telemetry", let help = entry.help {
+                Text(phoneText(help)).font(.footnote).foregroundStyle(Theme.subtle)
+            }
             // The environment may already have registered another phone. This build
             // still needs push setup, even when the shared list has no setup row.
             if entry.id == "push.enabled", model.entry(id: "push.setup") == nil,
@@ -814,7 +835,7 @@ struct SettingEntryRow: View {
             Text(entry.id.hasPrefix("opensky:") ? entry.title : phoneText(SettingsModel.nameInTab(entry)))
                 .foregroundStyle(Color.primary)
                 .fixedSize(horizontal: false, vertical: true)
-            if entry.help != nil {
+            if entry.help != nil && entry.section != "telemetry" {
                 Button(action: onHelp) {
                     MossGlyph(.help, size: 20)
                         .font(.footnote)

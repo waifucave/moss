@@ -191,7 +191,7 @@ export interface World {
 }
 
 /** A panel (real controller and editor) and the host half (real frames and tools), joined by a fake channel. */
-export async function world(files: Record<string, Uint8Array>, o: { holdReady?: boolean } = {}): Promise<World> {
+export async function world(files: Record<string, Uint8Array>, o: { holdReady?: boolean; sequenceFrom?: string } = {}): Promise<World> {
   const app = appById("filmcraft")!;
   const streams = fakeStreams();
   const fs = disk(files);
@@ -212,7 +212,7 @@ export async function world(files: Record<string, Uint8Array>, o: { holdReady?: 
     streams: streams.frame(),
     files: fakeSdkFiles({ pickSave: async () => { if (picks.late === true) throw new Error("files.pickSave goes only right after the user's own key press or click"); return picks.save ?? { cancelled: true }; }, pickOpen: async () => ({ cancelled: true }) as never, url: (t) => `https://files.test/${t}` }),
   });
-  const ctl = new PanelController({ api, app, session: "s1", editor, reconnectMs: 5, bundle: async () => ({
+  const ctl = new PanelController({ api, app, session: "s1", sequenceFrom: o.sequenceFrom, editor, reconnectMs: 5, bundle: async () => ({
     base: "http://localhost/_p/media/editors/filmcraft-web/", version: app.version, files: { glue: app.glue, wasm: app.wasm },
     load: (async () => ({ default: async () => undefined, start: () => void gate.then(() => setTimeout(() => editor.canvas.dispatchEvent(new Event("filmcraft:ready")), 2)) })) as never,
   }) });

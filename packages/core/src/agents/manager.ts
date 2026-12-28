@@ -1,3 +1,4 @@
+import { attachFirst } from "../tree/attach-first";
 // The agent manager: what the `Agent` and `TaskStop` tools, lane D's session hooks, the bridge and the `agent.*` methods do
 // (spec §9.3, plan §4 K-M1). It owns no session state of its own beyond each agent's wiring; the session host keeps
 // the sessions (a background agent is a session like any other), and its task notifications.
@@ -45,7 +46,7 @@ import { keptContext, windowOf } from "../sessions/context-kept";
 import { HarnessGroup } from "./bridge/group";
 import { PANEL, panelCall, type PanelShow } from "./bridge/panel";
 import { isRoutinesTool, ROUTINES, routinesCall, type RoutinesCall } from "./bridge/routines";
-import { SETTINGS, settingsCall } from "./bridge/settings";
+import { SETTINGS, ATTACHED_SETTINGS, settingsCall } from "./bridge/settings";
 import type { IdleNotices, SessionWatches } from "../sessions/session-watches";
 import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
 import { WORKSPACE, workspaceCall, type WorkspaceHere } from "./bridge/workspace";
@@ -2727,7 +2728,10 @@ export class AgentManager {
       ...(coordinating ? { coordinating: true } : {}),
       ...(e.daemon.held === undefined ? {} : { held: e.daemon.held }),
       ...(e.personQuestions === undefined ? {} : { personQuestions: e.personQuestions }),
-      ...(e.backend.id !== MOSS_CODE_ID ? {} : { helpers: e.parts.agents, bridgeFull: Object.fromEntries(view.tools.flatMap((x) => (x.full === undefined ? [] : [[x.name, x.full]]))) }),
+      ...(e.backend.id !== MOSS_CODE_ID ? {} : {
+        helpers: e.parts.agents, bridgeFull: Object.fromEntries(view.tools.flatMap((x) => (x.full === undefined ? [] : [[x.name, x.full]]))),
+        bridgeSchemas: new Map(view.tools.map(t => [t.name, t.inputSchema])),
+      }),
       ...(e.memory === undefined ? {} : { memory: e.memory }),
       ...(e.chat === true ? { chat: await this.#chatPlaces(e) } : {}),
       sessionId: e.id,
@@ -3894,6 +3898,11 @@ export class AgentManager {
         }
         const signal = e.driver.currentSignal();
         if (this.#windowTools(e).some((t) => t.name === c.tool)) {
+          // A workspace and its terminal live on the session host. An open command keeps its handle.
+          const local = c.tool === WORKSPACE.name || c.tool === PANEL.name || (c.tool === TERMINAL.name && (c.input as { do?: unknown })?.do === "open");
+          if (local && (this.#o.attachedElsewhere?.(e.id) ?? this.#groups.get(e.id)?.attachedElsewhere()) !== undefined) {
+            return { content: [{ type: "text", text: attachFirst(e.computer) }], isError: true };
+          }
           const judged = async (call: { served: string; input: Record<string, unknown>; cwd?: string; outsideTab?: { cwd: string }; startsSession?: StartsSession; removesWorktrees?: readonly string[]; makesRoutine?: MakesRoutine }) => {
             const level = this.#routineLevelOf(e);
             return source.judge?.(this.#facts(e), {
@@ -4060,7 +4069,10 @@ export class AgentManager {
     // (A held agent has none of these: each does what one of the tools it may not have would.)
     if (e.peer !== undefined || e.chat === true || e.daemon.held !== undefined || projectLead(this.#o.host.get(e.id))) return [];
     if (e.bot !== undefined) return this.#o.sessionCalls === undefined ? [] : [SESSIONS];
-    return [...(this.#o.terminals === undefined ? [] : [TERMINAL]), ...(this.#o.panel === undefined ? [] : [PANEL]), ...(this.#o.sessionCalls === undefined ? [] : [SESSIONS]), ...(this.#o.workspace === undefined ? [] : [WORKSPACE]), ...(this.#o.settings === undefined ? [] : [SETTINGS]), ...(this.#o.sessionCalls === undefined ? [] : ROUTINES)];
+    const settings = shellModeOf((this.#o.host.get(e.id) ?? e.opening)?.shellMode) === "attached"
+      ? ATTACHED_SETTINGS
+      : SETTINGS;
+    return [...(this.#o.terminals === undefined ? [] : [TERMINAL]), ...(this.#o.panel === undefined ? [] : [PANEL]), ...(this.#o.sessionCalls === undefined ? [] : [SESSIONS]), ...(this.#o.workspace === undefined ? [] : [WORKSPACE]), ...(this.#o.settings === undefined ? [] : [settings]), ...(this.#o.sessionCalls === undefined ? [] : ROUTINES)];
   }
 
   /** Whether the bridge serves this tool itself for the session, always there or on demand: never a plugin's. */

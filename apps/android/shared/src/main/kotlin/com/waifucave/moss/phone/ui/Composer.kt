@@ -15,6 +15,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -548,7 +550,11 @@ fun PlanComposer(question: AskQuestion, plan: String, then: PermissionLevel?, on
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(phoneText("Plan"), style = MossType.footnote, fontWeight = FontWeight.SemiBold, color = c.secondary, modifier = Modifier.semantics { heading() })
-        Box(Modifier.weight(1f, fill = false).heightIn(max = 420.dp).verticalScroll(rememberScrollState()).testTag("plan-text")) { MarkdownText(plan, bubble = true) }
+        var planTop by remember { mutableFloatStateOf(0f) }
+        Box(Modifier.weight(1f, fill = false).heightIn(max = 420.dp).onGloballyPositioned { planTop = it.positionInRoot().y }
+            .verticalScroll(rememberScrollState()).testTag("plan-text")) {
+            CompositionLocalProvider(LocalPlanTop provides planTop) { PlanText(plan) }
+        }
         HorizontalDivider(color = c.stroke)
         Box(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
             if (words.isEmpty()) Text(phoneText("What should change?"), style = MossType.body, color = c.secondary)

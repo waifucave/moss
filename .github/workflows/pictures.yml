@@ -51,6 +51,10 @@ on:
         description: "Only the galleries job (use with stories)"
         type: boolean
         default: false
+      gallery_shard:
+        description: "With galleries_only, draw whole shards by number (e.g. 3,8,10) or all ten"
+        type: string
+        default: all
       readme_code:
         description: "Only the README's pictures of the two windows (assets/readme/), light and dark, drawn on a Mac"
         type: boolean
@@ -233,8 +237,7 @@ jobs:
           [ "$README" != failure ] || { echo "::error::the step 'Render the README's pictures (light, 1280x820)' failed"; bad=1; }
           exit "$bad"
 
-  # The same scenes on Linux and Windows (`systems: others`): their fonts, their scroll bars, and a page under a title bar of the system's own
-  # (which an offscreen window doesn't draw).
+  # Linux and Windows: an offscreen capture includes the app's bar, but not the system's own caption buttons.
   moss-others:
     name: pictures · moss on ${{ matrix.runner }}
     if: ${{ inputs.scenes != '' && inputs.systems == 'others' }}
@@ -269,6 +272,25 @@ jobs:
         run: |
           pkg="$(bun -e 'const { createRequire } = require("node:module"); console.log(require("node:path").dirname(createRequire(process.cwd() + "/package.json").resolve("electron/package.json")).replaceAll("\\", "/"))')"
           [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js"
+      - name: Check the earlier window revision
+        if: inputs.app_from != ''
+        env:
+          APP_FROM: ${{ inputs.app_from }}
+        run: '[[ "$APP_FROM" =~ ^[0-9a-f]{40}$ ]] || { echo "app_from takes a whole commit id"; exit 1; }'
+      - name: Check out the earlier window
+        if: inputs.app_from != ''
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ inputs.app_from }}
+          path: earlier-window
+          sparse-checkout: apps/moss/src
+          persist-credentials: false
+      - name: Use that window with this head's scenes and fake engine
+        if: inputs.app_from != ''
+        run: |
+          mv apps/moss/src "$RUNNER_TEMP/window-src"
+          mv earlier-window/apps/moss/src apps/moss/src
+          cp "$RUNNER_TEMP/window-src/main/"{test-runs,render-marker}.ts apps/moss/src/main/
       - name: Measure the moving faces over the soft edge and compare their paint areas
         if: inputs.scenes == 'edge-cost'
         working-directory: apps/moss
@@ -282,9 +304,9 @@ jobs:
         env:
           MOSS_RENDER_SCENES: ${{ inputs.scenes }}
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}bun run scripts/render.ts "$RUNNER_TEMP/pictures/moss"
-      - name: Print the pictures (usual size)
+      - name: Print the pictures
         if: ${{ !cancelled() }}
-        run: bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/moss" moss-${{ runner.os }} '${{ startsWith(inputs.scenes, 'site-') && '-(usual|narrow)' || '-usual' }}\.png$'
+        run: bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/moss" moss-${{ runner.os }} '${{ startsWith(inputs.scenes, 'desktop-bar') && '-(wide|narrow)' || startsWith(inputs.scenes, 'site-') && '-(usual|narrow)' || '-usual' }}\.png$'
 
   # MOSS's real window on a Mac's screen (`systems: real-mac`): the system's own window buttons over the page, light and dark. With `app_from`, first what
   # the window costs with ten bots at rest, this head and that commit in turns on this one machine, three times each (ui.test.ts's own measure).
@@ -566,13 +588,17 @@ jobs:
     if: ${{ inputs.measure == '' && !inputs.readme_code && !inputs.readme_only && inputs.scenes == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 18
+    env:
+      GALLERY_PART: ${{ matrix.shard }}
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        shard: ${{ fromJSON(inputs.galleries_only && inputs.gallery_shard && inputs.gallery_shard != 'all' && format('[{0}]', inputs.gallery_shard) || '[1,2,3,4,5,6,7,8,9,10]') }}
     steps:
       - name: Start the leg's clock
-        run: echo "LEG_START=$(date +%s)" >> "$GITHUB_ENV"
+        run: |
+          case "$GALLERY_PART" in [1-9]|10) ;; *) echo "Expected a gallery shard from 1 to 10"; exit 1 ;; esac
+          echo "LEG_START=$(date +%s)" >> "$GITHUB_ENV"
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -603,7 +629,7 @@ jobs:
 
       - name: This leg's minutes
         if: ${{ always() }}
-        run: bash scripts/ci/leg-minutes.sh "galleries ${{ matrix.shard }} of 10" "$LEG_START" 18
+        run: bash scripts/ci/leg-minutes.sh "galleries $GALLERY_PART of 10" "$LEG_START" 18
 
       - name: Print the pictures (the canvas, the shell's whole-window screens, or the `stories` pattern)
         if: ${{ !cancelled() }}
@@ -612,7 +638,7 @@ jobs:
         run: |
           ( cd "$RUNNER_TEMP/gallery" 2>/dev/null && find . -type f -name '*.png' | sed 's|^\./||' | awk -F/ '{print $1}' | sort | uniq -c ) || true
           filter="${STORIES:-}"; [ -n "$filter" ] || filter='^(canvas/.*|shell/png/[a-z]+/screen--.*)\.png$'
-          bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/gallery" "galleries-${{ matrix.shard }}of10" "$filter"
+          bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/gallery" "galleries-${GALLERY_PART}of10" "$filter"
 
       # The build-and-render step carries continue-on-error so the pictures are still printed; this last step then fails the job and names it.
       - name: Fail the job when the gallery step failed

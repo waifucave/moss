@@ -66,7 +66,7 @@ The choice takes effect on the next turn. You can change one bot without changin
 
 ## A plugin on another of your environments
 
-A bot's tools come from the plugins installed on the environment it runs on, and they stay the same when it [attaches](/docs/computers/) to another environment: those plugins keep answering from this environment. A plugin installed only on another environment is reached differently. After the bot has attached to that environment once, the tool search finds its tools, with their description and input, and the bot runs one with `run_tool`. This works for a plugin this environment has never installed: nothing of it is installed, loaded or run here. The tool runs on that environment, and its settings there apply: **Always block** on that environment refuses it, **Always allow** runs it there with no card, and **Ask** follows that environment's approval level. Only an environment you paired, that still is, and that runs MOSS lists its plugins this way; a phone never does. Cards, the conversation and plugins' hooks show the tool itself, not `run_tool`. A picture the tool returns, such as a screenshot, reaches the bot as a picture. The environments a bot has attached to are remembered with the conversation, so this keeps working after MOSS restarts.
+A bot or coding session can find tools on other environments before [attaching](/docs/computers/). It must attach where a tool runs, including for your own apps. If only Studio has the tool, MOSS shows how to use `run_tool` there. Studio’s approval level and tool settings apply. The session keeps the same tool list as it switches environments.
 
 ## Turning one off, updating, removing
 

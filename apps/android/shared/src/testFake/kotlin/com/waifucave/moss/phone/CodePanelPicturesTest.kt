@@ -58,6 +58,53 @@ class CodePanelPicturesTest(private val dark: Boolean) {
     fun phone() = picture("phone", false)
 
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun codeTable() = tablePicture("normal")
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun codeTableLargest() = tablePicture("largest")
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun codeTableWide() = tablePicture("seven")
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun codeTableLong() = tablePicture("thirty")
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun codeTableWriting() = tablePicture("writing")
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun tablePicture(page: String) {
+        compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        val launch = FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c1", scrollTop = true,
+            scrollBy = if (page == "thirty") 460 else 0).still()
+        val fake = launch.client()
+        // The same reply as the Mac's release notes in pictures-probe.ts.
+        val source = tablePages[if (page == "largest") "normal" else page]?.last()?.text ?: """
+            How long the pages take now:
+
+            | Page | Before | Now |
+            | --- | --- | --- |
+            | Orders | 2.4 s | 0.6 s |
+            | Cart | 0.9 s | 0.5 s |
+            | Checkout | 1.1 s | 1.0 s |
+        """.trimIndent()
+        fake.setConversation("c1", listOf(ChatMessage("c1#1", MessageRole.agent, source, SampleData.ago(15), coming = page == "writing")))
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
+                Themed(dark, if (page == "largest") 2f else 1f) { MossCodeApp(fake, launch.launch, dark) }
+            }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("transcript-c1#1", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        val look = if (dark) "dark" else "light"
+        val table = compose.onNodeWithTag("code-table", useUnmergedTree = true)
+        table.assertExists()
+        captureScreenRoboImage("build/outputs/roborazzi/code-table-$page-$look.png")
+        if (page == "seven") {
+            table.performTouchInput { swipeLeft() }
+            compose.waitForIdle()
+            captureScreenRoboImage("build/outputs/roborazzi/code-table-scrolled-$look.png")
+        }
+    }
+
+
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
     fun agents() = agentPictures(1f)
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
     fun agentsLargest() = agentPictures(2f)
@@ -391,14 +438,19 @@ class CodePanelPicturesTest(private val dark: Boolean) {
 
     @OptIn(ExperimentalRoborazziApi::class)
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
-    fun codeSettingsSnapshot() {
+    fun codeSettingsSnapshot() = codeSettingsSnapshot(1f)
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun codeSettingsSnapshotLargest() = codeSettingsSnapshot(2f)
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun codeSettingsSnapshot(scale: Float) {
         val fields = listOf("ui.codeTheme" to "warm", "ui.codeFont" to "monospace").map { (id, value) ->
             com.waifucave.moss.phone.model.SettingsEntry(id, "appearance", id, apps = listOf("moss-code"), kind = "text",
                 value = com.waifucave.moss.phone.model.SettingValue.Text(value))
         }
         compose.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
-                Themed(dark, 1f) { MossTheme(dark) {
+                Themed(dark, scale) { MossTheme(dark) {
                     Surface(Modifier.fillMaxSize(), color = MossTheme.colors.background, contentColor = MossTheme.colors.text) {
                         Column {
                             com.waifucave.moss.phone.ui.WorkHeading(phoneText("Settings as JSON"))
@@ -408,17 +460,32 @@ class CodePanelPicturesTest(private val dark: Boolean) {
                 } }
             }
         }
-        compose.onNodeWithTag("settings-json").assertIsDisplayed()
-        captureScreenRoboImage("build/outputs/roborazzi/last-gaps-settings-${if (dark) "dark" else "light"}.png")
+        val json = compose.onNodeWithTag("settings-json", useUnmergedTree = true).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val note = compose.onNodeWithText("Current MOSS Code values", substring = true, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val actions = listOf("Open with", "Share", "Save a copy").map { label ->
+            compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed().getUnclippedBoundsInRoot()
+        }
+        assertEquals(note.left, json.left)
+        assertEquals(json.left, actions.first().left)
+        if (scale > 1f) {
+            actions.forEach { assertEquals(json.left, it.left) }
+            check(actions.zipWithNext().all { (first, next) -> first.bottom <= next.top })
+        } else check(actions.all { it.top == actions.first().top })
+        captureScreenRoboImage("build/outputs/roborazzi/last-gaps-settings-${if (scale > 1f) "largest-" else ""}${if (dark) "dark" else "light"}.png")
     }
 
     @OptIn(ExperimentalRoborazziApi::class)
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
-    fun saveWithoutOpeningViewer() {
+    fun saveWithoutOpeningViewer() = saveWithoutOpeningViewer(1f)
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun saveWithoutOpeningViewerLargest() = saveWithoutOpeningViewer(2f)
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun saveWithoutOpeningViewer(scale: Float) {
         val client = com.waifucave.moss.phone.client.FakeEngineClient()
         compose.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
-                Themed(dark, 1f) { MossTheme(dark) {
+                Themed(dark, scale) { MossTheme(dark) {
                     Surface(modifier = Modifier.fillMaxSize(), color = MossTheme.colors.background, contentColor = MossTheme.colors.text) {
                         Column {
                             com.waifucave.moss.phone.ui.WorkHeading(phoneText("Outputs"))
@@ -429,7 +496,10 @@ class CodePanelPicturesTest(private val dark: Boolean) {
             }
         }
         compose.onNodeWithTag("save-output").assertIsDisplayed().assertIsEnabled()
-        captureScreenRoboImage("build/outputs/roborazzi/last-gaps-output-${if (dark) "dark" else "light"}.png")
+        val name = compose.onNodeWithText("Notes.md", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val save = compose.onNodeWithText("Save a copy", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertEquals(name.left, save.left)
+        captureScreenRoboImage("build/outputs/roborazzi/last-gaps-output-${if (scale > 1f) "largest-" else ""}${if (dark) "dark" else "light"}.png")
     }
     @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
     fun tabletOutput() = output("tablet")

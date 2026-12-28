@@ -3592,6 +3592,9 @@
     "routines.fire": {
       "where": "host"
     },
+    "routines.say": {
+      "where": "host"
+    },
     "talks.say": {
       "capability": "user.send",
       "where": "host"
@@ -4012,6 +4015,12 @@
     },
     "tools.read": {
       "capability": "tools.read",
+      "where": "moss"
+    },
+    "elsewhere.tell": {
+      "where": "moss"
+    },
+    "elsewhere.watch": {
       "where": "moss"
     },
     "model.complete": {

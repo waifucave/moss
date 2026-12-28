@@ -22,11 +22,23 @@ def lines(now, version, commit):
     ]
 
 
-def write(destination=STAMP):
+def commit():
+    git = subprocess.run(["git", "rev-parse", "--short=8", "HEAD"], cwd=IOS, capture_output=True, text=True)
+    return git.stdout.strip() if git.returncode == 0 else ""
+
+
+def read(source=STAMP):
+    """The stamp of the last build in this folder; empty where there is none."""
+    if not source.exists():
+        return {}
+    return dict(line.split(" = ", 1) for line in source.read_text().splitlines() if " = " in line)
+
+
+def write(destination=STAMP, face=None):
+    """`face`: the home-screen icon MOSS wears (release_icon.py), for the next build to wear another."""
     now = int(os.environ.get("MOSS_BUILT_AT") or time.time())
     version = (IOS.parents[1] / "VERSION").read_text().strip()
-    git = subprocess.run(["git", "rev-parse", "--short=8", "HEAD"], cwd=IOS, capture_output=True, text=True)
-    out = lines(now, version, git.stdout.strip() if git.returncode == 0 else "")
+    out = lines(now, version, commit()) + ([] if face is None else [f"MOSS_FACE = {face}"])
     destination.write_text("// Written by Scripts/stamp.py; never committed.\n" + "\n".join(out) + "\n")
     return out
 

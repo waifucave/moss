@@ -29,6 +29,7 @@ export function botPageCalls(o: {
   ctx: BotSessionContext; server: { server: string; plugin: string }; runner: McpRunner; doors: PageCallDoors;
   /** The session's approval level now (`BotDriverDeps.mcp.level`), told to the plugin's server in the call's `_meta`. */
   level?: () => Level | undefined;
+  place?(name: string): { at: string } | { line: string } | undefined;
 }): Pick<AppSite, "approve" | "callTool"> {
   const { ctx, server, runner, doors } = o;
   // What `approve` hands back for a call it allowed: only a call it allowed runs (`callTool` takes nothing else).
@@ -63,7 +64,9 @@ export function botPageCalls(o: {
       const callId = `mcp-app-${crypto.randomUUID()}`;
       const here = doors.here?.(served, signal);
       const sessionLevel = o.level?.();
-      const r = await runner.run(server.server, name, args, { session: ctx.sessionId, as: ctx.caller, callId, signal, ...(here === undefined ? {} : { here }), ...(sessionLevel === undefined ? {} : { sessionLevel }) });
+      const place = o.place?.(name);
+      if (place && "line" in place) return pageResult([{ type: "text", text: place.line }], true);
+      const r = await runner.run(server.server, name, args, { ...(place === undefined ? {} : { at: place.at }), session: ctx.sessionId, as: ctx.caller, callId, signal, ...(here === undefined ? {} : { here }), ...(sessionLevel === undefined ? {} : { sessionLevel }) });
       const out = pageResult(Array.isArray(r.result.content) ? r.result.content : [], r.result.isError === true, r.result);
       const post = ((await doors.postTool({ tool_name: served, tool_input: args, tool_response: out, tool_use_id: callId }, callId, signal)) as HookOut).hookSpecificOutput;
       const changed = post?.updatedMCPToolOutput;

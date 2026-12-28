@@ -8,6 +8,13 @@ final class BasicReplyUITests: XCTestCase {
         app.launch()
         return app
     }
+    func testUnreadableReplyKeepsItsWords() {
+        let app = launch("reply-read")
+        for words in ["**The 9:40 train**", "Coach 4, seats 31 and 32.", "Are the seats together?", "side by side"] {
+            XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch.waitForExistence(timeout: 20), words)
+        }
+    }
+
     /// A bot asks with a question card since 2026-12-24; choices in an older reply are read as its words.
     func testChoicesOfAnOlderReplyAreItsWords() {
         let app = launch("choices")

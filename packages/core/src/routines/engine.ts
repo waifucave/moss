@@ -187,7 +187,7 @@ export interface RoutineEngineOptions {
     /** The types a bot may name in `CreateRoutine`, with their fields as the plugin describes them; whether one can work; and what one says of itself, armed. */
     offered?(): { type: string; title: string; fields?: Record<string, unknown> }[];
     check?(type: string, fields: Record<string, unknown>, bot?: string): Promise<{ summary?: string; says?: string; fields?: Record<string, unknown> }>;
-    onSaid?(fn: (routine: string, said: { summary?: string; why?: string }) => void): () => void;
+    onSaid?(fn: (routine: string, said: { summary?: string; why?: string; note?: string }) => void): () => void;
   };
   /** Watches the folder for changes; tests turn it off and call `rescan`. */
   watchFiles?: boolean;
@@ -291,7 +291,7 @@ export class RoutineEngine {
   /** The web address of each webhook routine here, as its ingress gave it since the start: for the person's form alone. Never written down or logged. */
   readonly #hookUrls = new Map<string, string>();
   /** What a plugin's trigger says of itself for a routine here: in words, or why it doesn't work. */
-  readonly #triggerSaid = new Map<string, { summary?: string; why?: string }>();
+  readonly #triggerSaid = new Map<string, { summary?: string; why?: string; note?: string }>();
   #offSaid: (() => void) | undefined;
   readonly #changes = new Listeners<{ bot?: string }>();
   #state: EngineState;
@@ -511,7 +511,7 @@ export class RoutineEngine {
     if (!parsed.ok) throw new ContractError("invalid", `${basename(l.path)} doesn't read: ${parsed.reason}`);
     if (parsed.routine.id !== id) throw new ContractError("conflict", `${basename(l.path)} now holds another routine (${parsed.routine.id}); list the routines again`);
     const only = parsed.routine.triggers.length === 1 ? parsed.routine.triggers[0]! : undefined, offered = only === undefined || !("fields" in only) ? undefined : this.triggersOffered().find((t) => t.type === only.type);
-    return { routine: this.#view(l), instructions: parsed.routine.body, ...(offered === undefined || only === undefined || !("fields" in only) ? {} : { trigger: triggerForm(offered, only.fields) }),
+    return { routine: this.#view(l), instructions: parsed.routine.body, ...(offered === undefined || only === undefined || !("fields" in only) ? {} : { trigger: triggerForm(offered, only.fields, l.state === "active" ? this.#triggerSaid.get(id)?.note : undefined) }),
       ...(!parsed.routine.triggers.some((t) => t.type === "webhook") ? {} : { webhook: this.webhooksAvailable() && this.#hookUrls.has(id) ? { url: this.#hookUrls.get(id)!, ...(this.#state.keysShown?.[id] === undefined ? {} : { keyGiven: true as const }) } : {} }) };
   }
 

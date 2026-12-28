@@ -19,13 +19,12 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Caller, HostProcess } from "@waifucave/moss-protocol";
 // What a host half's `api` has (the catalog's rule), shared with the contracts' fake host.
-import { apiHas, apiMemberValue, isDataFolder } from "./api-members";
+import { apiHas, apiMemberValue, isDataFolder, LISTENER_ARG } from "./api-members";
 export { apiHas, apiMember, HARMLESS_KEYS, isDataFolder } from "./api-members";
 import { ContractError, isContractError } from "../contracts/common";
 import { MCP_INVOCATION_META, resolveHandler } from "../contracts/plugin-host";
 import type { HandlerContext, HostModule, McpServerTransport, PluginApi } from "../contracts/sdk-types";
 import { acceptStreams, openOutsideProcess, openPicture, openFromEngine, openIntoEngine, openStream, pointStream, publishPicture, STREAM_CHUNK_MAX, type StreamsTransport } from "@waifucave/moss-plugin-sdk/streams";
-import { LISTENER_ARG } from "./api-channel";
 import type { RpcPeer } from "./link";
 import { WorkerFetches } from "./fetch-worker";
 import { WorkerSockets } from "./socket-worker";

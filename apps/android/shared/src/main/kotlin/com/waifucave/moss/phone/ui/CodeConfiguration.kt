@@ -35,8 +35,9 @@ internal fun settingsJson(entries: List<SettingsEntry>): String {
 @Composable
 internal fun CodeConfiguration(entries: List<SettingsEntry>) {
     val json = remember(entries) { settingsJson(entries) }
-    CodeNote(phoneText("Current MOSS Code values on the linked environment. Secret settings and device status are left out. Edit values in Settings."))
-    HandoffActions("MOSS Code settings.json", remember(json) { json.encodeToByteArray() })
+    Text(phoneText("Current MOSS Code values on the linked environment. Secret settings and device status are left out. Edit values in Settings."),
+        style = MossType.line, color = MossTheme.colors.secondary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+    HandoffActions("MOSS Code settings.json", remember(json) { json.encodeToByteArray() }, inTextColumn = true)
     SelectionContainer {
         Text(json, modifier = Modifier.padding(16.dp).testTag("settings-json"), style = MossType.footnote.copy(fontFamily = FontFamily.Monospace), color = MossTheme.colors.text)
     }

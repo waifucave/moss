@@ -1,3 +1,4 @@
+import { attachFirst, withoutTarget } from "../tree/attach-first";
 import { arrangeBots, pinBot, placeBot, type OrderedBot, type OrderOfBots } from "@waifucave/moss-protocol/bot-order";
 import { PLAIN_ENVIRONMENTS, type EnvironmentNames } from "../tree/environment-names";
 import { changePolicy, PERSONS_TURN_ONLY } from "./change-policy";
@@ -42,6 +43,8 @@ export interface SettingsTools {
   nameOf?(kind: "bot" | "session" | "plugin", id: string): string | undefined;
   granted(): boolean;
   environments?: EnvironmentNames;
+  /** Absent in by-folder sessions. Read the name at the time of each call. */
+  attachment?: { self: string; current(): string };
   request(req: ApprovalRequest, signal?: AbortSignal): Promise<boolean>;
   dispatch(method: string, params: unknown): Promise<unknown>;
   step(params: { bot: string; provider?: string; index?: number }): Promise<unknown>;
@@ -381,6 +384,34 @@ function inputSchema(name: string, schema: z.ZodType) {
   return schemas.get(name)!;
 }
 
+/** Only settings hosted by the selected environment accept a destination. Other actions run here. */
+export function settingsAtAttachment(d: SettingsTools, def: CoreToolDef): CoreToolDef {
+  const place = d.attachment;
+  if (!place) return def;
+  const targets = ["SettingsSearch", "SettingsGet", "SettingsSet"].includes(def.name);
+  return {
+    ...def,
+    inputSchema: targets || def.name === "Secrets" ? withoutTarget(def.inputSchema) : def.inputSchema,
+    async run(raw, extra) {
+      const current = place.current();
+      const input = (raw ?? {}) as Record<string, unknown>;
+      if (def.name === "SettingsAction" && typeof input.action === "string" && input.action.startsWith("routine.")) return def.run(raw, extra);
+      if (!targets && !(def.name === "Secrets" && input.action === "setting")) {
+        if (current !== place.self) return { text: attachFirst(place.self), isError: true };
+        return def.run(raw, extra);
+      }
+      const given = input.environment_id ?? input.environment;
+      if (typeof given === "string") {
+        const at = (d.environments ?? PLAIN_ENVIRONMENTS).nameOf(given);
+        if ("refused" in at) return { text: at.refused, isError: true };
+        if (at.name !== current) return { text: attachFirst(at.name), isError: true };
+      }
+      const { environment: _old, ...rest } = input;
+      return def.run({ ...rest, environment_id: current }, extra);
+    },
+  };
+}
+
 export function settingsTools(d: SettingsTools): CoreToolDef[] {
   const tool = <T>(name: string, description: string, schema: z.ZodType<T>, run: (input: T, signal?: AbortSignal) => Promise<{text:string; isError:boolean}>, readOnly = false): CoreToolDef => ({
     name, description, readOnly, inputSchema: inputSchema(name, schema),
@@ -423,7 +454,7 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
       const w = e === undefined && p.id.startsWith("window.") ? (await inWindow(c)).find(x => x.id === p.id) : undefined;
       if (w) return show(windowRow(w));
       if (!e) return { text: "No matching setting. Use SettingsSearch.", isError: true };
-      return show({ ...e, ...(e.choicesFrom ? page((await d.list.choices({ computer: c.computer, list: e.choicesFrom })).filter(x => matches(x.title + " " + x.value, p.query)), p.offset) : {}) });
+      return show({ ...e, ...(e.choicesFrom && e.section !== "telemetry" ? page((await d.list.choices({ computer: c.computer, list: e.choicesFrom })).filter(x => matches(x.title + " " + x.value, p.query)), p.offset) : {}) });
     }, true),
     tool("SettingsSet", "Set an ID to a listed value. Use Secrets for secret values. Null removes a key. Tell the person what changed.", set, async (p, signal) => {
       const c = await here(p.environment_id);
@@ -442,6 +473,7 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
       if (!e) return unchanged(`No setting has the id ${JSON.stringify(p.id.slice(0, 120))}: find it with SettingsSearch.`);
       if (!c.online) return { text: `No change made. ${c.computer} is offline.`, isError: true };
       if (e.kind === "secret" && p.value !== null) return { text: d.bot === undefined ? "No change made. The person enters a secret in Settings themselves." : "No change made. A secret goes through Secrets, never the chat.", isError: true };
+      if (e.section === "telemetry" && p.value === true) return unchanged("Only the person can turn this on by hand in Settings, Telemetry.");
       const hand = HAND_ROWS[e.id];
       if (hand !== undefined && e.change !== "yes" && e.change !== "confirm") return { text: `No change made. On ${c.computer}: ${byHand(hand)}`, isError: true };
       if (e.change === "here") return { text: "No change made. " + (e.hereLine ?? `The person changes this on ${c.computer}, in Settings.`), isError: true };

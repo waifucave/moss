@@ -4,7 +4,7 @@
 // `mcp__moss__WebSearch` and `mcp__moss__WebFetch` (the bundled tree's namespace).
 //
 // * **Everything goes through the core's fetch** (`api.net.fetch`), which refuses a host the plugin may not reach and
-//   keeps the floors. Search uses Exa's anonymous tier: the plugin declares no `auth` entry yet, so no key is sent.
+//   keeps the floors. Search and public reads are anonymous. Only requested X replies use the person's X connection.
 // * **The dangerous-domain list** refuses a search result's or a page's domain before anything is sent (the list the
 //   web package ships, plus the plugin's `blockedDomains` setting).
 // * **Only `https:`** (an `http:` address is upgraded); an address with a user name or password is refused.
@@ -56,6 +56,9 @@ export interface ReaderResult {
   model: string;
 }
 
+const commentsSchema = { type: "boolean", description: "For X, true includes up to 100 direct replies from the last seven days via the person's X API connection. X may charge for reads. Off by default." } as const;
+const CHANNELS_COMMENTS = "WebFetch can’t read WeChat Channels comments from the video page or its official sign-in response.";
+
 const videoSchema = {
   description: "Omit for best quality, false for document only, or give media options.",
   anyOf: [
@@ -96,6 +99,7 @@ export const WEB_TOOLS = [
             properties: {
               url: { type: "string", description: "The address to fetch." },
               prompt: { type: "string", description: "Question about this document." },
+              comments: commentsSchema,
               video: videoSchema,
             },
             required: ["url"],
@@ -103,6 +107,7 @@ export const WEB_TOOLS = [
           description: "Addresses to fetch side by side; each becomes its own document file.",
         },
         prompt: { type: "string", description: "With several urls: one answer over all their documents. With one address: that address's question." },
+        comments: commentsSchema,
         video: videoSchema,
         model: { type: "string", description: "A provider-qualified tag (<provider>/<model>) for the reader model. Leave out for a small fast model of this session's provider." },
       },
@@ -124,6 +129,8 @@ const OLD_KEYS = ["media", "container", "maxHeight", "fps", "audioOnly"] as cons
 export interface WebToolsOptions {
   background?: (request: { prompt: string; tools: string[] }) => Promise<{ taskId: string }>;
   fetch: CoreFetch;
+  /** Only X's two official read endpoints, with the person's own X API access. */
+  xApi?: CoreFetch;
   /** The user's extra dangerous domains (the plugin's `blockedDomains` setting). */
   blockedDomains?: () => readonly string[];
   /** The `maxVideoMB` setting (a number or a string; 0 or unset is no limit). */
@@ -229,6 +236,7 @@ export function parseVideo(v: unknown, where: string): false | Wanted | undefine
 
 interface FetchItem {
   raw: string;
+  comments: boolean;
   prompt?: string;
   video?: false | Wanted;
 }
@@ -309,6 +317,7 @@ export function webTools(o: WebToolsOptions) {
   /** The items of one call, or the plain line that refuses its shape. */
   function parseItems(args: Record<string, unknown>): FetchItem[] | string {
     if (oldShape(args)) return OLD_SHAPE_LINE;
+    if (args.comments !== undefined && typeof args.comments !== "boolean") return "comments must be true or false.";
     const onePrompt = typeof args.prompt === "string" && args.prompt.trim() !== "" ? args.prompt : undefined;
     if (args.prompt !== undefined && typeof args.prompt !== "string") return `prompt is a string, not ${JSON.stringify(args.prompt)}.`;
     if (args.model !== undefined && (typeof args.model !== "string" || args.model.trim() === "")) return "model is a provider-qualified tag (<provider>/<model>).";
@@ -320,7 +329,7 @@ export function webTools(o: WebToolsOptions) {
       if (typeof args.url !== "string" || args.url.trim() === "") return "url is the address to fetch, as a string.";
       const video = parseVideo(args.video, "the top-level");
       if (typeof video === "string") return video;
-      return [{ raw: args.url.trim(), ...(onePrompt === undefined ? {} : { prompt: onePrompt }), ...(video === undefined ? {} : { video }) }];
+      return [{ raw: args.url.trim(), comments: args.comments === true, ...(onePrompt === undefined ? {} : { prompt: onePrompt }), ...(video === undefined ? {} : { video }) }];
     }
     if (args.video !== undefined) return "With urls, put video inside each item, e.g. urls: [{ url, video: false }].";
     if (!Array.isArray(args.urls) || args.urls.length === 0) return "urls is a list of at least one { url }.";
@@ -331,9 +340,10 @@ export function webTools(o: WebToolsOptions) {
       if (rec === undefined || typeof rec.url !== "string" || rec.url.trim() === "") return `urls[${i}] needs its url as a string.`;
       if (rec.prompt !== undefined && typeof rec.prompt !== "string") return `urls[${i}].prompt is a string, not ${JSON.stringify(rec.prompt)}.`;
       const video = parseVideo(rec.video, `urls[${i}]`);
+      if (rec.comments !== undefined && typeof rec.comments !== "boolean") return `urls[${i}].comments must be true or false.`;
       if (typeof video === "string") return video;
       const prompt = typeof rec.prompt === "string" && rec.prompt.trim() !== "" ? rec.prompt : undefined;
-      items.push({ raw: rec.url.trim(), ...(prompt === undefined ? {} : { prompt }), ...(video === undefined ? {} : { video }) });
+      items.push({ raw: rec.url.trim(), comments: (rec.comments ?? args.comments) === true, ...(prompt === undefined ? {} : { prompt }), ...(video === undefined ? {} : { video }) });
     }
     return items;
   }
@@ -549,7 +559,7 @@ export function webTools(o: WebToolsOptions) {
         post = await postWithFacts({ fetch: o.fetch, signal: ctx.signal, blocked, words: MEDIA_WORDS, signIn: o.video?.signIn }, url, async copy => {
           const { body, atLimit } = await readCapped(copy, POST_ANSWER_MAX_BYTES + 1, ctx.signal);
           return atLimit ? undefined : JSON.parse(body);
-        });
+        }, { requested: item.comments, api: o.xApi });
       } catch (err) {
         if (ctx.signal.aborted) throw err;
         return failed(defusePage(oneLine(err instanceof Error ? err.message : String(err))));
@@ -574,16 +584,21 @@ export function webTools(o: WebToolsOptions) {
       // No reader took it after all: read as a page below.
     }
     if (!isWeChatArticle(url) && isWeChatHost(url.hostname)) {
+      const channels = (doc: WebDocument, lines: string[], links: ResourceLinkItem[]) => {
+        doc.markdown += `\n## Comments\n\n${CHANNELS_COMMENTS}\n`;
+        return docOutcome(ctx, display, doc, [...lines, CHANNELS_COMMENTS], links);
+      };
+      const stopped = (reason: string) => failed(`${reason}\n${CHANNELS_COMMENTS}`);
       if (item.video === false) {
         const signIn = videoOpts().signIn;
-        if (!signIn) return failed("WeChat Channels needs a yuanbao.tencent.com sign-in.");
+        if (!signIn) return stopped("WeChat Channels needs a yuanbao.tencent.com sign-in.");
         const doc = await videoDocument(ctx, display, { signIn });
-        if (!doc) return failed("This build cannot read a WeChat Channels post without its video.");
-        if ("stopped" in doc) return failed(oneLine(doc.stopped));
-        return docOutcome(ctx, display, doc, [], []);
+        if (!doc) return stopped("This build cannot read a WeChat Channels post without its video.");
+        if ("stopped" in doc) return stopped(oneLine(doc.stopped));
+        return channels(doc, [], []);
       }
       const r = await tryWeChat(ctx, url, want);
-      if (r.kind === "progress") return { lines: [r.text], links: [] };
+      if (r.kind === "progress") return { lines: [r.text, CHANNELS_COMMENTS], links: [] };
       if (r.kind === "saved") {
         const doc: WebDocument = r.document ?? {
           markdown: `# ${r.title ?? "WeChat Channels video"}\n\nAddress: ${display}\n`,
@@ -591,10 +606,10 @@ export function webTools(o: WebToolsOptions) {
         };
         doc.markdown += `\nSaved as a file: ${describeSaved(r.saved)} (${r.saved.link.name})\n`;
         const extra = r.settingsNotApplied === undefined ? [] : [r.settingsNotApplied];
-        return docOutcome(ctx, display, doc, [videoLine(display, r), ...extra], [r.saved.link]);
+        return channels(doc, [videoLine(display, r), ...extra], [r.saved.link]);
       }
-      if (r.kind === "unavailable") return failed(`${display} was not saved: ${NOT_INSTALLED}`);
-      return failed(`${display} was not saved: ${r.kind === "stopped" ? oneLine(r.text) : "WeChat Channels couldn't be reached"}`);
+      if (r.kind === "unavailable") return stopped(`${display} was not saved: ${NOT_INSTALLED}`);
+      return stopped(`${display} was not saved: ${r.kind === "stopped" ? oneLine(r.text) : "WeChat Channels couldn't be reached"}`);
     }
     if (isKnownVideoHost(url.hostname)) {
       const r = await knownVideo(url, display, item, want, ctx);

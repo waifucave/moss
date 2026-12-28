@@ -15,7 +15,7 @@ final class AnswerReader: NSObject, AVSpeechSynthesizerDelegate {
         let same = reading == message.id
         stop()
         guard !same, !message.coming, !message.text.isEmpty else { return }
-        let text = Markdown.plainText(Markdown.cachedBlocks(message.text))
+        let text = Markdown.plainText(Markdown.cachedBlocks(message.text), spoken: true)
         guard !text.isEmpty else { return }
         let utterance = AVSpeechUtterance(string: text)
         current = ObjectIdentifier(utterance)

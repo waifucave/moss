@@ -74,6 +74,8 @@ import com.waifucave.moss.phone.client.FakeLaunch
 import com.waifucave.moss.phone.ui.AppLaunch.Screen
 import com.waifucave.moss.phone.ui.MossApp
 import com.waifucave.moss.phone.ui.MossCodeApp
+import com.waifucave.moss.phone.ui.LocalReplyReader
+import com.waifucave.moss.phone.ui.ordinaryReader
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -139,6 +141,7 @@ val PICTURES = listOf(
     host("tools", "tab-tools"),
     host("tools-plugin", "tab-tools", "tools-web"),
     host("tool", "tab-tools", "tools-web", "tool-WebFetch"),
+    host("telemetry", "tab-telemetry"), host("telemetry", "tab-telemetry", code = true),
     host("opensky", "tab-opensky"), host("opensky", "tab-opensky", code = true),
     host("privacy", "tab-privacy"),
     host("devices", "tab-devices"),
@@ -354,6 +357,11 @@ val PICTURES = listOf(
     moss("59-settings-account", FakeLaunch.of(Screen.settings), press = "Account"),
     moss("13-settings", FakeLaunch.of(Screen.settings)),
     // Which app this is: the version, the build, when it was built and from which commit.
+    // The software of others in the app: the row under About, the list, and one licence.
+    moss("licences", FakeLaunch.of(Screen.settings), press = "About MOSS").copy(path = listOf("settings-licences")),
+    moss("licences-ja", FakeLaunch.of(Screen.settings), press = "About MOSS").copy(path = listOf("settings-licences")),
+    moss("licences-text", FakeLaunch.of(Screen.settings), press = "About MOSS").copy(path = listOf("settings-licences")),
+    moss("licences-largest", FakeLaunch.of(Screen.settings), fontScale = 2f, press = "About MOSS").copy(path = listOf("settings-licences")),
     moss("61-settings-version", FakeLaunch.of(Screen.settings), press = "About MOSS").copy(path = listOf("settings-built")),
     moss("14-unpair-confirm", FakeLaunch.of(Screen.settings, confirmUnpair = true)),
     moss("15-new-bot", FakeLaunch.of(Screen.newBot, scenario = Scenario.quiet, newBotName = "Hazel")),
@@ -539,6 +547,14 @@ val PICTURES = listOf(
     val top = page == "thirty" || page.endsWith("largest")
     moss("tables-$page", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha", scrollTop = top, scrollTo = if (page == "thirtymiddle") "s_alpha#2" else null,
         scrollBy = if (page == "thirtymiddle") 560 else 0), fontScale = if (page.endsWith("largest")) 2f else 1f, press = if (page.endsWith("end")) "table-end" else null)
+} + listOf("before", "after").flatMap { state ->
+    listOf(moss("reply-read-$state", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha")),
+        code("reply-read-$state", FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2")))
+} + formulaPages.keys.flatMap { page ->
+    val scale = if (page.endsWith("largest")) 2f else 1f
+    val top = page.startsWith("grid")
+    listOf(moss("formulas-$page", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha", scrollTop = top), fontScale = scale),
+        code("formulas-$page", FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2", scrollTop = top), fontScale = scale))
 } + codeReplyPages.keys.map { page ->
     code("widgets-$page", FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2"))
 } + replyPrograms.keys.flatMap { page ->
@@ -602,6 +618,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 r.updateConfiguration(Configuration(r.configuration).apply { fontScale = picture.fontScale }, r.displayMetrics)
             }
         }
+        if ("-formulas-" in picture.name) formulaFonts()
         val sampleClient = picture.launch.client()
         val materials = if (picture.name.startsWith("moss-materials-")) kotlinx.coroutines.runBlocking {
             sampleClient.settingsList(null).flatMap { it.entries }.first { it.id == "bot:alpha.material" }.choices.orEmpty()
@@ -613,8 +630,9 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 applicationInfo!!.metaData = android.os.Bundle().apply { putString("moss.built", "at 1797987249"); putString("moss.commit", "commit 83e38dfb") }
             }
         }
+        val reader = if (picture.name.endsWith("-reply-read-after")) throwingReader(ticket) else ordinaryReader
         compose.setContent {
-            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity, LocalDictationEar provides { ScriptedEar() }) {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity, LocalDictationEar provides { ScriptedEar() }, LocalReplyReader provides reader) {
                 Themed(dark, picture.fontScale) {
                     if (picture.name.contains("-daybreak-") && picture.launch.scenario == Scenario.multiHost) {
                         val gone = picture.name.endsWith("-unpaired")
@@ -698,6 +716,11 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                             }
                             if (picture.name.startsWith("moss-basic-") && picture.name.substringAfterLast('-') in basicSamples.keys + chatPages.keys + photoRowPages.keys + "top")
                                 fake.apply { keepsThreads = "report" in picture.name }.setConversation("s_alpha", basicMessages(picture.name.substringAfterLast('-').let { if (it == "top") "forms" else it }))
+                            if ("-reply-read-" in picture.name) fake.setConversation(if (picture.code) "c2" else "s_alpha", ticketPage(picture.code))
+                            if ("-formulas-" in picture.name) formulaPages.getValue(picture.name.substringAfterLast('-')).let { page ->
+                                if (picture.code) fake.setConversation("c2", page.map { it.copy(id = it.id.replace("s_alpha", "c2"), role = if (it.role == MessageRole.bot) MessageRole.agent else it.role) })
+                                else fake.setConversation("s_alpha", page)
+                            }
                             if (picture.name.startsWith("moss-tables-")) fake.setConversation("s_alpha", tablePages.getValue(picture.name.substringAfterLast('-')))
                             if (picture.name.startsWith("code-widgets-")) {
                                 val page = picture.name.substringAfterLast('-')
@@ -1000,6 +1023,13 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         if (picture.name == "code-library-largest") {
             compose.waitUntil(10_000) { compose.onAllNodesWithTag("library-filter").fetchSemanticsNodes().isNotEmpty() }
         }
+        // The list is read off the page's own thread, which idle doesn't wait for.
+        if (picture.name.startsWith("moss-licences")) {
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("licence-row").fetchSemanticsNodes().isNotEmpty() }
+            if ("-text" in picture.name) compose.onAllNodesWithTag("licence-row")[0].performClick()
+            if (picture.name.endsWith("-ja")) compose.runOnIdle { com.waifucave.moss.phone.ui.PhoneWords.choose("ja") }
+            compose.waitForIdle()
+        }
         // The small pictures are read off the page's own thread, which idle doesn't wait for: five of them stand on the first screen.
         if (picture.name.startsWith("moss-library") && "swiped" !in picture.name) compose.waitUntil(10_000) { compose.onAllNodesWithTag("library-small", useUnmergedTree = true).fetchSemanticsNodes().size >= if (picture.name == "moss-library") 5 else 2 }
         if (picture.name == "moss-place-screen-live") compose.waitUntil(10_000) { compose.onAllNodesWithText("Live").fetchSemanticsNodes().isNotEmpty() }
@@ -1023,6 +1053,11 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         picture.scroll?.let { tag -> compose.onNodeWithTag(tag).performTouchInput { swipeUp(startY = bottom * 0.8f, endY = bottom * 0.55f, durationMillis = 800) }; compose.waitForIdle() }
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
+        if ("-reply-read-" in picture.name) {
+            val beginning = if (picture.name.endsWith("-after")) "**The 9:40 train**" else "The 9:40 train leaves"
+            compose.onNodeWithText(beginning, substring = true, useUnmergedTree = true).assertExists()
+            compose.onNodeWithText("Yes, they’re side by side.", useUnmergedTree = true).assertExists()
+        }
         captureScreenRoboImage("build/outputs/roborazzi/${picture.name}-${if (dark) "dark" else "light"}.png")
         if (picture.name == "code-send-before") {
             compose.onNodeWithContentDescription("Send").performClick()

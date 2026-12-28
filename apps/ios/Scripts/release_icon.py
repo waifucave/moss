@@ -1,8 +1,10 @@
-"""Stage the MOSS primary icon during project generation. Never edit a pinned face."""
+"""Stage the MOSS primary icon during project generation. Never edit a pinned face.
+
+Each version wears a face of its own accord: the commit it is built from chooses one of the six, and the stamp of the last build in this
+folder keeps it from being the same twice in a row. The same commit built again keeps its face."""
 
 import json
 from pathlib import Path
-import re
 import shutil
 
 import stamp
@@ -12,22 +14,16 @@ ASSETS = IOS / "Apps/MOSS/Assets.xcassets"
 PRIMARY = "MossRelease.appiconset"
 
 
-def build_number():
-    config = (IOS / "MOSSBuild.xcconfig").read_text()
-    match = re.search(r"^MOSS_UPDATE\s*=\s*([1-9][0-9]*)\s*$", config, re.MULTILINE)
-    if not match:
-        raise ValueError("MOSSBuild.xcconfig needs a positive integer MOSS_UPDATE")
-    return int(match[1])
+def face_for(commit, before):
+    """`before`: the last build's stamp here, empty where there is none."""
+    last = int(before.get("MOSS_FACE", 0))
+    if last in range(1, 7) and before.get("MOSS_COMMIT") == commit:
+        return last
+    face = int(commit or "0", 16) % 6 + 1
+    return face % 6 + 1 if face == last else face
 
 
-def face_for_build(build):
-    if build < 1:
-        raise ValueError("Build numbers start at one")
-    return (build - 1) % 6 + 1
-
-
-def stage(build, destination):
-    face = face_for_build(build)
+def stage(face, destination):
     source = ASSETS / ("AppIcon" + (str(face) if face != 1 else "") + ".appiconset")
     manifest = source / "Contents.json"
     files = [manifest]
@@ -40,10 +36,11 @@ def stage(build, destination):
     destination.mkdir(parents=True, exist_ok=True)
     for file in files:
         shutil.copyfile(file, destination / file.name)
-    return face
 
 
 if __name__ == "__main__":
-    number = build_number()
-    print(f"MOSS iPhone update {number}, primary face {stage(number, ASSETS / PRIMARY)}")
-    print("\n".join(stamp.write()))
+    commit = stamp.commit()
+    chosen = face_for(commit, stamp.read())
+    stage(chosen, ASSETS / PRIMARY)
+    print(f"MOSS for iPhone at {commit or 'no commit'}, primary face {chosen}")
+    print("\n".join(stamp.write(face=chosen)))

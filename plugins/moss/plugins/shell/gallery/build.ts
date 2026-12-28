@@ -12,6 +12,9 @@ const shell = join(here, "..");
 const oneReact: BunPlugin = {
   name: "one-react",
   setup(build) {
+    if (process.env.MEASURE === "reply-catch") {
+      build.onResolve({ filter: /^\.\/math$/ }, args => args.importer.endsWith("/conversation/client/Markdown.tsx") ? { path: join(here, "throw-reader.ts") } : undefined);
+    }
     // scheduler is react-dom's own dependency, not the shell's: it resolves from react-dom's folder (the root
     // workspace install keeps each package's dependencies beside it).
     const reactDom = dirname(Bun.resolveSync("react-dom/package.json", shell));

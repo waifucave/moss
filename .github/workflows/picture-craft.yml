@@ -25,7 +25,7 @@ on:
   workflow_dispatch:
     inputs:
       editors:
-        description: "Which panels: a comma list of documents, sheets, slides, vector, pdf, design, photos, video, motion, mochi, vscode, scene, preview, and photo (no release yet: only with web_builds); empty or all is every one but photo"
+        description: "installer-sizes compares ref to this branch, bot-window for native editor windows, bot-app for interaction tests, or a comma list of documents, sheets, slides, vector, pdf, design, photos, video, motion, mochi, vscode, scene, preview, and photo (no release yet: only with web_builds); empty or all is every one but photo"
         type: string
         default: ""
       os:
@@ -68,7 +68,7 @@ permissions:
 
 concurrency:
   # The rows and the pictures of one system can run beside each other.
-  group: picture-craft-${{ github.ref }}-${{ inputs.os }}-${{ inputs.rows || 'pictures' }}
+  group: picture-craft-${{ github.ref }}-${{ inputs.os }}-${{ inputs.editors == 'installer-sizes' && 'sizes' || inputs.rows || 'pictures' }}
   cancel-in-progress: true
 
 jobs:
@@ -100,7 +100,69 @@ jobs:
       - name: Check the release program, notices and signed workbook
         run: bun scripts/craft/sheets-program.ts ${{ matrix.target }}
 
+  # Compare unsigned installers on clean runners of the same kind. Keep only the build's
+  # file lengths in the log. No signing, package upload or publication.
+  sizes:
+    if: inputs.editors == 'installer-sizes' && inputs.ref != ''
+    name: installer bytes · ${{ matrix.system }} · ${{ matrix.revision }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        revision: [before, after]
+        system: [mac, win, linux-x64, linux-arm64]
+        include:
+          - { system: mac, runner: macos-latest }
+          - { system: win, runner: windows-latest }
+          - { system: linux-x64, runner: ubuntu-24.04 }
+          - { system: linux-arm64, runner: ubuntu-24.04-arm }
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_TERM_COLOR: never
+      RUST_TOOLCHAIN: 1.99.1
+      SYSTEM: ${{ matrix.system }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          ref: ${{ matrix.revision == 'before' && inputs.ref || github.sha }}
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - if: runner.os == 'macOS'
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: native/mount/macos/go.mod
+          cache: false
+      - if: runner.os == 'Linux'
+        run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends rpm
+      - name: Build unsigned installers and check the artifact table
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+          case "$SYSTEM" in
+            linux-*) bun scripts/build-packages.ts --arch "${SYSTEM#linux-}" --check ;;
+            *) bun scripts/release/build.ts --channel latest ;;
+          esac
+          bun scripts/release/check-artifacts.ts --os "$SYSTEM"
+          echo "Measured commit $(git rev-parse HEAD)"
+          bun -e '
+            import { installersOf } from "./scripts/release/artifacts";
+            import { statSync } from "node:fs";
+            for (const name of installersOf(require("./apps/moss/package.json").version, process.env.SYSTEM, "moss"))
+              console.log("INSTALLER_BYTES", name, statSync("apps/desktop/out/dist/" + name).size);
+          '
+
   pictures:
+    if: inputs.editors != 'installer-sizes'
     name: picture-craft · the panels beside the Files panel · ${{ inputs.os || 'linux' }}
     runs-on: ${{ inputs.os == 'windows' && 'windows-latest' || inputs.os == 'macos' && 'macos-latest' || 'ubuntu-24.04' }}
     timeout-minutes: 150
@@ -124,6 +186,10 @@ jobs:
       - name: The private Secret Service's tools, the fence's, and the display
         if: runner.os == 'Linux'
         run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends dbus gnome-keyring libsecret-1-0 xvfb xauth x11-utils bubblewrap socat
+
+      - name: Native X11 window capture
+        if: runner.os == 'Linux' && inputs.editors == 'bot-window'
+        run: bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends imagemagick
 
       # The PDF panel reads scans with Tesseract where a person has it; ci.yml's Linux rows run without it.
       - name: Tesseract, as a person installs it
@@ -244,11 +310,12 @@ jobs:
           logs="$RUNNER_TEMP/craft-pictures-logs"
           mkdir -p "$out" "$logs"
           args=(--verbose --keep-logs "$logs" --craft-pictures "$out")
+          if [ "$EDITORS" = bot-window ]; then export MOSS_EDITOR_PICTURES=1; EDITORS=bot-app; fi
           if [ -n "$EDITORS" ]; then args+=(--craft-editors "$EDITORS"); fi
           set +e
           if [ "$RUNNER_OS" = Linux ]; then
             screen=()
-            if [ "$MOSS_OFFICE_AUTHOR_PICTURES" = 1 ]; then screen=(-s "-screen 0 3200x2100x24"); fi
+            if [ "$MOSS_OFFICE_AUTHOR_PICTURES" = 1 ] || [ "${MOSS_EDITOR_PICTURES:-}" = 1 ]; then screen=(-s "-screen 0 3200x2100x24"); fi
             xvfb-run -a "${screen[@]}" scripts/with-private-secret-service.sh bun scripts/acceptance/run.ts "${args[@]}"
           else
             bun scripts/acceptance/run.ts "${args[@]}"

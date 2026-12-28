@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./plugin-host": "./src/plugin-host.ts",
     "./provider-order": "./src/provider-order.ts",
     "./bot-order": "./src/bot-order.ts",
     "./shell-line": "./src/shell-line.ts",

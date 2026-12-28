@@ -350,7 +350,9 @@ describe.skipIf(!ready)("the web companion", () => {
     const c = await computer({
       rtc: { ...rtc, createPeerConnection: (config) => {
         const pc = rtc.createPeerConnection(config);
-        // The two ends have met, and the environment hasn't taken the link yet.
+        // The two ends have met, and the environment hasn't taken the link yet: its first channel is there, or the connection says so.
+        // (Both channels can come before the connection's own word; the link is whole with the second.)
+        (pc as unknown as EventTarget).addEventListener("datachannel", () => connected());
         (pc as unknown as EventTarget).addEventListener("connectionstatechange", () => { if (pc.connectionState === "connected") connected(); });
         return pc;
       } },

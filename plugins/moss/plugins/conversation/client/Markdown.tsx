@@ -11,6 +11,7 @@ import remarkGfm from "remark-gfm";
 import { CodeColours, coloured } from "@waifucave/moss-plugin-sdk/code-colours";
 import { shellLineAt } from "@waifucave/moss-plugin-sdk/shell-line";
 import { Formula, replyMath } from "./math";
+import { ReplyBoundary } from "./ReplyBoundary";
 import { Link, opensFile } from "./Link";
 import { wholePath } from "./links";
 import { CopyButton } from "./parts";
@@ -62,6 +63,8 @@ export type FenceRenderer = (block: FenceBlock) => ReactNode | undefined;
 
 export interface MarkdownProps {
   text: string;
+  /** The host can keep the plain text in its own bubble. */
+  fallback?: ReactNode;
   onOpenLink?: (url: string) => void;
   /** Opens a file or folder the text names by its path: a link to one, or code that is one whole path (a coding session's). */
   onOpenFile?: (path: string) => void;
@@ -94,7 +97,7 @@ function components(text: string, { onOpenLink, onOpenFile, onCopy, streaming, r
   return {
     span: ({ node, children }) => {
       const source = node?.properties["data-formula"];
-      return typeof source === "string" ? <Formula source={source} /> : <span>{children}</span>;
+      return typeof source === "string" ? <ReplyBoundary part="formula" text={source}><Formula source={source} /></ReplyBoundary> : <span>{children}</span>;
     },
     a: ({ href, children }) => (
       <Link className="cl-conv-md__link" href={href} onOpenLink={onOpenLink} onOpenFile={onOpenFile}>
@@ -128,8 +131,8 @@ function components(text: string, { onOpenLink, onOpenFile, onCopy, streaming, r
       // An open block's last line may be the closing fence still arriving (one or two backticks): not code.
       const source = hastText(code).replace(/\n$/, "");
       const body = closed ? source : source.replace(/\n[ \t]*(?:`{1,2}|~{1,2})[ \t]*$/, "");
-      const drawn = renderFence({ language, code: body, closed, streaming: streaming === true, ...(onAction ? { onAction } : {}), ...(onOpenLink ? { onOpenLink } : {}), fallback: plain });
-      return drawn === undefined ? plain : <>{drawn}</>;
+      const block = { language, code: body, closed, streaming: streaming === true, ...(onAction ? { onAction } : {}), ...(onOpenLink ? { onOpenLink } : {}), fallback: plain };
+      return <ReplyBoundary part="code" text={body} fallback={plain}><Fence draw={renderFence} block={block} /></ReplyBoundary>;
     },
     ...(onOpenFile === undefined ? {} : {
       code: ({ node, className, children }) => {
@@ -138,12 +141,18 @@ function components(text: string, { onOpenLink, onOpenFile, onCopy, streaming, r
         return path === undefined ? <code className={className}>{children}</code> : <code className="cl-conv-md__path" {...opensFile(path, onOpenFile)}>{children}</code>;
       },
     }),
-    table: ({ children }) => (
-      <div className="cl-conv-md__table">
-        <table>{children}</table>
-      </div>
-    ),
+    table: ({ node, children }) => {
+      const start = node?.position?.start.offset, end = node?.position?.end.offset;
+      const table = <div className="cl-conv-md__table"><table>{children}</table></div>;
+      return start === undefined || end === undefined ? table : <ReplyBoundary part="table" text={text.slice(start, end)}>{table}</ReplyBoundary>;
+    },
   };
+}
+
+/** Call the host inside the boundary, including the part that decides how to draw the fence. */
+function Fence({ draw, block }: { draw: FenceRenderer; block: FenceBlock }) {
+  const drawn = draw(block);
+  return drawn === undefined ? block.fallback : drawn;
 }
 
 /** The block's code in colours where the view asks for them (`CodeColours`), else as it came. */
@@ -156,16 +165,18 @@ function Coloured({ code, language, children }: { code: string; language: string
 /** A link's address as it is written (`Link` says what each may open); a picture's by the renderer's own rule. */
 const linksAsWritten = (url: string, key: string): string => (key === "href" ? url : defaultUrlTransform(url));
 
-function MarkdownTextImpl({ text, rehypePlugins, ...rest }: MarkdownProps) {
+const Reader = memo(function Reader({ text, rehypePlugins, ...rest }: MarkdownProps) {
   return (
     <Markdown remarkPlugins={[remarkGfm, replyMath]} rehypePlugins={rehypePlugins} components={components(text, rest)} {...(rest.onOpenFile === undefined ? {} : { urlTransform: linksAsWritten })}>
       {text}
     </Markdown>
   );
-}
+});
 
 /** Memoized on its text, so a finished message never re-parses while another one streams. */
-export const MarkdownText = memo(MarkdownTextImpl);
+export function MarkdownText({ fallback, ...props }: MarkdownProps) {
+  return <ReplyBoundary part="Markdown" text={props.text} fallback={fallback}><Reader {...props} /></ReplyBoundary>;
+}
 
 /** Where a streaming text's settled part ends: at its last blank line outside a code fence, so the words still coming
  *  are in the part after it. 0 when nothing has settled yet. */
@@ -186,9 +197,9 @@ export function settledLength(text: string): number {
 export function StreamingMarkdown({ text, ...rest }: Omit<MarkdownProps, "streaming">) {
   const cut = settledLength(text);
   return (
-    <>
-      {cut > 0 && <MarkdownText text={text.slice(0, cut)} {...rest} streaming />}
-      <MarkdownText text={text.slice(cut)} {...rest} streaming />
-    </>
+    <ReplyBoundary part="Markdown" text={text} fallback={rest.fallback}>
+      {cut > 0 && <Reader text={text.slice(0, cut)} {...rest} streaming />}
+      <Reader text={text.slice(cut)} {...rest} streaming />
+    </ReplyBoundary>
   );
 }

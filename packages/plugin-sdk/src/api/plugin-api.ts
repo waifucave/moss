@@ -797,6 +797,17 @@ export interface ToolsApi {
   read?(server: string, tool: string, input: Record<string, unknown>): Promise<OwnToolAnswer>;
 }
 
+/** The same plugin's host half on the person's other environments, over the links they have already: for what one of them does for all (a connection that is
+ *  enough once), never for what a person wrote. Short JSON, at most 64 KiB; not kept, and not sent again when a link was down: `up` says when to say again what
+ *  still counts. A plugin reaches only itself. */
+export interface ElsewhereApi {
+  /** Tells those whose link is up, or the one named as an event named it (`from`); answers who took it. One whose engine is older doesn't. */
+  tell(says: unknown, to?: string): Promise<string[]>;
+  watch(listener: (e: ElsewhereEvent) => void): Unsubscribe;
+}
+/** Another environment's link came up or went down (those that are up already are told at the start), or it told something. */
+export type ElsewhereEvent = { from: string; up: boolean } | { from: string; says: unknown };
+
 /** What `tools.read` answers: the tool's text (and its structured part), `failed` where the tool itself said so; or why it wasn't called, in a sentence.
  *  `sign-in`: the person isn't signed in there, or no longer. `setting`: the person's setting for the tool, or its server doesn't mark it. `later`: the server
  *  couldn't be reached, or refused. */
@@ -836,6 +847,9 @@ export interface RoutinesApi {
    *  the run as text marked as the trigger's, never as the user's. `came`: how many new messages the payload has and where they stand; when the run can't
    *  happen (all bots paused, the plan used up), the bot is told that instead, never what they say. */
   fire(routine: string, type: string, payload?: string, came?: TriggerCame): Promise<void>;
+  /** What the trigger says of itself for a routine it is armed for, where that is another now than `arm` said: its line in the lists and the note in its form.
+   *  Host halves only, and only for a trigger `type` the plugin's own `triggers` entry has. Nothing runs by it. */
+  say(routine: string, type: string, words: TriggerWords): Promise<void>;
 }
 /** What a trigger brings, counted: 3 messages in "Slack, #general". */
 export interface TriggerCame { messages: number; in: string }
@@ -843,8 +857,9 @@ export interface TriggerCame { messages: number; in: string }
 /** The longest payload a trigger hands a routine's run (`RoutinesApi.fire`), in characters. */
 export const ROUTINE_FIRE_PAYLOAD_MAX = 64 * 1024;
 
-/** A trigger in words, at most 300 characters. */
-export interface TriggerWords { summary?: string }
+/** A trigger in words, each at most 300 characters. `note`: how it works now, shown small under its fields where the person changes the routine
+ *  ("Slack tells MOSS at once when a message comes."). */
+export interface TriggerWords { summary?: string; note?: string }
 
 /** A `triggers` entry's handler (§7): an object the routine engine calls with `method`, as the core (never a user). A
  *  routine file that names the trigger's `type` arms it with its fields; the plugin then watches whatever it watches
@@ -1407,6 +1422,8 @@ export interface PluginApi {
   readonly pictures?: PicturesApi;
   /** In host halves, no capability: `currentCaller`, whose tool call the host half is serving. */
   readonly tools?: ToolsApi;
+  /** Only the bundled `moss` tree's process: the same plugin's host half on the person's other environments. */
+  readonly elsewhere?: ElsewhereApi;
   /** In host halves, no capability: `complete`, one model call under the serving session's provider credentials,
    *  on that session's provider's small fast model unless the request names a model tag. */
   readonly model?: ModelApi;

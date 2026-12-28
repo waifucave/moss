@@ -170,7 +170,7 @@ describe("attach_environment", () => {
       const r = await session(driver).tool("attach_environment", { environment_id: "Beta", folder: "proj" });
       expect(r.isError).toBe(false);
       expect(r.fields).toEqual({ environment_id: idOf(beta), status: "attached", workspace_roots: ["home/Beta/proj"], persists_across_turns: true });
-      expect(r.text).toEndWith("starting in home/Beta/proj. The files of Alpha, where this session runs, are home/Alpha/….");
+      expect(r.text).toEndWith("starting in home/Beta/proj. Call attach_environment with Alpha to work there again.");
     } finally {
       await driver.stop();
     }
@@ -261,7 +261,7 @@ describe("attach_environment", () => {
 });
 
 describe("an environment_id beside the name", () => {
-  test("transfer_files takes home/<environment_id>/… as it takes the name; a script tool's call takes environment_id for that call alone", async () => {
+  test("transfer_files takes home/<environment_id>/… as it takes the name; a script tool's call needs attachment", async () => {
     if (process.platform === "win32") return;
     const { alpha, beta, gamma } = await threeComputers();
     const driver = driverOn(alpha);
@@ -271,8 +271,8 @@ describe("an environment_id beside the name", () => {
       expect(r.isError).toBe(false);
       expect(await Bun.file(join(gamma.home, "from-beta")).text()).toBe("Beta\n");
       const own = await driver.dispatchRoutedCall({ name: "Bash", input: { command: "cat proj/who" }, callId: "own-1", environment_id: idOf(gamma) }, sig);
-      expect(own).toMatchObject({ kind: "answered", text: "Gamma" });
-      expect(driver.computerFor({ name: "Bash", input: { command: "ls" }, environment_id: idOf(gamma) })).toBe(gamma.device);
+      expect(own).toEqual({ kind: "denied", reason: "That is on Gamma. Call attach_environment with Gamma first." });
+      expect(driver.computerFor({ name: "Bash", input: { command: "ls" }, environment_id: idOf(gamma) })).toBe(alpha.device);
       // The lock key of a transfer by id is its destination's, as by name.
       expect(driver.computerFor({ name: "transfer_files", input: { from: "proj/who", to: `home/${idOf(gamma)}/x` } })).toBe(gamma.device);
       expect(await s.bash("cat proj/who")).toBe("local");
@@ -503,7 +503,7 @@ describe("a Windows environment's shell, in what the agent reads", () => {
     expect(callShell("zsh", true, "windows")).toBe("powershell");
   });
 
-  test("a Bash call's `shell` choice reaches the other environment's executor over the link", async () => {
+  test("a Bash call's `shell` choice reaches the executor only after attachment", async () => {
     if (process.platform === "win32") return;
     const seen: unknown[] = [];
     cluster = new Cluster();
@@ -521,7 +521,11 @@ describe("a Windows environment's shell, in what the agent reads", () => {
     writeFileSync(join(beta.home, "proj", "who"), "Beta\n");
     const driver = driverOn(alpha);
     try {
-      const out = await driver.dispatchRoutedCall({ name: "Bash", input: { command: "cat proj/who", shell: "powershell" }, callId: "shell-1", environment_id: idOf(beta) }, sig);
+      const call = { name: "Bash", input: { command: "cat proj/who", shell: "powershell" }, environment_id: idOf(beta) };
+      expect(await driver.dispatchRoutedCall({ ...call, callId: "shell-1" }, sig)).toEqual({ kind: "denied", reason: "That is on Beta. Call attach_environment with Beta first." });
+      expect(seen).toEqual([]);
+      expect((await session(driver).tool("attach_environment", { environment_id: idOf(beta) })).isError).toBe(false);
+      const out = await driver.dispatchRoutedCall({ ...call, callId: "shell-2" }, sig);
       expect(out.kind).toBe("answered");
       expect(seen).toEqual([expect.objectContaining({ command: "cat proj/who", shell: "powershell" })]);
     } finally {

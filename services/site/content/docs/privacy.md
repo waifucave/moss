@@ -5,7 +5,22 @@ description: What MOSS keeps on your environment, and every connection it makes:
 
 > **Not released yet.** This page describes MOSS as it is being built for the first release. MOSS's privacy policy comes with the release; this page says what the code does.
 
-MOSS runs on your environment. It has no analytics, no telemetry and no crash reports, and you don't need an account to use it. What does leave your environment is below, each with what it carries.
+MOSS runs on your environment without an account. It sends no telemetry unless you turn it on. This page lists what can leave your environment.
+
+## Optional telemetry
+
+Reporting is unavailable in this build. When available, **Settings → Telemetry** lets you choose tool counts, failure reports and startup times separately for each environment. All start off. Only you can turn them on. Your phone changes the selected environment's settings. MOSS works the same with reporting off.
+
+**Show what would be sent** reads the exact pending data. The engine can send a small batch to waifucave every 12 hours. It skips known metered and relay connections and never retries a lost batch. Turning a switch off immediately discards the waiting batch. The service combines counts by UTC day for 30 days. Recovery copies of totals may last another 30 days. There is no individual record to delete.
+
+The service uses the network address briefly for rate limiting and keeps no address or sender ID. Reports contain no conversations, prompts, names of people or environments, sessions, projects, paths, commands, credentials, tool inputs or outputs, error messages or crash dumps. Only built-in tools can be named. Plugins, connectors, unnamed tools and unlisted error codes count as `other`. Private chats are excluded. The separate local call and invalid-input totals in `moss doctor` are never uploaded.
+
+### Report fields
+
+Each batch is a JSON array of up to 32 totals. Each has a `count` from 1 to 65535 and one of these sets of fields.
+- **Tools** — `kind` = `tools`, `tool` = `Read`, `Write`, `Edit`, `Bash`, `Glob`, `Grep`, `Agent`, `Task`, `WebFetch`, `WebSearch`, `exec`, `exec_command`, `write_stdin`, `apply_patch`, `Sessions`, `Glossary`, `SendMessage`, `ListSessions`, `SettingsGet`, `SettingsSearch`, `SettingsSet`, `other`. `result` = `ok`, `failed`.
+- **Failure reports** — `kind` = `failures`, `code` = `ENOENT`, `EACCES`, `EPERM`, `EIO`, `ENOSPC`, `EBUSY`, `ETIMEDOUT`, `ECONNRESET`, `ECONNREFUSED`, `other`. `place` = `engine.parts`, `engine.links`, `sync.signIns`, `sync.keys`, `mount.restore`. `version` = three numeric components of the MOSS release. `system` = `darwin`, `linux`, `win32`, `other`.
+- **Startup time** — `kind` = `startup`, `range` = `under 1s`, `1 to under 3s`, `3 to under 10s`, `10s or more`.
 
 ## What stays on your environment
 
@@ -82,7 +97,7 @@ If the text needs scripts, MOSS opens the page in a temporary tab in the built-i
 
 ## Watched messages
 
-While a routine [waits for a message](/docs/routines/#when-a-message-comes), your environment asks Google or Slack for new ones with your own sign-in, every 2 minutes for Slack and every 15 for Gmail unless the routine says otherwise. Nothing goes through WaifuCave. MOSS keeps the time and the ids of what it saw, not the messages. A new message goes to your bot, so also to the company whose model it runs on. Pause or remove the routine to stop it.
+While a routine [waits for a message](/docs/routines/#when-a-message-comes), your environment asks Google or Slack for new ones with your own sign-in, every 2 minutes for Slack and every 15 for Gmail unless the routine says otherwise. If you added Slack's key for being told at once, one of your environments instead keeps a connection open to Slack while such a routine waits, and Slack sends it each new message you can read. MOSS keeps those in memory only, to know where to look. Your environments tell each other what their routines wait for, and where a message came, never what it says. Nothing goes through WaifuCave. MOSS keeps the time and the ids of what it saw, not the messages. A new message goes to your bot, so also to the company whose model it runs on. Pause or remove the routine to stop it.
 
 While a routine [waits for an appointment](/docs/routines/#before-an-appointment), MOSS reads your calendars on your Mac by itself, and keeps only times and ids. An appointment goes to your bot when its time comes, so also to the company whose model it runs on.
 

@@ -20,6 +20,7 @@ import { topPluginIdOf } from "@waifucave/moss-protocol";
 import { randomUUID } from "node:crypto";
 import type { Caller, HostProcess } from "@waifucave/moss-protocol";
 import type { Clock, TimerHandle } from "../contracts/clock";
+import { afterRunning } from "../clock/running-time";
 import { ContractError, Listeners, type Unsubscribe } from "../contracts/common";
 import {
   CRASH_LIMIT, CRASH_WINDOW_MS, crashStopReason, MCP_INVOCATION_META, PLUGIN_CALL_MAX_TIMEOUT_MS, PLUGIN_CALL_TIMEOUT_MS, RELOAD_GRACE_MS, crashBackoffMs, hostProcessFor,
@@ -228,7 +229,7 @@ export class CorePluginHost implements PluginHost {
       const finish = (fn: () => void) => {
         if (settled) return;
         settled = true;
-        clock.clearTimeout(timer);
+        cancelTimeout();
         req.signal?.removeEventListener("abort", onAbort);
         h.calls.delete(call);
         this.#cancelCall.delete(callId);
@@ -251,7 +252,7 @@ export class CorePluginHost implements PluginHost {
       };
       const onAbort = () => call.reject(new ContractError("cancelled", "the call was cancelled"));
       this.#cancelCall.set(callId, onAbort);
-      const timer = clock.setTimeout(() => call.reject(new ContractError("timeout", `${req.pluginId}.${req.handler} ran past ${limit} ms`)), limit);
+      const cancelTimeout = afterRunning(limit, () => call.reject(new ContractError("timeout", `${req.pluginId}.${req.handler} ran past ${limit} ms`)), clock);
       req.signal?.addEventListener("abort", onAbort, { once: true });
       h.calls.add(call);
       void (async () => {

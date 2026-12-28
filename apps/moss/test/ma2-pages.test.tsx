@@ -425,7 +425,7 @@ describe("Settings", () => {
       .toEqual(["Account", "App", "Data & privacy", "Integrations"]);
     const tabs = [...r.container.querySelectorAll(".cl-settings__section")].map((b) => b.textContent);
     // (Library, with the space the kept files take: the controller's ruling of 2026-12-25.)
-    expect(tabs).toEqual(["Account", "Keys and sign-ins", "Models", "Appearance", "Notifications", "Voice", "Private files", "Approval level", "Library", "Archived bots", "Devices", "Plugins", "Tools", "OpenSky"]);
+    expect(tabs).toEqual(["Account", "Keys and sign-ins", "Models", "Appearance", "Notifications", "Voice", "Private files", "Telemetry", "Approval level", "Library", "Archived bots", "Devices", "Plugins", "Tools", "OpenSky"]);
     await act(async () => { fireEvent.click(r.container.querySelector("[data-section=devices]")!); });
     await until(() => r.container.querySelector("[data-item=devphone000000000001]")?.textContent?.includes("Phone") === true);
     await act(async () => { fireEvent.click(r.container.querySelector("[data-section=levels]")!); });
@@ -1686,7 +1686,7 @@ describe("a routine a plugin's trigger starts", () => {
 describe("a routine that waits for somebody by an id", () => {
   test("shows the name; another field changed leaves whom it waits for alone, and a name that is written goes as it is", async () => {
     const { e, engine } = await setup({ routineTriggers: { "juniper-inbox": {
-      type: "slack", title: "When a Slack message comes", fields: { in: "U0ANNA00001" }, names: { in: "Anna Example" },
+      type: "slack", title: "When a Slack message comes", fields: { in: "U0ANNA00001" }, names: { in: "Anna Example" }, note: "Slack tells MOSS at once when a message comes.",
       form: [{ key: "in", title: "Channel or person", required: true }, { key: "words", title: "With the words" }],
     } } });
     const r = render(h(SidePanel, { bot: engine.view().bots.find((b) => b.id === "juniper")!, onClose: () => {} }));
@@ -1698,6 +1698,7 @@ describe("a routine that waits for somebody by an id", () => {
       await click(row().querySelector("[data-routine-edit]"));
       await until(() => row().querySelector("[data-routine-trigger=slack]") !== null);
       expect(field("in").value).toBe("Anna Example");
+      expect(row().querySelector("[data-routine-note]")!.textContent).toBe("Slack tells MOSS at once when a message comes.");
       await type(key, value);
       await click(row().querySelector("[data-routine-save]"));
       await until(() => row().querySelector("[data-routine-form]") === null);
@@ -1909,20 +1910,25 @@ describe("a bot's own settings panel", () => {
     for (const [where, place] of rows) expect([where, settingsPlace(where)]).toEqual([where, place]);
   });
 
-  test("a secondary click on a bot's row opens its menu, whose first item opens the bot's settings; Escape closes it and gives the row back its focus", async () => {
+  test("a secondary click on a bot's row opens its menu: its look first, then its settings; Escape closes it and gives the row back its focus", async () => {
     const { engine } = await setup();
-    const asked: string[] = [];
-    const r = render(h(BotList, { view: engine.view(), page: { page: "plugins" }, onPage: () => {}, onBotSettings: (b: string) => asked.push(b) }));
+    const asked: string[] = [], looks: string[] = [];
+    const r = render(h(BotList, { view: engine.view(), page: { page: "plugins" }, onPage: () => {}, onBotSettings: (b: string) => asked.push(b), onCustomize: (b: string) => looks.push(b) }));
     const row = r.container.querySelector("[data-bot-row=juniper]") as HTMLElement;
     expect(row.getAttribute("aria-haspopup")).toBe("menu");
     await act(async () => { fireEvent.contextMenu(row, { clientX: 40, clientY: 60 }); });
     const menu = r.container.querySelector("[data-bot-menu=juniper]")!;
     expect(menu.getAttribute("role")).toBe("menu");
-    expect([...menu.querySelectorAll("[role=menuitem]")].map((b) => b.textContent)).toEqual(["Juniper's settings", "Open conversation", "Pin"]);
+    expect([...menu.querySelectorAll("[role=menuitem]")].map((b) => b.textContent)).toEqual(["Customize", "Juniper's settings", "Open conversation", "Pin"]);
     await act(async () => { fireEvent.keyDown(menu, { key: "Escape" }); });
     expect(r.container.querySelector("[data-bot-menu]")).toBeNull();
     expect(document.activeElement).toBe(row);
     // By the keyboard: Shift+F10 on the row, then its first item.
+    await act(async () => { fireEvent.keyDown(row, { key: "F10", shiftKey: true }); });
+    expect(document.activeElement?.textContent).toBe("Customize");
+    await click(document.activeElement as HTMLElement);
+    expect([looks, asked]).toEqual([["juniper"], []]);
+    expect(r.container.querySelector("[data-bot-menu]")).toBeNull();
     await act(async () => { fireEvent.keyDown(row, { key: "F10", shiftKey: true }); });
     await click(r.container.querySelector("[data-bot-menu=juniper] [data-bot-menu-settings]"));
     expect(asked).toEqual(["juniper"]);

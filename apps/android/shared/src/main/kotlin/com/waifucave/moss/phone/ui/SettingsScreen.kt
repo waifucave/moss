@@ -164,6 +164,7 @@ fun SettingsScreen(
     BackHandler(enabled = page != null && (page != only || top != null), onBack = back)
     val scroll = key(page, query, top) { rememberScrollState() }
 
+    if (page == "licences") return LicencesScreen(model.app, appName) { page = "about" }
     model.instructions?.let { words ->
         if (asking) AskToSave(bot?.name ?: "it", save = { asking = false; scope.launch { if (words.save()) onBack() else page = "instructions" } },
             leave = { asking = false; onBack() }) { asking = false }
@@ -476,6 +477,13 @@ fun SettingsScreen(
                         Box(Modifier.testTag("settings-built")) { FadingDetailRow(phoneText("Built"), it) }
                     }
                 }
+                Spacer(Modifier.height(18.dp))
+                SettingsGroup {
+                    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { page = "licences" }.testTag("settings-licences").heightIn(min = 54.dp).padding(start = 18.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(phoneText("Licences"), Modifier.weight(1f), style = MossType.body, color = c.text)
+                        Icon(MossIcon.ChevronRight.vector, null, Modifier.size(20.dp), tint = c.secondary)
+                    }
+                }
             }
         }
     }
@@ -560,7 +568,7 @@ fun SettingsScreen(
 
 /** The tabs as cards: what is the person's, how it looks and tells, what bots can use, what they may do; then what plugins add. */
 internal fun settingsCards(tabs: List<SettingsSectionGroup>): List<List<SettingsSectionGroup>> {
-    val known = listOf(setOf("account", "keys", "models", "devices"), setOf("appearance", "notifications"), setOf("plugins", "tools", "opensky"), setOf("privacy", "levels"))
+    val known = listOf(setOf("account", "keys", "models", "devices"), setOf("appearance", "notifications"), setOf("plugins", "tools", "opensky"), setOf("privacy", "telemetry", "levels"))
     return (known.map { ids -> tabs.filter { it.id in ids } } + listOf(tabs.filter { tab -> known.none { tab.id in it } })).filter { it.isNotEmpty() }
 }
 
@@ -724,8 +732,8 @@ internal fun SettingEntryRow(
             SettingKind.toggle -> {
                 SettingRowLayout(entry = entry, onHelp = onHelp, largeText = largeText) {
                     val checked = (entry.value as? SettingValue.Bool)?.value ?: false
-                    if (editable) {
-                        SettingsSwitch(checked, true, Modifier.semantics { contentDescription = phoneText(entry.title) }) { v -> scope.launch { model.setToggle(entry, v) } }
+                    if (editable || entry.section == "telemetry") {
+                        SettingsSwitch(checked, editable, Modifier.semantics { contentDescription = phoneText(entry.title) }) { v -> scope.launch { model.setToggle(entry, v) } }
                     } else {
                         FadingText(
                             phoneText(entry.value?.displayText ?: "Off"),
@@ -917,7 +925,17 @@ internal fun SettingEntryRow(
                 if (editable) KeyField(model, entry)
             }
 
-            SettingKind.state -> {
+            SettingKind.state -> if (entry.id == "telemetry.preview") {
+                var report by remember(model.selectedList) { mutableStateOf<String?>(null) }
+                Text(entry.value?.displayText.orEmpty(), style = MossType.footnote, color = c.secondary)
+                TextButton(onClick = {
+                    scope.launch {
+                        model.loadChoices(entry)
+                        report = model.choicesError(entry) ?: model.choices(entry).joinToString("") { it.title }.ifEmpty { "[]" }
+                    }
+                }) { Text(phoneText(entry.title), color = c.text) }
+                report?.let { Text(it, style = MossType.footnote, color = c.text) }
+            } else {
                 SettingRowLayout(entry = entry, onHelp = onHelp, largeText = largeText) {
                     FadingText(
                         entry.value?.displayText ?: "—",
@@ -933,6 +951,9 @@ internal fun SettingEntryRow(
             null -> {}
         }
 
+        if (entry.section == "telemetry") entry.help?.let {
+            Text(phoneText(it), style = MossType.footnote, color = c.secondary)
+        }
         if (hereLine != null) {
             Text(hereLine, style = MossType.footnote, color = c.secondary)
         }
@@ -1012,7 +1033,7 @@ private fun SettingTitleBar(entry: SettingsEntry, onHelp: () -> Unit) {
             color = c.text,
             modifier = Modifier.weight(1f, fill = false),
         )
-        if (entry.help != null) {
+        if (entry.help != null && entry.section != "telemetry") {
             IconButton(
                 onClick = onHelp,
                 modifier = Modifier.size(40.dp),
@@ -1366,6 +1387,7 @@ private fun TabLink(id: String, title: String, detail: String, /** What it is fo
         "keys" -> MossIcon.Key.vector
         "models" -> MossIcon.Chip.vector
         "privacy" -> MossIcon.DocumentLock.vector
+        "telemetry" -> MossIcon.Chart.vector
         "devices" -> MossIcon.Devices.vector
         "appearance" -> MossIcon.Palette.vector
         "notifications" -> MossIcon.Bell.vector

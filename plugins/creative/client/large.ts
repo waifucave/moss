@@ -1,5 +1,6 @@
 // A large file between the panel and MOSS's files: the page reads and writes it itself, a megabyte a call. The panel's channel to the
 // host half carries 32 KB at a time and at most 128 MB, which a photo's layers pass.
+import { checkedBytes } from "../../../vendor/craft/edit";
 import { writeLarge } from "@waifucave/moss-plugin-sdk/ui";
 import type { FilesApi } from "@waifucave/moss-plugin-sdk";
 import { writeFailure } from "../shared/files";
@@ -30,10 +31,10 @@ export const canWriteLarge = (files: Partial<FilesApi> | undefined): files is Fi
   files?.stat !== undefined && files.writeBegin !== undefined && files.writePiece !== undefined && files.writeEnd !== undefined;
 
 /** Writes `bytes` to `path` (a tree path or a save pick's token): the whole new file or the old one, never a part. */
-export async function writeFromPage(files: FilesApi, path: string, bytes: Uint8Array, everyMs = CALL_EVERY_MS): Promise<void> {
+export async function writeFromPage(files: FilesApi, path: string, bytes: Uint8Array, everyMs = CALL_EVERY_MS, check?: () => Promise<void>): Promise<void> {
   const piece = paced((...a: Parameters<NonNullable<FilesApi["writePiece"]>>) => files.writePiece!(...a), everyMs);
   try {
-    await writeLarge({ writeBegin: (...a) => files.writeBegin!(...a), writePiece: piece, writeEnd: (...a) => files.writeEnd!(...a) }, path, bytes, { pieceSize: PIECE });
+    await writeLarge({ writeBegin: (...a) => files.writeBegin!(...a), writePiece: piece, writeEnd: (...a) => files.writeEnd!(...a) }, path, check ? checkedBytes(bytes, check) : bytes, { pieceSize: PIECE });
   } catch (e) {
     throw writeFailure(e, path);
   }

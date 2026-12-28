@@ -2,6 +2,8 @@
 import UIKit
 
 enum BasicReplySamples {
+    static let ticket = "**The 9:40 train** leaves from platform 3.\nCoach 4, seats 31 and 32."
+
     static func messages(_ page: String) -> [ChatMessage]? {
         let prompt: String, data: String
         var files: [ChatReplyFile] = []
@@ -15,6 +17,12 @@ enum BasicReplySamples {
         }
         if page.hasPrefix("basic-row-") { return row(String(page.dropFirst("basic-row-".count))) }
         switch page {
+        case "basic-reply-read":
+            // Only the fake's ticket goes through a reader that fails. The next answer uses the normal reader.
+            _ = Markdown.cachedBlocks(ticket) { _ in throw CocoaError(.fileReadCorruptFile) }
+            return said("Where do we board?", [ticket]) + [
+                ChatMessage(id: "ticket-question", role: .user, text: "Are the seats together?", at: SampleData.ago(60)),
+                ChatMessage(id: "ticket-answer", role: .bot, text: "Yes, they’re **side by side**.", at: SampleData.ago(40))]
         // A message with words and components in it: its bubbles, and the components between them.
         case "basic-words-choices":
             return said("Are you a good cook", [
@@ -57,6 +65,10 @@ enum BasicReplySamples {
                 "Not much, and you may have most of it at home.",
                 "For two people:\n\n- 300 g cooked rice\n- 3 eggs\n- 2 spring onions\n- Soy sauce",
                 "Shall I add the onions to your list?"])
+        // Formulas among the words, on lines of their own and in a list; wider than the page, in a table, and one that can't be drawn.
+        case "basic-formulas", "basic-formulas-wide": return formulas(wide: page.hasSuffix("-wide"), said)
+        case "basic-formulas-grid", "basic-formulas-gridwide", "basic-formulas-gridwriting", "basic-formulas-gridhead":
+            return [formulaTable(page)]
         case "basic-words-table":
             return said("Which train should I take on Friday?", [
                 "There are three good ones.",
@@ -191,6 +203,48 @@ enum BasicReplySamples {
         case "code-steps":
             return said("How do I start the site here?", ["Three steps:", "1. Get the packages:\n\n   ```sh\n   bun install\n   ```\n\n2. Start it:\n\n   ```sh\n   PORT=4000 bun run dev --open\n   ```\n\n3. Open the page it names."])
         default: return nil
+        }
+    }
+
+    private static func formulas(wide: Bool, _ said: (String, [String]) -> [ChatMessage]) -> [ChatMessage] {
+        wide ? said("Show me the series and the areas", [
+            #"The first terms:"#, #"$$e^x = 1 + x + \frac{x^2}{2!} + \frac{x^3}{3!} + \frac{x^4}{4!} + \frac{x^5}{5!} + \frac{x^6}{6!} + \cdots$$"#,
+            "| Shape | Area |\n|---|---|\n| Circle | $\\pi r^2$ |\n| Triangle | $\\frac{1}{2}bh$ |\n| Ellipse | $\\pi ab$ |",
+            #"This one stays as it was written: $\unknownsign{x}$."#])
+        : said("How do I solve x² − 5x + 6 = 0?", [
+            #"The roots of $ax^2+bx+c=0$ are"#, "$$\nx=\\frac{-b\\pm\\sqrt{b^2-4ac}}{2a}\n$$",
+            "With $a=1$, $b=-5$ and $c=6$:\n\n- $x_1=\\frac{5+1}{2}=3$\n- $x_2=\\frac{5-1}{2}=2$",
+            "One ticket is $5, two are $10."])
+    }
+    /// One source for the conversation and the Code transcript, including an unfinished fraction.
+    private static func formulaTable(_ page: String) -> ChatMessage {
+        let heading = "| Cut | Share $\\frac{a}{b}$ | From 24 |\n|---|---|---|"
+        let half = "| Half | Use $\\frac{1}{2}$ | 12 |"
+        let source: String
+        switch page {
+        case "basic-formulas-gridwide":
+            source = """
+                | Cut | Share $\\frac{a}{b}$ | From 24 | From 36 | From 48 | From 60 | From 72 | From 96 |
+                |---|---|---|---|---|---|---|---|
+                | Half | Use $\\frac{1}{2}$ | 12 | 18 | 24 | 30 | 36 | 48 |
+                | Third | Use $\\frac{1}{3}$ | 8 | 12 | 16 | 20 | 24 | 32 |
+                """
+        case "basic-formulas-gridhead": source = heading
+        case "basic-formulas-gridwriting": source = "\(heading)\n\(half)\n| Third | Use $\\frac{1}{"
+        default: source = "\(heading)\n\(half)\n| Third | Use $\\frac{1}{3}$ | 8 |\n| All | Use $1$ | 24 |"
+        }
+        var answer = ChatMessage(id: "basic-reply", role: .bot, text: source, at: SampleData.ago(60))
+        answer.coming = page.hasSuffix("writing") || page.hasSuffix("head")
+        return answer
+    }
+
+    /// The same as an answer in MOSS Code.
+    static func codeAnswer(_ page: String) -> [ChatMessage]? {
+        guard page.hasPrefix("answer-formulas") || page == "answer-reply-read" else { return nil }
+        return messages("basic-" + page.dropFirst("answer-".count))?.map { source in
+            var answer = source
+            if answer.role == .bot { answer.role = .agent }
+            return answer
         }
     }
 }

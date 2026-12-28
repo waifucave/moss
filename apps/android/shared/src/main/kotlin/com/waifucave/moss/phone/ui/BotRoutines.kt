@@ -261,6 +261,7 @@ private fun Starts(model: RoutineEditModel, trigger: RoutineTrigger, fields: Tex
         for (f in trigger.form) OutlinedTextField(model.values[f.key].orEmpty(), { typed -> model.values = model.values + (f.key to typed.replace('\n', ' ').take(f.max ?: 4096)) },
             label = { Text(phoneText(Sealed.visible(f.title))) }, placeholder = f.example?.let { { Text(phoneText("For example, {0}", Sealed.visible(it)), color = c.quiet) } }, enabled = !model.saving, maxLines = 6,
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false), modifier = Modifier.fillMaxWidth().testTag("routine-field-" + f.key), colors = fields)
+        trigger.note?.let { Text(phoneText(Sealed.visible(it)), style = MossType.footnote, color = c.secondary, modifier = Modifier.testTag("routine-note")) }
         val says = if (model.checking) phoneText("Checking that this works. It can take two minutes. You can close this.") else model.why
         if (says != null) {
             // Save stands over the page: what it comes to is brought into sight, wherever the page is.

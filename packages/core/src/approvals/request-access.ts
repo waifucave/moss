@@ -15,17 +15,18 @@
 //     share, or one too large to look through for the hooks folders its repositories name, is asked on a card at EVERY
 //     level (fully automatic too), and the card says why. The person is told of each no-card grant (one notice per turn,
 //     `shell-grant-watch.ts`), and it ends at the next shell command once the level goes down.
-//   * Hosts: refused, with no card, while the runtime can't filter by host (agent SDK 0.0.76 refuses a domain list,
+//   * Hosts: already reachable at open levels. In the sandbox, refused without a card while the runtime can't filter by host (agent SDK 0.0.76 refuses a domain list,
 //     and the whole network is never given): the SDK request is in docs/research/. Every unix socket stays out of
 //     reach either way: the sandbox denies the network (macOS `(deny network*)`, Linux a new network namespace and
 //     `socket(AF_UNIX)` refused by seccomp), whatever folder is granted.
 import { lstatSync, readdirSync, realpathSync, type Dirent } from "node:fs";
 import { stat } from "node:fs/promises";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve, win32 } from "node:path";
 import type { Level, TurnOrigin } from "@waifucave/moss-protocol";
 import type { ApprovalBroker } from "../contracts/approval-broker";
 import type { BotSessionContext } from "../bots/service";
 import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
+import { WINDOWS_DRIVE_HELP } from "../fence/win-network-drive";
 import { NETWORK_DRIVE_SAID, uncPath } from "../agents/memory";
 import { resolveSessionPath } from "./bot-check";
 import type { MossApprovalRequest } from "./broker";
@@ -269,7 +270,15 @@ export async function openShellFolder(deps: RequestAccessDeps, ctx: BotSessionCo
     try {
       if (!(await stat(path)).isDirectory()) return no(`${path} isn't a folder: shell commands are given write access to a folder.`);
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "ENOENT") return no(`Windows couldn't open ${path} with your account.`);
+      // ENOENT can mean either a folder yet to be made or an unavailable drive.
+      // Check the root asynchronously before claiming Windows can reach it.
+      const root = win32.parse(path).root;
+      const missing = (e as NodeJS.ErrnoException).code === "ENOENT";
+      const available = root !== "" && root !== path && await stat(root).then(s => s.isDirectory(), () => false);
+      if (!available || !missing) {
+        const help = uncPath(path, os) || !available ? WINDOWS_DRIVE_HELP : "Check the folder’s permissions in File Explorer. If it’s a mapped drive, reconnect it and sign in there if asked.";
+        return no(`Windows couldn't open ${path} with your account. ${help}`);
+      }
     }
     return { ok: true, say: `Your shell commands already run with your Windows account's access to ${path}.` };
   }
@@ -372,7 +381,7 @@ export function requestAccessTool(deps: RequestAccessDeps, ctx: BotSessionContex
       type: "object",
       properties: {
         folder: { type: "string", description: "The folder your commands need to write to (absolute, or ~/...)." },
-        network: { type: "array", items: { type: "string" }, description: "Host names your commands need to reach. Not available yet: asking says so." },
+        network: { type: "array", items: { type: "string" }, description: "Host names your commands need to reach. An open session already has network access. The sandbox cannot grant individual hosts." },
         why: { type: "string", description: "Why, in one sentence the user reads on the card." },
       },
       required: ["why"],
@@ -393,13 +402,11 @@ export function requestAccessTool(deps: RequestAccessDeps, ctx: BotSessionContex
         if (ok === undefined) return fail(`${JSON.stringify(h)} isn't a host name RequestAccess takes: an exact name such as api.example.com, never a pattern (*), an address, a port or a path.`);
         if (!hosts.includes(ok)) hosts.push(ok);
       }
-      // The runtime's sandbox has no per-host filter: a domain list is refused when it opens (agent SDK 0.0.76,
-      // `resolveNetworkPosture`), and the only other posture is the whole network, which a shell command never gets. So
-      // no host is granted until the SDK filters by host (docs/research/2026-11-11-…); nothing is asked of the user.
-      if (hosts.length > 0) return fail(NETWORK_UNSUPPORTED);
+      // No new grant in either case. An open session already uses the account’s network.
+      if (hosts.length > 0 && deps.open?.(ctx) !== true) return fail(NETWORK_UNSUPPORTED);
       const shownWhy = plainOf(why).slice(0, WHY_MAX);
       const granted: string[] = [];
-      const said: string[] = [];
+      const said: string[] = hosts.length ? ["Your commands already run with your account’s network access. The usual checks still apply."] : [];
       if (folder !== undefined) {
         const r = await openShellFolder(deps, ctx, origin, folder, shownWhy);
         if (!r.ok) return fail(r.say);

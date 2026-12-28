@@ -12,7 +12,12 @@ LABEL="$1"; IOS="$2"; SIM="$3"; DD="$4"; OUT="$5"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$OUT"
 cd "$IOS"
-if [ "${PICTURES_ONLY:-}" = '^(moss|code)-readable-' ]; then
+readable=none
+case "${PICTURES_ONLY:-}" in
+  '^(moss|code)-readable-') readable=all ;;
+  '^(moss|code)-readable-phone-conversation$') readable=conversation ;;
+esac
+if [ "$readable" != none ]; then
   # One UI-test driver, including its checks, for both revisions of the fake apps.
   cp "$SCRIPT_DIR/ReadablePictures.swift" UITests/Shared/ReadablePictures.swift || exit 1
 fi
@@ -218,11 +223,36 @@ if [ -n "${PICTURES_ONLY:-}" ] && [ "$LABEL" = after ] && echo moss-message-fram
   for N in 20 240 1000; do message_frames "$N"; message_frames "$N" -allRows; done
 fi
 
+# Same conversations, app builds and text sizes on the phone and tablet, before and after.
+title_pictures() {
+  local SIM="$1" device="$2" look="$3"
+  shoot "$look" moss "$MOSS" "title-$device" -screen conversation -scenario longNames -open longbot -scrollTop
+  shoot "$look" code "$CODE" "title-$device" -screen session -scenario longNames -open ln1 -scrollTop
+  shoot "$look" moss "$MOSS" "title-$device-largest" -screen conversation -scenario longNames -open longbot -scrollTop -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot "$look" code "$CODE" "title-$device-largest" -screen session -scenario longNames -open ln1 -scrollTop -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+}
+
+reply_pictures() {
+  local SIM="$1" suffix="$2" look="$3"
+  shoot "$look" moss "$MOSS" "reply-read$suffix" -screen conversation -scenario quiet -open alpha -settingsTab basic-reply-read
+  shoot "$look" code "$CODE" "reply-read$suffix" -screen session -scenario quiet -open c2 -settingsTab answer-reply-read
+}
+
+# Code's own transcript, including the same release-note table as the desktop.
+code_table_pictures() {
+  local SIM="$1" device="$2" look="$3" part
+  for part in normal seven writing; do
+    shoot "$look" code "$CODE" "table-$device-$part" -screen session -scenario quiet -open c1 -scrollTop -settingsTab "code-table-$part"
+  done
+  shoot "$look" code "$CODE" "table-$device-largest" -screen session -scenario quiet -open c1 -scrollTop -settingsTab code-table-normal -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot "$look" code "$CODE" "table-$device-long" -screen session -scenario quiet -open c1 -scrollTop -scrollBy 460 -settingsTab code-table-thirty
+}
+
 picture_failure=0
 for AP in light dark; do
   picture_tests=(); picture_names=()
   xcrun simctl ui "$SIM" appearance "$AP" || exit 1
-  if [ "${PICTURES_ONLY:-}" = '^(moss|code)-readable-' ]; then
+  if [ "$readable" = all ]; then
     shoot "$AP" moss "$MOSS" readable-cards -screen cards
     shoot "$AP" moss "$MOSS" readable-cardStates -screen cards -scenario cardStates
     shoot "$AP" moss "$MOSS" readable-providerConsent -screen cards -scenario providerConsent
@@ -271,6 +301,21 @@ for AP in light dark; do
   done
   for part in sessions-gone sessions-three code-short; do
     shoot "$AP" moss "$MOSS" "basic-$part-largest" -screen conversation -scenario quiet -open alpha -settingsTab "basic-$part" -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  done
+  reply_pictures "$SIM" "" "$AP"
+  # Formulas in a bot's answer and in MOSS Code's.
+  for part in grid gridwide gridwriting gridlargest gridheadlargest; do
+    table_page="formulas-${part%largest}"
+    table_args=(-scrollTop)
+    if [[ "$part" == *largest ]]; then table_args+=(-UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL); fi
+    shoot "$AP" moss "$MOSS" "formulas-$part" -screen conversation -scenario quiet -open alpha -settingsTab "basic-$table_page" "${table_args[@]}"
+    shoot "$AP" code "$CODE" "formulas-$part" -screen session -scenario quiet -open c2 -settingsTab "answer-$table_page" "${table_args[@]}"
+  done
+  for part in formulas formulas-wide; do
+    shoot "$AP" moss "$MOSS" "basic-$part" -screen conversation -scenario quiet -open alpha -settingsTab "basic-$part"
+    shoot "$AP" moss "$MOSS" "basic-$part-largest" -screen conversation -scenario quiet -open alpha -settingsTab "basic-$part" -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+    shoot "$AP" code "$CODE" "answer-$part" -screen session -scenario quiet -open c2 -settingsTab "answer-$part"
+    shoot "$AP" code "$CODE" "answer-$part-largest" -screen session -scenario quiet -open c2 -settingsTab "answer-$part" -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   done
   shoot "$AP" moss "$MOSS" basic-table-thirty -screen conversation -scenario quiet -open alpha -settingsTab basic-table-thirty -scrollTop
   shoot "$AP" moss "$MOSS" basic-table-thirty-middle -screen conversation -scenario quiet -open alpha -settingsTab basic-table-thirty -scrollBy -120
@@ -504,6 +549,8 @@ for AP in light dark; do
     shoot $AP moss $MOSS card-browser -screen conversation -scenario browserAsks
     shoot $AP moss $MOSS card-browser-refused -screen conversation -scenario browserRefused
     shoot $AP moss $MOSS card-browser-permissions -screen conversation -scenario browserPermissions
+    shoot $AP moss $MOSS settings-telemetry -screen settings -settingsTab telemetry
+    shoot $AP code $CODE settings-telemetry -screen settings -settingsTab telemetry
     shoot $AP moss $MOSS settings-opensky -screen settings -settingsTab opensky
     shoot $AP code $CODE settings-opensky -screen settings -settingsTab opensky
     shoot $AP moss $MOSS card-invented -screen conversation -scenario inventedCard
@@ -523,6 +570,12 @@ for AP in light dark; do
   shoot $AP moss $MOSS settings-largest -screen settings -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS settings-switch -screen settings -scenario threeHosts
   shoot $AP moss $MOSS settings-version -screen settings -scenario quiet -settingsTab phone
+  for PAGE in about licences licence; do
+    shoot $AP moss $MOSS "licences-$PAGE" -screen settings -scenario quiet -settingsTab "$PAGE"
+    shoot $AP code $CODE "licences-$PAGE" -screen settings -scenario quiet -settingsTab "$PAGE"
+    shoot $AP moss $MOSS "licences-$PAGE-ja" -screen settings -scenario quiet -settingsTab "$PAGE" -moss.phone.language system -AppleLanguages '(ja,en)'
+    shoot $AP moss $MOSS "licences-$PAGE-largest" -screen settings -scenario quiet -settingsTab "$PAGE" -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  done
   shoot $AP moss $MOSS settings-language-ja -screen settings -scenario quiet -settingsTab phone -moss.phone.language system -AppleLanguages '(fr,ja,en)'
   shoot $AP moss $MOSS settings-hosts -screen settings -scenario multiHost -settingsTab phone
   # The local model's download, its one line in Settings, Models.
@@ -787,6 +840,8 @@ for AP in light dark; do
   shoot $AP code $CODE bar-largest -screen session -open c2 -scenario tabBar -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS composer-largest -screen conversation -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   # Names longer than their rows fade out at their ends: the lists, a bot's conversation, a session's, and Edit bar.
+  title_pictures "$SIM" phone "$AP"
+  code_table_pictures "$SIM" phone "$AP"
   shoot $AP moss $MOSS names-home -screen home -scenario longNames
   shoot $AP moss $MOSS names-conversation -screen conversation -scenario longNames -open longbot
   shoot $AP code $CODE names-sessions -screen sessions -scenario longNames
@@ -938,9 +993,15 @@ alone() {
   xcrun simctl bootstatus "$2" -b >/dev/null
 }
 
-if [ "${PICTURES_ONLY:-}" = '^(moss|code)-readable-' ]; then
-  PAD="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")" || exit 1
-  for device in phone pad; do
+if [ "$readable" != none ]; then
+  devices=(phone)
+  test_path=ReadablePictures/testConversation
+  if [ "$readable" = all ]; then
+    PAD="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")" || exit 1
+    devices+=(pad)
+    test_path=ReadablePictures
+  fi
+  for device in "${devices[@]}"; do
     if [ "$device" = pad ]; then
       alone "$SIM" "$PAD"
       target="$PAD"
@@ -955,25 +1016,51 @@ if [ "${PICTURES_ONLY:-}" = '^(moss|code)-readable-' ]; then
       xcrun simctl terminate "$target" "$bid" 2>/dev/null || true
       xcodebuild test -project MOSSPhone.xcodeproj -scheme "$S" -destination "id=$target" \
         -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
-        -parallel-testing-enabled NO "-only-testing:${S}UITests/ReadablePictures" > "$log" 2>&1 || picture_failure=1
+        -parallel-testing-enabled NO "-only-testing:${S}UITests/$test_path" > "$log" 2>&1 || picture_failure=1
       grep -E "Test Case|error:|Executed [0-9]+ tests|IW READ" "$log" | cut -c1-1200
       container="$(xcrun simctl get_app_container "$target" "$bid.uitests.xctrunner" data)" || { picture_failure=1; continue; }
-      if [ "$S" = MOSS ]; then pages=(waiting notifications); else pages=(steps notices command); fi
-      for page in settings library routines "${pages[@]}"; do
+      if [ "$S" = MOSS ]; then pages=(waiting); else pages=(steps command output); fi
+      if [ "$readable" = all ]; then
+        pages+=(settings library routines)
+        if [ "$S" = MOSS ]; then pages+=(notifications); else pages+=(notices); fi
+      fi
+      for page in "${pages[@]}"; do
         cp "$container/tmp/readable-$page.png" "$OUT/$prefix-readable-$device-$page-largest.png" || picture_failure=1
       done
     done
   done
+  if [ "$readable" = all ]; then alone "$PAD" "$SIM"; fi
+fi
+
+if [[ "${PICTURES_ONLY:-}" == *title-pad* || "${PICTURES_ONLY:-}" == *table-pad* || "${PICTURES_ONLY:-}" == *reply-read* ]]; then
+  PAD="$(Scripts/pick-sim.sh "iPad Pro 11-inch (M5)" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")" || exit 1
+  alone "$SIM" "$PAD"
+  xcrun simctl status_bar "$PAD" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
+  xcrun simctl install "$PAD" "$PROD/MOSS.app" || exit 1
+  xcrun simctl install "$PAD" "$PROD/MOSS Code.app" || exit 1
+  for AP in light dark; do
+    xcrun simctl ui "$PAD" appearance "$AP" || exit 1
+    title_pictures "$PAD" pad "$AP"
+    code_table_pictures "$PAD" pad "$AP"
+    reply_pictures "$PAD" -pad "$AP"
+  done
   alone "$PAD" "$SIM"
 fi
 
-# MOSS on an iPad. The window comparison uses the same test and simulator model before and after.
-if { [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *wide-* ]]; } || [ "${PICTURES_ONLY:-}" = '^moss-wide-window$' ]; then
+# MOSS on an iPad. The window and thread comparisons use the same picture case before and after.
+thread_pictures='^moss-(wide-|tall-)thread$'
+if { [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *wide-* ]]; } || [ "${PICTURES_ONLY:-}" = '^moss-wide-window$' ] || [ "${PICTURES_ONLY:-}" = "$thread_pictures" ]; then
   WIDE="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
   alone "$SIM" "$WIDE"
   xcrun simctl status_bar "$WIDE" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
   wide_test=MOSSUITests/WidePictures
   wide_args=()
+  if [ "$PICTURES_ONLY" = "$thread_pictures" ]; then
+    wide_test=MOSSUITests/WidePictures/testThreads
+    wide_args+=("TARGETED_DEVICE_FAMILY=1,2")
+    if [ "$LABEL" = after ]; then wide_args+=("-only-testing:MOSSUITests/ReplyThreadUITests/testOnlyTheThreadAndItsComposerAreReachable"); fi
+    xcrun simctl ui "$WIDE" appearance light
+  fi
   if [ "$PICTURES_ONLY" = '^moss-wide-window$' ]; then wide_test=MOSSUITests/WindowPictures; wide_args+=("TARGETED_DEVICE_FAMILY=1,2"); fi
   if [ "$PICTURES_ONLY" = '^moss-(wide-)?provider-words' ]; then wide_test="$wide_test/testProviderWords"; fi
   if [ "$PICTURES_ONLY" = '^moss-(wide-)?warnings' ]; then wide_test="$wide_test/testWarnings"; fi
@@ -1138,7 +1225,7 @@ if [[ "${PICTURES_ONLY:-}" == *code-ipad-ring* ]] || { [ "$LABEL" = after ] && [
   alone "$PAD" "$SIM"
 fi
 
-if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *tall-* ]]; then
+if { [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *tall-* ]]; } || [ "${PICTURES_ONLY:-}" = "$thread_pictures" ]; then
   # (The simulator is left dark by what was drawn before; the test asks only for dark.)
   xcrun simctl ui "$SIM" appearance light
   xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$SIM" \

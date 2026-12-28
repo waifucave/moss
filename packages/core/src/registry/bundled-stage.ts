@@ -23,7 +23,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, 
 import { lstat, mkdir, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import {
-  BUNDLED_MANIFEST_FILE, bundledPluginIds, formatBundledManifest, measureBundledTree, parseBundledManifest, readBundledFile, readBundledFileAsync, readBundledPlugin, readBundledPluginAsync,
+  BUNDLED_MANIFEST_FILE, bundledPluginIds, bundledReadWidth, formatBundledManifest, measureBundledTree, parseBundledManifest, readBundledFile, readBundledFileAsync, readBundledPlugin, readBundledPluginAsync,
   type BundledManifest, type BundledRead,
 } from "../bundled-plugins-dir";
 import { inPlaced, parsePlacedList, PLACED_FILE } from "./placed";
@@ -193,7 +193,7 @@ async function reuseBundled(o: { root: string; manifest: BundledManifest; out: s
         files: Object.fromEntries(Object.entries(o.manifest.files).filter(([path]) =>
           path.startsWith(`${id}/`) && !inPlaced(list.folders, path.slice(id.length + 1)))),
       };
-      const read = await readBundledPluginAsync(o.out, id, copied);
+      const read = await readBundledPluginAsync(o.out, id, copied, undefined, bundledReadWidth("existing"));
       if (!read.ok) return;
       for (const path of read.files.keys()) t.verified.push(path);
       if (list.folders.length > 0) t.place(id, list.folders, o.manifest, (source ??= await realpath(o.root)));
@@ -240,7 +240,7 @@ export async function stageBundledPluginsAsync(o: { root: string; manifest: Bund
       }
       if (list.note === "no list") t.unlisted++;
       else if (list.note !== undefined) t.notes.push(`${id} (${list.note})`);
-      const read = await readBundledPluginAsync(o.root, id, o.manifest, list.folders.length === 0 ? undefined : (rel) => inPlaced(list.folders, rel.slice(id.length + 1)));
+      const read = await readBundledPluginAsync(o.root, id, o.manifest, list.folders.length === 0 ? undefined : (rel) => inPlaced(list.folders, rel.slice(id.length + 1)), bundledReadWidth("new"));
       if (!read.ok) {
         t.refused.push(read.refusal);
         o.log?.(`bundled plugin refused: ${read.refusal}`);

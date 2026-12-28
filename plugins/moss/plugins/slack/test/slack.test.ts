@@ -150,7 +150,9 @@ describe("a routine that waits for a Slack message", () => {
     }
     expect(s.asked).toEqual([]);
     const { says } = await s.watch.check({ in: `https://example.slack.com/archives/${CHANNEL}/p1796000000000100` });
-    expect(says).toContain("Slack only lets MOSS watch one channel");
+    // Without the key for it: this one place, and what would let it be more.
+    expect(says).toContain("It doesn't see other channels or conversations");
+    expect(says).toContain("With one more key Slack tells it at once, and anywhere");
     await expect(s.watch.check({ in: CHANNEL, every: "30s" })).rejects.toThrow("`every` is how often to look, such as 2m");
   });
 

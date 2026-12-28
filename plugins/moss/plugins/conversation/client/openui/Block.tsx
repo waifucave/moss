@@ -13,7 +13,8 @@ import { windowText } from "../window-text";
 import "./no-devtools";
 import { faceAccentPaint } from "@waifucave/moss-plugin-sdk/ui";
 import { createParser, Renderer, type ActionEvent } from "@openuidev/react-lang";
-import { Component, createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import { ReplyBoundary } from "../ReplyBoundary";
 import { safeLink } from "../links";
 import type { FenceBlock } from "../Markdown";
 import { AccentContext, BlockContext, type BlockApi } from "./block-context";
@@ -44,20 +45,6 @@ export function drawable(code: string, selected = library): boolean {
     return !result.meta.errors.some((e) => e.code === "unknown-component" || (e.code as string) === "parse-failed");
   } catch {
     return false;
-  }
-}
-
-/** Shows the plain block when drawing throws; tries again when the block's text changes. */
-class Boundary extends Component<{ code: string; fallback: ReactNode; children: ReactNode }, { failed: boolean; code: string }> {
-  override state = { failed: false, code: this.props.code };
-  static getDerivedStateFromProps(props: { code: string }, state: { failed: boolean; code: string }) {
-    return props.code === state.code ? null : { failed: false, code: props.code };
-  }
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-  override render() {
-    return this.state.failed ? this.props.fallback : this.props.children;
   }
 }
 
@@ -146,7 +133,7 @@ export function OpenUIBlock({ code, closed, streaming, onAction, onOpenLink, fal
   }, []);
   if (!ok) return <>{fallback}</>;
   return (
-    <Boundary code={code} fallback={fallback}>
+    <ReplyBoundary part="card" text={code} fallback={fallback}>
       <section className="cl-conv-ui" aria-label={selected === library ? UI.region : windowText("moss.conversation.ui.interactiveReply")} data-live={streaming || undefined} data-accent={accent}
         data-ink={paint?.ink} data-light={paint?.light} data-dark={paint?.dark}>
         <BlockContext.Provider value={api}>
@@ -155,7 +142,7 @@ export function OpenUIBlock({ code, closed, streaming, onAction, onOpenLink, fal
           </Renderer.Root>
         </BlockContext.Provider>
       </section>
-    </Boundary>
+    </ReplyBoundary>
   );
 }
 

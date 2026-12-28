@@ -255,6 +255,8 @@ public struct MossRoot: View {
     @Environment(\.horizontalSizeClass) private var widthClass
     @State private var botTab: BotTab = .chat
     @State private var shortcut: BotPlace?
+    /// The drawer and commands belong to this window, even when two iPad windows have a thread open.
+    @State private var threadOwner: ConversationModel?
     @State private var drawerWidth: CGFloat = 0
     private static let dockWidth: CGFloat = 600
     /// The strip at the page's other side in a wide window, and what it shows.
@@ -467,6 +469,10 @@ public struct MossRoot: View {
             }
             return keys
         }
+        if let threadOwner, threadOwner.openThread != nil {
+            keys.close = { threadOwner.closeThread() }
+            return keys
+        }
         keys.open = { id in if let row = bots.rows.first(where: { $0.id == id }) { select(row.bot, on: host) } }
         keys.step = { step($0, on: host) }
         keys.new = { railOpen = false; showNewBot = true }
@@ -479,7 +485,6 @@ public struct MossRoot: View {
             }
         }
         if sideOpen { keys.close = { if sideFull && !mustFill { sideFull = false } else { sideOpen = false; sideFull = false } } } else if railOpen { keys.close = { railOpen = false } }
-        else if let threads = AttachedKeyboard.shared.threads, threads.openThread != nil { keys.close = { threads.closeThread() } }
         return keys
     }
 
@@ -507,6 +512,7 @@ public struct MossRoot: View {
         SideDrawer(open: $railOpen, width: HostRail.width, side: sideStrip(host), docksFrom: Self.dockWidth, ground: Theme.drawer) {
             HostRail(model: bots, cards: cards, current: selectedID,
                      onPick: { select($0, on: host) },
+                     onBotLook: { railOpen = false; lookBot = $0 },
                      onBotSettings: { railOpen = false; settingsBot = $0 },
                      onNew: { railOpen = false; showNewBot = true },
                      onSettings: { railOpen = false; showSettings = true },
@@ -514,7 +520,7 @@ public struct MossRoot: View {
         } content: {
             Group {
                 if let bot = bots.rows.first(where: { $0.id == selectedID })?.bot {
-                    BotTabs(tab: $botTab, shortcut: $shortcut, bot: bot, client: client, cards: cards, link: link, autoSend: launch.sendsOnOpen, hostID: host.id, draftStore: drafts, settings: settings, bar: placesBar)
+                    BotTabs(tab: $botTab, shortcut: $shortcut, threadOwner: $threadOwner, bot: bot, client: client, cards: cards, link: link, autoSend: launch.sendsOnOpen, hostID: host.id, draftStore: drafts, settings: settings, bar: placesBar)
                         .id("\(host.id)::\(bot.id)")
                         .environment(\.conversationScrollTo, searchTarget ?? launch.scrollTo)
                         .environment(\.botControls, BotControls(bot: bot, activity: bots.activity[bot.id],
@@ -593,7 +599,8 @@ public struct MossRoot: View {
                 .transaction(value: showSearch) { if searchFloats { $0.disablesAnimations = true } }
                 .sheet(isPresented: Binding(get: { showSearch && !searchFloats }, set: { showSearch = $0 })) { search(on: paired) }
                 .focusedSceneValue(\.phoneKeys, keys(paired))
-                .environment(\.stepBot, { step($0, on: paired) })
+                .environment(\.threadPresented, threadOwner?.openThread != nil)
+                .environment(\.stepBot, threadOwner?.openThread == nil ? { step($0, on: paired) } : nil)
                 .environment(\.escapeCloses, sideOpen || railOpen)
                 // A sheet over the stack covers its cards (the Needs You sheet's own cards are not under it).
                 .environment(\.cardsCovered, cardsCovered)

@@ -66,7 +66,7 @@ export interface GlossaryDeps {
   servers?(): readonly Pick<BotMcpServer, "server" | "plugin" | "instructions" | "tools">[];
   /** The session's bot: a plugin it built that is stopped or waits for the OK is listed to it. */
   bot?: string;
-  /** The tools only other environments have, on the environments the session has attached to (`otherToolItems`): found by a
+  /** The tools only other environments have, found before attaching (`otherToolItems`): found by a
    *  search with their schema, never loaded (they run with `run_tool`). */
   others?(): readonly { name: string; description: string; body: string; searchText: string; /** One of the person's own apps, on an environment that is on: connected there. */ plugin?: string }[];
   /** The plugin texts the conversation has had (`plugin-texts.ts`), kept by the session: `change` runs on it and says what it answers. */

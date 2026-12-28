@@ -2,6 +2,7 @@
 // session and its bot. What the page itself does has its rows with the page (plugins/moss/plugins/panel/test/library.test.tsx).
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
+import { onCaughtError } from "../../../packages/app-release/src/reply-log";
 import type { BotRow } from "../src/shared/view";
 
 GlobalRegistrator.register();
@@ -9,6 +10,7 @@ afterAll(async () => { await GlobalRegistrator.unregister(); });
 const { act, cleanup, fireEvent, render } = await import("@testing-library/react");
 const { createElement: h } = await import("react");
 const { Library } = await import("../src/window/Library");
+const { breakMarkdown } = await import("../../../plugins/moss/plugins/conversation/test/throw-markdown");
 
 const bots = [{ id: "luna", name: "Luna", mood: "idle", unread: false }, { id: "wren", name: "Wren", mood: "idle", unread: false }] as BotRow[];
 const of = (id: string, name: string) => ({ title: name, bot: { id, name } });
@@ -44,13 +46,42 @@ beforeEach(() => {
 afterEach(cleanup);
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
 async function draw() {
-  const went: string[] = [], r = render(h(Library, { bots, onBot: (id: string) => { went.push(id); } }));
+  const went: string[] = [], r = render(h(Library, { bots, onBot: (id: string) => { went.push(id); } }), { onCaughtError });
   await settle();
   const press = async (name: string | RegExp, role = "button") => { await act(async () => { fireEvent.click(r.getAllByRole(role, { name })[0]!); }); await settle(); };
   const file = async (name: string) => { await act(async () => { fireEvent.click(r.container.querySelector(`[title="${name}"][data-item]`)!); }); await settle(); };
   const asked = () => calls.filter(([m]) => m === "library.list").at(-1)![1];
   return { r, went, press, file, asked };
 }
+
+test("the Library keeps the file list and preview when its Markdown reader throws", async () => {
+  const broken = breakMarkdown("# The notes");
+  try {
+    const { r, file } = await draw();
+    await file("Notes.md");
+    expect(r.container.querySelector(".cl-library__viewer [data-reply-plain]")?.textContent).toBe("# The notes");
+    expect(r.container.querySelectorAll(".cl-library__name").length).toBe(4);
+  } finally { broken.mockRestore(); }
+});
+
+test("the seven shared creation tiles and Open use the window's editor tabs, keeping Reveal separate", async () => {
+  const { OpenEditor } = await import("../src/window/editor/Deck");
+  const ed: [string, string | undefined][] = [];
+  Object.assign(window.moss!, { editorOpen: async () => "moss-editor://preview/" });
+  const page = render(h(OpenEditor.Provider, { value: (name, item) => { ed.push([name, item?.id]); } },
+    h(Library, { bots, onBot: () => {} })));
+  await settle();
+  const tiles = [...page.container.querySelectorAll<HTMLButtonElement>(".cl-page__make")];
+  expect(tiles).toHaveLength(7);
+  for (const tile of tiles) await act(async () => { fireEvent.click(tile); });
+  expect(ed.map(([name]) => name.split(".").pop())).toEqual(["docx", "pptx", "xlsx", "figcraft", "svg", "whiteboard", "datapage"]);
+  await act(async () => { fireEvent.click(page.container.querySelector('[data-item="k.file_2"]')!); });
+  await settle();
+  expect(page.container.querySelector("iframe")?.getAttribute("aria-label")).toBe("Ticket.pdf");
+  await act(async () => { fireEvent.click(page.getByRole("button", { name: "Open" })); });
+  expect(ed.at(-1)).toEqual(["Ticket.pdf", "k.file_2"]);
+  expect(calls.some(([method]) => method === "library.open")).toBe(false);
+});
 
 test("every file stands there, and whose, one bot's and a type are asked of the engine", async () => {
   const { r, press, asked } = await draw();

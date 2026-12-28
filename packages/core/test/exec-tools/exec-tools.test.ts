@@ -225,6 +225,21 @@ describe.skipIf(process.platform === "win32")("a session with no sandbox at its 
 });
 
 describe("apply_patch here", () => {
+  test("a local patch resolves the whole patch first, including a move to another environment", async () => {
+    const folder = dir();
+    const t = tools({ sandbox: () => ({ filesystem: { allowWrite: [folder] } }) });
+    const target = join(folder, "file.txt");
+    const s = { ...here(folder), localPatchPath(path: string) {
+      if (path.startsWith("home/Studio/")) throw new Error("That is on Studio. Call attach_environment with Studio first.");
+      return path === "home/Laptop/file.txt" ? target : path;
+    } };
+    expect((await t.apply_patch(s, { input: wrap("*** Add File: home/Laptop/file.txt", "+original") }, signal())).isError).toBe(false);
+    const bad = await t.apply_patch(s, { input: wrap("*** Add File: first.txt", "+one", "*** Update File: home/Laptop/file.txt", "*** Move to: home/Studio/new.txt", "-original", "+changed") }, signal());
+    expect(bad).toMatchObject({ isError: true, text: expect.stringContaining("attach_environment with Studio") });
+    expect(existsSync(join(folder, "first.txt"))).toBe(false);
+    expect(readFileSync(target, "utf8")).toBe("original\n");
+  });
+
   test("add, update, move and delete in one patch, answered in Codex's words", async () => {
     const folder = dir();
     writeFileSync(join(folder, "u.txt"), "one\ntwo\n");

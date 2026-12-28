@@ -35,6 +35,7 @@ android {
             isIncludeAndroidResources = true
             all {
                 it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+                it.systemProperty("moss.notificationCycles", providers.gradleProperty("notificationCycles").getOrElse("1"))
                 it.maxHeapSize = "3g"
                 // The job's log is the evidence: each test's line, and what it prints.
                 it.testLogging {
@@ -76,6 +77,9 @@ dependencies {
     // A bot's interactive reply (OpenUI Lang) drawn natively: the renderer, and the processor that turns the annotated
     // components into the handles the library lists (the Kotlin compiler's own jar runs with it, at the build's Kotlin).
     implementation(libs.openui.compose)
+    // Formulas in a reply, drawn in Compose with KaTeX's fonts.
+    implementation(libs.latex.renderer)
+    implementation(libs.latex.fonts.katex)
     ksp(libs.openui.ksp)
     ksp(libs.kotlin.compiler.embeddable)
     api(libs.kotlinx.coroutines.android)

@@ -42,7 +42,8 @@
 // * `stream` runs a handler that returns an async iterable (a model adapter's output, a voice's audio; review S16):
 //   values arrive in order, the iterable's return value ends the stream, and `input` feeds a handler that takes one
 //   (a voice's microphone audio) as `ctx.input`. The limits, cancelling, crashes and reloads are `invoke`'s.
-import { BUNDLED_ROOT_PLUGIN, type Caller, type HostProcess, type PluginSource } from "@waifucave/moss-protocol";
+import type { Caller, HostProcess, PluginSource } from "@waifucave/moss-protocol";
+import { BUNDLED_ROOT_PLUGIN } from "@waifucave/moss-protocol/plugin-host";
 import { ContractError, type Unsubscribe } from "./common";
 
 export const PLUGIN_CALL_TIMEOUT_MS = 10_000;

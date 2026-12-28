@@ -16,8 +16,8 @@ describe("where the plugins' API reaches", () => {
   });
 
   test("a member named like one of the person's things isn't called this device's own", () => {
-    // (`routines.fire` starts the calling plugin's own bot's routine, which runs where its host half does.)
+    // (`routines.fire` and `routines.say` are of the routines the calling plugin's own trigger is armed for, which run where its host half does.)
     const things = /^(?:conversation|sessions|routines|bots|memory|usage)\./;
-    expect(Object.entries(API_LIVES).filter(([c, m]) => m === "here" && things.test(c)).map(([c]) => c)).toEqual(["routines.fire"]);
+    expect(Object.entries(API_LIVES).filter(([c, m]) => m === "here" && things.test(c)).map(([c]) => c)).toEqual(["routines.fire", "routines.say"]);
   });
 });

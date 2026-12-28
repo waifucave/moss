@@ -45,6 +45,7 @@ public struct ConversationScreen: View {
     @State private var room = ChatRoom()
     /// Where the bar over the conversation ends, on the screen.
     @State private var head: CGFloat = 0
+    @State private var headerHeight: CGFloat = 0
     /// Until when nothing makes room: the conversation is on its way to its end from further up.
     @State private var gliding = 0.0
     @State private var rows = RowBlocks()
@@ -310,24 +311,30 @@ public struct ConversationScreen: View {
                 }
             }
             .safeAreaBar(edge: .top, spacing: 0) {
-                VStack(spacing: 0) {
-                    ChatHeader(bar: BotTopBar(bot: topBot,
-                        portrait: headerPose?.0 == portrait ? headerPose?.1 : nil, session: sessionControls,
-                        waiting: model.question != nil || !privateRequests.isEmpty || waitingCards.contains { cards.note(for: $0) == nil },
-                        working: model.turnLine != nil, edge: edges, mood: botMood, messageBox: { [room] in room.field.minY },
-                        onBrowser: model.browserTab != nil ? { watching = model.watchModel() } : nil,
-                        siteIcon: model.browserTab?.icon,
-                        branchOff: model.branches == nil ? nil : { model.branching = .init(seq: nil) }, asksBeside: model.asksBeside), reconnecting: model.reconnecting)
-                    if let controls = sessionControls, let project = controls.row.codingProject {
-                        ProjectMembers(project: project, controls: controls, cards: cards)
+                // iOS hosts the safe-area bar separately. Removing its controls also removes their accessibility
+                // elements. Keep their exact space so the chat stays put for the return animation.
+                if model.openThread != nil {
+                    Color.clear.frame(height: headerHeight).accessibilityHidden(true).allowsHitTesting(false)
+                } else {
+                    VStack(spacing: 0) {
+                        ChatHeader(bar: BotTopBar(bot: topBot,
+                            portrait: headerPose?.0 == portrait ? headerPose?.1 : nil, session: sessionControls,
+                            waiting: model.question != nil || !privateRequests.isEmpty || waitingCards.contains { cards.note(for: $0) == nil },
+                            working: model.turnLine != nil, edge: edges, mood: botMood, messageBox: { [room] in room.field.minY },
+                            onBrowser: model.browserTab != nil ? { watching = model.watchModel() } : nil,
+                            siteIcon: model.browserTab?.icon,
+                            branchOff: model.branches == nil ? nil : { model.branching = .init(seq: nil) }, asksBeside: model.asksBeside), reconnecting: model.reconnecting)
+                        if let controls = sessionControls, let project = controls.row.codingProject {
+                            ProjectMembers(project: project, controls: controls, cards: cards)
+                        }
                     }
-                }
-                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { head = $0 }
-                .background {
-                    if sessionControls?.row.codingProject != nil {
-                        Color(uiColor: .systemBackground).ignoresSafeArea(edges: .top)
-                    } else if sessionControls != nil {
-                        SessionTitleGround()
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { head = $0.maxY; headerHeight = $0.height }
+                    .background {
+                        if sessionControls?.row.codingProject != nil {
+                            Color(uiColor: .systemBackground).ignoresSafeArea(edges: .top)
+                        } else if sessionControls != nil {
+                            SessionTitleGround()
+                        }
                     }
                 }
             }
@@ -479,6 +486,7 @@ public struct ConversationScreen: View {
             }
             // Under an open thread the chat can't be touched, so it isn't read out either. (Not `accessibilityHidden(false)` without one: that
             // would show VoiceOver what a part of the page hides by itself, the ground behind a session's title.)
+            .allowsHitTesting(model.openThread == nil)
             .accessibilityHidden(true, isEnabled: model.openThread != nil)
             .overlay {
                 if model.openThread != nil {
@@ -881,7 +889,7 @@ struct MessageRow: View, Equatable {
 
     /// The reply cut at its top-level `openui-lang` blocks (nil outside a conversation that draws them).
     private var visualSegments: [MarkdownSegment]? {
-        visual == nil || message.markdownOnly ? nil : Markdown.segments(Markdown.cachedBlocks(message.text))
+        visual == nil || message.markdownOnly ? nil : Markdown.segments(Markdown.cachedBlocks(replyText))
     }
 
     /// A conversation's `openui-lang` fence inside a quote or a list, drawn in place (nil outside a conversation).
@@ -893,8 +901,8 @@ struct MessageRow: View, Equatable {
 
     /// An answer that is a table, or code, and nothing else.
     private var standsAlone: [ReplyPiece]? {
-        guard visual != nil, message.role == .bot, !message.markdownOnly else { return nil }
-        let pieces = Markdown.pieces(Markdown.cachedBlocks(message.withWholeTable.text))
+        guard style.hasBubble, visual != nil, message.role == .bot, !message.markdownOnly else { return nil }
+        let pieces = Markdown.pieces(Markdown.cachedBlocks(replyText))
         guard pieces.count == 1, case .words(let blocks) = pieces[0], blocks.first?.row != nil || Markdown.codeAlone(blocks) != nil else { return nil }
         return pieces
     }
@@ -917,10 +925,16 @@ struct MessageRow: View, Equatable {
         } else { Text(words) }
     }
 
+    private var replyText: String {
+        if message.coming { return Markdown.writingTable(message.text) }
+        if style.hasBubble && message.role == .bot && !message.markdownOnly { return message.withWholeTable.text }
+        return message.text
+    }
+
     /// A reply as one bubble (no top-level interface in it).
     private var botReply: some View {
         // The bars of a table that is only begun are no words.
-        let text = style.hasBubble && message.role == .bot && !message.markdownOnly ? message.withWholeTable.text : message.text
+        let text = replyText
         return VStack(alignment: .leading, spacing: 4) {
             if !text.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
@@ -948,8 +962,8 @@ struct MessageRow: View, Equatable {
 
     /// A bot's reply of several bubbles, or with components, cut into its pieces (`Markdown.pieces`); nil for any other message.
     private var pieces: [ReplyPiece]? {
-        guard visual != nil, message.role == .bot, !message.markdownOnly, case let message = message.withWholeTable else { return nil }
-        let pieces = Markdown.pieces(Markdown.cachedBlocks(message.text))
+        guard visual != nil, message.role == .bot, !message.markdownOnly else { return nil }
+        let pieces = Markdown.pieces(Markdown.cachedBlocks(replyText))
         return pieces.count > 1 || message.coming || message.cameAt != nil || pieces.contains { if case .words = $0 { return false }; return true } ? pieces : nil
     }
 
@@ -1021,7 +1035,7 @@ struct MessageRow: View, Equatable {
     @ViewBuilder
     private func words(_ segments: [MarkdownSegment], _ context: ReplyInterfaceContext, first: Bool) -> some View {
         if segments.count == 1, case .prose(let blocks) = segments[0], let table = BotTableWords(blocks) {
-            TableBubble(words: table)
+            if style.hasBubble { TableBubble(words: table) } else { CodeTable(words: table) }
         } else if segments.count == 1, case .prose(let blocks) = segments[0], let code = Markdown.codeAlone(blocks) {
             CodeBubble(code: String(code.text.characters), language: code.language)
         } else if segments.count == 1, case .prose(let blocks) = segments[0] {
@@ -1507,8 +1521,8 @@ struct AnsweredQuestionRow: View {
             ForEach(parts.indices, id: \.self) { i in
                 VStack(alignment: .leading, spacing: 4) {
                     Group {
-                        // A plan that is over: its first part, and the rest at a press. Its headings are as they were while it waited, the words' own size.
-                        if let plan = parts[i].plan { MarkdownText(plan).environment(\.replyStyle, .bubbles).frame(maxHeight: whole ? nil : 140, alignment: .top).clipped() } else {
+                        // A finished plan opens in place with the same formatting as the waiting plan.
+                        if let plan = parts[i].plan { MarkdownText(plan).inPlan().environment(\.replyStyle, .bubbles).frame(maxHeight: whole ? nil : 140, alignment: .top).clipped() } else {
                             Text(verbatim: parts[i].text).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
                         }
                     }

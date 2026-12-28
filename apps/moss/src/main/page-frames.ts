@@ -31,7 +31,7 @@ export class PageFrames {
   serve(url: string): Response {
     const id = idOf(url), page = id === undefined ? undefined : this.pages.get(id);
     if (page === undefined) return new Response("not found", { status: 404 });
-    return new Response(page.html, { headers: pageHeaders(`${page.csp}; frame-ancestors moss-app:`) });
+    return new Response(page.html, { headers: { ...pageHeaders(`${page.csp}; frame-ancestors moss-app:`), "Cross-Origin-Embedder-Policy": "credentialless", "Cross-Origin-Resource-Policy": "cross-origin" } });
   }
 
   /** A request off MOSS's own schemes: only from a page's frame, or one inside it, to a host that page declared. */

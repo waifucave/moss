@@ -238,7 +238,7 @@ describeWithEmbeddedRuntime("one assistant message, an attached session: each ca
     }
   }, 120_000);
 
-  test("the door a script tool's nested call uses takes `environment_id` for that call alone: Delta for one, Beta for the calls around it", async () => {
+  test("the door a script tool's nested call uses requires attachment to Delta and keeps the calls around it on Beta", async () => {
     if (process.platform === "win32") return;
     const { alpha, log } = await world();
     const driver = driverOn(alpha, log, spawn);
@@ -249,7 +249,7 @@ describeWithEmbeddedRuntime("one assistant message, an attached session: each ca
       expect(attached.isError).toBe(false);
       const [first, own, last] = [await via("a"), await via("c", "Delta"), await via("b")];
       expect((first as { text: string }).text).toContain("a@Beta");
-      expect((own as { text: string }).text).toContain("c@Delta");
+      expect(own).toEqual({ kind: "denied", reason: "That is on Delta. Call attach_environment with Delta first." });
       expect((last as { text: string }).text).toContain("b@Beta");
     } finally {
       await driver.stop();
@@ -276,7 +276,7 @@ describeWithEmbeddedRuntime("one assistant message, an attached session: each ca
     }
   }, 120_000);
 
-  test("reads made together through the door, each with its own environment_id or none: each lands on its own environment, the one without on the attached one", async () => {
+  test("reads made together through the door, each with its own environment_id or none: only matching or omitted targets run", async () => {
     if (process.platform === "win32") return;
     const { alpha, log } = await world();
     const driver = driverOn(alpha, log, spawn);
@@ -286,10 +286,11 @@ describeWithEmbeddedRuntime("one assistant message, an attached session: each ca
       const attached = await driver.treeHooksForTest().computerTools().find((t) => t.name === "attach_environment")!.run({ environment_id: "Beta" }, { signal: sig });
       expect(attached.isError).toBe(false);
       const [onDelta, onAttached, onBeta, onDeltaToo] = await Promise.all([via("c", "Delta"), via("a"), via("b", "Beta"), via("w", "Delta")]);
-      expect([onDelta, onAttached, onBeta, onDeltaToo].map((o) => (o as { text?: string }).text?.match(/[a-z]@[A-Za-z]+/)?.[0])).toEqual(["c@Delta", "a@Beta", "b@Beta", "w@Delta"]);
+      for (const result of [onDelta, onDeltaToo]) expect(result).toEqual({ kind: "denied", reason: "That is on Delta. Call attach_environment with Delta first." });
+      expect([onAttached, onBeta].map((o) => (o as { text?: string }).text?.match(/[a-z]@[A-Za-z]+/)?.[0])).toEqual(["a@Beta", "b@Beta"]);
       expect(log.filter((l) => l.includes(" Read ")).map((l) => l.replace(/^\S+ /, "")).sort()).toEqual([
-        "Read end Beta proj/a", "Read end Beta proj/b", "Read end Delta proj/c", "Read end Delta proj/w",
-        "Read start Beta proj/a", "Read start Beta proj/b", "Read start Delta proj/c", "Read start Delta proj/w",
+        "Read end Beta proj/a", "Read end Beta proj/b",
+        "Read start Beta proj/a", "Read start Beta proj/b",
       ]);
       // The per-call ids moved nothing: the session is still attached to Beta.
       expect(((await via("x")) as { text?: string }).text).toContain("x@Beta");

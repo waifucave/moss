@@ -124,8 +124,11 @@ internal object CodeColours {
         else -> colour(kind, dark, quiet)
     }
 
-    fun coloured(code: String, language: String?, dark: Boolean, quiet: Color, theme: String = "theme"): AnnotatedString = buildAnnotatedString {
-        append(code)
-        if (theme != "plain") for (p in pieces(code, language).orEmpty()) addStyle(SpanStyle(color = palette(theme, p.kind, dark, quiet)), p.start, p.end)
-    }
+    fun coloured(code: String, language: String?, dark: Boolean, quiet: Color, theme: String = "theme"): AnnotatedString =
+        readPart(ReplyPart.Code, code) {
+            buildAnnotatedString {
+                append(code)
+                if (theme != "plain") for (p in pieces(code, language).orEmpty()) addStyle(SpanStyle(color = palette(theme, p.kind, dark, quiet)), p.start, p.end)
+            }
+        } ?: AnnotatedString(code)
 }

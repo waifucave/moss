@@ -5,6 +5,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import type { McpServerTransport } from "@waifucave/moss-plugin-sdk";
 import { PreviewHost, type PreviewHostApi } from "../host/index";
 import { keyOf, type Pace } from "../host/simulator";
+import { fieldShows } from "../host/screen";
 import { serveSimulator, tools } from "../host/tools";
 import { AGENT_EVENT, BAGUETTE, type AgentEvent } from "../shared/protocol";
 import { fakeRun, IPAD, simctlAnswer, SIMCTL_LIST, UDID, type RunCall, type Reply } from "./fake-tool";
@@ -25,7 +26,7 @@ afterEach(async () => { for (const h of hosts.splice(0)) await h.dispose(); });
 
 /** A form: a field, two buttons of one name, a switch, a button that is off, what is hidden and what is below the screen. */
 function form() {
-  const s = { board: 0, chosen: false, said: "Nobody yet", field: "", focused: false, dark: false, turn: "portrait", lines: [] as Record<string, unknown>[], pages: 0, mute: false, unread: 0, png: PNG, extra: [] as Node[], blank: 0, stall: 0 };
+  const s = { board: 0, chosen: false, said: "Nobody yet", field: "", focused: false, dark: false, turn: "portrait", lines: [] as Record<string, unknown>[], pages: 0, mute: false, unread: 0, png: PNG, extra: [] as Node[], blank: 0, stall: 0, format: (text: string) => text };
   const tree = () => node("AXApplication", "Sample", [0, 0, 402, 874], {
     screen: { width: 402, height: 874, orientation: s.turn },
     children: [
@@ -51,7 +52,7 @@ function form() {
       if (line.y >= 200 && line.y < 244) s.said = `Hello, ${s.field}`;
     }
     if (line.type === "paste" && s.board-- > 0) return { ok: false, error: "xcrun simctl pasteboard command exited 60" };
-    if (line.type === "type" || line.type === "paste") { s.field = (s.chosen ? "" : s.field) + line.text; s.chosen = false; }
+    if (line.type === "type" || line.type === "paste") { s.field = s.format((s.chosen ? "" : s.field) + line.text); s.chosen = false; }
     if (line.type === "key" && line.code === "KeyA") s.chosen = true;
     if (line.type === "key" && line.code === "Backspace") { s.field = s.chosen ? "" : s.field.slice(0, -1); s.chosen = false; }
     return { ok: true };
@@ -307,6 +308,21 @@ describe("the screen as text", () => {
     expect((await t.use({ do: "read", name: "More" })).text).toBe('button "More" 20,440 362x44');
   });
 
+  test("a focused field and the first keyboard rows arrive before the keyboard box", async () => {
+    const t = make();
+    t.s.focused = true;
+    t.s.extra = [..."qwertyuiop"].map((key, i) => node("AXButton", key, [5 + Math.round(38.2 * i), 560, 38, 54]));
+    // A row of letters alone can be the app's own controls.
+    expect((await t.use({ do: "read", ...one })).text).toContain('button "q"');
+    t.s.extra.push(node("AXButton", "a", [24, 614, 38, 54]), node("AXButton", "s", [62, 614, 38, 54]));
+    const { text } = await t.use({ do: "read" });
+    expect(text).toContain('field id "name-field"');
+    expect(text).toEndWith("keyboard 0,560 402x314");
+    expect(text).not.toContain('button "q"');
+    t.s.focused = false;
+    expect((await t.use({ do: "read" })).text).toContain('button "q"');
+  });
+
   test("a screen that is empty for a moment, as in a turn, is waited for", async () => {
     const t = make();
     t.s.blank = 3;
@@ -405,6 +421,37 @@ describe("touching and typing", () => {
     const t = make();
     await t.use({ do: "swipe", ...one, x: 0, y: 400, toX: 300, toY: 400 });
     expect(t.s.lines.find((l) => l.type === "touch1-down")).toMatchObject({ edge: "left" });
+  });
+
+  test("field comparison allows composition, smart quotes and insertion, while a replacement covers the whole value", async () => {
+    expect(fieldShows("Zoë ’s   notes", "Zoe\u0308 's notes", true)).toBe(true);
+    expect(fieldShows("a Luna b", "Luna", false)).toBe(true);
+    expect(fieldShows("a Luna b", "Luna", true)).toBe(false);
+    expect(fieldShows("Zoë 日Zoë 日", "Zoë 日", true)).toBe(false);
+    expect(fieldShows("luna", "Luna", true)).toBe(false);
+  });
+
+  test("a duplicate paste is reported with no second send", async () => {
+    const t = make();
+    t.s.format = text => text + text;
+    const result = await t.use({ do: "type", ...one, name: "name-field", value: "Zoë 日", clear: true, then: "read" });
+    expect(result.failed).toBe(false);
+    expect(result.text).toContain("The field shows the pasted text twice");
+    expect(t.s.lines.filter(l => l.type === "paste")).toHaveLength(1);
+  });
+
+  test("a formatted value is read back without replaying a keystroke", async () => {
+    const t = make();
+    t.s.format = text => text.normalize("NFD").replace("'", "’");
+    const result = await t.use({ do: "type", ...one, name: "name-field", value: "Zoë's", clear: true, then: "read" });
+    expect(result.text).toStartWith('Pasted 5 characters into field id "name-field".\n\n');
+    expect(result.text).toContain("Zoe\u0308’s");
+    t.s.format = text => text.toUpperCase();
+    const formatted = await t.use({ do: "type", name: "name-field", value: "Luna", clear: true, then: "read" });
+    expect(formatted.failed).toBe(false);
+    expect(formatted.text).toContain("Check it before typing again");
+    expect(formatted.text).toContain('= "LUNA"');
+    expect(t.s.lines.filter(l => l.type === "type")).toHaveLength(1);
   });
 
   test("typing goes by keys, or over the pasteboard for other letters; into a field by its name, emptied first", async () => {
