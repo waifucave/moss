@@ -11,12 +11,13 @@ export function watchWorld<F, M>(source: () => MessageSource<F, M>, answer: (too
   const asked: Asked[] = [], runs: { routine: string; text: string; at: number; came?: TriggerCame }[] = [], logs: string[] = [];
   const o = { fire: undefined as undefined | ((routine: string) => void) };
   let watch: MessageWatch<F, M>;
+  const after = (ms: number, fn: () => void): (() => void) => { const t = { at: now + ms, fn }; timers.push(t); return () => { timers = timers.filter((x) => x !== t); }; };
   const start = (): void => {
     timers = [];
     watch = new MessageWatch<F, M>({
       source: source(), now: () => now, wait: async () => {},
       read: async (tool, input) => { asked.push({ tool, input, at: now }); return answer(tool, input); },
-      after: (ms, fn) => { const t = { at: now + ms, fn }; timers.push(t); return () => { timers = timers.filter((x) => x !== t); }; },
+      after,
       fire: async (routine, text, came) => { o.fire?.(routine); runs.push({ routine, text, at: now, ...(came === undefined ? {} : { came }) }); },
       kept: { read: () => JSON.parse(disk) as Record<string, KeptWatch<M>>, write: (all) => { disk = JSON.stringify(all); } },
       log: (line) => logs.push(line),
@@ -37,7 +38,7 @@ export function watchWorld<F, M>(source: () => MessageSource<F, M>, answer: (too
     }
     now = end;
   };
-  return { get watch() { return watch; }, asked, runs, logs, o, start, pass, now: () => now, disk: () => disk, looks: (tool: string) => asked.filter((a) => a.tool === tool) };
+  return { get watch() { return watch; }, asked, runs, logs, o, start, pass, after, now: () => now, disk: () => disk, looks: (tool: string) => asked.filter((a) => a.tool === tool) };
 }
 export const MINUTE = 60_000;
 export const HOUR = 60 * MINUTE;
