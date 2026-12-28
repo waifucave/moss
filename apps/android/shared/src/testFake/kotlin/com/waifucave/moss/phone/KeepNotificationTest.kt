@@ -58,8 +58,7 @@ class KeepNotificationTest {
 
 /**
  * A picture of the notification: the platform's own template for the real notification built by [KeepNotification], drawn in
- * a notification-shade card. If the template cannot be drawn here the picture is not written (and the line says so); the
- * notification's rows above do not depend on it.
+ * a notification-shade card. Every capture must succeed, including every cycle of a diagnostic run.
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -68,7 +67,11 @@ class KeepNotificationPictureTest(private val dark: Boolean) {
     companion object {
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{index}")
-        fun modes(): List<Array<Any>> = listOf(arrayOf<Any>(false), arrayOf<Any>(true))
+        fun modes(): List<Array<Any>> {
+            val cycles = System.getProperty("moss.notificationCycles", "1").toInt()
+            require(cycles in 1..100)
+            return List(cycles * 2) { index -> arrayOf<Any>(index % 2 == 1) }
+        }
     }
 
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
@@ -105,10 +108,6 @@ class KeepNotificationPictureTest(private val dark: Boolean) {
     }
 
     @Test fun picture() {
-        try {
-            capture("code-40-keep-notification") { context -> KeepNotification.builder(context, 4, null) }
-        } catch (e: Throwable) {
-            println("the keep-current notification could not be drawn here: ${e.javaClass.simpleName}: ${e.message}")
-        }
+        capture("code-40-keep-notification") { context -> KeepNotification.builder(context, 4, null) }
     }
 }
