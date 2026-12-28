@@ -18,21 +18,23 @@ const ICONS: Record<LibraryKind, "browser" | "file-text" | "sheet" | "presenter-
 const iconOf = (item: LibraryItem) => (/\.whiteboard$/i.test(item.name) ? "board" : /\.datapage$/i.test(item.name) ? "chart" : ICONS[item.kind]) satisfies Parameters<typeof MossIcon>[0]["name"];
 const Icon = ({ name, size = 16 }: { name: Parameters<typeof MossIcon>[0]["name"]; size?: number }) => <MossIcon name={name} size={size} className="cl-library__icon" />;
 
-/** True once the element has come near the view (at once where that can't be told). */
-function useNear(on: boolean) {
-  const [near, setNear] = useState(false);
-  // The thumbnail keeps its span. Storing that node in state forced a second
-  // render of every card during the first commit, before any file could paint.
-  const box = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    const el = box.current;
-    if (!on || el === null || near) return;
-    if (typeof IntersectionObserver === "undefined") return setNear(true);
-    const see = new IntersectionObserver((all) => { if (all.some((e) => e.isIntersecting)) setNear(true); }, { rootMargin: "300px" });
-    see.observe(el);
-    return () => see.disconnect();
-  }, [on, near]);
-  return [box, near] as const;
+// One observer for all the thumbnails. Start the read directly when a card
+// comes near, without rendering it once more just to ask for its preview.
+const waiting = new Map<Element, () => void>();
+let thumbnails: IntersectionObserver | undefined;
+function whenNear(el: Element, read: () => void) {
+  if (typeof IntersectionObserver === "undefined") { read(); return; }
+  thumbnails ??= new IntersectionObserver((entries) => {
+    for (const e of entries) if (e.isIntersecting) waiting.get(e.target)?.();
+  }, { rootMargin: "300px" });
+  const stop = () => {
+    if (!waiting.delete(el)) return;
+    thumbnails?.unobserve(el);
+    if (!waiting.size) { thumbnails?.disconnect(); thumbnails = undefined; }
+  };
+  waiting.set(el, () => { stop(); read(); });
+  thumbnails.observe(el);
+  return stop;
 }
 
 function Paper({ item, text, draw }: { item: LibraryItem; text: string; draw: LibraryProps["draw"] }) {
@@ -41,14 +43,16 @@ function Paper({ item, text, draw }: { item: LibraryItem; text: string; draw: Li
 }
 
 function Thumb({ item, preview, draw }: { item: LibraryItem; preview: LibraryProps["preview"]; draw: LibraryProps["draw"] }) {
-  const [box, near] = useNear(item.off !== true);
+  const box = useRef<HTMLSpanElement>(null);
   const [got, setGot] = useState<LibraryPreview | undefined>(undefined);
   useEffect(() => {
-    if (!near) return;
+    if (item.off || !box.current) return;
     let live = true;
-    preview(item).then((p) => live && setGot(p), () => undefined);
-    return () => { live = false; };
-  }, [near, item.id, item.at, preview]);
+    const stop = whenNear(box.current, () => {
+      preview(item).then((p) => live && setGot(p), () => undefined);
+    });
+    return () => { live = false; stop?.(); };
+  }, [item.off, item.id, item.at, preview]);
   return (
     <span className="cl-library__thumb" ref={box} aria-hidden="true">
       {got?.picture !== undefined ? <img className="cl-library__picture" src={`data:image/jpeg;base64,${got.picture}`} alt="" draggable={false} decoding="async" />
