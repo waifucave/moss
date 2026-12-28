@@ -51,6 +51,7 @@ const named = ({ bot, name, seq, n, path, library }: ShownFile): Record<string, 
 let closeFile: (() => void) | undefined;
 
 if (where === "moss-app:" && location.host === "app" && window.top === window) {
+  if (process.argv.includes("--moss-system-frame")) atRoot(document, () => { document.documentElement.dataset.systemFrame = ""; })(true);
   ipcRenderer.on("moss:close-file", () => closeFile?.());
   // What is behind the window's page (window-plan.ts): the system's material or nothing. The page goes see-through (its
   // list and bars take the glass) only while `data-translucent` is on the root, so it is set before the first paint and

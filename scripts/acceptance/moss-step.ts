@@ -562,7 +562,10 @@ async function openSide(s: UnitState, entry: string): Promise<void> {
 async function openBotPanel(s: UnitState, id: string): Promise<void> {
   await closeDialogs(s);
   await s.w.click(`[data-bot-row=${JSON.stringify(id)}]`);
-  await s.w.waitFor("the bot's conversation open", `!!document.querySelector('main.conversation ${SIDE_OPEN}')`, 20_000);
+  // Windows and Linux put the sidebar button in the window bar, outside the conversation.
+  await s.w.waitFor("the bot's conversation open", `document.querySelector('[data-bot-row][aria-current="true"]')?.getAttribute("data-bot-row") === ${JSON.stringify(id)}
+    && !!document.querySelector('main.conversation:not([hidden])')
+    && !!document.querySelector('.conversation__actions ${SIDE_OPEN}[aria-expanded="false"]')`, 20_000);
   // Its settings are the last of the strip's signs.
   await s.w.click(SIDE_OPEN);
   await s.w.waitFor("the strip on the right", `document.querySelector(".side")?.inert === false`, 20_000);
@@ -1574,6 +1577,12 @@ async function dropRow(s: UnitState): Promise<string> {
   const data = { items: [], files: [file], dragOperationsMask: 1 };
   for (const type of ["dragEnter", "dragOver", "drop"]) await s.w.cdp.send("Input.dispatchDragEvent", { type, x: at.x, y: at.y, data }, page);
   await s.w.waitFor("the dropped file named in the composer", `[...document.querySelectorAll('.composer [data-attached-file]')].map((n) => n.getAttribute('title') ?? '').find((t) => t.includes(${JSON.stringify(basename(file))})) ?? null`, 15_000);
+  await s.w.click(".composer [data-attached-file] .staged__open");
+  await s.w.waitFor("the dropped file in its own tab", `document.querySelector('.top-tab[data-front] [role=tab][aria-selected=true]')?.getAttribute("aria-label") === ${JSON.stringify(basename(file))}
+    && document.querySelector('.file-page')?.getAttribute("aria-label") === ${JSON.stringify(basename(file))}
+    && document.querySelectorAll('.bell > button').length === 1`, 15_000);
+  await s.w.click(".top-tab[data-front] .top-tab__close");
+  await s.w.waitFor("the chat back with the attachment still in the composer", `!document.querySelector(".file-page") && !!document.querySelector("main.conversation:not([hidden]) .composer [data-attached-file]")`, 15_000);
   const asked = s.x.fake.requests.length;
   await sendInMoss(s, "MOSS", `${tag} please read the file`);
   const turn = await s.x.until("the bot's turn naming the file", 120_000, async () => {

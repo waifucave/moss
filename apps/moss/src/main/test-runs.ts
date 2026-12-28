@@ -617,8 +617,8 @@ const BELL_CHECK = (whose = ""): string => `(async () => {
     if (r.height < 40 || r.bottom > s.bottom + 1) throw new Error("the card's foot (" + r.bottom + ") is out of the list's reach (" + s.bottom + ")");
   }
 })()`;
-/** Waiting cards of other bots: behind the bell on a Mac, in the window's strip elsewhere. */
-const WAITING = (strip: string, whose?: string): string => `(async () => { await (document.documentElement.dataset.os === "mac" ? ${BELL_CHECK(whose)} : ${strip}); })()`;
+/** Other bots' cards wait behind the bell. A surface without a bell uses the strip. */
+const WAITING = (strip: string, whose?: string): string => `(async () => { await (document.querySelector(".bell") ? ${BELL_CHECK(whose)} : ${strip}); })()`;
 
 /** A composer of about six lines (the textarea is stretched and holds six lines of words), as a long message typed while cards wait would make it. */
 const COMPOSER_SIX = `(() => {
@@ -1066,6 +1066,31 @@ export function partOf<T>(scenes: readonly T[], part: string | undefined): reado
   return scenes.slice(Math.floor((scenes.length * (i! - 1)) / n!), Math.floor((scenes.length * i!) / n!));
 }
 
+/** Check the space left by the native caption, even when its buttons aren't part of the offscreen picture. */
+const DESKTOP_BAR = `(() => {
+  const bar = document.querySelector(".window"), actions = document.querySelector(".conversation__actions");
+  const r = actions.getBoundingClientRect(), page = document.querySelector(".middle").getBoundingClientRect();
+  const native = navigator.windowControlsOverlay;
+  const area = native?.visible ? native.getTitlebarAreaRect() : null;
+  const end = area && area.width ? area.right : innerWidth;
+  if (r.left < (area?.x ?? 0) || r.right > end || r.top < 0 || r.bottom > page.top || page.top < 44)
+    throw new Error("The bar's actions are outside the free caption area " + [r.left, r.right, end, r.bottom, page.top]);
+  if (getComputedStyle(bar, "::before").getPropertyValue("-webkit-app-region") !== "drag" || getComputedStyle(actions).getPropertyValue("-webkit-app-region") !== "no-drag")
+    throw new Error("The bar and its buttons need separate drag regions");
+  if (document.querySelector(".strip, .top-tabs")) throw new Error("A waiting strip or file tabs cover the chat");
+  if (bar.hasAttribute("data-small")) {
+    if (!actions.querySelector(".small-stop") || !actions.querySelector(".icon-button")) throw new Error("Missing small window actions");
+    return;
+  }
+  const bell = actions.querySelector(".bell > button"), side = actions.querySelector("[aria-controls=bot-sidebar]");
+  for (const b of [bell, side]) {
+    const box = b.getBoundingClientRect();
+    if (!b.getAttribute("aria-label") || box.width !== 28 || box.height !== 28 || !b.contains(document.elementFromPoint(box.x + 14, box.y + 14)))
+      throw new Error("The window button lacks a name or its own hit area");
+  }
+  if (!bell.querySelector("[data-new]")) throw new Error("Missing waiting dot");
+})()`;
+
 /** The scenes a run draws: those whose name starts with `only` (or with one of several, parted by commas); with no prefix, all but the README's and the pairing's (a world of their own). */
 export function scenesFor(only: string | undefined): readonly Scene[] {
   if (only === "file-views" || only === "file-views-before") {
@@ -1104,6 +1129,85 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
       throw new Error("Missing helper limit");
     })()` },
   ];
+  if (only === "desktop-bar-tabs" || only === "desktop-bar-tabs-before") return [1, 10].map((count) => ({
+    name: count === 1 ? "desktop-bar-tabs-one" : "desktop-bar-tabs-many", go: { bot: "maple", panel: false },
+    run: `(async () => {
+      const get = s => document.querySelector(s);
+      const wait = async (label, read) => {
+        for (let i = 0; i < 100; i++) {
+          const value = read();
+          if (value) return value;
+          await new Promise(r => setTimeout(r, 50));
+        }
+        throw new Error("Missing " + label);
+      };
+      const picture = i => document.querySelectorAll(".messages .basic-photos__open")[i];
+      await wait("the row of ten files", () => picture(9));
+      if (${only === "desktop-bar-tabs-before"}) {
+        picture(${count - 1}).click();
+        await wait("the sidebar picture", () => get(".side__file img")?.naturalWidth);
+        return;
+      }
+      const active = ".top-tab[data-front]";
+      for (let i = 0; i < ${count}; i++) {
+        const name = picture(i).title;
+        picture(i).click();
+        await wait("tab " + name, () => get(active)?.title === name && get(".file-page img")?.naturalWidth);
+        if (i + 1 < ${count}) {
+          get(active + " [role=tab]").click();
+          await wait("the conversation", () => get("main.conversation:not([hidden])"));
+        }
+      }
+      const row = get(".top-tabs");
+      if (row.children.length !== ${count} || (row.scrollWidth > row.clientWidth) !== ${count > 1}) throw new Error("Wrong tab count or overflow");
+      if (document.querySelectorAll(".bell").length !== 1 || get(".window[data-side]")) throw new Error("A second bell or an open sidebar");
+      const check = async (start, end, position) => {
+        let bounds;
+        await wait("the whole active tab inside the bar " + position, () => {
+          const r = row.getBoundingClientRect(), selected = get(active).getBoundingClientRect();
+          const actions = get(".conversation__actions").getBoundingClientRect();
+          bounds = [start, r.left, selected.left, selected.right, r.right, actions.left, actions.right, end];
+          return r.left >= start && r.right <= actions.left && actions.right <= end && selected.left >= r.left + 20 && selected.right <= r.right - 20;
+        }).catch(e => { throw new Error(e.message + " " + bounds.join(", ")); });
+      };
+      const overlay = navigator.windowControlsOverlay, area = overlay?.visible ? overlay.getTitlebarAreaRect() : null;
+      const checkNative = () => check(area?.x ?? 0, area?.width ? area.right : innerWidth, "native");
+      await checkNative();
+      if (${count > 1}) {
+        const cycle = async (back, index) => {
+          window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", ctrlKey: true, shiftKey: back, cancelable: true }));
+          await wait("Ctrl+Tab selection", () => row.children[index].hasAttribute("data-front"));
+          await checkNative();
+        };
+        await cycle(false, 0);
+        await cycle(true, ${count - 1});
+        // Also exercise a compositor with its caption on the left. Restore the native geometry for the picture.
+        const style = document.documentElement.style;
+        style.setProperty("--bar-start", "138px"); style.setProperty("--bar-end", "16px");
+        try {
+          // Both layouts must reach the compositor, including the row's resize notification.
+          await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+          await check(138, innerWidth, "left");
+        }
+        finally { style.removeProperty("--bar-start"); style.removeProperty("--bar-end"); }
+        await checkNative();
+      }
+    })()`,
+  }));
+  if (only === "desktop-bar" || only === "desktop-bar-before") {
+    const go = { bot: "maple", panel: false }, before = only === "desktop-bar-before";
+    const run = before ? undefined : DESKTOP_BAR;
+    return [
+      { name: "desktop-bar-chat", go, run },
+      { name: "desktop-bar-side", go, run, press: ".conversation__actions > .round-button", after: `(async () => {
+        await Promise.all(document.getAnimations().filter(a => a.effect?.target?.classList?.contains("window")).map(a => a.finished));
+        if (!document.querySelector('.window[data-side="thin"]')) throw new Error("The sidebar did not open");
+      })()` },
+      { name: "desktop-bar-bell", go, run: before ? `document.querySelector(".bell > button").click()` : expectStrip(2) + BELL_CHECK() },
+      { name: "desktop-bar-contrast", go, media: { "forced-colors": "active", "prefers-contrast": "more" }, run: (run ?? "") + '; document.querySelector(".bell > button").focus()' },
+      { name: "small-window-desktop-bar", go, run },
+    ];
+  }
   if (only === "paste-picture") return [{ name: only, go: { bot: "maple", panel: false, strip: false }, run: `(async () => {
     const box = document.querySelector(".composer textarea");
     const paste = (file) => {
@@ -1458,7 +1562,8 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
       const [red, green, blue] = meanOf(frame, 1, { x: 2, y: 2, w: 4, h: 4 });
       return red! > 180 && green! < 90 && blue! > 180;
     };
-    await win.webContents.executeJavaScript(`(() => { const m = document.documentElement.appendChild(document.createElement("div")); m.id = "moss-frame-mark"; m.style.cssText = "position:fixed;left:0;top:0;width:16px;height:16px;background:#f0f;z-index:2147483647"; })()`);
+    // Keep the probe's known colour when the rest of the window uses the system's forced palette.
+    await win.webContents.executeJavaScript(`(() => { const m = document.documentElement.appendChild(document.createElement("div")); m.id = "moss-frame-mark"; m.style.cssText = "position:fixed;left:0;top:0;width:16px;height:16px;forced-color-adjust:none;background:#f0f;z-index:2147483647"; })()`);
     const shown = await until(async () => await marked() === true, 30_000);
     await win.webContents.executeJavaScript(`document.getElementById("moss-frame-mark")?.remove()`);
     return shown && await until(async () => await marked() === false, 30_000);
@@ -1519,13 +1624,14 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
       // sets it back to the engine's (the fake's "system", light on a runner), which drew every scene after one of those light.
       renderTheme.held = theme;
       nativeTheme.themeSource = theme;
-      for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : only === "paste-picture" || only === "photo-row" || only?.startsWith("file-views") || only === "page-watch-before" || only === "page-watch-after" ? [{ name: "usual", width: 1512, height: 949 } as const] : readme ? SIZES.slice(0, 1) : website ? SIZES.slice(0, 2) : SIZES) {
+      for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : only?.startsWith("desktop-bar") ? [{ name: "wide", width: 1512, height: 949 } as const, SIZES[1]] : only === "paste-picture" || only === "photo-row" || only?.startsWith("file-views") || only === "page-watch-before" || only === "page-watch-after" ? [{ name: "usual", width: 1512, height: 949 } as const] : readme ? SIZES.slice(0, 1) : website ? SIZES.slice(0, 2) : SIZES) {
         win.setContentSize(size.width, size.height);
         const scenes = partOf(scenesFor(only), process.env.MOSS_RENDER_PART).flatMap(scene => scene.name === "menu-bar-card" && only === "menu-bar-card" && size.name === "usual"
           ? [1, 2, 3].map(n => ({ ...scene, name: scene.name + "-" + n, go: { ...scene.go, menu: "juniper-" + n } })) : [scene]);
         for (const scene of scenes) {
           if (scene.name === "pair-card-short" && size.name === "narrow") win.setContentSize(size.width, 600);
           const small = scene.name.startsWith("small-window");
+          if (small && only?.startsWith("desktop-bar") && size.name === "wide") continue;
           engine.setSmall(small);
           win.setMinimumSize(small ? SMALL_MIN.width : 640, small ? SMALL_MIN.height : 480);
           if (small) win.setContentSize(SMALL_SIZE.width, SMALL_SIZE.height); else if (win.getContentSize()[0] === SMALL_SIZE.width) win.setContentSize(size.width, size.height);
