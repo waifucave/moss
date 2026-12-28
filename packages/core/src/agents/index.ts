@@ -147,6 +147,8 @@ export interface AgentsOptions {
   group?: AgentManagerOptions["group"];
   /** The device a delegating session is attached to now (`AgentManagerOptions.attachedOf`). */
   attachedOf?: (session: string) => string | undefined;
+  /** The current environment by name when a session has moved from its host. */
+  attachedElsewhere?: AgentManagerOptions["attachedElsewhere"];
   /** The levels changed (the computer registry's `watch`): running agents follow straight away (`levelsChanged`). */
   watchLevels?: (fn: () => void) => () => void;
   /** The pause switch (lane D's gate): paused, delegated agents are held. */
@@ -272,6 +274,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.judgeHere === undefined ? {} : { judgeHere: o.judgeHere }),
     ...(o.group === undefined ? {} : { group: o.group }),
     ...(o.attachedOf === undefined ? {} : { attachedOf: o.attachedOf }),
+    ...(o.attachedElsewhere === undefined ? {} : { attachedElsewhere: o.attachedElsewhere }),
     watchdog: new StallWatchdog({ clock: o.clock, ...(o.log ? { log: o.log } : {}) }),
     oks: new FileAgentOks(o.home),
     // Only an agent of the bundled tree has its name in a card's title; by its install record (`approvals/title-name.ts`).

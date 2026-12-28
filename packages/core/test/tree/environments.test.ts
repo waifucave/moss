@@ -503,7 +503,7 @@ describe("a Windows environment's shell, in what the agent reads", () => {
     expect(callShell("zsh", true, "windows")).toBe("powershell");
   });
 
-  test("a Bash call's `shell` choice reaches the other environment's executor over the link", async () => {
+  test("a Bash call's `shell` choice reaches the executor only after attachment", async () => {
     if (process.platform === "win32") return;
     const seen: unknown[] = [];
     cluster = new Cluster();
@@ -521,7 +521,11 @@ describe("a Windows environment's shell, in what the agent reads", () => {
     writeFileSync(join(beta.home, "proj", "who"), "Beta\n");
     const driver = driverOn(alpha);
     try {
-      const out = await driver.dispatchRoutedCall({ name: "Bash", input: { command: "cat proj/who", shell: "powershell" }, callId: "shell-1", environment_id: idOf(beta) }, sig);
+      const call = { name: "Bash", input: { command: "cat proj/who", shell: "powershell" }, environment_id: idOf(beta) };
+      expect(await driver.dispatchRoutedCall({ ...call, callId: "shell-1" }, sig)).toEqual({ kind: "denied", reason: "That is on Beta. Call attach_environment with Beta first." });
+      expect(seen).toEqual([]);
+      expect((await session(driver).tool("attach_environment", { environment_id: idOf(beta) })).isError).toBe(false);
+      const out = await driver.dispatchRoutedCall({ ...call, callId: "shell-2" }, sig);
       expect(out.kind).toBe("answered");
       expect(seen).toEqual([expect.objectContaining({ command: "cat proj/who", shell: "powershell" })]);
     } finally {
