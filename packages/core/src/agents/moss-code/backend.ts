@@ -151,7 +151,7 @@ export const MOSS_CODE_QUIRKS: AgentQuirks = {
   progress: { countsChildProcesses: false },
   placement: "local",
   marks: [],
-  // The runtime's `Agent` tool, titled by its name (`toolTitleOf`) on the ACP wire: only the person's own sessions have it, so it is
+  // The runtime's `Agent` tool, titled by its name (`toolTitleOf`) on the ACP wire: it is offered per session, so it is
   // not in `MOSS_CODE_TOOLS` (§9.5 "Subagents").
   subagents: { toolNameAt: "title", tools: ["Agent", "Task"], name: ["description", "subagent_type"], model: "model" },
 };
@@ -241,6 +241,7 @@ export interface MossCodeDeps {
 
 /** Where a session's background tasks are told (the session host: `taskStarted`, `taskEnded`, `tasksGone`). */
 export interface SessionTaskReporter {
+  notice?(session: string, text: string): void;
   started(session: string, task: string, info?: TaskInfo): void;
   ended(session: string, task: string, failed?: boolean, killed?: boolean): void;
   /** The file the runtime keeps a command's output in. */
@@ -839,7 +840,7 @@ export class MossCodeBackend implements AgentBackend {
     // Sending an agent off does nothing yet, so it is never asked about: each step of that agent is judged as the session's own are. It works in
     // the background unless the call says otherwise, so the person writes on meanwhile. A chat has no repository, so its agents work in its folder.
     const sendsAgents = spec.served !== true && spec.coordinating !== true && !small && mayHave(spec.held, "Agent", true);
-    const places = sendsAgents && spec.bot !== undefined ? this.#helpers.session(abort.signal) : undefined;
+    const places = sendsAgents ? this.#helpers.session(abort.signal) : undefined;
     const agentHook: HookCallbackMatcher[] = !sendsAgents ? [] : [{
       matcher: "Agent",
       failClosed: true,
@@ -957,7 +958,13 @@ export class MossCodeBackend implements AgentBackend {
       ...runtimeGit(),
       ...(spec.folders?.length ? { additionalDirectories: [...spec.folders] } : {}),
       ...(spec.compactAt === undefined ? {} : { compactionThreshold: spec.compactAt }),
-      ...(gateOfMany === undefined ? {} : { workflowAgents: { atOnce: many!.atOnce, onStart: (agent: ManyAgentStart, { signal }: { signal: AbortSignal }) => gateOfMany.may(agent, signal) } }),
+      ...(gateOfMany === undefined ? {} : { workflowAgents: { atOnce: many!.atOnce, onStart: async (agent: ManyAgentStart, { signal }: { signal: AbortSignal }): Promise<"start" | "stop"> => {
+        if (await gateOfMany.may(agent, signal) === "stop" || signal.aborted || abort.signal.aborted) return "stop";
+        const why = places!.workflow(agent.taskId, agent.agentId);
+        if (!why) return "start";
+        deps.tasks?.notice?.(spec.shellSession, why);
+        return "stop";
+      } } }),
       tools: small ? SMALL_TOOLS.filter((t) => nativeTools.includes(t)) : [...(shellTools === undefined ? nativeTools : nativeTools.filter((t) => t !== "Bash" && t !== "PowerShell")), ...(asksPerson ? [ASK_USER_QUESTION_TOOL] : []), ...(script ? ["exec"] : [])],
       // Every MCP tool the bridge doesn't flag starts deferred (a plugin tool set "on demand"), and the bridge's `Glossary` loads
       // it in the turn (the runtime's load key in its result), as a bot's does; the flagged ones (always on, `anthropic/alwaysLoad`) are up front.

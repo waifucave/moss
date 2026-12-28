@@ -18,7 +18,7 @@ const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-many-")));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 const MODEL = "winter-test/calls";
-const agent = (more: Partial<ManyAgentStart> = {}): ManyAgentStart => ({ taskId: "run", runId: "wf_1", workflow: "texts", label: "one", started: 0, running: 0, ...more });
+const agent = (more: Partial<ManyAgentStart> = {}): ManyAgentStart => ({ agentId: "a1", taskId: "run", runId: "wf_1", workflow: "texts", label: "one", started: 0, running: 0, ...more });
 const alive = new AbortController().signal;
 
 describe("what decides before each agent starts", () => {
@@ -99,7 +99,7 @@ function kept(): { query: MossCodeDeps["query"]; options(): Options & { workflow
 const frame = (subtype: string, task: string, more: object = {}) => ({ type: "system", subtype, task_id: task, uuid: `${task}-${subtype}`, session_id: "x", ...more });
 
 describe("a session with many agents on", () => {
-  const session = async (o: { many?: true; percent?: number } = { many: true }) => {
+  const session = async (o: { many?: true; percent?: number; limit?: number } = { many: true }) => {
     const host = new DurableSessionHost({ home: mkdtempSync(join(root, "home-")), clock: new FakeClock() });
     host.open({ id: "s_code", kind: "coding", computer: "Studio", backend: "moss-code" }, new FakeSessionDriver());
     const questions = botQuestions({ host });
@@ -108,8 +108,9 @@ describe("a session with many agents on", () => {
       clock: { now: () => Date.now() } as never, defaultModel: () => MODEL, sandboxReady: () => true, pause: { mayAct: () => true },
       baseOptions: (x) => ({ model: x.model, cwd: x.cwd, env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin" }, settingSources: [] }) as Options,
       query: rt.query, questions: (id, inner) => questions.canUseTool(id, inner),
+      helperLimit: () => o.limit ?? 60,
       many: { atOnce: () => 7, planPercent: async () => o.percent },
-      tasks: { started: (s, t, info) => host.taskStarted(s, t, info), ended: (s, t, failed) => host.taskEnded(s, t, failed), used: (s, t, n) => host.tasks.used(s, t, n), gone: (s) => host.tasksGone(s) },
+      tasks: { notice: (s, text) => { host.recordCore(s, { type: "agent_notice", text }); }, started: (s, t, info) => host.taskStarted(s, t, info), ended: (s, t, failed) => host.taskEnded(s, t, failed), used: (s, t, n) => host.tasks.used(s, t, n), gone: (s) => host.tasksGone(s) },
     });
     const fence = new FakeFence({ home: root, mossHome: join(root, ".moss") });
     const s = await backend.start({ sessionId: "s_code", root, bridge: { name: "moss_testbridge", command: "x", args: [], env: {}, tools: [] }, fence: fence.policy(), ...(o.many === true ? { manyAgents: true } : {}), inProcessBridge: { type: "sdk", name: "moss_testbridge", instance: { listTools: () => [], callTool: async () => { throw new Error("no tool"); } } } } as never);
@@ -142,6 +143,17 @@ describe("a session with many agents on", () => {
         expect(await may).toBe(says);
         expect([host.openQuestions("s_code"), s.waitingOnUser()]).toEqual([[], false]);
       }
+    } finally { await s.stop(); }
+  });
+
+  test("each workflow helper needs a place and a full pool explains the stop", async () => {
+    const { host, rt, s } = await session({ many: true, limit: 1 });
+    const start = (agentId: string) => rt.options().workflowAgents!.onStart!(agent({ agentId }), { signal: alive });
+    try {
+      expect(await start("a1")).toBe("start");
+      expect(await start("a2")).toBe("stop");
+      await host.settled("s_code");
+      expect(host.history("s_code")).toContainEqual(expect.objectContaining({ type: "driver", event: { type: "agent_notice", text: expect.stringContaining("limit of 1 helper across sessions") } }));
     } finally { await s.stop(); }
   });
 

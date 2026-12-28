@@ -40,3 +40,19 @@ test("refusal, a nested task ending and the session closing give places back onc
   max = 2;
   expect(b.reserve("two")).toBeUndefined();
 });
+
+test("workflow and ordinary helpers give back the same places at child, workflow or session end", () => {
+  const pool = new HelperLimit(() => 1);
+  const a = pool.session(new AbortController().signal), b = pool.session(new AbortController().signal);
+  expect(a.workflow("run", "first")).toBeUndefined();
+  expect(b.reserve("one")).toContain("Wait for one");
+  a.frame(end("first"));
+  expect(b.reserve("one")).toBeUndefined();
+  expect(a.workflow("run", "second")).toContain("Wait for one");
+  b.frame(result("one"));
+  expect(a.workflow("run", "second")).toBeUndefined();
+  a.frame(end("run"));
+  expect(b.reserve("two")).toBeUndefined();
+  a.frame(end("second"));
+  expect(a.reserve("three")).toContain("Wait for one");
+});

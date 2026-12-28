@@ -1573,7 +1573,7 @@ export const cleanerEnabledFrom = (s: Settings): boolean => s.cleaner?.enabled !
  *  the mode a new session records (not set: the default, `attached`; an unknown value reads as `by-folder`). */
 export const computersModeFrom = (s: Settings | null | undefined): string | undefined => s?.computers?.mode;
 
-/** All helpers in coding sessions that bots started on this environment. */
+/** Helpers in all coding sessions and chats on this environment. */
 export function helperLimitFrom(s: Settings | null | undefined): number {
   const n = s?.botAgents?.helpers;
   return n === undefined || !Number.isFinite(n) ? DEFAULT_HELPERS : Math.min(MAX_HELPERS, Math.max(1, Math.trunc(n)));

@@ -111,10 +111,10 @@ describe("MOSS's coding agent's background tasks", () => {
     }
   }, 30_000);
 
-  test("the person's session has agents of its own, and so has one a bot started", async () => {
-    const seen: unknown[] = [];
+  test("the person's session and one a bot started have agents of their own under one limit", async () => {
+    const seen: Options[] = [];
     const quiet = (args: { prompt: AsyncIterable<string>; options: Options }) => {
-      seen.push(args.options.tools);
+      seen.push(args.options);
       async function* run() { yield { type: "system", subtype: "init", model: MODEL, permissionMode: "default" }; for await (const _ of args.prompt) { /* idle */ } }
       return Object.assign(run(), { interrupt: async () => {}, setModel: async () => {}, setPermissionMode: async () => {}, setEffort: async () => {}, supportedModels: async () => [] });
     };
@@ -122,14 +122,19 @@ describe("MOSS's coding agent's background tasks", () => {
     const backend = new MossCodeBackend({
       clock: { now: () => Date.now() } as never, defaultModel: () => MODEL, sandboxReady: () => true, pause: { mayAct: () => true },
       baseOptions: (o) => ({ model: o.model, cwd: o.cwd, env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin" }, settingSources: [] }) as Options,
-      query: quiet as never,
+      query: quiet as never, helperLimit: () => 1,
       botChild: { sandbox: () => ({ filesystem: { allowWrite: [root] } }) } as never,
     });
     const start = (sessionId: string, more: object) => backend.start({ sessionId, root, bridge: { name: "moss_testbridge", command: "x", args: [], env: {}, tools: [] }, fence: fence.policy(), inProcessBridge: { type: "sdk", name: "moss_testbridge", instance: {} } as never, ...more } as never);
     const sessions = [await start("s_person", {})];
     try {
       sessions.push(await start("s_bot", { bot: "alpha" }));
-      expect(seen.map((t) => (t as string[]).includes("Agent"))).toEqual([true, true]);
+      expect(seen.map((t) => (t.tools as string[]).includes("Agent"))).toEqual([true, true]);
+      const launch = (i: number) => seen[i]!.hooks!.PreToolUse!.find(m => m.matcher === "Agent")!.hooks[0]!({ tool_name: "Agent", tool_use_id: "one" } as never, "one", { signal: new AbortController().signal });
+      expect(await launch(0)).toMatchObject({ hookSpecificOutput: { permissionDecision: "allow" } });
+      expect(await launch(1)).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("Wait for one to finish.") } });
+      await sessions.shift()!.stop();
+      expect(await launch(1)).toMatchObject({ hookSpecificOutput: { permissionDecision: "allow" } });
     } finally { for (const s of sessions) await s.stop(); }
   }, 30_000);
 
