@@ -34,7 +34,7 @@ class LicencesTest {
     }
 
     @Test fun aPartOfOneAppIsOnlyThere() {
-        val json = """{"parts":[{"name":"a","version":"1","licence":"MIT","texts":[0]},{"name":"b","version":"2","licence":"MIT","texts":[0],"apps":["code"]}],"texts":["One\\n\\nTwo"]}"""
+        val json = """{"parts":[{"name":"a","version":"1","licence":"MIT","texts":[0]},{"name":"b","version":"2","licence":"MIT","texts":[0],"apps":["code"]}],"texts":["One\n\nTwo"]}"""
         assertEquals(listOf("a"), Licences.read(json, PhoneApp.moss).parts.map { it.name })
         assertEquals(listOf("a", "b"), Licences.read(json, PhoneApp.code).parts.map { it.name })
         assertEquals(listOf("One", "Two"), Licences.read(json, PhoneApp.code).let { it.paragraphs(it.parts[0]) })
