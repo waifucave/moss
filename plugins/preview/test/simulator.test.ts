@@ -417,6 +417,7 @@ describe("touching and typing", () => {
     expect(fieldShows("Zoë ’s   notes", "Zoe\u0308 's notes", true)).toBe(true);
     expect(fieldShows("a Luna b", "Luna", false)).toBe(true);
     expect(fieldShows("a Luna b", "Luna", true)).toBe(false);
+    expect(fieldShows("Zoë 日Zoë 日", "Zoë 日", true)).toBe(false);
     expect(fieldShows("luna", "Luna", true)).toBe(false);
     const t = make();
     t.s.format = text => text.normalize("NFD").replace("'", "’");

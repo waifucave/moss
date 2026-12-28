@@ -65,8 +65,8 @@ const [program, app] = await Promise.all([helper(), sampleApp()]);
 const real = (p: string) => (p === BAGUETTE ? program : p);
 const running = new Map<string, ReturnType<typeof Bun.spawn>>();
 const events: AgentEvent[] = [];
-/** What the panel's stream carried since it was last opened. */
-let frames: Uint8Array[] = [];
+/** Keep only the stream we will draw. The live panel can run for minutes on a busy runner. */
+let frames: Uint8Array[] | undefined;
 /** What the log says when a row is red: each program's time, and what went to the simulator with its time. */
 const ran: string[] = [];
 const sent: { at: number; line: string }[] = [];
@@ -82,26 +82,33 @@ const api: PreviewHostApi = {
     }) as never,
   },
   ui: { send: (event, data) => { if (event === AGENT_EVENT) events.push(data as AgentEvent); } },
-  streams: { open: async () => { frames = []; return new WritableStream<Uint8Array>({ write(b) { frames.push(b.slice()); } }); } },
+  streams: { open: async () => {
+    const save = frames;
+    return new WritableStream<Uint8Array>({ write(b) { save?.push(b.slice()); } });
+  } },
   downloads: { status: async () => ({ state: "ready", size: 1 }), fetch: async () => ({ base: "" }) },
 };
-/** The panel itself with the simulator's own video in it and an agent's touch where it was, light and dark: printed into the log. */
-async function panelPictures(device: Device, touch: AgentEvent): Promise<void> {
-  // A stream begins with its configuration and a whole picture. The page gets those and the few frames after them, once the stream has ended: the runner's
-  // three cores then have the picture alone.
+/** Capture the actual video now, then render the panel with it once the phone is off. */
+async function panelStream(device: Device): Promise<string[]> {
   await host.close({ owner: "watching" });
+  const saved: Uint8Array[] = [];
+  frames = saved;
   await host.open({ udid: device.udid, owner: "watching" });
-  const chunks = () => { const r = new AvccReader(); return frames.flatMap((f) => r.push(f)); };
+  const chunks = () => { const r = new AvccReader(); return saved.flatMap((f) => r.push(f)); };
   const whole = () => chunks().findIndex((c) => c.tag === AVCC_TAG.key && c.payload.length > 0);
   for (let i = 0; i < 120 && whole() === -1; i++) await Bun.sleep(500);
   await Bun.sleep(1000);
   await host.close({ owner: "watching" });
-  const stream = chunks().slice(0, whole() + 11).map((c) => {
+  frames = undefined;
+  return chunks().slice(0, whole() + 11).map((c) => {
     const head = Buffer.alloc(5);
     head.writeUInt32BE(1 + c.payload.length);
     head[4] = c.tag;
     return Buffer.concat([head, c.payload]).toString("base64");
   });
+}
+
+async function panelPictures(device: Device, touch: AgentEvent, stream: string[]): Promise<void> {
   const out = join(dir, "panel");
   const plugin = join(REPO, "plugins/preview");
   const built = await Bun.build({
@@ -184,7 +191,8 @@ async function phone(): Promise<void> {
   }
   check("the list shows it as this session's", / · running · this session/.test((await use({ do: "list" })).text));
 
-  const { udid } = (await host.devices()).devices.find((d) => d.state === "Booted" && d.name.startsWith("iPhone") && (process.argv[3] === undefined || d.udid === process.argv[3]))!;
+  const device = (await host.devices()).devices.find((d) => d.state === "Booted" && d.name.startsWith("iPhone") && (process.argv[3] === undefined || d.udid === process.argv[3]))!;
+  const { udid } = device;
   ran.length = 0;
   const opened = await use({ do: "open", value: app, then: "read" });
   row(`the first start took ${ran.join(", ")}`);
@@ -205,7 +213,7 @@ async function phone(): Promise<void> {
   check("a tap by name changes the app", greeted.text.includes('text "Hello, Luna"'), greeted.text);
   check("the panel was told where the tap was", events.some((e) => e.touch?.up === false && e.touch.points.length === 1) && events.some((e) => e.touch?.up === true), JSON.stringify(events));
   const touch = events.find((e) => e.touch?.up === false);
-  if (touch !== undefined) await panelPictures((await host.devices()).devices.find((d) => d.udid === udid)!, touch);
+  const stream = await panelStream(device);
   const other = await use({ do: "type", name: "name-field", value: "Zoë 日", clear: true, then: "read" });
   check("other alphabets, in place of what was there", entered(other, "Zoë 日"), other.text);
   await use({ do: "key", value: "Enter" });
@@ -291,6 +299,8 @@ async function phone(): Promise<void> {
   const stopped = await use({ do: "stop" });
   check("it stops", !stopped.failed && (await use({ do: "list" })).text.includes("· running") === false, stopped.text);
   check("runtime shutdown=confirmed", (await host.devices()).devices.some(d => d.udid === udid && d.state === "Shutdown"));
+  if (!touch) throw new Error("No agent touch for the panel");
+  await panelPictures(device, touch, stream);
 }
 
 try {
