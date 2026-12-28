@@ -37,6 +37,38 @@ export class Window {
   private read<T>(expr: string) { return this.cdp.evaluate(this.page, expr) as Promise<T>; }
 
   async paint(ready: string) {
+    try { await this.frames(ready); } catch (err) {
+      // What stood there instead: without it a failure on a runner says only that the wanted thing was missing.
+      if (err instanceof Error && err.message.includes("not painted: ")) err.message += "\n" + await this.instead();
+      throw err;
+    }
+  }
+
+  /** The page as it stands, in names of parts and states only (never a text of the page, never an address with its token). */
+  private async instead(): Promise<string> {
+    const here = await this.read<object>(`(() => {
+      const all = (s) => [...document.querySelectorAll(s)], field = document.querySelector(".cv-start__field"), old = document.querySelector(".cl-new-session");
+      return {
+        pages: all("[data-moss-spot=main]").map((e) => ({ page: e.dataset.mossKey, parts: e.children.length, ...(e.dataset.mossPending !== undefined ? { unanswered: true } : {}), ...(e.dataset.mossEmpty ? { empty: e.dataset.mossEmpty } : {}) })),
+        current: all(".cl-sidebar__action").filter((e) => e.getAttribute("aria-current") === "page").map((e) => all(".cl-sidebar__action").indexOf(e)),
+        field: field === null ? "none" : { disabled: field.disabled, width: field.clientWidth, refusal: document.querySelector(".cv-start [role=alert]") !== null },
+        ...(old !== null ? { shellsOwnPage: true } : {}),
+        unanswered: all("[data-moss-pending]").map((e) => e.dataset.mossSpot + ":" + (e.dataset.mossKey ?? "")),
+        stopped: all(".moss-part-missing, [data-start-stopped]").length, inert: document.body.inert, focused: document.hasFocus(),
+      };
+    })()`).catch(() => "the page didn't answer");
+    const top = this.cdp.mainPage();
+    const over = top === undefined ? "no window" : await this.cdp.evaluate(top, `(() => {
+      const page = document.querySelector("#moss-page");
+      return {
+        guide: page && !page.hidden ? document.querySelector("[data-moss-welcome-step]")?.dataset.mossWelcomeStep ?? "another page" : "none",
+        frames: [...document.querySelectorAll("#moss-stage > iframe")].map((f) => ({ loading: f.dataset.mossPending !== undefined, inert: f.inert })),
+      };
+    })()`).catch(() => "the window didn't answer");
+    return "instead: " + j({ here, over });
+  }
+
+  private async frames(ready: string) {
     await this.read(`new Promise((resolve, reject) => {
       const end = performance.now() + 30000;
       function frame() {

@@ -350,16 +350,17 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   }, [wantedId, listed]);
   const sessions = useMemo(() => (listed === undefined ? undefined : [...listed, ...byId.filter((x) => !listed.some((y) => y.id === x.id))]), [listed, byId]);
 
-  // No route (a first start, or a kept one that named a bot): the newest code session, else the page that starts one.
+  // No route (a first start, or a kept one that named a bot): the newest code session, else the page that starts one. Only where there is still none:
+  // this runs a moment after the list is drawn, and a press in that moment (New session, on a first start) has already said where to go.
   useEffect(() => {
     if (route !== undefined) return;
     const to = startRoute(sessions);
-    if (to !== undefined) setRoute(to);
+    if (to !== undefined) setRoute((at) => (keptRouteOf(at) === undefined ? to : at));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [route === undefined, sessions === undefined]);
   // A kept tab under Settings that named a bot goes too.
   useEffect(() => {
-    if (keptUnder !== null && under === undefined) setUnder(null);
+    if (keptUnder !== null && under === undefined) setUnder((at) => (keptRouteOf(at) === undefined ? null : at));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [keptUnder !== null && under === undefined]);
 
@@ -690,7 +691,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     const rest = keptTabs.filter((t) => t !== shownId && !elsewhere.has(t));
     const next = rest[at] ?? rest[at - 1] ?? rest[rest.length - 1];
     const to: ShellRoute = next !== undefined ? { route: "agent", params: { session: next } } : { route: "start", params: {} };
-    if (dialog !== undefined) setUnder(to); else setRoute(to);
+    // Only from that session's place: a press meanwhile has gone somewhere else.
+    const away = (at: ShellRoute | null) => (at?.route === "agent" && at.params.session === shownId ? to : at);
+    if (dialog !== undefined) setUnder(away); else setRoute(away);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [movedAway, shownId]);
   // A session window's title is its session's name (the window's own title bar, the task switcher).
