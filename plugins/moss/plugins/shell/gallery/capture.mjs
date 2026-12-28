@@ -36,6 +36,40 @@ export function documentBox(element) {
   return { x: r.x + scrollX, y: r.y + scrollY, width: r.width, height: r.height };
 }
 
+/** Runs in the dedicated bar preview. Move the gallery frame as a whole,
+ * once, without changing the app's layout or its own scroll containers.
+ * The outer page is clipped to the viewport so a card's scrollIntoView
+ * cannot take the bar out of the picture while its sealed frames load. */
+export function placeBarFrame(bar) {
+  const frame = bar.closest(".g-frame");
+  frame.style.top = "0px";
+  const r = bar.getBoundingClientRect();
+  frame.style.top = Math.round((innerHeight - r.height) / 2 - r.top) + "px";
+}
+
+/** A press can scroll two different things: the conversation to the
+ * requested reply, and the gallery to that story. Chromium updates hover
+ * after the scroll, which can reveal the dismiss control beside a button.
+ * Wait on layout only, before reading any pixels. */
+export async function afterPress(frame, selectors) {
+  const story = frame.closest("[data-story]");
+  let last, same = 0;
+  for (let i = 0; i < 20; i++) {
+    await new Promise(requestAnimationFrame);
+    const positions = selectors.map(selector => {
+      const el = story.querySelector(selector);
+      if (!el) throw new Error("Missing subject after press: " + selector);
+      const r = el.getBoundingClientRect();
+      return [r.x, r.y, r.width, r.height, el.matches(":hover")];
+    });
+    const here = JSON.stringify([scrollX, scrollY, ...positions]);
+    same = here === last ? same + 1 : 0;
+    if (same === 2) return;
+    last = here;
+  }
+  throw new Error("The subject did not settle after the press: " + last);
+}
+
 /** Runs in the page. A folded card keeps its frames in the DOM. With no
  * layout box, (0, 0) is the browser's empty rectangle, not a viewport
  * position. Keep the entry so a fold or unfold during capture still fails. */

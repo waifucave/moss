@@ -17,7 +17,7 @@ import { chromium } from "playwright";
 import { PROBLEMS } from "./reason.mjs";
 import { ownsPosition, parseShard } from "./shard.mjs";
 import { subjectBoxes, measureSubjects } from "./subject.mjs";
-import { captureAt, documentBox, documentShot, edgeDifference, edgeFailure, sealedBoxes } from "./capture.mjs";
+import { afterPress, captureAt, documentBox, documentShot, edgeDifference, edgeFailure, placeBarFrame, sealedBoxes, viewportClip } from "./capture.mjs";
 import { art, chromePictures } from "./chrome-pictures.mjs";
 import { measureIcons, weightStudy } from "./icon-measures.mjs";
 import { checkReadBack } from "./read-back.mjs";
@@ -466,15 +466,11 @@ async function showWindow(page, id, colour) {
     story.setAttribute("data-shown", "");
   }, [id, colour]);
   const bar = page.locator(`[data-story="${id}"] .cl-window__bar`).first();
-  // The page's own headings stand above the window even with the others put away: a photograph is taken of what is in view only.
-  // In the middle, so the blur has what lies above and below the bar to work with.
-  const centre = () => bar.evaluate((e) => e.scrollIntoView({ block: "center", behavior: "instant" }), undefined, { timeout: 5000 });
-  await centre();
+  // Keep the bar in the middle so the blur has room above and below.
+  await bar.evaluate(placeBarFrame, undefined, { timeout: 5000 });
   // A shard moves only while it is in view, so its motion starts now. It is held at its first frame once it has: the two photographs then
   // differ by the line alone.
   await page.waitForTimeout(250);
-  // A window that was just shown can scroll the page itself (a waiting card brings itself into view): the bar goes back to the middle.
-  await centre();
   await page.evaluate(() => {
     for (const a of document.getAnimations()) {
       if (a.timeline !== document.timeline) continue;
@@ -1112,6 +1108,15 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
     if (id === "screen/polish-frames-1440" && theme === "light") for (const p of await frames(page, id, frame, out)) problems.push(p);
     // What the story asks the pointer or the keyboard to do just before its picture (`data-act`); such a story is shot as a clip of the page.
     const act = await actOf(page, id);
+    // Hover may widen the reminder. The button a person presses must stay
+    // in the same place inside this window while it goes to the question.
+    const reminder = act?.target === ".cl-conv-input__go" ? () => frame.evaluate(f => {
+      const origin = f.getBoundingClientRect();
+      const pill = f.querySelector(".cl-conv-input");
+      const go = pill.querySelector(".cl-conv-input__go").getBoundingClientRect();
+      return { button: [go.left - origin.left, go.top - origin.top, go.width, go.height], width: pill.getBoundingClientRect().width, hover: pill.matches(":hover") };
+    }) : undefined;
+    const initial = await reminder?.();
     let done;
     if (act) {
       try {
@@ -1171,12 +1176,21 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
     // nothing where it stands there already.
     if (focusEdges.has(id) || act) await frame.scrollIntoViewIfNeeded();
     const clipped = focusEdges.has(id) || act;
+    if (act?.kind === "press") {
+      await page.evaluate(viewportClip, { area: await frame.evaluate(documentBox), place: true });
+      await frame.evaluate(afterPress, selectors);
+    }
     const readFrame = async () => ({
       clip: clipped ? await frame.evaluate(documentBox) : null,
       tabs: tabsAt ? await readTabs() : null,
       edge: focusEdges.has(id) ? await frame.locator(".cl-panel-resizer").first().evaluate(documentBox) : null,
+      reminder: await reminder?.(),
     });
     const geometry = await readFrame();
+    if (initial) {
+      console.log(`  ${theme}/${id}: reminder ${JSON.stringify(initial)} -> ${JSON.stringify(geometry.reminder)}`);
+      if (String(initial.button) !== String(geometry.reminder.button)) problems.push(`${theme}/${id}: the reminder's button moved during the press`);
+    }
     const frameBox = geometry.clip;
     if (tabsAt && !geometry.tabs.has) throw new Error(`${theme}/${id}: the selected tab left the picture`);
     tabsAt = geometry.tabs ?? undefined;
@@ -1465,7 +1479,10 @@ if (bars.length > 0) {
   /** One window in a page and a drawing process of its own, as the app draws it. */
   const alone = async (graphics, theme, id) => {
     const real = await openGallery(id, "windows", graphics);
-    await real.addStyleTag({ content: "body[data-one-window] [data-story]:not([data-shown]) { display: none !important; }" });
+    await real.addStyleTag({ content: `
+      body[data-one-window] #root { height: 100vh; overflow: clip; }
+      body[data-one-window] [data-story]:not([data-shown]) { display: none !important; }
+    ` });
     // The bar is read bare, over its whole length: what stands in it covers what lies beneath, and the rim of a tab's small round mark is smoothed a
     // little differently from one drawing to the next (four pixels, up to 24 of 255, hundreds of pixels from the line), which says nothing about the bar.
     // The line that says a request waits lies over the bar while a window is over the window (over-waits.css): it is no part of the bar either, and the

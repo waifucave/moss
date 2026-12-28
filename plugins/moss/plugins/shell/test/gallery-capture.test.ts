@@ -1,8 +1,40 @@
 import { expect, test } from "bun:test";
-import { captureAt, documentBox, documentShot, edgeDifference, edgeFailure, sealedBoxes, viewportClip } from "../gallery/capture.mjs";
+import { afterPress, captureAt, documentBox, documentShot, edgeDifference, edgeFailure, placeBarFrame, sealedBoxes, viewportClip } from "../gallery/capture.mjs";
 import { subjectBoxes } from "../gallery/subject.mjs";
 
 const band = { what: "the 4 px over a card's border" };
+
+test("the press waits for the dismiss control to settle before the only picture; continued movement fails", async () => {
+  const story = document.createElement("section"), frame = document.createElement("div"), pill = document.createElement("div");
+  story.dataset.story = "row";
+  pill.className = "pill";
+  story.append(frame);
+  frame.append(pill);
+  let samples = 0;
+  pill.getBoundingClientRect = () => new DOMRect(10, 20, ++samples < 3 ? 100 : 128, 28);
+  await afterPress(frame, [".pill"]);
+  expect(samples).toBe(5);
+  pill.getBoundingClientRect = () => new DOMRect(10, 20, ++samples, 28);
+  await expect(afterPress(frame, [".pill"])).rejects.toThrow("did not settle");
+  await expect(afterPress(frame, [".missing"])).rejects.toThrow("Missing subject");
+});
+
+test("the dedicated preview centres the whole window once, leaving the bar and card in place inside it", async () => {
+  const frame = document.createElement("section"), bar = document.createElement("div"), card = document.createElement("div");
+  frame.className = "g-frame";
+  frame.append(bar, card);
+  let width = 759;
+  bar.getBoundingClientRect = () => new DOMRect(334, 194 + (parseFloat(frame.style.top) || 0), width, 45);
+  bar.scrollIntoView = () => { throw new Error("the outer page must not scroll"); };
+  card.scrollTop = 73;
+  placeBarFrame(bar);
+  const first = documentBox(bar);
+  expect(first.y).toBe(Math.round((innerHeight - 45) / 2));
+  expect([bar.style.top, card.scrollTop]).toEqual(["", 73]);
+  placeBarFrame(bar);
+  expect(documentBox(bar)).toEqual(first);
+  await expect(captureAt("bar", async () => documentBox(bar), async () => { width--; })).rejects.toThrow("moved during capture");
+});
 
 test("one bad pixel in a waiting card strip fails, even in the last channel of the last row", async () => {
   const check = async (delta: number) => {

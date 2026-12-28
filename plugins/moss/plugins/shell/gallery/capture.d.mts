@@ -1,6 +1,8 @@
 type Clip = { x: number; y: number; width: number; height: number };
 export function captureAt<T, R>(label: string, read: () => Promise<T>, capture: (at: T) => Promise<R>, expected?: T): Promise<R>;
 export function documentBox(element: Element): Clip;
+export function placeBarFrame(bar: HTMLElement): void;
+export function afterPress(frame: HTMLElement, selectors: string[]): Promise<void>;
 export function sealedBoxes(frames: HTMLElement[]): Array<({ hidden: true } | Clip) & { what?: string }>;
 export function viewportClip(input: { area: Clip; place: boolean }): Promise<Clip>;
 export function documentShot(page: {
