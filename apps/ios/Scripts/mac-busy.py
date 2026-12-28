@@ -22,20 +22,6 @@ EVERY = 5.0
 CORES = os.cpu_count() or 1
 # By the short names, 16 letters: asked for whole paths, `ps` hung for up to five minutes while the tests ran on, and nothing was written down.
 LOOK = ("ps", "-Axo", "pid=,time=,ucomm=")
-
-
-def measured():
-    rows = [s.rstrip().split(None, 3) for s in out("ps", "-Axo", "pid=,ppid=,time=,ucomm=").splitlines()]
-    names = {r[0]: r[3] for r in rows if len(r) == 4}
-    look = []
-    for r in rows:
-        if len(r) != 4:
-            continue
-        pid, parent, clock, name = r
-        if name in ("diagnosticd", "apsd", "log", "simctl", "logd", "xcodebuild"):
-            name += "/" + names.get(parent, parent)
-        look.append(f"{pid} {clock} {name}")
-    return programs("\n".join(look))
 STARTED = re.compile(r"Test Case '-\[\w+\.(\w+ \w+)\]' started")
 ENDED = re.compile(r"Test Case '-\[\w+\.(\w+ \w+)\]' (passed|failed) \(([\d.]+) seconds\)")
 BEGAN = re.compile(r"Start Test at (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)")
@@ -100,22 +86,17 @@ def app_pids(now):
 
 
 def sample(path):
-    parent, before, last = os.getppid(), measured(), time.time()
+    parent, before, last = os.getppid(), programs(out(*LOOK)), time.time()
     with open(path, "a") as f:
         # Ends with the step that started it, also where that was stopped at its limit.
         while os.getppid() == parent:
             time.sleep(EVERY)
-            now, at = measured(), time.time()
+            now, at = programs(out(*LOOK)), time.time()
             if not now:
                 continue
             by = took(before, now)
-            services = {n: round(s, 3) for n, s in by.items() if "/" in n and n.split("/")[0] in ("diagnosticd", "apsd", "log", "simctl", "logd", "xcodebuild")}
-            for n in services:
-                plain = n.split("/")[0]
-                by[plain] = by.get(plain, 0) + by.pop(n)
             top = sorted(by.items(), key=lambda p: -p[1])[:8]
-            f.write(json.dumps({"at": at, "for": at - last, "all": round(sum(by.values()), 2), "load": os.getloadavg()[0],
-                                "services": services, "top": [[n, round(s, 2)] for n, s in top],
+            f.write(json.dumps({"at": at, "for": at - last, "all": round(sum(by.values()), 2), "top": [[n, round(s, 2)] for n, s in top],
                                 "app": app_pids(now), **memory()}) + "\n")
             f.flush()
             before, last = now, at
