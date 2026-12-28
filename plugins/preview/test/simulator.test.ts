@@ -43,10 +43,15 @@ function form() {
     ],
   });
   const blank = () => node("AXApplication", null, [0, 0, 0, 0], { screen: { width: 402, height: 874, orientation: s.turn } });
+  // The helper acknowledges the input immediately, but the app may publish several
+  // old or intermediate accessibility trees before drawing its result.
+  const pending: Node[] = [];
+  const afterInput = new Map<string, () => Node[]>();
   const answer = (line: Record<string, any>): object | undefined => {
     s.lines.push(line);
     if (s.mute) return undefined;
-    if (line.type === "describe_ui") return s.unread-- > 0 ? { type: "describe_ui_result", ok: false, error: "no accessibility data" } : { type: "describe_ui_result", ok: true, tree: s.blank-- > 0 ? blank() : tree() };
+    if (line.type === "describe_ui") return s.unread-- > 0 ? { type: "describe_ui_result", ok: false, error: "no accessibility data" } : { type: "describe_ui_result", ok: true, tree: pending.shift() ?? (s.blank-- > 0 ? blank() : tree()) };
+    pending.push(...(afterInput.get(line.type)?.() ?? []));
     if (line.type === "tap") {
       if (line.y >= 140 && line.y < 184) s.focused = true;
       if (line.y >= 200 && line.y < 244) s.said = `Hello, ${s.field}`;
@@ -57,7 +62,7 @@ function form() {
     if (line.type === "key" && line.code === "Backspace") { s.field = s.chosen ? "" : s.field.slice(0, -1); s.chosen = false; }
     return { ok: true };
   };
-  return { s, answer };
+  return { s, answer, afterInput, tree };
 }
 
 function make(o: { list?: string; answer?: (c: RunCall) => Reply | undefined; pace?: Partial<Pace> } = {}) {
@@ -358,6 +363,55 @@ describe("the screen as text", () => {
 });
 
 describe("touching and typing", () => {
+  test("a field takes focus and finishes typing before the next button sees its value", async () => {
+    const t = make({ pace: { quiet: 0, patience: 0 } });
+    t.afterInput.set("tap", () => [t.tree(), t.tree()]);
+    t.afterInput.set("type", () => {
+      const partial = t.tree();
+      (partial.children as Node[])[1]!.value = "Lu";
+      return [t.tree(), partial, partial];
+    });
+    const typed = await t.use({ do: "type", ...one, name: "name-field", value: "Luna", then: "read" });
+    expect(typed.text).toContain('= "Luna"');
+    expect(typed.text).not.toContain("Check it before typing again");
+    t.afterInput.clear();
+    expect((await t.use({ do: "tap", name: "Greet", then: "read" })).text).toContain('text "Hello, Luna"');
+    expect(t.s.lines.filter(l => l.type !== "describe_ui").map(l => l.type)).toEqual(["tap", "type", "tap"]);
+  });
+
+  test("the switch itself must turn on even when another line changed first", async () => {
+    const t = make({ pace: { quiet: 0, patience: 0 } });
+    t.afterInput.set("tap", () => {
+      const off = t.tree(), on = t.tree();
+      (off.children as Node[])[0]!.label = "Updated";
+      (on.children as Node[])[3]!.value = "1";
+      return [off, off, on];
+    });
+    const r = await t.use({ do: "tap", ...one, name: "Loud", then: "read" });
+    expect(r.text).toContain('switch "Loud" = "on"');
+    expect(t.taps()).toHaveLength(1);
+  });
+
+  test("Home is sent once and a change inside the old app is not its result", async () => {
+    const t = make({ pace: { quiet: 0, patience: 0 } });
+    t.afterInput.set("button", () => {
+      const old = t.tree();
+      (old.children as Node[])[0]!.label = "Closing";
+      return [old, old, { ...t.tree(), label: "Home", children: [node("AXButton", "Calendar", [20, 100, 50, 50])] }];
+    });
+    const r = await t.use({ do: "button", ...one, value: "home", then: "read" });
+    expect(r.text).toContain('app "Home"');
+    expect(t.s.lines.filter(l => l.type === "button")).toHaveLength(1);
+  });
+
+  test("a switch that never moves is reported without replaying the tap", async () => {
+    const t = make({ pace: { quiet: 0, patience: 0, limit: 0 } });
+    const r = await t.use({ do: "tap", ...one, name: "Loud", then: "read" });
+    expect(r.text).toContain("The switch hasn't shown the new value");
+    expect(r.text).toContain('switch "Loud" = "off"');
+    expect(t.taps()).toHaveLength(1);
+  });
+
   test("a tap by name lands in the middle, says where, and gives the new screen when asked", async () => {
     const t = make();
     t.s.field = "Luna";

@@ -110,6 +110,15 @@ interface Lane { input: Input; used: number; busy: number; shadowed: boolean }
 /** `after`: the screen at rest, when the action itself had to wait for it. */
 interface Act { say: string; before?: Reading | undefined; after?: { reading: Reading; changed: boolean; still: boolean } }
 
+/** Follow the original control across a redraw. Never use another field's value to confirm a write. */
+function controlIn(r: Reading, original: Element): Element | undefined {
+  const matches = r.elements.filter(e => e.kind === original.kind &&
+    (original.id !== undefined ? e.id === original.id : e.name === original.name));
+  if (matches.length === 1) return matches[0];
+  const sameSpot = matches.filter(e => e.at.x === original.at.x && e.at.y === original.at.y);
+  return sameSpot.length === 1 ? sameSpot[0] : undefined;
+}
+
 export class Simulators {
   /** Who uses a simulator: the session, and when it last did. */
   readonly #users = new Map<string, { session: string; used: number }>();
@@ -282,23 +291,27 @@ export class Simulators {
     }
   }
 
-  /** The screen once it is at rest: two equal readings a little apart, after a change from `before` or when none came. */
-  async #rest(d: Device, before?: Reading): Promise<{ reading: Reading; changed: boolean; still: boolean }> {
+  /** Equal readings may both be the old screen. When an action has a known effect, look for that
+   *  effect within the same observation budget. Only descriptions are requested, never another input. */
+  async #rest(d: Device, before?: Reading, ready?: (r: Reading) => boolean): Promise<{ reading: Reading; changed: boolean; still: boolean }> {
     const from = Date.now();
     const was = before === undefined ? undefined : sameKey(before);
     let last: { reading: Reading; key: string; since: number } | undefined;
-    let changed = false;
     for (let n = 1; ; n++) {
       const reading = await this.#look(d);
       const now = Date.now();
-      if (reading === undefined || (reading.elements.length === 0 && (now - from < this.#pace.empty || n < 4))) { last = undefined; changed = true; }
+      if (reading === undefined || (reading.elements.length === 0 && (now - from < this.#pace.empty || n < 4))) last = undefined;
       else {
         const key = sameKey(reading);
         if (last?.key !== key) last = { reading, key, since: now };
-        if (key !== was) changed = true;
-        if (now - last.since >= this.#pace.quiet && (changed || now - from >= this.#pace.patience)) return { reading, changed: key !== was, still: true };
+        const changed = key !== was;
+        const observed = ready ? ready(reading) : changed || now - from >= this.#pace.patience;
+        if (observed && now - last.since >= this.#pace.quiet) return { reading, changed, still: true };
       }
-      if (now - from >= this.#pace.limit && n >= 4) return { reading: last?.reading ?? await this.#read(d), changed, still: false };
+      if (now - from >= this.#pace.limit && n >= 4) {
+        const final = reading ?? await this.#read(d);
+        return { reading: final, changed: sameKey(final) !== was, still: last !== undefined && now - last.since >= this.#pace.quiet };
+      }
       await sleep(this.#pace.poll);
     }
   }
@@ -409,7 +422,22 @@ export class Simulators {
     if (a.name !== undefined && element?.disabled) refuse(`${called(element)} at ${point.x},${point.y} is disabled. Nothing was tapped.`);
     await this.#press(d, reading.glass, point, a.hold ?? 0.05, a.times ?? 1);
     const how = a.hold !== undefined ? `Held for ${a.hold} s:` : (a.times ?? 1) > 1 ? `Tapped ${a.times} times:` : "Tapped";
-    return { say: `${how} ${element === undefined ? "" : `${called(element)} at `}${point.x},${point.y}`, before: reading };
+    const say = `${how} ${element === undefined ? "" : `${called(element)} at `}${point.x},${point.y}`;
+    if (element && (a.then !== undefined || a.do === "type")) {
+      if ((element.kind === "field" || element.kind === "password field") && !element.states.includes("focused")) {
+        const focused = (r: Reading) => r.app === reading.app && controlIn(r, element)?.states.includes("focused") === true;
+        const after = await this.#rest(d, reading, focused);
+        if (!focused(after.reading) && a.do === "type") refuse("The field didn't take focus. No text was sent.");
+        return { say, before: reading, after };
+      }
+      if (element.kind === "switch" && (element.value === "on" || element.value === "off") && (a.times ?? 1) === 1) {
+        const value = element.value === "on" ? "off" : "on";
+        const toggled = (r: Reading) => r.app === reading.app && controlIn(r, element)?.value === value;
+        const after = await this.#rest(d, reading, toggled);
+        return { say: toggled(after.reading) ? say : `${say}. The switch hasn't shown the new value`, before: reading, after };
+      }
+    }
+    return { say, before: reading };
   }
 
   async #swipe(d: Device, a: Args): Promise<Act> {
@@ -470,7 +498,7 @@ export class Simulators {
     let active: Reading | undefined;
     if (a.name !== undefined || a.x !== undefined) {
       const tapped = await this.#tap(d, { ...a, hold: undefined, times: 1 } as Args);
-      active = (await this.#rest(d)).reading;
+      active = (tapped.after ?? await this.#rest(d)).reading;
       before = tapped.before;
     } else if (a.then !== undefined || (a.clear && text)) active = before = await this.#read(d);
     const el = active?.elements.find((e) => e.states.includes("focused"));
@@ -486,15 +514,18 @@ export class Simulators {
     if (el?.kind !== "field" || !text.trim() || /[\t\n]/.test(text)) return { say, before };
     // Acknowledgement means sent. Check the same field once at rest, never enter the text again.
     // A field may format its own text, so a difference is information, not a failed call.
-    const after = await this.#rest(d, active).catch(() => undefined);
+    const current = (r: Reading) => r.app === active?.app ? controlIn(r, el) : undefined;
+    const entered = (r: Reading) => {
+      const field = current(r);
+      return field !== undefined && (a.clear === true || field.value !== el.value) && fieldShows(field.value ?? "", text, a.clear === true);
+    };
+    const after = await this.#rest(d, active, entered).catch(() => undefined);
     if (!after) return { say: `${say}. The field could not be read back. Check it before typing again`, before };
-    const fields = after.reading.elements.filter((e) => e.kind === "field" && (el.id !== undefined ? e.id === el.id : e.name === el.name && e.states.includes("focused")));
-    const field = fields.length === 1 && after.reading.app === active?.app ? fields[0] : undefined;
+    const field = current(after.reading);
     if (!keys && a.clear && field?.value && fieldShows(field.value, text + text, true)) {
       return { say: `${say}. The field shows the pasted text twice. Check it before typing again`, before: active, after };
     }
-    const differs = field && (!fieldShows(field.value ?? "", text, a.clear === true) || (a.clear !== true && field.value === el.value));
-    return { say: differs ? `${say}. The field shows different or unchanged text. Check it before typing again` : say, before: active, after };
+    return { say: entered(after.reading) ? say : `${say}. The field didn't confirm the text. Check it before typing again`, before: active, after };
   }
 
   /** baguette fills the simulator's pasteboard first and presses paste only then: while the pasteboard is what failed, nothing has happened yet. */
@@ -585,6 +616,11 @@ export class Simulators {
         const button = BUTTONS[value.toLowerCase()] ?? refuse(`do: "button" takes one of these in value: ${Object.keys(BUTTONS).join(", ")}.`);
         const seen = await looked();
         for (let i = 0; i < (a.times ?? 1); i++) await this.#send(d, { type: "button", button, ...(a.hold !== undefined ? { duration: a.hold } : {}) }, (a.hold ?? 0) * 1000);
+        if (button === "home" && (a.times ?? 1) === 1 && a.hold === undefined && seen.before?.app) {
+          const left = (r: Reading) => r.elements.length > 0 && r.app !== seen.before?.app;
+          const after = await this.#rest(d, seen.before, left);
+          return { say: left(after.reading) ? "Pressed the home button" : "Pressed the home button. Leaving the app wasn't confirmed", ...seen, after };
+        }
         return { say: `Pressed the ${value.toLowerCase()} button`, ...seen };
       }
       case "rotate": {
