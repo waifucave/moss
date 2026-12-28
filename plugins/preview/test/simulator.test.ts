@@ -27,11 +27,12 @@ afterEach(async () => { for (const h of hosts.splice(0)) await h.dispose(); });
 /** A form: a field, two buttons of one name, a switch, a button that is off, what is hidden and what is below the screen. */
 function form() {
   const s = { board: 0, chosen: false, said: "Nobody yet", field: "", focused: false, dark: false, turn: "portrait", lines: [] as Record<string, unknown>[], pages: 0, mute: false, unread: 0, png: PNG, extra: [] as Node[], blank: 0, stall: 0, format: (text: string) => text };
+  const focus = { pendingReads: 0 };
   const tree = () => node("AXApplication", "Sample", [0, 0, 402, 874], {
     screen: { width: 402, height: 874, orientation: s.turn },
     children: [
       node("AXStaticText", s.said, [20, 100, 200, 20], { identifier: "greeting" }),
-      node("AXTextField", null, [20, 140, 362, 44], { identifier: "name-field", value: s.field || "Your name", focused: s.focused }),
+      node("AXTextField", null, [20, 140, 362, 44], { identifier: "name-field", value: s.field || "Your name", focused: s.focused && focus.pendingReads-- <= 0 }),
       node("AXButton", "Greet", [20, 200, 362, 44]),
       node("AXCheckBox", "Loud", [20, 260, 362, 44], { subrole: "AXSwitch", value: "0", activationPoint: { x: 351, y: 282 } }),
       node("AXButton", "Not now", [20, 320, 362, 44], { enabled: false }),
@@ -57,7 +58,7 @@ function form() {
     if (line.type === "key" && line.code === "Backspace") { s.field = s.chosen ? "" : s.field.slice(0, -1); s.chosen = false; }
     return { ok: true };
   };
-  return { s, answer };
+  return { s, answer, focus };
 }
 
 function make(o: { list?: string; answer?: (c: RunCall) => Reply | undefined; pace?: Partial<Pace> } = {}) {
@@ -293,6 +294,14 @@ describe("the screen as text", () => {
     expect(text).not.toMatch(/Cellular|Wi-Fi|battery|Island/);
     expect(text).toContain('button "Back" 16,47 44x44');
     expect(text.match(/11:20 PM/g)).toHaveLength(1);
+  });
+
+  test("a field tap waits for focus through stale readings without another touch", async () => {
+    const t = make({ pace: { patience: 0, quiet: 0 } });
+    t.focus.pendingReads = 3;
+    const result = await t.use({ do: "tap", ...one, name: "Your name", then: "read" });
+    expect(result.text).toContain("362x44 focused");
+    expect(t.taps()).toHaveLength(1);
   });
 
   test("an open keyboard is one line, and what it covers is left out", async () => {

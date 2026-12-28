@@ -283,7 +283,7 @@ export class Simulators {
   }
 
   /** The screen once it is at rest: two equal readings a little apart, after a change from `before` or when none came. */
-  async #rest(d: Device, before?: Reading, leavingApp = false): Promise<{ reading: Reading; changed: boolean; still: boolean }> {
+  async #rest(d: Device, before?: Reading, expect?: "home" | "focus"): Promise<{ reading: Reading; changed: boolean; still: boolean }> {
     const from = Date.now();
     const was = before === undefined ? undefined : sameKey(before);
     let last: { reading: Reading; key: string; since: number } | undefined;
@@ -297,8 +297,12 @@ export class Simulators {
         // An empty frame followed by the old screen isn't a change. During Home even a changed
         // keyboard or a closing sheet can still be the app we just left.
         const changed = key !== was;
-        const sameApp = leavingApp && before?.app && reading.app === before.app;
-        if (now - last.since >= this.#pace.quiet && ((changed && !sameApp) || now - from >= this.#pace.patience)) return { reading, changed, still: true };
+        const sameApp = expect === "home" && before?.app && reading.app === before.app;
+        // A field tap can be acknowledged while AX still shows the unfocused form.
+        // Use the focus event within this same observation budget, never another tap.
+        const pending = expect === "focus" && before?.app === reading.app && now - from < this.#pace.limit &&
+          !reading.elements.some(e => e.kind === "field" && e.states.includes("focused"));
+        if (!pending && now - last.since >= this.#pace.quiet && ((changed && !sameApp) || now - from >= this.#pace.patience)) return { reading, changed, still: true };
       }
       if (now - from >= this.#pace.limit && n >= 4) {
         const latest = last?.reading ?? await this.#read(d);
@@ -434,7 +438,9 @@ export class Simulators {
     if (a.name !== undefined && element?.disabled) refuse(`${called(element)} at ${point.x},${point.y} is disabled. Nothing was tapped.`);
     await this.#press(d, reading.glass, point, a.hold ?? 0.05, a.times ?? 1);
     const how = a.hold !== undefined ? `Held for ${a.hold} s:` : (a.times ?? 1) > 1 ? `Tapped ${a.times} times:` : "Tapped";
-    return { say: `${how} ${element === undefined ? "" : `${called(element)} at `}${point.x},${point.y}`, before: reading };
+    const focus = (a.then !== undefined || a.do === "type") && element?.kind === "field" && !element.states.includes("focused");
+    return { say: `${how} ${element === undefined ? "" : `${called(element)} at `}${point.x},${point.y}`, before: reading,
+      ...(focus ? { after: await this.#rest(d, reading, "focus") } : {}) };
   }
 
   async #swipe(d: Device, a: Args): Promise<Act> {
@@ -495,7 +501,7 @@ export class Simulators {
     let active: Reading | undefined;
     if (a.name !== undefined || a.x !== undefined) {
       const tapped = await this.#tap(d, { ...a, hold: undefined, times: 1 } as Args);
-      active = (await this.#rest(d)).reading;
+      active = (tapped.after ?? await this.#rest(d)).reading;
       before = tapped.before;
     } else if (a.then !== undefined) active = before = await this.#read(d);
     const el = active?.elements.find((e) => e.states.includes("focused"));
@@ -609,7 +615,7 @@ export class Simulators {
         const home = button === "home" && (a.times ?? 1) === 1 && a.hold === undefined;
         const duration = home ? 0.08 : a.hold;
         for (let i = 0; i < (a.times ?? 1); i++) await this.#send(d, { type: "button", button, ...(duration !== undefined ? { duration } : {}) }, (duration ?? 0) * 1000);
-        const after = home && seen.before?.app ? await this.#rest(d, seen.before, true) : undefined;
+        const after = home && seen.before?.app ? await this.#rest(d, seen.before, "home") : undefined;
         const stayed = after && after.reading.app === seen.before?.app;
         return { say: `Pressed the ${value.toLowerCase()} button${stayed ? ". The same app is still in front" : ""}`, ...seen, ...(after ? { after } : {}) };
       }
