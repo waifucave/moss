@@ -1096,6 +1096,25 @@ export class AgentManager {
     return this.#o.backends().filter(b => b.userStartable !== false && b.quirks.placement === "local" && b.quirks.sessions.list && b.quirks.sessions.load.supported && b.listExternal !== undefined);
   }
 
+  /** Prove a command import is loadable before accepting the session. Use the
+   * same admission and containment as discovery, without starting a turn. */
+  async checkImported(backendId: string, root: string, sid: string): Promise<void> {
+    const backend = this.#backend(backendId);
+    if (!(backend instanceof AcpAgentBackend)) throw new ContractError("refused", "The agent cannot open the imported conversation.");
+    const path = await this.#rootPathAsync(root);
+    const admission = await this.#admit({ backend, root, computer: this.#o.computer }, new StepTimer());
+    const sessionId = "checking_" + randomUUID();
+    const dir = this.setupDir(sessionId);
+    try {
+      await backend.checkImported({
+        sessionId, root: path, ...admission, level: this.#o.levelOf?.(this.#o.computer) ?? "read-only",
+        fence: withPersonLiterals(withSecretsDenied(withHomeDenied(agentPolicyOf(this.#o.fence.policy()), this.#o.home), this.#o.userHome, hostOsOf()), this.#o.readRules),
+      }, dir, sid);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+
   async listOutside(backendId: string) {
     const backend = this.outsideBackends().find(b => b.id === backendId);
     if (!backend?.listExternal) {

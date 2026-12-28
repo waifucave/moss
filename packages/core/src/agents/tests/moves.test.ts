@@ -209,7 +209,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
         if (box.lost?.(call) === true) { p.net.partition(STUDIO, LAPTOP); throw new ContractError("computer_offline", `${computer} can't be reached now.`); }
         return r as never;
       },
-      agent: (id) => { const m = w.manager.movable(id); return m && { movable: box.stuck?.has(id) !== true, ...(m.held === undefined ? {} : { held: m.held }), ...(box.others?.has(id) ? { saved: "fake" } : {}), name: m.name, ...(m.folders === undefined ? {} : { folders: m.folders }), ...(m.agentSession === undefined ? {} : { agentSession: m.agentSession }) }; },
+      agent: (id) => { const m = w.manager.movable(id); return m && { movable: box.stuck?.has(id) !== true, ...(m.held === undefined ? {} : { held: m.held }), ...(box.others?.has(id) ? { saved: "fake", commands: commandSessions.has(w.computer) } : {}), name: commandSessions.get(w.computer)?.name ?? m.name, ...(m.folders === undefined ? {} : { folders: m.folders }), ...(m.agentSession === undefined ? {} : { agentSession: m.agentSession }) }; },
     });
     let moves = makeMoves();
     /** As the engine starts again: what a move keeps in memory is gone. */
@@ -1803,36 +1803,76 @@ describe("a session of an agent that keeps its conversations itself", () => {
   }
   const go = async (w: W, id: string, moves = w.moves) => { moves.go(id, []); return settled(w, id, moves, "done", "failed", "waiting"); };
 
-  for (const fails of [false, true]) test(fails ? "a failed OpenCode import leaves the conversation here" : "OpenCode exports just this session and resumes it in its new folder", async () => {
+  test("missing or older OpenCode is refused before asking the source agent or copying the folder", async () => {
+    const w = world();
+    const { id } = await begun(w);
+    const decl = readQuirksFile(join(import.meta.dir, "../../../../../plugins/moss/plugins/agent-opencode"), "quirks.json").savedSessions!;
+    const calls: string[] = [];
+    for (const name of ["Studio", "Laptop"]) w.commandSessions.set(name, new SavedSessions({
+      name: "OpenCode", decl, env: () => ({}), command: async args => {
+        calls.push(name);
+        return args.includes("--help") ? "session import --standalone" : undefined;
+      },
+    }));
+    for (const missing of [true, false]) {
+      w.box.noAgent = missing ? ["Laptop"] : [];
+      w.moves.start(id, "Laptop", true);
+      expect(await settled(w, id, "failed", "ready")).toMatchObject({
+        state: "failed", why: expect.stringContaining(missing ? "OpenCode isn't on Laptop" : "Update OpenCode on Laptop"),
+      });
+      expect(calls.includes("Studio")).toBe(false);
+      expect(everything(join(w.p.b.userHome, "MOSS"))).toEqual([]);
+      expect(w.host.history(id).filter(r => r.type === "turn_ended")).toHaveLength(1);
+      oneKeeper(w, id, "Studio");
+    }
+  });
+
+  for (const failure of ["none", "import", "directory", "load", "working", "edited"]) test(`OpenCode moves only after opening the imported conversation in its new folder (${failure})`, async () => {
     const w = world();
     const { id, sid } = await begun(w);
     const decl = readQuirksFile(join(import.meta.dir, "../../../../../plugins/moss/plugins/agent-opencode"), "quirks.json").savedSessions!;
-    const data = JSON.stringify({ info: { id: sid }, messages: [{ info: { id: "msg_1" }, parts: [] }] });
+    const data = JSON.stringify({ info: { id: sid, location: { directory: w.root } }, messages: [{ id: "msg_1", type: "user", text: "Hello" }] });
+    if (failure === "load") {
+      const file = w.p.b.agent.config;
+      writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), cantReopen: true }));
+    }
     const calls: string[][] = [];
     let imported: string | undefined;
     for (const name of ["Studio", "Laptop"]) w.commandSessions.set(name, new SavedSessions({
       name: "OpenCode", decl, env: () => ({}), command: async (args) => {
         calls.push([name, ...args]);
+        if (args.includes("--help")) return `session ${args[1]} --directory --standalone`;
         if (args[1] === "export") return name === "Studio" ? data : imported;
-        if (fails) return undefined;
-        imported = readFileSync(args[2]!, "utf8");
-        return "";
+        if (failure === "import") return undefined;
+        const copy = JSON.parse(readFileSync(args[2]!, "utf8"));
+        if (failure === "working") await say(w, id, "One more thing");
+        if (failure === "edited") put(w.root, { "a.txt": "newer" });
+        if (failure !== "directory") copy.info.location.directory = args[4];
+        imported = JSON.stringify(copy);
+        return `Imported session: ${sid}`;
       },
     }));
     w.moves.start(id, "Laptop", false);
     expect((await settled(w, id, "ready", "failed")).state).toBe("ready");
     const result = await go(w, id);
-    expect(calls[0]).toEqual(["Studio", "session", "export", sid, "--standalone"]);
-    expect(calls.find((a) => a[2] === "import")).toEqual(["Laptop", "session", "import", expect.any(String), "--directory", join(w.p.b.userHome, "MOSS", "project1"), "--standalone"]);
-    if (fails) {
-      expect(result).toMatchObject({ state: "failed", why: expect.stringContaining("couldn't import") });
+    const target = join(w.p.b.userHome, "MOSS", "project1");
+    expect(calls.find(a => a[0] === "Studio")).toEqual(["Studio", "session", "export", sid, "--standalone"]);
+    expect(calls.find((a) => a[2] === "import" && !a.includes("--help"))).toEqual(["Laptop", "session", "import", expect.any(String), "--directory", target, "--standalone"]);
+    if (failure !== "none") {
+      const why = failure === "load" ? "couldn't open" : failure === "working" ? "went on working" : failure === "edited" ? "folder changed" : "couldn't import";
+      expect(result).toMatchObject({ state: "failed", why: expect.stringContaining(why) });
       expect(everything(join(w.p.b.userHome, "MOSS"))).toEqual([]);
       oneKeeper(w, id, "Studio");
+      expect(w.p.a.report("session")).toHaveLength(1);
+      if (failure !== "working") await say(w, id, "Still here");
+      await idle(w, id, 2);
     } else {
       expect(result.state).toBe("done");
-      expect(imported).toBe(data);
+      expect(JSON.parse(imported!).messages).toEqual(JSON.parse(data).messages);
       await idle(w, id, 2, w.there.host);
-      expect(w.p.b.report("session")[0]).toMatchObject({ sessionId: sid });
+      expect(w.p.b.report("session")[0]).toMatchObject({ sessionId: sid, how: "load", cwd: target, servers: [] });
+      expect(w.p.b.report("session")[1]).toMatchObject({ sessionId: sid, cwd: target });
+      expect(readFileSync(join(target, "a.txt"), "utf8")).toBe("changed\n");
       oneKeeper(w, id, "Laptop");
     }
   });
