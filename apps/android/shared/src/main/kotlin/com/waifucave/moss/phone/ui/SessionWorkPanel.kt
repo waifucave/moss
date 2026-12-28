@@ -218,7 +218,7 @@ private fun TaskStatus(row: WorkRow) {
         while (isActive) { now = System.currentTimeMillis(); delay(1000) }
     }
     val duration = ThinkingBlock.duration(((row.endedAt ?: fixed ?: now) - row.startedAt.coerceAtLeast(0)).coerceAtLeast(0))
-    val detail = listOfNotNull(phoneText(row.status),
+    val detail = listOfNotNull(phoneText(row.status).takeUnless { row.running && row.many != null },
         row.many?.let { phoneText("{0} running · {1} finished", it.running, it.finished) },
         if (row.failed > 0) phoneText("Failed") + " · " + row.failed else null,
         row.note, duration.takeIf { row.running || row.endedAt != null })

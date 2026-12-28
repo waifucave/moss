@@ -3,6 +3,7 @@ package com.waifucave.moss.phone
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -95,11 +96,12 @@ class CodePanelPicturesTest(private val dark: Boolean) {
             compose.onNodeWithTag("task-empty").assertTextContains("Failed", substring = true)
         }
         compose.onNodeWithTag("task-keyboard").performClick()
-        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Back").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Testing the arrow keys", substring = true).assertExists()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("task-keyboard").fetchSemanticsNodes().isEmpty() }
+        val note = hasText("Testing the arrow keys", substring = true)
+        compose.onNode(note).assertIsDisplayed()
         capture("detail")
-        compose.onNodeWithText("Done").performClick()
-        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Back").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("Done").assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(10_000) { compose.onAllNodes(note).fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithContentDescription("Session actions").performClick()
         compose.onNodeWithText("Overview").performScrollTo().performClick()
         val unpin = hasContentDescription("Unpin answer") and hasAnyAncestor(hasTestTag("work-overview"))
