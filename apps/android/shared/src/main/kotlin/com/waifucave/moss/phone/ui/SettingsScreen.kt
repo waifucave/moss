@@ -164,6 +164,7 @@ fun SettingsScreen(
     BackHandler(enabled = page != null && (page != only || top != null), onBack = back)
     val scroll = key(page, query, top) { rememberScrollState() }
 
+    if (page == "licences") return LicencesScreen(model.app, appName) { page = "about" }
     model.instructions?.let { words ->
         if (asking) AskToSave(bot?.name ?: "it", save = { asking = false; scope.launch { if (words.save()) onBack() else page = "instructions" } },
             leave = { asking = false; onBack() }) { asking = false }
@@ -474,6 +475,13 @@ fun SettingsScreen(
                         RowLine(16.dp)
                         PhoneTarget(focus, "Built")
                         Box(Modifier.testTag("settings-built")) { FadingDetailRow(phoneText("Built"), it) }
+                    }
+                }
+                Spacer(Modifier.height(18.dp))
+                SettingsGroup {
+                    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { page = "licences" }.testTag("settings-licences").heightIn(min = 54.dp).padding(start = 18.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(phoneText("Licences"), Modifier.weight(1f), style = MossType.body, color = c.text)
+                        Icon(MossIcon.ChevronRight.vector, null, Modifier.size(20.dp), tint = c.secondary)
                     }
                 }
             }

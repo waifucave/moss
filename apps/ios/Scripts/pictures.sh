@@ -498,6 +498,12 @@ for AP in light dark; do
   shoot $AP moss $MOSS settings-largest -screen settings -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS settings-switch -screen settings -scenario threeHosts
   shoot $AP moss $MOSS settings-version -screen settings -scenario quiet -settingsTab phone
+  for PAGE in about licences licence; do
+    shoot $AP moss $MOSS "licences-$PAGE" -screen settings -scenario quiet -settingsTab "$PAGE"
+    shoot $AP code $CODE "licences-$PAGE" -screen settings -scenario quiet -settingsTab "$PAGE"
+    shoot $AP moss $MOSS "licences-$PAGE-ja" -screen settings -scenario quiet -settingsTab "$PAGE" -moss.phone.language system -AppleLanguages '(ja,en)'
+    shoot $AP moss $MOSS "licences-$PAGE-largest" -screen settings -scenario quiet -settingsTab "$PAGE" -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  done
   shoot $AP moss $MOSS settings-language-ja -screen settings -scenario quiet -settingsTab phone -moss.phone.language system -AppleLanguages '(fr,ja,en)'
   shoot $AP moss $MOSS settings-hosts -screen settings -scenario multiHost -settingsTab phone
   # The local model's download, its one line in Settings, Models.

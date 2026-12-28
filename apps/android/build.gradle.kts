@@ -24,7 +24,7 @@ extra["mossCommit"] = providers.exec {
 subprojects {
     if (name != "moss" && name != "code") return@subprojects
     val app = name
-    val kept = rootDir.resolve("../licences/android-$app.txt")
+    val kept = projectDir.resolve("parts.txt")
     val made = layout.buildDirectory.file("phone-parts.txt")
     afterEvaluate {
         val classpath = configurations.getByName("realReleaseRuntimeClasspath").incoming.resolutionResult.rootComponent
@@ -54,7 +54,7 @@ subprojects {
                 val new = now - then.toSet()
                 val gone = then - now.toSet()
                 if (new.isNotEmpty() || gone.isNotEmpty()) throw GradleException("The licences of $app are not the ones of what it is built from. New: ${new.ifEmpty { listOf("none") }.joinToString()}. Gone: ${gone.ifEmpty { listOf("none") }.joinToString()}. " +
-                    "Run the workflow \"phone licences\" on this branch and commit the lists it prints (apps/licences).")
+                    "Run the workflow \"phone licences\" on this branch and commit the lists it prints.")
             }
         }
         for (build in listOf("preRealReleaseBuild", "preRealDebugBuild")) tasks.named(build) { dependsOn(check) }

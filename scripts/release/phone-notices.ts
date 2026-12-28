@@ -1,5 +1,5 @@
 // The licences the phone apps show in Settings, About: made on CI from what each app's build contains, never written by hand, and committed as
-// apps/licences/ios.json and apps/licences/android.json, which ship in the apps.
+// a licences.json in each phone app's resources.
 //
 //   bun scripts/release/phone-notices.ts ios     --core native/phone-core --resolved <Package.resolved> --work <folder> --out <file>
 //   bun scripts/release/phone-notices.ts android --core native/phone-core --parts moss=<file>,code=<file> --work <folder> --out <file>
