@@ -9,6 +9,7 @@ import { splitTreePath } from "../contracts/tree";
 import { LocalHolder } from "../tree/holder";
 import { RemoteHolder } from "../tree/remote";
 import type { CoreTree } from "../tree/tree";
+import { revision } from "./revision";
 import { piecedTempName, type PiecedBackend } from "./pieced";
 
 export async function treePiecedBackend(tree: CoreTree, target: string, as: Caller, o: { executable?: boolean; createDirs?: boolean } = {}): Promise<PiecedBackend> {
@@ -29,6 +30,7 @@ export async function treePiecedBackend(tree: CoreTree, target: string, as: Call
     try { links = lstatSync(tree.resolve(target, as).path).nlink; } catch { /* gone meanwhile: a new file */ }
     if (links > 1) throw new ContractError("refused", `${target} has other names (hard links)`, { errno: "EPERM" });
   }
+  const was = local ? await revision(tree.resolve(target, as).path) : undefined;
   // A rename doesn't keep the old file's mode as a write does: the executable bit is carried over unless the call says.
   const executable = o.executable ?? st?.executable === true;
   // Another computer's file: one grant for the whole write, judged there once (its one card here, at begin), carried
@@ -75,7 +77,9 @@ export async function treePiecedBackend(tree: CoreTree, target: string, as: Call
     async commit(length) {
       // Cut to the length written: a piece that failed part way may have left bytes past it.
       await granted(() => holder.setattr(temp, { ...call, size: length }));
-      await granted(() => holder.move(temp, target, { ...call, replace: true }));
+      // Only a local call carries the in-process revision. The link's move stays unchanged.
+      if (holder instanceof LocalHolder) await holder.move(temp, target, { ...call, replace: true, was });
+      else await granted(() => holder.move(temp, target, { ...call, replace: true }));
       await release();
     },
     async abort() {

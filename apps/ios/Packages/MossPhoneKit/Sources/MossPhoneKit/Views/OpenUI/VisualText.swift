@@ -18,7 +18,7 @@ enum VisualStrings {
     /// A chart's spoken summary: "Bar chart: Q1. Series: Sales, Costs; labels Jan, Feb."
     static func chart(_ kind: ChartKind, title: String?, series: [String], labels: [String]) -> String {
         let head = kind == .bar ? "Bar" : "Line"
-        let titled = (title?.isEmpty ?? true) ? "" : ": \(title!)"
+        let titled = title.flatMap { $0.isEmpty ? nil : ": \($0)" } ?? ""
         let seriesWord = series.count == 1 ? "Series" : "Series:"
         return "\(head) chart\(titled). \(seriesWord) \(series.joined(separator: ", ")); labels \(labels.joined(separator: ", "))."
     }

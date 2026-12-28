@@ -2,6 +2,8 @@
 import UIKit
 
 enum BasicReplySamples {
+    static let ticket = "**The 9:40 train** leaves from platform 3.\nCoach 4, seats 31 and 32."
+
     static func messages(_ page: String) -> [ChatMessage]? {
         let prompt: String, data: String
         var files: [ChatReplyFile] = []
@@ -15,6 +17,12 @@ enum BasicReplySamples {
         }
         if page.hasPrefix("basic-row-") { return row(String(page.dropFirst("basic-row-".count))) }
         switch page {
+        case "basic-reply-read":
+            // Only the fake's ticket goes through a reader that fails. The next answer uses the normal reader.
+            _ = Markdown.cachedBlocks(ticket) { _ in throw CocoaError(.fileReadCorruptFile) }
+            return said("Where do we board?", [ticket]) + [
+                ChatMessage(id: "ticket-question", role: .user, text: "Are the seats together?", at: SampleData.ago(60)),
+                ChatMessage(id: "ticket-answer", role: .bot, text: "Yes, they’re **side by side**.", at: SampleData.ago(40))]
         // A message with words and components in it: its bubbles, and the components between them.
         case "basic-words-choices":
             return said("Are you a good cook", [
@@ -232,7 +240,7 @@ enum BasicReplySamples {
 
     /// The same as an answer in MOSS Code.
     static func codeAnswer(_ page: String) -> [ChatMessage]? {
-        guard page.hasPrefix("answer-formulas") else { return nil }
+        guard page.hasPrefix("answer-formulas") || page == "answer-reply-read" else { return nil }
         return messages("basic-" + page.dropFirst("answer-".count))?.map { source in
             var answer = source
             if answer.role == .bot { answer.role = .agent }

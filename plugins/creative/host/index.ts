@@ -107,7 +107,7 @@ export function servePanel(channel: Channel, files: () => FileCalls, library: ()
     if (m.fresh === true && (await files().stat(to)) !== null) return void reply.fail(`${baseName(to)} is already there`);
     const changed = m.replace === true ? undefined : await changedSince(files(), to, m.was);
     if (changed !== undefined) return void (await reply({ ok: false, changed } satisfies WriteAnswer));
-    await writeDocument(files(), to, bytes);
+    await writeDocument(files(), to, bytes, undefined, m.replace ? undefined : m.was);
     await reply({ ok: true, bytes: bytes.length, was: hashOf(bytes) } satisfies WriteAnswer);
   });
 }

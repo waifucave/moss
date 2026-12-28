@@ -378,7 +378,7 @@ async function save(d: Served, args: Record<string, unknown>): Promise<string> {
   const since = itself && !replace ? await changedSince(d.files, path, (got.msg as { was?: string } | null)?.was) : undefined;
   if (since !== undefined) return refuse(changed(since));
   try {
-    await writeDocument(d.files, path, got.bytes!, d.me);
+    await writeDocument(d.files, path, got.bytes!, d.me, itself && !replace ? (got.msg as { was?: string } | null)?.was : undefined);
   } catch (e) {
     return refuse(`Not saved: ${e instanceof Error ? e.message : String(e)}`);
   }

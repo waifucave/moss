@@ -74,7 +74,9 @@ export class FileView {
   touched(): void { this.#touched = this.now(); }
 
   give(p: ViewProps): void {
-    const need = (at: number) => p.onNeed?.(p.id, this.#ask, at);
+    // give() is also called directly from React effects. Never pass a reader's promise
+    // back to React as the cleanup function for this piece.
+    const need = (at: number) => { p.onNeed?.(p.id, this.#ask, at); };
     if (p.id !== this.#want?.id) {
       this.#want = { id: p.id, name: p.name };
       this.#ask++;

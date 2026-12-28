@@ -1,11 +1,11 @@
 {
   "extends": "../../tsconfig.base.json",
-  // MOSS's window: its own built-in page (React and the DOM). No plugin code ever runs here (spec §1.2, §6.10).
+  // The fixed window and the separate built-in editor document, both browser targets.
   "compilerOptions": {
     "lib": ["ESNext", "DOM", "DOM.Iterable"],
-    // Node's types only because the protocol's index (whose shapes the window names as types) names Buffer; the
-    // window's own code never runs under Node.
-    "types": ["node"],
+    // The protocol names Buffer. The editors import types from the SDK and their Bun host halves.
+    // Neither runtime is exposed to the window or the editor.
+    "types": ["node", "bun"],
     "jsx": "react-jsx"
   },
   "include": ["src/window", "src/shared"]

@@ -11,6 +11,41 @@ const { FileView } = await import("../src/window/SideStrip");
 afterEach(cleanup);
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 5)); });
 
+test("two same-named chat files keep separate editors across tab switches and release only the closed one", async () => {
+  const { EditorDeck } = await import("../src/window/editor/Deck");
+  const { sentFile, useFileTabs } = await import("../src/window/FileTabs");
+  let tabs!: ReturnType<typeof useFileTabs>;
+  const asked: number[] = [], closed: string[] = [];
+  (window as unknown as { moss: unknown }).moss = {
+    editorOpen: async (file: ShownFile) => { asked.push(file.seq!); return "moss-editor://document-" + file.seq + "/"; },
+    editorClose: (src: string) => closed.push(src),
+  };
+  function Host() { tabs = useFileTabs(); return h(EditorDeck, { tabs }); }
+  const r = render(h(Host));
+  const file = (seq: number) => sentFile("maple", { name: "Budget.xlsx", kind: "file", n: 1, seq });
+  await act(async () => tabs.open(file(2)));
+  const first = r.container.querySelector("iframe");
+  expect(first).not.toBeNull();
+  await act(async () => tabs.open(file(4)));
+  expect(r.container.querySelectorAll("iframe")).toHaveLength(2);
+  await act(async () => tabs.open(file(2)));
+  expect(r.container.querySelector("section:not([hidden]) iframe")).toBe(first);
+  expect(asked).toEqual([2, 4]);
+  const confirm = window.confirm;
+  try {
+    await act(async () => tabs.held(file(2).key, true));
+    expect(tabs.files.map(f => !!f.unsaved)).toEqual([true, false]);
+    window.confirm = () => false;
+    await act(async () => tabs.close(file(2).key));
+    expect(closed).toEqual([]);
+    window.confirm = () => true;
+    await act(async () => tabs.close(file(2).key));
+    expect(closed).toEqual(["moss-editor://document-2/"]);
+  } finally { window.confirm = confirm; }
+  r.unmount();
+  expect(closed).toEqual(["moss-editor://document-2/", "moss-editor://document-4/"]);
+});
+
 test("the page of a sent file asks for the whole of it by its place; the strip's small view doesn't", async () => {
   const asked: ShownFile[] = [];
   let come = (_: { picture?: string; text?: string }): void => {};

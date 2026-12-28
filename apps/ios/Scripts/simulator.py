@@ -34,10 +34,25 @@ def boot(sim, ui):
         ("defaults", ["spawn", sim, "defaults", *defaults], DEFAULTS),
     ]:
         start = time.monotonic()
+        # PhonePushDelegate.attach excludes simulators. On hosted Macs the simulator's
+        # push daemon logs thousands of failed connection events a second. Unload only
+        # that job for this boot, alongside the keyboard setting, within its deadline.
+        push = None
+        if ui and phase == "defaults":
+            push = subprocess.Popen(["xcrun", "simctl", "spawn", sim, "launchctl", "remove", "com.apple.apsd"])
         try:
             result = subprocess.run(["xcrun", "simctl", *args], stdout=subprocess.PIPE, timeout=limit)
         except subprocess.TimeoutExpired:
             return error(f"the simulator hung, no test ran ({phase} did not answer in {limit} s)")
+        finally:
+            if push is not None:
+                try:
+                    if push.wait(timeout=min(30, max(0, limit - (time.monotonic() - start)))):
+                        print("::notice::Could not unload simulator push service", file=sys.stderr)
+                except subprocess.TimeoutExpired:
+                    push.kill()
+                    push.wait()
+                    print("::notice::Simulator push service did not answer", file=sys.stderr)
         if phase == "boot" or result.returncode:
             print("\n".join(result.stdout.decode(errors="replace").splitlines()[-3:]))
         print(f"Simulator {phase} took {time.monotonic() - start:.1f} s", flush=True)
