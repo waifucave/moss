@@ -89,6 +89,8 @@ interface Runtime {
    *  cards). Never set in the app. */
   testOwnsCard?: (mount: string, cardId: string) => boolean;
   listeners: Set<(m: LayerMessage) => void>;
+  /** What the core said between the document's first moment and its root listening (`LayerRoot` takes it): said once, and lost otherwise. */
+  early?: LayerMessage[];
   /** The callbacks each child frame was handed, by child mount. */
   callbacks: Map<string, Map<string, (...args: unknown[]) => unknown>>;
   tokens: Map<string, Readonly<Record<string, TokenValue>>>;
@@ -114,7 +116,7 @@ function rt(): Runtime {
 }
 
 /** Sets the layer up (the app's layer boot calls it once, before rendering). Not for plugins. */
-export function configureLayer(input: { bridge: LayerBridge; localizeBundle?: (table: StringTable) => void; modules?: Record<string, ClientModule> | Map<string, ClientModule>; load?: Runtime["load"]; sleepAfterMs?: number; testApi?: Runtime["testApi"]; testKeptScope?: Runtime["testKeptScope"]; testOwnsCard?: Runtime["testOwnsCard"] }): void {
+export function configureLayer(input: { bridge: LayerBridge; /** What the core said since the document asked what it is. */ early?: readonly LayerMessage[]; localizeBundle?: (table: StringTable) => void; modules?: Record<string, ClientModule> | Map<string, ClientModule>; load?: Runtime["load"]; sleepAfterMs?: number; testApi?: Runtime["testApi"]; testKeptScope?: Runtime["testKeptScope"]; testOwnsCard?: Runtime["testOwnsCard"] }): void {
   const r: Runtime = {
     bridge: input.bridge,
     // A map is kept as given (a test layer adds the modules of the layers it sets up later).
@@ -124,6 +126,7 @@ export function configureLayer(input: { bridge: LayerBridge; localizeBundle?: (t
     ...(input.testKeptScope ? { testKeptScope: input.testKeptScope } : {}),
     ...(input.testOwnsCard ? { testOwnsCard: input.testOwnsCard } : {}),
     listeners: new Set(),
+    ...(input.early !== undefined ? { early: [] } : {}),
     callbacks: new Map(),
     tokens: new Map(),
     questions: [],
@@ -132,7 +135,8 @@ export function configureLayer(input: { bridge: LayerBridge; localizeBundle?: (t
     drawn: { waiting: 0, told: false, turn: 0 },
   };
   runtime = r;
-  input.bridge.onMessage((m) => {
+  const hear = (m: LayerMessage): void => {
+    r.early?.push(m);
     if (m.type === "strings") {
       setWindowStrings(m.strings);
       input.localizeBundle?.(m.strings);
@@ -168,7 +172,9 @@ export function configureLayer(input: { bridge: LayerBridge; localizeBundle?: (t
       r.bridge.rectReply(m.id, b === undefined ? null : { x: b.x, y: b.y, width: b.width, height: b.height });
     }
     for (const l of r.listeners) l(m);
-  });
+  };
+  input.bridge.onMessage(hear);
+  for (const m of input.early ?? []) hear(m);
   trackFocus();
 }
 
@@ -293,13 +299,28 @@ function usePart(): Part {
   return part;
 }
 
-class PartBoundary extends Component<{ name: string; stopped?: ReactNode; children: ReactNode }, { failed: boolean }> {
+/** A part's props as data, to tell whether they are others. */
+function dataOf(props: unknown): string {
+  try { return JSON.stringify(encodeProps(props ?? {}, () => "")); } catch { return ""; }
+}
+
+/** A part that threw says so in its place. It is drawn again when it is given other props (another file to show); with the same ones it would only throw
+ *  again. Where the host has its own way on (`stopped`), that stays: the person may be writing in it. */
+class PartBoundary extends Component<{ name: string; given: unknown; stopped?: ReactNode; children: ReactNode }, { failed: boolean }> {
   override state = { failed: false };
+  private failedWith: string | undefined;
   static getDerivedStateFromError(): { failed: boolean } {
     return { failed: true };
   }
   override componentDidCatch(error: Error, info: ErrorInfo): void {
+    this.failedWith = dataOf(this.props.given);
     console.error(`the part ${this.props.name} stopped`, error, info.componentStack);
+  }
+  override componentDidUpdate(before: { given: unknown }): void {
+    if (!this.state.failed || this.props.stopped !== undefined || this.failedWith === undefined || before.given === this.props.given) return;
+    if (dataOf(this.props.given) === this.failedWith) return;
+    this.failedWith = undefined;
+    this.setState({ failed: false });
   }
   override render(): ReactNode {
     if (this.state.failed) {
@@ -333,7 +354,7 @@ function EntryView({ part, component, props, stopped }: { part: Part; component:
   return (
     <PartContext.Provider value={part}>
       <PartPropsContext.Provider value={(props ?? undefined) as Record<string, unknown> | undefined}>
-        <PartBoundary name={`${part.entry.pluginId}#${part.entry.id}`} {...(stopped !== undefined ? { stopped } : {})}>
+        <PartBoundary name={`${part.entry.pluginId}#${part.entry.id}`} given={props} {...(stopped !== undefined ? { stopped } : {})}>
           <C props={(props ?? {}) as Record<string, unknown>} tokens={part.tokens} entry={part.entry} />
         </PartBoundary>
       </PartPropsContext.Provider>
@@ -395,12 +416,25 @@ export function LayerRoot({ info }: { info: MountInfo }) {
   const [sheets, setSheets] = useState<readonly ThemeSheet[]>(info.sheets ?? []);
   const [strings, setStrings] = useState<StringTable>(info.strings ?? EMPTY_STRINGS);
   const [mod, setMod] = useState<ClientModule | undefined>(() => r.modules.get(info.pluginId));
-  useEffect(() => onLayerMessage((m) => {
-    if (m.type === "props" && m.mount === info.mount) setProps(decodeProps(m.props, (id, args) => r.bridge.callback(id, args)));
-    if (m.type === "tokens" && m.tokens[info.mount] !== undefined) setTokens(m.tokens[info.mount]!);
-    if (m.type === "sheets") setSheets(m.sheets);
-    if (m.type === "strings") setStrings(m.strings);
-  }), [info.mount, r]);
+  /** Its props are there. The document that places a part says them a moment after it made the frame, and on a busy computer the frame's own can be ready
+   *  first: drawn then, a part had none, and one that reads a file's path of them stopped for good. */
+  const [given, setGiven] = useState(info.propsWait !== true);
+  useEffect(() => {
+    const hear = (m: LayerMessage): void => {
+      if (m.type === "props" && m.mount === info.mount) {
+        setProps(decodeProps(m.props, (id, args) => r.bridge.callback(id, args)));
+        setGiven(true);
+      }
+      if (m.type === "tokens" && m.tokens[info.mount] !== undefined) setTokens(m.tokens[info.mount]!);
+      if (m.type === "sheets") setSheets(m.sheets);
+      if (m.type === "strings") setStrings(m.strings);
+    };
+    const off = onLayerMessage(hear);
+    const early = r.early ?? [];
+    delete r.early;
+    for (const m of early) hear(m);
+    return off;
+  }, [info.mount, r]);
   useLayoutEffect(() => {
     document.documentElement.lang = strings.lang;
   }, [strings.lang]);
@@ -421,7 +455,7 @@ export function LayerRoot({ info }: { info: MountInfo }) {
       }
     });
   }, [info.pluginId, mod, r]);
-  useDrawing(mod === undefined && r.load !== undefined);
+  useDrawing((mod === undefined && r.load !== undefined) || !given);
   useEffect(() => tellDrawn(r), [r]);
   useLayoutEffect(() => {
     const style = document.documentElement.style;
@@ -432,6 +466,8 @@ export function LayerRoot({ info }: { info: MountInfo }) {
     document.documentElement.setAttribute("data-moss-spot", info.spot);
   }, [info.spot]);
   useEffect(() => {
+    // Nothing is drawn yet, so there is no height to tell (the first one says the part is there).
+    if (!given) return;
     // The core sizes the frame: report the content's height as it changes (the bottom of the part's own elements, so
     // a part that fills its frame reports the frame, and a small one its own size).
     const host = document.getElementById("moss-root") ?? document.body;
@@ -474,7 +510,7 @@ export function LayerRoot({ info }: { info: MountInfo }) {
       cancelAnimationFrame(frame);
       clearTimeout(timer);
     };
-  }, [r]);
+  }, [r, given]);
   const part: Part = useMemo(() => ({
     mount: info.mount,
     entry: { pluginId: info.pluginId, id: info.entryId, spot: info.spot, ...(info.key !== undefined ? { key: info.key } : {}) },
@@ -485,6 +521,7 @@ export function LayerRoot({ info }: { info: MountInfo }) {
   if (component === undefined) {
     return mod === undefined && r.load !== undefined ? null : <div className="moss-part-missing" role="status">{kitText("moss.kit.part.missing", { name: info.component ?? "" })}</div>;
   }
+  if (!given) return null;
   const view = <EntryView part={part} component={component} props={props} />;
   return (
     <StringsContext.Provider value={strings}>

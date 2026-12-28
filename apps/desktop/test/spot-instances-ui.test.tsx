@@ -290,7 +290,7 @@ describe("a page left and come back to at once, against the real runtime", () =>
   let go: (key: string) => void = () => undefined;
   const Pages = () => { const [key, set] = useState("agent"); go = set; return h(ui.Spot, { name: "main", spotKey: key }); };
   const Page = () => h("p", { "data-page": "" }, "a page");
-  class EveryPage extends Map<string, Record<string, unknown>> { override get(id: string) { return id === "moss/shell" ? { Pages } : new Proxy({}, { get: () => Page }) as Record<string, unknown>; } }
+  class EveryPage extends Map<string, Record<string, unknown>> { override get(id: string) { void id; return new Proxy({}, { get: (_t, name) => (name === "Pages" ? Pages : Page) }) as Record<string, unknown>; } }
   for (const [how, back] of [["in the same update as the answer", () => go("agent")], ["in an update before the answer is drawn", () => flushSync(() => go("agent"))]] as const) {
     test(`back ${how}: the page stands on a place the app still has, so what is in it is given`, async () => {
       let answered: (() => void) | undefined;

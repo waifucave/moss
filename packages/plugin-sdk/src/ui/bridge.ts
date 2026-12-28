@@ -44,6 +44,8 @@ export interface MountInfo {
   spot: string;
   key?: string;
   props: unknown;
+  /** The document that placed this part hasn't said its props yet: they come as a message, and the part is drawn then. */
+  propsWait?: true;
   /** The part's resolved tokens, by name (its tab's theme, plus what dresses it). */
   tokens: Readonly<Record<string, TokenValue>>;
   context: MountContext;

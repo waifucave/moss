@@ -4,7 +4,7 @@
 import { createRoot } from "react-dom/client";
 import { onCaughtError } from "../../../../packages/app-release/src/reply-log";
 import { configureLayer, EMPTY_STRINGS, LayerRoot, setWindowStrings, type ClientModule } from "@waifucave/moss-plugin-sdk/ui";
-import type { MountInfo } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import type { LayerMessage, MountInfo } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { sayInPlace, sayPreparing } from "./place";
 
 /** The part's own line; what went wrong is for the log ("the part … stopped" is what the app's log keeps of a page's console). */
@@ -19,14 +19,19 @@ const load = (url: string): Promise<Record<string, unknown>> => import(/* @vite-
 async function boot(): Promise<void> {
   const bridge = window.mossLayer;
   if (bridge === undefined) return fail("This part can't reach MOSS.");
+  // What the core says from here on is kept until the part listens: loading its code takes a while, and nothing of it is said twice.
+  const early: LayerMessage[] = [];
+  const stop = bridge.onMessage((m) => { early.push(m); });
   let info: MountInfo;
   try {
     info = await bridge.describe();
   } catch (err) {
+    stop();
     return fail("This part couldn't start. Quit MOSS Code and open it again.", err);
   }
   setWindowStrings(info.strings ?? EMPTY_STRINGS);
   if (info.module === undefined) {
+    stop();
     configureLayer({ bridge });
     // Nothing is wrong: this document loads again by itself once the plugin's page is built.
     if (info.preparing === true) return sayPreparing(document.getElementById("moss-root")!, info, bridge.reportSize);
@@ -39,12 +44,14 @@ async function boot(): Promise<void> {
   try {
     mod = await load(info.module);
   } catch (err) {
+    stop();
     return fail("This part couldn't start. Its plugin may need an update.", err, info);
   }
   const modules = (mod.modules as Record<string, ClientModule> | undefined) ?? { [info.pluginId]: mod as ClientModule };
   const localizeBundle = info.pluginId.startsWith("moss/") && typeof mod.localizeBundle === "function" ? mod.localizeBundle as typeof setWindowStrings : undefined;
   localizeBundle?.(info.strings ?? EMPTY_STRINGS);
-  configureLayer({ bridge, modules, ...(localizeBundle ? { localizeBundle } : {}), ...(info.sleepAfterMs !== undefined ? { sleepAfterMs: info.sleepAfterMs } : {}) });
+  stop();
+  configureLayer({ bridge, early, modules, ...(localizeBundle ? { localizeBundle } : {}), ...(info.sleepAfterMs !== undefined ? { sleepAfterMs: info.sleepAfterMs } : {}) });
   createRoot(document.getElementById("moss-root")!, { onCaughtError }).render(<LayerRoot info={info} />);
 }
 

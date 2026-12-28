@@ -114,6 +114,8 @@ interface Mount {
   surfaceRef?: string;
   // A frame's document.
   token?: string;
+  /** The document that placed it has said its props. */
+  propsTold?: true;
   tokenState?: "issued" | "served" | "bound" | "gone" | "asleep";
   issuedAt?: number;
   frame?: { key: string; processId: number; routingId: number; osPid?: number };
@@ -907,6 +909,8 @@ export class UiRuntime {
       spot: m.spot,
       ...(m.key !== undefined ? { key: m.key } : {}),
       props: m.props,
+      // A window's own part has its props from the core; any other from the document that placed it, which says them a moment after it made the frame.
+      ...(m.kind === "frame" && m.propsTold !== true && m.parent !== undefined && this.mounts.get(m.parent)?.kind !== "root" ? { propsWait: true as const } : {}),
       tokens: m.tokens,
       context: this.context(m),
       // (A plugin whose build failed has no view, so no mount; an entry the core doesn't build is named, and is none a page can load.)
@@ -1201,7 +1205,15 @@ export class UiRuntime {
     // again reads them from `describe`, not from this message.
     const same = JSON.stringify(m.props ?? null) === JSON.stringify(props ?? null);
     m.props = props;
-    if (m.kind === "frame" && !same) this.post(m.id, { type: "props", mount: m.id, props });
+    const first = m.propsTold !== true;
+    m.propsTold = true;
+    if (m.kind === "frame" && (first || !same)) this.post(m.id, { type: "props", mount: m.id, props });
+  }
+
+  /** The props a document gave a child were too large to take: a child that waits for its first ones is drawn without them. */
+  propsDropped(frame: FrameRef, child: string): void {
+    const m = this.childOf(frame, child);
+    if (m.propsTold !== true) this.setProps(frame, child, m.props);
   }
 
   /** A frame calls a callback its parent handed it: the call goes to the parent's document. */
