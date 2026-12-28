@@ -893,7 +893,7 @@ class Replay {
   readonly questions = new Map<string, OpenQuestion>();
   /** The running turn's own inputs when its driver says what it took (`acks`): its start, what folded into it in the order
    *  it was handed, how many were taken, and which were put back already (by their first record's seq). */
-  turn: { start: QueueItem | undefined; folds: QueueItem[]; taken: number; back: Set<number> } | undefined;
+  turn: { start: QueueItem | undefined; folds: QueueItem[]; taken: number; back: Set<number>; stoppedByUser?: true } | undefined;
   /** What the running turn ran on, whatever its driver: its start and what folded into it (for the senders a restart cuts off). */
   ranStart: QueueItem | undefined;
   ranFolds: QueueItem[] = [];
@@ -998,6 +998,7 @@ class Replay {
           this.pending = this.pending.filter((q) => !gone.has(orderOf(q)));
           // Dropped from the running turn too (the person's Stop): a restart that finds it cut off doesn't put them back.
           if (r.event.type === INPUTS_DROPPED_EVENT) for (const order of gone) this.turn?.back.add(order);
+          if (this.turn && r.event.type === INPUTS_DROPPED_EVENT && r.event["why"] === STOPPED_BEFORE_RUN_WHY) this.turn.stoppedByUser = true;
           if (Array.isArray(r.event["owed"])) {
             for (const e of r.event["owed"] as { [key: string]: unknown }[]) {
               const owed = typeof e === "object" && e !== null ? owedOf({ type: OWED_EVENT, ...e }) : undefined;
@@ -2096,7 +2097,11 @@ export class DurableSessionHost implements SessionHost {
     const others = s.queue.filter((i) => i.input.from !== "user");
     const wait = s.driver?.canFold === true;
     s.queue = wait ? [] : others;
-    this.#dropItems(s, mine, STOPPED_BEFORE_RUN_WHY);
+    // Even an empty line needs the Stop on disk when the running turn can put its inputs back.
+    // The driver can still acknowledge them until it ends, so don't mark those inputs as dropped yet.
+    if (mine.length === 0 && s.running?.acks && startGoesBack(s.meta.kind)) {
+      this.#tryRecord(s, { type: "driver", event: { type: INPUTS_DROPPED_EVENT, orders: [], why: STOPPED_BEFORE_RUN_WHY, owed: [] } }, true);
+    } else this.#dropItems(s, mine, STOPPED_BEFORE_RUN_WHY);
     if (wait) this.#putBack(s, others, { wait: true });
   }
 
@@ -4768,7 +4773,10 @@ export class DurableSessionHost implements SessionHost {
       // What its driver never said it took goes back in line, before the end is recorded (what an earlier start put back
       // already is not put back again).
       const wentBack = replay.untaken(startGoesBack(meta.kind));
-      this.#putBack(s, wentBack);
+      if (replay.turn?.stoppedByUser && startGoesBack(meta.kind)) {
+        this.#dropItems(s, wentBack.filter((q) => q.input.from === "user"), STOPPED_BEFORE_RUN_WHY);
+        this.#putBack(s, wentBack.filter((q) => q.input.from !== "user"), { wait: true });
+      } else this.#putBack(s, wentBack);
       if (meta.kind === "agent" || meta.kind === "coding") this.#oweCutOff(s, replay, wentBack);
       // An agent cut off by a crash: its bot is told, once (the same report a clean stop would have owed is not owed twice).
       if (isForkedTask(meta)) this.#oweFork(s, "cancelled", { text: `Cut off: MOSS stopped unexpectedly while it worked (a crash). ${FORK_NOT_RESUMED}` });

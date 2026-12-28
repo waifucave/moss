@@ -132,3 +132,26 @@ test("messages set aside on another environment stay single across retries and a
   expect(driver.turns).toHaveLength(0);
   await next.close();
 });
+
+test("Stop holds through a crash before an interrupted turn answers", async () => {
+  const options = { home: home(), clock: new FakeClock(), computer: code.computer };
+  const bot = { id: "b_alpha", bot: "alpha", kind: "bot" as const, computer: code.computer };
+  const host = new DurableSessionHost(options);
+  const driver = new FakeSessionDriver({ acks: true });
+  driver.interrupt = async () => {};
+  host.open(bot, driver);
+  const sent = await host.sendUser(bot.id, user("go"));
+  await host.deliver(bot.id, { from: "session", session: "c_other", text: "also" });
+  await host.interrupt(bot.id, { by: "user" });
+  expect(driver.running).toBe(true);
+  const next = new DurableSessionHost(options);
+  const resumed = new FakeSessionDriver();
+  next.open(bot, resumed);
+  await flush();
+  expect(resumed.turns).toHaveLength(0);
+  const dropped = next.history(bot.id).flatMap((r) => r.type === "driver" && r.event.type === "inputs_dropped" ? r.event.orders as number[] : []);
+  expect(dropped).toEqual([sent.seq]);
+  await next.sendUser(bot.id, user("next"));
+  expect(resumed.turns).toMatchObject([{ input: { text: "next" }, folded: [{ text: "also" }] }]);
+  await next.close();
+});
