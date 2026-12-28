@@ -3063,6 +3063,12 @@ pub struct SettingChoice {
     pub value: SettingValue,
     pub title: String,
     pub confirm: bool,
+    /// A few words beside it (a model's price).
+    #[uniffi(default = None)]
+    pub detail: Option<String>,
+    /// It can't be chosen now: why (a model the chosen place doesn't serve).
+    #[uniffi(default = None)]
+    pub off: Option<String>,
 }
 
 /// What this caller may do to a setting (`SettingChange`). An unknown value reads as `No`.
@@ -3161,7 +3167,8 @@ pub fn setting_choice(v: &Value) -> Option<SettingChoice> {
         _ => return None,
     };
     let title = text(v, "title", 200).filter(|t| !t.trim().is_empty())?;
-    Some(SettingChoice { value: val, title, confirm: boolean(v, "confirm").unwrap_or(false) })
+    let said = |key, max| text(v, key, max).filter(|t| !t.trim().is_empty());
+    Some(SettingChoice { value: val, title, confirm: boolean(v, "confirm").unwrap_or(false), detail: said("detail", 200), off: said("off", 500) })
 }
 
 fn setting_belongs(v: Option<&Value>) -> Option<SettingBelongs> {

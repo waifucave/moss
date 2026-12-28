@@ -16,7 +16,7 @@ final class SettingsMappingTests: XCTestCase {
             apps: ["moss", "moss-code"],
             kind: "choice",
             choices: [
-                MossPhoneCore.SettingChoice(value: .text(value: "ask"), title: "Ask", confirm: false),
+                MossPhoneCore.SettingChoice(value: .text(value: "ask"), title: "Ask", confirm: false, detail: "$4 in", off: "Not there"),
                 MossPhoneCore.SettingChoice(value: .text(value: "automatic"), title: "Fully automatic", confirm: true),
             ],
             choicesFrom: nil,

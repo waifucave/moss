@@ -68,10 +68,10 @@ async function botTab(r: { container: HTMLElement }, tab: string): Promise<void>
 const clip: string[] = [];
 /** MOSS's window bridge over the real engine seam, as main wires it (no press gate: there is no main here). Every call
  *  the page makes is recorded by name. */
-async function setup(opts: { connector?: ToolsAnswer; longTalk?: { bot: string; messages: number; calls?: number }; models?: unknown[]; routinesAway?: string[]; routineOn?: string; routineTriggers?: Parameters<typeof startFakeEngine>[0]["routineTriggers"]; routineHooks?: Record<string, { url?: string }> } = {}): Promise<{ e: FakeEngine; engine: MossEngine; bridge: MossBridge; used: string[]; opened: string[] }> {
+async function setup(opts: { connector?: ToolsAnswer; longTalk?: { bot: string; messages: number; calls?: number }; models?: unknown[]; routinesAway?: string[]; routineOn?: string; savedKey?: string; routineTriggers?: Parameters<typeof startFakeEngine>[0]["routineTriggers"]; routineHooks?: Record<string, { url?: string }> } = {}): Promise<{ e: FakeEngine; engine: MossEngine; bridge: MossBridge; used: string[]; opened: string[] }> {
   const home = mkdtempSync(join(tmpdir(), "ma2-"));
   homes.push(home);
-  const e = await startFakeEngine({ home, picturePng: PNG, frameMs: 100, ...(opts.connector !== undefined ? { connector: opts.connector } : {}), ...(opts.longTalk !== undefined ? { longTalk: opts.longTalk } : {}), ...(opts.routinesAway !== undefined ? { routinesAway: opts.routinesAway } : {}), ...(opts.routineOn !== undefined ? { routineOn: opts.routineOn } : {}), ...(opts.routineTriggers !== undefined ? { routineTriggers: opts.routineTriggers } : {}), ...(opts.routineHooks !== undefined ? { routineHooks: opts.routineHooks } : {}), ...(opts.models !== undefined ? { models: opts.models as never } : {}) });
+  const e = await startFakeEngine({ home, picturePng: PNG, frameMs: 100, ...(opts.connector !== undefined ? { connector: opts.connector } : {}), ...(opts.longTalk !== undefined ? { longTalk: opts.longTalk } : {}), ...(opts.routinesAway !== undefined ? { routinesAway: opts.routinesAway } : {}), ...(opts.routineOn !== undefined ? { routineOn: opts.routineOn } : {}), ...(opts.savedKey !== undefined ? { savedKey: opts.savedKey } : {}), ...(opts.routineTriggers !== undefined ? { routineTriggers: opts.routineTriggers } : {}), ...(opts.routineHooks !== undefined ? { routineHooks: opts.routineHooks } : {}), ...(opts.models !== undefined ? { models: opts.models as never } : {}) });
   closers.push(() => e.close());
   const client = (await dial(daemonEndpoint(home)))!;
   closers.push(() => client.close());
@@ -341,6 +341,23 @@ describe("the Plugins page", () => {
 });
 
 describe("Settings", () => {
+  test("a key saved for another provider is one more button on the key's row, and one press takes it over", async () => {
+    const { e } = await setup({ savedKey: "fish-audio" });
+    const r = render(h(SettingsPage, { bots: [], section: "keys" }));
+    await until(() => r.container.querySelector("[data-keys-add-open]") !== null);
+    await act(async () => { fireEvent.click(r.container.querySelector("[data-keys-add-open]")!); });
+    const row = r.container.querySelector("[data-key-row=\"fish-audio#0\"]")!;
+    expect(row.getAttribute("aria-label")).toBe("Fish Audio");
+    expect(r.container.querySelector("[data-key-row=\"fish-audio#1\"]")).toBeNull();
+    const use = row.querySelector("[data-key-use=saved]")!;
+    expect(use.textContent).toBe("Use the key saved for Google Vertex AI");
+    await act(async () => { fireEvent.click(use); });
+    await until(() => r.container.querySelector("[data-key-row=\"fish-audio#0\"][data-connected]") !== null);
+    expect(callsOf(e, "plugin.auth.signIn")).toEqual([{ id: "fish-audio", index: 1 }]);
+    expect(r.container.querySelector("[data-key-use=saved]")).toBeNull();
+    r.unmount();
+  });
+
   test("a key typed into MOSS's field reaches the engine once and is never drawn back", async () => {
     const { e } = await setup();
     const KEY = "PROBE_SECRET_dummy123";

@@ -30,7 +30,7 @@ import { fillOf } from "../../sessions/context-kept";
 import { WAITING_NOTE, WAITING_TEXT } from "../../local-model/offline";
 import { isLocalModel, localAddress, localModelGone, LOCAL_PROVIDER_ID, localModel, type LocalModelPresence } from "../../local-model/address";
 import { ALLOWANCE_NOTE, ledBy, type AllowanceWait } from "../../allowance-wait";
-import { DATA_RETENTION_TEXT, isDataRetentionRefusal, type RetentionOffer } from "../../model-retention";
+import { DATA_RETENTION_TEXT, DATA_SHARING_TEXT, isDataRetentionRefusal, isDataSharingRefusal, type RetentionOffer } from "../../model-retention";
 import { alreadySaid, endedRefusalText, isModelRefusal, MODEL_ENDED_NOTE, movedOn, movedText, saidEnded, type EndedModelDeps } from "../../model-ended";
 import { LOCAL_MODEL_NOTE, localModelNoteText } from "../../local-model/bot-driver";
 import { caughtUp, type Meanwhile } from "../../local-model/meanwhile";
@@ -518,7 +518,7 @@ export class MossCodeBackend implements AgentBackend {
           if (why !== undefined) return { ...end, text: why, said: why };
         }
         if (end.stopReason !== "error" || !isDataRetentionRefusal(end.text)) return end;
-        if (model !== undefined || this.#deps.retention?.waits({ session: spec.sessionId, model: () => model ?? this.#deps.defaultModel(), asks: input.byUser === true }) !== true) return { ...end, text: DATA_RETENTION_TEXT, said: failureWords("data_retention") };
+        if (model !== undefined || this.#deps.retention?.waits({ session: spec.sessionId, model: () => model ?? this.#deps.defaultModel(), asks: input.byUser === true }) !== true) return { ...end, text: isDataSharingRefusal(end.text) ? DATA_SHARING_TEXT : DATA_RETENTION_TEXT, said: failureWords("data_retention", end.text) };
         refused = true;
         return { stopReason: "cancelled", text: "", held: true };
       };

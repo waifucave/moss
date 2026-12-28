@@ -443,6 +443,7 @@
 "Change folder" = "フォルダを変更";
 "Change icon" = "アイコンを変更";
 "Change image" = "画像を変更";
+"Change where Claude runs." = "Claude の実行場所を変更してください。";
 "Change working folder" = "作業フォルダを変更";
 "Change {0} to {1}?" = "{0}を{1}に変更しますか？";
 "Change %@ to %@?" = "%1$@を%2$@に変更しますか？";
@@ -932,6 +933,7 @@
 "Error. %@" = "エラー。%1$@";
 "Error. %lld" = "エラー。%1$lld";
 "Every" = "一定間隔";
+"Every choice except Anywhere costs 10% more. Ohio, Belgium and Singapore run only Opus 4.6, Sonnet 4.6 and Haiku 4.5 (Singapore without Haiku 4.5)." = "「指定なし」以外は料金が10%高くなります。オハイオ、ベルギー、シンガポールで使えるのは Opus 4.6、Sonnet 4.6、Haiku 4.5 のみです（シンガポールでは Haiku 4.5 は使えません）。";
 "Every day" = "毎日";
 "Every day at 9 AM" = "毎日午前9時";
 "Every device sees every bot. The main environment runs them. Removing a device or choosing another main environment asks you on a card first." = "すべてのデバイスから全ボットを利用できます。ボットはメイン環境で動作します。デバイスを削除したりメイン環境を変更したりする前にカードで確認します。";
@@ -1059,6 +1061,7 @@
 "Folders of your existing sessions come first. A path is the folder's place on your environment." = "既存のセッションのフォルダが先に表示されます。パスは環境内のフォルダの場所です。";
 "Font of code" = "コードのフォント";
 "Footer" = "フッター";
+"For Claude Opus 5.6, share data with Anthropic for the project. Without it Google refuses that model alone." = "Claude Opus 5.6 を使うには、プロジェクトで Anthropic とのデータ共有を有効にします。有効でない場合、Google はこのモデルだけを拒否します。";
 "For example, {0}" = "例：{0}";
 "For example, %@" = "例：%1$@";
 "For example, %lld" = "例：%1$lld";
@@ -1334,6 +1337,7 @@
 "Layout" = "レイアウト";
 "Learn more" = "詳しく見る";
 "Leave" = "離脱";
+"Leave it empty to use the project your key belongs to." = "空欄の場合は、キーが属するプロジェクトを使います。";
 "Leave off this environment" = "この環境を除外";
 "Leave your devices" = "デバイスグループから離脱";
 "Leave your devices?" = "デバイスグループから離脱しますか？";
@@ -1437,6 +1441,7 @@
 "Make" = "作成";
 "Make a bot on your environment and it shows here." = "環境側でボットを作成するとここに表示されます。";
 "Make a plan?" = "計画を立てますか？";
+"Make a service account in the same project and give it the role Agent Platform User." = "同じプロジェクトでサービス アカウントを作り、「Agent Platform User」のロールを付けます。";
 "Make main" = "メインにする";
 "Manage" = "管理";
 "Manage connectors" = "コネクタを管理";
@@ -1807,13 +1812,16 @@
 "Only a coding session in your session list can be deleted here." = "ここで削除できるのは、セッション一覧にあるコーディングセッションだけです。";
 "Only global routing is available from this AWS Region." = "この AWS リージョンではグローバルルーティングのみ利用できます。";
 "Only in Australia" = "オーストラリアのみ";
+"Only in Belgium (older models)" = "ベルギーのみ（旧モデル）";
 "Only in Canada" = "カナダのみ";
 "Only in Europe" = "ヨーロッパのみ";
 "Only in India" = "インドのみ";
 "Only in Japan" = "日本のみ";
 "Only in London" = "ロンドンのみ";
+"Only in Ohio (older models)" = "オハイオのみ（旧モデル）";
 "Only in Seoul" = "ソウルのみ";
 "Only in Singapore" = "シンガポールのみ";
+"Only in Singapore (older models)" = "シンガポールのみ（旧モデル）";
 "Only in the US" = "米国のみ";
 "Only in this AWS Region" = "この AWS リージョンのみ";
 "Only named in the conversation" = "会話で名前が出たのみ";
@@ -1856,6 +1864,7 @@
 "Open project" = "プロジェクトを開く";
 "Open session" = "セッションを開く";
 "Open tabs" = "開いているタブ";
+"Open the account, then Keys, Add key, JSON. Paste the whole file as this provider's key under Keys and sign-ins." = "そのアカウントを開き、「キー」「鍵を追加」「JSON」の順に選びます。ファイルの中身をすべて、「キーとログイン」でこのプロバイダーのキーとして貼り付けてください。";
 "Open the browser" = "ブラウザを開く";
 "Open the conversation this message came from" = "このメッセージの元の会話を開く";
 "Open the copy" = "コピーを開く";
@@ -2071,6 +2080,7 @@
 "Profile" = "プロフィール";
 "Progress" = "進捗";
 "Project" = "プロジェクト";
+"Project ID" = "プロジェクト ID";
 "Project created" = "プロジェクトを作成しました";
 "Project instructions" = "プロジェクトの指示";
 "Project lead" = "メインエージェント";
@@ -2877,6 +2887,7 @@
 "This is the start of your conversation with %lld." = "ここから%1$lldとの会話が始まります。";
 "This model" = "このモデル";
 "This model needs 30-day data retention, which your organisation doesn't allow. Claude Opus 5.5 works without it: choose it as the model." = "このモデルには30日間のデータ保持が必要ですが、組織で許可されていません。データ保持が不要なClaude Opus 5.5を選んでください。";
+"This model needs data sharing with Anthropic, which isn't on for your Google Cloud project. Claude Opus 5.5 works without it: choose it as the model." = "このモデルにはAnthropicとのデータ共有が必要ですが、Google Cloudのプロジェクトで有効になっていません。データ共有が不要なClaude Opus 5.5を選んでください。";
 "This page couldn't load." = "ページを読み込めませんでした。";
 "This phone" = "このスマートフォン";
 "This phone can now see {0} and answer cards from it." = "このスマートフォンで{0}を確認し、カードに回答できます。";
@@ -2966,6 +2977,7 @@
 "Trying again" = "再試行中";
 "Turn it on on a computer." = "環境側でオンにしてください。";
 "Turn on" = "オンにする";
+"Turn on Claude in Model Garden: open the page, choose your project, find each Claude model you want and press Enable. The project needs billing." = "Model Garden で Claude を有効にします。ページを開いてプロジェクトを選び、使いたい Claude のモデルごとに「有効にする」を押してください。プロジェクトには課金の設定が必要です。";
 "Turn on voice conversations in Settings on this environment." = "この環境の設定で音声通話をオンにしてください。";
 "Turn the picture" = "画像を回転";
 "Two of its answers are one and the same." = "重複した回答があります。";
@@ -3063,6 +3075,7 @@
 "Use the agent’s helpers" = "エージェントのヘルパーを使う";
 "Use the default icon" = "既定のアイコンを使う";
 "Use the icon that comes with each update." = "更新ごとの標準アイコンを使う。";
+"Use the key saved for Google Vertex AI" = "Google Vertex AI用に保存済みのキーを使う";
 "Use the plugin’s default" = "プラグインの既定値を使う";
 "Use the screen?" = "画面を使用しますか？";
 "Use this folder" = "このフォルダを使う";
@@ -3546,6 +3559,11 @@
 "%@ in · %lld out" = "入力%1$@・出力%2$lld";
 "%lld in · %@ out" = "入力%1$lld・出力%2$@";
 "%lld in · %lld out" = "入力%1$lld・出力%2$lld";
+"{0} in · {1} out / 1M tokens" = "100万トークンあたり 入力 {0}・出力 {1}";
+"%@ in · %@ out / 1M tokens" = "100万トークンあたり 入力 %1$@・出力 %2$@";
+"%@ in · %lld out / 1M tokens" = "100万トークンあたり 入力 %1$@・出力 %2$lld";
+"%lld in · %@ out / 1M tokens" = "100万トークンあたり 入力 %1$lld・出力 %2$@";
+"%lld in · %lld out / 1M tokens" = "100万トークンあたり 入力 %1$lld・出力 %2$lld";
 "{0} is already paired. To add another environment, open Settings and choose Add an environment." = "{0}はペアリング済みです。別の環境を追加するには設定で「環境を追加」を選んでください。";
 "%@ is already paired. To add another environment, open Settings and choose Add an environment." = "%1$@はペアリング済みです。別の環境を追加するには設定で「環境を追加」を選んでください。";
 "%lld is already paired. To add another environment, open Settings and choose Add an environment." = "%1$lldはペアリング済みです。別の環境を追加するには設定で「環境を追加」を選んでください。";
@@ -3591,6 +3609,11 @@
 "%@ is %lld." = "%1$@の状態：%2$lld。";
 "%lld is %@." = "%1$lldの状態：%2$@。";
 "%lld is %lld." = "%1$lldの状態：%2$lld。";
+"{0} isn't available with “{1}”." = "「{1}」では {0} を利用できません。";
+"%@ isn't available with “%@”." = "「%2$@」では %1$@ を利用できません。";
+"%@ isn't available with “%lld”." = "「%2$lld」では %1$@ を利用できません。";
+"%lld isn't available with “%@”." = "「%2$@」では %1$lld を利用できません。";
+"%lld isn't available with “%lld”." = "「%2$lld」では %1$lld を利用できません。";
 "{0} isn’t paired with this phone" = "{0}はこのスマートフォンとペアリングされていません";
 "%@ isn’t paired with this phone" = "%1$@はこのスマートフォンとペアリングされていません";
 "%lld isn’t paired with this phone" = "%1$lldはこのスマートフォンとペアリングされていません";

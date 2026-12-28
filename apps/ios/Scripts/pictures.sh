@@ -531,6 +531,15 @@ for AP in light dark; do
   shoot $AP moss $MOSS set-up-saved -screen settings -scenario connectTokenKept -settingsTab 'plugins|moss/github' -scrollTo plugin:moss/github.token
   shoot $AP moss $MOSS set-up-sign-in -screen settings -scenario connectToken -settingsTab 'plugins|moss/slack' -scrollTo sign-in
   shoot $AP moss $MOSS set-up-mac-asks -screen settings -scenario connectToken -settingsTab 'plugins|moss/mac-calendar'
+  # Claude on Google Cloud: its key's page with the one kept for Gemini, its own page at its settings, and the models with what its place doesn't have.
+  for APP in "moss $MOSS" "code $CODE"; do
+    shoot $AP $APP claude-google-key -screen settings -scenario claudeOnGoogle -settingsTab 'keys|provider|moss/model-vertex-anthropic#0'
+    shoot $AP $APP claude-google-page -screen settings -scenario claudeOnGoogle -settingsTab 'plugins|moss/model-vertex-anthropic'
+    shoot $AP $APP claude-google-place -screen settings -scenario claudeOnGoogle -settingsTab 'plugins|moss/model-vertex-anthropic' -scrollTo plugin:moss/model-vertex-anthropic.claudeLocation
+    shoot $AP $APP claude-google-models -screen settings -scenario claudeOnGoogle -settingsTab 'keys|models'
+    shoot $AP $APP claude-google-page-ja -screen settings -scenario claudeOnGoogle -settingsTab 'plugins|moss/model-vertex-anthropic' -moss.phone.language ja
+    shoot $AP $APP claude-google-models-ja -screen settings -scenario claudeOnGoogle -settingsTab 'keys|models' -moss.phone.language ja
+  done
   shoot $AP moss $MOSS set-up-there -screen conversation -scenario connectThere -open alpha -settingsTab 'there|Laptop|moss/github'
   shoot $AP moss $MOSS settings-loading -screen settings -scenario settingsWait
   shoot $AP moss $MOSS settings-off -screen settings -scenario settingsOff

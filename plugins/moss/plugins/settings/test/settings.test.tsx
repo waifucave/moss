@@ -704,6 +704,17 @@ describe("Keys and sign-ins", () => {
     expect(document.querySelector("[data-key-field]")).toBeNull();
   });
 
+  test("a key saved for another provider is offered on the row of the one it fits, beside adding one", () => {
+    const onKeySignIn = mock(async (_id: string) => "Signed in.");
+    const claude = { id: "moss/model-vertex-anthropic#0", name: "Claude on Google Cloud", method: "api-key" as const, connected: false, status: "Key saved", saved: "moss/model-vertex-anthropic#1" };
+    setup({ section: "keys", keys: [rows[0]!, claude], onKeySave: async () => undefined, onKeySignIn });
+    fireEvent.click(screen.getByRole("button", { name: "Add a provider" }));
+    const row = within(screen.getByRole("group", { name: "Claude on Google Cloud" }));
+    expect(row.getAllByRole("button").map((b) => b.textContent)).toEqual(["Use the key saved for Google Vertex AI", "Add key"]);
+    fireEvent.click(row.getByRole("button", { name: "Use the key saved for Google Vertex AI" }));
+    expect(onKeySignIn).toHaveBeenCalledWith("moss/model-vertex-anthropic#1");
+  });
+
   test("a link that names a provider opens it among the rest, marked", () => {
     setup({ section: "keys", item: "p20#0", keys: rows, onKeySave: async () => undefined });
     const row = document.querySelector('[data-key-row="p20#0"]');

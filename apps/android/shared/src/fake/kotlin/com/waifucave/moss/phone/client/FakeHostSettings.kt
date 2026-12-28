@@ -17,7 +17,8 @@ internal class FakeHostSettings(name: String, now: Long) {
     class Plugin(val id: String, val name: String, val source: String = "bundled", var enabled: Boolean = true, val reason: String? = null,
                  val model: Boolean = false, var stored: Boolean? = null,
                  /** What the person fills in before it can be on, and `plugin.list`'s `setUp`. */ var missing: String? = null, val connector: String = "",
-                 val steps: List<Pair<String, String?>> = emptyList(), val signIn: String? = null, val macAsks: Boolean = false)
+                 val steps: List<Pair<String, String?>> = emptyList(), val signIn: String? = null, val macAsks: Boolean = false,
+                 /** A key kept for another provider fits this one too. */ val savedKey: Boolean = false)
     class Device(val id: String, var name: String, val kind: String, val apps: List<String> = emptyList(), val isThis: Boolean = false, var isMain: Boolean = false,
                  val online: Boolean = false, val lastSeenAt: Long? = null, val isCaller: Boolean = false)
     class Routine(val id: String, var name: String, var state: String, var schedule: String, var text: String, val next: Long? = null, val last: Long? = null, val bot: String = "alpha",
@@ -51,6 +52,15 @@ internal class FakeHostSettings(name: String, now: Long) {
             "Copy the app's id into App id below." to null,
             "Press Turn on above, then sign in under Sign-ins." to null))
         plugins += Plugin("moss/mac-calendar", "Apple Calendar", enabled = false, macAsks = true)
+    }
+
+    /** Claude on Google Cloud as MOSS ships it, with a key kept for Gemini that fits it. */
+    fun addClaudeOnGoogle() {
+        plugins += Plugin("moss/model-vertex-anthropic", "Claude on Google Cloud", model = true, stored = false, savedKey = true, connector = "moss/model-vertex-anthropic", steps = listOf(
+            "Turn on Claude in Model Garden: open the page, choose your project, find each Claude model you want and press Enable. The project needs billing." to "https://console.cloud.google.com/vertex-ai/model-garden",
+            "Make a service account in the same project and give it the role Agent Platform User." to "https://console.cloud.google.com/iam-admin/serviceaccounts",
+            "Open the account, then Keys, Add key, JSON. Paste the whole file as this provider's key under Keys and sign-ins." to null,
+            "For Claude Opus 5.6, share data with Anthropic for the project. Without it Google refuses that model alone." to "https://platform.claude.com/docs/en/build-with-claude/claude-models-on-google-cloud/google-managed#data-sharing"))
     }
 
     val plugins = mutableListOf(
@@ -175,6 +185,9 @@ internal class FakeHostSettings(name: String, now: Long) {
             "plugin.settings.set" -> asks("Change this setting?", "detail" to SealedValue.ListOf(listOf(p.getString("key"))))
             "plugin.auth.list" -> if (plugin?.signIn != null) answer("auth" to list(listOf(json("index" to 0, "method" to "oauth-pkce", "name" to plugin.signIn, "state" to "signed-out")))) else answer("auth" to list(listOfNotNull(plugin?.stored?.let {
                 json("index" to 0, "method" to "api-key", "secret" to "API key", "state" to if (it) "signed-in" else "signed-out")
+            }, plugin?.takeIf { it.savedKey && it.stored == false }?.let {
+                // Listed as the engine lists it: only while this one has no key of its own.
+                json("index" to 1, "method" to "custom", "secret" to "savedKey", "name" to "The key saved for Google Vertex AI", "state" to "signed-out")
             })))
             "notify.mutes" -> answer("muted" to list(muted))
             "notify.setMuted" -> { val x = p.getString("pluginId"); muted.remove(x); if (p.getBoolean("muted")) muted.add(x); answer("ok" to true) }

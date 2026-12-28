@@ -12,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bedrockFake, codexFake, geminiFake, openaiResponsesFake, startFake, sseResponse, vertexFake, type FakeServer } from "@waifucave/clover-provider-conformance/fakes";
+import { anthropicFake, bedrockFake, codexFake, geminiFake, openaiResponsesFake, startFake, sseResponse, vertexFake, type FakeServer } from "@waifucave/clover-provider-conformance/fakes";
 import type { ProviderAdapter, ProviderEvent, TurnRequest } from "@waifucave/clover-provider-runtime";
 import { startXaiChatFake } from "@waifucave/clover-provider-runtime/testing";
 import type { SecretStore as DaemonSecretStore } from "../../auth/secret-store";
@@ -119,7 +119,7 @@ afterAll(async () => {
 });
 
 describe("the bundled code adapters through a real plugin host", () => {
-  test("all six describe themselves from their plugins and are served; none is left on the compiled path", () => {
+  test("all seven describe themselves from their plugins and are served; none is left on the compiled path", () => {
     const snap = started.plugins.snapshot!;
     expect(snap.refused).toEqual([]);
     expect([...snap.served.values()].map((s) => s.provider).sort()).toEqual(Object.keys(CODE_PLUGINS).sort());
@@ -215,6 +215,23 @@ describe("the bundled code adapters through a real plugin host", () => {
     expect(opts.verified.length).toBeGreaterThan(0);
     expect([...new Set(sent.map((x) => x.host))].sort()).toEqual(["oauth2.googleapis.com", "us-central1-aiplatform.googleapis.com"]);
     // The private key never travelled in a request.
+    expect(JSON.stringify(sent)).not.toContain("PRIVATE KEY");
+  }, 60_000);
+
+  test("Claude on Google Cloud: the pasted key file, in a Bun process of its own, signs in at Google's token endpoint and the turn goes to the place's own address in the key's own project", async () => {
+    const { privateKeyPem, publicKey } = await vertexFake.generateTestKeyPair();
+    const opts = { publicKey, project: "", location: "", tokenUri: "https://oauth2.googleapis.com/token", verified: [] as { header: Record<string, unknown>; claims: Record<string, unknown> }[], stream: {} };
+    const fake = await startFake({ routes: vertexFake.vertexFakeRoutes(opts).filter((r) => r.path === "/token"), fallback: () => anthropicFake.anthropicTurnResponse({ blocks: [{ type: "text", chunks: ["hello from claude"] }] }) });
+    wires.set("aiplatform.googleapis.com", fake);
+    wires.set("oauth2.googleapis.com", fake);
+    daemonStore.values.set("vertex-anthropic:default", JSON.stringify({ kind: "api-key", key: JSON.stringify({ type: "service_account", project_id: "moss-test-project", private_key: privateKeyPem, client_email: "moss-test@moss-test-project.iam.gserviceaccount.com", token_uri: opts.tokenUri }) }));
+    sent.length = 0;
+    expect(await text(adapterOf("vertex-anthropic").streamTurn(turn("claude-haiku-5-5"), ctxOf("vertex-anthropic")))).toBe("hello from claude");
+    expect(ph.pidOf("moss/model-vertex-anthropic")).toBeDefined();
+    expect(ph.pidOf("moss/model-vertex-anthropic")).not.toBe(ph.pidOf("moss/model-google"));
+    expect(opts.verified.length).toBeGreaterThan(0);
+    expect([...new Set(sent.map((x) => x.host))].sort()).toEqual(["aiplatform.googleapis.com", "oauth2.googleapis.com"]);
+    expect(sent.at(-1)!.path).toBe("/v1/projects/moss-test-project/locations/global/publishers/anthropic/models/claude-haiku-5-5:streamRawPredict");
     expect(JSON.stringify(sent)).not.toContain("PRIVATE KEY");
   }, 60_000);
 

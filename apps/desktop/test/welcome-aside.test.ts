@@ -161,6 +161,27 @@ describe("the guide's provider rows say how to get in", () => {
   });
 });
 
+test("a key saved for another provider is one press above the field, and nothing is typed", async () => {
+  const host = document.createElement("div");
+  host.id = "moss-page";
+  document.body.append(host);
+  const calls: unknown[] = [];
+  const call = async (name: string, params?: unknown): Promise<unknown> => {
+    if (name === "welcome.providers") return { providers: [{ id: "moss/model-vertex-anthropic", name: "Claude on Google Cloud", auth: [{ index: 0, method: "api-key", state: "signed-out", saved: 1 }] }] };
+    if (name === "welcome.setup") return { ready: false, missing: ["provider"], providers: [], dismissed: false };
+    calls.push([name, params]);
+    return { state: "signed-in", opened: false };
+  };
+  await showWelcome(host, ((key: string) => key) as never, call as never, () => {});
+  await new Promise((r) => setTimeout(r, 20));
+  const use = host.querySelector<HTMLButtonElement>("[data-moss-use-saved]")!;
+  expect([use.textContent, use.nextElementSibling?.className]).toEqual(["welcome.use-saved-key", "moss-page__field"]);
+  use.click();
+  await new Promise((r) => setTimeout(r, 20));
+  expect(calls).toEqual([["welcome.signIn", { id: "moss/model-vertex-anthropic", index: 1 }]]);
+  host.remove();
+});
+
 describe("a provider reached with the person's MOSS account (MOSS Cloud)", () => {
   const draw = async (auth: Record<string, unknown>) => {
     const host = document.createElement("div");

@@ -166,7 +166,7 @@ private fun PluginsTab(model: SettingsModel, open: (HostPage) -> Unit) {
         if (catalog) PluginCatalogue(model.client.code, { catalog = false }) { catalog = false; open(HostPage.Plugin(it)) }
     }
     val shown = if (!advanced) all else all.filter { p -> when (kind) {
-        1 -> p.source != "bundled"; 2 -> p.setUp != null; 3 -> p.provider; 4 -> p.source == "bundled"; else -> true
+        1 -> p.source != "bundled"; 2 -> p.setUp != null && !p.provider; 3 -> p.provider; 4 -> p.source == "bundled"; else -> true
     } }.sortedBy { it.source == "bundled" }
     val (many, rest) = shown.partition { it.provider }
     HelpHeader(phoneText("Installed plugins"), phoneText("Each runs with only the OKs you gave it. Turn one off to stop everything it adds."))
@@ -368,7 +368,7 @@ private fun SetUpSteps(steps: List<PluginSetUp.Step>) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("${i + 1}", style = MossType.body, color = c.secondary)
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(step.text, style = MossType.body, color = c.text)
+                    Text(phoneText(step.text), style = MossType.body, color = c.text)
                     step.page?.let { page ->
                         TextButton(onClick = { runCatching { browser.openUri(page) } }, modifier = Modifier.heightIn(min = 44.dp).testTag("settings-set-up-page"), shape = CircleShape,
                             colors = ButtonDefaults.textButtonColors(containerColor = c.text.copy(alpha = if (c.dark) 0.12f else 0.07f), contentColor = c.text), contentPadding = PaddingValues(horizontal = 16.dp)) { Text(phoneText("Open the page"), style = MossType.body) }
@@ -560,12 +560,19 @@ private fun ProviderKeyPage(id: String, model: SettingsModel, saved: () -> Unit)
         if (!unfit) scope.launch { if (host.saveKey(provider, key)) { model.reloadSettings(); saved() } }
     }
     if (provider.onComputer) return SettingsGroup { HostNote(phoneText("Turn it on on a computer.")) }
+    if (provider.saved != null) {
+        SettingsGroup {
+            PressRow(phoneText("Use the key saved for Google Vertex AI"), "settings-key-use-saved", enabled = "key" !in host.busy) { scope.launch { if (host.useSavedKey(provider)) { model.reloadSettings(); saved() } } }
+        }
+        Spacer(Modifier.height(22.dp))
+    }
     SettingsGroup {
         TypedOnce(slot, phoneText("Paste a key"), "settings-key-field")
         PressRow(phoneText("Save"), "settings-key-save", enabled = "key" !in host.busy, press = ::save)
         if (unfit) HostNote(UNFIT_KEY)
         HostNote(host.notes["key"])
     }
+    host.plugins.firstOrNull { it.id == provider.plugin }?.setUp?.let { SetUpSteps(it.steps) }
 }
 
 /** A new secret, or one that is replaced or removed. Its value is never shown. */

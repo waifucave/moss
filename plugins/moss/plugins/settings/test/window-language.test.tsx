@@ -57,6 +57,20 @@ test("Bedrock settings and model hints use the window language without changing 
   expect(modelWords(other)).toBe(other);
 });
 
+test("Claude on Google Cloud's settings, prices and missing models use the window language too", () => {
+  const id = "plugin:moss/model-vertex-anthropic.claudeLocation";
+  const place = { id, section: "models", title: "Where Claude runs", kind: "choice", change: "yes", choices: [{ value: "global", title: "Anywhere (cheapest)" }, { value: "europe-west1", title: "Only in Belgium (older models)" }] };
+  const project = { id: "plugin:moss/model-vertex-anthropic.projectId", section: "models", title: "Project ID", kind: "text", change: "yes", value: "Save" };
+  const model = { value: "vertex-anthropic/claude-opus-4-6", title: "Claude Opus 4.6 · Claude on Google Cloud", detail: "$5.5 in · $27.5 out / 1M tokens" };
+  const blocked = { value: "vertex-anthropic/claude-opus-5-6", title: "Claude Opus 5.6 · Claude on Google Cloud", off: "Claude Opus 5.6 isn't available with “Only in Belgium (older models)”. Change where Claude runs." };
+  expect([listedWords(place), modelWords(model), modelWords(blocked)]).toEqual([place, model, blocked] as never);
+  setWindowStrings(ja);
+  expect(listedWords(place)).toMatchObject({ title: "Claude の実行場所", choices: [{ title: "指定なし（最安）" }, { title: "ベルギーのみ（旧モデル）" }] });
+  expect(listedWords(project)).toMatchObject({ title: "プロジェクト ID", value: "Save" });
+  expect(modelWords(model)).toEqual({ ...model, detail: "100万トークンあたり 入力 $5.5・出力 $27.5" });
+  expect(modelWords(blocked)).toEqual({ ...blocked, off: "「ベルギーのみ（旧モデル）」では Claude Opus 5.6 を利用できません。 Claude の実行場所を変更してください。" });
+});
+
 test("settings translate built-in labels without translating a model, a typed value or a plugin field", () => {
   setWindowStrings(ja);
   const entry = { id: "model.default", section: "models", title: "Default model", kind: "choice", choices: [{ value: "my-model", title: "Save" }], change: "yes", value: "Save" };

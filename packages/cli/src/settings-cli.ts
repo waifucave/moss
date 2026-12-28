@@ -4,6 +4,12 @@ type Call = (method: string, params: unknown) => Promise<unknown>;
 const usage = "usage: moss login|logout [provider or plugin] [index] | credentials [list [plugin] | set|remove <provider or plugin> [index]]";
 const providerPlugin = (name: string) => name.startsWith("plugin:") ? name.slice(7) : name.includes("/") ? name : `moss/model-${name}`;
 
+/** A key that is a JSON file (Google Cloud's) comes on several lines; it is kept on one. */
+function onOneLine(key: string): string {
+  if (!key.startsWith("{")) return key;
+  try { return JSON.stringify(JSON.parse(key)); } catch { return key; }
+}
+
 export async function runAuth(argv: readonly string[], call: Call, readKey: () => Promise<string>): Promise<string> {
   const [cmd, ...args] = argv;
   const action = cmd === "credentials" ? args.shift() ?? "list" : cmd;
@@ -22,7 +28,7 @@ export async function runAuth(argv: readonly string[], call: Call, readKey: () =
     // Each call opens a connection. Bound concurrent reads even on a large installation.
     for (let i = 0; i < ids.length; i += 6) {
       const rows = await Promise.all(ids.slice(i, i + 6).map(async id =>
-        (await list(id)).map(a => `${id}  ${a.index}  ${a.method}  ${a.state}`)));
+        (await list(id)).map(a => `${id}  ${a.index}  ${a.method}  ${a.state}${a.name ? `  ${a.name}` : ""}`)));
       lines.push(...rows.flat());
     }
     return lines.join("\n") || "No sign-ins available.";
@@ -45,8 +51,8 @@ export async function runAuth(argv: readonly string[], call: Call, readKey: () =
     const result = PLUGINS_METHODS.pluginAuthSignOut.result.parse(await call("plugin.auth.signOut", target));
     return "card" in result ? "Confirm sign-out in MOSS." : `${id} signed out`;
   }
-  const key = entry.method === "api-key" ? (await readKey()).trim() : undefined;
-  if (key !== undefined && (!key || key.length > 8192 || /[\r\n]/.test(key))) throw new Error("Enter one API key.");
+  const key = entry.method === "api-key" ? onOneLine((await readKey()).trim()) : undefined;
+  if (key !== undefined && (!key || key === "{" || key.length > 8192 || /[\r\n]/.test(key))) throw new Error(key.startsWith("{") ? `Enter one API key. A key that is a file goes in like this: moss login ${name} ${entry.index} < key.json` : "Enter one API key.");
   // Never forward an exception containing the submitted value to the terminal.
   const raw = await call("plugin.auth.signIn", key === undefined ? target : { ...target, key }).catch(error => {
     if (key !== undefined) throw new Error("MOSS could not save the key. Check the key and your sign-in permissions.");

@@ -296,6 +296,7 @@
     "moss.bots.signedOut": "ログアウト済み",
     "moss.bots.pasteAKey": "キーを貼り付ける",
     "moss.bots.replaceKey": "キーを置き換える",
+    "moss.bots.useSavedKey": "Google Vertex AI用に保存済みのキーを使う",
     "moss.bots.signIn": "ログイン…",
     "moss.bots.removeKey": "キーを削除",
     "moss.bots.signOut": "ログアウト",

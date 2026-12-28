@@ -1,5 +1,6 @@
 import { ContractError } from "../contracts/common";
-import { locationRefusal } from "./model-plugins/bedrock";
+import { CLAUDE_ON_GOOGLE } from "./model-plugins/google-cloud";
+import { placeRefusal } from "./model-plugins/place-refusal";
 import { activeCatalog } from "./model-plugins/catalog-source";
 import { modelEnded, type WinterModelDescriptor } from "@waifucave/clover-provider-catalog";
 import type { ModelFamilyListing, ProviderSelection } from "@waifucave/clover-agent-sdk";
@@ -37,6 +38,7 @@ export function rowForTag(tag: string): WinterModelDescriptor | undefined {
  *   - `winter.vertex-gemini` (`adapters/google/vertex.ts` — it IMPORTS `createGoogleFamilyAdapter`
  *     from `generate-content.ts` rather than building its own body, so it throws the identical check)
  *   - `winter.bedrock-converse` (`adapters/bedrock/converse.ts`'s `buildConverseBody`)
+ *   - `winter.vertex-anthropic` (`adapters/anthropic/vertex.ts`, over `winter.anthropic-messages`' own body)
  *
  * Every OTHER family — `winter.openai-responses` and `winter.openai-chat-completions`, and every
  * adapter built on either of them (`winter.codex-oauth` on Responses; `winter.xai-oauth`,
@@ -53,6 +55,7 @@ const TOOLS_GATED_ADAPTER_IDS: ReadonlySet<string> = new Set([
   "winter.anthropic-messages",
   "winter.google-generate-content",
   "winter.vertex-gemini",
+  "winter.vertex-anthropic",
   "winter.bedrock-converse",
 ]);
 
@@ -133,9 +136,9 @@ export function imagesAcceptedBy(row: WinterModelDescriptor | undefined): boolea
 export function providerFor(tag: ModelTag | string, home?: string): ProviderSelection | undefined {
   if (tag.startsWith(MOSS_TEST_PREFIX) || tag === UNSTATED_TAG) return undefined;
   const { providerId } = splitTag(tag);
-  if (providerId === "bedrock") {
+  if (providerId === "bedrock" || providerId === CLAUDE_ON_GOOGLE) {
     const row = rowForTag(tag);
-    const why = row && locationRefusal(row);
+    const why = row && placeRefusal(row);
     if (why) throw new ContractError("refused", why);
   }
   const ref = credentialRefFor(providerId, home);

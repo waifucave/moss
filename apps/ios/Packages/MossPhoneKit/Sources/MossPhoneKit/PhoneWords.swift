@@ -64,6 +64,16 @@ func phoneText(_ english: String, _ arguments: Any...) -> String {
     PhoneWords.current.text(english, arguments)
 }
 
+/// What the environment says beside a model of the two clouds that run Claude: its price there, or that the chosen place doesn't have it. Any other line
+/// stays as it is said.
+func modelWords(_ said: String) -> String {
+    if let m = said.wholeMatch(of: #/(\$\d+(?:\.\d+)?) in · (\$\d+(?:\.\d+)?) out / 1M tokens/#) { return phoneText("{0} in · {1} out / 1M tokens", String(m.1), String(m.2)) }
+    if let m = said.wholeMatch(of: #/(.+) isn't available with “(.+)”\. (.+)/#) {
+        return phoneText("{0} isn't available with “{1}”.", String(m.1), phoneText(String(m.2))) + " " + phoneText(String(m.3))
+    }
+    return said
+}
+
 public extension View {
     /// LocalizedStringKey literals read the same generated tables from the app bundle.
     /// Keep the view tree, active sheet and draft intact when changing languages.

@@ -32,7 +32,7 @@
  * `createShippedAdapters` hands it to them.
  *
  * NOT DRIVABLE, and why each (report these rather than working around them):
- *  - `winter.bedrock-converse`, `winter.vertex-gemini` — their credential material is `aws` /
+ *  - `winter.bedrock-converse`, `winter.vertex-anthropic` (their installed plugin alone runs them, `SIGNING_ADAPTERS` below) and `winter.vertex-gemini` — their credential material is `aws` /
  *    `gcp-service-account` / `gcp-access-token`, and `providers/credential-store.ts`'s
  *    `toMossMaterial` refuses those typed (MOSS's own material records are api-key/oauth/bearer
  *    only). A daemon-side gap, not an SDK one.
@@ -98,13 +98,17 @@ const FACTORIES: Readonly<Record<string, AdapterFactory>> = {
 
 /** The adapter ids the daemon can drive — the eligibility predicate's fourth condition
  *  (`settings.ts`'s `internalEligibleProviderIds`). */
+/** The providers whose plugin signs with its own key and that MOSS's jobs run on, by the adapter they are served as. */
+const SIGNING_ADAPTERS: Readonly<Record<string, string>> = { bedrock: "winter.bedrock-converse", "vertex-anthropic": "winter.vertex-anthropic" };
+export const signingAdapterOf = (providerId: string): string | undefined => SIGNING_ADAPTERS[providerId];
+
 /** Signing material stays with the installed plugin. There is no daemon-side fallback for it. */
 export function hostedSigningAdapter(providerId: string): ProviderAdapter | undefined {
-  return providerId === "bedrock" ? codeAdapterSource?.(providerId) : undefined;
+  return SIGNING_ADAPTERS[providerId] === undefined ? undefined : codeAdapterSource?.(providerId);
 }
 
 export function internalDrivableAdapterIds(): ReadonlySet<string> {
-  return new Set([...Object.keys(FACTORIES), ...(hostedSigningAdapter("bedrock") ? ["winter.bedrock-converse"] : [])]);
+  return new Set([...Object.keys(FACTORIES), ...Object.keys(SIGNING_ADAPTERS).filter((id) => hostedSigningAdapter(id) !== undefined).map((id) => SIGNING_ADAPTERS[id]!)]);
 }
 
 /**
@@ -128,7 +132,7 @@ export function internalAdapterFor(providerId: string, opts: { tokenUrl?: string
   const adapterId = activeCatalog().providers.find((p) => p.id === providerId)?.adapterId;
   if (adapterId === undefined) return undefined;
   // Reached with the person's account: its plugin alone, which the core adds the account's token for.
-  if (accountProviders().has(providerId) || adapterId === "winter.bedrock-converse") return codeAdapterSource?.(providerId);
+  if (accountProviders().has(providerId) || SIGNING_ADAPTERS[providerId] === adapterId) return codeAdapterSource?.(providerId);
   const factory = FACTORIES[adapterId];
   if (factory === undefined) return undefined;
   return codeAdapterSource?.(providerId) ?? factory(providerId, opts);

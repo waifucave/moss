@@ -255,6 +255,7 @@
     "moss.kit.failure.refusal": "モデルが回答を拒否しました。別の聞き方をするか、他のモデルを選んでください。",
     "moss.kit.failure.pause_turn_limit": "モデルが何度も一時停止したため、MOSSが停止しました。続けるにはメッセージを送信してください。",
     "moss.kit.failure.data_retention": "このモデルには30日間のデータ保持が必要ですが、組織で許可されていません。データ保持が不要なClaude Opus 5.5を選んでください。",
+    "moss.kit.failure.data_sharing": "このモデルにはAnthropicとのデータ共有が必要ですが、Google Cloudのプロジェクトで有効になっていません。データ共有が不要なClaude Opus 5.5を選んでください。",
     "moss.kit.failure.aborted": "回答が完了する前に停止しました。",
     "moss.kit.failure.agentGone": "エージェントが予期せず停止しました。もう一度お試しください。",
     "moss.kit.failure.store_error": "チャットを読み込めないか、保存できませんでした。空き容量とフォルダのアクセス権を確認してください。",
