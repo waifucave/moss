@@ -759,7 +759,7 @@ function SentFiles({ files, reaction }: { files: readonly Attachment[]; /** The 
       {files.map((f, i) => {
         const picture = f.kind === "image" && f.preview !== undefined;
         const inside = picture ? <img className="reply-files__img" src={f.preview} alt={f.name} draggable={false} /> : <span className="reply-files__img file-tile" aria-hidden="true">{fileSign(f.name, 40)}</span>;
-        return f.preview !== undefined && open !== undefined
+        return (f.preview !== undefined || f.library !== undefined) && open !== undefined
           ? <button key={`${f.name}-${i}`} type="button" className="reply-files__picture" data-attachment={f.kind} title={f.name} aria-label={windowText("moss.bots.named.openNamed", { name: f.name })} {...drag(f)} onClick={() => open(f)}>{inside}</button>
           : <div key={`${f.name}-${i}`} className="reply-files__picture" data-attachment={f.kind} title={f.name} role="img" aria-label={f.name} {...drag(f)}>{inside}</div>;
       })}

@@ -35,7 +35,7 @@ function Media({ props }: { props: EditProps }) {
     void api.host.call<{ failed?: string; unsaved?: string }>("open", { path: props.path, documentId: props.id, app: app.id }, { timeoutMs: 160_000 })
       .then(r => setWhy(r.failed ?? r.unsaved), e => setWhy(String(e)));
   }, [props.id]);
-  return <>{why && <p role="alert">{why}</p>}<MediaPanel app={app} documentId={props.id} onFile={props.onFile} /></>;
+  return <>{why && <p role="alert">{why}</p>}<MediaPanel app={app} documentId={props.id} sequenceFrom={props.path} onFile={props.onFile} /></>;
 }
 const parts: Record<string, ComponentType<{ props: EditProps }>> = {
   DocumentsEdit, SheetsEdit, SlidesEdit, DesignEdit, PhotoEdit, VectorEdit, PdfEdit, WhiteboardEdit, DataEdit, VideoEdit: Media, MotionEdit: Media,
@@ -156,7 +156,15 @@ async function start() {
   const mount = info.id, pluginId = info.plugin;
   let receive: (message: LayerMessage) => void = () => {};
   // A single, fixed root has no child spots, native views or navigation into Code.
-  const bridge = {
+  const unavailable = (): never => { throw new Error("Unavailable in an editor frame"); };
+  const bridge: LayerBridge = {
+    token: undefined, describe: async () => root,
+    resolve: unavailable, entries: unavailable, setProps: unavailable, callback: unavailable, release: unavailable,
+    sleep: unavailable, wake: unavailable, rectReply: unavailable, menu: unavailable, surface: unavailable,
+    surfaceEnvironment: unavailable, open: unavailable, viewFrame: unavailable, webFrame: unavailable,
+    activeSession: unavailable, windowDrag: unavailable, composer: unavailable, shell: unavailable,
+    shellReport: unavailable, terminalInput: unavailable, userSend: unavailable, dragOffer: unavailable,
+    dragClaim: unavailable, sealedFrame: unavailable,
     onMessage(fn) { receive = fn; return () => { receive = () => {}; }; },
     api: (_mount, method, params) => port.api(method, params),
     reportSize() {},
@@ -166,12 +174,12 @@ async function start() {
       window.dispatchEvent(new CustomEvent("editor-held", { detail: held }));
     },
     async reload() { location.reload(); return undefined; },
-  } satisfies Partial<LayerBridge>;
-  configureLayer({ bridge: bridge as LayerBridge, modules: { [pluginId]: { Editor: () => <Document info={info} /> } } });
+  };
+  configureLayer({ bridge, modules: { [pluginId]: { Editor: () => info.preview ? <Snapshot info={info} /> : <Document info={info} /> } } });
   port.event((method, params) => receive({ type: "api-event", pluginId, method, params }));
   scheme.addEventListener("change", () => receive({ type: "tokens", tokens: { [mount]: tokens() } }));
   const root: MountInfo = {
-    mount, pluginId, strings, component: "Editor", entryId: info.component, spot: "file.edit", props: {}, tokens: tokens(), css: [],
+    mount, pluginId, strings, component: "Editor", entryId: info.component, spot: info.preview ? "file.view" : "file.edit", props: {}, tokens: tokens(), css: [],
     context: { os: navigator.platform.startsWith("Mac") ? "macos" : navigator.platform.startsWith("Win") ? "windows" : "linux",
       material: "none", safeMode: false, window: { narrow: innerWidth < 900 } },
   };

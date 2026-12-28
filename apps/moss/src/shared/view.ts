@@ -646,7 +646,7 @@ export interface MossBridge {
   fileInFront?(close: (() => void) | undefined): void;
   /** Opens a shown file in its own app, or shows it in its folder. */
   openShown?(file: ShownFile, action: "open" | "reveal"): Promise<{ ok: boolean; why?: string }>;
-  editorOpen?(file: ShownFile, draft: boolean, language: string): Promise<string | undefined>;
+  editorOpen?(file: ShownFile, mode: "draft" | "open" | "preview"): Promise<string | undefined>;
   editorClose?(src: string): void;
   fileLook?(file: ShownFile): Promise<FileLook>;
   libraryPage?(id: string): Promise<string | undefined>;

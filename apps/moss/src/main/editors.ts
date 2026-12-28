@@ -81,18 +81,19 @@ export class Editors {
   disconnect() { for (const doc of this.frames.values()) doc.links.closeAll(); }
   clear() { this.disconnect(); this.frames.clear(); }
 
-  async open(file: unknown, draft: boolean, language: string) {
+  async open(file: unknown, mode: unknown, language: string) {
+    if (mode !== "draft" && mode !== "preview" && mode !== "open") return;
     const client = this.deps.client(), name = (file as { name?: unknown })?.name;
     if (!client || typeof name !== "string" || !name || name.length > 255 || /[\\/\0]/.test(name)) return;
     const editor = editorOf(name);
-    if (!editor || (draft && editor.fields.makes !== extensionOf(name))) return;
+    if (!editor || (mode === "draft" && editor.fields.makes !== extensionOf(name))) return;
     const { plugins } = await client.request<{ plugins: UiPluginView[] }>("plugin.ui", {});
     const available = plugins.filter(p => p.source === "bundled");
     for (const doc of this.frames.values()) doc.links.closeGone(new Set(available.filter(p => p.pluginId === doc.info.plugin).map(p => p.pluginId)));
     const plugin = available.find(p => p.pluginId === editor.plugin);
     if (!plugin || !plugin.capabilities?.includes("files")) return;
     let path: string | undefined, snapshot: string | undefined;
-    if (!draft) {
+    if (mode === "open") {
       const shown = fileNameOf(file);
       if (!shown) return;
       const own = "library" in shown.file && /^p\.([^/]+)\/([^/\\]+)$/.exec(shown.file.library);
@@ -113,7 +114,7 @@ export class Editors {
       }
     }
     const id = randomUUID(), src = this.url(id);
-    this.frames.set(src, { plugin, snapshot, links: this.connection(src, plugin.pluginId), grants: new FileGrants(), info: { id, name, path, language, plugin: plugin.pluginId, component: editor.component, snapshot: !!snapshot } });
+    this.frames.set(src, { plugin, snapshot, links: this.connection(src, plugin.pluginId), grants: new FileGrants(), info: { id, name, path, language, plugin: plugin.pluginId, component: editor.component, snapshot: !!snapshot, preview: mode === "preview" } });
     return src;
   }
 
@@ -146,7 +147,7 @@ export class Editors {
     });
     ipcMain.handle("moss:editor-place", async (e, name, extension) => {
       const { w, f, doc } = bound(e), client = this.deps.client();
-      if (!client || typeof name !== "string" || typeof extension !== "string" || !this.deps.pressed(w, f.url)) throw new Error("Press Save to choose a file.");
+      if (doc.info.preview || !client || typeof name !== "string" || typeof extension !== "string" || !this.deps.pressed(w, f.url)) throw new Error("Press Save to choose a file.");
       doc.pending = await client.request<{ id: string; name: string; path: string }>("library.place", { name, extension });
       return doc.pending;
     });
@@ -160,6 +161,8 @@ export class Editors {
     });
     ipcMain.handle("moss:editor-api", (e, method, params, active) => {
       const { w, f, doc } = bound(e), id = doc.info.plugin;
+      // A file.view gets its bytes only through the Library. It never needs a plugin channel.
+      if (doc.info.preview) throw new Error("Read-only preview");
       if (method === "files.pickOpen" || method === "files.pickSave") {
         return routePick({
           method, params, plugin: { id, capabilities: doc.plugin.capabilities ?? [] }, windowId: w.id,

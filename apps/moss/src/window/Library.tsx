@@ -5,7 +5,9 @@ import { useContext, useEffect, useMemo, useState } from "react";
 import { LibraryFiles, type LibraryHost } from "../../../../plugins/moss/plugins/panel/client/library/entry";
 import { L } from "../../../../plugins/moss/plugins/panel/client/library/strings";
 import { MarkdownText } from "../../../../plugins/moss/plugins/conversation/client/Markdown";
-import { editors } from "../shared/editors";
+import { Preview } from "./editor/Preview";
+import type { ViewProps } from "../../../../vendor/craft/view";
+import { editors, viewers } from "../shared/editors";
 import { OpenEditor } from "./editor/Deck";
 import { bridge } from "./bridge";
 import { dragOf } from "./drags";
@@ -60,10 +62,10 @@ export function Library({ bots, file, onBot }: { bots: readonly BotRow[]; /** Th
   const openEditor = useContext(OpenEditor);
   const names = JSON.stringify(bots.map((b) => ({ id: b.id, name: b.name })));
   const host = useMemo((): LibraryHost => ({
-    core: CORE, viewers: VIEWERS, editors: openEditor ? editors : [], openEditor, asData: true, whose: WHOSE, bots: JSON.parse(names) as { id: string; name: string }[],
+    core: CORE, viewers: openEditor ? [...VIEWERS, ...viewers] : VIEWERS, editors: openEditor ? editors : [], openEditor, asData: true, whose: WHOSE, bots: JSON.parse(names) as { id: string; name: string }[],
     page: (item) => <LibraryPage key={`${item.id} ${item.at}`} id={item.id} name={item.name} />,
     get none() { return windowText("moss.bots.pages.libraryEmpty"); },
-    part: (_name, _ref, given) => <div className="cl-conv-md library-page__read"><MarkdownText text={String(given.text ?? "")} onOpenLink={openLink} {...(given.small === true ? { bare: true } : {})} /></div>,
+    part: (_name, ref, given) => ref !== "markdown" && given.small !== true ? <Preview key={String(given.id)} view={given as unknown as ViewProps} /> : <div className="cl-conv-md library-page__read"><MarkdownText text={String(given.text ?? "")} onOpenLink={openLink} {...(given.small === true ? { bare: true } : {})} /></div>,
     onSession: async (id) => ((await bridge().openCodingSession?.(id).catch(() => false)) === true ? undefined : windowText("moss.bots.pages.codeFailed")),
     onBot,
     // (A session's own file is handed on as any other of the library: by its id, whichever bot stands with it.)

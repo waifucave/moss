@@ -1228,7 +1228,7 @@ function wireBridge(): void {
     return page === undefined ? undefined : pages.add(page);
   });
   editors.wire();
-  handle("moss:editor-open", (_w, a) => editors.open(a.file, a.draft === true, lastLanguage ?? "en"));
+  handle("moss:editor-open", (_w, a) => editors.open(a.file, a.mode, lastLanguage ?? "en"));
   on("moss:editor-close", (_w, a) => { if (typeof a.src === "string") editors.drop(a.src); });
   handle("moss:file-look", async (_w, a) => {
     const f = fileNameOf(a.file);

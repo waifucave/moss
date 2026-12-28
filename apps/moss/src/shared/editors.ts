@@ -24,6 +24,12 @@ export const editors: Editor[] = [office, creative, boards, media].flatMap(({ id
       fields: { title: entry.title, extensions, ...("makes" in entry && entry.makes ? { makes: entry.makes } : {}) } }];
   }));
 
+// Leave native image, text and media previews alone. For packaged formats use the plugin's own file.view.
+export const viewers = [office, creative, boards].flatMap(manifest => manifest.contributes.ui.flatMap(entry =>
+  entry.spot === "file.view" && "extensions" in entry && entry.extensions
+    ? [{ ref: manifest.id + "#" + entry.id, fields: { extensions: entry.extensions.filter(e => e !== "svg") } }]
+    : []));
+
 export const extensionOf = (name: string) => /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? "";
 export const editorOf = (name: string) => editors.find(e => e.fields.extensions.includes(extensionOf(name)));
 
@@ -35,6 +41,7 @@ export interface EditorInfo {
   path?: string;
   language: string;
   snapshot?: boolean;
+  preview?: boolean;
 }
 export interface EditorPort {
   info(): Promise<EditorInfo>;

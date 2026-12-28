@@ -1,4 +1,4 @@
-import { useState, type ComponentType } from "react";
+import { useLayoutEffect, useState, type ComponentType } from "react";
 import { DocumentsView, SheetsView, SlidesView } from "../../../../../plugins/office/client";
 import { DesignView, PhotoView, VectorView, PdfView } from "../../../../../plugins/creative/client";
 import { WhiteboardView, DataView } from "../../../../../plugins/whiteboard/client";
@@ -16,9 +16,18 @@ export function Snapshot({ info }: { info: EditorInfo }) {
   const [failed, setFailed] = useState(false);
   const View = views[info.component.replace(/Edit$/, "View")];
   const extension = extensionOf(info.name);
+  useLayoutEffect(() => {
+    if (!info.preview) return;
+    const receive = (e: MessageEvent) => {
+      if (e.source === parent && e.origin === "moss-app://app" && e.data?.piece) setPiece({ ...e.data.piece, id: info.id });
+    };
+    window.addEventListener("message", receive);
+    return () => window.removeEventListener("message", receive);
+  }, [info]);
   if (!View) return extension === "ecproj" || extension === "fcproj" ? null : <video controls src="/snapshot" />;
   if (failed) return <p role="alert">{windowText("moss.bots.filesMoved")}</p>;
   const onNeed = async (id: string, ask: number, at: number) => {
+    if (info.preview) { parent.postMessage({ ask, at }, "moss-app://app"); return; }
     if (at < 0) { setPiece(undefined); return; }
     try {
       const r = await fetch("/snapshot", { headers: { Range: "bytes=" + at + "-" + (at + 524287) } });

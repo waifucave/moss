@@ -41,7 +41,7 @@ function EditorTab({ file, tabs }: { file: OpenFile; tabs: Tabs }) {
   const front = tabs.front?.key === file.key;
   useEffect(() => {
     let live = true, address: string | undefined;
-    void bridge().editorOpen!(shownFile(file), !!file.draft, document.documentElement.lang).then(url => {
+    void bridge().editorOpen!(shownFile(file), file.draft ? "draft" : "open").then(url => {
       address = url;
       if (!live) { if (url) bridge().editorClose?.(url); return; }
       if (!url) setFailed(true);

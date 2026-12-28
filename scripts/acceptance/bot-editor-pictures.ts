@@ -68,6 +68,17 @@ export async function editorPictures(x: MossUnitCtx, out: string) {
       await win.waitFor(name, "!!document.querySelector(" + JSON.stringify(selector) + ")");
       await win.eval("document.querySelector(" + JSON.stringify(selector) + ").scrollIntoView({block:'center'})");
       await win.click(selector);
+      // Wait for the Library viewer, which may load its own WebAssembly before the editor opens.
+      if (!/\.(webm|png|svg)$/i.test(name)) {
+        const preview = await win.waitFor<string>(name + " preview", "document.querySelector('.cl-library__viewer iframe')?.src");
+        await x.until(name + " preview contents", 50000, async () => {
+          const doc = (await cdp.documents()).find(d => d.url.split(/[?#]/)[0] === preview);
+          if (!doc) return;
+          const state = await cdp.evaluate(doc.session, "document.querySelector('[role=alert]') ? 'failed' : !!document.querySelector('[data-office-view][data-shown], [data-creative-view][data-shown], .work-preview > *')");
+          if (state === "failed") throw new Error(name + " preview failed");
+          return state ? true : undefined;
+        });
+      }
       await capture("before-open-" + name.split(".").at(-1)!, main);
       await win.click(".cl-library__act", "Open");
       const src = await win.waitFor<string>(name + " frame", "document.querySelector('.editor-tab:not([hidden]) iframe')?.src");
@@ -124,6 +135,31 @@ export async function editorPictures(x: MossUnitCtx, out: string) {
       await cdp.click(fresh.session, point.x, point.y);
     }
     await x.until("new workbook saved to the Library", 30000, () => readdirSync(dir).find(n => n !== "Budget.xlsx" && n.endsWith(".xlsx") && readFileSync(join(dir, n)).subarray(0, 2).toString() === "PK"));
+    // A real drop and send on this disposable engine (the acceptance provider). A sent
+    // file opens by the id on that bubble, even with no picture of its first page.
+    await win.click(".top-tab[data-front] .top-tab__show");
+    await win.waitFor("chat in front", "!document.querySelector('.top-tab[data-front]')");
+    const sent = join(x.root, "Reading.docx");
+    writeFileSync(sent, files["Report.docx"]);
+    const at = await x.until("composer", 10000, () => cdp.centerOf(main, "[data-composer]"));
+    const data = { items: [], files: [sent], dragOperationsMask: 1 };
+    for (const type of ["dragEnter", "dragOver", "drop"]) await cdp.send("Input.dispatchDragEvent", { type, x: at.x, y: at.y, data }, main);
+    await win.waitFor("attachment staged", "!!document.querySelector('[data-attached-file]')");
+    await win.type('textarea[aria-label="Message MOSS"]', "Check the report.");
+    await win.click("button.send");
+    await win.click(".sent-files button[data-attachment=file]");
+    const chat = await win.waitFor<string>("the sent document", "document.querySelector('.editor-tab:not([hidden]) iframe')?.src");
+    const opened = async (selector: string) => {
+      for (const d of await cdp.documents()) if (d.url === chat && await cdp.evaluate(d.session, "!!document.querySelector(" + JSON.stringify(selector) + ")").catch(() => false)) return d.session;
+    };
+    const kept = await x.until("read-only received version", 40000, () => opened("[data-office-view][data-shown]"));
+    await capture("chat-sent", kept);
+    const copy = await x.until("Edit a copy", 10000, () => cdp.centerOf(kept, ".editor-note button"));
+    await cdp.click(kept, copy.x, copy.y);
+    const editable = await x.until("editable Library copy", 40000, () => opened("[data-office-panel][data-office-state=ready]"));
+    await capture("chat-edit", editable);
+    if (!readFileSync(sent).equals(files["Report.docx"])) throw new Error("The sent document changed");
+    if (!readdirSync(dir).some(n => n !== "Report.docx" && n.endsWith(".docx") && readFileSync(join(dir, n)).equals(files["Report.docx"]))) throw new Error("The Library copy is missing");
   } catch (error) {
     if (browser) {
       for (const doc of await browser.documents().catch(() => [])) console.log("Page", doc.url.split(":")[0], doc.text.slice(0, 240));

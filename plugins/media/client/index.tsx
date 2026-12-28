@@ -17,12 +17,12 @@ type PanelProps = { props?: { app?: string; documentId?: string; usedLast?: bool
 const mb = (n: number) => (n / 1_000_000).toFixed(1);
 
 /** One panel: a card until its editor is there, then the canvas with a strip over it. The editor comes with MOSS (`app.bundled`). */
-export function MediaPanel({ app, documentId, usedLast, session, editor, bundle, onFile }: { onFile?: (path: string, version?: string) => void; app: MediaApp; documentId?: string; usedLast?: boolean; session?: string; editor?: EditorLike; /** Tests: where the bundled build is found. */ bundle?: () => Promise<Bundled | undefined> }) {
+export function MediaPanel({ app, documentId, usedLast, session, editor, bundle, onFile, sequenceFrom }: { sequenceFrom?: string; onFile?: (path: string, version?: string) => void; app: MediaApp; documentId?: string; usedLast?: boolean; session?: string; editor?: EditorLike; /** Tests: where the bundled build is found. */ bundle?: () => Promise<Bundled | undefined> }) {
   const api = usePluginApi();
   const pluginId = useEntry()?.pluginId ?? "media";
   const restart = useRestartFrame();
   const ed = useMemo(() => editor ?? editorFor(app, restart), [editor, app, restart]);
-  const ctl = useMemo(() => new PanelController({ api, app, documentId, ...(session !== undefined ? { session } : {}), editor: ed, bundle: bundle ?? (() => findBundled(app, pluginId)) }), [api, app, ed]);
+  const ctl = useMemo(() => new PanelController({ api, app, documentId, sequenceFrom, ...(session !== undefined ? { session } : {}), editor: ed, bundle: bundle ?? (() => findBundled(app, pluginId)) }), [api, app, ed]);
   const tokens = useTokens();
   const appearance = appearanceOf(tokens);
   // The Quiet style: nothing over the canvas but its name and three buttons, and those rest on it; it is told MOSS's whole look.
