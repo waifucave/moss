@@ -5,18 +5,16 @@ description: Give a main agent a job, follow the member sessions it starts and f
 
 > **Not released yet.** This page describes the apps in development.
 
-A project is for work with many parts. You talk to one main agent. It gives each part to a coding session of its own, called a member, follows up with it and reports back to you. For one task in one folder you don't need a project: [start a session](/docs/moss-code/#starting-a-session). Projects work on macOS, Windows and Linux, and you can follow them on your phone.
+A project is for work with many parts. You talk to one main agent. It gives each part to a coding session of its own, called a member, follows up with it and reports back to you. For one task in one folder you don't need a project: [start a session](/docs/moss-code/#starting-a-session). Projects work on macOS, Windows and Linux, and you can create and follow them in MOSS Code on iPhone and Android.
 
 ## Start a project
 
 1. In the sidebar, choose **Projects**, then **New project**. On the page that starts a session, **+** has **Make it a project**.
-2. Give it a name and, if you like, say what you want to work on. Choose the main agent, its model and the folder it works in. Under **Context** you can add folders for its sessions, also on your other environments, and under **Instructions** what the main agent should always keep to.
-3. Choose **Create project**. In its conversation, tell the main agent what you want done. For example, *“Have one member fix the export and another check the saved file. Report what changed and what still fails.”*
+2. Give it a name and, if you like, say what you want to work on. Choose the main agent, its model and the folder it works in. Under **Context** you can add folders for its sessions, including folders on other environments.
+3. Choose **Create project**. To give the main agent standing instructions, open the menu beside the project name, choose **Edit project**, fill in **Instructions** and press **Save**.
+4. In the conversation, tell the main agent what you want done. For example, *“Have one member fix the export and another check the saved file. Report what changed and what still fails.”*
 
-The form explains how each kind of lead delegates.
-
-- **MOSS Code’s built-in agent** — “MOSS limits built-in tools to coordination and checks. Plugins stay available.”
-- **Other main agents** — “This agent keeps its own tools and delegates by instruction.”
+MOSS Code’s built-in agent uses its built-in tools to assign work and check results. It can still use plugins. Other main agents keep their own tools and receive instructions to delegate.
 
 The lead is told to delegate the work and never merge changes itself. If you request a merge, it assigns that job to a member.
 
