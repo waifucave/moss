@@ -1645,8 +1645,9 @@ describe("a routine a plugin's trigger starts", () => {
     await until(() => row().querySelector("[data-routine-trigger=gmail]") !== null);
     expect(row().querySelector("[data-routine-trigger] legend")!.textContent).toBe("When a mail comes in Gmail");
     expect([...row().querySelectorAll<HTMLInputElement>("[data-routine-field]")].map((x) => [x.closest("label")!.textContent, x.value])).toEqual([["From", "anna@example.com"], ["Words in the subject", ""], ["Looks every", "15m"]]);
-    // What it can't be without can't be emptied.
+    // What it can't be without can't be emptied; an example says that it is one.
     await type("from", "");
+    expect(field("from").placeholder).toBe("For example, anna@example.com");
     expect(row().querySelector<HTMLButtonElement>("[data-routine-save]")!.disabled).toBe(true);
     await type("from", "anna@example.com");
     // The plugin's why stands beside it, and the form stays.

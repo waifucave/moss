@@ -796,6 +796,7 @@
     "moss.bots.pages.editName": "Edit {name}",
     "moss.bots.pages.hello": "Say hello to {name}.",
     "moss.bots.pages.onEnvironment": "on {on}",
+    "moss.bots.pages.example": "For example, {example}",
     "moss.bots.pages.zoneTime": "{zone} time",
     "moss.bots.pages.thread": "Where it runs",
     "moss.bots.pages.threadMain": "In the chat",

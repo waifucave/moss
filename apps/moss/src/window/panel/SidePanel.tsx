@@ -361,7 +361,7 @@ const triggerShown = (t: RoutineTrigger | undefined): Record<string, string> => 
 function TriggerField({ trigger, values, onChange }: { trigger: RoutineTrigger; values: Record<string, string>; onChange: (values: Record<string, string>) => void }) {
   return <fieldset className="routine__trigger" data-routine-trigger={trigger.type}>
     <legend>{trigger.title}</legend>
-    {trigger.form.map((f) => <label key={f.key}>{f.title}<input data-routine-field={f.key} value={values[f.key] ?? ""} required={f.required === true} maxLength={f.max ?? 4096} {...(f.example === undefined ? {} : { placeholder: f.example })}
+    {trigger.form.map((f) => <label key={f.key}>{f.title}<input data-routine-field={f.key} value={values[f.key] ?? ""} required={f.required === true} maxLength={f.max ?? 4096} {...(f.example === undefined ? {} : { placeholder: windowText("moss.bots.pages.example", { example: f.example }) })}
       onChange={(e) => onChange({ ...values, [f.key]: e.target.value })} /></label>)}
   </fieldset>;
 }
