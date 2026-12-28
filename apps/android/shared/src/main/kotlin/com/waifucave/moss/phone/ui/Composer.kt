@@ -68,10 +68,10 @@ import kotlinx.coroutines.launch
 /** The rules the composer follows, kept out of the drawing so tests can hold them (the iPhone's `ComposerView`). */
 object ComposerRules {
     enum class Primary { stop, both, send, microphone }
-    /** Stop while a turn runs, Send while there is text, otherwise the microphone. Both where what is typed can go to the working agent ([takes]). */
-    fun primary(running: Boolean, draft: String, takes: Boolean = false): Primary = when {
-        running -> if (takes && draft.isNotEmpty()) Primary.both else Primary.stop
-        draft.isNotEmpty() -> Primary.send
+    /** An attachment can go with or without words. A working agent may take it while Stop stays beside Send. */
+    fun primary(running: Boolean, draft: String, takes: Boolean = false, attached: Boolean = false): Primary = when {
+        running -> if (takes && (draft.isNotEmpty() || attached)) Primary.both else Primary.stop
+        draft.isNotEmpty() || attached -> Primary.send
         else -> Primary.microphone
     }
     /** The microphone stands in the empty input's trailing slot, and beside Send while the person is at the box (`open`), so they can
@@ -122,7 +122,8 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
     val offers = model.offers ?: ComposerOffers()
     // None for a message written anew: files are put into the chat it is sent to, which isn't there yet.
     val hasRows = if (model.anew != null) false else if (twoRow) model.opensSessions || offers.pictures || offers.files || offers.modes.isNotEmpty() || offers.commands.isNotEmpty() else ComposerRules.rows(offers, true).isNotEmpty()
-    val primary = ComposerRules.primary(model.isRunning, model.draft, takes = model.box != null)
+    val attached = model.attached
+    val primary = ComposerRules.primary(model.isRunning, model.draft, takes = model.box != null, attached = attached)
     val dictation = rememberDictation(model, covered = pickerOpen || voicePanel)
     // Spoken words in the box: the microphone stays beside Send until it is empty again.
     var spoken by remember(model) { mutableStateOf(false) }
@@ -172,7 +173,8 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
     val sendSize = if (twoRow) 32.dp else 36.dp
     val trailing: @Composable () -> Unit = {
         Row(Modifier.testTag("composer-trailing"), verticalAlignment = Alignment.CenterVertically) {
-            val mic = ComposerRules.showsMic(model.isRunning, model.draft, dictation.here, focused || spoken, dictation.isOn)
+            val mic = ComposerRules.showsMic(model.isRunning, model.draft, dictation.here, focused || spoken, dictation.isOn) &&
+                (!attached || focused || spoken || dictation.isOn)
             if (mic) DictationButton(dictation, box, focused)
             when (primary) {
                 ComposerRules.Primary.stop -> InverseCircle(36.dp, phoneText("Stop"), onClick = { scope.launch { model.stop() } }) {
@@ -202,7 +204,6 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
             if (b.waiting.isNotEmpty()) WaitingMessages(b.waiting, b.joins, sendNow = { m -> scope.launch { model.sendNow(m) } }, takeBack = { m -> scope.launch { model.takeBack(m) } })
         }
         LocalLanding.current?.let { landing -> if (landing.standsIn(model)) HandedStrip { dictation.end(); landing.choosing = true } }
-        val attached = model.staged.isNotEmpty() || model.stagedFiles.isNotEmpty()
         if (attached && twoRow) StagedStrip(model)
         if (twoRow && model.opensSessions && !attached && !focused && !pickerOpen) NextWords(model)
         if (model.commandRows.isNotEmpty()) CommandList(model.commandRows) { model.draft = "/${it.name} " }

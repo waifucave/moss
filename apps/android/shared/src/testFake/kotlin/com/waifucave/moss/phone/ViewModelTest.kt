@@ -617,6 +617,35 @@ class ViewModelTest {
         job.cancel()
     }
 
+    @Test fun aPictureNeedsNoCaptionAndStaysAfterAnOfflineSend() = runTest {
+        val c = fake(Scenario.quiet)
+        val sent = mutableListOf<List<String>>()
+        val client = object : EngineClient by c {
+            override suspend fun send(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>) {
+                sent.add(images)
+                c.send(session, text, clientMessageId, images, files)
+            }
+        }
+        val m = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots[0]), client)
+        m.draft = "  "
+        assertFalse(m.send())
+        m.stage(byteArrayOf(1), byteArrayOf(2))
+        val image = m.staged.single()
+        m.replyTo(ChatMessage("old", MessageRole.bot, "Earlier", 1))
+        assertFalse(m.canSend)
+        m.replyTo(null)
+        assertTrue(m.canSend)
+        c.failNext = IllegalStateException()
+        assertFalse(m.send())
+        val id = requireNotNull(m.failedSend).second
+        assertEquals(image, m.staged.single())
+        m.retry()
+        assertEquals(listOf(listOf(image.path), listOf(image.path)), sent)
+        assertEquals(id, c.sent.single().third)
+        assertTrue(m.staged.isEmpty())
+        assertFalse(m.canSend)
+    }
+
     @Test fun fileIsStagedSentAndCleared() = runTest {
         val c = fake()
         val m = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots[0]), c)

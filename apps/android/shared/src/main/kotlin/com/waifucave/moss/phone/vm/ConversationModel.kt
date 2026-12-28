@@ -275,7 +275,9 @@ class ConversationModel(
         is Source.OfSession -> source.session.title ?: if (source.session.chat) source.session.untitled else "Session"
     }
     val isRunning: Boolean get() = turnLine != null
-    val canSend: Boolean get() = draft.isNotBlank() && !gone && !sending
+    val attached: Boolean get() = staged.isNotEmpty() || stagedFiles.isNotEmpty()
+    val canSend: Boolean get() = !gone && !sending &&
+        (draft.isNotBlank() || (attached && quote == null && anew == null))
 
     /** What this conversation keeps of its replies' interfaces (the verdict on each block, what was typed in it); in memory only. */
     val blocks = ReplyBlocks()
@@ -1036,7 +1038,7 @@ class ConversationModel(
             val words = MessageBox.wordsOf(client.act(sessionID, BoxAct.TakeBack(m.seq)) ?: m.text)
             box = box?.let { b -> b.copy(waiting = b.waiting.filter { it.seq != m.seq }) }
             kept = kept.filter { it.id != "$sessionID#${m.seq}" }
-            draft = if (draft.isEmpty()) words else "$words\n$draft"
+            if (words.isNotEmpty()) draft = if (draft.isEmpty()) words else "$words\n$draft"
             errorText = if (m.images + m.files > 0) "Its words are back in the box. Add its files again." else null
         } catch (e: CancellationException) { throw e } catch (_: Exception) { errorText = NOT_WAITING }
         readBox()

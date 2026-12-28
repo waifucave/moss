@@ -71,6 +71,15 @@ class SendKeepsKeyboardTest {
     @Test fun aBotsComposerStaysOpen() = theFocusStays(code = false)
     @Test fun aSessionsComposerStaysOpen() = theFocusStays(code = true)
 
+    @Test fun aFileAloneOffersSendAndGoesWithoutACaption() {
+        val client = show(code = true)
+        compose.runOnIdle { kotlinx.coroutines.runBlocking { model.stageFile("notes.txt", 1) { byteArrayOf(1) } } }
+        send()
+        compose.waitUntil(10_000) { model.stagedFiles.isEmpty() }
+        assertEquals("", client.sent.single().second)
+        assertFalse(model.canSend)
+    }
+
     @Test fun anAnswerKeepsTheReadingPositionAndSendingGoesToTheEnd() {
         val client = show(code = true, scenario = Scenario.newRepliesDone, reading = true)
         val first = compose.onNodeWithTag("transcript-c1#2", useUnmergedTree = true)
