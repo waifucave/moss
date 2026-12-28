@@ -2,6 +2,7 @@
 // The smoke and render runs are headless. Only the hosted Mac's native window check uses a visible window.
 import { awaitMenuComposite, cardFits, cardInk, cardLayout } from "./menu-card-probe";
 import { edgeStudy, watchPaint } from "./edge-cost";
+import { dismissContrast } from "../../scripts/dismiss-contrast";
 import { app, nativeTheme, type BrowserWindow, type NativeImage } from "electron";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -1109,6 +1110,24 @@ const DESKTOP_BAR = `(() => {
 
 /** The scenes a run draws: those whose name starts with `only` (or with one of several, parted by commas); with no prefix, all but the README's and the pairing's (a world of their own). */
 export function scenesFor(only: string | undefined): readonly Scene[] {
+  if (only === "warnings-dismiss") return ["rest", "hover"].map((state): Scene => ({
+    name: `warnings-dismiss-${state}`, cards: "warnings", go: { bot: "juniper", panel: false, strip: false },
+    run: `(async () => {
+      const need = async selector => {
+        for (let i = 0; i < 100; i++) {
+          const el = document.querySelector(selector);
+          if (el) return el;
+          await new Promise(done => setTimeout(done, 50));
+        }
+        throw new Error("Missing " + selector);
+      };
+      (await need(".bell > button")).click();
+      (await need(".notification[data-tint=red] .notification__line")).click();
+      const dismiss = await need(".notification[data-tint=red] .notification__dismiss");
+      dismiss.scrollIntoView({ block: "nearest" });
+    })()`,
+    ...(state === "hover" ? { hover: ".notification[data-tint=red] .notification__dismiss" } : {}),
+  }));
   if (only === "file-views" || only === "file-views-before") {
     const selectors = only === "file-views" ? ["iframe", "video", "audio", "img", "canvas"] : ["pre", ".cl-library__nothing", ".cl-library__nothing", "img", "img"];
     return ["iframe", "video", "audio", "gif", "still"].map((kind, i): Scene => ({
@@ -1640,7 +1659,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
       // sets it back to the engine's (the fake's "system", light on a runner), which drew every scene after one of those light.
       renderTheme.held = theme;
       nativeTheme.themeSource = theme;
-      for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : only?.startsWith("desktop-bar") ? [{ name: "wide", width: 1512, height: 949 } as const, SIZES[1]] : only === "paste-picture" || only === "photo-row" || only?.startsWith("file-views") || only === "page-watch-before" || only === "page-watch-after" ? [{ name: "usual", width: 1512, height: 949 } as const] : readme ? SIZES.slice(0, 1) : website ? SIZES.slice(0, 2) : SIZES) {
+      for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : only?.startsWith("desktop-bar") ? [{ name: "wide", width: 1512, height: 949 } as const, SIZES[1]] : only === "warnings-dismiss" || only === "paste-picture" || only === "photo-row" || only?.startsWith("file-views") || only === "page-watch-before" || only === "page-watch-after" ? [{ name: "usual", width: 1512, height: 949 } as const] : readme ? SIZES.slice(0, 1) : website ? SIZES.slice(0, 2) : SIZES) {
         win.setContentSize(size.width, size.height);
         const scenes = partOf(scenesFor(only), process.env.MOSS_RENDER_PART).flatMap(scene => scene.name === "menu-bar-card" && only === "menu-bar-card" && size.name === "usual"
           ? [1, 2, 3].map(n => ({ ...scene, name: scene.name + "-" + n, go: { ...scene.go, menu: "juniper-" + n } })) : [scene]);
@@ -1949,6 +1968,17 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             else { win.webContents.sendInputEvent({ type: "mouseMove", ...at }); await sleep(900); }
           }
           const image = await win.webContents.capturePage(scene.go.menu === "flight" ? { x: 0, y: 0, width: 720, height: 750 } : scene.go.menu === "marks" ? { x: 0, y: 0, width: 720, height: 440 } : scene.go.menu ? { x: 0, y: 0, width: 480, height: scene.go.menu === "fern" ? 240 : 570 } : undefined);
+          if (scene.name.startsWith("warnings-dismiss-")) {
+            const box = await win.webContents.executeJavaScript(`(() => {
+              const button = document.querySelector(".notification[data-tint=red] .notification__dismiss");
+              if (!button || button.matches(":hover") !== ${scene.hover !== undefined}) return;
+              const { x, y, width, height } = button.getBoundingClientRect();
+              return { x, y, width, height, viewport: innerWidth };
+            })()`);
+            const measured = box && dismissContrast(image, box);
+            approvalReport += measured ? ` | Dismiss ${measured.ink} on ${measured.ground} ${measured.ratio.toFixed(3)}:1` : " | Missing Dismiss pixels";
+            if (!measured || measured.ratio < 4.5) scriptFailed = true;
+          }
           if (scene.name === "face-capsule" || scene.name === "face-asleep-panel") {
             // The previews can also be at rest. Check each body against its neutral button.
             const boxes = await win.webContents.executeJavaScript(`Array.from(document.querySelectorAll("[data-shape] canvas[data-face]"), c => {
