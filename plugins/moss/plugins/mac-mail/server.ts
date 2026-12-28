@@ -10,7 +10,7 @@ const mail = {
 
 export const PART: Part = {
   name: "mail",
-  instructions: "The person's mail, through Apple's Mail on this Mac: every account they have in it, Gmail and Outlook too. `accounts` names them. If the account they mean isn't there, or there is none, tell them in one sentence to add it on this Mac in System Settings › Internet Accounts, with Mail switched on.",
+  instructions: "The person's mail, through Apple's Mail on this Mac: every account they have in it, Gmail and Outlook too. `accounts` names them. If the account they mean isn't there, or there is none, tell them in one sentence to add it on this Mac in System Settings › Internet Accounts, with Mail switched on. No routine can wait for a mail in this app, since each look would open it: for Gmail the Google connector can.",
   tools: [
     { name: "accounts", call: "mail.accounts", reads: true, description: "The mail accounts, their addresses and mailboxes.", input: {} },
     { name: "find_mail", call: "mail.find", reads: true, others: true, description: "Finds mails, the inbox of every account from the last two weeks when nothing else is said. `words` are looked for in the subject and the sender.",

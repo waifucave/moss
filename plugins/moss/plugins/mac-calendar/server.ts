@@ -16,6 +16,8 @@ export const PART: Part = {
     { name: "calendars", call: "calendar.calendars", reads: true, description: "The person's calendars and the account each is of.", input: {} },
     { name: "find_events", call: "calendar.events", reads: true, others: true, description: "The appointments in a span of time: the next seven days when none is given.",
       input: { from: time("From when."), to: time("Until when."), words: { type: "string", description: "Only those with these words in the title, the place or the notes." }, calendar: { type: "string" }, most: { type: "number" } } },
+    { name: "watch_calendar", call: "calendar.watch", reads: true, description: "Waits up to 40 seconds until something in the calendars is different, without saying what. MOSS uses it for routines that run before an appointment (the trigger `calendar`): make one of those instead of waiting yourself.",
+      input: { since: { type: "string", description: "The `at` of the answer before." } } },
     { name: "add_event", call: "calendar.add", description: "Adds an appointment.", input: event, required: ["title", "start"] },
     { name: "change_event", call: "calendar.change", description: "Changes an appointment; what is left out stays. Ask the person first unless they asked for this change.", input: { ...which, ...event }, required: ["id"] },
     { name: "delete_event", call: "calendar.delete", description: "Deletes an appointment. Ask the person first unless they asked for exactly this.", input: which, required: ["id"] },

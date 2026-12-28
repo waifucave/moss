@@ -84,6 +84,8 @@ If the text needs scripts, MOSS opens the page in a temporary tab in the built-i
 
 While a routine [waits for a message](/docs/routines/#when-a-message-comes), your environment asks Google or Slack for new ones with your own sign-in, usually every 15 minutes. Nothing goes through WaifuCave. MOSS keeps the time and the ids of what it saw, not the messages. A new message goes to your bot, so also to the company whose model it runs on. Pause or remove the routine to stop it.
 
+While a routine [waits for an appointment](/docs/routines/#before-an-appointment), MOSS reads your calendars on your Mac by itself, and keeps only times and ids. An appointment goes to your bot when its time comes, so also to the company whose model it runs on.
+
 ## Updates come from GitHub
 
 Both apps check MOSS releases on GitHub when they start and every 4 hours, download a new version on their own, and install it when MOSS has nothing running. There is no setting to turn this off. GitHub sees your IP address, and from the files asked for, the version you have.

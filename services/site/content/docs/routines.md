@@ -1,6 +1,6 @@
 ---
 title: Routines
-description: A routine runs a bot with saved instructions on a schedule, when a web page changes or when a webhook arrives. Each is a file you can read and edit. This page covers making one, ones that run once, the ones a bot makes by itself, the file, schedules, webhooks, missed runs and a routine's approval level.
+description: A routine runs a bot with saved instructions on a schedule, when a web page changes, before an appointment or when a webhook arrives. Each is a file you can read and edit. This page covers making one, ones that run once, the ones a bot makes by itself, the file, schedules, webhooks, missed runs and a routine's approval level.
 ---
 
 > **Not released yet.** This page describes MOSS as it is being built for the first release.
@@ -126,6 +126,27 @@ Tell me in one line what she wants.
 - **Slack** (`type: slack`): `in` is one channel or one person, by name (`#general`, `Anna Example`), link or id; MOSS finds whom a name means when you save, and says so if there are several or none. In a channel, `from` names one person and `words` the words a message must have. MOSS looks every 15 minutes, `every: 10m` at the closest; many of these look less often. Slack may slow down your sign-in, or your workspace, if it is read too often. Slack can't be watched as a whole, and replies inside a thread aren't seen.
 
 What you send yourself never starts a run. If you sign out or the sign-in ends, the bot hears it once, and after you sign in again it goes on from where it stopped. In Settings, under Tools, the connector's reading tools have to stay at **Always allow**.
+
+## Before an appointment
+
+Ask *"Remind me before each meeting"*. It needs *Apple Calendar* connected, on a Mac. The bot wakes ten minutes before each appointment, with its title, place, people and notes.
+
+```markdown
+---
+name: Meetings
+triggers:
+  - type: calendar
+    before: 15m
+    calendar: Work
+---
+Tell me what it is about and who comes.
+```
+
+`before` is how long before it begins: `10m` unless you say otherwise, `0m` as it begins, `7d` at most. `words` takes only those with these words in the title, the place or the notes, and `calendar` one calendar, by name. macOS tells MOSS when something changes, so an appointment you add, move or delete counts at once, from your iPhone too.
+
+Whole-day, cancelled and declined appointments start nothing. If your Mac sleeps until after one began, nothing comes for it.
+
+A routine can't wait for mail in Apple Mail: each look would open the app. For Gmail there is the *Google* connector above.
 
 ## Webhooks
 

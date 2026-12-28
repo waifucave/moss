@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Calendar",
-  "description": "Lets your bots look into the calendars on this Mac and keep your appointments: whatever accounts macOS knows (iCloud, Google, Outlook, Exchange). MOSS Connect does it, once macOS asked you.",
+  "description": "Lets your bots look into the calendars on this Mac and keep your appointments: whatever accounts macOS knows (iCloud, Google, Outlook, Exchange). A routine can run before your appointments: while it waits, MOSS looks into the calendars by itself. MOSS Connect does it, once macOS asked you.",
   "engines": {
     "moss": "^1.0.0"
   },
@@ -9,11 +9,51 @@
     "darwin-arm64"
   ],
   "enabledByDefault": false,
+  "host": {
+    "entry": "host/index.ts",
+    "runtime": "bun"
+  },
+  "capabilities": [
+    "tools.read"
+  ],
   "helper": {
     "of": "moss/mac-connect",
     "asks": "calendar"
   },
   "contributes": {
+    "triggers": [
+      {
+        "type": "calendar",
+        "title": "Before an appointment in Calendar",
+        "fields": {
+          "type": "object",
+          "properties": {
+            "before": {
+              "type": "string",
+              "title": "How long before",
+              "examples": [
+                "10m"
+              ],
+              "maxLength": 20,
+              "description": "How long before it begins, `<N>m`, `<N>h` or `<N>d`: 10m by default, 0m as it begins, 7d at most."
+            },
+            "words": {
+              "type": "string",
+              "title": "Words in it",
+              "maxLength": 200,
+              "description": "Only those with these words in the title, the place or the notes."
+            },
+            "calendar": {
+              "type": "string",
+              "title": "Calendar",
+              "maxLength": 200,
+              "description": "One calendar, by its name or its id from `calendars`. Left out: all of them."
+            }
+          }
+        },
+        "handler": "calendar"
+      }
+    ],
     "mcpServers": {
       "calendar": {
         "type": "stdio",
@@ -29,7 +69,8 @@
         },
         "readOnly": [
           "calendars",
-          "find_events"
+          "find_events",
+          "watch_calendar"
         ]
       }
     }
