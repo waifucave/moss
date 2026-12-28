@@ -35,6 +35,8 @@ export interface TaskInfo {
   startedAt?: number;
   /** A task of many agents at once: the call that began it. */
   many?: string;
+  /** A workflow waiting for a shared place. No actual task or running count until the runtime starts it. */
+  waiting?: () => { id: string; label: string; since: number } | undefined;
   /** One of those agents: the task it works for. */
   of?: string;
   /** What it says of itself now, on one line. */
@@ -91,6 +93,7 @@ export class SessionTasks {
     if (run !== undefined) { run.running--; run.finished++; }
     if (failed) t.failed = true;
     delete t.stop;
+    delete t.waiting;
   }
 
   /** What the agents of a task of many used so far, as its runtime counts it. */

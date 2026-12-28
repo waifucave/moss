@@ -29,6 +29,7 @@ export const FIRST_FRAME_MS = 15_000;
 export const REPAINT_EVERY_MS = 1_000;
 
 export interface TabEnv {
+  reading?: boolean;
   computer: string;
   report(event: AppTabEvent): void;
   /** Why a page didn't load, where Chromium's own word only says that its proxy (our network filter) couldn't connect. */
@@ -109,7 +110,7 @@ export abstract class BrowserTab {
       this.failed = this.env.whyFailed(url, description || `error ${code}`).slice(0, 200);
       this.changed();
     });
-    if (!this.partition.startsWith("page-")) c.on("page-favicon-updated", (_e, favicons) => this.loadIcon(favicons));
+    if (!this.env.reading) c.on("page-favicon-updated", (_e, favicons) => this.loadIcon(favicons));
     for (const ev of ["did-start-loading", "did-stop-loading", "page-title-updated", "did-navigate", "did-navigate-in-page"] as const) {
       c.on(ev as "did-start-loading", () => this.changed());
     }

@@ -1,5 +1,5 @@
 // The pages the routines here watch: each is looked at when it is due, one at a time, and its routine runs when what it watches is different.
-import { readFields, summaryOf, type PageFields } from "./fields";
+import { readFields, summaryOf, type BrowserWatch, type PageFields } from "./fields";
 import type { NetApi } from "@waifucave/moss-plugin-sdk";
 import { inBrowser, lookAt, REST_MS, type Failure, type Look, type PageFetch, type Seen } from "./look";
 import { partOf, placesOf, telling, type Noise } from "./text";
@@ -26,7 +26,7 @@ export interface Kept {
   text: string | null | string[];
   etag?: string; modified?: string;
   at: number; noise?: Noise; second?: true;
-  browser?: true;
+  browser?: true; bot?: string;
   failing?: { since: number; told?: true }; restUntil?: number;
   gone?: number;
 }
@@ -44,9 +44,9 @@ export interface PageWatchOptions {
 
 const oneLine = (s: string): string => s.replace(/\s*\n\s*/g, " · ").replace(/^#+ /, "").replace(/ · #+ /g, " · ");
 const cut = (s: string): string => (s.length <= SIDE_MAX ? s : `${s.slice(0, SIDE_MAX - 1)}…`);
-const same = (f: Pick<PageFields, "url" | "part">, k: Kept | undefined): k is Kept => k !== undefined && k.url === f.url && k.part === f.part;
+const same = (f: PageFields, k: Kept | undefined): k is Kept => k !== undefined && k.url === f.url && k.part === f.part && k.bot === f.watch?.bot;
 const raised = (f: PageFields): PageFields => ({ ...f, everyMs: Math.max(f.everyMs, BROWSER_MS) });
-const watchKey = (f: PageFields): string => JSON.stringify([f.url, f.part]);
+const watchKey = (f: PageFields): string => JSON.stringify([f.url, f.part, f.watch?.bot]);
 
 export class PageWatch {
   readonly #o: PageWatchOptions;
@@ -66,11 +66,12 @@ export class PageWatch {
   }
 
   /** Whether a page can be watched, and what it says now; throws with why it can't. */
-  async check(fields: Record<string, unknown>): Promise<{ summary: string; says: string }> {
-    const f = readFields(fields);
+  async check(fields: Record<string, unknown>, watch?: BrowserWatch): Promise<{ summary: string; says: string }> {
+    const f = readFields(fields, watch);
     this.#room(f.url);
     const look = await this.#look(f);
     if (look !== "same" && "why" in look && look.battery) throw new Error(`The page can't be checked: ${look.why}. Try again when it's plugged in.`);
+    if (look !== "same" && "why" in look && look.signIn) throw new Error(`The page can't be watched. ${look.why}.`);
     if (look === "same" || "why" in look) throw new Error(`The page can't be watched: ${look === "same" ? "it gave no text" : look.why}. A routine that runs every few hours can open it with your own tools instead.`);
     const text = f.part === undefined ? undefined : partOf(look.lines, f.part);
     if (f.part !== undefined && text === undefined) throw new Error(`The words “${f.part}” aren't on the page as MOSS reads it (without menus and footers). Copy words that are, or leave \`part\` out. A routine that runs every few hours can open the page with your own tools instead.`);
@@ -83,13 +84,13 @@ export class PageWatch {
     return { summary: summaryOf(raised(f)), says: `${note} It waits on battery power. ${says}` };
   }
 
-  arm(routine: string, fields: Record<string, unknown>): { summary: string } {
-    const f = readFields(fields);
+  arm(routine: string, fields: Record<string, unknown>, watch?: BrowserWatch): { summary: string } {
+    const f = readFields(fields, watch);
     this.#watches.get(routine)?.timer?.();
     this.#watches.delete(routine);
     this.#room(f.url);
     const had = this.#kept[routine];
-    const browser = (same(f, had) && had.browser === true) || (this.#checked.get(watchKey(f)) ?? 0) > this.#o.now();
+    const browser = !!f.watch || (same(f, had) && had.browser === true) || (this.#checked.get(watchKey(f)) ?? 0) > this.#o.now();
     const w: Watch = { fields: browser ? raised(f) : f, browser };
     this.#watches.set(routine, w);
     if (!same(f, had)) delete this.#kept[routine];
@@ -130,29 +131,30 @@ export class PageWatch {
   }
 
   /** A rendered response and the site's original text serve different watches on the same address. */
-  #render(url: string): Promise<Seen | Failure> {
+  #render({ url, watch }: PageFields): Promise<Seen | Failure> {
+    const key = JSON.stringify([url, watch?.bot]);
     const now = this.#o.now();
     for (const [u, r] of this.#rendered) if (now - r.at >= BROWSER_MS) this.#rendered.delete(u);
-    const last = this.#rendered.get(url);
+    const last = this.#rendered.get(key);
     if (last !== undefined) return last.look;
     if (!this.#o.page) return Promise.resolve({ why: "the built-in browser isn't available on this environment", unavailable: true });
-    const entry = { at: now, look: inBrowser(this.#o.page, url, now) };
-    this.#rendered.set(url, entry);
+    const entry = { at: now, look: inBrowser(this.#o.page, url, now, watch?.id) };
+    this.#rendered.set(key, entry);
     void entry.look.then((l) => {
       entry.at = this.#o.now();
-      if ("why" in l && (l.battery || l.unavailable)) this.#rendered.delete(url);
+      if ("why" in l && (l.battery || l.unavailable || l.signIn)) this.#rendered.delete(key);
     });
     return entry.look;
   }
 
   async #look(f: PageFields, had?: Kept, w?: Watch): Promise<Look> {
-    if (w?.browser) return this.#render(f.url);
+    if (f.watch || w?.browser) return this.#render(f);
     const plain = await this.#plain(f.url, had);
     if (plain === "same" || "why" in plain || !plain.scripts || this.#stop.signal.aborted) return plain;
     // A real line, even a short one, is enough. An empty shell or a loading message isn't.
     const empty = !plain.lines.length || /^(?:loading[. …]*|(?:please |you need to )?enable javascript\b.*)$/i.test(plain.lines.join(" "));
     if (!empty && (f.part === undefined || partOf(plain.lines, f.part) !== undefined)) return plain;
-    const shown = await this.#render(f.url);
+    const shown = await this.#render(f);
     if ("why" in shown && shown.unavailable) return empty ? { why: "the page has no text before its scripts run, and MOSS reads it without them" } : plain;
     // Losing the words on a plain page is still a change. Only switch if the scripts supply them.
     if (!empty && ("why" in shown ? !shown.battery && !shown.restMs : partOf(shown.lines, f.part!) === undefined)) return plain;
@@ -183,11 +185,11 @@ export class PageWatch {
     const now = this.#o.now(), head = `The page ${url} `;
     if (look !== "same" && "why" in look) {
       // (One that was never read has nothing to compare with yet: it is tried again like any other.)
-      const k: Kept = had ?? { url, ...(part === undefined ? {} : { part }), text: [], at: now }, failing = k.failing ?? { since: now };
+      const k: Kept = had ?? { url, ...(w.fields.watch ? { bot: w.fields.watch.bot } : {}), ...(part === undefined ? {} : { part }), text: [], at: now }, failing = k.failing ?? { since: now };
       this.#kept[routine] = { ...k, at: now, failing, ...(w.browser ? { browser: true } : {}), ...(look.restMs === undefined ? {} : { restUntil: now + look.restMs }) };
       this.#save();
-      if (failing.told !== true && now - failing.since >= (look.connection === true ? UNREACHED_MS : UNREAD_MS)) {
-        await this.#o.fire(routine, `${head}hasn't been readable since ${when(failing.since)}: ${look.why}. MOSS goes on trying every hour.`);
+      if (failing.told !== true && (look.signIn || now - failing.since >= (look.connection === true ? UNREACHED_MS : UNREAD_MS))) {
+        await this.#o.fire(routine, look.signIn ? `${look.why}. MOSS will keep checking.` : `${head}hasn't been readable since ${when(failing.since)}: ${look.why}. MOSS goes on trying every hour.`);
         this.#kept[routine]!.failing = { ...failing, told: true };
         this.#save();
       }
@@ -207,6 +209,7 @@ export class PageWatch {
   #compare(f: PageFields, had: Kept | undefined, seen: Seen, now: number): { kept: Kept; says?: string } {
     const kept: Kept = { url: f.url, ...(f.part === undefined ? {} : { part: f.part }), text: f.part === undefined ? seen.lines : partOf(seen.lines, f.part) ?? null, at: now, ...(seen.etag === undefined ? {} : { etag: seen.etag }), ...(seen.modified === undefined ? {} : { modified: seen.modified }) };
     if (seen.browser) kept.browser = true;
+    if (f.watch) kept.bot = f.watch.bot;
     // The first time there is nothing to compare with; nor is there where every look so far failed.
     if (had === undefined || (Array.isArray(had.text) && had.text.length === 0)) return { kept: f.part === undefined && !seen.browser ? { ...kept, second: true } : kept };
     if (f.part !== undefined) {

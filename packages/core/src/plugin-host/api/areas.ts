@@ -61,6 +61,7 @@ export interface AreaServices {
   browser?(): BrowserService | undefined;
   /** Public page reads use the browser's availability and the same web rules and audit as a public fetch. */
   pageAvailable?(): boolean;
+  pageOwner?(plugin: string, id: string, url: string): string | undefined;
   dangerousAdded?(): readonly string[];
   audit?(line: Record<string, unknown>): void;
   /** The Browser tool drove a tab (`browser.open`, `navigate`, `screenshot`, `cdp`): its live picture follows (`browser/picture-bridge.ts`). */
@@ -351,12 +352,14 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
   const handlers: ApiHandlers = {
     "net.page": async (ctx, args) => {
       const url = stringArg(args, 0, "a public page's address", 4096);
+      const bot = args[1] === undefined ? undefined : s.pageOwner?.(ctx.pluginId, stringArg(args, 1, "the page watch"), url);
+      if (args[1] !== undefined && !bot) throw new ContractError("refused", "This browser watch is no longer active.");
       if (!s.browser?.()) await s.starting?.();
       const pages = s.browser?.()?.publicPages;
       if (!pages || s.pageAvailable?.() === false) return "unavailable";
       const record = { kind: "network", tool: "net.page", via: "browser.page", plugin: ctx.pluginId, host: URL.canParse(url) ? new URL(url).hostname : "" };
       try {
-        const page = await pages.read(ctx.pluginId, url, s.dangerousAdded ?? (() => []));
+        const page = await pages.read(ctx.pluginId, url, s.dangerousAdded ?? (() => []), bot);
         if (typeof page !== "string") s.audit?.({ ...record, outcome: "ok", status: page.status });
         return page;
       } catch (err) {

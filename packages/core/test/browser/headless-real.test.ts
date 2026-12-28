@@ -167,6 +167,19 @@ describe.skipIf(!RUN)("the headless shell, for real", () => {
       expect(names).toContain("inside.example");
       expect(dialled).toEqual([]);
       expect(host.browserPids()).toEqual([]);
+      // The signed reader gets the bot's own storage, and leaves its existing tab alone.
+      const owner = { kind: "bot" as const, bot: "watcher" };
+      resources.set(url, '<body><script>localStorage.setItem("seats","Balcony"); document.body.innerText="Saved"</script></body>');
+      await host.open({ id: "original", owner, place: "headless" });
+      const cdp = async (method: string, params: Record<string, unknown>) => host.command("original", { kind: "cdp", method, params });
+      await cdp("Page.navigate", { url });
+      const stored = async () => (await cdp("Runtime.evaluate", { expression: "localStorage.getItem('seats')", returnByValue: true }) as { result?: { value?: string } }).result?.value;
+      for (let i = 0; i < 100 && await stored().catch(() => undefined) !== "Balcony"; i++) await Bun.sleep(50);
+      expect(await stored()).toBe("Balcony");
+      resources.set(url, '<body><h2>Tickets</h2><p data-area="rows"></p><script>document.querySelector("p").innerText=localStorage.getItem("seats")</script></body>');
+      expect(await reader.read("moss/trigger-page", url, () => [], owner.bot)).toMatchObject({ status: 200, html: "<body><h2>Tickets</h2><p>Balcony</p></body>" });
+      expect((await host.list()).map(t => t.id)).toEqual(["original"]);
+      expect(await stored()).toBe("Balcony");
     } finally { reader.dispose(); await host.shutdown(); await net.close(); }
   }, T);
 

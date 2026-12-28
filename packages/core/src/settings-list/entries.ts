@@ -659,8 +659,8 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
 
   if (state.helperLimit !== undefined && s.setHelperLimit !== undefined) {
     put({
-      id: "bots.helperLimit", section: "levels", title: "Helpers across bot sessions", apps: BOTH, kind: "number",
-      help: "How many helpers can work at once across all coding sessions started by bots on this environment. Each session can run up to 20.",
+      id: "bots.helperLimit", section: "levels", title: "Helpers across sessions", apps: BOTH, kind: "number",
+      help: "How many helpers can work at once across all coding sessions and chats on this environment. Each session can run up to 20.",
       min: 1, max: MAX_HELPERS, value: state.helperLimit, belongs: "computer", rule: "open",
     }, async (value) => {
       if (!Number.isInteger(value)) throw new ContractError("invalid", `Choose a whole number from 1 to ${MAX_HELPERS}.`);
