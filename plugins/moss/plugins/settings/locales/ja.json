@@ -75,6 +75,7 @@
     "moss.settings.codingFold": "閉じる",
     "moss.settings.codingTooLong": "ここで編集するには長すぎます。ファイルを直接開いてください。",
     "moss.settings.pageFailed": "ページを表示できませんでした。",
+    "moss.settings.loading": "設定を読み込んでいます",
     "moss.settings.noMatch": "該当する設定がありません",
     "moss.settings.main": "メイン環境",
     "moss.settings.mainDetail": "起動中にボットを実行する環境です。",

@@ -201,6 +201,15 @@ describe("the settings window", () => {
     expect(onSetToolType).toHaveBeenLastCalledWith("script");
   });
 
+  test("a long theme list cannot grow above a live text size choice", () => {
+    const h = setup({ values: { ...VALUES, themes: [] }, waitingForThemes: true });
+    expect(screen.queryByRole("radiogroup", { name: "Text size" }) === null).toBe(true);
+    const themes = Array.from({ length: 6 }, (_, i) => ({ id: String(i), name: "Theme " + i }));
+    h.rerender(<SettingsModal {...h.props} waitingForThemes={false} values={{ ...VALUES, themes }} />);
+    expect(within(screen.getByRole("radiogroup", { name: "Theme" })).getAllByRole("radio")).toHaveLength(6);
+    expect(screen.getByRole("radiogroup", { name: "Text size" })).toBeTruthy();
+  });
+
   test("every plain control sends its change through one door", () => {
     const h = setup();
     fireEvent.click(screen.getByRole("radio", { name: "Dark" }));

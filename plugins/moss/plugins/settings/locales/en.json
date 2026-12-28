@@ -76,6 +76,7 @@
     "moss.settings.codingFold": "Close",
     "moss.settings.codingTooLong": "This one is too long to change here. Open the file itself.",
     "moss.settings.pageFailed": "This page couldn't be shown.",
+    "moss.settings.loading": "Reading settings",
     "moss.settings.noMatch": "No setting matches",
     "moss.settings.main": "Main environment",
     "moss.settings.mainDetail": "The environment that runs your bots when it's on.",

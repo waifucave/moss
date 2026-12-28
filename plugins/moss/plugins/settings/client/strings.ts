@@ -68,6 +68,7 @@ export const S = {
   get codingFold() { return t("moss.settings.codingFold"); },
   get codingTooLong() { return t("moss.settings.codingTooLong"); },
   get pageFailed() { return t("moss.settings.pageFailed"); },
+  get loading() { return t("moss.settings.loading"); },
   get noMatch() { return t("moss.settings.noMatch"); },
   // Account.
   get main() { return t("moss.settings.main"); },

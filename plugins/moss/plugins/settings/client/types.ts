@@ -171,6 +171,8 @@ export interface SettingsModalProps {
   door?: SettingsDoor;
   /** The settings list hasn't answered yet: the rows it brings keep their places meanwhile, so none of them moves a control under a press. */
   waiting?: boolean;
+  /** The theme list determines the height of the rows above Text size. */
+  waitingForThemes?: boolean;
   shard?: { value: ShardDesign; save: (design: ShardDesign) => Promise<void> };
   onEditShard?: () => void;
   /** The sealed cards this page's own changes raised (a device added, a level changed, a plugin removed), placed over the page's body: a person confirms what they started where they started it. */

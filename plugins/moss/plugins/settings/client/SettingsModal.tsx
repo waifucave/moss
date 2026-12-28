@@ -803,6 +803,8 @@ function Page({ props }: { props: SettingsModalProps }) {
         </>
       );
     case "appearance":
+      // Theme can occupy several lines. Don't offer the controls below it at temporary positions.
+      if (props.waitingForThemes) return <p className="cl-settings__note" role="status">{S.loading}</p>;
       return (
         <>
           {props.shard && <Row label={S.shard} help={S.shardHelp} mark={marks(props.item, "appearance.shard")}>
