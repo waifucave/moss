@@ -728,8 +728,14 @@ export async function run(ctx: Day): Promise<void> {
       }
       const top = await page<number>(`((v) => { v.scrollTop = 320; return v.scrollTop; })(${view})`);
       await ask("Check the storehouse");
-      await done("The door is open.");
+      // The reply is below the fold. A row outside content-visibility's paint
+      // range has no visible text until the reader goes there.
+      const jump = ".cl-conv__jump[data-wide]:not([data-running])";
+      await see(jump, "1 new reply");
       if (top < 1 || Math.abs(await page<number>(view + ".scrollTop") - top) > 1) throw new Error("The reader moved");
+      await picture("send-reading");
+      await press(jump);
+      await done("The door is open.");
     });
   }
 
