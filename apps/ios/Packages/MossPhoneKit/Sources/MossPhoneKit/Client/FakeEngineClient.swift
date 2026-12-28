@@ -1122,6 +1122,9 @@ public actor FakeEngineClient: EngineClient {
     public func setOff(_ places: Set<String>, takes: Duration) { offPlaces = places; offTakes = takes }
     /// The numbers each ask came with, and the bots whose screen was given back.
     public private(set) var botScreenAsks: [UInt64?] = [], givenBack: [String] = []
+    /// Delay one already captured reply while another request reads the current holder.
+    private var beforeScreenReply: (@Sendable () async -> Void)?
+    func holdNextScreenReply(_ hold: @escaping @Sendable () async -> Void) { beforeScreenReply = hold }
     public func botScreen(bot: String, after: UInt64?, on: String?) async throws -> BotScreenNow? {
         try reaches(on)
         // One that is off: the engine dials it for seconds before it says so.
@@ -1130,6 +1133,7 @@ public actor FakeEngineClient: EngineClient {
         if case .unreachable = await connectionState() { throw Failure("not reachable") }
         if var now = botScreens[bot] {
             if now.number == after { now.picture = nil }
+            if let hold = beforeScreenReply { beforeScreenReply = nil; await hold() }
             return now
         }
         guard scenario == .everything, on == nil, let b = botList.first(where: { $0.id == bot }) else { return nil }

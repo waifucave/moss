@@ -24,7 +24,11 @@ final class BotScreenModel {
     @ObservationIgnored let bot: Bot
     @ObservationIgnored private let client: any EngineClient
     @ObservationIgnored private var number: UInt64?
-    @ObservationIgnored private var asking = false
+    // Taking over and giving back can change the holder without changing the picture's number.
+    // Order replies by the look that asked for them, across polls, explicit looks and events.
+    @ObservationIgnored private var requested = 0
+    @ObservationIgnored private var displayed = 0
+    @ObservationIgnored private var looking = 0
 
     init(bot: Bot, client: any EngineClient) { self.bot = bot; self.client = client }
 
@@ -47,16 +51,18 @@ final class BotScreenModel {
 
     /// Every environment is asked at once and the first that has it is shown: a call to one that is off takes seconds to fail, and holds up nobody's answer.
     func look() async {
-        guard !asking else { return }
-        asking = true
-        defer { asking = false }
-        let before = shows
+        requested += 1
+        let request = requested
+        looking += 1
+        defer { looking -= 1 }
         if now != nil {
             // Where it works now, alone.
             let place = on
-            if case .here(let found) = await ask(place) { show(found, on: place); return }
+            if case .here(let found) = await ask(place, request) { show(found, on: place, request: request); return }
+            guard !Task.isCancelled, request >= displayed else { return }
         }
         let hosts = await client.hosts()
+        guard !Task.isCancelled, request >= displayed else { return }
         let here = hosts.first(where: \.isActive)?.name
         /// By its name, or nil for the one the phone is connected to.
         func place(_ name: String) -> String? { name.isEmpty || here == nil || name.lowercased() == here!.lowercased() ? nil : name }
@@ -64,15 +70,15 @@ final class BotScreenModel {
         var places: [String?] = [nil]
         for p in [bot.computer.flatMap(place)] + hosts.map({ place($0.name) }) where !places.contains(p) && !letBe(p) { places.append(p) }
         let (answers, say) = AsyncStream.makeStream(of: Answer?.self)
-        let asks = places.map { p in Task { let told = await self.ask(p); say.yield(Answer(place: p, told: told)) } }
+        let asks = places.map { p in Task { let told = await self.ask(p, request); say.yield(Answer(place: p, told: told)) } }
         var late: Task<Void, Never>?
         defer { asks.forEach { $0.cancel() }; late?.cancel() }
         var left = places.count, reached = false
         for await answer in answers {
-            if Task.isCancelled { return }
-            guard let answer else { rest(away: false, since: before); continue }
+            guard !Task.isCancelled, request >= displayed else { return }
+            guard let answer else { rest(away: false, request: request); continue }
             switch answer.told {
-            case .here(let found): show(found, on: answer.place); return
+            case .here(let found): show(found, on: answer.place, request: request); return
             case .nothing:
                 reached = true
                 if late == nil { late = Task { try? await Task.sleep(for: Self.patience); if !Task.isCancelled { say.yield(nil) } } }
@@ -81,24 +87,26 @@ final class BotScreenModel {
             left -= 1
             if left == 0 { break }
         }
-        guard !Task.isCancelled else { return }
-        rest(away: !reached, since: before)
+        rest(away: !reached, request: request)
     }
 
     /// The environment the phone is connected to said that something changed there. It is heard while the others are still asked.
     private func heard() async {
-        guard asking else { return await look() }
-        if now == nil || on == nil, case .here(let found) = await ask(nil) { show(found, on: nil) }
+        guard looking > 0 else { return await look() }
+        guard now == nil || on == nil else { return }
+        requested += 1
+        let request = requested
+        if case .here(let found) = await ask(nil, request) { show(found, on: nil, request: request) }
     }
 
     private enum Told { case here(BotScreenNow), nothing, away }
     private struct Answer { let place: String?, told: Told }
-    private func ask(_ place: String?) async -> Told {
+    private func ask(_ place: String?, _ request: Int) async -> Told {
         do {
             let found = try await client.botScreen(bot: bot.id, after: place == on ? number : nil, on: place)
             return found.map(Told.here) ?? .nothing
         } catch is ScreenNotOffered { return .nothing } catch is ScreenRefused { return .nothing } catch {
-            if let place, !Task.isCancelled { missed[place] = .now }
+            if let place, !Task.isCancelled, request >= displayed { missed[place] = .now }
             return .away
         }
     }
@@ -111,15 +119,16 @@ final class BotScreenModel {
     private func letBe(_ place: String?) -> Bool { place.flatMap { missed[$0] }.map { $0.duration(to: .now) < Self.quiet } ?? false }
 
     /// It uses nothing anywhere, as far as was heard; not when something was shown meanwhile.
-    private func rest(away gone: Bool, since before: Int) {
-        guard shows == before else { return }
+    private func rest(away gone: Bool, request: Int) {
+        guard !Task.isCancelled, request >= displayed else { return }
+        displayed = request
         now = nil; image = nil; number = nil; on = nil; canTakeOver = false; learned = false
         away = gone; read = true
     }
-    @ObservationIgnored private var shows = 0
 
-    private func show(_ found: BotScreenNow, on place: String?) {
-        shows += 1
+    private func show(_ found: BotScreenNow, on place: String?, request: Int) {
+        guard !Task.isCancelled, request >= displayed else { return }
+        displayed = request
         if place != on { image = nil; number = nil; canTakeOver = false; learned = false }
         on = place
         if let data = found.picture, let new = UIImage(data: data) { image = new; number = found.number }
