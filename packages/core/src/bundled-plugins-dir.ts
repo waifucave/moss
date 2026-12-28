@@ -249,8 +249,14 @@ export function readBundledPlugin(root: string, id: string, manifest: BundledMan
   return { ok: true, files, executable };
 }
 
+/** Windows gained consistently only when verifying an existing private copy.
+ *  Keep serial reads on the Mac and on systems without measurements. */
+export function bundledReadWidth(copy: "new" | "existing", platform = process.platform): 1 | 8 {
+  return platform === "linux" || (platform === "win32" && copy === "existing") ? 8 : 1;
+}
+
 /** `readBundledPlugin` with node:fs/promises: the same checks, the same refusal texts, the same files. */
-export async function readBundledPluginAsync(root: string, id: string, manifest: BundledManifest = bundledManifest(), skip?: (rel: string) => boolean): Promise<BundledPluginRead> {
+export async function readBundledPluginAsync(root: string, id: string, manifest: BundledManifest = bundledManifest(), skip?: (rel: string) => boolean, width: 1 | 8 = 1): Promise<BundledPluginRead> {
   if (!validBundledPath(id) || id.includes("/")) return { ok: false, refusal: `${id}: not a top-level plugin name` };
   const names = Object.keys(manifest.files).filter((rel) => rel.startsWith(`${id}/`) && skip?.(rel) !== true).sort();
   if (names.length === 0) return { ok: false, refusal: `${id}: not in the bundled-plugins manifest this core was built with` };
@@ -258,8 +264,13 @@ export async function readBundledPluginAsync(root: string, id: string, manifest:
   if (extra.length > 0) return { ok: false, refusal: `${id}: its folder holds what the manifest doesn't name: ${extra.slice(0, 5).join(", ")}${extra.length > 5 ? ", …" : ""}` };
   const files = new Map<string, Uint8Array>();
   const executable = new Set<string>();
-  for (const rel of names) {
-    const r = await readBundledFileAsync(root, rel, manifest);
+  // Bound open handles and consume results in manifest order, including the first refusal.
+  let batch: BundledRead[] | undefined;
+  for (const [i, rel] of names.entries()) {
+    if (width > 1 && i % width === 0) {
+      batch = await Promise.all(names.slice(i, i + width).map(path => readBundledFileAsync(root, path, manifest)));
+    }
+    const r = batch === undefined ? await readBundledFileAsync(root, rel, manifest) : batch[i % width]!;
     if (!r.ok) return { ok: false, refusal: r.refusal };
     files.set(rel, r.bytes);
     if (r.executable) executable.add(rel);
