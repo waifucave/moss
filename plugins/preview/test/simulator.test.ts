@@ -400,6 +400,10 @@ describe("touching and typing", () => {
     const ways = t.s.lines.filter((l) => String(l.type).startsWith("touch1")).map((l) => l.x as number);
     expect(ways.at(-1)).toBe(300);
     expect(Math.max(...ways.slice(1).map((x, i) => x - ways[i]!))).toBeLessThanOrEqual(300 * 32 / 300 + 1);
+    // At most 32 ms of the path can pass per acknowledgement. Even 24 moves
+    // in (768 ms), most of the stroke remains for a late navigation transition.
+    expect(ways[24]!).toBeLessThan(75);
+    expect(ways.every((x, i) => !i || x > ways[i - 1]!)).toBe(true);
   });
 
   test("a swipe that begins on the very edge is the system's own", async () => {

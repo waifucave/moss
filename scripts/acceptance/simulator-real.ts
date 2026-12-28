@@ -198,7 +198,9 @@ async function edgeTrip(read: () => string[], name: string, width: number, pinch
     const sample = swipe.find(l => l.split(" ")[1] === ev);
     return first && sample ? Number(sample.split(" ")[0]) - Number(first.split(" ")[0]) : null;
   };
-  const detail = { name, pinch, larger, down, up, lifted, ready, gap, edgeDown: ids(swipe, "began"), edgeUp: ids(swipe, "ended"), cancelled: ids(got, "cancelled"), incomingMs: sinceDown("home"), liftedMs: sinceDown("ended"), completedMs: sinceDown("back"), back };
+  const appearing = swipe.findIndex(l => l.endsWith(" home"));
+  const moved = appearing < 0 ? undefined : swipe.slice(0, appearing).findLast(l => l.includes(" moved "));
+  const detail = { name, pinch, larger, down, up, lifted, ready, gap, edgeDown: ids(swipe, "began"), edgeUp: ids(swipe, "ended"), cancelled: ids(got, "cancelled"), incomingMs: sinceDown("home"), incomingX: moved ? Number(moved.split(" ")[3]) : null, liftedMs: sinceDown("ended"), completedMs: sinceDown("back"), back };
   row(`CONTACTS ${JSON.stringify(detail)}`);
   return detail;
 }
