@@ -19,6 +19,7 @@ export const S = {
   expand: (title: string) => t("moss.panel.expand", { title }),
   get panel() { return t("moss.panel.panel"); },
   empty: (title: string) => t("moss.panel.empty", { title: title.toLowerCase() }),
+  get pageUnavailable() { return t("moss.panel.pageUnavailable"); },
   get emptyDetail() { return t("moss.panel.emptyDetail"); },
   get findPlugin() { return t("moss.panel.findPlugin"); },
   // A project's sessions, and what the person said about it.

@@ -132,7 +132,10 @@ extension XCTestCase {
             let source = app.buttons[language == "ja" ? "セッションを開く" : "Go to session"].firstMatch
             XCTAssertTrue(source.wait(for: \.isHittable, toEqual: true, timeout: 10))
             source.tap()
-            XCTAssertTrue(sheet.waitForNonExistence(timeout: 10))
+            let closed = sheet.waitForNonExistence(timeout: 10)
+            // At times the page stays, and nobody has seen why: what is on the screen then is kept.
+            if !closed { try workShot("library-stays", look: look) }
+            XCTAssertTrue(closed, "the Library is still there; its hold menu is \(source.exists ? "open" : "gone")")
             let title = app.descendants(matching: .any)["session-title"].firstMatch
             XCTAssertTrue(title.wait(for: \.label, toEqual: "Fix the flaky pairing test", timeout: 10))
             XCTAssertTrue(app.buttons["session-more"].firstMatch.wait(for: \.isHittable, toEqual: true, timeout: 10))

@@ -186,6 +186,30 @@ final class BotTopUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Save"].isEnabled)
     }
 
+    /// What a Slack message starts is changed in its fields. While its plugin looks whether that works the form says so and can be closed; the routine then says it.
+    func testWhatAMessageStartsIsChangedHereAndTheFormCanBeClosedWhileItIsChecked() {
+        let app = launch(["-scenario", "everything", "-open", "tansy", "-slowCheck"])
+        let tab = app.otherElements["phone-tabs"].buttons["Routines"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 30))
+        tab.tap()
+        let edit = app.buttons["Edit Tell me when Anna writes"]
+        for _ in 0..<8 where !edit.waitForExistence(timeout: 3) || !edit.isHittable { app.swipeUp() }
+        edit.tap()
+        let words = app.descendants(matching: .any)["routine-field-words"].firstMatch
+        XCTAssertTrue(words.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["Save"].isEnabled, "nothing is changed yet")
+        words.tap()
+        words.typeText("parcel")
+        XCTAssertTrue(app.buttons["Save"].isEnabled)
+        app.buttons["Save"].tap()
+        let says = app.staticTexts["routine-why"]
+        XCTAssertTrue(says.waitForExistence(timeout: 15))
+        XCTAssertTrue(says.label.hasPrefix("Checking that this works."), says.label)
+        app.buttons["Close"].firstMatch.tap()
+        XCTAssertTrue(words.waitForNonExistence(timeout: 15))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Tell me when Anna writes' AND label CONTAINS 'Checking the change.'")).firstMatch.waitForExistence(timeout: 15))
+    }
+
     private func assertMint(_ element: XCUIElement) throws {
         let shot = element.screenshot()
         let pixels = try XCTUnwrap(BotTopEdgeUITests.Pixels(shot.image))

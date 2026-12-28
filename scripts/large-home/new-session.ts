@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Cdp } from "../acceptance/cdp";
 import type { MossClient } from "../acceptance/client";
+import type { FakeProvider } from "../acceptance/fake-anthropic";
 import { cost, millis, report, sample, time } from "./meter";
 import { MODEL } from "./seed";
 import { until, Window } from "./window";
@@ -43,11 +44,34 @@ export async function begin({ cdp, rpc, root, dummyKey }: Context) {
   return { w, computer };
 }
 
-export async function run(ctx: Context) {
+type Walk = Context & { fake: FakeProvider; again: {
+  closeApp(quit: (app: { kill(): boolean }) => void): Promise<boolean>;
+  stopEngine(): Promise<void>;
+  openApp(): Promise<{ cdp: Cdp; rpc: MossClient }>;
+} };
+
+// Keep the plain reply separate from the first command. A fast text answer alone
+// says nothing about when the person can get work done in the folder.
+async function command(ctx: Walk, session: string, n: number) {
+  const { rpc, fake } = ctx;
+  const first = fake.requests.length;
+  const sent = Date.now();
+  const text = 'ACCEPTANCE-CALL Bash {"command":"echo moss-ready","description":"Check the shell"}';
+  await rpc.request("session.send", { id: session, message: { text, clientMessageId: crypto.randomUUID() } });
+  const call = await until("shell call", async () => fake.requests.slice(first).find(r => !r.job && r.toolUse?.endsWith("Bash")));
+  const result = await until("command result", async () => fake.requests.slice(fake.requests.indexOf(call) + 1).find(r => !r.job && r.toolResult));
+  if (!call?.at || !result.at || result.toolResult?.isError || !result.toolResult?.text.includes("moss-ready")) throw new Error("the shell did not answer");
+  report("command_" + n + "_ms", { toCall: call.at - sent, tool: result.at - call.at, total: result.at - sent });
+  await until("command finished", async () => (await rpc.request<{ session: { status: string } }>("session.get", { id: session })).session.status === "idle" ? true : undefined);
+}
+
+export async function run(ctx: Walk) {
   const { cdp, rpc, again } = ctx;
   const { w, computer } = await begin(ctx);
-  for (let i = 1; i <= (process.platform === "win32" ? 2 : 5); i++) {
+  async function measure(w: Window, rpc: MossClient, i: number) {
+    const { cdp } = w;
     const prompt = "ACCEPTANCE-TAG-Day" + i;
+    const first = ctx.fake.requests.length;
     const began = performance.now();
     const { session } = await time("agent_" + i, () => rpc.request<{ session: string }>("agent.start", {
       backend: "moss-code", computer, root: `home/${computer}/notes`, model: MODEL, prompt,
@@ -57,8 +81,27 @@ export async function run(ctx: Context) {
     report("start_to_open_" + i + "_ms", millis(began));
     await until("reply " + i, async () => (await cdp.evaluate(w.page, "document.querySelector('.cl-conv__viewport')?.innerText.includes('ACCEPTANCE-REPLY-OK')")) ? true : undefined, 100);
     report("start_to_answer_" + i + "_ms", millis(began));
+    const request = ctx.fake.requests.slice(first).find(r => !r.job && r.stream && r.lastUserText.includes(prompt));
+    if (!request?.tools.length) throw new Error("the coding request or its tools were absent");
+    report("tools_" + i, request.tools.length);
     await until("session finished", async () => (await rpc.request<{ session: { status: string } }>("session.get", { id: session })).session.status === "idle" ? true : undefined);
+    if (process.platform === "win32") await command({ ...ctx, rpc }, session, i);
+  }
+  for (let i = 1; i <= (process.platform === "win32" ? 2 : 5); i++) {
+    await measure(w, rpc, i);
     if (i === 1) await newPage(w, 2);
+  }
+  if (process.platform === "win32") {
+    // Fresh processes on the same home. The separate reopen acceptance unit
+    // exercises the menu's Quit during a turn.
+    rpc.close();
+    if (!await again.closeApp(app => app.kill())) throw new Error("window did not close");
+    await again.stopEngine();
+    const next = await again.openApp();
+    const reopened = await Window.ready(next.cdp, "code", true);
+    await next.cdp.send("Performance.enable", {}, reopened.page);
+    await newPage(reopened, 3);
+    await measure(reopened, next.rpc, 3);
   }
   if (process.platform !== "darwin") return;
   await w.front();

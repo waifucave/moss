@@ -65,6 +65,19 @@ describe("the handshake", () => {
   });
 });
 
+test("asking the model requires confirmation for each question in a supporting window", async () => {
+  const questions: string[] = [];
+  const b = new AppBridge(host({ sample: async ({ text }) => { questions.push(text); return { role: "assistant", content: { type: "text", text: "Answer" } }; } }).host);
+  expect(resultOf(await b.handle(req("ui/initialize", {})))?.hostCapabilities).not.toHaveProperty("sampling");
+  expect(resultOf(await b.handle(req("ui/initialize", { mossConfirmsSampling: true })))).toMatchObject({ hostCapabilities: { sampling: {} } });
+  await b.handle(note("ui/notifications/initialized"));
+  const ask = req("sampling/createMessage", { maxTokens: 64, messages: [{ role: "user", content: [{ type: "text", text: "A question" }] }] });
+  expect(errorOf(await b.handle(ask))?.code).toBe(RPC.refused);
+  expect(resultOf(await b.handle(ask, true))).toMatchObject({ content: { text: "Answer" } });
+  expect(errorOf(await b.handle(ask))?.code).toBe(RPC.refused);
+  expect(questions).toEqual(["A question"]);
+});
+
 describe("a page's call to a tool", () => {
   test("its own server's app-visible tool: approved, then run, with the arguments it sent", async () => {
     const { host: h, calls } = host();

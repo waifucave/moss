@@ -50,6 +50,14 @@ export function uiResourceUriOf(tool: { _meta?: unknown }): string | undefined {
   return isUiUri(named) ? named : undefined;
 }
 
+/** An advertised way to open the view from the host. Unknown and malformed entries are ignored. */
+export function hasPageEntry(tool: { _meta?: unknown }): boolean {
+  const ui = isObject(tool._meta) ? tool._meta["ui"] : undefined;
+  const entries = isObject(ui) ? ui["entrypoints"] : undefined;
+  return uiResourceUriOf(tool) !== undefined && Array.isArray(entries)
+    && entries.some((e) => isObject(e) && (e["type"] === "thread" || e["type"] === "global"));
+}
+
 export type ToolVisibility = "model" | "app";
 
 /** Who may call a tool (`_meta.ui.visibility`): an absent or malformed list is the default, both. */

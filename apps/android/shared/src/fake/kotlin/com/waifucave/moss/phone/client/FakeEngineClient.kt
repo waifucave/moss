@@ -718,6 +718,8 @@ class FakeEngineClient(
     override suspend fun memoryText(bot: String, path: String): String { maybeFail(); return SampleData.memory.first { it.first.path == path }.second }
     /** Environments that can't be asked for their routines now. */
     var routinesAway = emptyList<String>()
+    /** The check of a routine's changed trigger ends with this. */
+    var checksHeld: CompletableDeferred<Unit>? = null
     override suspend fun routines(bot: String): com.waifucave.moss.phone.model.RoutineListing {
         maybeFail()
         return com.waifucave.moss.phone.model.RoutineListing(hostState.routines.filter { it.bot == bot }.map { it.view(bot) }, routinesAway)
@@ -824,6 +826,7 @@ class FakeEngineClient(
         maybeFail()
         if (!offersHostPages || !offersSettingsList || keepsInstructions && request.method == "bot.instructions.set") throw HostSettingsNotOffered()
         hostCalls.add(request.method to request.params.toString())
+        if (request.method == "routine.edit" && request.params.optJSONObject("patch")?.has("trigger") == true) checksHeld?.await()
         // Three calls may name another environment, which answers them itself.
         val named = if (request.method in setOf("plugin.list", "plugin.setEnabled", "plugin.auth.list")) request.params.opt("computer") as? String else null
         val there = named.takeIf { knowsOthers && it != paired?.name }

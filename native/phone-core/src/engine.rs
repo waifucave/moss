@@ -3531,6 +3531,12 @@ pub async fn secret_submit(c: &impl Caller, request: &str, value: String) -> Res
 pub const PRIVATE_CALLS: [&str; 4] = ["secret.submit", "secret.save", "plugin.auth.signIn", "unlock.enter"];
 
 /// Whether this call is one of those: `settings.set` is where it fills a setting that is a key (`secretOnly`).
+/// How long a call may take: the app's own time, and longer where the engine first asks a plugin whether what starts a routine can work,
+/// which it gives two minutes. 0: no end.
+pub fn patience_ms(method: &str, params: &Value, usual: u64) -> u64 {
+    if usual > 0 && method == "routine.edit" && params.pointer("/patch/trigger").is_some() { usual.max(130_000) } else { usual }
+}
+
 pub fn is_private(method: &str, params: &Value) -> bool {
     PRIVATE_CALLS.contains(&method) || (method == "settings.set" && params.get("secretOnly") == Some(&Value::Bool(true)))
 }

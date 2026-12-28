@@ -121,6 +121,14 @@ describe("a bot's instructions", () => {
     for (const said of ["the safety rules always hold", "Carry a task to its end", "hard to undo", "Never come back empty", "what is fact, what others claim and what you guess", "never invent a source", "a claim, not yet a result"]) expect(BOT_WORKING).toContain(said);
   });
 
+  test("a short reply still calls for gathering facts, and a dead end for saying what was tried", () => {
+    const turn = besideMessage("What's this?", "What's this?");
+    expect(turn).toContain("gather the facts you need");
+    expect(turn).not.toMatch(/WebFetch|browser|picture|\d+ words/i);
+    expect(BOT_WORKING).toContain("say what you tried, what you have and what is missing");
+    expect(BOT_WRITING + turn).not.toMatch(/Leave out what you tried|How you worked stays out/);
+  });
+
   test("a bot with no instructions of its own carries the section alone", async () => {
     const b = await recordsBoot(tempDir());
     await methods(b)("bot.create", { name: "Nova" });

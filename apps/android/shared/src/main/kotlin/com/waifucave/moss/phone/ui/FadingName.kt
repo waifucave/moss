@@ -92,7 +92,7 @@ fun FadingText(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun NameField(name: String, change: (String) -> Unit, label: String, colors: TextFieldColors, modifier: Modifier = Modifier) {
+internal fun NameField(name: String, change: (String) -> Unit, label: String, colors: TextFieldColors, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val source = remember { MutableInteractionSource() }
     val writing by source.collectIsFocusedAsState()
     val written = rememberTextFieldState(name, TextRange.Zero)
@@ -104,12 +104,12 @@ internal fun NameField(name: String, change: (String) -> Unit, label: String, co
     // The label stands half over the outline, as in the system's own field.
     val over = with(LocalDensity.current) { (MaterialTheme.typography.bodySmall.lineHeight / 2).toDp() }
     BasicTextField(
-        state = written, inputTransformation = InputTransformation.maxLength(200), lineLimits = TextFieldLineLimits.SingleLine, interactionSource = source, scrollState = moved,
+        state = written, enabled = enabled, inputTransformation = InputTransformation.maxLength(200), lineLimits = TextFieldLineLimits.SingleLine, interactionSource = source, scrollState = moved,
         modifier = modifier.semantics(mergeDescendants = true) {}.padding(top = over).defaultMinSize(minHeight = OutlinedTextFieldDefaults.MinHeight),
-        textStyle = LocalTextStyle.current.copy(color = MossTheme.colors.text), cursorBrush = SolidColor(MossTheme.colors.text),
+        textStyle = LocalTextStyle.current.copy(color = if (enabled) MossTheme.colors.text else colors.disabledTextColor), cursorBrush = SolidColor(MossTheme.colors.text),
         decorator = { inner ->
             OutlinedTextFieldDefaults.DecorationBox(
-                value = written.text.toString(), enabled = true, singleLine = true, visualTransformation = VisualTransformation.None, interactionSource = source, colors = colors,
+                value = written.text.toString(), enabled = enabled, singleLine = true, visualTransformation = VisualTransformation.None, interactionSource = source, colors = colors,
                 label = { Text(label) },
                 innerTextField = { Box(Modifier.fillMaxWidth().fadeEnd(moved.canScrollForward)) { inner() } },
             )

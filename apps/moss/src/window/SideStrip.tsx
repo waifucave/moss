@@ -3,10 +3,11 @@ import { windowText } from "./window-text";
 // routines, a computer's screen, the plugins, its settings). It takes the bots' place: while it stands open the bots are away. It
 // starts wide enough for each entry's name beside its icon; an entry that shows something widens it and leaves the icons. What it shows
 // can take the whole window (`wide`), and comes back.
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import * as T from "../../../../plugins/moss/plugins/shell/client/panel-tabs";
-import { Library } from "./Library";
+import { FileFrame, Library, useFileLook } from "./Library";
+import { LibraryMedia } from "../../../../plugins/moss/plugins/panel/client/library/Library";
 import { usePreview } from "./previews";
 import { SessionBlock } from "./conversation/SessionBlock";
 import { endOf } from "./fileName";
@@ -91,26 +92,27 @@ export function SideStrip(now: {
 const None = ({ children }: { children: ReactNode }) => <p className="side__none">{children}</p>;
 const kindOf = (name: string): string => (endOf(name) || "file").toUpperCase();
 
-/** A file as far as it can be shown here: the picture the engine made of it. The whole of it opens in its own app. */
+/** The strip shows the small preview. In a tab the file itself takes its place. */
 export function FileView({ bot, file, bare }: { bot: string; file: Attachment; /** Without the two buttons under it: its page has them. */ bare?: boolean }) {
   const [failed, setFailed] = useState<string>();
   const act = (action: "open" | "reveal"): void => {
     const done = file.library !== undefined ? bridge().openShown?.({ ...file, bot }, action) : file.seq === undefined || file.n === undefined ? undefined : bridge().openReplyFile?.(bot, file.seq, file.n, action);
     void done?.then((r) => setFailed(r.why ?? (r.ok ? undefined : windowText("moss.bots.filesMoved"))), () => setFailed(windowText("moss.bots.filesMoved")));
   };
-  const small = usePreview(file), [whole, setWhole] = useState<{ picture?: string; text?: string }>(), { library, seq, n, name, kind } = file;
-  // On its own page the file itself: the small preview stands there until it has come.
-  useEffect(() => {
-    if (bare !== true || bridge().fileLook === undefined) return;
-    let live = true;
-    void bridge().fileLook!({ bot, name, kind, ...(library !== undefined ? { library } : {}), ...(seq !== undefined ? { seq } : {}), ...(n !== undefined ? { n } : {}) }).then((l) => { if (live) setWhole(l); }, () => {});
-    return () => { live = false; };
+  const small = usePreview(file), { library, seq, n, name, kind } = file;
+  const load = useMemo(() => {
+    const read = bridge().fileLook;
+    if (!bare || !read) return;
+    return () => read({ bot, name, kind, ...(library !== undefined ? { library } : {}), ...(seq !== undefined ? { seq } : {}), ...(n !== undefined ? { n } : {}) });
   }, [bare, bot, library, seq, n, name, kind]);
+  const whole = useFileLook(load);
   const look = whole?.picture !== undefined || whole?.text !== undefined ? whole : small;
   return (
     <div className="side__file">
-      <div className="side__sheet" data-kind={file.kind}>
-        {look?.picture !== undefined ? <img src={look.picture} alt={file.name} /> : look?.text !== undefined ? <pre className="file-page__text">{look.text}</pre> : <p className="side__none"><strong><MossIcon name="file" size={44} />{kindOf(file.name)}</strong>{windowText("moss.bots.openItToSeeItInIts")}</p>}
+      <div className="side__sheet" data-kind={file.kind} data-player={whole?.page || whole?.media ? "" : undefined}>
+        {whole?.page ? <FileFrame name={name} src={whole.page} />
+          : whole?.media ? <LibraryMedia name={name} {...whole.media} />
+          : look?.picture !== undefined ? <img src={look.picture} alt={file.name} /> : look?.text !== undefined ? <pre className="file-page__text">{look.text}</pre> : <p className="side__none"><strong><MossIcon name="file" size={44} />{kindOf(file.name)}</strong>{windowText("moss.bots.openItToSeeItInIts")}</p>}
       </div>
       {(file.n === undefined && file.library === undefined) || bare === true ? null : <footer>
         <button type="button" className="side__do" onClick={() => act("open")}>{windowText("moss.bots.open")}</button>

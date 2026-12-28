@@ -56,6 +56,7 @@ export class StartLine {
   readonly #after: (ms: number, fn: () => void) => () => void;
   readonly #openedLast: (pluginId: string) => number | undefined;
   #waiting: Waiting[] = [];
+  readonly #requests = new Set<(id: string) => boolean>();
   #arrived = 0;
   /** The plugins the window shows: their open panels, and those in a list it has opened. */
   #open: ReadonlySet<string> = new Set();
@@ -87,7 +88,9 @@ export class StartLine {
   /** Runs `start` when it is `id`'s turn; `plugin`: the plugin it wakes. */
   async run<T>(id: string, rank: StartRank, start: () => Promise<T>, plugin?: string): Promise<T> {
     await new Promise<void>((go) => {
-      this.#waiting.push({ id, rank, plugin, at: this.#arrived++, go });
+      const item = { id, rank, plugin, at: this.#arrived++, go };
+      this.#waiting.push(item);
+      for (const wanted of this.#requests) if (wanted(id)) return this.#begin(item);
       this.#sort();
       this.#next();
     });
@@ -146,6 +149,16 @@ export class StartLine {
   /** Somebody needs these now: each that `which` names starts at once, whatever runs. */
   ask(which: (id: string) => boolean = () => true): void {
     for (const w of this.#waiting.filter((x) => which(x.id))) this.#begin(w);
+  }
+
+  /** A request can precede the registry's first listings. Include those that
+   *  join while the caller is still waiting, with the same accounting as ask. */
+  askUntil(which: (id: string) => boolean, done: Promise<void>): void {
+    const wanted = (id: string) => which(id);
+    this.#requests.add(wanted);
+    const end = () => { this.#requests.delete(wanted); };
+    void done.then(end, end);
+    this.ask(wanted);
   }
 
   #begin(w: Waiting): void {

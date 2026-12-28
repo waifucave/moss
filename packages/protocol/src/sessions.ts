@@ -1240,6 +1240,8 @@ export const SESSIONS_METHODS = {
         icon: z.literal(true).optional(),
         /** The names its servers' tools go by (`mcp__<name>__…`). */
         servers: z.array(utf16(64, 1)).max(32).optional(),
+        /** Directly openable pages. Their ids are scoped to this session for mcpApp.open. */
+        pages: z.array(z.object({ id: utf16(128, 1), name: utf16(256, 1) })).max(32).optional(),
       })).max(100).optional(),
     }),
     doc: "How many plugin MCP servers a session gets, and how many of them belong to a plugin with a sign-in that isn't signed in; and which plugins those are, by name.",

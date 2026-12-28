@@ -110,7 +110,7 @@ MOSS checks the page while the bot makes the routine and tells it how often it w
 
 ## When a message comes
 
-Ask *"Tell me when Anna writes"* and your bot can wait for a mail or a Slack message. It needs the *Google* or *Slack* connector, turned on and signed in. MOSS looks by itself without using an AI model, and the bot wakes only when something new is there, with the messages themselves.
+Ask *"Tell me when Anna writes"* and your bot can wait for a mail or a Slack message. It needs the *Google* or *Slack* connector, turned on and signed in. MOSS looks by itself without using an AI model, and the bot wakes only when something new is there, with the messages themselves. What it waits for can be changed later in the routine's form, on your computer or your phone.
 
 ```markdown
 ---

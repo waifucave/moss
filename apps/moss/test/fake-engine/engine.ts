@@ -23,6 +23,7 @@ import { daemonEndpoint } from "../../src/main/client";
 import type { CardSet } from "../../src/main/render-marker";
 import { appCardsAt, UNLOCK_KEPT, unlockCardsAt, connectCardsAt, setUpServices, agentCard, askingCard, editBotCard, startModelCard, wantedCard, BOTS, botId, cardsAt, noInternetCardAt, sealedCard, LONG_MODELS, MEMORY, MODELS, PLUGINS, README_BOTS, STRIP_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES, retentionCardAt } from "./fixtures";
 import { partPicture } from "../../../../packages/core/src/plugin-host/part-pictures";
+import { smallPreview } from "../../../../packages/core/src/sessions/picture-previews";
 import { ConnectorPage, PAGE_CALL, PAGE_FROM } from "./connector-page";
 import { MAC_PARTS } from "../../../../packages/core/src/registry/connector-list";
 import { CONNECTOR_PICTURES } from "../../../../packages/core/src/registry/connector-pictures";
@@ -39,6 +40,27 @@ const SCREEN = { id: 1, x: 0, y: 0, width: 1710, height: 1028, pixelWidth: 3420,
 /** What a session's downlink begins with: its config, a picture, and the pointer in points of the display (the frames of `screen.ts`). */
 /** The library's picture, small: a drawn one of the mockup's. */
 export const HARBOUR = readFileSync(join(import.meta.dir, "../../mock/pictures/harbour.jpg")).toString("base64");
+const TEST_FILM = join(import.meta.dir, "../../../desktop/test/fixtures/media/generated-testsrc.webm");
+
+/** Two frames, a charcoal dot on the left then on the right, a third of a second each. */
+function movingDot(): string {
+  const bytes = [...Buffer.from("GIF89a"), 160, 0, 96, 0, 0x80, 0, 0, 240, 240, 240, 40, 40, 40,
+    0x21, 0xff, 11, ...Buffer.from("NETSCAPE2.0"), 3, 1, 0, 0, 0];
+  for (const centre of [40, 120]) {
+    bytes.push(0x21, 0xf9, 4, 0, 33, 0, 0, 0, 0x2c, 0, 0, 0, 0, 160, 0, 96, 0, 0, 2);
+    // GIF LZW, a clear code before each pixel keeps every code three bits long.
+    for (let y = 0; y < 96; y++) {
+      bytes.push(120);
+      for (let x = 0; x < 160; x += 4) {
+        let bits = 0;
+        for (let k = 0; k < 4; k++) bits |= ((x + k - centre) ** 2 + (y - 48) ** 2 < 28 ** 2 ? 12 : 4) << (6 * k);
+        bytes.push(bits & 255, (bits >> 8) & 255, bits >> 16);
+      }
+    }
+    bytes.push(1, 5, 0);
+  }
+  return Buffer.from([...bytes, 0x3b]).toString("base64");
+}
 
 function screenFrames(picture: Buffer): Buffer {
   const frame = (kind: number, flags: number, payload: Buffer): Buffer => {
@@ -752,6 +774,12 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       }
       // Two pages of three files.
       case "library.list": {
+        if (process.env.MOSS_RENDER_SCENES?.startsWith("file-views")) {
+          const items = [["Weekend.html", "page"], ["Test pattern.webm", "video"], ["Silence.wav", "sound"], ["Dot.gif", "picture"]].map(([name, kind], i) => ({
+            id: "k.sample_" + i, name, kind, at: now - (i + 1) * 3_600_000, computer: "Studio", title: "Juniper", bot: { id: "juniper", name: "Juniper" },
+          }));
+          return { items, more: false, asking: false };
+        }
         const all = [
           { id: "k.file_1", name: "Trip plan.pdf", kind: "document", at: now - 3_600_000, size: 1_240_000, computer: "Studio", title: "Juniper", bot: { id: "juniper", name: "Juniper" }, kept: { files: ["file_1"], bot: "Juniper" } },
           { id: "k.file_2", name: "Harbour.jpg", kind: "picture", at: now - 86_400_000, computer: "Studio", title: "Juniper", bot: { id: "juniper", name: "Juniper" }, kept: { files: ["file_2"], bot: "Juniper", attached: true } },
@@ -760,10 +788,30 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return params.cursor === "2" ? { items: all.slice(2), more: false, asking: false } : { items: all.slice(0, 2), more: all.length > 2, ...(all.length > 2 ? { cursor: "2" } : {}), asking: false };
       }
       case "library.read":
+        if (params.id === "k.sample_3") return { name: "Dot.gif", mediaType: "image/gif", dataBase64: movingDot() };
+        if (params.id === "k.sample_0") {
+          const text = '<!doctype html><meta name="color-scheme" content="light dark"><style>body{font:16px/1.6 system-ui;margin:9%}hr{opacity:.25}</style><h1>Weekend</h1><hr><h3>Saturday</h3>Walk along the harbour<br>Lunch at the market<h3>Sunday</h3>Take the ferry to the island';
+          return params.whole ? { name: "Weekend.html", dataBase64: Buffer.from(text).toString("base64"), size: text.length } : { name: "Weekend.html", text };
+        }
+        if (params.id === "k.sample_1") return { name: "Test pattern.webm", mediaType: "video/webm", dataBase64: readFileSync(TEST_FILM).toString("base64") };
+        if (params.id === "k.sample_2") {
+          const wave = Buffer.alloc(44 + 80_000);
+          wave.write("RIFF"); wave.writeUInt32LE(wave.length - 8, 4); wave.write("WAVEfmt ", 8);
+          wave.writeUInt32LE(16, 16); wave.writeUInt16LE(1, 20); wave.writeUInt16LE(1, 22); wave.writeUInt32LE(8_000, 24);
+          wave.writeUInt32LE(16_000, 28); wave.writeUInt16LE(2, 32); wave.writeUInt16LE(16, 34); wave.write("data", 36); wave.writeUInt32LE(wave.length - 44, 40);
+          return { name: "Silence.wav", mediaType: "audio/wav", dataBase64: wave.toString("base64") };
+        }
         return params.id === "k.file_2" ? { name: "Harbour.jpg", dataBase64: HARBOUR, mediaType: "image/jpeg" } : { name: "Trip plan.pdf" };
       case "library.open":
         return params.id === "o.c1.Budget.xlsx" ? { name: "Budget.xlsx", why: "Laptop can't be reached." } : { name: "Trip plan.pdf", exists: true };
       case "library.preview":
+        // Use the same stills as the real Library, including the fallback when the system has no film decoder.
+        if (params.id === "k.sample_1") return { picture: await smallPreview(TEST_FILM) };
+        if (params.id === "k.sample_3") {
+          const path = join(o.home, "fake", "Dot.gif");
+          writeFileSync(path, movingDot(), "base64");
+          return { picture: await smallPreview(path) };
+        }
         return params.id === "k.file_2" ? { picture: HARBOUR } : {};
       case "bot.file": {
         const file = (params.file ?? {}) as { n?: number; path?: string; library?: string };

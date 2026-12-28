@@ -4,6 +4,7 @@
 //
 // It fails when the page isn't where its place is, isn't told the theme or its larger place, when a press of the mouse in it isn't taken for one, or when
 // MOSS started again and the page or what was written in it is gone. All words are invented.
+import { spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Cdp } from "../../../scripts/acceptance/cdp";
@@ -34,6 +35,7 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
   const problems: string[] = [];
   const check = (ok: boolean, what: string) => { say(`${ok ? "yes" : "NO"}: ${what}`); if (!ok) problems.push(what); };
   const app = mcpAppFixture({ name: "Tracker", tools: "app" });
+  let screen: { kill(): void } | undefined;
   try {
     const doc = async (selector: string) => {
       for (const d of await cdp.documents()) if ((await cdp.evaluate(d.session, `!!document.querySelector(${JSON.stringify(selector)})`).catch(() => false)) === true) return d;
@@ -118,8 +120,34 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
       say(`${name}: place ${JSON.stringify(place)}, view ${JSON.stringify(view)}, window ${JSON.stringify(window)}`);
       check(place !== null && Math.abs(place.w - view.w) <= 1 && Math.abs(place.h - view.h) <= 1, `${name}: the page has the size of its place`);
     };
+    // The runner's default screen is only 1024 points wide. Use the same laptop display as the full-window pictures.
+    const laptop = async () => {
+      if (process.env.RUNNER_ENVIRONMENT !== "github-hosted") return;
+      if (!screen) {
+        spawnSync("osascript", ["-e", 'tell application "System Events" to set autohide of dock preferences to true'], { timeout: 10_000 });
+        const tool = join(ctx.root, "page-screen");
+        const built = spawnSync("clang", ["-fobjc-arc", "-framework", "Cocoa", join(import.meta.dir, "pictures-screen.m"), "-o", tool]);
+        if (built.status !== 0) throw new Error("couldn't build the runner's display helper");
+        const display = Bun.spawn([tool], { stdout: "pipe", stderr: "inherit" });
+        screen = display;
+        const reader = display.stdout.getReader();
+        let log = "";
+        while (!log.includes("READY")) {
+          const chunk = await reader.read();
+          if (chunk.done) throw new Error("the runner's display didn't start");
+          log += new TextDecoder().decode(chunk.value);
+        }
+      }
+      const placed = spawnSync("osascript", ["-e", `tell application "System Events" to tell (first process whose name is "Electron")
+        set frontmost to true
+        set position of window 1 to {0, 33}
+        set size of window 1 to {1512, 949}
+      end tell`], { timeout: 30_000 });
+      if (placed.status !== 0) throw new Error("couldn't size the window");
+      await sleep(1_500);
+    };
     const photograph = async (name: string): Promise<void> => {
-      const p = Bun.spawn(["screencapture", "-x", "-t", "png", join(OUT, `${name}.png`)], { stdout: "ignore", stderr: "pipe" });
+      const p = Bun.spawn(["screencapture", "-x", "-t", "png", ...(screen ? ["-R0,33,1512,949"] : []), join(OUT, `${name}.png`)], { stdout: "ignore", stderr: "pipe" });
       if ((await p.exited) !== 0) throw new Error("the screen couldn't be photographed");
       say(`pictured ${name}`);
     };
@@ -130,6 +158,8 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
         await sleep(2_500);
         const shows = await cdp.evaluate((await form()).session, "document.documentElement.style.colorScheme");
         check(shows === scheme, `${name}: the page is ${scheme} with the window (it is ${String(shows)})`);
+        const ink = await cdp.evaluate((await form()).session, "document.documentElement.style.getPropertyValue('--color-text-primary')");
+        check(typeof ink === "string" && ink.length > 0, `${name}: the page received the window's text colour in ${scheme}`);
         await photograph(`${name}-${scheme}`);
       }
     };
@@ -146,8 +176,29 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
     };
 
     await sleep(3_000);
+    await laptop();
     await inPlace("in the conversation", "[data-moss-app-view]");
     await both("inline");
+    const dialogPictures = async (action: string, button: string, report: string): Promise<void> => {
+      for (const scheme of ["dark", "light"] as const) {
+        await rpc.request("ui.set", { patch: { appearance: scheme } });
+        await sleep(2_500);
+        const count = reports().filter((r) => r.includes(report)).length;
+        await pressInPage(button);
+        const name = `${action}-${scheme}`;
+        // The native sheet is outside the document. Capture and check the same frame before pressing Escape.
+        await until(`the ${action} sheet visible in ${scheme}`, 15_000, async () => {
+          await photograph(name);
+          const sheet = Bun.spawn([process.env.MOUSE_PRESS!, "sheet", join(OUT, name + ".png"), action], { stdout: "ignore", stderr: "inherit" });
+          return await sheet.exited === 0 ? true : undefined;
+        });
+        const escape = Bun.spawn([process.env.MOUSE_PRESS!, "escape"], { stdout: "ignore", stderr: "pipe" });
+        if (await escape.exited !== 0) throw new Error("couldn't close the dialog");
+        await until(`the ${action} dialog cancelled`, 15_000, async () => reports().filter((r) => r.includes(report)).length > count ? true : undefined);
+      }
+    };
+    await dialogPictures("save", "#save", "save cancelled=true");
+    await dialogPictures("ask", "#ask", "ask cancelled=true");
     await cdp.evaluate((await form()).session, "(() => { const e = document.getElementById('title'); e.value = 'The list stays empty after a search'; e.dispatchEvent(new Event('change')); return true; })()");
     await until("the draft kept", 20_000, async () => (reports().some((r) => r.includes("draft kept=true told=true")) ? true : undefined)).then(() => check(true, "the page kept its draft, and the agent will be told of it"), () => check(false, `the page kept its draft (${reports().at(-1) ?? "nothing said"})`));
     await size(700, 700);
@@ -177,6 +228,24 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
     await sleep(1_500);
     await inPlace("back in the conversation", "[data-moss-app-view]");
 
+    // The connector also advertises its form in the session panel. The page itself reports its start.
+    const before = app.seen.filter((m) => m === "tools/call:Issue").length;
+    const started = reports().filter((r) => r.startsWith("issue start")).length;
+    await laptop();
+    if (!await doc(".cl-session__connector")) await press("the session panel", "button.cl-panel-toggle[aria-label=Session]");
+    const section = '[data-section="connectors"]';
+    await until("the connectors section", 20_000, () => doc(section));
+    if (!await doc(".cl-session__entry") && await doc(section + " .cl-session__more")) await press("all connectors", section + " .cl-session__more");
+    const panel = await until("the direct page button", 20_000, () => doc(".cl-session__entry"));
+    await cdp.evaluate(panel.session, "document.querySelector('.cl-session__entry').scrollIntoView({block:'center'})");
+    await both("connectors");
+    await press("open the form", ".cl-session__entry", "Issue");
+    await until("the form in the panel", 30_000, async () => reports().filter((r) => r.startsWith("issue start")).length > started ? true : undefined);
+    check(app.seen.filter((m) => m === "tools/call:Issue").length === before, "the page opened from Connectors without calling its tool");
+    await both("direct");
+    await press("close the form", ".cl-session--page button");
+    await press("close the session panel", "button.cl-panel-toggle[aria-label=Session]");
+
     // MOSS closed and opened again: nothing is left of the page but what was kept of it.
     const calls = app.seen.filter((m) => m === "tools/call:Issue").length, said = app.reports().length;
     const starts = app.seen.filter((m) => m === "initialize").length;
@@ -202,6 +271,7 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
     say(`it said: ${app.reports().join(" | ").slice(-1_200)}; its server was asked ${app.seen.slice(-20).join(", ")}`);
     throw err;
   } finally {
+    screen?.kill();
     app.stop();
   }
   if (problems.length > 0) throw new Error(problems.join("; "));
