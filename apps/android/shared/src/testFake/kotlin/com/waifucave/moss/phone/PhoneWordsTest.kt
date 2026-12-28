@@ -42,9 +42,9 @@ class PhoneWordsTest {
         val off = "Claude Opus 5.6 isn't available with “Only in Europe”. Change where Claude runs."
         try {
             PhoneWords.choose("en")
-            for (said in listOf("\$4.4 in · \$22 out / 1M tokens", off, "Any line.")) assertEquals(said, modelWords(said))
+            for (said in listOf("\$4.40 in · \$22 out / 1M tokens", off, "Any line.")) assertEquals(said, modelWords(said))
             PhoneWords.choose("ja")
-            assertEquals("100万トークンあたり 入力 \$4.4・出力 \$22", modelWords("\$4.4 in · \$22 out / 1M tokens"))
+            assertEquals("100万トークンあたり 入力 \$4.40・出力 \$22", modelWords("\$4.40 in · \$22 out / 1M tokens"))
             assertEquals("「ヨーロッパのみ」では Claude Opus 5.6 を利用できません。 Claude の実行場所を変更してください。", modelWords(off))
             assertEquals("Any line.", modelWords("Any line."))
         } finally { PhoneWords.choose(previous) }

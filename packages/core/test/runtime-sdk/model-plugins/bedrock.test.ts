@@ -49,7 +49,7 @@ test("a model appears once, with its own price, and an unavailable model explain
   const global = withBedrockChoice(catalog, at("eu-central-1", "global"));
   const find = (c: typeof eu, id: string) => c.models.find((m) => m.key === "bedrock/" + id)!;
   expect(eu.models.filter((m) => m.providerId === "bedrock" && m.canonicalModelId === "claude-sonnet-5.5")).toHaveLength(1);
-  expect(bedrockPrice(find(eu, sonnet))).toContain("$2.2 in · $11 out");
+  expect(bedrockPrice(find(eu, sonnet))).toContain("$2.20 in · $11 out");
   expect(bedrockPrice(find(global, sonnet))).toContain("$2 in · $10 out");
   expect(locationRefusal(find(eu, opus))).toContain("Claude Opus 5.6 isn't available");
   expect(find(eu, opus).status).toBe("blocked");

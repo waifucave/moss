@@ -2,6 +2,7 @@
 // lists. One row stands for a model wherever it runs; the catalog package says which places serve it and what a place costs (`vertexClaudeLocations`,
 // `vertexClaudeModelForLocation`, read from Google's cards and price list on 2026-12-27). Bedrock's twin is `bedrock.ts`.
 import { VERTEX_CLAUDE_PROVIDER_ID, vertexClaudeModelForLocation, vertexClaudeRefusal, type WinterCatalog, type WinterModelDescriptor } from "@waifucave/clover-provider-catalog";
+import { rateWords } from "./price-words";
 
 export const CLAUDE_ON_GOOGLE = VERTEX_CLAUDE_PROVIDER_ID;
 export const CLAUDE_ON_GOOGLE_PLUGIN = `moss/model-${VERTEX_CLAUDE_PROVIDER_ID}`;
@@ -26,7 +27,6 @@ const words = {
   price: "Every choice except Anywhere costs 10% more. Ohio, Belgium and Singapore run only Opus 4.6, Sonnet 4.6 and Haiku 4.5 (Singapore without Haiku 4.5).",
   missing: (name: string, place: string) => `${name} isn't available with “${place}”.`,
   elsewhere: "Change where Claude runs.",
-  rate: (input: number, output: number) => `$${input} in · $${output} out / 1M tokens`,
   key: "A Google Cloud service account key: the whole JSON file. Only this plugin's own process reads it, to sign in to Google. Give the account the role Agent Platform User, and turn the Claude models on in Model Garden first.",
   notAKey: "That isn't a Google Cloud service account key. Paste the whole JSON file Google gave you.",
 };
@@ -70,7 +70,7 @@ export const googleRefusal = (row: WinterModelDescriptor): string | undefined =>
 
 export function claudeOnGooglePrice(row: WinterModelDescriptor): string | undefined {
   const p = row.pricing?.value;
-  return row.providerId === CLAUDE_ON_GOOGLE && p ? words.rate(p.inputPerMTokUsd, p.outputPerMTokUsd) : undefined;
+  return row.providerId === CLAUDE_ON_GOOGLE && p ? rateWords(p.inputPerMTokUsd, p.outputPerMTokUsd) : undefined;
 }
 
 /** The catalog as this choice has it: each row at its place's price, and one that isn't served there blocked, with the reason. */

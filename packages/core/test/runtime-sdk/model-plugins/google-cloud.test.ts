@@ -23,8 +23,8 @@ test("nothing chosen is Anywhere, and changes nothing", () => {
 test("a place has its price, a tenth more than Anywhere; a model it doesn't serve is blocked and says why", () => {
   const price = (place: string, id: string) => claudeOnGooglePrice(row(at(place), id));
   expect(price("global", "claude-opus-5-6")).toBe("$4 in · $20 out / 1M tokens");
-  expect(price("eu", "claude-opus-5-6")).toBe("$4.4 in · $22 out / 1M tokens");
-  expect(price("europe-west1", "claude-sonnet-4-6")).toBe("$3.3 in · $16.5 out / 1M tokens");
+  expect(price("eu", "claude-opus-5-6")).toBe("$4.40 in · $22 out / 1M tokens");
+  expect(price("europe-west1", "claude-sonnet-4-6")).toBe("$3.30 in · $16.50 out / 1M tokens");
   const belgium = at("europe-west1");
   expect([row(belgium, "claude-opus-5-6").status, googleRefusal(row(belgium, "claude-opus-5-6"))]).toEqual(["blocked", "Claude Opus 5.6 isn't available with “Only in Belgium (older models)”. Change where Claude runs."]);
   expect(googleRefusal(row(at("us"), "claude-sonnet-4-6"))).toContain("Claude Sonnet 4.6 isn't available with “Only in the US”.");
