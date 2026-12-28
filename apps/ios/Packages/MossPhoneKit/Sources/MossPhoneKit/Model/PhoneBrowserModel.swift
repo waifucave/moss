@@ -25,7 +25,7 @@ public final class PhoneBrowserModel {
     public func start() {
         guard listener == nil else { return }
         let id = tab.id
-        listener = Task { [weak self, backend] in
+        listener = Task(executorPreference: BrowserLane.shared) { @MainActor [weak self, backend] in
             let stream = await backend.events()
             if let self {
                 if let current = await backend.listTabs().first(where: { $0.id == id }) { self.tab = current }

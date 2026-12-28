@@ -24,9 +24,19 @@ import com.waifucave.moss.phone.model.PhoneApp
 import com.waifucave.moss.phone.vm.PairingModel
 import com.waifucave.moss.phonecore.RelayChoice
 import java.io.File
+import java.io.IOException
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.net.Socket
-import kotlinx.coroutines.runBlocking
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.concurrent.thread
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.junit.Test
@@ -142,6 +152,66 @@ class PhoneBrowserTest {
             shown("the tab to close") { !onPage {} }
         }
         client.unpair()
+    }
+
+    /** A page busy with itself for twenty seconds: the other tab opens and answers meanwhile, and the busy one closes at once. */
+    @Test fun aPageWhoseScriptDoesntEndHoldsUpNoOtherTab(): Unit = runBlocking {
+        val site = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
+        val serves = thread(isDaemon = true) {
+            while (true) {
+                val visit = try { site.accept() } catch (_: IOException) { return@thread }
+                visit.use {
+                    val asked = it.getInputStream().bufferedReader()
+                    while (!asked.readLine().isNullOrEmpty()) Unit
+                    val page = "<!doctype html><title>A page</title><p>Hello"
+                    it.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: ${page.length}\r\nConnection: close\r\n\r\n$page".toByteArray())
+                }
+            }
+        }
+        val said = CopyOnWriteArrayList<JSONObject>()
+        val link = Channel<String?>(Channel.UNLIMITED)
+        val browser = withContext(Dispatchers.Main) { PhoneBrowser(context).also { it.inFront(true) } }
+        val serving = launch(Dispatchers.Default) { browser.serve(link.receiveAsFlow()) { said.add(JSONObject(it)) } }
+        var last = 0
+        fun ask(method: String, params: String): Int = (++last).also { link.trySend("""{"id":$it,"method":"$method","params":$params}""") }
+        fun answer(id: Int) = said.firstOrNull { it.optInt("id") == id }
+        suspend fun answered(id: Int, ms: Long): JSONObject = withTimeout(ms) {
+            var got = answer(id)
+            while (got == null) { delay(25); got = answer(id) }
+            got
+        }
+        fun script(tab: String, js: String) = ask("tab.command",
+            JSONObject().put("id", tab).put("command", JSONObject().put("kind", "cdp").put("method", "Runtime.evaluate").put("params", JSONObject().put("expression", js))).toString())
+        fun open(tab: String) = ask("tab.open", """{"id":"$tab","owner":{"kind":"user"},"url":"http://127.0.0.1:${site.localPort}/"}""")
+        /** Asked again only while the page isn't there yet. */
+        suspend fun loaded(tab: String, ms: Long) = withTimeout(ms) {
+            while (true) {
+                val got = answered(script(tab, "6 * 7"), ms)
+                if (got.getBoolean("ok")) { check(got.getJSONObject("value").getJSONObject("result").getInt("value") == 42); break }
+                delay(100)
+            }
+        }
+        try {
+            check(answered(open("busy"), 10_000).getBoolean("ok"))
+            loaded("busy", 20_000)
+            val busy = script("busy", "(() => { const end = Date.now() + 20000; while (Date.now() < end) {} return 1; })()")
+            val behind = ask("tab.command", """{"id":"busy","command":{"kind":"cdp","method":"Page.getFrameTree"}}""")
+            delay(1_000)
+            val began = SystemClock.uptimeMillis()
+            check(answered(open("next"), 5_000).getBoolean("ok"))
+            loaded("next", 10_000)
+            check(answer(busy) == null) { "the busy page is still at it" }
+            check(answer(behind) == null) { "a tab's requests keep their order" }
+            check(answered(ask("tab.command", """{"id":"busy","command":{"kind":"close"}}"""), 5_000).getBoolean("ok"))
+            check(answered(busy, 2_000).getJSONObject("error").getString("code") == "tab_closed")
+            check(answered(behind, 2_000).getJSONObject("error").getString("code") == "no_tab")
+            Log.i("MossE2E", "a busy page on $app held up nobody: the other tab and the close took ${SystemClock.uptimeMillis() - began} ms")
+        } finally {
+            link.close()
+            serving.join()
+            site.close()
+            serves.join(2_000)
+        }
     }
 
     private suspend fun pictures(scenario: ActivityScenario<Activity>) {

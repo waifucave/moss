@@ -20,7 +20,7 @@ public final class PhoneBrowserHost {
     /// tab is forgotten.
     public func start() {
         guard listener == nil else { return }
-        listener = Task { [weak self] in
+        listener = Task(executorPreference: BrowserLane.shared) { @MainActor [weak self] in
             guard let backend = self?.backend else { return }
             for await e in await backend.events() {
                 guard let self else { return }

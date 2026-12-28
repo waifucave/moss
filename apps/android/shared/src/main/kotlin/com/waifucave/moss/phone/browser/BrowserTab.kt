@@ -184,7 +184,7 @@ internal class BrowserTab(
     fun destroy() {
         if (closed) return
         closed = true
-        scripts.reset()
+        scripts.reset(BrowserFailure("tab_closed", "The tab was closed before this was done."))
         (web.parent as? ViewGroup)?.removeView(web)
         web.destroy()
         runCatching { ProfileStore.getInstance().deleteProfile(profile) }
