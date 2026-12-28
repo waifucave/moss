@@ -36,6 +36,18 @@ export function documentBox(element) {
   return { x: r.x + scrollX, y: r.y + scrollY, width: r.width, height: r.height };
 }
 
+/** Runs in the page. A folded card keeps its frames in the DOM. With no
+ * layout box, (0, 0) is the browser's empty rectangle, not a viewport
+ * position. Keep the entry so a fold or unfold during capture still fails. */
+export function sealedBoxes(frames) {
+  return frames.map(el => {
+    const what = el.dataset.mossSealed;
+    if (!el.getClientRects().length) return { what, hidden: true };
+    const b = el.getBoundingClientRect();
+    return { what, x: b.left + scrollX, y: b.top + scrollY, width: b.width, height: b.height };
+  });
+}
+
 /** Fixed-size preview pages use viewport coordinates. Read every surface
  * involved together, including the scroll offsets under a glass surface. */
 export function layoutOf(page, selectors) {
@@ -45,8 +57,21 @@ export function layoutOf(page, selectors) {
   }), selectors);
 }
 
-/** A document clip, never a viewport clip that Playwright can silently trim.
- * Fail also for a partial strip, before comparing its pixels. */
+/** Runs in the page. Put an offscreen area in view before taking any
+ * pixels. A post-capture read must never scroll it back into place. */
+export async function viewportClip({ area, place }) {
+  const { x, y, width, height } = area;
+  const fits = () => x >= scrollX && y >= scrollY && x + width <= scrollX + innerWidth && y + height <= scrollY + innerHeight;
+  if (place && !fits()) {
+    scrollTo({ left: x - (innerWidth - width) / 2, top: y - (innerHeight - height) / 2, behavior: "instant" });
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  }
+  if (!fits()) throw new Error(`document area ${JSON.stringify(area)} outside viewport ${scrollX},${scrollY} ${innerWidth}x${innerHeight}`);
+  return { x: x - scrollX, y: y - scrollY, width, height };
+}
+
+/** Keep the real viewport throughout. Full-page capture can resize a
+ * responsive window and leave offscreen layers unpainted. */
 export async function documentShot(page, clip, options = {}) {
   const { x, y, width, height } = clip;
   if (![x, y, width, height].every(Number.isFinite) || x < 0 || y < 0 || width <= 0 || height <= 0) {
@@ -54,7 +79,9 @@ export async function documentShot(page, clip, options = {}) {
   }
   // Match Playwright's viewport-clip rounding, but in document space.
   const area = { x, y, width: Math.ceil(width - 0.001), height: Math.ceil(height - 0.001) };
-  const png = await page.screenshot({ caret: "hide", ...options, fullPage: true, clip: area });
+  const read = (place = false) => page.evaluate(viewportClip, { area, place });
+  const view = await read(true);
+  const png = await captureAt("viewport", read, at => page.screenshot({ caret: "hide", ...options, clip: at }), view);
   // Shared story pages use two device pixels per CSS pixel unless the
   // caller requests CSS pixels. PNG IHDR gives the actual dimensions.
   const scale = options.scale === "css" ? 1 : 2;

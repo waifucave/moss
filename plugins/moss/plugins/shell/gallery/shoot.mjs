@@ -17,7 +17,7 @@ import { chromium } from "playwright";
 import { PROBLEMS } from "./reason.mjs";
 import { ownsPosition, parseShard } from "./shard.mjs";
 import { subjectBoxes, measureSubjects } from "./subject.mjs";
-import { captureAt, documentBox, documentShot, edgeDifference, edgeFailure } from "./capture.mjs";
+import { captureAt, documentBox, documentShot, edgeDifference, edgeFailure, sealedBoxes } from "./capture.mjs";
 import { art, chromePictures } from "./chrome-pictures.mjs";
 import { measureIcons, weightStudy } from "./icon-measures.mjs";
 import { checkReadBack } from "./read-back.mjs";
@@ -482,6 +482,20 @@ async function showWindow(page, id, colour) {
       else a.finish();
     }
   });
+  // Finishing a panel's transition can deliver a new width through a
+  // ResizeObserver. Establish the final position before either exposure.
+  await bar.evaluate(async el => {
+    let last, same = 0;
+    for (let frame = 0; frame < 20; frame++) {
+      await new Promise(requestAnimationFrame);
+      const r = el.getBoundingClientRect();
+      const here = [r.left + scrollX, r.top + scrollY, r.width, r.height].join(",");
+      same = here === last ? same + 1 : 0;
+      if (same === 2) return;
+      last = here;
+    }
+    throw new Error("The bar did not settle before capture");
+  });
 }
 
 /** The bar's backing: a heavy line (the text colour, 14 px tall) is laid just under the bar, and the bar's strip is shot with it and without it. It
@@ -635,12 +649,9 @@ async function checkSealed(page, id, theme) {
   // Read every button in a single layout pass. Document coordinates stay
   // valid when a different window in the gallery scrolls the outer page.
   await frames.first().scrollIntoViewIfNeeded();
-  const positions = () => frames.evaluateAll(els => els.map(el => {
-    const b = el.getBoundingClientRect();
-    return { x: b.left + scrollX, y: b.top + scrollY, width: b.width, height: b.height, what: el.dataset.mossSealed };
-  }));
+  const positions = () => frames.evaluateAll(sealedBoxes);
   const boxes = await positions();
-  const buttons = boxes.filter(b => b.width >= 8 && b.height >= 8 && b.what?.startsWith("button:"));
+  const buttons = boxes.filter(b => !b.hidden && b.width >= 8 && b.height >= 8 && b.what?.startsWith("button:"));
   let shared;
   if (buttons.length > 1) {
     const x0 = Math.min(...buttons.map(b => b.x)) - 4, y0 = Math.min(...buttons.map(b => b.y)) - 4;
