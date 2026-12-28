@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
+import { useDimmed } from "@waifucave/moss-plugin-sdk/ui";
+import { BranchDialog } from "../client/BranchDialog";
+import { CloseConfirm } from "../client/close-guard";
+import { SearchLayer } from "../client/SearchLayer";
 import { BotTab, Window, skinOf, type WindowProps } from "../client/Window";
 
 afterEach(cleanup);
@@ -109,6 +113,40 @@ describe("a dialog and a waiting card (spec §5.5)", () => {
     expect(onClose).not.toHaveBeenCalled();
     rerender(<Host onClose={onClose} />);
     expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
+  });
+});
+
+/** What the shell tells the app: whether something dims the window, so the bell lies under it. */
+function Dimmed() { return <output data-testid="dimmed">{String(useDimmed())}</output>; }
+const dimmed = () => screen.getByTestId("dimmed").textContent;
+
+describe("what dims the window says so", () => {
+  test("Settings while it is drawn, and not while it stands aside for what waits under it", () => {
+    const drawn = (props: Partial<WindowProps>) => <><Dimmed />{frame(props)}</>;
+    const dialog = <div role="dialog">settings</div>;
+    const { rerender } = render(drawn({}));
+    expect(dimmed()).toBe("false");
+    rerender(drawn({ dialog }));
+    expect(dimmed()).toBe("true");
+    rerender(drawn({ dialog, dialogAside: true }));
+    expect(dimmed()).toBe("false");
+    rerender(drawn({ dialog }));
+    rerender(drawn({}));
+    expect(dimmed()).toBe("false");
+  });
+
+  test("the search and the window's questions, two at once until both are gone", () => {
+    const none = () => undefined;
+    const search = <SearchLayer key="search" cards={false} onClose={none}>{() => <input />}</SearchLayer>;
+    const { rerender } = render(<><Dimmed />{search}</>);
+    expect(dimmed()).toBe("true");
+    for (const question of [<CloseConfirm key="q" title="Notes" onKeep={none} onClose={none} />, <BranchDialog key="q" places={[]} onGo={none} onClose={none} />]) {
+      rerender(<><Dimmed />{search}{question}</>);
+      rerender(<><Dimmed />{question}</>);
+      expect(dimmed()).toBe("true");
+      rerender(<><Dimmed /></>);
+      expect(dimmed()).toBe("false");
+    }
   });
 });
 

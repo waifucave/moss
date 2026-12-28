@@ -6,7 +6,7 @@ import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { ChoiceMenu, type MenuItem } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { ReturnMark } from "@waifucave/moss-plugin-sdk/answers";
 import { useMoveSession } from "@waifucave/moss-plugin-sdk/move";
-import { MossIcon, needsYouWords, ProjectMark, runTitle, useCodeRoutines, useCore, usePluginApi, useProjects, type ProjectOpened, type ProjectToldAll, type ProjectView } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, needsYouWords, ProjectMark, runTitle, useCodeRoutines, useCore, useDims, usePluginApi, useProjects, type ProjectOpened, type ProjectToldAll, type ProjectView } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { S } from "./strings";
@@ -98,6 +98,7 @@ function Under({ opener, children }: { opener: RefObject<HTMLButtonElement | nul
 /** Finishing one is asked once more: over the whole window, the way out in focus. */
 function FinishProject({ name, busy, error, from, onFinish, onClose }: { name: string; busy: boolean; error: string; from: HTMLElement | null; onFinish(): void; onClose(): void }) {
   const box = useRef<HTMLDivElement>(null);
+  useDims();
   useEffect(() => { box.current?.querySelector<HTMLElement>("button")?.focus(); return () => { if (from?.isConnected) from.focus(); }; }, [from]);
   return createPortal(
     <div className="cl-confirm" onPointerDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}

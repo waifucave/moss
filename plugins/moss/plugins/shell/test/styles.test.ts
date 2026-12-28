@@ -504,3 +504,23 @@ test("the side chat's stylesheet: every colour a token, nothing out of the flow,
   expect(all.filter((d) => COLOR_LITERAL.test(d.value.replace(/#7A7A7A|#000\b/g, ""))).map((d) => `${d.on}: ${d.value}`)).toEqual([]);
   expect(all.filter((d) => d.property === "position" || (d.property === "text-overflow" && d.value !== "clip"))).toEqual([]);
 });
+
+describe("what dims the whole window", () => {
+  // The app's bell stands over the window's frame, where no ground in it reaches: whatever dims the window has to say so (`useDims`), or the bell stays bright.
+  const root = join(import.meta.dir, "../../../../..");
+  const read = (pattern: string) => [...new Bun.Glob(pattern).scanSync({ cwd: root })].filter((f) => !f.includes("node_modules")).map((f) => ({ f, text: readFileSync(join(root, f), "utf8") }));
+  const sheets = [...read("plugins/moss/plugins/*/client/*.css"), ...read("packages/plugin-sdk/src/ui/**/*.css")];
+  const parts = [...read("plugins/moss/plugins/*/client/*.tsx"), ...read("packages/plugin-sdk/src/ui/**/*.tsx")];
+  const grounds = sheets.flatMap(({ text }) => [...text.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .filter(([, , body]) => /background:\s*var\(--moss-plugin-moss-scrim\)/.test(body!) && /inset:\s*0\s*;/.test(body!)).map(([, selector]) => selector!.trim()));
+
+  test("every such ground is known, and each part that draws one says so", () => {
+    // Settings' own question lies in Settings, which dims the window already.
+    const inSettings = "[data-code-settings] > .cl-settings__cards";
+    expect(grounds.sort()).toEqual([".cl-confirm", ".cl-move", ".cl-over-ground", ".cl-window__dialog", ".cl-window__search", inSettings].sort());
+    for (const ground of grounds.filter((g) => g !== inSettings)) {
+      const draws = parts.filter(({ text }) => text.includes(`className="${ground.slice(1)}"`));
+      expect([ground, draws.length > 0, draws.filter(({ text }) => !text.includes("useDims(")).map(({ f }) => f)]).toEqual([ground, true, []]);
+    }
+  });
+});

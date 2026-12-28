@@ -51,6 +51,14 @@ describe("the bell while a card waits", () => {
     expect(document.querySelector(".cl-bell")).toBeNull();
   });
 
+  test("a notice nobody has seen has its dot here too, as on the app's own bell", () => {
+    const { rerender } = mount({ waiting: [], notices: true, fresh: true });
+    const bell = screen.getByRole("button", { name: "Notices" });
+    expect([bell.hasAttribute("data-new"), bell.hasAttribute("data-waits")]).toEqual([true, false]);
+    rerender(<Bell waiting={[]} notices overSidebar onGo={() => undefined} />);
+    expect(bell.hasAttribute("data-new")).toBe(false);
+  });
+
   test("a routine's run says since when, with the day when it was another one", () => {
     const night = new Date(); night.setHours(3, 10, 0, 0);
     const noon = new Date(night); noon.setHours(12);

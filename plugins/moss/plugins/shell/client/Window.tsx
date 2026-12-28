@@ -21,7 +21,7 @@
 // room.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { markKeyMoves } from "./key-moves";
-import { conversationChrome, ConversationEdge, UltraThinMaterial, useConversationDock, useOverWaits } from "@waifucave/moss-plugin-sdk/ui";
+import { conversationChrome, ConversationEdge, UltraThinMaterial, useConversationDock, useDims, useOverWaits } from "@waifucave/moss-plugin-sdk/ui";
 import { ChromeActionRow, ChromeContext, SidebarButton, type ChromeApi, type ChromePartId } from "./chrome";
 import { IconChevronDown, IconPlaceBack, IconPlaceForward, IconSidebar } from "./icons";
 import { usePanelResize } from "./PanelResize";
@@ -204,6 +204,7 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
 function DialogLayer({ children, aside, onClose }: { children: ReactNode; aside: boolean; onClose?: () => void }) {
   const layer = useRef<HTMLDivElement>(null);
   const { line } = useOverWaits(layer);
+  useDims(!aside);
   useLayoutEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const el = layer.current;

@@ -1,6 +1,7 @@
 import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
-// The bell while an approval card waits. At all other times the app itself draws it, over this window's frame; a waiting card's buttons count
-// only while nothing stands over that frame, so then the shell draws it here instead, at the same place: nothing in the window moves. Its list
+// The bell while an approval card waits, or while something dims the window. At all other times the app itself draws it, over this window's frame; a
+// waiting card's buttons count only while nothing stands over that frame, and nothing in this window dims what stands over it, so then the shell draws
+// it here instead, at the same place: nothing in the window moves, and what dims the window lies over the bell as over everything else. Its list
 // holds the sessions that wait for the person. It opens over the sidebar, where no card is ever drawn; with the sidebar hidden a press goes
 // straight to the one that has waited longest. The engine's notices are the app's own to show and come back with its bell.
 import { useEffect, useRef, useState } from "react";
@@ -20,10 +21,12 @@ export function waitedWords(w: WaitingSession, now: number = Date.now()): string
   return today ? then.toLocaleTimeString(windowLanguage(), hour) : then.toLocaleDateString(windowLanguage(), { month: "short", day: "numeric" });
 }
 
-export function Bell({ waiting, notices, overSidebar, shown, onGo }: {
+export function Bell({ waiting, notices, fresh = false, overSidebar, shown, onGo }: {
   waiting: readonly WaitingSession[];
   /** The engine has notices, which wait with their bell. */
   notices: boolean;
+  /** One of them hasn't been seen: the dot. */
+  fresh?: boolean;
   /** The sidebar is there for the list to open over. */
   overSidebar: boolean;
   /** The session in front, whose card is in view already. */
@@ -53,7 +56,7 @@ export function Bell({ waiting, notices, overSidebar, shown, onGo }: {
   const label = waiting.length > 0 ? S.bellWaiting(waiting.length) : S.bell;
   return (
     <div ref={box} className="cl-bell" onKeyDown={(e) => { if (e.key === "Escape" && listed) { e.stopPropagation(); setOpen(false); button.current?.focus(); } }}>
-      <button ref={button} type="button" className="cl-bell__button" aria-label={label} title={label} {...(overSidebar ? { "aria-expanded": listed } : {})} data-waits={waiting.length > 0 || undefined} onClick={press}>
+      <button ref={button} type="button" className="cl-bell__button" aria-label={label} title={label} {...(overSidebar ? { "aria-expanded": listed } : {})} data-new={fresh || undefined} data-waits={waiting.length > 0 || undefined} onClick={press}>
         <IconBell />
       </button>
       {listed && (

@@ -30,7 +30,7 @@ import { SiteIcon } from "./SiteIcon";
 import { useTabTitles } from "./tab-titles";
 import type { ActivityView, ComputerView, EntryProps, SessionKind, SessionView } from "@waifucave/moss-plugin-sdk";
 type ActivityState = ActivityView["state"];
-import { DEFAULT_SHARD, OverStateContext, readShard, SHARD_KEY, ShardProvider, sessionShardState, Spot, useApprovals, useCore, useDrawing, useKept, useMenu, usePluginApi, useSpotEntries, useTokens, type ProjectToldAll } from "@waifucave/moss-plugin-sdk/ui";
+import { DEFAULT_SHARD, OverStateContext, readShard, SHARD_KEY, ShardProvider, sessionShardState, Spot, useApprovals, useCore, useDrawing, useKept, useMenu, useDimmed, usePluginApi, useSpotEntries, useTokens, type ProjectToldAll } from "@waifucave/moss-plugin-sdk/ui";
 import { personColour } from "./person-colour";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -147,7 +147,9 @@ export interface ShellProps {
   elsewhere?: readonly string[];
   /** The engine has notices for the person, as the app last said. */
   notices?: boolean;
-  /** There while the app's own bell is away (an approval card waits): the shell draws it, with the sessions that wait for the person. */
+  /** One of them hasn't been seen. */
+  noticesNew?: boolean;
+  /** There while the app's own bell is away (an approval card waits, or something dims the window): the shell draws it, with the sessions that wait for the person. */
   waiting?: readonly WaitingSession[];
   /** What of a panel floats in a small window now, as the app last said, and whether this system can (`cannot`: why not). */
   floating?: FloatingNow;
@@ -1367,9 +1369,10 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   }, [api, core, props.report === undefined]);
   const reportKey = JSON.stringify([stateOut, appsOut, account, note.n, model.tabs.length, model.shown, openTabs.length]);
   const report = props.report;
+  const dimmed = useDimmed();
   useEffect(() => {
-    report?.({ state: stateOut, apps: appsOut, ...(account ? { account } : {}), tabs: { panel: kind && model.shown ? model.tabs.length : 0, sessions: pinned !== undefined ? 0 : openTabs.length }, trail: { n: note.n, ...(kind ? { kind } : {}), ...(note.why ? { why: note.why } : {}), ...(note.press ? { press: note.press } : {}) } });
-  }, [report, reportKey]);
+    report?.({ state: stateOut, apps: appsOut, dimmed, ...(account ? { account } : {}), tabs: { panel: kind && model.shown ? model.tabs.length : 0, sessions: pinned !== undefined ? 0 : openTabs.length }, trail: { n: note.n, ...(kind ? { kind } : {}), ...(note.why ? { why: note.why } : {}), ...(note.press ? { press: note.press } : {}) } });
+  }, [report, reportKey, dimmed]);
 
   const here = environments.find((c) => c.link === "self")?.name;
   const walkable = { ...(goBack !== undefined ? { back: goBack } : {}), ...(goForward !== undefined ? { forward: goForward } : {}) };
@@ -1540,7 +1543,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       ) } } : {})}
       sidebarNotice={sidebarNotice}
       notices={props.notices === true && !small}
-      bell={props.waiting === undefined || small ? undefined : <Bell waiting={props.waiting} notices={props.notices === true} overSidebar={!sidebarCollapsed} shown={session?.id} onGo={(id) => navigate({ route: "agent", params: { session: id } })} />}
+      bell={props.waiting === undefined || small ? undefined : <Bell waiting={props.waiting} notices={props.notices === true} fresh={props.noticesNew === true} overSidebar={!sidebarCollapsed} shown={session?.id} onGo={(id) => navigate({ route: "agent", params: { session: id } })} />}
       plainBar={onNew}
       title={title}
       tabs={small ? undefined : strip}

@@ -1998,10 +1998,12 @@ button.cl-tab--start[data-selected] {
   background: var(--moss-color-hover);
 }
 
+.cl-bell__button[data-new] .cl-bell__icon,
 .cl-bell__button[data-waits] .cl-bell__icon {
   mask-image: radial-gradient(circle at 17px 3.5px, transparent 4.25px, var(--moss-color-text) 4.75px);
 }
 
+.cl-bell__button[data-new]::after,
 .cl-bell__button[data-waits]::after {
   content: "";
   position: absolute;
@@ -2010,6 +2012,10 @@ button.cl-tab--start[data-selected] {
   width: 6px;
   height: 6px;
   border-radius: 50%;
+  background: var(--cl-person-line, var(--moss-color-accent));
+}
+
+.cl-bell__button[data-waits]::after {
   background: var(--moss-color-attention);
 }
 

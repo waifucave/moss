@@ -110,6 +110,12 @@ export async function cardUnderDialogStep(ctx: UnderDialogCtx): Promise<string> 
     await type("Settings' search", search, words);
     const which = `ACCEPTANCE-UNDER-${randomUUID().slice(0, 6).toUpperCase()}`, choice = "The blue one";
     await send(asks, `ACCEPTANCE-CALL AskUserQuestion ${JSON.stringify({ questions: [{ question: `Which one for ${which}?`, header: "Which", multiSelect: false, options: [{ label: choice, description: "the first" }, { label: "The green one", description: "the second" }] }] })}`);
+    // Meanwhile the bell lies under what dims the window, as everything beside it: the app's own, over the window's frame, is away, and the shell's is at its place.
+    const floats = async () => {
+      const top = (await cdp.documents()).find((d) => d.url === "moss-core://app/");
+      return top === undefined ? undefined : String(await cdp.evaluate(top.session, `(() => { const n = document.getElementById("moss-notices"); return n === null || n.hidden ? "none" : getComputedStyle(n).display === "none" ? "away" : n.hasAttribute("data-floating") ? "over the window" : "beside it"; })()`).catch(() => "?"));
+    };
+    await until("the bell under Settings, dimmed with the window", 60_000, async () => ((await floats()) === "away" ? await read<boolean>(`(() => { const b = document.querySelector(".cl-bell__button"); if (b === null) return false; const r = b.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest(".cl-window__dialog") != null; })()`) : undefined), async () => `the app's bell: ${await floats()}; ${await seen()}`);
     await follow(asks, ".cl-window__dialog");
     await until("the question in its conversation", 30_000, () => read<boolean>(`[...document.querySelectorAll(".cl-conv-question[data-state=pending]")].some((q) => q.textContent.includes(${JSON.stringify(which)}))`), seen);
     await press("an answer", ".cl-conv-question[data-state=pending] .cl-conv-question__option", choice);
@@ -119,6 +125,7 @@ export async function cardUnderDialogStep(ctx: UnderDialogCtx): Promise<string> 
     await rests(asks);
     done.push("a question under Settings was said by the line, a press led to it, and with it answered Settings was back over its session with the words in its search");
     await press("Settings' cross", ".cl-window__dialog .cl-settings__close");
+    await until("the app's bell not held away with Settings closed", 20_000, async () => ((await floats()) !== "away" ? true : undefined), async () => `the app's bell: ${await floats()}; ${await seen()}`);
     await until("Settings closed", 10_000, async () => ((await read<boolean>(`document.querySelector(".cl-window") !== null && document.querySelector(".cl-window__dialog") === null`)) !== undefined ? true : undefined), seen);
 
     // 2. A new project, half filled in; the other session wants to run a command.
