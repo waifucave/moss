@@ -70,6 +70,8 @@ export function asksAgain(before: ReleaseNotice | undefined, now: ReleaseNotice 
 // update (`pair.exiting {update}`), after the engine (and with it the host) has gone; then MOSS relaunches, and the new MOSS
 // starts the engine again through the OS. Never at the person's Quit: quitting MOSS stops no work, so the host would still run.
 export interface MossInstallGateDeps {
+  /** MOSS's editor can still hold an edit even when the engine reports idle. */
+  dirty?(): boolean;
   /** MOSS's live connection to the engine, if any. */
   client(): { request<T = unknown>(method: string, params?: unknown, timeoutMs?: number): Promise<T> } | undefined;
   /** Stops MOSS's side (its connection and presence) before the install. */
@@ -88,14 +90,17 @@ export interface MossInstallGateDeps {
 export function mossInstallGateDeps(d: MossInstallGateDeps): InstallGateDeps {
   return {
     status: async () => {
+      if (d.dirty?.()) return { idle: false, busy: ["unsaved:1"] };
       const r = await d.client()?.request<{ idle?: unknown; busy?: unknown }>("update.status", {}, 5_000);
       return typeof r?.idle === "boolean" ? { idle: r.idle, busy: Array.isArray(r.busy) ? r.busy.map(String) : [] } : undefined;
     },
     apply: async () => {
+      if (d.dirty?.()) return "when-idle";
       const r = await d.client()?.request<{ at?: unknown }>("update.apply", {}, 15_000);
       return r?.at === "now" || r?.at === "when-idle" ? r.at : undefined;
     },
     exiting: async () => {
+      if (d.dirty?.()) return false;
       const c = d.client();
       if (c === undefined) return false;
       try {

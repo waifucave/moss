@@ -300,6 +300,7 @@ let updater: Updater | undefined;
 /** When MOSS's downloaded update installs: at the engine's first idle moment, the engine (and the host) stopped first
  *  (release.ts `mossInstallGateDeps`); never at the person's Quit. */
 const installs = new InstallGate(mossInstallGateDeps({
+  dirty: () => editors.dirty,
   client: () => connection.client,
   stopApp: () => { presence.stop(); connection.stop(); },
   engineGone: () => engineGone({ home, log: (line) => log(line), answers: async () => { const c = await dial(daemonEndpoint(home), 500); c?.close(); return c !== undefined; } }),
@@ -325,6 +326,7 @@ let releaseNow: ReleaseNotice | undefined;
 const { catchUp, event: releaseEvent, bringWatch } = createRelease({
   ...((typeof __MOSS_TEST_BUILD__ === "string") ? { stand: { outcome: process.env.MOSS_TEST_UPDATE_OUTCOME, retryMs: process.env.MOSS_TEST_RELEASE_RETRY_MS } } : {}),
   updater: () => updater,
+  mayInstall: async () => !editors.dirty,
   // The way out for a MOSS that can never connect: its own engine takes the home's out (`engine reset`); the next start installs its own.
   resetCommand: () => (bundledEngine === undefined ? undefined : `"${bundledEngine}" engine reset`),
   bring: async (p) => {

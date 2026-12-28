@@ -187,6 +187,25 @@ describe("the words and the choices", () => {
 });
 
 describe("MOSS's own update installs through the idle gate (it may be the bundle the host runs from)", () => {
+  test("a dirty editor holds the update before it disconnects the window", async () => {
+    let dirty = true;
+    const calls: string[] = [];
+    const gate = new InstallGate(mossInstallGateDeps({
+      client: () => ({ request: async <T>(method: string) => {
+        calls.push(method);
+        return { idle: true, at: "now" } as T;
+      } }),
+      dirty: () => dirty, stopApp: () => calls.push("stop"), engineGone: async () => true,
+      install: () => { calls.push("install"); return true; }, recover: () => {},
+      after: () => {}, every: () => () => {}, log: () => {},
+    }));
+    await gate.downloaded("1.2.3");
+    expect(calls).toEqual([]);
+    dirty = false;
+    await gate.check();
+    expect(calls).toEqual(["update.status", "update.apply", "pair.exiting", "stop", "install"]);
+  });
+
   test("a downloaded update waits while the engine is busy, then asks the engine, leaves, waits for it to go, and installs with relaunch", async () => {
     const h = home();
     let idle = false;
