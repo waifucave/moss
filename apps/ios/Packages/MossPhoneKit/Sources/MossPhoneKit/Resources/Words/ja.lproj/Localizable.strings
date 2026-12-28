@@ -2533,8 +2533,8 @@
 "Slack can't tell MOSS now: it doesn't take the key for it. Settings, Plugins, Slack says how to make a new one." = "現在、SlackはMOSSに知らせることができません。キーを受け付けないためです。新しいキーの作り方は「設定」「プラグイン」「Slack」にあります。";
 "Slack can't tell MOSS now: its key is missing. Settings, Plugins, Slack says how to make it." = "現在、SlackはMOSSに知らせることができません。キーがないためです。作り方は「設定」「プラグイン」「Slack」にあります。";
 "Slack tells MOSS at once when a message comes." = "メッセージが届くと、SlackがすぐにMOSSへ知らせます。";
-"Slack tells MOSS at once, but another MOSS or another person uses the same Slack app and gets some of the messages, so MOSS looks as well." = "メッセージが届くとSlackがすぐに知らせますが、別のMOSSか別の人が同じSlackアプリを使っていて一部がそちらに届くため、MOSSも確認しに行きます。";
-"Slack tells MOSS at once, but another MOSS or another person uses the same Slack app and gets some of the messages: those are missed here." = "メッセージが届くとSlackがすぐに知らせますが、別のMOSSか別の人が同じSlackアプリを使っていて一部がそちらに届き、その分はここでは気づけません。";
+"Slack tells MOSS at once, but somebody else uses the same Slack app and gets some of the messages, so MOSS looks as well." = "メッセージが届くとSlackがすぐに知らせますが、別の人が同じSlackアプリを使っていて一部がそちらに届くため、MOSSも確認しに行きます。";
+"Slack tells MOSS at once, but somebody else uses the same Slack app and gets some of the messages: those are missed here." = "メッセージが届くとSlackがすぐに知らせますが、別の人が同じSlackアプリを使っていて一部がそちらに届き、その分はここでは気づけません。";
 "Sleeping" = "スリープ中";
 "Sleepy" = "眠そう";
 "Slides" = "スライド";

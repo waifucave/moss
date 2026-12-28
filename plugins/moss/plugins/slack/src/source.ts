@@ -93,7 +93,9 @@ const writer = (f: SlackFields): string => f.names[f.from!] ?? (/^[UWB][A-Z0-9]{
 const words = (m: SlackMessage, at?: string): string => `${m.name ?? "Somebody"}${m.user === undefined ? "" : ` (${m.user})`}${at === undefined ? "" : ` ${at}`}, ${when(Math.floor(Number(m.ts) * 1000))}:\n${cutMessage(m.text === "" ? "(no text: a file or a picture)" : m.text)}`;
 
 /** Whether what Slack told of may be for this routine. (An app may write under a person's name, so a name that is no id is left to the reading.) */
-export function meantFor(f: SlackFields, n: Notice): boolean {
+export function meantFor(f: Pick<SlackFields, "in" | "from" | "words">, n: Notice): boolean {
+  // (The environment that heard of it knew who wrote and what: it passes on only what is meant.)
+  if (n.passed === true) return f.in === undefined || (isPerson(f.in) ? n.direct : n.channel === f.in);
   if (f.in !== undefined) return isPerson(f.in) ? n.direct && n.user === f.in : n.channel === f.in;
   return (f.from === undefined || n.user === undefined || !/^[UWB][A-Z0-9]{6,}$/.test(f.from) || n.user === f.from) && (f.words === undefined || holdsWords(n.text, f.words));
 }
@@ -105,18 +107,18 @@ const before = (ts: string): string => { const [s = "0", us = ""] = ts.split("."
 export function noteOf(told: Told | undefined, everywhere = false): string {
   if (everywhere) switch (told?.state) {
     case "tells": break;
-    case "shared": return "Slack tells MOSS at once, but another MOSS or another person uses the same Slack app and gets some of the messages: those are missed here.";
+    case "shared": return "Slack tells MOSS at once, but somebody else uses the same Slack app and gets some of the messages: those are missed here.";
     case "open": return "MOSS is connected, and Slack will tell it when a message comes. None has come that way yet.";
     case "refused": return "Slack can't tell MOSS now: it doesn't take the key for it. Settings, Plugins, Slack says how to make a new one.";
-    case "away": return "MOSS has no connection to Slack just now. Once it has, it looks once for what came meanwhile.";
+    case "off": case "away": return "MOSS has no connection to Slack just now. Once it has, it looks once for what came meanwhile.";
     default: return "Slack can't tell MOSS now: its key is missing. Settings, Plugins, Slack says how to make it.";
   }
   switch (told?.state) {
     case "tells": return "Slack tells MOSS at once when a message comes.";
-    case "shared": return "Slack tells MOSS at once, but another MOSS or another person uses the same Slack app and gets some of the messages, so MOSS looks as well.";
+    case "shared": return "Slack tells MOSS at once, but somebody else uses the same Slack app and gets some of the messages, so MOSS looks as well.";
     case "open": return "MOSS is connected and Slack will tell it at once. Until the first message has come that way, MOSS looks as well.";
     case "refused": return "MOSS looks by itself: Slack doesn't take the key for being told at once. Settings, Plugins, Slack says how to make a new one.";
-    case "away": return "MOSS has no connection to Slack just now, and looks by itself once it reaches it.";
+    case "off": case "away": return "MOSS has no connection to Slack just now, and looks by itself once it reaches it.";
     default: return "MOSS looks by itself. With one more key Slack tells it at once, and anywhere: Settings, Plugins, Slack says how. It can be added at any time.";
   }
 }
@@ -189,7 +191,7 @@ export function slackSource(told?: Told): MessageSource<SlackFields, SlackMark> 
     const counts = (m: SlackMessage): boolean => m.user !== mine && (sure || m.sentUsing !== true) && (f.from === undefined || m.user === f.from || (!/^[UWB][A-Z0-9]{6,}$/.test(f.from) && m.name !== undefined && holdsWords(m.name, f.from)))
       && (f.words === undefined || holdsWords(m.text, f.words));
     const by = new Map<string, Notice[]>();
-    for (const n of told.notices()) if (!seen.has(seenAs(n)) && isAfter(n.ts, mark.ts) && n.user !== mine && meantFor(f, n)) by.set(n.channel, [...(by.get(n.channel) ?? []), n]);
+    for (const n of told.notices()) if (!seen.has(seenAs(n)) && !seen.has(`:${n.ts}`) && isAfter(n.ts, mark.ts) && n.user !== mine && meantFor(f, n)) by.set(n.channel, [...(by.get(n.channel) ?? []), n]);
     const fresh: { m: SlackMessage; at: string }[] = [], places = [...by];
     let more = false;
     for (const [id, all] of places.slice(0, PLACES_ONCE)) {

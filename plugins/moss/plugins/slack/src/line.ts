@@ -11,7 +11,7 @@
 // * **Slack gives each event to ANY one of an app's connections.** One that isn't this environment's (`num_connections`) may take some, so then MOSS looks as well.
 
 /** A message somebody wrote, as an event names it. */
-export interface Notice { channel: string; ts: string; user?: string; text: string; /** It came in a direct message between two. */ direct: boolean }
+export interface Notice { channel: string; ts: string; user?: string; text: string; /** It came in a direct message between two. */ direct: boolean; /** Another of the person's environments heard of it for a routine here (`share.ts`): it says where alone. */ passed?: true }
 export interface LineSocket { send(text: string): unknown; close(): void; onmessage?: ((text: string) => void) | undefined; onclose?: ((info: { code: number }) => void) | undefined }
 /** Asks Slack for a connection's address. `no-key`: the person gave none yet. `refused`: Slack doesn't take it, `why` by Slack's own code. */
 export type Opened = { url: string } | { no: "no-key" } | { no: "refused"; why: string } | { no: "away" };
@@ -31,8 +31,8 @@ export interface LineOptions {
 const MINUTE = 60_000;
 /** Without a word for so long the next connection is opened: the core ends a silent one after five minutes. */
 const SILENT_MS = 4 * MINUTE;
-/** So old a connection is replaced: the core ends it after 65 minutes. */
-const OLD_MS = 55 * MINUTE;
+/** So old a connection is replaced: the core ends it after 65 minutes. While others seem to use the app, sooner: a new one says how many there are now. */
+const OLD_MS = 55 * MINUTE, SHARED_MS = 10 * MINUTE;
 /** How long the one before stays open beside the next, for what is on its way. */
 const BESIDE_MS = 5_000;
 const HELLO_MS = 30_000;
@@ -102,6 +102,9 @@ export class SlackLine {
   get since(): number | undefined { return this.#since; }
   get connected(): boolean { return this.#since !== undefined; }
   notices(): readonly Notice[] { return this.#notices; }
+
+  /** Opens the next connection now: how many there are is only said to a new one. */
+  anew(): void { if (this.#now === undefined) return; this.#timer?.(); this.#timer = undefined; void this.#next(); }
 
   /** Holds the connection while somebody waits for it. */
   want(on: boolean): void {
@@ -206,10 +209,10 @@ export class SlackLine {
   /** Looks now and then whether the connection has to be replaced before the core ends it. */
   #watch(c: Connection): void {
     c.late?.();
-    const now = this.#o.now(), due = Math.min(c.said + SILENT_MS, c.began + OLD_MS);
+    const old = this.#others ? SHARED_MS : OLD_MS, now = this.#o.now(), due = Math.min(c.said + SILENT_MS, c.began + old);
     c.late = this.#o.after(Math.max(1_000, due - now), () => {
       if (c.ended === true || this.#now !== c) return;
-      if (this.#o.now() < Math.min(c.said + SILENT_MS, c.began + OLD_MS)) return this.#watch(c);
+      if (this.#o.now() < Math.min(c.said + SILENT_MS, c.began + old)) return this.#watch(c);
       // (Where that fails it is tried again by itself, and this one stays as long as it does.)
       this.#timer?.();
       this.#timer = undefined;
