@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { APP_ENTRY, AppMark } from "./AppMark";
 import type { ListedChoice, ListedEnvironment, ListedSetting, SavedSecretRow, SettingInput, SettingsDoor } from "./door";
 import { IconCheck, IconSearch } from "./icons";
+import { modelWords } from "./listed-words";
 import { placeOf, type SettingsAppName } from "./places";
 import { Choice, marks, Row, Saves, Subhead, TextBox, Toggle } from "./rows";
 import { SetUp, useSetUp } from "./SetUp";
@@ -84,7 +85,7 @@ function Pick({ entry, computer, door, busy, onPick, children }: { entry: Listed
                 <input className="cl-settings__search-input" type="search" autoFocus placeholder={entry.choicesFrom === "models" ? S.modelsFind : undefined} aria-label={S.pickFind(entry.title)} value={query} onChange={(e) => setQuery(e.target.value)} />
               </label>
               <div role="radiogroup" aria-label={entry.title} className="cl-settings__pick-list">
-                {shown.map((c) => (
+                {(entry.choicesFrom === "models" ? shown.map(modelWords) : shown).map((c) => (
                   <button key={c.value} type="button" role="radio" aria-checked={c.value === value} data-value={c.value} disabled={c.off !== undefined} className="cl-settings__pick-option" onClick={() => { setOpen(false); if (c.value !== value) onPick(c.value); }}>
                     <span>{c.title}{(titles.get(c.title) ?? 0) > 1 ? <span className="cl-settings__pick-id">{c.value.slice(c.value.indexOf("/") + 1)}</span> : null}{c.off !== undefined || c.detail !== undefined ? <span className="cl-settings__pick-id">{c.off ?? c.detail}</span> : null}</span>
                     {c.value === value ? <IconCheck /> : null}

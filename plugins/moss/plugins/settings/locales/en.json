@@ -515,6 +515,27 @@
     "moss.settings.dynamic.other": "the other environment",
     "moss.settings.dynamic.another": "another environment",
     "moss.settings.list.officeAuthor": "Your name in Documents",
-    "moss.settings.list.officeAuthorHelp": "Signs your comments and tracked changes the next time Documents opens. Leave blank to use the editor’s name."
+    "moss.settings.list.officeAuthorHelp": "Signs your comments and tracked changes the next time Documents opens. Leave blank to use the editor’s name.",
+    "moss.settings.bedrock.source": "AWS Region",
+    "moss.settings.bedrock.sourceHelp": "Choose the Region you use to connect to Amazon Bedrock.",
+    "moss.settings.bedrock.place": "Where Claude runs",
+    "moss.settings.bedrock.global": "Anywhere (cheapest)",
+    "moss.settings.bedrock.eu": "Only in Europe",
+    "moss.settings.bedrock.us": "Only in the US",
+    "moss.settings.bedrock.ca": "Only in Canada",
+    "moss.settings.bedrock.jp": "Only in Japan",
+    "moss.settings.bedrock.au": "Only in Australia",
+    "moss.settings.bedrock.in": "Only in India",
+    "moss.settings.bedrock.local": "Only in this AWS Region",
+    "moss.settings.bedrock.london": "Only in London",
+    "moss.settings.bedrock.seoul": "Only in Seoul",
+    "moss.settings.bedrock.singapore": "Only in Singapore",
+    "moss.settings.bedrock.savings": "Anywhere (about 9% less)",
+    "moss.settings.bedrock.price": "Geographic and single-Region requests cost 10% more than Anywhere. Choosing Anywhere saves about 9%.",
+    "moss.settings.bedrock.gov": "GovCloud requests stay in the US and cost 20% more than the global rate.",
+    "moss.settings.bedrock.world": "Only global routing is available from this AWS Region.",
+    "moss.settings.bedrock.elsewhere": "Choose a different AWS Region or change where Claude runs.",
+    "moss.settings.bedrock.missing": "{name} isn't available with “{place}”.",
+    "moss.settings.bedrock.rate": "${input} in · ${output} out / 1M tokens"
   }
 }

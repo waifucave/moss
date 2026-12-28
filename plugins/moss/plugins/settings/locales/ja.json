@@ -507,6 +507,27 @@
     "moss.settings.dynamic.other": "他の環境",
     "moss.settings.dynamic.another": "別の環境",
     "moss.settings.list.officeAuthor": "Documentsで使う名前",
-    "moss.settings.list.officeAuthorHelp": "次にDocumentsを開いたときから、コメントと変更履歴にこの名前を表示します。空欄の場合はエディタの名前を使います。"
+    "moss.settings.list.officeAuthorHelp": "次にDocumentsを開いたときから、コメントと変更履歴にこの名前を表示します。空欄の場合はエディタの名前を使います。",
+    "moss.settings.bedrock.source": "AWS リージョン",
+    "moss.settings.bedrock.sourceHelp": "Amazon Bedrock への接続に使うリージョンを選んでください。",
+    "moss.settings.bedrock.place": "Claude の実行場所",
+    "moss.settings.bedrock.global": "指定なし（最安）",
+    "moss.settings.bedrock.eu": "ヨーロッパのみ",
+    "moss.settings.bedrock.us": "米国のみ",
+    "moss.settings.bedrock.ca": "カナダのみ",
+    "moss.settings.bedrock.jp": "日本のみ",
+    "moss.settings.bedrock.au": "オーストラリアのみ",
+    "moss.settings.bedrock.in": "インドのみ",
+    "moss.settings.bedrock.local": "この AWS リージョンのみ",
+    "moss.settings.bedrock.london": "ロンドンのみ",
+    "moss.settings.bedrock.seoul": "ソウルのみ",
+    "moss.settings.bedrock.singapore": "シンガポールのみ",
+    "moss.settings.bedrock.savings": "指定なし（約9%割安）",
+    "moss.settings.bedrock.price": "地域やリージョンを指定すると「指定なし」より料金が10%高くなります。「指定なし」を選ぶと約9%節約できます。",
+    "moss.settings.bedrock.gov": "GovCloud のリクエストは米国内で処理され、料金はグローバル料金より20%高くなります。",
+    "moss.settings.bedrock.world": "この AWS リージョンではグローバルルーティングのみ利用できます。",
+    "moss.settings.bedrock.elsewhere": "別の AWS リージョンを選ぶか、Claude の実行場所を変更してください。",
+    "moss.settings.bedrock.missing": "「{place}」では {name} を利用できません。",
+    "moss.settings.bedrock.rate": "100万トークンあたり 入力 ${input}・出力 ${output}"
   }
 }

@@ -36,6 +36,14 @@ export async function bedrockScene({ rpc, cdp, press, key, doc, shoot, type, dum
   await press("Bedrock", button);
   await wait('[data-item="plugin:moss/model-bedrock.claudeLocation"]', "Only in Europe");
   await shoot("bedrock-provider");
+  try {
+    await rpc.request("ui.set", { patch: { language: "ja" } });
+    await wait('[data-item="plugin:moss/model-bedrock.claudeLocation"]', "ヨーロッパのみ");
+    await shoot("bedrock-provider-ja");
+  } finally {
+    await rpc.request("ui.set", { patch: { language: "en-US" } });
+  }
+  await wait('[data-item="plugin:moss/model-bedrock.claudeLocation"]', "Only in Europe");
   await press("Models", ".cl-settings__section[data-section=models]");
   await press("Default model", '[data-item="model.default"] [data-pick-open]');
   const pick = '[data-pick="model.default"]';
