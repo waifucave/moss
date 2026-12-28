@@ -572,24 +572,26 @@ async function answerCard(rpc: MossClient, cdp: Cdp, card: CardRow, kind: "appro
   return false;
 }
 
-/** While the home is being filled: every card a seeding turn raises is answered (Approve), so none waits when a picture is taken. */
+/** While sessions work for a picture that isn't of a card: every card a turn raises is answered (Approve), as a person does it. The fake model gives
+ *  the safety reviewer no verdict, so at "Ask if risky" each command that isn't plainly harmless asks here. */
 function cardSweeper(rpc: MossClient, cdp: Cdp): { stop: () => void; answered: () => string[] } {
   const done = new Set<string>();
   const kinds: string[] = [];
-  let busy = false;
+  let busy = false, stopped = false;
   const timer = setInterval(() => {
     if (busy) return;
     busy = true;
     void (async () => {
       const listed = await rpc.request<{ cards: CardRow[] }>("card.list").catch(() => ({ cards: [] as CardRow[] }));
       for (const card of listed.cards) {
+        if (stopped) return;
         if (done.has(card.id)) continue;
-        const ok = await answerCard(rpc, cdp, card).catch((e: unknown) => { say(`seeding: a card (${card.kind}) was not answered: ${why(e)}`); return false; });
+        const ok = await answerCard(rpc, cdp, card).catch((e: unknown) => { say(`a card (${card.kind}) was not answered: ${why(e)}`); return false; });
         if (ok) { done.add(card.id); kinds.push(card.kind ?? "?"); }
       }
     })().finally(() => { busy = false; });
   }, 700);
-  return { stop: () => clearInterval(timer), answered: () => kinds };
+  return { stop: () => { stopped = true; clearInterval(timer); }, answered: () => kinds };
 }
 
 /** What lies over the window: Settings, the search, a menu. */
@@ -1029,6 +1031,7 @@ export async function run(ctx: Ctx): Promise<void> {
 
   // 8. A session as a person sees it all day, at the size of a laptop's window and at a narrow one (every text and picture invented).
   const LOOK = [1512, 949, 2000 / 1512] as const;
+  const working = cardSweeper(rpc, cdp);
   const looked = await scene(cdp, "08", "the look of a session", 9 * 60_000, async () => {
     const id = await start(web, table[3]!.phrase);
     made.push({ id, what: "the look of a session (web-app)" });
@@ -1151,6 +1154,8 @@ export async function run(ctx: Ctx): Promise<void> {
     await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }, (await rootDoc(cdp)).session);
     await sleep(600);
   });
+  working.stop();
+  say(`08: the cards answered while the session worked: ${working.answered().join(", ") || "none"}`);
   await scene(cdp, "08", "a new session", 2 * 60_000, async () => {
     await press(cdp, "the sidebar's New session", ".cl-sidebar__action", "New session", 30_000);
     await until("the new session page", 30_000, () => docWith(cdp, ".cv-start__field"));
