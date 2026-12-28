@@ -9,7 +9,7 @@ import type { ListedChoice, ListedEnvironment, ListedSetting, SavedSecretRow, Se
 import { IconCheck, IconSearch } from "./icons";
 import { modelWords } from "./listed-words";
 import { placeOf, type SettingsAppName } from "./places";
-import { Choice, marks, Row, RowToCome, Saves, Subhead, TextBox, Toggle } from "./rows";
+import { Choice, marks, Row, RowToCome, Saves, Subhead, TextBox, Toggle, useDraft } from "./rows";
 import { SetUp, useSetUp } from "./SetUp";
 import { S } from "./strings";
 import type { SettingsModalProps, SettingsPlugin } from "./types";
@@ -103,8 +103,7 @@ function Pick({ entry, computer, door, busy, onPick, children }: { entry: Listed
 
 /** A field for text, a number or a key: Enter or Save keeps it; Save shows only while there is something to keep. */
 function Field({ label, value, type, min, max, busy, onSave }: { label: string; value: string; type: "text" | "number" | "password"; min?: number | undefined; max?: number | undefined; busy: boolean; onSave: (value: string) => void }) {
-  const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
+  const [draft, setDraft] = useDraft(value);
   const n = Number(draft);
   const bad = type === "number" && draft !== "" && (!Number.isFinite(n) || (min !== undefined && n < min) || (max !== undefined && n > max));
   const ready = !busy && !bad && draft !== value && (type === "text" || draft.trim() !== "");
@@ -218,11 +217,11 @@ export function EntryRow({ entry, computer, door, item, label }: { entry: Listed
         />, long);
     }
     case "number":
-      return row(<>{failed}<Field label={title} type="number" value={typeof value === "number" ? String(value) : ""} min={entry.min} max={entry.max} busy={busy} onSave={(v) => set(Number(v))} /></>);
+      return row(<>{failed}<Field label={title} type="number" value={typeof entry.value === "number" ? String(entry.value) : ""} min={entry.min} max={entry.max} busy={busy} onSave={(v) => set(Number(v))} /></>);
     case "text":
       // The one setting of more than a line.
       if (entry.id === "coding.instructions") return row(<TextBox label={title} value={typeof entry.value === "string" ? entry.value : ""} placeholder={S.codingOwnEmpty} onSave={(text) => door.set(computer, entry.id, text)} />, true);
-      return row(<>{failed}<Field label={title} type="text" value={typeof value === "string" ? value : ""} busy={busy} onSave={set} /></>);
+      return row(<>{failed}<Field label={title} type="text" value={typeof entry.value === "string" ? entry.value : ""} busy={busy} onSave={set} /></>);
     case "secret":
       return row(
         <>
