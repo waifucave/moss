@@ -382,6 +382,15 @@ jobs:
         # is enough to run it. A failure here still leaves the file, which the next step uploads.
         run: gradle --no-daemon --continue $VERIFY_ARGS help :shared:testFakeDebugUnitTest --tests '*RulesTest'
       # The checksums are also printed whole, so a person can read the change from this log instead of downloading the artifact.
+      - name: Compare the Android 15 test jar on Central and its mirror
+        if: ${{ always() && inputs.write_verification_metadata }}
+        run: |
+          set -euo pipefail
+          v=15-robolectric-14663667-2-i7
+          path="org/robolectric/android-all-instrumented/$v/android-all-instrumented-$v.jar"
+          for repo in https://maven-central.storage-download.googleapis.com/maven2 https://repo.maven.apache.org/maven2; do
+            curl -fsSL --retry 3 --retry-delay 15 --max-time 300 "$repo/$path" | sha256sum | sed "s#  -#  $repo/$path#"
+          done
       - name: Print the dependency checksum changes
         if: ${{ always() && inputs.write_verification_metadata }}
         run: |
