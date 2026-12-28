@@ -239,11 +239,13 @@ internal fun formulaPictures(words: List<AnnotatedString>, style: TextStyle, ink
             val tex = Formulas.tex(source).let { if (Formulas.display(source)) "$$$it$$" else "$$it$" }
             val size = measurer.measure(tex, config, dark) ?: return@mapNotNull null
             val content = measurer.inlineContent(tex, config, dark) ?: return@mapNotNull null
+            // The renderer keeps some room beside a formula; the words' own spaces are enough.
+            val beside = ((size.widthPx - size.contentWidthPx) / 2).roundToInt()
             val half = max(size.baselinePx - middle, size.heightPx - size.baselinePx + middle)
-            val room = with(density) { Placeholder(ceil(size.widthPx).toSp(), (2 * half).toSp(), PlaceholderVerticalAlign.TextCenter) }
+            val room = with(density) { Placeholder(ceil(size.contentWidthPx).toSp(), (2 * half).toSp(), PlaceholderVerticalAlign.TextCenter) }
             val drawn: @Composable () -> Unit = { content.children("") }
             source to FormulaPicture(size, room, drawn, InlineTextContent(room) {
-                Box(Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).offset { IntOffset(0, (half + middle - size.baselinePx).roundToInt()) }) { drawn() }
+                Box(Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).offset { IntOffset(-beside, (half + middle - size.baselinePx).roundToInt()) }) { drawn() }
             })
         }.toMap()
     }
@@ -288,7 +290,7 @@ internal fun FormulaWords(words: AnnotatedString, style: TextStyle, share: Float
             val picture = pictures.getValue(source!!)
             Box(if (centred) Modifier.fillMaxWidth() else Modifier, contentAlignment = Alignment.Center) {
                 val scroll = rememberScrollState()
-                Box(Modifier.testTag("reply-formula").semantics { contentDescription = Formulas.read(source).said }.fadesAtTheEnd(scroll, style.color).horizontalScroll(scroll)) {
+                Box(Modifier.testTag("reply-formula").semantics { contentDescription = Formulas.read(source).said }.fadesAtTheEnd(scroll, style.color, shade = false).horizontalScroll(scroll)) {
                     Box(with(density) { Modifier.requiredSize(picture.size.widthPx.toDp(), picture.size.heightPx.toDp()) }) { picture.drawn() }
                 }
             }

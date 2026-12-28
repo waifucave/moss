@@ -13,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -672,20 +673,22 @@ internal fun MarkdownBlockView(block: MdBlock, bubble: Boolean = false, across: 
         }
         is MdBlock.ListBlock -> Column(verticalArrangement = Arrangement.spacedBy(if (across) AnswerRhythm.POINT.dp else 4.dp)) {
             block.items.forEachIndexed { n, item ->
+                // Beside a formula taller than the letters the mark stands on the words' own line.
+                val tall = (item.firstOrNull() as? MdBlock.Paragraph)?.inlines?.any { it.formula } == true
                 if (across) Row {
                     // Numbers end where the column does; a point's own disc stands in it, as high as the middle of a capital.
                     val unit = with(androidx.compose.ui.platform.LocalDensity.current) { 1.sp.toDp() }
                     val number = block.start?.let { "${it + n}." }
-                    if (number != null) Text(number, style = MossType.body.copy(color = c.text, lineHeight = 24.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End), modifier = Modifier.widthIn(min = unit * 21))
-                    else Box(Modifier.width(unit * 21).height(unit * 19), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    if (number != null) Text(number, style = MossType.body.copy(color = c.text, lineHeight = 24.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End), modifier = Modifier.widthIn(min = unit * 21).then(if (tall) Modifier.alignBy(FirstBaseline) else Modifier))
+                    else Box(Modifier.width(unit * 21).height(unit * 19).then(if (tall) Modifier.alignBy { it.measuredHeight * 17 / 19 } else Modifier), contentAlignment = androidx.compose.ui.Alignment.Center) {
                         Box(Modifier.size(unit * 7).background(c.text, androidx.compose.foundation.shape.CircleShape))
                     }
                     Spacer(Modifier.width(8.dp))
-                    Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(AnswerRhythm.POINT.dp)) { item.forEach { MarkdownBlockView(it, bubble, true) } }
+                    Column(Modifier.weight(1f, fill = false).then(if (tall) Modifier.alignBy(FirstBaseline) else Modifier), verticalArrangement = Arrangement.spacedBy(AnswerRhythm.POINT.dp)) { item.forEach { MarkdownBlockView(it, bubble, true) } }
                 } else Row {
                     val bullet = block.start?.let { "${it + n}." } ?: "\u2022"
-                    Text(bullet, style = words.copy(color = if (bubble) c.quiet else c.secondary), modifier = Modifier.widthIn(min = 22.dp).padding(end = 6.dp))
-                    Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(4.dp)) { item.forEach { MarkdownBlockView(it, bubble) } }
+                    Text(bullet, style = words.copy(color = if (bubble) c.quiet else c.secondary), modifier = Modifier.widthIn(min = 22.dp).padding(end = 6.dp).then(if (tall) Modifier.alignBy(FirstBaseline) else Modifier))
+                    Column(Modifier.weight(1f, fill = false).then(if (tall) Modifier.alignBy(FirstBaseline) else Modifier), verticalArrangement = Arrangement.spacedBy(4.dp)) { item.forEach { MarkdownBlockView(it, bubble) } }
                 }
             }
         }
