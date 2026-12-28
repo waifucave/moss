@@ -2881,6 +2881,20 @@ async function main(): Promise<void> {
   if (routineOnly) { await routineOnlyRun(); return; }
   if (botRecordsOnly) { await botRecordsStep(true); return; }
   if (appRowsOnly !== undefined) { await appRowsOnlyRun(app, appRowsOnly); return; }
+  if (craftOut !== undefined && craftEditors === "bot-app") {
+    const { editorPictures } = await import("./bot-editor-pictures");
+    try {
+      await startDaemonProc({ ...MOSS_ENV, ...(harnessIsApp() ? { MOSS_TEST_APP_PEER_PID: String(process.pid) } : {}) });
+      const c = (await mossDriver()).client;
+      await signInKey(c);
+      await keyedSession(c);
+      await editorPictures(mossCtx(), resolve(craftOut));
+    } catch (e) {
+      console.error("Bots’ editor pictures failed", why(e));
+      process.exitCode = 1;
+    }
+    return;
+  }
   if (craftOut !== undefined) { await craftPicturesRun(app, craftOut); return; }
   // A shard with no part of the main chain: its units on a keyed daemon of its own.
   if (shardUnits !== undefined && !shardUnits.includes("chain")) { await unitsRun(app, shardUnits); return; }

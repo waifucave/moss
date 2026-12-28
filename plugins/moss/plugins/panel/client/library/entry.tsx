@@ -26,6 +26,8 @@ export interface LibraryHost {
   core?: { call(method: string, params?: unknown): Promise<any> };
   viewers: readonly LibraryPart[];
   editors: readonly LibraryPart[];
+  /** A host with persistent file tabs can keep an editor alive when this page closes. */
+  openEditor?(name: string, item?: LibraryItem): void;
   /** Draws one of those. */
   part(name: "file.view" | "file.edit", ref: string, props: Record<string, unknown>, more?: { fill?: true; key?: string }): ReactNode;
   /** An HTML page as it looks, apart from the window; without it its source shows. */
@@ -207,7 +209,7 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
 
   const extension = selected === undefined ? "" : extOf(selected.name);
   const opens = (e: { fields: Record<string, unknown> }) => Array.isArray(e.fields.extensions) && e.fields.extensions.includes(extension);
-  const editor = selected?.own?.path === undefined ? undefined : editors.find(opens)?.ref;
+  const editor = host.openEditor || selected?.own?.path === undefined ? undefined : editors.find(opens)?.ref;
   const at = selected === undefined || selected.off === true || editor !== undefined ? undefined : `${selected.id} ${selected.at}`;
   /** A viewer that reads the file's text (Markdown's), and one that takes its bytes. */
   const reads = viewers.find((e) => opens(e) && e.fields.text === true);
@@ -312,6 +314,7 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
       news={editors.flatMap((e) => { const title = fieldText(e.fields.title); return typeof e.fields.makes === "string" && title !== undefined ? [{ id: e.ref, title, makes: e.fields.makes }] : []; }).sort((a, b) => placeOf(a.makes) - placeOf(b.makes))}
       onNew={(entry) => leave(() => {
         const e = editors.find((x) => x.ref === entry), ext = String(e?.fields.makes ?? "");
+        if (host.openEditor && ext) return host.openEditor(L.untitledFile(fieldText(e?.fields.title) ?? "file") + "." + ext);
         setSelected(undefined); setProblem(undefined);
         setDraft({ key: `new-${Date.now()}`, entry, extension: ext, name: "", item: { id: "new", name: L.untitledFile(fieldText(e?.fields.title) ?? "file"), kind: MADE_KIND[ext] ?? "file", at: props.now ?? Date.now(), computer: "", own: { folder: "" } } });
       })}
@@ -329,6 +332,7 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
       onSelect={(i) => { if (i === undefined || i.id !== beside?.id) leave(() => setSelected(i)); }}
       onOpen={(action) => {
         if (core === undefined || beside === undefined) return;
+        if (host.openEditor && action === "open" && editors.some(opens)) return host.openEditor(beside.name, beside);
         setProblem(undefined);
         (core.call("library.open", { id: beside.id, action }) as Promise<{ name: string; exists?: boolean; why?: string }>).then((r) => { if (r.exists !== true) setProblem(r.why ?? windowText("moss.panel.named.missingFile", { name: r.name })); }, () => setProblem(L.failed));
       }}

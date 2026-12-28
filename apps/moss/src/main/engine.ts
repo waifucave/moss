@@ -14,7 +14,7 @@ import { readMadePage } from "../../../desktop/src/main/ui/app-page";
 import { orderProviders } from "@waifucave/moss-protocol/provider-order";
 import { withSavedKey } from "@waifucave/moss-plugin-sdk/saved-key";
 import { arrangeBots, pinBot, placeBot, type OrderedBot, type OrderOfBots } from "@waifucave/moss-protocol/bot-order";
-import { AccessIcons, MessageId, MessageReactions, MessageReply, pairJoinNotice, type LibraryItem, UnlockEntries, type UnlockAbout } from "@waifucave/moss-protocol";
+import { AccessIcons, KeptFileId, MessageId, MessageReactions, MessageReply, pairJoinNotice, type LibraryItem, UnlockEntries, type UnlockAbout } from "@waifucave/moss-protocol";
 import {
   ACTIVITY_STATES, CardPlacement, CORE_EVENT_NOTIFICATION, NDJSON_MAX_LINE_BYTES, PICTURE_FRAME_NOTIFICATION, STAGE_IMAGE_B64_MAX_LENGTH, STREAM_EVENT_NOTIFICATION, UNATTENDED_CARD_TIMEOUT_MS,
   type ActivityState, type ActivityView, type AgentBackendView, type BotRecordView, type BotSummary, type MessageDisposition, type MossSessionEvent, type PictureView, type RoutineView, type SessionView,
@@ -157,12 +157,17 @@ function replyAttachmentsOf(v: unknown, seq: number | undefined): Attachment[] |
 }
 
 /** The picture of a file the person sent, where the engine made one, as a reply's files have it. */
+// The person's attachment is the Library snapshot recorded on that message. Only its opaque id leaves main.
+function sentIdentity(raw: unknown) {
+  const kept = KeptFileId.safeParse(raw);
+  return kept.success ? { library: "k." + kept.data } : {};
+}
 const sentPreview = (p: unknown): { preview?: string } => (typeof p === "string" && p !== "" ? { preview: `data:image/jpeg;base64,${p}` } : {});
 
 function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleOf?: (e: Record<string, unknown>) => AnswerBubble | undefined, botName?: (id: string) => string | undefined): Message | undefined {
   if (e.type === "user_message" && typeof e.text === "string") {
-    const files = Array.isArray(e.files) ? (e.files as { path?: unknown; preview?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "file" as const, ...sentPreview(f.preview) }] : []) : [];
-    const images = Array.isArray(e.images) ? (e.images as { n?: unknown; path?: unknown; width?: unknown; height?: unknown; preview?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "image" as const, ...(typeof f.n === "number" ? { sent: f.n } : {}), ...(typeof f.width === "number" && typeof f.height === "number" ? { width: f.width, height: f.height } : {}), ...sentPreview(f.preview) }] : []) : [];
+    const files = Array.isArray(e.files) ? (e.files as { path?: unknown; file?: unknown; preview?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "file" as const, ...sentIdentity(f.file), ...sentPreview(f.preview) }] : []) : [];
+    const images = Array.isArray(e.images) ? (e.images as { n?: unknown; path?: unknown; file?: unknown; width?: unknown; height?: unknown; preview?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "image" as const, ...sentIdentity(f.file), ...(typeof f.n === "number" ? { sent: f.n } : {}), ...(typeof f.width === "number" && typeof f.height === "number" ? { width: f.width, height: f.height } : {}), ...sentPreview(f.preview) }] : []) : [];
     const all = [...files, ...images];
     // The person's answer or skip of a bot's question: the bubble is drawn from the question's own record (the engine marks the message).
     const said = typeof e.answersQuestion === "string" ? bubbleOf?.(e) : undefined;

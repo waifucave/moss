@@ -1,5 +1,5 @@
 // Test build only (scripts/build.ts --test-build, the compile-time __MOSS_TEST_BUILD__ in index.ts).
-// The smoke and render runs are headless. Only the hosted Mac's native window check uses a visible window.
+// Only the hosted native window checks use a visible window.
 import { awaitMenuComposite, cardFits, cardInk, cardLayout } from "./menu-card-probe";
 import { edgeStudy, watchPaint } from "./edge-cost";
 import { app, nativeTheme, type BrowserWindow, type NativeImage } from "electron";
@@ -15,7 +15,13 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** The hosted Mac's visible-window run. Keep its usual capture first, then ask macOS for its own
  * full-screen transition. No debugging port on a visible window. */
 export async function nativeDay(win: BrowserWindow, home: string): Promise<void> {
-  if (process.platform !== "darwin" || process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_ENVIRONMENT !== "github-hosted") return;
+  if (process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_ENVIRONMENT !== "github-hosted") return;
+  if (process.env.MOSS_EDITOR_PICTURES === "1") {
+    const { pictureEditors } = await import("./editor-pictures");
+    await pictureEditors(win, home, renderTheme).catch(e => writeFileSync(join(home, "editor-failure"), String(e).slice(0, 400)));
+    return;
+  }
+  if (process.platform !== "darwin") return;
   const mark = (name: string) => join(home, "native-" + name);
   const telemetry = process.env.MOSS_TELEMETRY_PICTURE;
   if (telemetry === "light" || telemetry === "dark") {

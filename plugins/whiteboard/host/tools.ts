@@ -1,4 +1,5 @@
 import type { Channel, FilesApi } from "@waifucave/moss-plugin-sdk";
+import { checkedBytes } from "../../../vendor/craft/edit";
 import { writeLarge } from "@waifucave/moss-plugin-sdk";
 import { readWhole } from "../../creative/host/files";
 import { hashOf } from "../../office/shared/last-saved";
@@ -51,10 +52,11 @@ export async function render(b: Board, format: string, limit = 4096): Promise<Ui
 export interface Context { files: FilesApi; current(kind: string): Promise<Channel> }
 export const result = (value: unknown): ToolResult => ({ content: [{ type: "text", text: fitted(value) }] });
 export async function save(files: FilesApi, path: string, bytes: Uint8Array, was?: string) {
-  const exists = await files.stat(path);
-  if (exists && was === undefined) throw new Error("Choose a new file name.");
-  if (was !== undefined && (!exists || hashOf(await readWhole(files, path)) !== was)) throw new Error("The file changed. Read it again.");
-  await writeLarge(files, path, bytes);
+  await writeLarge(files, path, checkedBytes(bytes, async () => {
+    const exists = await files.stat(path);
+    if (exists && was === undefined) throw new Error("Choose a new file name.");
+    if (was !== undefined && (!exists || hashOf(await readWhole(files, path)) !== was)) throw new Error("The file changed. Read it again.");
+  }));
 }
 
 export async function runTool(ctx: Context, name: string, args: unknown): Promise<ToolResult> {

@@ -335,9 +335,9 @@ export class Photo extends Desks<Copy> {
     return refuse(`the program's file isn't a .${format} file, so nothing was written`);
   }
 
-  async #write(path: string, data: Uint8Array, by: string): Promise<void> {
+  async #write(path: string, data: Uint8Array, by: string, was?: string): Promise<void> {
     try {
-      await writeDocument(this.d.files, path, data, by);
+      await writeDocument(this.d.files, path, data, by, was);
     } catch (e) {
       refuse(`Not saved: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -358,7 +358,7 @@ export class Photo extends Desks<Copy> {
       if (changed !== undefined) refuse(changedText({ name: baseName(c.target), changed, me: by, plugin: "Creative", open: "PhotoOpen" }));
       const data = new Uint8Array(readFileSync(join(c.dir, c.file)));
       if (!looksLike(extOf(c.file), data)) refuse(`the program's file isn't a .${extOf(c.file)} file, so nothing was written`);
-      await this.#write(c.target, data, by);
+      await this.#write(c.target, data, by, replace ? undefined : c.was);
       c.dirty = false;
       c.was = hashOf(data);
       return `Saved ${baseName(c.target)} (${data.length} bytes) at ${c.target}.`;
