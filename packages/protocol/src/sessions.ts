@@ -1730,7 +1730,7 @@ export const SESSIONS_METHODS = {
     doc: "The routines of every environment of the person's, each asked where it runs (§6.4, one door).",
   }),
   routineStarts: defineMethod({
-    name: "routine.starts", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "routines.read",
+    name: "routine.starts", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "routines.read", chat: "reads",
     params: z.object({ bot: BotId }), result: z.object({ /** The environment that was asked: the one the bot runs on. */ computer: ComputerName, starts: z.array(RoutineStart).max(64) }),
     doc: "What can start a routine of the bot beside a time, on the environment that runs it: each trigger with its fields and words from its plugin's manifest, and which service has to be connected first. Read only; `routine.create` and `routine.edit` check a trigger themselves. An environment from before 2026-12-28 doesn't know the call: a time is all there is there.",
   }),
