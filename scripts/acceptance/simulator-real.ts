@@ -1,5 +1,5 @@
 // The simulator tool against a REAL simulator, on a GitHub macOS runner only (the `preview-device` unit runs it with the
-// helper the engine fetched and the simulator it has just used; alone, `bun scripts/acceptance/simulator-real.ts` there, it fetches the pinned one). It builds the small app beside it and uses it
+// helper the engine fetched and a stopped simulator; alone, `bun scripts/acceptance/simulator-real.ts` there, it fetches the pinned one). It builds the small app beside it and uses it
 // through the plugin's own `Simulator` tool: starts a simulator, opens the app, reads it as text, taps by name, types, swipes, goes home, rotates and takes a
 // picture. The tool's calls run the pinned helper and simctl for real; only the engine's way of starting a program is stood in for (`outside`).
 import { createHash } from "node:crypto";
@@ -13,7 +13,7 @@ import { runSimulator } from "../../plugins/preview/host/tools";
 import { fieldShows } from "../../plugins/preview/host/screen";
 import { AVCC_TAG, AvccReader } from "../../plugins/preview/shared/avcc";
 import { AGENT_EVENT, BAGUETTE, type AgentEvent, type Device } from "../../plugins/preview/shared/protocol";
-import { onRunner, readManifest } from "./preview-device-step";
+import { checkPreviewStream, onRunner, readManifest } from "./preview-device-step";
 
 const REPO = resolve(import.meta.dir, "..", "..");
 if (!onRunner() || process.platform !== "darwin") { console.error("simulator-real: runs on GitHub's macOS runners only"); process.exit(2); }
@@ -155,9 +155,11 @@ async function tablet(runtime: string): Promise<void> {
   check("it starts an iPad", !start.failed && start.text.startsWith("Started iPad"), start.text);
   if (start.failed) return;
   try {
+    await checkPreviewStream(program, pad.udid);
     const opened = await use({ do: "open", value: app, then: "read" });
     const size = /, (\d+)x(\d+) (?:portrait|landscape)/.exec(opened.text);
     check("iPad reads the app at tablet size", !opened.failed && opened.text.includes('button "Greet"') && !!size && Math.min(Number(size[1]), Number(size[2])) >= 700, opened.text);
+    if (opened.failed) throw new Error("The iPad app didn't open, so its controls cannot be exercised");
     const typed = await use({ do: "type", name: "name-field", value: "Luna", then: "read" });
     check("iPad types by field name", entered(typed, "Luna"), typed.text);
     const greeted = await use({ do: "tap", name: "Greet", then: "read" });
@@ -176,9 +178,13 @@ async function phone(): Promise<void> {
   const started = await use({ do: "start", ...(process.argv[3] !== undefined ? { simulator: process.argv[3] } : {}) });
   check("it starts an iPhone", !started.failed && /^Started iPhone/.test(started.text), started.text);
   if (started.failed) throw new Error("no simulator to go on with");
+  if (process.argv[3] !== undefined) {
+    row(`runtime ready=iPhone cold_boot_ms=${started.ms}`);
+    await checkPreviewStream(program, process.argv[3]);
+  }
   check("the list shows it as this session's", / · running · this session/.test((await use({ do: "list" })).text));
 
-  const { udid } = (await host.devices()).devices.find((d) => d.state === "Booted" && d.name.startsWith("iPhone"))!;
+  const { udid } = (await host.devices()).devices.find((d) => d.state === "Booted" && d.name.startsWith("iPhone") && (process.argv[3] === undefined || d.udid === process.argv[3]))!;
   ran.length = 0;
   const opened = await use({ do: "open", value: app, then: "read" });
   row(`the first start took ${ran.join(", ")}`);
@@ -284,6 +290,7 @@ async function phone(): Promise<void> {
   check("it locks", !locked.failed && !locked.text.includes('app "Sample"'), locked.text);
   const stopped = await use({ do: "stop" });
   check("it stops", !stopped.failed && (await use({ do: "list" })).text.includes("· running") === false, stopped.text);
+  check("runtime shutdown=confirmed", (await host.devices()).devices.some(d => d.udid === udid && d.state === "Shutdown"));
 }
 
 try {
