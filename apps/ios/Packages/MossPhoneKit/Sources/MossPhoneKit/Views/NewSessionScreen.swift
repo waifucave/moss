@@ -98,19 +98,17 @@ public struct NewSessionScreen: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { model.noted(); onCancel() } label: {
-                        actionLabel(model.note == nil ? phoneText("Cancel") : phoneText("Close"), icon: .close)
+                        MossGlyph(.close, size: 22)
                     }
-                    .buttonStyle(.plain)
                     .accessibilityLabel(model.note == nil ? phoneText("Cancel") : phoneText("Close"))
                     .disabled(model.creatingProject && model.starting)
                 }
-                .sharedBackgroundVisibility(.hidden)
                 if model.note == nil {
                     ToolbarItem(placement: .confirmationAction) {
                         Button {
                             Task { if let id = await model.start() { onStarted(id) } }
                         } label: {
-                            actionLabel(model.creatingProject ? phoneText("Create") : phoneText("Start"), icon: .check)
+                            startLabel(model.creatingProject ? phoneText("Create") : phoneText("Start"))
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(model.creatingProject ? phoneText("Create") : phoneText("Start"))
@@ -127,14 +125,14 @@ public struct NewSessionScreen: View {
         }
     }
 
-    /// Keep a single interactive system glass surface. At accessibility sizes
-    /// the two words would crowd the title, so use the named toolbar symbols.
-    private func actionLabel(_ title: String, icon: MossIcon) -> some View {
+    /// The leading slot is only a circle on compact bars. Use the same named
+    /// close glyph as Settings there, and a check for Start at large sizes.
+    private func startLabel(_ title: String) -> some View {
         Group {
             if letters.isAccessibilitySize {
-                MossGlyph(icon, size: 22).dynamicTypeSize(...ComposerMetrics.iconCap)
+                MossGlyph(.check, size: 22).dynamicTypeSize(...ComposerMetrics.iconCap)
             } else {
-                Text(verbatim: title).font(.body.weight(.semibold)).padding(.horizontal, 14)
+                Text(verbatim: title).font(.body.weight(.semibold)).fixedSize().padding(.horizontal, 14)
             }
         }
         .foregroundStyle(Color.primary)
