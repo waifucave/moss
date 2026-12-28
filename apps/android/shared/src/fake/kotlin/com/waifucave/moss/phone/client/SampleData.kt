@@ -818,9 +818,9 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
             choices = listOf(SettingChoice(SettingValue.Text("global"), "Anywhere (cheapest)"), SettingChoice(SettingValue.Text("us"), "Only in the US"), SettingChoice(SettingValue.Text("eu"), "Only in Europe"), SettingChoice(SettingValue.Text("us-east5"), "Only in Ohio (older models)"), SettingChoice(SettingValue.Text("europe-west1"), "Only in Belgium (older models)"), SettingChoice(SettingValue.Text("asia-southeast1"), "Only in Singapore (older models)")),
             value = SettingValue.Text("europe-west1"), belongs = SettingBelongs.Person, change = SettingChange.yes))
     val claudeOnGoogleModels = listOf(
-        SettingChoice(SettingValue.Text("vertex-anthropic/claude-opus-4-6"), "Claude Opus 4.6 · Claude on Google Cloud", detail = "\$5.5 in · \$27.5 out / 1M tokens"),
-        SettingChoice(SettingValue.Text("vertex-anthropic/claude-sonnet-4-6"), "Claude Sonnet 4.6 · Claude on Google Cloud", detail = "\$3.3 in · \$16.5 out / 1M tokens"),
-        SettingChoice(SettingValue.Text("vertex-anthropic/claude-haiku-4-5@20251001"), "Claude Haiku 4.5 · Claude on Google Cloud", detail = "\$1.1 in · \$5.5 out / 1M tokens"),
+        SettingChoice(SettingValue.Text("vertex-anthropic/claude-opus-4-6"), "Claude Opus 4.6 · Claude on Google Cloud", detail = "\$5.50 in · \$27.50 out / 1M tokens"),
+        SettingChoice(SettingValue.Text("vertex-anthropic/claude-sonnet-4-6"), "Claude Sonnet 4.6 · Claude on Google Cloud", detail = "\$3.30 in · \$16.50 out / 1M tokens"),
+        SettingChoice(SettingValue.Text("vertex-anthropic/claude-haiku-4-5@20251001"), "Claude Haiku 4.5 · Claude on Google Cloud", detail = "\$1.10 in · \$5.50 out / 1M tokens"),
         SettingChoice(SettingValue.Text("vertex-anthropic/claude-opus-5-6"), "Claude Opus 5.6 · Claude on Google Cloud", off = "Claude Opus 5.6 isn't available with “Only in Belgium (older models)”. Change where Claude runs."),
         SettingChoice(SettingValue.Text("vertex-anthropic/claude-sonnet-5-6"), "Claude Sonnet 5.6 · Claude on Google Cloud", off = "Claude Sonnet 5.6 isn't available with “Only in Belgium (older models)”. Change where Claude runs."),
         SettingChoice(SettingValue.Text("vertex-anthropic/claude-haiku-5-5"), "Claude Haiku 5.5 · Claude on Google Cloud", off = "Claude Haiku 5.5 isn't available with “Only in Belgium (older models)”. Change where Claude runs."),

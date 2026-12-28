@@ -43,9 +43,9 @@ final class PhoneWordsTests: XCTestCase {
         defer { PhoneWords.current.choose(before) }
         let off = "Claude Opus 5.6 isn't available with “Only in Europe”. Change where Claude runs."
         PhoneWords.current.choose("en")
-        XCTAssertEqual([modelWords("$4.4 in · $22 out / 1M tokens"), modelWords(off), modelWords("Any line.")], ["$4.4 in · $22 out / 1M tokens", off, "Any line."])
+        XCTAssertEqual([modelWords("$4.40 in · $22 out / 1M tokens"), modelWords(off), modelWords("Any line.")], ["$4.40 in · $22 out / 1M tokens", off, "Any line."])
         PhoneWords.current.choose("ja")
-        XCTAssertEqual(modelWords("$4.4 in · $22 out / 1M tokens"), "100万トークンあたり 入力 $4.4・出力 $22")
+        XCTAssertEqual(modelWords("$4.40 in · $22 out / 1M tokens"), "100万トークンあたり 入力 $4.40・出力 $22")
         XCTAssertEqual(modelWords(off), "「ヨーロッパのみ」では Claude Opus 5.6 を利用できません。 Claude の実行場所を変更してください。")
         XCTAssertEqual(modelWords("Any line."), "Any line.")
     }

@@ -215,7 +215,7 @@ describe("startModelPlugins", () => {
       const listed = catalogModelListings(activeCatalog(), new Set([provider]));
       expect(listed.some((m) => m.id === "vertex-anthropic/claude-haiku-5-5")).toBe(false);
       const choices = await new SettingsList({ sources: { call: async () => ({ models: listed }) } } as never).choicesHere("models");
-      expect(choices.find((c) => c.value === "vertex-anthropic/claude-opus-4-6")).toEqual({ value: "vertex-anthropic/claude-opus-4-6", title: "Claude Opus 4.6 · Claude on Google Cloud", detail: "$5.5 in · $27.5 out / 1M tokens" });
+      expect(choices.find((c) => c.value === "vertex-anthropic/claude-opus-4-6")).toEqual({ value: "vertex-anthropic/claude-opus-4-6", title: "Claude Opus 4.6 · Claude on Google Cloud", detail: "$5.50 in · $27.50 out / 1M tokens" });
       expect(choices.find((c) => c.value === "vertex-anthropic/claude-opus-5-6")).toEqual({ value: "vertex-anthropic/claude-opus-5-6", title: "Claude Opus 5.6 · Claude on Google Cloud", off: "Claude Opus 5.6 isn't available with “Only in Belgium (older models)”. Change where Claude runs." });
       expect(sent.length).toBe(calls);
     } finally {
