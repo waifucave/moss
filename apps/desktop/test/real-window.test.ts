@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { placeWindow, type Ran } from "../scripts/real-window";
 
-const scripts = join(import.meta.dir, "../scripts");
+const scripts = dirname(Bun.resolveSync("../scripts/real-window", import.meta.dir));
 /** A Mac that lists the window after `after` asks. */
 function mac(after: number, placed: Ran = { status: 0, out: "MOSS Code, 0, 33, 1512, 949" }) {
   let asks = 0, at = 0;

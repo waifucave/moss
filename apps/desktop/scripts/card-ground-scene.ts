@@ -155,7 +155,8 @@ export async function cardGroundScene(t: Tools): Promise<void> {
   await count("choice", TIMES.choice, choose);
   // As a person does it: Settings over the window, a press on the row, and Settings closed again.
   await count("settings", 2, async (to) => {
-    if (await t.doc("[data-code-settings]") === undefined) await t.key(",", 188, 4);
+    if (await t.doc("[data-code-settings]") === undefined) { await t.key(",", 188, 4); await sleep(500); }
+    if (await t.doc("[data-code-settings]") === undefined) { await t.press("the person's row", ".cl-sidebar__account"); await t.press("Settings", "[data-menu-item=settings]"); }
     await t.until("Settings", 15_000, () => t.doc("[data-code-settings]"));
     await t.press("Appearance", "button.cl-settings__section", "Appearance");
     await t.press(`Theme's ${to}`, `[role=radiogroup][aria-label="Theme"] [data-value="${to}"]`);
