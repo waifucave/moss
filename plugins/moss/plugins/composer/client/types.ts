@@ -302,6 +302,8 @@ export interface ComposerProps {
   /** Open a menu at first (the gallery's still frame of it). */
   /** The level's menu opens, once it can be changed: a new number is a new ask. */
   openLevel?: number;
+  /** Window search opens the menu directly when the person is already writing. */
+  openSetting?: { menu: "model" | "effort" | "level" };
   initialMenu?: "model" | "level" | "environment";
   /** The row under the text sits inside the box, send at its end (the theme's `composer.controls.inside`); otherwise
    *  that row is under the box and send beside the text. */

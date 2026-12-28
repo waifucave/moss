@@ -904,7 +904,12 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
 
   // The window's search lists this session's own too. One with choices opens the menu here, at them.
   const levelNow = session?.planning !== undefined ? PLAN_LEVEL.id : session?.level ?? computer?.level;
-  const openAt = (name: string) => () => { setDraft(`/${name} `); requestAnimationFrame(() => { const el = field.current; el?.focus(); el?.setSelectionRange(el.value.length, el.value.length); }); };
+  const [openSetting, setOpenSetting] = useOwn<ComposerProps["openSetting"]>(id, undefined);
+  const openAt = (name: "model" | "effort" | "permissions") => () => {
+    if (unsentOf(id).draft !== "") return setOpenSetting({ menu: name === "permissions" ? "level" : name });
+    setDraft(`/${name} `);
+    requestAnimationFrame(() => { const el = field.current; el?.focus(); el?.setSelectionRange(el.value.length, el.value.length); });
+  };
   const handed: WindowAction[] = [
     ...(model ? [{ id: "model", value: modelName(current ?? "") || S.defaultModel, setting: true as const, run: openAt("model") }] : []),
     ...(model?.efforts?.length ? [{ id: "effort", ...((effort ?? model.defaultEffort) !== undefined ? { value: effortName((effort ?? model.defaultEffort)!) } : {}), setting: true as const, run: openAt("effort") }] : []),
@@ -993,6 +998,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       {...(environments ? { environments } : {})}
       {...(props.openLevel !== undefined ? { openLevel: props.openLevel } : {})}
       controlsInside={controlsInside}
+      openSetting={openSetting}
       botName={props.bot.name}
       value={draft}
       fieldRef={field}
