@@ -82,4 +82,27 @@ final class FormulaTests: XCTestCase {
         }
         XCTAssertLessThan(size("$x^2$").width, 60, "a short one is a short bubble")
     }
+
+    /// A letter in a formula stands on the line of the letters beside it, and a fraction makes its line as tall as it is and no taller.
+    @MainActor func testAFormulaStandsOnTheWordsLine() throws {
+        func words(_ s: String) throws -> Text { Text.formulas(try XCTUnwrap(Markdown.blocks(s).first).text, letters: 17, dark: false) { Text($0) }.font(.system(size: 17)) }
+        let renderer = ImageRenderer(content: try words("H $H$").foregroundStyle(.black).padding(10).background(.white))
+        renderer.scale = 3
+        let picture = try XCTUnwrap(renderer.cgImage), w = picture.width, h = picture.height
+        var pixels = [UInt8](repeating: 255, count: w * h)
+        try XCTUnwrap(CGContext(data: &pixels, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+            .draw(picture, in: CGRect(x: 0, y: 0, width: w, height: h))
+        // The lowest ink of each letter, the columns between them being empty.
+        var feet: [Int] = [], foot: Int?
+        for x in 0..<w {
+            let ink = (0..<h).last { pixels[$0 * w + x] < 100 }
+            if let ink { foot = max(foot ?? 0, ink) } else if let ended = foot { feet.append(ended); foot = nil }
+        }
+        XCTAssertEqual(feet.count, 2, "\(feet)")
+        XCTAssertEqual(Double(feet.first ?? 0), Double(feet.last ?? 99), accuracy: 2, "in thirds of a point: \(feet)")
+
+        let fraction = try XCTUnwrap(drawing("$\\frac{1}{2}$")), font = UIFont.systemFont(ofSize: 17)
+        let line = UIHostingController(rootView: try words("So $\\frac{1}{2}$ it is.")).sizeThatFits(in: CGSize(width: 400, height: 400)).height
+        XCTAssertLessThanOrEqual(line, max(fraction.image.size.height - fraction.below, font.ascender) + max(fraction.below, -font.descender) + 3)
+    }
 }
