@@ -9,6 +9,7 @@ afterAll(async () => { await GlobalRegistrator.unregister(); });
 const { act, cleanup, fireEvent, render } = await import("@testing-library/react");
 const { createElement: h } = await import("react");
 const { Library } = await import("../src/window/Library");
+const { breakMarkdown } = await import("../../../plugins/moss/plugins/conversation/test/throw-markdown");
 
 const bots = [{ id: "luna", name: "Luna", mood: "idle", unread: false }, { id: "wren", name: "Wren", mood: "idle", unread: false }] as BotRow[];
 const of = (id: string, name: string) => ({ title: name, bot: { id, name } });
@@ -51,6 +52,16 @@ async function draw() {
   const asked = () => calls.filter(([m]) => m === "library.list").at(-1)![1];
   return { r, went, press, file, asked };
 }
+
+test("the Library keeps the file list and preview when its Markdown reader throws", async () => {
+  const broken = breakMarkdown("# The notes");
+  try {
+    const { r, file } = await draw();
+    await file("Notes.md");
+    expect(r.container.querySelector(".cl-library__viewer [data-reply-plain]")?.textContent).toBe("# The notes");
+    expect(r.container.querySelectorAll(".cl-library__name").length).toBe(4);
+  } finally { broken.mockRestore(); }
+});
 
 test("every file stands there, and whose, one bot's and a type are asked of the engine", async () => {
   const { r, press, asked } = await draw();

@@ -11,6 +11,7 @@ import { installOwnIcons } from "./own-icons";
 import { installPluginAssetRewrite } from "./plugin-assets";
 import { CodeConversation } from "./screens";
 import { NOW } from "./world";
+import { sample } from "./throw-reader";
 
 Date.now = () => NOW;
 faceMotion.calm = shardMotion.calm = true;
@@ -46,6 +47,13 @@ const turns = [
 const messages: Message[] = Array.from({ length: 64 }, (_, i) => ({
   id: String(i), from: i % 2 ? "bot" : "user", text: turns[i % turns.length]!, at: at(0, 10, i),
 }));
+if (location.search === "?reply-catch") {
+  messages[60]!.text = "What would a weekly entry look like?";
+  messages[61]!.text = sample;
+  messages[62]!.text = "Can we keep a list of the seeds I need to order, too?";
+  messages[63]!.text = "Yes. I’ll keep the **seed list** on the last page, beside the map.";
+  messages.splice(0, 58);
+}
 const bots: BotRow[] = ["Fern", "Maple", "Cedar", "Pip"].map((name, i) => ({
   id: name, name, mood: i === 0 ? "done" : "idle", unread: false, last: { from: "bot", text: turns[2 * i + 1]!, at: at(0, 11 - i, 3) },
 }));

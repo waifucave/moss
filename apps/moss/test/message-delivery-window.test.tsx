@@ -15,6 +15,7 @@ const { act, render, cleanup, fireEvent } = await import("@testing-library/react
 const { createElement: h } = await import("react");
 const { Conversation } = await import("../src/window/conversation/Conversation");
 const { Bell } = await import("../src/window/Bell");
+const { breakMarkdown } = await import("../../../plugins/moss/plugins/conversation/test/throw-markdown");
 
 afterEach(() => cleanup());
 
@@ -70,6 +71,27 @@ describe("behind the bell", () => {
 });
 
 describe("the window's delivery marks", () => {
+  for (const place of ["chat", "thread", "small window"]) test(`one reply that throws leaves the ${place} open with its words`, async () => {
+    const text = "**Late train**\n\nPlatform 3 <b>east</b>";
+    const broken = breakMarkdown(text);
+    const first: Message = { id: "s:1", from: "user", text: "Which platform?", at: 1, seq: 1, message: "m1-aaaaa" };
+    const reply: Message = { id: "s:2", from: "bot", text, at: 2, seq: 2, message: "m2-aaaaa", replyTo: first.id, thread: first.id };
+    const last: Message = { id: "s:3", from: "bot", text: "See **you** there.", at: 3, seq: 3, message: "m3-aaaaa", thread: first.id, replyTo: reply.id, replied: { from: "bot", text } };
+    const messages = [first, reply, last];
+    window.moss = { ...bridgeFor({ bot: "kite", hasMore: false, messages: place === "thread" ? [last] : messages }, {}),
+      replyThread: async () => ({ messages, more: false }), react: async () => ({ ok: true }) } as unknown as MossBridge;
+    try {
+      const { container } = render(h(Conversation, { bot, ...(place === "small window" ? { smallStop: { current: undefined } } : {}), cards: [], panelOpen: false, onPanel: () => {} }));
+      await settle();
+      if (place === "thread") { await act(async () => { fireEvent.click(container.querySelector(".said-quote")!); }); await settle(); }
+      const log = container.querySelector(place === "thread" ? ".thread" : ".messages");
+      expect(log?.querySelector('[data-message="s:2"] .bubble--bot')?.textContent).toBe(text);
+      expect(log?.querySelector("strong")?.textContent).toBe("you");
+      expect(log?.textContent).toContain(first.text);
+      expect(container.querySelector("textarea")).toBeTruthy();
+    } finally { broken.mockRestore(); }
+  });
+
   test("a long thread offers the replies left out of its middle, without exposing the chat twice", async () => {
     const root: Message = { id: "s:1", seq: 1, at: 1, from: "user", message: "m1-aaaaa", text: "Which train?" };
     const reply = (n: number): Message => ({ id: "s:" + n, seq: n, at: n, from: "user", text: "Train " + n, message: "m" + n + "-aaaaa", replyTo: root.id, thread: root.id, replied: { from: "user", text: root.text } });
