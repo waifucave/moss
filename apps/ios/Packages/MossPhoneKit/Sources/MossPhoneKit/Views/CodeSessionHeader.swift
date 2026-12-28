@@ -250,43 +250,16 @@ struct SessionTitleGround: View {
     }
 }
 
-/// An answer's buttons with its time beside them, in the middle of their height; under them, and as wide as the page lets it, where the two don't fit
-/// in one line. Decided in layout, with one of each.
-struct AnswerLine: Layout {
-    static let beside: CGFloat = 4, under: CGFloat = 2
-
-    static func fits(_ buttons: CGFloat, _ time: CGFloat, in room: CGFloat?) -> Bool { room.map { buttons + beside + time <= $0 + 0.5 } ?? true }
-
-    private func measured(_ room: CGFloat?, _ subviews: Subviews) -> (buttons: CGSize, time: CGSize, line: Bool) {
-        let buttons = subviews[0].sizeThatFits(.unspecified), time = subviews[1].sizeThatFits(.unspecified)
-        if Self.fits(buttons.width, time.width, in: room) { return (buttons, time, true) }
-        return (buttons, subviews[1].sizeThatFits(ProposedViewSize(width: room, height: nil)), false)
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard subviews.count == 2 else { return .zero }
-        let (buttons, time, line) = measured(proposal.width, subviews)
-        return line ? CGSize(width: buttons.width + Self.beside + time.width, height: max(buttons.height, time.height))
-            : CGSize(width: max(buttons.width, time.width), height: buttons.height + Self.under + time.height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard subviews.count == 2 else { return }
-        let (buttons, time, line) = measured(proposal.width, subviews)
-        subviews[0].place(at: CGPoint(x: bounds.minX, y: line ? bounds.midY : bounds.minY), anchor: line ? .leading : .topLeading, proposal: ProposedViewSize(buttons))
-        subviews[1].place(at: line ? CGPoint(x: bounds.minX + buttons.width + Self.beside, y: bounds.midY) : CGPoint(x: bounds.minX, y: bounds.minY + buttons.height + Self.under),
-                          anchor: line ? .leading : .topLeading, proposal: ProposedViewSize(time))
-    }
-}
-
 struct CodeAnswerActions: View {
     @Environment(\.workBoard) private var board
     let message: ChatMessage
     let model: ConversationModel
 
     var body: some View {
-        // Not `ViewThatFits`: with it here the conversation laid itself out without end once a page made large was put back in its place.
-        AnswerLine { buttons; time }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 4) { buttons; time }.fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .leading, spacing: 2) { buttons; time }
+        }
         .font(.callout).foregroundStyle(Theme.answerMarks).buttonStyle(.plain)
         .padding(.top, -4)
     }
