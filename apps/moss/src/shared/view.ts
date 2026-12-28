@@ -391,12 +391,11 @@ export interface RoutineRow {
 }
 
 /** A routine the person makes themselves (`routine.create`): what it is called, when it runs and what it does; the rest as in an edit. */
-export interface RoutineNew {
+export type RoutineNew = {
   name: string;
-  schedule: string;
   instructions: string;
   thread?: RoutineThread;
-}
+} & ({ schedule: string; trigger?: never } | { trigger: { type: string; fields: Record<string, string> }; schedule?: never });
 
 /** What starts a routine where a plugin's trigger does (`routine.get`): its values, and the fields to change them in, as the plugin describes them. */
 export interface RoutineTrigger {
@@ -408,6 +407,8 @@ export interface RoutineTrigger {
   /** How it works now, in the plugin's words. */
   note?: string;
   form: { key: string; title: string; required?: true; example?: string; max?: number }[];
+  /** One of the services in Settings that still needs connecting on this environment. */
+  connect?: { plugin: string; name: string };
 }
 
 /** What the person changes on a routine (`routine.edit`): its file is rewritten by the engine. */
@@ -659,7 +660,7 @@ export interface MossBridge {
   placeBot(bot: string, to: { pinned: boolean; index: number }): void;
   pinBot(bot: string, pinned: boolean): void;
   /** The bot's routines on every environment; `away`: those that can't be reached now, so theirs aren't among them. */
-  routines(bot: string): Promise<{ rows: RoutineRow[]; away: string[] } | { waiting: true }>;
+  routines(bot: string): Promise<{ rows: RoutineRow[]; away: string[]; starts?: RoutineTrigger[] } | { waiting: true }>;
   /** A routine's instructions as its file has them now (`routine.get`), for the edit form, with what starts it where a plugin's trigger does. */
   routineInstructions(bot: string, id: string): Promise<{ text: string; trigger?: RoutineTrigger; /** One a call of its web address starts: the address, once there is one, and whether its key was given already. */ webhook?: { url?: string; keyGiven?: true } } | { ok: false; why: string }>;
   /** Runs a routine now (`routine.runNow`), after the person's own press. */
