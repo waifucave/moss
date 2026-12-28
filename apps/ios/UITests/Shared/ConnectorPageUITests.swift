@@ -49,6 +49,26 @@ final class ConnectorPageUITests: XCTestCase {
         }
     }
 
+    func testOpenFromSessionConnectors() throws {
+        guard code else { return }
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        app.launchArguments = ["-screen", "session", "-scenario", "codeLayout", "-open", "c1", "-stillMotion"]
+        app.launch()
+        let menu = app.buttons["session-more"].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 40))
+        menu.tap()
+        let options = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Options")).firstMatch
+        XCTAssertTrue(options.waitForExistence(timeout: 10))
+        options.tap()
+        let entry = app.descendants(matching: .any).matching(identifier: "open-connector-page").firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        entry.tap()
+        let page = app.webViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 120))
+        XCTAssertTrue(page.buttons["Next week"].firstMatch.waitForExistence(timeout: 40))
+        app.terminate()
+    }
+
     func testAPageIsDrawnAndUsed() throws {
         for look in ["light", "dark"] {
             let app = XCUIApplication(bundleIdentifier: code ? "com.waifucave.moss.code.ios" : "com.waifucave.moss.ios")
