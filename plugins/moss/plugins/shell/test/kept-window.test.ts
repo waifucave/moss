@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { keptShell, toKeep } from "../client/kept-window";
-import { EMPTY_TABS, openTab } from "../client/panel-tabs";
+import { EMPTY_TABS, closeOptions, front, openTab, showOptions } from "../client/panel-tabs";
 
 const at = (session: string) => ({ route: "agent", params: { session } });
 const now = (o: Partial<Parameters<typeof toKeep>[0]> = {}) => toKeep({ route: at("b"), tabs: ["a", "b"], panels: {}, panelTabs: {}, pages: {}, leaves: () => false, ...o });
@@ -22,6 +22,15 @@ test("a page comes back by its address; what only that run knew doesn't, and a p
   expect(with_(tab("browser", { page: "unknown" }))).toBeUndefined();
   expect(with_(tab("terminal", { terminal: "t9" }))).toBeUndefined();
   expect(with_(tab("terminal", {}))).toMatchObject({ tabs: [{ kind: "terminal" }] });
+});
+
+test("a restart keeps the picker, its return tab and the terminal the shortcut last showed", () => {
+  const two = openTab(openTab(EMPTY_TABS, "terminal"), "terminal", { fresh: true });
+  const panel = showOptions(front(front(openTab(openTab(two, "files"), "diff"), "terminal"), "files"));
+  const back = over(now({ panelTabs: { "agent:a": panel } }))!.panelTabs["agent:a"]!;
+  expect(back.front).toBeNull();
+  expect(closeOptions(back).front).toBe("files");
+  expect(openTab(closeOptions(back), "terminal").front).toBe("terminal");
 });
 
 test("a private chat leaves nothing: no tab, no place, no panel", () => {
