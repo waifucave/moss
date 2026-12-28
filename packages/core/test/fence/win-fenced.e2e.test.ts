@@ -29,7 +29,7 @@ import type { CanUseTool, Options, SandboxSettingsConfig } from "@waifucave/clov
 import { inProcessAgentBackend, type InProcessBackendDeps } from "../../src/runtime-sdk/turn-loop/subagent-backend";
 import { botChildFor } from "../../src/agents/bot-child";
 import { agentShellTools, answerWindowsTask, stopWindowsBackground, windowsBackgroundOf, windowsShellTools } from "../../src/fence/win-shell-tools";
-import { forgetWindowsRootsAtStart, windowsRootsRecordPath, settleStandingStamps, healPoolAccount, healRemoveArgs, leasePoolAccount, linkFreeUnder, planFromSettings, poolJournalDir, profileExcludeCandidates, QUARANTINE_COPY_LIMITS, quarantineWin, watchedReadDenies, windowsDeps, windowsShells } from "../../src/fence/win-fenced";
+import { forgetWindowsRootsAtStart, windowsRootsRecordPath, settleStandingStamps as waitForAllStamps, healPoolAccount, healRemoveArgs, leasePoolAccount, linkFreeUnder, planFromSettings, poolJournalDir, profileExcludeCandidates, QUARANTINE_COPY_LIMITS, quarantineWin, watchedReadDenies, windowsDeps, windowsShells } from "../../src/fence/win-fenced";
 import { createWindowsLockStore, installMarkerPath, parseInstallMarker, poolStateDir, poolStateFiles, retryWhileBusy, runResetTaskArgs } from "../../src/fence/win-sandbox";
 import { fencedExecutor } from "../../src/computers/fenced-executor";
 import { fencedLocalStarter } from "../../src/exec-tools/local";
@@ -74,6 +74,15 @@ const sandboxFor = () => {
 };
 /** The account the tests run under, as `whoami` names it. */
 const PERSON = process.platform === "win32" ? Bun.spawnSync(["whoami"], { stdout: "pipe", stderr: "pipe" }).stdout.toString() : "";
+// Keep the test's wait for earlier accounts separate from the shell time in the command log.
+async function settleStandingStamps(): Promise<void> {
+  const row = rowNow().slice(0, 80);
+  const started = Date.now();
+  await waitForAllStamps();
+  if (process.env.MOSS_WIN_FENCE_PART === "suite-b") {
+    console.log(`[suite-b] waited ${Date.now() - started} ms for all accounts' stamps (row: ${row})`);
+  }
+}
 /** One call; a launch refusal (`was refused:`) fails the test there, so no refusal of the fence's own launch can pass
  *  as the fence refusing what the command did. `refusal: true` for the one call that must be refused by the tool. */
 const call = async (t: CoreToolDef, input: Record<string, unknown>, o: { refusal?: boolean; signal?: AbortSignal; noSettle?: boolean } = {}) => {
