@@ -2433,7 +2433,7 @@ export class DurableSessionHost implements SessionHost {
       delete s.driver;
       s.releasing = false;
     }
-    if (!isEnded(s.view.status) && s.view.status !== "ready") this.#setStatus(s, "idle");
+    if (!isEnded(s.view.status) && s.view.status !== "ready" && !s.foreignTurn && this.#runHere(s)) this.#setStatus(s, "idle");
     await this.settled(id);
   }
 
@@ -4750,11 +4750,15 @@ export class DurableSessionHost implements SessionHost {
     if (ledger?.untold().some((x) => x.latest && x.emoji !== null) === true) this.#settleReactions(s);
     // Its subagent rows as its log holds them, before a restart's closing of its open calls ends the running ones.
     this.#graphAdd(s, replay.subagentEvents);
+    // Restarting a reader doesn't stop the writer. Closing a question or writing "idle" here would take the
+    // next seq from the keeper. A bot can have a local driver too, but only a takeover ends its foreign turn.
+    if (this.#elsewhere(s)) return;
     // A turn the daemon was running when it stopped is recorded interrupted, with each of its calls that has no
     // result (§3.1).
     if (replay.running && replay.runningOn !== undefined && this.#computer !== undefined && replay.runningOn !== this.#computer) {
       // Another computer's turn, synced here: it may still be running there, and is caught up only on a takeover.
       s.foreignTurn = { on: replay.runningOn };
+      if (isCopiedRecord(log.read(replay.runningSeq, replay.runningSeq + 1)[0]!)) return;
     } else if (replay.running) {
       this.#closeOpenCalls(s, replay.openCalls);
       // What its driver never said it took goes back in line, before the end is recorded (what an earlier start put back
@@ -4769,6 +4773,7 @@ export class DurableSessionHost implements SessionHost {
       }
       this.#tryRecord(s, { type: "turn_ended", end: { reason: "interrupted" } });
     }
+    if (s.meta.kind === "bot" && !replay.running && !this.#runHere(s)) return;
     // Nothing waits on a question after a restart: a blocking one is withdrawn (its cause is the engine's going away), so "Needs you"
     // counts only what can still be answered. A bot's questions are open cards and stay; one an engine stop withdrew before they
     // were (and nothing followed) is asked again, once.

@@ -55,3 +55,51 @@ for (const first of ["person", "delivery"] as const) {
     await next.close();
   });
 }
+
+test("a restart of a copy leaves the running turn and question for the next page from its keeper", async () => {
+  const clock = new FakeClock();
+  const options = { home: home(), clock, computer: "Laptop" };
+  const host = new DurableSessionHost({ home: home(), clock, computer: code.computer });
+  const driver = new FakeSessionDriver();
+  host.open(code, driver);
+  await host.sendUser(code.id, user("go"));
+  driver.emit({ type: "question_asked", callId: "q", questions: [] });
+  await flush();
+  const copy = new DurableSessionHost(options);
+  const from = { from: "studio", late: false };
+  copy.ingest(host.get(code.id)!, host.history(code.id), from);
+  await copy.close();
+  const next = new DurableSessionHost(options);
+  await flush();
+  const count = host.length(code.id);
+  expect(next.head(code.id)).toBe(count);
+  expect(next.get(code.id)?.status).toBe("prompting");
+  expect(next.openQuestions(code.id)).toHaveLength(1);
+  driver.emit({ type: "question_resolved", callId: "q", answers: {}, by: "user" });
+  driver.emit({ type: "agent_text", text: "Done." });
+  driver.end();
+  await flush();
+  next.ingest(host.get(code.id)!, host.history(code.id, { afterSeq: count - 1 }), from);
+  await flush();
+  expect(next.get(code.id)?.status).toBe("idle");
+  expect(next.openQuestions(code.id)).toHaveLength(0);
+  expect(next.history(code.id).filter((r) => r.type === "driver" && r.event.text === "Done.")).toHaveLength(1);
+  await host.close();
+  await next.close();
+});
+
+test("a bot following a live turn keeps its place through a restart and detach", async () => {
+  const clock = new FakeClock(), bot = { id: "b_alpha", bot: "alpha", kind: "bot" as const, computer: code.computer };
+  const host = new DurableSessionHost({ home: home(), clock, computer: code.computer });
+  host.open(bot, new FakeSessionDriver());
+  await host.sendUser(bot.id, user("go"));
+  const options = { home: home(), clock, computer: "Laptop", runsHere: () => false, mayStart: () => false };
+  const copy = new DurableSessionHost(options);
+  copy.ingest(host.get(bot.id)!, host.history(bot.id), { from: "studio", late: false });
+  await copy.close();
+  const next = new DurableSessionHost(options);
+  next.open(bot, new FakeSessionDriver());
+  await next.close();
+  expect(next.head(bot.id)).toBe(host.length(bot.id));
+  await host.close();
+});
