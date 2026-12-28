@@ -26,11 +26,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -65,6 +71,100 @@ internal data class ScreenFanPull(val middle: Float? = null, val out: Float = 0f
     fun released() = if (aim == null && out > 0.35f) copy(out = 1f, stays = true) else ScreenFanPull()
 }
 
+/** Where the menu, all that takes the computer's touches and the computer's picture are on the page. They say so as they are laid out. */
+internal class ScreenEdge {
+    var page: LayoutCoordinates? = null
+    var fan: LayoutCoordinates? = null
+    var room: LayoutCoordinates? = null
+    var picture: LayoutCoordinates? = null
+
+    /** What is seen of [part], in the page's pixels. */
+    fun place(part: LayoutCoordinates?): Rect? {
+        val on = page
+        return if (on != null && on.isAttached && part != null && part.isAttached) on.localBoundingBoxOf(part) else null
+    }
+
+    companion object {
+        const val STRIP = 26f
+        /** How far the handle takes a tap where the picture isn't under it. */
+        const val REACH = 48f
+
+        fun handle(height: Float, width: Float) = height * (if (height > width) 0.66f else 0.5f)
+
+        /** A tap at [p], in the fan's dp, is on the handle: over the picture only where it is drawn. */
+        fun opens(p: Offset, height: Float, width: Float, overPicture: Boolean): Boolean {
+            val off = abs(p.y - handle(height, width))
+            return p.x in 0f..16f && off <= 26 || p.x <= REACH && off <= REACH && !overPicture
+        }
+    }
+}
+
+/**
+ * The page's left edge. It sees each touch before the picture does and takes only what is the menu's: a pull to the right that begins at the edge, and a tap
+ * on the handle. Until it knows, and for all the rest (a tap, a hold, two fingers, a drag up or down), the touch goes on to what lies there as if there
+ * were no menu.
+ */
+@Composable
+internal fun Modifier.screenEdge(edge: ScreenEdge, actions: List<ScreenFanAct>, menu: MutableState<ScreenFanPull>, choose: (ScreenFanAct) -> Unit): Modifier {
+    val acts by rememberUpdatedState(actions)
+    val state by rememberUpdatedState(menu)
+    val current by rememberUpdatedState(choose)
+    val haptic = LocalHapticFeedback.current
+    return onGloballyPositioned { edge.page = it }.pointerInput(edge) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val fan = edge.place(edge.fan)
+            if (fan == null || acts.isEmpty() || state.value.middle != null) return@awaitEachGesture
+            val height = fan.height / density
+            val start = (down.position - fan.topLeft) / density
+            val overPicture = edge.place(edge.picture)?.contains(down.position) == true
+            val inRoom = edge.place(edge.room)?.contains(down.position) == true
+            val handle = ScreenEdge.opens(start, height, fan.width / density, overPicture)
+            val mouse = down.type == PointerType.Mouse
+            // A mouse has the handle to click. The rest of the edge is no place of its own for it.
+            if (!handle && (mouse || start.x !in 0f..ScreenEdge.STRIP) || mouse && !currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
+            if (mouse) down.consume()
+            var pulling = false
+            try {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    // (Taken already: the system took the touch away.)
+                    val finger = event.changes.firstOrNull { it.id == down.id && !it.isConsumed } ?: break
+                    if (mouse) event.changes.forEach { it.consume() }
+                    if (!pulling) {
+                        // Two fingers, and one held still on the picture, are the computer's.
+                        if (event.changes.size > 1 || !mouse && inRoom && finger.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis) break
+                        if (!finger.pressed) {
+                            if (handle) {
+                                finger.consume()
+                                state.value = ScreenFanPull(height / 2, 1f, stays = true)
+                            }
+                            break
+                        }
+                        val by = finger.position - down.position
+                        // Beside the picture nothing else wants the handle's drag, whichever way it goes.
+                        val free = handle && (mouse || !overPicture)
+                        if (by.getDistance() <= (if (free) 4.dp.toPx() else viewConfiguration.touchSlop)) continue
+                        if (!free && by.x <= abs(by.y)) break
+                        pulling = true
+                    }
+                    event.changes.forEach { it.consume() }
+                    val next = state.value.move(start, (finger.position - fan.topLeft) / density, height, acts)
+                    if (next.aim != null && state.value.aim != next.aim) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    state.value = next
+                    if (!finger.pressed) {
+                        state.value = next.released()
+                        next.aim?.let { current(it) }
+                        break
+                    }
+                }
+            } finally {
+                if (pulling && !state.value.stays) state.value = ScreenFanPull()
+            }
+        }
+    }
+}
+
 private fun ScreenFanAct.icon(typing: Boolean) = when (this) {
     ScreenFanAct.search -> MossIcon.Search
     ScreenFanAct.windows -> MossIcon.Layers
@@ -86,10 +186,9 @@ private fun ScreenFanAct.title(typing: Boolean) = when (this) {
 }
 
 @Composable
-internal fun ScreenFan(actions: List<ScreenFanAct>, typing: Boolean, state: MutableState<ScreenFanPull>, choose: (ScreenFanAct) -> Unit) {
+internal fun ScreenFan(actions: List<ScreenFanAct>, typing: Boolean, state: MutableState<ScreenFanPull>, edge: ScreenEdge, choose: (ScreenFanAct) -> Unit) {
     var pull by state
     val current by rememberUpdatedState(choose)
-    val haptic = LocalHapticFeedback.current
     val still = LocalStill.current || animationsOff()
     val metrics = LocalDensity.current
     fun close() { pull = ScreenFanPull() }
@@ -105,10 +204,10 @@ internal fun ScreenFan(actions: List<ScreenFanAct>, typing: Boolean, state: Muta
                 val origin = Offset((inset.value + 74) * metrics.density, WindowInsets.safeDrawing.getTop(metrics) + center * metrics.density)
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f * pull.out))
                     .background(Brush.radialGradient(0f to shade, 0.52f to shade, 1f to Color.Transparent, center = origin, radius = 310 * metrics.density))
-                    .clickable(role = Role.Button, onClick = ::close)
+                    .clickable(role = Role.Button) { if (pull.stays) close() }
                     .semantics { contentDescription = phoneText("Close"); traversalIndex = 10f }.testTag("screen-fan-close"))
             }
-            BoxWithConstraints(Modifier.fillMaxSize().padding(start = inset).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Right))) {
+            BoxWithConstraints(Modifier.fillMaxSize().padding(start = inset).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Right)).onGloballyPositioned { edge.fan = it }) {
                 val height = maxHeight.value
                 fun open() { pull = ScreenFanPull(height / 2, 1f, stays = true) }
                 val middle = pull.middle
@@ -157,40 +256,11 @@ internal fun ScreenFan(actions: List<ScreenFanAct>, typing: Boolean, state: Muta
                     }
                 }
                 if (!pull.stays) {
-                    if (middle == null) Box(Modifier.offset(4.dp, (height * (if (maxHeight > maxWidth) 0.66f else 0.5f) - 22).dp)
+                    if (middle == null) Box(Modifier.offset(4.dp, (ScreenEdge.handle(height, maxWidth.value) - 22).dp)
                         .size(4.dp, 44.dp).shadow(3.dp, CircleShape).background(Color.White.copy(alpha = 0.65f), CircleShape))
-                    Box(Modifier.width(26.dp).fillMaxHeight().testTag("screen-fan-edge")
-                        .semantics { role = Role.Button; contentDescription = phoneText("Screen controls"); onClick { open(); true } }
-                        .pointerInput(actions, height) {
-                            awaitEachGesture {
-                                val down = awaitFirstDown()
-                                down.consume()
-                                val start = down.position / metrics.density
-                                var moved = false
-                                try {
-                                    while (true) {
-                                        val event = awaitPointerEvent()
-                                        val finger = event.changes.singleOrNull { it.id == down.id } ?: break
-                                        if (event.changes.size > 1 || finger.isConsumed) break
-                                        finger.consume()
-                                        val at = finger.position / metrics.density
-                                        if ((at - start).getDistance() > 4) moved = true
-                                        if (moved) {
-                                            val next = pull.move(start, at, height, actions)
-                                            if (next.aim != null && pull.aim != next.aim) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            pull = next
-                                        }
-                                        if (!finger.pressed) {
-                                            val choice = pull.aim
-                                            if (!moved) open() else if (choice != null) select(choice) else pull = pull.released()
-                                            break
-                                        }
-                                    }
-                                } finally {
-                                    if (!pull.stays) close()
-                                }
-                            }
-                        })
+                    // Read out, the whole edge is one button. It takes no touch of its own: Modifier.screenEdge tells the menu's from the computer's.
+                    Box(Modifier.width(ScreenEdge.STRIP.dp).fillMaxHeight().testTag("screen-fan-edge")
+                        .semantics { role = Role.Button; contentDescription = phoneText("Screen controls"); onClick { open(); true } })
                 }
             }
         }

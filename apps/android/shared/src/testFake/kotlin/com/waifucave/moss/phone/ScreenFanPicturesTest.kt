@@ -3,11 +3,12 @@ package com.waifucave.moss.phone
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.waifucave.moss.phone.client.FakeEngineClient
@@ -19,6 +20,12 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+
+/** A tap on the menu's small handle, where the page draws it: the edge itself takes none. */
+internal fun ComposeTestRule.tapFanHandle() {
+    val page = onRoot().fetchSemanticsNode().size
+    onNodeWithTag("screen-fan-edge").performTouchInput { click(Offset(6 * density, height * (if (page.height > page.width) 0.66f else 0.5f))) }
+}
 
 /** Keep the pointer down across the capture so the end choices are shown exactly as touched. */
 abstract class ScreenFanPictures(private val device: String) {
@@ -36,7 +43,7 @@ abstract class ScreenFanPictures(private val device: String) {
             rule.onRoot().captureRoboImage("build/outputs/roborazzi/screen-fan-$device-${if (dark) "dark" else "light"}-$which.png")
         }
         if (largest) {
-            edge.performClick()
+            rule.tapFanHandle()
             rule.onNodeWithTag("screen-fan-keyboard").assertExists()
             rule.onNodeWithTag("screen-fan-copy").assertExists()
             shot("largest")

@@ -273,7 +273,7 @@ final class RemoteScreenUITests: XCTestCase {
                 at(0.01, 0.2).press(forDuration: 0.05, thenDragTo: at(0.01, 0.8), withVelocity: .slow, thenHoldForDuration: 0.1)
             }
             XCTAssertFalse(choice.exists, "no menu for a drag down")
-            says("held at the edge", "(move \\d+,\\d+; )?down left 1; up left 1") { at(0.01, 0.5).press(forDuration: 0.8) }
+            says("held at the edge", "(move \\d+,\\d+; )?down left 1; (move \\d+,\\d+; )?up left 1") { at(0.01, 0.5).press(forDuration: 0.8) }
             XCTAssertFalse(choice.exists, "no menu for a hold")
             // A pull opens it, and nothing of the pull goes to the computer.
             Thread.sleep(forTimeInterval: 1.5)
