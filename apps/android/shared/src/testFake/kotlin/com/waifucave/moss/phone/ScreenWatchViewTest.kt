@@ -156,6 +156,72 @@ class ScreenWatchViewTest {
 
     private val clipboard get() = rule.activity.getSystemService(ClipboardManager::class.java)
 
+    @Test fun aShortPullStaysOpenForATapAndBackClosesOnlyTheFan() {
+        open()
+        val edge = rule.onNodeWithTag("screen-fan-edge")
+        edge.performTouchInput { down(center); moveBy(Offset(40f * density, 0f)); up() }
+        rule.onNodeWithTag("screen-fan-search").assertExists()
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+        assertEquals(0, left)
+        rule.onNodeWithTag("screen-fan-search").assertDoesNotExist()
+        edge.performClick()
+        rule.onNodeWithTag("screen-fan-close").performClick()
+        rule.onNodeWithTag("screen-fan-undo").assertDoesNotExist()
+        assertTrue(watch.inputs.isEmpty())
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        assertEquals(1, left)
+    }
+
+    @Test fun fanChoicesDriveThePageAndTheSharedClipboard() {
+        open()
+        rule.waitUntil(10_000) { rule.onNodeWithContentDescription("Clipboard").isShown() }
+        fun tap(action: String) {
+            rule.onNodeWithTag("screen-fan-edge").performClick()
+            rule.onNodeWithTag("screen-fan-$action").performClick()
+            rule.waitForIdle()
+        }
+        tap("windows")
+        tap("copy")
+        clipboard.setPrimaryClip(ClipData.newPlainText("", "from the phone"))
+        tap("paste")
+        rule.waitUntil(10_000) { rule.waitForIdle(); watch.pasted.isNotEmpty() }
+        assertEquals(ScreenClip.Text("from the phone"), watch.pasted.single())
+        tap("undo")
+        tap("keyboard")
+        rule.onNode(hasSetTextAction()).performTextInput("a")
+        rule.waitForIdle()
+        assertEquals(ScreenInput.Text("a"), watch.inputs.last())
+        tap("keyboard")
+        rule.onNodeWithTag("screen-fan-edge").performTouchInput {
+            down(center)
+            moveTo(center + Offset(82f, 0f) * density)
+            moveTo(center + Offset(0f, -136f) * density)
+            up()
+        }
+        rule.onNode(hasSetTextAction()).assertExists()
+        assertEquals(listOf(126, 8, 9, 6, 49), watch.inputs.filterIsInstance<ScreenInput.KeyDown>().map { it.code })
+    }
+
+    @Test fun releasingOnScreenshotSharesOnlyTheReceivedPicture() {
+        open()
+        rule.onNodeWithTag("screen-fan-edge").performTouchInput {
+            down(center)
+            moveTo(center + Offset(82f, 0f) * density)
+            moveTo(center + Offset(0f, 136f) * density)
+            up()
+        }
+        val activity = org.robolectric.Shadows.shadowOf(rule.activity)
+        rule.waitUntil(10_000) { rule.waitForIdle(); activity.peekNextStartedActivity() != null }
+        val chooser = activity.nextStartedActivity
+        assertEquals(android.content.Intent.ACTION_CHOOSER, chooser.action)
+        val send = androidx.core.content.IntentCompat.getParcelableExtra(chooser, android.content.Intent.EXTRA_INTENT, android.content.Intent::class.java)!!
+        assertEquals("image/png", send.type)
+        val uri = androidx.core.content.IntentCompat.getParcelableExtra(send, android.content.Intent.EXTRA_STREAM, Uri::class.java)!!
+        assertNotNull(rule.activity.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) })
+        assertTrue(watch.inputs.isEmpty())
+    }
+
     @Test fun copyBringsWhatIsMarkedThereAndPasteSendsWhatIsOnThePhone() {
         open()
         rule.waitUntil(10_000) { rule.onNodeWithContentDescription("Clipboard").isShown() }
