@@ -33,7 +33,7 @@ import { sessionKey } from "../shared/basic-reply";
 import { SETTINGS_CALLS } from "./settings-calls";
 import type { FileName } from "./shown-files";
 import type {
-  Attachment, Warning, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, BotLookRow, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineTrigger, RoutineNew, RoutineRow, ToolRow,
+  Attachment, Warning, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, BotLookRow, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineTrigger, RoutineNew, RoutineRow, RoutineStart, ToolRow,
 } from "../shared/view";
 
 /** The notifier plugin, whose own fields hold the notification switches. */
@@ -438,12 +438,12 @@ export function scheduleOf(r: Pick<RoutineView, "triggers">): string {
 /** How long a change of what starts a routine may take: the plugin looks first whether it can work. */
 const TRIGGER_CHECK_MS = 120_000;
 
-/** The changed values of a trigger's fields, kept to text and to what `routine.edit` takes. */
-function triggerEditOf(v: unknown): RoutineEdit["trigger"] {
+/** The values of a trigger's fields, kept to text and to what `routine.edit` and `routine.create` take. */
+function triggerValuesOf(v: unknown): RoutineEdit["trigger"] {
   const t = v as { type?: unknown; fields?: unknown } | null | undefined;
   if (typeof t?.type !== "string" || t.type === "" || t.type.length > 64 || typeof t.fields !== "object" || t.fields === null || Array.isArray(t.fields)) return undefined;
   const fields = Object.entries(t.fields).filter((e): e is [string, string] => e[0] !== "" && e[0].length <= 64 && typeof e[1] === "string").slice(0, 16).map(([k, x]) => [k, x.trim().slice(0, 4096)]);
-  return fields.length === 0 ? undefined : { type: t.type, fields: Object.fromEntries(fields) as Record<string, string> };
+  return { type: t.type, fields: Object.fromEntries(fields) as Record<string, string> };
 }
 
 /** The window's routine change, kept to the fields `routine.edit` takes and their sizes; undefined when nothing is left. */
@@ -458,18 +458,21 @@ export function routineEditOf(v: unknown): RoutineEdit | undefined {
   if (name !== undefined) out.name = name;
   if (schedule !== undefined) out.schedule = schedule;
   if (instructions !== undefined) out.instructions = instructions;
-  const trigger = triggerEditOf(p.trigger);
-  if (trigger !== undefined) out.trigger = trigger;
+  const trigger = triggerValuesOf(p.trigger);
+  if (trigger !== undefined && Object.keys(trigger.fields).length > 0) out.trigger = trigger;
   if (typeof p.paused === "boolean") out.paused = p.paused;
   if (p.thread === "main" || p.thread === "fork" || p.thread === "new") out.thread = p.thread;
   return Object.keys(out).length === 0 ? undefined : out;
 }
 
-/** A routine the window asks for, kept as an edit is; undefined while its name, its schedule or its instructions are missing. */
+/** A routine the window asks for, kept as an edit is; undefined while its name, its instructions or what starts it is missing, and with two starts. */
 export function routineNewOf(v: unknown): RoutineNew | undefined {
   const e = routineEditOf(v);
-  if (e?.name === undefined || e.schedule === undefined || e.instructions === undefined) return undefined;
-  return { name: e.name, schedule: e.schedule, instructions: e.instructions, ...(e.thread !== undefined ? { thread: e.thread } : {}) };
+  if (e?.name === undefined || e.instructions === undefined) return undefined;
+  // (A trigger may have no field, or none filled in.)
+  const { schedule } = e, trigger = triggerValuesOf((v as { trigger?: unknown }).trigger), made = { name: e.name, instructions: e.instructions, ...(e.thread !== undefined ? { thread: e.thread } : {}) };
+  if (schedule !== undefined) return trigger === undefined ? { ...made, schedule } : undefined;
+  return trigger === undefined ? undefined : { ...made, trigger };
 }
 
 /** What MOSS says when the engine gave up starting the background host (MOSS Code's `host-down`, MOSS's own words). */
@@ -477,14 +480,14 @@ export const HOST_DOWN_NOTICE = "The island couldn't start: MOSS tried several t
 
 /** A routine as the side panel shows it. */
 export function routineRowOf(x: RoutineView): RoutineRow {
-  const spec = x.triggers.find((t) => t.type === "schedule")?.summary;
+  const spec = x.triggers.find((t) => t.type === "schedule")?.summary, only = x.triggers.length === 1 ? x.triggers[0]!.type : undefined;
   return {
     id: x.id, name: x.name, schedule: scheduleOf(x), paused: x.state !== "active", state: x.state,
     ...(x.pausedWhy !== undefined ? { pausedWhy: x.pausedWhy } : {}), ...(x.once === true ? { once: true as const } : {}),
     // (An environment whose MOSS is older says only whether it knows the conversation.)
     thread: x.thread === "main" || x.thread === "fork" ? x.thread : x.thread === undefined && x.chat === true ? "fork" : "new",
     ...(x.zone !== undefined ? { zone: x.zone } : {}), ...(x.lately !== undefined ? { lately: x.lately } : {}),
-    ...(spec !== undefined ? { scheduleSpec: spec } : {}),
+    ...(spec !== undefined ? { scheduleSpec: spec } : only !== undefined && only !== "webhook" ? { trigger: only } : {}),
     ...(x.nextRunAt !== undefined ? { nextRunAt: x.nextRunAt } : {}),
   };
 }
@@ -1609,6 +1612,15 @@ export class MossEngine {
     return { rows: r.routines.filter((x) => x.bot === bot).map((x) => ({ ...routineRowOf(x), ...(here === undefined || x.computer === here ? {} : { on: x.computer }) })), away: r.away ?? [] };
   }
 
+  async routineStarts(bot: string): Promise<RoutineStart[] | undefined> {
+    const [r, environments] = await Promise.all([
+      this.ask<{ computer: string; starts: (Omit<RoutineStart, "connect"> & { connect?: { plugin: string; name: string } })[] }>("routine.starts", { bot }),
+      this.ask<{ computers?: { name: string; link?: string }[] }>("computer.list"),
+    ]);
+    const here = environments?.computers?.find((c) => c.link === "self")?.name;
+    return r?.starts.map(({ connect, ...start }) => ({ ...start, ...(connect === undefined ? {} : { connect: { ...connect, ...(here === undefined || r.computer === here ? {} : { on: r.computer }) } }) }));
+  }
+
   async routineInstructions(bot: string, id: string): Promise<{ text: string; trigger?: RoutineTrigger; webhook?: { url?: string; keyGiven?: true } } | { ok: false; why: string }> {
     const r = await this.act<{ instructions: string; trigger?: RoutineTrigger; webhook?: { url?: string; keyGiven?: true } }>("routine.get", { bot, id }, windowText("moss.bots.actions.routineRead"));
     return r.ok ? { text: r.value.instructions, ...(r.value.trigger === undefined ? {} : { trigger: r.value.trigger }), ...(r.value.webhook === undefined ? {} : { webhook: r.value.webhook }) } : r;
@@ -1620,7 +1632,7 @@ export class MossEngine {
   }
 
   async createRoutine(bot: string, routine: RoutineNew): Promise<{ ok: true; routine: RoutineRow } | { ok: false; why: string }> {
-    const r = await this.act<{ routine: RoutineView }>("routine.create", { bot, ...routine }, windowText("moss.bots.actions.routineCreate"), 15_000);
+    const r = await this.act<{ routine: RoutineView }>("routine.create", { bot, ...routine }, windowText("moss.bots.actions.routineCreate"), routine.trigger === undefined ? 15_000 : TRIGGER_CHECK_MS);
     return r.ok ? { ok: true, routine: routineRowOf(r.value.routine) } : r;
   }
 

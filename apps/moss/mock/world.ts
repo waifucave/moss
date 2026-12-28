@@ -10,6 +10,7 @@ import { scheduleWords } from "../src/window/panel/when";
 import { SAMPLE_CARDS } from "./cards";
 import { sampleFile } from "./files";
 import { startFakeEngine, type FakeEngine } from "../test/fake-engine/engine";
+import { sampleStarts } from "../test/fake-engine/routine-starts";
 import { components, PICTURES } from "./components";
 
 const MORE: Record<string, [who: "user" | "bot", text: string][]> = {
@@ -349,17 +350,21 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
     createBot: (name, model, face, effort, instructions) => engine.createBot(name, model, face, effort, instructions),
     markRead: (bot) => engine.markRead(bot, Date.now()), placeBot: (bot, to) => engine.placeBot(bot, to), pinBot: (bot, pinned) => engine.pinBot(bot, pinned),
     routines: async (bot) => { const own = await engine.routines(bot); return "waiting" in own ? own : { away: [], rows: [...(own.rows.length > 0 ? own.rows : sampleRoutines(bot)), ...(made.get(bot) ?? []).map((m) => m.row)] }; },
+    routineStarts: async () => sampleStarts("google", "mac-calendar"),
     createRoutine: async (bot, r) => {
-      if (r.trigger !== undefined) return engine.createRoutine(bot, r);
-      const all = made.get(bot) ?? [], row: RoutineRow = { id: `${bot}-made-${all.length}`, name: r.name, schedule: scheduleWords(r.schedule), scheduleSpec: r.schedule, paused: false, state: "active", thread: r.thread ?? "fork" };
+      const all = made.get(bot) ?? [], start = r.trigger === undefined ? undefined : sampleStarts().find((s) => s.type === r.trigger.type)!, id = `${bot}-made-${all.length}`;
+      const row: RoutineRow = { id, name: r.name, ...(r.schedule === undefined ? { schedule: start!.title } : { schedule: scheduleWords(r.schedule), scheduleSpec: r.schedule }), paused: false, state: "active", thread: r.thread ?? "fork" };
+      if (start?.type === "webhook") HOOKS.set(id, { url: `https://hooks.example.com/t0sample/${id}` }); else if (start !== undefined) WAITS.set(id, { ...start, fields: r.trigger!.fields });
       made.set(bot, [...all, { row, text: r.instructions }]);
       return { ok: true, routine: row };
     },
-    routineInstructions: async (bot, id) => madeOf(bot, id) !== undefined ? { text: madeOf(bot, id)!.text } : sampleRoutines(bot).some((r) => r.id === id) ? { text: changed.get(id)?.text ?? "Do it, then tell me in one line how it went.", ...(WAITS.has(id) ? { trigger: WAITS.get(id)! } : {}), ...(HOOKS.has(id) ? { webhook: HOOKS.get(id)! } : {}) } : engine.routineInstructions(bot, id),
+    routineInstructions: async (bot, id) => madeOf(bot, id) !== undefined ? { text: madeOf(bot, id)!.text, ...(WAITS.has(id) ? { trigger: WAITS.get(id)! } : {}), ...(HOOKS.has(id) ? { webhook: HOOKS.get(id)! } : {}) } : sampleRoutines(bot).some((r) => r.id === id) ? { text: changed.get(id)?.text ?? "Do it, then tell me in one line how it went.", ...(WAITS.has(id) ? { trigger: WAITS.get(id)! } : {}), ...(HOOKS.has(id) ? { webhook: HOOKS.get(id)! } : {}) } : engine.routineInstructions(bot, id),
     runRoutine: async (id) => Object.keys(ROUTINES).some((bot) => id.startsWith(`${bot}-`)) ? { ok: true } : engine.runRoutine(id),
     editRoutine: async (bot, id, patch) => {
       const own = madeOf(bot, id);
       if (own !== undefined) {
+        const waits = WAITS.get(id);
+        if (waits !== undefined && patch.trigger !== undefined) WAITS.set(id, { ...waits, fields: { ...waits.fields, ...patch.trigger.fields } });
         own.row = { ...own.row, ...(patch.thread !== undefined ? { thread: patch.thread } : {}), ...(patch.name !== undefined ? { name: patch.name } : {}), ...(patch.schedule !== undefined ? { scheduleSpec: patch.schedule, schedule: scheduleWords(patch.schedule) } : {}), ...(patch.paused !== undefined ? { paused: patch.paused, state: patch.paused ? "paused" : "active" } : {}) };
         own.text = patch.instructions ?? own.text;
         return { ok: true, routine: own.row };

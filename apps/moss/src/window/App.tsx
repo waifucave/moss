@@ -134,14 +134,15 @@ export function App() {
     if (botPanel && !view.bots.some(b => b.id === botPanel)) { setBotPanel(undefined); setBotTab(undefined); }
     if (look && !view.bots.some(b => b.id === look)) setLook(undefined);
   }, [botPanel, look, view.bots, view.botsLoading, view.connection.kind]);
-  // Counts the bot panel's closes: the side panel under it stayed open, and reads its routines again on each (one written
-  // meanwhile is listed once the dialog is gone).
+  // Counts the closes of the bot panel and of Settings: the side panel under them stayed open, and reads its routines again on each (one written
+  // meanwhile is listed once the dialog is gone, and a service connected meanwhile can start one).
   const [panelCloses, setPanelCloses] = useState(0);
   const hadPanel = useRef(false);
   useEffect(() => {
-    if (hadPanel.current && botPanel === undefined) setPanelCloses((n) => n + 1);
-    hadPanel.current = botPanel !== undefined;
-  }, [botPanel]);
+    const open = botPanel !== undefined || settings !== undefined;
+    if (hadPanel.current && !open) setPanelCloses((n) => n + 1);
+    hadPanel.current = open;
+  }, [botPanel, settings]);
   /** The cards already waiting when Settings or a bot's panel opened (those don't move it aside). */
   const cardsAtOpen = useRef<Set<string> | undefined>(undefined);
   /** The bot whose request the person went to from Settings or a bot's panel, which stands aside until it is answered. */

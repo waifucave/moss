@@ -491,6 +491,14 @@ export const RoutineTriggerForm = z.object({
 });
 export type RoutineTriggerForm = z.infer<typeof RoutineTriggerForm>;
 
+/** One thing beside the time that can start a routine on an environment (`routine.starts`): the form a person fills in, in its plugin's words. `webhook`, a
+ *  call of the routine's own web address, has no fields. */
+export const RoutineStart = RoutineTriggerForm.pick({ type: true, title: true, form: true }).extend({
+  /** Its service has to be connected first: the plugin to connect, and what the person calls it. */
+  connect: z.object({ plugin: AnyPluginId, name: utf16(200, 1) }).optional(),
+});
+export type RoutineStart = z.infer<typeof RoutineStart>;
+
 export const RoutineRunView = z.object({
   routine: utf16(128),
   session: SessionId,
@@ -1721,6 +1729,11 @@ export const SESSIONS_METHODS = {
     params: z.object({ bot: BotId.optional() }), result: z.object({ routines: z.array(RoutineView), /** The person's other environments that couldn't be asked now: their routines are not in the list. */ away: z.array(ComputerName).max(64).optional() }),
     doc: "The routines of every environment of the person's, each asked where it runs (§6.4, one door).",
   }),
+  routineStarts: defineMethod({
+    name: "routine.starts", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "routines.read",
+    params: z.object({ bot: BotId }), result: z.object({ /** The environment that was asked: the one the bot runs on. */ computer: ComputerName, starts: z.array(RoutineStart).max(64) }),
+    doc: "What can start a routine of the bot beside a time, on the environment that runs it: each trigger with its fields and words from its plugin's manifest, and which service has to be connected first. Read only; `routine.create` and `routine.edit` check a trigger themselves. An environment from before 2026-12-28 doesn't know the call: a time is all there is there.",
+  }),
   routineRuns: defineMethod({
     name: "routine.runs", owner: "D", roles: ["app", "cli", "remote", "layer"], capability: "routines.read",
     params: z.object({ id: utf16(128, 1), cursor: Cursor.optional(), limit: z.number().int().min(1).max(200).optional() }),
@@ -1755,14 +1768,17 @@ export const SESSIONS_METHODS = {
       bot: BotId,
       name: utf16(200, 1),
       /** As `routine.edit`'s: `every <N><s|m|h|d>`, a 5-field cron, or `in <N><s|m|h|d>` or `at <YYYY-MM-DD HH:MM>` for once. */
-      schedule: utf16(200, 1),
+      schedule: utf16(200, 1).optional(),
+      /** In place of a schedule: one of `routine.starts`, with the fields the person filled in. The plugin is asked first whether it can work, and its why is the
+       *  refusal's. An environment from before 2026-12-28 takes a schedule alone. */
+      trigger: z.object({ type: utf16(64, 1), fields: z.record(utf16(64, 1), utf16(4096)) }).strict().optional(),
       /** What it does, the file's body. */
       instructions: utf16(60_000, 1),
       /** Absent (an app from before 2026-12-27): `fork`, as every routine made by hand was. */
       thread: z.enum(ROUTINE_THREADS).optional(),
-    }),
+    }).refine((p) => (p.schedule === undefined) !== (p.trigger === undefined), { message: "a routine has one start: a schedule or a trigger" }),
     result: z.object({ routine: RoutineView }),
-    doc: "The person makes a routine for one of their bots by hand: the environment that runs the bots writes its file under the Routine tool's rules (§7), and it is theirs, not the bot's idea. A schedule that doesn't read and a name another routine of the bot has are refused. The person's window and their paired phone only.",
+    doc: "The person makes a routine for one of their bots by hand: the environment that runs the bots writes its file under the Routine tool's rules (§7), and it is theirs, not the bot's idea. It has one start, a schedule or a trigger (`routine.starts`). A schedule that doesn't read, a trigger that isn't offered or can't work and a name another routine of the bot has are refused. The person's window and their paired phone only.",
   }),
   routineEdit: defineMethod({
     name: "routine.edit", owner: "D", roles: ["app", "remote"], userOnly: true, windowOnly: true,

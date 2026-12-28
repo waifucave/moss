@@ -169,7 +169,8 @@ const LINES: Lines = [
   [{ of: "routine", key: "id", paired: "read a routine's instructions" }, "routine.get"],
   [{ of: "routine", key: "id", paired: "edit a routine", writes: true }, "routine.edit"],
   [{ of: "routine", key: "id", paired: "remove a routine", writes: true }, "routine.remove"],
-  // (A new one begins where the bots run.)
+  // (A new one begins where the bots run, with what can start one there.)
+  [{ of: "bot", key: "bot" }, "routine.starts"],
   [{ of: "bot", key: "bot", paired: "make a routine", writes: true }, "routine.create"],
   // ---- bots ----
   [{ of: "bot", key: "id", by: "told" }, "bot.get bot.edit bot.remove bot.delete bot.restore bot.instructions.get bot.instructions.set bot.markRead bot.pluginSettings bot.setUserLayer"],

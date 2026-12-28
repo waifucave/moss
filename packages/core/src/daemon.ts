@@ -76,6 +76,7 @@ import { ConnectorSignIns } from "./agent/mcp/connector-sign-in";
 import { ConnectThrough } from "./agent/mcp/connect-through";
 import { ConnectorIcons } from "./plugin-host/connector-icons";
 import { ownToolsApi } from "./plugin-host/own-tools";
+import { triggersToStart } from "./plugin-host/trigger-services";
 import { Elsewhere } from "./plugin-host/elsewhere";
 import { plainNote } from "./plugin-host/card-yes";
 import type { McpOAuthDoors } from "./agent/mcp/oauth-doors";
@@ -6516,6 +6517,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         uses: (type, routine, on) => pluginHost?.triggers.uses(type, routine, on),
         offered: () => pluginHost?.triggers.offered() ?? [],
         check: async (type, fields, bot) => (pluginHost?.triggers ?? notStartedHost()).check(type, fields, bot),
+        starts: () => (partsRegistry === undefined ? [] : triggersToStart(partsRegistry.registry, (id, server) => connectorSignIns.waits(id, server) !== undefined)),
         onSaid: (fn) => pluginHost?.triggers.onSaid(fn) ?? (() => {}),
       },
       // The session panels' reads (sessions/panel-reads.ts): a model's context window from the catalog; and the plugin

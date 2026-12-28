@@ -1153,6 +1153,28 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
     })()`,
     }));
   }
+  // A routine's form in the strip (render.ts gives the fake engine what can start one): `triggers-form` is drawn by an app from before it too (`app_from`).
+  if (only?.startsWith("triggers")) {
+    const at = { bot: "juniper", panel: true, side: "routines", strip: false } as const;
+    const form = (kind?: string, more = ""): string => `(async () => {
+      const need = async (selector) => { for (let i = 0; i < 100; i++) { const el = document.querySelector(selector); if (el) return el; await new Promise((r) => setTimeout(r, 50)); } throw new Error("Missing " + selector); };
+      const write = (el, value) => { Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set.call(el, value); el.dispatchEvent(new Event(el.tagName === "SELECT" ? "change" : "input", { bubbles: true })); };
+      (await need(".side [data-routine-new]")).click();
+      write(await need("[data-routine-name]"), "Morning mail");
+      write(await need("[data-routine-instructions]"), "Tell me what it is about.");
+      ${kind === undefined ? "" : `write(await need("[data-routine-start]"), ${JSON.stringify(kind)}); await new Promise((r) => setTimeout(r, 100));`}
+      ${more}
+      document.activeElement?.blur();
+      await new Promise((r) => setTimeout(r, 300));
+    })()`;
+    const kinds: Scene[] = [
+      { name: "triggers-new", go: at, run: form("slack") }, { name: "triggers-page", go: at, run: form("page", `write(await need("[data-routine-field=url]"), "https://example.com/tickets");`) },
+      { name: "triggers-address", go: at, run: form("webhook") }, { name: "triggers-connect", go: at, run: form("gmail") },
+      { name: "triggers-refused", go: at, run: form("page", `write(await need("[data-routine-field=url]"), "https://example.com/tickets"); write(await need("[data-routine-field=every]"), "1m"); (await need("[data-routine-save]")).click(); await need("[data-routine-form] [data-routine-said]");`) },
+    ];
+    if (only === "triggers-ja") return [kinds[0]!, kinds[3]!].map((x) => ({ ...x, name: x.name.replace("triggers", "triggers-ja") }));
+    return [{ name: "triggers-form-new", go: at, run: form() }, { name: "triggers-form-edit", go: at, run: routineOpen("juniper-prices") }, ...kinds].filter((x) => x.name.startsWith(only));
+  }
   if (only === "page-watch-before" || only === "page-watch-after") return [
     { name: only, go: { bot: "juniper", panel: true, side: "routines", strip: false }, run: routineOpen("juniper-prices") },
     { name: `${only}-helpers`, go: { page: "settings", section: "levels", strip: false }, run: `(async () => {
@@ -1659,7 +1681,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
       // sets it back to the engine's (the fake's "system", light on a runner), which drew every scene after one of those light.
       renderTheme.held = theme;
       nativeTheme.themeSource = theme;
-      for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : only?.startsWith("desktop-bar") ? [{ name: "wide", width: 1512, height: 949 } as const, SIZES[1]] : only === "warnings-dismiss" || only === "paste-picture" || only === "photo-row" || only?.startsWith("file-views") || only === "page-watch-before" || only === "page-watch-after" ? [{ name: "usual", width: 1512, height: 949 } as const] : readme ? SIZES.slice(0, 1) : website ? SIZES.slice(0, 2) : SIZES) {
+      for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : only?.startsWith("desktop-bar") ? [{ name: "wide", width: 1512, height: 949 } as const, SIZES[1]] : only === "warnings-dismiss" || only?.startsWith("triggers") || only === "paste-picture" || only === "photo-row" || only?.startsWith("file-views") || only === "page-watch-before" || only === "page-watch-after" ? [{ name: "usual", width: 1512, height: 949 } as const] : readme ? SIZES.slice(0, 1) : website ? SIZES.slice(0, 2) : SIZES) {
         win.setContentSize(size.width, size.height);
         const scenes = partOf(scenesFor(only), process.env.MOSS_RENDER_PART).flatMap(scene => scene.name === "menu-bar-card" && only === "menu-bar-card" && size.name === "usual"
           ? [1, 2, 3].map(n => ({ ...scene, name: scene.name + "-" + n, go: { ...scene.go, menu: "juniper-" + n } })) : [scene]);

@@ -381,6 +381,8 @@ export interface RoutineRow {
   lately?: { runs: number; brought: number };
   /** Its schedule trigger as written (`every 6h`, `0 8 * * 1-5`), for the edit form; none when it has no schedule. */
   scheduleSpec?: string;
+  /** The type of the plugin's trigger that starts it, where that alone does. */
+  trigger?: string;
   /** Where it runs. */
   thread: RoutineThread;
   /** The time zone its times are in, where that isn't the person's. */
@@ -407,8 +409,12 @@ export interface RoutineTrigger {
   /** How it works now, in the plugin's words. */
   note?: string;
   form: { key: string; title: string; required?: true; example?: string; max?: number }[];
-  /** One of the services in Settings that still needs connecting on this environment. */
-  connect?: { plugin: string; name: string };
+}
+
+/** One thing beside the time that can start a routine where its bot runs (`routine.starts`). */
+export interface RoutineStart extends Pick<RoutineTrigger, "type" | "title" | "form"> {
+  /** Its service has to be connected first; `on`: the environment, when that is another one. */
+  connect?: { plugin: string; name: string; on?: string };
 }
 
 /** What the person changes on a routine (`routine.edit`): its file is rewritten by the engine. */
@@ -660,7 +666,9 @@ export interface MossBridge {
   placeBot(bot: string, to: { pinned: boolean; index: number }): void;
   pinBot(bot: string, pinned: boolean): void;
   /** The bot's routines on every environment; `away`: those that can't be reached now, so theirs aren't among them. */
-  routines(bot: string): Promise<{ rows: RoutineRow[]; away: string[]; starts?: RoutineTrigger[] } | { waiting: true }>;
+  routines(bot: string): Promise<{ rows: RoutineRow[]; away: string[] } | { waiting: true }>;
+  /** What can start one of the bot's routines beside a time, where the bot runs; undefined when it can't be read, as from an environment whose MOSS is older. */
+  routineStarts(bot: string): Promise<RoutineStart[] | undefined>;
   /** A routine's instructions as its file has them now (`routine.get`), for the edit form, with what starts it where a plugin's trigger does. */
   routineInstructions(bot: string, id: string): Promise<{ text: string; trigger?: RoutineTrigger; /** One a call of its web address starts: the address, once there is one, and whether its key was given already. */ webhook?: { url?: string; keyGiven?: true } } | { ok: false; why: string }>;
   /** Runs a routine now (`routine.runNow`), after the person's own press. */
@@ -865,7 +873,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   markRead: "none",
   placeBot: "none",
   pinBot: "none",
-  routines: "none",
+  routines: "none", routineStarts: "none",
   routineInstructions: "none",
   runRoutine: "call",
   editRoutine: "call", removeRoutine: "call", copyRoutineAddress: "call", createRoutine: "call",

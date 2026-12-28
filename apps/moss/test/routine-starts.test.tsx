@@ -1,72 +1,192 @@
+// What starts a routine a person makes or changes by hand, over the app's own engine seam and the fake engine: every kind the engine offers, one whose service
+// isn't connected, one the engine refuses, and an older engine, where a time is all there is.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
-import type { MossBridge, RoutineNew, RoutineTrigger } from "../src/shared/view";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { daemonEndpoint, dial } from "../src/main/client";
+import { mossHello } from "../src/main/connection";
+import { MossEngine, routineEditOf, routineNewOf } from "../src/main/engine";
+import { SealedFrames } from "../src/main/sealed";
+import type { MossBridge } from "../src/shared/view";
+import { startFakeEngine, type FakeEngineOptions } from "./fake-engine/engine";
+import { sampleStarts } from "./fake-engine/routine-starts";
+import en from "../src/window/locales/en.json";
+import ja from "../src/window/locales/ja.json";
 
 GlobalRegistrator.register();
 const { act, cleanup, render, fireEvent } = await import("@testing-library/react");
 const { createElement: h } = await import("react");
 const { Routines } = await import("../src/window/panel/SidePanel");
 const { showLanguage } = await import("../src/window/window-text");
-afterEach(() => { cleanup(); showLanguage("en"); });
+const closers: (() => unknown)[] = [];
+afterEach(async () => { cleanup(); showLanguage("en"); for (const c of closers.splice(0).reverse()) await c(); });
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
-const slack: RoutineTrigger = { type: "slack", title: "When a Slack message comes", fields: {}, form: [{ key: "in", title: "Channel or person" }, { key: "words", title: "With the words" }] };
-const change = async (selector: string, value: string) => act(async () => { fireEvent.change(document.querySelector(selector)!, { target: { value } }); });
-const pick = (kind: string) => change("[data-routine-start]", kind);
-const press = async (selector: string) => act(async () => { fireEvent.click(document.querySelector(selector)!); });
-const save = () => document.querySelector<HTMLButtonElement>("[data-routine-save]")!;
+const q = <T extends Element = HTMLInputElement>(selector: string): T | null => document.querySelector<T>(selector);
+async function until(what: () => unknown): Promise<void> {
+  for (const end = Date.now() + 5_000; !what();) {
+    if (Date.now() > end) throw new Error("timed out");
+    await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+  }
+}
+const change = async (selector: string, value: string) => act(async () => { fireEvent.change(q(selector)!, { target: { value } }); });
+const press = async (selector: string) => act(async () => { fireEvent.click(q(selector)!); });
+const save = () => q<HTMLButtonElement>("[data-routine-save]")!;
+const kinds = () => [...document.querySelectorAll("[data-routine-start] option")].map((o) => o.getAttribute("value"));
 
-async function open(starts: RoutineTrigger[]) {
-  const requests: RoutineNew[] = [], plugins: string[] = [];
+type Options = Pick<FakeEngineOptions, "routineStarts" | "routineTriggers">;
+async function open(o: Options) {
+  const home = mkdtempSync(join(tmpdir(), "routine-starts-"));
+  closers.push(() => rmSync(home, { recursive: true, force: true }));
+  const e = await startFakeEngine({ home, ...o });
+  closers.push(() => e.close());
+  const client = (await dial(daemonEndpoint(home)))!;
+  closers.push(() => client.close());
+  await client.request("protocol.prove", { nonce: "n" });
+  await client.request("protocol.hello", mossHello(e.token, "0.124.0", 1));
+  const engine = new MossEngine(new SealedFrames("moss"));
+  engine.setConnection("connected");
+  await engine.attach(client);
+  const plugins: string[] = [];
+  // As main takes them from the window (index.ts), but for the press it looks for.
   window.moss = {
-    routines: async () => ({ rows: [], away: [], starts }),
-    createRoutine: async (_bot: string, made: RoutineNew) => { requests.push(made); return { ok: false, why: "Check the name." }; },
+    routines: (b: string) => engine.routines(b), routineStarts: (b: string) => engine.routineStarts(b), routineInstructions: (b: string, id: string) => engine.routineInstructions(b, id),
+    createRoutine: (b: string, r: unknown) => engine.createRoutine(b, routineNewOf(structuredClone(r))!), editRoutine: (b: string, id: string, p: unknown) => engine.editRoutine(b, id, routineEditOf(structuredClone(p))!),
   } as unknown as MossBridge;
-  await act(async () => { render(h(Routines, { front: true, bot: { id: "juniper", name: "Juniper", mood: "idle", unread: false }, onPlugin: id => plugins.push(id) })); });
+  await act(async () => { render(h(Routines, { front: true, bot: { id: "juniper", name: "Juniper", mood: "idle", unread: false }, onPlugin: (id) => plugins.push(id) })); });
+  await until(() => q("[data-routine-new]"));
+  const calls = (method: string) => e.calls().filter((c) => c.method === method).map((c) => c.params as Record<string, unknown>);
+  return { plugins, calls, o };
+}
+async function fresh(o: Options) {
+  const w = await open(o);
   await press("[data-routine-new]");
   await change("[data-routine-name]", "Morning");
   await change("[data-routine-instructions]", "Tell me.");
-  return { requests, plugins };
+  return w;
+}
+const here = (...unconnected: Parameters<typeof sampleStarts>) => ({ routineStarts: { computer: "Studio", starts: sampleStarts(...unconnected) } });
+
+/** Each kind with what is written in its form, and what goes to the engine. */
+const MADE: [type: string, fields: Record<string, string>][] = [
+  ["slack", { in: "#general", words: "invoice" }], ["page", { url: "https://example.com/tickets", part: "Tickets" }], ["gmail", { from: "anna@example.com" }],
+  ["calendar", { before: "1h" }], ["calendar", {}], ["webhook", {}],
+];
+for (const [type, fields] of MADE) {
+  test(`a routine is made that ${type} starts${Object.keys(fields).length === 0 ? ", with nothing filled in" : ""}`, async () => {
+    const { calls } = await fresh(here());
+    await until(() => q("[data-routine-start]"));
+    expect(kinds()).toEqual(["schedule", "slack", "page", "gmail", "calendar", "webhook"]);
+    await change("[data-routine-start]", type);
+    expect(q("[data-routine-time]")).toBeNull();
+    for (const [key, value] of Object.entries(fields)) await change(`[data-routine-field=${key}]`, ` ${value} `);
+    await press("[data-routine-save]");
+    await until(() => q("[data-routine-form]") === null);
+    expect(calls("routine.create")).toEqual([{ bot: "juniper", name: "Morning", instructions: "Tell me.", thread: "fork", trigger: { type, fields } }]);
+    await until(() => document.querySelectorAll("[data-routine]").length === 6);
+  });
 }
 
-test("the selected start alone goes with a new routine, including a fieldless web address", async () => {
-  const { requests } = await open([slack, { type: "custom", title: "A new item", form: [{ key: "item", title: "Its name", required: true, max: 30 }], fields: {} },
-    { type: "webhook", title: "Web address", fields: {}, form: [] }]);
-  expect(document.querySelector("[data-routine-time]")).not.toBeNull();
-  await pick("slack");
-  await change("[data-routine-field=in]", " Anna ");
-  await pick("custom");
-  expect(document.querySelector("[data-routine-time]")).toBeNull();
-  expect(save().disabled).toBe(true);
-  expect(document.querySelector<HTMLInputElement>("[data-routine-field=item]")?.maxLength).toBe(30);
-  await change("[data-routine-field=item]", "Parcel");
+test("a page needs its address before it can be made, and going back to a time sends the time alone", async () => {
+  const { calls } = await fresh(here());
+  await until(() => q("[data-routine-start]"));
+  await change("[data-routine-start]", "page");
+  expect([save().disabled, q("[data-routine-field=url]")!.maxLength]).toEqual([true, 2000]);
+  await change("[data-routine-field=url]", "https://example.com");
+  expect(save().disabled).toBe(false);
+  await change("[data-routine-start]", "schedule");
   await press("[data-routine-save]");
-  expect(requests[0]).toEqual({ name: "Morning", instructions: "Tell me.", thread: "fork", trigger: { type: "custom", fields: { item: "Parcel" } } });
-  expect(document.querySelector("[data-routine-said]")?.textContent).toBe("Check the name.");
-  await pick("slack");
-  await press("[data-routine-save]");
-  expect(requests[1]?.trigger).toEqual({ type: "slack", fields: { in: "Anna" } });
-  await pick("webhook");
-  await press("[data-routine-save]");
-  expect(requests[2]?.trigger).toEqual({ type: "webhook", fields: {} });
-  await pick("schedule");
-  await press("[data-routine-save]");
-  expect(requests[3]).toEqual({ name: "Morning", instructions: "Tell me.", thread: "fork", schedule: "0 9 * * *" });
+  await until(() => calls("routine.create").length === 1);
+  expect(calls("routine.create")).toEqual([{ bot: "juniper", name: "Morning", instructions: "Tell me.", thread: "fork", schedule: "0 9 * * *" }]);
 });
 
-test("the disconnected service leads to its setup page and the form refreshes without losing the draft", async () => {
-  showLanguage("ja");
-  const starts: RoutineTrigger[] = [{ ...slack, connect: { plugin: "moss/slack", name: "Slack" } }];
-  const { plugins, requests } = await open(starts);
-  await pick("slack");
-  expect(document.querySelector("option[value=slack]")?.textContent).toBe("Slackにメッセージが届いたとき");
-  expect(document.querySelector("[data-routine-connect] button")?.textContent).toBe("接続");
-  expect(save().disabled).toBe(true);
+test("a service that isn't connected stands there with one line and the way to connect it; once it is, the form goes on with what was written", async () => {
+  const { plugins, calls, o } = await fresh(here("slack"));
+  await until(() => q("[data-routine-start]"));
+  expect(kinds().at(-1)).toBe("slack");
+  await change("[data-routine-start]", "slack");
+  expect([q("[data-routine-connect]")!.textContent, save().disabled, q("[data-routine-field]")]).toEqual(["Connect Slack to use this. Connect", true, null]);
   await press("[data-routine-connect] button");
   expect(plugins).toEqual(["plugin:moss/slack."]);
-  starts[0] = slack;
+  o.routineStarts!.starts = sampleStarts();
   await act(async () => { window.dispatchEvent(new Event("focus")); });
-  expect(document.querySelector("[data-routine-field=in]")?.parentElement?.textContent).toBe("チャンネルまたは相手");
+  await until(() => q("[data-routine-field=in]"));
   await press("[data-routine-save]");
-  expect(requests[0]).toEqual({ name: "Morning", instructions: "Tell me.", thread: "fork", trigger: { type: "slack", fields: {} } });
+  await until(() => calls("routine.create").length === 1);
+  expect(calls("routine.create")[0]).toMatchObject({ name: "Morning", trigger: { type: "slack", fields: {} } });
+});
+
+test("where the bot runs on another environment, the line names it, and Settings here isn't offered for it", async () => {
+  await fresh({ routineStarts: { computer: "Attic", starts: sampleStarts("google") } });
+  await until(() => q("[data-routine-start]"));
+  await change("[data-routine-start]", "gmail");
+  expect([q("[data-routine-connect]")!.textContent!.trim(), q("[data-routine-connect] button")]).toEqual(["Connect Google on Attic to use this.", null]);
+});
+
+test("an older engine that doesn't know the call: a time is all there is, without a word about it, and it is made as before", async () => {
+  const { calls } = await fresh({});
+  await until(() => calls("routine.starts").length > 0);
+  expect([q("[data-routine-start]"), q("[data-routine-said]"), q("[data-routine-time]") !== null]).toEqual([null, null, true]);
+  await press("[data-routine-save]");
+  await until(() => calls("routine.create").length === 1);
+  expect(calls("routine.create")).toEqual([{ bot: "juniper", name: "Morning", instructions: "Tell me.", thread: "fork", schedule: "0 9 * * *" }]);
+});
+
+test("what the engine refuses says why at the form, which stays as it was written; closed meanwhile, it stands in the bot's card", async () => {
+  const { calls } = await fresh(here());
+  await until(() => q("[data-routine-start]"));
+  await change("[data-routine-start]", "gmail");
+  await change("[data-routine-field=every]", "1m");
+  await press("[data-routine-save]");
+  await until(() => q("[data-routine-form] [data-routine-said]"));
+  expect(q("[data-routine-said]")!.textContent).toContain("MOSS looks every 10 minutes at the closest");
+  expect([q("[data-routine-field=every]")!.value, q("[data-routine-name]")!.value, save().disabled]).toEqual(["1m", "Morning", false]);
+  await act(async () => { fireEvent.click(save()); fireEvent.click(q("[data-routine-cancel]")!); });
+  await until(() => calls("routine.create").length === 2 && q("[data-routine-said]"));
+  expect([q("[data-routine-form]"), q("[data-routine-said]")!.textContent]).toEqual([null, expect.stringContaining("Morning: ") as unknown as string]);
+});
+
+for (const start of sampleStarts().filter((s) => s.type !== "webhook")) {
+  test(`a routine that ${start.type} starts is changed: only the changed field goes`, async () => {
+    const { calls } = await open({ ...here(), routineTriggers: { "juniper-prices": { type: start.type, title: start.title, form: start.form, fields: { [start.form[0]!.key]: "before" } } } });
+    await press("[data-routine=juniper-prices] [data-routine-edit]");
+    await until(() => q("[data-routine-trigger]"));
+    expect([q("[data-routine-start]"), q(`[data-routine-field=${start.form[0]!.key}]`)!.value]).toEqual([null, "before"]);
+    await change(`[data-routine-field=${start.form[1]!.key}]`, "after");
+    await press("[data-routine-save]");
+    await until(() => calls("routine.edit").length === 1);
+    expect(calls("routine.edit")[0]).toEqual({ bot: "juniper", id: "juniper-prices", patch: { trigger: { type: start.type, fields: { [start.form[1]!.key]: "after" } } } });
+  });
+}
+
+test("a routine whose service isn't connected any more says so in its form, and its words can be changed all the same", async () => {
+  const [page] = sampleStarts().filter((s) => s.type === "page");
+  const { calls } = await open({ routineStarts: { computer: "Studio", starts: [{ ...page!, connect: { plugin: "moss/slack", name: "Slack" } }] }, routineTriggers: { "juniper-prices": { ...page!, fields: { url: "https://example.com" } } } });
+  await press("[data-routine=juniper-prices] [data-routine-edit]");
+  await until(() => q("[data-routine-connect]") && q("[data-routine-instructions]"));
+  await change("[data-routine-instructions]", "Look again.");
+  await press("[data-routine-save]");
+  await until(() => calls("routine.edit").length === 1);
+  expect(calls("routine.edit")[0]!.patch).toEqual({ instructions: "Look again." });
+});
+
+test("the window sends one start alone: with both, or none, nothing is asked of the engine", () => {
+  const made = { name: "Morning", instructions: "Tell me." }, trigger = { type: "slack", fields: {} };
+  expect([routineNewOf(made), routineNewOf({ ...made, schedule: "every 6h", trigger })]).toEqual([undefined, undefined]);
+  expect([routineNewOf({ ...made, trigger }), routineNewOf({ ...made, schedule: "every 6h" })]).toEqual([{ ...made, trigger }, { ...made, schedule: "every 6h" }]);
+});
+
+test("every title and field a bundled plugin's trigger has is said in Japanese too", async () => {
+  const own = new Map(Object.entries(en.strings).filter(([k]) => k.startsWith("moss.bots.trigger.")).map(([k, v]) => [v as string, k]));
+  const words = sampleStarts().filter((s) => s.type !== "webhook").flatMap((s) => [s.title, ...s.form.map((f) => f.title)]);
+  expect(words.filter((w) => !own.has(w) || (ja.strings as Record<string, unknown>)[own.get(w)!] === w)).toEqual([]);
+  showLanguage("ja");
+  await fresh(here("google"));
+  await until(() => q("[data-routine-start]"));
+  await change("[data-routine-start]", "slack");
+  expect([q("option[value=slack]")!.textContent, q("[data-routine-field=in]")!.parentElement!.textContent]).toEqual(["Slackにメッセージが届いたとき", "チャンネルまたは相手"]);
+  await change("[data-routine-start]", "gmail");
+  expect(q("[data-routine-connect] button")!.textContent).toBe("接続");
 });

@@ -1270,6 +1270,7 @@ function wireBridge(): void {
     if (bot !== undefined && typeof a.pinned === "boolean") engine.pinBot(bot, a.pinned);
   });
   handle("moss:routines", (_w, a) => engine.routines(str(a.bot, 64) ?? ""));
+  handle("moss:routine-starts", (_w, a) => engine.routineStarts(str(a.bot, 64) ?? ""));
   handle("moss:routine-instructions", (_w, a) => {
     const bot = str(a.bot, 64);
     const id = str(a.id, 128);

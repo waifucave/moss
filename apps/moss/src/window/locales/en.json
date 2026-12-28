@@ -872,6 +872,8 @@
     "moss.bots.routine.starts": "What starts it",
     "moss.bots.routine.connect": "Connect",
     "moss.bots.routine.needs": "Connect {name} to use this.",
+    "moss.bots.routine.needsOn": "Connect {name} on {on} to use this.",
+    "moss.bots.routine.notMade": "{name}: {why}",
     "moss.bots.routine.checking": "Checking that this works. It can take two minutes. You can close this.",
     "moss.bots.routine.addressAfter": "Open the routine after creating it to copy its address and key.",
     "moss.bots.routine.unavailable": "This trigger is no longer available here.",

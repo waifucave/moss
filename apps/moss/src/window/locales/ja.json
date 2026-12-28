@@ -867,6 +867,8 @@
     "moss.bots.routine.starts": "開始条件",
     "moss.bots.routine.connect": "接続",
     "moss.bots.routine.needs": "利用するには{name}に接続してください。",
+    "moss.bots.routine.needsOn": "利用するには、環境「{on}」で{name}に接続してください。",
+    "moss.bots.routine.notMade": "{name}：{why}",
     "moss.bots.routine.checking": "この設定で動くか確認しています。最長2分かかることがあります。閉じてもかまいません。",
     "moss.bots.routine.addressAfter": "作成後にルーチンを開くと、アドレスとキーをコピーできます。",
     "moss.bots.routine.unavailable": "この環境ではこの開始条件を利用できなくなりました。",
