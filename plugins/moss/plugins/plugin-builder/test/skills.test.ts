@@ -92,6 +92,20 @@ describe("plugin-manifest", () => {
 
 // What the skills say of a plugin page's files and isolation, held to the SDK: the drop call is in the catalog (and the
 // generated reference), and `client.isolated` is a manifest field that validates, with no capability.
+test("the builder describes a supported macOS helper separately from the unsupported Node host runtime", () => {
+  const example = { bin: { "darwin-arm64": "helper/Notes.app" } };
+  const check = (runtime: string) => validateManifest({
+    manifest: 1, id: "notes", name: "Notes", engines: { moss: "^1.0.0" },
+    host: { entry: "host/index.ts", process: "own", runtime }, helper: example,
+  }).issues.filter(i => i.severity === "error").map(i => i.code);
+  expect(check("bun")).toEqual([]);
+  expect(check("node")).toContain("host_runtime_node");
+  expect(text(ENTRY).includes('`helper` and `host.runtime: "node"` are refused')).toBe(false);
+  const manifest = text("plugin-manifest");
+  expect(manifest.includes(JSON.stringify(example))).toBe(true);
+  for (const field of ["`clients`", "`of`", "`socket`"]) expect(manifest.includes(field)).toBe(true);
+});
+
 describe("plugin pages: drops and cross-origin isolation", () => {
   test("files.onDrop is a component's call under `files`, and the skills name it", () => {
     expect(calls["files.onDrop"]).toEqual({ capability: "files", where: "ui" });
