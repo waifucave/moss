@@ -43,7 +43,7 @@ interface BRegistry {
   add(device: DeviceInput, proof: PairingProof): Promise<{ addedBy: string; kind: string }>;
   revoke(id: string): Promise<void>;
   watch(fn: (change: DeviceChange) => void): () => void;
-  list(): { id: string; kind: string; addedBy: string }[];
+  list(): { id: string; kind: DeviceInput["kind"]; addedBy: string }[];
 }
 
 class FakeRegistry {
@@ -278,7 +278,7 @@ describe.skipIf(!ready)("the web companion", () => {
     const { record, b } = await pairUp(first);
     first.host.stop();
     await serviceSeesOffline(record);
-    const second = await computer({ store });
+    const second = await computer({ store, registry: first.registry });
     await second.host.start();
     const connection = await b.connect(record);
     expect(await connection.link.request<unknown>("bot.list", {})).toMatchObject({ bots: [{ id: "alpha" }] });
@@ -309,6 +309,7 @@ describe.skipIf(!ready)("the web companion", () => {
     let computerUp = Infinity;
     const second = await computer({
       store,
+      registry: first.registry,
       connect: async (url) => {
         await Bun.sleep(1500);
         computerUp = Math.min(computerUp, Date.now());
