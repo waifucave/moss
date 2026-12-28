@@ -111,7 +111,10 @@ interface Lane { input: Input; used: number; busy: number; shadowed: boolean }
 interface Act { say: string; before?: Reading | undefined; after?: { reading: Reading; changed: boolean; still: boolean } }
 
 /** Follow the original control across a redraw. Never use another field's value to confirm a write. */
-function controlIn(r: Reading, original: Element): Element | undefined {
+function controlIn(r: Reading, original: Element, app: string): Element | undefined {
+  // AX can omit the application label while presenting the keyboard. In a partial
+  // tree require the same control identifier. Two different named apps never match.
+  if (app !== r.app && ((app !== "" && r.app !== "") || !original.id)) return undefined;
   const matches = r.elements.filter(e => e.kind === original.kind &&
     (original.id !== undefined ? e.id === original.id : e.name === original.name));
   if (matches.length === 1) return matches[0];
@@ -425,14 +428,14 @@ export class Simulators {
     const say = `${how} ${element === undefined ? "" : `${called(element)} at `}${point.x},${point.y}`;
     if (element && (a.then !== undefined || a.do === "type")) {
       if ((element.kind === "field" || element.kind === "password field") && !element.states.includes("focused")) {
-        const focused = (r: Reading) => r.app === reading.app && controlIn(r, element)?.states.includes("focused") === true;
+        const focused = (r: Reading) => controlIn(r, element, reading.app)?.states.includes("focused") === true;
         const after = await this.#rest(d, reading, focused);
         if (!focused(after.reading) && a.do === "type") refuse("The field didn't take focus. No text was sent.");
         return { say, before: reading, after };
       }
       if (element.kind === "switch" && (element.value === "on" || element.value === "off") && (a.times ?? 1) === 1) {
         const value = element.value === "on" ? "off" : "on";
-        const toggled = (r: Reading) => r.app === reading.app && controlIn(r, element)?.value === value;
+        const toggled = (r: Reading) => controlIn(r, element, reading.app)?.value === value;
         const after = await this.#rest(d, reading, toggled);
         return { say: toggled(after.reading) ? say : `${say}. The switch hasn't shown the new value`, before: reading, after };
       }
@@ -511,10 +514,10 @@ export class Simulators {
     if (text !== "" && keys) await this.#send(d, { type: "type", text }, text.length * 100);
     if (!keys) await this.#paste(d, text);
     const say = text === "" ? `Cleared the text${into}` : `${keys ? "Typed" : "Pasted"} ${text.length} character${text.length === 1 ? "" : "s"}${into}`;
-    if (el?.kind !== "field" || !text.trim() || /[\t\n]/.test(text)) return { say, before };
+    if (!active || el?.kind !== "field" || !text.trim() || /[\t\n]/.test(text)) return { say, before };
     // Acknowledgement means sent. Check the same field once at rest, never enter the text again.
     // A field may format its own text, so a difference is information, not a failed call.
-    const current = (r: Reading) => r.app === active?.app ? controlIn(r, el) : undefined;
+    const current = (r: Reading) => controlIn(r, el, active.app);
     const entered = (r: Reading) => {
       const field = current(r);
       return field !== undefined && (a.clear === true || field.value !== el.value) && fieldShows(field.value ?? "", text, a.clear === true);

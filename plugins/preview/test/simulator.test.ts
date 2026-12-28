@@ -379,6 +379,27 @@ describe("touching and typing", () => {
     expect(t.s.lines.filter(l => l.type !== "describe_ui").map(l => l.type)).toEqual(["tap", "type", "tap"]);
   });
 
+  test("the same field can take focus before the application label comes back", async () => {
+    const t = make({ pace: { quiet: 0, patience: 0, limit: 0 } });
+    t.afterInput.set("tap", () => {
+      const partial = { ...t.tree(), label: null, children: [node("AXTextField", null, [20, 140, 362, 44], { identifier: "name-field", value: "Your name", focused: true })] };
+      return Array(4).fill(partial);
+    });
+    const result = await t.use({ do: "type", ...one, name: "name-field", value: "Luna", then: "read" });
+    expect(result.failed).toBe(false);
+    expect(result.text).toContain('= "Luna"');
+    expect(t.s.lines.filter(l => l.type === "type")).toHaveLength(1);
+  });
+
+  test("when the requested field never takes focus, no text is sent", async () => {
+    const t = make({ pace: { quiet: 0, patience: 0, limit: 0 } });
+    t.afterInput.set("tap", () => Array(4).fill(t.tree()));
+    const result = await t.use({ do: "type", ...one, name: "name-field", value: "Luna" });
+    expect(result.failed).toBe(true);
+    expect(result.text).toContain("No text was sent");
+    expect(t.s.lines.filter(l => l.type !== "describe_ui").map(l => l.type)).toEqual(["tap"]);
+  });
+
   test("the switch itself must turn on even when another line changed first", async () => {
     const t = make({ pace: { quiet: 0, patience: 0 } });
     t.afterInput.set("tap", () => {
