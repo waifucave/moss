@@ -17,6 +17,13 @@ test("a 100 ms timer keeps its cadence even if one stretch cost the runner over 
   expect(reading.detail).toContain(starved.join(", "));
 });
 
+test("the busy Mac's recorded gaps stay around one or two timer periods (window-3, run 52206625219)", () => {
+  const recorded = [153, 157, 183, 194, 157, 30, 178, 248, 181, 160, 54, 153, 240, 187, 188, 228, 149];
+  const reading = backgroundTimer(before, sample(recorded));
+  expect(reading.ok).toBe(true);
+  expect(reading.detail).toContain("18 ticks, 13/17 gaps");
+});
+
 test("a slowed timer stays red even with a fast history or an occasional short gap", () => {
   for (const gaps of [[1002, 998], [996, 1004, 1001, 999], [101, 1001, 100, 999], [225, 209, 250, 240]]) {
     const reading = backgroundTimer(before, sample(gaps));
