@@ -45,7 +45,10 @@ struct PluginCatalogueScreen: View {
     @State private var loading = false
     @State private var failed = false
     @State private var revision = 0
-    init(client: EngineClient, connectors: Bool = false) {
+    private let session: String?
+    @State private var offered: [SessionOptions.Connector] = []
+    init(client: EngineClient, connectors: Bool = false, session: String? = nil) {
+        self.session = session
         self.client = client
         _page = State(initialValue: connectors ? "Connectors" : "Installed")
     }
@@ -136,6 +139,11 @@ struct PluginCatalogueScreen: View {
     }
 
     @ViewBuilder private var known: some View {
+        if let session {
+            ForEach(offered.filter { $0.on && !$0.pages.isEmpty && (matchesSearch($0.name) || $0.pages.contains { matchesSearch($0.name) }) }) { item in
+                Section(item.name) { SessionPageLinks(item: item, session: session, client: client) }
+            }
+        }
         if let connectors {
             Section("Connectors") {
                 ForEach(connectors.connectors.filter { matchesSearch($0.name) }) { row in
@@ -225,7 +233,9 @@ struct PluginCatalogueScreen: View {
                 try await Task.sleep(for: .milliseconds(280))
                 let result = try await client.host(.findPlugins(term))
                 if !Task.isCancelled { matches = result }
-            case "Connectors": connectors = try await client.host(.availableConnectors)
+            case "Connectors":
+                if let session { offered = (try? await client.options(session: session))?.connectors ?? [] }
+                connectors = try await client.host(.availableConnectors)
             case "Updates": updates = try await client.host(.checkUpdates)
             default:
                 indexApproval = (try? await client.phoneControls())?.features.contains("indexApproval") == true

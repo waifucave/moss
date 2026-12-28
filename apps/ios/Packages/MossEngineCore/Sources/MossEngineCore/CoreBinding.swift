@@ -524,7 +524,7 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         try await mapped { try await c.react(session: session, message: message, piece: piece, emoji: emoji, words: words) }
     }
     func openPage(session: String, call: String) async throws -> ConnectorPage {
-        try await mapped { let p = try await c.openPage(session: session, call: call); return ConnectorPage(html: p.html, csp: p.csp, maxHeight: CGFloat(p.maxHeight), from: p.from) }
+        try await mapped { let p = try await c.openPage(session: session, call: call); return ConnectorPage(html: p.html, csp: p.csp, maxHeight: CGFloat(p.maxHeight), from: p.from, modes: p.modes) }
     }
     func pageMessage(session: String, call: String, message: String, pressed: Bool) async throws -> ConnectorPageReply {
         try await mapped { let r = try await c.pageMessage(session: session, call: call, message: message, pressed: pressed); return ConnectorPageReply(messages: r.messages, height: r.height.map { CGFloat($0) }, openLink: r.openLink.flatMap(URL.init(string:))) }
@@ -714,7 +714,8 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
             }
         }
         struct Connectors: Decodable {
-            struct Item: Decodable { let plugin: String; let name: Name; let off, needSignIn, canSignIn: Bool? }
+            struct Page: Decodable { let id, name: String }
+            struct Item: Decodable { let plugin: String; let name: Name; let off, needSignIn, canSignIn: Bool?; let pages: [Page]? }
             let items: [Item]?
         }
         let params = String(decoding: try JSONEncoder().encode(["id": session]), as: UTF8.self)
@@ -723,7 +724,8 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         let items = try JSONDecoder().decode(Connectors.self, from: Data(connectors.utf8)).items ?? []
         return SessionOptions(awake: try JSONDecoder().decode(Shown.self, from: Data(shown.utf8)).session.awake == true,
                               connectors: items.map { .init(id: $0.plugin, name: MossPhoneKit.Sealed.visible($0.name.text), on: $0.off != true,
-                                                           needsSignIn: $0.needSignIn == true, canSignIn: $0.canSignIn == true) })
+                                                           needsSignIn: $0.needSignIn == true, canSignIn: $0.canSignIn == true,
+                                                           pages: ($0.pages ?? []).map { .init(id: $0.id, name: MossPhoneKit.Sealed.visible($0.name)) }) })
     }
     func setOption(session: String, _ change: SessionOption) async throws {
         struct Awake: Encodable { let id: String; let on: Bool }
