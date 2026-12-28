@@ -1,0 +1,93 @@
+import { isDeepStrictEqual } from "node:util";
+
+/** Geometry only. A capture is never repeated or graded against a later layout. */
+export async function captureAt(label, read, capture, expected) {
+  const before = await read();
+  const same = (a, b, when) => {
+    if (!isDeepStrictEqual(a, b)) {
+      // Report the actual change even when it was the last of many bands.
+      const path = [];
+      while (a && b && typeof a === "object" && typeof b === "object") {
+        const key = [...Object.keys(a), ...Object.keys(b)].find(k => !isDeepStrictEqual(a[k], b[k]));
+        if (key === undefined) break;
+        path.push(key);
+        a = a[key];
+        b = b[key];
+      }
+      const describe = box => JSON.stringify(box)?.slice(0, 180);
+      throw new Error(`${label} moved ${when} capture at ${path.join(".")}: ${describe(a)} -> ${describe(b)}`);
+    }
+  };
+  if (expected !== undefined) same(expected, before, "before");
+  let png;
+  try {
+    png = await capture(before);
+  } catch (error) {
+    throw new Error(`${label}: ${error.message}`, { cause: error });
+  }
+  same(before, await read(), "during");
+  return png;
+}
+
+/** Runs in the page. A different story taking focus can scroll the long
+ * gallery. Its document coordinates stay put, even outside the viewport. */
+export function documentBox(element) {
+  const r = element.getBoundingClientRect();
+  return { x: r.x + scrollX, y: r.y + scrollY, width: r.width, height: r.height };
+}
+
+/** Fixed-size preview pages use viewport coordinates. Read every surface
+ * involved together, including the scroll offsets under a glass surface. */
+export function layoutOf(page, selectors) {
+  return () => page.evaluate(query => [...document.querySelectorAll(query)].map(el => {
+    const r = el.getBoundingClientRect();
+    return [r.x, r.y, r.width, r.height, el.scrollLeft, el.scrollTop];
+  }), selectors);
+}
+
+/** A document clip, never a viewport clip that Playwright can silently trim.
+ * Fail also for a partial strip, before comparing its pixels. */
+export async function documentShot(page, clip, options = {}) {
+  const { x, y, width, height } = clip;
+  if (![x, y, width, height].every(Number.isFinite) || x < 0 || y < 0 || width <= 0 || height <= 0) {
+    throw new Error("invalid document clip " + JSON.stringify(clip));
+  }
+  // Match Playwright's viewport-clip rounding, but in document space.
+  const area = { x, y, width: Math.ceil(width - 0.001), height: Math.ceil(height - 0.001) };
+  const png = await page.screenshot({ caret: "hide", ...options, fullPage: true, clip: area });
+  // Shared story pages use two device pixels per CSS pixel unless the
+  // caller requests CSS pixels. PNG IHDR gives the actual dimensions.
+  const scale = options.scale === "css" ? 1 : 2;
+  const w = png.readUInt32BE(16), h = png.readUInt32BE(20);
+  if (w !== area.width * scale || h !== area.height * scale) {
+    throw new Error(`incomplete document clip ${JSON.stringify(clip)}: got ${w} x ${h} device pixels`);
+  }
+  return png;
+}
+
+/** Runs in the page. Both edge images must cover exactly the same pixels. */
+export async function edgeDifference([a, b], decode = async b64 => {
+  const img = new Image();
+  img.src = "data:image/png;base64," + b64;
+  await img.decode();
+  const canvas = document.createElement("canvas");
+  canvas.width = img.width;
+  canvas.height = img.height;
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(img, 0, 0);
+  return ctx.getImageData(0, 0, img.width, img.height);
+}) {
+  const x = await decode(a), y = await decode(b);
+  if (!x.width || !x.height || x.width !== y.width || x.height !== y.height) throw new Error("Mismatched edge strips");
+  let max = 0;
+  for (let i = 0; i < x.data.length; i += 4) {
+    for (let c = 0; c < 3; c++) max = Math.max(max, Math.abs(x.data[i + c] - y.data[i + c]));
+  }
+  return max;
+}
+
+/** Maximum change per channel outside the layer. The bar supplies its own limit. */
+export function edgeFailure(band, max) {
+  const limit = band.limit ?? 24;
+  if (max > limit) return `text meets a layer's edge hard: ${band.what} differs from its ground by ${max} of 255 (at most ${limit})`;
+}
