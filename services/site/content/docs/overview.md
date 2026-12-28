@@ -34,9 +34,7 @@ A bot is someone you talk to. Each has:
 - **A memory**, a folder of notes it keeps for itself.
 - **Routines**, jobs it runs on a schedule or when something happens.
 
-MOSS starts you with one bot, also called MOSS: the coral one. It is an ordinary bot, the first one you meet. You make the rest.
-
-All bots are equal: every bot can use every tool you have installed for bots.
+Your first bot is called MOSS. Among your bots, only this one can [change settings](/docs/settings/) and [use saved secrets by name](/docs/secrets/).
 
 ## What a bot can do, and what it asks first
 
