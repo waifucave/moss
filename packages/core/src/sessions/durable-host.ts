@@ -690,7 +690,7 @@ interface Hosted {
   /** A finished reply naming Markdown pictures, held while its files are checked (`reply-files.ts`): records after
    *  it wait in `replyQueued`, in order, until it lands. */
   replyPending?: Promise<void>;
-  replyQueued: ({ event: { type: string; [key: string]: unknown }; running: Running } | { replyFiles: { type: string; [key: string]: unknown } })[];
+  replyQueued: ({ event: { type: string; [key: string]: unknown }; running: Running } | { replyFiles: () => void })[];
 }
 
 /** The late records a log holds: by where they first came from, as `appendLate` keeps them once (`seen`), and by their
@@ -4893,7 +4893,7 @@ export class DurableSessionHost implements SessionHost {
   #drainReplyQueue(s: Hosted): void {
     while (s.replyQueued.length > 0 && s.replyPending === undefined) {
       const q = s.replyQueued.shift()!;
-      if ("replyFiles" in q) this.#tryRecord(s, { type: "driver", event: q.replyFiles }, true);
+      if ("replyFiles" in q) q.replyFiles();
       else this.#recordDriver(s, q.running, q.event);
     }
   }
@@ -5037,13 +5037,15 @@ export class DurableSessionHost implements SessionHost {
     const event: { type: string; [key: string]: unknown } = { type: "reply_files", threadId: id, files: structuredClone(files), ...(caption === undefined || caption === "" ? {} : { caption }), ...(sent === undefined ? {} : { sent: true }), ...(sent?.of === undefined ? {} : { of: sent.of }) };
     const reply = sent?.replyTo === undefined || s.meta.kind !== "bot" ? undefined : this.#replyTo(s, sent.replyTo);
     if (reply !== undefined) event["replyTo"] = { message: reply.message, thread: reply.thread, ...(reply.on === undefined ? {} : { on: reply.on }) };
-    if (s.replyPending !== undefined) {
-      s.replyQueued.push({ replyFiles: event });
-      return true;
-    }
-    this.#tryRecord(s, { type: "driver", event }, true);
-    await this.settled(id);
-    return true;
+    // The tool may say "shown" only after this entry has its place in the log and the drive confirms it.
+    return new Promise<boolean>((resolve) => {
+      const write = () => {
+        if (this.#sessions.get(id) !== s || !this.#tryRecord(s, { type: "driver", event }, true)) return resolve(false);
+        resolve(this.settled(id));
+      };
+      if (s.replyPending !== undefined) s.replyQueued.push({ replyFiles: write });
+      else write();
+    });
   }
 
   // ---- the messages between the person and a bot (bots/messages/, spec §6.4 "A bot's own thread") ----

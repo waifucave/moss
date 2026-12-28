@@ -1,6 +1,7 @@
 // Reply files (2026-12): a reply's Markdown pictures and the `send_file` tool become entries checked as that
 // session; a phone fetches only files an entry lists. Ordinary rows, fake seams at the tree and the preview.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { logFlushForTests, SessionLogFile } from "../event-log";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -171,6 +172,35 @@ describe("send_file", () => {
 });
 
 describe("the host records a reply's pictures before what follows it", () => {
+  for (const fail of ["append", "flush", "behind a picture"] as const) {
+    test(`a file the drive refused isn't reported as shown (${fail})`, async () => {
+      const picture = Promise.withResolvers<string>();
+      const host = new DurableSessionHost({ home: tempDir("moss-reply-write-"), clock: new FakeClock(), replyFiles: () => fakeDeps({ preview: () => picture.promise }) });
+      const driver = new FakeSessionDriver();
+      const id = "c_files";
+      host.open({ id, kind: "coding", computer: "Studio" }, driver);
+      await host.sendUser(id, { text: "show me", device: "desk", sentAt: 1, clientMessageId: "m1" });
+      await flush();
+      if (fail === "behind a picture") driver.emit({ type: "agent_text", text: "![cat](/ok/cat.png)" });
+      const append = SessionLogFile.prototype.append;
+      const full = spyOn(SessionLogFile.prototype, "append").mockImplementation(function (this: SessionLogFile, record, opts) {
+        if (fail !== "flush" && record.type === "driver" && record.event.type === "reply_files") throw new Error("ENOSPC");
+        append.call(this, record, opts);
+      });
+      if (fail === "flush") logFlushForTests(async () => { throw new Error("ENOSPC"); });
+      try {
+        const shown = host.recordReplyFiles(id, [{ n: 1, written: "/ok/a.txt", name: "a.txt", kind: "file", state: "ok" }]);
+        picture.resolve("QUJD");
+        expect(await shown).toBe(false);
+        expect(host.history(id).some((r) => r.type === "driver" && r.event.type === "reply_files")).toBe(false);
+      } finally {
+        logFlushForTests();
+        full.mockRestore();
+        await host.close();
+      }
+    });
+  }
+
   test("files ride the assistant_message in the log and on the wire, in order", async () => {
     const home = tempDir("moss-reply-host-");
     const clock = new FakeClock();
