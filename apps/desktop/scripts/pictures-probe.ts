@@ -621,6 +621,9 @@ async function cleanWindow(rpc: MossClient, cdp: Cdp, home: (() => Promise<void>
   for (let i = 0; i < 4 && (await docWith(cdp, OVER)) !== undefined; i++) await escape(cdp);
   if ((await docWith(cdp, ".cl-settings")) !== undefined) await press(cdp, "Settings' close button", ".cl-settings__close", undefined, 5_000);
   await home?.();
+  // Going to a session's row scrolled the sidebar to it: its beginning again, as it is when a person comes.
+  const sidebar = await docWith(cdp, ".cl-sidebar");
+  if (sidebar !== undefined) await cdp.evaluate(sidebar.session, "(() => { for (const e of document.querySelectorAll('.cl-sidebar, .cl-sidebar *')) if (e.scrollTop > 0) e.scrollTop = 0; return true; })()").catch(() => undefined);
   const open = "button.cl-panel-toggle[aria-label=Panel][aria-pressed=true]";
   if ((await docWith(cdp, open)) !== undefined) await press(cdp, "the panel toggle", open, undefined, 5_000);
 }
