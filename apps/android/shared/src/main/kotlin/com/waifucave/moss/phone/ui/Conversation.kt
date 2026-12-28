@@ -1309,8 +1309,8 @@ internal fun MessageRow(
         }
         MessageRole.bot, MessageRole.agent -> {
             val reply = LocalReplyInterface.current.takeUnless { message.markdownOnly }
-            val segments = remember(body, reply != null, message.coming, style) {
-                val source = if (message.coming && style == ReplyStyle.FullWidth && body.length <= MarkdownParser.MAX_CHARS)
+            val segments = remember(body, reply != null, message.coming) {
+                val source = if (message.coming && body.length <= MarkdownParser.MAX_CHARS)
                     MarkdownTables.writing(body) else body
                 if (reply == null) listOf(MarkdownParser.Segment.Prose(source)) else MarkdownParser.segments(source)
             }

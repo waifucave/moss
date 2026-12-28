@@ -16,6 +16,8 @@ import com.waifucave.moss.phone.model.ChatMessage
 import com.waifucave.moss.phone.model.MessageRole
 import com.waifucave.moss.phone.ui.Formulas
 import com.waifucave.moss.phone.ui.MarkdownParser
+import com.waifucave.moss.phone.ui.MarkdownTables
+import com.waifucave.moss.phone.ui.tableBaselineOffsets
 import com.waifucave.moss.phone.ui.MarkdownText
 import com.waifucave.moss.phone.ui.MdBlock
 import com.waifucave.moss.phone.ui.MdInline
@@ -151,6 +153,48 @@ class FormulaTest {
         show("| Shape | Area |\n|---|---|\n| Square | \$a^2\$ |")
         val row = compose.onAllNodesWithTag("table-row", useUnmergedTree = true).fetchSemanticsNodes().single()
         assertEquals("Shape: Square. Area: a squared", row.config[SemanticsProperties.ContentDescription].single())
+    }
+
+    private fun codeGrid(page: String, scale: Float = 1f) {
+        formulaFonts()
+        val message = formulaPages.getValue(page).single()
+        val text = if (message.coming) MarkdownTables.writing(message.text) else message.text
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
+                MossTheme(false) { Column(Modifier.width(340.dp)) { MarkdownText(text, across = true, speaker = "Agent") } }
+            }
+        }
+        compose.onNode(hasContentDescription("Table: Cut, Share fraction: a over b, From 24", substring = true), useUnmergedTree = true).assertExists()
+    }
+
+    @Test fun formulaHeadingsAndRowsShareTheSpokenWordsAtTheLargestSize() {
+        codeGrid("gridlargest", 2f)
+        compose.onNode(hasContentDescription("Cut: Half. Share fraction: a over b: Use fraction: 1 over 2. From 24: 12"),
+            useUnmergedTree = true).assertExists()
+    }
+
+    @Test fun anUnfinishedTableCanSpeakItsHeadingBeforeItsFirstRow() {
+        codeGrid("gridheadlargest", 2f)
+        assertTrue(compose.onAllNodesWithTag("table-row", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test fun theNextFractionWaitsForItsWholeRow() {
+        codeGrid("gridwriting")
+        val row = compose.onAllNodesWithTag("table-row", useUnmergedTree = true).fetchSemanticsNodes().single()
+        assertTrue(row.config[SemanticsProperties.ContentDescription].single().contains("Use fraction: 1 over 2"))
+        assertTrue(formulaPages.getValue("gridwriting").single().text.endsWith("\\frac{1}{"))
+    }
+
+    @Test fun theHeaderAndDataRowsMakeRoomForTallFractions() {
+        codeGrid("gridwide")
+        val heads = compose.onAllNodesWithTag("table-heads", useUnmergedTree = true).fetchSemanticsNodes().single()
+        val rows = compose.onAllNodesWithTag("table-row", useUnmergedTree = true).fetchSemanticsNodes()
+        assertEquals(2, rows.size)
+        assertTrue(heads.size.width > with(compose.density) { 340.dp.toPx() })
+        assertTrue(heads.positionInRoot.y + heads.size.height <= rows[0].positionInRoot.y + 1)
+        assertTrue(rows[0].positionInRoot.y + rows[0].size.height <= rows[1].positionInRoot.y + 1)
+        assertEquals(listOf(10, 0, 7), tableBaselineOffsets(listOf(15, 25, 18)))
+        assertEquals(listOf(0, 0, 0), tableBaselineOffsets(listOf(20, androidx.compose.ui.layout.AlignmentLine.Unspecified, 20)))
     }
 
     @Test fun anAnswerInMossCodeIsReadWithItsFormulasAtTheLargestLetters() {

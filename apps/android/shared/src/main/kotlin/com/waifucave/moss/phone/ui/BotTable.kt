@@ -41,6 +41,7 @@ import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -54,6 +55,7 @@ import kotlin.math.ceil
 /** A table's words as they are drawn, and the writer's own alignment of its columns. */
 internal class TableWords(val head: List<AnnotatedString>, val rows: List<List<AnnotatedString>>, own: List<ColumnEnd?>) {
     val ends = MarkdownTables.ends(rows.map { row -> row.map { it.text } }, own)
+    val spokenHeading get() = phoneText("Table: ") + head.joinToString(", ") { Formulas.said(it) }
     /** A row as it is read out: what it is about, then each cell after its head. */
     fun said(row: List<AnnotatedString>): String = row.mapIndexedNotNull { i, cell ->
         val name = head.getOrNull(i)?.let(Formulas::said).orEmpty()
@@ -88,11 +90,12 @@ internal fun PlanText(text: String) {
 internal fun CodeTable(table: MdBlock.Table) {
     val c = MossTheme.colors
     val kept = remember { KeptHeads() }
+    val words = tableWords(table)
     val frame = if (largeText()) Modifier.border(1.dp, c.stroke).semantics {
-        contentDescription = phoneText("Table: ") + table.head.joinToString(", ") { line -> line.joinToString("") { it.text } }
+        if (words.rows.isNotEmpty()) { contentDescription = words.spokenHeading; heading() }
     } else Modifier.keepsHeads(kept, grows = false, code = true)
     Box(Modifier.testTag("code-table").then(frame).background(c.background)) {
-        BotTable(tableWords(table), edge = 10.dp, kept = kept, code = true)
+        BotTable(words, edge = 10.dp, kept = kept, code = true)
     }
 }
 
@@ -118,6 +121,11 @@ private fun Modifier.keepsHeads(kept: KeptHeads, grows: Boolean, code: Boolean =
         // The rim goes round the ground as it stands now; one that is still growing wears its own (`becomes`).
         if (!grows || down > 0f) drawRim(stands, rim)
     }
+}
+
+internal fun tableBaselineOffsets(baselines: List<Int>): List<Int> {
+    val lowest = baselines.max()
+    return baselines.map { if (it == AlignmentLine.Unspecified) 0 else lowest - it }
 }
 
 private val GAP = 10.dp
@@ -147,7 +155,8 @@ internal fun BotTable(table: TableWords, edge: Dp = 0.dp, kept: KeptHeads? = nul
     fun styleOf(row: Int, column: Int) = if (row < 0) HEAD else if (column == 0) NAME else CELL
     fun cell(row: Int, column: Int) = (if (row < 0) table.head else table.rows[row]).getOrElse(column) { empty }
     val rows = (if (table.head.isEmpty()) 0 else -1) until table.rows.size
-    val headPictures = formulaPictures(table.head, HEAD, c.text.copy(alpha = TABLE_HEAD))
+    val headInk = if (code) c.text else c.text.copy(alpha = TABLE_HEAD)
+    val headPictures = formulaPictures(table.head, HEAD, headInk)
     val cellPictures = formulaPictures(table.rows.flatten(), CELL, c.text)
     fun pictures(row: Int) = if (row < 0) headPictures else cellPictures
     val sizes = remember(table.head, table.rows, density, headPictures, cellPictures) {
@@ -188,7 +197,7 @@ internal fun BotTable(table: TableWords, edge: Dp = 0.dp, kept: KeptHeads? = nul
         content = {
             // A row is read whole, each value after its head; its links are there to open.
             for (row in rows) Box(Modifier.testTag(if (row < 0) "table-heads" else "table-row").clearAndSetSemantics {
-                if (row < 0) { contentDescription = phoneText("Table: ") + table.head.joinToString(", ") { Formulas.said(it) }; heading() }
+                if (row < 0) { contentDescription = table.spokenHeading; heading() }
                 else {
                     contentDescription = table.said(table.rows[row])
                     val links = table.rows[row].flatMap { words -> words.getLinkAnnotations(0, words.length).mapNotNull { (it.item as? LinkAnnotation.Url)?.url } }
@@ -196,7 +205,7 @@ internal fun BotTable(table: TableWords, edge: Dp = 0.dp, kept: KeptHeads? = nul
                 }
             })
             for (row in rows) for (col in 0 until columns) Text(cell(row, col), Modifier.clearAndSetSemantics { text = cell(row, col); hideFromAccessibility() }, style = styleOf(row, col), inlineContent = pictures(row).inline(),
-                color = if (row < 0 && !code) ink.copy(alpha = TABLE_HEAD) else ink,
+                color = if (row < 0) headInk else ink,
                 textAlign = when (if (code && col == 0) ColumnEnd.Start else table.ends.getOrElse(col) { ColumnEnd.Start }) { ColumnEnd.Start -> TextAlign.Start; ColumnEnd.Center -> TextAlign.Center; ColumnEnd.End -> TextAlign.End })
             // The first column's ground, with a soft shade over what goes under it, for its cells and for its head; the lines; the heads' ground.
             fun column(ground: Color) = Modifier.drawBehind {
@@ -227,12 +236,13 @@ internal fun BotTable(table: TableWords, edge: Dp = 0.dp, kept: KeptHeads? = nul
         val headed = table.head.isNotEmpty()
         // A formula taller than the letters pushes its cell's words down: the others go down with them, so a row stands on one line.
         val drop = rows.mapIndexed { r, row ->
-            if (row < 0 || (0 until columns).none { Formulas.marks(cell(row, it)).isNotEmpty() }) return@mapIndexed List(columns) { 0 }
-            val stands = cells[r].map { it[FirstBaseline] }
-            val low = stands.max()
-            stands.map { if (it == AlignmentLine.Unspecified) 0 else low - it }
+            if ((0 until columns).none { Formulas.marks(cell(row, it)).isNotEmpty() }) null
+            else tableBaselineOffsets(cells[r].map { it[FirstBaseline] })
         }
-        val high = cells.mapIndexed { r, row -> row.withIndex().maxOf { (col, cell) -> cell.height + drop[r][col] } + (if (code) 12.dp else if (headed && r == 0) 17.dp else 18.dp).roundToPx() }
+        val high = cells.mapIndexed { r, row ->
+            val content = row.withIndex().maxOf { (col, cell) -> cell.height + (drop[r]?.get(col) ?: 0) }
+            content + (if (code) 12.dp else if (headed && r == 0) 17.dp else 18.dp).roundToPx()
+        }
         val y = IntArray(count); var down = 0
         for (r in 0 until count) { y[r] = down; down += high[r] }
         val heads = if (headed) high[0] else 0
@@ -255,8 +265,10 @@ internal fun BotTable(table: TableWords, edge: Dp = 0.dp, kept: KeptHeads? = nul
             for (r in 0 until count) for (col in 0 until columns) {
                 val head = headed && r == 0
                 val pinned = col == 0
-                // Heads stand at the foot of their row, cells at its top.
-                val top0 = y[r] + if (head) high[r] - cells[r][col].height - (if (code) 6.dp else 7.dp).roundToPx() else (if (code) 6.dp else 9.dp).roundToPx() + drop[r][col]
+                // Ordinary headings sit at the foot. A fraction needs the same baseline rule in either row.
+                val top0 = y[r] + if (head && drop[r] == null) {
+                    high[r] - cells[r][col].height - (if (code) 6.dp else 7.dp).roundToPx()
+                } else (if (code) 6.dp else 9.dp).roundToPx() + (drop[r]?.get(col) ?: 0)
                 val z = if (head) (if (pinned) 7f else 5f) else if (pinned) 2f else 0f
                 cells[r][col].placeWithLayer(x[col], top0, z) {
                     if (pinned) translationX = scroll.value.toFloat()
@@ -303,6 +315,13 @@ private fun TableAsLists(table: TableWords, edge: Dp) {
             }
         }
         // Nothing written under them yet.
-        if (table.rows.isEmpty()) Text(table.head.joinToString(", ") { it.text }, style = HEAD, color = ink.copy(alpha = TABLE_HEAD))
+        if (table.rows.isEmpty()) {
+            val names = buildAnnotatedString {
+                table.head.forEachIndexed { index, cell -> if (index > 0) append(", "); append(cell) }
+            }
+            Box(Modifier.clearAndSetSemantics { contentDescription = table.spokenHeading; heading() }) {
+                ListWords(names, HEAD.copy(color = ink.copy(alpha = TABLE_HEAD)))
+            }
+        }
     }
 }

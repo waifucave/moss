@@ -54,6 +54,7 @@ struct BotTableWords: Hashable {
 
     static func words(_ cell: AttributedString) -> String { String(cell.characters).trimmingCharacters(in: .whitespacesAndNewlines) }
     static func spoken(_ cell: AttributedString) -> String { cell.spoken.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var spokenHeading: String { phoneText("Table: ") + head.map(Self.spoken).joined(separator: ", ") }
     private static func isNumber(_ s: String) -> Bool {
         s.range(of: #"^[~≈<>≤≥±+−-]*\s?[$€£¥₹]?\s?[+−-]?\d[\d.,:/'’\s]*(?:[%$€£¥₹×°]|\p{L}{1,4})?$"#, options: .regularExpression) != nil
     }
@@ -195,7 +196,7 @@ struct CodeTable: View {
             }
             .overlay(alignment: .bottom) { if kept { line.frame(height: 1) } }
             .accessibilityElement(children: .contain)
-            .accessibilityLabel(Text(verbatim: phoneText("Table: ") + words.head.map(BotTableWords.spoken).joined(separator: ", ")),
+            .accessibilityLabel(Text(verbatim: words.spokenHeading),
                                 isEnabled: size.isAccessibilitySize && !words.rows.isEmpty)
             .accessibilityIdentifier("code-table")
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
@@ -327,7 +328,7 @@ struct BotTable: View {
         .background(raised)
         .overlay(alignment: .bottom) { Color.primary.opacity(code ? 0.13 : 0.2).frame(height: 1) }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Table: " + words.head.map(BotTableWords.spoken).joined(separator: ", "))
+        .accessibilityLabel(words.spokenHeading)
         .accessibilityAddTraits(.isHeader)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headsHigh?($0) }
         .visualEffect { [limit, keeps] heads, place in
@@ -340,13 +341,8 @@ struct BotTable: View {
     private func row(_ at: Int, _ widths: [CGFloat], _ gap: CGFloat) -> some View {
         let cells = words.rows[at], last = at == words.rows.count - 1
         let links = cells.flatMap { $0.runs.compactMap(\.link) }
-        // A formula taller than the letters pushes its cell's words down: the others go down with them, so a row stands on one line.
-        let letters = cells.contains(where: \.hasFormula) ? FormulaWords.points(.subheadline, size) : 0
-        let rises = letters > 0 ? cells.map { max(UIFont.systemFont(ofSize: letters).ascender, $0.formulasRise(letters: letters)) } : []
-        let most = rises.max() ?? 0
         return line(cells, widths, gap, bottom: false) { cell, column in
             CellWords(words: cell, letters: .subheadline).font(.subheadline.weight(column == 0 ? .medium : .regular)).monospacedDigit().foregroundStyle(.primary).tint(Theme.link)
-                .padding(.top, rises.indices.contains(column) ? most - rises[column] : 0)
         }
         .overlay(alignment: .bottom) { if !last { Color.primary.opacity(code ? 0.13 : 0.09).frame(height: 1) } }
         .accessibilityElement(children: .ignore)
@@ -355,9 +351,22 @@ struct BotTable: View {
         .accessibilityIdentifier(code ? "code-table-row" : "bot-table-row")
     }
 
+    /// SwiftUI counts the full image above the line, including the part it then lowers.
+    /// Use the same offset for a tall formula in a heading and in an ordinary cell.
+    static func baselineOffsets(_ cells: [AttributedString], letters: UIFont.TextStyle, size: DynamicTypeSize) -> [CGFloat] {
+        guard cells.contains(where: \.hasFormula) else { return [] }
+        let points = FormulaWords.points(letters, size)
+        let ascender = UIFont.systemFont(ofSize: points).ascender
+        let rises = cells.map { max(ascender, $0.formulasRise(letters: points)) }
+        let most = rises.max() ?? 0
+        return rises.map { most - $0 }
+    }
+
     /// The cells of a row side by side. The first stays where it is while the others go under it.
     private func line<Cell: View>(_ cells: [AttributedString], _ widths: [CGFloat], _ gap: CGFloat, bottom: Bool, @ViewBuilder cell: @escaping (AttributedString, Int) -> Cell) -> some View {
-        HStack(alignment: .top, spacing: 0) {
+        let offsets = Self.baselineOffsets(cells, letters: bottom ? .footnote : .subheadline, size: size)
+        let alignment: Alignment = bottom && offsets.isEmpty ? .bottom : .top
+        return HStack(alignment: .top, spacing: 0) {
             ForEach(widths.indices, id: \.self) { column in
                 let end = code && column == 0 ? ColumnEnd.start : words.ends[column]
                 let shown = cell(cells.indices.contains(column) ? cells[column] : AttributedString(), column)
@@ -367,7 +376,8 @@ struct BotTable: View {
                     .frame(width: widths[column], alignment: end == .start ? .leading : end == .center ? .center : .trailing)
                     .padding(.leading, before(column, gap)).padding(.trailing, after(column, gap))
                     .padding(.top, code ? 6 : 9).padding(.bottom, code ? 6 : (bottom ? 7 : 9))
-                    .frame(maxHeight: .infinity, alignment: bottom ? .bottom : .top)
+                    .padding(.top, offsets.indices.contains(column) ? offsets[column] : 0)
+                    .frame(maxHeight: .infinity, alignment: alignment)
                     .overlay(alignment: .trailing) {
                         if code && column + 1 < words.columns { Color.primary.opacity(0.13).frame(width: 1) }
                     }
@@ -383,6 +393,15 @@ struct BotTable: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var headingOnly: AttributedString {
+        var line = AttributedString()
+        for (index, cell) in words.head.enumerated() {
+            if index > 0 { line.append(AttributedString(", ")) }
+            line.append(cell)
+        }
+        return line
     }
 
     private var lists: some View {
@@ -407,7 +426,12 @@ struct BotTable: View {
                 .accessibilityIdentifier(code ? "code-table-row" : "bot-table-row")
             }
             // Nothing written under them yet.
-            if words.rows.isEmpty { Text(words.head.map(BotTableWords.words).joined(separator: ", ")).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle) }
+            if words.rows.isEmpty {
+                CellWords(words: headingOnly, letters: .footnote, alone: true)
+                    .font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle)
+                    .accessibilityElement(children: .ignore).accessibilityLabel(words.spokenHeading)
+                    .accessibilityAddTraits(.isHeader)
+            }
         }
         .padding(.horizontal, edge).padding(.vertical, edge > 0 ? ChatRhythm.vertical : 0)
     }

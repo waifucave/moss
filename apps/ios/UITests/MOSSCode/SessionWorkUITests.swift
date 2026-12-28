@@ -4,6 +4,29 @@ import XCTest
 
 @MainActor
 final class SessionWorkUITests: XCTestCase {
+    func testFormulaTableInCodeReply() {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        for large in [false, true] {
+            app.launchArguments = ["-screen", "session", "-scenario", "quiet", "-open", "c2", "-stillMotion",
+                                   "-scrollTop", "-settingsTab", "answer-formulas-grid", "-moss.phone.language", "en"]
+            if large { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
+            app.launch()
+            let grid = app.descendants(matching: .any)["code-table"].firstMatch
+            XCTAssertTrue(grid.waitForExistence(timeout: 40))
+            let header = "Table: Cut, Share fraction: a over b, From 24"
+            let row = "Cut: Half. Share fraction: a over b: Use fraction: 1 over 2. From 24: 12"
+            for words in [header, row] {
+                XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", words)).firstMatch.waitForExistence(timeout: 10), words)
+            }
+            if large {
+                XCTAssertEqual(grid.label, header)
+                XCTAssertFalse(app.staticTexts[header].exists)
+            }
+            app.terminate()
+        }
+    }
+
     func testTableInCodeReply() {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
