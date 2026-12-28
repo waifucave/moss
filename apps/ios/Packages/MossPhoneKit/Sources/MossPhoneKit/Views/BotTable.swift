@@ -185,6 +185,8 @@ struct CodeTable: View {
             }
             .overlay(alignment: .bottom) { if kept { line.frame(height: 1) } }
             .accessibilityElement(children: .contain)
+            .accessibilityLabel(Text(verbatim: phoneText("Table: ") + words.head.map(BotTableWords.words).joined(separator: ", ")),
+                                isEnabled: size.isAccessibilitySize && !words.rows.isEmpty)
             .accessibilityIdentifier("code-table")
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if $0 > 0 { room = $0 } }
@@ -370,10 +372,6 @@ struct BotTable: View {
 
     private var lists: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if code && !words.rows.isEmpty {
-                Text(phoneText("Table: ") + words.head.map(BotTableWords.words).joined(separator: ", "))
-                    .font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle).accessibilityAddTraits(.isHeader)
-            }
             ForEach(words.rows.indices, id: \.self) { at in
                 let cells = words.rows[at]
                 if at > 0 { Color.primary.opacity(0.16).frame(height: 1) }
