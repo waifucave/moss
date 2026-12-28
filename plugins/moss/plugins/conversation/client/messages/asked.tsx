@@ -101,8 +101,9 @@ export function EditMessage({ item, ctx, onDone }: { item: UserItem; ctx: Messag
     el.style.height = `${el.scrollHeight}px`;
   }, [words]);
   useLayoutEffect(() => { const el = field.current; el?.focus(); el?.setSelectionRange(el.value.length, el.value.length); }, []);
+  const ready = canEdit(item, ctx) && !going && words.trim() !== "";
   const send = () => {
-    if (going || words.trim() === "") return;
+    if (!ready) return;
     setGoing(true);
     setWhy(undefined);
     ctx.actions.onEditMessage!({ seq: item.seq!, text: words.trim() }).then(onDone, (err: unknown) => { setGoing(false); setWhy(err instanceof Error && err.message !== "" ? err.message : S.editRefused); });
@@ -118,7 +119,7 @@ export function EditMessage({ item, ctx, onDone }: { item: UserItem; ctx: Messag
       <div className="cl-conv-user__edit-row">
         {why !== undefined && <span className="cl-conv-user__why" role="status">{why}</span>}
         <button type="button" className="cl-conv-user__cancel" onClick={onDone}>{S.editCancel}</button>
-        <button type="button" className="cl-conv-user__send" disabled={going || words.trim() === ""} onClick={send}>{S.editSend}</button>
+        <button type="button" className="cl-conv-user__send" disabled={!ready} onClick={send}>{S.editSend}</button>
       </div>
     </div>
   );
