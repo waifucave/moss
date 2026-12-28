@@ -3,7 +3,8 @@
 import { nativeImage, nativeTheme, type BrowserWindow, type WebFrameMain } from "electron";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
+import { promisify } from "node:util";
 
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 async function ready(description: string, probe: () => Promise<boolean>) {
@@ -19,8 +20,8 @@ async function nativeShot(win: BrowserWindow, path: string) {
   const bounds = win.getBounds();
   if (process.platform === "win32") {
     const handle = win.getNativeWindowHandle().readBigUInt64LE().toString();
-    const r = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-File", process.env.MOSS_WINDOW_CAPTURE!, handle, path], { windowsHide: true, timeout: 30000 });
-    if (r.status !== 0) throw new Error("Windows could not capture the native window: " + r.stderr?.toString().slice(-180));
+    // PrintWindow sends WM_PRINT to this thread. Keep pumping its message loop.
+    await promisify(execFile)("powershell.exe", ["-NoProfile", "-NonInteractive", "-File", process.env.MOSS_WINDOW_CAPTURE!, handle, path], { windowsHide: true, timeout: 30000 });
   } else if (process.platform === "darwin") {
     const r = spawnSync("screencapture", ["-x", "-o", "-t", "png", "-l", win.getMediaSourceId().split(":")[1]!, path], { timeout: 15000 });
     if (r.status !== 0) throw new Error("macOS could not capture the native window");
@@ -62,6 +63,9 @@ export async function pictureEditors(win: BrowserWindow, home: string, theme: { 
         return b.width === size.width && b.height === size.height && await page(`(() => {
           const tabs = [...document.querySelectorAll('.top-tab')];
           if (tabs.length !== ${tabs}) return false;
+          const scroll = document.querySelector('.cl-library__page');
+          const close = document.querySelector('.side__head--over button');
+          if (!${tabs} && (!scroll || !close || close.getBoundingClientRect().right > scroll.getBoundingClientRect().left + scroll.clientWidth + 1)) return false;
           const frame = document.querySelector('.editor-tab:not([hidden]) iframe');
           if (${tabs} && (!frame || frame.clientWidth < 350 || !!frame.closest('[data-wide]') !== ${wide})) return false;
           if (${tabs} && !document.querySelector('.top-tab[data-unsaved]')) return false;
@@ -102,7 +106,7 @@ export async function pictureEditors(win: BrowserWindow, home: string, theme: { 
       if (!f) return false;
       const test = app === "filmcraft" ? "!!document.querySelector('[data-media-state=ready] .moss-quiet__dot')" :
         `!!document.querySelector('[data-office-panel=${app}][data-office-state=ready]') && document.body.innerText.includes('${name}')`;
-      return f.executeJavaScript(test).catch(() => false);
+      return (await f.executeJavaScript(test).catch(() => false)) === true;
     });
     await ready("the sidebar slides away", () => page("!document.querySelector('.side__page')"));
   };
