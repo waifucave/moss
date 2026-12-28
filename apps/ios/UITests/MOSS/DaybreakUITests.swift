@@ -20,6 +20,24 @@ final class DaybreakUITests: XCTestCase {
         XCTAssertTrue(app.secureTextFields["pair-entry"].waitForExistence(timeout: 8))
     }
 
+    /// One tap on the code's field, and the cursor stands in it and stays.
+    func testATapOnTheCodesFieldBringsTheCursor() {
+        let app = launch(["-scenario", "unpaired"])
+        let start = app.buttons["Get started"]
+        XCTAssertTrue(start.waitForExistence(timeout: 20))
+        start.tap()
+        XCTAssertTrue(app.buttons["Enter a code"].waitForExistence(timeout: 8))
+        app.buttons["Enter a code"].tap()
+        let field = app.secureTextFields["pair-entry"]
+        XCTAssertTrue(field.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        field.tap()
+        func cursor() -> Bool { field.value(forKey: "hasKeyboardFocus") as? Bool == true }
+        let end = Date(timeIntervalSinceNow: 30)
+        while !cursor(), Date() < end { usleep(200_000) }
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 30), "the keyboard")
+        XCTAssertTrue(cursor(), "the cursor, with the keyboard up")
+    }
+
     func testUnavailableOffersRecoveryInsteadOfSetup() {
         let app = launch(["-scenario", "threeHosts", "-settingsTab", "daybreak-unavailable"])
         XCTAssertTrue(app.buttons["Try again"].waitForExistence(timeout: 20))
