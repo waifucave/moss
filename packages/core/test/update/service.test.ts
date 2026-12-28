@@ -73,6 +73,19 @@ describe("update.status and update.apply", () => {
     expect(fresh.closed).toBe(false);
   });
 
+  test("when both windows have downloaded, only one can prepare and commit the restart", async () => {
+    const gate = new UpdateGate();
+    let prepared = 0;
+    gate.beforeRestart(() => { prepared++; });
+    const h = updateHandlers({ gate, current: "1.2.3", channel: () => "latest" });
+    const apply = () => h["update.apply"]!(conn, {});
+    expect(await Promise.all([apply(), apply()])).toEqual([{ at: "now" }, { at: "when-idle" }]);
+    expect(prepared).toBe(1);
+    expect(acceptUpdateExit(gate)).toBe(true);
+    expect(acceptUpdateExit(gate)).toBe(false);
+    expect(await apply()).toEqual({ at: "when-idle" });
+  });
+
   test("on a server, apply starts the daemon's own update: now when idle, when-idle otherwise", async () => {
     const gate = new UpdateGate();
     let busy = 1, applied = 0;

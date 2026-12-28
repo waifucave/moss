@@ -71,6 +71,17 @@ function setup(o: { engine?: string; platform?: NodeJS.Platform; check?: (p: str
 const until = async (f: () => boolean) => { for (let i = 0; i < 400 && !f(); i++) await new Promise((r) => setTimeout(r, 5)); expect(f()).toBe(true); };
 
 describe("release.bring", () => {
+  test("a switch waits for another app's pending install to release the gate", async () => {
+    const t = setup();
+    const dir = t.app("1.1.0");
+    t.gate.close();
+    await t.service.bring("code", { release: "1.1.0", bundlePath: dir });
+    await Bun.sleep(10);
+    expect(t.calls).toEqual([]);
+    t.gate.reopen();
+    await until(() => t.calls.includes("restart"));
+  });
+
   test("waits while a turn runs, says what it waits for, then stops the host, swaps and restarts", async () => {
     const t = setup();
     const dir = t.app("1.1.0");
