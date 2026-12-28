@@ -5,6 +5,7 @@ import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -256,6 +257,12 @@ class CodePanelPicturesTest(private val dark: Boolean) {
 
     @OptIn(ExperimentalRoborazziApi::class)
     private fun voice(device: String, bot: Boolean = false, scale: Float = 1f) {
+        // The call dialog has its own window. The density supplied to the chat underneath does not reach it.
+        if (scale != 1f) compose.runOnUiThread {
+            val resources = compose.activity.resources
+            @Suppress("DEPRECATION")
+            resources.updateConfiguration(android.content.res.Configuration(resources.configuration).apply { fontScale = scale }, resources.displayMetrics)
+        }
         org.robolectric.Shadows.shadowOf(compose.activity.application).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
         val launch = if (bot) FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha").still()
             else FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c1").still()
@@ -301,6 +308,7 @@ class CodePanelPicturesTest(private val dark: Boolean) {
         }
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Microphone on").fetchSemanticsNodes().isNotEmpty() }
         if (bot) {
+            if (scale == 2f) compose.onNodeWithText("Microphone on").assertHeightIsAtLeast(26.dp)
             compose.onNodeWithText("Mute").assertIsDisplayed()
             compose.onNodeWithText("End").assertIsDisplayed()
             captureScreenRoboImage("build/outputs/roborazzi/moss-$device-voice-connected-$suffix.png")
