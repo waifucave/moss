@@ -1,0 +1,128 @@
+name: Windows suite-b fixture cleanup
+on:
+  push:
+    branches: ["lane/astra-windows-row-cleans-up"]
+permissions:
+  contents: read
+  packages: read
+jobs:
+  e2e:
+    name: windows fence · Bash and PowerShell, end to end · ${{ matrix.part }}
+    runs-on: windows-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [suite-b]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - &checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - &bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - &modules
+        name: The image's PowerShell toolkits off the module folders (this runner only)
+        run: scripts/ci/win-modules.ps1
+      - &profile
+        name: The image's toolchains out of new Windows accounts (this runner only)
+        run: scripts/ci/win-default-profile.ps1
+      - &where
+        name: Where the job runs
+        run: scripts/ci/windows-fence/probe-env.ps1
+      # Only consumers of the executable can reuse it. The ACL tests need the fresh patched source tree.
+      - &launcher-cache
+        name: Restore the pinned x64 launcher
+        id: launcher-cache
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: vendor/srt-win/srt-win.exe
+          key: srt-win-x64-v1-${{ hashFiles('packages/core/src/fence/windows-launcher.ts', 'scripts/build-srt-win.ps1', 'scripts/ci/windows-fence/build-launcher.ps1', 'scripts/ci/windows-fence/pinned-msvc.ps1', 'vendor/srt-win/patches/**') }}
+      - &checked-launcher
+        name: Build on a miss and check the launcher digest against the pin
+        env:
+          LAUNCHER_CACHE_HIT: ${{ steps.launcher-cache.outputs.cache-hit }}
+        run: scripts/ci/windows-fence/build-launcher.ps1
+      - &install
+        name: Install dependencies
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - &daemon
+        name: Build moss-core.exe
+        run: bun scripts/build-daemon.ts --target windows-x64
+      # One setup and the status after it: setup's own rows are the job above's.
+      - name: sandbox setup, from the protected copy
+        timeout-minutes: 60
+        env:
+          MOSS_FENCE_SETUP_ONCE: "1"
+        run: scripts/ci/windows-fence/setup.ps1
+
+      # The step's cap (85 min) is above the suite's own limit (4800 s): a suite that outgrows it is ended by the script, which says so in
+      # one line ("was ended by its time limit after N s; no row failed before it").
+      - name: Bash and PowerShell under the fence, end to end
+        timeout-minutes: 85
+        run: scripts/ci/windows-fence/suite.ps1 -Part ${{ matrix.part }}
+
+      - name: sandbox remove, twice, and nothing left
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        run: scripts/ci/windows-fence/remove.ps1
+
+      - name: Check fixture cleanup with simulated process lists only
+        working-directory: packages/core
+        run: |
+          $code = @'
+          import assert from "node:assert/strict";
+          import { reapFixture } from "./test/fence/win-reap-fixture.ts";
+          import { sandboxPool, poolStateFiles } from "./src/fence/win-sandbox.ts";
+          const ownerSid = "S-1-5-21-1-2-3-1001";
+          const principal = sandboxPool(ownerSid)[0].principal;
+          const leasesDir = "C:/sample/pool";
+          const files = poolStateFiles(leasesDir, principal);
+          for (const mode of ["clean", "reused", "left", "premature"]) {
+            console.log("SIMULATION only: " + mode);
+            let observations = 0, endRequests = 0, resets = 0, time;
+            const stamp = (ms) => String((BigInt(ms) + 11644473600000n) * 10000n);
+            const row = (pid, user) => ["mmc.exe",String(pid),"Console","1","1 K","Running",user,"0:00:00",""].map(v=>JSON.stringify(v)).join(",");
+            const deps = {
+              ownerSid, leasesDir, systemRoot: "C:/Windows",
+              writeFile: async () => true,
+              readFile: () => (mode === "left" ? "a" : "b").repeat(32),
+              processStart: pid => stamp(pid === 90 ? time - 60000 : (mode === "reused" && observations > 1 ? time + 5000 : time)),
+              exec: async argv => {
+                if (/tasklist.exe$/i.test(argv[0])) {
+                  observations++;
+                  const absent = observations > 1 && (mode === "clean" || endRequests > 0);
+                  return {code:0, stdout: [row(90,principal),row(91,"unrelated"),...(absent ? [] : [row(92,principal),row(93,principal)])].join("\r\n")};
+                }
+                if (/powershell.exe$/i.test(argv[0])) {
+                  endRequests++;
+                  const script = argv.at(-1);
+                  assert.deepEqual([...script.matchAll(/Get-Process -Id (\d+)/g)].map(m=>m[1]),["92","93"]);
+                  assert.ok(script.includes(stamp(time)) && script.includes(".ToFileTimeUtc()") && script.includes("$p.Kill()"));
+                } else { assert.match(argv[0],/schtasks/i); resets++; }
+                return {code:0, stdout:""};
+              }
+            };
+            const fixture = reapFixture(deps);
+            await deps.writeFile(files.used,"a".repeat(32),true);
+            time = Date.now();
+            fixture.capture();
+            if (mode === "premature") await assert.rejects(fixture.clean(), /FAULT: reset published/);
+            else if (mode === "left") await assert.rejects(fixture.clean(), /Product cleanup left/);
+            else await fixture.clean();
+            assert.equal(endRequests, ["left","premature"].includes(mode) ? 1 : 0);
+            assert.equal(resets, mode === "left" ? 1 : 0);
+            assert.equal(observations, endRequests ? 3 : 2);
+          }
+          console.log("Simulated fixture checks passed");
+          '@
+          bun -e $code
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
