@@ -31,3 +31,16 @@ after('await this.#startingSettled(Math.min(timeoutMs, MCP_STARTING_PLUGIN_WAIT_
 after('await this.#settledListings(timeoutMs, signal);','mark("-","listed");');
 before('return this.#namesOf([...this.#waitedOut].flatMap','mark("-","end"); this.#o.log?.("toolclocks " + JSON.stringify(events.splice(0)));');
 writeFileSync(file,text);
+// The channel open above includes the wait for the plugin host to start a module.
+// Separate process launch, loading the plugin and opening that module's channel.
+const host = "packages/core/src/plugin-host/core-host.ts";
+text = readFileSync(host,"utf8");
+before("export class CorePluginHost", 'function stamp(id:string, stage:string) { console.error("moduleclock " + JSON.stringify([Date.now(),id,stage])); }');
+before("const prev = this.#connectQueue;",'stamp(pluginId,"connect-line");');
+before('const connected = blocking("plugin host: connect",','stamp(pluginId,"connect");');
+after("const peer = connected instanceof Promise ? await connected : connected;",'stamp(pluginId,"connected");');
+before('await peer.request("pluginHost.start", params);','stamp(pluginId,"module");');
+after('await peer.request("pluginHost.start", params);','stamp(pluginId,"running");');
+before('await peer.request("pluginHost.mcpOpen", { pluginId, server, channel: id });','stamp(pluginId,"mcp-open");');
+after('await peer.request("pluginHost.mcpOpen", { pluginId, server, channel: id });','stamp(pluginId,"mcp-ready");');
+writeFileSync(host,text);

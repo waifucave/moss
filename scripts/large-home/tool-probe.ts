@@ -12,7 +12,7 @@ export async function run(ctx: Parameters<typeof import("./new-session").run>[0]
   let lines = 0;
   async function measure(window: Window, rpc: typeof ctx.rpc, phase: string) {
     for (const round of ["cold", "warm"]) {
-      const tag = "ACCEPTANCE-TAG-" + phase + round;
+      const tag = "ACCEPTANCE-TAG-" + (phase + round).toUpperCase();
       const first = ctx.fake.requests.length;
       const sent = Date.now(), began = performance.now();
       if (round === "cold") {
@@ -34,10 +34,14 @@ export async function run(ctx: Parameters<typeof import("./new-session").run>[0]
       await until("idle", async () => (await rpc.request<{ session: { status: string } }>("session.get", { id })).session.status === "idle" ? true : undefined);
     }
     const log = readFileSync(join(ctx.home,"logs","daemon.log"), "utf8").split("\n");
+    const modules: unknown[] = [];
     for (const line of log.slice(lines)) {
       const clock = line.match(/toolclocks (\[\[.*\]\])/);
       if (clock) report("discovery", JSON.parse(clock[1]!));
+      const module = line.match(/moduleclock (\[.*\])/);
+      if (module) modules.push(JSON.parse(module[1]!));
     }
+    report("modules", modules);
     lines = log.length - 1;
     rpc.close();
     if (!await ctx.again.closeApp(app => app.kill())) throw Error("window did not close");
