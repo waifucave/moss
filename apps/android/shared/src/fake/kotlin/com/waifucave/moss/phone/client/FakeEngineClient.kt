@@ -987,6 +987,24 @@ class FakeEngineClient(
         WorkRow("types", "command", "Check types", "done", SampleData.ago(120), endedAt = SampleData.ago(88)),
     )
     private val pinnedAnswers = mutableListOf<AnswerPin>()
+
+    fun showAgentGroup() {
+        sessionList.replaceAll { if (it.id == "c3") it.copy(manyAgents = AgentProgress("split", 1, 2, 840)) else it }
+        val answer = "The folder picker now remembers the last folder."
+        setConversation("c3", listOf(
+            ChatMessage("c3#1", MessageRole.user, "Check the folder picker on each platform.", SampleData.ago(75)),
+            ChatMessage("c3#2", MessageRole.agent, answer, SampleData.ago(60)),
+            ChatMessage("c3#3", MessageRole.note, "", SampleData.ago(50), action = ToolAction("split", null, "Workflow", null)),
+        ))
+        pinnedAnswers.add(AnswerPin(2, answer))
+        jobs.clear()
+        jobs.addAll(listOf(
+            WorkRow("picker", "agent", "Check the folder picker", "running", SampleData.ago(50), many = WorkRow.Group(1, 2)),
+            WorkRow("keyboard", "agent", "Check keyboard navigation", "running", SampleData.ago(44), of = "picker", note = "Testing the arrow keys"),
+            WorkRow("recent", "agent", "Restore the last folder", "done", SampleData.ago(42), endedAt = SampleData.ago(20), of = "picker"),
+            WorkRow("empty", "agent", "Open an empty folder", "failed", SampleData.ago(40), endedAt = SampleData.ago(15), of = "picker"),
+        ))
+    }
     var outputReads = 0
         private set
     override suspend fun work(id: String): SessionWork {

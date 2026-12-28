@@ -375,6 +375,24 @@ public actor FakeEngineClient: EngineClient {
                 call, result,
                 ChatMessage(id: "c3#4", role: .agent, text: "All 12 tests passed. I’ll run them again when a file changes.", at: SampleData.ago(12)),
             ]
+            if ProcessInfo.processInfo.arguments.contains("-agentGroup"), let index = sessionList.firstIndex(where: { $0.id == "c3" }) {
+                sessionList[index].many = AgentGroup(call: "split", running: 1, finished: 2, tokens: 840)
+                let answer = "The folder picker now remembers the last folder."
+                var split = ChatMessage(id: "c3#3", role: .note, text: "", at: SampleData.ago(50))
+                split.step = WorkStep(call: "split", name: "Workflow")
+                conversations["c3"] = [
+                    ChatMessage(id: "c3#1", role: .user, text: "Check the folder picker on each platform.", at: SampleData.ago(75)),
+                    ChatMessage(id: "c3#2", role: .agent, text: answer, at: SampleData.ago(60)), split,
+                ]
+                pinnedAnswers = [.init(seq: 2, text: answer)]
+                sectionOrder = "pins,agents,environment,connectors,outputs,changes,tasks"
+                jobs = [
+                    .init(id: "picker", kind: "agent", title: "Check the folder picker", state: "running", startedAt: SampleData.ago(50), canStop: false, many: .init(running: 1, finished: 2)),
+                    .init(id: "keyboard", kind: "agent", title: "Check keyboard navigation", state: "running", startedAt: SampleData.ago(44), canStop: false, note: "Testing the arrow keys", of: "picker"),
+                    .init(id: "recent", kind: "agent", title: "Restore the last folder", state: "done", startedAt: SampleData.ago(42), endedAt: SampleData.ago(20), canStop: false, of: "picker"),
+                    .init(id: "empty", kind: "agent", title: "Open an empty folder", state: "failed", startedAt: SampleData.ago(40), endedAt: SampleData.ago(15), canStop: false, of: "picker"),
+                ]
+            }
         case .codeLayout:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []

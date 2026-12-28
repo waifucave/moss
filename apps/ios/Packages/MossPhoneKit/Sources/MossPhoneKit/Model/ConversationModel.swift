@@ -18,7 +18,10 @@ public final class ConversationModel {
     }
     /// What is held of a coding session as it is drawn: its quiet lines first, which go by every step, then its steps.
     private var projected: [ChatMessage]?
-    private var drawnRows: [ChatMessage] { workRows(QuietLines.fold(held, coding: ownSession), style: transcriptStyle) }
+    private var drawnRows: [ChatMessage] { workRows(QuietLines.fold(held, coding: ownSession), style: transcriptStyle, agentCall: agentCall) }
+    var agentCall: String? {
+        didSet { if agentCall != oldValue { projected = drawnRows } }
+    }
     var transcriptStyle = "standard" {
         didSet { if transcriptStyle != oldValue { projected = drawnRows } }
     }

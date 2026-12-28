@@ -23,7 +23,12 @@ enum OverviewOrder {
         return full(kept).map { names.contains($0) ? (known.next() ?? $0) : $0 }.joined(separator: ",")
     }
     static func title(_ key: String) -> String {
-        switch key { case "tasks": phoneText("Background tasks"); case "pins": phoneText("Pinned answers"); default: key.capitalized }
+        switch key {
+        case "tasks": phoneText("Background tasks")
+        case "pins": phoneText("Pinned answers")
+        case "agents": phoneText("Agents")
+        default: key.capitalized
+        }
     }
 }
 
@@ -47,13 +52,14 @@ struct WorkOverview: View {
         let main = [controls.row.repository, repository?.repository].compactMap { $0 }
         return (main + (repository?.prs.map(\.repo) ?? [])).filter { names.insert($0).inserted }
     }
+    private var groups: [SessionWork.Row] { board.list?.tasks.filter { $0.many != nil } ?? [] }
     private var agents: [SessionRow] {
         sessions.rows.filter { ($0.parent == board.id || $0.startedBy == board.id) && $0.archived != true && $0.sideOf == nil }
     }
     private var shown: [String] {
         OverviewOrder.sections(account ?? kept).filter { key in
             switch key {
-            case "agents": !agents.isEmpty
+            case "agents": !agents.isEmpty || !groups.isEmpty
             case "outputs": outputs?.items.isEmpty == false
             case "pins": board.pins?.isEmpty == false
             case "connectors": options?.connectors.isEmpty == false
@@ -150,6 +156,7 @@ struct WorkOverview: View {
                 Label(Sealed.visible(name), moss: .branch).labelStyle(.titleAndIcon).textSelection(.enabled)
             }
         case "agents":
+            ForEach(groups) { TaskLink(board: board, controls: controls, row: $0) }
             ForEach(agents) { row in
                 Button { board.showing = nil; controls.openSession(row) } label: {
                     VStack(alignment: .leading) {
@@ -194,7 +201,7 @@ struct WorkOverview: View {
                         board.jump = pin.seq
                     } label: {
                         Text(verbatim: Sealed.visible(pin.text)).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.plain).accessibilityIdentifier("pinned-answer-\(pin.seq)")
                     Button { board.pin(pin.seq, on: false) } label: {
                         MossGlyph(.unpin, size: 19).frame(width: 44, height: 44)
                     }.buttonStyle(.plain).accessibilityLabel("Unpin answer").disabled(board.busy)
@@ -202,7 +209,7 @@ struct WorkOverview: View {
             }
         case "tasks":
             if let list = board.list {
-                ForEach(list.top.filter(\.running).prefix(3)) { TaskLink(board: board, controls: controls, row: $0) }
+                ForEach(list.top.filter { $0.running && $0.many == nil }.prefix(3)) { TaskLink(board: board, controls: controls, row: $0) }
                 NavigationLink {
                     WorkList(board: board, controls: controls)
                 } label: { Text(phoneText("All tasks ({0})", list.running + list.finished)).frame(minHeight: 44) }

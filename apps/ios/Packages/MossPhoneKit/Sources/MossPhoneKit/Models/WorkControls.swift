@@ -39,9 +39,11 @@ public struct CodeContext: Decodable, Sendable {
 }
 
 public struct AgentGroup: Codable, Hashable, Sendable {
+    public let call: String?
     public let running, finished: Int64
     public let tokens: Int64?
-    public init(running: Int64, finished: Int64, tokens: Int64?) {
+    public init(call: String? = nil, running: Int64, finished: Int64, tokens: Int64?) {
+        self.call = call
         self.running = running; self.finished = finished; self.tokens = tokens
     }
 }

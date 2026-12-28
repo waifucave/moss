@@ -73,7 +73,7 @@ struct FinishedStep: Hashable, Sendable, Identifiable {
 }
 
 /// Keep both records in the log so a result whose call is on an earlier page can still resolve it.
-func workRows(_ messages: [ChatMessage], style: String = "standard") -> [ChatMessage] {
+func workRows(_ messages: [ChatMessage], style: String = "standard", agentCall: String? = nil) -> [ChatMessage] {
     guard style == "short" || messages.contains(where: { $0.step != nil || $0.proposal != nil || $0.failedTurn }) else { return messages }
     var calls: [String: Int] = [:], offers: [String: Int] = [:], rows: [ChatMessage] = []
     let completed = Set(messages.compactMap { m -> String? in
@@ -111,7 +111,7 @@ func workRows(_ messages: [ChatMessage], style: String = "standard") -> [ChatMes
                 }
                 continue
             }
-            guard style == "all" || step.starts || step.command || step.mark == .longLabel || completed.contains(step.call) else { continue }
+            guard style == "all" || step.call == agentCall || step.starts || step.command || step.mark == .longLabel || completed.contains(step.call) else { continue }
             calls[step.call] = rows.count
         } else if let proposal = m.proposal {
             if let index = offers[proposal.id] {
@@ -132,8 +132,8 @@ func workRows(_ messages: [ChatMessage], style: String = "standard") -> [ChatMes
     // The full list remains available by expanding the summary or choosing Every step.
     var folded = [ChatMessage]()
     for row in rows {
-        if let step = row.step, let group = step.group, let prior = folded.indices.last,
-           let previous = folded[prior].step, previous.group == group, folded[prior].changedCalls.isEmpty {
+        if let step = row.step, step.call != agentCall, let group = step.group, let prior = folded.indices.last,
+           let previous = folded[prior].step, previous.call != agentCall, previous.group == group, folded[prior].changedCalls.isEmpty {
             if folded[prior].stepsTogether.isEmpty {
                 let first = FinishedStep(id: folded[prior].id, step: previous, at: folded[prior].at)
                 folded[prior].stepsTogether.append(first)
@@ -165,9 +165,9 @@ public struct SessionWork: Decodable, Equatable, Sendable {
             switch state { case "done": "Done"; case "failed": "Failed"; case "running": "Running"; default: "Unknown" }
         }
         var detail: String {
-            var words = [status]
-            if let many { words.append("\(many.finished) of \(many.running + many.finished) agents finished") }
-            if failed > 0 { words.append("\(failed) failed") }
+            var words = [phoneText(status)]
+            if let many { words.append(phoneText("{0} running · {1} finished", many.running, many.finished)) }
+            if failed > 0 { words.append(phoneText("Failed") + " · \(failed)") }
             if let note { words.append(Sealed.visible(note)) }
             return words.joined(separator: " · ")
         }
@@ -188,6 +188,12 @@ public struct SessionWork: Decodable, Equatable, Sendable {
         let groups = Set(tasks.filter { $0.many != nil }.map(\.id))
         return tasks.filter { !groups.contains($0.of ?? "") }
     }
+    // Tasks identify a group by task id, not transcript call. If several run, open the list to choose.
+    var activeGroup: Row? {
+        let groups = tasks.filter { $0.many != nil && $0.running }
+        return groups.count == 1 ? groups.first : nil
+    }
+    func agents(of group: String) -> [Row] { tasks.filter { $0.of == group } }
     func live(_ call: String) -> Row? {
         tasks.first { $0.step == call && $0.running && $0.output == true && $0.kind == "command" }
     }

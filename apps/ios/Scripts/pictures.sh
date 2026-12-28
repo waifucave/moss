@@ -339,6 +339,8 @@ for AP in light dark; do
     shoot $AP code $CODE side-ask-slash-off -screen session -open c5 -scenario branches -draft /bt -focus
   fi
   shoot $AP code $CODE sent-messages -screen session -open c3 -scenario quiet -sentMessages
+  shoot $AP code $CODE agents-step -screen session -open c3 -scenario work -agentGroup
+  shoot $AP code $CODE agents-step-largest -screen session -open c3 -scenario work -agentGroup -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE sent-messages-largest -screen session -open c3 -scenario quiet -sentMessages -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   # The session list's menu with three environments, and the list's foot behind the message field and the tabs.
   if [ "$LABEL" = after ] || grep -q 'func testListMenu(' UITests/MOSSCode/CodeLayoutPictures.swift; then
@@ -949,6 +951,7 @@ if [[ "${PICTURES_ONLY:-}" == *code-ipad-ring* ]] || { [ "$LABEL" = after ] && [
   alone "$SIM" "$PAD"
   # Only those asked for by name: the whole set takes half an hour.
   pad_tests=()
+  [[ "$PICTURES_ONLY" == *code-ipad-agents* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testAgents")
   [[ "$PICTURES_ONLY" == *code-ipad-usage* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testUsage")
   [[ "$PICTURES_ONLY" == *code-ipad-ring* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testPlanRing")
   [ "${#pad_tests[@]}" -gt 0 ] || pad_tests=("-only-testing:MOSSCodeUITests/CodePadPictures")

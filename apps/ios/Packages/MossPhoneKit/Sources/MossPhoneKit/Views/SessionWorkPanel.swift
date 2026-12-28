@@ -123,6 +123,7 @@ struct ShowsWork: ViewModifier {
     @State private var board: WorkBoard?
     private struct Watch: Equatable {
         let id: String
+        let agentCall: String?
         let waiting: SessionWaiting?
         let status: SessionStatus
         let last: String?
@@ -132,7 +133,7 @@ struct ShowsWork: ViewModifier {
         if let controls, let client = controls.client, !controls.row.chat, controls.row.sideOf == nil {
             let row = controls.row
             let here = board?.id == row.id ? board : nil
-            let watch = Watch(id: row.id, waiting: row.waiting, status: row.status,
+            let watch = Watch(id: row.id, agentCall: row.many?.call, waiting: row.waiting, status: row.status,
                               last: row.waiting == nil ? nil : model.messages.last(where: { $0.step != nil })?.id,
                               reconnecting: model.reconnecting)
             content.environment(\.workBoard, here)
@@ -145,6 +146,7 @@ struct ShowsWork: ViewModifier {
                         sessions?.match = nil
                     }
                 }
+                .onChange(of: row.many?.call, initial: true) { _, call in model.agentCall = call }
                 .onChange(of: row.transcript, initial: true) { _, style in model.transcriptStyle = style ?? "standard" }
                 .onChange(of: model.workPanel) { _, panel in
                     guard let panel, let here else { return }
@@ -290,8 +292,16 @@ struct WorkLine: View {
     @Environment(\.sessionControls) private var controls
 
     var body: some View {
+        if let group = controls?.row.many, group.call == step.call {
+            AgentStep(board: board, progress: group)
+        } else {
+            ordinaryStep
+        }
+    }
+
+    private var ordinaryStep: some View {
         let live = board.list?.live(step.call)
-        VStack(alignment: .leading, spacing: 0) {
+        return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 MossGlyph(step.command ? .terminal : .list, size: 17)
                 if step.command || step.mark == .longLabel {
@@ -321,6 +331,32 @@ struct WorkLine: View {
                 Button { controls?.openSession(row) } label: { Text(row.title ?? phoneText(row.untitled)).frame(minHeight: 44) }.buttonStyle(.plain)
             }
         }
+    }
+}
+
+private struct AgentStep: View {
+    let board: WorkBoard
+    let progress: AgentGroup
+
+    var body: some View {
+        let count = phoneText("{0} running · {1} finished", progress.running, progress.finished)
+        let tokens = progress.tokens.flatMap { $0 > 0 ? phoneText(" · {0} tokens", $0) : nil } ?? ""
+        Button {
+            if let group = board.list?.activeGroup { board.showing = .detail(group) }
+            else { board.showing = .tasks }
+        } label: {
+            HStack(spacing: 10) {
+                MossGlyph(.agent, size: 20).foregroundStyle(Theme.subtle)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Agents").font(.body.weight(.medium))
+                    Text(verbatim: count + tokens).font(.footnote.monospacedDigit()).foregroundStyle(Theme.subtle)
+                }.fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                MossGlyph(.chevronRight, size: 16).foregroundStyle(Theme.subtle)
+            }.frame(minHeight: 44).contentShape(.rect)
+        }.buttonStyle(.plain)
+        .accessibilityLabel(phoneText("Agents") + " · " + count + tokens)
+        .accessibilityIdentifier("agent-step")
     }
 }
 
@@ -484,11 +520,15 @@ struct TaskLink: View {
             WorkDetail(board: board, controls: controls, initial: row)
         } label: {
             HStack(spacing: 12) {
-                MossGlyph(row.connector == true ? .plugin : row.kind == "command" ? .terminal : .list, size: 20)
+                MossGlyph(row.connector == true ? .plugin : row.kind == "command" ? .terminal : row.kind == "agent" ? .agent : .list, size: 20)
                     .foregroundStyle(Theme.subtle)
                 VStack(alignment: .leading, spacing: 4) {
-                    WorkName(board: board, key: row.labelKey, fallback: Sealed.visible(row.title)).font(.body.weight(.medium))
-                    TaskStatus(row: row).font(.subheadline)
+                    if row.of != nil || row.many != nil {
+                        Text(verbatim: Sealed.visible(row.title)).font(.body.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        WorkName(board: board, key: row.labelKey, fallback: Sealed.visible(row.title)).font(.body.weight(.medium))
+                    }
+                    TaskStatus(row: row).font(.subheadline).fixedSize(horizontal: false, vertical: true)
                 }
             }.frame(minHeight: 48)
         }.accessibilityIdentifier("task-" + row.id)
@@ -614,13 +654,16 @@ private struct WorkDetail: View {
                 }
             }
             if row.many != nil {
-                ForEach(board.list?.tasks.filter { $0.of == row.id } ?? []) { TaskLink(board: board, controls: controls, row: $0) }
+                Section("Agents") {
+                    ForEach(board.list?.agents(of: row.id) ?? []) { TaskLink(board: board, controls: controls, row: $0) }
+                }
             }
             if let child, let nested = child.list, !nested.tasks.isEmpty {
                 Section("Background tasks") { ForEach(nested.top) { TaskLink(board: child, controls: controls, row: $0) } }
             }
         }
-        .navigationTitle("Task").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(row.many == nil ? phoneText("Task") : phoneText("Many agents"))
+        .navigationBarTitleDisplayMode(.inline)
         .task(id: scene) {
             guard scene == .active else { return }
             if let other = row.session, other != board.id { child = WorkBoard(other, board.client) }

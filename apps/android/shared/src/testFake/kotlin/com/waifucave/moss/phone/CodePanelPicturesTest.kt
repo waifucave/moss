@@ -3,6 +3,7 @@ package com.waifucave.moss.phone
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -49,6 +50,68 @@ class CodePanelPicturesTest(private val dark: Boolean) {
 
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
     fun phone() = picture("phone", false)
+
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun agents() = agentPictures(1f)
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun agentsLargest() = agentPictures(2f)
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun agentPictures(scale: Float) {
+        compose.runOnUiThread {
+            compose.activity.actionBar?.hide()
+            // The sheet has its own window, so set the activity's font scale as well.
+            if (scale != 1f) compose.activity.resources.let { r ->
+                @Suppress("DEPRECATION")
+                r.updateConfiguration(android.content.res.Configuration(r.configuration).apply { fontScale = scale }, r.displayMetrics)
+            }
+        }
+        val launch = FakeLaunch.of(Screen.session, scenario = Scenario.work, openID = "c3").still()
+        val fake = launch.client().apply {
+            showAgentGroup()
+            code.order = "pins,agents,environment,connectors,outputs,changes,tasks"
+        }
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
+                Themed(dark, scale) { MossCodeApp(fake, launch.launch, dark) }
+            }
+        }
+        fun capture(part: String) {
+            compose.waitForIdle()
+            val suffix = (if (scale > 1f) "largest-" else "") + if (dark) "dark" else "light"
+            captureScreenRoboImage("build/outputs/roborazzi/code-agents-$part-$suffix.png")
+        }
+        fun awaitTag(tag: String) {
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+        }
+        awaitTag("agent-step")
+        compose.onNodeWithTag("agent-step").assertTextContains("1 running · 2 finished · 840 tokens")
+        capture("step")
+        compose.onNodeWithTag("agent-step").performClick()
+        awaitTag("task-keyboard")
+        compose.onNodeWithTag("task-keyboard").performScrollTo().assertTextContains("Running", substring = true)
+        capture("group")
+        if (scale == 1f) {
+            compose.onNodeWithTag("task-recent").assertTextContains("Done", substring = true)
+            compose.onNodeWithTag("task-empty").assertTextContains("Failed", substring = true)
+        }
+        compose.onNodeWithTag("task-keyboard").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("task-keyboard").fetchSemanticsNodes().isEmpty() }
+        val note = hasText("Testing the arrow keys", substring = true)
+        compose.onNode(note).assertIsDisplayed()
+        capture("detail")
+        compose.onNodeWithText("Done").assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(10_000) { compose.onAllNodes(note).fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithContentDescription("Session actions").performClick()
+        compose.onNodeWithText("Overview").performScrollTo().performClick()
+        val unpin = hasContentDescription("Unpin answer") and hasAnyAncestor(hasTestTag("work-overview"))
+        compose.waitUntil(10_000) { compose.onAllNodes(unpin).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Pinned answers").assertIsDisplayed()
+        capture("pin")
+        compose.onNode(unpin).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Pinned answers").fetchSemanticsNodes().isEmpty() }
+    }
+
     @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
     fun tablet() = picture("tablet", false)
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
