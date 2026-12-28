@@ -3664,7 +3664,7 @@ if (import.meta.main) {
     // repair refuses while the lock is held, on the same probe `lock.ts` uses.
     const {
       diagnoseRuntimeState, repairRuntimeState, isDaemonLockHeld, DAEMON_RUNNING_REFUSAL, diagnoseRuntimes, loadSettings,
-      diagnoseMigration, formatMigrationDoctorLines, callerDoctorLine,
+      diagnoseMigration, formatMigrationDoctorLines, callerDoctorLine, toolCallsDoctorLine,
     } = await import("@waifucave/moss-core");
     const home = resolveMossHome();
     const args = process.argv.slice(3);
@@ -3790,6 +3790,7 @@ if (import.meta.main) {
       await printMigrationSection();
       const caller = callerDoctorLine(home);
       if (caller !== undefined) console.log(`${AQUA}${caller}${RESET}`);
+      console.log(toolCallsDoctorLine(home));
 
       // How this machine's sandbox binds an allowed folder inside a denied one (agent runtime 0.0.97).
       try {

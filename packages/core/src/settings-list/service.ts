@@ -295,6 +295,9 @@ export class SettingsList {
     const found = (await this.refresh()).find((o) => o.entry.id === p.id);
     if (found === undefined) throw new ContractError("not_found", `There is no setting ${p.id} on ${this.#self().name}`);
     const e = found.entry;
+    if (p.byBot && e.section === "telemetry" && p.value === true) {
+      throw new ContractError("refused", "Only the person can turn on reporting in Settings.");
+    }
     if (p.secretOnly && e.kind !== "secret") throw new ContractError("refused", "Choose a secret field.");
     // A cached record can lag a local change. Judge a raise again at its destination.
     if (p.byBot && !p.confirmed && e.id === "computer.level" && changePolicy["computer.level"](e, p.value)) {
@@ -339,6 +342,11 @@ export class SettingsList {
 
   /** A long choice list of this environment's. */
   async choicesHere(list: string): Promise<SettingChoice[]> {
+    // A live read on demand. No batch in the record stream, its cache or a change event.
+    if (list === "telemetry.preview" && this.#o.sources.telemetry) {
+      const json = this.#o.sources.telemetry.preview();
+      return (json.match(/.{1,180}/g) ?? []).map((title, i) => ({ title, value: String(i) }));
+    }
     const field = pluginOfChoiceList(list);
     if (field !== undefined) return this.#pluginChoices(field.pluginId, field.key, field.bot);
     if (list !== "models") throw new ContractError("not_found", `There is no choice list ${list}`);

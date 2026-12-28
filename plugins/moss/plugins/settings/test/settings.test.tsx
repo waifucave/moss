@@ -33,8 +33,8 @@ describe("the settings window", () => {
     const dialog = screen.getByRole("dialog", { name: "Settings" });
     expect(dialog.getAttribute("aria-modal")).toBe("true");
     const nav = screen.getByRole("navigation", { name: "Sections" });
-    // Keys and sign-ins, Models, OpenSky, Private files and the coding agent are listed only where the host gives their doors (their own tests).
-    expect(within(nav).getAllByRole("tab")).toHaveLength(SECTIONS.length - 5);
+    // Keys and sign-ins, Models, OpenSky, Private files, Telemetry and the coding agent are listed only where the host gives their doors (their own tests).
+    expect(within(nav).getAllByRole("tab")).toHaveLength(SECTIONS.length - 6);
     expect(within(nav).getAllByRole("tab").map((b) => b.textContent)).toEqual([
       "Account", "Appearance", "Notifications", "Devices", "Plugins", "Tools", "Approval level",
     ]);

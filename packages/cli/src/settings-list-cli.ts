@@ -93,6 +93,7 @@ export async function runSettings(argv: readonly string[], call: Call, io: Setti
     if (rest.length !== 1) throw new Error(SETTINGS_USAGE);
     const { c } = await target();
     const r = M.settingsChoices.result.parse(await call("settings.choices", { computer: c.computer, list: rest[0] }));
+    if (rest[0] === "telemetry.preview") return r.choices.map(x => x.title).join("");
     return r.choices.map((x) => `${String(x.value)}  ${x.title}`).join("\n") || "No choices.";
   }
   if (verb === "get") {

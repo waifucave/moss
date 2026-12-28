@@ -296,6 +296,9 @@ importers:
       '@waifucave/moss-protocol':
         specifier: workspace:*
         version: link:../protocol
+      '@waifucave/moss-service-shared':
+        specifier: workspace:*
+        version: link:../../services/shared
       unpdf:
         specifier: ^1.6.2
         version: 1.6.2
@@ -306,9 +309,6 @@ importers:
       '@waifucave/clover-provider-conformance':
         specifier: 0.0.162
         version: 0.0.162
-      '@waifucave/moss-service-shared':
-        specifier: workspace:*
-        version: link:../../services/shared
       '@waifucave/moss-test-harness':
         specifier: workspace:*
         version: link:../test-harness
@@ -2227,6 +2227,18 @@ importers:
   services/shared: {}
 
   services/site: {}
+
+  services/telemetry:
+    devDependencies:
+      '@cloudflare/workers-types':
+        specifier: 5.20261023.1
+        version: 5.20261023.1
+      '@types/bun':
+        specifier: 1.4.4
+        version: 1.4.4
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
 
   services/web:
     dependencies:

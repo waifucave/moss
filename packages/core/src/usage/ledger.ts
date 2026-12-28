@@ -17,6 +17,7 @@ import { dirname, join } from "node:path";
 import { PRIVATE_CHATS_USAGE, type UsageRow, type UsageSource } from "@waifucave/moss-protocol";
 import { ownDay } from "@waifucave/moss-protocol/own-day";
 import { ContractError } from "../contracts/common";
+import { toolName, type CountTool } from "./tool-calls";
 
 export const LEDGER_SCHEMA_VERSION = 1;
 export const ROWS_PAGE_DEFAULT = 1_000;
@@ -24,6 +25,24 @@ export const ROWS_PAGE_MAX = 10_000;
 
 export function mossUsageDbPath(home: string): string {
   return join(home, "usage", "moss.db");
+}
+
+/** Local metadata only. Never a usage row, watch event or RPC. Doctor also works with no daemon. */
+export function toolCallsDoctorLine(home: string): string {
+  const label = "Local tool calls (calls/invalid input)";
+  let db: Database | undefined;
+  try {
+    db = new Database(mossUsageDbPath(home), { readonly: true });
+    const counts = db.query(`SELECT substr(c.key, 12) AS name, CAST(c.value AS INTEGER) AS calls,
+      CAST(COALESCE(i.value, 0) AS INTEGER) AS invalid FROM meta c
+      LEFT JOIN meta i ON i.key = 'tool.invalid.' || substr(c.key, 12)
+      WHERE c.key GLOB 'tool.calls.*' ORDER BY invalid DESC, calls DESC, name`).all() as { name: string; calls: number; invalid: number }[];
+    const words = counts.filter(r => toolName(r.name) === r.name && isCount(r.calls) && isCount(r.invalid))
+      .map(r => `${r.name} ${r.calls}/${r.invalid}`);
+    return `${label}: ${words.join(", ") || "none recorded"}`;
+  } catch {
+    return `${label}: unavailable`;
+  } finally { db?.close(); }
 }
 
 export interface LedgerRowInput {
@@ -161,11 +180,40 @@ export class UsageLedger {
   }
 
   close(): void {
+    this.#flushTools();
     this.#db.close();
   }
 
+  // Batch bursts of calls into one WAL transaction. Diagnostic writes never stop a turn.
+  readonly #toolDeltas = new Map<string, number>();
+  #toolTimer: ReturnType<typeof setTimeout> | undefined;
+  readonly countTool: CountTool = (raw, field) => {
+    const name = toolName(raw);
+    if (!name) return;
+    const key = `tool.${field}.${name}`;
+    this.#toolDeltas.set(key, (this.#toolDeltas.get(key) ?? 0) + 1);
+    this.#toolTimer ??= setTimeout(() => this.#flushTools(), 250).unref();
+  };
+
+  #flushTools(): void {
+    clearTimeout(this.#toolTimer);
+    this.#toolTimer = undefined;
+    if (!this.#toolDeltas.size) return;
+    try {
+      const add = this.#db.query("INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = value + excluded.value");
+      this.#db.transaction(() => {
+        for (const [key, n] of this.#toolDeltas) add.run(key, n);
+      })();
+      this.#flushSoon();
+    } catch { /* best effort, independent of the usage rows */ }
+    this.#toolDeltas.clear();
+  }
+
   /** Resolves once the drive holds all that was added so far (or can't be asked). */
-  async flushed(): Promise<void> { while (this.#flushing !== undefined) await this.#flushing; }
+  async flushed(): Promise<void> {
+    this.#flushTools();
+    while (this.#flushing !== undefined) await this.#flushing;
+  }
 
   /** The write-ahead file flushed to the drive. (Never the database's own: closing a second handle of that one would let go of SQLite's locks.) */
   #flushSoon(): void {

@@ -153,6 +153,9 @@ import type { AppPeerPolicy } from "./platform/peer-signature";
 import { archiveMethods } from "./sessions/archive-rpc";
 import { oldCodeSessions } from "./sessions/search-rpc";
 import { planReadings, usagePlansMethods } from "./usage/rpc";
+import { Telemetry } from "./telemetry";
+import { whyNotNow as postponeReporting } from "./local-model/moment";
+import { sessionToolCount } from "./usage/tool-calls";
 import { EngineNoticeStore } from "./engine-notices/store";
 import { noticeAudience, noticeMethods } from "./engine-notices/rpc";
 import { noticeLineEntry } from "./engine-notices/island";
@@ -4522,7 +4525,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     talks.look();
     settingsListWire.settingsChanged();
   };
+  const telemetry = new Telemetry({
+    save: (key, on) => writeSettings(s => ({ ...s, telemetry: { ...s.telemetry, [key]: on } })),
+    maySend: async () => await postponeReporting() === undefined &&
+      !daemonLinks?.links?.transport.links().some(link => link.up && link.path === "relay"),
+  }, settings?.telemetry);
   const settingsListWire = settingsListWiring({
+    telemetry,
     keyTaken: () => newSessionKeyTaken,
     alerts: {
       ready: () => phoneAlerts.ready(),
@@ -7150,6 +7159,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         };
         const botDeps: BotDriverDeps = {
         home: mossHome,
+        countTool: sessionToolCount(id => side()?.host.get(id), () => daemonParts?.usage, telemetry.tool),
         rest: opts.parts?.botRest ?? { clock: partsClock },
         startsThings: (bot) => ownWorkOn(side()?.bots.records?.get(bot)),
         execTool: (bot) => scriptToolFrom(settings, bot),
@@ -7605,6 +7615,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         if (pluginRenewHere !== undefined) signInSync.router.setPluginGrant(pluginRenewHere);
         signInGate.settle(signInSync);
       } catch (err) {
+        telemetry.failure("sync.signIns", err);
         console.error(`[signins sync] not started (${err instanceof Error ? err.name : "error"})`);
         signInGate.settle(undefined);
       }
@@ -7641,6 +7652,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         });
         keyOrigins.changed();
       } catch (err) {
+        telemetry.failure("sync.keys", err);
         console.error(`[keys sync] not started (${err instanceof Error ? err.name : "error"})`);
       }
     };
@@ -7688,6 +7700,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // The tree folder only for the default home: a dev or test daemon never makes the shared one.
       const treeRoot = opts.secrets === undefined && isDefaultMossHome(home, profile) ? (() => { try { return defaultTreeRoot(); } catch { return undefined; } })() : undefined;
       daemonParts = await startDaemonParts({
+        toolResult: telemetry.tool,
         sessionsRestored: host => {
           restoredSessions = host;
           const method = SESSIONS_METHODS.sessionList.name;
@@ -7936,7 +7949,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       try {
         const made = blocking("parts: the scratch folders' home backfilled", () => backfillEntryHomes(mossHome));
         if (made > 0) console.error(`[mounts] ${made} scratch folder${made === 1 ? "" : "s"} given the home/ the engine keeps for live folders`);
-      } catch (err) { console.error(`[mounts] the scratch folders' home/ weren't backfilled: ${err instanceof Error ? err.message : String(err)}`); }
+      } catch (err) { telemetry.failure("mount.restore", err); console.error(`[mounts] the scratch folders' home/ weren't backfilled: ${err instanceof Error ? err.message : String(err)}`); }
       const cloudPoint = startedParts.node?.cloud;
       if (cloudPoint) beforeCloudPluginRemoved = (id, action) => cloudPoint.guardRemoval(id, action);
       blocking("parts: ok ticks flushed", () => okTicks.flush());
@@ -8018,9 +8031,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // Where the parts' start is: what waited on the parts (`partsReady`, the doors) runs next, in the same turn.
       point("parts: the start's last piece asked; what waited on the parts runs next");
     } catch (err) {
+      telemetry.failure("engine.parts", err);
       console.error(`[parts] the environment node and bot side not started: ${(err as Error).message}`);
     }
-  })().catch((err: unknown) => { console.error(`[links] not started: ${(err as Error).message}`); })
+  })().catch((err: unknown) => { telemetry.failure("engine.links", err); console.error(`[links] not started: ${(err as Error).message}`); })
     .finally(() => blocking("parts: the doors let in", () => {
       restoredSessions = undefined;
       listWhileStarting = undefined;
@@ -8076,6 +8090,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     }
     await closeStarted().catch((err: unknown) => { console.error(`[parts] closing failed: ${(err as Error).message}`); });
   };
+  telemetry.start(Date.now() - startedAt);
   return {
     socketPath: dirs.socketPath,
     localPorts: sessionNetworks !== undefined,
@@ -8166,6 +8181,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       pairSide?.dispose();
       hostSupervision?.dispose();
       mossServer?.dispose();
+      telemetry.stop();
       settingsListWire.stop();
       unsavedHolds.dispose();
       talks.dispose();

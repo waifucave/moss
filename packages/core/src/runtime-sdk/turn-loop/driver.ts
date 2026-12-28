@@ -81,6 +81,7 @@ import { NO_HOOKS, turnOutcomeOf, type HookSession, type TurnHooks } from "./hoo
 import { harnessPrompt, mcpChangesSince, mcpFingerprint, type PromptComputer, type PromptMcpServer } from "./prompt";
 import { toolsLoadingNote, toolsNotAnsweredNote } from "./plugin-mcp";
 import { botModelNames } from "./model-tool-names";
+import { ToolCalls, type SessionToolCount } from "../../usage/tool-calls";
 import { loadAgainMessage, type LoadsForgotten } from "../../approvals/tool-settings";
 import { SUGGEST_NAME } from "../../registry/suggest";
 import { closedPlaceLine, closedPlaceOf, privatePageLine, privatePageOf, type WayDeps } from "./closed-sign-ins";
@@ -342,6 +343,7 @@ export interface SmallSession {
 }
 
 export interface BotDriverDeps {
+  countTool?: SessionToolCount;
   /** Set for the local model's driver alone. */
   small?: SmallSession;
   execTool?(bot: string): boolean;
@@ -613,6 +615,7 @@ export interface IncarnationLife {
 }
 
 interface Incarnation {
+  toolCalls?: ToolCalls;
   names: ReturnType<typeof botModelNames>;
   query: Query;
   life: IncarnationLife;
@@ -2525,7 +2528,8 @@ export class BotSessionDriver implements SessionDriver {
     const ownThread = copied?.ownThread ?? this.#ownThread, asBot = ctx.kind === "bot" || copied !== undefined;
     // The core tools, and `Glossary` over everything the session has (spec §6.8): it loads the on-demand tools.
     const others = (): readonly CoreToolDef[] => [...(this.#d.coreTools?.(ctx, origin, () => this.#started) ?? []), ...this.#computerTools()].filter((t) => t.name !== GLOSSARY_TOOL_NAME && (small === undefined || small.coreTools.has(t.name))).map((t) => small?.coreWords(t) ?? t).concat(ownThread ? this.#messageTools() : []).map((t) => (copied === undefined ? t : inACopy(ctx.task === undefined ? "run" : "task")(t))).map((t) => this.#endTurnAware(t));
-    const names = botModelNames(merged, [...BOT_BUILTIN_TOOLS, ...others().map(t => t.name)]);
+    const ownTools = others();
+    const names = botModelNames(merged, [...BOT_BUILTIN_TOOLS, ...ownTools.map(t => t.name)]);
     const promptServers = this.#promptServers(servers, names);
     // The person's read rules this runtime holds (read with the sandbox at the turn's start, or now for a direct open).
     const person = hostSandbox !== undefined ? hostSandbox.person : this.#d.readRules?.();
@@ -2785,6 +2789,13 @@ export class BotSessionDriver implements SessionDriver {
     });
     this.#builtPrompt = { prompt: systemPrompt, mcp: reuse ? previous.mcp : this.#builtMcp, ownThread, exec: this.#builtExec, open };
     const inc: Incarnation = { names, query: q, life, queue, abort, projector, displays, apps, pump: Promise.resolve(), closed: false, resumed: resume, tasks: new Set(), stopping: new Set(), taskWhat: new Map(), ended: [], wakes: [] };
+    const countTool = this.#d.countTool;
+    if (countTool) {
+      const schemas = new Map(ownTools.map(t => [t.name, t.inputSchema]));
+      for (const server of merged) for (const t of server.tools) schemas.set(`mcp__${server.server}__${t.name}`, t.inputSchema);
+      inc.toolCalls = new ToolCalls((name, field) => countTool(ctx.sessionId, name, field), schemas,
+        (name, failed) => countTool.result?.(ctx.sessionId, name, failed));
+    }
     inc.pump = this.#pump(inc);
     this.#rebuild = false;
     this.#repairHistory = false;
@@ -3200,6 +3211,8 @@ export class BotSessionDriver implements SessionDriver {
       this.#textsForgotten();
       void this.#hooks.compactAfter(this.#hookSession).catch(() => {});
     }
+    // The projector has already dropped history replays. Use the model's names, as MOSS Code does.
+    if (msg.type === "result" || batch.persist.some(e => e.type === "tool_call" || e.type === "tool_result")) inc.toolCalls?.frame(msg, inc.names.host);
     for (const events of [batch.broadcast, batch.persist]) {
       for (const e of events) this.#emit(e.type === "tool_call" ? { ...e, name: inc.names.host(e.name) } : e as never);
     }

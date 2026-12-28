@@ -224,6 +224,10 @@ class FakeEngineClient(
             // It decides what the plugin reaches: the engine asks on its card.
             field("weather.severeOnly", "Severe weather only", "toggle", SettingValue.Bool(false), "Asks the weather service for warnings alone.", SettingChange.no),
             field("moss/voice.speakReplies", "Speak replies", "toggle", SettingValue.Bool(false)),
+            SettingsEntry("telemetry.tools", "telemetry", "Tools", "Calls and failures by built-in tool. Plugins and connectors count as other.", apps = listOf("moss", "moss-code"), kind = "toggle", value = SettingValue.Bool(false)),
+            SettingsEntry("telemetry.failures", "telemetry", "Failure reports", "Failure code, place in MOSS, MOSS version and system, with a count.", apps = listOf("moss", "moss-code"), kind = "toggle", value = SettingValue.Bool(false)),
+            SettingsEntry("telemetry.startup", "telemetry", "Startup time", "How often the engine starts in each time range.", apps = listOf("moss", "moss-code"), kind = "toggle", value = SettingValue.Bool(false)),
+            SettingsEntry("telemetry.preview", "telemetry", "Show what would be sent", apps = listOf("moss", "moss-code"), kind = "state", choicesFrom = "telemetry.preview", value = SettingValue.Text("Reporting is unavailable. Nothing is sent.")),
             SettingsEntry("computer.smallWindow", "opensky", "Small window while an agent uses your screen",
                 "The window with its conversation goes small in a corner, above the others, so you can follow the work and stop it. It is back at its size when the agent is done.",
                 apps = listOf("moss", "moss-code"), kind = "toggle", value = SettingValue.Bool(true), change = SettingChange.yes),
