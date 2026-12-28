@@ -957,7 +957,7 @@ class SettingsModel(
     companion object {
         /** Plugins with a page of settings of their own on the desktop too; every other plugin's fields are on its page under Plugins. */
         private val ownPages = setOf("plugin:moss/voice", "plugin:moss/character")
-        private val hostOrder = listOf("account", "keys", "models", "devices", "appearance", "notifications", "plugins", "tools", "opensky", "privacy", "levels")
+        private val hostOrder = listOf("account", "keys", "models", "devices", "appearance", "notifications", "plugins", "tools", "opensky", "privacy", "telemetry", "levels")
 
         fun sectionTitle(sectionId: String, entries: List<SettingsEntry> = emptyList()): String = when (sectionId) {
             "account" -> "Account"
@@ -970,6 +970,7 @@ class SettingsModel(
             "opensky" -> "OpenSky"
             "models" -> "Models"
             "privacy" -> "Private files"
+            "telemetry" -> "Telemetry"
             "levels" -> "Approval level"
             else -> when {
                 sectionId.startsWith("bot:") -> {

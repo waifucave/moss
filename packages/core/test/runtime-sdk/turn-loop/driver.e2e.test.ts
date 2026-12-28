@@ -163,7 +163,8 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
     writeFileSync(join(ctx.paths.scratch, "first.txt"), "spring");
     writeFileSync(join(ctx.paths.scratch, "second.txt"), "ocean");
     let script = false;
-    const driver = new BotSessionDriver(ctx, deps(home, spawn, { execTool: () => script }));
+    const counted: string[] = [];
+    const driver = new BotSessionDriver(ctx, deps(home, spawn, { execTool: () => script, countTool: (_, name, field) => counted.push(`${name} ${field}`) }));
     try {
       expect((await driver.turn(user('CALL Read {"file_path":"first.txt"}'), control())).reason).toBe("end_turn");
       script = true;
@@ -174,9 +175,23 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
       expect(results(end)).toEqual([{ name: "functions__exec", isError: false, content: expect.stringMatching(/spring[\s\S]*ocean/) }]);
       const calls = ctl.records.filter((row) => row.type === "tool_call");
       expect(calls.map((row) => row["name"])).toEqual(["exec", "read", "read"]);
+      expect(counted).toEqual(["Read calls", "exec calls", "Read calls", "Read calls"]);
       expect(calls.slice(1).map((row) => row["parentCallId"])).toEqual([calls[0]!["callId"], calls[0]!["callId"]]);
     } finally { await driver.stop(); }
   }, 60_000);
+
+  test("the count distinguishes a missing Read argument from a missing file", async () => {
+    const home = tempHome();
+    const ctx = context(home, "winter-test/calls");
+    const seen: string[] = [];
+    const driver = new BotSessionDriver(ctx, deps(home, spawn, { countTool: (_, name, field) => seen.push(`${name} ${field}`) }));
+    try {
+      await driver.turn(user('CALL Read {"file_path":"missing.txt"}'), control());
+      expect(seen).toEqual(["Read calls"]);
+      await driver.turn(user("CALL Read {}"), control());
+      expect(seen).toEqual(["Read calls", "Read calls", "Read invalid"]);
+    } finally { await driver.stop(); }
+  });
 
   test("a tool type change reaches the next turn once and leaves the attachment mode alone", async () => {
     const home = tempHome();

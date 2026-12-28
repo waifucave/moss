@@ -26,6 +26,7 @@ function fake(o: { yes?: boolean } = {}) {
       const e = c.entries.find((x) => x.id === p.id)!;
       return { applied: true, entry: { ...e, ...(e.kind === "secret" ? { set: p.value !== null } : { value: p.value }) } };
     }
+    if (method === "settings.choices" && p.list === "telemetry.preview") return { choices: [{ value: "0", title: "[" }, { value: "1", title: "]" }] };
     if (method === "settings.choices") return { choices: [{ value: "anthropic/claude-x", title: "Claude X" }] };
     throw new Error(method);
   };
@@ -34,6 +35,10 @@ function fake(o: { yes?: boolean } = {}) {
 }
 
 describe("moss settings", () => {
+  test("the telemetry preview prints the exact JSON", async () => {
+    expect(await fake().run(["choices", "telemetry.preview"])).toBe("[]");
+  });
+
   test("list shows every environment's entries; a key only as set", async () => {
     const f = fake();
     const out = await f.run([]);

@@ -51,6 +51,7 @@ extension SettingsModel {
         case "keys": return .key
         case "models": return .chip
         case "privacy": return .documentLock
+        case "telemetry": return .chart
         case "devices": return .devices
         case "appearance": return .palette
         case "notifications": return .bell
@@ -85,7 +86,7 @@ extension SettingsModel {
 
     /// Plugins with a page of settings of their own on the desktop too; every other plugin's fields are on its page under Plugins.
     nonisolated private static let ownPages: Set<String> = ["plugin:moss/voice", "plugin:moss/character"]
-    nonisolated private static let hostOrder = ["account", "keys", "models", "devices", "appearance", "notifications", "plugins", "tools", "opensky", "privacy", "levels"]
+    nonisolated private static let hostOrder = ["account", "keys", "models", "devices", "appearance", "notifications", "plugins", "tools", "opensky", "privacy", "telemetry", "levels"]
 
     /// The first page's tabs. On the paired environment they are the desktop's, in its order, its own pages among them; on another one,
     /// or with an older MOSS, the settings list's.

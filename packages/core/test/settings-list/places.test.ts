@@ -17,6 +17,7 @@ const manifests = readdirSync(PLUGINS, { withFileTypes: true }).filter((d) => d.
 
 /** A source that gives every part of the list: a PC with its sandbox, a session, a bot, and every bundled plugin's fields. */
 const full: SettingsSources = {
+  telemetry: { available: true, values: () => ({}), set() {}, preview: () => "[]" },
   alerts: { ready: () => false, sessions: () => [{ id: "s_1", title: "Changelog" }], values: () => ({}), set: async () => {} },
   keyTaken: () => true,
   toolType: () => "normal", setToolType: async () => {}, helperLimit: () => 60, setHelperLimit: async () => {}, agentsPerBot: () => 6, setAgentsPerBot: async () => {}, smallWindow: () => true, setSmallWindow: async () => {}, attachedPointer: () => true, setAttachedPointer: async () => {}, talks: () => false, setTalks: async () => {},
@@ -72,6 +73,10 @@ describe("everything the settings list holds can be changed from a chat", () => 
     expect(set.filter((id) => own.find((o) => o.entry.id === id)!.set === undefined)).toEqual([]);
     expect(own.map((o) => o.entry.id).filter((id) => !set.includes(id) && said[id] === undefined)).toEqual([]);
     for (const [id, words] of Object.entries(said)) expect([id, words]).toEqual([id, expect.stringMatching(/by hand|main\.set|plugin\.field|only shows a state|The person changes this/)]);
+    for (const id of ["telemetry.tools", "telemetry.failures", "telemetry.startup"]) {
+      expect(set).not.toContain(id);
+      expect(said[id]).toContain("by hand");
+    }
     expect(set.length).toBeGreaterThan(20);
   });
 });
@@ -98,6 +103,10 @@ describe("a place in Settings for everything MOSS can change", () => {
     ].map((id) => id.replace(/\$\{[^}]*\}/g, "*").replace("key:*#*", "key:*").replace("plugin:*.*", "plugin:*")).filter((id) => id !== "push.");
     expect(spelled.length).toBeGreaterThan(20);
     const known = new Set([...Object.keys(PLACES), ...(await listed()).map(placeKey)]);
+    // The switches share a template. Each concrete id must be in the list and both desktop maps.
+    const choices = (await listed()).filter(id => id.startsWith("telemetry.") && id !== "telemetry.preview");
+    expect(choices.sort()).toEqual(["telemetry.failures", "telemetry.startup", "telemetry.tools"]);
+    if (choices.every(id => Object.hasOwn(PLACES, id))) known.add("telemetry.*");
     // A bot's face traits share one template (`bot:*.*`): the list's own answer above names each.
     expect(spelled.filter((id) => id !== "bot:*.*" && !known.has(placeKey(id)))).toEqual([]);
   });
