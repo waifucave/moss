@@ -15,7 +15,7 @@ export const API_LIVES = {
   "conversation.list": "session.list", "conversation.get": "session.get", "conversation.history": "session.history", "conversation.watch": "session.list",
   "conversation.follow": "session.attach", "conversation.note": "session.post", "conversation.send": "session.post", "conversation.answer": "session.answer",
   "memory.list": "memory.list", "memory.read": "memory.read", "bots.list": "bot.list", "bots.get": "bot.get", "bots.watch": "bot.list",
-  "routines.list": "routine.list", "routines.runs": "routine.runs", "routines.fire": HERE,
+  "routines.list": "routine.list", "routines.runs": "routine.runs", "routines.fire": HERE, "routines.say": HERE,
   "computers.list": "computer.list", "computers.get": "computer.get", "computers.watch": "computer.list", "computers.holds": "hold.list",
   "computers.takeHold": HERE, "computers.releaseHold": HERE, "computers.setUserWorking": HERE, "computers.setActionRunning": HERE, "computers.mossWindows": HERE,
   "devices.list": "device.list", "devices.watch": "device.list", "devices.revoked": "device.list",

@@ -112,7 +112,8 @@ data class RoutinePatch(val name: String? = null, val schedule: String? = null, 
 
 /** What starts a routine where a plugin's trigger does (`routine.get`): its text fields as the plugin describes them, and what stands in them. */
 data class RoutineTrigger(val type: String, val title: String, val fields: Map<String, String>, val form: List<Field>,
-                          /** What a field's value is called, where the value is an id; none from an older environment. */ val names: Map<String, String> = emptyMap()) {
+                          /** What a field's value is called, where the value is an id; none from an older environment. */ val names: Map<String, String> = emptyMap(),
+                          /** How it works now, in the plugin's words; none from an older environment. */ val note: String? = null) {
     /** What stands in the fields: a person's or a channel's name in place of its id. */
     val shown get() = fields + names
     data class Field(val key: String, val title: String, val required: Boolean = false, val example: String? = null, val max: Int? = null)
@@ -123,7 +124,7 @@ data class RoutineTrigger(val type: String, val title: String, val fields: Map<S
             val form = it.getJSONArray("form")
             RoutineTrigger(it.getString("type"), it.getString("title"), fields.keys().asSequence().associateWith(fields::getString), (0 until form.length()).map(form::getJSONObject).map { f ->
                 Field(f.getString("key"), f.getString("title"), f.optBoolean("required"), (f.opt("example") as? String), (f.opt("max") as? Number)?.toInt()) },
-                it.optJSONObject("names")?.let { n -> n.keys().asSequence().associateWith(n::getString) }.orEmpty())
+                it.optJSONObject("names")?.let { n -> n.keys().asSequence().associateWith(n::getString) }.orEmpty(), it.opt("note") as? String)
         }.getOrNull() }
     }
 }

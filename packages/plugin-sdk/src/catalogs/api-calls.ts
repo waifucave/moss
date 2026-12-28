@@ -120,7 +120,7 @@ export const API_CALLS = {
   "routines.list": both(), "routines.runs": both(),
   /** A host half's own trigger firing a routine it was armed for: no capability, the core checks the plugin contributes
    *  that trigger type (its card says it starts routines). */
-  "routines.fire": { where: "host" },
+  "routines.fire": { where: "host" }, "routines.say": { where: "host" },
   /** A talk the person opened with a press in a part of this plugin's (`useTalk`): its host half sends that one session what it hears them say. */
   "talks.say": { capability: "user.send", where: "host" }, "talks.close": { capability: "user.send", where: "host" }, "talks.watch": { capability: "user.send", where: "host" },
   "computers.list": both("computers.read"), "computers.get": both("computers.read"), "computers.watch": both("computers.read"),

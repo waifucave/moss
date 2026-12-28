@@ -363,6 +363,7 @@ function TriggerField({ trigger, values, onChange }: { trigger: RoutineTrigger; 
     <legend>{trigger.title}</legend>
     {trigger.form.map((f) => <label key={f.key}>{f.title}<input data-routine-field={f.key} value={values[f.key] ?? ""} required={f.required === true} maxLength={f.max ?? 4096} {...(f.example === undefined ? {} : { placeholder: windowText("moss.bots.pages.example", { example: f.example }) })}
       onChange={(e) => onChange({ ...values, [f.key]: e.target.value })} /></label>)}
+    {trigger.note === undefined ? null : <small className="routine__note" data-routine-note>{trigger.note}</small>}
   </fieldset>;
 }
 

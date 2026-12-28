@@ -143,6 +143,8 @@ public struct RoutineTrigger: Codable, Hashable, Sendable {
     public let fields: [String: String]
     /// What a field's value is called, where the value is an id; none from an older environment.
     public var names: [String: String]?
+    /// How it works now, in the plugin's words; none from an older environment.
+    public var note: String?
     public let form: [Field]
     /// What stands in the fields: a person's or a channel's name in place of its id.
     public var shown: [String: String] { fields.merging(names ?? [:]) { _, name in name } }

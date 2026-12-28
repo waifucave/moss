@@ -835,6 +835,9 @@ export interface RoutinesApi {
    *  the run as text marked as the trigger's, never as the user's. `came`: how many new messages the payload has and where they stand; when the run can't
    *  happen (all bots paused, the plan used up), the bot is told that instead, never what they say. */
   fire(routine: string, type: string, payload?: string, came?: TriggerCame): Promise<void>;
+  /** What the trigger says of itself for a routine it is armed for, where that is another now than `arm` said: its line in the lists and the note in its form.
+   *  Host halves only, and only for a trigger `type` the plugin's own `triggers` entry has. Nothing runs by it. */
+  say(routine: string, type: string, words: TriggerWords): Promise<void>;
 }
 /** What a trigger brings, counted: 3 messages in "Slack, #general". */
 export interface TriggerCame { messages: number; in: string }
@@ -842,8 +845,9 @@ export interface TriggerCame { messages: number; in: string }
 /** The longest payload a trigger hands a routine's run (`RoutinesApi.fire`), in characters. */
 export const ROUTINE_FIRE_PAYLOAD_MAX = 64 * 1024;
 
-/** A trigger in words, at most 300 characters. */
-export interface TriggerWords { summary?: string }
+/** A trigger in words, each at most 300 characters. `note`: how it works now, shown small under its fields where the person changes the routine
+ *  ("Slack tells MOSS at once when a message comes."). */
+export interface TriggerWords { summary?: string; note?: string }
 
 /** A `triggers` entry's handler (§7): an object the routine engine calls with `method`, as the core (never a user). A
  *  routine file that names the trigger's `type` arms it with its fields; the plugin then watches whatever it watches

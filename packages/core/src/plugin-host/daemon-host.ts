@@ -185,7 +185,13 @@ export interface DaemonPluginHost {
 }
 
 /** In words what starts a routine, or why nothing will. */
-export interface TriggerSaid { summary?: string; why?: string }
+export interface TriggerSaid { summary?: string; why?: string; /** How it works now, for the person's form. */ note?: string }
+/** Of a trigger's own words, what is shown. */
+const triggerWords = (said: unknown): TriggerSaid => {
+  const { summary, note } = (typeof said === "object" && said !== null ? said : {}) as { summary?: unknown; note?: unknown };
+  const of = (v: unknown): string | undefined => (typeof v === "string" && v.trim() !== "" ? v.trim().slice(0, 300) : undefined);
+  return { ...(of(summary) === undefined ? {} : { summary: of(summary)! }), ...(of(note) === undefined ? {} : { note: of(note)! }) };
+};
 
 /** What the plugin host reads of the main computer (`MainComputer`'s). */
 export interface MainHere {
@@ -792,6 +798,15 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     ...(o.approvals !== undefined ? [confirmApi(o.approvals)] : []),
     ...(o.handlers ?? []),
     {
+      // A trigger's own words for a routine it holds are others now (Slack tells of messages itself, or no longer does).
+      "routines.say": async (ctx, args) => {
+        const [routine, type, words] = args;
+        if (typeof routine !== "string" || typeof type !== "string") throw new ContractError("invalid", "the routine and the trigger's type are strings");
+        if (triggerOf(type)?.pluginId !== ctx.pluginId) throw new ContractError("not_permitted", `${ctx.pluginId} adds no ${type} trigger`);
+        if (wanted.get(type)?.has(routine) !== true) throw new ContractError("not_found", `the routine ${routine} doesn't use the ${type} trigger here`);
+        tell(routine, triggerWords(words));
+        return null;
+      },
       // A component runs one of its plugin's host handlers for the session it shows. It acts as the plugin, never the
       // user: a layer's caller is `{ kind: "plugin", pluginId }` (#333's ruling), and the handler gets that caller.
       // Its arguments are `HostApi.call`'s, in order: the handler's name, its args, and options (`timeoutMs`).
@@ -975,8 +990,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   const tell = (routine: string, said: TriggerSaid): void => { for (const fn of told) fn(routine, said); };
   const arming = async (t: { pluginId: string; handler: string }, type: string, routine: string, fields: Record<string, unknown>): Promise<void> => {
     try {
-      const said = await callTrigger(t, "arm", { routine, type, fields }) as { summary?: unknown } | undefined;
-      tell(routine, typeof said?.summary === "string" && said.summary.trim() !== "" ? { summary: said.summary.trim().slice(0, 300) } : {});
+      tell(routine, triggerWords(await callTrigger(t, "arm", { routine, type, fields })));
     } catch (err) { tell(routine, { why: (err as Error).message.slice(0, 300) }); throw err; }
   };
   /** Routines whose trigger no plugin that is on adds (its connector was turned off, say): their lists say so, once for each time it goes. */

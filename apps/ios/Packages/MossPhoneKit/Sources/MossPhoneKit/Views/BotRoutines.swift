@@ -281,7 +281,7 @@ struct RoutineEditor: View {
             }
             .disabled(model.saving)
         } header: { FormHeader(phoneText(Sealed.visible(t.title))) } footer: {
-            if model.checking { note(phoneText("Checking that this works. It can take two minutes. You can close this.")).id("routine-says") } else if let why = model.why { note(why).id("routine-says") }
+            if model.checking { note(phoneText("Checking that this works. It can take two minutes. You can close this.")).id("routine-says") } else if let why = model.why { note(why).id("routine-says") } else if let how = t.note { note(phoneText(Sealed.visible(how))).accessibilityIdentifier("routine-note") }
         }
     }
     /// One line, no longer than the plugin takes.

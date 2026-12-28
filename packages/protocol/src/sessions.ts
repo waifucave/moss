@@ -485,6 +485,8 @@ export const RoutineTriggerForm = z.object({
   fields: z.record(utf16(64, 1), utf16(4096)),
   /** What a field's value is called, by the field, where the value is an id: shown in its place. A changed field is sent as it was written; the plugin finds whom a name means. */
   names: z.record(utf16(64, 1), utf16(200)).optional(),
+  /** How it works now, in the plugin's words: shown small under the fields. */
+  note: utf16(300).optional(),
   form: z.array(z.object({ key: utf16(64, 1), title: utf16(200), required: z.literal(true).optional(), /** What it may look like, to show while it is empty. */ example: utf16(200).optional(), max: z.number().int().positive().optional() })).max(16),
 });
 export type RoutineTriggerForm = z.infer<typeof RoutineTriggerForm>;
