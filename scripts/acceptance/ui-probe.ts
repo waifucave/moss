@@ -7,7 +7,7 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync, closeSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
+import { cpus, tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { TEST_KEYCHAIN_PASSWORD } from "../../packages/core/src/auth/login-keychain";
 import { USAGE_INERT_ENV } from "../../packages/core/src/usage/wiring";
@@ -68,11 +68,14 @@ function end(p: ChildProcess, signal: "SIGTERM" | "SIGKILL"): void {
 }
 const children: ChildProcess[] = [];
 const launched = { daemon: 0, app: 0 };
+const sampleCpu = () => cpus().reduce((s, { times: t }) => ({ idle: s.idle + t.idle, total: s.total + t.idle + t.user + t.sys + t.irq + t.nice }), { idle: 0, total: 0 });
+let beforeWindow: ReturnType<typeof sampleCpu> | undefined;
 /** (On Windows the engine has a console without a window, as `moss-win-launch.exe` gives an installed one. With none, Windows makes one for each git it starts, 0.2 s
  *  each, and every time measured here would be longer than a person's.) */
 function start(name: string, cmd: string, args: string[], e: Record<string, string>): ChildProcess {
   const fd = openSync(join(logs, `${name}.log`), "a");
   const withConsole = process.platform === "win32" && name === "daemon";
+  if (name === "app" && process.env.WALK_PART === "start-times") beforeWindow = sampleCpu();
   if (name === "daemon" || name === "app") launched[name] = Date.now();
   const p = spawn(cmd, args, { cwd: REPO, env: e, detached: !withConsole, windowsHide: withConsole, stdio: ["ignore", fd, fd] });
   closeSync(fd);
@@ -155,6 +158,11 @@ async function main(): Promise<void> {
   /** What a script that walks a whole day needs beside the window: the engine gone and back, the app quit and opened again. */
   const again = {
     launched,
+    busyPercent() {
+      if (!beforeWindow) return undefined;
+      const end = sampleCpu();
+      return Math.round(100 * (1 - (end.idle - beforeWindow.idle) / (end.total - beforeWindow.total)));
+    },
     startWindow,
     appPid: () => app.pid!,
     enginePid: () => daemon.pid!,

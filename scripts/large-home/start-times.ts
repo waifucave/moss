@@ -1,7 +1,8 @@
 // One fresh home and the same home after an app and engine restart. The
 // provider answers locally. First prompt, first request and first command
 // share the same clock, so a response arriving before paint still counts.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpus } from "node:os";
 import { join } from "node:path";
 import { ensureOutdir } from "../../packages/core/src/sessions/outdir";
 import type { Cdp } from "../acceptance/cdp";
@@ -11,10 +12,25 @@ import { MODEL } from "./seed";
 import { until, Window } from "./window";
 
 type Live = { cdp: Cdp; rpc: MossClient };
+function appMarks(home: string, start: number) {
+  const marks: Record<string, number> = {};
+  const wanted: Record<string, RegExp> = {
+    main: /start-time: main process running/, ready: /start-time: ready at/, secured: /start-time: session hardened/,
+    dial: /start-time: first dial/, connected: /start-time: pair connected/, show: /start-time: window ready to show/,
+    ui: /layers: [1-9]\d* plugin\(s\) with UI/, shell: /moss\/shell's layer connected to the core/,
+  };
+  for (const line of readFileSync(join(home, "logs", "app.log"), "utf8").split("\n")) {
+    const at = Date.parse(line.slice(0, 24));
+    if (!Number.isFinite(at) || at < start) continue;
+    for (const [k, match] of Object.entries(wanted)) if (match.test(line)) marks[k] ??= at - start;
+  }
+  return marks;
+}
 interface Walk extends Live {
   home: string; root: string; fake: FakeProvider; dummyKey: string;
   again: {
     launched: { daemon: number; app: number };
+    busyPercent(): number | undefined;
     closeApp(quit: (app: { kill(): boolean }) => void): Promise<boolean>;
     stopEngine(): Promise<void>;
     openApp(): Promise<Live>;
@@ -48,14 +64,16 @@ export async function run(ctx: Walk) {
   mkdirSync(join(ctx.root, "user", folder), { recursive: true });
   async function sample({ cdp, rpc }: Live, state: "fresh" | "warm") {
     const w = await Window.ready(cdp, "code", true);
+    const sidebar = Date.now() - again.launched.app;
     const click = await w.press(".cl-sidebar__action", "New session");
     await w.paint("document.querySelector('.cv-start__field:enabled')?.clientWidth");
+    const field = Date.now() - again.launched.app;
     await w.press(".cv-start__field");
     await cdp.send("Input.insertText", { text: "notes" }, w.page);
     await w.paint("document.querySelector('.cv-start__field')?.value === 'notes'");
     const edited = Date.now(), input = Math.round(performance.now() - click);
     const app = edited - again.launched.app, engine = edited - again.launched.daemon;
-    console.log("[opening]", { state, app, engine, input });
+    console.log("[opening]", JSON.stringify({ state, cores: cpus().length, busy: again.busyPercent(), launch: again.launched.app, daemon: again.launched.daemon, sidebar, field, app, engine, input }));
     await cdp.evaluate(w.page, "document.querySelector('.cv-start__field').select()");
     for (const type of ["keyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 }, w.page);
     await w.paint("document.querySelector('.cv-start__field')?.value === ''");
@@ -86,6 +104,7 @@ export async function run(ctx: Walk) {
     }
     const library = await w.library();
     const files = await checkFiles(rpc);
+    console.log("[app-marks]", JSON.stringify({ state, ...appMarks(ctx.home, again.launched.app) }));
     console.log("[start-times]", JSON.stringify({ state, app, engine, input, accepted, visible, model: request.at - sent,
       command: result.at - sent, shell: result.at - call.at, library, files, tools: request.tools.length }));
     rpc.close();

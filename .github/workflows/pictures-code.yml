@@ -387,7 +387,7 @@ jobs:
         if: startsWith(matrix.part, 'start-times')
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: 146ef3b88e5a5fa6b1b96709876a862d99e85b25
+          ref: a67ea38a5dec287bb4384a93337fc150fb1b5311
           path: before-start
           persist-credentials: false
           sparse-checkout-cone-mode: false
@@ -429,7 +429,7 @@ jobs:
           export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)/probe-tmp"
           mkdir -p "$TMPDIR"
           if [ "$WALK_PART" = start-times ]; then
-            bash scripts/large-home/start-pairs.sh
+            bash scripts/large-home/window-matrix.sh
           else
             bun scripts/acceptance/ui-probe.ts "apps/desktop/scripts/$WALK_SCRIPT.ts"
           fi
@@ -498,7 +498,7 @@ jobs:
         if: startsWith(matrix.part, 'start-times')
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: 146ef3b88e5a5fa6b1b96709876a862d99e85b25
+          ref: a67ea38a5dec287bb4384a93337fc150fb1b5311
           path: before-start
           persist-credentials: false
           sparse-checkout-cone-mode: false
