@@ -53,7 +53,7 @@ import { MAC } from "../keys";
 import { PairDevice } from "../settings/PairDevice";
 import { CardFrame } from "../cards/CardFrame";
 import type { Attached, Attachment, ShownFile, BotRow, CardRow, HeldBubble, Message, QuestionState, MossView } from "../../shared/view";
-import { MOOD_WORDS } from "../../shared/view";
+import { MESSAGE_MAX, MOOD_WORDS } from "../../shared/view";
 import { statusPhrase } from "@waifucave/moss-protocol/status-line";
 import { USER_SEND_PICTURES_MAX } from "@waifucave/moss-protocol/raster-picture";
 import { lineChanged, play, shoot, type Shot } from "./motion";
@@ -1092,7 +1092,7 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
     const receipt = pending.current.get(props.bot.id);
     if (receipt) receipt.edited = true;
     setText(value);
-    bridge().menuAction?.({ bot: props.bot.id, draft: value });
+    if (value.length <= MESSAGE_MAX) bridge().menuAction?.({ bot: props.bot.id, draft: value });
   };
   // What he said and MOSS couldn't send goes into the box, once.
   const said = props.talk?.ready === true && props.talk.said?.bot === props.bot.id ? props.talk.said : undefined;
@@ -1143,6 +1143,7 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
   const send = async (): Promise<void> => {
     const bot = props.bot.id;
     if (pending.current.has(bot)) return;
+    if (text.length > MESSAGE_MAX) return;
     if (receiving.current > 0) { setWhy(windowText("moss.bots.theAttachmentIsStillLoadingSendAgain")); return; }
     const t = text.trim();
     if (t === "" && images.length === 0 && files.length === 0) return;
@@ -1294,7 +1295,8 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
   };
   return (
     <div ref={props.dock} className="composer" data-composer data-answers={props.answers} data-small={props.small || undefined} onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
-      {why !== undefined ? <p className="composer__why" role="status">{why}</p> : null}
+      {text.length > MESSAGE_MAX ? <p className="composer__why" role="status">{windowText("moss.bots.dynamic.messageTooLong")}</p>
+        : why !== undefined ? <p className="composer__why" role="status">{why}</p> : null}
       {why === undefined && said !== undefined ? (
         <p className="composer__why" role="status">
           {said.why}

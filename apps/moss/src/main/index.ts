@@ -34,7 +34,7 @@ import { answerAside, SmallWindow, useShown } from "@waifucave/moss-app-release/
 import { devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
 import { WINDOW_PAUSED_CHANNEL, WINDOW_PAUSED_SYNC_CHANNEL, WindowPauseTracker } from "@waifucave/moss-app-release/window-pause";
 import { bringWindowForward, KeptNotices, needsYouShown, OwnChangeNotifier } from "./needs-you";
-import { NOTIFICATION_KEYS, type NotificationKey } from "../shared/view";
+import { MESSAGE_MAX, NOTIFICATION_KEYS, type NotificationKey } from "../shared/view";
 import { fileLine } from "./file-log";
 import { REPLY_FAILURE } from "../../../../packages/app-release/src/reply-log";
 import { takeEraseResult } from "./erase-outcome";
@@ -1106,7 +1106,8 @@ function wireBridge(): void {
     const fromPanel = menuPanel !== undefined && menuPanel.window === w;
     if (!fromPanel && w !== mainWindow) return;
     if (typeof a.bot === "string" && engine.hasBot(a.bot) && typeof a.draft === "string") {
-      if (a.draft) drafts.set(a.bot, a.draft.slice(0, 100_000));
+      if (a.draft.length > MESSAGE_MAX) return;
+      if (a.draft) drafts.set(a.bot, a.draft);
       else if (a.sent === undefined || a.sent === drafts.get(a.bot)) drafts.delete(a.bot);
     }
     if (!fromPanel || menuPanel === undefined) return;
@@ -1164,7 +1165,8 @@ function wireBridge(): void {
   });
   handle("moss:send", async (w, a) => {
     const bot = str(a.bot, 64);
-    const text = typeof a.text === "string" ? a.text.slice(0, 100_000).trim() : "";
+    if (typeof a.text === "string" && a.text.length > MESSAGE_MAX) return { ok: false, why: windowText("moss.bots.dynamic.messageTooLong") };
+    const text = typeof a.text === "string" ? a.text.trim() : "";
     if (Array.isArray(a.images) && a.images.length > USER_SEND_PICTURES_MAX) return { ok: false, why: windowText("moss.bots.pages.pictureLimit", { limit: USER_SEND_PICTURES_MAX }) };
     const ids = Array.isArray(a.images) ? a.images.filter((x): x is string => typeof x === "string") : [];
     const images = ids.flatMap((id) => { const p = attachments.images.get(id); return p === undefined ? [] : [p]; });

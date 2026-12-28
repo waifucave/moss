@@ -177,6 +177,23 @@ describe("the MOSS composer", () => {
     expect(box().value).toBe("Book the table. Book the table.");
   });
 
+  test("sending an oversized paste leaves all the words in the box until shortened", async () => {
+    const fake = fakeBridge();
+    const r = render(view(botA));
+    await settle();
+    const field = r.container.querySelector("textarea")!;
+    const atLimit = "a".repeat(100_000), longer = atLimit + " ending";
+    fireEvent.change(field, { target: { value: longer } });
+    await act(async () => { fireEvent.keyDown(field, { key: "Enter" }); });
+    expect(fake.sent.length).toBe(0);
+    expect(field.value === longer).toBe(true);
+    expect(r.container.querySelector(".composer [role=status]")?.textContent).toContain("100,000");
+    fireEvent.change(field, { target: { value: atLimit } });
+    await act(async () => { fireEvent.keyDown(field, { key: "Enter" }); });
+    expect(fake.sent[0]?.text === atLimit).toBe(true);
+    expect(field.value).toBe("");
+  });
+
   test("Enter sends; Alt+Enter starts a new line instead", async () => {
     const fake = fakeBridge();
     const r = render(view(botA));
