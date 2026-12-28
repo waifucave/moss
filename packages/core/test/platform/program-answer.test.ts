@@ -126,7 +126,8 @@ test("one who takes the answer slowly, longer than what is left behind may go on
 
 test("what is left behind and goes on writing doesn't keep the answer for good", async () => {
   const more = script("more.ts", 'for (const until = Date.now() + 25_000; Date.now() < until; await Bun.sleep(50)) await Bun.write(Bun.stdout, "more ");');
-  const f = script("leaves-more.ts", `Bun.spawn([process.execPath, ${JSON.stringify(more)}], { stdio: ["ignore", "inherit", "ignore"], detached: true, windowsHide: true }).unref(); await Bun.write(Bun.stdout, "answer "); process.exit(0);`);
+  // (Its own words first: on a slow machine what it starts could write before it, run 52375334153.)
+  const f = script("leaves-more.ts", `await Bun.write(Bun.stdout, "answer "); Bun.spawn([process.execPath, ${JSON.stringify(more)}], { stdio: ["ignore", "inherit", "ignore"], detached: true, windowsHide: true }).unref(); process.exit(0);`);
   const at = Date.now();
   const r = await run([bun, f], { cwd: root, timeoutMs: 40_000 });
   expect([r.ok, r.out.startsWith("answer "), Date.now() - at < 20_000]).toEqual([true, true, true]);
