@@ -112,6 +112,22 @@ function write(home: string, name: string, frontmatter: string, body = "Do the t
 }
 
 describe("the routine engine", () => {
+  test("an impossible calendar date in one file doesn't stop the other routines from starting", async () => {
+    const home = tempHome(), clock = new FakeClock({ start: iso("2026-11-06T07:59:00Z") });
+    write(home, "a", 'id: r_impossible\ntriggers:\n  - schedule: "0 8 30 2 *"');
+    write(home, "b", 'id: r_morning\ntriggers:\n  - schedule: "0 8 * * *"');
+    const { engine, bots, warnings } = engineOn(home, clock);
+    await engine.start();
+    expect(warnings.join(" ")).toContain("unsatisfiable");
+    clock.advance(60_000);
+    await flush();
+    expect(bots.runs.map((r) => r.routine)).toEqual(["r_morning"]);
+    await expect(engine.create("alpha", { name: "April", instructions: "Go.", schedule: "0 8 31 4 *" })).rejects.toThrow("unsatisfiable");
+    await expect(engine.edit("r_morning", "alpha", { schedule: "0 8 30 2 *" })).rejects.toThrow("unsatisfiable");
+    expect(engine.list().map((r) => r.id)).toEqual(["r_morning"]);
+    engine.stop();
+  });
+
   test("a file without an id gets one; a schedule fires in its zone, at the routine's level, and its runs are kept", async () => {
     const home = tempHome();
     const clock = new FakeClock({ start: iso("2026-11-06T07:59:00Z") });
