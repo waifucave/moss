@@ -24,7 +24,7 @@ import UIKit
         leaving?.cancel(); leaving = nil
         if on { if card == nil { card = asking } } else if card != nil {
             leaving = Task { [weak self] in
-                try? await Task.sleep(for: Self.left)
+                await OwnQueue.link.pause(for: Self.left)
                 if !Task.isCancelled { self?.drop() }
             }
         }

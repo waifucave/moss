@@ -161,6 +161,11 @@ public final class CardsModel {
         surfaces[id] = s
         requestFrame(id)
     }
+    /// `present` for a surface's request, in a task that goes on after each frame also while the system holds Swift's shared threads: without it a card
+    /// would take no yes then.
+    func frames(for id: String, from first: Int, frame: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
+        Task(executorPreference: OwnQueue.link) { @MainActor in await present(id, from: first, frame: frame) }
+    }
     /// Answers a surface's request for a frame, and any that was made while that frame was on its way. A view is told once of what changes twice in one
     /// frame, so the later request may reach nobody: it is found here, or the surface would never settle and the card take no yes.
     func present(_ id: String, from first: Int, frame: @MainActor () async -> Void) async {

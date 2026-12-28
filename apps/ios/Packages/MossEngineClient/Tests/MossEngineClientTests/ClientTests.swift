@@ -1,5 +1,5 @@
 import Foundation
-import MossPhoneKit
+@testable import MossPhoneKit
 import Security
 import XCTest
 @testable import MossEngineClient
@@ -515,6 +515,24 @@ final class ClientTests: XCTestCase {
                 ThreadsWaiting.asTheApp { await cards.answer(card, with: deny) }
                 XCTAssertTrue(ThreadsWaiting.main(10) { cards.cards.isEmpty }, "it is answered")
                 XCTAssertEqual(conn.answered.map(\.1), ["deny"])
+            }
+
+            // A yes counts only once the card was drawn and its place on the screen held: each frame is waited for, as the screen's own are.
+            func drawn() async { await withCheckedContinuation { k in DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { k.resume() } } }
+            var framing: Task<Void, Never>?
+            func frames() { if let t = cards.frameRequest["here"] { framing?.cancel(); framing = cards.frames(for: "here", from: t, frame: drawn) } }
+            conn.push(.cardRequested(shown("card_iiiiii")))
+            XCTAssertTrue(ThreadsWaiting.main(10) { cards.cards.map(\.id) == ["card_iiiiii"] && cards.settling.isEmpty }, "the next card")
+            cards.surface("here", inFront: true)
+            cards.layout("here", SurfaceLayout(contentSize: CGSize(width: 1, height: 1), visible: CGRect(x: 0, y: 0, width: 1, height: 1)), userScrolling: false)
+            frames()
+            XCTAssertTrue(ThreadsWaiting.main(10) { cards.isPresented("here") }, "its place is drawn")
+            if let card = cards.cards.first, let approve = card.options.first(where: { $0.kind == .approve }) {
+                cards.sighted(card, on: "here"); frames()
+                XCTAssertTrue(ThreadsWaiting.main(10) { cards.mayAnswer(card, with: approve) }, "it was seen")
+                ThreadsWaiting.asTheApp { await cards.answer(card, with: approve) }
+                XCTAssertTrue(ThreadsWaiting.main(10) { cards.cards.isEmpty }, "it takes a yes")
+                XCTAssertEqual(conn.answered.map(\.1), ["deny", approve.id])
             }
 
             conn.push(.down(reason: "no network"))

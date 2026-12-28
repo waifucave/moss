@@ -63,20 +63,22 @@ class EngineFlowTests: XCTestCase {
     private func whileTheThreadsWait(_ body: @MainActor () async throws -> Void) async throws {
         final class Held: @unchecked Sendable {
             let gate = DispatchSemaphore(value: 0), lock = NSLock()
-            private var n = 0, went = false
-            func wait() { lock.withLock { n += 1 }; gate.wait() }
+            private var went = false
+            func wait() { gate.wait() }
             func other() { lock.withLock { went = true } }
-            var count: Int { lock.withLock { n } }
             var otherWent: Bool { lock.withLock { went } }
         }
         let held = Held(), all = ProcessInfo.processInfo.activeProcessorCount
         for _ in 0..<all { Task.detached(priority: .userInitiated) { held.wait() } }
         defer { for _ in 0..<all { held.gate.signal() } }
         try await withTaskExecutorPreference(OwnQueue.link) {
-            try await eventually("every shared thread waits") { held.count == all }
-            Task.detached(priority: .userInitiated) { held.other() }
-            await OwnQueue.link.pause(for: .milliseconds(500))
-            XCTAssertFalse(held.otherWent, "other work of the app waits for them")
+            // The system may hold some of them itself, so none is counted: they all wait once other work of the app does.
+            try await eventually("every shared thread waits") {
+                let other = Held()
+                Task.detached(priority: .userInitiated) { other.other() }
+                await OwnQueue.link.pause(for: .milliseconds(500))
+                return !other.otherWent
+            }
             try await body()
         }
     }
@@ -843,7 +845,11 @@ class EngineFlowTests: XCTestCase {
             try await eventually("a card, no shared thread free") { cards.cards.contains { $0.id == id } }
             let shown = try XCTUnwrap(cards.cards.first { $0.id == id }), approve = try XCTUnwrap(shown.options.first { $0.kind == .approve })
             cards.seenOnScreen(shown)
-            try await eventually("the card answerable, no shared thread free") { cards.mayAnswer(shown) }
+            do { try await eventually("the card answerable, no shared thread free") { cards.mayAnswer(shown) } } catch {
+                let now = cards.cards.first { $0.id == id }
+                print("IW card not answerable: \(cards.waitReason(shown) ?? "nothing it waits for"); there: \(now != nil), as it was: \(now == shown), note: \(String(describing: cards.note(for: shown)))")
+                throw error
+            }
             Task(priority: .userInitiated) { await cards.answer(shown, with: approve); answered = true }
             try await eventually("the card answered, no shared thread free") { answered }
             XCTAssertNil(cards.notes[id])
