@@ -54,6 +54,9 @@
 "1 background command" = "バックグラウンドコマンド1件";
 "1 command" = "コマンド1件";
 "1 file" = "ファイル1件";
+"1 file, {0}" = "ファイル1件（{0}）";
+"1 file, %@" = "ファイル1件（%1$@）";
+"1 file, %lld" = "ファイル1件（%1$lld）";
 "1 more" = "ほか1件";
 "1 more it only read or named" = "読み取りまたは参照のみ、ほか1件";
 "1 needs you" = "確認待ち1件";
@@ -875,6 +878,7 @@
 "Egg" = "卵";
 "Ellipse" = "楕円";
 "Ember" = "赤橙";
+"Empty" = "空";
 "Empty data page" = "空のデータページ";
 "Empty file" = "空のファイル";
 "Empty folder" = "空のフォルダ";
@@ -3472,6 +3476,11 @@
 "{0} files are kept until you answer" = "回答するまで{0}ファイルは残ります";
 "%@ files are kept until you answer" = "回答するまで%1$@ファイルは残ります";
 "%lld files are kept until you answer" = "回答するまで%1$lldファイルは残ります";
+"{0} files, {1}" = "ファイル{0}件（{1}）";
+"%@ files, %@" = "ファイル%1$@件（%2$@）";
+"%@ files, %lld" = "ファイル%1$@件（%2$lld）";
+"%lld files, %@" = "ファイル%1$lld件（%2$@）";
+"%lld files, %lld" = "ファイル%1$lld件（%2$lld）";
 "{0} finished" = "{0}件完了";
 "%@ finished" = "%1$@件完了";
 "%lld finished" = "%1$lld件完了";

@@ -2,6 +2,7 @@ package com.waifucave.moss.phone
 
 import android.app.LocaleManager
 import android.os.LocaleList
+import com.waifucave.moss.phone.files.MossFolder
 import com.waifucave.moss.phone.ui.PhoneWords
 import com.waifucave.moss.phone.ui.failure
 import com.waifucave.moss.phone.ui.phoneText
@@ -51,6 +52,8 @@ class PhoneWordsTest {
             PhoneWords.bind(app, "ja")
             assertEquals("ja", PhoneWords.choice)
             assertEquals("ロンドンのみ", phoneText("Only in London"))
+            assertEquals("空", MossFolder.Holds(0, 0).words(app))
+            assertEquals(true, MossFolder.Holds(2, 1500).words(app).startsWith("ファイル2件（"))
             PhoneWords.chooseInApp(app, "en")
             assertEquals("en", manager.applicationLocales.toLanguageTags())
             manager.applicationLocales = LocaleList.getEmptyLocaleList()

@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.provider.DocumentsContract
 import android.text.format.Formatter
+import com.waifucave.moss.phone.ui.phoneText
 import java.io.File
 
 /**
@@ -19,7 +20,11 @@ object MossFolder {
     fun authority(context: Context): String = "${context.packageName}.folder"
 
     data class Holds(val files: Int, val bytes: Long) {
-        fun words(context: Context): String = if (files == 0) "Empty" else "${if (files == 1) "1 file" else "$files files"}, ${Formatter.formatShortFileSize(context, bytes)}"
+        fun words(context: Context): String {
+            if (files == 0) return phoneText("Empty")
+            val size = Formatter.formatShortFileSize(context, bytes)
+            return if (files == 1) phoneText("1 file, {0}", size) else phoneText("{0} files, {1}", files, size)
+        }
     }
 
     /** What is in it, however deep; read off the main thread. */

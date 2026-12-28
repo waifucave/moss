@@ -42,4 +42,13 @@ final class PhoneWordsTests: XCTestCase {
         XCTAssertEqual([0, 1, 2].map(CountWords.needYou), ["0 need you", "1 needs you", "2 need you"])
         XCTAssertEqual([1, 3].map(CountWords.sessions), ["1 session", "3 sessions"])
     }
+
+    func testFolderContentsFollowThePhoneLanguage() {
+        let previous = PhoneWords.current.choice
+        defer { PhoneWords.current.choose(previous) }
+        PhoneWords.current.choose("ja")
+        XCTAssertEqual(MossFolder.Holds().words, "空")
+        XCTAssertTrue(MossFolder.Holds(files: 1, bytes: 500).words.hasPrefix("ファイル1件（"))
+        XCTAssertTrue(MossFolder.Holds(files: 2, bytes: 1500).words.hasPrefix("ファイル2件（"))
+    }
 }

@@ -54,6 +54,9 @@
 "1 background command" = "1 background command";
 "1 command" = "1 command";
 "1 file" = "1 file";
+"1 file, {0}" = "1 file, {0}";
+"1 file, %@" = "1 file, %1$@";
+"1 file, %lld" = "1 file, %1$lld";
 "1 more" = "1 more";
 "1 more it only read or named" = "1 more it only read or named";
 "1 needs you" = "1 needs you";
@@ -875,6 +878,7 @@
 "Egg" = "Egg";
 "Ellipse" = "Ellipse";
 "Ember" = "Ember";
+"Empty" = "Empty";
 "Empty data page" = "Empty data page";
 "Empty file" = "Empty file";
 "Empty folder" = "Empty folder";
@@ -3472,6 +3476,11 @@
 "{0} files are kept until you answer" = "{0} files are kept until you answer";
 "%@ files are kept until you answer" = "%1$@ files are kept until you answer";
 "%lld files are kept until you answer" = "%1$lld files are kept until you answer";
+"{0} files, {1}" = "{0} files, {1}";
+"%@ files, %@" = "%1$@ files, %2$@";
+"%@ files, %lld" = "%1$@ files, %2$lld";
+"%lld files, %@" = "%1$lld files, %2$@";
+"%lld files, %lld" = "%1$lld files, %2$lld";
 "{0} finished" = "{0} finished";
 "%@ finished" = "%1$@ finished";
 "%lld finished" = "%1$lld finished";
