@@ -44,7 +44,7 @@ export function pluginNew(args: unknown): ToolResult {
   return {
     content: [{
       type: "text",
-      text: `${Object.keys(made.files).length} files for ${id} (${template}). Nothing written yet. Write them at the paths below in a new folder named \`${id}\` in scratch. Follow its README, then run PluginValidate on the folder.\n\n${body}`,
+      text: `Made a ${template} plugin, ${id}: ${Object.keys(made.files).length} files. Nothing written yet. Write them at the paths below in a new folder named \`${id}\` in scratch. Follow its README, then run PluginValidate on the folder.\n\n${body}`,
     }],
     structuredContent: { id, template, files: made.files },
   };
