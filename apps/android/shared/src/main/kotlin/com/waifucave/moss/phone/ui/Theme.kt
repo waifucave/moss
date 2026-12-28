@@ -120,7 +120,7 @@ fun nowMs(): Long = LocalNow.current ?: System.currentTimeMillis()
 @Composable
 fun MossTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
     val context = LocalContext.current
-    val system = LocalConfiguration.current.locales[0].toLanguageTag()
+    val system = LocalConfiguration.current.locales.getFirstMatch(arrayOf("en", "ja"))?.toLanguageTag() ?: "en"
     remember(context, system) { PhoneWords.bind(context, system) }
     val c = if (dark) Dark else Light
     val scheme = if (dark) darkColorScheme(

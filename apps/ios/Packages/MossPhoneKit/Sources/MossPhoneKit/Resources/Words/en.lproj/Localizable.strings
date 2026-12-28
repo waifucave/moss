@@ -93,6 +93,7 @@
 "A small model that answers when no provider is set up or there is no internet." = "A small model that answers when no provider is set up or there is no internet.";
 "A tool stopped with an error. Check what it finished before continuing." = "A tool stopped with an error. Check what it finished before continuing.";
 "A wave beside the microphone opens a talk with the session: you speak, its answer is said aloud, and one press ends it." = "A wave beside the microphone opens a talk with the session: you speak, its answer is said aloud, and one press ends it.";
+"AWS Region" = "AWS Region";
 "About" = "About";
 "About " = "About ";
 "About {0}" = "About {0}";
@@ -239,6 +240,8 @@
 "Answered by a plugin" = "Answered by a plugin";
 "Answers" = "Answers";
 "Answers this request" = "Answers this request";
+"Anywhere (about 9% less)" = "Anywhere (about 9% less)";
+"Anywhere (cheapest)" = "Anywhere (cheapest)";
 "App" = "App";
 "App icon" = "App icon";
 "App icon {0}" = "App icon {0}";
@@ -477,6 +480,7 @@
 "Choose" = "Choose";
 "Choose New project in the session list to get started." = "Choose New project in the session list to get started.";
 "Choose a bot" = "Choose a bot";
+"Choose a different AWS Region or change where Claude runs." = "Choose a different AWS Region or change where Claude runs.";
 "Choose a folder" = "Choose a folder";
 "Choose a folder instead" = "Choose a folder instead";
 "Choose a recent folder or enter a path relative to your home folder." = "Choose a recent folder or enter a path relative to your home folder.";
@@ -490,6 +494,7 @@
 "Choose image" = "Choose image";
 "Choose local video" = "Choose local video";
 "Choose terminal" = "Choose terminal";
+"Choose the Region you use to connect to Amazon Bedrock." = "Choose the Region you use to connect to Amazon Bedrock.";
 "Choose the model this session runs on" = "Choose the model this session runs on";
 "Choose…" = "Choose…";
 "Chosen" = "Chosen";
@@ -1061,6 +1066,7 @@
 "Fully automatic" = "Fully automatic";
 "Functions" = "Functions";
 "Gem" = "Gem";
+"Geographic and single-Region requests cost 10% more than Anywhere. Choosing Anywhere saves about 9%." = "Geographic and single-Region requests cost 10% more than Anywhere. Choosing Anywhere saves about 9%.";
 "Get it" = "Get it";
 "Get it on mobile data?" = "Get it on mobile data?";
 "Get started" = "Get started";
@@ -1096,6 +1102,7 @@
 "Good evening" = "Good evening";
 "Good morning" = "Good morning";
 "Got it" = "Got it";
+"GovCloud requests stay in the US and cost 20% more than the global rate." = "GovCloud requests stay in the US and cost 20% more than the global rate.";
 "Green" = "Green";
 "Grey" = "Grey";
 "Grid" = "Grid";
@@ -1769,6 +1776,17 @@
 "Online" = "Online";
 "Online now" = "Online now";
 "Only a coding session in your session list can be deleted here." = "Only a coding session in your session list can be deleted here.";
+"Only global routing is available from this AWS Region." = "Only global routing is available from this AWS Region.";
+"Only in Australia" = "Only in Australia";
+"Only in Canada" = "Only in Canada";
+"Only in Europe" = "Only in Europe";
+"Only in India" = "Only in India";
+"Only in Japan" = "Only in Japan";
+"Only in London" = "Only in London";
+"Only in Seoul" = "Only in Seoul";
+"Only in Singapore" = "Only in Singapore";
+"Only in the US" = "Only in the US";
+"Only in this AWS Region" = "Only in this AWS Region";
 "Only named in the conversation" = "Only named in the conversation";
 "Only part of this folder was searched." = "Only part of this folder was searched.";
 "Only recent sessions were searched." = "Only recent sessions were searched.";
@@ -3136,6 +3154,7 @@
 "When {0} uses a tool that shows its work, like the browser, you can watch it here." = "When {0} uses a tool that shows its work, like the browser, you can watch it here.";
 "When %@ uses a tool that shows its work, like the browser, you can watch it here." = "When %1$@ uses a tool that shows its work, like the browser, you can watch it here.";
 "When %lld uses a tool that shows its work, like the browser, you can watch it here." = "When %1$lld uses a tool that shows its work, like the browser, you can watch it here.";
+"Where Claude runs" = "Where Claude runs";
 "Where it runs" = "Where it runs";
 "Which environment becomes the main one?" = "Which environment becomes the main one?";
 "White" = "White";

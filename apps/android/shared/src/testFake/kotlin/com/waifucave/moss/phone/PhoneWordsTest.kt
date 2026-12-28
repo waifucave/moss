@@ -1,5 +1,7 @@
 package com.waifucave.moss.phone
 
+import android.app.LocaleManager
+import android.os.LocaleList
 import com.waifucave.moss.phone.ui.PhoneWords
 import com.waifucave.moss.phone.ui.failure
 import com.waifucave.moss.phone.ui.phoneText
@@ -37,6 +39,28 @@ class PhoneWordsTest {
         assertEquals("en", PhoneWords.resolve("system", "fr-FR"))
         assertEquals("en", PhoneWords.resolve("en", "ja-JP"))
         assertEquals("ja", PhoneWords.resolve("ja", "en-GB"))
+    }
+
+    @Test fun androidSettingsAndThePickerShareTheAppLanguage() {
+        val app = RuntimeEnvironment.getApplication()
+        val manager = requireNotNull(app.getSystemService(LocaleManager::class.java))
+        PhoneWords.bind(app, "en")
+        try {
+            PhoneWords.choose("en") // preference from an older app
+            manager.applicationLocales = LocaleList.forLanguageTags("ja")
+            PhoneWords.bind(app, "ja")
+            assertEquals("ja", PhoneWords.choice)
+            assertEquals("ロンドンのみ", phoneText("Only in London"))
+            PhoneWords.chooseInApp(app, "en")
+            assertEquals("en", manager.applicationLocales.toLanguageTags())
+            manager.applicationLocales = LocaleList.getEmptyLocaleList()
+            PhoneWords.bind(app, "ja-JP")
+            assertEquals("system", PhoneWords.choice)
+            assertEquals("Claude の実行場所", phoneText("Where Claude runs"))
+        } finally {
+            PhoneWords.chooseInApp(app, "system")
+            PhoneWords.bind(app, "en")
+        }
     }
 
     @Test fun bundledWordsAndOnePassSubstitution() {

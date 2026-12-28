@@ -1,7 +1,10 @@
 package com.waifucave.moss.phone.ui
 
+import android.app.LocaleManager
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Build
+import android.os.LocaleList
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -39,7 +42,30 @@ internal object PhoneWords {
             val entries = context.assets.open("locales/ja.json").bufferedReader().use { JSONObject(it.readText()) }
             japanese = entries.keys().asSequence().associateWith { entries.getString(it) }
         }
+        if (Build.VERSION.SDK_INT >= 33) {
+            // A selection in Android Settings supersedes a choice saved by an older app.
+            // Once Android owns the preference, clearing it must follow the device again.
+            val native = context.getSystemService(LocaleManager::class.java)?.applicationLocales
+            if (native != null && !native.isEmpty) {
+                choice = resolve("system", native[0].toLanguageTag())
+                if (prefs.contains(KEY)) prefs.edit().remove(KEY).apply()
+            } else if (!prefs.contains(KEY)) {
+                choice = "system"
+            }
+        }
         system = systemTag
+    }
+
+    fun chooseInApp(context: Context, value: String) {
+        if (Build.VERSION.SDK_INT >= 33) {
+            context.getSystemService(LocaleManager::class.java)?.let { manager ->
+                choice = value
+                preferences?.edit()?.remove(KEY)?.apply()
+                manager.applicationLocales = if (value == "system") LocaleList.getEmptyLocaleList() else LocaleList.forLanguageTags(value)
+                return
+            }
+        }
+        choose(value)
     }
 
     fun choose(value: String) {
