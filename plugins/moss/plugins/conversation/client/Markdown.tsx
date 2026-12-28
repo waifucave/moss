@@ -181,15 +181,19 @@ export function MarkdownText({ fallback, ...props }: MarkdownProps) {
 /** Where a streaming text's settled part ends: at its last blank line outside a code fence, so the words still coming
  *  are in the part after it. 0 when nothing has settled yet. */
 export function settledLength(text: string): number {
-  let at = text.lastIndexOf("\n\n");
-  while (at > 0) {
-    // Inside an open fence (an odd number of fence lines before it): the fence's own start bounds the settled part.
-    const fences = [...text.slice(0, at).matchAll(/^ {0,3}(```|~~~)/gm)];
-    if (fences.length % 2 === 0) return at + 2;
-    const open = fences[fences.length - 1]!.index;
-    at = text.lastIndexOf("\n\n", open);
+  const at = text.lastIndexOf("\n\n");
+  if (at <= 0) return 0;
+  // A shorter fence, the other marker, or a line with a language tag is code inside the example.
+  let open: { marker: string; start: number } | undefined;
+  for (const match of text.slice(0, at).matchAll(/^ {0,3}(`{3,}|~{3,})(.*)$/gm)) {
+    const marker = match[1]!, rest = match[2]!;
+    if (open) {
+      if (marker.startsWith(open.marker) && /^[ \t]*$/.test(rest)) open = undefined;
+    } else if (marker[0] !== "`" || !rest.includes("`")) open = { marker, start: match.index };
   }
-  return 0;
+  if (!open) return at + 2;
+  const before = text.lastIndexOf("\n\n", open.start);
+  return before < 0 ? 0 : before + 2;
 }
 
 /** A streaming reply: its settled paragraphs parsed once (until another settles), the paragraph still coming parsed
