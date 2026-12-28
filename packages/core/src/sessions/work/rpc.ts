@@ -202,6 +202,15 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
       ...(t.agents === undefined ? {} : { many: { running: t.agents.running, finished: t.agents.finished } }), ...(t.of === undefined ? {} : { of: t.of.slice(0, 128) }),
       ...(t.endedAt === undefined && servers.has(t.id) ? { server: { url: servers.get(t.id)!, computer: v.computer, ...(t.inside === true ? { inside: true } : {}) } } : {}),
     }));
+    // A queued agent is only a row inside its workflow. It contributes no extra wake or running count.
+    for (const t of host.tasks.list(v.id)) {
+      const queued = t.waiting?.();
+      if (queued) out.push({
+        id: queued.id.slice(0, 128), of: t.id.slice(0, 128), kind: "agent", state: "running",
+        title: `Waiting for a place · ${queued.label}`.split("\n")[0]!.slice(0, 300),
+        startedAt: queued.since, failed: 0, canStop: false,
+      });
+    }
     for (const s of v.subagents ?? []) {
       const of = await steps.of(v.id, s.id);
       out.push({ id: s.id, kind: "agent", title: s.name || "Agent", state: s.state, startedAt: s.startedAt, ...(s.endedAt === undefined ? {} : { endedAt: s.endedAt }), failed: of.failed, canStop: s.state === "running" && agents.get(s.id)?.endedAt === undefined && agents.get(s.id)?.stop !== undefined, ...(of.count > 0 ? { steps: true } : {}) });

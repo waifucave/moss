@@ -12,6 +12,7 @@ import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import { DurableSessionHost } from "../../sessions/durable-host";
 import { fullestWindow, MANY_ASK_AFTER, MANY_TOKENS, ManyAgents, manyQuestion, planSourceOf, type ManyAsk, type ManyAgentStart } from "../many-agents";
 import { MossCodeBackend, type MossCodeDeps } from "../moss-code/backend";
+import { sessionWork } from "../../sessions/work/rpc";
 import { waitFor } from "./world";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-many-")));
@@ -110,7 +111,7 @@ describe("a session with many agents on", () => {
       query: rt.query, questions: (id, inner) => questions.canUseTool(id, inner),
       helperLimit: () => o.limit ?? 60,
       many: { atOnce: () => 7, planPercent: async () => o.percent },
-      tasks: { notice: (s, text) => { host.recordCore(s, { type: "agent_notice", text }); }, started: (s, t, info) => host.taskStarted(s, t, info), ended: (s, t, failed) => host.taskEnded(s, t, failed), used: (s, t, n) => host.tasks.used(s, t, n), gone: (s) => host.tasksGone(s) },
+      tasks: { started: (s, t, info) => host.taskStarted(s, t, info), ended: (s, t, failed) => host.taskEnded(s, t, failed), used: (s, t, n) => host.tasks.used(s, t, n), gone: (s) => host.tasksGone(s) },
     });
     const fence = new FakeFence({ home: root, mossHome: join(root, ".moss") });
     const s = await backend.start({ sessionId: "s_code", root, bridge: { name: "moss_testbridge", command: "x", args: [], env: {}, tools: [] }, fence: fence.policy(), ...(o.many === true ? { manyAgents: true } : {}), inProcessBridge: { type: "sdk", name: "moss_testbridge", instance: { listTools: () => [], callTool: async () => { throw new Error("no tool"); } } } } as never);
@@ -146,15 +147,44 @@ describe("a session with many agents on", () => {
     } finally { await s.stop(); }
   });
 
-  test("each workflow helper needs a place and a full pool explains the stop", async () => {
+  test("a full pool shows the next agent waiting until the first ends, without a stop or a notice", async () => {
+    const { host, rt, s } = await session({ many: true, limit: 1 });
+    const start = (agentId: string, signal = alive) => rt.options().workflowAgents!.onStart!(agent({ agentId, label: agentId }), { signal });
+    const work = sessionWork({ view: (x) => host.get(x), localFolder: () => ({ reason: "not looked at" }), host: host as never }).handlers as never as Record<string, (p: unknown, ctx: unknown) => Promise<unknown>>;
+    const rows = () => work["session.tasks"]!({ id: "s_code" }, { caller: { kind: "user", client: "app" } });
+    try {
+      rt.say(frame("task_started", "run", { task_type: "local_workflow", tool_use_id: "call", description: "texts" }));
+      expect(await start("a1")).toBe("start");
+      rt.say(frame("task_started", "a1", { task_type: "local_agent", tool_use_id: "a1", workflow_task_id: "run" }));
+      const second = start("a2");
+      await waitFor(() => host.tasks.list("s_code").find(t => t.many)?.waiting?.(), "the second agent in line");
+      expect(await rows()).toMatchObject({ running: 1, tasks: expect.arrayContaining([expect.objectContaining({ of: "run", title: "Waiting for a place · a2", canStop: false })]) });
+      rt.say(frame("task_notification", "a1", { status: "completed" }));
+      expect(await second).toBe("start");
+      rt.say(frame("task_started", "a2", { task_type: "local_agent", tool_use_id: "a2", workflow_task_id: "run" }));
+      const stop = new AbortController();
+      const last = start("a3", stop.signal);
+      await waitFor(() => host.tasks.list("s_code").find(t => t.many)?.waiting?.(), "the third agent in line");
+      stop.abort();
+      expect(await last).toBe("stop");
+      expect(host.tasks.list("s_code").find(t => t.many)?.waiting?.()).toBeUndefined();
+      await host.settled("s_code");
+      expect(host.history("s_code").some(r => r.type === "driver" && r.event.type === "agent_notice")).toBe(false);
+    } finally { await s.stop(); }
+  });
+
+  test("closing a session answers a pending start even when the workflow signal is still live", async () => {
     const { host, rt, s } = await session({ many: true, limit: 1 });
     const start = (agentId: string) => rt.options().workflowAgents!.onStart!(agent({ agentId }), { signal: alive });
     try {
+      rt.say(frame("task_started", "run", { task_type: "local_workflow", tool_use_id: "call", description: "texts" }));
       expect(await start("a1")).toBe("start");
-      expect(await start("a2")).toBe("stop");
-      await host.settled("s_code");
-      expect(host.history("s_code")).toContainEqual(expect.objectContaining({ type: "driver", event: { type: "agent_notice", text: expect.stringContaining("limit of 1 helper across sessions") } }));
-    } finally { await s.stop(); }
+      const next = start("a2");
+      await waitFor(() => host.tasks.list("s_code").find(t => t.many)?.waiting?.(), "the second agent in line");
+      await s.stop();
+      expect(await next).toBe("stop");
+      expect(alive.aborted).toBe(false);
+    } finally { await host.close(); }
   });
 
   test("the view counts them while they run, each is a task that names the whole, and they wake the session as one", async () => {

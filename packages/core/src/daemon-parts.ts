@@ -1059,7 +1059,6 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
               // Its background tasks that will wake a session (§9.5 "Waiting"): the host's graph.
               ...(process.platform === "win32" ? { windowsTask: answerWindowsTask } : {}),
               tasks: {
-                notice: (s, text) => { d.host.recordCore(s, { type: "agent_notice", text }); },
                 started: (s, t, info) => d.host.taskStarted(s, t, info),
                 ended: (s, t, failed, killed) => d.host.taskEnded(s, t, failed, killed),
                 output: (s, t, file) => d.host.tasks.outputAt(s, t, file),

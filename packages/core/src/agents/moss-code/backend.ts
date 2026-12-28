@@ -241,7 +241,6 @@ export interface MossCodeDeps {
 
 /** Where a session's background tasks are told (the session host: `taskStarted`, `taskEnded`, `tasksGone`). */
 export interface SessionTaskReporter {
-  notice?(session: string, text: string): void;
   started(session: string, task: string, info?: TaskInfo): void;
   ended(session: string, task: string, failed?: boolean, killed?: boolean): void;
   /** The file the runtime keeps a command's output in. */
@@ -840,12 +839,12 @@ export class MossCodeBackend implements AgentBackend {
     // Sending an agent off does nothing yet, so it is never asked about: each step of that agent is judged as the session's own are. It works in
     // the background unless the call says otherwise, so the person writes on meanwhile. A chat has no repository, so its agents work in its folder.
     const sendsAgents = spec.served !== true && spec.coordinating !== true && !small && mayHave(spec.held, "Agent", true);
-    const places = sendsAgents ? this.#helpers.session(abort.signal) : undefined;
+    const places = this.#helpers.session(abort.signal);
     const agentHook: HookCallbackMatcher[] = !sendsAgents ? [] : [{
       matcher: "Agent",
       failClosed: true,
       hooks: [async (input, id) => {
-        const why = places?.reserve((input as { tool_use_id?: string }).tool_use_id ?? id ?? randomUUID());
+        const why = places.reserve((input as { tool_use_id?: string }).tool_use_id ?? id ?? randomUUID());
         if (why) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: why } };
         const { isolation, ...rest } = (input as { tool_input?: Record<string, unknown> }).tool_input ?? {};
         return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", ...(chat === undefined || isolation === undefined ? {} : { updatedInput: rest }) } };
@@ -960,10 +959,7 @@ export class MossCodeBackend implements AgentBackend {
       ...(spec.compactAt === undefined ? {} : { compactionThreshold: spec.compactAt }),
       ...(gateOfMany === undefined ? {} : { workflowAgents: { atOnce: many!.atOnce, onStart: async (agent: ManyAgentStart, { signal }: { signal: AbortSignal }): Promise<"start" | "stop"> => {
         if (await gateOfMany.may(agent, signal) === "stop" || signal.aborted || abort.signal.aborted) return "stop";
-        const why = places!.workflow(agent.taskId, agent.agentId);
-        if (!why) return "start";
-        deps.tasks?.notice?.(spec.shellSession, why);
-        return "stop";
+        return places.workflow(agent.taskId, agent.agentId, agent.label, signal);
       } } }),
       tools: small ? SMALL_TOOLS.filter((t) => nativeTools.includes(t)) : [...(shellTools === undefined ? nativeTools : nativeTools.filter((t) => t !== "Bash" && t !== "PowerShell")), ...(asksPerson ? [ASK_USER_QUESTION_TOOL] : []), ...(script ? ["exec"] : [])],
       // Every MCP tool the bridge doesn't flag starts deferred (a plugin tool set "on demand"), and the bridge's `Glossary` loads
@@ -1368,7 +1364,11 @@ export function reportingTasks(q: AcpQuery, tell: TaskFrames, log?: (line: strin
                   const failed = status === "failed" || (what.get(id)?.kind === "agent" && what.get(id)?.many === undefined && status !== undefined && status !== "completed");
                   what.delete(id);
                   say(() => tell.ended(id, failed, status === "killed"));
-                } else if ((msg.subtype === "task_started" && msg.is_backgrounded !== false) || patch?.is_backgrounded === true) say(() => tell.started(id, what.get(id)));
+                } else if ((msg.subtype === "task_started" && msg.is_backgrounded !== false) || patch?.is_backgrounded === true) {
+                  const info = what.get(id);
+                  if (info?.many && places) info.waiting = () => places.waiting(id);
+                  say(() => tell.started(id, info));
+                }
               }
               outputs();
               yield m;
