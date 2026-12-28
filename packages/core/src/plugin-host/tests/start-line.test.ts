@@ -162,6 +162,26 @@ describe("the line plugins start in", () => {
     expect([w.begun, w.line.waiting()]).toEqual([["a", "c", "b", "d"], []]);
   });
 
+  test("a request before the registry opens includes the listings that arrive while it opens", async () => {
+    const w = world(1, () => 1);
+    const ready = Promise.withResolvers<void>();
+    void w.start("service");
+    void w.start("mcp:already waiting");
+    w.line.askUntil(id => id.startsWith("mcp:"), ready.promise);
+    void w.start("adapter");
+    void w.start("mcp:arrived later");
+    await w.settle();
+    expect(w.begun).toEqual(["service", "mcp:already waiting", "mcp:arrived later"]);
+    ready.resolve();
+    await w.settle();
+    void w.start("mcp:after startup");
+    await w.end("service");
+    expect(w.line.waiting()).toEqual(["adapter", "mcp:after startup"]);
+    await w.end("mcp:already waiting");
+    await w.end("mcp:arrived later");
+    expect(w.begun.at(-1)).toBe("adapter");
+  });
+
   test("one that takes long, or fails, keeps nobody out", async () => {
     const w = world(1, () => 1);
     void w.start("slow");
