@@ -34,7 +34,7 @@ export function attachedInstruction(a: { server: string; tools: readonly string[
     "This session can be attached to another of the person's environments.",
     `The MOSS tools (${names} of the "${a.server}" server) act in the attached environment.`,
     "Your built-in tools (shell, file reading and editing, search, images) always act where you run.",
-    "Use the MOSS tools while attached elsewhere. Call attach_environment to return before using your built-in tools.",
+    "Work meant for the attached environment goes through the MOSS tools. Call attach_environment to return before using your built-in tools.",
   ].join(" ");
 }
 

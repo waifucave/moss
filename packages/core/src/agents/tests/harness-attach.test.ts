@@ -24,7 +24,7 @@ const PLUGINS = join(import.meta.dir, "../../../../../plugins/moss/plugins");
 const bundled = (folder: string): AgentQuirks => quirksWithCommand(readQuirksFile(join(PLUGINS, folder), "quirks.json").quirks, { program: "agent", acpArgs: ["acp"] });
 
 const SERVER = "moss_0123456789abcdef";
-const INSTRUCTION = `You are running inside MOSS. This session can be attached to another of the person's environments. The MOSS tools (exec_command, apply_patch of the "${SERVER}" server) act in the attached environment. Your built-in tools (shell, file reading and editing, search, images) always act where you run. Use the MOSS tools while attached elsewhere. Call attach_environment to return before using your built-in tools.`;
+const INSTRUCTION = `You are running inside MOSS. This session can be attached to another of the person's environments. The MOSS tools (exec_command, apply_patch of the "${SERVER}" server) act in the attached environment. Your built-in tools (shell, file reading and editing, search, images) always act where you run. Work meant for the attached environment goes through the MOSS tools. Call attach_environment to return before using your built-in tools.`;
 
 describe("the instruction, written once with the names the group really exposes", () => {
   test("exec_command and apply_patch; Bash, Edit and Write; none when the group has no shell or edit tool", () => {
