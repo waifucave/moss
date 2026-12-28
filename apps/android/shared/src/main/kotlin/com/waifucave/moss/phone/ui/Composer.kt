@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -160,7 +161,17 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
             BasicTextField(
                 box.value, { if (it.text != box.value.text) dictation.off(); box.value = it }, textStyle = (if (twoRow) MossType.body else MossType.chat).copy(color = c.text), cursorBrush = SolidColor(if (twoRow) codeAccent() else c.text),
                 maxLines = 5, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
-                modifier = Modifier.fillMaxWidth().testTag("composer-input").focusRequester(focus).onFocusChanged {
+                modifier = Modifier.fillMaxWidth().testTag("composer-input").focusRequester(focus).onPreviewKeyEvent { event ->
+                    // A hardware keyboard on a tablet. Plain Return and composing text stay with the editor.
+                    val k = event.nativeKeyEvent
+                    if ((k.keyCode != android.view.KeyEvent.KEYCODE_ENTER && k.keyCode != android.view.KeyEvent.KEYCODE_NUMPAD_ENTER) ||
+                        !(k.isCtrlPressed || k.isMetaPressed) || k.isAltPressed || box.value.composition != null) return@onPreviewKeyEvent false
+                    val queue = k.isShiftPressed
+                    val working = model.isRunning && model.box != null
+                    if (k.action == android.view.KeyEvent.ACTION_DOWN && k.repeatCount == 0 && !pickerOpen &&
+                        model.canSend && (!model.isRunning || working) && (!queue || working)) send(queue)
+                    true
+                }.onFocusChanged {
                     focused = it.isFocused
                 }
                     .semantics { contentDescription = placeholder },

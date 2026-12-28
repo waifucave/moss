@@ -6,6 +6,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.test.*
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
@@ -70,6 +71,19 @@ class SendKeepsKeyboardTest {
     }
     @Test fun aBotsComposerStaysOpen() = theFocusStays(code = false)
     @Test fun aSessionsComposerStaysOpen() = theFocusStays(code = true)
+
+    @Test fun controlEnterOnATabletSendsOnceAndKeepsFocus() {
+        val client = show(code = true)
+        field.performClick(); field.performTextInput("From the keyboard")
+        field.performKeyInput {
+            keyDown(Key.CtrlLeft)
+            keyDown(Key.Enter); keyUp(Key.Enter)
+            keyUp(Key.CtrlLeft)
+        }
+        compose.waitUntil(10_000) { model.draft.isEmpty() }
+        assertEquals(listOf("From the keyboard"), client.sent.map { it.second })
+        field.assertIsFocused()
+    }
 
     @Test fun aFileAloneOffersSendAndGoesWithoutACaption() {
         val client = show(code = true)
