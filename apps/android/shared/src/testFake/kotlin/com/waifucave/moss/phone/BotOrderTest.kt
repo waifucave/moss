@@ -179,6 +179,13 @@ class RailOrderTest {
         compose.waitForIdle()
         compose.onNodeWithText("Unpin").assertExists()
         assertEquals(before, rows())
+        // The look stands first, and opens that bot's.
+        fun top(words: String) = compose.onNodeWithText(words).fetchSemanticsNode().boundsInRoot.top
+        assertTrue(top("Customize") < top("Bot settings"))
+        compose.onNodeWithText("Customize").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Bot settings").assertDoesNotExist()
+        compose.onNodeWithText("Customize").assertExists()
     }
 
     @Test fun aHeldBotIsDraggedToItsPlaceAndOverTheLine() {

@@ -406,6 +406,7 @@ fun MossApp(
                                 else if (!opened && (!bots.loaded || bots.rows.isNotEmpty())) {
                                     Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) { Loading { bots.load() } }
                                 } else BotsScreen(bots, cards, computerName,
+                                botLook = { stack.add(MossDest.Preferences(it, look = true)) },
                                 botSettings = { stack.add(MossDest.Preferences(it)) },
                                 onSettings = { reopenSettings = true; stack.add(MossDest.Settings) }, onBell = { bell = true },
                                 onNew = { showNewBot = true }, onOpen = { pick(it, null) }, onMatch = ::pick,
@@ -428,7 +429,7 @@ fun MossApp(
                                 BackHandler(tab != PhoneTab.Chat) { if (tab == PhoneTab.More && place != null) place = null else tab = PhoneTab.Chat }
                                 LaunchedEffect(places.tabs) { if (tab !in places.tabs) tab = PhoneTab.More }
                                 PhoneTabs(places.tabs, tab, { if (it == tab) place = null; tab = it }) {
-                                    BotDrawer(bots, cards, dest.bot.id, botSettings = { stack.add(MossDest.Preferences(it)) },
+                                    BotDrawer(bots, cards, dest.bot.id, botLook = { stack.add(MossDest.Preferences(it, look = true)) }, botSettings = { stack.add(MossDest.Preferences(it)) },
                                         onSettings = { reopenSettings = true; stack.add(MossDest.Settings) },
                                         onNew = { showNewBot = true },
                                         pick = { if (it.id != dest.bot.id) stack[stack.lastIndex] = MossDest.Conversation(it) }) { open ->

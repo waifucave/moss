@@ -438,6 +438,9 @@ describe("a bot's Bash and PowerShell on Windows (the core's tools)", () => {
     const wake = async () => {};
     for (const [kind, withWake] of [["bot", true], ["bot", false], ["side-thread", false]] as const) {
       const ts = windowsShellTools({ spawner, caller: BOT, kind, cwd: () => "C:\\x", sandbox: () => SANDBOX, userHome: "C:\\h", temp: "C:\\t", mossHome: "C:\\h\\.moss", ...(withWake ? { wake } : {}) });
+      // PowerShell is the usual one there: it comes first, and both say so.
+      expect(ts.map((t) => t.name)).toEqual(["PowerShell", "Bash"]);
+      expect(ts.map((t) => t.description.split("\n")[0]!.match(/use .*$/)?.[0])).toEqual(["use it unless a command needs bash.", "use PowerShell."]);
       for (const t of ts) {
         const props = Object.keys((t.inputSchema as { properties: Record<string, unknown> }).properties);
         expect(props.sort()).toEqual(["command", "dangerouslyDisableSandbox", "description", "run_in_background", "timeout"]);

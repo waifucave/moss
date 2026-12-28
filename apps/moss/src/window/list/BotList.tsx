@@ -22,9 +22,9 @@ export const REST_MS = 350;
 
 export { needsYou };
 
-export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) => void; /** A message the search found: its bot is opened, at it. */ onFound?: (bot: string, message: string) => void; /** A bot's own settings (its panel), from its menu. */ onBotSettings?: (bot: string) => void; /** A card of the strip a key asked for, and how often one was: again closes it. */ asked?: { what: "new" | "find"; n: number }; /** Counts the asks for a new bot from outside the window (the menu on MOSS's icon). */ newAsked?: number }) {
+export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) => void; /** A message the search found: its bot is opened, at it. */ onFound?: (bot: string, message: string) => void; /** How a bot looks and what it is called, from its menu. */ onCustomize?: (bot: string) => void; /** A bot's own settings (its panel), from its menu. */ onBotSettings?: (bot: string) => void; /** A card of the strip a key asked for, and how often one was: again closes it. */ asked?: { what: "new" | "find"; n: number }; /** Counts the asks for a new bot from outside the window (the menu on MOSS's icon). */ newAsked?: number }) {
   const { view } = props, bots = view.bots;
-  /** A bot's menu: a secondary click on its face, or Shift+F10 / the menu key on it. Its first item is the bot's settings. */
+  /** A bot's menu: a secondary click on its face, or Shift+F10 / the menu key on it. Its look comes first, then its settings. */
   const [menu, setMenu] = useState<{ bot: string; x: number; y: number } | undefined>(undefined);
   const [open, setOpen] = useState<"new" | "find" | undefined>(undefined);
   const askedFor = props.asked;
@@ -80,6 +80,7 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
         <BotMenu
           bot={bots.find((b) => b.id === menu.bot)} x={menu.x} y={menu.y}
           onClose={() => { const id = menu.bot; setMenu(undefined); row(id)?.focus(); }}
+          onCustomize={() => { const id = menu.bot; setMenu(undefined); props.onCustomize?.(id); }}
           onSettings={() => { const id = menu.bot; setMenu(undefined); props.onBotSettings?.(id); }}
           onOpen={() => { const id = menu.bot; setMenu(undefined); go(id); }}
           onPin={(pinned) => { const id = menu.bot; setMenu(undefined); bridge().pinBot(id, pinned); }}
@@ -89,8 +90,8 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
   );
 }
 
-/** A bot's small menu: its settings first, then its conversation. The arrow keys move between the items; Escape or a press outside closes it. */
-function BotMenu(props: { bot: BotRow | undefined; x: number; y: number; onClose: () => void; onSettings: () => void; onOpen: () => void; onPin: (pinned: boolean) => void }) {
+/** A bot's small menu: its look first, then its settings and its conversation. The arrow keys move between the items; Escape or a press outside closes it. */
+function BotMenu(props: { bot: BotRow | undefined; x: number; y: number; onClose: () => void; onCustomize: () => void; onSettings: () => void; onOpen: () => void; onPin: (pinned: boolean) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(props.y);
   // Whole in the window, for a face at the strip's foot too.
@@ -111,6 +112,7 @@ function BotMenu(props: { bot: BotRow | undefined; x: number; y: number; onClose
   };
   return (
     <div className="bot-menu" role="menu" aria-label={windowText("moss.bots.menu.bot", { bot: props.bot.name })} ref={box} style={{ left: props.x, top }} onKeyDown={onKey} data-bot-menu={props.bot.id}>
+      <button type="button" role="menuitem" className="bot-menu__item" data-bot-menu-look onClick={props.onCustomize}>{windowText("moss.bots.customize")}</button>
       <button type="button" role="menuitem" className="bot-menu__item" data-bot-menu-settings onClick={props.onSettings}>{windowText("moss.bots.menu.botSettings", { bot: props.bot.name })}</button>
       <button type="button" role="menuitem" className="bot-menu__item" data-bot-menu-open onClick={props.onOpen}>{windowText("moss.bots.openConversation")}</button>
       <button type="button" role="menuitem" className="bot-menu__item" data-bot-menu-pin onClick={() => props.onPin(props.bot!.pinned !== true)}>{props.bot.pinned === true ? windowText("moss.bots.unpin") : windowText("moss.bots.pin")}</button>

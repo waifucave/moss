@@ -1909,20 +1909,25 @@ describe("a bot's own settings panel", () => {
     for (const [where, place] of rows) expect([where, settingsPlace(where)]).toEqual([where, place]);
   });
 
-  test("a secondary click on a bot's row opens its menu, whose first item opens the bot's settings; Escape closes it and gives the row back its focus", async () => {
+  test("a secondary click on a bot's row opens its menu: its look first, then its settings; Escape closes it and gives the row back its focus", async () => {
     const { engine } = await setup();
-    const asked: string[] = [];
-    const r = render(h(BotList, { view: engine.view(), page: { page: "plugins" }, onPage: () => {}, onBotSettings: (b: string) => asked.push(b) }));
+    const asked: string[] = [], looks: string[] = [];
+    const r = render(h(BotList, { view: engine.view(), page: { page: "plugins" }, onPage: () => {}, onBotSettings: (b: string) => asked.push(b), onCustomize: (b: string) => looks.push(b) }));
     const row = r.container.querySelector("[data-bot-row=juniper]") as HTMLElement;
     expect(row.getAttribute("aria-haspopup")).toBe("menu");
     await act(async () => { fireEvent.contextMenu(row, { clientX: 40, clientY: 60 }); });
     const menu = r.container.querySelector("[data-bot-menu=juniper]")!;
     expect(menu.getAttribute("role")).toBe("menu");
-    expect([...menu.querySelectorAll("[role=menuitem]")].map((b) => b.textContent)).toEqual(["Juniper's settings", "Open conversation", "Pin"]);
+    expect([...menu.querySelectorAll("[role=menuitem]")].map((b) => b.textContent)).toEqual(["Customize", "Juniper's settings", "Open conversation", "Pin"]);
     await act(async () => { fireEvent.keyDown(menu, { key: "Escape" }); });
     expect(r.container.querySelector("[data-bot-menu]")).toBeNull();
     expect(document.activeElement).toBe(row);
     // By the keyboard: Shift+F10 on the row, then its first item.
+    await act(async () => { fireEvent.keyDown(row, { key: "F10", shiftKey: true }); });
+    expect(document.activeElement?.textContent).toBe("Customize");
+    await click(document.activeElement as HTMLElement);
+    expect([looks, asked]).toEqual([["juniper"], []]);
+    expect(r.container.querySelector("[data-bot-menu]")).toBeNull();
     await act(async () => { fireEvent.keyDown(row, { key: "F10", shiftKey: true }); });
     await click(r.container.querySelector("[data-bot-menu=juniper] [data-bot-menu-settings]"));
     expect(asked).toEqual(["juniper"]);

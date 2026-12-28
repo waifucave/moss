@@ -178,7 +178,7 @@ private data class HeldBot(val id: String, val from: Int, val places: RailPlaces
                            val finger: Float, val landing: RailPlaces.Landing, val moved: Boolean = false, val settling: Boolean = false)
 
 @Composable
-private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, botSettings: (Bot) -> Unit,
+private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, botLook: (Bot) -> Unit, botSettings: (Bot) -> Unit,
                     onSettings: () -> Unit, onNew: () -> Unit, pick: (Bot) -> Unit) {
     val c = MossTheme.colors
     val rows = model.pinned + model.others
@@ -336,6 +336,7 @@ private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, b
                         if (waiting) WaitingDot(10.dp, Modifier.align(Alignment.TopEnd).padding(7.dp))
                         if (row.unread) UnreadDot(10.dp, Modifier.align(Alignment.BottomEnd).padding(7.dp))
                         DropdownMenu(menu == row.id, { menu = null }) {
+                            DropdownMenuItem({ Text(phoneText("Customize")) }, onClick = { menu = null; botLook(row.bot) })
                             DropdownMenuItem({ Text(phoneText("Bot settings")) }, onClick = { menu = null; botSettings(row.bot) })
                             DropdownMenuItem({ Text(if (model.isPinned(row.id)) phoneText("Unpin") else phoneText("Pin")) },
                                 onClick = { menu = null; model.togglePin(row.id) })
@@ -374,7 +375,7 @@ private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, b
 private fun pinnedCountOf(held: HeldBot) = held.places.pinned - (if (held.from < held.places.pinned) 1 else 0) + (if (held.landing.place.pinned) 1 else 0)
 
 @Composable
-internal fun BotDrawer(model: BotsListModel, cards: CardsModel, current: String?, botSettings: (Bot) -> Unit,
+internal fun BotDrawer(model: BotsListModel, cards: CardsModel, current: String?, botLook: (Bot) -> Unit, botSettings: (Bot) -> Unit,
                        onSettings: () -> Unit, onNew: () -> Unit, pick: (Bot) -> Unit,
                        content: @Composable (() -> Unit) -> Unit) {
     val drawer = rememberDrawerState(DrawerValue.Closed)
@@ -387,7 +388,7 @@ internal fun BotDrawer(model: BotsListModel, cards: CardsModel, current: String?
         ModalDrawerSheet(Modifier.padding(bottom = LocalTabSpace.current).width(76.dp).clip(PanelCorners), drawerShape = PanelCorners,
             drawerContainerColor = drawerColor(), windowInsets = WindowInsets(0,0,0,0)) {
             CompositionLocalProvider(LocalStill provides (LocalStill.current || drawer.isClosed)) {
-                BotRail(model, cards, current, botSettings, onSettings, {
+                BotRail(model, cards, current, botLook, botSettings, onSettings, {
                     scope.launch { drawer.close() }
                     onNew()
                 }) { bot ->
@@ -457,7 +458,7 @@ fun BotsScreen(
     onMatch: (Bot, String) -> Unit = { bot, _ -> onOpen(bot) },
     dismiss: (() -> Unit)? = null,
     notices: NoticesModel? = null, onNotices: () -> Unit = {},
-    botSettings: (Bot) -> Unit = {},
+    botLook: (Bot) -> Unit = {}, botSettings: (Bot) -> Unit = {},
 ) {
     val c = MossTheme.colors
     val now = nowMs()
@@ -490,7 +491,7 @@ fun BotsScreen(
     val since = (model.connection as? ConnectionState.Unreachable)?.since
     val reconnecting = LocalReconnecting.current
 
-    BotDrawer(model, cards, null, botSettings, onSettings, onNew, onOpen) { open ->
+    BotDrawer(model, cards, null, botLook, botSettings, onSettings, onNew, onOpen) { open ->
         Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding().imePadding()) {
             ListWithTop(bottom = {
                 BottomSearch(query, phoneText("Search bots and what was said")) { query = it }
