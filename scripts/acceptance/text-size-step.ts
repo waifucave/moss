@@ -114,8 +114,9 @@ export async function textSizeStep(ctx: ExampleCtx): Promise<string> {
     const file = `at-${size}.txt`;
     await ctx.rpc.request("session.send", { id: session, message: { text: `ACCEPTANCE-CALLS ${JSON.stringify([{ tool: "Bash", input: { command: `touch ${file}`, description: `Keep a note at ${size}` } }])}`, clientMessageId: randomUUID() } }, 30_000);
     const card = await until(`the card at ${size}`, 90_000, async () => (await ctx.rpc.request<{ cards: Card[] }>("card.list")).cards.find((c) => c.session === session));
+    // The engine names the card before the window has drawn it: its frames are waited for, then their size is looked at (run 52392694065).
+    await until(`the card at ${size}, its sealed frames in the window`, 15_000, async () => ((await inWindow()).some((d) => d.url.startsWith("moss-sealed://card/")) ? true : undefined), async () => said(await inWindow()));
     await drawnAt(size, "its card's sealed frames among them");
-    if (!(await inWindow()).some((d) => d.url.startsWith("moss-sealed://card/"))) fail(`the card at ${size} has no sealed frame in the window`);
     // Each sealed button says itself that it shows whole and takes a press (its page's own reading, the one a press is held to), the menu's too.
     const ready = async (what: string, least: number): Promise<void> => {
       let seen: string[] = [];
