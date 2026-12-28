@@ -83,27 +83,45 @@ final class FormulaTests: XCTestCase {
         XCTAssertLessThan(size("$x^2$").width, 60, "a short one is a short bubble")
     }
 
-    /// A letter in a formula stands on the line of the letters beside it; and a line with a fraction is as tall as a table's row counts on.
-    @MainActor func testAFormulaStandsOnTheWordsLine() throws {
-        func drawnWords(_ s: String) throws -> Text { Text.formulas(try XCTUnwrap(Markdown.blocks(s).first).text, letters: 17, dark: false) { Text($0) }.font(.system(size: 17)) }
-        let renderer = ImageRenderer(content: try drawnWords("H $H$").foregroundStyle(.black).padding(10).background(.white))
+    /// The lowest ink of each group of columns with ink in them, in points from the top.
+    @MainActor private func feet(_ view: some View) throws -> [Double] {
+        let renderer = ImageRenderer(content: view.foregroundStyle(.black).background(.white))
         renderer.scale = 3
         let picture = try XCTUnwrap(renderer.cgImage), w = picture.width, h = picture.height
         var pixels = [UInt8](repeating: 255, count: w * h)
         try XCTUnwrap(CGContext(data: &pixels, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
             .draw(picture, in: CGRect(x: 0, y: 0, width: w, height: h))
-        // The lowest ink of each letter, the columns between them being empty.
-        var feet: [Int] = [], foot: Int?
-        for x in 0..<w {
-            let ink = (0..<h).last { pixels[$0 * w + x] < 100 }
-            if let ink { foot = max(foot ?? 0, ink) } else if let ended = foot { feet.append(ended); foot = nil }
+        var feet: [Double] = [], foot: Int?
+        for x in 0...w {
+            let ink = x < w ? (0..<h).last { pixels[$0 * w + x] < 100 } : nil
+            if let ink { foot = max(foot ?? 0, ink) } else if let ended = foot { feet.append(Double(ended + 1) / 3); foot = nil }
         }
-        XCTAssertEqual(feet.count, 2, "\(feet)")
-        XCTAssertEqual(Double(feet.first ?? 0), Double(feet.last ?? 99), accuracy: 2, "in thirds of a point: \(feet)")
+        return feet
+    }
 
-        let fraction = try XCTUnwrap(drawing("$\\frac{1}{2}$")), font = UIFont.systemFont(ofSize: 17)
-        let words = try XCTUnwrap(Markdown.blocks("So $\\frac{1}{2}$ it is.").first).text
-        let line = UIHostingController(rootView: try drawnWords("So $\\frac{1}{2}$ it is.")).sizeThatFits(in: CGSize(width: 400, height: 400)).height
-        XCTAssertEqual(line, words.formulasRise(letters: 17) + max(fraction.below, -font.descender), accuracy: 2)
+    /// A letter in a formula stands on the line of the letters beside it, and that line is where a table's row counts on it (`formulasRise`): the
+    /// row's other words are lowered to it. Under the line a formula has the letters' own depth as well as its own.
+    @MainActor func testAFormulaStandsOnTheWordsLine() throws {
+        for letters in [CGFloat(15), 17, 21] {
+            let font = UIFont.systemFont(ofSize: letters)
+            func words(_ s: String) throws -> AttributedString { try XCTUnwrap(Markdown.blocks(s).first).text }
+            func drawn(_ s: String) throws -> Text { Text.formulas(try words(s), letters: letters, dark: false) { Text($0) }.font(.system(size: letters)) }
+            let level = try feet(drawn("H $H$"))
+            XCTAssertEqual(level.count, 2, "\(level)")
+            XCTAssertEqual(level.first ?? 0, level.last ?? 99, accuracy: 0.7, "\(letters): \(level)")
+
+            let tall = "H $\\frac{1}{2}$", rise = try words(tall).formulasRise(letters: letters), fraction = try XCTUnwrap(drawing("$\\frac{1}{2}$", letters))
+            let line = UIHostingController(rootView: try drawn(tall)).sizeThatFits(in: CGSize(width: 400, height: 400)).height
+            let stands = try feet(drawn(tall)).first ?? 0
+            let measured = "\(letters): the line at \(stands) of \(line); counted \(rise), under it \(fraction.below) and \(-font.descender)"
+            print("[formula line] \(measured)")
+            XCTAssertEqual(stands, rise, accuracy: 1, measured)
+            XCTAssertEqual(line, rise + fraction.below - font.descender, accuracy: 1, measured)
+
+            // Two cells of a row, as the table sets them (`BotTable.row`).
+            let formula = try drawn("$H\\frac{1}{2}$")
+            let row = try feet(HStack(alignment: .top, spacing: 12) { Text("H").font(.system(size: letters)).padding(.top, rise - font.ascender); formula })
+            XCTAssertEqual(row.first ?? 0, row.dropFirst().first ?? 99, accuracy: 1, "\(letters): \(row)")
+        }
     }
 }
