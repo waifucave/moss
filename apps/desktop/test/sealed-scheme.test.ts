@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { fieldPage, SEALED_LOOK_NOW } from "../src/main/sealed-pages";
+import { fieldPage, SEALED_BARS, SEALED_LOOK_NOW } from "../src/main/sealed-pages";
 import { cardPageScheme, SEALED_SCHEME_CHANNEL, isCardFrame, schemeOf, tellCardPages, type SchemeFrame } from "../src/main/sealed-scheme";
 
 const frame = (url: string, sent: string[], throws = false): SchemeFrame => ({ url, send: (c, s) => { if (throws) throw new Error("gone"); sent.push(`${url} ${c} ${s}`); } });
@@ -70,10 +70,13 @@ describe("a card page never waits for the scheme", () => {
   });
   test("a page is made in the look the app draws in at that moment, so it draws right before it is told anything", () => {
     const made = () => fieldPage({ cardId: "c1", token: "t", field: "title", value: { type: "text", text: "Allow?" } });
-    expect(made()).not.toContain("data-scheme=\"dark\">");
+    const born = () => /^<html [^>]*?data-scheme="([a-z]+)"/m.exec(made())?.[1];
+    expect(born()).toBeUndefined();
+    const bars = SEALED_BARS.on;
     try {
-      for (const look of ["dark", "light"] as const) { SEALED_LOOK_NOW.read = () => look; expect(made()).toContain(`<html lang="en" class="seal-title" data-scheme="${look}">`); }
-    } finally { delete SEALED_LOOK_NOW.read; }
+      // With the thin scroll bars' mark beside it and without.
+      for (const on of [true, false]) for (const look of ["dark", "light"] as const) { SEALED_BARS.on = on; SEALED_LOOK_NOW.read = () => look; expect(born()).toBe(look); }
+    } finally { delete SEALED_LOOK_NOW.read; SEALED_BARS.on = bars; }
     expect(readFileSync(new URL("../src/main/index.ts", import.meta.url), "utf8")).toContain("SEALED_LOOK_NOW.read = () => schemeOf(nativeTheme.shouldUseDarkColors);");
   });
   test("a card pending while the theme changes is told on the change, and one whose frame loads later is told on load", () => {
