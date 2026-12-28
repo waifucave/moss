@@ -224,7 +224,9 @@ extension XCTestCase {
             XCTAssertTrue(summary.waitForNonExistence(timeout: 10))
             if scroll {
                 for _ in 0..<3 where !summary.exists { app.swipeDown() }
-                XCTAssertTrue(summary.wait(for: \.isHittable, toEqual: true, timeout: 10))
+                let shown = summary.wait(for: \.isHittable, toEqual: true, timeout: 10)
+                if !shown { try workShot("agents-scroll-failure", look: suffix) }
+                XCTAssertTrue(shown, "Agents row still in sight: \(step.exists && step.isHittable)")
                 XCTAssertTrue(summary.label.contains("1 running") && summary.label.contains("2 finished"), summary.label)
                 try workShot("agents-scrolled", look: suffix)
                 summary.tap()
