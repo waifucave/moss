@@ -14,6 +14,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -35,10 +36,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** A new routine that something else than a time starts, made by hand in the app. The iPhone's `RoutineStartsUITests` has the same rows. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h915dp-xxhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class RoutineStartsUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private lateinit var fake: FakeEngineClient
@@ -66,6 +69,7 @@ class RoutineStartsUiTest {
         type("routine-instructions", "Tell me.")
         compose.onNodeWithTag("routine-start").performScrollTo().performClick()
         compose.waitForIdle()
+        compose.waitUntil(20_000) { compose.onAllNodesWithText(kind).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText(kind).performClick()
         compose.waitForIdle()
         assertTrue("no time beside it", !there("routine-time"))
@@ -77,6 +81,7 @@ class RoutineStartsUiTest {
         compose.onNodeWithText("Create").assertIsNotEnabled()
         compose.onNodeWithTag("routine-connect").performScrollTo().performClick()
         until("settings-plugin-switch")
+        assertTrue("the form isn't over the page", !there("routine-name"))
         compose.onNodeWithTag("settings-plugin-switch").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("settings-plugin-switch").assertIsOn()

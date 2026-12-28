@@ -50,7 +50,7 @@ internal fun BotRoutines(bot: Bot, all: List<Bot>, client: EngineClient, setting
     val bots = if (all.any { it.id == bot.id }) all else listOf(bot) + all
     val models = remember(client, bots.map { it.id to it.name }) { bots.map { RoutinesModel(it, client) } }
     var editing by remember { mutableStateOf<RoutineEditModel?>(null) }
-    /** The page a service is connected on, over the form: what was typed stays under it. */
+    /** The page a service is connected on, in the form's place: what was typed stays in [editing], and the form comes back with it. */
     var connecting by remember { mutableStateOf<SetUpPlace?>(null) }
     val scope = rememberCoroutineScope()
     val c = MossTheme.colors
@@ -74,8 +74,9 @@ internal fun BotRoutines(bot: Bot, all: List<Bot>, client: EngineClient, setting
     }
     editing?.let { e ->
         val model = models.firstOrNull { it.bot.id == e.bot.id } ?: return@let
-        RoutineEditor(e, e.bot, { act -> editing = null; scope.launch { act(model, e.routine) } }, scope, onConnect = { scope.launch { connecting = e.connectPlace() } }) { e.close(); if (editing === e) editing = null }
-        connecting?.let { place ->
+        val place = connecting
+        if (place == null) RoutineEditor(e, e.bot, { act -> editing = null; scope.launch { act(model, e.routine) } }, scope, onConnect = { scope.launch { val page = e.connectPlace(); if (editing === e) connecting = page } }) { e.close(); if (editing === e) editing = null }
+        else {
             fun back() { connecting = null; scope.launch { e.look() } }
             Dialog(::back, DialogProperties(usePlatformDefaultWidth = false)) { SettingsScreen(setUpModel(place, client, settings), "MOSS", onUnpaired = {}, onBack = ::back, cards = cards, plugin = place.plugin) }
         }
@@ -195,7 +196,8 @@ internal fun RoutineEditor(model: RoutineEditModel, bot: Bot, onNow: (suspend (R
                            /** Opens the page of the service that has to be connected first. */ onConnect: () -> Unit = {}, onDone: () -> Unit) {
     val c = MossTheme.colors
     val fields = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.text, unfocusedBorderColor = c.stroke, cursorColor = c.text, focusedLabelColor = c.text)
-    LaunchedEffect(model) { model.load() }
+    // (Once: a form that comes back from a service's page keeps what was typed.)
+    LaunchedEffect(model) { if (model.loaded == null) model.load() }
     // Connecting ends outside the form: on the service's page here, or at the environment.
     val waits = model.connect != null
     LaunchedEffect(model, waits) { while (waits) { kotlinx.coroutines.delay(4_000); model.look() } }
