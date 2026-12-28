@@ -6,7 +6,7 @@ import type {
   ApprovalsApi, BotsApi, DesktopNotifications, BrowserApi, CommandsApi, ComputersApi, ConversationApi, DevicesApi, FilesApi, HostApi, KeysApi,
   LogsApi, MemoryApi, ModelApi, NetApi, NotifyApi, OutsideApi, PluginApi, PluginsApi, PointsApi, RoutinesApi, SecretsApi, SettingsApi, SyncedStore,
   ShellApi, TerminalApi, UiSendApi, UsageApi,
-  TurnsApi, StreamsApi, SessionsApi, TalksApi, ActivityApi, PicturesApi, DownloadsApi, ToolsApi,
+  TurnsApi, StreamsApi, SessionsApi, TalksApi, ActivityApi, PicturesApi, DownloadsApi, ElsewhereApi, ToolsApi,
 } from "../api/plugin-api";
 import { isKindFamily, kindCapability, type HostProcess } from "@waifucave/moss-protocol";
 
@@ -26,7 +26,8 @@ export type ApiCallPath =
   | `desktop.${FnKeys<DesktopNotifications>}`
   | `turns.${FnKeys<TurnsApi>}` | `streams.${FnKeys<StreamsApi>}`
   | `sessions.${FnKeys<SessionsApi>}` | `talks.${FnKeys<TalksApi>}` | `activity.${FnKeys<ActivityApi>}` | `pictures.${FnKeys<PicturesApi>}`
-  | `downloads.${FnKeys<DownloadsApi>}` | `tools.${FnKeys<ToolsApi>}` | `model.${FnKeys<ModelApi>}`;
+  | `downloads.${FnKeys<DownloadsApi>}` | `tools.${FnKeys<ToolsApi>}` | `model.${FnKeys<ModelApi>}`
+  | `elsewhere.${FnKeys<ElsewhereApi>}`;
 
 /** How many notifications a plugin may send in a minute, and in an hour (`notify.send`, its host half and its layer
  *  together). */
