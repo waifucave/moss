@@ -91,7 +91,8 @@ final class PhoneBrowserServerTests: XCTestCase {
     private func ask(_ s: PhoneBrowserServer, _ text: String) { Task(executorPreference: BrowserLane.shared, priority: .userInitiated) { await s.take(text) } }
     private func evaluate(_ id: Int, _ script: String) -> String { #"{"id":\#(id),"method":"tab.command","params":{"id":"a","command":{"kind":"cdp","method":"Runtime.evaluate","params":{"expression":"\#(script)"}}}}"# }
 
-    /// Requests, a page's script and a page loading, with none of Swift's shared threads free: the browser has a queue of its own.
+    /// Requests, a page's script and a page loading in an open tab, with none of Swift's shared threads free: the browser has a queue of its own.
+    /// (A new tab's page isn't asked for here: the system starts a program of its own for it, and waits for those threads itself.)
     @MainActor
     func testThePhonesTabsAnswerWhileTheSystemHoldsEveryOneOfSwiftsThreads() {
         let wire = Wire()
@@ -102,17 +103,21 @@ final class PhoneBrowserServerTests: XCTestCase {
         // Its page has answered once: the system's web program runs.
         ask(s, evaluate(2, "1"))
         XCTAssertTrue(ThreadsWaiting.main(35) { answer(2) != nil })
+        var open: PhoneTab?
+        Task(priority: .userInitiated) { @MainActor in open = try? await backend.openTab(html: "<title>Harbour</title>A walk") }
+        XCTAssertTrue(ThreadsWaiting.main(35) { open != nil }, backend.howFar)
+        guard let shown = open.flatMap({ backend.tabs[$0.id] }) else { return }
         ThreadsWaiting().during {
             ask(s, evaluate(3, "6 * 7"))
             ask(s, #"{"id":4,"method":"tab.command","params":{"id":"a","command":{"kind":"cdp","method":"Page.getFrameTree"}}}"#)
             XCTAssertTrue(ThreadsWaiting.main(35) { answer(3) != nil && answer(4) != nil }, "a request, and the one behind it")
             XCTAssertEqual(((answer(3)?["value"] as? [String: Any])?["result"] as? [String: Any])?["value"] as? Int, 42)
-            var opened: Result<PhoneTab, Error>?
+            var loaded: Result<Void, Error>?
             Task(executorPreference: BrowserLane.shared, priority: .userInitiated) { @MainActor in
-                do { opened = .success(try await backend.openTab(html: "<title>Harbour</title>A walk")) } catch { opened = .failure(error) }
+                do { loaded = .success(try await backend.load(shown) { $0.loadHTMLString("<title>Market</title>Back", baseURL: URL(string: "https://example.com/")) }) } catch { loaded = .failure(error) }
             }
-            XCTAssertTrue(ThreadsWaiting.main(35) { opened != nil }, "a page loads")
-            if case .failure(let error) = opened { XCTFail("\(error); \(backend.howFar)") }
+            XCTAssertTrue(ThreadsWaiting.main(35) { loaded != nil }, "a page loads")
+            if case .failure(let error) = loaded { XCTFail("\(error); \(backend.howFar)") }
             ask(s, #"{"id":5,"method":"tab.command","params":{"id":"a","command":{"kind":"close"}}}"#)
             XCTAssertTrue(ThreadsWaiting.main(10) { answer(5) != nil }, "it closes")
         }
