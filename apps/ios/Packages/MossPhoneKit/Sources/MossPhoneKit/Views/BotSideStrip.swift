@@ -12,6 +12,8 @@ struct BotSideStrip: View {
         var icon: MossIcon { switch self { case .screen: .monitor; case .files: .library; case .agents: .agent; case .routines: .calendar; case .environment: .laptop; case .plugins: .plugin } }
     }
     static let page: CGFloat = 304
+    /// Keep a full message column beside a page, or show the page over the chat until the window grows again.
+    static func needsWholeWindow(_ width: CGFloat) -> Bool { width - HostRail.width - page < 360 }
     /// The rail with the names; wider at the large letters, where they need it to stand whole.
     static func named(_ letters: DynamicTypeSize) -> CGFloat { letters.isAccessibilitySize ? 350 : 236 }
     static func width(_ entry: Entry?, letters: DynamicTypeSize) -> CGFloat { entry == nil ? named(letters) : HostRail.width + page }
@@ -34,6 +36,7 @@ struct BotSideStrip: View {
     @Binding var entry: Entry?
     @Binding var file: File?
     @Binding var full: Bool
+    let mustFill: Bool
     let settings: SettingsModel
     let onPlugin: (String) -> Void
     let onSettings: () -> Void
@@ -52,7 +55,7 @@ struct BotSideStrip: View {
                             Button { file = nil } label: { MossGlyph(.chevronLeft, size: 20).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 36, height: 44).contentShape(.rect) }
                                 .sideRow(phoneText("All files"), id: "side-all-files", selected: false).padding(.leading, -12)
                         }
-                        Text(shownFile?.name ?? (entry == .screen ? BotScreenPage.title(bot) : phoneText(entry.rawValue))).font(.headline).lineLimit(1).truncationMode(.middle).accessibilityAddTraits(.isHeader)
+                        Text(shownFile?.name ?? (entry == .screen ? BotScreenPage.title(bot) : phoneText(entry.rawValue))).font(.headline).fadesWhenLong(wrapLines: 1).accessibilityAddTraits(.isHeader)
                         if let looks, wideScreen {
                             Text(verbatim: [looks.title, looks.address].filter { !$0.isEmpty }.joined(separator: " · ")).font(.subheadline).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1).padding(.leading, 14)
                             if looks.live {
@@ -62,8 +65,8 @@ struct BotSideStrip: View {
                             }
                         }
                         Spacer(minLength: 8)
-                        Button { full.toggle() } label: { MossGlyph(full ? .collapse : .expand, size: 22).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 44, height: 44).contentShape(.circle) }
-                            .sideRow(full ? phoneText("Back beside the chat") : phoneText("Fill the window"), id: "side-full", selected: false)
+                        Button { full.toggle() } label: { MossGlyph(mustFill ? .close : full ? .collapse : .expand, size: 22).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 44, height: 44).contentShape(.circle) }
+                            .sideRow(mustFill ? phoneText("Close") : full ? phoneText("Back beside the chat") : phoneText("Fill the window"), id: "side-full", selected: false)
                     }
                     .frame(height: 44)
                     .padding(.leading, full ? windowControls.width : 0)
@@ -76,26 +79,35 @@ struct BotSideStrip: View {
                 .frame(width: full ? nil : Self.page, alignment: .leading)
                 .transition(.opacity)
             }
-            VStack(alignment: .leading, spacing: entry == nil ? 4 : 12) {
-                ForEach(Entry.allCases) { item in
-                    Button { if entry == item { full = false }; file = nil; entry = entry == item ? nil : item } label: {
-                        label(item.icon, phoneText(item.rawValue))
-                            .background(entry == item ? Color(uiColor: .secondarySystemFill) : .clear, in: SignMark())
-                    }
-                    .sideRow(phoneText(item.rawValue), id: "side-" + item.rawValue, selected: entry == item)
+            GeometryReader { room in
+                ScrollView {
+                    rail.frame(minHeight: room.size.height, alignment: .top)
                 }
-                // The other app, under the bot's own places: the small arrow says that it leaves this one.
-                OpensMossCode { label(.code, "MOSS Code", leaves: true) }
-                    .buttonStyle(.plain).contentShape(.hoverEffect, SignMark()).hoverEffect(.highlight)
-                Spacer(minLength: 0)
-                Button(action: onSettings) { label(.controls, phoneText("Settings")) }
-                    .sideRow(phoneText("Bot settings"), id: "side-settings", selected: false)
+                .scrollBounceBehavior(.basedOnSize)
             }
             .padding(.top, BotTopBar.buttonTop - BotTopBar.raised(windowControls))
-            .padding(.horizontal, (HostRail.width - 44) / 2)
             .frame(width: entry == nil ? Self.named(letters) : HostRail.width)
         }
         .frame(maxHeight: .infinity)
+    }
+
+    private var rail: some View {
+        VStack(alignment: .leading, spacing: entry == nil ? 4 : 12) {
+            ForEach(Entry.allCases) { item in
+                Button { if entry == item { full = false }; file = nil; entry = entry == item ? nil : item } label: {
+                    label(item.icon, phoneText(item.rawValue))
+                        .background(entry == item ? Color(uiColor: .secondarySystemFill) : .clear, in: SignMark())
+                }
+                .sideRow(phoneText(item.rawValue), id: "side-" + item.rawValue, selected: entry == item)
+            }
+            // The other app, under the bot's own places: the small arrow says that it leaves this one.
+            OpensMossCode { label(.code, "MOSS Code", leaves: true) }
+                .buttonStyle(.plain).contentShape(.hoverEffect, SignMark()).hoverEffect(.highlight)
+            Spacer(minLength: 0)
+            Button(action: onSettings) { label(.controls, phoneText("Settings")) }
+                .sideRow(phoneText("Bot settings"), id: "side-settings", selected: false)
+        }
+        .padding(.horizontal, (HostRail.width - 44) / 2)
     }
 
     /// The bot's screen has the window: its picture runs from the edge to the signs.

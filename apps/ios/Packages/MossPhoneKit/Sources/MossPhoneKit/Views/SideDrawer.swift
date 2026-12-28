@@ -215,7 +215,7 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
             let docked = !PhoneOrientation.turnedForScreen && (docksFrom.map { frame.width >= $0 } ?? false)
             let swapped = docked && side?.open == true
             let before = docked && !swapped ? (fixedWidth ?? 0) : 0
-            let beside = before + (swapped ? side?.width ?? 0 : 0)
+            let beside = before + (swapped && side?.full != true ? side?.width ?? 0 : 0)
             let controls = safe.containerCornerInsets.topLeading
             // The page's words keep a readable width: what is measured from the page counts from that column.
             let column = docked ? min(frame.width - beside, ReadingColumn.width) : frame.width
@@ -269,9 +269,9 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                         .ignoresSafeArea(docked ? .keyboard : [])
                         .environment(\.drawerFacesPaused, !out && !settling)
                         .environment(\.drawerMoving, settling)
-                        .allowsHitTesting(open || docked)
+                        .allowsHitTesting(!swapped && (open || docked))
                         .accessibilityElement(children: .contain)
-                        .accessibilityHidden(!open && !docked)
+                        .accessibilityHidden(swapped || (!open && !docked))
                         .accessibilityAddTraits(covers ? .isModal : [])
                         .accessibilityIdentifier("sidebar")
                         .opacity((reduceMotion ? displayedOpen || docked : shows) ? 1 : 0)
@@ -282,8 +282,8 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                 content
                     .environment(\.drawerCoversPage, covers)
                     .environment(\.drawerDocked, docked)
-                    .allowsHitTesting(!covers)
-                    .accessibilityHidden(covers)
+                    .allowsHitTesting(!covers && !(swapped && side?.full == true))
+                    .accessibilityHidden(covers || (swapped && side?.full == true))
                     .background(Theme.panel)
                     // The page steps back behind a light veil while the panel is open; it comes and goes with the slide.
                     .overlay { Color.white.opacity(displayedOpen && !docked ? (scheme == .dark ? 0.12 : 0.55) : 0).allowsHitTesting(false) }
@@ -303,7 +303,7 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                     .wholeWithAttachedKeys()
                     .offset(x: x)
                     .padding(.leading, docked && !swapped ? insets.leading + width : 0)
-                    .padding(.trailing, swapped ? insets.trailing + aside : 0)
+                    .padding(.trailing, swapped && side?.full != true ? insets.trailing + aside : 0)
                     .zIndex(1)
                 if docked, let side {
                     let whole = swapped && side.full

@@ -253,6 +253,9 @@ public struct MossRoot: View {
     @State private var showSearch = false
     @Environment(\.horizontalSizeClass) private var widthClass
     @State private var botTab: BotTab = .chat
+    @State private var shortcut: BotPlace?
+    @State private var drawerWidth: CGFloat = 0
+    private static let dockWidth: CGFloat = 600
     /// The strip at the page's other side in a wide window, and what it shows.
     @State private var sideOpen = false
     @Environment(\.dynamicTypeSize) private var letters
@@ -468,7 +471,13 @@ public struct MossRoot: View {
         keys.new = { railOpen = false; showNewBot = true }
         keys.search = { railOpen = false; showSearch = true }
         keys.settings = { railOpen = false; showSettings = true }
-        if sideOpen { keys.close = { if sideFull { sideFull = false } else { sideOpen = false } } } else if railOpen { keys.close = { railOpen = false } }
+        if bots.rows.contains(where: { $0.id == selectedID }) {
+            keys.place = { place in
+                railOpen = false; sideOpen = false; sideFull = false
+                shortcut = place
+            }
+        }
+        if sideOpen { keys.close = { if sideFull && !mustFill { sideFull = false } else { sideOpen = false; sideFull = false } } } else if railOpen { keys.close = { railOpen = false } }
         else if let threads = AttachedKeyboard.shared.threads, threads.openThread != nil { keys.close = { threads.closeThread() } }
         return keys
     }
@@ -481,14 +490,20 @@ public struct MossRoot: View {
         }
     }
 
+    private var mustFill: Bool { sideEntry != nil && BotSideStrip.needsWholeWindow(drawerWidth) }
+
     private func sideStrip(_ host: PairedComputer) -> DockedSide? {
         guard let bot = bots.rows.first(where: { $0.id == selectedID })?.bot else { return nil }
-        return DockedSide(open: sideOpen, width: BotSideStrip.width(sideEntry, letters: letters), full: sideFull && sideEntry != nil,
-                          view: AnyView(BotSideStrip(bot: bot, client: client, cards: cards, hostID: host.id, drafts: drafts, entry: $sideEntry, file: $sideFile, full: $sideFull, settings: settings, onPlugin: { settingsAt = "plugins|" + $0; showSettings = true }, onSettings: { settingsBot = bot })))
+        let full = Binding(get: { mustFill || sideFull }, set: { value in
+            if mustFill && !value { sideOpen = false }
+            sideFull = value
+        })
+        return DockedSide(open: sideOpen, width: BotSideStrip.width(sideEntry, letters: letters), full: full.wrappedValue && sideEntry != nil,
+                          view: AnyView(BotSideStrip(bot: bot, client: client, cards: cards, hostID: host.id, drafts: drafts, entry: $sideEntry, file: $sideFile, full: full, mustFill: mustFill, settings: settings, onPlugin: { settingsAt = "plugins|" + $0; showSettings = true }, onSettings: { settingsBot = bot })))
     }
 
     private func botPage(_ host: PairedComputer) -> some View {
-        SideDrawer(open: $railOpen, width: HostRail.width, side: sideStrip(host), docksFrom: 600, ground: Theme.drawer) {
+        SideDrawer(open: $railOpen, width: HostRail.width, side: sideStrip(host), docksFrom: Self.dockWidth, ground: Theme.drawer) {
             HostRail(model: bots, cards: cards, current: selectedID,
                      onPick: { select($0, on: host) },
                      onBotSettings: { railOpen = false; settingsBot = $0 },
@@ -498,7 +513,7 @@ public struct MossRoot: View {
         } content: {
             Group {
                 if let bot = bots.rows.first(where: { $0.id == selectedID })?.bot {
-                    BotTabs(tab: $botTab, bot: bot, client: client, cards: cards, link: link, autoSend: launch.sendsOnOpen, hostID: host.id, draftStore: drafts, settings: settings, bar: placesBar)
+                    BotTabs(tab: $botTab, shortcut: $shortcut, bot: bot, client: client, cards: cards, link: link, autoSend: launch.sendsOnOpen, hostID: host.id, draftStore: drafts, settings: settings, bar: placesBar)
                         .id("\(host.id)::\(bot.id)")
                         .environment(\.conversationScrollTo, searchTarget ?? launch.scrollTo)
                         .environment(\.botControls, BotControls(bot: bot, activity: bots.activity[bot.id],
@@ -530,6 +545,10 @@ public struct MossRoot: View {
                     }
                 }
             }.id(host.id)
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+            drawerWidth = width
+            if width < Self.dockWidth { sideOpen = false; sideFull = false }
         }
     }
 

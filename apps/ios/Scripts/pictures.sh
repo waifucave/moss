@@ -9,8 +9,23 @@ if [ "$1" = after ] && [[ "${PICTURES_ONLY:-}" == *native-row* ]]; then
   grep -E 'initWithItems|selectedSegmentIndex|setImage:|imageForSegmentAtIndex|[Gg]lass|[Tt]racking' "$HEADER" | sed 's/^/IW SDK /'
 fi
 LABEL="$1"; IOS="$2"; SIM="$3"; DD="$4"; OUT="$5"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$OUT"
 cd "$IOS"
+if [ "${PICTURES_ONLY:-}" = '^moss-wide-window$' ]; then
+  [ "${GITHUB_ACTIONS:-}" = true ] || exit 2
+  # Apply the same window constraint to both fake hosts, without touching either revision's package.
+  # These checkout-only fixtures are never present in a normal build.
+  cp "$SCRIPT_DIR/WindowPictures.swift" UITests/MOSS/WindowPictures.swift || exit 1
+  python3 -I - <<'PY' || exit 1
+from pathlib import Path
+host = Path("Apps/MOSS/MOSSApp.swift")
+source = host.read_text()
+root = "MossRoot(engine: engine)"
+assert source.count(root) == 1
+host.write_text(source.replace(root, root + '.frame(width: ProcessInfo.processInfo.arguments.contains("-pictureNarrow") ? 640 : nil)'))
+PY
+fi
 xcodegen generate || exit 1
 # The apps resolve the shared package's dependencies as it pins them (OpenUI and swift-syntax), when it pins any.
 if [ -f Packages/MossPhoneKit/Package.resolved ]; then
@@ -851,17 +866,19 @@ alone() {
   xcrun simctl bootstatus "$2" -b >/dev/null
 }
 
-# MOSS on an iPad on its side (after only, and only when it is asked for: a simulator of its own).
-if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *wide-* ]]; then
+# MOSS on an iPad. The window comparison uses the same test and simulator model before and after.
+if { [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *wide-* ]]; } || [ "${PICTURES_ONLY:-}" = '^moss-wide-window$' ]; then
   WIDE="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
   alone "$SIM" "$WIDE"
   xcrun simctl status_bar "$WIDE" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
   wide_test=MOSSUITests/WidePictures
+  wide_args=()
+  if [ "$PICTURES_ONLY" = '^moss-wide-window$' ]; then wide_test=MOSSUITests/WindowPictures; wide_args+=("TARGETED_DEVICE_FAMILY=1,2"); fi
   if [ "$PICTURES_ONLY" = '^moss-(wide-)?provider-words' ]; then wide_test="$wide_test/testProviderWords"; fi
   if [ "$PICTURES_ONLY" = '^moss-(wide-)?warnings' ]; then wide_test="$wide_test/testWarnings"; fi
   xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$WIDE" \
     -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
-    -parallel-testing-enabled NO "-only-testing:$wide_test" > "$DD/wide.log" 2>&1 || { picture_failure=1; echo "@@FAIL wide pictures"; tail -40 "$DD/wide.log" | cut -c1-400; }
+    -parallel-testing-enabled NO "-only-testing:$wide_test" ${wide_args[@]+"${wide_args[@]}"} > "$DD/wide.log" 2>&1 || { picture_failure=1; echo "@@FAIL wide pictures"; tail -40 "$DD/wide.log" | cut -c1-400; }
   grep -E "Test Case|error:" "$DD/wide.log" | cut -c1-300 | tail -20
   container="$(xcrun simctl get_app_container "$WIDE" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-wide-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL wide copy"; }
   alone "$WIDE" "$SIM"
