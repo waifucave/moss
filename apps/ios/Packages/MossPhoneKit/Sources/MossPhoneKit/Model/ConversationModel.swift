@@ -295,7 +295,8 @@ public final class ConversationModel {
     /// What a press that didn't go says under the conversation.
     public static let pressNotSent = "Your choice wasn't sent."
     /// Words, or a picture or a file without any; nothing goes while a file from another app is on its way into the box. A message written anew has none of those, and a quote alone is no answer.
-    public var canSend: Bool { !submitting && coming.isEmpty && (hasWords || (anew == nil && reply == nil && (!staged.isEmpty || !stagedFiles.isEmpty))) }
+    public var canSend: Bool { !submitting && picking == 0 && coming.isEmpty && (hasWords || (anew == nil && reply == nil && (!staged.isEmpty || !stagedFiles.isEmpty))) }
+    private var picking = 0
     // The box stays editable while the environment answers. The echo counted by 'sending' can come before or after that answer.
     private var submitting = false
     private var hasWords: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -1208,6 +1209,14 @@ public final class ConversationModel {
     public func run(_ command: PluginCommand) async {
         do { try await client.runCommand(session: sessionID, command: command.id) } catch { errorText = "That didn't work." }
     }
+    /// The picker can close while Photos is still fetching the chosen picture from iCloud.
+    func pickPicture(_ load: () async -> Data?) async {
+        picking += 1
+        defer { picking -= 1 }
+        guard let data = await load() else { errorText = "That picture couldn't be added."; return }
+        await stagePicture(data)
+    }
+
     /// A picture from the camera or the library, readied as the desktop readies one (`PicturePrep`) and staged.
     public func stagePicture(_ data: Data) async {
         do {
@@ -1251,6 +1260,8 @@ public final class ConversationModel {
     }
     /// A file on this phone. Its size is asked first: over the limit it is refused before a byte is read.
     func stageFile(at url: URL) async {
+        picking += 1
+        defer { picking -= 1 }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let limit = offers?.fileLimit ?? StagingLimits.maxFileBytes

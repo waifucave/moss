@@ -857,6 +857,23 @@ final class ViewModelTests: XCTestCase {
     /// A picture from the camera or the library is staged as the desktop stages one: unchanged when it fits a staging
     /// request, scaled to a 1568-point long edge and written as JPEG only when it doesn't; something that isn't a
     /// picture is refused with a plain line.
+    func testAChosenPhotoCannotBeLeftBehindWhileThePickerLoadsIt() async {
+        let c = fake()
+        let m = ConversationModel(source: .bot(SampleData.bots[0]), client: c)
+        m.draft = "See this"
+        await m.pickPicture {
+            XCTAssertFalse(m.canSend)
+            let went = await m.send()
+            XCTAssertFalse(went)
+            return nil
+        }
+        XCTAssertEqual(m.errorText, "That picture couldn't be added.")
+        XCTAssertEqual(m.draft, "See this")
+        XCTAssertTrue(m.canSend)
+        let sent = await c.sent
+        XCTAssertTrue(sent.isEmpty)
+    }
+
     func testAPictureIsReadiedAsTheDesktopReadiesOne() async throws {
         let size = CGSize(width: 3136, height: 1000)
         let format = UIGraphicsImageRendererFormat.default(); format.scale = 1
