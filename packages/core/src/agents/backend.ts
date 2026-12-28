@@ -130,6 +130,8 @@ export interface AcpStartSpec extends AgentStartSpec {
   /** The plugins' agent definitions, for a backend inside the daemon that can send them off; and the whole names of the bridge tools that have a short one. */
   helpers?: PluginParts["agents"];
   bridgeFull?: Readonly<Record<string, string>>;
+  /** Local tool statistics use the same schema the session was offered. */
+  bridgeSchemas?: ReadonlyMap<string, unknown>;
   /** The session's memory folder, there and as it really is, for MOSS's coding agent in a session the person opened: the one folder of the
    *  MOSS home it reads and writes. None: the runtime keeps no memory for it. */
   memory?: string;

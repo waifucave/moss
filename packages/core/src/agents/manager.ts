@@ -2686,7 +2686,10 @@ export class AgentManager {
       ...(coordinating ? { coordinating: true } : {}),
       ...(e.daemon.held === undefined ? {} : { held: e.daemon.held }),
       ...(e.personQuestions === undefined ? {} : { personQuestions: e.personQuestions }),
-      ...(e.backend.id !== MOSS_CODE_ID ? {} : { helpers: e.parts.agents, bridgeFull: Object.fromEntries(view.tools.flatMap((x) => (x.full === undefined ? [] : [[x.name, x.full]]))) }),
+      ...(e.backend.id !== MOSS_CODE_ID ? {} : {
+        helpers: e.parts.agents, bridgeFull: Object.fromEntries(view.tools.flatMap((x) => (x.full === undefined ? [] : [[x.name, x.full]]))),
+        bridgeSchemas: new Map(view.tools.map(t => [t.name, t.inputSchema])),
+      }),
       ...(e.memory === undefined ? {} : { memory: e.memory }),
       ...(e.chat === true ? { chat: await this.#chatPlaces(e) } : {}),
       sessionId: e.id,

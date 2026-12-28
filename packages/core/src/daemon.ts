@@ -153,6 +153,7 @@ import type { AppPeerPolicy } from "./platform/peer-signature";
 import { archiveMethods } from "./sessions/archive-rpc";
 import { oldCodeSessions } from "./sessions/search-rpc";
 import { planReadings, usagePlansMethods } from "./usage/rpc";
+import { sessionToolCount } from "./usage/tool-calls";
 import { EngineNoticeStore } from "./engine-notices/store";
 import { noticeAudience, noticeMethods } from "./engine-notices/rpc";
 import { noticeLineEntry } from "./engine-notices/island";
@@ -7149,6 +7150,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         };
         const botDeps: BotDriverDeps = {
         home: mossHome,
+        countTool: sessionToolCount(id => side()?.host.get(id), () => daemonParts?.usage),
         rest: opts.parts?.botRest ?? { clock: partsClock },
         startsThings: (bot) => ownWorkOn(side()?.bots.records?.get(bot)),
         execTool: (bot) => scriptToolFrom(settings, bot),
