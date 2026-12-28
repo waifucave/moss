@@ -543,6 +543,24 @@ class ScreenWatchTest {
         model.stop()
     }
 
+    @Test fun aFreshKeyframeOrClosingTheWatchCancelsTheOutstandingNeed() = runTest {
+        val config = TabPiece.Config(TabVideoCodec.h264, 1280, 800, "avc1.42001f")
+        val key = TabPiece.Frame(true, 1, byteArrayOf(1))
+        val r = ScreenRig(backgroundScope, listOf(config, key, key, key),
+            ScreenStubVideo(mutableListOf(DecodeResult.lost, DecodeResult.lost, DecodeResult.shown)))
+        r.model.start()
+        testScheduler.runCurrent()
+        testScheduler.advanceTimeBy(1000)
+        assertEquals(1, r.model.framesShown)
+        assertEquals(1, r.watch.keyframeRequests)
+        r.seconds = 1.0
+        r.model.resume()
+        r.model.resume()
+        r.model.stop()
+        testScheduler.advanceTimeBy(1000)
+        assertEquals(2, r.watch.keyframeRequests)
+    }
+
     @Test fun aPhoneWithNoH264DecoderGetsPicturesAndVp8SaysSoAndIsLetGo() = runTest {
         val h264 = listOf<TabPiece>(TabPiece.Config(TabVideoCodec.h264, 1440, 900, "avc1.42001f"), TabPiece.Frame(true, 1, byteArrayOf(1)))
         val none = ScreenRig(backgroundScope, h264, ScreenStubVideo(mutableListOf(DecodeResult.unsupported))) { pictureScript = stillsScript(1000, 2000) }

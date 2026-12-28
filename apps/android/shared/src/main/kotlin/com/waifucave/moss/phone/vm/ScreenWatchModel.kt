@@ -180,6 +180,9 @@ class ScreenWatchModel(
     private var job: Job? = null
     private var cursorJob: Job? = null
     private var watch: ScreenWatching? = null
+    private var pendingKey: Job? = null
+    private var nextKeyAt = Double.NEGATIVE_INFINITY
+    private var surfaceVersion = 0
     /** Which start a run belongs to: a run of an earlier start (stopped, then started again) changes nothing. */
     private var generation = 0
     private val shapes = mutableMapOf<String, CursorShape>()
@@ -224,8 +227,32 @@ class ScreenWatchModel(
 
     /** The screen's surface came back (or the app did): the decoder's session may be gone, so it is dropped and a keyframe asked for. */
     fun resume() {
+        surfaceVersion++
         video.reset()
-        watch?.requestKeyframe()
+        watch?.let { requestKey(it) }
+    }
+
+    /** ScreenHost.keyRequest accepts one request per half second. A loss just after the surface asked
+     *  is a new need: keep it until the host can take it, even if the screen stops changing.
+     *  A keyframe that arrives in the meantime already satisfies it. */
+    private fun requestKey(w: ScreenWatching) {
+        if (watch !== w || pendingKey != null) return
+        fun send() {
+            nextKeyAt = clock() + KEY_INTERVAL
+            w.requestKeyframe()
+        }
+        val remaining = nextKeyAt - clock()
+        if (remaining <= 0) { send(); return }
+        pendingKey = scope.launch {
+            delay(kotlin.math.ceil(remaining * 1000).toLong())
+            pendingKey = null
+            if (watch === w) send()
+        }
+    }
+
+    private fun cancelKey() {
+        pendingKey?.cancel()
+        pendingKey = null
     }
 
     /** The app left the front: the sound goes with it, and [back] brings it again. */
@@ -503,6 +530,8 @@ class ScreenWatchModel(
             }
             if (g != generation) { w.stop(); return }
         }
+        cancelKey()
+        nextKeyAt = Double.NEGATIVE_INFINITY
         watch = w
         relayed = w.relayed
         controllable = w.canControl
@@ -589,6 +618,7 @@ class ScreenWatchModel(
 
     /** What runs beside the pictures ends with them: the sound, the figures, a copy still waited for. */
     private fun endBeside() {
+        cancelKey()
         soundJob?.cancel(); soundJob = null
         countJob?.cancel(); countJob = null
         copyJob?.cancel(); copyJob = null
@@ -619,12 +649,20 @@ class ScreenWatchModel(
     /** Shows one frame; true when the phone has no decoder for the stream. */
     private suspend fun show(codec: TabVideoCodec?, f: TabPiece.Frame, w: ScreenWatching, counts: ScreenFrameCounts?): Boolean {
         val began = clock()
+        val surface = surfaceVersion
+        // Count from the returning keyframe when possible. A faster trip for the following request
+        // must not put it inside the host's half second.
+        if (f.key && began < nextKeyAt && codec == TabVideoCodec.h264) nextKeyAt = began + KEY_INTERVAL
         when (codec) {
             TabVideoCodec.h264 -> when (video.decode(f.data, f.key, f.timestamp)) {
-                DecodeResult.shown -> { counts?.queued?.incrementAndGet(); shown(f.timestamp, began) }
+                DecodeResult.shown -> {
+                    counts?.queued?.incrementAndGet()
+                    if (f.key && surface == surfaceVersion && watch === w) cancelKey()
+                    shown(f.timestamp, began)
+                }
                 // A frame the decoder lost: the computer is asked for another (a delta frame that merely waits for the first
                 // keyframe is not a loss).
-                DecodeResult.lost -> { counts?.lost?.incrementAndGet(); w.requestKeyframe() }
+                DecodeResult.lost -> { counts?.lost?.incrementAndGet(); requestKey(w) }
                 DecodeResult.waiting -> { counts?.waiting?.incrementAndGet() }
                 DecodeResult.unsupported -> return true
             }
@@ -651,6 +689,7 @@ class ScreenWatchModel(
         /** The most UTF-16 units of one text input (the protocol takes 1024). */
         const val TEXT_LINE_MAX = 1024
         private const val SHAPES_MAX = 64
+        private const val KEY_INTERVAL = 0.5 // seconds, packages/core/src/screen/host.ts keyRequestMinMs
 
         /** Said above the picture while the link is a slow relay (`SCREEN_RELAY_NOTICE`). */
         const val relayWords = "Less detail: the connection goes through a relay"
