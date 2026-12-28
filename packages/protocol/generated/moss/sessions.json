@@ -12749,6 +12749,134 @@
         "additionalProperties": false
       }
     },
+    "routine.starts": {
+      "doc": "What can start a routine of the bot beside a time, on the environment that runs it: each trigger with its fields and words from its plugin's manifest, and which service has to be connected first. Read only; `routine.create` and `routine.edit` check a trigger themselves. An environment from before 2026-12-28 doesn't know the call: a time is all there is there.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli",
+        "remote",
+        "web",
+        "layer"
+      ],
+      "capability": "routines.read",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "bot": {
+            "type": "string",
+            "maxLength": 81,
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+          }
+        },
+        "required": [
+          "bot"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "computer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+          },
+          "starts": {
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "form": {
+                  "maxItems": 16,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      "title": {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "required": {
+                        "type": "boolean",
+                        "const": true
+                      },
+                      "example": {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "max": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "title"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "connect": {
+                  "type": "object",
+                  "properties": {
+                    "plugin": {
+                      "type": "string",
+                      "maxLength": 81,
+                      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "card": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "plugin",
+                    "name"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "type",
+                "title",
+                "form"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "computer",
+          "starts"
+        ],
+        "additionalProperties": false
+      }
+    },
     "routine.runs": {
       "doc": "A routine's runs, newest first.",
       "owner": "D",
@@ -13215,7 +13343,7 @@
       }
     },
     "routine.create": {
-      "doc": "The person makes a routine for one of their bots by hand: the environment that runs the bots writes its file under the Routine tool's rules (§7), and it is theirs, not the bot's idea. A schedule that doesn't read and a name another routine of the bot has are refused. The person's window and their paired phone only.",
+      "doc": "The person makes a routine for one of their bots by hand: the environment that runs the bots writes its file under the Routine tool's rules (§7), and it is theirs, not the bot's idea. It has one start, a schedule or a trigger (`routine.starts`). A schedule that doesn't read, a trigger that isn't offered or can't work and a name another routine of the bot has are refused. The person's window and their paired phone only.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
@@ -13243,6 +13371,33 @@
             "minLength": 1,
             "maxLength": 200
           },
+          "trigger": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "fields": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "maxLength": 4096
+                }
+              }
+            },
+            "required": [
+              "type",
+              "fields"
+            ],
+            "additionalProperties": false
+          },
           "instructions": {
             "type": "string",
             "minLength": 1,
@@ -13260,7 +13415,6 @@
         "required": [
           "bot",
           "name",
-          "schedule",
           "instructions"
         ]
       },

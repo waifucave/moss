@@ -15,7 +15,7 @@ import { join } from "node:path";
 import {
   ADD_CARD_ROW_LABELS, ADD_CARD_WORDS_LEAD, BotFaceInput, encodeLine, LineDecoder, programCardAnswerSigningInput, RELEASE_DOOR_METHODS, releaseStanding, SURFACE_MOUNTS, MOSS_ERR,
   type ActivityState, type Card, type CardPlacement, type RoutineView, type Surface,
-  type RoutineTriggerForm,
+  type RoutineStart, type RoutineTriggerForm,
 } from "@waifucave/moss-protocol";
 import { FakeActivityFeed, FakeBotRecords, FakeCardRouter, FakeLivePictures, FakeProgramAnswerKeys, FakeToolSettings } from "@waifucave/moss-core/contracts/fakes";
 import type { Clock, TimerHandle } from "@waifucave/moss-core/contracts";
@@ -145,6 +145,8 @@ export interface FakeEngineOptions {
   routineHooks?: Record<string, { url?: string }>;
   /** The plugin's trigger that starts a routine, by its id (`routine.get`'s `trigger`). */
   routineTriggers?: Record<string, RoutineTriggerForm>;
+  /** What can start a routine beside a time (`routine.starts`); without it the engine is an older one that doesn't know the call. */
+  routineStarts?: { computer: string; starts: RoutineStart[] };
   helperTitle?: string;
   /** The plugin (one of the fixtures) that can take over a key saved for another provider, until it has. */
   savedKey?: string;
@@ -338,7 +340,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     const rows = routines.get(bot)!;
     for (const row of rows) {
       const trigger = routineTriggers.get(row.id);
-      if (trigger?.type === "page") row.triggers = [{ type: trigger.type, summary: trigger.title }];
+      if (trigger !== undefined) row.triggers = [{ type: trigger.type, summary: trigger.title }];
     }
     return rows;
   };
@@ -566,6 +568,9 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "routine.list":
         piece("routines", method);
         return { routines: routinesFor(String(params.bot ?? "")), ...(o.routinesAway === undefined ? {} : { away: o.routinesAway }) };
+      case "routine.starts":
+        if (o.routineStarts === undefined) throw new RpcError(-32601, "unknown method: routine.starts");
+        return o.routineStarts;
       case "routine.get": {
         piece("routines", method);
         const r = routinesFor(String(params.bot)).find((x) => x.id === params.id);
@@ -596,10 +601,15 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       }
       case "routine.create": {
         piece("routines", method);
-        const p = params as { bot: string; name: string; schedule: string; instructions: string; thread?: "main" | "fork" | "new" }, list = routinesFor(p.bot);
-        if (!/^(every \d+[smhd]|in \d+[smhd]|at \S+Z|(\S+ ){4}\S+)$/.test(p.schedule)) throw new RpcError(-32602, `the schedule doesn't read: "${p.schedule}"`);
+        const p = params as { bot: string; name: string; schedule?: string; trigger?: { type: string; fields: Record<string, string> }; instructions: string; thread?: "main" | "fork" | "new" }, list = routinesFor(p.bot);
+        const start = o.routineStarts?.starts.find((s) => s.type === p.trigger?.type && s.connect === undefined);
+        if (o.routineStarts === undefined ? p.schedule === undefined : (p.schedule === undefined) === (p.trigger === undefined)) throw new RpcError(-32602, "a routine has one start: a schedule or a trigger");
+        if (p.trigger !== undefined && start === undefined) throw new RpcError(-32600, `nothing on this environment starts a routine by "${p.trigger.type}"`);
+        if (p.trigger?.fields.every === "1m") throw new RpcError(-32602, "MOSS looks every 10 minutes at the closest, and once a day at least");
+        if (p.schedule !== undefined && !/^(every \d+[smhd]|in \d+[smhd]|at \S+Z|(\S+ ){4}\S+)$/.test(p.schedule)) throw new RpcError(-32602, `the schedule doesn't read: "${p.schedule}"`);
         const id = `${p.bot}-made-${list.length}`;
-        const r = { ...list[0]!, id, name: p.name, state: "active" as const, triggers: [{ type: "schedule", summary: p.schedule }] };
+        const r = { ...list[0]!, id, name: p.name, state: "active" as const, triggers: [start === undefined ? { type: "schedule", summary: p.schedule! } : { type: start.type, summary: start.title }] };
+        if (start !== undefined && start.type !== "webhook") routineTriggers.set(id, { type: start.type, title: start.title, form: start.form, fields: p.trigger!.fields });
         for (const k of ["lately", "once", "nextRunAt", "pausedWhy", "chat"] as const) delete (r as Record<string, unknown>)[k];
         r.thread = p.thread ?? "fork";
         list.push(r);

@@ -79,6 +79,7 @@ const LAYER_TARGETS: Record<string, string> = {
   "memory.list": "memory.read",
   "memory.read": "memory.read",
   "routine.list": "routines.read",
+  "routine.starts": "routines.read",
   "usage.rows": "usage.read",
   "usage.summary": "usage.read",
   // Spec revision 19 (not served yet): one bot's conversation behind the read of every bot's, and a session's or a bot's

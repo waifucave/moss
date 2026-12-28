@@ -14,7 +14,7 @@ afterEach(stopEngine);
 const REPO = join(import.meta.dir, "../../../../.."), sources = realpathSync(mkdtempSync(join(tmpdir(), "moss-page-watch-")));
 afterAll(() => rmSync(sources, { recursive: true, force: true }));
 cpSync(join(REPO, "plugins/moss/moss.json"), join(sources, "moss", "moss.json"), { recursive: true });
-cpSync(join(REPO, "plugins/moss/plugins/trigger-page"), join(sources, "moss", "plugins", "trigger-page"), { recursive: true, filter: (from) => !/node_modules|\/test$/.test(from) });
+for (const id of ["trigger-page", "slack"]) cpSync(join(REPO, "plugins/moss/plugins", id), join(sources, "moss", "plugins", id), { recursive: true, filter: (from) => !/node_modules|\/test$/.test(from) });
 symlinkSync(realpathSync(join(REPO, "plugins/moss/plugins/trigger-page/node_modules")), join(sources, "node_modules"), "junction");
 const withPlugin = async (home: string): Promise<void> => { await buildDevBundledPlugins({ sources, ids: ["moss"], mossHome: home }); };
 const page = (tickets: string) => new Response(`<html><body><nav>Tickets</nav><h1>Porto, 14 March</h1><h2>Tickets</h2><p>${tickets}</p><h2>How to get there</h2><p>Tram 1</p></body></html>`, { headers: { "content-type": "text/html" } });
@@ -40,6 +40,25 @@ test("the bot makes one with CreateRoutine, hears what the part says now, and on
   await w.until("the first look to be kept", () => existsSync(kept(w.home)));
   expect(looks).toBe(2);
   expect(routines.runs(mine!.id).runs).toEqual([]);
+}, 120_000);
+
+test("the person's window reads what can start one, with Slack not connected yet, and makes one the page's change starts; a page that can't be watched says why", async () => {
+  const w = await engine({ web: (url) => (url.pathname === "/porto" ? page("Sold out") : new Response("no", { status: 401 })), before: withPlugin }), window = await w.windowConn();
+  try {
+    const bot = (await window.request("bot.list", {})).bots[0].id as string, { computer, starts } = await window.request("routine.starts", { bot }) as { computer: string; starts: { type: string; title: string; connect?: unknown }[] };
+    expect([computer, starts.map((s) => [s.type, s.title, s.connect])]).toEqual(["Studio", [["page", "When a web page changes", undefined], ["slack", "When a Slack message comes", { plugin: "moss/slack", name: "Slack" }]]]);
+    const make = (name: string, start: Record<string, unknown>) => window.request("routine.create", { bot, name, instructions: "Tell me.", thread: "new", ...start }), at = (url: string) => ({ trigger: { type: "page", fields: { url, part: "Tickets" } } });
+    await expect(make("Members", at("https://members.tickets-site.com/x"))).rejects.toThrow("members.tickets-site.com asks for a sign-in");
+    await expect(make("Chat", { trigger: { type: "slack", fields: { in: "#general" } } })).rejects.toThrow("Slack has to be connected first");
+    await expect(make("Both", { schedule: "every 1h", ...at("https://www.tickets-site.com/porto") })).rejects.toThrow("one start");
+    const { routine } = await make("Porto", at("https://www.tickets-site.com/porto"));
+    expect(routine).toMatchObject({ name: "Porto", state: "active", thread: "new", triggers: [{ type: "page" }] });
+    await w.until("the first look to be kept", () => existsSync(kept(w.home)));
+    // An app from before sends a schedule alone.
+    expect((await make("Morning", { schedule: "0 9 * * *" })).routine.triggers).toEqual([{ type: "schedule", summary: "0 9 * * *" }]);
+    expect((await window.request("routine.list", { bot })).routines.map((r: { name: string }) => r.name).sort()).toEqual(["Morning", "Porto"]);
+    expect((await window.request("routine.get", { bot, id: routine.id })).trigger).toMatchObject({ type: "page", fields: { url: "https://www.tickets-site.com/porto", part: "Tickets" } });
+  } finally { window.close(); }
 }, 120_000);
 
 test("a signed page watch checks in the routine bot’s browser and a saved routine arms there too", async () => {

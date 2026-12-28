@@ -130,6 +130,8 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     pinBot: (bot, pinned) => ipcRenderer.send("moss:pin-bot", { bot, pinned }),
     markRead: (bot) => ipcRenderer.send("moss:mark-read", { bot }),
     routines: (bot) => ipcRenderer.invoke("moss:routines", { bot }),
+    routineStarts: (bot) => ipcRenderer.invoke("moss:routine-starts", { bot }),
+    connectPart: (plugin) => ipcRenderer.invoke("moss:connect-part", { plugin }),
     routineInstructions: (bot, id) => ipcRenderer.invoke("moss:routine-instructions", { bot, id }),
     runRoutine: (id) => ipcRenderer.invoke("moss:run-routine", { id }),
     copyRoutineAddress: (bot, id, again) => ipcRenderer.invoke("moss:copy-routine-address", { bot, id, again }),

@@ -24,7 +24,7 @@ export const stopEngine = async (): Promise<void> => {
   if (root !== undefined) rmSync(root, { recursive: true, force: true });
 };
 
-async function appConn(path: string, token: string) {
+async function appConn(path: string, token: string, /** The app's own window, for what only that may call. */ surface?: "moss") {
   const decoder = new LineDecoder();
   const pending = new Map<number, (m: { result?: any; error?: { message: string } }) => void>();
   let next = 1;
@@ -40,7 +40,7 @@ async function appConn(path: string, token: string) {
     if (m.error !== undefined) throw new Error(`${method}: ${m.error.message}`);
     return m.result;
   };
-  await request(METHODS.hello, { protocolVersion: MOSS_PROTOCOL_VERSION, role: "app", token, clientName: "bot-tools-test", features: [] });
+  await request(METHODS.hello, { protocolVersion: MOSS_PROTOCOL_VERSION, role: "app", token, clientName: "bot-tools-test", features: [], ...(surface === undefined ? {} : { surface }) });
   return { request, close: () => socket.end() };
 }
 
@@ -111,6 +111,8 @@ export async function engine(o: { web?: (url: URL) => Response; before?: (home: 
   app = await appConn(daemon.socketPath, readFileSync(join(home, "run", "app.token"), "utf8"));
   };
   await up();
+  /** A window of MOSS's beside that connection; the caller closes it. */
+  const windowConn = () => appConn(daemon!.socketPath, readFileSync(join(home, "run", "app.token"), "utf8"), "moss");
   /** The engine stops and starts again on the same home. */
   const again = async (): Promise<void> => { app?.close(); await daemon!.stop(); await up(); };
   const until = async (what: string, yes: () => boolean | Promise<boolean>): Promise<void> => { for (let i = 0; i < 400; i++) { if (await yes()) return; await Bun.sleep(50); } throw new Error(`timed out waiting for ${what}`); };
@@ -133,5 +135,5 @@ export async function engine(o: { web?: (url: URL) => Response; before?: (home: 
     for (let i = 0; i < 400; i++) { if (await over()) return; await Bun.sleep(50); }
     throw new Error(`the turn of ${text} did not end`);
   };
-  return { again, api, bot, ask, events, results, turn, until, home, secrets: contractSecrets, work: join(root!, "Studio-user", "work") };
+  return { again, windowConn, api, bot, ask, events, results, turn, until, home, secrets: contractSecrets, work: join(root!, "Studio-user", "work") };
 }

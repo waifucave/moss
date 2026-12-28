@@ -44,6 +44,13 @@ describe("the one door", () => {
     expect([await press("routine.create", made("luna")), await press("routine.create", made("alpha")), went]).toEqual([{ ok: true }, "here", [["Laptop", { method: "routine.create", params: made("luna") }]]]);
   });
 
+  test("what can start a routine is asked where that bot runs; an older MOSS there doesn't know the call, and what is here isn't offered in its place", async () => {
+    const { press, went } = setup();
+    expect([await press("routine.starts", { bot: "luna" }), await press("routine.starts", { bot: "alpha" }), went]).toEqual([{ ok: true }, "here", [["Laptop", { method: "routine.starts", params: { bot: "luna" } }]]]);
+    const older = setup(() => { throw new OlderPlace("refused", "Laptop's MOSS is older"); });
+    await expect(older.press("routine.starts", { bot: "luna" })).rejects.toThrow("Laptop's MOSS is older");
+  });
+
   test("the person's message is looked at here first, and its handler sends it on", async () => {
     const { press, went } = setup();
     expect([await press("session.send", { id: FAR, message: { text: "Go", clientMessageId: "m1" } }), went]).toEqual(["here", []]);

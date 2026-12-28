@@ -24,7 +24,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { appendFileSync, closeSync, constants, existsSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, watch, writeFileSync, writeSync, type FSWatcher } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { isAnyPluginId, levelAbove, pluginIdFromSegment, type HandedRoutine, type Level, type RoutineRunView, type RoutineThread, type RoutineTriggerForm, type RoutineView } from "@waifucave/moss-protocol";
+import { isAnyPluginId, levelAbove, pluginIdFromSegment, type HandedRoutine, type Level, type RoutineRunView, type RoutineStart, type RoutineThread, type RoutineTriggerForm, type RoutineView } from "@waifucave/moss-protocol";
 import type { Clock, TimerHandle } from "../contracts/clock";
 import { ContractError, Listeners, type Unsubscribe } from "../contracts/common";
 import { getOrCreateSecret, type SecretStore } from "../contracts/secret-store";
@@ -67,6 +67,8 @@ export const ONCE_KEPT = 200;
 /** What a bot or the user is told when webhook triggers can't work here (no active webhook trigger or ingress in the
  *  registry: in this build the forwarder, the default ingress, is parked). */
 export const WEBHOOKS_UNAVAILABLE = "Webhook triggers aren't available in this build";
+/** What a call of a routine's own web address is called where the person picks what starts one. */
+export const WEBHOOK_TITLE = "Web address";
 /** The note a routine file's webhook trigger lists with while they aren't (a file from an earlier build). */
 export const WEBHOOK_NOT_AVAILABLE_NOTE = "not available in this build: it doesn't run from a webhook, and its key is kept";
 /** How long a run delivery's id is remembered: longer than an ingress holds a delivery (the forwarder's 7 days). */
@@ -187,6 +189,8 @@ export interface RoutineEngineOptions {
     /** The types a bot may name in `CreateRoutine`, with their fields as the plugin describes them; whether one can work; and what one says of itself, armed. */
     offered?(): { type: string; title: string; fields?: Record<string, unknown> }[];
     check?(type: string, fields: Record<string, unknown>, bot?: string): Promise<{ summary?: string; says?: string; fields?: Record<string, unknown> }>;
+    /** The same types for the person's form, with those whose service has to be connected first (`plugin-host/trigger-services.ts`). */
+    starts?(): { type: string; title: unknown; fields?: Record<string, unknown>; connect?: { plugin: string; name: string; card?: true } }[];
     onSaid?(fn: (routine: string, said: { summary?: string; why?: string; note?: string }) => void): () => void;
   };
   /** Watches the folder for changes; tests turn it off and call `rescan`. */
@@ -304,6 +308,9 @@ export class RoutineEngine {
   #startedAt = 0;
   #telling: TimerHandle | undefined;
   #tellBusy = false;
+
+  /** The environment this engine runs on. */
+  get computer(): string { return this.#o.computer; }
 
   constructor(opts: RoutineEngineOptions) {
     this.#o = opts;
@@ -525,6 +532,40 @@ export class RoutineEngine {
     return { type: change.type, fields: (await this.checkTrigger(change.type, fields, bot)).fields };
   }
 
+  /** What can start a routine here beside a time, for the person's form (`routine.starts`): what a plugin adds, and a call of its own web address. Nothing is
+   *  asked of a plugin. One that needs a field which isn't text can't be filled in there, so it isn't among them. */
+  starts(): RoutineStart[] {
+    const all = (this.#o.pluginTriggers?.starts?.() ?? this.triggersOffered()).flatMap((t): RoutineStart[] => {
+      const { type, title, form } = triggerForm(t, {}), must = Array.isArray(t.fields?.["required"]) ? t.fields!["required"] as unknown[] : [], connect = "connect" in t ? t.connect : undefined;
+      return type.length > 64 || must.some((key) => !form.some((f) => f.key === key)) ? [] : [{ type, title, form, ...(connect === undefined ? {} : { connect }) }];
+    });
+    const hook: RoutineStart[] = this.webhooksAvailable() ? [{ type: "webhook", title: WEBHOOK_TITLE, form: [] }] : [];
+    // What can be used now comes first.
+    return [...all.filter((t) => t.connect === undefined), ...hook, ...all.filter((t) => t.connect !== undefined)].slice(0, 64);
+  }
+
+  /** What starts a routine the person makes, as it is to be written: one of `starts`, and the plugin says first whether it can work. */
+  async startOf(bot: string, name: string, t: { type: string; fields: Record<string, string> }): Promise<{ type: string; fields: Record<string, unknown> }> {
+    // (A look can take two minutes: what is refused anyway is said before.)
+    if (!this.#o.bots.has(bot)) throw new ContractError("not_found", `no bot ${bot} on this environment`);
+    this.#nameFree(bot, name.trim());
+    const fields = Object.fromEntries(Object.entries(t.fields).flatMap(([k, v]) => (v.trim() === "" ? [] : [[k, v.trim()]])));
+    if (t.type === "webhook") {
+      if (!this.webhooksAvailable()) throw new ContractError("refused", WEBHOOKS_UNAVAILABLE);
+      return { type: "webhook", fields: {} };
+    }
+    if (!this.triggersOffered().some((o) => o.type === t.type)) {
+      const connect = this.starts().find((s) => s.type === t.type)?.connect;
+      throw new ContractError("refused", connect === undefined ? `nothing on this environment starts a routine by ${JSON.stringify(t.type)}` : `${connect.name} has to be connected first`);
+    }
+    return { type: t.type, fields: (await this.checkTrigger(t.type, fields, bot)).fields };
+  }
+
+  #nameFree(bot: string, name: string): void {
+    const taken = [...this.#loaded.values()].find((o) => o.bot === bot && o.routine.name.toLocaleLowerCase() === name.toLocaleLowerCase());
+    if (taken) throw new ContractError("conflict", `the bot has a routine named ${taken.routine.name} already`);
+  }
+
   /** A new routine, the person's (`routine.create`, §7) or its bot's (`CreateRoutine`): its file in the bot's folder, then loaded. A run begins as a copy of the
    *  conversation where nothing else is said. A name another routine of the bot has is refused, and no file is written over. */
   async create(bot: string, made: { name: string; instructions: string; schedule?: string; trigger?: { type: string; fields: Record<string, unknown> }; thread?: RoutineThread; byItself?: true; level?: Level }): Promise<RoutineView> {
@@ -538,8 +579,7 @@ export class RoutineEngine {
       try { trigger = { type: "schedule", spec: this.fixed((made.schedule ?? "").trim()) }; }
       catch (err) { throw new ContractError("invalid", `the schedule doesn't read: ${err instanceof Error ? err.message : String(err)}`); }
     }
-    const taken = [...this.#loaded.values()].find((o) => o.bot === bot && o.routine.name.toLocaleLowerCase() === name.toLocaleLowerCase());
-    if (taken) throw new ContractError("conflict", `the bot has a routine named ${taken.routine.name} already`);
+    this.#nameFree(bot, name);
     const id = mintRoutineId();
     const text = serializeRoutine({
       id, name, missed: "run-once", body, thread: made.thread ?? "fork", triggers: [trigger],
