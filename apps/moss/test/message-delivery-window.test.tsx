@@ -115,6 +115,32 @@ describe("the window's delivery marks", () => {
     expect(rows()).toEqual(["New history", "Just arrived"]);
   });
 
+  test("a page arriving above an open thread leaves it open, but a new separate answer closes it", async () => {
+    const live: { fn?: (b: string, m: Message) => void } = {};
+    const first: Message = { id: "s:2", seq: 2, at: 2, from: "user", message: "m2-aaaaa", text: "When?" };
+    const reply: Message = { id: "s:3", seq: 3, at: 3, from: "bot", message: "m3-aaaaa", text: "Friday", thread: first.id, replyTo: first.id };
+    let finish!: (page: ConversationPage) => void;
+    window.moss = {
+      ...bridgeFor({ bot: bot.id, hasMore: false, messages: [] }, live),
+      conversation: async (bot, before) => before === undefined ? { bot, hasMore: true, before: 2, messages: [first, reply] }
+        : new Promise<ConversationPage>((resolve) => { finish = resolve; }),
+      react: async () => ({ ok: true }),
+    };
+    const media = window.matchMedia.bind(window);
+    window.matchMedia = ((q: string) => q.includes("reduced-motion") ? { ...media(q), matches: true } : media(q)) as typeof window.matchMedia;
+    try {
+      const r = render(h(Conversation, { bot, cards: [], panelOpen: false, onPanel: () => {} }));
+      await settle();
+      await act(async () => { fireEvent.scroll(r.container.querySelector(".messages")!); });
+      await act(async () => { fireEvent.click(r.container.querySelector(".said-quote")!); });
+      expect(r.container.querySelector(".thread")).toBeTruthy();
+      await act(async () => finish({ bot: bot.id, hasMore: false, messages: [{ id: "s:1", seq: 1, at: 1, from: "bot", text: "Older" }] }));
+      expect(r.container.querySelector(".thread")).toBeTruthy();
+      await act(async () => live.fn!(bot.id, { id: "s:4", seq: 4, at: 4, from: "bot", text: "New topic" }));
+      expect(r.container.querySelector(".thread")).toBeNull();
+    } finally { window.matchMedia = media; }
+  });
+
   for (const place of ["chat", "thread", "small window", "file chat"]) test(`one reply that throws leaves the ${place} open with its words`, async () => {
     const text = "**Late train**\n\nPlatform 3 <b>east</b>";
     const broken = breakMarkdown(text);

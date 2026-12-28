@@ -516,7 +516,9 @@ export function Conversation(props: { /** While the window is small: where the m
     if (inIt === undefined) { heardBefore.current = undefined; return; }
     const was = heardBefore.current, ids = new Set(inIt.split(","));
     heardBefore.current = new Set(all.map((m) => m.id));
-    if (was !== undefined && all.some((m) => !was.has(m.id) && !ids.has(m.id) && m.coming !== true && (m.from === "bot" || m.from === "question"))) setThreadGoes(true);
+    // Paging backwards adds old rows before the ones we already heard.
+    const lastKnown = was === undefined ? -1 : all.findLastIndex(m => was.has(m.id));
+    if (lastKnown >= 0 && all.slice(lastKnown + 1).some((m) => !ids.has(m.id) && m.coming !== true && (m.from === "bot" || m.from === "question"))) setThreadGoes(true);
   }, [all, inIt]);
   // The menu bar panel is a place to SEND from: the face, the name and the composer, no messages (the owner, 12-20).
   // An answer lights the menu bar dot; the panel's own button opens the conversation.
