@@ -1,4 +1,4 @@
-// pictures-code, full_window_scenes=panel-tabs: the side panel's tabs, one, three and seven of them, with short names and long ones, and the list
+// pictures-code, the review's pictures and full_window_scenes=panel-tabs: the side panel's tabs, one, three and seven of them, with short names and long ones, and the list
 // of all of them open. The long names are those of pages this scene serves itself, on this computer alone.
 import type { Cdp } from "../../../scripts/acceptance/cdp";
 
@@ -40,8 +40,11 @@ export async function tabsScene({ cdp, press, shoot, doc, key, point, page }: {
     if (own?.cut === true && own.w < 359) throw new Error(`${name}: the front tab's name is cut at ${own.w}`);
     if (!r.in) throw new Error(`${name}: the tab in front is not in sight`);
   };
-  const shot = (name: string, arrow: boolean) => shoot(name, async () => { await point(".cl-composer__box"); await wait(500); await row(name, arrow); });
+  // Off the tabs: one the pointer rests on shows its whole name in a copy over its neighbours, + among them.
+  const away = async () => { await point(".cl-composer__box"); await wait(500); };
+  const shot = async (name: string, arrow: boolean) => { await shoot(name, away); await row(name, arrow); };
   const add = async (kind: string) => {
+    await away();
     if (await doc(".cl-panel-tabs__new[aria-label='New tab']")) await press("a new tab", ".cl-panel-tabs__new[aria-label='New tab']");
     await press(kind, `[data-panel-option="${kind}"]`);
     await wait(1_200);
@@ -56,11 +59,13 @@ export async function tabsScene({ cdp, press, shoot, doc, key, point, page }: {
     await until(PAGES[n]!, () => doc("[data-panel-tab]", PAGES[n]!));
     await wait(1_000);
   };
-  const front = (name: string) => press(name, "[data-panel-tab] [role=tab]", name);
+  const front = async (name: string) => { await away(); await press(name, "[data-panel-tab] [role=tab]", name); };
   try {
     await press("the panel", "button.cl-panel-toggle[aria-label=Panel]");
-    if (await doc("[data-panel-tab]")) throw new Error("The panel has a tab already");
     await wait(1_200);
+    // Whatever was open there before is closed, as a person closes it.
+    for (let i = 0; i < 12 && await doc("[data-panel-tab]"); i++) { await press("a tab's cross", "[data-panel-tab][data-active] .cl-tab__close"); await wait(500); }
+    if (await doc("[data-panel-tab]")) throw new Error("The panel still has a tab");
     await press("Changes", '[data-panel-option="diff"]');
     await wait(2_000);
     await shot("tabs-one", false);
@@ -74,7 +79,7 @@ export async function tabsScene({ cdp, press, shoot, doc, key, point, page }: {
     await shoot("tabs-three-list", async () => { await key("Escape", 27); await press("the list", "[data-open-tabs]"); await wait(500); });
     await key("Escape", 27);
     await point("[data-panel-tab]:nth-of-type(3) [role=tab]");
-    await shoot("tabs-three-hover", async () => { await point(".cl-composer__box"); await wait(500); await point("[data-panel-tab]:nth-of-type(3) [role=tab]"); await wait(900); });
+    await shoot("tabs-three-hover", async () => { await away(); await point("[data-panel-tab]:nth-of-type(3) [role=tab]"); await wait(900); });
     await visit(1); await visit(2); await visit(3); await add("terminal");
     await front("Changes");
     await shot("tabs-seven", true);
@@ -86,5 +91,6 @@ export async function tabsScene({ cdp, press, shoot, doc, key, point, page }: {
     await wait(1_000);
     await shot("tabs-seven-full", true);
     await press("Split", "[data-panel-expand]");
+    await press("the panel again", "button.cl-panel-toggle[aria-label=Panel][aria-pressed=true]");
   } finally { void server.stop(true); }
 }
