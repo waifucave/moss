@@ -116,6 +116,18 @@ export async function textSizeScene(t: Tools): Promise<void> {
   const closePanel = async (): Promise<void> => { if (await t.doc(`${panel}[aria-pressed=true]`) !== undefined) await t.press("the panel", `${panel}[aria-pressed=true]`).catch(() => undefined); };
 
   await t.open();
+  // Once as a person does it: a press on the row in Settings, and back.
+  await resize(1440, 900, "default");
+  for (const size of ["large", "default"] as const) {
+    if (await t.doc("[data-code-settings]") === undefined) await t.key(",", 188, 4);
+    if (await t.doc("[data-code-settings]") === undefined) { await t.press("the person's row", ".cl-sidebar__account"); await t.press("Settings", "[data-menu-item=settings]"); }
+    await t.press("Appearance", "button.cl-settings__section", "Appearance");
+    const from = Date.now();
+    await t.press(`Text size's ${size}`, `[role=radiogroup][aria-label="Text size"] [data-value="${size}"]`);
+    await t.until(`the window at ${size}, pressed in Settings`, 15_000, async () => (Math.abs((await main()).s - 2 * TEXT_FACTORS[size]) < 0.01 ? true : undefined));
+    t.say(`text-size: a press in Settings drew the window at ${size} (${Date.now() - from} ms, half a second of it the press's own)`);
+  }
+  await t.page("(document.querySelector('.cl-settings__close')?.click(), true)");
   for (const size of SIZES) {
     await setSize(size);
     for (const at of WIDTHS) {

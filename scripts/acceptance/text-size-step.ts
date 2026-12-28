@@ -48,6 +48,13 @@ export async function textSizeStep(ctx: ExampleCtx): Promise<string> {
   };
   const islandWas = await islands();
 
+  /** How far a choice came: what Settings shows as chosen, what the engine holds, and what the app says it took. */
+  const whereItIs = async (): Promise<string> => {
+    const shown = await Promise.all((await treeDocs(ctx.cdp)).map((d) => ctx.cdp.evaluate(d.session, `(() => { const g = document.querySelector('${SETTINGS} [role=radiogroup][aria-label="Text size"]'); return g === null ? '' : (g.querySelector('[aria-checked=true]')?.dataset.value ?? 'none') + ' ' + (g.parentElement?.querySelector('[role=alert]')?.textContent ?? ''); })()`).catch(() => "")));
+    const held = await ctx.rpc.request<{ settings: { key: string; value?: unknown }[] }>("plugin.settings.get", { id: TEXT_SIZE_PLUGIN }).then((r) => String(r.settings.find((s) => s.key === TEXT_SIZE_KEY)?.value), (e: unknown) => String(e).slice(0, 120));
+    return `Settings shows ${JSON.stringify(shown.filter((x) => x !== "").join())}, the engine holds ${held}, the app said ${JSON.stringify(ctx.appLog().split("\n").filter((l) => l.includes("the text size is")).slice(-2).join(" ~ ").slice(-160))}`;
+  };
+
   /** The window's page and every frame of it, drawn at `size`; the page has as many of its own pixels fewer or more. */
   const drawnAt = async (size: TextSize, how: string, width = page.width): Promise<Drawn[]> => {
     const factor = TEXT_FACTORS[size];
@@ -56,7 +63,7 @@ export async function textSizeStep(ctx: ExampleCtx): Promise<string> {
       last = await inWindow();
       const top = last.find((d) => d.url === ROOT_URL);
       return top !== undefined && last.length > 1 && last.every((d) => near(d.ratio, page.ratio * factor, 0.01)) && near(top.width, width / factor, 2) ? last : undefined;
-    }, async () => `wanted ${(page.ratio * factor).toFixed(3)} and ${Math.round(width / factor)} wide; ${said(last)}`);
+    }, async () => `wanted ${(page.ratio * factor).toFixed(3)} and ${Math.round(width / factor)} wide; ${await whereItIs()}; ${said(last)}`);
   };
   /** Where a press lands: DevTools' points may be the window's or the page's own pixels, which a larger text tells apart. Measured, not guessed. */
   let press = 1;
