@@ -58,6 +58,46 @@ class CodePanelPicturesTest(private val dark: Boolean) {
     fun phone() = picture("phone", false)
 
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun codeTable() = tablePicture("normal")
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun codeTableLargest() = tablePicture("largest")
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun codeTableWide() = tablePicture("seven")
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun codeTableLong() = tablePicture("thirty")
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun codeTableWriting() = tablePicture("writing")
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun tablePicture(page: String) {
+        compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        val launch = FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c1", scrollTop = true,
+            scrollBy = if (page == "thirty") 460 else 0).still()
+        val fake = launch.client()
+        // The same reply as the Mac's release notes in pictures-probe.ts.
+        val source = tablePages[if (page == "largest") "normal" else page]?.last()?.text ?: """
+            How long the pages take now:
+
+            | Page | Before | Now |
+            | --- | --- | --- |
+            | Orders | 2.4 s | 0.6 s |
+            | Cart | 0.9 s | 0.5 s |
+            | Checkout | 1.1 s | 1.0 s |
+        """.trimIndent()
+        fake.setConversation("c1", listOf(ChatMessage("c1#1", MessageRole.agent, source, SampleData.ago(15), coming = page == "writing")))
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
+                Themed(dark, if (page == "largest") 2f else 1f) { MossCodeApp(fake, launch.launch, dark) }
+            }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("transcript-c1#1", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        val look = if (dark) "dark" else "light"
+        captureScreenRoboImage("build/outputs/roborazzi/code-table-$page-$look.png")
+    }
+
+
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
     fun agents() = agentPictures(1f)
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
     fun agentsLargest() = agentPictures(2f)
