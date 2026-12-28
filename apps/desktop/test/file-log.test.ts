@@ -27,6 +27,8 @@ const URL_ = "https://private.example/inbox?token=SECRETWORDS";
 
 /** Lines as the app logs them that the file keeps as they are (variable parts: numbers, versions, one word of a closed set, one id token). */
 const KEPT: string[] = [
+  "reply: Markdown failed (RangeError)",
+  "reply: pictures failed (TypeError)",
   "shell: w1 coding panels open: session, office#sheets",
   "shell: w1 coding panels open: none (closed: its filler is missing)",
   "shell: w2 no session panels open: none (the tab changed)",
@@ -251,6 +253,7 @@ const KEPT: string[] = [
 
 /** Lines that carry someone else's text, as logged with the planted words, and what the file gets instead. */
 const REDUCED: [string, string][] = [
+  [`reply: Markdown failed (RangeError) ${SECRET}`, "reply: (text not kept in the file)"],
   ["hang-stack: the watch could not start: PRIVATE", "hang-stack: (text not kept in the file)"],
   ["hang-stack: the main thread's JavaScript stack is written on a stall (test build)", "hang-stack: (text not kept in the file)"],
   ["appearance: telling wc3's card pages the scheme threw: PRIVATE", "appearance: (text not kept in the file)"],
@@ -514,7 +517,8 @@ describe("what MOSS Code writes to its log file", () => {
     });
     // Built elsewhere, each shaped by code that is in the lists above or reduced to its source word: the ternaries of answer-key.ts and the
     // audio line, `placeLine` and a refused press's `pressRefusal` (card-place.ts), the ipc counter's `ipcLine`, the xvfb line (`visibleXvfb.line`, classed in file-log.ts), and the pass-throughs of one `log` into another module.
-    expect(dynamic).toEqual({ "answer-key.ts": 1, "index.ts": 12, "ui/electron.ts": 1, "ui/ipc-stats.ts": 1 });
+    // The reply diagnostic is limited to REPLY_FAILURE's fixed words at both the window and the file.
+    expect(dynamic).toEqual({ "answer-key.ts": 1, "index.ts": 13, "ui/electron.ts": 1, "ui/ipc-stats.ts": 1 });
   });
 
   // The release and updater code is shared with MOSS (packages/app-release) and logs through the app's `log`, so its lines are classed here too.

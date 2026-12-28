@@ -1,7 +1,8 @@
 // The window draws a message's delivery: a muted Queued mark on the person's bubble, a report and a note while a message waits for
 // the next turn, "Not delivered" with its reason when it was dropped, and the same message coming again changes it in place.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
+import { onCaughtError } from "../../../packages/app-release/src/reply-log";
 import type { BotRow, ConversationPage, Message, MossBridge, Warning } from "../src/shared/view";
 
 GlobalRegistrator.register();
@@ -71,25 +72,29 @@ describe("behind the bell", () => {
 });
 
 describe("the window's delivery marks", () => {
-  for (const place of ["chat", "thread", "small window"]) test(`one reply that throws leaves the ${place} open with its words`, async () => {
+  for (const place of ["chat", "thread", "small window", "file chat"]) test(`one reply that throws leaves the ${place} open with its words`, async () => {
     const text = "**Late train**\n\nPlatform 3 <b>east</b>";
     const broken = breakMarkdown(text);
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
     const first: Message = { id: "s:1", from: "user", text: "Which platform?", at: 1, seq: 1, message: "m1-aaaaa" };
     const reply: Message = { id: "s:2", from: "bot", text, at: 2, seq: 2, message: "m2-aaaaa", replyTo: first.id, thread: first.id };
     const last: Message = { id: "s:3", from: "bot", text: "See **you** there.", at: 3, seq: 3, message: "m3-aaaaa", thread: first.id, replyTo: reply.id, replied: { from: "bot", text } };
     const messages = [first, reply, last];
+    // The conversation beside a file begins with the first question after the page opened.
+    if (place === "file chat") for (const m of messages) m.at += Date.now() + 1000;
     window.moss = { ...bridgeFor({ bot: "kite", hasMore: false, messages: place === "thread" ? [last] : messages }, {}),
       replyThread: async () => ({ messages, more: false }), react: async () => ({ ok: true }) } as unknown as MossBridge;
     try {
-      const { container } = render(h(Conversation, { bot, ...(place === "small window" ? { smallStop: { current: undefined } } : {}), cards: [], panelOpen: false, onPanel: () => {} }));
+      const { container } = render(h(Conversation, { bot, away: place === "file chat", ...(place === "small window" ? { smallStop: { current: undefined } } : {}), cards: [], panelOpen: false, onPanel: () => {} }), { onCaughtError });
       await settle();
       if (place === "thread") { await act(async () => { fireEvent.click(container.querySelector(".said-quote")!); }); await settle(); }
-      const log = container.querySelector(place === "thread" ? ".thread" : ".messages");
+      const log = container.querySelector(place === "thread" ? ".thread" : place === "file chat" ? ".file-talk" : ".messages");
       expect(log?.querySelector('[data-message="s:2"] .bubble--bot')?.textContent).toBe(text);
       expect(log?.querySelector("strong")?.textContent).toBe("you");
       expect(log?.textContent).toContain(first.text);
       expect(container.querySelector("textarea")).toBeTruthy();
-    } finally { broken.mockRestore(); }
+      expect(warn.mock.calls.filter(([line]) => String(line).startsWith("reply: "))).toEqual([["reply: Markdown failed (RangeError)"]]);
+    } finally { warn.mockRestore(); broken.mockRestore(); }
   });
 
   test("a long thread offers the replies left out of its middle, without exposing the chat twice", async () => {

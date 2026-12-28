@@ -10,8 +10,12 @@ export async function replyPictures(browser, site, out, share) {
     const [app, theme] = name.split("-");
     const page = await browser.newPage({ viewport: { width: 1512, height: 949 }, deviceScaleFactor: 2, colorScheme: theme, reducedMotion: "reduce" });
     const errors = [], reports = [];
+    let leaked = false;
     page.on("pageerror", e => errors.push(e.name));
-    page.on("console", m => { if (m.text().startsWith("reply: ")) reports.push(m.text()); });
+    page.on("console", m => {
+      if (m.text().startsWith("reply: ")) reports.push(m.text());
+      if (m.text().includes("Monday, north bed")) leaked = true;
+    });
     await page.goto(pathToFileURL(join(site, `chrome-${app}.html`)).href + "?reply-catch");
     await page.evaluate(() => document.fonts.ready);
     const log = page.locator(".messages, .cl-conv__viewport").first();
@@ -30,8 +34,11 @@ export async function replyPictures(browser, site, out, share) {
         selection.removeAllRanges();
         return copied === el.textContent && copied.startsWith("**Monday, north bed**") && copied.endsWith("Check again on Thursday.");
       });
-      if (!result || !await log.getByText("What would a weekly entry look like?").count() || !await log.locator("strong").getByText("seed list").count()
-        || errors.length || reports.length !== 1 || reports[0] !== "reply: Markdown failed (RangeError)") throw new Error(`${name}: check the plain reply, neighbours and log`);
+      const before = await log.getByText("What would a weekly entry look like?").count();
+      const after = await log.locator("strong").filter({ hasText: "seed list" }).count();
+      if (!result || !before || !after || leaked || errors.length || reports.length !== 1 || reports[0] !== "reply: Markdown failed (RangeError)") {
+        throw new Error(`${name}: selection=${result}, neighbours=${before}/${after}, printed words=${leaked}, reports=${reports.length}`);
+      }
     } finally {
       const status = { app, theme, errors, reports: reports.length, stopped: await page.locator("[data-moss-stopped]").count(), plain: await page.locator("[data-reply-plain]").count(), rootEmpty: await page.locator("#root:empty").count() };
       console.log("REPLY", JSON.stringify(status));

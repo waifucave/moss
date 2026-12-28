@@ -18,6 +18,7 @@ import { createContext, Component, memo, useCallback, useContext, useEffect, use
 import { oneFailureLine, standingCards } from "./failureLine";
 import { CodeBlock, OWN } from "./CodeBlock";
 import { MarkdownText } from "../../../../../plugins/moss/plugins/conversation/client/Markdown";
+import { PlainReply, ReplyBoundary } from "../../../../../plugins/moss/plugins/conversation/client/ReplyBoundary";
 import { Link } from "../../../../../plugins/moss/plugins/conversation/client/Link";
 import { BasicReply, RepeatedSessions, repeatedSessions } from "./BasicReply";
 import { BotReplyFiles } from "./BotReplyFiles";
@@ -744,7 +745,7 @@ function ThreadOver({ messages, held, asker, askerName, accent, line, earlier, l
 
 const ThreadRow = memo(function ThreadRow({ message, asker, askerName, accent, after }: { message: Shown; asker: string; askerName: string; accent: ReplyAccent | undefined; after: ReactNode }) {
   const { quotes: _q, ...plain } = message;
-  return <><Bubble m={plain} asker={asker} askerName={askerName} live={false} onAction={() => {}} accent={accent} />{after}</>;
+  return <><Bubble m={plain} original={message} asker={asker} askerName={askerName} live={false} onAction={() => {}} accent={accent} />{after}</>;
 });
 
 /** What the person sent with a message: pictures as pictures, files as cards, over the words. One with a picture of it opens (its tab). */
@@ -792,8 +793,21 @@ function OwnWords({ text }: { text: string }) {
 
 const BotReaction = ({ name, emoji }: { name: string; emoji: string }) => <span className="reaction" role="img" aria-label={windowText("moss.bots.named.reacted", { name, emoji })}>{emoji}</span>;
 
+function PlainBubble({ text }: { text: string }) {
+  return <div className="bubble bubble--bot cl-conv-md" data-bubble="bot"><PlainReply text={text} /></div>;
+}
+
 /** One message; drawn again only when it or its neighbours' grouping changes, so a page put in above costs only its own. */
-const Bubble = memo(function Bubble(props: { m: Shown; /** The time over it, when a stretch of messages begins here. */ begins?: string; /** A turn is running: a reply's controls wait. */ live: boolean; /** A press in a reply's interface: the person's next message. */ onAction: (text: string) => void; /** The bot whose conversation this is, for a question it asked. */ asker: string; /** The colour a card in a reply wears: the bot's own. */ accent?: ReplyAccent; askerName: string; /** The failed turn's note while it is the last thing: Try again. */ bot?: string }) {
+type BubbleProps = { m: Shown; original?: Shown; /** The time over it, when a stretch of messages begins here. */ begins?: string; /** A turn is running: a reply's controls wait. */ live: boolean; /** A press in a reply's interface: the person's next message. */ onAction: (text: string) => void; /** The bot whose conversation this is, for a question it asked. */ asker: string; /** The colour a card in a reply wears: the bot's own. */ accent?: ReplyAccent; askerName: string; /** The failed turn's note while it is the last thing: Try again. */ bot?: string };
+const Bubble = memo(function Bubble(props: BubbleProps) {
+  const { m } = props;
+  if (m.from !== "bot" || m.takenBack) return <DrawBubble {...props} />;
+  return <ReplyBoundary part="reply" text={m.text} owner={props.original ?? m} fallback={<div className="bubble-row bubble-row--bot" data-message={m.id}><PlainBubble text={m.text} /></div>}>
+    <DrawBubble {...props} />
+  </ReplyBoundary>;
+});
+
+function DrawBubble(props: BubbleProps) {
   useContext(TranscriptLanguage);
   const m = props.m, own = useContext(OwnReactions);
   // A `photos` block of its words holds all its pictures: they don't stand under it once more.
@@ -811,7 +825,7 @@ const Bubble = memo(function Bubble(props: { m: Shown; /** The time over it, whe
       {m.from === "bot" && plainParagraph(m.text)
         ? <div className="bubble bubble--bot cl-conv-md" data-bubble="bot"><p>{m.text}</p></div>
         : m.text !== "" && m.from === "bot"
-        ? <AccentContext.Provider value={props.accent}><MarkdownText text={wholeTable(m.text)} rehypePlugins={PIECES} onOpenLink={openLink} renderFence={fence => fence.language === "moss-bot" ? <BasicReply fence={fence} message={m} bot={props.asker} /> : fence.language?.startsWith(OWN) ? <CodeBlock fence={fence} /> : openUIFence(fence)} onAction={props.onAction} streaming={props.live} /></AccentContext.Provider>
+        ? <AccentContext.Provider value={props.accent}><MarkdownText text={wholeTable(m.text)} fallback={<PlainBubble text={m.text} />} rehypePlugins={PIECES} onOpenLink={openLink} renderFence={fence => fence.language === "moss-bot" ? <BasicReply fence={fence} message={m} bot={props.asker} /> : fence.language?.startsWith(OWN) ? <CodeBlock fence={fence} /> : openUIFence(fence)} onAction={props.onAction} streaming={props.live} /></AccentContext.Provider>
         : m.text !== "" && m.from === "user" && m.quoted !== undefined ? <PersonAnswer m={m} />
         : m.text !== "" ? <div className={`bubble bubble--${m.from}`} data-bubble={m.from} data-reaction={m.reaction}>{m.from === "user" ? <OwnWords text={m.text} /> : m.text}{m.reaction !== undefined ? <BotReaction name={props.askerName} emoji={m.reaction} /> : null}</div> : null}
       {m.from === "bot" && m.page !== undefined ? <McpPage bot={props.asker} callId={m.page.callId} from={m.page.from} message={m.id} /> : null}
@@ -821,7 +835,7 @@ const Bubble = memo(function Bubble(props: { m: Shown; /** The time over it, whe
       <Reactions message={m.id} all={own.all} onRemove={own.remove} />
     </div>
   </>);
-});
+}
 
 /** The rows of one block, rendered again only when something of it changed. A turn that starts or ends reaches only the messages that
  *  hold something to press or to draw: the words of the others are not read again. */

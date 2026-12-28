@@ -2,6 +2,7 @@
 // session and its bot. What the page itself does has its rows with the page (plugins/moss/plugins/panel/test/library.test.tsx).
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
+import { onCaughtError } from "../../../packages/app-release/src/reply-log";
 import type { BotRow } from "../src/shared/view";
 
 GlobalRegistrator.register();
@@ -45,7 +46,7 @@ beforeEach(() => {
 afterEach(cleanup);
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
 async function draw() {
-  const went: string[] = [], r = render(h(Library, { bots, onBot: (id: string) => { went.push(id); } }));
+  const went: string[] = [], r = render(h(Library, { bots, onBot: (id: string) => { went.push(id); } }), { onCaughtError });
   await settle();
   const press = async (name: string | RegExp, role = "button") => { await act(async () => { fireEvent.click(r.getAllByRole(role, { name })[0]!); }); await settle(); };
   const file = async (name: string) => { await act(async () => { fireEvent.click(r.container.querySelector(`[title="${name}"][data-item]`)!); }); await settle(); };

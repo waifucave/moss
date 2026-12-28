@@ -1,5 +1,6 @@
 // Standalone pages keep the two apps' styles, focus and scroll measurements independent.
 import { createRoot } from "react-dom/client";
+import { onCaughtError } from "../../../../../packages/app-release/src/reply-log";
 import { conversationChrome, faceMotion, shardMotion } from "@waifucave/moss-plugin-sdk/ui";
 import { BotList } from "../../../../../apps/moss/src/window/list/BotList";
 import { Conversation } from "../../../../../apps/moss/src/window/conversation/Conversation";
@@ -62,7 +63,7 @@ if (!isCode) window.moss = {
   onMessage: () => noop, markRead: noop, conversation: async () => ({ messages, hasMore: false }),
 } as unknown as MossBridge;
 const root = document.getElementById("root")!;
-createRoot(root).render(isCode
+createRoot(root, { onCaughtError }).render(isCode
   ? <CodeConversation items={messages.map(m => (m.from === "bot" ? bot : user)(m.at, m.text))} />
   : <div className="window">
       <BotList view={{ bots, cards: [], connection: { kind: "connected" }, pieces: {} }} page={{ bot: "Fern" }} onPage={noop} />

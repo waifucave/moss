@@ -8,6 +8,7 @@ import { startConnection, startStill, type StartState } from "@waifucave/moss-pl
 import { autoOpenBot } from "./auto-open";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { onCaughtError } from "../../../../packages/app-release/src/reply-log";
 import { bridge, receiveFiles } from "./bridge";
 import { BotList, needsYou, type Page } from "./list/BotList";
 import { SecretEntry } from "./conversation/SecretEntry";
@@ -419,5 +420,5 @@ if (root !== null) {
     document.documentElement.classList.add("menu-window");
     document.getElementById("moss-start")?.remove();
   }
-  createRoot(root).render(menu ? <MenuPanel /> : <App />);
+  createRoot(root, { onCaughtError }).render(menu ? <MenuPanel /> : <App />);
 }
