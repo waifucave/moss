@@ -96,7 +96,8 @@ test("one-time reminders beyond the first notice stay due across restart, each t
   await pass(TELL_MS);
   await pass(2 * MIN);
   expect(told).toHaveLength(2);
-  expect(told.join("\n").match(/(?<=Remember )r_reminder\d+/g)?.sort()).toEqual(ids.sort());
+  const mentioned = Array.from(told.join("\n").matchAll(/Remember (r_reminder\d+)/g), (m) => m[1]!);
+  expect(mentioned.sort()).toEqual(ids.sort());
   expect(again.list(BOT)).toEqual([]);
   expect(again.done(BOT)).toHaveLength(ids.length);
   again.stop();
