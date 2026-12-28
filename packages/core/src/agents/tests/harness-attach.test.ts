@@ -24,7 +24,7 @@ const PLUGINS = join(import.meta.dir, "../../../../../plugins/moss/plugins");
 const bundled = (folder: string): AgentQuirks => quirksWithCommand(readQuirksFile(join(PLUGINS, folder), "quirks.json").quirks, { program: "agent", acpArgs: ["acp"] });
 
 const SERVER = "moss_0123456789abcdef";
-const INSTRUCTION = `You are running inside MOSS. This session can be attached to another of the person's environments. The MOSS tools (exec_command, apply_patch of the "${SERVER}" server) act in the attached environment. Your built-in tools (shell, file reading and editing, search, images) always act where you run. Work meant for the attached environment goes through the MOSS tools; use your built-in tools for work meant for where you run.`;
+const INSTRUCTION = `You are running inside MOSS. This session can be attached to another of the person's environments. The MOSS tools (exec_command, apply_patch of the "${SERVER}" server) act in the attached environment. Your built-in tools (shell, file reading and editing, search, images) always act where you run. Use the MOSS tools while attached elsewhere. Call attach_environment to return before using your built-in tools.`;
 
 describe("the instruction, written once with the names the group really exposes", () => {
   test("exec_command and apply_patch; Bash, Edit and Write; none when the group has no shell or edit tool", () => {
@@ -118,23 +118,23 @@ describe("the attach and detach results, for a harness", () => {
     expect(attach.text).toContain(
       `Attached to Beta (macOS). exec_command, apply_patch and view_image act on Beta now, starting in home/Beta (its home folder). ${persists}\n`
       + `A path you give them (/…, ~, C:\\… or a relative one) is Beta's, outside its home folder too, judged there as a command there is: its rules and level apply. ${ATTACH_BUILTINS_CLAUSE} `
-      + 'To run exec_command, apply_patch or view_image on Alpha for one call, pass environment_id: "Alpha"; transfer_files moves files between the two.',
+      + 'Call attach_environment with Alpha to work there again. transfer_files moves files between the two.',
     );
     // The file tools of Claude Code have these names and act where it runs: the result never says they act on Beta.
     for (const name of ["Read, Write, Edit, Glob, Grep", "file tools act there", "your file tools"]) expect(attach.text).not.toContain(name);
     const back = await t("attach_environment").run({ environment_id: "Alpha" });
     expect(back.text).toContain(
       "Attached to Alpha (where this session runs, macOS). exec_command, apply_patch and view_image act here again, and a path you give them (/…, ~ or a relative one) is this environment's."
-      + ` Beta's files are home/Beta/…, and a path you give is no longer Beta's. ${DETACH_BUILTINS_CLAUSE} ${persists}`,
+      + ` Attach to Beta again to work there. ${DETACH_BUILTINS_CLAUSE} ${persists}`,
     );
     expect(back.text).not.toContain("file tools");
     // A bot's and MOSS Code's own agent's results (no built-ins): their own text, never the harness's clauses.
     const plain = tools(false);
     const plainAttach = (await plain("attach_environment").run({ environment_id: "Beta" })).text;
-    expect(plainAttach).toEndWith("\nAttached to Beta (macOS), starting in home/Beta (its home folder). The files of Alpha, where this session runs, are home/Alpha/….");
+    expect(plainAttach).toEndWith("\nAttached to Beta (macOS), starting in home/Beta (its home folder). Call attach_environment with Alpha to work there again.");
     expect(plainAttach).not.toContain(ATTACH_BUILTINS_CLAUSE);
     expect((await plain("attach_environment").run({ environment_id: "Alpha" })).text).toContain(
-"Attached to Alpha (where this session runs, macOS). Beta's files are home/Beta/…, and a path you give is no longer Beta's.",
+"Attached to Alpha (where this session runs, macOS). Attach to Beta again to work there.",
     );
   });
 });

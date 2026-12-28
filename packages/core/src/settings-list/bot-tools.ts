@@ -1,3 +1,4 @@
+import { attachFirst, withoutTarget } from "../tree/attach-first";
 import { arrangeBots, pinBot, placeBot, type OrderedBot, type OrderOfBots } from "@waifucave/moss-protocol/bot-order";
 import { PLAIN_ENVIRONMENTS, type EnvironmentNames } from "../tree/environment-names";
 import { changePolicy, PERSONS_TURN_ONLY } from "./change-policy";
@@ -42,6 +43,8 @@ export interface SettingsTools {
   nameOf?(kind: "bot" | "session" | "plugin", id: string): string | undefined;
   granted(): boolean;
   environments?: EnvironmentNames;
+  /** Absent in by-folder sessions. Read the name at the time of each call. */
+  attachment?: { self: string; current(): string };
   request(req: ApprovalRequest, signal?: AbortSignal): Promise<boolean>;
   dispatch(method: string, params: unknown): Promise<unknown>;
   step(params: { bot: string; provider?: string; index?: number }): Promise<unknown>;
@@ -379,6 +382,33 @@ const schemas = new Map<string, Record<string, unknown>>();
 function inputSchema(name: string, schema: z.ZodType) {
   if (!schemas.has(name)) schemas.set(name, z.toJSONSchema(schema, { io: "input" }));
   return schemas.get(name)!;
+}
+
+/** Only settings hosted by the selected environment accept a destination. Other actions run here. */
+export function settingsAtAttachment(d: SettingsTools, def: CoreToolDef): CoreToolDef {
+  const place = d.attachment;
+  if (!place) return def;
+  const targets = ["SettingsSearch", "SettingsGet", "SettingsSet"].includes(def.name);
+  return {
+    ...def,
+    inputSchema: targets || def.name === "Secrets" ? withoutTarget(def.inputSchema) : def.inputSchema,
+    async run(raw, extra) {
+      const current = place.current();
+      const input = (raw ?? {}) as Record<string, unknown>;
+      if (!targets && !(def.name === "Secrets" && input.action === "setting")) {
+        if (current !== place.self) return { text: attachFirst(place.self), isError: true };
+        return def.run(raw, extra);
+      }
+      const given = input.environment_id ?? input.environment;
+      if (typeof given === "string") {
+        const at = (d.environments ?? PLAIN_ENVIRONMENTS).nameOf(given);
+        if ("refused" in at) return { text: at.refused, isError: true };
+        if (at.name !== current) return { text: attachFirst(at.name), isError: true };
+      }
+      const { environment: _old, ...rest } = input;
+      return def.run({ ...rest, environment_id: current }, extra);
+    },
+  };
 }
 
 export function settingsTools(d: SettingsTools): CoreToolDef[] {

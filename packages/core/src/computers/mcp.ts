@@ -1,3 +1,4 @@
+import { attachFirst } from "../tree/attach-first";
 // MCP tools across computers (spec §9.1 "MCP tools across computers", the owner's design of November 3; plan §4 J,
 // M2, with lane B). The MCP host itself (servers, sign-ins, the MCP block in the prompt) is lanes B's and D's; this
 // is where a call runs and where its files land.
@@ -513,7 +514,14 @@ export class McpRouter {
     if (placement.kind === "local") {
       if (placement.computers.length === 0) throw new ContractError("not_installed", `${server} isn't installed on any environment`);
       if (ctx.at !== undefined) {
-        if (fields.computer) delete input[fields.computer];
+        if (fields.computer) {
+          const old = input[fields.computer];
+          if (typeof old === "string" && old !== "") {
+            const named = this.#o.directory.get(old)?.name ?? old;
+            if (named !== ctx.at) throw new ContractError("invalid", attachFirst(named));
+          }
+          delete input[fields.computer];
+        }
         const c = this.#o.directory.get(ctx.at);
         const name = c?.name ?? ctx.at;
         if (!placement.computers.includes(name)) throw new ContractError("not_installed", `${server}'s ${tool} isn't on ${name}`, { computer: name });
@@ -539,6 +547,10 @@ export class McpRouter {
         }
       }
       target = saveTo ? this.#o.tree.resolve(saveTo, ctx.as).computer : self;
+      // A connector without a destination returns files to MOSS's scratch folder.
+      if (saveTo && ctx.at !== undefined && target !== ctx.at && !/^home\/memory(?:\/|$)/i.test(saveTo)) {
+        throw new ContractError("invalid", attachFirst(target));
+      }
     }
     const c = this.#o.directory.get(target);
     if (!c) throw new ContractError("not_found", `no environment ${target}`);

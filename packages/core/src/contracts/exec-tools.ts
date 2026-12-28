@@ -10,6 +10,8 @@ import type { RoutedCall, RoutedFiles, RoutedOutcome, RoutedStart } from "../tre
 
 /** The session a call is for, and where it acts. */
 export interface ExecSession {
+  /** Resolve local tree paths with the session router before the patch starts. */
+  localPatchPath?(path: string): string;
   /** MOSS's session id. */
   id: string;
   /** The session's folder on this computer (a real path): where a run here starts, and what a relative path means here. */

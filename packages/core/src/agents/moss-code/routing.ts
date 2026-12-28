@@ -29,7 +29,7 @@ import { TreeRouter, shellModeOf } from "../../tree/route";
 import type { AgentPauseGate } from "../manager";
 
 /** The tools whose calls go through the tree. */
-const TREE_CALLS: ReadonlySet<string> = new Set(["Bash", "Read", "Write", "Edit", "Glob", "Grep"]);
+const TREE_CALLS: ReadonlySet<string> = new Set(["Bash", "PowerShell", "Monitor", "Read", "Write", "Edit", "Glob", "Grep"]);
 /** The longest answer a hook-answered call gives (the runtime's own bound for a tool's answer). */
 const ANSWER_MAX = 100_000;
 const HOOK_TIMEOUT_S = 86_400;

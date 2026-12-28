@@ -82,6 +82,13 @@ export async function applyPatchFor(session: ExecSession, patch: string, signal:
       }
       // "local": that computer is this one; the patch is applied here below.
     }
+    if (session.localPatchPath) {
+      // Resolve every source and destination before inspecting or writing the first file.
+      for (const op of ops) {
+        op.path = session.localPatchPath(op.path);
+        if (op.kind === "update" && op.moveTo !== undefined) op.moveTo = session.localPatchPath(op.moveTo);
+      }
+    }
     const base = session.folder;
     const settings = d.sandbox?.(session);
     const fs = settings?.filesystem;

@@ -119,7 +119,7 @@ import { secretReadPlaces, type Fence } from "../../contracts/fence";
 import { runtimeDenyForms } from "../../fence/runtime-deny-forms";
 import { personReadDenied, personReadFileRefusal, type PersonReadRules } from "../../fence/person-reads";
 import { noNetworkHint } from "./network-hint";
-import { TreeRouter, bashFailed, elsewhereHint, followPlace, shellModeOf, treeBashFailed, type ShellMode, type TreeRoute, type TreeRouteDeps } from "../../tree/route";
+import { TreeRouter, bashFailed, elsewhereHint, pluginPlace, shellModeOf, treeBashFailed, type ShellMode, type TreeRoute, type TreeRouteDeps } from "../../tree/route";
 import { AttachmentBook } from "../../tree/computer-tools";
 import { insideEnginePlace } from "../../tree/engine-places";
 import { TreeDoor, treeResultText, type DoorTreeDeps, type RoutedCall, type RoutedOutcome, type TreeHandOffTools } from "../../tree/door";
@@ -1391,16 +1391,14 @@ export class BotSessionDriver implements SessionDriver {
     return { pause: { gate, lifted: async (signal) => (await this.#gate(signal ?? new AbortController().signal)) === undefined } };
   }
 
-  /** Where an attached session's plugin call runs (`routedMcpServer`'s `place`): a home plugin at home; a built-in that acts
-   *  on its machine's screen (`followsAttach`) on the environment the session is attached to, by that environment's engine,
-   *  or one plain line when it can't serve it (a phone, offline, not installed there) and nothing runs. Read from memory. */
+  /** Resolve the current host at invocation without changing the registered tools. */
   #placeFor(server: BotMcpServer, tool: string): { at: string } | { line: string } | undefined {
     const router = this.#router;
-    if (router === undefined || router.shell !== "attached" || server.computers === undefined) return undefined;
+    if (router === undefined || router.shell !== "attached") return undefined;
+    if (server.computers === undefined) return { at: router.attachedTo };
     const self = this.#d.tree?.directory.self() ?? this.#ctx.computer;
     const t = server.tools.find((x) => x.name === tool);
-    if (t?.followsAttach !== true) return server.computers.includes(self) ? { at: self } : undefined;
-    return followPlace({ self, phone: router.attachedPhone?.name, attached: router.attachedTo, computers: server.computers, directory: this.#d.tree?.directory });
+    return pluginPlace({ self, phone: router.attachedPhone?.name, attached: router.attachedTo, computers: server.computers, directory: this.#d.tree?.directory }, t?.followsAttach === true);
   }
 
   /** The approval check, then the pause and the lease again (review B1): the switch may have come on, or the lease
@@ -1737,12 +1735,12 @@ export class BotSessionDriver implements SessionDriver {
     try { return otherToolsOf(this.#d.mcp.remoteOnly(this.#ctx)); } catch { return []; }
   }
 
-  /** What `Glossary` finds of them: those on the environments this session has attached to, and the person's own apps wherever they are, with their schemas. */
+  /** What `Glossary` finds of them: all environments, with their schemas. */
   #otherToolItems(): ReturnType<typeof otherToolItems> {
     const router = this.#router;
     const tree = this.#d.tree;
     if (router === undefined || tree === undefined || router.shell !== "attached") return [];
-    return otherToolItems(this.#otherTools(), router.visited, tree.directory.self(), (name) => tree.directory.get(name)?.online === true);
+    return otherToolItems(this.#otherTools(), tree.directory.self(), (name) => tree.directory.get(name)?.online === true);
   }
 
   /** `run_tool`: offered to an attached session when another environment runs the engine; its schema is constant. */
@@ -1757,6 +1755,7 @@ export class BotSessionDriver implements SessionDriver {
     if (!hasOtherEngine(names, tree.directory.self())) return undefined;
     const ctx = this.#ctx;
     return runToolDef({
+      attached: () => router.attachedTo,
       self: () => tree.directory.self(),
       home: () => new Set(mergedServers(this.#mcpServers(), undefined, this.#reservedNames()).flatMap((s) => s.tools.map((t) => `mcp__${s.server}__${t.name}`))),
       others: () => this.#otherTools(),

@@ -1,12 +1,7 @@
 // What a coding harness (Claude Code, Codex, Grok, OpenCode and the rest of the agents registry) is told about an attached
 // session, written ONCE here, and the door each harness takes it through.
 //
-// The point: while the session is attached to another of the person's computers, the harness can work on both at once: MOSS's own
-// tools (the group the bridge serves) act on the attached computer, and all of its built-in tools (shell, file reading and editing, search, images) always act on
-// the computer it runs on. Work meant for the attached computer goes through the MOSS tools. The wording is the one checked on a
-// real Codex (3 of 3 attached tasks, 2 of 2 with work on both computers at once), with the server's real name and tool names. Nothing of the harness's is hidden,
-// disabled or rerouted: it is told, and the one note (`ownCallNote`) names the computer a built-in call ran on, as information.
-//
+// A harness's built-ins are local. Tell it to return before using them.
 // THE DOORS (what each harness reads, from its quirks file `systemPromptChannel` and what MOSS builds for it):
 //
 // | Door                                   | Harnesses                                                                                         |
@@ -39,7 +34,7 @@ export function attachedInstruction(a: { server: string; tools: readonly string[
     "This session can be attached to another of the person's environments.",
     `The MOSS tools (${names} of the "${a.server}" server) act in the attached environment.`,
     "Your built-in tools (shell, file reading and editing, search, images) always act where you run.",
-    "Work meant for the attached environment goes through the MOSS tools; use your built-in tools for work meant for where you run.",
+    "Use the MOSS tools while attached elsewhere. Call attach_environment to return before using your built-in tools.",
   ].join(" ");
 }
 

@@ -13,7 +13,7 @@ Once your environments are [paired](/docs/pairing/), a bot works on all of them 
 2. Ask *“Attach to Studio and run git status in my web-app folder.”* The bot uses `attach_environment`. Changing folders in a command alone won’t switch environments.
 3. Ask *“Switch back to Laptop”* when you’re done. The attachment lasts across messages. If Studio goes offline, the bot won’t silently run your commands elsewhere.
 
-This page is about bots. To take a coding session to another environment, see [Moving a session](/docs/sessions/#move-a-session-to-another-environment).
+The same rule applies to MOSS tools in coding sessions. To move the session itself, see [Moving a session](/docs/sessions/#move-a-session-to-another-environment).
 
 If only Studio has a plugin you need, ask the bot to attach there and find the tool. It can use `run_tool` to run it on Studio under [Studio’s tool settings](/docs/plugins/).
 
@@ -21,20 +21,19 @@ If only Studio has a plugin you need, ask the bot to attach there and find the t
 
 A bot sees `home/<Environment>/` for each of your environments that runs MOSS: `home/Studio/` is your home folder on the environment called Studio, and `home/Laptop/` the one on Laptop.
 
-- **Reading and changing files** works on any path in the tree. Each call runs on the environment that holds the files, and a search runs there too and sends back only what it found.
-- **Commands and ordinary paths** use the attached environment. On Windows, commands use Windows PowerShell by default. A file tool can still use a path such as `home/Laptop/notes.txt` to reach a different environment.
+- **Files, searches, commands, patches and pictures** use the attached environment. To write `home/Studio/notes.txt` while attached to Laptop, the bot first attaches to Studio. MOSS tells it how if it tries the path too soon. Windows commands use PowerShell by default.
+- **Running commands** keep their input and output where they started. A helper starts on its parent’s environment and can switch independently.
+- **Memory and files MOSS gives the session** remain available, including scratch files, saved output, files you sent, skills, transcripts and library IDs. Messages, routines and starting a session elsewhere still work.
 - **Moving or copying files between environments** is `transfer_files`, which sends the files straight from one environment to the other. The copy is made in full before anything is removed, so a move cut off half-way leaves the original where it was, and nothing that is already there is overwritten.
 - **An environment that is off** answers *environment offline* at once, so nothing waits on it. A bot attached to an environment that goes off stays attached to it: its calls say the environment is off, and none of them runs on another environment.
 - **Attached is kept.** The environment a bot is attached to survives a restart of MOSS and a move of the bot to another environment. If that environment is no longer paired, the bot starts on the environment it runs on and is told so.
-- **The browser follows the attachment.** A new tab in MOSS's built-in browser opens on the environment the bot is attached to. A tab stays where it was opened, also after the bot attaches elsewhere.
-- **Computer use follows it between Macs.** When both environments are Macs, a bot attached to Studio that uses computer use acts on Studio's screen, under Studio's approval level, cards and rules. A bot that runs on Windows or Linux uses the apps of the environment it runs on; only its new browser tabs open on the attached one. Where the attached environment can't do it, or is off, the bot gets one line saying so and nothing runs.
-- **A plugin answers from where it is installed.** A plugin installed on the environment the bot runs on keeps answering from that environment, whichever one the bot is attached to, and a copy of it on the attached environment is never offered as well. A bot's tools are loaded once and stay the same when it attaches elsewhere.
-- **Tools available only elsewhere** appear in tool search after the bot attaches there. The bot can use them without installing the plugin here.
-- **A phone is an environment too.** A paired iPhone or Android phone appears in `list_environments` as kind `phone`. Its description says when [the built-in browser](/docs/phones/#use-the-built-in-browser-on-your-phone) is available. While attached, the bot or coding agent opens new tabs on that phone. The file tools and `transfer_files` can reach the [MOSS folder](/docs/phones/#the-moss-folder-on-your-phone) whether attached or not. A phone has no shell.
+- **Browser tabs** stay where they opened. The bot attaches there again to use them. Computer use needs a compatible environment.
+- **Tool search** finds plugins and apps before attachment. The bot attaches where the tool is installed to run it. Its tool list stays the same when it switches.
+- **A phone** has a [MOSS folder](/docs/phones/#the-moss-folder-on-your-phone) and no shell. Attach to use its files and, when available, its built-in browser. Transfers work from any environment.
 
 ### By folder (Beta 1)
 
-New MOSS sessions start attached. You can change that in **Settings**, **Devices**, **How agents reach your other environments**. *By folder (Beta 1)* is the way MOSS worked before attaching: a command runs on the environment that holds its folder, `cd home/Studio/web-app && git status` runs git on Studio, and a plain `mv` or `cp -r` between two environments' folders sends the files straight from one environment to the other. A session keeps the way it started with, so the sessions you had before attaching existed stay by folder. The coding agents MOSS Code runs for you other than its own (Claude Code, Codex) work the way they did until their attach tools arrive.
+New MOSS sessions start attached. You can change that in **Settings**, **Devices**, **How agents reach your other environments**. *By folder (Beta 1)* is the way MOSS worked before attaching: a command runs on the environment that holds its folder, `cd home/Studio/web-app && git status` runs git on Studio, and a plain `mv` or `cp -r` between two environments' folders sends the files straight from one environment to the other. A session keeps the way it started with, so the sessions you had before attaching existed stay by folder. The live folders below apply only in this mode.
 
 ## Other environments' folders in a bot's commands (Linux)
 
@@ -44,7 +43,7 @@ When the environment that runs your bots is a Linux environment, `home/<Environm
 
 When the environment that runs your bots is a Mac, `home/<Environment>/` is a real folder in a bot's commands there too: `ls home/Studio/web-app`, a script, or a build tool reading under `home/Studio/` work on Studio's files directly, through the network, while the command runs on this Mac. The folder appears at the bot's first command and goes away when its conversation ends. Nothing needs installing beyond MOSS itself, and after an update restarting MOSS is enough; the Mac itself doesn't need a restart.
 
-What a command may change there goes by the stricter of the two environments' [levels](/docs/approvals/). From **Ask before risky actions** up, a command works in the folder as in any other of yours. At **Ask before every action**, it writes only into the folders it names (`echo hi > home/Studio/notes/today.md` names `home/Studio/notes`), Studio asks you on a card, and anywhere else under `home/Studio/` it can read but not change files. A bot attached to Studio (or, by folder, a command that starts with `cd home/Studio/…`) isn't limited this way, because its commands run on Studio itself. The folder stays readable whichever environment a bot is attached to. When Studio is off, the bot is told once that Studio is offline, and the folder is back at its next command once Studio is on again.
+What a command may change there goes by the stricter of the two environments' [levels](/docs/approvals/). From **Ask before risky actions** up, a command works in the folder as in any other of yours. At **Ask before every action**, it writes only into the folders it names (`echo hi > home/Studio/notes/today.md` names `home/Studio/notes`), Studio asks you on a card, and anywhere else under `home/Studio/` it can read but not change files. A bot attached to Studio (or, by folder, a command that starts with `cd home/Studio/…`) isn't limited this way, because its commands run on Studio itself. When Studio is off, the bot is told once that Studio is offline, and the folder is back at its next command once Studio is on again.
 
 The first time a bot's command reads the folder, macOS may ask whether MOSS can use files on a network volume; it may show MOSS as moss-core. If you said no, or a bot reports `Operation not permitted` under `home/<Environment>/`, open System Settings, then Privacy & Security, then Files & Folders, and turn on Network Volumes for MOSS (or moss-core).
 

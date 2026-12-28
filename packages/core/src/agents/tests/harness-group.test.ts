@@ -170,17 +170,28 @@ describe("the group a harness is fed", () => {
     expect(local.content.find((c) => c.type === "image")!.mimeType).toBe("image/png");
   }, 60_000);
 
-  test("a call's own `computer` is for that call alone: the attachment stays; this environment's own name runs it here", async () => {
+  test("a command, patch or picture on Gamma needs an attach first", async () => {
     const t = await started();
     await t.call("attach_environment", { environment_id: "Beta" });
-    expect(t.textOf(await t.call("exec_command", { cmd: "cat proj/who", environment_id: "Gamma" }))).toBe("Gamma");
-    expect(t.exec.calls.at(-1)).toMatchObject({ computer: "Gamma" });
-    expect(t.textOf(await t.call("exec_command", { cmd: "cat proj/who" }))).toBe("Beta");
-    await t.call("exec_command", { cmd: "ls", environment_id: "Studio" });
-    expect(t.exec.calls.at(-1)!.computer).toBeUndefined();
+    for (const [name, input] of [
+      ["exec_command", { cmd: "cat proj/who", environment_id: "Gamma" }],
+      ["exec_command", { cmd: "cd home/Gamma/proj && ls" }],
+      ["apply_patch", { input: "WRITE proj/new.txt\nno", environment_id: "Gamma" }],
+      ["apply_patch", { input: "WRITE home/Gamma/proj/new.txt\nno" }],
+      ["view_image", { path: "pic.png", environment_id: "Gamma" }],
+      ["view_image", { path: "home/Gamma/pic.png" }],
+    ] as const) {
+      const result = await t.call(name, input);
+      expect(result.isError).toBe(true);
+      expect(t.textOf(result)).toContain("That is on Gamma. Call attach_environment with Gamma first.");
+    }
+    expect(existsSync(join(t.gamma.home, "proj", "new.txt"))).toBe(false);
+    expect(existsSync(join(t.beta.home, "proj", "new.txt"))).toBe(false);
+    expect(t.textOf(await t.call("exec_command", { cmd: "cat proj/who", environment_id: "Beta" }))).toBe("Beta");
+    expect(t.textOf(await t.call("exec_command", { cmd: "ls", environment_id: "Studio" }))).toContain("attach_environment with Studio");
     expect(statusOf(t.textOf(await t.call("list_environments")), "Beta")).toEqual({ status: "attached", session_start: false });
     const defs = (await t.h.tools(t.r.sessionId)).tools;
-    for (const n of ["exec_command", "apply_patch", "view_image"]) expect(defs.find((d) => d.name === n)!.description).toContain("the attachment stays");
+    for (const n of ["exec_command", "apply_patch", "view_image"]) expect(defs.find((d) => d.name === n)!.inputSchema).not.toHaveProperty("properties.environment_id");
     expect(defs.find((d) => d.name === "attach_environment")!.description).toContain("until you call attach_environment again");
   }, 60_000);
 

@@ -21,16 +21,16 @@
 //
 // TWO MODES (`ShellMode`). `attached` (the default for a session that starts now) and `by-folder` (the option "Beta 1";
 // what a session recorded before attaching existed stays, and what the rest of this header describes). `attached`: a session has ONE current computer, the one it runs on until `attach_environment` moves it
-// (`attach`), and Bash and the file tools act there; a leading `cd home/<Computer>/…` does not move execution (it is the
-// command's own text, and the other computers' files stay readable through the live folder); a tree path in a file tool's
-// path still names its computer; a relative path is the attached computer's. Files move between computers with
-// `transfer_files`, not with a `cp` in the shell.
+// (`attach`), and Bash and the file tools act there. A tree path on another environment needs an attach first.
+// Files move between environments with `transfer_files`.
 //
+// By folder:
 // Bash keeps a tree folder per session, as a shell keeps its folder: after a call whose folder is on another computer
 // (`cd home/Studio/x`, alone or followed by `&&`/`;`), later calls with no leading `cd` run there; a `cd` to anything
 // else clears it. A plain `mv` or `cp` between tree paths takes the direct path when an end is on another computer, and
 // runs here on the real paths when both ends are here. Other paths inside a command are the shell's: the bot's prompt
 // gives it the real paths to use there (`bots/prompt.ts`).
+import { attachFirst } from "./attach-first";
 import type { Caller } from "@waifucave/moss-protocol";
 import { isContractError } from "../contracts/common";
 import { splitTreePath } from "../contracts/tree";
@@ -111,6 +111,17 @@ export function followPlace(o: { self: string; phone?: string; attached: string;
   return { at: name };
 }
 
+/** Local plugin tools run only on a host that has them. The screen helper also brokers phone tabs. */
+export function pluginPlace(o: Parameters<typeof followPlace>[0], screen: boolean): ReturnType<typeof followPlace> {
+  if (!o.computers.includes(o.attached) && !(screen && o.phone !== undefined)) {
+    const host = o.computers.includes(o.self) ? o.self : o.computers[0];
+    if (host) return { line: attachFirst(host) };
+  }
+  if (screen) return followPlace(o);
+  if (!o.computers.includes(o.attached)) return { line: `This tool isn't installed on ${o.attached}.` };
+  return { at: o.attached };
+}
+
 export type TreeRoute =
   | { kind: "local" }
   | {
@@ -183,8 +194,7 @@ export class TreeRouter {
    *  anywhere, after a command of the bot's own that may have moved it. */
   #shellAt: "start" | "tree" | "moved" = "start";
   /** Attached mode: every computer the session has been attached to, its first included, by its device id where known (else its
-   *  name as attached), the latest `VISITED_MAX`: the tools only those computers have are what `Glossary` finds for it
-   *  (`run_tool`). The host keeps it with the attach record (`visitedRecord`), so a restart starts from it (`o.visited`). */
+   *  name as attached), the latest `VISITED_MAX`: kept for compatibility with saved sessions. The host keeps it with the attach record (`visitedRecord`), so a restart starts from it (`o.visited`). */
   readonly #visited = new Map<string, { device?: string; name: string }>();
   readonly #shell: ShellMode;
   /** Attached mode: the computer every call acts on (this computer until `attach` says otherwise), BY ITS DEVICE ID when the
@@ -381,7 +391,7 @@ export class TreeRouter {
       }
     }
     if (r.kind === "other") return r.computer;
-    if (r.kind === "refused") return resolved ?? (this.#shell === "attached" ? this.#attached : self);
+    if (r.kind === "refused") return this.#shell === "attached" ? this.#attached : self;
     return self;
   }
 
@@ -499,7 +509,7 @@ export class TreeRouter {
 
   #onAttached(at: string, workdir?: unknown): TreeRoute {
     if (at === this.#d.directory.self()) return LOCAL;
-    const base = at === this.#attached ? (this.#folder ?? `home/${at}`) : `home/${at}`;
+    const base = this.#folder ?? `home/${at}`;
     let cwd = base;
     // A Bash call's `workdir` is a folder on THE CALL'S computer and never picks one: a tree path names that computer's
     // folder (another computer's is refused), an absolute or `~` path is that computer's own, a relative one is the
@@ -523,7 +533,7 @@ export class TreeRouter {
   }
 
   /** Attached mode: a path in a call means the attached computer's (`/…`, `~`, `C:\…` and a relative one alike), except a
-   *  tree path (it names its own computer: this computer's files are `home/<This>/…`) and the places this computer's engine
+   *  tree path (it must name this attachment) and the places this computer's engine
    *  named to the session (`here`), which open here. A search with no path is the attached computer's; Bash is the attached
    *  computer's whatever its text starts with. */
   #attachedRoute(tool: string, i: Record<string, unknown>, at: string): TreeRoute {
@@ -531,7 +541,7 @@ export class TreeRouter {
     const field = PATH_FIELD[tool];
     if (field === undefined) return LOCAL;
     const away = at !== this.#d.directory.self();
-    const base = at === this.#attached ? (this.#folder ?? `home/${at}`) : `home/${at}`;
+    const base = this.#folder ?? `home/${at}`;
     const path = i[field];
     if (typeof path === "string") {
       const named = this.#fileRoute(i, field, this.#d.mountTreePath?.(path) ?? path);
@@ -566,25 +576,36 @@ export class TreeRouter {
     return tool === "Glob" || tool === "Grep" ? this.#onAttached(at) : LOCAL;
   }
 
-  /** How `tool`'s call with `input` runs. Pure but for Bash's folders, which `settled` moves. `o.computer`: the call's own
-   *  computer (a name), which wins over the attached one for this call alone (attached mode only; resolved to the
-   *  computer before anything runs, a name no computer has is refused). */
+  /** A legacy target can confirm the attachment but never change it. */
   route(tool: string, input: unknown, o: { computer?: string } = {}): TreeRoute {
     if (input === null || typeof input !== "object" || Array.isArray(input)) return LOCAL;
     const i = input as Record<string, unknown>;
-    // A phone has one folder of files and no shell.
-    const routed = tool === "Bash" || PATH_FIELD[tool] !== undefined;
-    if (routed && this.#shell === "attached") {
-      const phone = o.computer !== undefined ? this.#phoneNamed(o.computer) : this.attachedPhone;
-      if (phone !== undefined) return this.#phoneRoute(tool, i, phone.name);
+    if (this.#shell === "attached") {
+      const current = this.#attached;
+      if (o.computer !== undefined) {
+        const name = this.#d.directory.get(o.computer)?.name ?? this.#phoneNamed(o.computer)?.name;
+        if (name === undefined) return { kind: "refused", reason: `no environment is called ${o.computer} (the environments: ${(this.#d.names?.() ?? [this.#d.directory.self()]).join(", ")})` };
+        if (name !== current) return { kind: "refused", reason: attachFirst(name) };
+      }
+      // Runtime-only shells have no remote executor. A running task keeps its own handle.
+      if ((tool === "PowerShell" || tool === "Monitor") && current !== this.#d.directory.self()) {
+        return { kind: "refused", reason: attachFirst(this.#d.directory.self()) };
+      }
+      if ((tool === "Bash" || tool === "PowerShell" || tool === "Monitor") && typeof i.command === "string") {
+        const cd = parseLeadingCd(i.command);
+        const transfer = transferParse(cd ? cd.rest ?? "" : i.command, "\0");
+        const paths = [i.workdir, cd?.folder];
+        if (transfer && !("refused" in transfer)) paths.push(...transfer.sources.map(s => s.path), transfer.to);
+        for (const path of paths) {
+          if (typeof path !== "string") continue;
+          const line = this.#otherPath(path);
+          if (line) return { kind: "refused", reason: line };
+        }
+      }
+      if (this.#phone && (tool === "Bash" || PATH_FIELD[tool] !== undefined)) return this.#phoneRoute(tool, i, current);
+      return this.#attachedRoute(tool, i, current);
     }
-    if (o.computer !== undefined) {
-      if (this.#shell !== "attached") return { kind: "refused", reason: "a call's own environment_id is for a session attached to an environment; here a command picks where it runs with `cd home/<Environment>/…`" };
-      const c = this.#d.directory.get(o.computer);
-      if (c === undefined) return { kind: "refused", reason: `no environment is called ${o.computer} (the environments: ${(this.#d.names?.() ?? [this.#d.directory.self()]).join(", ")})` };
-      return this.#attachedRoute(tool, i, c.name);
-    }
-    if (this.#shell === "attached") return this.#attachedRoute(tool, i, this.#attached);
+    if (o.computer !== undefined) return { kind: "refused", reason: "a call's own environment_id is for a session attached to an environment; here a command picks where it runs with `cd home/<Environment>/…`" };
     if (tool === "Bash") {
       const r = this.#bash(i);
       if (r.kind !== "other" || typeof i.command !== "string" || this.#d.directory.get(r.computer) !== undefined) return r;
@@ -611,10 +632,23 @@ export class TreeRouter {
     return route.kind === "local" ? LOCAL : route;
   }
 
+  #otherPath(path: string): string | undefined {
+    const name = /^(?:home|disk)\/([^/]+)(?:\/|$)/.exec(path)?.[1];
+    if (!name || name.toLowerCase() === MEMORY_FOLDER) return;
+    const at = this.#d.directory.get(name)?.name ?? this.#phoneNamed(name)?.name;
+    if (at && at !== this.#attached) return attachFirst(at);
+  }
+
   #fileRoute(i: Record<string, unknown>, field: string, path: string): TreeRoute {
+    const line = this.#shell === "attached" ? this.#otherPath(path) : undefined;
+    if (line) return { kind: "refused", reason: line };
     const p = this.#place(path);
     if (p === null) return LOCAL;
     if ("refused" in p) return { kind: "refused", reason: p.refused };
+    if (this.#shell === "attached" && !/^home\/memory(?:\/|$)/i.test(path)) {
+      const at = "here" in p ? this.#d.directory.self() : p.other;
+      if (at !== this.#attached && !("here" in p && this.#d.here?.(p.here))) return { kind: "refused", reason: attachFirst(at) };
+    }
     if ("here" in p) return { kind: "here", input: { ...i, [field]: p.here } };
     return { kind: "other", computer: p.other, online: p.online };
   }
