@@ -230,7 +230,7 @@ internal fun BotTable(table: TableWords, edge: Dp = 0.dp, kept: KeptHeads? = nul
 }
 
 /** The far edge fades, with a soft shade, while there is more to see. */
-internal fun Modifier.fadesAtTheEnd(scroll: ScrollState, ink: Color): Modifier = graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
+internal fun Modifier.fadesAtTheEnd(scroll: ScrollState, ink: Color, shade: Boolean = true): Modifier = graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
     drawContent()
     val left = scroll.maxValue - scroll.value
     val fade = 28.dp.toPx()
@@ -238,7 +238,7 @@ internal fun Modifier.fadesAtTheEnd(scroll: ScrollState, ink: Color): Modifier =
         val more = (left / fade).coerceIn(0f, 1f)
         val from = Offset(size.width - fade, 0f)
         drawRect(Brush.horizontalGradient(listOf(Color.Black, Color.Black.copy(alpha = 1 - more)), from.x, size.width), from, Size(fade, size.height), blendMode = BlendMode.DstIn)
-        drawRect(Brush.horizontalGradient(listOf(ink.copy(alpha = 0f), ink.copy(alpha = .1f * more)), size.width - fade / 2, size.width), Offset(size.width - fade / 2, 0f), Size(fade / 2, size.height))
+        if (shade) drawRect(Brush.horizontalGradient(listOf(ink.copy(alpha = 0f), ink.copy(alpha = .1f * more)), size.width - fade / 2, size.width), Offset(size.width - fade / 2, 0f), Size(fade / 2, size.height))
     }
 }
 
