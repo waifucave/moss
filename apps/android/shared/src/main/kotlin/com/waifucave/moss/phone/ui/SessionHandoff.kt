@@ -78,8 +78,21 @@ internal fun shareFile(context: Context, file: File) {
     context.startActivity(Intent.createChooser(send, phoneText("Share file")))
 }
 
+/** Share the 16 dp text column of the heading and file name. At large type each action gets its own line. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun HandoffActions(name: String, data: ByteArray) {
+private fun FileActions(inTextColumn: Boolean, content: @Composable (PaddingValues) -> Unit) {
+    if (inTextColumn) {
+        FlowRow(Modifier.fillMaxWidth(), maxItemsInEachRow = if (largeText()) 1 else 3) {
+            content(PaddingValues(horizontal = 16.dp, vertical = 8.dp))
+        }
+    } else {
+        Row(Modifier.horizontalScroll(rememberScrollState())) { content(ButtonDefaults.TextButtonContentPadding) }
+    }
+}
+
+@Composable
+internal fun HandoffActions(name: String, data: ByteArray, inTextColumn: Boolean = false) {
     val context = LocalContext.current
     val op = rememberSheetOperation()
     val safe = FetchedFiles.safe(name)
@@ -99,10 +112,10 @@ internal fun HandoffActions(name: String, data: ByteArray) {
         }
         if (share) shareFile(context, file) else view(context, file, false)
     }
-    Row(Modifier.horizontalScroll(rememberScrollState())) {
-        TextButton({ handoff(false) }, enabled = !op.busy) { Text(phoneText("Open with")) }
-        TextButton({ handoff(true) }, enabled = !op.busy) { Text(phoneText("Share")) }
-        TextButton({ if (runCatching { save.launch(safe) }.isFailure) op.notice = phoneText("No file picker is available.") }, enabled = !op.busy) { Text(phoneText("Save a copy")) }
+    FileActions(inTextColumn) { padding ->
+        TextButton({ handoff(false) }, enabled = !op.busy, contentPadding = padding) { Text(phoneText("Open with")) }
+        TextButton({ handoff(true) }, enabled = !op.busy, contentPadding = padding) { Text(phoneText("Share")) }
+        TextButton({ if (runCatching { save.launch(safe) }.isFailure) op.notice = phoneText("No file picker is available.") }, enabled = !op.busy, contentPadding = padding) { Text(phoneText("Save a copy")) }
     }
     op.Status()
 }
@@ -162,9 +175,9 @@ internal fun OutputRow(client: EngineClient, session: String, item: SessionOutpu
             }
         }
         op.Status()
-        Row {
-            TextButton(save, enabled = !op.busy && coming == null, modifier = Modifier.testTag("save-output")) { Text(phoneText("Save a copy")) }
-            file?.let { got -> TextButton({ op.run { shareFile(context, got) } }) { Text(phoneText("Share")) } }
+        FileActions(inTextColumn = true) { padding ->
+            TextButton(save, enabled = !op.busy && coming == null, modifier = Modifier.testTag("save-output"), contentPadding = padding) { Text(phoneText("Save a copy")) }
+            file?.let { got -> TextButton({ op.run { shareFile(context, got) } }, contentPadding = padding) { Text(phoneText("Share")) } }
         }
     }
     AsksBeforeLarge(kept)

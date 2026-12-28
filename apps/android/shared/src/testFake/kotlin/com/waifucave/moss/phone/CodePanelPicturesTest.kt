@@ -360,7 +360,17 @@ class CodePanelPicturesTest(private val dark: Boolean) {
                 } }
             }
         }
-        compose.onNodeWithTag("settings-json").assertIsDisplayed()
+        val json = compose.onNodeWithTag("settings-json", useUnmergedTree = true).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val note = compose.onNodeWithText("Current MOSS Code values", substring = true, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val actions = listOf("Open with", "Share", "Save a copy").map { label ->
+            compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed().getUnclippedBoundsInRoot()
+        }
+        assertEquals(note.left, json.left)
+        assertEquals(json.left, actions.first().left)
+        if (scale > 1f) {
+            actions.forEach { assertEquals(json.left, it.left) }
+            check(actions.zipWithNext().all { (first, next) -> first.bottom <= next.top })
+        } else check(actions.all { it.top == actions.first().top })
         captureScreenRoboImage("build/outputs/roborazzi/last-gaps-settings-${if (scale > 1f) "largest-" else ""}${if (dark) "dark" else "light"}.png")
     }
 
@@ -386,6 +396,9 @@ class CodePanelPicturesTest(private val dark: Boolean) {
             }
         }
         compose.onNodeWithTag("save-output").assertIsDisplayed().assertIsEnabled()
+        val name = compose.onNodeWithText("Notes.md", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val save = compose.onNodeWithText("Save a copy", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertEquals(name.left, save.left)
         captureScreenRoboImage("build/outputs/roborazzi/last-gaps-output-${if (scale > 1f) "largest-" else ""}${if (dark) "dark" else "light"}.png")
     }
     @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
