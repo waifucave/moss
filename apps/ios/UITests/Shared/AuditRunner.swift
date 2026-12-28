@@ -33,6 +33,36 @@ enum AuditRunner {
         ],
     ]
 
+    /// Only the exact elements and text checks verified in the pictures below, with their measured room in points.
+    static func knownTextReason(app: String, screen: String, size: String?, check: XCUIAccessibilityAuditType,
+                                element: XCUIElementSnapshot?) -> String? {
+        // Run 52278833549, code-new-session-largest-{light,dark}.png. The segmented control
+        // has no visible title at ordinary sizes. At AX5 the system list row shows Effort
+        // and Medium in full on two body lines, measured together at 184 x 125.67 points.
+        if app == "com.waifucave.moss.code.ios", screen == "newSession", size == largest,
+           let e = element, e.elementType == .staticText, e.identifier.isEmpty, e.label == "Effort",
+           e.frame.width >= 184, e.frame.height >= 125 {
+            if check == .textClipped { return "The list row has a whole line each for Effort and Medium." }
+            if check == .dynamicType { return "The segmented choices become a two-line list row in the largest body font." }
+        }
+        // iOS 27 reports the sheet's labels as clipped while it changes detents. Both sizes in
+        // run 52203768845 (audit-text-com.waifucave.moss.ios-unreachable-*) show all four complete.
+        guard app == "com.waifucave.moss.ios", screen == "unreachable", check == .textClipped,
+              size == nil || size == largest, let e = element, e.identifier.isEmpty else { return nil }
+        let large = size == largest
+        switch (e.elementType, e.label) {
+        case (.staticText, "Can’t reach Studio") where e.frame.height >= (large ? 125 : 23):
+            return "The complete heading wraps to two lines at the largest size."
+        case (.staticText, "Open MOSS on Studio and check that it’s online.") where e.frame.height >= (large ? 167 : 17):
+            return "The complete instruction wraps to three lines at the largest size."
+        case (.button, "Try again") where e.frame.height >= (large ? 60 : 46):
+            return "Both words fit on one line inside the growing button."
+        case (.staticText, "Switch environment") where e.frame.height >= (large ? 120 : 19):
+            return "The menu grows to two lines with a whole word on each."
+        default: return nil
+        }
+    }
+
     /// The audit names an element by the first line of its spoken label.
     static func firstLine(_ label: String?) -> String {
         guard let label else { return "-" }
@@ -348,7 +378,14 @@ enum AuditRunner {
                 // The finger takes the box itself, not one inside it.
                 guard !box.inner.contains(where: { $0.contains(at) }) else { continue }
                 let room = dy != 0 ? (dy < 0 ? y : -y) : (dx < 0 ? x : -x)
-                if from.map({ room > (dy != 0 ? (dy < 0 ? $0.y : -$0.y) : (dx < 0 ? $0.x : -$0.x)) }) ?? true { from = at }
+                // With equal travel, start a vertical drag near the middle of the row. The
+                // first point in a rounded card's bottom-left corner can miss its scroll view.
+                if let old = from {
+                    let oldRoom = dy != 0 ? (dy < 0 ? old.y : -old.y) : (dx < 0 ? old.x : -old.x)
+                    if room < oldRoom { continue }
+                    if room == oldRoom && (dy == 0 || abs(old.x - area.midX) <= abs(x - area.midX)) { continue }
+                }
+                from = at
             }
         }
         return from.map { (from: $0, by: CGVector(dx: dx, dy: dy)) }
@@ -359,7 +396,10 @@ enum AuditRunner {
         var last: CGRect?, still = 0
         for _ in 0..<8 {
             let root = try app.snapshot()
-            guard let found = find(element, near: last, in: root) else { return nil }
+            guard let found = find(element, near: last, in: root) else {
+                print("IW AUDIT DRAG \(firstLine(element.label)): no matching element after \(last ?? element.frame)")
+                return nil
+            }
             let now = found.element
             guard let cutting = hiding(now, within: found.within, under: bars(root)) else { return now }
             // Brought clear of the bars, by a finger that doesn't come down on one: under them it would be cut off no longer and still not be read.
@@ -374,7 +414,11 @@ enum AuditRunner {
                 print("IW AUDIT DRAG \(firstLine(element.label)): not moved by \(still) of 3")
                 if still == 3 { return nil }
             } else { still = 0 }
-            guard let way = pull(now.frame, into: box) else { return nil }
+            guard let way = pull(now.frame, into: box) else {
+                print("IW AUDIT DRAG \(firstLine(element.label)): no drag from \(now.frame) into \(box.frame)")
+                return nil
+            }
+            print("IW AUDIT DRAG \(firstLine(element.label)): \(now.frame) into \(box.frame) from \(way.from) by \(way.by)")
             last = now.frame
             let screen = app.frame.insetBy(dx: 4, dy: 4)
             let to = CGPoint(x: min(max(way.from.x + way.by.dx, screen.minX), screen.maxX), y: min(max(way.from.y + way.by.dy, screen.minY), screen.maxY))
@@ -487,8 +531,24 @@ enum AuditRunner {
             // afterwards, and use one picture for all crops on the settled screen.
             @MainActor func contrasts(_ checks: XCUIAccessibilityAuditType, evidence: Bool) throws -> [Failed] {
                 var issues: [XCUIAccessibilityAuditIssue] = [], others: [XCUIAccessibilityAuditIssue] = []
+                var textIssues: [XCUIAccessibilityAuditIssue] = []
                 // Each other finding is named too: what it is, and which element. It fails as it did.
                 defer {
+                    if checks.contains(.textClipped) || !textIssues.isEmpty {
+                        let page = "\(bundleID) \(name) \(size == nil ? "default" : "largest")"
+                        print("IW AUDIT TEXT COUNT \(page) \(textIssues.count)")
+                        for issue in textIssues {
+                            let e = try? issue.element?.snapshot()
+                            let kind = issue.auditType == .textClipped ? "textClipped" : "dynamicType"
+                            print("IW AUDIT TEXT \(page) \(kind) type \(e?.elementType.rawValue ?? 0) id '\(e?.identifier ?? "")' frame \(e?.frame ?? .zero) :: \(firstLine(e?.label))")
+                            print("IW AUDIT TEXT DETAIL \(issue.detailedDescription)")
+                            if let reason = knownTextReason(app: bundleID, screen: name, size: size, check: issue.auditType, element: e) {
+                                print("IW AUDIT TEXT KNOWN \(page) \(kind) \(firstLine(e?.label)): \(reason)")
+                            } else {
+                                XCTFail("\(page) \(kind): \(firstLine(e?.label)) \(e?.identifier ?? "") — \(issue.detailedDescription)")
+                            }
+                        }
+                    }
                     for issue in others {
                         let e = try? issue.element?.snapshot()
                         print("IW AUDIT FAILED \(name) \(size ?? "default"): \(issue.compactDescription) :: \(firstLine(e?.label)) type \(e?.elementType.rawValue ?? 0) id '\(e?.identifier ?? "")' frame \(e?.frame ?? .zero)")
@@ -502,7 +562,11 @@ enum AuditRunner {
                         return true
                     }
                     if issue.auditType == .sufficientElementDescription, issue.element?.label.contains("/") == true { return true }
-                    if [XCUIAccessibilityAuditType.dynamicType, .textClipped].contains(issue.auditType) { return true }
+                    if issue.auditType == .dynamicType || issue.auditType == .textClipped {
+                        // Resolve and fail each finding in defer, after the audit releases the accessibility server.
+                        textIssues.append(issue)
+                        return true
+                    }
                     others.append(issue)
                     return false
                 } } catch {
