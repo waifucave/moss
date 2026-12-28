@@ -182,3 +182,26 @@ test("a read marker that can't be saved doesn't turn a delivered message into a 
   expect(driver.turns).toHaveLength(1);
   await host.close();
 });
+
+test("Send now leaves a queued message in place if its withdrawal cannot be written", async () => {
+  class Steers extends FakeSessionDriver {
+    steered = 0;
+    canSteer() { return true; }
+    async steer() { this.steered++; return "delivered" as const; }
+  }
+  const host = new DurableSessionHost({ home: home(), clock: new FakeClock() });
+  const driver = new Steers({ canFold: false });
+  host.open(code, driver);
+  await host.sendUser(code.id, user("first"));
+  const waiting = await host.sendUser(code.id, { ...user("next"), wait: true });
+  const full = spyOn(SessionLogFile.prototype, "append").mockImplementation(() => { throw new Error("ENOSPC"); });
+  try {
+    await expect(host.sendWaiting(code.id, waiting.seq)).rejects.toThrow("ENOSPC");
+  } finally { full.mockRestore(); }
+  expect(host.waitingMessages(code.id)).toMatchObject([{ text: "next" }]);
+  expect(driver.steered).toBe(0);
+  driver.end();
+  await flush();
+  expect(driver.turns).toMatchObject([{ input: { text: "first" } }, { input: { text: "next" } }]);
+  await host.close();
+});

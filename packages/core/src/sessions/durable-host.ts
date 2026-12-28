@@ -1651,13 +1651,15 @@ export class DurableSessionHost implements SessionHost {
     const s = this.#live(id);
     const item = this.#waitingItem(s, seq);
     if (!s.running) return this.#pump(s);
-    s.queue = s.queue.filter((q) => q !== item);
-    if (s.meta.kind !== "bot" && s.driver?.steer !== undefined && s.driver.canSteer?.() === true) {
-      this.#record(s, { type: "driver", event: { type: INPUTS_WITHDRAWN_EVENT, orders: [seq] } });
+    if (!s.running.stoppedByUser && s.meta.kind !== "bot" && s.driver?.steer !== undefined && s.driver.canSteer?.() === true) {
+      // A restart must know that the agent may already have this message before we hand it over.
+      this.#record(s, { type: "driver", event: { type: INPUTS_WITHDRAWN_EVENT, orders: [seq] } }, true);
+      s.queue = s.queue.filter((q) => q !== item);
       this.#handOver(s, s.driver, item);
       this.#emitView(s);
-      return;
+      return this.#kept(s, () => enqueue(s.queue, item, item.ahead === true));
     }
+    s.queue = s.queue.filter((q) => q !== item);
     s.queue.unshift({ ...item, ahead: true });
     await this.#interruptStep(s);
   }
