@@ -1,0 +1,79 @@
+// The bot's clock and its conversation, without a model or a network.
+import { afterEach, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { FakeClock, flush } from "../../contracts/fakes/clock";
+import { RoutineEngine, routineFilePath, SCHEDULE_LATE_MS, TELL_MS, TRY_AGAIN_MS, type RoutineEngineOptions } from "../engine";
+
+const homes: string[] = [];
+afterEach(() => { for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true }); });
+const MIN = 60_000, HOUR = 60 * MIN, START = Date.UTC(2026, 11, 28, 7);
+const BOT = "alpha", ID = "r_reminder";
+
+function setup() {
+  const home = mkdtempSync(join(tmpdir(), "moss-reminders-"));
+  homes.push(home);
+  const clock = new FakeClock({ start: START });
+  const state = { online: true, zone: "UTC" };
+  const told: string[] = [], ran: string[] = [];
+  const bots: RoutineEngineOptions["bots"] = {
+    has: () => true,
+    wake: async (_, w) => { (w.missed ? told : ran).push(w.text); return "b_alpha"; },
+    runSideThread: async (_, r) => {
+      ran.push(r.text);
+      r.onSession?.("s_test");
+      return { routine: r.routine, session: "s_test", startedAt: clock.now(), outcome: "done" };
+    },
+  };
+  const boot = () => new RoutineEngine({
+    home, clock, computer: "Studio", bots, watchFiles: false, computerLevel: () => "ask-risky",
+    cannot: async () => state.online ? undefined : "internet", userTimeZone: () => state.zone,
+  });
+  function write(schedule: string, id = ID, extra = "") {
+    const path = routineFilePath(home, BOT, id);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, `---\nid: ${id}\n${extra}triggers:\n  - schedule: "${schedule}"\n---\nRemember ${id}.\n`);
+  }
+  const pass = async (ms: number) => { clock.advance(ms); await flush(); };
+  return { engine: boot(), boot, clock, state, bots, told, ran, write, pass };
+}
+
+for (const schedule of ["at 2026-12-28 08:00", "0 8 * * *"]) {
+  for (const wake of [true, false]) {
+    test(`${schedule}: offline at eight, asleep through the retry, told once after the grace (wake callback: ${wake})`, async () => {
+      const { engine, clock, state, told, ran, write, pass } = setup();
+      write(schedule);
+      await engine.start();
+      state.online = false;
+      await pass(HOUR);
+      clock.stall(SCHEDULE_LATE_MS + MIN);
+      state.online = true;
+      if (wake) await engine.wake();
+      await pass(0);
+      await pass(TELL_MS);
+      await pass(2 * MIN);
+      expect(ran).toEqual([]);
+      expect(told).toHaveLength(1);
+      expect(told[0]).toContain("there was no internet");
+      expect(engine.runs(ID).runs.map((r) => r.outcome)).toEqual(["missed"]);
+      engine.stop();
+    });
+  }
+}
+
+test("a wake while retrying a daily reminder keeps the retry within the grace", async () => {
+  const { engine, clock, state, told, ran, write, pass } = setup();
+  write("0 8 * * *");
+  await engine.start();
+  state.online = false;
+  await pass(HOUR);
+  clock.stall(MIN);
+  state.online = true;
+  await engine.wake();
+  await pass(TRY_AGAIN_MS);
+  await pass(SCHEDULE_LATE_MS);
+  expect(ran).toHaveLength(1);
+  expect(told).toEqual([]);
+  engine.stop();
+});

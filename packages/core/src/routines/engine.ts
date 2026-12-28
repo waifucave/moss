@@ -329,18 +329,12 @@ export class RoutineEngine {
       const l = this.#loaded.get(routine);
       if (l !== undefined) this.#changes.emit({ bot: l.bot });
     });
-    await this.rescan({ catchUp: true });
-    // What was being tried again when the engine stopped: still in time, or missed. (A one-time routine is due as it is: the scan above has it.)
-    const trying = this.#state.trying ?? {}, waited = (this.#state as unknown as { waiting?: Record<string, unknown> }).waiting ?? {};
-    delete this.#state.trying;
-    // (Runs that waited for the internet, by MOSS from before 2026-12-27.)
+    // Runs that waited for the internet in older versions resume like any other retry.
+    const waited = (this.#state as unknown as { waiting?: Record<string, unknown> }).waiting ?? {};
+    for (const id of Object.keys(waited)) (this.#state.trying ??= {})[id] ??= { at: this.#state.fires[triggerKey(id, 0)] ?? this.#startedAt, why: "internet" };
     delete (this.#state as unknown as { waiting?: unknown }).waiting;
-    for (const [id, t] of [...Object.entries(waited).map(([id]) => [id, { at: this.#state.fires[triggerKey(id, 0)] ?? this.#startedAt, why: "internet" as const }] as const), ...Object.entries(trying)]) {
-      const l = this.#loaded.get(id);
-      if (l?.state !== "active" || onceOf(l.routine) !== undefined) continue;
-      if (this.#startedAt - t.at < SCHEDULE_LATE_MS) void this.#run(l, "its schedule", undefined, undefined, false, undefined, t.at);
-      else this.#notRun(l, t.why, { at: t.at });
-    }
+    await this.rescan({ catchUp: true });
+    for (const id of Object.keys(this.#state.trying ?? {})) if (!this.#loaded.has(id)) this.#forgetTry(id);
     this.#tellSoon();
     // What came during a run the engine's stop cut off: the next run has it.
     for (const id of Object.keys(this.#state.calls ?? {})) this.#callsAfter(id);
@@ -808,6 +802,7 @@ export class RoutineEngine {
       }
       if (before) this.#disarm(before);
       const l: Loaded = { ...f, state: this.#stateOf(f), level: this.#levelOf(f), timers: [] };
+      if (l.state !== "active" || (before && !sameSchedules(before.routine, l.routine))) this.#forgetTry(f.routine.id);
       // The user resumed a routine MOSS paused (took `paused` out of its file): the why goes, and the hour's count.
       if (!f.routine.paused && this.#state.pausedWhy?.[f.routine.id] !== undefined) {
         delete this.#state.pausedWhy[f.routine.id];
@@ -826,6 +821,7 @@ export class RoutineEngine {
       if (!stillThere) {
         this.#disarm(l);
         this.#loaded.delete(key);
+        this.#forgetTry(key);
         this.#dropCalls(key);
         changedBots.add(l.bot);
       }
@@ -922,6 +918,9 @@ export class RoutineEngine {
     }
     const tz = this.#timeZone(l.routine);
     const own = this.#ofBot(l);
+    const id = l.routine.id, pending = this.#state.trying?.[id];
+    const once = onceOf(l.routine);
+    if (pending && once && (onceAt(once, tz) !== pending.at || l.routine.ran !== undefined || this.#didntRun(l))) this.#forgetTry(id);
     let missed = 0, missedAt = 0;
     let onTime: number | undefined;
     let next: number | undefined;
@@ -932,7 +931,7 @@ export class RoutineEngine {
         if (this.#didntRun(l) !== undefined) continue;
         const at = onceAt(t.parsed, tz);
         next = next === undefined ? at : Math.min(next, at);
-        this.#armOnce(l, at, at);
+        if (this.#state.trying?.[id]?.at !== at) this.#armOnce(l, at, at);
       } else if (t.type === "schedule" && "parsed" in t && t.parsed.kind !== "once") {
         const key = triggerKey(l.routine.id, i);
         const last = this.#state.fires[key];
@@ -962,6 +961,8 @@ export class RoutineEngine {
     if (next === undefined) delete l.nextRunAt;
     else l.nextRunAt = next;
     if (l.routine.ran !== undefined && !this.#running.has(l.routine.id)) this.#cutOff(l);
+    // Re-arming replaces the retry timer too. Settle its original slot before taking a newer one.
+    if (pending && this.#state.trying?.[id] === pending) this.#retry(l, missed > 0 || onTime !== undefined);
     if (missed === 0 && onTime !== undefined) {
       for (const [i, t] of l.routine.triggers.entries()) if (t.type === "schedule") this.#setFire(triggerKey(l.routine.id, i), now);
       void this.#run(l, "its schedule", undefined, undefined, false, undefined, onTime);
@@ -1233,6 +1234,23 @@ export class RoutineEngine {
   /** Whether its bot's switch "Starts things by itself" is off, and it is one of those: it stands as paused. */
   #switchedOff(l: Loaded): boolean { return l.routine.byItself === true && this.#o.ownOff?.(l.bot) !== undefined; }
 
+  #forgetTry(id: string): void {
+    if (this.#state.trying?.[id] === undefined) return;
+    delete this.#state.trying[id];
+    this.#saveState();
+  }
+
+  /** A retry timer can itself sleep through the grace. Keep the original reason, and clear the wait before telling the bot. */
+  #retry(l: Loaded, overtaken = false): void {
+    const id = l.routine.id, t = this.#state.trying?.[id];
+    if (t === undefined || this.#running.has(id)) return;
+    if (overtaken || this.#o.clock.now() - t.at > SCHEDULE_LATE_MS) {
+      delete this.#state.trying![id];
+      this.#notRun(l, t.why, t);
+    } else if (onceOf(l.routine) !== undefined) void this.#runOnce(l, t.at);
+    else void this.#run(l, "its schedule", undefined, undefined, false, undefined, t.at);
+  }
+
   /** A run couldn't begin at its time `at`: tried again while it is no later than one that counts as on time, and then it is one that didn't happen. */
   #tryAgain(l: Loaded, at: number, why: WhyNot, said: string | undefined): RoutineRunView {
     const id = l.routine.id, now = this.#o.clock.now(), before = this.#state.trying?.[id];
@@ -1247,7 +1265,7 @@ export class RoutineEngine {
     const timer = this.#o.clock.setTimeout(() => {
       l.timers = l.timers.filter((x) => x !== timer);
       if (this.#loaded.get(id) !== l || this.#state.trying?.[id]?.at !== at) return;
-      void (onceOf(l.routine) !== undefined ? this.#runOnce(l, at) : this.#run(l, "its schedule", undefined, undefined, false, undefined, at));
+      this.#retry(l);
     }, TRY_AGAIN_MS);
     l.timers.push(timer);
     return { routine: id, session: "none", startedAt: now, endedAt: now, outcome: "skipped", summary: `It is tried again in a moment: ${WHY_NOT[why]}.` };
@@ -1536,5 +1554,10 @@ function sameKey(a: string, b: string): boolean {
   const x = Buffer.from(a);
   const y = Buffer.from(b);
   return x.length === y.length && timingSafeEqual(x, y);
+}
+
+function sameSchedules(a: RoutineFile, b: RoutineFile): boolean {
+  const specs = (r: RoutineFile) => r.triggers.flatMap((t) => "spec" in t ? [t.spec] : []);
+  return a.timezone === b.timezone && JSON.stringify(specs(a)) === JSON.stringify(specs(b));
 }
 
