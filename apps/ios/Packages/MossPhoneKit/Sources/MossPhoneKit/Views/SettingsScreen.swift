@@ -849,40 +849,20 @@ private struct SettingsChoicePickerScreen: View {
                     .foregroundStyle(Theme.subtle)
             } else {
                 ForEach(filtered) { choice in
-                    Button {
-                        Task {
-                            await model.choose(currentEntry, value: choice.value, choice: choice)
-                            if model.pendingConfirmation == nil && model.error(for: currentEntry) == nil {
-                                dismiss()
-                            }
-                        }
-                    } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(choice.title)
-                                    .foregroundStyle(choice.off == nil ? Color.primary : Theme.subtle)
-                                    .fadesWhenLong(wrapLines: 2)
-                                if let said = choice.off ?? choice.detail {
-                                    Text(modelWords(said)).font(.footnote).foregroundStyle(Theme.subtle)
-                                        .fixedSize(horizontal: false, vertical: true)
+                    // One that can't be chosen is no button: greyed once, so its reason can be read.
+                    if choice.off != nil { row(choice).accessibilityElement(children: .combine) } else {
+                        Button {
+                            Task {
+                                await model.choose(currentEntry, value: choice.value, choice: choice)
+                                if model.pendingConfirmation == nil && model.error(for: currentEntry) == nil {
+                                    dismiss()
                                 }
                             }
-                            .padding(.vertical, choice.off == nil && choice.detail == nil ? 0 : 6)
-                            Spacer()
-                            if choice.value == currentEntry.value {
-                                MossGlyph(.check, size: 18)
-                                    .foregroundStyle(Color.primary)
-                                    .accessibilityHidden(true)
-                            }
-                        }
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+                        } label: { row(choice) }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(choice.value == currentEntry.value ? [.isSelected] : [])
+                        .accessibilityIdentifier("settings-choice-\(choice.value.displayText)")
                     }
-                    .buttonStyle(.plain)
-                    .disabled(choice.off != nil)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAddTraits(choice.value == currentEntry.value ? [.isSelected] : [])
-                    .accessibilityIdentifier("settings-choice-\(choice.value.displayText)")
                 }
             }
             if let err = model.error(for: currentEntry) {
@@ -899,6 +879,29 @@ private struct SettingsChoicePickerScreen: View {
         .searchable(text: $query, prompt: Text(phoneText("Search")))
         .task { await model.loadChoices(for: currentEntry) }
         .tint(Theme.accent)
+    }
+
+    private func row(_ choice: SettingChoice) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(choice.title)
+                    .foregroundStyle(choice.off == nil ? Color.primary : Theme.subtle)
+                    .fadesWhenLong(wrapLines: 2)
+                if let said = choice.off ?? choice.detail {
+                    Text(modelWords(said)).font(.footnote).foregroundStyle(Theme.subtle)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.vertical, choice.off == nil && choice.detail == nil ? 0 : 6)
+            Spacer()
+            if choice.value == currentEntry.value {
+                MossGlyph(.check, size: 18)
+                    .foregroundStyle(Color.primary)
+                    .accessibilityHidden(true)
+            }
+        }
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
     }
 }
 
