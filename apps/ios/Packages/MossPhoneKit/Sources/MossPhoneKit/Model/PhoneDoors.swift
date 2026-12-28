@@ -43,9 +43,10 @@ final class FileFetch: @unchecked Sendable {
     private(set) var came: Task<Bool, Never>!
 
     init(_ given: URL, as file: IncomingFile, inbox: URL = inbox) {
-        came = Task { [coordinator] in
+        // On a queue of its own, one a file: the system's shared one can stand still, and a file in iCloud must not keep the next one.
+        came = Task(executorPreference: OwnQueue.link) { [coordinator] in
             await withCheckedContinuation { done in
-                DispatchQueue.global(qos: .userInitiated).async { done.resume(returning: Self.copy(given, to: file.url, inbox: inbox, coordinator)) }
+                DispatchQueue(label: "com.waifucave.moss.file", qos: .userInitiated).async { done.resume(returning: Self.copy(given, to: file.url, inbox: inbox, coordinator)) }
             }
         }
     }
@@ -139,7 +140,10 @@ final class FileFetch: @unchecked Sendable {
     }
     @ObservationIgnored private var fetches: [UUID: FileFetch] = [:]
     /// Whether the file is here, once that is known.
-    func came(_ file: IncomingFile) async -> Bool { await fetches[file.id]?.came.value ?? false }
+    func came(_ file: IncomingFile) async -> Bool {
+        guard let fetch = fetches[file.id] else { return false }
+        return await withTaskExecutorPreference(OwnQueue.link) { await fetch.came.value }
+    }
     /// The person doesn't want it any more, or it has no place to go.
     func stop(_ file: IncomingFile) { fetches.removeValue(forKey: file.id)?.stop() }
 

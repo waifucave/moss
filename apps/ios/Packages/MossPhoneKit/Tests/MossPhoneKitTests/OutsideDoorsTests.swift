@@ -215,6 +215,19 @@ final class OutsideDoorsTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: inbox.path), "nor an empty Inbox, which would show in the MOSS folder")
         return file
     }
+    /// A file another app handed over is fetched with none of Swift's shared threads free.
+    func testAFileHandedOverComesWhileTheSystemHoldsEveryOneOfSwiftsThreads() throws {
+        let inbox = try folder("Inbox"), url = inbox.appending(path: "plan.txt")
+        try Data("plan".utf8).write(to: url)
+        var file: IncomingFile?, came: Bool?
+        ThreadsWaiting().during {
+            file = try? handed(url, inbox: inbox)
+            if let file { Task { came = await doors.came(file) } }
+            XCTAssertTrue(ThreadsWaiting.main(10) { came != nil })
+        }
+        XCTAssertEqual(came, true)
+        XCTAssertEqual(try file.map { try Data(contentsOf: $0.url) }, Data("plan".utf8))
+    }
     private func box(_ client: FakeEngineClient, _ id: String) async -> ConversationModel {
         let model = ConversationModel(source: .bot(SampleData.bots.first { $0.id == id }!), client: client)
         await model.load()
