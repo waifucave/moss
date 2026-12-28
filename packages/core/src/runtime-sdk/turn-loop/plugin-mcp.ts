@@ -1039,21 +1039,13 @@ export class PluginMcp {
     return blocking("plugin MCP: refresh", () => this.#refreshNow());
   }
 
-  /** The node has loaded its ticks. Reconcile who runs here, without queuing a second
-   *  tools/list behind the first one for servers that were already here. A registry,
-   *  settings or server change still takes the full refresh or its own relist. */
-  placementReady(): Promise<void> {
-    return blocking("plugin MCP: refresh", () => this.#refreshNow(true));
-  }
-
-  #refreshNow(placementOnly = false): Promise<void> {
+  #refreshNow(): Promise<void> {
     if (this.#closed) return Promise.resolve();
     const { served, refused } = this.#keys();
     for (const { c, why } of refused) this.#o.log?.(`plugin MCP ${c.pluginId}/${this.#nameOf(c)}: refused, ${why}`);
     // A per-computer server's process starts only on a computer that ticks it: one this computer doesn't is neither
     // listed (a listing starts it) nor called here, and a channel left open to it is closed below.
     const want = new Map(served.filter(({ key, c }) => this.#runsHere(key, c) && !this.#notServed(key, c)).map(({ key, c }) => [key, c] as const));
-    const previous = this.#want;
     this.#want = want;
     let dropped = false;
     for (const key of [...this.#listed.keys()]) if (!want.has(key)) { this.#listed.delete(key); dropped = true; }
@@ -1067,15 +1059,7 @@ export class PluginMcp {
     for (const key of [...this.#failed]) if (!want.has(key)) this.#failed.delete(key);
     for (const key of [...this.#retries.keys()]) if (!want.has(key)) this.#clearRetry(key);
     this.#sayClashes();
-    return Promise.all([...want].map(([key, c]) => {
-      const old = previous.get(key);
-      if (placementOnly && old?.pluginId === c.pluginId && JSON.stringify(old.value) === JSON.stringify(c.value)) {
-        const pending = this.#inflight.get(key);
-        if (pending) return pending;
-        if (this.#listed.has(key) && !this.#failed.has(key)) return;
-      }
-      return this.#listOne(key);
-    })).then(() => {});
+    return Promise.all([...want.keys()].map((key) => this.#listOne(key))).then(() => {});
   }
 
   /** A change to a setting or key that these servers of `pluginId` name was heard: their `relist` is about to come (after the

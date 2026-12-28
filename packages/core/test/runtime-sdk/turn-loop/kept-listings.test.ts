@@ -79,11 +79,11 @@ test("the next start lists a plugin's tools and starts no plugin for it, however
   next.mcp.close();
 });
 
-test("the first coding turn uses today's tool settings even when placement joins a saved listing", async () => {
+test("the first coding turn filters a saved listing by today's tool settings", async () => {
   const plugin = { tools: ["draw", "paint"], tree: "t1" }, off = new Set(["draw"]);
   const next = started(await before(plugin), plugin, { off });
   try {
-    await Promise.all([next.mcp.refresh(), next.mcp.placementReady()]);
+    await next.mcp.refresh();
     await next.mcp.settled(1_000);
     expect([next.names(), next.woken]).toEqual([["paint"], []]);
     off.add("paint");
