@@ -212,6 +212,8 @@ export const API_CALLS = {
   "tools.currentCaller": { where: "host" },
   /** A tool of the plugin's own MCP server that only reads, outside any session (`ToolsApi.read`): the bundled tree's triggers. */
   "tools.read": { capability: "tools.read", where: "moss" },
+  /** The same plugin's host half on the person's other environments (`ElsewhereApi`): the bundled tree's alone, no capability. */
+  "elsewhere.tell": { where: "moss" }, "elsewhere.watch": { where: "moss" },
   /** One model call for the session whose tool call the host half is serving, under that session's provider credentials
    *  inside the core (the plugin never sees a key): no capability, a host half's alone, refused outside a tool call and
    *  when the session's provider has no small model to run it. Absent a named model tag it runs on the session's

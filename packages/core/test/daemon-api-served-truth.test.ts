@@ -112,6 +112,7 @@ const ARGS: Record<string, unknown[]> = {
   "shell.watch": [FN], "plugins.install": [{ from: "folder", path: "/nonexistent/truth" }],
   "usage.rows": [{ since: 0 }], "usage.summary": [{ from: 0, to: Date.now(), groupBy: "source" }], "usage.watch": [FN],
   "logs.read": ["core", { lines: 1 }], "logs.follow": [{ plugin: PLUGIN }, FN],
+  "elsewhere.tell": [{ truth: true }], "elsewhere.watch": [FN],
   "notify.send": [{ title: "truth" }], "desktop.show": [{ title: "truth" }], "desktop.close": ["n_none"],
   "avatar.cue": [{ kind: "expression", name: "none" }], "avatar.watch": [FN], "avatar.report": ["truth", undefined],
 };
