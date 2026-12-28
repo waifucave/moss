@@ -427,8 +427,9 @@ fun MossApp(
                                 LaunchedEffect(landing.aim, typing) { if (landing.waitsFor(dest.bot.id) || landing.standsIn(model) || typing == dest.bot.id) tab = PhoneTab.Chat }
                                 BackHandler(tab != PhoneTab.Chat) { if (tab == PhoneTab.More && place != null) place = null else tab = PhoneTab.Chat }
                                 LaunchedEffect(places.tabs) { if (tab !in places.tabs) tab = PhoneTab.More }
-                                PhoneTabs(places.tabs, tab, { if (it == tab) place = null; tab = it }) {
-                                    BotDrawer(bots, cards, dest.bot.id, botSettings = { stack.add(MossDest.Preferences(it)) },
+                                val threadOpen = tab == PhoneTab.Chat && model.openThread != null
+                                PhoneTabs(places.tabs, tab, { if (it == tab) place = null; tab = it }, enabled = !threadOpen) {
+                                    BotDrawer(bots, cards, dest.bot.id, enabled = !threadOpen, botSettings = { stack.add(MossDest.Preferences(it)) },
                                         onSettings = { reopenSettings = true; stack.add(MossDest.Settings) },
                                         onNew = { showNewBot = true },
                                         pick = { if (it.id != dest.bot.id) stack[stack.lastIndex] = MossDest.Conversation(it) }) { open ->

@@ -329,7 +329,12 @@ struct ConversationRows: View, Equatable {
                     } else if let open, m.question?.callId == open.callId { answering(open) } else if chat, let q = m.question {
                         AnsweredQuestionView(question: q, asker: speaker, answers: block.given[q.callId] ?? []).modifier(SeatOf(id: m.id, flight: model.flight))
                     } else {
-                        if let words = block.quotes[m.id] { ReplyLine(words: words) { model.open(threadOf: m.id) }.disabled(m.message == nil).modifier(LeavesForThread(id: m.id, flight: model.flight, line: true)) }
+                        if let words = block.quotes[m.id] {
+                            ReplyLine(words: words) { model.open(threadOf: m.id) }
+                                .disabled(m.message == nil)
+                                .modifier(ReturnToReplyLine(id: m.id, model: model))
+                                .modifier(LeavesForThread(id: m.id, flight: model.flight, line: true))
+                        }
                         if m.takenBack { TakenBack(who: m.role == .user ? phoneText("You") : speaker).modifier(SeatOf(id: m.id, flight: model.flight)) } else {
                         MessageRow(message: m, botName: speaker, place: places[m.rowID]?.end ?? BubblePlace(), room: room,
                                    mark: m.delivery?.visible(in: model.kind, newest: m.id == seenID),

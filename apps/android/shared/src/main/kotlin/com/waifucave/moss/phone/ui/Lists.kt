@@ -375,18 +375,18 @@ private fun pinnedCountOf(held: HeldBot) = held.places.pinned - (if (held.from <
 
 @Composable
 internal fun BotDrawer(model: BotsListModel, cards: CardsModel, current: String?, botSettings: (Bot) -> Unit,
-                       onSettings: () -> Unit, onNew: () -> Unit, pick: (Bot) -> Unit,
+                       onSettings: () -> Unit, onNew: () -> Unit, pick: (Bot) -> Unit, enabled: Boolean = true,
                        content: @Composable (() -> Unit) -> Unit) {
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     androidx.activity.compose.BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
     DrawerFeedback(drawer)
     val rim = if (drawer.isOpen) Modifier.border(1.5.dp, MossTheme.colors.text, PanelCorners) else Modifier
-    ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = drawer.isOpen,
+    ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = enabled && drawer.isOpen,
         modifier = Modifier.fillMaxSize().then(rim), drawerContent = {
         ModalDrawerSheet(Modifier.padding(bottom = LocalTabSpace.current).width(76.dp).clip(PanelCorners), drawerShape = PanelCorners,
             drawerContainerColor = drawerColor(), windowInsets = WindowInsets(0,0,0,0)) {
-            CompositionLocalProvider(LocalStill provides (LocalStill.current || drawer.isClosed)) {
+            if (enabled) CompositionLocalProvider(LocalStill provides (LocalStill.current || drawer.isClosed)) {
                 BotRail(model, cards, current, botSettings, onSettings, {
                     scope.launch { drawer.close() }
                     onNew()
@@ -397,7 +397,7 @@ internal fun BotDrawer(model: BotsListModel, cards: CardsModel, current: String?
             }
         }
     }) {
-        Box(Modifier.fillMaxSize().openPanel(drawer) { scope.launch { drawer.open() } }) {
+        Box(Modifier.fillMaxSize().then(if (enabled) Modifier.openPanel(drawer) { scope.launch { drawer.open() } } else Modifier)) {
             CompositionLocalProvider(LocalEntryCovered provides (drawer.isOpen || drawer.isAnimationRunning)) {
                 content { scope.launch { drawer.open() } }
             }

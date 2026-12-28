@@ -37,6 +37,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
@@ -257,6 +260,9 @@ fun ConversationScreen(
     LaunchedEffect(hold, hold.leaving) { if (hold.leaving) hold.leaves() }
     val writing = drawn.writing
     val flight = remember(model) { ThreadFlight() }
+    val threadOpen = model.openThread != null
+    // The particular reply that was pressed, not the first message of its thread.
+    var returnLine by remember(model) { mutableStateOf<String?>(null) }
     val holding = remember(model, bot != null) { if (bot != null) Holding(model, flight, scope) else null }
     val boxHold = remember(model) { BoxHold() }
     val asking = if (bot == null) null else cards.asks(waitingCards)
@@ -328,6 +334,16 @@ fun ConversationScreen(
         initialFirstVisibleItemIndex = if (openAtCard) itemCount - 1 else 0,
         initialFirstVisibleItemScrollOffset = if (openAtCard) 1_000_000 else 0,
     )
+    // A long exchange can push the original line out of the lazy list. Bring it back before its focus request.
+    LaunchedEffect(model, threadOpen) {
+        val target = returnLine ?: return@LaunchedEffect
+        if (threadOpen) return@LaunchedEffect
+        val index = rows.indexOfFirst { it is Item.Msg && it.m.id == target }
+        if (index < 0) returnLine = null
+        else if (list.layoutInfo.visibleItemsInfo.none { it.key == rowKey(rows[index]) }) {
+            list.scrollToItem(index + if (model.hasEarlier) 1 else 0)
+        }
+    }
     // A card with live buttons on screen holds the list still: no scroll to the newest message moves it under the finger.
     // A card whose place in the conversation changed (a message came in above it) waits again before it takes a press.
     val cardPlaces = rows.withIndex().filter { it.value is Item.CardItem }.associate { (it.value as Item.CardItem).card.id to it.index }
@@ -625,7 +641,9 @@ fun ConversationScreen(
             body = { composerH ->
                 Box(Modifier.fillMaxSize()) {
                 LazyColumn(
-                    state = list, modifier = Modifier.fillMaxSize().dismissOnDown(taps = true, drags = !imeOpen || android.os.Build.VERSION.SDK_INT < 30) {
+                    state = list, modifier = Modifier.fillMaxSize()
+                        .then(if (threadOpen) Modifier.clearAndSetSemantics {} else Modifier)
+                        .dismissOnDown(taps = true, drags = !imeOpen || android.os.Build.VERSION.SDK_INT < 30) {
                         if (!hostView.hasPrivateFocus()) {
                             closeRequest++; pickerOpen = false
                             // (A touch in the page that has the keyboard leaves it there.)
@@ -692,7 +710,23 @@ fun ConversationScreen(
                             } else if (bot != null) Column(Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove).fillMaxWidth(), horizontalAlignment = if (item.m.role == MessageRole.user) Alignment.End else Alignment.Start) {
                                 read.line(item.m)?.let { words ->
                                     val alpha = lineAlpha(item.m.id, flight)
-                                    ReplyLine(words, Modifier.moves(room, after + 1).graphicsLayer { this.alpha = alpha }, open = if (item.m.message == null) null else ({ scope.launch { model.openThread(item.m.id) } }))
+                                    val line = remember { FocusRequester() }
+                                    val restore = !threadOpen && returnLine == item.m.id
+                                    LaunchedEffect(restore) {
+                                        if (restore) {
+                                            withFrameNanos { }
+                                            line.requestFocus()
+                                            returnLine = null
+                                        }
+                                    }
+                                    ReplyLine(words, Modifier.moves(room, after + 1).graphicsLayer { this.alpha = alpha }
+                                        .focusRequester(line).focusProperties { canFocus = !threadOpen },
+                                        open = if (item.m.message == null) null else ({
+                                            scope.launch {
+                                                returnLine = item.m.id
+                                                model.openThread(item.m.id)
+                                            }
+                                        }))
                                 }
                                 MessageActions(item.m, { holding?.reply(it) }, holds = true, pull = { holding?.reply(item.m, it?.words ?: item.m.text, it?.on) }) {
                                     ConversationMessage(item.m, speaker, botAccent, read.given, Modifier.seatOf(item.m.id, flight), Modifier.graphicsLayer { alpha = if (item.m.id in flight.inThread) 0f else 1f }) {
@@ -741,7 +775,7 @@ fun ConversationScreen(
                         }
                     }
                 }
-                    connectorPages.expanded?.let { page ->
+                    if (!threadOpen) connectorPages.expanded?.let { page ->
                         LaunchedEffect(waitingCards.map { it.id }) { if (waitingCards.isNotEmpty()) page.expand(false) }
                         ExpandedPage(page, Modifier.fillMaxSize().padding(top = headerHeight, bottom = composerH))
                     }
@@ -850,7 +884,7 @@ fun ConversationScreen(
             },
         )
     }
-    if (bot != null) BotTop(bot, mood, { onBotLook(bot) }, { onBotSettings(bot) }, onBell, cards.waitingCount,
+    if (bot != null && !threadOpen) BotTop(bot, mood, { onBotLook(bot) }, { onBotSettings(bot) }, onBell, cards.waitingCount,
         browser = model.browserTab != null, onBack = onBack, onBrowser = { model.watchModel()?.let(onBrowser) }) {
         if (!model.gone && !model.reconnecting) key(model.engine, bot.mainSession) {
             TalkButton(model.engine, bot.mainSession, bot) { voicePanel = it }
@@ -865,7 +899,7 @@ fun ConversationScreen(
     LaunchedEffect(model, sessions != null) { model.opensSessions = sessions != null }
     if (sessions != null && row != null) BranchesOff(model, row, sessions) { model.opens = BoxPanel.Version(it, null, null) }
     sideChats?.let { at -> if (sessions != null && row != null) SideChatsPanel(row.id, sessions, cards, at.chat, remember(at) { if (model.asksBeside) sessions.asking(row.id, at.about) else null }) { sideChats = null } }
-    if (model.reconnecting) ReconnectingBar(Modifier.align(Alignment.TopCenter).padding(top = headerHeight))
+    if (model.reconnecting && !threadOpen) ReconnectingBar(Modifier.align(Alignment.TopCenter).padding(top = headerHeight))
     }
     }
 }

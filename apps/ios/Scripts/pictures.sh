@@ -881,13 +881,20 @@ alone() {
   xcrun simctl bootstatus "$2" -b >/dev/null
 }
 
-# MOSS on an iPad. The window comparison uses the same test and simulator model before and after.
-if { [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *wide-* ]]; } || [ "${PICTURES_ONLY:-}" = '^moss-wide-window$' ]; then
+# MOSS on an iPad. The window and thread comparisons use the same picture case before and after.
+thread_pictures='^moss-(wide-|tall-)thread$'
+if { [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *wide-* ]]; } || [ "${PICTURES_ONLY:-}" = '^moss-wide-window$' ] || [ "${PICTURES_ONLY:-}" = "$thread_pictures" ]; then
   WIDE="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
   alone "$SIM" "$WIDE"
   xcrun simctl status_bar "$WIDE" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
   wide_test=MOSSUITests/WidePictures
   wide_args=()
+  if [ "$PICTURES_ONLY" = "$thread_pictures" ]; then
+    wide_test=MOSSUITests/WidePictures/testThreads
+    wide_args+=("TARGETED_DEVICE_FAMILY=1,2")
+    if [ "$LABEL" = after ]; then wide_args+=("-only-testing:MOSSUITests/ReplyThreadUITests/testOnlyTheThreadAndItsComposerAreReachable"); fi
+    xcrun simctl ui "$WIDE" appearance light
+  fi
   if [ "$PICTURES_ONLY" = '^moss-wide-window$' ]; then wide_test=MOSSUITests/WindowPictures; wide_args+=("TARGETED_DEVICE_FAMILY=1,2"); fi
   if [ "$PICTURES_ONLY" = '^moss-(wide-)?provider-words' ]; then wide_test="$wide_test/testProviderWords"; fi
   if [ "$PICTURES_ONLY" = '^moss-(wide-)?warnings' ]; then wide_test="$wide_test/testWarnings"; fi
@@ -1006,7 +1013,7 @@ if [[ "${PICTURES_ONLY:-}" == *code-ipad-ring* ]] || { [ "$LABEL" = after ] && [
   alone "$PAD" "$SIM"
 fi
 
-if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *tall-* ]]; then
+if { [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *tall-* ]]; } || [ "${PICTURES_ONLY:-}" = "$thread_pictures" ]; then
   # (The simulator is left dark by what was drawn before; the test asks only for dark.)
   xcrun simctl ui "$SIM" appearance light
   xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$SIM" \

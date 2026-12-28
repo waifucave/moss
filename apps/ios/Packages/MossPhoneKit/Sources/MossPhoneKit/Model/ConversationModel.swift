@@ -142,9 +142,14 @@ public final class ConversationModel {
     func keepsReplies(to id: String) -> Bool { client.keepsReplies && held.last { $0.id == id }?.message != nil }
     /// The thread that is open, by its first message, and what of it isn't loaded here (the message that is being answered: `answering`; none: the thread's last).
     private(set) var openThread: String?
+    /// The tapped line belongs to the reply, which can be several messages after the thread's root.
+    private var openedFromLine: String?
+    var restoreReplyLine: String?
     private var elsewhere: [ChatMessage] = []
     /// Opens the thread a message is in; `answer`: to write a reply to that message, or to the one bubble `on` of it.
     func open(threadOf id: String, answer: Bool = false, lifted: CGFloat = 0, on: HeldBubble? = nil) {
+        openedFromLine = answer ? nil : id
+        restoreReplyLine = nil
         threadCloses = false
         flight.lifted = (id, lifted)
         let root = RowBlocks.root(of: id, in: RowBlocks.read(messages).ups)
@@ -155,7 +160,11 @@ public final class ConversationModel {
     }
     /// Asks it to close: its messages go back to their places first (`ThreadOver`), then it is gone.
     func closeThread() { if openThread != nil { threadCloses = true }; answering = nil }
-    func threadGone() { openThread = nil; elsewhere = []; threadCloses = false; answering = nil; flight.inThread = []; flight.linesAway = [] }
+    func threadGone() {
+        openThread = nil; elsewhere = []; threadCloses = false; answering = nil; flight.inThread = []; flight.linesAway = []
+        restoreReplyLine = openedFromLine
+        openedFromLine = nil
+    }
     private(set) var threadCloses = false
     /// Where the chat's messages stand, and which of them are in the thread now.
     let flight = ThreadFlight()

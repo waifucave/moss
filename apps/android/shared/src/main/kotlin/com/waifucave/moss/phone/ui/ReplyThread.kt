@@ -185,7 +185,8 @@ internal fun ThreadOver(model: ConversationModel, flight: ThreadFlight, speaker:
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = t.value.coerceIn(0f, 1f) }.background(c.background.copy(alpha = if (Build.VERSION.SDK_INT < 31) 0.94f else 0.78f)))
         val least = maxHeight
         Box(Modifier.fillMaxSize().softEdges({ scroll.canScrollForward }, { scroll.canScrollBackward }, top, bottom).verticalScroll(scroll, reverseScrolling = true)) {
-            Box(Modifier.matchParentSize().clickable(remember { MutableInteractionSource() }, null, onClickLabel = phoneText("Close the thread")) { model.closeThread() })
+            Box(Modifier.matchParentSize().clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { model.closeThread() }
+                .semantics { contentDescription = phoneText("Close the thread") })
             Column(Modifier.fillMaxWidth().heightIn(min = least).padding(start = 22.dp, end = 22.dp, top = top + 8.dp, bottom = bottom + 16.dp).alpha(if (ready) 1f else 0f),
                 verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Bottom)) {
                 messages.firstOrNull()?.let { Text(TimeText.chatDivider(it.at, nowMs()), style = MossType.caption, color = c.quiet, textAlign = androidx.compose.ui.text.style.TextAlign.Center,

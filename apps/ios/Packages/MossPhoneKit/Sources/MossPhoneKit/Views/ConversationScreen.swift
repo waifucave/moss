@@ -45,6 +45,7 @@ public struct ConversationScreen: View {
     @State private var room = ChatRoom()
     /// Where the bar over the conversation ends, on the screen.
     @State private var head: CGFloat = 0
+    @State private var headerHeight: CGFloat = 0
     /// Until when nothing makes room: the conversation is on its way to its end from further up.
     @State private var gliding = 0.0
     @State private var rows = RowBlocks()
@@ -307,24 +308,30 @@ public struct ConversationScreen: View {
                 }
             }
             .safeAreaBar(edge: .top, spacing: 0) {
-                VStack(spacing: 0) {
-                    ChatHeader(bar: BotTopBar(bot: topBot,
-                        portrait: headerPose?.0 == portrait ? headerPose?.1 : nil, session: sessionControls,
-                        waiting: model.question != nil || !privateRequests.isEmpty || waitingCards.contains { cards.note(for: $0) == nil },
-                        working: model.turnLine != nil, edge: edges, mood: botMood, messageBox: { [room] in room.field.minY },
-                        onBrowser: model.browserTab != nil ? { watching = model.watchModel() } : nil,
-                        siteIcon: model.browserTab?.icon,
-                        branchOff: model.branches == nil ? nil : { model.branching = .init(seq: nil) }, asksBeside: model.asksBeside), reconnecting: model.reconnecting)
-                    if let controls = sessionControls, let project = controls.row.codingProject {
-                        ProjectMembers(project: project, controls: controls, cards: cards)
+                // iOS hosts the safe-area bar separately. Removing its controls also removes their accessibility
+                // elements. Keep their exact space so the chat stays put for the return animation.
+                if model.openThread != nil {
+                    Color.clear.frame(height: headerHeight).accessibilityHidden(true).allowsHitTesting(false)
+                } else {
+                    VStack(spacing: 0) {
+                        ChatHeader(bar: BotTopBar(bot: topBot,
+                            portrait: headerPose?.0 == portrait ? headerPose?.1 : nil, session: sessionControls,
+                            waiting: model.question != nil || !privateRequests.isEmpty || waitingCards.contains { cards.note(for: $0) == nil },
+                            working: model.turnLine != nil, edge: edges, mood: botMood, messageBox: { [room] in room.field.minY },
+                            onBrowser: model.browserTab != nil ? { watching = model.watchModel() } : nil,
+                            siteIcon: model.browserTab?.icon,
+                            branchOff: model.branches == nil ? nil : { model.branching = .init(seq: nil) }, asksBeside: model.asksBeside), reconnecting: model.reconnecting)
+                        if let controls = sessionControls, let project = controls.row.codingProject {
+                            ProjectMembers(project: project, controls: controls, cards: cards)
+                        }
                     }
-                }
-                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { head = $0 }
-                .background {
-                    if sessionControls?.row.codingProject != nil {
-                        Color(uiColor: .systemBackground).ignoresSafeArea(edges: .top)
-                    } else if sessionControls != nil {
-                        SessionTitleGround()
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { head = $0.maxY; headerHeight = $0.height }
+                    .background {
+                        if sessionControls?.row.codingProject != nil {
+                            Color(uiColor: .systemBackground).ignoresSafeArea(edges: .top)
+                        } else if sessionControls != nil {
+                            SessionTitleGround()
+                        }
                     }
                 }
             }
@@ -460,6 +467,7 @@ public struct ConversationScreen: View {
             }
             // Under an open thread the chat can't be touched, so it isn't read out either. (Not `accessibilityHidden(false)` without one: that
             // would show VoiceOver what a part of the page hides by itself, the ground behind a session's title.)
+            .allowsHitTesting(model.openThread == nil)
             .accessibilityHidden(true, isEnabled: model.openThread != nil)
             .overlay {
                 if model.openThread != nil {

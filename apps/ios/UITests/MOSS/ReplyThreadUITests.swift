@@ -49,7 +49,7 @@ final class ReplyThreadUITests: XCTestCase {
         let box = app.descendants(matching: .any)["chrome-composer"]
         XCTAssertTrue(box.isHittable)
         XCTAssertTrue(box.descendants(matching: .any).matching(NSPredicate(format: "label == 'Reply'")).firstMatch.exists)
-        // The chat behind it isn't read out. (The bot's bar over it still is found: hiding it changes nothing there, iOS 27.2.)
+        // The chat behind it isn't read out.
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reply to: '")).firstMatch.exists)
         let close = app.buttons["Close thread"]
         XCTAssertTrue(close.exists)
