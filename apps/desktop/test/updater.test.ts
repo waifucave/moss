@@ -141,7 +141,7 @@ describe("the app's updates", () => {
           return true;
         },
         stopApp: () => { did.push("stop the app"); },
-        daemonGone: async () => { daemon.up = false; did.push("daemon gone"); },
+        daemonGone: async () => { daemon.up = false; did.push("daemon gone"); return true; },
         install: (relaunch) => { did.push(relaunch ? "install, then start" : "install"); return opts.install?.() ?? true; },
         recover: (relaunch, why) => { did.push(`recover (${relaunch ? "start again" : "quit with an error"}): ${why}`); },
         after: (ms, fn) => { timers.push({ ms, fn }); },
@@ -252,7 +252,7 @@ describe("the app's updates", () => {
         status: async () => { if (!now.up) return undefined; const busy = now.saidYes ? now.busy.filter((b) => !b.startsWith("unsaved")) : [...now.busy]; return { idle: busy.length === 0, busy }; },
         apply: async () => "now",
         exiting: async () => { if (now.refuseExit) return false; did.push("leave"); return true; },
-        stopApp: () => {}, daemonGone: async () => {},
+        stopApp: () => {}, daemonGone: async () => true,
         install: (relaunch) => { did.push(relaunch ? "install, then start" : "install"); return true; },
         recover: () => {}, after: () => {}, log: () => {},
         every: (ms, fn) => { ticks.set(ms, fn); return () => { ticks.delete(ms); }; },

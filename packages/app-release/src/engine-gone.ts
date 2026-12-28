@@ -37,8 +37,8 @@ function processAlive(pid: number): boolean {
   }
 }
 
-/** Resolves once the engine answers no more and its process has ended, or after `maxMs`, said in the log. */
-export async function engineGone(d: EngineGoneDeps, maxMs = 15_000): Promise<void> {
+/** True once the engine answers no more and its process has ended. A timeout is not permission to install. */
+export async function engineGone(d: EngineGoneDeps, maxMs = 15_000): Promise<boolean> {
   const platform = d.platform ?? process.platform, alive = d.alive ?? processAlive, now = d.now ?? Date.now;
   const wait = d.wait ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const until = now() + maxMs;
@@ -48,8 +48,9 @@ export async function engineGone(d: EngineGoneDeps, maxMs = 15_000): Promise<voi
   while (now() < until) {
     answering = await d.answers();
     holder ??= holderOf(d.home, platform);
-    if (!answering && (holder === undefined || !alive(holder))) return;
+    if (!answering && (holder === undefined || !alive(holder))) return true;
     await wait(LOOK_MS);
   }
-  d.log(`updater: the engine was still ${answering ? "answering" : "closing"} after ${maxMs / 1000} s; installing anyway`);
+  d.log(`updater: the engine was still ${answering ? "answering" : "closing"} after ${maxMs / 1000} s; update deferred`);
+  return false;
 }

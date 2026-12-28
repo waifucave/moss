@@ -199,7 +199,7 @@ describe("MOSS's own update installs through the idle gate (it may be the bundle
     const installs = new InstallGate(mossInstallGateDeps({
       client: () => m.connection.client,
       stopApp: () => { steps.push("stop"); m.connection.stop(); },
-      engineGone: async () => { steps.push("engine gone"); },
+      engineGone: async () => { steps.push("engine gone"); return true; },
       install: (relaunch) => { steps.push(`install relaunch=${relaunch}`); return true; },
       recover: (_r, why) => steps.push(`recover ${why}`),
       after: () => {},
@@ -227,7 +227,7 @@ describe("MOSS's own update installs through the idle gate (it may be the bundle
     await m.connection.start();
     const steps: string[] = [];
     const installs = new InstallGate(mossInstallGateDeps({
-      client: () => m.connection.client, stopApp: () => steps.push("stop"), engineGone: async () => {}, install: () => { steps.push("install"); return true; },
+      client: () => m.connection.client, stopApp: () => steps.push("stop"), engineGone: async () => true, install: () => { steps.push("install"); return true; },
       recover: () => {}, after: () => {}, every: () => () => {}, log: () => {},
     }));
     await installs.downloaded("0.125.0");

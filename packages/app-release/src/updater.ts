@@ -248,7 +248,7 @@ export interface InstallGateDeps {
   /** Stops the app's side (the pair's connection, the browser, the tray) before the install. */
   stopApp(): void;
   /** Resolves once the daemon's process has ended (`engineGone`; bounded), so the installer never meets its files in use. */
-  daemonGone(): Promise<void>;
+  daemonGone(): Promise<boolean>;
   /** electron-updater's quitAndInstall; `relaunch`: start the new app after (an idle install) or not (a Quit). False
    *  (or a throw) when it couldn't start the install. */
   install(relaunch: boolean): boolean;
@@ -403,7 +403,7 @@ export class InstallGate {
     this.#stands({ kind: "installing" });
     this.d.log(`updater: installing ${this.#ready}${relaunch ? " now the daemon is idle" : ""}`);
     this.d.stopApp();
-    await this.d.daemonGone();
+    if (!(await this.d.daemonGone().catch(() => false))) return this.d.recover(relaunch, "the engine didn't finish stopping");
     let started = false;
     try {
       started = this.d.install(relaunch);

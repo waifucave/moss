@@ -8,7 +8,7 @@ function windowGate(overrides: Partial<InstallGateDeps> = {}) {
     apply: async () => { steps.push("apply"); return "now"; },
     exiting: async () => { steps.push("exit"); return true; },
     stopApp: () => { steps.push("stop"); },
-    daemonGone: async () => {},
+    daemonGone: async () => true,
     install: (relaunch) => { steps.push(relaunch ? "relaunch" : "install"); return true; },
     recover: () => { steps.push("recover"); },
     after: () => {}, every: () => () => {}, log: () => {},
@@ -47,4 +47,12 @@ test("a shutdown cancels a running poll and ignores a late download", async () =
   await poll;
   await gate.downloaded("1.2.4");
   expect(steps).toEqual([]);
+});
+
+test("a slow shutdown or a failed check recovers without installing over a running engine", async () => {
+  for (const daemonGone of [async () => false, async () => { throw new Error("unavailable"); }]) {
+    const { gate, steps } = windowGate({ daemonGone });
+    await gate.downloaded("1.2.3");
+    expect(steps).toEqual(["apply", "exit", "stop", "recover"]);
+  }
 });
