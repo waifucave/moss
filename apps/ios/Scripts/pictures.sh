@@ -30,6 +30,22 @@ assert source.count(root) == 1
 host.write_text(source.replace(root, root + '.frame(width: ProcessInfo.processInfo.arguments.contains("-pictureNarrow") ? 640 : nil)'))
 PY
 fi
+# The fan pictures exercise the live screen on its own. Keep the conversation out of the
+# simulator's accessibility snapshots. Only this fake picture build has a different root.
+if [ "$LABEL" = after ] && [ "${PICTURES_ONLY:-}" = '^moss-fan-' ]; then
+  [ "${GITHUB_ACTIONS:-}" = true ] || exit 2
+  python3 -I - <<'FAN' || exit 1
+from pathlib import Path
+host = Path("Apps/MOSS/MOSSApp.swift")
+source = host.read_text()
+root = "MossRoot(engine: engine)"
+assert source.count(root) == 1
+page = """NavigationStack {
+            ScreenDisplaysScreen(model: ScreenDisplaysModel(client: FakeEngineClient(scenario: .screenShare)), computerName: "Studio")
+        }.preferredColorScheme(ProcessInfo.processInfo.arguments.contains("-dark") ? .dark : .light)"""
+host.write_text(source.replace(root, page))
+FAN
+fi
 xcodegen generate || exit 1
 # The apps resolve the shared package's dependencies as it pins them (OpenUI and swift-syntax), when it pins any.
 if [ -f Packages/MossPhoneKit/Package.resolved ]; then
@@ -995,8 +1011,11 @@ if [ "$LABEL" = after ] && [ "${PICTURES_ONLY:-}" = '^moss-fan-' ]; then
     TEST_RUNNER_MOSS_FAN_DEVICE="$device" xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$udid" \
       -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO -only-testing:MOSSUITests/ScreenFanUITests > "$log" 2>&1 &
     test_pid=$!
+    container=""
     while [ "$device" = iphone ] && kill -0 "$test_pid" 2>/dev/null; do
-      container="$(xcrun simctl get_app_container "$udid" "$MOSS.uitests.xctrunner" data 2>/dev/null || true)"
+      if [ -z "$container" ] || [ ! -d "$container" ]; then
+        container="$(xcrun simctl get_app_container "$udid" "$MOSS.uitests.xctrunner" data 2>/dev/null || true)"
+      fi
       if [ -n "$container" ] && [ -f "$container/tmp/fan-film" ]; then
         xcrun simctl io "$udid" recordVideo --codec=h264 --force "$OUT/moss-fan-slide.mp4" >/dev/null 2>&1 &
         video_pid=$!

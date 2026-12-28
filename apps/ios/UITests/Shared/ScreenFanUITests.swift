@@ -8,8 +8,8 @@ final class ScreenFanUITests: XCTestCase {
 
     private func open(_ options: [String] = [], target: String = "screen-fan-edge") {
         XCUIDevice.shared.orientation = .portrait
-        app.launchArguments = (code ? ["-screen", "environments"] : ["-screen", "conversation", "-open", "alpha"])
-            + ["-scenario", "screenShare", "-environmentScreen", "Studio", "-screenSays"] + options
+        app.launchArguments = ["-screen", code ? "environments" : "home", "-scenario", "screenShare",
+                               "-environmentScreen", "Studio", "-stillMotion", "-screenSays"] + options
         app.launch()
         XCTAssertTrue(item(target).waitForExistence(timeout: 45), target)
     }
@@ -27,6 +27,7 @@ final class ScreenFanUITests: XCTestCase {
         }
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.65)).tap()
         XCTAssertTrue(item("screen-fan-search").waitForNonExistence(timeout: 5))
+        XCTAssertTrue(item("screen-fan-edge").waitForExistence(timeout: 5))
         item("screen-fan-edge").tap()
         XCTAssertTrue(item("screen-fan-keyboard").waitForExistence(timeout: 5))
         item("screen-fan-keyboard").tap()
@@ -45,6 +46,7 @@ final class ScreenFanUITests: XCTestCase {
 
     func testPictures() throws {
         guard let device = ProcessInfo.processInfo.environment["MOSS_FAN_DEVICE"] else { return }
+        continueAfterFailure = true
         for look in ["light", "dark"] {
             for end in ["First", "Last"] {
                 let target = end == "First" ? "screen-fan-search" : "screen-fan-screenshot"
