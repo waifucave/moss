@@ -413,6 +413,19 @@ describe("touching and typing", () => {
     expect(touches.filter(l => l.type === "touch1-down")).toHaveLength(1);
   });
 
+  test("a swipe after a pinch has a fresh contact stream on the same session's simulator", async () => {
+    const t = make();
+    const pinch = await t.use({ do: "path", ...one, paths: [[[180, 400], [60, 400, 40]], [[220, 400], [340, 400, 40]]], then: "read" });
+    expect(pinch.failed).toBe(false);
+    expect(t.s.lines.filter(l => l.type === "touch2-up")).toHaveLength(1);
+    expect(t.stopped).toEqual(["agent-1"]);
+    const swipe = await t.use({ do: "swipe", x: 0, y: 400, toX: 330, toY: 400 });
+    expect(swipe.failed).toBe(false);
+    expect(t.spawned.map(s => s.udid)).toEqual([UDID, UDID]);
+    expect(t.s.lines.filter(l => l.type === "touch1-down")).toHaveLength(1);
+    expect(t.s.lines.at(-1)).toMatchObject({ type: "touch1-up", x: 330, edge: "left" });
+  });
+
   test("field readback allows composition, smart quotes and insertion, while a replacement covers the whole value", async () => {
     expect(fieldShows("Zoë ’s   notes", "Zoe\u0308 's notes", true)).toBe(true);
     expect(fieldShows("a Luna b", "Luna", false)).toBe(true);

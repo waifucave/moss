@@ -457,6 +457,10 @@ export class Simulators {
     if (ways.some((w) => w.some((p, i) => p.ms < (w[i - 1]?.ms ?? 0) || p.ms > 10_000))) refuse("The times of a path go up from 0 and end within 10000 ms.");
     const reading = await this.#read(d);
     await this.#fingers(d, reading.glass, ways);
+    // End the two-finger contact stream at its acknowledged lift. The first back gesture after a
+    // pinch has been lost even when every move was delivered. Start the next interaction with a
+    // fresh input helper, leaving the panel video and this session's ownership intact.
+    if (ways.length === 2) await this.#drop(d.udid);
     return { say: `${ways.length === 1 ? "One finger" : "Two fingers"} went the way you gave`, before: reading };
   }
 

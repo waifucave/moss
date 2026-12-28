@@ -155,9 +155,9 @@ function entered(result: Awaited<ReturnType<typeof use>>, expected: string): boo
   return !result.failed && !result.text.includes("Check it before typing again") && value !== undefined && fieldShows(JSON.parse(value), expected, true);
 }
 
-async function tablet(runtime: string): Promise<void> {
-  const pad = (await host.devices()).devices.find(d => d.name.startsWith("iPad") && d.runtime === runtime && d.state === "Shutdown");
-  if (!pad) throw new Error(`No stopped iPad for ${runtime}`);
+async function tablet(): Promise<void> {
+  const pad = (await host.devices()).devices.find(d => d.name.startsWith("iPad") && d.udid === process.argv[3] && d.state === "Shutdown");
+  if (!pad) throw new Error("The selected iPad must be stopped before the check");
   const start = await use({ do: "start", simulator: pad.udid });
   check("it starts an iPad", !start.failed && start.text.startsWith("Started iPad"), start.text);
   if (start.failed) return;
@@ -304,11 +304,8 @@ async function phone(): Promise<void> {
 }
 
 try {
-  if (process.argv[4] === "iPad") {
-    const source = (await host.devices()).devices.find(d => d.udid === process.argv[3] && d.state === "Shutdown");
-    if (!source) throw new Error("The phone must be stopped before the tablet starts");
-    await tablet(source.runtime);
-  } else await phone();
+  if (process.argv[4] === "iPad") await tablet();
+  else await phone();
   check("no process of the helper is left", running.size === 0, [...running.keys()].join(","));
 } finally {
   await host.dispose();

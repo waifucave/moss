@@ -40,12 +40,18 @@ export function onRunner(env: Record<string, string | undefined> = process.env):
 // A fresh iOS runtime on a hosted Mac can suspend the entire VM for over a minute.
 // Run the real stream and input check after the desktop processes exit. Only
 // shut down the phone this unit started, and never interact with an existing one.
-export function previewPhone(devices: Record<string, { udid: string; name: string; state: string }[]>) {
+type Devices = Record<string, { udid: string; name: string; state: string }[]>;
+export function previewPhone(devices: Devices) {
   const phones = Object.entries(devices)
     .filter(([runtime]) => runtime.includes(".SimRuntime.iOS-"))
     .sort(([a], [b]) => Number(b.endsWith("iOS-26-5")) - Number(a.endsWith("iOS-26-5")))
     .flatMap(([, list]) => list.filter((d) => d.name.startsWith("iPhone") && /^[0-9a-f-]{36}$/i.test(d.udid)));
   return phones.find((d) => d.state === "Booted") ?? phones.find((d) => d.state === "Shutdown" && d.name === "iPhone 17e") ?? phones.find((d) => d.state === "Shutdown");
+}
+
+export function previewTablet(devices: Devices, phoneId: string) {
+  return Object.values(devices).find(list => list.some(d => d.udid === phoneId))
+    ?.find(d => d.name.startsWith("iPad") && d.state === "Shutdown" && /^[0-9a-f-]{36}$/i.test(d.udid));
 }
 
 /** Use the phone the agent just booted, before opening the app. A second boot left the runner
@@ -94,17 +100,24 @@ export async function previewHardwareUnit(): Promise<void> {
   try {
     const simctl = (...args: string[]) => promisify(execFile)("/usr/bin/xcrun", ["simctl", ...args], { timeout: 420_000, maxBuffer: 8 * 1024 * 1024 });
     const result = await simctl("list", "devices", "available", "-j");
-    const phone = previewPhone(JSON.parse(result.stdout).devices);
+    const devices: Devices = JSON.parse(result.stdout).devices;
+    const phone = previewPhone(devices);
     if (!phone || phone.state === "Booted") return fail("preview-device needs a stopped iPhone on its own runner");
-    // Separate cold boots, one at a time. The phone keeps its own deadline and never has to leave
-    // enough time in it for a second simulator to install and launch an app for the first time.
+    // Exercise the tablet first, independently of the phone's longer sequence of gestures.
+    // Only the two stopped devices chosen here ever belong to this unit.
+    const pad = previewTablet(devices, phone.udid);
+    if (!pad) return fail("No stopped iPad on the iPhone's runtime");
     const failures: string[] = [];
-    for (const [family, minutes] of [["iPhone", 15], ["iPad", 8]] as const) {
-      const tool = Bun.spawn([process.execPath, join(import.meta.dir, "simulator-real.ts"), helperCopy, phone.udid, family], { stdout: "inherit", stderr: "inherit" });
+    for (const [family, device, minutes] of [["iPad", pad, 8], ["iPhone", phone, 15]] as const) {
+      const tool = Bun.spawn([process.execPath, join(import.meta.dir, "simulator-real.ts"), helperCopy, device.udid, family], { stdout: "inherit", stderr: "inherit" });
       const limit = setTimeout(() => tool.kill("SIGKILL"), minutes * 60_000);
       const code = await tool.exited;
       clearTimeout(limit);
-      if (code !== 0) failures.push(`${family} ended with ${code}`);
+      if (code !== 0) {
+        failures.push(`${family} ended with ${code}`);
+        // A killed child can't dispose its own simulator. Leave the failure recorded and free the runner.
+        if (tool.signalCode === "SIGKILL") await simctl("shutdown", device.udid).catch(() => undefined);
+      }
     }
     if (failures.length) fail(`Simulator checks: ${failures.join(", ")}. See the FAIL lines above.`);
   } finally {
