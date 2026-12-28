@@ -988,15 +988,18 @@ class FakeEngineClient(
     )
     private val pinnedAnswers = mutableListOf<AnswerPin>()
 
-    fun showAgentGroup() {
+    fun showAgentGroup(history: Boolean = false) {
         sessionList.replaceAll { if (it.id == "c3") it.copy(manyAgents = AgentProgress("split", 1, 2, 840)) else it }
         val answer = "The folder picker now remembers the last folder."
-        setConversation("c3", listOf(
-            ChatMessage("c3#1", MessageRole.user, "Check the folder picker on each platform.", SampleData.ago(75)),
-            ChatMessage("c3#2", MessageRole.agent, answer, SampleData.ago(60)),
-            ChatMessage("c3#3", MessageRole.note, "", SampleData.ago(50), action = ToolAction("split", null, "Workflow", null)),
+        val earlier = if (history) listOf(ChatMessage("c3#1", MessageRole.user,
+            "Please check these cases before the next build:\n" + (1..30).joinToString("\n") { "• Restore folder $it after restarting." },
+            SampleData.ago(120))) else emptyList()
+        setConversation("c3", earlier + listOf(
+            ChatMessage("c3#19", MessageRole.user, "Check the folder picker on each platform.", SampleData.ago(75)),
+            ChatMessage("c3#20", MessageRole.agent, answer, SampleData.ago(60)),
+            ChatMessage("c3#21", MessageRole.note, "", SampleData.ago(50), action = ToolAction("split", null, "Workflow", null)),
         ))
-        pinnedAnswers.add(AnswerPin(2, answer))
+        pinnedAnswers.add(AnswerPin(20, answer))
         jobs.clear()
         jobs.addAll(listOf(
             WorkRow("picker", "agent", "Check the folder picker", "running", SampleData.ago(50), many = WorkRow.Group(1, 2)),
