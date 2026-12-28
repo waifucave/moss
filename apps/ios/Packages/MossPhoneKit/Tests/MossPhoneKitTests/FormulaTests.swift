@@ -6,15 +6,17 @@ import XCTest
 final class FormulaTests: XCTestCase {
     private struct Cases: Decodable {
         struct One: Decodable { let name: String, text: String, formulas: [String] }
-        let formulas: [One]
+        struct Break: Decodable { let name: String, tex: String, parts: [String] }
+        let formulas: [One], breaks: [Break]
     }
+    private func cases() throws -> Cases { try JSONDecoder().decode(Cases.self, from: Data(contentsOf: repoRoot().appendingPathComponent("plugins/moss/plugins/conversation/bubble-cases.json"))) }
     private func words(_ text: String) -> [AttributedString] { Markdown.blocks(text).flatMap { $0.row?.cells ?? [$0.text] } }
     private func formulas(_ text: String) -> [ReplyFormula] { words(text).flatMap { $0.runs[ReplyFormulaKey.self].compactMap(\.0) } }
     private func drawing(_ source: String, _ letters: CGFloat = 17) -> FormulaDrawing? { FormulaDrawing.of(ReplyFormula(source: source, at: 0), letters: letters, dark: false) }
 
     /// The table every surface keeps (bubble-cases.json).
     func testTheSameFormulasAsOnTheDesktop() throws {
-        let cases = try JSONDecoder().decode(Cases.self, from: Data(contentsOf: repoRoot().appendingPathComponent("plugins/moss/plugins/conversation/bubble-cases.json"))).formulas
+        let cases = try cases().formulas
         XCTAssertGreaterThan(cases.count, 10)
         for c in cases {
             XCTAssertEqual(formulas(c.text).map(\.source), c.formulas, c.name)
@@ -81,6 +83,39 @@ final class FormulaTests: XCTestCase {
             }
         }
         XCTAssertLessThan(size("$x^2$").width, 60, "a short one is a short bubble")
+    }
+
+    /// Where a formula may go on in the next line (bubble-cases.json, `breaks`), and that each piece is drawn.
+    func testAFormulaBreaksBeforeAnEqualsSign() throws {
+        for c in try cases().breaks {
+            XCTAssertEqual(Formulas.pieces(c.tex), c.parts, c.name)
+            if c.parts.count > 1 { for piece in c.parts { XCTAssertNotNil(drawing("$$\(piece)$$"), piece) } }
+        }
+    }
+
+    func testTheLinesOfABrokenFormula() {
+        let three = FormulaLines(widths: [20, 100, 40], space: 5, letters: 17)
+        func lines(_ room: CGFloat) -> [Range<Int>]? { three.lines(in: room)?.lines }
+        XCTAssertEqual(lines(170), [0..<3], "it fits")
+        XCTAssertEqual(lines(130), [0..<2, 2..<3])
+        XCTAssertEqual(three.lines(in: 130)?.indent, 25, "the next line begins under the first sign")
+        XCTAssertEqual(lines(118), [0..<1, 1..<2, 2..<3])
+        XCTAssertEqual(three.lines(in: 118)?.indent, 17, "or a little way in")
+        XCTAssertEqual(three.lines(in: 100)?.indent, 0)
+        XCTAssertNil(lines(99), "a piece wider than the room: it is moved sideways")
+    }
+
+    /// One too wide for its bubble takes a second line and stays inside; the same in one line where there is room.
+    @MainActor func testAFormulaThatFitsInTwoLinesTakesThem() throws {
+        let source = "$$(a+b)^2 = (a+b)(a+b) = a^2 + 2ab + b^2$$"
+        let whole = try XCTUnwrap(drawing(source)).image.size
+        XCTAssertGreaterThan(whole.width, 243)
+        let bubble = size(source)
+        XCTAssertLessThan(bubble.width, 243)
+        XCTAssertGreaterThan(bubble.height, whole.height * 1.8)
+        let page = UIHostingController(rootView: MarkdownText(source).environment(\.replyStyle, .fullWidth).environment(\.dynamicTypeSize, .large).environment(\.pageBounds, CGRect(x: 0, y: 60, width: 393, height: 700)))
+            .sizeThatFits(in: CGSize(width: 353, height: 20_000))
+        XCTAssertLessThan(page.height, whole.height * 1.5)
     }
 
     /// The lowest ink of each group of columns with ink in them, in points from the top.
