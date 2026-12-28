@@ -12,13 +12,14 @@ import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import { DurableSessionHost } from "../../sessions/durable-host";
 import { fullestWindow, MANY_ASK_AFTER, MANY_TOKENS, ManyAgents, manyQuestion, planSourceOf, type ManyAsk, type ManyAgentStart } from "../many-agents";
 import { MossCodeBackend, type MossCodeDeps } from "../moss-code/backend";
+import { sessionWork } from "../../sessions/work/rpc";
 import { waitFor } from "./world";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-many-")));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 const MODEL = "winter-test/calls";
-const agent = (more: Partial<ManyAgentStart> = {}): ManyAgentStart => ({ taskId: "run", runId: "wf_1", workflow: "texts", label: "one", started: 0, running: 0, ...more });
+const agent = (more: Partial<ManyAgentStart> = {}): ManyAgentStart => ({ agentId: "a1", taskId: "run", runId: "wf_1", workflow: "texts", label: "one", started: 0, running: 0, ...more });
 const alive = new AbortController().signal;
 
 describe("what decides before each agent starts", () => {
@@ -99,7 +100,7 @@ function kept(): { query: MossCodeDeps["query"]; options(): Options & { workflow
 const frame = (subtype: string, task: string, more: object = {}) => ({ type: "system", subtype, task_id: task, uuid: `${task}-${subtype}`, session_id: "x", ...more });
 
 describe("a session with many agents on", () => {
-  const session = async (o: { many?: true; percent?: number } = { many: true }) => {
+  const session = async (o: { many?: true; percent?: number; limit?: number } = { many: true }) => {
     const host = new DurableSessionHost({ home: mkdtempSync(join(root, "home-")), clock: new FakeClock() });
     host.open({ id: "s_code", kind: "coding", computer: "Studio", backend: "moss-code" }, new FakeSessionDriver());
     const questions = botQuestions({ host });
@@ -108,6 +109,7 @@ describe("a session with many agents on", () => {
       clock: { now: () => Date.now() } as never, defaultModel: () => MODEL, sandboxReady: () => true, pause: { mayAct: () => true },
       baseOptions: (x) => ({ model: x.model, cwd: x.cwd, env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin" }, settingSources: [] }) as Options,
       query: rt.query, questions: (id, inner) => questions.canUseTool(id, inner),
+      helperLimit: () => o.limit ?? 60,
       many: { atOnce: () => 7, planPercent: async () => o.percent },
       tasks: { started: (s, t, info) => host.taskStarted(s, t, info), ended: (s, t, failed) => host.taskEnded(s, t, failed), used: (s, t, n) => host.tasks.used(s, t, n), gone: (s) => host.tasksGone(s) },
     });
@@ -143,6 +145,46 @@ describe("a session with many agents on", () => {
         expect([host.openQuestions("s_code"), s.waitingOnUser()]).toEqual([[], false]);
       }
     } finally { await s.stop(); }
+  });
+
+  test("a full pool shows the next agent waiting until the first ends, without a stop or a notice", async () => {
+    const { host, rt, s } = await session({ many: true, limit: 1 });
+    const start = (agentId: string, signal = alive) => rt.options().workflowAgents!.onStart!(agent({ agentId, label: agentId }), { signal });
+    const work = sessionWork({ view: (x) => host.get(x), localFolder: () => ({ reason: "not looked at" }), host: host as never }).handlers as never as Record<string, (p: unknown, ctx: unknown) => Promise<unknown>>;
+    const rows = () => work["session.tasks"]!({ id: "s_code" }, { caller: { kind: "user", client: "app" } });
+    try {
+      rt.say(frame("task_started", "run", { task_type: "local_workflow", tool_use_id: "call", description: "texts" }));
+      expect(await start("a1")).toBe("start");
+      rt.say(frame("task_started", "a1", { task_type: "local_agent", tool_use_id: "a1", workflow_task_id: "run" }));
+      const second = start("a2");
+      await waitFor(() => host.tasks.list("s_code").find(t => t.many)?.waiting?.(), "the second agent in line");
+      expect(await rows()).toMatchObject({ running: 1, tasks: expect.arrayContaining([expect.objectContaining({ of: "run", title: "Waiting for a place · a2", canStop: false })]) });
+      rt.say(frame("task_notification", "a1", { status: "completed" }));
+      expect(await second).toBe("start");
+      rt.say(frame("task_started", "a2", { task_type: "local_agent", tool_use_id: "a2", workflow_task_id: "run" }));
+      const stop = new AbortController();
+      const last = start("a3", stop.signal);
+      await waitFor(() => host.tasks.list("s_code").find(t => t.many)?.waiting?.(), "the third agent in line");
+      stop.abort();
+      expect(await last).toBe("stop");
+      expect(host.tasks.list("s_code").find(t => t.many)?.waiting?.()).toBeUndefined();
+      await host.settled("s_code");
+      expect(host.history("s_code").some(r => r.type === "driver" && r.event.type === "agent_notice")).toBe(false);
+    } finally { await s.stop(); }
+  });
+
+  test("closing a session answers a pending start even when the workflow signal is still live", async () => {
+    const { host, rt, s } = await session({ many: true, limit: 1 });
+    const start = (agentId: string) => rt.options().workflowAgents!.onStart!(agent({ agentId }), { signal: alive });
+    try {
+      rt.say(frame("task_started", "run", { task_type: "local_workflow", tool_use_id: "call", description: "texts" }));
+      expect(await start("a1")).toBe("start");
+      const next = start("a2");
+      await waitFor(() => host.tasks.list("s_code").find(t => t.many)?.waiting?.(), "the second agent in line");
+      await s.stop();
+      expect(await next).toBe("stop");
+      expect(alive.aborted).toBe(false);
+    } finally { await host.close(); }
   });
 
   test("the view counts them while they run, each is a task that names the whole, and they wake the session as one", async () => {

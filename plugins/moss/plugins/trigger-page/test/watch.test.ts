@@ -47,6 +47,54 @@ function world(first: Answer, over: { kept?: Record<string, Kept>; page?: NetApi
 const page = (tickets: string, more = "") => `<nav><a href="/">Home</a> <a href="/x">Tickets</a></nav><h1>Porto, 14 March</h1><p>Doors open at eight.</p><h2>Tickets</h2><p>${tickets}</p><h2>How to get there</h2><p>Tram 1.${more}</p><footer>12 visitors</footer>`;
 const FIELDS = { url: URL_, part: "Tickets" };
 
+describe("the routine bot’s browser", () => {
+  const fields = { ...FIELDS, browser: "bot" };
+  const alpha = { id: "one", bot: "alpha" }, beta = { id: "two", bot: "beta" };
+  test("the public page and two bots at the same address keep separate readings", async () => {
+    const ids: string[] = [];
+    const w = world(page("Public"), { page: async (url, id) => {
+      ids.push(id!);
+      return { status: 200, url, html: page(id === "one" ? "Balcony" : "Stalls") };
+    } });
+    await expect(w.watch.check(fields)).rejects.toThrow("isn't available");
+    expect((await w.watch.check(fields, alpha)).says).toContain("Balcony");
+    expect((await w.watch.check(fields, beta)).says).toContain("Stalls");
+    expect(w.watch.arm("a", fields, alpha).summary).toContain("30 minutes with the bot’s sign-in");
+    w.watch.arm("b", fields, beta);
+    w.watch.arm("c", FIELDS);
+    await w.pass(MIN);
+    expect(ids).toEqual(["one", "two"]);
+    expect(w.store().a).toMatchObject({ bot: "alpha", text: "## Tickets\nBalcony" });
+    expect(w.store().b).toMatchObject({ bot: "beta", text: "## Tickets\nStalls" });
+    expect(w.store().c?.text).toContain("Public");
+    w.watch.arm("a", fields, beta);
+    await w.pass(MIN);
+    expect(w.store().a?.text).toContain("Stalls");
+    expect(w.fired).toEqual([]);
+  });
+  test("an expired sign-in is reported once, and the next good reading compares with the last good one", async () => {
+    let answer = { status: 200, url: URL_, html: page("Sold out") };
+    const w = world("", { page: async () => answer });
+    w.watch.arm("a", fields, alpha);
+    await w.pass(MIN);
+    answer = { status: 200, url: "https://tickets.example/login", html: "<p>Sign in</p>" };
+    await w.pass(30 * MIN);
+    expect(w.fired.map(f => f.text)).toEqual([expect.stringContaining("needs a new sign-in")]);
+    w.again();
+    w.watch.arm("a", fields, alpha);
+    answer = { status: 401, url: URL_, html: "" };
+    await w.pass(HOUR);
+    expect(w.fired).toHaveLength(1);
+    expect(w.store().a?.text).toContain("Sold out");
+    await expect(w.watch.check(fields, alpha)).rejects.toThrow("new sign-in");
+    answer = { status: 200, url: URL_, html: page("12 left") };
+    await w.pass(HOUR);
+    expect(w.fired).toHaveLength(2);
+    expect(w.fired[1]?.text).toContain("Before: Tickets · Sold out\nNow: Tickets · 12 left");
+    expect(w.asked).toEqual([]);
+  });
+});
+
 describe("text made by scripts", () => {
   const shell = "<div id=root></div><script src=/app.js></script>";
   const shown = (tickets: string) => ({ status: 200, url: URL_, html: page(tickets) });

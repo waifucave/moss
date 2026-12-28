@@ -6496,11 +6496,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // §7: a routine file that names a plugin's trigger type is armed through that plugin (read at each call: the plugin
       // host may have started again since).
       pluginTriggers: {
-        arm: async (type, routine, fields) => (pluginHost?.triggers ?? notStartedHost()).arm(type, routine, fields),
+        arm: async (type, routine, fields, bot) => (pluginHost?.triggers ?? notStartedHost()).arm(type, routine, fields, bot),
         disarm: async (type, routine) => (pluginHost?.triggers ?? notStartedHost()).disarm(type, routine),
         uses: (type, routine, on) => pluginHost?.triggers.uses(type, routine, on),
         offered: () => pluginHost?.triggers.offered() ?? [],
-        check: async (type, fields) => (pluginHost?.triggers ?? notStartedHost()).check(type, fields),
+        check: async (type, fields, bot) => (pluginHost?.triggers ?? notStartedHost()).check(type, fields, bot),
         onSaid: (fn) => pluginHost?.triggers.onSaid(fn) ?? (() => {}),
       },
       // The session panels' reads (sessions/panel-reads.ts): a model's context window from the catalog; and the plugin

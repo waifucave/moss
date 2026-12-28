@@ -1,9 +1,10 @@
 // A bot watches a web page (the bundled page trigger, moss/trigger-page) on a whole engine: the tool offers it, one look is taken while it is made, no model runs
 // while the page is the same, and a change wakes a run that hears what was there and what is now. The page is the test's own; nothing leaves the machine.
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { PublicPages } from "../../../src/browser/public-page";
 import { buildDevBundledPlugins } from "../../../src/registry/bundled-stage";
 import { routineFilePath } from "../../../src/routines/engine";
 import { daemon, engine, stopEngine } from "../../helpers/stand-in-engine";
@@ -39,6 +40,35 @@ test("the bot makes one with CreateRoutine, hears what the part says now, and on
   await w.until("the first look to be kept", () => existsSync(kept(w.home)));
   expect(looks).toBe(2);
   expect(routines.runs(mine!.id).runs).toEqual([]);
+}, 120_000);
+
+test("a signed page watch checks in the routine bot’s browser and a saved routine arms there too", async () => {
+  const calls: string[] = [];
+  const read = spyOn(PublicPages.prototype, "read").mockImplementation(async (_plugin, url, _blocked, bot) => {
+    calls.push(bot ?? "public");
+    return { status: 200, url, html: "<h2>Tickets</h2><p>Balcony</p>" };
+  });
+  try {
+    const w = await engine({ before: withPlugin });
+    await w.turn(w.bot, "Watch signed seats", { call: "mcp__moss_core__CreateRoutine", input: {
+      name: "Seats", instructions: "Report changes in availability.", thread: "new",
+      trigger: { type: "page", url: "https://members.tickets-site.com/porto", part: "Tickets", browser: "bot" },
+    } }, { say: "" });
+    expect(w.results("Watch signed seats")[0]).toContain("Tickets · Balcony");
+    await w.until("signed reading", () => existsSync(kept(w.home)));
+    const owner = daemon!.mossParts.bots()!.routines!.list()[0]!.bot;
+    expect(calls).toEqual([owner]);
+    await stopEngine();
+    const next = await engine({ before: async (home) => {
+      await withPlugin(home);
+      const file = routineFilePath(home, "alpha", "members");
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, `---\nid: r_members01\nname: Members\nchat: false\ntriggers:\n  - type: page\n    url: https://members.tickets-site.com/porto\n    browser: bot\n    part: Tickets\n---\nReport changes.\n`);
+    } });
+    await next.until("the saved routine’s signed reading", () => existsSync(kept(next.home)));
+    expect(calls).toEqual([owner, "alpha"]);
+    expect(JSON.parse(readFileSync(kept(next.home), "utf8")).pages.r_members01).toMatchObject({ bot: "alpha", text: "## Tickets\nBalcony" });
+  } finally { read.mockRestore(); }
 }, 120_000);
 
 test("a change wakes a run with the text before and now, marked as outside text; the page unchanged wakes nobody", async () => {
