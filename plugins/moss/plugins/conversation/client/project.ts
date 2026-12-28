@@ -52,15 +52,10 @@ const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? 
 
 /** A tool call's one-line hint, from its arguments: a command's first line, a path, a URL or a query. */
 export function toolHint(argsJson: string | undefined): string | undefined {
-  if (!argsJson) return undefined;
-  let args: Record<string, unknown>;
-  try {
-    const parsed: unknown = JSON.parse(argsJson);
-    if (!parsed || typeof parsed !== "object") return undefined;
-    args = parsed as Record<string, unknown>;
-  } catch {
-    return undefined;
-  }
+  return hintOf(readObject(argsJson));
+}
+
+function hintOf(args: Record<string, unknown>): string | undefined {
   for (const k of ["command", "file_path", "path", "url", "query", "pattern", "description", "prompt"]) {
     const v = str(args[k]);
     if (v) return v.split("\n")[0]!.slice(0, 200);
@@ -79,7 +74,8 @@ const SESSIONS = /(^|__|[/.: ])Sessions$/;
 const startOf = (args: Record<string, unknown>) =>
   [args, inside(args["arguments"]), inside(inside(args["invocation"])["arguments"])].find((x) => x["do"] === "start");
 const readObject = (json: string | undefined): Record<string, unknown> => {
-  try { const v: unknown = JSON.parse(json ?? ""); return typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {}; } catch { return {}; }
+  if (!json) return {};
+  try { const v: unknown = JSON.parse(json); return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {}; } catch { return {}; }
 };
 const inside = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {});
 /** What a message's step says of it: the line its sender gave it, else how it begins, and where only the notice was asked for, of whom. */
@@ -109,13 +105,10 @@ const COMMAND_MAX = 8_000;
 
 /** What a call's own arguments say of it: which known tool it is under an agent's name for it, what it is for, and its command. */
 export function toolFacts(name: string, argsJson: string | undefined): Pick<ToolCall, "tool" | "does" | "about" | "command" | "loads"> {
-  let args: Record<string, unknown> = {};
-  try {
-    const parsed: unknown = JSON.parse(argsJson ?? "{}");
-    if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) args = parsed as Record<string, unknown>;
-  } catch {
-    // Arguments cut short say nothing.
-  }
+  return factsOf(name, readObject(argsJson));
+}
+
+function factsOf(name: string, args: Record<string, unknown>): ReturnType<typeof toolFacts> {
   const command = str(args.command);
   const known = knownTool(name) ?? (command !== undefined && splitPluginTool(name) === null ? "Bash" : undefined);
   const shell = known === "Bash" || known === "PowerShell";
@@ -399,15 +392,16 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
       case "tool_call": {
         const callId = str(e.callId) ?? key;
         const call: ToolCall = { callId, name: str(e.name) ?? "tool", status: "running" };
-        Object.assign(call, toolFacts(call.name, str(e.argsJson)));
-        const hint = SENDS.test(call.name) ? sentLine(readObject(str(e.argsJson))) : toolHint(str(e.argsJson));
+        const args = readObject(str(e.argsJson));
+        Object.assign(call, factsOf(call.name, args));
+        const hint = SENDS.test(call.name) ? sentLine(args) : hintOf(args);
         if (hint) call.detail = hint;
-        const start = SESSIONS.test(call.name) ? startOf(readObject(str(e.argsJson))) : undefined;
+        const start = SESSIONS.test(call.name) ? startOf(args) : undefined;
         if (start) {
           call.does = "does:Sessions:start";
           call.started = { title: oneLine(start.title, 120) ?? oneLine(str(start.task)?.split("\n")[0], 120) ?? S.newSession, ...(start.begin_with === "conversation" ? { knows: true as const } : {}) };
         } else if (STARTS.test(call.name)) {
-          const role = oneLine(roleOf(readObject(str(e.argsJson))), 120);
+          const role = oneLine(roleOf(args), 120);
           if (role) call.started = { title: role };
         }
         const computer = str(e.computer);
