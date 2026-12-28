@@ -34,6 +34,7 @@ internal fun TalkButton(client: EngineClient, session: String, bot: Bot? = null,
     val audio = LocalTalkSound.current
     val colors = MossTheme.colors
     val accent = bot?.let { CardPalette.replyAccent(it.name, it.face) }?.let { CardPalette.colour(it, colors.dark) }
+    val iconColor = accent?.let { CardPalette.readable(it, colors.softButton, colors.dark) } ?: colors.text
     var preview by remember(client, session) { mutableStateOf(false) }
     var checking by remember(client, session) { mutableStateOf(false) }
     var ready by remember(client, session) { mutableStateOf<TalkReady?>(null) }
@@ -48,7 +49,7 @@ internal fun TalkButton(client: EngineClient, session: String, bot: Bot? = null,
             permission.launch(Manifest.permission.RECORD_AUDIO)
         else requested = true
     }
-    val panel = preview || conversation != null
+    val panel = preview || requested || conversation != null
     DisposableEffect(panel) {
         onPanel(panel)
         onDispose { if (panel) onPanel(false) }
@@ -69,9 +70,9 @@ internal fun TalkButton(client: EngineClient, session: String, bot: Bot? = null,
         }
     }
     if (bot != null) {
-        FilledTonalIconButton(onClick = { ready = null; checking = true; preview = true }, modifier = Modifier.size(48.dp),
+        FilledTonalIconButton(onClick = { ready = null; checking = true; preview = true }, enabled = !requested, modifier = Modifier.size(48.dp),
             colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = colors.softButton)) {
-            Icon(MossIcon.Waveform.vector, phoneText("Voice conversation"), tint = accent ?: colors.text)
+            Icon(MossIcon.Waveform.vector, phoneText("Voice conversation"), tint = iconColor)
         }
         if (preview) {
             val available = ready?.on == true && ready?.available == true
@@ -115,8 +116,8 @@ internal fun TalkButton(client: EngineClient, session: String, bot: Bot? = null,
                 if (event == Lifecycle.Event.ON_PAUSE && (bot == null || !call.connected.value)) {
                     job.cancel(); conversation = null
                 } else if (event == Lifecycle.Event.ON_STOP) {
-                    val interactive = context.getSystemService(PowerManager::class.java).isInteractive
-                    val locked = context.getSystemService(KeyguardManager::class.java).isKeyguardLocked
+                    val interactive = context.getSystemService(PowerManager::class.java)?.isInteractive != false
+                    val locked = context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
                     if (interactive && !locked) { job.cancel(); conversation = null }
                 }
             }

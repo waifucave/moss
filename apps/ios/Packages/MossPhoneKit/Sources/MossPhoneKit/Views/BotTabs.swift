@@ -54,7 +54,7 @@ struct BotTabs: View {
                             .tint(CardPalette.reply(bot.voiceAccent, .text))
                         }
                         .onChange(of: bot.mainSession) { voice = false }
-                        .onChange(of: model.gone || model.reconnecting) { if model.gone || model.reconnecting { voice = false } }
+                        .onChange(of: model.gone || model.reconnecting) { _, unavailable in if unavailable { voice = false } }
                         #if DEBUG
                         .onAppear { if ProcessInfo.processInfo.arguments.contains("-botVoiceSheet") { voice = true } }
                         #endif

@@ -21,7 +21,14 @@ class VoiceConversationTest {
             try { while (true) consume(microphone.receive()) }
             finally { capturing = false }
         }
-        override suspend fun play(pcm: ByteArray) { heard.add("play " + pcm.size) }
+        var stallFirst = false
+        override suspend fun play(pcm: ByteArray) {
+            heard.add("play " + pcm.size)
+            if (stallFirst) {
+                stallFirst = false
+                try { awaitCancellation() } finally { heard.add("cancel") }
+            }
+        }
         override fun flush() { heard.add("flush") }
         override fun close() { heard.add("close") }
     }
@@ -84,6 +91,25 @@ class VoiceConversationTest {
         assertFalse(sound.capturing)
         assertFalse(talk.connected.value)
         assertEquals("close", sound.heard.last())
+        assertEquals(1, link.ends)
+    }
+
+    @Test fun speakingOverABotCancelsTheCurrentWriteAndDropsItsQueuedAnswer() = runTest {
+        val link = Link()
+        val sound = Sound().apply { stallFirst = true }
+        val call = VoiceConversation(link, sound) { 0 }
+        val job = launch { call.run("s_alpha") }
+        link.input.send(TalkAudio(ByteArray(400)))
+        link.input.send(TalkAudio(ByteArray(600)))
+        runCurrent()
+        sound.microphone.send(ByteArray(PhoneTalk.FRAME_BYTES))
+        runCurrent()
+        assertEquals(listOf(PhoneTalk.FRAME_BYTES), link.written)
+        link.input.send(TalkAudio(ByteArray(200), cut = true))
+        runCurrent()
+        assertEquals(listOf("begin", "play 400", "cancel", "flush", "play 200"), sound.heard)
+        link.input.send(TalkAudio(ended = true))
+        job.join()
         assertEquals(1, link.ends)
     }
 

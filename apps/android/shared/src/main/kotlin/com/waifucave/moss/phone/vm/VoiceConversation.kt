@@ -2,6 +2,7 @@ package com.waifucave.moss.phone.vm
 
 import com.waifucave.moss.phone.model.PhoneTalk
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 
@@ -39,15 +40,41 @@ internal class VoiceConversation(private val link: PhoneTalk, private val sound:
                             }
                         }
                     }
+                    // A non-blocking AudioTrack write may still take half a second to drain.
+                    // Keep reading cuts during that time. The reader and player share the UI
+                    // dispatcher; cancel the old writer before flushing the device.
+                    val queue = Channel<ByteArray>(64)
+                    var queued = 0
+                    fun playQueue() = launch {
+                        for (pcm in queue) {
+                            sound.play(pcm)
+                            queued -= pcm.size
+                        }
+                    }
+                    var player = playQueue()
                     try {
                         while (isActive) {
                             val chunk = link.read(talk.id)
                             ensureActive()
-                            if (chunk.cut) sound.flush()
                             if (chunk.ended) break
-                            chunk.pcm?.takeIf { it.isNotEmpty() }?.let { sound.play(it) }
+                            val pcm = chunk.pcm?.takeIf { it.isNotEmpty() }
+                            if (chunk.cut || queued + (pcm?.size ?: 0) > PhoneTalk.MAX_BYTES * 4) {
+                                player.cancelAndJoin()
+                                while (queue.tryReceive().isSuccess) { /* discard the old answer */ }
+                                queued = 0
+                                sound.flush()
+                                player = playQueue()
+                            }
+                            if (pcm != null) {
+                                queued += pcm.size
+                                queue.send(pcm)
+                            }
                         }
-                    } finally { microphone.cancel() }
+                    } finally {
+                        microphone.cancel()
+                        player.cancel()
+                        queue.cancel()
+                    }
                 }
             }
         } finally {
