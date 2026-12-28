@@ -483,15 +483,20 @@ public struct ConversationScreen: View {
                     PhoneBar {
                         VStack(spacing: 6) {
                             if let e = model.errorText {
-                                HStack(spacing: 8) {
-                                    MossGlyph(.alert, size: 19).accessibilityHidden(true).foregroundStyle(Theme.subtle)
-                                    Text(phoneText(e)).font(.footnote).foregroundStyle(Theme.subtle)
-                                    Spacer(minLength: 0)
+                                let stack = typeSize.isAccessibilitySize
+                                let layout = stack ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+                                layout {
+                                    HStack(spacing: 8) {
+                                        MossGlyph(.alert, size: 19).accessibilityHidden(true).foregroundStyle(Theme.subtle)
+                                        Text(phoneText(e)).font(.footnote).foregroundStyle(Theme.subtle)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                        Spacer(minLength: 0)
+                                    }
                                     if model.failedSend != nil {
                                         // The button's own ink, not the line's grey: it is the thing to press.
                                         Button("Retry") { Task { await model.retry() } }
                                             .font(.footnote.weight(.semibold)).buttonStyle(.bordered).controlSize(.small).tint(Theme.accent).foregroundStyle(.primary)
-                                            .frame(minHeight: 44)
+                                            .fixedSize(horizontal: false, vertical: true).frame(minHeight: 44)
                                     }
                                 }
                                 .padding(.horizontal, 20)

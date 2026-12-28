@@ -2,6 +2,7 @@ import SwiftUI
 
 /// MOSS Code's new session: the agent, its model and effort, and the folder.
 public struct NewSessionScreen: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Bindable var model: NewSessionModel
     let onStarted: (String) -> Void
     let onCancel: () -> Void
@@ -56,13 +57,13 @@ public struct NewSessionScreen: View {
                                 Picker("Speed", selection: $model.model) {
                                     ForEach(g.speeds) { sp in Text(sp.label).tag(Optional(sp.choice.id)) }
                                 }
-                                .pickerStyle(.segmented)
+                                .modifier(SessionChoices())
                             }
                             if !model.efforts.isEmpty {
                                 Picker("Effort", selection: $model.effort) {
                                     ForEach(model.efforts, id: \.self) { e in Text(e.capitalized).tag(Optional(e)) }
                                 }
-                                .pickerStyle(.segmented)
+                                .modifier(SessionChoices())
                             }
                         }
                     } header: { FormHeader(model.creatingProject ? phoneText("Project lead") : phoneText("Agent")) }
@@ -73,7 +74,11 @@ public struct NewSessionScreen: View {
                             } label: {
                                 HStack {
                                     MossGlyph(.folder)
-                                    Text(f).foregroundStyle(.primary).fadesWhenLong(wrapLines: 2)
+                                    if typeSize.isAccessibilitySize {
+                                        Text(f).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
+                                    } else {
+                                        Text(f).foregroundStyle(.primary).fadesWhenLong()
+                                    }
                                     Spacer()
                                     if model.typedFolder.isEmpty, model.pickedFolder == f { MossGlyph(.check, size: 18).foregroundStyle(.primary) }
                                 }
@@ -95,15 +100,23 @@ public struct NewSessionScreen: View {
             .navigationTitle(model.creatingProject ? phoneText("New project") : phoneText("New session"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(model.note == nil ? phoneText("Cancel") : phoneText("Close")) { model.noted(); onCancel() }.disabled(model.creatingProject && model.starting)
-                }
-                if model.note == nil {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button(model.creatingProject ? phoneText("Create") : phoneText("Start")) {
-                            Task { if let id = await model.start() { onStarted(id) } }
-                        }.disabled(!model.canStart)
+                if !typeSize.isAccessibilitySize {
+                    ToolbarItem(placement: .cancellationAction) { cancel }
+                    if model.note == nil {
+                        ToolbarItem(placement: .confirmationAction) { start }
                     }
+                }
+            }
+            // The navigation bar caps both labels. Keep the system's glass and give the
+            // actions their own space when they no longer fit beside the title.
+            .safeAreaInset(edge: .bottom) {
+                if typeSize.isAccessibilitySize {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 16) { actions }.fixedSize()
+                        VStack(spacing: 8) { actions }
+                    }
+                    .font(.body).buttonStyle(.glass).tint(.primary)
+                    .padding(12).frame(maxWidth: .infinity).background(.background)
                 }
             }
             .task {
@@ -111,6 +124,30 @@ public struct NewSessionScreen: View {
                 opened = true
                 await model.open()
             }
+        }
+    }
+
+    private var cancel: some View {
+        Button(model.note == nil ? phoneText("Cancel") : phoneText("Close")) { model.noted(); onCancel() }
+            .disabled(model.creatingProject && model.starting)
+    }
+
+    private var start: some View {
+        Button(model.creatingProject ? phoneText("Create") : phoneText("Start")) {
+            Task { if let id = await model.start() { onStarted(id) } }
+        }.disabled(!model.canStart)
+    }
+
+    @ViewBuilder private var actions: some View {
+        cancel
+        if model.note == nil { start.bold() }
+    }
+
+    private struct SessionChoices: ViewModifier {
+        @Environment(\.dynamicTypeSize) private var typeSize
+        func body(content: Content) -> some View {
+            if typeSize.isAccessibilitySize { content.pickerStyle(.menu) }
+            else { content.pickerStyle(.segmented) }
         }
     }
 }

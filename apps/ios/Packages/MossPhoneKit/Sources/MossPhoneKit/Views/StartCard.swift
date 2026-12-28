@@ -6,6 +6,7 @@ struct StartPill: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.body.weight(.medium)).multilineTextAlignment(.center)
+            .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
             .foregroundStyle(primary ? Color(uiColor: .systemBackground) : .primary)
             .frame(maxWidth: .infinity, minHeight: 48)
             .background(primary ? Theme.inverse : Theme.softButton, in: Capsule())
@@ -76,19 +77,16 @@ private struct StartCardFace<Actions: View>: View {
         }
         .presentationDetents([.height(height)])
         .presentationDragIndicator(.hidden)
-        .modifier(SolidGround(on: typeSize.isAccessibilitySize))
+        // Keep the sheet's content in place when text grows. Only the background needs
+        // to change to keep the larger letters behind the glass from showing through.
+        .background {
+            if typeSize.isAccessibilitySize {
+                Color(uiColor: .systemBackground).ignoresSafeArea()
+            }
+        }
         .presentationBackgroundInteraction(.enabled)
         .accessibilityElement(children: .contain).accessibilityIdentifier("start-card")
         .onAppear { heard = true }
         .onChange(of: title) { AccessibilityNotification.Announcement(title).post() }
-    }
-}
-
-/// At the largest text sizes the page behind is made of letters as heavy as the card's own, and they show through its glass:
-/// there the card stands on a solid ground. At every other size it stays the system's glass.
-private struct SolidGround: ViewModifier {
-    let on: Bool
-    func body(content: Content) -> some View {
-        if on { content.presentationBackground(Color(uiColor: .systemBackground)) } else { content }
     }
 }

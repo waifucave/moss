@@ -500,7 +500,9 @@ enum AuditRunner {
                 if nearFade(snapshot, in: elements) {
                     print("AUDIT NEAR FADE \(name) \(size ?? "default"): \(element) (frame \(snapshot?.frame ?? .zero)) within twice the fade's \(composerFadeHeight) points above the composer: re-measure the fade if this repeats")
                 }
-                if let known = knownContrast.first(where: { $0.app == bundleID && $0.screen == name && $0.element == element }) {
+                // New session's actions leave the navigation bar at accessibility sizes.
+                if !(name == "newSession" && size != nil),
+                   let known = knownContrast.first(where: { $0.app == bundleID && $0.screen == name && $0.element == element }) {
                     matchedKnown.insert("\(known.screen)\t\(known.element)")
                     print("AUDIT KNOWN \(name) \(size ?? "default"): \(known.element) (owed: \(known.owed))")
                     return nil
@@ -544,7 +546,9 @@ enum AuditRunner {
                     if issue.auditType == .sufficientElementDescription, issue.element?.label.contains("/") == true { return true }
                     if issue.auditType == .dynamicType || issue.auditType == .textClipped {
                         textIssues.append(issue)
-                        return true
+                        // The routine editor is being changed separately. Only its two new checks
+                        // are still report-only. An issue without an element fails like any other.
+                        return bundleID == "com.waifucave.moss.ios" && name == "routineEdit"
                     }
                     others.append(issue)
                     return false
@@ -642,7 +646,7 @@ enum AuditRunner {
                 print("IW AUDIT TEXT DETAIL \(issue.detailedDescription)")
             }
             // Compare the same words at the other size too, even where only one size raised a finding.
-            if !textIssues.isEmpty && name != "routineEdit" || ["unreachable", "appAccess", "routines", "sendFails", "warnings", "warningsDark"].contains(name) {
+            if !textIssues.isEmpty && name != "routineEdit" || ["unreachable", "appAccess", "routines", "sendFails", "warnings", "warningsDark", "newSession", "sessions"].contains(name) {
                 let tag = "text-" + page.replacingOccurrences(of: " ", with: "-")
                 let dark = args.contains("-dark")
                 printScreen(tag + (dark ? "-dark" : "-light"), header: nil, image: before)
