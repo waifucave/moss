@@ -33,35 +33,7 @@ enum AuditRunner {
         ],
     ]
 
-    /// A failed contrast that is known and owed: exactly these let through (on this app's screen, this element's label, at
-    /// either size); any other failed contrast fails the audit. The list is to be emptied, never grown without an owner.
-    struct KnownContrast { let app: String; let screen: String; let element: String; let reason: String; let owed: String }
-    static let knownContrast: [KnownContrast] = [
-        .init(app: "com.waifucave.moss.ios", screen: "cards", element: "Done",
-              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
-        .init(app: "com.waifucave.moss.ios", screen: "settings", element: "Done",
-              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
-        .init(app: "com.waifucave.moss.ios", screen: "cardStates", element: "Done",
-              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
-        .init(app: "com.waifucave.moss.ios", screen: "providerConsent", element: "Done",
-              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
-        .init(app: "com.waifucave.moss.ios", screen: "manyPaths", element: "Done",
-              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
-        .init(app: "com.waifucave.moss.code.ios", screen: "settings", element: "Done",
-              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
-        .init(app: "com.waifucave.moss.code.ios", screen: "newSession", element: "Cancel",
-              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
-        .init(app: "com.waifucave.moss.code.ios", screen: "newSession", element: "Start",
-              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
-        .init(app: "com.waifucave.moss.code.ios", screen: "empty", element: "No sessions",
-              reason: "ContentUnavailableView's own label, no colour chosen by the app (iOS 27's drawing)", owed: "re-check at the next iOS"),
-        .init(app: "com.waifucave.moss.code.ios", screen: "session", element: "MOSS Code · kimi-k3",
-              reason: "the system's own navigation subtitle on iOS 27's bar, no colour chosen by the app (navigationSubtitle)", owed: "re-check at the next iOS"),
-    ]
-
-    /// A known entry names an element by its label's first line (a question's label goes on over several lines), its
-    /// no-break spaces read as plain ones (a clock's "4:26 AM" carries U+202F before "AM"); "-" is an element the audit
-    /// gives no label.
+    /// The audit names an element by the first line of its spoken label.
     static func firstLine(_ label: String?) -> String {
         guard let label else { return "-" }
         let line = String(label.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")
@@ -424,18 +396,9 @@ enum AuditRunner {
 
     @discardableResult
     static func run(bundleID: String, scene: (String, [String]), size: String?, in test: XCTestCase, next: ((XCUIApplication, Found?) throws -> Bool)? = nil) throws -> [String] {
-        let screen = scene.0
         var found = Found()
         var scrolled: [String] = []
         test.continueAfterFailure = true
-        // Known entries this run matched; one that matched nothing is printed as AUDIT STALE (its fix may have worked:
-        // the entry is to be removed once a run shows it quiet), so the list can't keep an entry nobody needs.
-        var matchedKnown: Set<String> = []
-        defer {
-            for k in knownContrast where k.app == bundleID && k.screen == screen && !matchedKnown.contains("\(k.screen)\t\(k.element)") {
-                print("AUDIT STALE \(size ?? "default"): \(k.screen) :: \(k.element) matched nothing in this run")
-            }
-        }
         let (name, args) = scene
         do {
             print("IW audit start \(bundleID) \(name) \(size ?? "default")")
@@ -482,7 +445,7 @@ enum AuditRunner {
             let types: XCUIAccessibilityAuditType = [.sufficientElementDescription, .hitRegion, .contrast, .trait]
             var sizes: XCUIAccessibilityAuditType = [.textClipped]
             if size != nil { sizes.insert(.dynamicType) }
-            // A failed contrast that isn't known: nil when it isn't one, else the element's first label line.
+            // A failed contrast on visible content: nil when it isn't one, else the element's first label line.
             @MainActor func unknownFailedContrast(_ issue: XCUIAccessibilityAuditIssue, _ snapshot: XCUIElementSnapshot?) -> String? {
                 guard issue.auditType == .contrast, !issue.compactDescription.localizedCaseInsensitiveContains("nearly") else { return nil }
                 let element = firstLine(snapshot?.label)
@@ -500,11 +463,6 @@ enum AuditRunner {
                 }
                 if nearFade(snapshot, in: elements) {
                     print("AUDIT NEAR FADE \(name) \(size ?? "default"): \(element) (frame \(snapshot?.frame ?? .zero)) within twice the fade's \(composerFadeHeight) points above the composer: re-measure the fade if this repeats")
-                }
-                if let known = knownContrast.first(where: { $0.app == bundleID && $0.screen == name && $0.element == element }) {
-                    matchedKnown.insert("\(known.screen)\t\(known.element)")
-                    print("AUDIT KNOWN \(name) \(size ?? "default"): \(known.element) (owed: \(known.owed))")
-                    return nil
                 }
                 return element
             }

@@ -357,7 +357,14 @@ struct SessionsSidebar: View {
                     if CodeAction.matching(query, available: available).isEmpty { Text("No matching actions").padding(.horizontal, 24) }
                 } else if rows.isEmpty {
                     if !query.isEmpty { Text("No matching titles or folders").font(.footnote).foregroundStyle(Theme.subtle) }
-                    else { ContentUnavailableView { Label(phoneText("No sessions"), moss: .terminal, size: 48) } }
+                    else {
+                        VStack(spacing: 12) {
+                            MossGlyph(.terminal, size: 48).accessibilityHidden(true)
+                            Text("No sessions").font(.title2.bold()).foregroundStyle(Color.primary)
+                                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(maxWidth: .infinity).padding(24)
+                    }
                 } else if order == .label {
                     let unpinned = rows.filter { $0.pinned != true }
                     ForEach(rows.filter { $0.pinned == true }) { row in
