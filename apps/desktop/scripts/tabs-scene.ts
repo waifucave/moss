@@ -21,12 +21,12 @@ export async function tabsScene({ cdp, press, shoot, doc, key, point, page }: {
   /** What the row says of itself, printed beside its picture, and what holds for every one of them. */
   const row = async (name: string, arrow: boolean) => {
     const r = await page<{ tabs: { name: string; w: number; front: boolean; icon: boolean; cut: boolean; ink: string; ground: string; edge: string }[]; order: string[]; in: boolean }>(`(() => {
-      const row = document.querySelector(".cl-window__panel .cl-panel-tabs"), view = row.getBoundingClientRect(), signs = row.querySelector(".cl-panel-tabs__end").getBoundingClientRect();
+      const row = document.querySelector(".cl-window__panel .cl-panel-tabs"), view = row.getBoundingClientRect(), plus = row.querySelector(".cl-panel-tabs__new-wrap").getBoundingClientRect();
       const front = row.querySelector(".cl-tab[data-active]").getBoundingClientRect();
       return {
         tabs: [...row.querySelectorAll("[data-panel-tab]")].map((e) => { const c = getComputedStyle(e); return { name: e.querySelector("[role=tab]").title, w: e.getBoundingClientRect().width, front: e.hasAttribute("data-active"), icon: e.hasAttribute("data-compact"), cut: e.querySelector("[data-cut]") !== null, ink: c.color, ground: c.backgroundColor, edge: c.boxShadow }; }),
         order: [...row.querySelectorAll("button")].filter((e) => !e.closest(".cl-tab")).map((e) => e.getAttribute("aria-label")),
-        in: front.left >= view.left - 1 && front.right <= signs.left + 1,
+        in: front.left >= view.left - 1 && front.right <= plus.left + 1,
       };
     })()`);
     console.log(`tabs ${name}: ${JSON.stringify(r)}`);
@@ -37,7 +37,7 @@ export async function tabsScene({ cdp, press, shoot, doc, key, point, page }: {
     const wide = r.tabs.filter((t) => !t.front && t.w > 134.5);
     if (wide.length > 0) throw new Error(`${name}: wider than 134: ${JSON.stringify(wide)}`);
     const own = r.tabs.find((t) => t.front);
-    if (own?.cut === true && own.w < 359) throw new Error(`${name}: the front tab's name is cut at ${own.w}`);
+    if (own?.cut === true && own.w < 319) throw new Error(`${name}: the front tab's name is cut at ${own.w}`);
     if (!r.in) throw new Error(`${name}: the tab in front is not in sight`);
   };
   // Off the tabs: one the pointer rests on shows its whole name in a copy over its neighbours, + among them.

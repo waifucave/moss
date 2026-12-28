@@ -176,12 +176,12 @@ describe("the row, the options page and the host", () => {
     }
   });
 
-  test("the tab in front keeps its whole name while the row has the room: the others go to their icons first, and it never takes more than those leave", () => {
+  test("the tab in front keeps its whole name while the row has the room: the others go to their icons for it", () => {
     const front = 220, others = 2 * TAB_READABLE, rest = 52 + 3 * TAB_GAP;
     expect(layoutFor(front + others + rest, 3, 1, 0, front)).toEqual({ compact: false, icons: [] });
     expect(layoutFor(front + others + rest - 1, 3, 1, 0, front)).toEqual({ compact: false, icons: [2] });
     expect(layoutFor(front + 2 * TAB_ICON + rest, 3, 1, 0, front)).toEqual({ compact: false, icons: [0, 2] });
-    // Less than its name and two icons: it keeps the rest of the room, and its name fades there.
+    // Less than its name and two icons: they stay icons, and the row scrolls.
     expect(layoutFor(TAB_READABLE + 2 * TAB_ICON + rest, 3, 1, 0, front)).toEqual({ compact: false, icons: [0, 2] });
     expect(layoutFor(TAB_READABLE + 2 * TAB_ICON + rest - 1, 3, 1, 0, front)).toEqual({ compact: true, icons: [0, 1, 2] });
     // What it takes is its width now and what its name lacks (of one in two parts, what each lacks).

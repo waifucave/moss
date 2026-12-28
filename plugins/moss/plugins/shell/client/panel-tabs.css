@@ -262,14 +262,19 @@
   margin-right: -1.5px;
 }
 
-/* A panel tab is as wide as its name, from 120 px. The one in front shows its whole name (up to a tab's widest in the window, 360 px); another is 134 at
-   most, and a longer name fades at its end. When the row is full the others give way first. The session strip's tabs keep their own sizes. */
+/* A panel tab is as wide as its name, from 120 px. The one in front shows its whole name, up to the width of a hovered tab's copy (320) and
+   what the row can show at once; the others go to their icons for it, and past that the row scrolls. Another is 134 at most, and a longer name fades at
+   its end. The session strip's tabs keep their own sizes. */
 .cl-panel-tabs .cl-tab:not([data-compact]) {
   flex: 0 1 auto;
 }
 
+.cl-panel-tabs .cl-tab[data-active]:not([data-compact]) {
+  flex-shrink: 0;
+  max-width: min(var(--cl-tab-hover-max), 100% - var(--cl-row-end, 0px) - var(--cl-row-list, 0px) - 36px);
+}
+
 .cl-panel-tabs .cl-tab:not([data-compact], [data-active]) {
-  flex-shrink: 1000;
   max-width: 134px;
 }
 

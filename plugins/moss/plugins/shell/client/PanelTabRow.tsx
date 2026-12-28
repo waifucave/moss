@@ -11,7 +11,7 @@
 //   - resting the pointer on + opens a small menu of the tab types (after a short delay, and it stays open while the pointer crosses
 //     from + into it); Enter, Space or the down arrow on + opens it from the keyboard, the arrows move in it, Escape closes it.
 //
-// The tab in front shows its whole name; another is 134 px wide at most and a longer name fades at its end (panel-tabs.css). A small arrow right after the
+// The tab in front shows its whole name (up to 320 px: `TAB_WIDEST`); another is 134 px wide at most and a longer name fades at its end (panel-tabs.css). A small arrow right after the
 // last tab, before +, lists all of them: it comes when a name is cut or a tab is its icon alone (`listComes`).
 //
 // The room decides (the row's own width, never the window's): a title is never cut below about six letters (`TAB_READABLE`); when the
@@ -29,8 +29,8 @@ import { TabPill } from "./TabPill";
 
 /** What one readable tab takes, in px: a pill's least width (`.cl-tab` min-width): its picture, its gap, six letters, the close mark. */
 export const TAB_READABLE = 120;
-/** The widest any tab of the window gets (`.cl-window .cl-tab` max-width). */
-export const TAB_WIDEST = 360;
+/** The widest the tab in front gets for its name: as a hovered tab's copy (`--cl-tab-hover-max`). */
+export const TAB_WIDEST = 320;
 /** What an icon-only tab takes. */
 export const TAB_ICON = 44;
 /** The row's gap after each tab (`.cl-panel-tabs` gap), the + with its gap, and the row's side padding. */
@@ -56,7 +56,7 @@ export const MENU_CLOSE_DELAY_MS = 220;
 export function layoutFor(room: number | undefined, tabs: number, front = -1, extra = 0, whole = TAB_READABLE): { compact: boolean; icons: number[] } {
   if (room === undefined || tabs === 0) return { compact: false, icons: [] };
   const avail = room - NEW_SLOT - extra - PAD - tabs * TAB_GAP;
-  // What the front tab's name takes over a readable one's: never more than the row has with the others as icons.
+  // What the front tab's name takes over a readable one's, of what the row has with the others as icons (past that the row scrolls).
   const more = front < 0 || front >= tabs ? 0 : Math.max(0, Math.min(whole, avail - (tabs - 1) * TAB_ICON) - TAB_READABLE);
   let named = tabs;
   while (named > 0 && named * TAB_READABLE + more + (tabs - named) * TAB_ICON > avail) named--;

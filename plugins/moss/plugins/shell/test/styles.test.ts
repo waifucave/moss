@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { cssVariable, TOKENS } from "../client/tokens";
-import { contrast } from "../../base-theme/src/index";
+import { contrastRatio } from "@waifucave/moss-plugin-sdk";
 import { TAB_READABLE, TAB_WIDEST } from "../client/PanelTabRow";
 import { COLOR_LITERAL, frameUnsafeRules, parseCss, positionedRules } from "./css";
 
@@ -349,7 +349,7 @@ describe("the line and the handle (docs/brand.md)", () => {
     const low = (["light", "dark"] as const).flatMap((s) => {
       const t = resolved[s], ink = s === "light" ? t["plugin.moss.quiet"]! : t["color.text"]!;
       return [[ink, t["color.surface"]!], [t["color.text"]!, t["state.hover.background"]!], [t["color.text"]!, s === "light" ? t["color.surface"]! : t["color.control"]!]]
-        .filter(([a, b]) => contrast(a!, b!) < 4.5).map((p) => `${s} ${p.join(" on ")}`);
+        .filter(([a, b]) => (contrastRatio(a!, b!) ?? 0) < 4.5).map((p) => `${s} ${p.join(" on ")}`);
     });
     expect(low).toEqual([]);
   });
@@ -466,11 +466,14 @@ describe("the panel filling the area", () => {
   });
 
   const BEHIND = ".cl-panel-tabs .cl-tab:not([data-compact], [data-active])";
-  test("a panel tab is as wide as its name from 120 px: the one in front whole, another 134 at most and the first to give way; the session strip's are unchanged", () => {
+  test("a panel tab is as wide as its name from 120 px: the one in front whole up to a hovered tab's width, another 134 at most; the session strip's are unchanged", () => {
     expect(decl(tabsCss, ".cl-panel-tabs .cl-tab:not([data-compact])", "flex")).toBe("0 1 auto");
     expect(decl(tabsCss, ".cl-panel-tabs .cl-tab:not([data-compact])", "max-width")).toBeUndefined();
-    expect([decl(tabsCss, BEHIND, "max-width"), decl(tabsCss, BEHIND, "flex-shrink")]).toEqual(["134px", "1000"]);
-    expect([decl(rules, ".cl-tab", "min-width"), decl(rules, ".cl-window .cl-tab", "max-width")]).toEqual([`${TAB_READABLE}px`, `${TAB_WIDEST}px`]);
+    expect(decl(tabsCss, BEHIND, "max-width")).toBe("134px");
+    // The one in front never gives way: past its limit, or what the row can show beside the arrow, + and the signs, its name fades.
+    const FRONT = ".cl-panel-tabs .cl-tab[data-active]:not([data-compact])";
+    expect([decl(tabsCss, FRONT, "flex-shrink"), decl(tabsCss, FRONT, "max-width")]).toEqual(["0", "min(var(--cl-tab-hover-max), 100% - var(--cl-row-end, 0px) - var(--cl-row-list, 0px) - 36px)"]);
+    expect([decl(rules, ".cl-tab", "min-width"), decl(rules, ".cl-window", "--cl-tab-hover-max")]).toEqual([`${TAB_READABLE}px`, `${TAB_WIDEST}px`]);
   });
 
   test("a panel tab behind gives a long name the hidden cross's room and a short one keeps it: the cross takes no width, comes over the name's end, and moves nothing", () => {

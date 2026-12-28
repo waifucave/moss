@@ -974,23 +974,6 @@ export async function run(ctx: Ctx): Promise<void> {
 
   // 8. A session as a person sees it all day, at the size of a laptop's window and at a narrow one (every text and picture invented).
   const LOOK = [1512, 949, 2000 / 1512] as const;
-  await scene(cdp, "08", "the panel's tabs", 6 * 60_000, async () => {
-    const at = await until("the window's page", 20_000, () => docWith(cdp, ".cl-composer__box"));
-    await cdp.send("Emulation.setDeviceMetricsOverride", { width: LOOK[0], height: LOOK[1], deviceScaleFactor: LOOK[2], mobile: false }, (await rootDoc(cdp)).session);
-    await tabsScene({
-      cdp,
-      press: (what, selector, text) => press(cdp, what, selector, text),
-      shoot: async (name, ready) => shoot(cdp, "08", name, ready === undefined ? undefined : async () => void await ready(), ...LOOK),
-      doc: (selector, text) => docWith(cdp, selector, text),
-      key: async (name, code, modifiers = 0) => { for (const type of ["keyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: name, code: name, windowsVirtualKeyCode: code, modifiers }, at.session); await sleep(350); },
-      point: async (selector, text) => {
-        const c = selector === undefined ? { x: 1000, y: 120 } : await cdp.centerOf(at.session, selector, text);
-        if (c !== undefined) await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: c.x, y: c.y }, at.session);
-      },
-      page: <T>(js: string) => cdp.evaluate(at.session, js) as Promise<T>,
-    });
-    await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }, (await rootDoc(cdp)).session);
-  });
   await scene(cdp, "08", "the look of a session", 9 * 60_000, async () => {
     const id = (await rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: rootOf(web), model: MODEL, prompt: table[3]!.phrase }, 60_000)).session;
     made.push({ id, what: "the look of a session (web-app)" });
@@ -1421,6 +1404,27 @@ export async function run(ctx: Ctx): Promise<void> {
     await shootSurface(cdp, "05", "window-plugin-ok-card", "own card", card.id);
     await islandWith("06", "island-plugin-ok-card", card.id);
     await answerCard(rpc, cdp, card).catch((e: unknown) => say(`05: the OK card was not answered: ${why(e)}`));
+  });
+
+  // Last: it leaves seven tabs in that session's panel.
+  await scene(cdp, "08", "the panel's tabs", 6 * 60_000, async () => {
+    const id = webSession ?? made[made.length - 1]?.id;
+    if (id !== undefined) await openSession(id);
+    const at = await until("the window's page", 20_000, () => docWith(cdp, ".cl-composer__box"));
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width: LOOK[0], height: LOOK[1], deviceScaleFactor: LOOK[2], mobile: false }, (await rootDoc(cdp)).session);
+    await tabsScene({
+      cdp,
+      press: (what, selector, text) => press(cdp, what, selector, text),
+      shoot: async (name, ready) => shoot(cdp, "08", name, ready === undefined ? undefined : async () => void await ready(), ...LOOK),
+      doc: (selector, text) => docWith(cdp, selector, text),
+      key: async (name, code, modifiers = 0) => { for (const type of ["keyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: name, code: name, windowsVirtualKeyCode: code, modifiers }, at.session); await sleep(350); },
+      point: async (selector, text) => {
+        const c = selector === undefined ? { x: 1000, y: 120 } : await cdp.centerOf(at.session, selector, text);
+        if (c !== undefined) await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: c.x, y: c.y }, at.session);
+      },
+      page: <T>(js: string) => cdp.evaluate(at.session, js) as Promise<T>,
+    });
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }, (await rootDoc(cdp)).session);
   });
 
   if (APPEARANCE !== undefined) writeFileSync(APPEARANCE, "system");
