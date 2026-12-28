@@ -28,10 +28,16 @@ struct NoticesRow: View {
 struct NoticesSheet: View {
     let model: NoticesModel
     let onDone: () -> Void
+    @Environment(\.dynamicTypeSize) private var letters
+
+    private var dismissAll: some View {
+        Button(phoneText(NoticeWords.dismissAll)) { Task { await model.dismissAll() } }
+    }
 
     var body: some View {
         NavigationStack {
             PhoneList {
+                if letters.isAccessibilitySize, !model.notices.isEmpty { dismissAll }
                 ForEach(model.notices) { n in
                     VStack(alignment: .leading, spacing: 6) {
                         Text(n.text).font(.body).fixedSize(horizontal: false, vertical: true)
@@ -39,7 +45,8 @@ struct NoticesSheet: View {
                         if let detail = n.detail { Text(detail).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
                         // A visible button as well as the swipe: a swipe alone is not found by everyone.
                         Button(phoneText(NoticeWords.dismiss)) { Task { await model.dismiss(n.id) } }
-                            .font(.subheadline).buttonStyle(.borderless).frame(maxWidth: .infinity, alignment: .trailing)
+                            .font(.subheadline).buttonStyle(.borderless).frame(maxWidth: .infinity, minHeight: 44, alignment: .trailing)
+                            .accessibilityValue(n.text)
                     }
                     .padding(.vertical, 4)
                     .swipeActions(edge: .trailing) {
@@ -51,7 +58,9 @@ struct NoticesSheet: View {
             .navigationTitle(phoneText(NoticeWords.title))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { if !model.notices.isEmpty { Button(phoneText(NoticeWords.dismissAll)) { Task { await model.dismissAll() } } } }
+                if !letters.isAccessibilitySize, !model.notices.isEmpty {
+                    ToolbarItem(placement: .cancellationAction) { dismissAll }
+                }
                 ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone) }
             }
         }

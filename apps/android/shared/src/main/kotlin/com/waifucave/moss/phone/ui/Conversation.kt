@@ -46,6 +46,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -269,6 +270,7 @@ fun ConversationScreen(
     val work = sessionWork(row, sessions, drawn.messages, model.reconnecting, onOpenSession)
     val mode = model.turnInfo.mode
     var unfolded by remember(model, mode) { mutableStateOf(emptySet<String>()) }
+    var openingSteps by remember(model, mode) { mutableStateOf<String?>(null) }
     val actions = remember(read, expandedActions, mode) {
         visibleActions(read.messages, if (mode == "all") read.messages.mapTo(mutableSetOf()) { it.id } else expandedActions)
     }
@@ -415,8 +417,10 @@ fun ConversationScreen(
     }
     // A search target or a picture's initial position applies once, never again on an incoming answer.
     // An answer that gains a bubble is followed like a new message; so are the lines of its files, which the library says a moment later.
-    LaunchedEffect(rows.size, scrollTo, drawn.messages.lastOrNull()?.id, newestUser, model.answerRevision, writing, model.sentRevision, cardPlaces, model.keptFiles.states) {
+    LaunchedEffect(rows.size, scrollTo, drawn.messages.lastOrNull()?.id, newestUser, model.answerRevision, writing, model.sentRevision, cardPlaces, model.keptFiles.states, unfolded) {
         val incoming = codeSend?.changed(newestUser) == true
+        val opened = openingSteps
+        openingSteps = null
         // The card list and history can arrive in either order. When the first card arrives
         // after history, the previous end is still above it. Follow once before the newly
         // drawn buttons accept a tap. Never move an existing card to follow a later arrival.
@@ -455,7 +459,14 @@ fun ConversationScreen(
             return@LaunchedEffect
         }
         val atEnd = following && !list.isScrollInProgress && !liveCardShown()
-        if (sentNow || atEnd) {
+        // Opening steps is a request to read from the first line. Following
+        // their last line would put the collapse button behind the header.
+        val first = if (sentNow || !atEnd || opened == null) -1 else rows.indexOfFirst { it is Item.Msg && it.m.id == opened }
+        if (first >= 0) {
+            list.scrollToItem(first + if (model.hasEarlier) 1 else 0)
+            following = !list.canScrollForward
+            readsUp = !following
+        } else if (sentNow || atEnd) {
             scrollToEnd()
             if (atEnd && incoming && newestUser != null && cardPlaces.isEmpty()) {
                 val sent = rows.lastOrNull { it is Item.Msg && it.m.id == newestUser }
@@ -686,8 +697,17 @@ fun ConversationScreen(
                                 val started = action.started?.let { id -> sessions?.rows?.firstOrNull { it.id == id } }
                                 Column {
                                     val run = runs[item.m.id]
-                                    if (run != null) TextButton(modifier = Modifier.testTag("step-run-" + item.m.id), onClick = { unfolded = if (item.m.id in unfolded) unfolded - item.m.id else unfolded + item.m.id }) {
-                                        Text(if (item.m.id in unfolded) phoneText("Hide steps") else (if (run.size == 1) phoneText("1 step") else phoneText("{0} steps", run.size)) + " · ${run.first().action?.let { if (it.ownWords) phoneText(it.words) else it.words }}")
+                                    if (run != null) {
+                                        val open = item.m.id in unfolded
+                                        val count = if (run.size == 1) phoneText("1 step") else phoneText("{0} steps", run.size)
+                                        TextButton(modifier = Modifier.testTag("step-run-" + item.m.id).semantics {
+                                            stateDescription = if (open) phoneText("Open") else phoneText("Closed")
+                                        }, onClick = {
+                                            openingSteps = if (open) null else item.m.id
+                                            unfolded = if (open) unfolded - item.m.id else unfolded + item.m.id
+                                        }) {
+                                            Text(if (open) phoneText("Hide steps") else "$count · ${action.stepTitle()}")
+                                        }
                                     }
                                     val split = group?.takeIf { it.call == action.callId }
                                     if (split != null && work != null) AgentStep(work, split)
@@ -1014,7 +1034,9 @@ private data class SideChatsAt(val chat: String?, /** The answer a new one is as
 
 // Reserve the extra room for text by reducing the decorative shard at accessibility sizes.
 @Composable
-private fun sessionHeaderHeight() = if (largeText()) 96.dp else 64.dp
+private fun sessionHeaderHeight() = if (largeText()) with(LocalDensity.current) {
+    MossType.name.lineHeight.toDp() * 2 + MossType.footnote.lineHeight.toDp() + 14.dp
+} else 64.dp
 
 @Composable
 private fun ConversationHeader(model: ConversationModel, session: SessionRow, onBack: () -> Unit, create: (() -> Unit)?, sessions: com.waifucave.moss.phone.vm.SessionsListModel?, onArchived: () -> Unit, onBrowser: () -> Unit, onSideChats: (() -> Unit)? = null) {
@@ -1073,7 +1095,7 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
         if (side) RoundButton(MossIcon.ArrowLeft.vector, phoneText("All side chats"), onClick = onBack)
         else RoundButton(MossIcon.Sidebar.vector, phoneText("Open the side panel"), onClick = onBack)
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            NameText(session.codingProject?.takeIf { session.isProjectLead }?.name ?: if (side) session.sideTitle else session.title ?: if (session.chat) phoneText(session.untitled) else phoneText("Session"), MossType.name, c.text, Modifier.testTag("session-title"))
+            FadingText(session.codingProject?.takeIf { session.isProjectLead }?.name ?: if (side) session.sideTitle else session.title ?: if (session.chat) phoneText(session.untitled) else phoneText("Session"), MossType.name, c.text, Modifier.testTag("session-title"), maxLines = if (largeText()) 2 else 1)
             NameText(if (privateChat) phoneText("Private chat") else if (side) phoneText("Side chat") else listOf(session.computer, session.place).filter { it.isNotBlank() }.joinToString(" • "),
                 MossType.footnote, c.secondary, Modifier.testTag("session-subtitle"))
         }
@@ -1635,13 +1657,17 @@ private fun ComposerOverlay(
     }
 }
 
+private fun ToolAction.stepTitle() = if (ownWords) phoneText(words) else words.replace('_', ' ')
+
 @Composable
 internal fun ActionRow(action: ToolAction, open: Boolean, running: Boolean, background: Boolean, toggle: () -> Unit) {
     val c = MossTheme.colors
     val nested = action.childCount > 0
     Column {
     Row(Modifier.fillMaxWidth().padding(start = (action.depth.coerceAtMost(5) * 16).dp)
-        .then(if (nested) Modifier.clickable(onClick = toggle) else Modifier)
+        .then(if (nested) Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = toggle).semantics {
+            stateDescription = if (open) phoneText("Open") else phoneText("Closed")
+        } else Modifier)
         .heightIn(min = if (nested) 48.dp else 36.dp), verticalAlignment = Alignment.CenterVertically) {
         if (nested) Icon(if (open) MossIcon.ChevronDown.vector else MossIcon.ChevronRight.vector,
             if (open) phoneText("Collapse actions") else phoneText("Show actions"), tint = c.secondary)
@@ -1659,7 +1685,7 @@ internal fun ActionRow(action: ToolAction, open: Boolean, running: Boolean, back
                     if (said != null) NameText(said, MossType.line, c.secondary, Modifier.weight(1f, fill = false))
                 }
             } else if (action.longLabel) WorkName(LocalWork.current, "call:" + action.callId, action.words, Modifier.weight(1f))
-            else NameText(action.words, MossType.line, c.text, Modifier.weight(1f))
+            else FadingText(action.stepTitle(), MossType.line, c.text, Modifier.weight(1f), maxLines = if (largeText()) Int.MAX_VALUE else 1)
             val status = if (background) phoneText("Running in background") else when (action.failed) { true -> phoneText("Failed"); false -> phoneText("Done"); null -> phoneText("Started") }
             Text(if (nested) "${action.childCount} · $status" else status, color = c.secondary, style = MossType.footnote)
         }

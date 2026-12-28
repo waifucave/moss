@@ -256,7 +256,7 @@ struct WorkName: View {
     @State private var asked = false
 
     var body: some View {
-        Text(verbatim: name ?? fallback).fadesWhenLong()
+        Text(verbatim: name ?? fallback).fadesWhenLong(wrapLines: nil)
             .onScrollVisibilityChange(threshold: 0.1) { visible = $0 }
             .task(id: visible && scene == .active ? key : nil) {
                 guard let key, visible, scene == .active, name == nil, key.utf16.count <= 160 else { return }

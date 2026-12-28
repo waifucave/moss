@@ -60,7 +60,7 @@ internal fun BotRoutines(bot: Bot, all: List<Bot>, client: EngineClient, nav: @C
             models.none { it.routines != null } -> Loading { load() }
             else -> LazyColumn(Modifier.fillMaxSize().softFoot(pad.calculateBottomPadding()) { list.canScrollForward }.testTag("routines"), list, contentPadding = PaddingValues(start = 20.dp, top = pad.calculateTopPadding() + 4.dp, end = 20.dp, bottom = 20.dp + pad.calculateBottomPadding()),
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                item("kinds") { PlaceTabs(RoutineKind.entries.map { Triple(it, phoneText(it.title), "routines-" + it.name) }, shown) { shown = it } }
+                item("kinds") { PlaceTabs(RoutineKind.entries.map { Triple(it, phoneText(it.title), "routines-" + it.name) }, shown, wrap = largeText()) { shown = it } }
                 if (cards.isEmpty()) item("none") { EmptyLine(if (words.isNotBlank()) phoneText("Nothing found.") else when (shown) { RoutineKind.Active -> phoneText("None is active."); RoutineKind.Paused -> phoneText("None is paused."); else -> phoneText("None is completed.") }, Modifier.padding(top = 40.dp)) }
                 items(cards, key = { it.first.bot.id }) { (model, rows) -> RoutineCard(model, rows, model.bot.id == bot.id, { editing = RoutineEditModel.newIn(model) }, { editing = RoutineEditModel(it, model) }, onChat) }
             }
@@ -86,15 +86,18 @@ internal fun routineCards(models: List<RoutinesModel>, shown: RoutineKind, words
 }
 
 /** The tabs over a page's cards: one word each, the picked one on a grey ground. Where they don't fit they are moved sideways. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun <T> PlaceTabs(items: List<Triple<T, String, String>>, picked: T, modifier: Modifier = Modifier, pick: (T) -> Unit) {
+internal fun <T> PlaceTabs(items: List<Triple<T, String, String>>, picked: T, modifier: Modifier = Modifier, wrap: Boolean = false, pick: (T) -> Unit) {
     val c = MossTheme.colors
-    Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    val tabs: @Composable () -> Unit = {
         for ((choice, title, tag) in items) Box(Modifier.clip(CircleShape).background(if (picked == choice) c.barPill else androidx.compose.ui.graphics.Color.Transparent).clickable(role = Role.Tab) { pick(choice) }
             .semantics { selected = picked == choice }.heightIn(min = 48.dp).padding(horizontal = 16.dp).testTag(tag), contentAlignment = Alignment.Center) {
             Text(title, style = MossType.chat.copy(fontWeight = FontWeight.Medium), color = if (picked == choice) c.text else c.quiet)
         }
     }
+    if (wrap) FlowRow(modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) { tabs() }
+    else Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) { tabs() }
 }
 
 /** One bot: its face and name, a plus for a new one, and its routines under each other. */
@@ -132,7 +135,7 @@ private fun RoutineRow(r: PhoneRoutine, model: RoutinesModel, isOpen: Boolean, o
         Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) { Icon((if (r.state == "paused" && !r.didntRun) MossIcon.Pause else if (r.schedule != null) MossIcon.Clock else MossIcon.Bolt).vector, null, Modifier.size(22.dp), tint = c.text) }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            FadingText(r.name, MossType.chat, c.text, maxLines = 2)
+            FadingText(r.name, MossType.chat, c.text, maxLines = if (largeText()) Int.MAX_VALUE else 2)
             Text((listOf(r.whens.joinToString(", "), r.zoneWords.orEmpty()) + if (r.state == "active" || r.didntRun) emptyList() else listOf(when (r.state) {
                 "waiting-for-ok" -> phoneText("Waiting for approval")
                 "bot-removed" -> phoneText("Bot removed")

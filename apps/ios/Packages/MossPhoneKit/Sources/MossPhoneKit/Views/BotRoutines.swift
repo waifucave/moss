@@ -116,7 +116,7 @@ struct BotRoutines: View {
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
                 BotFaceView(name: bot.name, face: bot.face, mood: (bot.state ?? .idle).faceMood, size: 28).frame(width: 32)
-                Text(bot.name).font(.body.weight(.semibold)).fadesWhenLong(wrapLines: 3).accessibilityAddTraits(.isHeader)
+                Text(bot.name).font(.body.weight(.semibold)).fadesWhenLong(wrapLines: nil).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 Button { editing = RoutineEditModel(newIn: model) } label: { MossGlyph(.plus, size: 22).foregroundStyle(Color.primary).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 44, height: 44).contentShape(.rect) }
                     .buttonStyle(.plain).hoverEffect(.highlight).accessibilityLabel(phoneText("New routine for {0}", bot.name)).accessibilityIdentifier("routine-new-\(bot.id)")
@@ -137,7 +137,7 @@ struct BotRoutines: View {
         return HStack(spacing: 12) {
             MossGlyph(r.state == "paused" && !r.didntRun ? .pause : r.schedule != nil ? .clock : .bolt, size: 22).foregroundStyle(Color.primary).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 32)
             VStack(alignment: .leading, spacing: 2) {
-                Text(Sealed.visible(r.name)).font(plain ? .subheadline : .body).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: 5)
+                Text(Sealed.visible(r.name)).font(plain ? .subheadline : .body).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: nil)
                 let said = [r.triggers.map { Sealed.visible($0.words) }.joined(separator: ", "), r.zoneWords ?? ""] + (on || r.didntRun ? [] : [state(r.state)])
                 // Where the two don't fit side by side the state stands on a line of its own: none begins with the dot between them.
                 ViewThatFits(in: .horizontal) {

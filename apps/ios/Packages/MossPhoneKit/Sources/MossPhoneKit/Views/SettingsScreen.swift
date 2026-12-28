@@ -907,7 +907,7 @@ struct FadingDetailRow: View {
         FadingLabeledControl(label: label) {
             Text(value)
                 .foregroundStyle(Theme.subtle)
-                .fadesWhenLong(wrapLines: 2)
+                .fadesWhenLong(wrapLines: nil)
                 .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
         }
         .accessibilityElement(children: .combine)
@@ -981,7 +981,7 @@ struct FadingMenuPicker: View {
 
     @ViewBuilder
     private var title: some View {
-        if whole {
+        if leading {
             Text(currentTitle)
                 .foregroundStyle(Theme.subtle)
                 .fixedSize(horizontal: false, vertical: true)
