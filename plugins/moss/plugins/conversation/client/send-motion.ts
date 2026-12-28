@@ -58,9 +58,14 @@ export function playSend(motion: Motion, column: HTMLElement, sent: HTMLElement,
   const bubble = sent.querySelector<HTMLElement>(".cl-conv-user__bubble");
   if (motion === "Unfold") {
     if (bubble) {
-      bubble.dataset.unfold = "";
-      const animation = bubble.animate([{ scale: ".08 1", opacity: 0 }, { scale: "1 1", opacity: 1 }], { ...timing, pseudoElement: "::before" });
-      animation.onfinish = animation.oncancel = () => { delete bubble.dataset.unfold; };
+      // An inset shadow paints inside the existing corners, behind the words.
+      // The final fill is the ordinary background, with no extra layer to remove.
+      const width = bubble.getBoundingClientRect().width;
+      const color = getComputedStyle(bubble).backgroundColor;
+      bubble.animate([
+        { backgroundColor: "transparent", boxShadow: `inset -${width * .08}px 0 transparent` },
+        { backgroundColor: "transparent", boxShadow: `inset -${width}px 0 ${color}` },
+      ], timing);
     } else sent.animate([{ opacity: 0 }, { opacity: 1 }], timing);
     return;
   }

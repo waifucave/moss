@@ -108,7 +108,7 @@ test("all three sends end at rest, never move an approval, and cap a tall row at
     calls.length = 0;
     playSend(motion, column, row, { scroll: 50, field: new DOMRect(30, 500) }, 3050, 400);
     expect(calls.every(c => c.how.duration === duration && c.el !== column.firstElementChild)).toBe(true);
-    if (motion === "Unfold") expect(calls.map(c => c.how.pseudoElement)).toEqual(["::before"]);
+    if (motion === "Unfold") expect(calls[0]?.frames.map(f => f.boxShadow)).toEqual(["inset -48px 0 transparent", expect.stringContaining("inset -600px 0")]);
     else expect(calls.find(c => c.el === row)?.frames.map(f => f.translate)).toEqual([motion === "Slide" ? "0px 400px" : "30px 400px", "0px 0px"]);
   }
 });

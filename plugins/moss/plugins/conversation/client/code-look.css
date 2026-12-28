@@ -129,22 +129,6 @@
   background: light-dark(var(--moss-color-control), var(--moss-color-raised));
 }
 
-.cl-conv__column .cl-conv-user__bubble[data-unfold] {
-  position: relative;
-  isolation: isolate;
-  background: transparent;
-}
-
-.cl-conv-user__bubble[data-unfold]::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  background: light-dark(var(--moss-color-control), var(--moss-color-raised));
-  transform-origin: right center;
-}
-
 .cl-conv__column .cl-conv-user__images {
   gap: 8px;
   width: 100%;
