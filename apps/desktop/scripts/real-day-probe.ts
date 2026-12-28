@@ -7,6 +7,7 @@ import { join } from "node:path";
 import type { Cdp } from "../../../scripts/acceptance/cdp";
 import type { MossClient } from "../../../scripts/acceptance/client";
 import { mcpAppFixture } from "../../../scripts/acceptance/mcp-app-fixture";
+import { placeWindow } from "./real-window";
 import { startWalkModel, type Turn } from "./walk-model";
 
 interface WindowClients { cdp: Cdp; rpc: MossClient }
@@ -395,11 +396,7 @@ export async function run(ctx: Day): Promise<void> {
   // The host window itself, including its glass and the runner's menu bar at the comparison size.
   async function transcriptEvents() {
     if (process.env.PROBE_REAL_WINDOW !== "1" || process.env.RUNNER_ENVIRONMENT !== "github-hosted" || process.platform !== "darwin") throw new Error("The pictures runner on a Mac only");
-    execFileSync("osascript", ["-e", `tell application "System Events" to tell (first process whose name is "Electron")
-      set frontmost to true
-      set position of window 1 to {0, 33}
-      set size of window 1 to {1512, 949}
-    end tell`], { timeout: 30_000 });
+    await placeWindow({ x: 0, y: 33, w: 1512, h: 949 });
     const sized = "screenX === 0 && screenY === 33 && innerWidth === 1512 && innerHeight === 949 && devicePixelRatio === 2";
     await until("the native window at scale two", () => page<boolean>(sized));
     const compact = '[data-kind="compacted"]', network = '[data-kind="connection"]', ended = '[data-kind="finished-tasks"]';
@@ -555,11 +552,7 @@ export async function run(ctx: Day): Promise<void> {
     interface Line { y: number; one: boolean; fits: boolean }
     let bad = 0;
     for (const width of [1512, 640]) {
-      execFileSync("osascript", ["-e", `tell application "System Events" to tell (first process whose name is "Electron")
-        set frontmost to true
-        set position of window 1 to {0, 33}
-        set size of window 1 to {${width}, 949}
-      end tell`], { timeout: 30_000 });
+      await placeWindow({ x: 0, y: 33, w: width, h: 949 });
       const at = await until("the window at scale two", async () => {
         const p = await page<{ x: number; y: number; w: number; h: number; s: number }>("({ x: screenX, y: screenY, w: innerWidth, h: innerHeight, s: devicePixelRatio })");
         return p.w === width && p.h === 949 && p.s === 2 ? p : undefined;
