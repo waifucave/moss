@@ -138,9 +138,9 @@ struct BotTopBar: View {
                 .accessibilityAction { controls?.look() }
                 .accessibilityAction(named: phoneText("Bot settings")) { controls?.settings() }
                 .accessibilityIdentifier("bot-top-name")
-                // Voice and the other buttons end at the top of the name. Their count
-                // must not take any width from this second row.
-                .padding(.horizontal, letters.isAccessibilitySize ? 12 : 52)
+                // The capsule begins below the voice and browser buttons.
+                // Give a large name the space beneath them on narrow phones.
+                .padding(.horizontal, letters.isAccessibilitySize || (onBrowser == nil && openVoice == nil) ? 52 : 100)
             }
 
             HStack(spacing: 8) {
