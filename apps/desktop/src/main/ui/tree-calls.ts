@@ -696,6 +696,7 @@ export interface TreeRoute {
   /** Main's native folder or file dialog over the window: the path chosen, or undefined when the user cancels. */
   pick?(windowId: number, kind: "folder" | "file", filters: readonly { name: string; extensions: string[] }[] | undefined, use: PickUse): Promise<string | undefined>;
   /** Main's native save dialog over the window: the path chosen, or undefined when the user cancels. */
+  exportFallback?(): string;
   saveAs?(windowId: number, suggestedName: string, filters: readonly { name: string; extensions: string[] }[]): Promise<string | undefined>;
   /** Opens the app's own key dialog (the core page "key") for a plugin's secret setting or `api-key` sign-in, checked
    *  as one here. */

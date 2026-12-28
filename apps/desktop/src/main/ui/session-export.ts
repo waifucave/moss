@@ -79,9 +79,13 @@ export function exportText(session: Record<string, unknown>, events: readonly Re
 }
 
 /** A file name from the session's title that every system takes. */
-export function exportName(title: unknown): string {
+function fileStem(title: unknown): string | undefined {
   const name = neutralised(text(title), 80).replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " ").replace(/^[. ]+|[. ]+$/g, "");
-  return `${name === "" || /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(name) ? "Session" : name}.md`;
+  return name === "" || /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(name) ? undefined : name;
+}
+
+export function exportName(title: unknown): string {
+  return (fileStem(title) ?? "Session") + ".md";
 }
 
 /** Whole or not at all: beside the place chosen, then in its place (the dialog asked before it takes another file's). */
@@ -103,7 +107,8 @@ export async function sessionExport(r: TreeRoute, windowId: number): Promise<{ s
   if (r.saveAs === undefined) throw r.refuse("a file can't be saved here");
   const session = obj(obj(await r.request("session.get", { id })).session);
   if (session.kind !== "coding" && session.kind !== "agent") throw r.refuse("only a coding session is exported");
-  const path = await r.saveAs(windowId, exportName(session.title), [{ name: "Markdown", extensions: ["md"] }]);
+  const name = fileStem(session.title);
+  const path = await r.saveAs(windowId, name ? name + ".md" : exportName(r.exportFallback?.()), [{ name: "Markdown", extensions: ["md"] }]);
   if (path === undefined) return { cancelled: true };
   const listed = await r.request("agent.backends", {}).then(obj, () => ({}) as Record<string, unknown>);
   const agent = (Array.isArray(listed.backends) ? listed.backends : []).map(obj).find((b) => b.id === session.backend)?.name;

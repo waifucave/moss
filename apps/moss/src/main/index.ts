@@ -1664,7 +1664,7 @@ function wireBridge(): void {
   // its click brings MOSS forward at that bot, where the router then places the card in the conversation to be pressed.
   const notices = new KeptNotices<Notification>();
   engine.onElsewhere((card) => {
-    const who = card.botName ?? "A bot";
+    const who = card.botName ?? windowText("moss.bots.notice.bot");
     // The person's needsYou switch off: no notification (said in the log as the other reasons are).
     void needsYouShown(() => engine.notifications()).then((on) => { needsYou(card.id, who, on, card.bot); });
   });
