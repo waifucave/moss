@@ -17,7 +17,7 @@ afterEach(() => {
   for (const h of hosts.splice(0)) h.close();
 });
 
-function setup(o: { tuning?: ConstructorParameters<typeof ScreenHost>[0]["tuning"]; now?: () => number } = {}) {
+function setup(o: { tuning?: ConstructorParameters<typeof ScreenHost>[0]["tuning"]; now?: () => number; log?: (line: string) => void } = {}) {
   const helper = new FakeHelper();
   const transport = new FakeTransport();
   const events: { device: string; event: Record<string, unknown> }[] = [];
@@ -26,6 +26,7 @@ function setup(o: { tuning?: ConstructorParameters<typeof ScreenHost>[0]["tuning
     transport,
     tuning: { idleMs: 25, ...o.tuning },
     ...(o.now !== undefined ? { now: o.now } : {}),
+    ...(o.log !== undefined ? { log: o.log } : {}),
     helperTimeouts: { readyMs: 200, displaysMs: 200, startMs: 200, stopMs: 200 },
     emit: (device, event) => events.push({ device, event }),
     newId: (() => { let n = 0; return () => `sc_${++n}`; })(),
@@ -294,6 +295,28 @@ describe("two viewers share one capture", () => {
     clock.advance(1_000);
     expect(asks()).toBe(end === "stay" ? 2 : 1);
     expect(clock.pending()).toBe(0);
+  });
+
+  test("a picture answered late is said in the log with how long it took, once a second at most; one answered in time is not", async () => {
+    let now = 1_000;
+    const said: string[] = [];
+    const s = setup({ now: () => now, log: (line) => said.push(line) });
+    await begin(s);
+    const v = lastViewerStream(s);
+    s.helper.video(configFrame());
+    s.helper.video(frameBytes(true, 1_000));
+    await flush();
+    now += 499;
+    v.push(encodeScreenAck(1_000));
+    s.helper.video(frameBytes(false, 2_000));
+    s.helper.video(frameBytes(false, 3_000));
+    await flush();
+    const late = () => said.filter((l) => l.includes("was answered"));
+    expect(late()).toEqual([]);
+    now += 1_266;
+    v.push(encodeScreenAck(2_000));
+    v.push(encodeScreenAck(3_000));
+    expect(late()).toEqual(["watch sc_1: a picture was answered 1266 ms after it was sent (2 of 2 out, 0 bytes the link had not taken, stream time 2 ms)"]);
   });
 
   test("an ack with flags bit 0 asks for a keyframe: deltas wait, the helper is asked once per half second, the bitrate stays", async () => {
