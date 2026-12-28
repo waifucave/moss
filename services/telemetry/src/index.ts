@@ -17,13 +17,16 @@ export default {
       if (!(await env.RATE.limit({ key })).success) return reply(429);
       if (request.headers.get("content-type") !== "application/json") return reply(415);
       const bytes = await readBodyCapped(request, maxBytes);
-      const rows = cleanBatch(JSON.parse(new TextDecoder().decode(bytes)));
+      let batch: unknown;
+      try { batch = JSON.parse(new TextDecoder().decode(bytes)); }
+      catch { return reply(400); }
+      const rows = cleanBatch(batch);
       if (!rows.length) return reply(400);
       const statement = env.SUMS.prepare(add);
       await env.SUMS.batch(rows.map(({ count, ...metric }) => statement.bind(JSON.stringify(metric), count)));
       return reply(204);
     } catch (e) {
-      return reply(e instanceof TooLarge ? 413 : e instanceof SyntaxError ? 400 : 503);
+      return reply(e instanceof TooLarge ? 413 : 503);
     }
   },
 
