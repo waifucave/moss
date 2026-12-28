@@ -270,6 +270,16 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
   await end();
   say(`the sidebar: ${await page<string>("[...document.querySelectorAll('.cl-sidebar__project-name, .cl-sidebar__agent .cl-sidebar__title')].map((e) => e.innerText).join(' | ')")}`);
 
+  if (ONLY.includes("text-size")) await scene("text-size", 1_800_000, async () => (await import("./text-size-scene")).textSizeScene({
+    cdp, rpc, press, doc, docs, key, point, page, end, until, say, out: OUT, home: userHome,
+    open: () => open(work),
+    card: async () => {
+      const id = await start(tower);
+      await rpc.request("session.setLevel", { id, level: "ask" });
+      await send(id, "please put a reading list in my home folder");
+      await open(id);
+    },
+  }));
   if (ONLY.includes("window-languages")) {
     await scene("window-languages", 180_000, async () => {
       const frame = await until("the window root", 15_000, async () => (await docs()).find(d => d.url === "moss-core://app/"));
