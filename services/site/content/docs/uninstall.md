@@ -22,7 +22,7 @@ It leaves:
 - the MOSS and MOSS Code apps themselves (step 3);
 - the apps' own folders: their browser cookies and the key that signs your approvals;
 - your own folders, including any `.moss` folder inside them;
-- files your bots or agents wrote in your own folders;
+- files your bots or agents wrote outside MOSS's folder, except for the chat and received files listed above;
 - data held by your AI providers and plugins' services, and your WaifuCave account if you skipped step 1.
 
 The next time MOSS starts on this environment, it says **MOSS is starting fresh on this environment.** If something couldn't be erased, it says **MOSS couldn't erase everything.** and which kinds are still there, and you can try again.
