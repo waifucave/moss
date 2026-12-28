@@ -180,6 +180,7 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
             }
             CodePage.Branch -> {
                 row.root?.let { path -> SheetRow(phoneText("Copy folder path"), path, false, "copy-root") { copyMessage(context, path, false) } }
+                if (row.root != null) FolderPrograms(model.engine, id, action)
                 if (box?.changesFolder == true) SheetRow(phoneText("Change working folder"), row.computer, false, "change-folder", enabled = !model.isRunning && !action.busy) { choose = true }
                 BranchPicker(id, code, !model.isRunning, action) { sessions.load() }
             }

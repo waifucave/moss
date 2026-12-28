@@ -1081,13 +1081,15 @@ export const SESSIONS_METHODS = {
     doc: "The files a session delivered to its outputs folder (`<home>/outputs/<session>`), newest first: names and kinds only, never their content. A coding session kept on another environment is asked there.",
   }),
   sessionPrograms: defineMethod({
-    name: "session.programs", owner: "D", roles: ["app"], userOnly: true,
+    name: "session.programs", owner: "D", roles: ["app", "remote"], userOnly: true,
+    roleParams: { remote: z.strictObject({}) },
     chat: NOT_A_SETTING.session,
     params: z.object({}), result: z.object({ programs: z.array(z.object({ id: utf16(32, 1), name: utf16(64, 1) })).max(40) }),
     doc: "The editors and terminals installed on this environment that a session's folder opens in.",
   }),
   sessionFolderOpen: defineMethod({
-    name: "session.folderOpen", owner: "D", roles: ["app"], userOnly: true,
+    name: "session.folderOpen", owner: "D", roles: ["app", "remote"], userOnly: true,
+    roleParams: { remote: z.strictObject({ id: SessionId, program: utf16(32, 1) }) },
     chat: NOT_A_SETTING.session,
     params: SessionParams.extend({ /** One of `session.programs`; none: the file manager. */ program: utf16(32, 1).optional() }), result: Ok,
     doc: "The person's own app shows a session's folder in this computer's file manager, or opens it in one of the programs `session.programs` names. Refused for a session whose folder is on another computer.",

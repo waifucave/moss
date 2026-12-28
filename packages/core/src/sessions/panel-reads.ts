@@ -16,6 +16,7 @@ import { PICTURE_PREVIEW_MAX_BYTES, SESSIONS_METHODS, type SessionCompactPlace, 
 import { ContractError } from "../contracts/common";
 import { sessionFolder, type PanelAccess } from "./session-folder";
 import { folderSearch } from "./find-files";
+import { isPhoneCaller } from "../rpc/phone-door";
 import { handler, requireUser, type MethodHandler } from "../rpc/handler";
 import { outdirPath } from "./outdir";
 import { openWith, programsHere, type OpenWithDeps } from "./open-with";
@@ -156,7 +157,9 @@ export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWo
 
     [M.sessionFolderOpen.name]: handler(M.sessionFolderOpen, async ({ id, program }, ctx) => {
       const caller = requireUser(ctx, "open a folder");
-      if (caller.device !== undefined && caller.device !== deps.localDevice) throw new ContractError("refused", "A session's folder can only be opened from the app on its own environment.");
+      // The one door checks pairing. A phone can choose only an installed program, never a path or the file manager.
+      const phoneProgram = isPhoneCaller(caller) && caller.device !== undefined && program !== undefined;
+      if (!phoneProgram && caller.device !== undefined && caller.device !== deps.localDevice) throw new ContractError("refused", "A session's folder can only be opened from the app on its own environment.");
       const root = viewOf(id).root;
       const at = root === undefined ? undefined : deps.localFolder(root);
       if (at === undefined || !("path" in at)) throw new ContractError("refused", "This session's folder isn't on this environment.");

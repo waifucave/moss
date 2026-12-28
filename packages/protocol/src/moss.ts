@@ -167,7 +167,7 @@ export const PHONE_CODE_CONTROLS: ReadonlySet<string> = new Set([
   "plugin.get", "plugin.settings.get", "plugin.connector.list", "plugin.auth.signOut", "plugin.install", "plugin.update",
   "plugin.pin", "plugin.setScope", "plugin.setComputers", "plugin.setOptedOut", "plugin.index.search", "plugin.index.list",
   "plugin.index.add", "plugin.index.remove", "agent.startPrivate", "session.phoneFeatures", "session.toolPreview",
-  "session.findFiles", "library.create", "session.delete",
+  "session.findFiles", "library.create", "session.delete", "session.programs", "session.folderOpen",
   "talk.phoneReady", "talk.phoneOpen", "talk.phoneWrite", "talk.phoneRead", "talk.phoneEnd",
   "session.simulators", "session.watchSimulator", "session.simulatorFrames", "session.stopSimulator",
 ]);
