@@ -193,8 +193,9 @@ struct ComposerView: View {
             if let box = model.box, !box.waiting.isEmpty {
                 WaitingMessages(messages: box.waiting, joins: box.joins, sendNow: { m in Task { await model.sendNow(m) } }, takeBack: { m in Task { await model.takeBack(m) } })
             }
-            if asking != nil { KeptDraftLine(model: model) }
-            else if !model.handed.isEmpty { HandedLine(model: model) }
+            if asking != nil {
+                KeptDraftLine(model: model).fixedSize(horizontal: false, vertical: textSize.isAccessibilitySize)
+            } else if !model.handed.isEmpty { HandedLine(model: model) }
             if twoRow, hasAttachments { stagedStrip }
             if let board, let row = session?.row, row.status == .idle, row.waiting == nil, !model.isRunning,
                scenePhase == .active, !model.reconnecting, model.draft.isEmpty, asking == nil, model.question == nil,
@@ -385,8 +386,10 @@ struct ComposerView: View {
         let card: Card, cards: CardsModel, accent: String?, covered: Bool, onTouch: (Bool) -> Void
         @State private var height: CGFloat = 46
         @Environment(\.pageBounds) private var bounds
+        @Environment(\.dynamicTypeSize) private var letters
         @Environment(\.accessibilityReduceMotion) private var still
         var body: some View {
+            let limit = min(height, (bounds.isEmpty ? 700 : bounds.height) * 0.62)
             ScrollView {
                 CardView(card: card, in: cards, accent: accent).inTheBox().padding(16)
                     .onGeometryChange(for: CGSize.self, of: { $0.size }) { new in
@@ -400,7 +403,10 @@ struct ComposerView: View {
             .cardViewport(cards, covered: covered)
             .scrollBounceBehavior(.basedOnSize)
             .scrollIndicatorsFlash(onAppear: true)
-            .frame(height: min(height, (bounds.isEmpty ? 700 : bounds.height) * 0.62))
+            // A tall header and the draft notice can leave less room than the page limit.
+            // The scroll view itself must fit that space, or its last controls lie behind
+            // the tabs even though the scroll view reports them as visible.
+            .frame(minHeight: letters.isAccessibilitySize ? min(46, limit) : limit, idealHeight: limit, maxHeight: limit)
             .clipShape(.rect(cornerRadius: 23, style: .continuous))
         }
     }
