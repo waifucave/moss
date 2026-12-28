@@ -133,6 +133,17 @@ test("a settings refresh keeps typing, including edits made while an earlier sav
   expect([instructions.value, prefix.value]).toEqual(["new", "new"]);
 });
 
+test("a missing or empty list leaves a message on list-only pages", () => {
+  for (const section of ["models", "telemetry"]) {
+    mount(section, { entries: [] });
+    expect(screen.getByRole("status").textContent).toBe("Nothing to set here yet.");
+    cleanup();
+  }
+  const door = settingsDoor(async () => ({}), { environments: [], changed: async () => {} });
+  mount("coding", { props: { door } });
+  expect(screen.getByRole("alert").textContent).toContain("couldn't");
+});
+
 test("telemetry is off and its live preview takes a press", async () => {
   const { of } = mount("telemetry", { answers: { "settings.choices": () => ({ choices: [{ value: "0", title: "[]" }] }) } });
   expect(screen.getAllByRole("switch").map(b => b.getAttribute("aria-checked"))).toEqual(["false", "false", "false"]);

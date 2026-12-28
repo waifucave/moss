@@ -243,7 +243,9 @@ export function EntryRow({ entry, computer, door, item, label }: { entry: Listed
 export function EntryRows({ door, app, page, item }: { door: SettingsDoor | undefined; app: SettingsAppName; page: string; item?: string | undefined }) {
   const here = ownEnvironment(door);
   if (door === undefined || here === undefined) return null;
-  return <>{here.entries.filter((e) => { const p = placeOf(e.id, app); return p !== undefined && "page" in p && p.page === page; }).map((e) => <EntryRow key={e.id} entry={e} computer={here.computer} door={door} item={item} />)}</>;
+  const entries = here.entries.filter((e) => { const p = placeOf(e.id, app); return p !== undefined && "page" in p && p.page === page; });
+  if (!entries.length && page !== "opensky") return <p className="cl-settings__note" role="status">{S.later}</p>;
+  return <>{entries.map((e) => <EntryRow key={e.id} entry={e} computer={here.computer} door={door} item={item} />)}</>;
 }
 
 /** The apps bots and agents asked to use on this environment (OpenSky's list), empty until the first answer. */

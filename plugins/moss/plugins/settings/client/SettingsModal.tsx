@@ -744,6 +744,9 @@ function Page({ props }: { props: SettingsModalProps }) {
   const { section, values, onChange } = props;
   const extra = props.extraSections?.find((x) => x.id === section);
   if (extra) return <>{extra.render()}</>;
+  if ((section === "models" || section === "telemetry" || section === "coding") && !ownEnvironment(props.door)) {
+    return <p className="cl-settings__note" role={props.waiting ? "status" : "alert"}>{props.waiting ? S.loading : S.pageFailed}</p>;
+  }
   if (section === "plugins" && props.logs) {
     const { name, lines, onBack } = props.logs;
     return (
