@@ -35,12 +35,14 @@ extension SampleData {
         }
     }
     /// What starts Tansy's "Tell me when Anna writes": Slack's trigger, as its plugin describes it.
-    static let annaWrites = RoutineTrigger(type: "slack", title: "When a Slack message comes", fields: ["in": "U0ANNA00001"], form: [
+    static let annaWrites = RoutineTrigger(type: "slack", title: "When a Slack message comes", fields: ["in": "U0ANNA00001"], names: ["in": "Anna Example"], form: [
         .init(key: "in", title: "Channel or person", required: true, example: "https://example.slack.com/archives/C0123456789", max: 200),
         .init(key: "from", title: "From", required: nil, example: nil, max: 200), .init(key: "words", title: "With the words", required: nil, example: nil, max: 200),
         .init(key: "every", title: "Looks every", required: nil, example: "30m", max: 20)])
+    /// Whom this Slack knows, by name.
+    static let slackPeople = ["Anna Example": "U0ANNA00001", "Anna Sample": "U0ANNA00009", "Ben Sample": "U0BEN000002"]
     static func slackWords(_ f: [String: String]) -> String {
-        "When Anna Example writes to you in Slack\(f["words"].map { " (\u{201C}\($0)\u{201D})" } ?? ""), looked at every \(f["every"] == "30m" ? 30 : 15) minutes"
+        "When \(slackPeople.first { $0.value == f["in"] }?.key ?? "somebody") writes to you in Slack\(f["words"].map { " (\u{201C}\($0)\u{201D})" } ?? ""), looked at every \(f["every"] == "30m" ? 30 : 15) minutes"
     }
     static func memory(for bot: String) -> [(name: String, text: String, at: Int64)] {
         let more: [(name: String, text: String, at: Int64)] = switch bot {

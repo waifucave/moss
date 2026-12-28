@@ -141,7 +141,11 @@ public struct RoutineTrigger: Codable, Hashable, Sendable {
     public struct Field: Codable, Hashable, Sendable { public let key, title: String; public let required: Bool?; public let example: String?; public let max: Int? }
     public let type, title: String
     public let fields: [String: String]
+    /// What a field's value is called, where the value is an id; none from an older environment.
+    public var names: [String: String]?
     public let form: [Field]
+    /// What stands in the fields: a person's or a channel's name in place of its id.
+    public var shown: [String: String] { fields.merging(names ?? [:]) { _, name in name } }
 }
 /// A routine with what it does, as its file has it now (`routine.get`). `trigger`: none from an environment from before 2026-12-28.
 public struct RoutineText: Sendable { public let routine: PhoneRoutine; public let instructions: String; public var trigger: RoutineTrigger? }

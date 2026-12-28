@@ -174,7 +174,7 @@ export interface DaemonPluginHost {
     /** The types plugins add that a bot may give a routine: not the core's own two. */
     offered(): { type: string; title: string; fields?: Record<string, unknown> }[];
     /** Asks the plugin whether such a trigger can work (`TriggerHandler.check`); throws with why not. */
-    check(type: string, fields: Record<string, unknown>): Promise<{ summary?: string; says?: string }>;
+    check(type: string, fields: Record<string, unknown>): Promise<{ summary?: string; says?: string; fields?: Record<string, unknown> }>;
     /** What a trigger said of itself as it was armed for a routine, now or when its plugin started. */
     onSaid(fn: (routine: string, said: TriggerSaid) => void): () => void;
   };
@@ -1023,7 +1023,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
       const t = triggerOf(type);
       if (t === undefined) throw new ContractError("not_found", `no plugin that is on adds the ${type} trigger`);
       await host.ensureStarted(t.pluginId);
-      try { return await callTrigger(t, "check", { type, fields }) as { summary?: string; says?: string } | undefined ?? {}; }
+      try { return await callTrigger(t, "check", { type, fields }) as { summary?: string; says?: string; fields?: Record<string, unknown> } | undefined ?? {}; }
       catch (err) { if (isContractError(err) && err.code === "not_installed") return {}; throw err; }
     },
     onSaid(fn) { told.add(fn); return () => { told.delete(fn); }; },

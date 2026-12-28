@@ -211,7 +211,7 @@ class RoutineTest {
         val (m, e) = waiting(fake)
         assertEquals("When a Slack message comes", e.trigger?.title)
         assertEquals(listOf("in", "from", "words", "every"), e.trigger?.form?.map { it.key })
-        assertEquals(mapOf("in" to "U0ANNA00001"), e.values)
+        assertEquals("whom it waits for by name, not by the id", mapOf("in" to "Anna Example"), e.values)
         assertFalse("nothing is changed", e.canSave)
         e.values = e.values + ("from" to "  ")
         assertFalse("an empty field that was empty is no change", e.canSave)
@@ -229,18 +229,32 @@ class RoutineTest {
         assertFalse(again.canSave)
     }
 
+    @Test fun aNameThatIsWrittenGoesAsItIsAndComesBackAsWhomItMeant() = runTest {
+        val fake = FakeEngineClient(Scenario.quiet)
+        val (_, e) = waiting(fake)
+        e.values = e.values + ("in" to "Ben Sample")
+        assertEquals(RoutinePatch(trigger = RoutinePatch.Trigger("slack", mapOf("in" to "Ben Sample"))), e.patch)
+        assertTrue(e.save())
+        val (_, again) = waiting(fake)
+        assertEquals("U0BEN000002", again.trigger?.fields?.get("in")); assertEquals("Ben Sample", again.values["in"])
+        assertFalse(again.canSave)
+        // An older environment names nobody: the id, as it was.
+        val old = com.waifucave.moss.phone.model.RoutineTrigger.of(org.json.JSONObject("""{"type":"slack","title":"When a Slack message comes","fields":{"in":"U0ANNA00001"},"form":[{"key":"in","title":"Channel or person"}]}"""))
+        assertEquals(mapOf("in" to "U0ANNA00001"), old?.shown)
+    }
+
     @Test fun aPluginsRefusalIsShownInItsWordsAndWhatWasTypedStays() = runTest {
         val (m, e) = waiting(FakeEngineClient(Scenario.quiet))
         e.values = e.values + ("in" to "Anna")
         assertFalse(e.save())
-        assertTrue(e.why, e.why!!.startsWith("\u201CAnna\u201D isn't one place in Slack."))
+        assertTrue(e.why, e.why!!.startsWith("Slack finds several for \u201CAnna\u201D: Anna Example (U0ANNA00001), Anna Sample"))
         assertEquals("Anna", e.values["in"]); assertFalse(e.checking)
         assertNull(m.notes["anna"])
     }
 
     @Test fun aChangeThatIsStillCheckedSaysSoAndItsFormCanBeClosed() = runTest {
         val fake = FakeEngineClient(Scenario.quiet)
-        for ((typed, note) in listOf("C0GENERAL01" to null, "Anna" to "isn't one place in Slack")) {
+        for ((typed, note) in listOf("C0GENERAL01" to null, "Clara" to "neither a person nor a channel called")) {
             val (m, e) = waiting(fake)
             e.values = e.values + ("in" to typed)
             val held = kotlinx.coroutines.CompletableDeferred<Unit>().also { fake.checksHeld = it }

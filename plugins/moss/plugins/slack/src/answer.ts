@@ -89,3 +89,43 @@ export function oneWriter(text: string, structured?: unknown): string | undefine
   }
   return undefined;
 }
+
+/** A person or a channel as Slack's search names it. The first name is the one that is shown. */
+export interface Named { id: string; names: string[] }
+const ID = { person: /\b(?=[A-Z0-9]*\d)([UW][A-Z0-9]{6,})\b/g, channel: /\b(?=[A-Z0-9]*\d)([CG][A-Z0-9]{6,})\b/g };
+const NAME_KEYS = ["display_name", "real_name", "name", "user_name", "username", "channel_name"];
+const NAME_LINE = /^[\s>*_-]*(display name|real name|full name|name|user ?name|handle|channel|user)[*_]*\s*:\s*(.+)$/i;
+const NO_ONE = /\bno\b[^\n]{0,40}\b(?:results?|users?|people|channels?|mess+ages?|matche?s?)\b|\b0 (?:results?|users?|channels?)\b|\bnothing\b/i;
+const plain = (s: string): string => s.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[<(][^<(]*$/, "").replace(/[*_`]/g, "").replace(/^[\s#@]+/, "").replace(/\s+/g, " ").trim().slice(0, 100);
+
+/** Whom or what a search found; undefined where the answer has none of the forms known. */
+export function namedIn(kind: "person" | "channel", text: string, structured?: unknown): Named[] | undefined {
+  const found = new Map<string, string[]>(), idsIn = (s: string): string[] => [...s.matchAll(ID[kind])].map((m) => m[1]!);
+  const add = (id: string, names: (string | undefined)[]): void => { const had = found.get(id) ?? []; for (const n of names) if (n !== undefined && n !== "" && !had.includes(n)) had.push(n); if (had.length > 0) found.set(id, had); };
+  const texts: string[] = [];
+  let lists = 0;
+  const walk = (v: unknown, depth: number): void => {
+    if (typeof v === "string") { texts.push(v); return; }
+    if (depth > 5) return;
+    if (Array.isArray(v)) { lists++; for (const x of v) walk(x, depth + 1); return; }
+    if (!isObject(v)) return;
+    const id = [v["id"], v["user_id"], v["channel_id"]].find((x): x is string => typeof x === "string" && idsIn(x)[0] === x), profile = isObject(v["profile"]) ? v["profile"] : {};
+    if (id === undefined) { for (const x of Object.values(v)) walk(x, depth + 1); return; }
+    add(id, [...NAME_KEYS.map((k) => str(profile[k])), ...NAME_KEYS.map((k) => str(v[k]))].map((n) => (n === undefined ? undefined : plain(n))));
+  };
+  const data = structured ?? jsonOf(text);
+  if (data === undefined) texts.push(text); else walk(data, 0);
+  for (const t of texts) {
+    const lines = t.split("\n"), ruled = lines.some((l) => /^\s*(?:#{2,4}\s*result|={3,}|-{3,})/i.test(l));
+    // One block for each that was found: at a heading, else at an empty line, else each line for itself.
+    const blocks = (ruled ? t.split(/^(?=\s*(?:#{2,4}\s*result|={3,}|-{3,}))/im) : t.split(/\n\s*\n/)).flatMap((b) => (lines.length > 1 && new Set(idsIn(b)).size > 1 && !NAME_LINE.test(b.split("\n").find((l) => l.trim() !== "") ?? "") ? b.split("\n") : [b]));
+    for (const b of blocks) {
+      const id = /\bid\W{1,6}([A-Z0-9]{7,})/i.exec(b)?.[1], one = id !== undefined && idsIn(id)[0] === id ? id : idsIn(b)[0];
+      if (one === undefined) continue;
+      const said = b.split("\n").flatMap((l) => { const m = NAME_LINE.exec(l), n = m === null ? "" : plain(m[2]!); return n === "" || n === one ? [] : [{ first: /display/i.test(m![1]!), n }]; });
+      add(one, said.length > 0 ? [...said.filter((x) => x.first), ...said.filter((x) => !x.first)].map((x) => x.n) : [plain(b.slice(0, b.indexOf(one)).split("\n").at(-1)!.replace(/^[\s*•\d.-]+/, ""))]);
+    }
+  }
+  if (found.size > 0) return [...found].map(([id, names]) => ({ id, names }));
+  return texts.some((t) => t.length <= 600 && NO_ONE.test(t)) || (lists > 0 && texts.length === 0) ? [] : undefined;
+}

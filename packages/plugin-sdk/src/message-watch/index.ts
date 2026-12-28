@@ -27,6 +27,10 @@ export interface MessageSource<F, M> {
   service: string;
   /** The fields as a routine's file has them; throws with what is wrong. */
   fields(raw: Record<string, unknown>): F;
+  /** While a routine is made or changed: the fields with an id where a name was written (`names`: what each id is called); throws with why none is meant. */
+  resolve?(raw: Record<string, unknown>, read: ReadTool): Promise<Record<string, unknown>>;
+  /** What the ids in the fields are called, once a look said more. */
+  named?(f: F, label: string | undefined): Record<string, string>;
   /** What makes two sets of fields the same watch: another one starts anew. */
   key(f: F): string;
   everyMs(f: F, watches: number): number;
@@ -89,6 +93,8 @@ export function keptInFile<M>(folder: string | undefined, name: string): KeptWat
 }
 
 interface Watch<F> { fields: F; key: string; timer?: () => void }
+/** The fields as a routine's file has them, with what their ids are called. */
+const named = ({ names: _had, ...raw }: Record<string, unknown>, names: Record<string, string>): Record<string, unknown> => ({ ...raw, ...(Object.keys(names).length === 0 ? {} : { names }) });
 const failed = (l: LookFound<unknown> | LookFailure): l is LookFailure => "why" in l;
 
 export class MessageWatch<F, M> {
@@ -107,15 +113,16 @@ export class MessageWatch<F, M> {
   }
 
   /** Whether it can be watched, asked while a routine is made; throws with why not. */
-  async check(raw: Record<string, unknown>): Promise<{ summary: string; says: string }> {
-    const { source } = this.#o, f = source.fields(raw);
+  async check(typed: Record<string, unknown>): Promise<{ summary: string; says: string; fields?: Record<string, unknown> }> {
+    const { source } = this.#o;
     this.#room();
+    const raw = await source.resolve?.(typed, this.#o.read) ?? typed, f = source.fields(raw);
     // (Somebody waits for it: it doesn't stand in the line of the looks.)
     const look = await source.look(f, undefined, this.#o.read, this.#o.now(), true);
     if (failed(look)) throw new Error(`${source.service} can't be watched: ${look.why}.`);
     if (look.label !== undefined) this.#labels.set(source.key(f), look.label);
     const every = source.everyMs(f, this.#watches.size + 1);
-    return { summary: source.summary(f, look.label, every), says: source.says(f, look.label, every) };
+    return { summary: source.summary(f, look.label, every), says: source.says(f, look.label, every), ...(source.resolve === undefined ? {} : { fields: named(raw, source.named?.(f, look.label) ?? {}) }) };
   }
 
   arm(routine: string, raw: Record<string, unknown>): { summary: string } {

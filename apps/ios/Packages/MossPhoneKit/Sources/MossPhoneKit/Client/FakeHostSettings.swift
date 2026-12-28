@@ -208,11 +208,15 @@ struct FakeHostSettings {
                 if let s = patch["schedule"] as? String, case .written = RoutineSchedule(s) { throw Refused(words: "the schedule \u{201C}\(s)\u{201D} doesn't read") }
                 if let t = patch["trigger"] as? [String: Any], let typed = t["fields"] as? [String: String] {
                     guard let form = routines[i].form, form.type == t["type"] as? String else { throw Refused(words: "what starts the routine has changed meanwhile; open it again") }
-                    let fields = form.fields.merging(typed) { _, new in new }.filter { !$0.value.isEmpty }
+                    var fields = form.fields.merging(typed) { _, new in new }.filter { !$0.value.isEmpty }
+                    // A name is looked up: the one called so, else the only one with these words.
+                    let said = fields["in"] ?? "", found = SampleData.slackPeople.keys.filter { $0 == said }.first.map { [$0] } ?? SampleData.slackPeople.keys.filter { $0.contains(said) }.sorted()
+                    if found.count > 1 { throw Refused(words: "Slack finds several for \u{201C}\(said)\u{201D}: \(found.map { "\($0) (\(SampleData.slackPeople[$0]!))" }.joined(separator: ", ")). Write the whole name, or the id") }
+                    if let one = found.first { fields["in"] = SampleData.slackPeople[one] }
                     guard fields["in"]?.range(of: "(^|/)[CGUW][A-Z0-9]{6,}", options: .regularExpression) != nil else {
-                        throw Refused(words: "\u{201C}\(fields["in"] ?? "")\u{201D} isn't one place in Slack. Slack only lets MOSS watch one channel, or one person's direct messages to the signed-in person, not a person or words everywhere.")
+                        throw Refused(words: "Slack finds neither a person nor a channel called \u{201C}\(said)\u{201D} for the signed-in person. Write the name as Slack shows it, or its link or id")
                     }
-                    routines[i].form = RoutineTrigger(type: form.type, title: form.title, fields: fields, form: form.form)
+                    routines[i].form = RoutineTrigger(type: form.type, title: form.title, fields: fields, names: SampleData.slackPeople.first { $0.value == fields["in"] }.map { ["in": $0.key] }, form: form.form)
                     routines[i].starts = .init(summary: SampleData.slackWords(fields), type: form.type)
                 }
                 if let v = patch["name"] as? String { routines[i].name = v }

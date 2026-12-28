@@ -12882,6 +12882,18 @@
                   "maxLength": 4096
                 }
               },
+              "names": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "maxLength": 200
+                }
+              },
               "form": {
                 "maxItems": 16,
                 "type": "array",

@@ -403,6 +403,8 @@ export interface RoutineTrigger {
   type: string;
   title: string;
   fields: Record<string, string>;
+  /** What a field's value is called, where the value is an id: shown in its place. */
+  names?: Record<string, string>;
   form: { key: string; title: string; required?: true; example?: string; max?: number }[];
 }
 

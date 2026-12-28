@@ -1663,6 +1663,32 @@ describe("a routine a plugin's trigger starts", () => {
   });
 });
 
+describe("a routine that waits for somebody by an id", () => {
+  test("shows the name; another field changed leaves whom it waits for alone, and a name that is written goes as it is", async () => {
+    const { e, engine } = await setup({ routineTriggers: { "juniper-inbox": {
+      type: "slack", title: "When a Slack message comes", fields: { in: "U0ANNA00001" }, names: { in: "Anna Example" },
+      form: [{ key: "in", title: "Channel or person", required: true }, { key: "words", title: "With the words" }],
+    } } });
+    const r = render(h(SidePanel, { bot: engine.view().bots.find((b) => b.id === "juniper")!, onClose: () => {} }));
+    await until(() => r.container.querySelectorAll("[data-routine]").length === 5);
+    await click(r.container.querySelector("[data-panel-tab=routines] [role=tab]"));
+    const row = () => r.container.querySelector("[data-routine=juniper-inbox]")!, field = (key: string) => row().querySelector<HTMLInputElement>(`[data-routine-field=${key}]`)!;
+    const type = (key: string, value: string) => act(async () => { fireEvent.change(field(key), { target: { value } }); });
+    const saves = async (key: string, value: string) => {
+      await click(row().querySelector("[data-routine-edit]"));
+      await until(() => row().querySelector("[data-routine-trigger=slack]") !== null);
+      expect(field("in").value).toBe("Anna Example");
+      await type(key, value);
+      await click(row().querySelector("[data-routine-save]"));
+      await until(() => row().querySelector("[data-routine-form]") === null);
+      return (callsOf(e, "routine.edit").at(-1) as { patch: unknown }).patch;
+    };
+    expect(await saves("words", "parcel")).toEqual({ trigger: { type: "slack", fields: { words: "parcel" } } });
+    expect(await saves("in", "Ben Sample")).toEqual({ trigger: { type: "slack", fields: { in: "Ben Sample" } } });
+    r.unmount();
+  });
+});
+
 describe("a bot's memory", () => {
   test("Settings shows the bot's memory files as the engine serves them, and a file's text as text, read only", async () => {
     const { e, engine } = await setup();

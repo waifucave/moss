@@ -142,7 +142,7 @@ class RoutineEditModel(first: PhoneRoutine, private val list: RoutinesModel) {
             if (got.routine.thread != routine.thread) thread = got.routine.thread
             routine = got.routine; list.keep(got.routine)
             instructions = got.instructions.trim('\n', '\r'); loaded = instructions
-            trigger = got.trigger; values = got.trigger?.fields.orEmpty()
+            trigger = got.trigger; values = got.trigger?.shown.orEmpty()
         } catch (e: CancellationException) { throw e }
         catch (_: HostSettingsNotOffered) { list.mustAsk(); why = "Update MOSS on ${list.place} to edit a routine here. Until then, ask ${list.bot.name}." }
         catch (e: SettingsRefused) { why = Sealed.visible(e.words) }
@@ -163,7 +163,7 @@ class RoutineEditModel(first: PhoneRoutine, private val list: RoutinesModel) {
             schedule = schedule.spec.takeIf { had != null && it != had && schedule != RoutineSchedule.of(had) },
             thread = thread.takeIf { it != routine.thread },
             instructions = said.takeIf { loaded != null && it.isNotEmpty() && it != loaded?.trim() },
-            trigger = trigger?.let { t -> t.form.filter { filled(it.key) != t.fields[it.key].orEmpty().trim() }.takeIf { it.isNotEmpty() }?.let { f -> RoutinePatch.Trigger(t.type, f.associate { it.key to filled(it.key) }) } })
+            trigger = trigger?.let { t -> t.form.filter { filled(it.key) != t.shown[it.key].orEmpty().trim() }.takeIf { it.isNotEmpty() }?.let { f -> RoutinePatch.Trigger(t.type, f.associate { it.key to filled(it.key) }) } })
     }
     private fun filled(key: String) = values[key].orEmpty().trim()
     /** The zone its hours are in, until another time is chosen: that one is in the person's own. */

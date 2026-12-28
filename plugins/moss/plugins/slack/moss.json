@@ -56,7 +56,7 @@
                 "https://example.slack.com/archives/C0123456789"
               ],
               "maxLength": 200,
-              "description": "The ONE place to watch, by its link or id from your Slack tools: a channel (C…, G…), or a person (U…) for their direct messages to the person. Slack can't watch a person or words everywhere: offer this instead. Replies inside threads aren't seen."
+              "description": "The ONE place to watch, by its name as Slack shows it, its link or its id: a channel (#general, C…, G…), or a person (Anna Example, U…) for their direct messages to the person. Slack can't watch a person or words everywhere: offer this instead. Replies inside threads aren't seen."
             },
             "from": {
               "type": "string",
