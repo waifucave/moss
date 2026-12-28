@@ -276,6 +276,8 @@ export class InstallGate {
   #stopPolling: (() => void) | undefined;
   #checking = false;
   #installing = false;
+  #stopped = false;
+  #generation = 0;
   /** The person pressed: it installs as soon as nothing runs, whoever is there. */
   #pressed = false;
   #stopQuick: (() => void) | undefined;
@@ -306,15 +308,17 @@ export class InstallGate {
 
   /** An update finished downloading: ask now, then every `pollMs`, until an idle moment installs it. */
   downloaded(version: string): Promise<void> {
+    if (this.#stopped || this.#installing) return Promise.resolve();
+    if (this.#ready !== version) this.#generation++;
     this.#ready = version;
-    if (!this.#pressed && !this.#installing) this.#stands({ kind: "ready" });
+    if (!this.#pressed) this.#stands({ kind: "ready" });
     this.#stopPolling ??= this.d.every(this.pollMs, () => void this.check());
     return this.check();
   }
 
   /** The person's press: installs and starts the app again, now or as soon as nothing runs. */
   press(): Promise<void> {
-    if (this.#ready === undefined || this.#installing || this.#pressed) return Promise.resolve();
+    if (this.#stopped || this.#ready === undefined || this.#installing || this.#pressed) return Promise.resolve();
     this.#pressed = true;
     this.d.log(`updater: the person pressed to install ${this.#ready}`);
     this.#stopQuick ??= this.d.every(PRESSED_POLL_MS, () => void this.check());
@@ -325,8 +329,9 @@ export class InstallGate {
   gone(): void {
     if (this.#ready === undefined || this.#installing) return;
     this.#ready = undefined;
+    this.#generation++;
     this.#unpress();
-    this.stop();
+    this.#stopTimers();
     this.#stands({ kind: "none" });
   }
 
@@ -338,30 +343,37 @@ export class InstallGate {
 
   /** One poll: installs if the daemon is idle and agrees. */
   async check(): Promise<void> {
-    if (this.#ready === undefined || this.#installing || this.#checking) return;
+    if (this.#stopped || this.#ready === undefined || this.#installing || this.#checking) return;
     if (!this.#pressed && this.d.away?.() === false) {
       if (!this.#saidUsed) this.d.log(`updater: ${this.#ready} waits for the person: this computer is in use`);
       this.#saidUsed = true;
       return;
     }
     this.#checking = true;
+    // A check can outlive its download, the person's Quit, or the window itself.
+    const generation = this.#generation;
+    const stale = () => this.#stopped || this.#installing || generation !== this.#generation;
     let asked = false;
     try {
       const ask = () => this.d.status().catch(() => undefined);
       let status = await ask();
+      if (stale()) return;
       if (this.#pressed && status?.idle === false && unsavedOnly(status.busy) && this.d.unsavedMayGo !== undefined) {
         asked = await this.d.unsavedMayGo();
+        if (stale()) return;
         if (!asked) {
           this.#unpress();
           this.#stands({ kind: "ready" });
           return this.d.log("updater: the person kept the app open; the update waits");
         }
         status = await ask();
+        if (stale()) return;
       }
       if (this.#pressed && status?.idle !== true) this.#stands({ kind: "waiting", busy: status?.busy ?? [] });
       if (status === undefined) return this.d.log("updater: the daemon can't be asked whether it is idle; the update waits");
       if (!status.idle) return this.d.log(`updater: ${this.#ready} waits for an idle moment (${status.busy.join(", ") || "busy"})`);
       const at = await this.d.apply().catch(() => undefined);
+      if (stale()) return;
       if (at !== "now") return this.d.log(`updater: the daemon isn't ready for the restart yet (${at ?? "no answer"})`);
       await this.#install(true);
     } finally {
@@ -373,7 +385,7 @@ export class InstallGate {
   /** The user's Quit, after `pair.quit` stopped the pair: installs (without starting the app again) and owns the exit.
    *  False when there is nothing to install, and the caller exits as usual. */
   async quitting(): Promise<boolean> {
-    if (this.#ready === undefined || this.#installing) return false;
+    if (this.#stopped || this.#ready === undefined || this.#installing) return false;
     this.d.log(`updater: installing ${this.#ready} at the user's Quit`);
     await this.#install(false, false);
     return true;
@@ -405,6 +417,11 @@ export class InstallGate {
 
   /** Stops the polling (the app is leaving for another reason). */
   stop(): void {
+    this.#stopped = true;
+    this.#stopTimers();
+  }
+
+  #stopTimers(): void {
     this.#stopPolling?.();
     this.#stopPolling = undefined;
     this.#stopQuick?.();
