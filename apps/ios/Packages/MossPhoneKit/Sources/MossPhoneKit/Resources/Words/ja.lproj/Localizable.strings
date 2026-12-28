@@ -2811,6 +2811,8 @@
 "The sessions on your bar stay up to date for a few minutes. Open MOSS Code to see them." = "バーにあるセッションを数分間最新に保ちます。MOSS Codeを開いて確認してください。";
 "The sign-in ended" = "サインインが終了しました";
 "The software of others in {0}, with its licences." = "{0}に含まれる他社のソフトウェアとそのライセンスです。";
+"The software of others in %@, with its licences." = "%1$@に含まれる他社のソフトウェアとそのライセンスです。";
+"The software of others in %lld, with its licences." = "%1$lldに含まれる他社のソフトウェアとそのライセンスです。";
 "The tab stopped being shared." = "タブの共有が終了しました。";
 "The tab was closed." = "タブを閉じました。";
 "The terminal connection ended. Open the tab again to read its latest output." = "ターミナルが切断されました。タブを開き直すと最新の出力を読めます。";
