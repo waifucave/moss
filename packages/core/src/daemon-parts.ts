@@ -1039,7 +1039,16 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             ...(b.contextWindowOf === undefined ? {} : { contextWindowOf: b.contextWindowOf }),
             ...(b.openAgentPage === undefined ? {} : { openPage: b.openAgentPage }),
             // The book keeps the device (a name only where no device was known).
-            attachedOf: (session: string) => { const at = attachments.get(session); return at === undefined ? undefined : (n.registry.byDevice(at) ?? n.registry.get(at))?.device; },
+            attachedElsewhere: (session: string) => {
+              const at = attachments.get(session);
+              if (at === undefined) return undefined;
+              const name = phones?.().find((p) => p.device === at)?.name ?? (n.registry.byDevice(at) ?? n.registry.get(at))?.name;
+              return name === n.registry.self().name ? undefined : name;
+            },
+            attachedOf: (session: string) => {
+              const at = attachments.get(session);
+              return at === undefined ? undefined : phones?.().find((p) => p.device === at)?.device ?? (n.registry.byDevice(at) ?? n.registry.get(at))?.device;
+            },
             mossCode: {
               countTool,
               execTool: b.execTool,
@@ -1545,7 +1554,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         if (phone !== undefined) return phone.name;
         const c = node?.registry.byDevice(at) ?? node?.registry.get(at);
         return c === undefined || c.name === here || c.name === node?.registry.self().name ? undefined : c.name;
-      });
+      }, (session) => attachments.isAttached(session));
       // The person takes a bot's (or a coding session's) tab over and gives it back: the session that owns it is told in its own
       // conversation, a give-back waking it (`browser/handback.ts`, through the session host's own delivery).
       const botSide = side as BotSide | undefined;

@@ -83,8 +83,7 @@ export interface BotMcpTool {
   annotations?: { readOnlyHint?: boolean };
   /** A built-in tool that acts on its own machine's screen (a bundled plugin that brings a native helper: computer use): an
    *  attached session's call runs on the environment it is attached to, by that environment's engine and helper, under its
-   *  rules; the schema is the one loaded at the start (`PluginMcp.servers`, `oneHome`). Every other plugin tool answers
-   *  from home. */
+   *  rules; the schema is the one loaded at the start (`PluginMcp.servers`, `oneHome`). On a phone this tool can broker a built-in tab from home. */
   followsAttach?: true;
 }
 

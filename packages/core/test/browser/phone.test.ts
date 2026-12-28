@@ -190,6 +190,7 @@ function setup(opts: { readyMs?: number; askMs?: number } = {}) {
     phones: { transport: wire, list: () => paired, devices: devices as never, readyMs: opts.readyMs ?? 200, askMs: opts.askMs ?? 2000 },
     placeOf: (session) => places.get(session),
   });
+  service.servePlaces((session) => places.get(session), (session) => places.has(session));
   const h = browserApiHandlers(() => service);
   const call = (path: keyof typeof h, caller: Caller, ...args: unknown[]) => {
     const ctx = { pluginId: "moss/browser", process: "moss", caller, record: { source: "bundled" }, path } as unknown as ApiCallContext;
@@ -423,8 +424,8 @@ describe("the person's phone as a place for the Browser tool", () => {
 });
 
 describe("a tab follows the session's attach (the owner's ruling of 12-18)", () => {
-  test("opened while attached to the phone it is on the phone; attached back here, a call on it still goes to the phone and a new tab opens here", async () => {
-    const { call, openOn, phone, app } = setup();
+  test("opened while attached to the phone it is on the phone; attached back here, a new tab opens here and the phone tab waits for reattachment", async () => {
+    const { call, openOn, phone, app, places } = setup();
     const onPhone = await openOn(PLACE, alpha, { url: "https://example.com/" });
     expect(onPhone.computer).toBe(PLACE);
     expect(await call("browser.toolCaller", alpha)).toMatchObject({ attached: PLACE, phones: [PLACE] });
@@ -433,11 +434,15 @@ describe("a tab follows the session's attach (the owner's ruling of 12-18)", () 
     expect(here.computer).toBe("Studio");
     expect(app.tabs.has(here.id)).toBe(true);
     expect(await call("browser.toolCaller", alpha)).not.toHaveProperty("attached");
-    // The phone's tab stays where it was opened: a call on it goes to the phone, never to this computer's app.
+    const before = phone.commands.length;
+    await expect(call("browser.navigate", alpha, onPhone.id, "https://example.net/")).rejects.toThrow(`attach_environment with ${PLACE}`);
+    expect(phone.commands).toHaveLength(before);
+    places.set(alpha.sessionId, PLACE);
     await call("browser.navigate", alpha, onPhone.id, "https://example.net/");
     expect(phone.commands.at(-1)!.command).toEqual({ kind: "navigate", url: "https://example.net/" });
     expect(app.tabs.has(onPhone.id)).toBe(false);
     expect((await call("browser.tabs", alpha)).map((t: TabView) => `${t.id}@${t.computer}`).sort()).toEqual([`${onPhone.id}@${PLACE}`, `${here.id}@Studio`].sort());
+    places.set(alpha.sessionId, "Studio");
     // A call that names a place other than the attached one is refused in one line.
     await expect(call("browser.open", alpha, { computer: PLACE })).rejects.toThrow(/a tool opens a tab where the session is attached \(Studio\)[^\n]*$/);
   });
@@ -602,7 +607,7 @@ async function skyOver(service: BrowserService) {
   };
 }
 
-test("OpenSky's built-in browser, for a session attached to the phone: the tab opens on the phone, is read, clicked and moved there, and stays usable after the session attached back", async () => {
+test("OpenSky's built-in browser, for a session attached to the phone: the tab opens on the phone, is read, clicked and moved there, and waits for reattachment", async () => {
   const s = setup();
   const sky = await skyOver(s.service);
   try {
@@ -617,6 +622,7 @@ test("OpenSky's built-in browser, for a session attached to the phone: the tab o
     expect((await sky.send({ method: "navigate", tab, url: "https://example.org/" })).ok).toBe(true);
     expect(s.phone.tabs.get(tab)!.url).toBe("https://example.org/");
     s.places.set("s-alpha", "Studio");
+    expect((await sky.send({ method: "eval", tab, expression: "document.body.innerText" })).error.message).toContain("attach_environment");
     // This computer's browser shows the page it is sent to.
     s.app.cdpAnswer = (method) =>
       method === "Page.getFrameTree" ? { frameTree: { frame: { id: "f1", loaderId: "l1", url: "https://example.net/" } } }

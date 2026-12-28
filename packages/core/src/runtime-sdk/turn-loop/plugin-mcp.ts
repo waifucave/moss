@@ -1783,11 +1783,8 @@ export class PluginMcp {
 
   /** The servers a session of `kind` gets, as the driver lists them (`BotDriverDeps.mcp.servers`); an agent's or a
    *  coding session's only from plugins whose `onlyBackends` name its `backend` (default MOSS's own). */
-  /** `oneHome` (an attached session, the owner's decision of 2026-12-18 for the normal tool mode): the list a session loads
-   *  once and keeps whatever it attaches to. A local server's tools carry no `computer` field (a home plugin answers from
-   *  home; a built-in that acts on its machine's screen is marked `followsAttach` and runs where the session is attached),
-   *  and no other computer's server is registered here: those are found through `Glossary` and run with `run_tool`
-   *  (`remoteOnly`). */
+  /** An attached session registers a stable list. Calls use its current environment.
+   *  Tools only other environments have are searchable through `remoteOnly`. */
   servers(kind: "bot" | "side-thread" | "agent" | "coding", backend?: string, bot?: string, opts?: { keepOff?: boolean; level?: Level | undefined; oneHome?: boolean; pagesOnly?: boolean }): BotMcpServer[] {
     const out: BotMcpServer[] = [];
     const { clashes } = this.#bundledTools();
@@ -1886,7 +1883,7 @@ export class PluginMcp {
 
   /** A built-in tool that acts on its own machine's screen: a bundled plugin's server whose plugin brings a native helper of its own
    *  (its manifest's `helper`). Its calls follow an attached session (`BotMcpTool.followsAttach`). One that only borrows another's helper
-   *  (`helper.of`: the person's own apps, through MOSS Connect) has nothing to do with a screen and answers from home. No plugin is named here. */
+   *  (`helper.of`: the person's own apps, through MOSS Connect) does not serve phone tabs. No plugin is named here. */
   #followsAttach(pluginId: string): boolean {
     const record = this.#o.registry.get(pluginId);
     if (record === undefined || !isBundledMoss(record)) return false;

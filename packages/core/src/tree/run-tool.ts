@@ -1,15 +1,5 @@
-// `run_tool` and the tools only another environment has (the owner's decision of 2026-12-18, normal tool mode). An attached
-// session's tools are loaded once and never change when it attaches elsewhere: a plugin installed at home answers from home,
-// and a tool that only another of the person's environments has is never registered. Instead:
-//
-// * The tool search (`Glossary`, a bot's and the bridge's) finds such a tool once the session has attached to that environment
-//   at least once (one of the person's own apps, a calendar or their mail, without that: `OtherTool.app`), and answers its name, its environment, its description and its input schema as text, marked "run with
-//   run_tool". Nothing is loaded.
-// * ONE loaded tool, `run_tool {tool, environment, arguments}`, with a constant schema, runs it there: the engine checks
-//   `arguments` against the tool's real schema first and names the wrong field; a tool home has is refused ("call it
-//   directly"); a phone, an environment that doesn't have the tool or one that is off answers one line. The call goes to that
-//   environment's engine as any call of a plugin tool there does (`tool.run` with `mcp__<server>__<tool>`): its level, its
-//   cards and the person's choice for that tool there apply, and its result comes back as the tool's ordinary result.
+// Search lists tools on all environments without changing the registered tools or the prompt cache.
+// run_tool reads the attachment at invocation, including for a call from saved history.
 // * Everywhere this engine looks at the call (the approval check and its card, the Tools tab's rule, the read-only class, the
 //   plugins' hooks, the logs) it sees the INNER tool (`innerOfRunTool`), never `run_tool` itself.
 // * Agent SDK 0.0.120's per-call concurrency answer (`runToolConcurrent` below): a call whose inner tool the owning
@@ -20,6 +10,7 @@
 import type { BotMcpServer, CoreToolDef, CoreToolResult } from "../runtime-sdk/turn-loop/servers";
 import type { ToolUi } from "../computers/mcp";
 import type { TreeDirectory } from "./tree";
+import { attachFirst } from "./attach-first";
 import type { PhoneEnvironment } from "./route";
 import { environmentsOf, matchEnvironment } from "./computer-tools";
 import { macPart } from "../registry/connector-list";
@@ -32,23 +23,15 @@ export const RUN_TOOL_SCHEMA = {
   type: "object",
   properties: {
     tool: { type: "string", description: "The tool's name as the tool search gave it (mcp__<server>__<tool>)." },
-    environment_id: { type: "string", description: "The environment that has the tool, by its environment_id from list_environments, or its name." },
     arguments: { type: "object", description: "The tool's own arguments, by the input schema the tool search gave." },
   },
-  required: ["tool", "environment_id", "arguments"],
+  required: ["tool", "arguments"],
   additionalProperties: false,
 } as const;
 
-export const RUN_TOOL_DESCRIPTION = [
-  "Runs a tool that only another of your environments has (a plugin installed there and not here): the tool search finds it",
-  "once you have attached to that environment (one of the user's own apps, such as their calendar or mail, at once), and gives its name,",
-  "environment and input schema. `tool` is that name, `environment_id` that environment, `arguments` the tool's own arguments. It runs on that",
-  "environment, under its rules. A tool you have here is called directly, never through run_tool: only one of the user's own apps goes through it,",
-  "by the same name, when the user means the one on another environment.",
-].join(" ");
+export const RUN_TOOL_DESCRIPTION = "Runs a tool found by search on the attached environment. Call attach_environment there first, then pass the tool name and its arguments. Call loaded tools directly.";
 
-/** The search's marking of a tool only another environment has. */
-export const RUN_WITH_RUN_TOOL = "run with run_tool";
+export const RUN_WITH_RUN_TOOL = "attach with attach_environment first, then run with run_tool";
 
 /** One tool only another environment has, with the environments that run it. */
 export interface OtherTool {
@@ -95,7 +78,7 @@ export function otherToolText(t: OtherTool, environment: string): string {
   let schema = "{}";
   try { schema = JSON.stringify(t.inputSchema); } catch { /* a schema that can't be written is shown empty */ }
   return [
-    `${t.full} on ${environment} (${RUN_WITH_RUN_TOOL}: {"tool": ${JSON.stringify(t.full)}, "environment_id": ${JSON.stringify(environment)}, "arguments": {…}})`,
+    `${t.full} on ${environment} (${RUN_WITH_RUN_TOOL}: {"tool": ${JSON.stringify(t.full)}, "arguments": {…}})`,
     ...(t.description === undefined || t.description.trim() === "" ? [] : [t.description.trim()]),
     `Input schema: ${schema}`,
   ].join("\n");
@@ -116,23 +99,20 @@ function appItem(t: OtherTool, online: (environment: string) => boolean): OtherT
     name: t.full,
     description: (on.length === 0 ? `${off}: say so, it can't run until then${line === "" ? "" : `. ${line}`}` : `on ${listed(on)}, ${RUN_WITH_RUN_TOOL}${line === "" ? "" : `: ${line}`}`).slice(0, 300),
     body: on.length === 0 ? `${off}. It can't run until then: say so in one short sentence.`
-      : `${otherToolText(t, on[0]!)}${on.length === 1 ? "" : `\n${listed(on)} each have one of their own: name the environment the user means.`}`,
+      : `${otherToolText(t, on[0]!)}${on.length === 1 ? "" : `\n${listed(on)} each have one of their own: attach to the environment the user means.`}`,
     searchText: `${t.computers.join(" ")} ${t.plugin} ${t.description ?? ""} ${macPart(t.plugin)?.finds ?? ""} ${schema}`,
     ...(on.length === 0 ? {} : { plugin: t.plugin }),
   };
 }
 
-/** The search's items for the tools only other environments have, on the environments the session has attached to
- *  (`visited`, names), each once per environment; one of the person's own apps wherever it is, once. `self`: this computer, never one of them.
- *  `online`: whether an environment is on, from memory. */
-export function otherToolItems(tools: readonly OtherTool[], visited: readonly string[], self: string, online: (environment: string) => boolean = () => true): OtherToolItem[] {
-  const seen = new Set(visited.filter((v) => v !== self));
+/** Search all known environments, independently of attachment history. */
+export function otherToolItems(tools: readonly OtherTool[], self: string, online: (environment: string) => boolean = () => true): OtherToolItem[] {
   const out: OtherToolItem[] = [];
   for (const t of tools) {
     if (t.home === true) continue;
     if (t.app === true) { if (t.computers.length > 0) out.push(appItem(t, online)); continue; }
     for (const env of t.computers) {
-      if (!seen.has(env)) continue;
+      if (env === self) continue;
       const line = (t.description ?? "").split("\n")[0]!.trim().slice(0, 200);
       let schema = "";
       try { schema = JSON.stringify(t.inputSchema); } catch { schema = ""; }
@@ -247,6 +227,7 @@ export function hasOtherEngine(names: readonly string[], self: string): boolean 
 }
 
 export interface RunToolDeps {
+  attached(): string;
   /** This computer's name. */
   self(): string;
   /** The tools this session has here, by full name (`mcp__<server>__<tool>`): never run through `run_tool`. */
@@ -280,24 +261,26 @@ export type RunToolPrepared = { error: string } | { tool: OtherTool; at: string;
 export function prepareRunTool(d: Omit<RunToolDeps, "run">, input: unknown): RunToolPrepared {
   const i = (input ?? {}) as Record<string, unknown>;
   if (typeof i.tool !== "string" || i.tool === "") return { error: "run_tool takes tool: the tool's name as the tool search gave it." };
-  const wanted = i.environment_id ?? i.environment;
-  if (typeof wanted !== "string" || wanted === "") return { error: "run_tool takes environment_id: the environment that has the tool, by its id or name." };
+  const attached = d.attached();
+  const wanted = i.environment_id ?? i.environment ?? attached;
+  if (typeof wanted !== "string" || wanted === "") return { error: "Use attach_environment first." };
   if (i.arguments === null || typeof i.arguments !== "object" || Array.isArray(i.arguments)) return { error: "run_tool takes arguments: an object with the tool's own arguments." };
   const name = i.tool;
   const args = i.arguments as Record<string, unknown>;
   const env = d.environment(wanted);
-  // One of the person's own apps runs on another environment too, when that one is named.
-  const elsewhere = "computer" in env && env.computer !== d.self() && d.home().has(name) && d.others().some((t) => t.full === name && t.home === true && t.computers.includes(env.computer));
-  if (!elsewhere && d.home().has(name)) return { error: `${name} is one of your tools here: call it directly, not through run_tool.` };
   if ("refused" in env) return { error: env.refused };
-  if ("phone" in env) return { error: `${env.phone} is a phone, which runs no plugin's tools: ${name} doesn't run there. Nothing ran.` };
-  if (env.computer === d.self()) return { error: `${name} isn't one of this environment's tools. Nothing ran.` };
+  const at = "phone" in env ? env.phone : env.computer;
+  if (at !== attached) return { error: attachFirst(at) };
   const others = d.others();
-  const tool = others.find((t) => t.full === name && t.computers.includes(env.computer));
-  if (tool === undefined) {
-    const there = others.filter((t) => t.computers.includes(env.computer)).map((t) => t.full);
-    return { error: `${env.computer} has no tool ${name}${there.length > 0 ? ` (it has: ${there.slice(0, 20).join(", ")}${there.length > 20 ? ", …" : ""})` : ""}. Nothing ran.` };
+  const tool = others.find((t) => t.full === name && t.computers.includes(at));
+  if (!tool && d.home().has(name)) return { error: at === d.self() ? `${name} is one of your tools here: call it directly, not through run_tool.` : attachFirst(d.self()) };
+  if (!tool) {
+    const elsewhere = others.find(t => t.full === name)?.computers[0];
+    if (elsewhere) return { error: attachFirst(elsewhere) };
+    const there = others.filter((t) => t.computers.includes(at)).map((t) => t.full);
+    return { error: `${at} has no tool ${name}${there.length > 0 ? ` (it has: ${there.slice(0, 20).join(", ")}${there.length > 20 ? ", …" : ""})` : ""}. Nothing ran.` };
   }
+  if ("phone" in env) return { error: `${env.phone} is a phone, which runs no plugin's tools: ${name} doesn't run there. Nothing ran.` };
   if (!env.online) return { error: `environment offline: ${env.computer} is offline, so ${name} didn't run.` };
   const wrong = schemaError(tool.inputSchema, args);
   if (wrong !== undefined) {
@@ -320,12 +303,12 @@ export function prepareRunTool(d: Omit<RunToolDeps, "run">, input: unknown): Run
  *  Synchronous and pure: it reads only the call's input and what the engine already holds in memory (the
  *  listing and the tree, through the same deps a call is checked with), asking for no network and no disk, and
  *  it never throws out: anything it cannot read is serial. */
-export function runToolConcurrent(d: Pick<RunToolDeps, "self" | "others" | "environment">, input: unknown): boolean {
+export function runToolConcurrent(d: Pick<RunToolDeps, "attached" | "self" | "others" | "environment">, input: unknown): boolean {
   try {
     const inner = innerOfRunTool(input);
     if (inner === undefined) return false;
-    const env = d.environment(inner.environment);
-    if ("refused" in env || "phone" in env || env.computer === d.self() || !env.online) return false;
+    const env = d.environment(inner.environment ?? d.attached());
+    if ("refused" in env || "phone" in env || env.computer !== d.attached() || env.computer === d.self() || !env.online) return false;
     return d.others().find((t) => t.full === inner.tool && t.computers.includes(env.computer))?.readOnlyHint === true;
   } catch {
     return false;

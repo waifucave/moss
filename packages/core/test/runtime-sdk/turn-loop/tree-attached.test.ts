@@ -154,9 +154,11 @@ test("attach, then Bash and the file tools run on that environment; a second att
     expect(ran.Beta[0]!.cwd).toBe(beta.home);
     // The file tools act there too: a relative path is the attached computer's, a tree path names its own computer.
     expect(textOf(await s.call("Read", { file_path: "proj/who" }))).toContain("Beta");
-    expect(textOf(await s.call("Read", { file_path: "home/Gamma/proj/who" }))).toContain("Gamma");
+    expect(await s.call("Read", { file_path: "home/Gamma/proj/who" })).toMatchObject({ kind: "refused", reason: expect.stringContaining("attach_environment with Gamma") });
+    expect(await s.call("Write", { file_path: "home/Gamma/made.txt", content: "no" })).toMatchObject({ kind: "refused", reason: expect.stringContaining("attach_environment with Gamma") });
+    expect(existsSync(join(cluster!.get("Gamma").home, "made.txt"))).toBe(false);
     expect(textOf(await s.call("Glob", { pattern: "proj/*" }))).toContain("home/Beta/proj/who");
-    expect((await s.call("Write", { file_path: "made.txt", content: "from Alpha" })).kind).toBe("ran");
+    expect((await s.call("Write", { file_path: "home/Beta/made.txt", content: "from Alpha" })).kind).toBe("ran");
     expect(readFileSync(join(beta.home, "made.txt"), "utf8")).toBe("from Alpha");
     expect(existsSync(join(alpha.home, "made.txt"))).toBe(false);
 
@@ -175,7 +177,7 @@ test("attach, then Bash and the file tools run on that environment; a second att
   }
 }, 60_000);
 
-test("a leading cd home/<Other>/ does not move execution: the command is its own text on the attached environment, whatever it starts with", async () => {
+test("a leading cd or a plain copy naming another environment needs attachment", async () => {
   if (process.platform === "win32") return;
   const { alpha, ran } = await threeComputers();
   const driver = driverOn(alpha, { shell: "attached" });
@@ -184,10 +186,9 @@ test("a leading cd home/<Other>/ does not move execution: the command is its own
     await s.tool("attach_environment", { environment_id: "Beta" });
     for (const command of ["cd home/Gamma/proj && cat who", "cd home/Gamma/proj\ncat who", "cd home/Gamma/proj; cat who", "cd home/Gamma/proj", "cp home/Beta/proj/who home/Gamma/c1"]) {
       const step = await s.bash(command);
-      expect([command, step.kind]).toEqual([command, "ran"]);
+      expect(step).toMatchObject({ kind: "refused", reason: expect.stringContaining("attach_environment with Gamma") });
     }
-    // Every one ran on Beta, as written, in Beta's home; none on Gamma.
-    expect(ran.Beta.map((x) => x.command)).toEqual(["cd home/Gamma/proj && cat who", "cd home/Gamma/proj\ncat who", "cd home/Gamma/proj; cat who", "cd home/Gamma/proj", "cp home/Beta/proj/who home/Gamma/c1"]);
+    expect(ran.Beta).toEqual([]);
     expect(ran.Gamma).toEqual([]);
     expect(existsSync(join(cluster!.get("Gamma").home, "c1"))).toBe(false);
   } finally {
@@ -293,7 +294,7 @@ test("by-folder is unchanged: no environment tools, and a leading cd picks the e
   }
 }, 60_000);
 
-test("THE DOOR: a direct call runs where the router says, a call's own environment wins for that call alone, a refusal happens before anything runs", async () => {
+test("THE DOOR: a direct call runs where the router says, a legacy target must match, a refusal happens before anything runs", async () => {
   if (process.platform === "win32") return;
   const { alpha, beta, gamma, ran } = await threeComputers();
   const hooks: TurnHooks = {
@@ -311,17 +312,20 @@ test("THE DOOR: a direct call runs where the router says, a call's own environme
     const onBeta = await door("Bash", { command: "cat proj/who" });
     expect(onBeta).toMatchObject({ kind: "answered", isError: false });
     expect((onBeta as { text: string }).text).toBe("Beta[after]");
-    // The call's own computer, for this call alone: the session stays attached to Beta.
+    // The session stays attached to Beta.
     const onGamma = await door("Bash", { command: "cat proj/who" }, "Gamma");
-    expect((onGamma as { text: string }).text).toContain("Gamma");
-    expect(ran.Gamma).toHaveLength(1);
+    expect(onGamma).toEqual({ kind: "denied", reason: "That is on Gamma. Call attach_environment with Gamma first." });
+    expect(ran.Gamma).toEqual([]);
     expect(await stateOf(s, "Beta")).toBe("attached+selected");
-    expect((await door("Bash", { command: "cat proj/who" }, "Alpha")).kind).toBe("local");
+    expect((await door("Bash", { command: "cat proj/who" }, "Alpha")).kind).toBe("denied");
     // A computer no one has, a plugin's no, the person's read rules and the floor are the same as for a call from the hook.
     expect(await door("Bash", { command: "cat proj/who" }, "Nowhere")).toMatchObject({ kind: "denied", reason: expect.stringContaining("no environment is called Nowhere") });
     expect(await door("Bash", { command: "echo forbidden" })).toEqual({ kind: "denied", reason: "a plugin refuses this" });
     expect(ran.Beta.map((x) => x.command)).toEqual(["cat proj/who"]);
-    // Reads and writes of file tools take the same door.
+    // Reads and writes take the same door. Repeating the target after attachment works.
+    expect((await door("Write", { file_path: "door.txt", content: "x" }, "Gamma")).kind).toBe("denied");
+    expect(existsSync(join(gamma.home, "door.txt"))).toBe(false);
+    await s.tool("attach_environment", { environment_id: "Gamma" });
     expect(((await door("Read", { file_path: "proj/who" }, "Gamma")) as { text: string }).text).toContain("Gamma");
     expect((await door("Write", { file_path: "door.txt", content: "x" }, "Gamma")).kind).toBe("answered");
     expect(readFileSync(join(gamma.home, "door.txt"), "utf8")).toBe("x");
@@ -480,8 +484,9 @@ test("THE LOCK KEY: computerFor is pure, answers the same environment the door r
       ["Bash", { command: "cat proj/who" }], ["Read", { file_path: "proj/who" }], ["Write", { file_path: "k.txt", content: "k" }],
       ["Edit", { file_path: "k.txt", old_string: "k", new_string: "kk" }], ["Glob", { pattern: "proj/*" }], ["Grep", { pattern: "a", path: "proj" }],
     ];
-    // The attached computer, then each call's own computer; the door runs each where computerFor said.
+    // The lock key follows the attachment at each call.
     for (const computer of [undefined, "Gamma", "Beta"] as const) {
+      if (computer) await s.tool("attach_environment", { environment_id: computer });
       for (const [name, input] of inputs) {
         const key = driver.computerFor({ name, input, ...(computer === undefined ? {} : { environment_id: computer }) });
         const expected = dev(computer ?? "Beta");
@@ -501,7 +506,7 @@ test("THE LOCK KEY: computerFor is pure, answers the same environment the door r
     expect(driver.computerFor({ name: "transfer_files", input: { from: "proj/who", to: "home/Gamma/x" } })).toBe(dev("Gamma"));
     expect(driver.computerFor({ name: "transfer_files", input: { from: "home/Gamma/x", to: "land" } })).toBe(dev("Beta"));
     expect(driver.computerFor({ name: "transfer_files", input: { from: "proj/who", to: "home/Alpha/x" } })).toBe(dev("Alpha"));
-    expect(driver.computerFor({ name: "Read", input: { file_path: "home/Gamma/proj/who" } })).toBe(dev("Gamma"));
+    expect(driver.computerFor({ name: "Read", input: { file_path: "home/Gamma/proj/who" } })).toBe(dev("Beta"));
     expect(driver.computerFor({ name: "Bash", input: { command: "cd home/Gamma/x && ls" } })).toBe(dev("Beta"));
     expect(driver.computerFor({ name: "Bash", input: { command: "ls" }, environment_id: "Nowhere" })).toBe(dev("Beta"));
     // Pure: nothing it was asked changed the attach state.
@@ -542,24 +547,25 @@ test("no call to one environment waits behind a call to another: two slow calls,
   const door = (command: string, computer: string) => driver.dispatchRoutedCall({ name: "Bash", input: { command }, callId: `slow-${++calls}`, environment_id: computer }, sig);
   try {
     await s.tool("attach_environment", { environment_id: "Beta" });
+    const other = driverOn(alpha, { shell: "attached", sessionId: "b_luna_o" });
+    const so = session(other);
+    await so.tool("attach_environment", { environment_id: "Gamma" });
+    const gammaCall = (command: string) => other.dispatchRoutedCall({ name: "Bash", input: { command }, callId: `slow-${++calls}` }, sig);
     const t0 = Date.now();
-    const [b, g] = await Promise.all([door("sleep 1.5; echo on-beta", "Beta"), door("sleep 1.5; echo on-gamma", "Gamma")]);
+    const [b, g] = await Promise.all([door("sleep 1.5; echo on-beta", "Beta"), gammaCall("sleep 1.5; echo on-gamma")]);
     const took = Date.now() - t0;
     expect((b as { text: string }).text).toContain("on-beta");
     expect((g as { text: string }).text).toContain("on-gamma");
     expect(took).toBeLessThan(2_700);
-    // The same through the runtime's hook: calls of one round to the attached computer and a second session's to another.
-    const other = driverOn(alpha, { shell: "attached", sessionId: "b_luna_o" });
-    const so = session(other);
-    await so.tool("attach_environment", { environment_id: "Gamma" });
+    // The same through the runtime's hook.
     const t1 = Date.now();
     const [x, y] = await Promise.all([s.bash("sleep 1.5; echo hook-beta"), so.bash("sleep 1.5; echo hook-gamma")]);
     expect(Date.now() - t1).toBeLessThan(2_700);
     expect(textOf(x)).toContain("hook-beta");
     expect(textOf(y)).toContain("hook-gamma");
-    // And two calls of ONE session's round to its attached computer and another's don't line up behind each other either.
+    // A hook and another session's script call also run together.
     const t2 = Date.now();
-    const [p, q] = await Promise.all([s.bash("sleep 1.5; echo one"), door("sleep 1.5; echo two", "Gamma")]);
+    const [p, q] = await Promise.all([s.bash("sleep 1.5; echo one"), gammaCall("sleep 1.5; echo two")]);
     expect(Date.now() - t2).toBeLessThan(2_700);
     expect(textOf(p)).toContain("one");
     expect((q as { text: string }).text).toContain("two");
@@ -627,16 +633,16 @@ test("workdir: by-folder, a tree path routes exactly like a leading cd; attached
     // It never picks a computer: another computer's folder is refused, and nothing ran there.
     const other = await a.call("Bash", { command: "cat who", workdir: "home/Gamma/proj" });
     expect(other.kind).toBe("refused");
-    expect((other as { reason: string }).reason).toContain("never moves it");
+    expect((other as { reason: string }).reason).toContain("attach_environment with Gamma");
     expect(ran.Gamma.map((x) => x.cwd)).toEqual([join(gamma.home, "proj")]); // the by-folder call above, nothing since
     expect((await a.call("Bash", { command: "ls", workdir: "/etc" })).kind).toBe("refused");
-    // The call's own computer takes the workdir: a folder on THAT computer.
+    // A workdir cannot change the attachment.
     const onGamma = await attached.dispatchRoutedCall({ name: "Bash", input: { command: "cat who", workdir: "proj" }, callId: `wd-${++calls}`, environment_id: "Gamma" }, sig);
-    expect((onGamma as { text: string }).text).toContain("Gamma");
+    expect(onGamma).toEqual({ kind: "denied", reason: "That is on Gamma. Call attach_environment with Gamma first." });
     expect(ran.Gamma.at(-1)!.cwd).toBe(join(gamma.home, "proj"));
     // computerFor: the call's computer, else the attached one; the workdir changes neither.
     expect(attached.computerFor({ name: "Bash", input: { command: "ls", workdir: "home/Gamma/proj" } })).toBe(dev("Beta"));
-    expect(attached.computerFor({ name: "Bash", input: { command: "ls", workdir: "proj" }, environment_id: "Gamma" })).toBe(dev("Gamma"));
+    expect(attached.computerFor({ name: "Bash", input: { command: "ls", workdir: "proj" }, environment_id: "Gamma" })).toBe(dev("Beta"));
   } finally {
     await attached.stop();
   }
@@ -672,7 +678,7 @@ test("a routed workdir says what the runtime says: `cd to '<path>' failed: no su
     expect(await a.call("Bash", { command: "cat who", workdir: "nope" })).toEqual({ kind: "ran", isError: true, text: "cd to 'nope' failed: no such folder" });
     const other = await a.call("Bash", { command: "cat who", workdir: "home/Gamma/proj" });
     expect(other.kind).toBe("refused");
-    expect((other as { reason: string }).reason).toMatch(/^cd to 'home\/Gamma\/proj' was refused: /);
+    expect((other as { reason: string }).reason).toContain("attach_environment with Gamma");
     const absolute = await a.call("Bash", { command: "cat who", workdir: "/etc" });
     expect((absolute as { reason: string }).reason).toMatch(/^cd to '\/etc' was refused: /);
     // A workdir that works leaves the attached computer's starting folder where it was.
@@ -697,7 +703,7 @@ test("attached, a path means the attached computer's: `/…`, `~` and a relative
     const lines = attach.text.split("\n");
     expect(lines.slice(0, 4)).toEqual([`environment_id: ${(await envOf(s, "Beta"))!.environment_id}`, "status: attached", "workspace_roots: home/Beta", "persists_across_turns: true"]);
     expect(lines).toHaveLength(5);
-    expect(lines[4]).toMatch(/^Attached to Beta( \((macOS|Linux|Windows)\))?, starting in home\/Beta \(its home folder\)\. The files of Alpha, where this session runs, are home\/Alpha\/…\.( On Windows, .*)?$/);
+    expect(lines[4]).toMatch(/^Attached to Beta( \((macOS|Linux|Windows)\))?, starting in home\/Beta \(its home folder\)\. Call attach_environment with Alpha to work there again\.( On Windows, .*)?$/);
 
     // `Read <path>` and `cat <path>` give the same file: Beta's.
     const fixture = join(beta.home, "proj", "who");
@@ -735,7 +741,7 @@ test("attached, a path means the attached computer's: `/…`, `~` and a relative
 
     // Detached: this computer's paths again, and the reverse said.
     const back = await s.tool("attach_environment", { environment_id: "Alpha" });
-    expect(back.text).toMatch(/\nAttached to Alpha \(where this session runs(, (macOS|Linux|Windows))?\)\. Beta's files are home\/Beta\/…, and a path you give is no longer Beta's\.$/);
+    expect(back.text).toMatch(/\nAttached to Alpha \(where this session runs(, (macOS|Linux|Windows))?\)\. Attach to Beta again to work there\.$/);
     expect((await door("Read", { file_path: join(alpha.home, "proj", "who") })).kind).toBe("local");
     expect((await door("Read", { file_path: fixture })).kind).toBe("local");
     expect((await s.bash("cat proj/who")).kind).toBe("local");

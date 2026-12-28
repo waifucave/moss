@@ -217,45 +217,48 @@ test("no helper there: the one line, and nothing runs anywhere", async () => {
   await s.tool("attach_environment", { environment_id: "Beta" });
   const r = await s.plugin(screen, "act", { x: 1 });
   expect(r.isError).toBe(true);
-  expect(r.text).toBe("This tool acts on the screen of the environment you are attached to, and Beta can't run it: it isn't installed there (it needs a system and a helper that environment doesn't have). Nothing ran.");
+  expect(r.text).toBe("That is on Alpha. Call attach_environment with Alpha first.");
   expect(ran).toEqual([]);
 });
 
-test("a home plugin's tool is unaffected by the attach: it runs at home", async () => {
+test("a plugin only at home needs attachment there", async () => {
   if (process.platform === "win32") return;
   const { alpha, placements, ran } = await twoEngines();
   const s = session(driverOn(alpha, { placements }));
   const notes: BotMcpServer = { server: "notes", plugin: "notes-kit", computers: ["Alpha"], reachable: true, tools: [{ name: "write", inputSchema: { type: "object" } }] };
   await s.tool("attach_environment", { environment_id: "Beta" });
-  expect(textOf(await s.plugin(notes, "write", { text: "hi" }))).toBe("notes.write ran on Alpha");
-  expect(ran.map((x) => x.on)).toEqual(["Alpha"]);
+  expect(textOf(await s.plugin(notes, "write", { text: "hi" }))).toBe("That is on Alpha. Call attach_environment with Alpha first.");
+  expect(ran).toEqual([]);
 });
 
-test("the person's calendar at home answers from home whatever the session is attached to; Beta's own is run there when it is named", async () => {
+test("both direct and wrapped calendar calls use the attached environment", async () => {
   if (process.platform === "win32") return;
   const { alpha, placements, ran } = await twoEngines({ calendarOn: ["Alpha", "Beta"] });
   const own = calendar(["Alpha", "Beta"]);
   const s = session(driverOn(alpha, { placements, own: [own], remote: [calendar(["Beta"], { home: true })] }));
   await s.tool("attach_environment", { environment_id: "Beta" });
-  expect(await s.plugin(own, "FindEvents", { from: "today" })).toMatchObject({ text: "calendar.FindEvents ran on Alpha", isError: false });
+  expect(await s.plugin(own, "FindEvents", { from: "today" })).toMatchObject({ text: "calendar.FindEvents ran on Beta", isError: false });
   // The search shows home's own alone, and nothing of it as another environment's.
   expect((await s.h.glossary({ query: "calendar" })).text).not.toContain("run with run_tool");
   const there = await s.tool("run_tool", { tool: "mcp__calendar__FindEvents", environment_id: "Beta", arguments: { from: "today" } });
   expect(there).toMatchObject({ text: "calendar.FindEvents ran on Beta", isError: false });
   const here = await s.tool("run_tool", { tool: "mcp__calendar__FindEvents", environment_id: "Alpha", arguments: {} });
-  expect(here).toMatchObject({ isError: true, text: "mcp__calendar__FindEvents is one of your tools here: call it directly, not through run_tool." });
-  expect(ran.map((x) => x.on)).toEqual(["Alpha", "Beta"]);
+  expect(here).toMatchObject({ isError: true, text: "That is on Alpha. Call attach_environment with Alpha first." });
+  expect(ran.map((x) => x.on)).toEqual(["Beta", "Beta"]);
 });
 
-test("only Beta has the calendar: it is found without attaching there, and runs there; once Beta is off, the one line says who has it and that it is off", async () => {
+test("only Beta has the calendar: found before attaching and run only while attached; once Beta is off, the one line says who has it and that it is off", async () => {
   if (process.platform === "win32") return;
   const { alpha, beta, placements, ran } = await twoEngines({ calendarOn: ["Beta"] });
   const s = session(driverOn(alpha, { placements, remote: [FORGE, calendar(["Beta"])] }));
   const found = await s.h.glossary({ query: "am I free tonight calendar" });
-  expect(found.text).toContain('mcp__calendar__FindEvents on Beta (run with run_tool: {"tool": "mcp__calendar__FindEvents", "environment_id": "Beta"');
-  // Any other plugin's tool still waits for the attach.
-  expect((await s.h.glossary({ query: "forge build" })).text).not.toContain("mcp__forge__build");
+  expect(found.text).toContain('mcp__calendar__FindEvents on Beta (attach with attach_environment first, then run with run_tool: {"tool": "mcp__calendar__FindEvents", "arguments"');
+  // Other plugins are searchable too.
+  expect((await s.h.glossary({ query: "forge build" })).text).toContain("mcp__forge__build");
   const call = () => s.tool("run_tool", { tool: "mcp__calendar__FindEvents", environment_id: "Beta", arguments: { from: "today" } });
+  expect(await call()).toMatchObject({ isError: true, text: "That is on Beta. Call attach_environment with Beta first." });
+  expect(ran).toEqual([]);
+  await s.tool("attach_environment", { environment_id: "Beta" });
   expect(await call()).toMatchObject({ text: "calendar.FindEvents ran on Beta", isError: false });
   cluster!.net.partition(alpha.device, beta.device);
   await until(() => alpha.node.peers.directory().get("Beta")?.online !== true, 5000, "Beta off on Alpha");
@@ -266,20 +269,21 @@ test("only Beta has the calendar: it is found without attaching there, and runs 
   expect(ran.map((x) => x.on)).toEqual(["Beta"]);
 });
 
-test("Glossary finds a tool only Beta has once the session attached there, with its schema, marked run with run_tool; the attach answer says so in one line", async () => {
+test("Glossary finds a tool only Beta has before attachment, with its schema, marked run with run_tool; the attach answer says so in one line", async () => {
   if (process.platform === "win32") return;
   const { alpha, placements } = await twoEngines();
   const s = session(driverOn(alpha, { placements }));
   const unseen = await s.h.glossary({ query: "forge build" });
-  expect(unseen.text).not.toContain("mcp__forge__build");
+  expect(unseen.text).toContain("mcp__forge__build");
   const attached = await s.tool("attach_environment", { environment_id: "Beta" });
   expect(attached.text).toContain("Beta has 1 tool this environment doesn't: the tool search finds it");
   const found = await s.h.glossary({ query: "forge build" });
-  expect(found.text).toContain('mcp__forge__build on Beta (run with run_tool: {"tool": "mcp__forge__build", "environment_id": "Beta"');
+  expect(found.text).toContain('mcp__forge__build on Beta (attach with attach_environment first, then run with run_tool: {"tool": "mcp__forge__build", "arguments"');
   expect(found.text).toContain(`Input schema: ${JSON.stringify(NESTED)}`);
-  // Coming back home keeps it findable (the session attached there once).
+  // Coming back home keeps it findable but requires another attach to run it.
   await s.tool("attach_environment", { environment_id: "Alpha" });
   expect((await s.h.glossary({ query: "forge" })).text).toContain("mcp__forge__build on Beta");
+  expect(await s.tool("run_tool", { tool: "mcp__forge__build", arguments: {} })).toMatchObject({ isError: true, text: "That is on Beta. Call attach_environment with Beta first." });
 });
 
 test("run_tool runs a tool only Beta has on Beta; refuses a home tool, this environment and bad arguments by the field", async () => {
@@ -287,11 +291,11 @@ test("run_tool runs a tool only Beta has on Beta; refuses a home tool, this envi
   const { alpha, placements, ran } = await twoEngines();
   const s = session(driverOn(alpha, { placements }));
   await s.tool("attach_environment", { environment_id: "Beta" });
-  const ok = await s.tool("run_tool", { tool: "mcp__forge__build", environment: "Beta", arguments: { target: "app", options: { depth: 2, flags: ["fast"] } } });
+  const ok = await s.tool("run_tool", { tool: "mcp__forge__build", arguments: { target: "app", options: { depth: 2, flags: ["fast"] } } });
   expect(ok).toMatchObject({ text: "forge.build ran on Beta", isError: false });
   expect(ran).toEqual([{ on: "Beta", server: "forge", tool: "build", input: { target: "app", options: { depth: 2, flags: ["fast"] } } }]);
   const home = await s.tool("run_tool", { tool: "mcp__notes__write", environment: "Beta", arguments: {} });
-  expect(home).toMatchObject({ isError: true, text: "mcp__notes__write is one of your tools here: call it directly, not through run_tool." });
+  expect(home).toMatchObject({ isError: true, text: "That is on Alpha. Call attach_environment with Alpha first." });
   const bad = await s.tool("run_tool", { tool: "mcp__forge__build", environment: "Beta", arguments: { target: "app", options: { depth: "deep" } } });
   expect(bad.isError).toBe(true);
   expect(bad.text).toStartWith("mcp__forge__build wasn't run: arguments.options.depth must be an integer, not string.");
@@ -300,7 +304,7 @@ test("run_tool runs a tool only Beta has on Beta; refuses a home tool, this envi
   const extra = await s.tool("run_tool", { tool: "mcp__forge__build", environment: "Beta", arguments: { target: "app", options: { depth: 1, speed: 3 } } });
   expect(extra.text).toStartWith("mcp__forge__build wasn't run: arguments.options.speed isn't one of its fields (depth, flags).");
   const here = await s.tool("run_tool", { tool: "mcp__forge__build", environment: "Alpha", arguments: { target: "app", options: { depth: 1 } } });
-  expect(here).toMatchObject({ isError: true, text: "mcp__forge__build isn't one of this environment's tools. Nothing ran." });
+  expect(here).toMatchObject({ isError: true, text: "That is on Alpha. Call attach_environment with Alpha first." });
   expect(ran.length).toBe(1);
 });
 
@@ -322,7 +326,7 @@ test("run_tool: the approval check (its card and the Tools tab's rule) and the p
   const hooks: TurnHooks = { ...NO_HOOKS, toolBefore: async (_s, t, input) => { hooked.push({ name: t.name, input }); return { input }; } };
   const s = session(driverOn(alpha, { placements, hooks }));
   await s.tool("attach_environment", { environment_id: "Beta" });
-  const call = { tool: "mcp__forge__build", environment: "Beta", arguments: { target: "app", options: { depth: 1 } } };
+  const call = { tool: "mcp__forge__build", arguments: { target: "app", options: { depth: 1 } } };
   // The plugins' tool.before.
   const id = `run-tool-${++calls}`;
   await s.h.preTool({ hook_event_name: "PreToolUse", tool_name: "run_tool", tool_input: call, tool_use_id: id }, id, sig);
@@ -339,7 +343,7 @@ test("run_tool: the approval check (its card and the Tools tab's rule) and the p
   // An allow that rewrites the arguments goes back into run_tool's call, its tool and environment kept.
   const rewrite = s.h.canUse(async () => ({ behavior: "allow", updatedInput: { target: "app", options: { depth: 3 } } }));
   const allowed = await rewrite("run_tool", call, { signal: sig, toolUseID: `run-tool-${++calls}` } as never);
-  expect(allowed).toEqual({ behavior: "allow", updatedInput: { tool: "mcp__forge__build", environment: "Beta", arguments: { target: "app", options: { depth: 3 } } } });
+  expect(allowed).toEqual({ behavior: "allow", updatedInput: { tool: "mcp__forge__build", arguments: { target: "app", options: { depth: 3 } } } });
 });
 
 test("a screenshot taken through the attach reaches the model as the picture", async () => {
@@ -368,7 +372,7 @@ test("the environments a session was attached to are recorded with its attach, a
   // The engine restarted: a new driver for the same session, from the record, attached back home.
   const again = session(driverOn(alpha, { placements, visited: kept }));
   expect((await again.h.glossary({ query: "forge build" })).text).toContain("mcp__forge__build on Beta");
-  // A session with no record finds none of them.
+  // A session with no record finds the same tools.
   const fresh = session(driverOn(alpha, { placements }));
-  expect((await fresh.h.glossary({ query: "forge build" })).text).not.toContain("mcp__forge__build");
+  expect((await fresh.h.glossary({ query: "forge build" })).text).toContain("mcp__forge__build");
 });
