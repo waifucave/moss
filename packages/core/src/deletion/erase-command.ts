@@ -43,7 +43,7 @@ export async function runErase(env: EraseCommandEnv): Promise<number> {
     env.err(`erase: run this in your own terminal: it asks you to type ${ERASE_WORD}`);
     return 1;
   }
-  env.out(`This deletes everything MOSS keeps in ${check.real}: your conversations, bots, memory, settings, plugins, logs and MOSS's saved keys and logins. It can't be undone.`);
+  env.out(`This deletes everything MOSS keeps in ${check.real}: your conversations, bots, memory, settings, plugins, logs and MOSS's saved keys and logins. It also deletes chat folders and files sent to coding sessions beside that folder. It can't be undone.`);
   env.out("It doesn't remove:");
   for (const k of ERASE_KEEPS) env.out(`  - ${k}`);
   env.out(`Type ${ERASE_WORD} to erase, anything else to stop:`);

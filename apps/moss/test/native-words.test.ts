@@ -46,7 +46,7 @@ for (const lang of ["en", "ja"]) {
       expect(fresh.message).toBe(windowText("moss.bots.erase.fresh"));
       expect(fresh).toEqual({
         ok: true, message: en ? "MOSS is starting fresh on this environment." : "この環境でMOSSを初期状態から開始します。",
-        detail: en ? "Nothing MOSS kept here before is left. The apps themselves stay until you uninstall them." : "MOSSがこの環境に保存していたデータはすべて消去されました。アプリ自体はアンインストールするまで残ります。",
+        detail: en ? "The apps stay installed. Erasing MOSS data leaves the apps’ browser cookies and the key that signs your approvals in place." : "アプリはインストールされたままです。MOSSのデータを消去しても、アプリのブラウザのCookieと承認の署名に使う鍵は残ります。",
       });
       const partial = read("partial", ["bots", "files", "other", "unknown", "bots"]);
       expect(partial.message).toBe(windowText("moss.bots.erase.partial"));

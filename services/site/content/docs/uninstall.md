@@ -13,7 +13,7 @@ You don't need an account to use MOSS. If you signed in to one at WaifuCave, del
 
 ## 2. Erase what MOSS keeps on this environment
 
-**Erase everything** in Settings deletes every conversation, bot, memory, setting, plugin, routine and log MOSS keeps on this environment, MOSS's saved keys and sign-ins, and starting MOSS at login. You say yes on a card first; then MOSS and MOSS Code quit, and the engine erases. It can't be undone.
+**Erase everything** in Settings deletes every conversation, bot, memory, setting, plugin, routine and log MOSS keeps on this environment, MOSS's saved keys and sign-ins, and starting MOSS at login. This includes the library here, chat folders (`~/.moss-chats`) and files sent to coding sessions (`~/.moss-received`). Save anything you want to keep elsewhere first. Once you confirm on the card, both apps quit and the engine erases the data. You can't undo this.
 
 With both apps quit, `moss erase` in a terminal does the same, after you type ERASE.
 
@@ -22,8 +22,8 @@ It leaves:
 - the MOSS and MOSS Code apps themselves (step 3);
 - the apps' own folders: their browser cookies and the key that signs your approvals;
 - your own folders, including any `.moss` folder inside them;
-- files your bots or agents wrote outside MOSS's folder;
-- anything at your AI providers, plugins' services and WaifuCave (step 1 is for that).
+- files your bots or agents wrote in your own folders;
+- data held by your AI providers and plugins' services, and your WaifuCave account if you skipped step 1.
 
 The next time MOSS starts on this environment, it says **MOSS is starting fresh on this environment.** If something couldn't be erased, it says **MOSS couldn't erase everything.** and which kinds are still there, and you can try again.
 

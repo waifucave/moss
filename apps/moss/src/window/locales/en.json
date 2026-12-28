@@ -471,7 +471,7 @@
     "moss.bots.release.retry": "Try again",
     "moss.bots.release.later": "Not now",
     "moss.bots.erase.fresh": "MOSS is starting fresh on this environment.",
-    "moss.bots.erase.freshDetail": "Nothing MOSS kept here before is left. The apps themselves stay until you uninstall them.",
+    "moss.bots.erase.freshDetail": "The apps stay installed. Erasing MOSS data leaves the apps’ browser cookies and the key that signs your approvals in place.",
     "moss.bots.erase.partial": "MOSS couldn't erase everything.",
     "moss.bots.erase.left": "Still on this environment: {items}. You can try Erase everything again in Settings.",
     "moss.bots.erase.unknown": "Some of it is still on this environment. You can try Erase everything again in Settings.",
