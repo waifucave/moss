@@ -148,6 +148,20 @@ class TabBarTest {
         assertEquals(listOf("c1", "gone"), store2.lists[SampleData.computerName])
     }
 
+    @Test fun finishingABackGestureNeverPopsAReplacementOrANewScreen() {
+        val stack = mutableListOf<CodeDest>(CodeDest.Home, CodeDest.Session(SampleData.tabBarSessions.first()))
+        val start = stack.toList()
+        selectOnBar(stack, SampleData.tabBarSessions[1])
+        com.waifucave.moss.phone.ui.finishBack(stack, start)
+        assertEquals(CodeDest.Session(SampleData.tabBarSessions[1]), stack.last())
+        val second = stack.toList()
+        stack.add(CodeDest.Settings)
+        com.waifucave.moss.phone.ui.finishBack(stack, second)
+        assertEquals(CodeDest.Settings, stack.last())
+        com.waifucave.moss.phone.ui.finishBack(stack, stack.toList())
+        assertEquals(second, stack)
+    }
+
     @Test fun aTapSwitchesTheShownSessionWithoutStacking() {
         val stack = mutableListOf<CodeDest>(CodeDest.Home)
         val c1 = SampleData.tabBarSessions[0]; val c2 = SampleData.tabBarSessions[1]
