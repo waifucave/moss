@@ -101,6 +101,76 @@ In run order above, these are the first sample times in UTC and the correspondin
 
 Both Code failures shut down the simulator before asking for the wallpaper log. Both printed “device is not booted” followed by “nothing about it in the log”. Only the CPU samples establish wallpaper activity there. The workflow now reads the log first and distinguishes an unavailable log from an empty one. State and shutdown each have a 30-second bound within the existing cleanup step, which itself timed out in MOSS 4. The existing process and memory samples now report the app PID and free pages in MiB at the last sample. Those pages are different from the pre-test memory pressure percentage. A PID alone does not establish responsiveness.
 
+## Simulator push traffic on December 27–28
+
+**The simulator's push daemon was the largest log writer.** In [the original long run](https://github.com/waifucave/moss/actions/runs/52169056141/job/161328210341), 33 distinct minute rows averaged 234% CPU out of 300%. The two processes named `diagnosticd` together averaged 48% of one core. The sampler listed `apsd` in 29 minutes, with a median of 17% in those minutes. The quick job prints the same minute report for both apps, so count each minute once.
+
+We measured the same eight tests three times [before](https://github.com/waifucave/moss/actions/runs/52186416741) and three times [with the change](https://github.com/waifucave/moss/actions/runs/52276565635). Each trial used a fresh GitHub Mac, one at a time, with the same image and phone as above. Both groups ran MOSS then MOSS Code on the same simulator within each trial. Every case passed on the first attempt.
+
+The change asks the selected simulator to unload `com.apple.apsd` for this UI boot alongside the keyboard setting. The app already excludes push registration on simulators in `PhonePushDelegate.attach`. Neither the Mac's services nor package tests, picture jobs or real phones change. The preparation shares the existing defaults deadline. A missed unload prints a notice and the tests still run. The workflow retains its test output, screenshots, view hierarchies, result bundles, system logs and post-failure checks. These trials had no failing case to inspect.
+
+### Who wrote the logs
+
+After testing, we counted saved unified log entries by process for eight seconds starting three seconds into the tab-lens test and the Changes picture test. Mac and simulator logs were queried separately. The app columns include system frameworks in the app process. The common sources there were UIKit, FrontBoard, BackBoard and XCTest automation. Host `xcodebuild` entries are separate from the text printed by XCTest. A dash means the query timed out.
+
+| Trial and app | iOS entries/s | iOS apsd/s | App/s | iOS diagnosticd/s | Mac xcodebuild/s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Before 1 MOSS | 1,084 | 840 | 24 | 0.25 | 1.63 |
+| Before 1 Code | — | — | — | — | 1.88 |
+| Before 2 MOSS | 1,795 | 1,287 | 51 | 0.50 | 3.13 |
+| Before 2 Code | 2,387 | 1,792 | 45 | 0.38 | 1.88 |
+| Before 3 MOSS | 1,987 | 1,276 | 47 | 0.13 | 2.88 |
+| Before 3 Code | 3,691 | 2,588 | 113 | 0.63 | 3.00 |
+| After 1 MOSS | 579 | 0 | 34 | 0.25 | 1.63 |
+| After 1 Code | 350 | 0 | 27 | 0.38 | 2.00 |
+| After 2 MOSS | 325 | 0 | 34 | 0.25 | 1.50 |
+| After 2 Code | 357 | 0 | 27 | 0.25 | 1.50 |
+| After 3 MOSS | 213 | 0 | 27 | 0.63 | 1.50 |
+| After 3 Code | 206 | 0 | 27 | 0.38 | 1.00 |
+
+* In each available baseline test window, 64–77% of simulator events came from the `apsd` PID whose parent was `launchd_sim`. Its main categories were courier, network connection, TLS and stream. In the first MOSS window 2,800 of its 6,720 entries contained “fail”. This points to repeated push connection failures. The underlying network failure is unknown.
+* In the eight seconds ending four seconds before our test step, `apsd` already wrote 2,255, 1,150 and 11 entries/s respectively. Afterward the same pre-test samples all read zero. The normal workflow runs no `log stream` during these tests. The measurement's separate four-second live streams ran **after** both apps finished and are excluded from the tables. The ordinary wallpaper query also runs after testing. No evidence singles out an app logger. We did not measure Xcode's internal log subscriptions directly.
+* Two intermediate comparisons explain the setup. [The per-boot option](https://github.com/waifucave/moss/actions/runs/52198655872) left the job running three times. With process parents recorded, the simulator's `apsd` used 21.8 / 12.9 / 20.6% of a core, simulator `diagnosticd` 35.5 / 26.0 / 33.8% and host `diagnosticd` 20.0 / 14.8 / 18.6%. [Unloading after defaults](https://github.com/waifucave/moss/actions/runs/52259166258) timed out twice. The single effective unload had 0% push CPU and 17.7% combined diagnostic CPU.
+* With concurrent setup, all three final process lists and job lists lacked the simulator push daemon. Simulator `diagnosticd` used 10.9 / 12.0 / 12.2% and host `diagnosticd` 6.0 / 6.6 / 6.7%. Both still ran. Combined diagnostic CPU fell from approximately 43 / 36 / 31% in the baseline to 17 / 19 / 19% of one core. The baseline values weight the rounded minute reports by their sampled duration. This supports push log processing as a substantial part of their cost. Other first-boot work continued.
+
+### Time in seconds
+
+| Case | Before 1 | Before 2 | Before 3 | After 1 | After 2 | After 3 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| MOSS file handoff | 36.66 | 36.75 | 205.71 | 45.16 | 34.53 | 59.68 |
+| MOSS tab lens | 94.29 | 82.39 | 76.48 | 197.73 | 96.94 | 101.60 |
+| MOSS tap beside keyboard menu | 71.89 | 53.11 | 28.07 | 66.49 | 46.54 | 62.46 |
+| Code text below soft edge | 1.30 | 1.00 | 0.13 | 0.52 | 0.91 | 0.61 |
+| Code largest text rule | 3.50 | 0.13 | 0.08 | 0.12 | 0.33 | 0.16 |
+| Code unsupported branch | 98.77 | 25.35 | 17.00 | 31.73 | 24.73 | 38.49 |
+| Code Changes | 39.95 | 34.00 | 22.63 | 30.90 | 29.78 | 32.92 |
+| Code chat choice | 23.92 | 21.60 | 14.73 | 21.83 | 25.25 | 28.12 |
+| Sum of case durations | 370.28 | 254.34 | 364.84 | 394.48 | 259.01 | 324.06 |
+| Test step including both XCTest starts | 560 | 659 | 479 | 546 | 609 | 648 |
+| Boot step start to last case result | 840 | 843 | 592 | 777 | 811 | 883 |
+
+Median case total fell from 365 to 324 seconds, but the mean was nearly unchanged (330 to 326). Median test step time rose from 560 to 609 seconds. Boot through the last case took a median 840 versus 811 seconds. These small, variable samples establish lower service CPU. They do not establish faster runs or fewer hangs.
+
+### Minute samples
+
+Each cell gives the mean of the one-minute load readings, total sampled CPU out of 300%, combined `diagnosticd` CPU and `apsd` CPU. CPU numbers are percentages of a core. The steady-state measurements used the same process snapshots as `MAC BUSY`. The baseline's parent breakdown missed padded process names, so its service columns use the original top-five report. A missing service is shown as “?” there. The later trials trimmed padding and counted those services independently. Missing minutes remain blank. Before 2 had a 645-second gap and After 1 a 257-second gap. The next reading includes CPU over the gap, so neither is a reliable per-minute estimate.
+
+| Minute | Before 1 | Before 2 | Before 3 | After 1 | After 2 | After 3 |
+| ---: | --- | --- | --- | --- | --- | --- |
+| 0 | 571/244/61/25 | 710/176/36/10 | 286/245/20/? | 535/233/11/0 | 497/236/11/0 | 459/234/13/0 |
+| 1 | 607/243/29/11 | | 386/250/33/? | 670/227/11/0 | 688/229/9/0 | 528/219/10/0 |
+| 2 | 568/245/32/9 | | 507/276/18/? | 583/244/11/0 | 685/241/15/0 | 553/245/19/0 |
+| 3 | 541/250/69/27 | | 484/228/43/? | | 568/252/16/0 | 530/245/33/0 |
+| 4 | 555/250/68/25 | | 268/237/31/9 | | 389/228/22/0 | 503/236/30/0 |
+| 5 | 427/194/31/13 | | 207/232/36/10 | | 364/240/22/0 | 517/256/15/0 |
+| 6 | 393/212/29/8 | | 174/223/31/? | 498/136/21/0 | 516/236/26/0 | 588/200/25/0 |
+| 7 | 484/237/29/? | | 196/227/36/10 | 363/215/13/0 | 515/210/18/0 | 580/220/18/0 |
+| 8 | 488/250/36/9 | | | 314/224/14/0 | 561/217/18/0 | 524/186/9/0 |
+| 9 | | | | | 598/242/31/0 | 435/220/21/0 |
+| 10 | | | | | | 412/230/9/0 |
+
+The temporary per-process counter and serial matrix are available at [the measurement commit](https://github.com/waifucave/moss/commit/a50e6dd241ca84e3a885bc205a7aa8eb22a9f03a). The standard workflow keeps its existing matrix, case coverage, retry policy and limits.
+
 ## Frequency on the integration branch
 
 For the seven days ending December 26 at 12:26 UTC, 36 of 39 runs of `ios.yml` on `lane-int/moss` finished without cancellation. Counting each run once, 13 had a failed job with at least one of the reported symptoms (missing process ID, termination failure, screenshot or query timeout, or runner hung before connection). Five had either multiple kinds of UI symptom in one failed job or the explicit pre-connection hang. Eight had a case marked as begun without a result. The groups overlap. These are counts of symptoms. Neither the host image nor wallpaper work alone explains all of them.
