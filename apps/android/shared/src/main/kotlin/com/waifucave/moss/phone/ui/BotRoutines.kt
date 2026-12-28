@@ -6,6 +6,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -19,9 +20,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -65,7 +68,7 @@ internal fun BotRoutines(bot: Bot, all: List<Bot>, client: EngineClient, nav: @C
     }
     editing?.let { e ->
         val model = models.firstOrNull { it.bot.id == e.bot.id } ?: return@let
-        RoutineEditor(e, e.bot, { act -> editing = null; scope.launch { act(model, e.routine) } }) { editing = null }
+        RoutineEditor(e, e.bot, { act -> editing = null; scope.launch { act(model, e.routine) } }, scope) { e.close(); if (editing === e) editing = null }
     }
 }
 
@@ -124,7 +127,7 @@ private fun RoutineRow(r: PhoneRoutine, model: RoutinesModel, isOpen: Boolean, o
     val edits = r.editable && !model.asks
     // The open bot is asked in the conversation behind this page; another one's row says that it was asked.
     fun ask(what: String) { menu = false; scope.launch { if (model.ask(r, what) && isOpen) onChat() } }
-    Row(Modifier.fillMaxWidth().testTag("routine-${r.id}").then(if (edits) Modifier.clickable(role = Role.Button, onClickLabel = phoneText("Edit"), onClick = onEdit) else Modifier).heightIn(min = 60.dp).padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+    Row(Modifier.fillMaxWidth().testTag("routine-${r.id}").then(if (edits) Modifier.clickable(enabled = model.busy != r.id, role = Role.Button, onClickLabel = phoneText("Edit"), onClick = onEdit) else Modifier).heightIn(min = 60.dp).padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) { Icon((if (r.state == "paused" && !r.didntRun) MossIcon.Pause else if (r.schedule != null) MossIcon.Clock else MossIcon.Bolt).vector, null, Modifier.size(22.dp), tint = c.text) }
         Spacer(Modifier.width(12.dp))
@@ -173,15 +176,15 @@ private fun AsksRemove(name: String, onNo: () -> Unit, onYes: () -> Unit) {
 /** A routine's name, when it runs and what it does; and of one that is there, what is done with it as it stands ([onNow], the sheet closes for it). */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-internal fun RoutineEditor(model: RoutineEditModel, bot: Bot, onNow: (suspend (RoutinesModel, PhoneRoutine) -> Unit) -> Unit = {}, onDone: () -> Unit) {
+internal fun RoutineEditor(model: RoutineEditModel, bot: Bot, onNow: (suspend (RoutinesModel, PhoneRoutine) -> Unit) -> Unit = {},
+                           /** The page's own: a change goes on after the sheet is closed. */ scope: kotlinx.coroutines.CoroutineScope = rememberCoroutineScope(), onDone: () -> Unit) {
     val c = MossTheme.colors
-    val scope = rememberCoroutineScope()
     val fields = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.text, unfocusedBorderColor = c.stroke, cursorColor = c.text, focusedLabelColor = c.text)
     LaunchedEffect(model) { model.load() }
     ModalBottomSheet(onDismissRequest = onDone, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card) {
         Column(Modifier.fillMaxWidth().imePadding().testTag("routine-editor")) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onDone) { Text(phoneText("Cancel"), color = c.text) }
+                TextButton(onClick = onDone) { Text(if (model.checking) phoneText("Close") else phoneText("Cancel"), color = c.text) }
                 Text(if (model.isNew) phoneText("New routine") else phoneText("Edit routine"), style = MossType.title, color = c.text, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.weight(1f).semantics { heading() })
                 TextButton(onClick = { scope.launch { if (model.save()) onDone() } }, enabled = model.canSave) {
                     Text(if (model.isNew) phoneText("Create") else phoneText("Save"), color = if (model.canSave) c.text else c.secondary, fontWeight = FontWeight.SemiBold)
@@ -193,10 +196,12 @@ internal fun RoutineEditor(model: RoutineEditModel, bot: Bot, onNow: (suspend (R
                     return@Column
                 }
                 if (model.isNew) Text(phoneText("New for {0}", bot.name), style = MossType.footnote, color = c.secondary)
-                OutlinedTextField(model.name, { model.name = it.take(200) }, label = { Text(phoneText("Name")) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("routine-name"), colors = fields)
-                if (model.routine.schedule != null) Schedule(model, fields)
+                OutlinedTextField(model.name, { model.name = it.take(200) }, label = { Text(phoneText("Name")) }, singleLine = true, enabled = !model.checking, modifier = Modifier.fillMaxWidth().testTag("routine-name"), colors = fields)
+                val trigger = model.trigger
+                if (trigger != null) Starts(model, trigger, fields)
+                else if (model.routine.schedule != null) Schedule(model, fields)
                 else model.routine.whens.forEach { Text(it, color = c.text) }
-                OutlinedTextField(model.instructions, { model.instructions = it }, label = { Text(phoneText("What it does")) }, minLines = 4, modifier = Modifier.fillMaxWidth().testTag("routine-instructions"), colors = fields)
+                OutlinedTextField(model.instructions, { model.instructions = it }, label = { Text(phoneText("What it does")) }, minLines = 4, enabled = !model.checking, modifier = Modifier.fillMaxWidth().testTag("routine-instructions"), colors = fields)
                 if (model.thread != null) WhereItRuns(model, bot.name)
                 if (!model.isNew) {
                     // Not while something changed isn't saved: it would be lost.
@@ -212,8 +217,27 @@ internal fun RoutineEditor(model: RoutineEditModel, bot: Bot, onNow: (suspend (R
                     TextButton(onClick = { going = true }, enabled = !model.saving, modifier = Modifier.testTag("routine-remove")) { Text(phoneText("Remove"), color = c.destructive) }
                     if (going) AsksRemove(model.routine.name, { going = false }) { going = false; onNow { m, r -> m.remove(r) } }
                 }
-                model.why?.let { Text(it, style = MossType.footnote, color = c.secondary, modifier = Modifier.testTag("routine-why")) }
+                if (model.trigger == null) model.why?.let { Text(it, style = MossType.footnote, color = c.secondary, modifier = Modifier.testTag("routine-why")) }
             }
+        }
+    }
+}
+
+/** What a plugin's trigger waits for: its fields under its title, as the plugin names them, and under them what came of a change. */
+@Composable
+private fun Starts(model: RoutineEditModel, trigger: RoutineTrigger, fields: TextFieldColors) {
+    val c = MossTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(phoneText(Sealed.visible(trigger.title)), style = MossType.footnote, color = c.secondary, modifier = Modifier.semantics { heading() })
+        for (f in trigger.form) OutlinedTextField(model.values[f.key].orEmpty(), { typed -> model.values = model.values + (f.key to typed.replace('\n', ' ').take(f.max ?: 4096)) },
+            label = { Text(phoneText(Sealed.visible(f.title))) }, placeholder = f.example?.let { { Text(phoneText("For example, {0}", Sealed.visible(it)), color = c.quiet) } }, enabled = !model.saving, maxLines = 6,
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false), modifier = Modifier.fillMaxWidth().testTag("routine-field-" + f.key), colors = fields)
+        val says = if (model.checking) phoneText("Checking that this works. It can take two minutes. You can close this.") else model.why
+        if (says != null) {
+            // Save stands over the page: what it comes to is brought into sight, wherever the page is.
+            val sight = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+            LaunchedEffect(says) { withFrameNanos { }; sight.bringIntoView() }
+            Text(says, style = MossType.footnote, color = c.secondary, modifier = Modifier.bringIntoViewRequester(sight).testTag("routine-why").semantics { liveRegion = LiveRegionMode.Polite })
         }
     }
 }
@@ -228,7 +252,7 @@ private fun WhereItRuns(model: RoutineEditModel, name: String) {
             RoutineThread.entries.forEachIndexed { i, t ->
                 if (i > 0) RowLine(18.dp)
                 val on = model.thread == t
-                Row(Modifier.fillMaxWidth().selectable(on, role = Role.RadioButton) { model.thread = t }.heightIn(min = 60.dp).padding(horizontal = 18.dp, vertical = 10.dp).testTag("routine-thread-" + t.name),
+                Row(Modifier.fillMaxWidth().selectable(on, role = Role.RadioButton, enabled = !model.checking) { model.thread = t }.heightIn(min = 60.dp).padding(horizontal = 18.dp, vertical = 10.dp).testTag("routine-thread-" + t.name),
                     horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(phoneText(t.title), style = MossType.chat, color = c.text)

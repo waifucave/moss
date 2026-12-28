@@ -51,7 +51,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeUp
@@ -67,6 +69,7 @@ import com.waifucave.moss.phone.client.FakeLaunch
 import com.waifucave.moss.phone.ui.AppLaunch.Screen
 import com.waifucave.moss.phone.ui.MossApp
 import com.waifucave.moss.phone.ui.MossCodeApp
+import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -90,6 +93,9 @@ private fun host(name: String, vararg path: String, code: Boolean = false) =
 
 private fun setUp(name: String, vararg path: String, scenario: Scenario = Scenario.connectToken) =
     Picture("moss-set-up-$name", false, FakeLaunch.of(Screen.settings, scenario = scenario).still(), path = listOf("settings-tab-plugins") + path.map { "settings-$it" })
+
+private fun trigger(state: String, routine: String = "anna") =
+    Picture("moss-65-routine-trigger$state", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "tansy").still(), fontScale = if (state.endsWith("-largest")) 2f else 1f, press = "Routines", path = listOf("routine-$routine"))
 
 /** Every screen and state of both apps, as the iPhone's rounds pictured them. */
 val PICTURES = listOf(
@@ -263,6 +269,8 @@ val PICTURES = listOf(
     Picture("moss-65-routines-largest", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "juniper").still(), fontScale = 2f, press = "Routines", path = listOf("routine-passport"), show = true),
     Picture("moss-65-routine-edit-largest", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "juniper").still(), fontScale = 2f, press = "Routines", path = listOf("routine-fares")),
     Picture("moss-65-routine-thread-largest", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "juniper").still(), fontScale = 2f, press = "Routines", path = listOf("routine-fares", "routine-thread-new"), show = true),
+    // One that a Slack message starts: its fields, a change that is still checked, one that was refused, and one whose trigger can only be read.
+    trigger(""), trigger("-ja"), trigger("-largest"), trigger("-asks"), trigger("-asks-ja"), trigger("-refused"), trigger("-refused-largest"), trigger("-read", "tickets"),
     moss("66-bot-settings", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "hold-face"),
     moss("customize", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "press-name"),
     moss("71-jump-arrow", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true)),
@@ -553,6 +561,8 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
         Locale.setDefault(Locale.US)
     }
+
+    @After fun ownWords() { if (picture.name.endsWith("-ja")) com.waifucave.moss.phone.ui.PhoneWords.choose("system") }
 
     private var keys by mutableStateOf(false)
 
@@ -927,6 +937,9 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         if (picture.name.startsWith("moss-bot-looks")) { compose.onNodeWithText("Conversation").performClick(); compose.waitForIdle() }
         if (picture.name == "moss-bot-looks-open") { compose.onAllNodesWithTag("looks-quiet")[1].performScrollTo().performClick(); compose.waitForIdle() }
         if (picture.name == "moss-bot-memory") { compose.onNodeWithText("Memory").performScrollTo().performClick(); compose.waitForIdle(); compose.onAllNodesWithTag("memory-file")[0].performClick(); compose.waitForIdle() }
+        // (Tansy's card is far down: at the largest letters the list hasn't made it yet.)
+        if (picture.name.startsWith("moss-65-routine-trigger")) { compose.waitUntil(10_000) { compose.onAllNodesWithTag("routines").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("routines").performScrollToNode(hasTestTag("routines-of-tansy")); compose.waitForIdle() }
         picture.path.forEach { tag ->
             if (tag == "hold-place") compose.onNodeWithTag("place-Library").performTouchInput { longClick() }
             else {
@@ -935,6 +948,18 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 if (picture.press != "tab-More") compose.onNodeWithTag(tag).performScrollTo()
                 if (!picture.show || tag != picture.path.last()) compose.onNodeWithTag(tag).performClick()
             }
+            compose.waitForIdle()
+        }
+        if (picture.name.startsWith("moss-65-routine-trigger")) {
+            val typed = when { "-asks" in picture.name -> "words" to "parcel"; "-refused" in picture.name -> "in" to "Anna"; else -> null }
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("routine-name").fetchSemanticsNodes().isNotEmpty() }
+            if (typed != null) {
+                if ("-asks" in picture.name) sampleClient.checksHeld = kotlinx.coroutines.CompletableDeferred()
+                compose.onNodeWithTag("routine-field-" + typed.first).performScrollTo().performTextReplacement(typed.second)
+                compose.onNodeWithText("Save").performClick()
+                compose.waitUntil(10_000) { compose.onAllNodesWithTag("routine-why").fetchSemanticsNodes().isNotEmpty() }
+            }
+            if (picture.name.endsWith("-ja")) compose.runOnIdle { com.waifucave.moss.phone.ui.PhoneWords.choose("ja") }
             compose.waitForIdle()
         }
         // The small pictures are read off the page's own thread, which idle doesn't wait for: five of them stand on the first screen.

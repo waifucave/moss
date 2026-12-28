@@ -28,3 +28,13 @@ async fn what_the_bot_should_do_goes_with_its_make_and_blank_words_are_not_sent(
         ("bot.create".to_string(), json!({ "name": "Cook" })),
     ]);
 }
+
+#[test]
+fn a_changed_trigger_has_the_time_its_plugin_takes_to_look() {
+    let edit = |patch: Value| json!({ "bot": "alpha", "id": "r_1", "patch": patch });
+    let trigger = edit(json!({ "trigger": { "type": "slack", "fields": { "words": "parcel" } } }));
+    assert_eq!(engine::patience_ms("routine.edit", &trigger, 30_000), 130_000);
+    assert_eq!(engine::patience_ms("routine.edit", &trigger, 0), 0);
+    assert_eq!(engine::patience_ms("routine.edit", &edit(json!({ "name": "Anna" })), 30_000), 30_000);
+    assert_eq!(engine::patience_ms("routine.get", &trigger, 30_000), 30_000);
+}

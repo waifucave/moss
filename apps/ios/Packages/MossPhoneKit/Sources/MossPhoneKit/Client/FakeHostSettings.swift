@@ -22,10 +22,13 @@ struct FakeHostSettings {
         var bot = "alpha"
         var thread = RoutineThread.fork
         var zone: String?, why: String?
+        /// What starts it where that is no schedule, and the form it is changed in: none where the environment is older or its plugin is off.
+        var starts: PhoneRoutine.Trigger?, form: RoutineTrigger?
+        private var triggers: [PhoneRoutine.Trigger] { [starts ?? .init(summary: schedule)] }
         private var once: Bool? { schedule.hasPrefix("at ") ? true : nil }
-        var view: PhoneRoutine { PhoneRoutine(id: id, bot: bot, name: name, state: state, triggers: [.init(summary: schedule)], pausedWhy: why, lately: lately, once: once, thread: thread, zone: zone) }
+        var view: PhoneRoutine { PhoneRoutine(id: id, bot: bot, name: name, state: state, triggers: triggers, pausedWhy: why, lately: lately, once: once, thread: thread, zone: zone) }
         var wire: [String: Any] {
-            var o: [String: Any] = ["id": id, "bot": bot, "name": name, "state": state, "triggers": [["type": "schedule", "summary": schedule]]]
+            var o: [String: Any] = ["id": id, "bot": bot, "name": name, "state": state, "triggers": triggers.map { ["type": $0.type ?? "", "summary": $0.summary] }]
             o["pausedWhy"] = why; o["once"] = once; o["thread"] = thread.rawValue; o["zone"] = zone
             if let lately { o["lately"] = ["runs": lately.runs, "brought": lately.brought] }
             return o
@@ -203,6 +206,15 @@ struct FakeHostSettings {
             guard let i = routines.firstIndex(where: { $0.id == id }), p["bot"] as? String == routines[i].bot else { throw Refused(words: "no routine \(id) of this bot on this environment") }
             if let patch = p["patch"] as? [String: Any] {
                 if let s = patch["schedule"] as? String, case .written = RoutineSchedule(s) { throw Refused(words: "the schedule \u{201C}\(s)\u{201D} doesn't read") }
+                if let t = patch["trigger"] as? [String: Any], let typed = t["fields"] as? [String: String] {
+                    guard let form = routines[i].form, form.type == t["type"] as? String else { throw Refused(words: "what starts the routine has changed meanwhile; open it again") }
+                    let fields = form.fields.merging(typed) { _, new in new }.filter { !$0.value.isEmpty }
+                    guard fields["in"]?.range(of: "(^|/)[CGUW][A-Z0-9]{6,}", options: .regularExpression) != nil else {
+                        throw Refused(words: "\u{201C}\(fields["in"] ?? "")\u{201D} isn't one place in Slack. Slack only lets MOSS watch one channel, or one person's direct messages to the signed-in person, not a person or words everywhere.")
+                    }
+                    routines[i].form = RoutineTrigger(type: form.type, title: form.title, fields: fields, form: form.form)
+                    routines[i].starts = .init(summary: SampleData.slackWords(fields), type: form.type)
+                }
                 if let v = patch["name"] as? String { routines[i].name = v }
                 if let v = patch["schedule"] as? String {
                     routines[i].schedule = v; routines[i].zone = nil
@@ -213,7 +225,9 @@ struct FakeHostSettings {
                 if let v = patch["paused"] as? Bool { routines[i].state = v ? "paused" : "active" }
                 return .json(json(["routine": routines[i].wire]))
             }
-            return .json(json(["routine": routines[i].wire, "instructions": routines[i].text + "\n"]))
+            var got: [String: Any] = ["routine": routines[i].wire, "instructions": routines[i].text + "\n"]
+            got["trigger"] = try routines[i].form.map { try JSONSerialization.jsonObject(with: JSONEncoder().encode($0)) }
+            return .json(json(got))
         case "settings.icon": return .json(json(["png": id == "opensky:com.example.notebook" ? SampleData.appIconPNG as Any : (SampleData.connectIcons[id].map { $0 as Any } ?? NSNull())]))
         case "reads.list": return .json(ruleList)
         case "reads.deny":

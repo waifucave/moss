@@ -1048,6 +1048,9 @@ public actor FakeEngineClient: EngineClient {
     /// Environments that can't be asked for their routines now.
     public private(set) var routinesAway: [String]?
     public func setRoutinesAway(_ names: [String]?) { routinesAway = names }
+    /// The check of a routine's changed trigger doesn't end while this is on.
+    private var checksHeld = ProcessInfo.processInfo.arguments.contains("-slowCheck")
+    public func holdChecks(_ on: Bool) { checksHeld = on }
     public func memory(bot: String) async throws -> [BotMemoryFile] {
         try await maybeFail()
         return scenario == .everything ? SampleData.memory(for: bot).map { BotMemoryFile(path: $0.name + ".md", at: $0.at) } : []
@@ -1087,7 +1090,7 @@ public actor FakeEngineClient: EngineClient {
             // Kept with the others once they were asked for, so that what is changed on them stays changed.
             let own = withHost { host in
                 if !host.routines.contains(where: { $0.bot == bot }) {
-                    host.routines += SampleData.routines(for: bot).map { .init(id: $0.id, name: $0.name, state: $0.state, schedule: $0.schedule ?? "", text: "Do it, then tell me in one line how it went.", lately: $0.lately, bot: bot, thread: $0.thread ?? .fork, zone: $0.zone, why: $0.pausedWhy) }
+                    host.routines += SampleData.routines(for: bot).map { .init(id: $0.id, name: $0.name, state: $0.state, schedule: $0.schedule ?? "", text: "Do it, then tell me in one line how it went.", lately: $0.lately, bot: bot, thread: $0.thread ?? .fork, zone: $0.zone, why: $0.pausedWhy, starts: $0.schedule == nil ? $0.triggers.first : nil, form: $0.id == "tansy-anna" ? SampleData.annaWrites : nil) }
                 }
                 return host.routines.filter { $0.bot == bot }.map(\.view)
             }
@@ -2516,6 +2519,7 @@ public actor FakeEngineClient: EngineClient {
         try await maybeFail()
         if olderSettings || !hostPagesOffered { throw HostSettingsNotOffered() }
         hostCalls.append((request.method, request.params))
+        if request.method == "routine.edit", request.params.contains(#""trigger""#) { while checksHeld { try await Task.sleep(for: .milliseconds(20)) } }
         // Three calls may name another environment, which answers them itself.
         let named = ["plugin.list", "plugin.setEnabled", "plugin.auth.list"].contains(request.method)
             ? ((try? JSONSerialization.jsonObject(with: Data(request.params.utf8))) as? [String: Any])?["computer"] as? String : nil
