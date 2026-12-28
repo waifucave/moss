@@ -588,6 +588,8 @@ function windowFiles(): string {
 
 const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2" };
 const COMMON_HEADERS = {
+  "Cross-Origin-Embedder-Policy": "credentialless",
+  "Cross-Origin-Resource-Policy": "cross-origin",
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
   "Cache-Control": "no-store",
@@ -620,6 +622,7 @@ async function hardenSession(ses: Session): Promise<void> {
     const ok = details.url.startsWith(`${APP_SCHEME}://`) || details.url.startsWith(`${SEALED_SCHEME}://`) || details.url.startsWith("data:") || details.url.startsWith("devtools:")
       || (details.resourceType === "media" && details.url.startsWith(`blob:${APP_SCHEME}://app/`))
       || details.url.startsWith(EDITOR_SCHEME + "://")
+      || (details.url.startsWith("blob:moss-editor://") && editors.has(details.frame?.url ?? ""))
       || pageFrames.has(details.url) || pageFrames.allows(details.url, details.frame)
       || filePreviews.pages.has(details.url) || filePreviews.pages.allows(details.url, details.frame);
     if (!ok) log(`window: refused a request off MOSS's own schemes (${details.url.split(":")[0]})`);
@@ -635,7 +638,7 @@ async function hardenSession(ses: Session): Promise<void> {
     const file = normalize(join(root, rel));
     if (!file.startsWith(root + sep) || !existsSync(file)) return new Response("not found", { status: 404, headers: COMMON_HEADERS });
     const type = TYPES[extname(file)] ?? "application/octet-stream";
-    return new Response(readFileSync(file), { headers: { ...COMMON_HEADERS, "Content-Type": type, ...(type.startsWith("text/html") ? { "Content-Security-Policy": WINDOW_CSP } : {}) } });
+    return new Response(readFileSync(file), { headers: { ...COMMON_HEADERS, "Content-Type": type, ...(type.startsWith("text/html") ? { "Content-Security-Policy": WINDOW_CSP, "Cross-Origin-Opener-Policy": "same-origin" } : {}) } });
   });
   ses.protocol.handle(EDITOR_SCHEME, request => editors.serve(request, COMMON_HEADERS));
   ses.protocol.handle(PAGE_SCHEME, (request) => (filePreviews.pages.has(request.url) ? filePreviews.pages : pageFrames).serve(request.url));
