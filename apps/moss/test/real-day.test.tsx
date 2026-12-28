@@ -136,6 +136,19 @@ for (const ok of [true, false]) test("switching bots while sending keeps the oth
   expect(c.box().value).toBe(ok ? "" : "Check Friday");
 });
 
+test("the first message on each same-named file carries the file in front", async () => {
+  const c = await chat(), attached: (number | undefined)[] = [];
+  c.api.handFile = async () => {};
+  c.api.send = async (_, __, ___, ____, about) => { attached.push(about?.seq); return { ok: true }; };
+  for (const seq of [8, 8, 27, 27]) {
+    c.r.rerender(<Conversation bot={kite} cards={[]} panelOpen={false} onPanel={() => {}} away
+      about={{ bot: kite.id, name: "Budget.xlsx", kind: "file", n: 1, seq }} />);
+    c.type("Check this");
+    await act(async () => { c.enter(); });
+  }
+  expect(attached).toEqual([8, undefined, 27, undefined]);
+});
+
 test("a file picker that returns after a switch cannot put its file on the other bot's message", async () => {
   const c = await chat(), picked = Promise.withResolvers<Awaited<ReturnType<MossBridge["pickAttachments"]>>>();
   const released: string[] = [];

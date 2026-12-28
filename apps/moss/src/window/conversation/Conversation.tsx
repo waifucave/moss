@@ -1182,7 +1182,7 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
     setWhy(undefined);
     // The first message written on a file's page takes the file along, so the bot knows which one is meant.
     // (Only where the app can hand a file of its own on.)
-    const about = bridge().handFile !== undefined && props.about !== undefined && (props.about.library !== undefined || props.about.seq !== undefined || props.about.path !== undefined) && told.current !== props.about.name && ![...images, ...files].some((a) => a.name === props.about!.name) ? props.about : undefined;
+    const about = bridge().handFile !== undefined && props.about !== undefined && (props.about.library !== undefined || props.about.seq !== undefined || props.about.path !== undefined) && told.current !== aboutKey && ![...images, ...files].some((a) => a.name === props.about!.name) ? props.about : undefined;
     const plain = images.length === 0 && files.length === 0 && about === undefined && props.answers === undefined;
     const r = await (props.asking !== undefined && plain ? bridge().answer(props.bot.id, props.asking.callId, answersWith(props.asking, t, bot)) : bridge().send(props.bot.id, t, images.map((i) => i.id), files.map((f) => f.id), ...((props.answers !== undefined ? [about, props.answers, ...(props.on !== undefined ? [props.on] : [])] : about !== undefined ? [about] : []) as [ShownFile?, string?, HeldBubble?])))
       .catch((): { ok: false; why: string } => ({ ok: false, why: windowText("moss.bots.dynamic.retrySend") }));
@@ -1192,12 +1192,12 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
     setSending(false);
     if (r.ok) {
       props.onAnswered?.();
-      told.current = props.about?.name;
+      told.current = aboutKey;
       if (!receipt.edited) { typed.current = true; setText(""); }
       // Another picture can arrive while this message is on its way.
       setImages((now) => now.filter((i) => !images.includes(i)));
       setFiles((now) => now.filter((f) => !files.includes(f)));
-    } else { props.leaving.current = Math.max(0, props.leaving.current - 1); if ("about" in r) told.current = props.about?.name; setWhy(r.why); }
+    } else { props.leaving.current = Math.max(0, props.leaving.current - 1); if ("about" in r) told.current = aboutKey; setWhy(r.why); }
   };
   // What the window keeps (names and ids): a message carries at most 8 pictures and 10 files. What won't fit is let go of in main
   // and said, never silently cut. A chip's x, and this composer going away (another bot shown), tell main to drop the id.
@@ -1209,7 +1209,9 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
     setImages([]); setFiles([]);
   }, [props.bot.id]);
   const told = useRef<string | undefined>(undefined);
-  useEffect(() => { told.current = undefined; }, [props.about?.name, props.bot.id]);
+  const file = props.about;
+  const aboutKey = file && JSON.stringify([file.bot, file.library, file.path, file.seq, file.n, file.name]);
+  useEffect(() => { told.current = undefined; }, [aboutKey, props.bot.id]);
   const drop = (id: string): void => bridge().releaseAttachments([id]);
   const take = (got: Attached[]): void => {
     if (got.length === 0) return;
