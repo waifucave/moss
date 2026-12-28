@@ -1,5 +1,9 @@
 package com.waifucave.moss.phone
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Modifier
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.CompositionLocalProvider
@@ -241,7 +245,12 @@ class CodePanelPicturesTest(private val dark: Boolean) {
         compose.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
                 Themed(dark, 1f) { MossTheme(dark) {
-                    com.waifucave.moss.phone.ui.OutputRow(client, "c1", com.waifucave.moss.phone.model.SessionOutputs.Item("notes", "Notes.md", "document"))
+                    Surface(modifier = Modifier.fillMaxSize(), color = MossTheme.colors.background, contentColor = MossTheme.colors.text) {
+                        Column {
+                            com.waifucave.moss.phone.ui.WorkHeading(phoneText("Outputs"))
+                            com.waifucave.moss.phone.ui.OutputRow(client, "c1", com.waifucave.moss.phone.model.SessionOutputs.Item("notes", "Notes.md", "document"))
+                        }
+                    }
                 } }
             }
         }
