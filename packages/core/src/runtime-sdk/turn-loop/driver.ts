@@ -38,7 +38,7 @@ import { addsToolsAtEnd } from "../search-loads";
 import { junctionHint } from "./junction-hint";
 import { runtimeStderrSink } from "./runtime-stderr";
 import { constants as fsConstants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmdirSync, unlinkSync } from "node:fs";
-import { open, stat as statAsync, unlink, type FileHandle } from "node:fs/promises";
+import { open, unlink, type FileHandle } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { reservedMcpServerNames } from "../../capabilities/names";
 import { query as sdkQuery, requireBrand, type CanUseTool, type HookCallbackMatcher, type McpServerConfig, type Options, type Query, type SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
@@ -1182,6 +1182,7 @@ export class BotSessionDriver implements SessionDriver {
     // The book says where the session is from its start (the built-in browser opens its tabs there), not only after its first attach.
     const startsOn = phone?.device ?? attachedDevice ?? attached;
     if (startsOn !== undefined) deps.tree?.attachments?.set(ctx.sessionId, startsOn);
+    else if (shell === "attached") deps.tree?.attachments?.markAttached(ctx.sessionId);
     this.#door = deps.tree === undefined || this.#router === undefined ? undefined : new TreeDoor({
       sessionId: ctx.sessionId, sessionKind: ctx.caller.sessionKind, ...(ctx.caller.bot === undefined ? {} : { bot: ctx.caller.bot }), computer: ctx.computer,
       // Read at each call: a turn the bot began by itself is judged lower than its level (`bots/unasked.ts`).
@@ -1776,8 +1777,7 @@ export class BotSessionDriver implements SessionDriver {
     });
   }
 
-  /** A READ that missed on the attached computer: where this computer holds the path, if it does and the session may read it. The
-   *  look is asynchronous; a path the file fence refuses is not told about. */
+  /** Translate a spelling only. A miss never looks up a file on another disk. */
   async #hereHint(path: string): Promise<string | undefined> {
     const tree = this.#d.tree;
     if (tree?.toTreePath === undefined) return undefined;
@@ -1789,7 +1789,6 @@ export class BotSessionDriver implements SessionDriver {
     }
     if (!isAbsolute(real)) return undefined;
     if (this.#fileFenceRefusal({ tool_name: "Read", tool_input: { file_path: real } }) !== undefined) return undefined;
-    try { await statAsync(real); } catch { return undefined; }
     return tree.toTreePath(tree.directory.self(), real) ?? undefined;
   }
 
@@ -2838,7 +2837,7 @@ export class BotSessionDriver implements SessionDriver {
       pluginId: server.plugin, server: server.server, tool: call.tool, resourceUri, input: call.input, result: call.result, hears: true,
       listTools: async () => ui.tools(server.server, call.tool).map((t) => ({ name: t.name, ...(t.ui === undefined ? {} : { _meta: { ui: t.ui } }) })),
       readResource: (uri) => ui.read(server.server, call.tool, uri, ctx.caller),
-      ...botPageCalls({ ctx, server, runner, doors, ...(this.#d.mcp?.level === undefined ? {} : { level: () => this.#d.mcp?.level?.(ctx) }) }),
+      ...botPageCalls({ ctx, server, runner, doors, place: (tool) => this.#placeFor(server, tool), ...(this.#d.mcp?.level === undefined ? {} : { level: () => this.#d.mcp?.level?.(ctx) }) }),
     };
   }
 

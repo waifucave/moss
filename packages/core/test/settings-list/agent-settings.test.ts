@@ -86,3 +86,15 @@ test("settings use the live attachment with a stable schema", async () => {
   expect(w.box.app).toBe("refuse");
   expect(JSON.parse((await w.call({ do: "get", id: APP })).text).value).toBe("refuse");
 });
+
+test("a routine action remains available while attached elsewhere", async () => {
+  const calls: unknown[] = [];
+  const def = settingsAtAttachment({ attachment: { self: "Studio", current: () => "Laptop" } } as SettingsTools, {
+    name: "SettingsAction", description: "", inputSchema: {},
+    run: async input => { calls.push(input); return { text: "done", isError: false }; },
+  });
+  const action = { action: "routine.list", params: {} };
+  expect((await def.run(action)).isError).toBe(false);
+  expect((await def.run({ action: "plugin.list", params: {} })).text).toContain("attach_environment with Studio");
+  expect(calls).toEqual([action]);
+});

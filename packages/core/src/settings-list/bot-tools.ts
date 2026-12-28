@@ -395,6 +395,7 @@ export function settingsAtAttachment(d: SettingsTools, def: CoreToolDef): CoreTo
     async run(raw, extra) {
       const current = place.current();
       const input = (raw ?? {}) as Record<string, unknown>;
+      if (def.name === "SettingsAction" && typeof input.action === "string" && input.action.startsWith("routine.")) return def.run(raw, extra);
       if (!targets && !(def.name === "Secrets" && input.action === "setting")) {
         if (current !== place.self) return { text: attachFirst(place.self), isError: true };
         return def.run(raw, extra);

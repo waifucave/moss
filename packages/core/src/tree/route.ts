@@ -587,6 +587,9 @@ export class TreeRouter {
         if (name === undefined) return { kind: "refused", reason: `no environment is called ${o.computer} (the environments: ${(this.#d.names?.() ?? [this.#d.directory.self()]).join(", ")})` };
         if (name !== current) return { kind: "refused", reason: attachFirst(name) };
       }
+      if ((tool === "AppScreenshot" || tool === "PluginInstall" || tool === "PluginStatus") && current !== this.#d.directory.self()) {
+        return { kind: "refused", reason: attachFirst(this.#d.directory.self()) };
+      }
       // Runtime-only shells have no remote executor. A running task keeps its own handle.
       if ((tool === "PowerShell" || tool === "Monitor") && current !== this.#d.directory.self()) {
         return { kind: "refused", reason: attachFirst(this.#d.directory.self()) };
@@ -641,8 +644,9 @@ export class TreeRouter {
 
   #fileRoute(i: Record<string, unknown>, field: string, path: string): TreeRoute {
     const line = this.#shell === "attached" ? this.#otherPath(path) : undefined;
-    if (line) return { kind: "refused", reason: line };
     const p = this.#place(path);
+    // get_file may name a copy in scratch or received files by its home/<host>/… spelling.
+    if (line && !(p && "here" in p && this.#d.here?.(p.here))) return { kind: "refused", reason: line };
     if (p === null) return LOCAL;
     if ("refused" in p) return { kind: "refused", reason: p.refused };
     if (this.#shell === "attached" && !/^home\/memory(?:\/|$)/i.test(path)) {

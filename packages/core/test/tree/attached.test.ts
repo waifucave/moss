@@ -26,7 +26,7 @@ function router(shell: ShellMode | undefined, off: string[] = []): TreeRouter {
     // Any absolute path on a computer as its `disk/<Computer>/…` tree path (`CoreTree.toDiskPath`).
     toDiskPath: (c: string, real: string) => (real.startsWith("/") ? `disk/${c}${real === "/" ? "" : real}` : null),
     // The places this computer's engine named to the session: its scratch folder and its saved tool output.
-    here: (p) => p.startsWith("/engine/scratch/") || p.startsWith("/engine/sdk/projects/"),
+    here: (p) => p.startsWith("/home/Alpha/received/") || p.startsWith("/engine/scratch/") || p.startsWith("/engine/sdk/projects/"),
   }, LUNA, shell === undefined ? {} : { shell });
 }
 
@@ -91,6 +91,7 @@ describe("attached: where each call goes", () => {
     expect(router("by-folder").route("Read", { file_path: "disk/Beta/etc/hosts" })).toEqual({ kind: "local" });
     expect(router(undefined).route("Read", { file_path: "/etc/hosts" })).toEqual({ kind: "local" });
     // The places MOSS named to the session open here, though the same path may exist on Beta; this computer is also home/Alpha/….
+    expect(r.route("Read", { file_path: "home/Alpha/received/file.txt" })).toEqual({ kind: "here", input: { file_path: "/home/Alpha/received/file.txt" } });
     expect(r.route("Read", { file_path: "/engine/scratch/luna/out.txt" })).toEqual({ kind: "local" });
     expect(r.route("Read", { file_path: "/engine/sdk/projects/k/s_1/tool-results/a.txt" })).toEqual({ kind: "local" });
     expect(r.route("Write", { file_path: "/engine/scratch/luna/note.md", content: "x" })).toEqual({ kind: "local" });
@@ -109,6 +110,9 @@ describe("attached: where each call goes", () => {
     ] as const) expect(r.route(tool, input)).toEqual({ kind: "refused", reason: "That is on Gamma. Call attach_environment with Gamma first." });
     expect(r.route("Read", { file_path: "home/Alpha/x" })).toMatchObject({ kind: "refused", reason: expect.stringContaining("on Alpha") });
     expect(r.route("Read", { file_path: "home/Nobody/x" }).kind).toBe("refused");
+    for (const local of ["Monitor", "PowerShell", "AppScreenshot", "PluginInstall", "PluginStatus"]) {
+      expect(r.route(local, {})).toMatchObject({ kind: "refused", reason: expect.stringContaining("attach_environment with Alpha") });
+    }
     // A tool that isn't a tree tool is untouched.
     expect(r.route("TaskList", {})).toEqual({ kind: "local" });
     // Nothing a call does moves it: only `attach`.

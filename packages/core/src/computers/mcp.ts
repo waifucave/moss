@@ -487,10 +487,7 @@ export interface McpCallContext {
   inlineImages?: boolean;
   /** Who asks can be shown a tool's page, now (`mcp-apps/window-words.ts`): the server is told, here and on another computer (`tool.run`'s `pages`). */
   pages?: boolean;
-  /** A local server's call runs on this computer, by name, and nowhere else (the session's own choice, never a field of the
-   *  call): an attached session's home plugin runs at home, a tool that follows the attachment runs where the session is
-   *  attached, and `run_tool` runs its tool on the environment it names. The `computer` field, if the listing gave one, is
-   *  dropped unread. A computer that doesn't run the server is refused (`not_installed`). */
+  /** An attached session selects this host. Legacy targets and explicit connector destinations must agree. */
   at?: string;
 }
 

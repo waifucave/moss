@@ -162,7 +162,7 @@ export class HarnessGroup {
     };
   }
 
-  /** One call: judged, run on the computer it names (the attached one, or this call's `computer`), its text bounded, and, when it
+  /** One call: judged, run on the attached environment, its text bounded, and, when it
    *  worked, what the conversation shows of it (the computer and the command or file, beside the call). */
   async call(tool: string, input: Record<string, unknown>, ctx: { callId: string; signal: AbortSignal }): Promise<GroupResult> {
     const r = await this.#run(tool, input, ctx);
@@ -187,7 +187,7 @@ export class HarnessGroup {
     return here && shell !== "bash" ? "PowerShell" : "Bash";
   }
 
-  /** The computer a call acts on: its own `environment_id`, else the attached one, else this one. */
+  /** The intended target for the transcript, including a refused legacy call. */
   #where(input: Record<string, unknown>): string {
     const own = this.#callComputer(input);
     return (typeof own === "string" ? own : undefined) ?? this.#o.routing.attached()?.computer ?? this.#o.self;
@@ -259,7 +259,7 @@ export class HarnessGroup {
         return asResult(await exec.apply_patch(this.execSession(), withoutEnvironment(input) as never, ctx.signal));
       }
       case "view_image": {
-        return this.#viewImage(typeof input["path"] === "string" ? input["path"] : "", undefined, ctx);
+        return this.#viewImage(typeof input["path"] === "string" ? input["path"] : "", ctx);
       }
       case "list_environments":
       case "attach_environment":
@@ -283,9 +283,9 @@ export class HarnessGroup {
 
   /** A picture: through the door on the attached computer (its holder judges), else this computer's own file (judged here as a Read:
    *  the read rules and the key files), read without blocking and no larger than `VIEW_IMAGE_MAX`. */
-  async #viewImage(path: string, computer: string | undefined, ctx: { callId: string; signal: AbortSignal }): Promise<GroupResult> {
+  async #viewImage(path: string, ctx: { callId: string; signal: AbortSignal }): Promise<GroupResult> {
     if (path === "") return text("view_image takes a path.", true);
-    const got = await this.#o.routing.door.readPicture(path, ctx.signal, computer);
+    const got = await this.#o.routing.door.readPicture(path, ctx.signal);
     if (got.kind === "error") return text(got.text, true);
     if (got.kind === "image") {
       // A model that calls our tools from inside its own script gets text only: the picture is also copied here, and its path said.

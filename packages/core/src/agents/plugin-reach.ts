@@ -1,3 +1,4 @@
+import { attachFirst } from "../tree/attach-first";
 // How MOSS's plugins reach an agent session (spec §9.3 "How plugins reach an ACP agent", [D]): a coding session the
 // user started, or a bot's delegation, on any backend.
 //
@@ -432,9 +433,11 @@ function pageSite(
     callTool: async (name, args, signal, ticket) => {
       // Only a call this gate allowed runs (its ticket); one made any other way is refused.
       if (typeof ticket !== "object" || ticket === null || !issued.has(ticket)) throw new Error("this call wasn't approved");
+      const current = d.environments?.of(s.id)?.attached;
+      if (current !== undefined && call.at !== undefined && current !== call.at) return pageResult([{ type: "text", text: attachFirst(call.at) }], true);
       const g = ticket as Extract<Gated, { ok: true }>;
       const found: FoundTool = { server, tool: { ...tool, name } };
-      const r = await execute(s, pageCtx, found, g, `mcp-app-${crypto.randomUUID()}`, () => {}, signal, call.at);
+      const r = await execute(s, pageCtx, found, g, `mcp-app-${crypto.randomUUID()}`, () => {}, signal, call.at ?? current);
       return pageResult(r.final.content, r.final.isError, r.final === r.out ? r.result : undefined);
     },
   };
@@ -764,7 +767,7 @@ export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "server
       serves: (pluginId, entryScope) => servesSession({ registry: d.registry }, session, pluginId, entryScope),
       servers: () => onBridge,
       ...(session.bot === undefined ? {} : { bot: session.bot }),
-      // The tools only another environment has, on the ones this session attached to: found with their schemas, run with run_tool.
+      // The tools only another environment has, found with their schemas, run after attaching.
       others: () => {
         const where = d.environments?.of(session.id);
         return where === undefined || d.environments === undefined ? [] : otherToolItems(sessionOthers(d, session), d.environments.tree.directory.self(), (name) => d.environments!.tree.directory.get(name)?.online === true);

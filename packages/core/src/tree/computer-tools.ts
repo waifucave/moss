@@ -43,7 +43,7 @@ export class AttachmentBook {
   get(session: string): string | undefined {
     return this.#by.get(session);
   }
-  /** The session was attached to `device` (or a name) before, as its record says: what its tool search finds, not where it is. */
+  /** The session was attached to `device` (or a name) before, as its record says. This does not select it. */
   saw(session: string, device: string): void {
     let seen = this.#seen.get(session);
     if (seen === undefined) this.#seen.set(session, (seen = new Set()));
@@ -75,7 +75,7 @@ export function attachedPhoneName(book: Pick<AttachmentBook, "get">, phones: rea
 
 /** What the runtime's script tool needs of the session's environments to key its lock (one per environment): the NAMES, lowercased.
  *  `localName` is the environment the session runs in, `attachedComputer` the one it acts in now (the same name when it is not
- *  attached elsewhere). A call's own per-call value is its `environment_id` as the model wrote it: an environment id or a name.
+ *  attached elsewhere). Legacy calls can also carry an id or name.
  *  Routing uses device ids (`BotSessionDriver.computerFor`), never these. */
 export interface RuntimeComputerHints {
   localName: string;

@@ -115,8 +115,7 @@ export interface DoorHost {
   copyForRead?(fetch: NonNullable<TreeHandOffTools["fetchShownLocally"]>, input: unknown, ctx: Parameters<TreeTools["run"]>[2], callId: string): Promise<{ path: string; original: string } | undefined>;
   /** The line for a failed command that names another computer's path. */
   elsewhereHint?(input: unknown, ranOn: string): string | undefined;
-  /** A path (absolute or `~`) this computer holds, as its tree path (`home/<This>/…`), or undefined: only a path the session may read,
-   *  looked at without blocking (`fs/promises`). For the hint a READ that missed on the attached computer gets. */
+  /** A possible spelling on this environment, without checking its disk. */
   hereHint?(path: string): Promise<string | undefined>;
   /** The session attached to another computer (its device id): the host records it. */
   attachedChanged?(device: string): void;
@@ -282,13 +281,12 @@ export class TreeDoor {
       const hint = r.isError || treeBashFailed(r.output) ? this.#h.elsewhereHint?.(input, r.computer) : undefined;
       if (hint !== undefined) text = `${text}\n${hint}`;
     }
-    // A READ whose path is not on the attached computer but is on this one: said, with where. Reads only: a write is never
-    // redirected, and nothing is guessed. The look at this computer is asynchronous (`hereHint`).
+    // A read miss can suggest an attachment, but never probes the session host.
     if (r.isError && READ_TOOLS.has(name) && this.#router.shell === "attached" && this.#h.hereHint !== undefined && typeof r.output === "object" && r.output !== null && (r.output as { error?: unknown }).error === "not_found") {
       const given = (call.input as { file_path?: unknown; path?: unknown } | null)?.file_path ?? (call.input as { path?: unknown } | null)?.path;
       if (typeof given === "string") {
         const there = await this.#h.hereHint(given).catch(() => undefined);
-        if (there !== undefined) text = `${text}\n${given} is not on ${route.computer}; where this session runs it is ${there}. Call attach_environment with ${this.#tree.directory.self()} first.`;
+        if (there !== undefined) text = `${text}\nIf you meant ${there}, call attach_environment with ${this.#tree.directory.self()} first.`;
       }
     }
     if (r.isError && typeof r.output === "object" && r.output !== null && (r.output as { error?: unknown }).error === "refused") return { kind: "denied", reason: text, held: true };
