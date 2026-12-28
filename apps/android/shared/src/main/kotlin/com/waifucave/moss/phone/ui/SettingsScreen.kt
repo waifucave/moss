@@ -824,7 +824,7 @@ internal fun SettingEntryRow(
                                 keyboardType = KeyboardType.Decimal,
                                 alignEnd = !largeText,
                                 onDone = { scope.launch { model.setNumber(entry, model.draft(entry)) } },
-                                modifier = Modifier.widthIn(min = 72.dp, max = 140.dp),
+                                modifier = Modifier.widthIn(min = 72.dp, max = 140.dp).semantics { contentDescription = phoneText(entry.title) },
                             )
                             if (dirty) {
                                 TextButton(
@@ -866,7 +866,7 @@ internal fun SettingEntryRow(
                                 lines = if (entry.id == "coding.instructions") 6 else 1,
                                 alignEnd = !largeText,
                                 onDone = { scope.launch { model.setText(entry, model.draft(entry)) } },
-                                modifier = Modifier.widthIn(min = 96.dp, max = 180.dp),
+                                modifier = Modifier.widthIn(min = 96.dp, max = 180.dp).semantics { contentDescription = phoneText(entry.title) },
                             )
                             if (dirty) {
                                 TextButton(
@@ -1063,7 +1063,7 @@ internal fun FadingMenuTrigger(
     label: String,
     currentTitle: String,
     onClick: () -> Unit,
-    largeText: Boolean = false,
+    largeText: Boolean = LocalDensity.current.fontScale >= 1.5f,
 ) {
     val c = MossTheme.colors
     Row(
@@ -1080,7 +1080,7 @@ internal fun FadingMenuTrigger(
             MossType.body,
             c.secondary,
             // Large text has the row to itself: a choice is read to its end.
-            maxLines = if (largeText) 8 else 2,
+            maxLines = if (largeText) Int.MAX_VALUE else 2,
             textAlign = if (largeText) TextAlign.Start else TextAlign.End,
             modifier = if (largeText) Modifier.weight(1f, fill = false) else Modifier.widthIn(max = 200.dp),
         )

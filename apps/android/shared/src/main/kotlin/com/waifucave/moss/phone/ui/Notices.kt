@@ -10,6 +10,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.EngineNotice
@@ -40,6 +41,10 @@ fun NoticesRow(model: NoticesModel, onOpen: () -> Unit) {
 fun NoticesScreen(model: NoticesModel, onBack: () -> Unit) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
+    val large = largeText()
+    val dismissAll: @Composable () -> Unit = {
+        TextButton(onClick = { scope.launch { model.dismissAll() } }) { Text(phoneText(NoticeWords.dismissAll)) }
+    }
     // Opening the list marks everything seen; a notice that arrives while it is open (the count changes) is seen at once too.
     // Keyed on the count, never on the unseen number: marking seen changes that, and must not cancel its own call.
     LaunchedEffect(model, model.notices.size) { model.openedList() }
@@ -50,7 +55,7 @@ fun NoticesScreen(model: NoticesModel, onBack: () -> Unit) {
                 modifier = Modifier.softTop(),
                 title = { Text(phoneText(NoticeWords.title), style = MossType.title) },
                 navigationIcon = { RoundButton(MossIcon.ArrowLeft.vector, phoneText("Back"), onClick = onBack) },
-                actions = { if (model.notices.isNotEmpty()) TextButton(onClick = { scope.launch { model.dismissAll() } }) { Text(phoneText(NoticeWords.dismissAll)) } },
+                actions = { if (!large && model.notices.isNotEmpty()) dismissAll() },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
             )
         },
@@ -58,6 +63,7 @@ fun NoticesScreen(model: NoticesModel, onBack: () -> Unit) {
         Box(Modifier.fillMaxSize().padding(bottom = pad.calculateBottomPadding())) {
             if (model.notices.isEmpty()) EmptyState(MossIcon.Info.vector, phoneText(NoticeWords.title), modifier = Modifier.align(Alignment.Center))
             else LazyColumn(contentPadding = PaddingValues(top = pad.calculateTopPadding() + 12.dp, start = 22.dp, end = 22.dp, bottom = 22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (large) item { dismissAll() }
                 items(model.notices, key = { it.id }) { n -> NoticeCard(n) { scope.launch { model.dismiss(n.id) } } }
             }
         }
@@ -78,7 +84,8 @@ private fun NoticeCard(n: EngineNotice, onDismiss: () -> Unit) {
             Text(it, style = MossType.line, color = c.secondary)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = onDismiss) { Text(phoneText(NoticeWords.dismiss)) }
+            val label = phoneText(NoticeWords.dismiss)
+            TextButton(onClick = onDismiss, modifier = Modifier.semantics { contentDescription = "$label, ${n.text}" }) { Text(label) }
         }
     }
 }
