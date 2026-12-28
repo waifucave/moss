@@ -32,6 +32,10 @@ describe("PluginNew", () => {
   test("its schema offers exactly the SDK's templates; it is the one tool", async () => {
     expect(TOOLS.map((t) => t.name)).toEqual([TOOL_NEW]);
     expect([...TOOLS[0]!.inputSchema.properties.template.enum]).toEqual(Object.keys(PLUGIN_TEMPLATES));
+    const fields = TOOLS[0].inputSchema.properties;
+    expect(fields.id).toMatchObject({ minLength: 2, maxLength: 40 });
+    expect("my-thing").toMatch(new RegExp(fields.id.pattern));
+    expect(fields.name.maxLength).toBe(80);
     expect((await runTool("Nope", {})).isError).toBe(true);
   });
 });

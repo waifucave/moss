@@ -2,7 +2,7 @@
 // as `moss plugin new <template>` writes, for a bot that has no `moss` command at hand. It touches no disk (this
 // plugin's host half is fenced to its own folders): the bot writes the files into its scratch folder. Checking,
 // installing and a plugin's state are the core's own tools (PluginValidate, PluginInstall, PluginStatus).
-import { PLUGIN_TEMPLATES, templateFiles } from "@waifucave/moss-plugin-sdk/templates";
+import { PLUGIN_TEMPLATES, TEMPLATE_ID_RE, TEMPLATE_NAME_MAX, templateFiles } from "@waifucave/moss-plugin-sdk/templates";
 
 /** The tool's name, as the skills name it (`skills/building-plugins/SKILL.md` is the one place a skill does). */
 export const TOOL_NEW = "PluginNew";
@@ -16,13 +16,13 @@ export interface ToolResult {
 export const TOOLS = [
   {
     name: TOOL_NEW,
-    description: `Make a new MOSS plugin's files from a template: the same files as \`moss plugin new <template>\`. Templates: ${Object.entries(PLUGIN_TEMPLATES).map(([k, t]) => `${k} (${t.description})`).join("; ")}. It returns the files; write each one, at its path, into a new folder named after the id in your scratch folder, then check the folder with PluginValidate. Read the building-plugins skill first.`,
+    description: `Return MOSS plugin files without writing them. Templates: ${Object.entries(PLUGIN_TEMPLATES).map(([k, t]) => `${k} (${t.description})`).join("; ")}. Read the building-plugins skill first.`,
     inputSchema: {
       type: "object",
       properties: {
         template: { type: "string", enum: Object.keys(PLUGIN_TEMPLATES), description: "Which starting point." },
-        id: { type: "string", description: "The plugin's id: a letter, then lowercase letters, digits and single hyphens. Its folder has this name." },
-        name: { type: "string", description: "What people see: a short name." },
+        id: { type: "string", minLength: 2, maxLength: 40, pattern: TEMPLATE_ID_RE.source, description: "Folder name, e.g. my-tool." },
+        name: { type: "string", minLength: 1, maxLength: TEMPLATE_NAME_MAX, description: "Display name." },
       },
       required: ["template", "id", "name"],
       additionalProperties: false,
@@ -44,7 +44,7 @@ export function pluginNew(args: unknown): ToolResult {
   return {
     content: [{
       type: "text",
-      text: `Made a ${template} plugin, ${id}: ${Object.keys(made.files).length} files. Write each one below, at its path, into a folder named \`${id}\` in your scratch folder (the folder's name must be the id), change what its README says to change, then check the folder with PluginValidate.\n\n${body}`,
+      text: `${Object.keys(made.files).length} files for ${id} (${template}). Nothing written yet. Write them at the paths below in a new folder named \`${id}\` in scratch. Follow its README, then run PluginValidate on the folder.\n\n${body}`,
     }],
     structuredContent: { id, template, files: made.files },
   };

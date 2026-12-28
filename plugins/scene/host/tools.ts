@@ -42,9 +42,9 @@ export const SCENE_TOOLS: readonly ToolDef[] = [
   tool("scene_read", "Read the 3D scene", "Read the scene as a tree: each node's id, name, kind, transform and material, and for each model file what the panel found in it (size, parts, bones) once the panel has loaded it. Read it first, and again after the person may have edited it.", {}, [], true),
   tool("scene_add", "Add to the 3D scene", `Add a shape (${SHAPE_HELP}), or an empty group to the scene (a 3D model file goes in with scene_add_model, from the 3D files plugin). ${UNITS} Use scene_read to see what is there.`, {
     kind: { type: "string", enum: [...SHAPES, "group"], description: "A shape or \"group\"." },
-    name: { type: "string", minLength: 1, maxLength: MAX_NAME, description: "A name for it (defaults to its shape or file name)." },
+    name: { type: "string", minLength: 1, maxLength: MAX_NAME, description: "Optional node name." },
     parent: nullable("string", "A node (id or name) to put it under; omit for the top level."),
-    params: { type: "object", additionalProperties: { type: "number" }, description: "The shape's sizes in metres, e.g. {\"width\":2,\"height\":0.1,\"depth\":1} for a box; a missing one takes its default." },
+    params: { type: "object", additionalProperties: { type: "number" }, description: "For shapes only. Sizes in metres, e.g. {\"width\":2,\"height\":0.1,\"depth\":1} for a box; a missing one takes its default." },
     position: vec3("[x, y, z] metres."), rotation: vec3("[x, y, z] Euler degrees."),
     scale: { oneOf: [{ type: "number" }, vec3("[x, y, z]")], description: "One number for all axes, or [x, y, z]; above 0." },
     visible: { type: "boolean" },
@@ -57,7 +57,7 @@ export const SCENE_TOOLS: readonly ToolDef[] = [
   }, ["ref"]),
   tool("scene_rename", "Rename a node", "Give a node a new name.", { ref, name: { type: "string", minLength: 1, maxLength: MAX_NAME } }, ["ref", "name"]),
   tool("scene_reparent", "Move a node under another", "Put a node under another node (or null for the top level). Its position, rotation and scale are kept as numbers, now relative to the new parent.", { ref, parent: nullable("string", "The new parent (id or name), or null for the top level.") }, ["ref", "parent"]),
-  tool("scene_set_visible", "Show or hide a node", "Show or hide a node and everything under it.", { ref, visible: { type: "boolean" } }, ["ref", "visible"]),
+  tool("scene_set_visible", "Show or hide a node", "Hide a subtree or show it again. Children keep their own visibility settings.", { ref, visible: { type: "boolean" } }, ["ref", "visible"]),
   tool("scene_set_material", "Colour a node", "Change a node's material: colour, metalness, roughness, opacity. A field set to null goes back to the model's own (or the default grey); reset: true clears all four.", {
     ref, color: nullable("string", "#rrggbb"), metalness: nullable("number", "0 to 1", { minimum: 0, maximum: 1 }), roughness: nullable("number", "0 to 1", { minimum: 0, maximum: 1 }),
     opacity: nullable("number", "0 to 1", { minimum: 0, maximum: 1 }), reset: { type: "boolean" },
