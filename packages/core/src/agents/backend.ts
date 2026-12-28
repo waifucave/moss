@@ -28,7 +28,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterLastWords } from "../platform/program-answer";
 import { UserSelections } from "./acp/selections";
-import { AcpAgentSession, type WireTap } from "./acp/session";
+import { AcpAgentSession, type SavedOpening, type WireTap } from "./acp/session";
 import { opensAt, type OpensOn } from "../fence/open-level";
 import { ADMISSIONS, admissionFor, type SandboxAdmission } from "./sandbox/admission";
 import type { PluginParts } from "./placement";
@@ -112,6 +112,7 @@ type UsesResult = { ok: true; env: Record<string, string> } | { ok: false; found
 
 /** `AgentStartSpec`, plus what lane K's own backends read. */
 export interface AcpStartSpec extends AgentStartSpec {
+  opening?: SavedOpening;
   importHistory?: import("./acp/outside").OutsideHistory;
   background?: import("./background").AgentBackground;
   /** The saved session to go on with (`reattach`) isn't there, so the agent begins anew under its id. */
