@@ -950,7 +950,7 @@ struct ComposerView: View {
 
     private func addPhoto(_ item: PhotosPickerItem) async {
         defer { photoItem = nil }
-        if let data = try? await item.loadTransferable(type: Data.self) { await add(data) }
+        if let data = await withTaskExecutorPreference(OwnQueue.link, operation: { try? await item.loadTransferable(type: Data.self) }) { await add(data) }
     }
     private func add(_ data: Data) async { await model.stagePicture(data) }
 }

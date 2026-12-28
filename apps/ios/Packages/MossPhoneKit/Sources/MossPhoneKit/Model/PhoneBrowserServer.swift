@@ -9,7 +9,7 @@ public actor PhoneBrowserServer {
     public static let frameBytes = 512 * 1024
     public static let messageBytes = 8 * 1024 * 1024
 
-    public nonisolated var unownedExecutor: UnownedSerialExecutor { BrowserLane.shared.asUnownedSerialExecutor() }
+    public nonisolated var unownedExecutor: UnownedSerialExecutor { OwnQueue.browser.asUnownedSerialExecutor() }
     private let backend: PhoneBrowserBackend
     private let send: @Sendable (String) throws -> Void
     private let computer: String
@@ -41,7 +41,7 @@ public actor PhoneBrowserServer {
     /// Forwards the tabs' changes and holds to the computer, until `stop`.
     public func start() {
         guard eventTask == nil else { return }
-        eventTask = Task(executorPreference: BrowserLane.shared) { [weak self, backend] in
+        eventTask = Task(executorPreference: OwnQueue.browser) { [weak self, backend] in
             for await e in await backend.events() {
                 guard let self else { return }
                 await self.tell(e)
@@ -76,7 +76,7 @@ public actor PhoneBrowserServer {
         let closes = method == "tab.command" && (params["command"] as? [String: Any])?["kind"] as? String == "close"
         if method == "tab.open" { asked.insert(tab) }
         let before = closes || tab.isEmpty ? nil : turns[tab]
-        let turn = Task(executorPreference: BrowserLane.shared) {
+        let turn = Task(executorPreference: OwnQueue.browser) {
             await before?.value
             await self.answer(id, method, params, from: from)
         }

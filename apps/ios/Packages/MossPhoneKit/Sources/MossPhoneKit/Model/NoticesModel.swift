@@ -20,7 +20,7 @@ public final class NoticesModel {
 
     public func start() {
         guard listener == nil else { return }
-        listener = Task { [weak self] in
+        listener = Task(executorPreference: OwnQueue.link) { @MainActor [weak self] in
             guard let self else { return }
             let stream = await client.events()
             await self.load()

@@ -43,9 +43,10 @@ final class FileFetch: @unchecked Sendable {
     private(set) var came: Task<Bool, Never>!
 
     init(_ given: URL, as file: IncomingFile, inbox: URL = inbox) {
-        came = Task { [coordinator] in
+        // On a queue of its own, one a file: the system's shared one can stand still, and a file in iCloud must not keep the next one.
+        came = Task(executorPreference: OwnQueue.link) { [coordinator] in
             await withCheckedContinuation { done in
-                DispatchQueue.global(qos: .userInitiated).async { done.resume(returning: Self.copy(given, to: file.url, inbox: inbox, coordinator)) }
+                DispatchQueue(label: "com.waifucave.moss.file", qos: .userInitiated).async { done.resume(returning: Self.copy(given, to: file.url, inbox: inbox, coordinator)) }
             }
         }
     }
@@ -57,8 +58,9 @@ final class FileFetch: @unchecked Sendable {
         let scoped = given.startAccessingSecurityScopedResource()
         defer { if scoped { given.stopAccessingSecurityScopedResource() } }
         let files = FileManager.default
+        let ours = given.deletingLastPathComponent().resolvingSymlinksInPath().path == inbox.resolvingSymlinksInPath().path
         var taken = false
-        coordinator.coordinate(readingItemAt: given, error: nil) { there in
+        func take(_ there: URL) {
             var isFolder: ObjCBool = false
             guard files.fileExists(atPath: there.path, isDirectory: &isFolder), !isFolder.boolValue else { return }
             do {
@@ -67,7 +69,9 @@ final class FileFetch: @unchecked Sendable {
                 taken = true
             } catch {}
         }
-        if taken, given.deletingLastPathComponent().resolvingSymlinksInPath().path == inbox.resolvingSymlinksInPath().path {
+        // The system's copy is this app's alone. Anywhere else the file is somebody's: the system says when it can be read, and fetches it first.
+        if ours { take(given) } else { coordinator.coordinate(readingItemAt: given, error: nil, byAccessor: take) }
+        if taken, ours {
             try? files.removeItem(at: given)
             // The MOSS folder shows in Files (`MossFolder`): an empty Inbox isn't left in it. (`rmdir` takes an empty folder alone.)
             rmdir(inbox.path)
@@ -139,7 +143,10 @@ final class FileFetch: @unchecked Sendable {
     }
     @ObservationIgnored private var fetches: [UUID: FileFetch] = [:]
     /// Whether the file is here, once that is known.
-    func came(_ file: IncomingFile) async -> Bool { await fetches[file.id]?.came.value ?? false }
+    func came(_ file: IncomingFile) async -> Bool {
+        guard let fetch = fetches[file.id] else { return false }
+        return await withTaskExecutorPreference(OwnQueue.link) { await fetch.came.value }
+    }
     /// The person doesn't want it any more, or it has no place to go.
     func stop(_ file: IncomingFile) { fetches.removeValue(forKey: file.id)?.stop() }
 

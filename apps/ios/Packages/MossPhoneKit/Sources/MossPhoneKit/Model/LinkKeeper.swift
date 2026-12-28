@@ -67,7 +67,7 @@ public final class LinkKeeper {
     /// Follows the link: its state now, then each change.
     public func start() {
         guard listener == nil else { return }
-        listener = Task { [weak self] in
+        listener = Task(executorPreference: OwnQueue.link) { @MainActor [weak self] in
             guard let self else { return }
             let stream = await client.events()
             // The app starts with the link still being dialled: the same quiet line.
@@ -107,14 +107,14 @@ public final class LinkKeeper {
         timer?.cancel()
         let w = window
         timer = Task { [weak self] in
-            try? await Task.sleep(for: w)
+            await OwnQueue.link.pause(for: w)
             // "Can't reach" is said when it is true, not when a time is up.
             while !Task.isCancelled, let self, !self.up {
                 self.tooSoon = await self.client.linkReach() == .trying
                 guard !Task.isCancelled else { return }
                 self.update()
                 guard self.tooSoon else { return }
-                try? await Task.sleep(for: .milliseconds(500))
+                await OwnQueue.link.pause(for: .milliseconds(500))
             }
             guard !Task.isCancelled else { return }
             self?.update()

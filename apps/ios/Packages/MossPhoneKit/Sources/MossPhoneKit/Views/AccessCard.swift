@@ -209,7 +209,9 @@ struct AccessCard: View {
             }
         }
         .task(id: moved) {
-            guard moved, (try? await Task.sleep(for: .milliseconds(600))) != nil else { return }
+            guard moved else { return }
+            await OwnQueue.link.pause(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
             moved = false
         }
         .task(id: waitReason) {

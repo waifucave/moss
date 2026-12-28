@@ -52,10 +52,57 @@ class EngineFlowTests: XCTestCase {
         let end = Date().addingTimeInterval(seconds)
         while Date() < end {
             if await f() { return }
-            try await Task.sleep(for: .milliseconds(200))
+            await OwnQueue.link.pause(for: .milliseconds(200))
         }
         XCTFail("timed out: \(what)")
         throw Harness.Failure(description: "timed out: \(what)")
+    }
+
+    /// Runs `body` while every one of Swift's shared threads waits, as the system has them wait while the answer to a lookup of its own is late.
+    @MainActor
+    private func whileTheThreadsWait(_ body: @MainActor () async throws -> Void) async throws {
+        final class Held: @unchecked Sendable {
+            let gate = DispatchSemaphore(value: 0), lock = NSLock()
+            private var went = false
+            func wait() { gate.wait() }
+            func other() { lock.withLock { went = true } }
+            var otherWent: Bool { lock.withLock { went } }
+        }
+        let held = Held(), all = ProcessInfo.processInfo.activeProcessorCount
+        for _ in 0..<all { Task.detached(priority: .userInitiated) { held.wait() } }
+        defer { for _ in 0..<all { held.gate.signal() } }
+        try await withTaskExecutorPreference(OwnQueue.link) {
+            // The system may hold some of them itself, so none is counted: they all wait once other work of the app does.
+            try await eventually("every shared thread waits") {
+                let other = Held()
+                Task.detached(priority: .userInitiated) { other.other() }
+                await OwnQueue.link.pause(for: .milliseconds(500))
+                return !other.otherWent
+            }
+            // Where the app itself stood still meanwhile, and for how long: that tells a slow Mac from a queue that something holds up.
+            let gaps = [Gaps("main thread", .main), Gaps("queue of its own", DispatchQueue(label: "iw.gaps", qos: .userInitiated))]
+            let link = Gaps("link queue", nil)
+            let beats = Task(executorPreference: OwnQueue.link, priority: .userInitiated) { while !Task.isCancelled { link.beat(); await OwnQueue.link.pause(for: .milliseconds(100)) } }
+            defer { beats.cancel(); print("IW threads held: " + (gaps + [link]).map(\.words).joined(separator: ", ")); gaps.forEach { $0.stop() } }
+            try await body()
+        }
+    }
+
+    /// The longest time a queue let pass between two beats, one each 100 ms.
+    private final class Gaps: @unchecked Sendable {
+        private let name: String, lock = NSLock(), timer: DispatchSourceTimer?
+        private var last = DispatchTime.now(), longest = 0.0, beats = 0
+        init(_ name: String, _ queue: DispatchQueue?) {
+            self.name = name
+            timer = queue.map { DispatchSource.makeTimerSource(queue: $0) }
+            timer?.schedule(deadline: .now(), repeating: .milliseconds(100))
+            timer?.setEventHandler { [weak self] in self?.beat() }
+            timer?.activate()
+        }
+        func beat() { lock.withLock { let now = DispatchTime.now(); longest = max(longest, Self.seconds(last, now)); last = now; beats += 1 } }
+        func stop() { timer?.cancel() }
+        var words: String { lock.withLock { String(format: "%@ longest gap %.1f s in %d beats", name, max(longest, Self.seconds(last, .now())), beats) } }
+        private static func seconds(_ a: DispatchTime, _ b: DispatchTime) -> Double { Double(b.uptimeNanoseconds &- a.uptimeNanoseconds) / 1e9 }
     }
 
     /// Waits for the link, and says how long it took and how it stood meanwhile. One that isn't up in time says so with the link's own lines: a slow
@@ -466,7 +513,7 @@ class EngineFlowTests: XCTestCase {
 
         // The screens' models, on the real client.
         let cards = CardsModel(client: client, app: app)
-        cards.start()
+        await Task(priority: .userInitiated) { cards.start() }.value
         try await eventually("the card waiting at connect on screen") { cards.cards.contains { $0.id == atConnect } }
         let raised = try await harness.run("raiseCard", app == .moss
             ? ["title": "Raised after connect", "rich": true, "bot": bot?["id"] as? String ?? ""]
@@ -528,7 +575,7 @@ class EngineFlowTests: XCTestCase {
             let row = try XCTUnwrap(rows.first { $0.id == codingSession })
             conversation = ConversationModel(source: .session(row), client: client)
         }
-        conversation.start()
+        await Task(priority: .userInitiated) { conversation.start() }.value
         try await eventually("the conversation loaded") { conversation.errorText == nil && conversation.offers != nil }
         // Subscribe before sending. Replay each actual transport event through the same reducer,
         // so an acknowledgement arriving in the same display frame cannot hide a missing transition.
@@ -810,10 +857,40 @@ class EngineFlowTests: XCTestCase {
         }
         try await eventually("the reply after the restart", seconds: 60) { conversation.messages.count >= before + 2 && conversation.messages.last?.role != .user }
 
-        // Unpairing leaves nothing of the pairing in the Keychain, the device's own keys included.
-        cards.stopListening(); conversation.stopListening()
+        // The system holds every one of Swift's shared threads: a message goes out and its reply comes, a card comes and is answered, and the phone
+        // is unpaired. Each is begun as a button begins it. Unpairing leaves nothing of the pairing in the Keychain, the device's own keys included.
         DefaultsPinStore(defaults: .standard).pinned = ["alpha"]
-        await client.unpair()
+        try await whileTheThreadsWait {
+            let there = conversation.messages.count
+            var sent: Bool?, answered = false, unpaired = false
+            conversation.draft = "While the threads wait"
+            Task(priority: .userInitiated) { sent = await conversation.send() }
+            try await eventually("a message sent, no shared thread free") { sent != nil }
+            XCTAssertEqual(sent, true, conversation.errorText ?? "")
+            try await eventually("its reply, no shared thread free", seconds: 60) { conversation.messages.count >= there + 2 && conversation.messages.last?.role != .user }
+
+            let id = (try await harness.run("raiseCard", ["title": "While the threads wait"]) as! [String: Any])["cardId"] as! String
+            try await eventually("a card, no shared thread free") { cards.cards.contains { $0.id == id } }
+            let shown = try XCTUnwrap(cards.cards.first { $0.id == id }), approve = try XCTUnwrap(shown.options.first { $0.kind == .approve })
+            cards.seenOnScreen(shown)
+            var checks = 0
+            defer { print("IW card: \(checks) checks until it was answerable") }
+            do { try await eventually("the card answerable, no shared thread free") { checks += 1; return cards.mayAnswer(shown) } } catch {
+                let now = cards.cards.first { $0.id == id }
+                print("IW card not answerable: \(cards.waitReason(shown) ?? "nothing it waits for"); there: \(now != nil), as it was: \(now == shown), note: \(String(describing: cards.note(for: shown))), the app in front: \(cards.appActive)")
+                throw error
+            }
+            Task(priority: .userInitiated) { await cards.answer(shown, with: approve); answered = true }
+            try await eventually("the card answered, no shared thread free") { answered }
+            XCTAssertNil(cards.notes[id])
+            let decision = try await harness.run("decision", ["cardId": id]) as? [String: Any]
+            XCTAssertEqual(decision?["allowed"] as? Bool, true)
+
+            cards.stopListening(); conversation.stopListening()
+            Task(priority: .userInitiated) { await client.unpair(); unpaired = true }
+            try await eventually("unpaired, no shared thread free") { unpaired }
+            print("IW threads held: sent, answered by the bot, a card answered, unpaired")
+        }
         XCTAssertEqual(try items.count(), 0, "every Keychain item is gone")
         XCTAssertNil(UserDefaults.standard.object(forKey: DefaultsPinStore.defaultKey), "nothing of the computer stays in the app's settings")
 
