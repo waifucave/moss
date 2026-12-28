@@ -279,21 +279,20 @@ internal fun BotTable(table: TableWords, edge: Dp = 0.dp, kept: KeptHeads? = nul
     }
 }
 
-/** The far edge fades, with a soft shade, while there is more to see; [both]: the near one too, once it was moved (a table's first column stays there). */
-internal fun Modifier.fadesAtTheEnd(scroll: ScrollState, ink: Color, both: Boolean = false): Modifier = graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
+/** The far edge fades, with a soft shade of [ink], while there is more to see; [both]: the near one too, once it was moved (a table's first column stays there). */
+internal fun Modifier.fadesAtTheEnd(scroll: ScrollState, ink: Color?, wide: Dp = 28.dp, both: Boolean = false): Modifier = graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
     drawContent()
     val left = scroll.maxValue - scroll.value
-    val fade = 28.dp.toPx()
+    val fade = wide.toPx()
     if (both && scroll.value > 0) {
         val more = (scroll.value / fade).coerceIn(0f, 1f)
         drawRect(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 1 - more), Color.Black), 0f, fade), Offset.Zero, Size(fade, size.height), blendMode = BlendMode.DstIn)
-        drawRect(Brush.horizontalGradient(listOf(ink.copy(alpha = .1f * more), ink.copy(alpha = 0f)), 0f, fade / 2), Offset.Zero, Size(fade / 2, size.height))
     }
     if (left > 0 && scroll.maxValue != Int.MAX_VALUE) {
         val more = (left / fade).coerceIn(0f, 1f)
         val from = Offset(size.width - fade, 0f)
         drawRect(Brush.horizontalGradient(listOf(Color.Black, Color.Black.copy(alpha = 1 - more)), from.x, size.width), from, Size(fade, size.height), blendMode = BlendMode.DstIn)
-        drawRect(Brush.horizontalGradient(listOf(ink.copy(alpha = 0f), ink.copy(alpha = .1f * more)), size.width - fade / 2, size.width), Offset(size.width - fade / 2, 0f), Size(fade / 2, size.height))
+        if (ink != null) drawRect(Brush.horizontalGradient(listOf(ink.copy(alpha = 0f), ink.copy(alpha = .1f * more)), size.width - fade / 2, size.width), Offset(size.width - fade / 2, 0f), Size(fade / 2, size.height))
     }
 }
 

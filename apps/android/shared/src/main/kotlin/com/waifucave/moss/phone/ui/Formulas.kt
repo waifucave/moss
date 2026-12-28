@@ -385,7 +385,9 @@ internal fun FormulaWords(words: AnnotatedString, style: TextStyle, share: Float
                         if (limits.hasBoundedWidth) seen.intValue = limits.maxWidth
                         val placed = formula.measure(limits)
                         layout(placed.width, placed.height) { placed.place(0, 0) }
-                    }.fadesAtTheEnd(scroll, style.color, both = true).horizontalScroll(scroll)) { Lines(picture) { seen.intValue } }
+                    }
+                    // As wide as the letters are large: it falls on a sign, not only on what is between two. A table's shade would stand in the middle of a bubble.
+                    .fadesAtTheEnd(scroll, null, wide = maxOf(28.dp, with(density) { style.fontSize.toDp() }), both = true).horizontalScroll(scroll)) { Lines(picture) { seen.intValue } }
             }
         }
     }

@@ -498,12 +498,13 @@ struct FormulaWords: View {
 
     private func alone(_ formula: ReplyFormula, _ drawing: FormulaDrawing) -> some View {
         let picture = Image(uiImage: drawing.image)
-        let broken = BrokenFormula(formula, drawing, letters: Self.points(letters, size), dark: scheme == .dark)
+        let points = Self.points(letters, size)
+        let broken = BrokenFormula(formula, drawing, letters: points, dark: scheme == .dark)
         let whole = drawing.image.size, below = drawing.below, lines = broken?.lines
         return ViewThatFits(in: .horizontal) {
             picture
             if let broken { broken }
-            WideFormula(picture: picture)
+            WideFormula(picture: picture, fade: max(BotTable.fade, points))
         }
         .alignmentGuide(.firstTextBaseline) { lines?.rise($0.width, whole: whole.width) ?? whole.height - below }
         .frame(maxWidth: centred ? .infinity : nil)
@@ -577,9 +578,11 @@ private struct BrokenFormula: View {
     }
 }
 
-/// A formula wider than its room: it moves sideways, and fades with a soft shade at each edge where there is more of it, as a wide table does.
+/// A formula wider than its room: it moves sideways, and fades at each edge where there is more of it, as a wide table does.
 private struct WideFormula: View {
     let picture: Image
+    /// As wide as the letters are large: it falls on a sign, not only on what is between two. (A table's shade would stand in the middle of a bubble.)
+    let fade: CGFloat
     @State private var moved = false
     @State private var ended = false
 
@@ -599,22 +602,10 @@ private struct WideFormula: View {
             }
             .mask {
                 HStack(spacing: 0) {
-                    fade(.black, .black.opacity(moved ? 0 : 1), BotTable.fade, .leading)
+                    LinearGradient(colors: [.black.opacity(moved ? 0 : 1), .black], startPoint: .leading, endPoint: .trailing).frame(width: fade)
                     Rectangle()
-                    fade(.black, .black.opacity(ended ? 1 : 0), BotTable.fade, .trailing)
+                    LinearGradient(colors: [.black, .black.opacity(ended ? 1 : 0)], startPoint: .leading, endPoint: .trailing).frame(width: fade)
                 }
             }
-            .overlay {
-                HStack(spacing: 0) {
-                    fade(.primary.opacity(0), .primary.opacity(moved ? 0.1 : 0), BotTable.fade / 2, .leading)
-                    Spacer(minLength: 0)
-                    fade(.primary.opacity(0), .primary.opacity(ended ? 0 : 0.1), BotTable.fade / 2, .trailing)
-                }
-                .allowsHitTesting(false).accessibilityHidden(true)
-            }
-    }
-
-    private func fade(_ inside: Color, _ outside: Color, _ width: CGFloat, _ edge: UnitPoint) -> some View {
-        LinearGradient(colors: [inside, outside], startPoint: edge == .leading ? .trailing : .leading, endPoint: edge).frame(width: width)
     }
 }
