@@ -2,36 +2,50 @@ import type { Code, Construct, State, Token } from "micromark-util-types";
 import temml from "temml";
 
 declare module "micromark-util-types" {
-  interface TokenTypeMap { replyMath: "replyMath" }
+  interface TokenTypeMap { replyMath: "replyMath"; replyMathData: "replyMathData" }
 }
 
 // Tokenize before Markdown consumes backslashes, subscripts or stars. Code spans and
 // fences consume their own contents, so these constructs never see them.
 const formula: Construct = {
   tokenize(effects, ok, nok) {
-    let slash = false, display = false, length = 0, last: Code = null;
+    let slash = false, display = false, length = 0, last: Code = null, open = false;
+    // Markdown wants a line ending in a token of its own, also in the middle of a formula.
+    const take = (c: Code) => { if (!open) { effects.enter("replyMathData"); open = true; } effects.consume(c); };
+    const shut = () => { if (open) { effects.exit("replyMathData"); open = false; } };
     const space = (c: Code) => c === 32 || (c !== null && c < 0);
     const finish: State = c => {
       if (!length || (!slash && !display && (space(last) || (c !== null && c >= 48 && c <= 57)))) return nok(c);
+      shut();
       effects.exit("replyMath");
       return ok(c);
     };
     const body: State = c => {
       if (c === null || length > 8192 || (!display && c < -2)) return nok(c);
-      if (!slash && c === 36) {
+      if (c < -2) {
+        shut();
+        effects.enter("lineEnding");
         effects.consume(c);
+        effects.exit("lineEnding");
+        length++;
+        last = c;
+        return body;
+      }
+      if (!slash && c === 36) {
+        take(c);
         if (!display) return finish;
         return next => {
           if (next !== 36) return nok(next);
-          effects.consume(next);
+          take(next);
           return finish;
         };
       }
       if (c === 92) {
-        effects.consume(c);
+        take(c);
         return next => {
           if (next === null) return nok(next);
-          effects.consume(next);
+          if (next < -2) return body(next);
+          take(next);
           if (slash && next === (display ? 93 : 41)) return finish;
           length += 2;
           last = next;
@@ -40,20 +54,20 @@ const formula: Construct = {
       }
       length++;
       last = c;
-      effects.consume(c);
+      take(c);
       return body;
     };
     return c => {
       if (c === null) return nok(c);
       effects.enter("replyMath");
       slash = c === 92;
-      effects.consume(c);
+      take(c);
       return next => {
         if (slash && next !== 40 && next !== 91) return nok(next);
         if (next === null || (!slash && space(next))) return nok(next);
         display = slash ? next === 91 : next === 36;
         if (!slash && !display) return body(next);
-        effects.consume(next);
+        take(next);
         return body;
       };
     };
