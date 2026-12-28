@@ -13,13 +13,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -27,6 +31,7 @@ import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -166,6 +171,50 @@ internal object Formulas {
         while (i < t.length) if (t[i] == FIRST && i + 1 < t.length) { append(formulas[t[i + 1] - '\uDC00']); i += 2 } else append(t[i++])
     }
 
+    private val MARK = Regex("""\\[A-Za-z]+|\\.|[^\\]""", RegexOption.DOT_MATCHES_ALL)
+    private val HOLDS = setOf("&", "\\\\", "\\color", "\\displaystyle", "\\textstyle", "\\scriptstyle", "\\scriptscriptstyle", "\\over", "\\atop", "\\choose", "\\tag",
+        "\\rm", "\\bf", "\\it", "\\sf", "\\tt", "\\cal", "\\tiny", "\\small", "\\normalsize", "\\large", "\\Large", "\\LARGE", "\\huge", "\\Huge")
+
+    /**
+     * A formula in the pieces that may each begin a new line: cut before every "=" that stands in no bracket, fraction or table of its own and that
+     * goes on from what is before it. The rules are the iPhone's too (bubble-cases.json, `breaks`).
+     */
+    fun pieces(tex: String): List<String> {
+        val marks = MARK.findAll(tex).map { it.value }.toList()
+        fun figure(mark: String?) = mark?.singleOrNull() in '0'..'9'
+        val out = ArrayList<String>()
+        val piece = ArrayList<String>()
+        var depth = 0
+        // The mark before, and whether another statement has begun since the last sign: its own sign belongs to it.
+        var last = ""
+        var another = false
+        marks.forEachIndexed { i, mark ->
+            if (last != "\\left" && last != "\\right") when {
+                mark in setOf("{", "(", "[", "\\{", "\\lbrace", "\\left", "\\begin") -> depth++
+                mark in setOf("}", ")", "]", "\\}", "\\rbrace", "\\right", "\\end") -> depth = max(0, depth - 1)
+                depth > 0 -> {}
+                // Rows of its own, and what holds for all that comes after it.
+                mark in HOLDS -> return listOf(tex)
+                mark == "," -> another = another || !(figure(last) && figure(marks.getOrNull(i + 1)))
+                mark in setOf(";", "\\quad", "\\qquad", "\\implies", "\\iff", "\\Rightarrow", "\\Leftrightarrow") -> another = true
+                mark == "\\text" -> another = another || marks.getOrNull(i + 1) == "{" && marks.getOrNull(i + 2) == " "
+                mark == "=" -> {
+                    if (!another && last != "^" && last != "_" && last != "\\not") {
+                        val sign = piece.takeLastWhile { it in setOf(":", "<", ">", "=") }
+                        repeat(sign.size) { piece.removeAt(piece.lastIndex) }
+                        if (piece.any { it.isNotBlank() }) { out.add(piece.joinToString("").trim()); piece.clear() }
+                        piece.addAll(sign)
+                    }
+                    another = false
+                }
+            }
+            piece.add(mark)
+            if (mark.isNotBlank()) last = mark
+        }
+        out.add(piece.joinToString("").trim())
+        return if (out.size !in 2..12) listOf(tex) else out
+    }
+
     /** Whether one can be drawn, and what it says when it is read out. */
     class Read(val drawable: Boolean, val said: String)
     private val kept = object : LinkedHashMap<String, Read>(64, .75f, true) {
@@ -216,7 +265,37 @@ internal object Formulas {
 internal fun FormulaFonts() { rememberLatexMeasurer() }
 
 /** A formula measured at the size of the words around it, and what draws it. */
-internal class FormulaPicture(val size: LatexDimensions, val placeholder: Placeholder, val drawn: @Composable () -> Unit, val inline: InlineTextContent)
+internal class FormulaPicture(val size: LatexDimensions, val placeholder: Placeholder, val drawn: @Composable () -> Unit, val inline: InlineTextContent, pieces: () -> BrokenFormula?) {
+    /** How it goes on in the next line when it is wider than its room; `null` when it can't. */
+    val broken by lazy(LazyThreadSafetyMode.NONE, pieces)
+    /** The renderer keeps some room beside a formula. */
+    val beside get() = (size.widthPx - size.contentWidthPx) / 2
+}
+
+/** The measures of a formula's pieces, and how they stand when it takes more than one line. [space] is between two of them, [letters] the size of the words around it. */
+internal class FormulaLines(val widths: List<Float>, val space: Float, val letters: Float) {
+    /**
+     * Which pieces each line has and how far in the later lines begin, under the first sign where there is room for that; `null` when a piece is
+     * wider than the room.
+     */
+    fun lines(room: Float): Pair<List<IntRange>, Float>? {
+        indents@ for (indent in listOf(widths.first() + space, letters, 0f)) {
+            val lines = ArrayList<IntRange>()
+            var from = 0
+            var end = 0f
+            for (i in widths.indices) {
+                if (i > from && end + space + widths[i] <= room + .5f) { end += space + widths[i]; continue }
+                if (i > from) { lines.add(from until i); from = i }
+                end = (if (lines.isEmpty()) 0f else indent) + widths[i]
+                if (end > room + .5f) continue@indents
+            }
+            lines.add(from..widths.lastIndex)
+            return lines to indent
+        }
+        return null
+    }
+}
+internal class BrokenFormula(val pieces: List<FormulaPicture>, val measures: FormulaLines)
 
 /** The pictures of the formulas in [words], by their source. */
 @Composable
@@ -235,19 +314,27 @@ internal fun formulaPictures(words: List<AnnotatedString>, style: TextStyle, ink
         line.firstBaseline - line.size.height / 2f
     }
     return remember(sources, measurer, middle, dark) {
-        sources.mapNotNull { source ->
+        fun picture(source: String): FormulaPicture? {
             val tex = Formulas.tex(source).let { if (Formulas.display(source)) "$$$it$$" else "$$it$" }
-            val size = measurer.measure(tex, config, dark) ?: return@mapNotNull null
-            val content = measurer.inlineContent(tex, config, dark) ?: return@mapNotNull null
+            val size = measurer.measure(tex, config, dark) ?: return null
+            val content = measurer.inlineContent(tex, config, dark) ?: return null
             // The renderer keeps some room beside a formula; the words' own spaces are enough.
             val beside = ((size.widthPx - size.contentWidthPx) / 2).roundToInt()
             val half = max(size.baselinePx - middle, size.heightPx - size.baselinePx + middle)
             val room = with(density) { Placeholder(ceil(size.contentWidthPx).toSp(), (2 * half).toSp(), PlaceholderVerticalAlign.TextCenter) }
             val drawn: @Composable () -> Unit = { content.children("") }
-            source to FormulaPicture(size, room, drawn, InlineTextContent(room) {
+            return FormulaPicture(size, room, drawn, InlineTextContent(room) {
                 Box(Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).offset { IntOffset(-beside, (half + middle - size.baselinePx).roundToInt()) }) { drawn() }
-            })
-        }.toMap()
+            }) {
+                val words = Formulas.tex(source)
+                val pieces = Formulas.pieces(words).map { source.replaceFirst(words, it) }.takeIf { it.size > 1 && it.all { piece -> Formulas.read(piece).drawable } }?.mapNotNull(::picture)
+                if (pieces == null || pieces.size < 2 || pieces.size != Formulas.pieces(words).size) null else {
+                    val widths = pieces.map { it.size.contentWidthPx }
+                    BrokenFormula(pieces, FormulaLines(widths, max(0f, size.contentWidthPx - widths.sum()) / (widths.size - 1), with(density) { style.fontSize.toPx() }))
+                }
+            }
+        }
+        sources.mapNotNull { source -> picture(source)?.let { source to it } }.toMap()
     }
 }
 
@@ -256,8 +343,9 @@ internal fun Map<String, FormulaPicture>.rooms(words: AnnotatedString): List<Ann
     Formulas.marks(words).mapNotNull { m -> this[m.item]?.let { AnnotatedString.Range(it.placeholder, m.start, m.end) } }
 
 /**
- * Words with the formulas in them drawn. One on a line of its own, and one wider than the line, stands by itself and moves sideways when
- * it is wider than its room; the others flow with the words. [text] draws words with the pictures they hold.
+ * Words with the formulas in them drawn. One on a line of its own, and one wider than the line, stands by itself: when it is wider than its
+ * room it goes on in the next line before an equals sign, or else moves sideways; the others flow with the words. [text] draws words with the
+ * pictures they hold.
  */
 @Composable
 internal fun FormulaWords(words: AnnotatedString, style: TextStyle, share: Float, centred: Boolean = false, text: @Composable (AnnotatedString, Modifier, Map<String, InlineTextContent>) -> Unit) {
@@ -290,9 +378,51 @@ internal fun FormulaWords(words: AnnotatedString, style: TextStyle, share: Float
             val picture = pictures.getValue(source!!)
             Box(if (centred) Modifier.fillMaxWidth() else Modifier, contentAlignment = Alignment.Center) {
                 val scroll = rememberScrollState()
-                Box(Modifier.testTag("reply-formula").semantics { contentDescription = Formulas.read(source).said }.fadesAtTheEnd(scroll, style.color, shade = false).horizontalScroll(scroll)) {
-                    Box(with(density) { Modifier.requiredSize(picture.size.widthPx.toDp(), picture.size.heightPx.toDp()) }) { picture.drawn() }
+                // What it has, before the scrolling gives it as much as it wants.
+                val seen = remember { mutableIntStateOf(Int.MAX_VALUE) }
+                Box(Modifier.testTag("reply-formula").semantics { contentDescription = Formulas.read(source).said }
+                    .layout { formula, limits ->
+                        if (limits.hasBoundedWidth) seen.intValue = limits.maxWidth
+                        val placed = formula.measure(limits)
+                        layout(placed.width, placed.height) { placed.place(0, 0) }
+                    }.fadesAtTheEnd(scroll, style.color, both = true).horizontalScroll(scroll)) { Lines(picture) { seen.intValue } }
+            }
+        }
+    }
+}
+
+/** A formula in one line, or in several where it is wider than [room] and its pieces fit in it. What it says is said around it. */
+@Composable
+private fun Lines(picture: FormulaPicture, room: () -> Int) {
+    val density = LocalDensity.current
+    val broken = remember(picture) { picture.broken }
+    Layout({
+        for (one in listOf(picture) + broken?.pieces.orEmpty())
+            Box(with(density) { Modifier.requiredSize(one.size.widthPx.toDp(), one.size.heightPx.toDp()) }) { one.drawn() }
+    }, Modifier.clearAndSetSemantics {}) { parts, _ ->
+        val stand = broken?.takeIf { picture.size.widthPx > room() + .5f }?.measures?.lines(room() - 2 * picture.beside)
+        if (broken == null || stand == null) {
+            val whole = parts[0].measure(Constraints())
+            return@Layout layout(whole.width, whole.height) { whole.place(0, 0) }
+        }
+        val (lines, indent) = stand
+        val measures = broken.measures
+        val pieces = broken.pieces
+        val placed = parts.drop(1).map { it.measure(Constraints()) }
+        val between = measures.letters * .35f
+        val rises = lines.map { line -> line.maxOf { pieces[it].size.baselinePx } }
+        val falls = lines.map { line -> line.maxOf { pieces[it].size.heightPx - pieces[it].size.baselinePx } }
+        val starts = lines.indices.map { if (it == 0) 0f else indent }
+        val widths = lines.mapIndexed { n, line -> starts[n] + line.sumOf { measures.widths[it].toDouble() }.toFloat() + measures.space * (line.count() - 1) }
+        layout(ceil(widths.max() + 2 * picture.beside).toInt(), ceil(rises.sum() + falls.sum() + between * (lines.size - 1)).toInt()) {
+            var y = 0f
+            lines.forEachIndexed { n, line ->
+                var x = picture.beside + starts[n]
+                for (i in line) {
+                    placed[i].place((x - pieces[i].beside).roundToInt(), (y + rises[n] - pieces[i].size.baselinePx).roundToInt())
+                    x += measures.widths[i] + measures.space
                 }
+                y += rises[n] + falls[n] + between
             }
         }
     }

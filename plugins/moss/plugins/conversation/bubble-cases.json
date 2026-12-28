@@ -1,5 +1,5 @@
 {
- "about": "How a bot's answer is cut into its bubbles: `parts` joined by an empty line is the answer, `bubbles` what each says (its letters and figures; a code block without its language, a list without its marks). The engine lets the parts go one by one (packages/core/src/bots/reply-bubbles.ts); the window (apps/moss replyPieces.ts), the iPhone (Markdown.pieces) and Android (replyPieces) draw the bubbles: a table and code stand in one of their own, below the words that come before them (`first`: what the engine lets go of the last part before it is whole). `tables`: how a table in a bot's answer is read and its columns set (`start`, `center`, `end`); `writing`: what is drawn of one that isn't finished (`head` and `rows`; none: only its `words`). `code`: what in a block of code has which colour (`pieces`, in its order; none: it stays plain) and how its language is written over it (`name`). `formulas`: the formulas in an answer as they were written, in their order (none: all of it is words).",
+ "about": "How a bot's answer is cut into its bubbles: `parts` joined by an empty line is the answer, `bubbles` what each says (its letters and figures; a code block without its language, a list without its marks). The engine lets the parts go one by one (packages/core/src/bots/reply-bubbles.ts); the window (apps/moss replyPieces.ts), the iPhone (Markdown.pieces) and Android (replyPieces) draw the bubbles: a table and code stand in one of their own, below the words that come before them (`first`: what the engine lets go of the last part before it is whole). `tables`: how a table in a bot's answer is read and its columns set (`start`, `center`, `end`); `writing`: what is drawn of one that isn't finished (`head` and `rows`; none: only its `words`). `code`: what in a block of code has which colour (`pieces`, in its order; none: it stays plain) and how its language is written over it (`name`). `formulas`: the formulas in an answer as they were written, in their order (none: all of it is words). `breaks`: where a formula too wide for its line may go on in the next (`Formulas.pieces` on both phones).",
  "cases": [
   {
    "name": "three paragraphs",
@@ -933,6 +933,82 @@
    "name": "one that is still being written",
    "text": "The area is $\\frac{1}{2",
    "formulas": []
+  }
+ ],
+ "breaks": [
+  {
+   "name": "before each equals sign",
+   "tex": "x_2=\\frac{5-1}{2}=2",
+   "parts": [
+    "x_2",
+    "=\\frac{5-1}{2}",
+    "=2"
+   ]
+  },
+  {
+   "name": "only outside brackets, fractions and tables",
+   "tex": "P(X=k)=\\frac{a=b}{c}=\\left[y=1\\right)=\\begin{pmatrix}a&b\\\\c=d&e\\end{pmatrix}",
+   "parts": [
+    "P(X=k)",
+    "=\\frac{a=b}{c}",
+    "=\\left[y=1\\right)",
+    "=\\begin{pmatrix}a&b\\\\c=d&e\\end{pmatrix}"
+   ]
+  },
+  {
+   "name": "under a sum",
+   "tex": "\\sum_{i=1}^{n} i = \\frac{n(n+1)}{2}",
+   "parts": [
+    "\\sum_{i=1}^{n} i",
+    "= \\frac{n(n+1)}{2}"
+   ]
+  },
+  {
+   "name": "a sign of two goes along",
+   "tex": "f(x) := x^2, a\\:=b",
+   "parts": [
+    "f(x)",
+    ":= x^2, a\\:=b"
+   ]
+  },
+  {
+   "name": "not in the next of two statements",
+   "tex": "x = 1, \\quad y = 2 = z",
+   "parts": [
+    "x",
+    "= 1, \\quad y = 2",
+    "= z"
+   ]
+  },
+  {
+   "name": "a thousand is one number",
+   "tex": "n = 1,000 = 10^3",
+   "parts": [
+    "n",
+    "= 1,000",
+    "= 10^3"
+   ]
+  },
+  {
+   "name": "one with rows of its own",
+   "tex": "a = b \\\\ c = d",
+   "parts": [
+    "a = b \\\\ c = d"
+   ]
+  },
+  {
+   "name": "a colour that holds to the end",
+   "tex": "\\color{red} a = b",
+   "parts": [
+    "\\color{red} a = b"
+   ]
+  },
+  {
+   "name": "no equals sign",
+   "tex": "a+b",
+   "parts": [
+    "a+b"
+   ]
   }
  ]
 }

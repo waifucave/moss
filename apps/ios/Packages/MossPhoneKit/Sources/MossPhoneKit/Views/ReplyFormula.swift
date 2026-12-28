@@ -231,6 +231,75 @@ enum Formulas {
     }
 }
 
+extension Formulas {
+    /// A formula in the pieces that may each begin a new line: cut before every "=" that stands in no bracket, fraction or table of its own and
+    /// that goes on from what is before it. The rules are Android's too (bubble-cases.json, `breaks`).
+    static func pieces(_ tex: String) -> [String] {
+        let marks = tex.matches(of: #/\\[A-Za-z]+|\\.|[^\\]/#.dotMatchesNewlines()).map { String($0.output) }
+        var out: [String] = [], piece: [String] = [], depth = 0
+        /// The mark before, and whether another statement has begun since the last sign: its own sign belongs to it.
+        var last = "", another = false
+        func said() -> String { piece.joined().trimmingCharacters(in: .whitespacesAndNewlines) }
+        for (i, mark) in marks.enumerated() {
+            if last != "\\left", last != "\\right" {
+                switch mark {
+                case "{", "(", "[", "\\{", "\\lbrace", "\\left", "\\begin": depth += 1
+                case "}", ")", "]", "\\}", "\\rbrace", "\\right", "\\end": depth = max(0, depth - 1)
+                case _ where depth > 0: break
+                // Rows of its own, and what holds for all that comes after it.
+                case "&", "\\\\", "\\color", "\\displaystyle", "\\textstyle", "\\scriptstyle", "\\scriptscriptstyle", "\\over", "\\atop", "\\choose", "\\tag",
+                     "\\rm", "\\bf", "\\it", "\\sf", "\\tt", "\\cal", "\\tiny", "\\small", "\\normalsize", "\\large", "\\Large", "\\LARGE", "\\huge", "\\Huge": return [tex]
+                case ",": another = another || !(isFigure(last) && i + 1 < marks.count && isFigure(marks[i + 1]))
+                case ";", "\\quad", "\\qquad", "\\implies", "\\iff", "\\Rightarrow", "\\Leftrightarrow": another = true
+                case "\\text": another = another || marks[(i + 1)...].prefix(2) == ["{", " "]
+                case "=":
+                    if !another, last != "^", last != "_", last != "\\not" {
+                        var sign: [String] = []
+                        while let c = piece.last, [":", "<", ">", "="].contains(c) { sign.insert(c, at: 0); piece.removeLast() }
+                        if !said().isEmpty { out.append(said()); piece = [] }
+                        piece += sign
+                    }
+                    another = false
+                default: break
+                }
+            }
+            piece.append(mark)
+            if !mark.allSatisfy(\.isWhitespace) { last = mark }
+        }
+        out.append(said())
+        return out.count < 2 || out.count > 12 ? [tex] : out
+    }
+    private static func isFigure(_ mark: String) -> Bool { mark.count == 1 && ("0"..."9").contains(mark) }
+}
+
+/// The measures of a formula's pieces, and how they stand when it takes more than one line.
+struct FormulaLines: Equatable, Sendable {
+    /// How wide each piece is, and what is between two of them on one line.
+    let widths: [CGFloat], space: CGFloat
+    /// The size of the words around it.
+    let letters: CGFloat
+    /// The narrowest room its pieces fit in.
+    var narrowest: CGFloat { widths.max() ?? 0 }
+
+    /// Which pieces each line has and how far in the later lines begin, under the first sign where there is room for that; nil when a piece is wider
+    /// than the room.
+    func lines(in room: CGFloat) -> (lines: [Range<Int>], indent: CGFloat)? {
+        guard let first = widths.first else { return nil }
+        indents: for indent in [first + space, letters, 0] {
+            var lines: [Range<Int>] = [], from = 0, end: CGFloat = 0
+            for i in widths.indices {
+                if i > from, end + space + widths[i] <= room + 0.5 { end += space + widths[i]; continue }
+                if i > from { lines.append(from..<i); from = i }
+                end = (lines.isEmpty ? 0 : indent) + widths[i]
+                if end > room + 0.5 { continue indents }
+            }
+            lines.append(from..<widths.count)
+            return (lines, indent)
+        }
+        return nil
+    }
+}
+
 /// A formula drawn: a picture in the words' own colour, and how far it goes below their line.
 final class FormulaDrawing {
     let image: UIImage
@@ -374,8 +443,8 @@ extension Text {
     }
 }
 
-/// Words that hold formulas. One on a line of its own, and one wider than the line, stands by itself and moves sideways when it is
-/// wider than its room; the others flow with the words.
+/// Words that hold formulas. One on a line of its own, and one wider than the line, stands by itself: when it is wider than its
+/// room it goes on in the next line before an equals sign, or else moves sideways; the others flow with the words.
 struct FormulaWords: View {
     let words: AttributedString
     let letters: UIFont.TextStyle
@@ -429,11 +498,14 @@ struct FormulaWords: View {
 
     private func alone(_ formula: ReplyFormula, _ drawing: FormulaDrawing) -> some View {
         let picture = Image(uiImage: drawing.image)
+        let broken = BrokenFormula(formula, drawing, letters: Self.points(letters, size), dark: scheme == .dark)
+        let whole = drawing.image.size, below = drawing.below, lines = broken?.lines
         return ViewThatFits(in: .horizontal) {
             picture
+            if let broken { broken }
             WideFormula(picture: picture)
         }
-        .alignmentGuide(.firstTextBaseline) { $0[.bottom] - drawing.below }
+        .alignmentGuide(.firstTextBaseline) { lines?.rise($0.width, whole: whole.width) ?? whole.height - below }
         .frame(maxWidth: centred ? .infinity : nil)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(FormulaSpeech.said(formula) ?? formula.source)
@@ -442,19 +514,107 @@ struct FormulaWords: View {
     }
 }
 
-/// A formula wider than its room: it moves sideways, and its far edge fades while there is more, as a wide table's does.
+/// A formula wider than its room that goes on in the next line, before an equals sign.
+private struct BrokenFormula: View {
+    struct Lines: Layout {
+        /// The pieces' measures without the room their pictures keep around them (`edge`).
+        let measures: FormulaLines
+        let sizes: [CGSize], belows: [CGFloat]
+        static let edge: CGFloat = 1
+        private var between: CGFloat { measures.letters * 0.35 }
+
+        private func stand(in room: CGFloat?) -> (lines: [Range<Int>], indent: CGFloat) {
+            // Asked for its own width (`ViewThatFits`), it is as narrow as it can be.
+            measures.lines(in: max((room ?? 0) - 2 * Self.edge, measures.narrowest)) ?? (lines: [0..<sizes.count], indent: 0)
+        }
+        private func rise(_ line: Range<Int>) -> CGFloat { line.map { sizes[$0].height - belows[$0] }.max() ?? 0 }
+        private func fall(_ line: Range<Int>) -> CGFloat { line.map { belows[$0] }.max() ?? 0 }
+        private func width(_ line: Range<Int>) -> CGFloat { line.reduce(CGFloat(line.count - 1) * measures.space) { $0 + measures.widths[$1] } }
+
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            let (lines, indent) = stand(in: proposal.width)
+            let wide = lines.enumerated().map { n, line in (n == 0 ? 0 : indent) + width(line) }.max() ?? 0
+            return CGSize(width: wide + 2 * Self.edge, height: lines.reduce(CGFloat(lines.count - 1) * between) { $0 + rise($1) + fall($1) })
+        }
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            var y = bounds.minY
+            let (lines, indent) = stand(in: bounds.width)
+            for (n, line) in lines.enumerated() {
+                var x = bounds.minX + (n == 0 ? 0 : indent)
+                let foot = y + rise(line)
+                for i in line {
+                    subviews[i].place(at: CGPoint(x: x, y: foot + belows[i] - sizes[i].height), proposal: .unspecified)
+                    x += measures.widths[i] + measures.space
+                }
+                y = foot + fall(line) + between
+            }
+        }
+        /// Where the first line stands, when that is what is drawn at this width.
+        func rise(_ width: CGFloat, whole: CGFloat) -> CGFloat? {
+            width + 0.5 >= whole || width + 0.5 < measures.narrowest + 2 * Self.edge ? nil : stand(in: width).lines.first.map { rise($0) }
+        }
+    }
+    let lines: Lines
+    private let pictures: [Image]
+
+    /// Nil when it can't go on in another line.
+    init?(_ formula: ReplyFormula, _ drawing: FormulaDrawing, letters: CGFloat, dark: Bool) {
+        // One this small fits everywhere.
+        guard drawing.image.size.width > 120 else { return nil }
+        let pieces = Formulas.pieces(formula.tex), marks = formula.display || formula.source.hasPrefix("\\") ? 2 : 1
+        let drawings = pieces.count < 2 ? [] : pieces.compactMap {
+            FormulaDrawing.of(ReplyFormula(source: formula.source.prefix(marks) + $0 + formula.source.suffix(marks), at: formula.at), letters: letters, dark: dark)
+        }
+        guard drawings.count == pieces.count else { return nil }
+        let widths = drawings.map { $0.image.size.width - 2 * Lines.edge }
+        lines = Lines(measures: FormulaLines(widths: widths, space: max(0, drawing.image.size.width - 2 * Lines.edge - widths.reduce(0, +)) / CGFloat(widths.count - 1), letters: letters),
+                      sizes: drawings.map(\.image.size), belows: drawings.map(\.below))
+        pictures = drawings.map { Image(uiImage: $0.image) }
+    }
+
+    var body: some View {
+        lines { ForEach(pictures.indices, id: \.self) { pictures[$0] } }
+    }
+}
+
+/// A formula wider than its room: it moves sideways, and fades with a soft shade at each edge where there is more of it, as a wide table does.
 private struct WideFormula: View {
     let picture: Image
+    @State private var moved = false
     @State private var ended = false
+
+    #if DEBUG
+    /// A picture's formula shows its middle.
+    private static let movedFirst = ProcessInfo.processInfo.arguments.contains { $0.contains("-formulas-") && $0.hasSuffix("-moved") }
+    #else
+    private static let movedFirst = false
+    #endif
+
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) { picture }
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.x + $0.containerSize.width >= $0.contentSize.width - 1 } action: { _, now in ended = now }
+            .defaultScrollAnchor(Self.movedFirst ? .center : .leading)
+            .onScrollGeometryChange(for: [Bool].self) { [$0.contentOffset.x > 1, $0.contentOffset.x + $0.containerSize.width >= $0.contentSize.width - 1] } action: { _, now in
+                moved = now[0]; ended = now[1]
+            }
             .mask {
                 HStack(spacing: 0) {
+                    fade(.black, .black.opacity(moved ? 0 : 1), BotTable.fade, .leading)
                     Rectangle()
-                    LinearGradient(colors: [.black, .black.opacity(ended ? 1 : 0)], startPoint: .leading, endPoint: .trailing).frame(width: BotTable.fade)
+                    fade(.black, .black.opacity(ended ? 1 : 0), BotTable.fade, .trailing)
                 }
             }
+            .overlay {
+                HStack(spacing: 0) {
+                    fade(.primary.opacity(0), .primary.opacity(moved ? 0.1 : 0), BotTable.fade / 2, .leading)
+                    Spacer(minLength: 0)
+                    fade(.primary.opacity(0), .primary.opacity(ended ? 0 : 0.1), BotTable.fade / 2, .trailing)
+                }
+                .allowsHitTesting(false).accessibilityHidden(true)
+            }
+    }
+
+    private func fade(_ inside: Color, _ outside: Color, _ width: CGFloat, _ edge: UnitPoint) -> some View {
+        LinearGradient(colors: [inside, outside], startPoint: edge == .leading ? .trailing : .leading, endPoint: edge).frame(width: width)
     }
 }

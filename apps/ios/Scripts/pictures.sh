@@ -294,6 +294,9 @@ for AP in light dark; do
     shoot "$AP" code "$CODE" "answer-$part" -screen session -scenario quiet -open c2 -settingsTab "answer-$part"
     shoot "$AP" code "$CODE" "answer-$part-largest" -screen session -scenario quiet -open c2 -settingsTab "answer-$part" -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   done
+  # Moved sideways: more of it on both sides.
+  shoot "$AP" moss "$MOSS" basic-formulas-wide-moved -screen conversation -scenario quiet -open alpha -settingsTab basic-formulas-wide-moved
+  shoot "$AP" code "$CODE" answer-formulas-wide-moved-largest -screen session -scenario quiet -open c2 -settingsTab answer-formulas-wide-moved -scrollTop -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot "$AP" moss "$MOSS" basic-table-thirty -screen conversation -scenario quiet -open alpha -settingsTab basic-table-thirty -scrollTop
   shoot "$AP" moss "$MOSS" basic-table-thirty-middle -screen conversation -scenario quiet -open alpha -settingsTab basic-table-thirty -scrollBy -120
   shoot "$AP" moss "$MOSS" basic-table-largest -screen conversation -scenario quiet -open alpha -settingsTab basic-table-four -scrollBy -1060 -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
@@ -1039,6 +1042,7 @@ if { [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *wide-* ]]; } || [ "${PI
   fi
   if [ "$PICTURES_ONLY" = '^moss-wide-window$' ]; then wide_test=MOSSUITests/WindowPictures; wide_args+=("TARGETED_DEVICE_FAMILY=1,2"); fi
   if [ "$PICTURES_ONLY" = '^moss-(wide-)?provider-words' ]; then wide_test="$wide_test/testProviderWords"; fi
+  if [[ "$PICTURES_ONLY" == *wide-formulas* ]]; then wide_test="$wide_test/testFormulas"; fi
   if [ "$PICTURES_ONLY" = '^moss-(wide-)?warnings' ]; then wide_test="$wide_test/testWarnings"; fi
   xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$WIDE" \
     -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \

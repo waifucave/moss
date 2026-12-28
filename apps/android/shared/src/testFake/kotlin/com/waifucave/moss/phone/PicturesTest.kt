@@ -39,11 +39,13 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.getOrNull
@@ -57,6 +59,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -547,9 +550,10 @@ val PICTURES = listOf(
         scrollBy = if (page == "thirtymiddle") 560 else 0), fontScale = if (page.endsWith("largest")) 2f else 1f, press = if (page.endsWith("end")) "table-end" else null)
 } + formulaPages.keys.flatMap { page ->
     val scale = if (page.endsWith("largest")) 2f else 1f
-    val top = page.startsWith("grid")
-    listOf(moss("formulas-$page", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha", scrollTop = top), fontScale = scale),
-        code("formulas-$page", FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2", scrollTop = top), fontScale = scale))
+    val top = page.startsWith("grid") || "moved" in page
+    val press = if ("moved" in page) "formula-middle" else null
+    listOf(moss("formulas-$page", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha", scrollTop = top), fontScale = scale, press = press),
+        code("formulas-$page", FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2", scrollTop = top), fontScale = scale).copy(press = press))
 } + codeReplyPages.keys.map { page ->
     code("widgets-$page", FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2"))
 } + replyPrograms.keys.flatMap { page ->
@@ -944,6 +948,10 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     compose.onNodeWithTag("shard-creator").performTouchInput { swipeUp() }
                 }
                 "table-end" -> repeat(4) { compose.onNodeWithTag("table", useUnmergedTree = true).performTouchInput { swipeLeft() }; compose.waitForIdle() }
+                "formula-middle" -> compose.onAllNodesWithTag("reply-formula", useUnmergedTree = true).onFirst().let { formula ->
+                    val more = formula.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange].maxValue()
+                    formula.performSemanticsAction(SemanticsActions.ScrollBy) { move -> move(more / 2, 0f) }
+                }
                 "swipe-message" -> compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").performTouchInput { swipeLeft() }
                 "hold-message" -> compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").performTouchInput { longClick() }
                 "bot-top-face" -> compose.onNodeWithTag(it, useUnmergedTree = true).performClick()
