@@ -390,8 +390,10 @@ enum AuditRunner {
     /// Audits one screen. `next` is told when the screen stands, before its audit (nil), and after each audit, with what that found where the screen
     /// stood: it goes to another place of the same screen and says true, and that is audited too. Returns the texts that were scrolled into view to be measured (`IW AUDIT SCROLLED` in the log).
     @discardableResult
-    static func run(bundleID: String, screen: String, size: String?, in test: XCTestCase) throws -> [String] {
-        try run(bundleID: bundleID, scene: XCTUnwrap(screensByApp[bundleID]?.first { $0.0 == screen }), size: size, in: test)
+    static func run(bundleID: String, screen: String, size: String?, dark: Bool = false, in test: XCTestCase) throws -> [String] {
+        let (_, arguments) = try XCTUnwrap(screensByApp[bundleID]?.first { $0.0 == screen })
+        let scene = dark ? (screen + "-dark", arguments + ["-dark"]) : (screen, arguments)
+        return try run(bundleID: bundleID, scene: scene, size: size, in: test)
     }
 
     @discardableResult
