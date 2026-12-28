@@ -130,6 +130,9 @@ class EngineFlowTests: XCTestCase {
     @MainActor
     private func receiptPicture(_ name: String, conversation: ConversationModel, cards: CardsModel) async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        // A screen says to its cards whether the app is in front. In a window of a test's own it says no, and a card seen after that would never count.
+        let inFront = cards.appActive
+        defer { print("IW receipt \(name): its screen said the app is in front: \(cards.appActive), before: \(inFront)"); cards.setAppActive(inFront) }
         let window = UIWindow(windowScene: scene)
         let host = UIHostingController(rootView: ConversationScreen(model: conversation, cards: cards))
         window.rootViewController = host
@@ -877,7 +880,7 @@ class EngineFlowTests: XCTestCase {
             defer { print("IW card: \(checks) checks until it was answerable") }
             do { try await eventually("the card answerable, no shared thread free") { checks += 1; return cards.mayAnswer(shown) } } catch {
                 let now = cards.cards.first { $0.id == id }
-                print("IW card not answerable: \(cards.waitReason(shown) ?? "nothing it waits for"); there: \(now != nil), as it was: \(now == shown), note: \(String(describing: cards.note(for: shown)))")
+                print("IW card not answerable: \(cards.waitReason(shown) ?? "nothing it waits for"); there: \(now != nil), as it was: \(now == shown), note: \(String(describing: cards.note(for: shown))), the app in front: \(cards.appActive)")
                 throw error
             }
             Task(priority: .userInitiated) { await cards.answer(shown, with: approve); answered = true }
