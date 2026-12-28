@@ -32,6 +32,7 @@ import { activityApi } from "../../activity/api";
 import { picturesApi } from "../../pictures/api";
 import { streamsApi } from "../../streams/api";
 import { turnsApi } from "../../turns/api";
+import { Elsewhere } from "../elsewhere";
 import { ownToolsApi } from "../own-tools";
 import { downloadsApi } from "../../plugin-downloads/api";
 
@@ -43,7 +44,7 @@ const read = (rel: string) => readFileSync(join(SRC, rel), "utf8");
 const NOT_SERVED_YET: Partial<Record<ApiCallPath, string>> = {};
 
 /** The router's own calls, written inline in daemon-host.ts (a component's `host.call`, a host half's `ui.send`). */
-const INLINE = ["host.call", "ui.send"] as const;
+const INLINE = ["host.call", "routines.say", "ui.send"] as const;
 
 function served(): Set<string> {
   const f = {} as never;
@@ -66,6 +67,7 @@ function served(): Set<string> {
     picturesApi(f),
     downloadsApi(f),
     toolsApi(),
+    new Elsewhere().api(),
     ownToolsApi(() => undefined),
     modelApi({ router: () => null, settings: () => undefined }),
   ];
