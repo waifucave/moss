@@ -21,6 +21,7 @@
 // * One audit line per fetch in `<home>/audit.jsonl`: the plugin, the host, the path's length, the status or the
 //   refusal. Never the path, the query or the fragment.
 import { ContractError } from "../../contracts/common";
+import { afterRunning, type WaitClock } from "../../clock/running-time";
 import { checkDangerousDomain } from "../../agent/tools/page-core";
 import type { PlatformFetch } from "../../plugin-host/pinned-fetch";
 import { PUBLIC_DOWNLOAD_MAX_BYTES, PUBLIC_DOWNLOAD_TOTAL_MS } from "@waifucave/moss-plugin-sdk";
@@ -36,6 +37,7 @@ export const PUBLIC_TOTAL_MS = 60_000;
 export const PUBLIC_DROPPED_HEADERS = ["authorization", "proxy-authorization", "cookie", "x-api-key", "api-key", "x-goog-api-key", "xi-api-key"] as const;
 
 export interface PublicFetchOptions {
+  clock?: WaitClock;
   /** The pinned fetch (public addresses only). */
   fetch: PlatformFetch;
   /** The user's additions to the dangerous-domain list. */
@@ -100,9 +102,9 @@ export function publicFetch(o: PublicFetchOptions): (pluginId: string, raw: stri
     const controller = new AbortController();
     const onAbort = () => controller.abort(init.signal?.reason);
     init.signal?.addEventListener("abort", onAbort, { once: true });
-    const headTimer = setTimeout(() => controller.abort(new ContractError("timeout", `no answer within ${headMs / 1000} s`)), headMs);
+    const stopHead = afterRunning(headMs, () => controller.abort(new ContractError("timeout", `no answer within ${headMs / 1000} s`)), o.clock);
     // The whole fetch's deadline, body included; cleared when the body ends or the fetch fails before one.
-    const totalTimer = setTimeout(() => controller.abort(new ContractError("timeout", `the page took more than ${totalMs / 1000} s`)), totalMs);
+    const stopTotal = afterRunning(totalMs, () => controller.abort(new ContractError("timeout", `the page took more than ${totalMs / 1000} s`)), o.clock);
     let url = raw;
     let response: Response;
     try {
@@ -148,15 +150,15 @@ export function publicFetch(o: PublicFetchOptions): (pluginId: string, raw: stri
         url = next;
       }
     } catch (err) {
-      clearTimeout(totalTimer);
+      stopTotal();
       throw err;
     } finally {
-      clearTimeout(headTimer);
+      stopHead();
     }
     audit(url, { outcome: "ok", status: response!.status });
     const res = response!;
     if (res.body === null) {
-      clearTimeout(totalTimer);
+      stopTotal();
       init.signal?.removeEventListener("abort", onAbort);
       return new Response(null, { status: res.status, statusText: res.statusText, headers: res.headers });
     }
@@ -169,15 +171,15 @@ export function publicFetch(o: PublicFetchOptions): (pluginId: string, raw: stri
     });
     aborted.catch(() => {});
     let total = 0;
-    let idle: ReturnType<typeof setTimeout> | undefined;
+    let stopIdle: (() => void) | undefined;
     const end = () => {
-      clearTimeout(idle);
-      clearTimeout(totalTimer);
+      stopIdle?.();
+      stopTotal();
       init.signal?.removeEventListener("abort", onAbort);
     };
     const capped = new ReadableStream<Uint8Array>({
       pull: async (c) => {
-        idle = setTimeout(() => controller.abort(new ContractError("timeout", `the page sent nothing for ${idleMs / 1000} s`)), idleMs);
+        stopIdle = afterRunning(idleMs, () => controller.abort(new ContractError("timeout", `the page sent nothing for ${idleMs / 1000} s`)), o.clock);
         let r: Awaited<ReturnType<typeof reader.read>>;
         try {
           r = await Promise.race([reader.read(), aborted]);
@@ -188,7 +190,7 @@ export function publicFetch(o: PublicFetchOptions): (pluginId: string, raw: stri
           c.error(reason instanceof ContractError ? reason : err);
           return;
         }
-        clearTimeout(idle);
+        stopIdle();
         if (r.done) {
           end();
           c.close();

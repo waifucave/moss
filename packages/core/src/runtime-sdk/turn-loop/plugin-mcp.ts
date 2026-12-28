@@ -40,6 +40,7 @@ import { readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative } from "node:path";
 import { topPluginIdOf, type Caller } from "@waifucave/moss-protocol";
 import { ContractError, Listeners, type Unsubscribe } from "../../contracts/common";
+import { afterRunning, type WaitClock } from "../../clock/running-time";
 import { hostProcessFor, isCrashStop, type McpChannel, type PluginHost } from "../../contracts/plugin-host";
 import { listingKey, ownFiles, type KeptListings } from "./kept-listings";
 import { START_RANK, type StartLine, type StartRank } from "../../plugin-host/start-line";
@@ -241,7 +242,7 @@ class ChannelClient {
 
   /** `probe`: ask the server which protocol it speaks; without it, it is spoken to as always (`initialize`). `pages`: an older server hears that
    *  pages can be shown (off for the connection beside, `#plain`). */
-  constructor(private readonly open: () => Promise<McpChannel>, private readonly handshakeMs: number = LIST_TIMEOUT_MS, private readonly asks?: ChannelAsks, private readonly probe = false, private readonly pages = true) {}
+  constructor(private readonly open: () => Promise<McpChannel>, private readonly handshakeMs: number = LIST_TIMEOUT_MS, private readonly asks?: ChannelAsks, private readonly probe = false, private readonly pages = true, private readonly clock?: WaitClock) {}
 
   /** The server has pages: who can't be shown one asks it on a connection of its own (an older server; the current protocol says it each time). */
   hasPages = false;
@@ -390,9 +391,8 @@ class ChannelClient {
   #send(channel: McpChannel, method: string, params: Record<string, unknown>, as: Caller | undefined, signal: AbortSignal | undefined, timeoutMs: number, headers?: Readonly<Record<string, string>>): Promise<unknown> {
     const id = this.#next++;
     return new Promise<unknown>((resolve, reject) => {
-      const timers: ReturnType<typeof setTimeout>[] = [];
       const done = () => {
-        for (const t of timers) clearTimeout(t);
+        cancelTimeout();
         clearInterval(watch);
         signal?.removeEventListener("abort", onAbort);
         this.#pending.delete(id);
@@ -408,12 +408,12 @@ class ChannelClient {
         reject(new ContractError("closed", "the plugin's MCP channel closed during the call"));
       }, CLOSED_POLL_MS);
       (watch as { unref?: () => void }).unref?.();
-      timers.push(setTimeout(() => {
+      const cancelTimeout = afterRunning(timeoutMs, () => {
         done();
         // Given up here, it goes no further there either.
         if (method === "tools/call" && !channel.closed) channel.send({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: id, reason: "timeout" } });
         reject(new ContractError("timeout", `the plugin's MCP server didn't answer ${method} in ${Math.round(timeoutMs / 1000)} s`));
-      }, timeoutMs));
+      }, this.clock);
       this.#pending.set(id, { resolve: (v) => { done(); resolve(v); }, reject: (e) => { done(); reject(e); } });
       if (signal?.aborted) return onAbort();
       signal?.addEventListener("abort", onAbort, { once: true });
@@ -429,7 +429,7 @@ class ChannelClient {
   /** `tasks`: the caller can wait for a task or an answer of the person's. `schema`: the called tool's, for the headers it asks for. `pages`: a page
    *  can be shown to who asks. */
   async request(method: string, params: Record<string, unknown>, o: { as?: Caller; signal?: AbortSignal; timeoutMs: number; tasks?: boolean; schema?: unknown; pages?: boolean }): Promise<unknown> {
-    if (this.hasPages && o.pages !== true && this.#era === "older") return (this.#plain ??= new ChannelClient(this.open, this.handshakeMs, undefined, false, false)).request(method, params, o);
+    if (this.hasPages && o.pages !== true && this.#era === "older") return (this.#plain ??= new ChannelClient(this.open, this.handshakeMs, undefined, false, false, this.clock)).request(method, params, o);
     const channel = await this.#ready();
     if (this.#era !== "current") return this.#send(channel, method, params, o.as, o.signal, o.timeoutMs);
     return this.#send(channel, method, currentParams(params, CLIENT_INFO, { tasks: o.tasks === true, pages: o.pages === true }), o.as, o.signal, o.timeoutMs, o.schema === undefined ? undefined : paramHeaders(o.schema, params.arguments));
@@ -463,6 +463,7 @@ class ChannelClient {
 }
 
 export interface PluginMcpOptions {
+  clock?: WaitClock;
   /** Called after each successful listing of a server (the Tools tab drops values for tools a listing no longer names). */
   onListed?: () => void;
   /** Prepare the cleanup before publishing, so the common read-only case never waits on disk in the listener. */
@@ -806,7 +807,7 @@ export class PluginMcp {
           running.refusals.add(said.refused);
           return "decline";
         },
-      }, probe);
+      }, probe, true, this.#o.clock);
       c = { plugin, name, client };
       this.#clients.set(key, c);
     }
@@ -958,13 +959,13 @@ export class PluginMcp {
     const name = this.#nameOf(c);
     const timeoutMs = this.#o.listTimeoutMs ?? LIST_TIMEOUT_MS;
     const client = this.#client(key, c.pluginId, name, (c.value as HostServerEntry).type);
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let cancelTimeout: (() => void) | undefined;
     const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
+      cancelTimeout = afterRunning(timeoutMs, () => {
         client.close();
         this.#clients.delete(key);
         reject(new ContractError("timeout", `the plugin's MCP server didn't answer in ${Math.round(timeoutMs / 1000)} s`));
-      }, timeoutMs);
+      }, this.#o.clock);
     });
     try {
       const r = await during("plugin MCP: waiting for listing", () => Promise.race([client.request("tools/list", {}, { timeoutMs, pages: true }), timeout]));
@@ -1018,7 +1019,7 @@ export class PluginMcp {
         return undefined;
       });
       client.restPlain();
-      clearTimeout(timer);
+      cancelTimeout?.();
       point("plugin MCP: listing tools ready");
       const marks = isObject(r) && Array.isArray(r.tools) && r.tools.some((t) => isObject(t) && isObject(t.annotations) && typeof t.annotations.readOnlyHint === "boolean");
       const instructions = await during("plugin MCP: a server's instructions read", () => this.#instructions(c));
@@ -1026,7 +1027,7 @@ export class PluginMcp {
       const record = blocking("plugin MCP: listing registry lookup", () => this.#o.registry.get(c.pluginId));
       return { plugin: c.pluginId, bundled: record !== undefined && isBundledMoss(record), name, entry: c.value as HostServerEntry, tools, ...(marks ? {} : { unmarked: true as const }), ...(plain === undefined ? {} : { plain }), ...(instructions === undefined ? {} : { instructions }), ...(client.resources ? { resources: true as const } : {}) };
     } finally {
-      clearTimeout(timer);
+      cancelTimeout?.();
     }
   }
 

@@ -36,6 +36,7 @@ import type {
 import { AGENT_CANCEL_WAIT_MS, AGENT_COMMANDS_MAX } from "../../contracts/agent-backend";
 import type { AgentPermissionOption } from "../../contracts/approval-broker";
 import type { Clock } from "../../contracts/clock";
+import { afterRunning } from "../../clock/running-time";
 import { ContractError, Listeners, type Unsubscribe } from "../../contracts/common";
 import { agentFailureWords, providerOfModel } from "../../projector/failure-words";
 import { RPC_METHOD_NOT_FOUND, RpcError, RpcPeer, type JsonRpcMessage } from "@waifucave/clover-agent-sdk/acp";
@@ -586,11 +587,11 @@ export class AcpAgentSession implements AgentSession {
     try {
       if (opening && method === "session/set_config_option") {
         const deadline = new AbortController();
-        const timer = opening.clock.setTimeout(() => deadline.abort(new SilentConfig()), CONFIG_TIMEOUT_MS);
+        const cancelTimeout = afterRunning(CONFIG_TIMEOUT_MS, () => deadline.abort(new SilentConfig()), opening.clock);
         try {
           return await this.#peer.request(method, params, { signal: deadline.signal });
         } finally {
-          opening.clock.clearTimeout(timer);
+          cancelTimeout();
         }
       }
       return await this.#peer.request(method, params, timeoutMs === undefined ? {} : { timeoutMs });
@@ -737,7 +738,7 @@ export class AcpAgentSession implements AgentSession {
     const blocks: Obj[] = [{ type: "text", text: this.#withPictures(input) }];
     if (this.#caps?.image) for (const img of input.images ?? []) if (IN_PROMPT.has(img.mimeType)) blocks.push({ type: "image", mimeType: img.mimeType, data: img.data });
     const gaveUp = new AbortController();
-    const timer = this.#clock.setTimeout(() => gaveUp.abort(new Error("no answer in time")), STEER_TIMEOUT_MS);
+    const cancelTimeout = afterRunning(STEER_TIMEOUT_MS, () => gaveUp.abort(new Error("no answer in time")), this.#clock);
     try {
       const result = obj(await this.#peer.request(method, { sessionId: this.#agentSessionId, prompt: blocks, _meta: { steering: { idleBehavior: "promptRequired" } } }, { signal: gaveUp.signal }));
       const outcome = str(result?.["outcome"]);
@@ -748,7 +749,7 @@ export class AcpAgentSession implements AgentSession {
       // An error answer is the agent's word that it took nothing; anything else (the time, the link) says nothing.
       return err instanceof RpcError ? "refused" : "unclear";
     } finally {
-      this.#clock.clearTimeout(timer);
+      cancelTimeout();
     }
   }
 

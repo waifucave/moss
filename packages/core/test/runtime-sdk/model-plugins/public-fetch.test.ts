@@ -2,6 +2,7 @@
 // net.fetch handler. A bundled plugin with the capability GRANTED reaches a public host outside its list, keyless,
 // through the web safeguards; without it, the gate refuses. The pinned fetch's seam stands in for DNS and the network.
 import { describe, expect, test } from "bun:test";
+import { FakeClock, flush } from "../../../src/contracts/fakes/clock";
 import { catalogPointDecl } from "../../../../plugin-sdk/src/catalogs/index";
 import { FakePluginRegistry } from "../../../src/contracts/fakes/plugin-registry";
 import { createApiRouter } from "../../../src/plugin-host/api/router";
@@ -122,6 +123,29 @@ describe("network:public", () => {
     const w = world(["network:public"]);
     const r = await w.call("https://news.example.com/huge");
     expect(await r.arrayBuffer().then(() => "read", (e: unknown) => (e as Error).message)).toContain(`${PUBLIC_BODY_MAX_BYTES} bytes`);
+  });
+
+  test("a paused page read keeps the same request and finishes its response after wake", async () => {
+    const clock = new FakeClock(), headers = Promise.withResolvers<Response>();
+    let calls = 0, signal: AbortSignal | null | undefined;
+    const fetch = publicFetch({ clock, fetch: async (_url, init) => { calls++; signal = init.signal; return headers.promise; } });
+    const waiting = fetch("moss/webby", "https://news.example.com/", {}, undefined);
+    clock.stall(5 * 3_600_000);
+    clock.advance(0);
+    expect(signal?.aborted).toBe(false);
+    let send!: () => void;
+    headers.resolve(new Response(new ReadableStream<Uint8Array>({ start(c) {
+      send = () => { c.enqueue(new TextEncoder().encode("ready")); c.close(); };
+    } })));
+    const body = (await waiting).text();
+    await flush();
+    clock.stall(60_000);
+    clock.advance(0);
+    expect(signal?.aborted).toBe(false);
+    send();
+    expect(await body).toBe("ready");
+    expect(calls).toBe(1);
+    expect(clock.pending()).toBe(0);
   });
 
   test("an overall deadline: a page that drips just inside the idle limit still ends at the total", async () => {

@@ -11,6 +11,7 @@ import { fetchFailure } from "./fetch-wire";
 import type { InvocationTable } from "./invocations";
 import { errorToWire } from "./link";
 import { fits, messageCost, messageField, SOCKET_LIMITS } from "./socket-wire";
+import { afterRunning } from "../clock/running-time";
 
 export interface SocketChannelOptions {
   process: HostProcess;
@@ -47,7 +48,7 @@ interface Open {
   held: boolean;
   /** The socket ended; told once the plugin has what came before. */
   ended?: Closed;
-  leftover?: ReturnType<typeof setTimeout>;
+  leftover?: () => void;
   /** The plugin closed it: it takes nothing more. */
   letGo: boolean;
   done: boolean;
@@ -63,7 +64,7 @@ export function socketChannel(o: SocketChannelOptions): SocketChannel {
     s.done = true;
     s.queue = [];
     clearInterval(s.timer);
-    clearTimeout(s.leftover);
+    s.leftover?.();
     if (opens.get(id) === s) opens.delete(id);
   };
 
@@ -85,9 +86,9 @@ export function socketChannel(o: SocketChannelOptions): SocketChannel {
     if (s.done) return;
     if (s.ended !== undefined) {
       if (s.queue.length === 0) return tellEnd(id, s, s.ended);
-      s.leftover ??= setTimeout(() => {
+      s.leftover ??= afterRunning(L.leftoverMs, () => {
         if (!s.done) tellEnd(id, s, { ...s.ended!, error: Object.assign(new Error("the socket ended, and the plugin didn't take its last messages"), { code: "idle_timeout" }) as unknown as NonNullable<Closed["error"]> });
-      }, L.leftoverMs);
+      });
       return;
     }
     const hold = s.queue.length > 0;
