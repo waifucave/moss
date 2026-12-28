@@ -19,6 +19,7 @@ on:
       - apps/ios/Packages/MossPhoneKit/Package.resolved
       - apps/android/**/*.gradle.kts
       - apps/android/gradle/libs.versions.toml
+      - apps/android/gradle/verification-metadata.xml
   pull_request:
     paths: *paths
   workflow_dispatch:
