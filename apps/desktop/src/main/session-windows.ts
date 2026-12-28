@@ -11,6 +11,7 @@
 // native tabs), so nothing here is macOS's.
 
 import { cleanFloatOf, type FloatOf } from "./float/model";
+import type { SessionView } from "@waifucave/moss-protocol";
 
 /** A rectangle on the screen, in screen points (Electron's `Rectangle`). */
 export interface Rect { x: number; y: number; width: number; height: number }
@@ -123,6 +124,12 @@ export function placeOnDisplays(b: Rect, workAreas: readonly Rect[]): Rect {
   if (best !== undefined && workAreas.some((a) => overlap(bar, a) >= Math.min(100, b.width) * Math.min(40, b.height))) return clampTo(b, best);
   const first = workAreas[0];
   return first === undefined ? b : clampTo({ ...b, x: first.x + Math.round((first.width - b.width) / 2), y: first.y + Math.round((first.height - b.height) / 2) }, first);
+}
+
+/** Only a readable session.list can tell us to forget a window. An empty list is a valid answer. */
+export function listedSessions(r: { sessions?: Partial<Pick<SessionView, "id">>[] }): Set<string> | undefined {
+  if (!Array.isArray(r?.sessions) || !r.sessions.every((s): s is Pick<SessionView, "id"> => typeof s?.id === "string")) return undefined;
+  return new Set(r.sessions.map((s) => s.id));
 }
 
 /** The session windows to open again after a restart, from what was kept: each session the engine still has, once, on a

@@ -135,7 +135,7 @@ import { CardReplacer } from "./card-replace";
 import { FallbackNet } from "./fallback-net";
 import { KeptWindows, MAIN } from "./kept-windows";
 import { PrivateChatsHere } from "./private-chats";
-import { cleanAsk, dropDecision, MAX_SESSION_WINDOWS, newWindowBounds, restorePlan, SessionWindowBook, SESSION_WINDOW_MIN, sessionWindowTitle } from "./session-windows";
+import { cleanAsk, dropDecision, listedSessions, MAX_SESSION_WINDOWS, newWindowBounds, restorePlan, SessionWindowBook, SESSION_WINDOW_MIN, sessionWindowTitle } from "./session-windows";
 import { APP_EVENT_AREAS, focusedWindowOf, MAIN_WINDOW, previewMainState, mossFront, FrontWatcher, islandMayDraw, ownChangeMayDraw, placeFromEngine, PlacementBook, PresenceReporter, pressMayBeTaken, pressRefusal, placeLine, showingOf, listCardsUntilRead, windowShowsCard, pressWindowIsOpen, netMove, type CardPlace, type PressSource } from "./card-place";
 import { bringWindowForward, isOwnChangeCard, needsYouSwitch, OwnChangeNotifier } from "./own-change";
 import { afterTap, afterTray, appIsRegular, mainWindowFront, surfaceShown, type MainWindowState, type PutAway } from "./front-rules";
@@ -3830,11 +3830,12 @@ async function restoreSessionWindows(client: { request<T = unknown>(method: stri
   if (kept.length === 0) { sessionWindowsRestored = true; return; }
   let ids: Set<string> | undefined;
   try {
-    const r = await client.request<{ sessions?: { sessionId?: unknown }[] }>("session.list", {}, 10_000);
-    ids = Array.isArray(r.sessions) ? new Set(r.sessions.flatMap((x) => (typeof x.sessionId === "string" ? [x.sessionId] : []))) : undefined;
+    const r = await client.request<{ sessions: SessionView[] }>("session.list", {}, 10_000);
+    ids = listedSessions(r);
   } catch {
     ids = undefined;
   }
+  if (pair.client !== client || leaving || shuttingDown) return;
   const plan = restorePlan(kept, ids, screen.getAllDisplays().map((d) => d.workArea));
   if (ids === undefined) { log("window: the kept session windows wait (the session list could not be read)"); return; }
   sessionWindowsRestored = true;
