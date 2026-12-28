@@ -564,8 +564,10 @@ describeWithEmbeddedRuntime("a bot on the local model, through the real runtime"
 test("the record of what was said meanwhile keeps its last part only", () => {
   const home = temp();
   const kept = keptMeanwhile(home, "s/1");
-  for (let i = 0; i < 40; i++) kept.add({ asked: `q${i} ${"a".repeat(200)}`, answered: "b".repeat(300) });
-  expect(kept.list().at(-1)!.asked).toStartWith("q39");
+  // (Each is on the disk before the next: no more of them than it takes to go past the most that is kept.)
+  for (let i = 0; i < 15; i++) kept.add({ asked: `q${i} ${"a".repeat(200)}`, answered: "b".repeat(300) });
+  expect(kept.list().at(-1)!.asked).toStartWith("q14");
+  expect(kept.list()[0]!.asked).not.toStartWith("q0 ");
   expect(kept.list().reduce((n, e) => n + e.asked.length + e.answered.length, 0)).toBeLessThanOrEqual(6_000);
   expect(JSON.parse(readFileSync(meanwhilePath(home, "s/1"), "utf8")).said.length).toBe(kept.list().length);
   expect(keptMeanwhile(home, "s/1").list().length).toBe(kept.list().length);
