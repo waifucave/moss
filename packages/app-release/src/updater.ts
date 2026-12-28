@@ -25,6 +25,8 @@
 // the person decides: `press` (its window's "Relaunch to update") installs at the first idle moment and says meanwhile what it
 // waits for (`stand`, told through `changed`), and a Quit installs as ever.
 import type { RequestOptions } from "node:http";
+import { execFileSync } from "node:child_process";
+import { replaceImage } from "./appimage-update";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { GitHubProvider } from "electron-updater/out/providers/GitHubProvider";
@@ -504,7 +506,22 @@ export async function startUpdater(deps: UpdaterDeps): Promise<Updater> {
     deps.log("updater: no GitHub publish settings in app-update.yml; this build doesn't update itself");
     return NO_UPDATER;
   }
-  const { autoUpdater } = (await import("electron-updater")).default;
+  const electronUpdater = (await import("electron-updater")).default;
+  // Keep the provider, verified download, quit and relaunch behaviour. Only
+  // replace AppImageUpdater's unlink-then-move install step.
+  const autoUpdater = process.platform === "linux" && nothing === undefined
+    ? new class extends electronUpdater.AppImageUpdater {
+        protected override doInstall(options: { isForceRunAfter: boolean }): boolean {
+          const image = process.env.APPIMAGE;
+          if (!image || !this.installerPath) return false;
+          replaceImage(image, this.installerPath);
+          const env = { ...process.env, APPIMAGE_SILENT_INSTALL: "true" };
+          if (options.isForceRunAfter) void this.spawnLog(image, [], env).catch(err => this.dispatchError(err));
+          else execFileSync(image, [], { env: { ...env, APPIMAGE_EXIT_AFTER_INSTALL: "true" } });
+          return true;
+        }
+      }()
+    : electronUpdater.autoUpdater;
   autoUpdater.logger = { info: (m: unknown) => deps.log(`updater: ${String(m)}`), warn: (m: unknown) => deps.log(`updater: ${String(m)}`), error: (m: unknown) => deps.log(`updater: ${String(m)}`), debug: () => {} };
   if ((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") && deps.testFeed !== undefined) {
     deps.log(deps.testFeed.line);
@@ -530,7 +547,7 @@ export async function startUpdater(deps: UpdaterDeps): Promise<Updater> {
   autoUpdater.on("error", (err: Error) => deps.log(`updater: ${err.message}`));
   const check = (): void => {
     applyChannel();
-    autoUpdater.checkForUpdates().catch((err: unknown) => deps.log(`updater: ${err instanceof Error ? err.message : String(err)}`));
+    autoUpdater.checkForUpdates().then(result => result?.downloadPromise).catch((err: unknown) => deps.log(`updater: ${err instanceof Error ? err.message : String(err)}`));
   };
   check();
   const timer = setInterval(check, UPDATE_CHECK_MS);
