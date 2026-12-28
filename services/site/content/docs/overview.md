@@ -19,7 +19,7 @@ You can install either one, or both. Each works on its own.
 
 ## One engine
 
-Both apps are windows onto one engine, `moss-core`, which runs in the background from the moment you log in. The engine holds everything: your bots and their conversations, coding sessions, plugins and settings live in one folder, `~/.moss`. Your keys are kept apart from it: in the Keychain on macOS, and on Windows and Linux in an encrypted file whose key your system's secret store keeps.
+Both apps use one engine, `moss-core`. By default it starts in the background when you log in. It keeps bots, conversations, coding sessions, plugins and settings in [the home folder](/docs/home-folder/), `~/.moss`. Your keys are in the Keychain on macOS and in an encrypted file in that folder on Windows and Linux.
 
 Because the engine does the work, closing a window stops nothing. Bots keep working, routines keep running, and when one needs you, its card still reaches you.
 

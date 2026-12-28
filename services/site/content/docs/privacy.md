@@ -26,7 +26,7 @@ Each batch is a JSON array of up to 32 totals. Each has a `count` from 1 to 6553
 
 Your bots, their conversations, memory and routines, your coding sessions, your settings and MOSS's logs are files in one folder, `~/.moss`. They stay until you delete them, apart from the old empty sessions MOSS clears away (below). Archiving a bot moves it aside and deletes nothing. Deleting a conversation or a bot removes it from this environment only, not from your other environments ([Deleting](/docs/archiving/#deleting)). **Erase everything** in Settings deletes all of it, as in [Removing MOSS](/docs/uninstall/). The engine's log, `~/.moss/logs/daemon.log`, is rotated at 8 MB with one older copy kept.
 
-Your keys and sign-ins are kept apart from that folder: in the Keychain on macOS, and on Windows and Linux in an encrypted file whose key your system's secret store keeps. On a Linux environment with no secret store, that key is a file only you can read, and MOSS says it is one.
+On macOS the Keychain holds your keys and sign-ins. On Windows and Linux they are in `~/.moss/secrets.enc`. On Linux the key to open it can be in the same folder. See [what to back up](/docs/home-folder/#backing-it-up).
 
 ## Your model provider
 
