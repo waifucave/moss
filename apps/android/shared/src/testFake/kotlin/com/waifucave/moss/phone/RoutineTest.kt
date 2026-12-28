@@ -243,6 +243,19 @@ class RoutineTest {
         assertEquals(mapOf("in" to "U0ANNA00001"), old?.shown)
     }
 
+    @Test fun whatACallStartsShowsItsAddressOrThatThereIsNone() = runTest {
+        val m = RoutinesModel(SampleData.bots.first { it.id == "ember" }, FakeEngineClient(Scenario.quiet)).also { it.load() }
+        suspend fun open(id: String) = RoutineEditModel(m.routines!!.first { it.id == id }, m).also { it.load() }
+        val orders = open("orders")
+        assertEquals("https://hooks.example.com/t0sample/orders", orders.webhook?.url)
+        assertFalse("there is nothing to save", orders.canSave)
+        assertFalse("never written out with the rest", "example.com" in orders.webhook.toString())
+        val door = open("door")
+        assertNotNull(door.webhook); assertNull(door.webhook?.url)
+        // An older environment says nothing of it.
+        assertNull(HostCalls.routine("r", "ember").answer("""{"routine":{"id":"r","bot":"ember","name":"Old","state":"active","triggers":[{"type":"webhook","summary":"a webhook URL"}]},"instructions":"Look."}""") { it }.webhook)
+    }
+
     @Test fun aPluginsRefusalIsShownInItsWordsAndWhatWasTypedStays() = runTest {
         val (m, e) = waiting(FakeEngineClient(Scenario.quiet))
         e.values = e.values + ("in" to "Anna")

@@ -71,6 +71,7 @@
 "30 days" = "30 days";
 "7 days" = "7 days";
 "A bot" = "A bot";
+"A call needs its key too. Copy it with the key in MOSS on your computer." = "A call needs its key too. Copy it with the key in MOSS on your computer.";
 "A call or another app is using it. Tap the microphone again when it is free." = "A call or another app is using it. Tap the microphone again when it is free.";
 "A coding session" = "A coding session";
 "A conversation already running may keep it loaded until it ends." = "A conversation already running may keep it loaded until it ends.";
@@ -454,6 +455,7 @@
 "Chat shortened. Send a message to continue." = "Chat shortened. Send a message to continue.";
 "Chats" = "Chats";
 "Check GitHub before trying again." = "Check GitHub before trying again.";
+"Check Voice in Settings on your linked environment." = "Check Voice in Settings on your linked environment.";
 "Check Wi-Fi or mobile data." = "Check Wi-Fi or mobile data.";
 "Check again" = "Check again";
 "Check answer" = "Check answer";
@@ -1234,6 +1236,7 @@
 "It goes from the library on %lld, for all your devices. Its messages can't open it any more." = "It goes from the library on %1$lld, for all your devices. Its messages can't open it any more.";
 "It hands out the work and checks it. Your plugins still work." = "It hands out the work and checks it. Your plugins still work.";
 "It has new tools" = "It has new tools";
+"It has no address yet. Calls from other services come in through MOSS’s server, and this environment isn’t connected to it." = "It has no address yet. Calls from other services come in through MOSS’s server, and this environment isn’t connected to it.";
 "It is on {0} now." = "It is on {0} now.";
 "It is on %@ now." = "It is on %1$@ now.";
 "It is on %lld now." = "It is on %1$lld now.";
@@ -3079,9 +3082,6 @@
 "View, sort and filter files" = "View, sort and filter files";
 "Visual answers" = "Visual answers";
 "Voice" = "Voice";
-"Check Voice in Settings on your linked environment." = "Check Voice in Settings on your linked environment.";
-"Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Voice stays on when the screen locks. Close this sheet to end it." = "Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Voice stays on when the screen locks. Close this sheet to end it.";
-"Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Android may pause the microphone when the screen locks." = "Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Android may pause the microphone when the screen locks.";
 "Voice conversation" = "Voice conversation";
 "Voice conversation ended." = "Voice conversation ended.";
 "Voice stopped. Check the link and voice provider on your environment." = "Voice stopped. Check the link and voice provider on your environment.";
@@ -3160,11 +3160,11 @@
 "What %@ remembers about you and your work shows up here." = "What %1$@ remembers about you and your work shows up here.";
 "What %lld remembers about you and your work shows up here." = "What %1$lld remembers about you and your work shows up here.";
 "When" = "When";
+"When a Slack message comes" = "When a Slack message comes";
 "When a bot hands work to a coding agent, you can follow it here." = "When a bot hands work to a coding agent, you can follow it here.";
 "When a bot needs your answer, it shows up here." = "When a bot needs your answer, it shows up here.";
 "When a bot or an agent needs your answer, it shows here." = "When a bot or an agent needs your answer, it shows here.";
 "When a mail comes in Gmail" = "When a mail comes in Gmail";
-"When a Slack message comes" = "When a Slack message comes";
 "When a web page changes" = "When a web page changes";
 "When no one is there" = "When no one is there";
 "When there is no internet" = "When there is no internet";
@@ -3259,6 +3259,8 @@
 "Your environment stopped sharing its screen." = "Your environment stopped sharing its screen.";
 "Your environments show up here." = "Your environments show up here.";
 "Your linked environment sends audio to the voice provider you chose. Your words become session messages. Approvals still need a tap. Leaving this screen ends voice." = "Your linked environment sends audio to the voice provider you chose. Your words become session messages. Approvals still need a tap. Leaving this screen ends voice.";
+"Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Android may pause the microphone when the screen locks." = "Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Android may pause the microphone when the screen locks.";
+"Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Voice stays on when the screen locks. Close this sheet to end it." = "Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Voice stays on when the screen locks. Close this sheet to end it.";
 "Your message wasn't sent. It is still here." = "Your message wasn't sent. It is still here.";
 "Your name in Documents" = "Your name in Documents";
 "Your phone still needs to fetch your language. Check the internet connection, then tap the microphone again in a while." = "Your phone still needs to fetch your language. Check the internet connection, then tap the microphone again in a while.";

@@ -23,7 +23,8 @@ internal class FakeHostSettings(name: String, now: Long) {
     class Routine(val id: String, var name: String, var state: String, var schedule: String, var text: String, val next: Long? = null, val last: Long? = null, val bot: String = "alpha",
                   val lately: Pair<Int, Int>? = null, var thread: String = "fork", var zone: String? = null, var why: String? = null,
                   /** What starts it where that is no schedule ([schedule] is then its words), and the form it is changed in: none where the environment is older or its plugin is off. */
-                  val starts: String? = null, var form: com.waifucave.moss.phone.model.RoutineTrigger? = null) {
+                  val starts: String? = null, var form: com.waifucave.moss.phone.model.RoutineTrigger? = null,
+                  /** Of one a call of its web address starts: the address, empty while there is none. */ val address: String? = null) {
         fun view(bot: String) = com.waifucave.moss.phone.model.PhoneRoutine(id, bot, name, state, listOf(schedule), next, pausedWhy = why, lastRunAt = last, schedule = schedule.takeIf { starts == null },
             runs = lately?.first, brought = lately?.second, once = schedule.startsWith("at "), thread = com.waifucave.moss.phone.model.RoutineThread.of(thread), zone = zone)
         /** As the engine answers it. */
@@ -87,6 +88,9 @@ internal class FakeHostSettings(name: String, now: Long) {
         Routine("anna", "Tell me when Anna writes", "active", slackWords(ANNA_WRITES.fields), "Tell them in one line what she wants.", bot = "tansy", thread = "main", starts = "slack", form = ANNA_WRITES),
         // Its plugin is off, or its environment's MOSS older: what starts it is only said.
         Routine("tickets", "Tickets for the harbour concert", "active", "When example.com/tickets changes, looked at every 15 minutes", "Say when tickets are there.", bot = "tansy", thread = "new", starts = "page"),
+        // Made up: where a service would call; the second has none yet.
+        Routine("orders", "A new order came", "active", "a webhook URL with its key", "Say what was ordered.", bot = "ember", thread = "new", starts = "webhook", address = "https://hooks.example.com/t0sample/orders"),
+        Routine("door", "Somebody rang", "active", "a webhook URL with its key", "Say who it was.", bot = "ember", thread = "new", starts = "webhook", address = ""),
     )
     private val rules = mutableListOf("Read(~/Private/**)", "Read(~/Documents/taxes.pdf)")
     val secrets = mutableListOf(Secret("calendar", "Read the calendar", now - 86_400_000), Secret("home-hub", "Turn lights on and off"))
@@ -154,7 +158,7 @@ internal class FakeHostSettings(name: String, now: Long) {
                     (patch.opt("instructions") as? String)?.let { r.text = it }
                     (patch.opt("paused") as? Boolean)?.let { r.state = if (it) "paused" else "active" }
                 }
-                answer("routine" to r.wire(p.getString("bot")), "instructions" to r.text + "\n", "trigger" to r.form?.let { t -> JSONObject().put("type", t.type).put("title", t.title).put("fields", JSONObject(t.fields)).put("names", if (t.names.isEmpty()) null else JSONObject(t.names)).put("form", JSONArray(t.form.map { f ->
+                answer("routine" to r.wire(p.getString("bot")), "instructions" to r.text + "\n", "webhook" to r.address?.let { JSONObject().put("url", it.ifEmpty { null }) }, "trigger" to r.form?.let { t -> JSONObject().put("type", t.type).put("title", t.title).put("fields", JSONObject(t.fields)).put("names", if (t.names.isEmpty()) null else JSONObject(t.names)).put("form", JSONArray(t.form.map { f ->
                     JSONObject().put("key", f.key).put("title", f.title).put("required", if (f.required) true else null).put("example", f.example).put("max", f.max) })) })
             }
             "settings.icon" -> answer("png" to if (id == "opensky:com.example.notebook") SampleData.APP_ICON_PNG else if (id.startsWith("opensky:connect")) SampleData.openSkyLogo ?: JSONObject.NULL else SampleData.CONNECT_ICONS[id] ?: JSONObject.NULL)

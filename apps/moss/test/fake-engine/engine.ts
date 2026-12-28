@@ -141,6 +141,8 @@ export interface FakeEngineOptions {
   signedOutWhileFile?: string;
   /** The environments whose routines can't be asked for now, and the one the first of a bot's routines runs on (default: here, on Studio). */
   routinesAway?: string[];
+  /** The routines a call of their web address starts, and the address once there is one. */
+  routineHooks?: Record<string, { url?: string }>;
   /** The plugin's trigger that starts a routine, by its id (`routine.get`'s `trigger`). */
   routineTriggers?: Record<string, RoutineTriggerForm>;
   routineOn?: string;
@@ -323,6 +325,8 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   /** Each bot's routines, changed by `routine.edit`, and their instructions. */
   const routines = new Map<string, RoutineView[]>();
   const routineText = new Map<string, string>();
+  /** How many keys each routine's address was given. */
+  const hookKeys = new Map<string, number>();
   /** What a plugin's trigger waits for, by routine (`o.routineTriggers`). */
   const routineTriggers = new Map(Object.entries(o.routineTriggers ?? {}));
   const routinesFor = (bot: string): RoutineView[] => {
@@ -556,7 +560,15 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         piece("routines", method);
         const r = routinesFor(String(params.bot)).find((x) => x.id === params.id);
         if (r === undefined) throw new RpcError(-32004, `no routine ${String(params.id)} of this bot on this environment`);
-        return { routine: r, instructions: routineText.get(r.id) ?? `What ${r.name} does.\n`, ...(routineTriggers.has(r.id) ? { trigger: routineTriggers.get(r.id) } : {}) };
+        return { routine: r, instructions: routineText.get(r.id) ?? `What ${r.name} does.\n`, ...(routineTriggers.has(r.id) ? { trigger: routineTriggers.get(r.id) } : {}), ...(o.routineHooks?.[r.id] === undefined ? {} : { webhook: { ...o.routineHooks[r.id], ...(hookKeys.has(r.id) ? { keyGiven: true } : {}) } }) };
+      }
+      case "routine.webhookKey": {
+        piece("routines", method);
+        const id = String(params.id), url = o.routineHooks?.[id]?.url;
+        if (url === undefined) throw new RpcError(-32600, "it has no address yet");
+        if (hookKeys.has(id) && params.rotate !== true) throw new RpcError(-32600, "the key was shown once already");
+        hookKeys.set(id, (hookKeys.get(id) ?? 0) + 1);
+        return { url, key: `made-up-${hookKeys.get(id)}` };
       }
       case "routine.runNow": {
         piece("routines", method);

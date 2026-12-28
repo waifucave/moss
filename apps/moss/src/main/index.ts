@@ -10,7 +10,7 @@ import { MenuPanel } from "./menu-panel";
 // one window is its own page (`moss-app://app/`), and the only other documents in it are the sealed card frames MOSS's
 // own store mints (`moss-sealed://card/…`), whose presses MOSS's main process judges itself (press.ts) and answers with
 // MOSS's own key (answer-key.ts). Quitting MOSS stops nothing: the engine, the host and every bot keep working.
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerMonitor, protocol, safeStorage, screen, session, shell, systemPreferences, webContents, webFrameMain, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebFrameMain } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerMonitor, protocol, safeStorage, screen, session, shell, systemPreferences, webContents, webFrameMain, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebFrameMain } from "electron";
 import { randomUUID } from "node:crypto";
 import { hostname, release as osRelease } from "node:os";
 import { setupProgress } from "@waifucave/moss-app-release/setup-progress";
@@ -1283,6 +1283,12 @@ function wireBridge(): void {
     if (bot === undefined || id === undefined || patch === undefined) return { ok: false, why: windowText("moss.bots.engine.nothingChange") };
     if (!personPressed(w)) return { ok: false, why: windowText("moss.bots.engine.editPress") };
     return engine.editRoutine(bot, id, patch);
+  });
+  handle("moss:copy-routine-address", (w, a) => {
+    const bot = str(a.bot, 64), id = str(a.id, 128);
+    if (bot === undefined || id === undefined) return { ok: false, why: windowText("moss.bots.engine.routineMissing") };
+    if (!personPressed(w)) return { ok: false, why: windowText("moss.bots.engine.copyPress") };
+    return engine.copyRoutineAddress(id, a.again === true, (text) => clipboard.writeText(text));
   });
   handle("moss:remove-routine", (w, a) => {
     const bot = str(a.bot, 64), id = str(a.id, 128);

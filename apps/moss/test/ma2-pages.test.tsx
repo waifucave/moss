@@ -64,12 +64,14 @@ async function botTab(r: { container: HTMLElement }, tab: string): Promise<void>
   await until(() => r.container.querySelector(`[data-bot-page][data-bot-tab="${tab}"]`) !== null);
 }
 
+/** What went to the clipboard. */
+const clip: string[] = [];
 /** MOSS's window bridge over the real engine seam, as main wires it (no press gate: there is no main here). Every call
  *  the page makes is recorded by name. */
-async function setup(opts: { connector?: ToolsAnswer; longTalk?: { bot: string; messages: number; calls?: number }; models?: unknown[]; routinesAway?: string[]; routineOn?: string; routineTriggers?: Parameters<typeof startFakeEngine>[0]["routineTriggers"] } = {}): Promise<{ e: FakeEngine; engine: MossEngine; bridge: MossBridge; used: string[]; opened: string[] }> {
+async function setup(opts: { connector?: ToolsAnswer; longTalk?: { bot: string; messages: number; calls?: number }; models?: unknown[]; routinesAway?: string[]; routineOn?: string; routineTriggers?: Parameters<typeof startFakeEngine>[0]["routineTriggers"]; routineHooks?: Record<string, { url?: string }> } = {}): Promise<{ e: FakeEngine; engine: MossEngine; bridge: MossBridge; used: string[]; opened: string[] }> {
   const home = mkdtempSync(join(tmpdir(), "ma2-"));
   homes.push(home);
-  const e = await startFakeEngine({ home, picturePng: PNG, frameMs: 100, ...(opts.connector !== undefined ? { connector: opts.connector } : {}), ...(opts.longTalk !== undefined ? { longTalk: opts.longTalk } : {}), ...(opts.routinesAway !== undefined ? { routinesAway: opts.routinesAway } : {}), ...(opts.routineOn !== undefined ? { routineOn: opts.routineOn } : {}), ...(opts.routineTriggers !== undefined ? { routineTriggers: opts.routineTriggers } : {}), ...(opts.models !== undefined ? { models: opts.models as never } : {}) });
+  const e = await startFakeEngine({ home, picturePng: PNG, frameMs: 100, ...(opts.connector !== undefined ? { connector: opts.connector } : {}), ...(opts.longTalk !== undefined ? { longTalk: opts.longTalk } : {}), ...(opts.routinesAway !== undefined ? { routinesAway: opts.routinesAway } : {}), ...(opts.routineOn !== undefined ? { routineOn: opts.routineOn } : {}), ...(opts.routineTriggers !== undefined ? { routineTriggers: opts.routineTriggers } : {}), ...(opts.routineHooks !== undefined ? { routineHooks: opts.routineHooks } : {}), ...(opts.models !== undefined ? { models: opts.models as never } : {}) });
   closers.push(() => e.close());
   const client = (await dial(daemonEndpoint(home)))!;
   closers.push(() => client.close());
@@ -87,7 +89,7 @@ async function setup(opts: { connector?: ToolsAnswer; longTalk?: { bot: string; 
     conversation: (b, before) => engine.conversation(b, before), onMessage: none,
     send: async () => ({ ok: true }), pickAttachments: async () => [], dropAttachments: async () => [], releaseAttachments: () => {}, createBot: (n, m, material, effort, instructions) => engine.createBot(n, m, material, effort, instructions), markRead: () => {}, placeBot: (bot, to) => engine.placeBot(bot, to), pinBot: (bot, pinned) => engine.pinBot(bot, pinned),
     routines: (b) => engine.routines(b), routineInstructions: (b, id) => engine.routineInstructions(b, id), runRoutine: (id) => engine.runRoutine(id),
-    createRoutine: (b, r) => engine.createRoutine(b, r), editRoutine: (b, id, p) => engine.editRoutine(b, id, p), removeRoutine: (b, id) => engine.removeRoutine(b, id), memory: (b) => engine.memory(b), botLooks: (b) => engine.botLooks(b), memoryFile: (b, p) => engine.memoryFile(b, p), pictures: (b) => engine.pictures(b), openPicture: (id) => engine.openPicture(id),
+    createRoutine: (b, r) => engine.createRoutine(b, r), editRoutine: (b, id, p) => engine.editRoutine(b, id, p), copyRoutineAddress: (_b, id, again) => engine.copyRoutineAddress(id, again, (text) => { clip.push(text); }), removeRoutine: (b, id) => engine.removeRoutine(b, id), memory: (b) => engine.memory(b), botLooks: (b) => engine.botLooks(b), memoryFile: (b, p) => engine.memoryFile(b, p), pictures: (b) => engine.pictures(b), openPicture: (id) => engine.openPicture(id),
     closePicture: (id) => engine.closePicture(id), onPictureFrame: (fn) => engine.onPictureFrame(fn),
     cardFrame: async () => undefined, onCardHeight: none, onCardSaid: none, talk: () => {},
     plugins: () => engine.plugins(), setAvailability: (s, t, a) => engine.setAvailability(s, t, a),
@@ -1686,6 +1688,53 @@ describe("a routine that waits for somebody by an id", () => {
     };
     expect(await saves("words", "parcel")).toEqual({ trigger: { type: "slack", fields: { words: "parcel" } } });
     expect(await saves("in", "Ben Sample")).toEqual({ trigger: { type: "slack", fields: { in: "Ben Sample" } } });
+    r.unmount();
+  });
+});
+
+describe("a routine a call of its web address starts", () => {
+  test("shows the address; with its key it goes to the clipboard alone, and a key that was given is replaced only after a question", async () => {
+    clip.length = 0;
+    const url = "https://hooks.example.com/t0sample/juniper-inbox";
+    const { e, engine } = await setup({ routineHooks: { "juniper-inbox": { url } } });
+    const r = render(h(SidePanel, { bot: engine.view().bots.find((b) => b.id === "juniper")!, onClose: () => {} }));
+    await until(() => r.container.querySelectorAll("[data-routine]").length === 5);
+    await click(r.container.querySelector("[data-panel-tab=routines] [role=tab]"));
+    const row = () => r.container.querySelector("[data-routine=juniper-inbox]")!, find = (key: string) => row().querySelector<HTMLElement>(`[data-routine-${key}]`);
+    await click(find("edit"));
+    await until(() => find("address") !== null);
+    expect([find("address")!.textContent, find("webhook")!.querySelector("input"), find("webhook")!.textContent!.includes("Whoever has this address")]).toEqual([url, null, true]);
+    // The first key: no question.
+    await click(find("key-copy"));
+    await until(() => clip.length === 1);
+    expect(clip).toEqual([`${url}?key=made-up-1`]);
+    // It was given: another one ends it, so that is asked, and Cancel keeps it.
+    await click(find("key-copy"));
+    expect(find("webhook")!.textContent).toContain("An address you copied earlier stops working.");
+    await click(find("key-no"));
+    expect([clip.length, callsOf(e, "routine.webhookKey")]).toEqual([1, [{ id: "juniper-inbox" }]]);
+    await click(find("key-copy"));
+    await click(find("key-yes"));
+    await until(() => clip.length === 2);
+    expect([clip[1], callsOf(e, "routine.webhookKey").at(-1)]).toEqual([`${url}?key=made-up-2`, { id: "juniper-inbox", rotate: true }]);
+    // The page never had a key, and opened again it knows that one was given.
+    expect(r.container.innerHTML).not.toContain("made-up");
+    await click(find("cancel"));
+    await click(find("edit"));
+    await until(() => find("key-copy") !== null);
+    await click(find("key-copy"));
+    expect(find("key-yes")).not.toBeNull();
+    r.unmount();
+  });
+  test("without an address there is the sentence why, and nothing to press", async () => {
+    const { engine } = await setup({ routineHooks: { "juniper-inbox": {} } });
+    const r = render(h(SidePanel, { bot: engine.view().bots.find((b) => b.id === "juniper")!, onClose: () => {} }));
+    await until(() => r.container.querySelectorAll("[data-routine]").length === 5);
+    await click(r.container.querySelector("[data-panel-tab=routines] [role=tab]"));
+    await click(r.container.querySelector("[data-routine=juniper-inbox] [data-routine-edit]"));
+    await until(() => r.container.querySelector("[data-routine-webhook]") !== null);
+    const field = r.container.querySelector("[data-routine-webhook]")!;
+    expect([field.textContent!.includes("It has no address yet."), field.querySelectorAll("button, code").length]).toEqual([true, 0]);
     r.unmount();
   });
 });

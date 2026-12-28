@@ -197,10 +197,11 @@ internal fun RoutineEditor(model: RoutineEditModel, bot: Bot, onNow: (suspend (R
                 }
                 if (model.isNew) Text(phoneText("New for {0}", bot.name), style = MossType.footnote, color = c.secondary)
                 OutlinedTextField(model.name, { model.name = it.take(200) }, label = { Text(phoneText("Name")) }, singleLine = true, enabled = !model.checking, modifier = Modifier.fillMaxWidth().testTag("routine-name"), colors = fields)
+                model.webhook?.let { Address(it.url) }
                 val trigger = model.trigger
                 if (trigger != null) Starts(model, trigger, fields)
                 else if (model.routine.schedule != null) Schedule(model, fields)
-                else model.routine.whens.forEach { Text(it, color = c.text) }
+                else if (model.webhook == null) model.routine.whens.forEach { Text(it, color = c.text) }
                 OutlinedTextField(model.instructions, { model.instructions = it }, label = { Text(phoneText("What it does")) }, minLines = 4, enabled = !model.checking, modifier = Modifier.fillMaxWidth().testTag("routine-instructions"), colors = fields)
                 if (model.thread != null) WhereItRuns(model, bot.name)
                 if (!model.isNew) {
@@ -219,6 +220,31 @@ internal fun RoutineEditor(model: RoutineEditModel, bot: Bot, onNow: (suspend (R
                 }
                 if (model.trigger == null) model.why?.let { Text(it, style = MossType.footnote, color = c.secondary, modifier = Modifier.testTag("routine-why")) }
             }
+        }
+    }
+}
+
+/** Where a service calls to start it: to be read and copied, never changed. Without one: why. */
+@Composable
+private fun Address(url: String?) {
+    val c = MossTheme.colors
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var copied by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(phoneText("Web address"), style = MossType.footnote, color = c.secondary, modifier = Modifier.semantics { heading() })
+        if (url == null) Text(phoneText("It has no address yet. Calls from other services come in through MOSS’s server, and this environment isn’t connected to it."), color = c.secondary, modifier = Modifier.testTag("routine-address-none"))
+        else {
+            Column(Modifier.fillMaxWidth().clip(BUBBLE_SHAPE).background(c.softButton)) {
+                androidx.compose.foundation.text.selection.SelectionContainer { Text(url, style = MossType.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), color = c.text, modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp).testTag("routine-address")) }
+                RowLine(18.dp)
+                NowRow(phoneText(if (copied) "Copied" else "Copy"), MossIcon.Copy, "routine-address-copy", true) {
+                    // (It isn't shown over the page as other copied text is.)
+                    val clip = android.content.ClipData.newPlainText(phoneText("Web address"), url).apply { description.extras = android.os.PersistableBundle().apply { putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true) } }
+                    context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(clip)
+                    copied = true
+                }
+            }
+            Text(phoneText("A call needs its key too. Copy it with the key in MOSS on your computer."), style = MossType.footnote, color = c.secondary)
         }
     }
 }

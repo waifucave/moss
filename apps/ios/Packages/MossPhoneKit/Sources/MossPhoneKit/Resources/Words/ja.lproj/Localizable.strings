@@ -71,6 +71,7 @@
 "30 days" = "30日間";
 "7 days" = "7日間";
 "A bot" = "ボット";
+"A call needs its key too. Copy it with the key in MOSS on your computer." = "呼び出しにはキーも必要です。キー付きのアドレスは、コンピューターのMOSSでコピーしてください。";
 "A call or another app is using it. Tap the microphone again when it is free." = "通話または他のアプリがマイクを使用中です。使用が終わったら、もう一度マイクをタップしてください。";
 "A coding session" = "コーディングセッション";
 "A conversation already running may keep it loaded until it ends." = "進行中の会話では、終了まで読み込まれたままになることがあります。";
@@ -454,6 +455,7 @@
 "Chat shortened. Send a message to continue." = "チャットを要約しました。続けるにはメッセージを送信してください。";
 "Chats" = "チャット";
 "Check GitHub before trying again." = "再試行の前にGitHubを確認してください。";
+"Check Voice in Settings on your linked environment." = "接続先の環境で設定の「音声」を確認してください。";
 "Check Wi-Fi or mobile data." = "Wi-Fiかモバイル通信を確認してください。";
 "Check again" = "再確認";
 "Check answer" = "答えを確認";
@@ -1234,6 +1236,7 @@
 "It goes from the library on %lld, for all your devices. Its messages can't open it any more." = "%1$lldのライブラリからすべてのデバイスで削除され、メッセージから開けなくなります。";
 "It hands out the work and checks it. Your plugins still work." = "作業を割り振って結果を確認します。プラグインは引き続き利用できます。";
 "It has new tools" = "新しいツールがあります";
+"It has no address yet. Calls from other services come in through MOSS’s server, and this environment isn’t connected to it." = "アドレスはまだありません。外部サービスからの呼び出しはMOSSのサーバーを通りますが、この環境はまだつながっていません。";
 "It is on {0} now." = "{0}に移動しました。";
 "It is on %@ now." = "%1$@に移動しました。";
 "It is on %lld now." = "%1$lldに移動しました。";
@@ -3079,9 +3082,6 @@
 "View, sort and filter files" = "ファイルの表示・並べ替え・絞り込み";
 "Visual answers" = "ビジュアル回答";
 "Voice" = "音声";
-"Check Voice in Settings on your linked environment." = "接続先の環境で設定の「音声」を確認してください。";
-"Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Voice stays on when the screen locks. Close this sheet to end it." = "接続先の環境から選択した音声プロバイダーに音声が送信され、話した内容がチャットのメッセージになります。画面をロックしても通話は続きます。この画面を閉じると通話が終了します。";
-"Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Android may pause the microphone when the screen locks." = "接続先の環境から選択した音声プロバイダーに音声が送信され、話した内容がチャットのメッセージになります。画面をロックすると、Android によってマイクが一時停止することがあります。";
 "Voice conversation" = "音声通話";
 "Voice conversation ended." = "通話が終了しました。";
 "Voice stopped. Check the link and voice provider on your environment." = "通話が停止しました。環境の接続と音声プロバイダーを確認してください。";
@@ -3160,11 +3160,11 @@
 "What %@ remembers about you and your work shows up here." = "%1$@があなたや作業について覚えていることをここに表示します。";
 "What %lld remembers about you and your work shows up here." = "%1$lldがあなたや作業について覚えていることをここに表示します。";
 "When" = "実行日時";
+"When a Slack message comes" = "Slackにメッセージが届いたとき";
 "When a bot hands work to a coding agent, you can follow it here." = "ボットがコーディングエージェントに作業を任せると、ここで進捗を確認できます。";
 "When a bot needs your answer, it shows up here." = "ボットへの回答が必要なときはここに表示されます。";
 "When a bot or an agent needs your answer, it shows here." = "ボットやエージェントへの回答が必要なときはここに表示されます。";
 "When a mail comes in Gmail" = "Gmailにメールが届いたとき";
-"When a Slack message comes" = "Slackにメッセージが届いたとき";
 "When a web page changes" = "Webページが変わったとき";
 "When no one is there" = "無人のとき";
 "When there is no internet" = "オフラインのとき";
@@ -3259,6 +3259,8 @@
 "Your environment stopped sharing its screen." = "環境で画面共有が停止されました。";
 "Your environments show up here." = "ご利用の環境がここに表示されます。";
 "Your linked environment sends audio to the voice provider you chose. Your words become session messages. Approvals still need a tap. Leaving this screen ends voice." = "接続先の環境から選択した音声プロバイダーに音声が送信され、話した内容がセッションのメッセージになります。承認にはタップが必要です。この画面を離れると通話が終了します。";
+"Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Android may pause the microphone when the screen locks." = "接続先の環境から選択した音声プロバイダーに音声が送信され、話した内容がチャットのメッセージになります。画面をロックすると、Android によってマイクが一時停止することがあります。";
+"Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Voice stays on when the screen locks. Close this sheet to end it." = "接続先の環境から選択した音声プロバイダーに音声が送信され、話した内容がチャットのメッセージになります。画面をロックしても通話は続きます。この画面を閉じると通話が終了します。";
 "Your message wasn't sent. It is still here." = "送信できませんでした。メッセージはここに残っています。";
 "Your name in Documents" = "Documentsで使う名前";
 "Your phone still needs to fetch your language. Check the internet connection, then tap the microphone again in a while." = "言語データの取得が必要です。インターネット接続を確認し、しばらくしてからもう一度マイクをタップしてください。";

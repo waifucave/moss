@@ -94,8 +94,8 @@ private fun host(name: String, vararg path: String, code: Boolean = false) =
 private fun setUp(name: String, vararg path: String, scenario: Scenario = Scenario.connectToken) =
     Picture("moss-set-up-$name", false, FakeLaunch.of(Screen.settings, scenario = scenario).still(), path = listOf("settings-tab-plugins") + path.map { "settings-$it" })
 
-private fun trigger(state: String, routine: String = "anna") =
-    Picture("moss-65-routine-trigger$state", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "tansy").still(), fontScale = if (state.endsWith("-largest")) 2f else 1f, press = "Routines", path = listOf("routine-$routine"))
+private fun trigger(state: String, routine: String = "anna", bot: String = "tansy") =
+    Picture("moss-65-routine-trigger$state", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = bot).still(), fontScale = if (state.endsWith("-largest")) 2f else 1f, press = "Routines", path = listOf("routine-$routine"))
 
 /** Every screen and state of both apps, as the iPhone's rounds pictured them. */
 val PICTURES = listOf(
@@ -271,6 +271,8 @@ val PICTURES = listOf(
     Picture("moss-65-routine-thread-largest", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "juniper").still(), fontScale = 2f, press = "Routines", path = listOf("routine-fares", "routine-thread-new"), show = true),
     // One that a Slack message starts: its fields, a change that is still checked, one that was refused, and one whose trigger can only be read.
     trigger(""), trigger("-ja"), trigger("-largest"), trigger("-asks"), trigger("-asks-ja"), trigger("-refused"), trigger("-refused-largest"), trigger("-read", "tickets"),
+    // One a call of its web address starts, and one that has no address yet.
+    trigger("-address", "orders", "ember"), trigger("-address-ja", "orders", "ember"), trigger("-address-largest", "orders", "ember"), trigger("-address-none", "door", "ember"),
     moss("66-bot-settings", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "hold-face"),
     moss("customize", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "press-name"),
     moss("71-jump-arrow", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true)),
@@ -939,7 +941,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         if (picture.name == "moss-bot-memory") { compose.onNodeWithText("Memory").performScrollTo().performClick(); compose.waitForIdle(); compose.onAllNodesWithTag("memory-file")[0].performClick(); compose.waitForIdle() }
         // (Tansy's card is far down: at the largest letters the list hasn't made it yet.)
         if (picture.name.startsWith("moss-65-routine-trigger")) { compose.waitUntil(10_000) { compose.onAllNodesWithTag("routines").fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithTag("routines").performScrollToNode(hasTestTag("routines-of-tansy")); compose.waitForIdle() }
+            compose.onNodeWithTag("routines").performScrollToNode(hasTestTag("routines-of-" + picture.launch.launch.openID)); compose.waitForIdle() }
         picture.path.forEach { tag ->
             if (tag == "hold-place") compose.onNodeWithTag("place-Library").performTouchInput { longClick() }
             else {

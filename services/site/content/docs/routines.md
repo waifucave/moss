@@ -129,7 +129,7 @@ What you send yourself never starts a run. If you sign out or the sign-in ends, 
 
 ## Webhooks
 
-A routine with `webhook: true` among its triggers has an address a service can call, such as GitHub when you push or a monitoring service when something breaks. The bot gives you the address when it makes the routine. The routine's key is kept in your system's secret store, never in the file.
+A routine with `webhook: true` among its triggers has an address a service can call, such as GitHub when you push or a monitoring service when something breaks. The bot gives you the address when it makes the routine, and the routine's form shows it. On your computer, *Copy with key* there copies the address with its key in it, which is what the service needs. Whoever has that can start the routine; copying it again makes a new key, and the earlier one stops working. The routine's key is kept in your system's secret store, never in the file.
 
 Calls that come while a run is still going aren't lost: one more run starts when it ends, with all of them in order.
 

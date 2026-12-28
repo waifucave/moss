@@ -29,11 +29,15 @@ extension SampleData {
         case "ember": return [r("calendar", "Tomorrow's calendar", "0 21 * * *"), r("birthdays", "Remind me of birthdays", "0 9 * * 1"),
                               PhoneRoutine(id: "ember-cake", bot: bot, name: "Remind them of the cake", state: "paused", triggers: [.init(summary: "at \(Date(timeIntervalSinceNow: -90_000).formatted(.iso8601))")],
                                            pausedWhy: "It didn't run: its environment was asleep. Its bot is told as soon as it can work.", once: true, thread: .main)]
-        case "pip": return [r("invites", "Answer new invitations", "0 12 * * 1-5")]
+        case "pip": return [r("invites", "Answer new invitations", "0 12 * * 1-5"),
+                            PhoneRoutine(id: "pip-orders", bot: bot, name: "A new order came", state: "active", triggers: [.init(summary: "a webhook URL with its key", type: "webhook")], thread: .new),
+                            PhoneRoutine(id: "pip-door", bot: bot, name: "Somebody rang", state: "active", triggers: [.init(summary: "a webhook URL with its key", type: "webhook")], thread: .new)]
         case "wren": return [r("links", "Look for broken links", "0 6 * * 1"), r("numbers", "Weekly numbers", "0 9 * * 1")]
         default: return [r("tidy", "Tidy the downloads folder", "0 19 * * 5")]
         }
     }
+    /// Made up: where a service would call to start Pip's; the second has none yet.
+    static let addresses = ["pip-orders": "https://hooks.example.com/t0sample/pip-orders", "pip-door": ""]
     /// What starts Tansy's "Tell me when Anna writes": Slack's trigger, as its plugin describes it.
     static let annaWrites = RoutineTrigger(type: "slack", title: "When a Slack message comes", fields: ["in": "U0ANNA00001"], names: ["in": "Anna Example"], form: [
         .init(key: "in", title: "Channel or person", required: true, example: "https://example.slack.com/archives/C0123456789", max: 200),

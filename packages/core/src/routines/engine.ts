@@ -288,6 +288,8 @@ export class RoutineEngine {
   /** How many calls the run that is going began with, where they were more than one. */
   readonly #together = new Map<string, number>();
   #callsSaved = 0;
+  /** The web address of each webhook routine here, as its ingress gave it since the start: for the person's form alone. Never written down or logged. */
+  readonly #hookUrls = new Map<string, string>();
   /** What a plugin's trigger says of itself for a routine here: in words, or why it doesn't work. */
   readonly #triggerSaid = new Map<string, { summary?: string; why?: string }>();
   #offSaid: (() => void) | undefined;
@@ -500,7 +502,7 @@ export class RoutineEngine {
   }
 
   /** A routine of the bot with its instructions as its file has them now (`routine.get`, the person's edit view). */
-  read(id: string, bot: string): { routine: RoutineView; instructions: string; trigger?: RoutineTriggerForm } {
+  read(id: string, bot: string): { routine: RoutineView; instructions: string; trigger?: RoutineTriggerForm; webhook?: { url?: string; keyGiven?: true } } {
     const l = this.#loaded.get(id);
     if (!l || l.bot !== bot) throw new ContractError("not_found", `no routine ${id} of this bot on this environment`);
     const read = readOwnFile(this.#o.home, l.path, { maxBytes: ROUTINE_FILE_MAX_BYTES, whole: true });
@@ -509,7 +511,8 @@ export class RoutineEngine {
     if (!parsed.ok) throw new ContractError("invalid", `${basename(l.path)} doesn't read: ${parsed.reason}`);
     if (parsed.routine.id !== id) throw new ContractError("conflict", `${basename(l.path)} now holds another routine (${parsed.routine.id}); list the routines again`);
     const only = parsed.routine.triggers.length === 1 ? parsed.routine.triggers[0]! : undefined, offered = only === undefined || !("fields" in only) ? undefined : this.triggersOffered().find((t) => t.type === only.type);
-    return { routine: this.#view(l), instructions: parsed.routine.body, ...(offered === undefined || only === undefined || !("fields" in only) ? {} : { trigger: triggerForm(offered, only.fields) }) };
+    return { routine: this.#view(l), instructions: parsed.routine.body, ...(offered === undefined || only === undefined || !("fields" in only) ? {} : { trigger: triggerForm(offered, only.fields) }),
+      ...(!parsed.routine.triggers.some((t) => t.type === "webhook") ? {} : { webhook: this.webhooksAvailable() && this.#hookUrls.has(id) ? { url: this.#hookUrls.get(id)!, ...(this.#state.keysShown?.[id] === undefined ? {} : { keyGiven: true as const }) } : {} }) };
   }
 
   /** The person's change of the fields of a plugin's trigger, as the whole trigger it makes: the plugin says first whether it can work. */
@@ -612,6 +615,7 @@ export class RoutineEngine {
     const url = this.#o.registerWebhook === undefined
       ? `${(this.#o.webhookBase ?? "https://hooks.waifucave.com").replace(/\/+$/, "")}/${id}`
       : await this.#o.registerWebhook(id, key, trigger.ingress);
+    this.#hookUrls.set(id, url);
     return { url, key };
   }
 

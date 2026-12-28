@@ -585,6 +585,12 @@ for AP in light dark; do
   shoot $AP moss $MOSS bot-routine-trigger-refused $T routine-edit-refused:tansy-anna
   shoot $AP moss $MOSS bot-routine-trigger-refused-largest $T routine-edit-refused:tansy-anna $LARGEST
   shoot $AP moss $MOSS bot-routine-trigger-read $T routine-edit:tansy-tickets
+  # One a call of its web address starts, and one that has no address yet.
+  P="-screen conversation -scenario everything -open pip -settingsTab"
+  shoot $AP moss $MOSS bot-routine-address $P routine-edit:pip-orders
+  shoot $AP moss $MOSS bot-routine-address-ja $P routine-edit:pip-orders -moss.phone.language ja
+  shoot $AP moss $MOSS bot-routine-address-largest $P routine-edit:pip-orders $LARGEST
+  shoot $AP moss $MOSS bot-routine-address-none $P routine-edit:pip-door
   shoot $AP moss $MOSS agents -screen conversation -open alpha -settingsTab agents
   shoot $AP moss $MOSS agents-largest -screen conversation -open alpha -settingsTab agents -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS films -screen conversation -scenario everything -open tansy

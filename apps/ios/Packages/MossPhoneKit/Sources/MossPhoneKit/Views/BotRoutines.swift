@@ -212,7 +212,8 @@ struct RoutineEditor: View {
                     else { DaybreakConnecting(loading: phoneText("Opening the routine"), compact: true, retry: { await model.load() }) }
                 } else {
                     Section { TextField("Name", text: $model.name).accessibilityIdentifier("routine-name").disabled(model.checking) } header: { FormHeader(model.isNew ? phoneText("New for {0}", bot.name) : phoneText("Name")) }
-                    if let t = model.trigger { starts(t) } else if model.routine.schedule != nil { when } else { Section { ForEach(model.routine.triggers.indices, id: \.self) { Text(Sealed.visible(model.routine.triggers[$0].words)) } } header: { FormHeader(phoneText("When")) } }
+                    if let hook = model.webhook { address(hook.url) }
+                    if let t = model.trigger { starts(t) } else if model.routine.schedule != nil { when } else if model.webhook == nil { Section { ForEach(model.routine.triggers.indices, id: \.self) { Text(Sealed.visible(model.routine.triggers[$0].words)) } } header: { FormHeader(phoneText("When")) } }
                     Section {
                         TextField("What it does", text: $model.instructions, axis: .vertical).lineLimit(4...).padding(.vertical, 8).accessibilityIdentifier("routine-instructions").disabled(model.checking)
                     } header: { FormHeader(phoneText("What it does")) }
@@ -282,6 +283,21 @@ struct RoutineEditor: View {
             .disabled(model.saving)
         } header: { FormHeader(phoneText(Sealed.visible(t.title))) } footer: {
             if model.checking { note(phoneText("Checking that this works. It can take two minutes. You can close this.")).id("routine-says") } else if let why = model.why { note(why).id("routine-says") }
+        }
+    }
+    /// Where a service calls to start it: to be read and copied, never changed. Without one: why.
+    @State private var copied = false
+    private func address(_ url: String?) -> some View {
+        Section {
+            if let url {
+                Text(verbatim: url).font(.callout.monospaced()).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).padding(.vertical, 5).privacySensitive().accessibilityIdentifier("routine-address")
+                Button { UIPasteboard.general.string = url; copied = true } label: { HStack(spacing: 12) { MossGlyph(.copy, size: 20); Text(copied ? phoneText("Copied") : phoneText("Copy")) }.foregroundStyle(Color.primary) }
+                    .accessibilityIdentifier("routine-address-copy")
+            } else {
+                Text(phoneText("It has no address yet. Calls from other services come in through MOSS’s server, and this environment isn’t connected to it.")).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).padding(.vertical, 5).accessibilityIdentifier("routine-address-none")
+            }
+        } header: { FormHeader(phoneText("Web address")) } footer: {
+            if url != nil { Text(phoneText("A call needs its key too. Copy it with the key in MOSS on your computer.")).foregroundStyle(Theme.subtle).cardNote() }
         }
     }
     /// One line, no longer than the plugin takes.
