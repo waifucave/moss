@@ -2793,7 +2793,8 @@ export class BotSessionDriver implements SessionDriver {
     if (countTool) {
       const schemas = new Map(ownTools.map(t => [t.name, t.inputSchema]));
       for (const server of merged) for (const t of server.tools) schemas.set(`mcp__${server.server}__${t.name}`, t.inputSchema);
-      inc.toolCalls = new ToolCalls((name, field) => countTool(ctx.sessionId, name, field), schemas);
+      inc.toolCalls = new ToolCalls((name, field) => countTool(ctx.sessionId, name, field), schemas,
+        (name, failed) => countTool.result?.(ctx.sessionId, name, failed));
     }
     inc.pump = this.#pump(inc);
     this.#rebuild = false;

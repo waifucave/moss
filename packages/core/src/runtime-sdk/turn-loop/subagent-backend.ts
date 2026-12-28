@@ -246,7 +246,8 @@ class InProcessSession implements AgentSession {
 
   constructor(readonly spec: AgentStartSpec, readonly deps: InProcessBackendDeps, id: string) {
     const countTool = deps.countTool;
-    if (countTool) this.#calls = new ToolCalls((name, field) => countTool(spec.sessionId, name, field));
+    if (countTool) this.#calls = new ToolCalls((name, field) => countTool(spec.sessionId, name, field), undefined,
+      (name, failed) => countTool.result?.(spec.sessionId, name, failed));
     this.agentSessionId = id;
     this.#level = (spec as AgentStartSpec & { level?: Level }).level;
   }

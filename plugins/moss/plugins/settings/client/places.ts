@@ -21,6 +21,10 @@ const code = (page: string, why: string): Record<SettingsAppName, Place> => ({ m
 const moss = (page: string): Record<SettingsAppName, Place> => ({ moss: at(page), code: left(BOTS) });
 
 export const PLACES: Readonly<Record<string, Record<SettingsAppName, Place>>> = {
+  "telemetry.tools": both("telemetry"),
+  "telemetry.failures": both("telemetry"),
+  "telemetry.startup": both("telemetry"),
+  "telemetry.preview": both("telemetry"),
   "devices.main": both("devices"),
   "sandbox.bash": both("account"),
   "key:*": both("keys"),

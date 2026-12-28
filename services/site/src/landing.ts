@@ -238,7 +238,7 @@ ${picture({ name: "moss-setup", alt: "MOSS's setup guide, step 1 of 3: Choose a 
 <li><strong>Downloads you OK</strong> come from where the card says: Claude Code's and Codex's adapters from npm, a plugin from the address you gave. A plugin can then reach what its card said it may.</li>
 <li><strong>Your keys</strong> stay on your computer: in the Keychain on macOS, and on Windows and Linux in an encrypted file whose key your system's secret store keeps (or, with no secret store, a key file only you can read).</li>
 </ul>
-<p class="note"><a href="/docs/privacy/">Each of these in full</a>. MOSS has no analytics, no telemetry and no crash reports. You don't need an account: devices pair with a code. Claude subscriptions can't be used in MOSS; an Anthropic API key can.</p>
+<p class="note"><a href="/docs/privacy/">Each of these in full</a>. MOSS sends no telemetry unless you turn on tool counts, failure reports or startup times in Settings. You don't need an account: devices pair with a code. Claude subscriptions can't be used in MOSS; an Anthropic API key can.</p>
 </div>
 </div>
 </section>`;

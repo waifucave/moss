@@ -665,6 +665,7 @@ export const Settings = z.object({
   /** "Agents at once": how many agents one bot of this environment may have (`agentsPerBotFrom`, live at each start). A plain
    *  number on purpose: a value outside the range never makes this file invalid, and is read as the nearest one in it. */
   botAgents: z.object({ perBot: z.number().optional(), helpers: z.number().optional() }).optional(),
+  telemetry: z.object({ tools: z.boolean().optional(), failures: z.boolean().optional(), startup: z.boolean().optional() }).optional(),
   phoneAlerts: z.record(z.string(), z.boolean()).optional(),
   /** Whether bots and agents may still look at the apps they may use while this Mac's screen is locked (approvals/screen-lock.ts): on unless turned off. Live. */
   whileLocked: z.object({ apps: z.boolean().optional() }).optional(),
@@ -980,6 +981,7 @@ export const SYNCED_SETTINGS_KEYS = [
 /** The top-level keys that never sync (see `SYNCED_SETTINGS_KEYS`). */
 export const DEVICE_LOCAL_SETTINGS_KEYS = [
   "localModel",
+  "telemetry",
   "phoneAlerts",
   "whileLocked",
   "schemaVersion",

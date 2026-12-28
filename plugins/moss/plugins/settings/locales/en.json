@@ -28,6 +28,7 @@
     "moss.settings.section.plugins": "Plugins",
     "moss.settings.section.tools": "Tools",
     "moss.settings.section.opensky": "OpenSky",
+    "moss.settings.section.telemetry": "Telemetry",
     "moss.settings.section.privacy": "Private files",
     "moss.settings.section.levels": "Approval level",
     "moss.settings.later": "Nothing to set here yet.",

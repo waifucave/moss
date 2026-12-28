@@ -278,6 +278,7 @@ export type BotPluginHost = NonNullable<NonNullable<BotSideOptions["routines"]>[
 };
 
 export interface DaemonPartsInput {
+  toolResult?: import("./usage/tool-calls").ToolResultCount;
   /** After the logs and pending deletions have been replayed, before agent reattachment. */
   sessionsRestored?(host: BotSide["host"]): void;
   /** The person's read rules (`livePersonReads`), shared with the rest of the daemon; left out, this one makes its own. */
@@ -1002,7 +1003,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
                 recordReplyFiles: (id, files, caption) => d.host.recordReplyFiles(id, files, caption),
           };
           const routingFactory = agentRouting(routingInput);
-          const countTool = sessionToolCount(id => d.host.get(id), () => usageLedger);
+          const countTool = sessionToolCount(id => d.host.get(id), () => usageLedger, input.toolResult);
           // ONE implementation of exec_command, write_stdin and apply_patch (exec-tools/): the harnesses' group calls it; a command here runs under the
           // same sandbox a MOSS Code session in that folder gets (`AgentManager.execSandboxOf`), on another computer through the door.
           const exec = mossExecToolsFor({

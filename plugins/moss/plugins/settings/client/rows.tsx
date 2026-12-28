@@ -51,12 +51,12 @@ export function SaveFailed({ label }: { label: string }) {
   return <span className="cl-settings__save-failed" role="alert">{S.choiceFailed(label)}</span>;
 }
 
-export function Toggle({ label, on, onChange, path }: { label: string; on: boolean; onChange: (on: boolean) => void; path?: string }) {
+export function Toggle({ label, on, onChange, path, disabled }: { disabled?: boolean; label: string; on: boolean; onChange: (on: boolean) => void; path?: string }) {
   const save = useSave(path);
   return (
     <span className="cl-settings__control">
       {save.failed && <SaveFailed label={label} />}
-      <button type="button" role="switch" aria-checked={on} aria-label={label} aria-busy={save.busy || undefined} className="cl-settings__switch" onClick={() => { if (!save.busy) onChange(!on); }}>
+      <button type="button" role="switch" disabled={disabled} aria-checked={on} aria-label={label} aria-busy={save.busy || undefined} className="cl-settings__switch" onClick={() => { if (!save.busy) onChange(!on); }}>
         <span className="cl-settings__knob" />
       </button>
     </span>

@@ -28,6 +28,7 @@ export const S = {
     get plugins() { return t("moss.settings.section.plugins"); },
     get tools() { return t("moss.settings.section.tools"); },
     get opensky() { return t("moss.settings.section.opensky"); },
+    get telemetry() { return t("moss.settings.section.telemetry"); },
     get privacy() { return t("moss.settings.section.privacy"); },
     get levels() { return t("moss.settings.section.levels"); },
   } satisfies Record<SettingsSection, string>,

@@ -38,35 +38,48 @@ export interface BridgeMossParts {
 }
 
 export function bridgeMossParts(tokens: BridgeTokens, h: BridgeHandlers, count?: SessionToolCount): BridgeMossParts {
+  async function observed<T>(session: string, name: string, run: () => Promise<T>, failed: (answer: T) => boolean = () => false): Promise<T> {
+    try {
+      const answer = await run();
+      count?.result?.(session, name, failed(answer));
+      return answer;
+    } catch (error) {
+      count?.result?.(session, name, true);
+      throw error;
+    }
+  }
   const methods: Record<string, MossHandler> = {
     ...bridgeMethodHandlers({
       tools: (id) => h.tools(id),
       call: async (id, c) => {
         count?.(id, c.tool, "calls");
-        const answer = await h.call(id, c);
+        // Bridge names may be short aliases of a connector, including a built-in spelling.
+        const answer = await observed(id, "other", () => h.call(id, c), r => r.isError);
         if (count && answer.isError && invalidCall(answer.content)) count(id, c.tool, "invalid");
         return answer;
       },
       sendMessage: async (id, m) => {
         await h.sendMessage(id, m);
       },
-      glossary: (id, q) => { count?.(id, "Glossary", "calls"); return h.glossary(id, q); },
+      glossary: (id, q) => { count?.(id, "Glossary", "calls"); return observed(id, "Glossary", () => h.glossary(id, q)); },
     }),
     // Answers what the send said beside `ok` (`said`), so an agent's bridge process tells the agent what became of it.
     "bridge.sendMessage": async (conn, p) => {
       if (conn.caller.kind !== "session") throw new MossRpcError(MOSS_ERR.ROLE_REFUSED, "not a bridge connection");
       const m = p as BridgeMessage;
       count?.(conn.caller.sessionId, CROSS_SESSION_TOOLS.send, "calls");
-      const sent = await h.sendMessage(conn.caller.sessionId, {
+      const session = conn.caller.sessionId;
+      const sent = await observed(session, CROSS_SESSION_TOOLS.send, () => h.sendMessage(session, {
         ...(m.text === undefined ? {} : { text: m.text }), ...(m.to === undefined ? {} : { to: m.to }), ...(m.summary === undefined ? {} : { summary: m.summary }), ...(m.notifyWhenIdle === true ? { notifyWhenIdle: true } : {}),
-      });
+      }));
       return { ok: true, ...(sent === undefined ? {} : { said: sent.said }) };
     },
     // Mounted here, inside the live-token check below, as the other four are.
     "bridge.listSessions": (conn) => {
       if (conn.caller.kind !== "session") throw new MossRpcError(MOSS_ERR.ROLE_REFUSED, "not a bridge connection");
       count?.(conn.caller.sessionId, CROSS_SESSION_TOOLS.list, "calls");
-      return h.listSessions(conn.caller.sessionId);
+      const session = conn.caller.sessionId;
+      return observed(session, CROSS_SESSION_TOOLS.list, () => h.listSessions(session));
     },
   };
   // Each request checks that its connection is the one `accept` let in for the session's live token (K-M2 review 6):

@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@waifucave/moss-protocol": "workspace:*",
+    "@waifucave/moss-service-shared": "workspace:*",
     "@waifucave/moss-plugin-sdk": "workspace:*",
     "@waifucave/clover-agent-sdk": "0.0.161",
     "@waifucave/clover-agent-runtime": "0.0.161",
@@ -27,7 +28,6 @@
   },
   "devDependencies": {
     "@waifucave/clover-provider-conformance": "0.0.161",
-    "@waifucave/moss-service-shared": "workspace:*",
     "@waifucave/moss-test-harness": "workspace:*"
   },
   "optionalDependencies": {

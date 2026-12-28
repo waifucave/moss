@@ -550,6 +550,7 @@ public final class SettingsModel {
         case "tools": return "Tools"
         case "opensky": return "OpenSky"
         case "privacy": return "Private files"
+        case "telemetry": return "Telemetry"
         case "levels": return "Approval level"
         default:
             if sectionId.hasPrefix("bot:") {

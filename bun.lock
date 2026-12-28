@@ -136,12 +136,12 @@
         "@waifucave/clover-provider-runtime": "0.0.161",
         "@waifucave/moss-plugin-sdk": "workspace:*",
         "@waifucave/moss-protocol": "workspace:*",
+        "@waifucave/moss-service-shared": "workspace:*",
         "unpdf": "^1.6.2",
         "zod": "^4.6.7",
       },
       "devDependencies": {
         "@waifucave/clover-provider-conformance": "0.0.161",
-        "@waifucave/moss-service-shared": "workspace:*",
         "@waifucave/moss-test-harness": "workspace:*",
       },
       "optionalDependencies": {
@@ -1330,6 +1330,15 @@
       "name": "@waifucave/moss-service-site",
       "version": "0.0.0",
     },
+    "services/telemetry": {
+      "name": "@waifucave/moss-service-telemetry",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@cloudflare/workers-types": "5.20261023.1",
+        "@types/bun": "1.4.4",
+        "typescript": "5.9.3",
+      },
+    },
     "services/web": {
       "name": "@waifucave/moss-service-web",
       "version": "0.0.0",
@@ -1974,6 +1983,8 @@
     "@waifucave/moss-service-shared": ["@waifucave/moss-service-shared@workspace:services/shared"],
 
     "@waifucave/moss-service-site": ["@waifucave/moss-service-site@workspace:services/site"],
+
+    "@waifucave/moss-service-telemetry": ["@waifucave/moss-service-telemetry@workspace:services/telemetry"],
 
     "@waifucave/moss-service-web": ["@waifucave/moss-service-web@workspace:services/web"],
 

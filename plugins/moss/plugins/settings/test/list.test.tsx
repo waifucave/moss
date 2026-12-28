@@ -17,6 +17,8 @@ const RELAY = entry("links.relay", { title: "Relay", kind: "choice", value: "n0"
 const APP_CHOICES = [{ value: "always", title: "Always allow" }, { value: "ask", title: "Ask" }, { value: "refuse", title: "Refuse" }];
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const ENTRIES: ListedSetting[] = [
+  ...["tools", "failures", "startup"].map(key => entry("telemetry." + key, { section: "telemetry", value: false })),
+  entry("telemetry.preview", { section: "telemetry", title: "Show what would be sent", kind: "state", change: "no", value: "Totals only" }),
   entry("model.default", { title: "Default model", kind: "choice", choicesFrom: "models", value: "a/one", belongs: "person" }),
   entry("model.local", { title: "Local model", kind: "toggle", value: true, belongs: "computer" }),
   entry("model.localFiles", { title: "Local model download", kind: "choice", choices: [{ value: "coming", title: "Downloading, 42% of 1.2 GB" }, { value: "paused", title: "Pause" }, { value: "removed", title: "Remove" }], value: "coming", belongs: "computer" }),
@@ -85,6 +87,16 @@ function mount(section: string, o: { app?: SettingsAppName; entries?: ListedSett
   render(<SettingsModal {...props} />);
   return { calls, of: (method: string) => calls.filter((c) => c.method === method).map((c) => c.params) };
 }
+
+test("telemetry is off and its live preview takes a press", async () => {
+  const { of } = mount("telemetry", { answers: { "settings.choices": () => ({ choices: [{ value: "0", title: "[]" }] }) } });
+  expect(screen.getAllByRole("switch").map(b => b.getAttribute("aria-checked"))).toEqual(["false", "false", "false"]);
+  expect(of("settings.choices")).toEqual([]);
+  fireEvent.click(screen.getByRole("button", { name: "Show what would be sent" }));
+  await settle();
+  expect(screen.getByText("[]")).toBeTruthy();
+  expect(of("settings.set")).toEqual([]);
+});
 
 describe("every place is a row", () => {
   /** Rows whose page draws them from its own values: how each is found. The rest carry the entry's id (`data-item`). */

@@ -127,6 +127,7 @@ val PICTURES = listOf(
     host("tools", "tab-tools"),
     host("tools-plugin", "tab-tools", "tools-web"),
     host("tool", "tab-tools", "tools-web", "tool-WebFetch"),
+    host("telemetry", "tab-telemetry"), host("telemetry", "tab-telemetry", code = true),
     host("opensky", "tab-opensky"), host("opensky", "tab-opensky", code = true),
     host("privacy", "tab-privacy"),
     host("devices", "tab-devices"),

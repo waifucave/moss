@@ -3,16 +3,26 @@
 import { schemaError } from "../tree/run-tool";
 
 export type CountTool = (name: string, field: "calls" | "invalid") => void;
-export type SessionToolCount = (session: string, ...args: Parameters<CountTool>) => void;
+export type ToolResultCount = (tool: string, failed: boolean) => void;
+export type SessionToolCount = ((session: string, ...args: Parameters<CountTool>) => void) & {
+  result?: (session: string, tool: string, failed: boolean) => void;
+};
 
 /** Private sessions and sessions no longer here contribute nothing, even on a late answer. */
-export function sessionToolCount(view: (id: string) => { private?: boolean } | undefined, ledger: () => { countTool: CountTool } | undefined): SessionToolCount {
-  return (session, name, field) => {
+export function sessionToolCount(view: (id: string) => { private?: boolean } | undefined, ledger: () => { countTool: CountTool } | undefined, report?: ToolResultCount): SessionToolCount {
+  const count: SessionToolCount = (session, name, field) => {
     try {
       const current = view(session);
       if (current && !current.private) ledger()?.countTool(name, field);
     } catch { /* a diagnostic never stops the tool */ }
   };
+  if (report) count.result = (session, name, failed) => {
+    try {
+      const current = view(session);
+      if (current && !current.private) report(name, failed);
+    } catch { /* optional */ }
+  };
+  return count;
 }
 
 export function toolName(raw: unknown): string | undefined {
@@ -35,8 +45,8 @@ export function invalidCall(output: unknown): boolean {
 
 /** Before ACP turns a tool name into a free-form title (sometimes an entire command). */
 export class ToolCalls {
-  readonly #seen = new Map<string, { name: string; mismatch: boolean } | null>();
-  constructor(private readonly count: CountTool, private readonly schemas?: ReadonlyMap<string, unknown>) {}
+  readonly #seen = new Map<string, { name: string; mismatch: boolean; external: boolean } | null>();
+  constructor(private readonly count: CountTool, private readonly schemas?: ReadonlyMap<string, unknown>, private readonly result?: ToolResultCount) {}
 
   start(id: unknown, raw: unknown, input?: unknown): void {
     const name = toolName(raw);
@@ -50,16 +60,18 @@ export class ToolCalls {
         mismatch = schemaError(schema, input) !== undefined;
       } catch { /* a diagnostic must not fail the call */ }
     }
-    this.#seen.set(id, { name, mismatch });
+    this.#seen.set(id, { name, mismatch, external: raw !== name || name.startsWith("mcp__") });
     if (this.#seen.size > 4096) this.#seen.delete(this.#seen.keys().next().value!);
     this.count(name, "calls");
   }
 
-  end(id: unknown, failed: boolean, output: unknown): void {
+  end(id: unknown, failed: boolean, output: unknown, cancelled = false): void {
     if (typeof id !== "string") return;
     const call = this.#seen.get(id);
     if (!call) return;
     this.#seen.set(id, null);
+    if (cancelled) return;
+    this.result?.(call.external ? "other" : call.name, failed);
     if (failed && (call.mismatch || invalidCall(output))) this.count(call.name, "invalid");
   }
 
@@ -70,7 +82,7 @@ export class ToolCalls {
     for (const b of m.message.content) {
       if (m.type === "assistant" && b?.type === "tool_use" && typeof b.name === "string") this.start(b.id, hostName?.(b.name) ?? b.name, b.input);
       if (m.type === "user" && b?.type === "tool_result") this.end(b.tool_use_id,
-        !b.denied && !b.interrupted && (b.is_error === true || b.error === true), b.content);
+        b.is_error === true || b.error === true, b.content, !!(b.denied || b.interrupted));
     }
   }
 }

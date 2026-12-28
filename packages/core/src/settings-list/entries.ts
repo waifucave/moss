@@ -11,6 +11,8 @@
 // and Keys pages keep their own calls); a bot's instructions, effort and speed (the bot's page keeps them).
 import type { AppAccessAnswer, BotRecordView, Level, Os, PluginSettingView, RelayView, SettingChoice, SettingValue, SettingsApp, SettingsRecordEntry, UiSettings } from "@waifucave/moss-protocol";
 import { CODE_FONT, CODE_THEME_IDS, CODE_THEMES, APP_ACCESS_ANSWERS, APP_ACCESS_ID_PREFIX, APP_ACCESS_SECTION, BOT_FACE_COLORS, BOT_FACE_EYES, BOT_FACE_MATERIALS, BOT_FACE_SHAPES, BOT_FACE_TEMPERS, LEVELS } from "@waifucave/moss-protocol";
+import { categories, switches } from "@waifucave/moss-service-shared/telemetry";
+import type { Reporting } from "../telemetry";
 import { blocking, during, point } from "../loop-watch";
 import { OPENSKY_ROWS } from "../approvals/opensky-rows";
 import { ContractError } from "../contracts/common";
@@ -58,6 +60,7 @@ export function localFilesChoices(s: ModelFilesState): { value: string; choices:
 }
 
 export interface SettingsSources {
+  telemetry?: Reporting;
   alerts?: {
     ready(): boolean;
     sessions?(): { id: string; title: string }[];
@@ -155,7 +158,7 @@ const LANGUAGE_NAMES: Record<string, string> = {
 /** The order of MOSS Code's sections (lane G5's pages); a plugin's own sections and the bots' come after. */
 type TranscriptView = "short" | "standard" | "all";
 const TRANSCRIPT_VIEWS: { value: TranscriptView; title: string }[] = [{ value: "short", title: "Short: the answers" }, { value: "standard", title: "Standard: steps in one line" }, { value: "all", title: "Every step" }];
-export const SECTION_ORDER = ["account", "keys", "models", "devices", "appearance", "notifications", "coding", "plugins", "tools", APP_ACCESS_SECTION, "levels"] as const;
+export const SECTION_ORDER = ["account", "keys", "models", "devices", "appearance", "notifications", "coding", "plugins", "tools", APP_ACCESS_SECTION, "telemetry", "levels"] as const;
 
 /** The most apps the list holds: each travels in this environment's one bounded record. The newest answers stay. */
 export const APP_ROWS_MAX = 60;
@@ -269,14 +272,14 @@ export async function readSettingsState(s: SettingsSources, failed: () => void) 
   const ownBrowser = s.ownBrowser ? await quiet(async () => s.ownBrowser!()) : undefined;
   const localModel = s.localModel ? await quiet(async () => s.localModel!()) : undefined;
   const offline = s.offline ? await quiet(async () => s.offline!()) : undefined;
-  return { self, keyTaken: s.keyTaken?.() === true, apps, ownBrowser, unlockKept: s.unlockKept?.() === true, whileLocked: s.whileLocked?.(), localModel, localFiles: s.localFiles?.(), offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), helperLimit: s.helperLimit?.(), talks: s.talks?.(), smallWindow: s.smallWindow?.(), attachedPointer: s.attachedPointer?.(), relay, screen, sandbox, model, tools };
+  return { self, telemetry: s.telemetry && { available: s.telemetry.available, values: s.telemetry.values() }, keyTaken: s.keyTaken?.() === true, apps, ownBrowser, unlockKept: s.unlockKept?.() === true, whileLocked: s.whileLocked?.(), localModel, localFiles: s.localFiles?.(), offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), helperLimit: s.helperLimit?.(), talks: s.talks?.(), smallWindow: s.smallWindow?.(), attachedPointer: s.attachedPointer?.(), relay, screen, sandbox, model, tools };
 }
 
 export type SettingsState = Awaited<ReturnType<typeof readSettingsState>>;
 export type SettingsParts = Awaited<ReturnType<typeof gatherSettings>>;
 /** The sources without what they read: what the entries' own building gets, so a value it would show that isn't in the state or the parts
  *  (and whose change nobody would then notice) doesn't compile. */
-export type SettingsSetters = Pick<SettingsSources, "setHelperLimit" | "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setOwnBrowser" | "forgetUnlock" | "setWhileLocked" | "setLocalModel" | "setLocalFiles" | "setOffline" | "setAgentsPerBot" | "setTalks" | "setSmallWindow" | "setAttachedPointer"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix" | "setTranscript" | "setNotices" | "setStatusLabels"> };
+export type SettingsSetters = Pick<SettingsSources, "telemetry" | "setHelperLimit" | "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setOwnBrowser" | "forgetUnlock" | "setWhileLocked" | "setLocalModel" | "setLocalFiles" | "setOffline" | "setAgentsPerBot" | "setTalks" | "setSmallWindow" | "setAttachedPointer"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix" | "setTranscript" | "setNotices" | "setStatusLabels"> };
 
 /** A turn of the event loop given back once this much of it is used, never one per plugin: on a busy engine each costs a wait in line. */
 const TURN_MS = 8;
@@ -632,6 +635,22 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     }, async (value) => {
       s.setApp?.(a.row, value as AppAccessAnswer);
     });
+  }
+
+  if (state.telemetry && s.telemetry) {
+    const { available, values } = state.telemetry;
+    const common = { section: "telemetry", apps: BOTH, belongs: "computer" } as const;
+    for (const key of categories) {
+      const [title, help] = switches[key];
+      put({ ...common, id: `telemetry.${key}`, title, help, kind: "toggle", value: available && values[key] === true,
+        rule: available ? "open" : "no" }, async value => {
+        if (typeof value !== "boolean") throw new ContractError("invalid", "Choose on or off.");
+        s.telemetry!.set(key, value);
+      });
+    }
+    put({ ...common, id: "telemetry.preview", title: "Show what would be sent", kind: "state", rule: "no",
+      value: available ? "Only combined totals are kept. Individual reports cannot be deleted." : "Reporting is unavailable. Nothing is sent.",
+      choicesFrom: "telemetry.preview" });
   }
 
   // ---- Approval level.

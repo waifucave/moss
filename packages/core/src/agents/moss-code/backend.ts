@@ -1117,7 +1117,8 @@ export class MossCodeBackend implements AgentBackend {
       const watched = stoppingTasksWhilePaused(q, gate, abort.signal, deps.log);
       const told = onTasks === undefined ? watched : reportingTasks(watched, onTasks, deps.log, undefined, places);
       const count = deps.countTool;
-      const calls = count && !spec.served ? new ToolCalls((name, field) => count(spec.shellSession, name, field), spec.bridgeSchemas) : undefined;
+      const calls = count && !spec.served ? new ToolCalls((name, field) => count(spec.shellSession, name, field), spec.bridgeSchemas,
+        (name, failed) => count.result?.(spec.shellSession, spec.bridgeFull?.[name] ? "other" : name, failed)) : undefined;
       return onContext === undefined ? told : reportingContext(told, onContext, scripts, onSpent, calls);
     };
     return { query, options, abort, bridgeCalls, asking: () => asked > 0, routing };

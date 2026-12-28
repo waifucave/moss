@@ -17,6 +17,21 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export async function nativeDay(win: BrowserWindow, home: string): Promise<void> {
   if (process.platform !== "darwin" || process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_ENVIRONMENT !== "github-hosted") return;
   const mark = (name: string) => join(home, "native-" + name);
+  const telemetry = process.env.MOSS_TELEMETRY_PICTURE;
+  if (telemetry === "light" || telemetry === "dark") {
+    if (!await until(() => win.webContents.executeJavaScript("Boolean(window.__mossTest && !document.querySelector('.start-page') && document.querySelector('[data-bot-row]'))").catch(() => false), 30_000)) return;
+    win.setBounds({ x: 0, y: 33, width: 1512, height: 949 });
+    await win.webContents.executeJavaScript('window.__mossTest.go({ page: "settings", section: "telemetry", strip: false })');
+    if (!await until(async () => nativeTheme.shouldUseDarkColors === (telemetry === "dark") && await win.webContents.executeJavaScript(`(() => {
+      const controls = document.querySelectorAll('[data-item^="telemetry."] [role=switch]');
+      const preview = document.querySelector('[data-item="telemetry.preview"]')?.getBoundingClientRect();
+      return controls.length === 3 && [...controls].every(c => c.disabled && c.getAttribute("aria-checked") === "false")
+        && preview && preview.width > 0 && preview.bottom <= innerHeight && devicePixelRatio === 2;
+    })()`), 20_000)) return;
+    await win.webContents.capturePage();
+    writeFileSync(mark("telemetry"), JSON.stringify(win.getBounds()));
+    return;
+  }
   const picture = process.env.MOSS_PROVIDER_PICTURE;
   if (picture === "light" || picture === "dark") {
     const long = process.env.MOSS_PROVIDER_LONG === "1";
@@ -923,6 +938,7 @@ export const SCENES: readonly Scene[] = [
   { name: "settings-tab-plugins-added", go: { page: "settings", section: "plugins", strip: false }, run: SETTINGS_PRESS("[data-plugin-settings='weather-notes']") },
   { name: "settings-tab-tools", go: { page: "settings", section: "tools", strip: false } },
   { name: "settings-tab-tools-open", go: { page: "settings", section: "tools", strip: false }, run: SETTINGS_PRESS(".cl-settings__fold") },
+  { name: "settings-tab-telemetry", go: { page: "settings", section: "telemetry", strip: false } },
   { name: "settings-tab-privacy", go: { page: "settings", section: "privacy", strip: false } },
   { name: "settings-tab-notifications-bots", go: { page: "settings", section: "notifications", strip: false }, run: SETTINGS_PRESS(".cl-settings__fold-row") },
   { name: "settings-tab-appearance", go: { page: "settings", section: "appearance", strip: false } },
