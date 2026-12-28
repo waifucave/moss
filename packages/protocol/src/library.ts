@@ -110,7 +110,7 @@ export const LIBRARY_METHODS = {
   }),
   libraryCreate: defineMethod({
     name: "library.create", owner: "D", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.session,
-    params: z.strictObject({ name: utf16(255), extension: z.enum(["docx", "xlsx", "pptx", "whiteboard", "datapage", "svg"]) }),
+    params: z.strictObject({ name: utf16(255), extension: z.enum(["docx", "xlsx", "pptx", "whiteboard", "datapage", "svg", "figcraft"]) }),
     result: z.object({ id: LibraryId, name: utf16(255, 1) }),
     doc: "Make a new blank file in the person's library on this environment. Only the name and a supported format are accepted. Never replaces an existing file. Open the returned id with library.read.",
   }),
