@@ -12,6 +12,10 @@ LABEL="$1"; IOS="$2"; SIM="$3"; DD="$4"; OUT="$5"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$OUT"
 cd "$IOS"
+if [ "$LABEL" = before ] && [ "${PICTURES_ONLY:-}" = '^moss-media-' ]; then
+  # The same UI test operates the old player. No change to either app.
+  cp "$SCRIPT_DIR/../UITests/MOSS/MediaUITests.swift" UITests/MOSS/MediaUITests.swift || exit 1
+fi
 readable=none
 case "${PICTURES_ONLY:-}" in
   '^(moss|code)-readable-') readable=all ;;
@@ -1093,6 +1097,25 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *remote-screen* ]]; then
     done
   done
   [ "$before" = "$SIM" ] || alone "$before" "$SIM"
+fi
+
+if [ "${PICTURES_ONLY:-}" = '^moss-media-' ]; then
+  TABLET="$(Scripts/pick-sim.sh "iPad Pro 11-inch (M5)" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
+  for device in iphone ipad; do
+    udid="$SIM"
+    if [ "$device" = ipad ]; then udid="$TABLET"; alone "$SIM" "$udid"; fi
+    xcrun simctl ui "$udid" appearance light
+    xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
+    log="$DD/media-$device.log"
+    TEST_RUNNER_MOSS_MEDIA_PICTURES="$LABEL" xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$udid" \
+      -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO \
+      -only-testing:MOSSUITests/MediaUITests > "$log" 2>&1 || { picture_failure=1; echo "@@FAIL media on $device"; }
+    grep -E "Test Case|error:|Executed" "$log" | cut -c1-500 | tail -40
+    container="$(xcrun simctl get_app_container "$udid" "$MOSS.uitests.xctrunner" data)" || { picture_failure=1; continue; }
+    cp "$container"/tmp/moss-media-"$device"-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL missing media pictures"; }
+    print_new
+  done
+  alone "$TABLET" "$SIM"
 fi
 
 # Exercise the real call controls with the fake's silent device, including the largest Dynamic Type.

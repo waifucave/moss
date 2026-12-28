@@ -294,6 +294,7 @@ public struct ConversationScreen: View {
                                    room: room))
                 .environment(\.replyInterface, replyInterface)
                 .environment(\.keptFiles, model.keptFiles)
+                .environment(\.gifFetch, { file, message in await model.fetchReplyFile(file, in: message) })
                 .environment(\.connectorPages, model.pages)
                 .environment(\.askForPage) { from in Task { await model.sendPress(from.isEmpty ? "Show me that page again." : "Show me the page from \(from) again.") } }
                 .environment(\.threadHead, head - (topBot == nil || model.reconnecting ? 0 : BotTopBar.foot))
@@ -1097,6 +1098,7 @@ struct MessageRow: View, Equatable {
                     } else {
                         visualSlot(code: code, block: block, messageID: message.id, context: context, inset: inset)
                             .environment(\.codeReplyFiles, message.files)
+                            .environment(\.gifMessage, message)
                             .environment(\.openCodeFile, onOpenReplyFile)
                     }
                 }
@@ -1330,10 +1332,16 @@ struct ReplyFilesRow: View {
             ForEach(files, id: \.n) { f in
                 let shut = kept.shut(f), key = KeptFiles.key(f, message), coming = kept.coming[key], line = kept.line(f, in: message), said = ([f.name] + (line.map { [$0] } ?? [])).joined(separator: " · ")
                 let img = image(f)
-                if img != nil || (library != nil && kept.pictured(f)) {
+                if img != nil || (library != nil && kept.pictured(f)) || (f.picture && GIFInput.matches(f.name) && !shut) {
                     Button { if coming != nil { kept.stop(key) } else { onOpen?(f) } } label: {
                         VStack(alignment: .leading, spacing: 4) {
-                            MessagePicture(image: img, shown: f.shown).clipShape(BubbleRim.shape).bubbleRim()
+                            ReplyGIF(file: f, message: message, needsPoster: img == nil) { frame in
+                                if frame == nil && img == nil && f.shown == nil {
+                                    FileBlock(name: f.name, line: line, shut: shut, coming: coming, away: false)
+                                } else {
+                                    MessagePicture(image: frame ?? img, shown: f.shown)
+                                }
+                            }.clipShape(BubbleRim.shape).bubbleRim()
                                 .zoomSource(ZoomedFile.place(f.n, in: message.rowID), radius: ChatRhythm.radius)
                                 .overlay { if coming == nil, img != nil, ZoomedFile.kind(f) == .film { PlaySign() } }
                                 .overlay { if let coming { FetchRing(coming: coming).padding(12).background(.regularMaterial, in: Circle()) } }

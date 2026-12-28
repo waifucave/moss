@@ -350,6 +350,24 @@ public actor FakeEngineClient: EngineClient {
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
             conversations["s_alpha"] = ProcessInfo.processInfo.arguments.contains("-chatPhotos") ? SampleData.photoConversation : SampleData.keptConversation
+            if ProcessInfo.processInfo.arguments.contains("-phoneMedia") {
+                let lake = ChatReplyFile(n: 1, name: "Sunrise.gif", picture: true, state: "ok", size: Int64(SampleData.lake.count),
+                                         preview: SampleData.lakePreview.base64EncodedString())
+                let second = ChatReplyFile(n: 2, name: "Hills.jpg", picture: true, state: "ok", preview: SampleData.picture(0.45))
+                conversations["s_alpha"] = [
+                    ChatMessage(id: "s_alpha#1", role: .bot, text: "Sunrise at the lake", at: SampleData.now - 2000, files: [lake]),
+                    ChatMessage(id: "s_alpha#2", role: .bot, text: "Both views", at: SampleData.now - 1000, files: [lake, second])
+                ]
+                replyFileBytes["s_alpha#1#1"] = SampleData.lake
+                replyFileBytes["s_alpha#2#1"] = SampleData.lake
+                libraryItems = [
+                    LibraryItem(id: "lake", name: lake.name, kind: "picture", at: SampleData.now, size: lake.size, on: "Studio"),
+                    LibraryItem(id: "audio", name: "Field recording.wav", kind: "sound", at: SampleData.now, on: "Studio"),
+                    LibraryItem(id: "movie", name: "Harbour.mp4", kind: "video", at: SampleData.now, on: "Studio")
+                ]
+                libraryBytes["lake"] = SampleData.lake
+                libraryBytes["audio"] = SampleData.silence
+            }
         case .fileStates:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -2029,6 +2047,7 @@ public actor FakeEngineClient: EngineClient {
     public func libraryPreview(_ id: String) async throws -> Data? {
         try await maybeFail()
         previewsAsked.append(id)
+        if id == "lake", ProcessInfo.processInfo.arguments.contains("-phoneMedia") { return SampleData.lakePreview }
         if smallFails { throw Failure("off") }
         return libraryBytes[id] ?? SampleData.photo(id) ?? (id.hasPrefix("k.") ? smallPictures[String(id.dropFirst(2))] : nil)
     }
