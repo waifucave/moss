@@ -951,7 +951,7 @@ if [[ "${PICTURES_ONLY:-}" == *code-ipad-ring* ]] || { [ "$LABEL" = after ] && [
   alone "$SIM" "$PAD"
   # Only those asked for by name: the whole set takes half an hour.
   pad_tests=()
-  [[ "$PICTURES_ONLY" == *code-ipad-agents* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testAgents")
+  [[ "$PICTURES_ONLY" == *code-ipad-agents* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testAgents" "-only-testing:MOSSCodeUITests/CodePadPictures/testAgentSummary")
   [[ "$PICTURES_ONLY" == *code-ipad-usage* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testUsage")
   [[ "$PICTURES_ONLY" == *code-ipad-ring* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testPlanRing")
   [ "${#pad_tests[@]}" -gt 0 ] || pad_tests=("-only-testing:MOSSCodeUITests/CodePadPictures")

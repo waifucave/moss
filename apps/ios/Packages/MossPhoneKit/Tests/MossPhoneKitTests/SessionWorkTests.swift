@@ -72,6 +72,27 @@ final class SessionWorkTests: XCTestCase {
         XCTAssertEqual(workRows(rows, agentCall: "split").map(\.id), ["earlier", "split", "later"])
     }
 
+    func testAgentProgressFollowsTheVisibleCallAndOpensItsGroup() {
+        let board = WorkBoard("c3", FakeEngineClient(scenario: .work))
+        board.agentStep("first", visible: true)
+        board.agentStep("next", visible: true)
+        board.agentStep("first", visible: false)
+        XCTAssertEqual(board.visibleAgentCall, "next")
+        board.agentStep("next", visible: false)
+        XCTAssertNil(board.visibleAgentCall)
+        board.openAgents()
+        XCTAssertEqual(board.showing?.id, "tasks")
+        var group = SessionWork.Row(id: "picker", kind: "agent", title: "Check folders", state: "running",
+                                    startedAt: 1, canStop: false, many: .init(running: 1, finished: 2))
+        let count = phoneText("{0} running · {1} finished", 1, 2)
+        XCTAssertEqual(group.detail, count)
+        board.list = SessionWork(tasks: [group], running: 1, finished: 0)
+        board.openAgents()
+        XCTAssertEqual(board.showing?.id, "job-picker")
+        group.state = "failed"
+        XCTAssertEqual(group.detail, phoneText("Failed") + " · " + count)
+    }
+
     func testOnlyAnUnambiguousRunningGroupOpensDirectly() {
         let group = SessionWork.Row(id: "group", kind: "agent", title: "Check folders", state: "running",
                                     startedAt: 1, canStop: false, many: .init(running: 1, finished: 0))

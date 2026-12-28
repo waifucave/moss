@@ -165,7 +165,7 @@ public struct SessionWork: Decodable, Equatable, Sendable {
             switch state { case "done": "Done"; case "failed": "Failed"; case "running": "Running"; default: "Unknown" }
         }
         var detail: String {
-            var words = [phoneText(status)]
+            var words = running && many != nil ? [] : [phoneText(status)]
             if let many { words.append(phoneText("{0} running · {1} finished", many.running, many.finished)) }
             if failed > 0 { words.append(phoneText("Failed") + " · \(failed)") }
             if let note { words.append(Sealed.visible(note)) }
