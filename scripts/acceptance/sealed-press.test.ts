@@ -1,6 +1,33 @@
 // The run's own reading of a sealed press (sealed-press.ts): the ready mark waited for, and the page's "press again" words.
 import { describe, expect, test } from "bun:test";
-import { islandAnswerAccepted, pressTurnedDownAsEarly, waitSealedReady, type ReadyRead } from "./sealed-press";
+import { Cdp } from "./cdp";
+import { islandAnswerAccepted, pressTurnedDownAsEarly, readFallback, waitSealedReady, type ReadyRead } from "./sealed-press";
+
+test("the island takes over while the fallback is being read: discard the page without sending input", async () => {
+  let receive!: (m: { data: unknown }) => void;
+  const commands: string[] = [];
+  const cdp = Cdp.over({
+    addEventListener: (_, fn) => { receive = fn; },
+    close: () => {},
+    send: (data) => {
+      const { method, sessionId } = JSON.parse(data);
+      commands.push(method);
+      queueMicrotask(() => receive({ data: JSON.stringify({ method: "Target.detachedFromTarget", params: { sessionId } }) }));
+    },
+  });
+  expect(await readFallback(cdp, "fallback")).toBe("gone");
+  expect(commands).toEqual(["Runtime.evaluate"]);
+  cdp.close();
+});
+
+test("a replacement fallback still supplies its own size and text, and unrelated read errors fail", async () => {
+  const failure = (message: string) => readFallback({ evaluate: async () => { throw new Error(message); } }, "old");
+  expect(await failure("Session with given id not found. (Runtime.evaluate)")).toBe("gone");
+  expect(await failure("Runtime.evaluate: no answer")).toBe("slow");
+  await expect(failure("page script failed")).rejects.toThrow("page script failed");
+  const page = { w: 440, h: 280, text: "Approve" };
+  expect(await readFallback({ evaluate: async () => JSON.stringify(page) }, "new")).toEqual(page);
+});
 
 /** A clock the reads advance: each read takes `step` ms. */
 function clock(step = 100) {
