@@ -58,9 +58,10 @@ class Simulator(unittest.TestCase):
         self.assertEqual([(c.args[0][2:], c.kwargs["timeout"]) for c in read.call_args_list],
                          [(["list", "devices"], 30), (["shutdown", "phone"], 30)])
 
-    @patch.object(subprocess, "check_output")
+    @patch.object(subprocess, "Popen")
     @patch.object(subprocess, "run")
     def test_ui_boot_waits_for_the_keyboard_setting_on_the_chosen_phone(self, run, command):
+        command.return_value.wait.return_value = 0
         run.return_value = subprocess.CompletedProcess([], 0, stdout=b"Finished")
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(sim.boot("phone", True), 0)
@@ -68,10 +69,10 @@ class Simulator(unittest.TestCase):
             ["xcrun", "simctl", "bootstatus", "phone", "-b"],
             ["xcrun", "simctl", "spawn", "phone", "defaults", "write", "-g", "MossAttachedKeyboard", "none"],
         ])
-        command.assert_called_once_with(["xcrun", "simctl", "spawn", "phone", "launchctl", "remove", "com.apple.apsd"],
-                                        timeout=30, text=True, errors="replace")
+        command.assert_called_once_with(["xcrun", "simctl", "spawn", "phone", "launchctl", "remove", "com.apple.apsd"])
+        command.return_value.wait.assert_called_once_with(timeout=30)
 
-    @patch.object(subprocess, "check_output")
+    @patch.object(subprocess, "Popen")
     @patch.object(subprocess, "run")
     def test_package_boot_keeps_the_standard_services(self, run, command):
         run.return_value = subprocess.CompletedProcess([], 0, stdout=b"Finished")
@@ -80,14 +81,31 @@ class Simulator(unittest.TestCase):
         command.assert_not_called()
 
     @patch.object(sim.time, "monotonic", side_effect=[0, 60, 60, 352, 352])
-    @patch.object(subprocess, "check_output", side_effect=subprocess.TimeoutExpired("launchctl", 8))
+    @patch.object(subprocess, "Popen")
     @patch.object(subprocess, "run")
     def test_push_setup_uses_only_time_left_after_defaults(self, run, command, clock):
         run.return_value = subprocess.CompletedProcess([], 0, stdout=b"Finished")
+        command.return_value.wait.side_effect = [subprocess.TimeoutExpired("launchctl", 8), -9]
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(sim.boot("phone", True), 0)
-        self.assertEqual(command.call_args.kwargs["timeout"], 8)
-        self.assertIn("Could not unload simulator push service", self.err.getvalue())
+        self.assertEqual(command.return_value.wait.call_args_list[0].kwargs["timeout"], 8)
+        command.return_value.kill.assert_called_once()
+        self.assertIn("Simulator push service did not answer", self.err.getvalue())
+
+    @patch.object(subprocess, "Popen")
+    @patch.object(subprocess, "run")
+    def test_ui_setup_starts_both_commands_and_a_keyboard_failure_still_fails(self, run, command):
+        def finish(args, **kwargs):
+            if "defaults" in args:
+                command.assert_called_once()
+                command.return_value.wait.assert_not_called()
+                return subprocess.CompletedProcess(args, 1, stdout=b"")
+            return subprocess.CompletedProcess(args, 0, stdout=b"Finished")
+        command.return_value.wait.return_value = 0
+        run.side_effect = finish
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertNotEqual(sim.boot("phone", True), 0)
+        self.assertIn("defaults failed", self.err.getvalue())
 
     @patch.object(subprocess, "run")
     def test_an_unanswered_boot_fails_before_testing(self, run):
