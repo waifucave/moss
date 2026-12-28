@@ -339,6 +339,7 @@
 "Background" = "Background";
 "Background command" = "Background command";
 "Background tasks" = "Background tasks";
+"Backspace" = "Backspace";
 "Balances reasoning time and detail." = "Balances reasoning time and detail.";
 "Balances reasoning time and speed." = "Balances reasoning time and speed.";
 "Ball" = "Ball";
@@ -718,6 +719,7 @@
 "Couldn’t save this icon." = "Couldn’t save this icon.";
 "Couldn’t save. Check the environment, folder, agent and schedule." = "Couldn’t save. Check the environment, folder, agent and schedule.";
 "Couldn’t save. Your previous look is back." = "Couldn’t save. Your previous look is back.";
+"Couldn’t send input to the simulator." = "Couldn’t send input to the simulator.";
 "Couldn’t share the file." = "Couldn’t share the file.";
 "Couldn’t share this file." = "Couldn’t share this file.";
 "Couldn’t start the clone. Check the name and GitHub access on {0}." = "Couldn’t start the clone. Check the name and GitHub access on {0}.";
@@ -2221,6 +2223,7 @@
 "Resume schedule" = "Resume schedule";
 "Retry" = "Retry";
 "Retry search" = "Retry search";
+"Return" = "Return";
 "Return after sending" = "Return after sending";
 "Review" = "Review";
 "Review " = "Review ";
@@ -2939,6 +2942,7 @@
 "Type" = "Type";
 "Type / for commands" = "Type / for commands";
 "Type a folder or file, like ~/Private." = "Type a folder or file, like ~/Private.";
+"Type in simulator" = "Type in simulator";
 "Type your answer" = "Type your answer";
 "Unassigned" = "Unassigned";
 "Unavailable" = "Unavailable";

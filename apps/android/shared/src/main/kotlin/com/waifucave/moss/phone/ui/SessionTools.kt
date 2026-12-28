@@ -65,6 +65,12 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
         if (action.notice != null) AlertDialog(onDismissRequest = ::close, title = { Text(phoneText("Couldn’t change the icon")) }, confirmButton = { TextButton(::close) { Text(phoneText("Done")) } })
         return
     }
+    if (page == CodePage.Simulator) {
+        Dialog(::close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            SimulatorPanel(model.engine, row, ::close)
+        }
+        return
+    }
     if (page == CodePage.Plugins) {
         Dialog(::close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             val settings = remember(id) { SettingsModel(model.engine, appVersion(context), PhoneApp.code) }
@@ -122,6 +128,7 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
                 SheetGroup {
                     val pages = listOfNotNull(CodePage.Overview.takeUnless { row.chat }, CodePage.Tasks.takeUnless { row.chat }, CodePage.Files, CodePage.Browser,
                         CodePage.Terminal.takeIf { model.terminalOffered },
+                        CodePage.Simulator.takeIf { !row.chat && "simulator" in code.controls.collectAsState().value.features },
                         CodePage.Branch.takeUnless { row.chat }, CodePage.Rewind.takeUnless { row.chat },
                         CodePage.Folders.takeIf { FoldersModel.can(row) && box?.folders != null },
                         CodePage.Move.takeIf { MoveModel.can(row) }, CodePage.Context,
@@ -185,6 +192,7 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
                 BranchPicker(id, code, !model.isRunning, action) { sessions.load() }
             }
             CodePage.Rewind -> RewindPanel(code, id, !model.isRunning, action)
+            CodePage.Simulator -> Unit // shown in its own full-height dialog above
             CodePage.Browser -> BrowserPanel(row, model, action) { close(); browser() }
             else -> Unit
         }

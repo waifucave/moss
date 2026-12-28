@@ -1430,7 +1430,7 @@ impl Inner {
 
     async fn call(&self, method: &str, params: Value) -> Result<Value, CoreError> {
         if matches!(method, "talk.phoneReady" | "talk.phoneOpen" | "talk.phoneWrite" | "talk.phoneRead" | "talk.phoneEnd" |
-            "session.watchSimulator" | "session.simulatorFrames" | "session.stopSimulator") {
+            "session.watchSimulator" | "session.simulatorFrames" | "session.simulatorInput" | "session.stopSimulator") {
             // Audio belongs to one live session. Never redial for a frame, or replay it after reconnecting.
             let live = self.session.borrow().clone().ok_or_else(|| CoreError::offline("stream needs a live link"))?;
             let timeout = if method == "session.watchSimulator" { 25 } else { 8 };

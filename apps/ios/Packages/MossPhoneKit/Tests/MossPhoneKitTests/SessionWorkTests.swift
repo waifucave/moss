@@ -319,6 +319,12 @@ final class SessionWorkTests: XCTestCase {
         XCTAssertNil(rows[2].step?.failed)
     }
 
+    func testSimulatorTouchesUseThePictureAndIgnoreTheMargins() {
+        let map = SimulatorGeometry(image: CGSize(width: 400, height: 800), view: CGSize(width: 500, height: 500))
+        XCTAssertNil(map.point(CGPoint(x: 100, y: 200)))
+        XCTAssertEqual(map.point(CGPoint(x: 250, y: 125)), CGPoint(x: 0.5, y: 0.25))
+    }
+
     func testReadOnlySimulatorPicturesHandleFragmentedDescriptionsAndFrames() throws {
         var frames = SimulatorFrames()
         let config: [UInt8] = [1, 100, 0, 30, 255, 225, 0, 2, 103, 1, 1, 0, 2, 104, 2]

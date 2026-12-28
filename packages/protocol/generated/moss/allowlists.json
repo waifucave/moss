@@ -1090,6 +1090,7 @@
       "session.setStyle",
       "session.sideChat",
       "session.simulatorFrames",
+      "session.simulatorInput",
       "session.simulators",
       "session.stageFile",
       "session.stageImage",

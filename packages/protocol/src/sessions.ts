@@ -1034,13 +1034,30 @@ export const SESSIONS_METHODS = {
     name: "session.watchSimulator", owner: "D", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.looking,
     params: z.strictObject({ id: SessionId, udid: utf16(36, 36) }),
     result: z.object({ watch: utf16(64, 1) }),
-    doc: "Watch an already booted simulator using the enabled Device Preview plugin. A phone receives pictures only.",
+    doc: "Watch an already booted simulator using the enabled Device Preview plugin. The watch belongs to the calling phone connection.",
   }),
   sessionSimulatorFrames: defineMethod({
     name: "session.simulatorFrames", owner: "D", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.looking,
     params: z.strictObject({ watch: utf16(64, 1) }),
     result: z.object({ data: utf16(350_000).optional(), ended: z.literal(true).optional() }),
     doc: "Read a bounded base64 piece of the simulator's AVCC stream on this connection. An empty reply just means no new picture.",
+  }),
+  sessionSimulatorInput: defineMethod({
+    name: "session.simulatorInput", owner: "D", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.session,
+    params: z.strictObject({
+      watch: utf16(64, 1),
+      input: z.discriminatedUnion("kind", [
+        z.strictObject({ kind: z.literal("tap"), x: z.number().min(0).max(1), y: z.number().min(0).max(1),
+          frameWidth: z.number().int().min(1).max(20000), frameHeight: z.number().int().min(1).max(20000) }),
+        z.strictObject({ kind: z.literal("swipe"), fromX: z.number().min(0).max(1), fromY: z.number().min(0).max(1),
+          toX: z.number().min(0).max(1), toY: z.number().min(0).max(1),
+          frameWidth: z.number().int().min(1).max(20000), frameHeight: z.number().int().min(1).max(20000) }),
+        z.strictObject({ kind: z.literal("key"), code: z.enum(["Enter", "Backspace", "Tab", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]) }),
+        z.strictObject({ kind: z.literal("type"), text: utf16(1024, 1).regex(/^[\t\n\x20-\x7e]+$/) }),
+      ]),
+    }),
+    result: Ok,
+    doc: "Send one gesture, key or plain text to the running simulator this phone is watching. Coordinates are fractions of the picture.",
   }),
   sessionStopSimulator: defineMethod({
     name: "session.stopSimulator", owner: "D", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.looking,
