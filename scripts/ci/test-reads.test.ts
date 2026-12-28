@@ -1,7 +1,9 @@
 // The path map follows what the tests read: every file a test names outside its own folder starts the job that runs that test. A lane's scoped run
 // is the only gate before the merge, so a test whose input changed and never ran is a hole: this test finds it from the tests' own source.
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { areasFor } from "../ci-changes";
 import { allReads, ALWAYS_ON, asChange, importsOf, ownersOf, readsOf, ROOT, tracked, type Tracked } from "./test-reads";
@@ -12,6 +14,19 @@ const fake = (files: string[]): Tracked => {
   for (const f of files) { const p = f.split("/"); for (let i = 1; i < p.length; i++) dirs.add(p.slice(0, i).join("/")); }
   return { files: set, dirs, top: new Set([...dirs].filter((d) => !d.includes("/")).concat(files.filter((f) => !f.includes("/")))) };
 };
+
+test("the test list keeps Git's exact paths and a failed listing is never an empty checkout", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ci-tracked-"));
+  try {
+    expect(() => tracked(dir)).toThrow();
+    execFileSync("git", ["init", "-q"], { cwd: dir });
+    const name = "résumé.test.ts";
+    writeFileSync(join(dir, name), "");
+    execFileSync("git", ["config", "--local", "core.quotePath", "true"], { cwd: dir });
+    execFileSync("git", ["add", "--", name], { cwd: dir });
+    expect([...tracked(dir).files]).toEqual([name]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
 
 describe("the scan of what a test reads", () => {
   const t = fake(["docs/live-gates/browser.md", "plugins/moss/plugins/sidebar/client/icons.tsx", "plugins/moss/plugins/base-theme/theme.json", "scripts/a.ts", "VERSION", "README.md", "apple/ComputerUse/VERSION"]);
@@ -43,8 +58,9 @@ describe("the scan of what a test reads", () => {
   });
 });
 
+const checkout = tracked();
 describe("the map starts the job that runs each test when a file the test reads changes", () => {
-  const reads = allReads();
+  const reads = allReads(ROOT, checkout);
 
   test("the scan sees the tests' reads (a broken scan must not pass for nothing)", () => {
     expect(reads.length).toBeGreaterThan(300);
@@ -68,7 +84,7 @@ describe("the map starts the job that runs each test when a file the test reads 
     const on = (p: string): string[] => Object.entries(areasFor([p])).filter(([, v]) => v).map(([k]) => k);
     expect(on("scripts/cowork-native-lib.ts")).toContain("core");
     expect(on("packages/cli/src/client.ts")).toContain("core");
-    const t = tracked();
+    const t = checkout;
     expect([...importsOf('import { x } from "../../../../scripts/cowork-native-lib";\nimport y from "./local";\nconst z = await import("../../../cli/src/client");', "packages/core/test/ipc/a.test.ts", t)].sort())
       .toEqual(["packages/cli/src/client.ts", "scripts/cowork-native-lib.ts"]);
   });
@@ -109,7 +125,7 @@ describe("the tests the scan leaves out", () => {
     expect(ownersOf("spikes/s1-transport/x.test.ts")).toBeNull();
     expect(ownersOf("packages/core/test/rename/moss-residue.test.ts")).toBeNull();
     // every tracked test file is one of these three: owned, always on, or no job's
-    const everyone = [...tracked().files].filter((f) => /\.(test|proof)\.tsx?$/.test(f));
+    const everyone = [...checkout.files].filter((f) => /\.(test|proof)\.tsx?$/.test(f));
     expect(everyone.length).toBeGreaterThan(1000);
   });
 });

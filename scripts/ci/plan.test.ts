@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { acceptanceUnits, areasFor, CI_AREA_NAMES, ownScopeOf, queueAreasFor, TIP_AREAS, type CiArea, type ReadFile } from "../ci-changes";
 import { ON_GITHUB } from "./acceptance-units";
-import { allReads, asChange, tracked } from "./test-reads";
+import { allReads, asChange, ROOT, tracked } from "./test-reads";
 import { coreReadsTests, evaluate, ownTests, planFor, planForFiles, planForOwn, readWorkflow } from "./plan";
 import { TARGETS } from "./full-run";
 
@@ -397,11 +397,13 @@ test("scoped/all/queue/tip plans unchanged", () => {
   expect(now.tip).toBe(golden.tip);
 });
 
+// All these diffs are against the same checkout. Keep one listing for the file, never across lane commands.
+const checkout = tracked();
 test("own-tests: a change to release.yml lists scripts/release/release.test.ts, in the scripts' Linux job", () => {
-  const t = ownTests([".github/workflows/release.yml"]);
+  const t = ownTests([".github/workflows/release.yml"], ROOT, checkout);
   expect(t.find((x) => x.test === "scripts/release/release.test.ts")).toMatchObject({ why: "reads .github/workflows/release.yml", job: "scripts · linux", os: ["linux"] });
   // a changed test is listed, and a test beside a changed source
-  expect(ownTests(["scripts/ci/plan.ts"]).map((x) => x.test)).toEqual(expect.arrayContaining(["scripts/ci/plan.test.ts"]));
+  expect(ownTests(["scripts/ci/plan.ts"], ROOT, checkout).map((x) => x.test)).toEqual(expect.arrayContaining(["scripts/ci/plan.test.ts"]));
 });
 
 // An own run whose diff leaves the core's own sources alone runs `core · linux` as ONE job of the core tests that read the change (corelinux_reads).
@@ -455,26 +457,26 @@ describe("own: the core's Linux job for a diff that only feeds its scans", () =>
   });
 
   test("the files are those a read, an import or a neighbour reaches, the core's own, none of the macOS-only ones", () => {
-    const t = coreReadsTests(["plugins/moss/plugins/companion-web/src/web-host.ts"]);
+    const t = coreReadsTests(["plugins/moss/plugins/companion-web/src/web-host.ts"], ROOT, checkout);
     expect(t.length).toBeGreaterThan(0);
     expect(t.every((x) => x.startsWith("packages/core/") && !x.endsWith(".darwin.test.ts"))).toBe(true);
     expect(t).toContain("packages/core/src/agents/tests/plugin-reach.test.ts");
     // a file nothing reads: none, and the job says so and passes
-    expect(coreReadsTests(["VERSIONS.json.nothing"])).toEqual([]);
+    expect(coreReadsTests(["VERSIONS.json.nothing"], ROOT, checkout)).toEqual([]);
     // A test that names the file from its own folder: join(import.meta.dir, "../src/…").
-    expect(coreReadsTests(["packages/core/src/agents/claude-code/hook-shim.ts"])).toContain("packages/core/test/hook-shim-exemption.test.ts");
+    expect(coreReadsTests(["packages/core/src/agents/claude-code/hook-shim.ts"], ROOT, checkout)).toContain("packages/core/test/hook-shim-exemption.test.ts");
   });
 
   // The scans are found from the tests' own text (test-reads.ts), so a new core test that walks a top-level folder is in the list with no entry
   // here; this row fails if the list ever misses one of them (a change of the scan, of the filter, of how a folder read is matched).
   test("every core test that walks a whole top-level folder is in the job for a change in that folder", () => {
-    const t = tracked();
-    const walkers = allReads().filter((r) => r.test.startsWith("packages/core/") && !r.test.endsWith(".darwin.test.ts") && r.owners.includes("corelinux") && /^[a-z]+\/$/.test(r.read));
+    const t = checkout;
+    const walkers = allReads(ROOT, t).filter((r) => r.test.startsWith("packages/core/") && !r.test.endsWith(".darwin.test.ts") && r.owners.includes("corelinux") && /^[a-z]+\/$/.test(r.read));
     expect(walkers.length).toBeGreaterThan(5);
     for (const dir of [...new Set(walkers.map((w) => w.read))]) {
       const changed = [...t.files].filter((f) => f.startsWith(dir) && !f.startsWith("packages/")).sort()[0] ?? [...t.files].filter((f) => f.startsWith(dir) && !f.startsWith("packages/core/") && !/^packages\/(protocol|plugin-sdk|update-feed)\//.test(f)).sort()[0];
       if (changed === undefined || !planForOwn([changed], { read: stand }).own.outputs.corelinux_reads) continue;
-      const got = new Set(coreReadsTests([changed]));
+      const got = new Set(coreReadsTests([changed], ROOT, t));
       for (const w of walkers.filter((x) => x.read === dir)) expect([dir, w.test, got.has(w.test)]).toEqual([dir, w.test, true]);
     }
     expect(asChange("scripts/")).toBe("scripts/__any__");
