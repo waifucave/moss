@@ -72,6 +72,12 @@ A chat is a conversation with MOSS's own coding agent that needs no folder of yo
 
 You can change an earlier message where it stands, and the chat goes on from there. The version before stays: arrows at the message go between them.
 
+## Private chats
+
+On the new chat page, turn on **Private** below the message box before sending. The chat stays out of the sidebar and search. Closing its tab or quitting MOSS Code deletes the chat and its files. Save anything you need in your own folder first. If the engine restarts, it clears any private chats left open.
+
+Your model provider still receives what you send. **Usage** counts private chats together. [On a phone](/docs/phones/#private-chats), a lost connection can also end the chat.
+
 ## Side chats
 
 Ask something beside a session while its agent works on. It is for a quick question that shouldn't disturb the work, such as *“What does this function do?”* A side chat knows the conversation so far and only reads the folder. Nothing in it reaches the session unless you choose **Send to the main conversation** under an answer. Open one from the side panel's **+**, with **Ask about this in a side chat** beside an answer, or type `/btw` and your question. **Earlier side chats** brings back the ones you had. It works with MOSS's own agent and with others that can copy their conversation; for the rest, MOSS Code says that it can't.

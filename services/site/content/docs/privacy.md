@@ -24,7 +24,7 @@ Each batch is a JSON array of up to 32 totals. Each has a `count` from 1 to 6553
 
 ## What stays on your environment
 
-Your bots, their conversations, memory and routines, your coding sessions, your settings and MOSS's logs are files in one folder, `~/.moss`. They stay until you delete them, apart from the old empty sessions MOSS clears away (below). Archiving a bot moves it aside and deletes nothing. Deleting a conversation or a bot removes it from this environment only, not from your other environments ([Deleting](/docs/archiving/#deleting)). **Erase everything** in Settings deletes all of it, as in [Removing MOSS](/docs/uninstall/). The engine's log, `~/.moss/logs/daemon.log`, is rotated at 8 MB with one older copy kept.
+Your bots, their conversations, memory and routines, your coding sessions, your settings and MOSS's logs are files in one folder, `~/.moss`. Most stay until you delete them. MOSS clears old empty terminal sessions as described below. It deletes a [private chat](/docs/moss-code/#private-chats) and its files on close, on engine restart or after a minute without a connection from the phone that opened it. Archiving a bot moves it aside and deletes nothing. Deleting a conversation or a bot removes it from this environment only, not from your other environments ([Deleting](/docs/archiving/#deleting)). **Erase everything** in Settings deletes all of it, as in [Removing MOSS](/docs/uninstall/). The engine's log, `~/.moss/logs/daemon.log`, is rotated at 8 MB with one older copy kept.
 
 On macOS the Keychain holds your keys and sign-ins. On Windows and Linux they are in `~/.moss/secrets.enc`. On Linux the key to open it can be in the same folder. See [what to back up](/docs/home-folder/#backing-it-up).
 

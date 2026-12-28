@@ -40,6 +40,12 @@ Open a session and tap **Session actions** at the top.
 - **Move** takes the session [to another of your environments](/docs/sessions/#move-a-session-to-another-environment).
 - **Side chats** opens the [side chats](/docs/moss-code/#side-chats) of the session, if it has any.
 
+## Private chats
+
+In MOSS Code on iPhone, tap the lock above the session list. On Android, start a session, tap the folder or **Chat** above the message box and choose **Private chat**.
+
+Save any files you need before choosing **Close and delete**. MOSS also deletes the chat and its files if the phone stays disconnected for one minute or the engine restarts. Your [model provider](/docs/privacy/#your-model-provider) still receives what you send.
+
 ## Phone notifications
 
 [Choose which replies and requests reach your phone](/docs/phone-notifications/) when the app is closed.
