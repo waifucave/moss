@@ -112,6 +112,21 @@ function write(home: string, name: string, frontmatter: string, body = "Do the t
 }
 
 describe("the routine engine", () => {
+  test("a clock correction backwards never fires a schedule early", async () => {
+    const home = tempHome(), start = iso("2026-11-06T07:59:00Z"), clock = new FakeClock({ start });
+    write(home, "brief", 'id: r_morning\ntriggers:\n  - schedule: "0 8 * * *"');
+    const { engine, bots } = engineOn(home, clock);
+    await engine.start();
+    clock.correct(start - 30_000);
+    clock.advance(60_000);
+    await flush();
+    expect(bots.runs).toEqual([]);
+    clock.advance(30_000);
+    await flush();
+    expect(bots.runs).toHaveLength(1);
+    engine.stop();
+  });
+
   test("an impossible calendar date in one file doesn't stop the other routines from starting", async () => {
     const home = tempHome(), clock = new FakeClock({ start: iso("2026-11-06T07:59:00Z") });
     write(home, "a", 'id: r_impossible\ntriggers:\n  - schedule: "0 8 30 2 *"');

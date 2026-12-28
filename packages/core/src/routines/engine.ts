@@ -397,7 +397,7 @@ export class RoutineEngine {
       const left = Math.max(0, at - this.#o.clock.now());
       kept.timer = this.#o.clock.setTimeout(() => {
         if (this.#times.get(id) !== kept) return;
-        if (left > MAX_TIMER_MS) { arm(); return; }
+        if (this.#o.clock.now() < at) { arm(); return; }
         const late = this.#o.clock.now() - at > SCHEDULE_LATE_MS;
         void (late ? Promise.resolve() : kept.time.due().catch((err: unknown) => this.#warn(`${id} went wrong: ${err instanceof Error ? err.message : String(err)}`)))
           .then(() => { if (this.#times.get(id) === kept) this.#armTime(id); });
@@ -1163,7 +1163,7 @@ export class RoutineEngine {
     const timer = this.#o.clock.setTimeout(() => {
       l.timers = l.timers.filter((x) => x !== timer);
       if (this.#loaded.get(l.routine.id) !== l) return;
-      if (delay > MAX_TIMER_MS) {
+      if (this.#o.clock.now() < at) {
         this.#schedule(l, i, t, at);
         return;
       }
