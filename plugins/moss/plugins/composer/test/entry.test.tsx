@@ -1731,6 +1731,21 @@ describe("what stood in the box when the window closed", () => {
     expect(told.at(-1)).toEqual({ box: "s_code", words: "", files: [] });
   });
 
+  test("the restored message waits for its files before Send, including Return while they load", async () => {
+    const reading = Promise.withResolvers<{ id: string; file: { name: string; data: Uint8Array } }[]>();
+    const { stands, told } = store({ s_code: { words: "Read this", files: 1 } });
+    const { sends } = await mount(CODE, { stands: { ...stands, files: () => reading.promise as never } });
+    expect(box().value).toBe("Read this");
+    fireEvent.keyDown(box(), { key: "Enter" });
+    await later();
+    expect(sends).toEqual([]);
+    expect(told).toEqual([]);
+    await act(async () => { reading.resolve([{ id: "p1", file: { name: "notes.txt", data: new Uint8Array([97]) } }]); await settle(); });
+    fireEvent.keyDown(box(), { key: "Enter" });
+    await later();
+    expect(sends).toMatchObject([{ message: { text: "Read this", files: [{ name: "notes.txt" }] } }]);
+  });
+
   test("sent, nothing is kept of it", async () => {
     const { stands, told } = store({ s_code: { words: "go on", files: 0 } });
     const { sends } = await mount(CODE, { stands });
