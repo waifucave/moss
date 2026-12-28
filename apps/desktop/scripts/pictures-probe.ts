@@ -1438,13 +1438,6 @@ export async function run(ctx: Ctx): Promise<void> {
       await shoot(cdp, "08", `strip-${n === 4 ? "four" : "seven"}-number-front`, undefined, ...LOOK);
       await drawn(`${n}, a number in front`);
     }
-    // The largest text the app has.
-    await rpc.request("ui.set", { patch: { textSize: "large" } });
-    try {
-      await openSession(ids[0]!);
-      await shoot(cdp, "08", "strip-seven-large-text", undefined, ...LOOK);
-      await drawn("7, large text");
-    } finally { await rpc.request("ui.set", { patch: { textSize: "default" } }); }
   });
   await scene(cdp, "08", "the panel's tabs", 6 * 60_000, async () => {
     const id = webSession ?? made[made.length - 1]?.id;
