@@ -40,6 +40,40 @@ struct FakeHostSettings {
         Routine(id: "morning", name: "Morning summary", state: "active", schedule: "0 9 * * 1-5", text: "Read my calendar and the unread mail.\nWrite five lines: what is due today and what can wait.", lately: .init(runs: 9, brought: 2)),
         Routine(id: "weekly", name: "Weekly review", state: "paused", schedule: "0 16 * * 5", text: "Look over the week's notes and list what is still open.", thread: .main),
     ]
+    /// An older MOSS doesn't know the call that says what can start a routine, and takes a schedule alone.
+    var knowsStarts = true
+    /// The services a trigger needs that are connected, beside those whose plugin is on.
+    var connected: Set<String> = []
+    /// Google as MOSS ships it, for the routine that waits for a mail. Turned on it counts as connected here.
+    static let google = Plugin(id: "moss/google", name: "Google", enabled: false, state: "off", steps: [
+        ("Open Google's page for a new app, signed in to Google, and make one for the web.", "https://console.cloud.google.com/apis/credentials"),
+        ("Press Turn on above.", nil)], connector: "google")
+    /// What can be used now, a call of the web address, and last what has to be connected first: the engine's order.
+    private var starts: [RoutineStart] {
+        let all = SampleData.starts.map { s in
+            var s = s
+            if let service = s.connect, connected.contains(service.plugin) || plugins.contains(where: { $0.id == service.plugin && $0.enabled }) { s.connect = nil }
+            return s
+        }
+        return all.filter { $0.connect == nil } + [RoutineStart(type: RoutineStart.webhook, title: "Web address", form: [])] + all.filter { $0.connect != nil }
+    }
+    /// Whom a name means: the one called so, else the only one with these words.
+    private static func slack(_ typed: [String: String]) throws -> [String: String] {
+        var fields = typed
+        guard let said = fields["in"] else { return fields }
+        let found = SampleData.slackPeople.keys.filter { $0 == said }.first.map { [$0] } ?? SampleData.slackPeople.keys.filter { $0.contains(said) }.sorted()
+        if found.count > 1 { throw Refused(words: "Slack finds several for \u{201C}\(said)\u{201D}: \(found.map { "\($0) (\(SampleData.slackPeople[$0]!))" }.joined(separator: ", ")). Write the whole name, or the id") }
+        if let one = found.first { fields["in"] = SampleData.slackPeople[one] }
+        guard fields["in"]?.range(of: "(^|/)[CGUW][A-Z0-9]{6,}", options: .regularExpression) != nil else {
+            throw Refused(words: "Slack finds neither a person nor a channel called \u{201C}\(said)\u{201D} for the signed-in person. Write the name as Slack shows it, or its link or id")
+        }
+        return fields
+    }
+    /// The plugin's word on the fields: how they are to be written, or why it can't work.
+    private static func checked(_ type: String, _ typed: [String: String]) throws -> [String: String] {
+        if type != "slack", typed["every"] == "1m" { throw Refused(words: "MOSS looks every 10 minutes at the closest") }
+        return type == "slack" ? try slack(typed) : typed
+    }
     /// Each bot's instructions, by its id.
     var instructions: [String: String] = ["alpha": "Plan our meals for the week and write the shopping list. We don't eat fish."]
     /// An older MOSS that shows them to a phone and keeps changing them to itself.
@@ -222,10 +256,28 @@ struct FakeHostSettings {
             guard let i = routines.firstIndex(where: { $0.id == id }), p["bot"] as? String == routines[i].bot else { throw Refused(words: "no routine \(id) of this bot on this environment") }
             routines.remove(at: i)
             return .json(json([String: Any]()))
+        case "routine.starts":
+            guard knowsStarts else { throw HostSettingsNotOffered() }
+            if !plugins.contains(where: { $0.id == Self.google.id }) { plugins.append(Self.google) }
+            return .json(json(["computer": devices.first(where: \.isThis)?.name ?? "", "starts": try JSONSerialization.jsonObject(with: JSONEncoder().encode(starts))]))
         case "routine.create":
-            guard let bot = p["bot"] as? String, let name = p["name"] as? String, let line = p["schedule"] as? String, let text = p["instructions"] as? String else { throw Refused(words: "a routine needs a name, a schedule and instructions") }
-            if case .written = RoutineSchedule(line) { throw Refused(words: "the schedule \u{201C}\(line)\u{201D} doesn't read") }
-            routines.append(Routine(id: "\(bot)-made-\(routines.count)", name: name, state: "active", schedule: line, text: text, bot: bot, thread: (p["thread"] as? String).flatMap(RoutineThread.init(rawValue:)) ?? .fork))
+            guard let bot = p["bot"] as? String, let name = p["name"] as? String, let text = p["instructions"] as? String else { throw Refused(words: "a routine needs a name and instructions") }
+            let line = p["schedule"] as? String, asked = p["trigger"] as? [String: Any]
+            guard (line == nil) != (asked == nil) else { throw Refused(words: "a routine has one start: a schedule or a trigger") }
+            if let line, case .written = RoutineSchedule(line) { throw Refused(words: "the schedule \u{201C}\(line)\u{201D} doesn't read") }
+            var made = Routine(id: "\(bot)-made-\(routines.count)", name: name, state: "active", schedule: line ?? "", text: text, bot: bot, thread: (p["thread"] as? String).flatMap(RoutineThread.init(rawValue:)) ?? .fork)
+            if let asked {
+                let type = asked["type"] as? String ?? "", typed = asked["fields"] as? [String: String] ?? [:]
+                guard knowsStarts, let start = starts.first(where: { $0.type == type }) else { throw Refused(words: "nothing on this environment starts a routine by \"\(type)\"") }
+                if let service = start.connect { throw Refused(words: "\(service.name) has to be connected first") }
+                if type == RoutineStart.webhook { made.address = "https://hooks.example.com/t0sample/\(made.id)" }
+                else {
+                    let fields = try Self.checked(type, typed)
+                    made.form = RoutineTrigger(type: type, title: start.title, fields: fields, names: SampleData.slackPeople.first { $0.value == fields["in"] }.map { ["in": $0.key] }, form: start.form)
+                }
+                made.starts = .init(summary: SampleData.startWords(type, made.form?.fields ?? [:]), type: type)
+            }
+            routines.append(made)
             return .json(json(["routine": routines[routines.count - 1].wire]))
         case "routine.get", "routine.edit":
             guard let i = routines.firstIndex(where: { $0.id == id }), p["bot"] as? String == routines[i].bot else { throw Refused(words: "no routine \(id) of this bot on this environment") }
@@ -233,16 +285,9 @@ struct FakeHostSettings {
                 if let s = patch["schedule"] as? String, case .written = RoutineSchedule(s) { throw Refused(words: "the schedule \u{201C}\(s)\u{201D} doesn't read") }
                 if let t = patch["trigger"] as? [String: Any], let typed = t["fields"] as? [String: String] {
                     guard let form = routines[i].form, form.type == t["type"] as? String else { throw Refused(words: "what starts the routine has changed meanwhile; open it again") }
-                    var fields = form.fields.merging(typed) { _, new in new }.filter { !$0.value.isEmpty }
-                    // A name is looked up: the one called so, else the only one with these words.
-                    let said = fields["in"] ?? "", found = SampleData.slackPeople.keys.filter { $0 == said }.first.map { [$0] } ?? SampleData.slackPeople.keys.filter { $0.contains(said) }.sorted()
-                    if found.count > 1 { throw Refused(words: "Slack finds several for \u{201C}\(said)\u{201D}: \(found.map { "\($0) (\(SampleData.slackPeople[$0]!))" }.joined(separator: ", ")). Write the whole name, or the id") }
-                    if let one = found.first { fields["in"] = SampleData.slackPeople[one] }
-                    guard fields["in"]?.range(of: "(^|/)[CGUW][A-Z0-9]{6,}", options: .regularExpression) != nil else {
-                        throw Refused(words: "Slack finds neither a person nor a channel called \u{201C}\(said)\u{201D} for the signed-in person. Write the name as Slack shows it, or its link or id")
-                    }
+                    let fields = try Self.checked(form.type, form.fields.merging(typed) { _, new in new }.filter { !$0.value.isEmpty })
                     routines[i].form = RoutineTrigger(type: form.type, title: form.title, fields: fields, names: SampleData.slackPeople.first { $0.value == fields["in"] }.map { ["in": $0.key] }, note: form.note, form: form.form)
-                    routines[i].starts = .init(summary: SampleData.slackWords(fields), type: form.type)
+                    routines[i].starts = .init(summary: SampleData.startWords(form.type, fields), type: form.type)
                 }
                 if let v = patch["name"] as? String { routines[i].name = v }
                 if let v = patch["schedule"] as? String {

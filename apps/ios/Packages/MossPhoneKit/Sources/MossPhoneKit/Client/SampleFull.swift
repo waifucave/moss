@@ -44,6 +44,34 @@ extension SampleData {
         .init(key: "in", title: "Channel or person", required: true, example: "https://example.slack.com/archives/C0123456789", max: 200),
         .init(key: "from", title: "From", required: nil, example: nil, max: 200), .init(key: "words", title: "With the words", required: nil, example: nil, max: 200),
         .init(key: "every", title: "Looks every", required: nil, example: "30m", max: 20)])
+    /// What the bundled plugins' triggers ask for (their manifests), and what has to be connected first here.
+    static let starts = [
+        RoutineStart(type: "slack", title: "When a Slack message comes", form: [
+            .init(key: "in", title: "Channel or person", required: nil, example: "https://example.slack.com/archives/C0123456789", max: 200),
+            .init(key: "from", title: "From", required: nil, example: nil, max: 200), .init(key: "words", title: "With the words", required: nil, example: nil, max: 200),
+            .init(key: "every", title: "Looks every", required: nil, example: "10m", max: 20)]),
+        RoutineStart(type: "page", title: "When a web page changes", form: [
+            .init(key: "url", title: "Page", required: true, example: "https://example.com/tickets", max: 2000), .init(key: "part", title: "The part that matters", required: nil, example: nil, max: 200),
+            .init(key: "every", title: "Looks every", required: nil, example: "15m", max: 20), .init(key: "browser", title: "Use the bot’s sign-in", required: nil, example: "bot", max: 3, only: "bot")]),
+        RoutineStart(type: "gmail", title: "When a mail comes in Gmail", form: [
+            .init(key: "from", title: "From", required: nil, example: "anna@example.com", max: 200), .init(key: "subject", title: "Words in the subject", required: nil, example: nil, max: 200),
+            .init(key: "label", title: "Label", required: nil, example: nil, max: 200), .init(key: "every", title: "Looks every", required: nil, example: "15m", max: 20)],
+                     connect: .init(plugin: "moss/google", name: "Google")),
+        RoutineStart(type: "calendar", title: "Before an appointment in Calendar", form: [
+            .init(key: "before", title: "How long before", required: nil, example: "10m", max: 20), .init(key: "words", title: "Words in it", required: nil, example: nil, max: 200),
+            .init(key: "calendar", title: "Calendar", required: nil, example: nil, max: 200)],
+                     connect: .init(plugin: "moss/mac-calendar", name: "Apple Calendar", card: true)),
+    ]
+    /// How a routine's line says what starts it, as each plugin does.
+    static func startWords(_ type: String, _ f: [String: String]) -> String {
+        switch type {
+        case "slack": slackWords(f)
+        case "page": "When \(URL(string: f["url"] ?? "")?.host() ?? "a page") changes, looked at every 15 minutes\(f["browser"] == "bot" ? " with the bot’s sign-in" : "")"
+        case "gmail": "When a mail comes\(f["from"].map { " from \($0)" } ?? "") in Gmail"
+        case "calendar": "\(f["before"] ?? "10m") before an appointment"
+        default: "a webhook URL with its key"
+        }
+    }
     /// Whom this Slack knows, by name.
     static let slackPeople = ["Anna Example": "U0ANNA00001", "Anna Sample": "U0ANNA00009", "Ben Sample": "U0BEN000002"]
     static func slackWords(_ f: [String: String]) -> String {

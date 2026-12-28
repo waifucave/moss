@@ -5,6 +5,8 @@ struct BotRoutines: View {
     /// The bot whose conversation is open.
     let bot: Bot
     let client: any EngineClient
+    /// The app's pending cards, for a service that is connected from a routine's form.
+    let cards: CardsModel?
     let onChat: () -> Void
     /// In the strip beside the page, which has the name and the buttons itself.
     let plain: Bool
@@ -17,8 +19,8 @@ struct BotRoutines: View {
     @State private var going: PhoneRoutine?
     @Environment(\.settingsOpensAt) private var opensAt
 
-    init(bot: Bot, client: any EngineClient, plain: Bool = false, own: Bool = true, onChat: @escaping () -> Void) {
-        self.bot = bot; self.client = client; self.onChat = onChat; self.plain = plain; self.own = own
+    init(bot: Bot, client: any EngineClient, cards: CardsModel? = nil, plain: Bool = false, own: Bool = true, onChat: @escaping () -> Void) {
+        self.bot = bot; self.client = client; self.cards = cards; self.onChat = onChat; self.plain = plain; self.own = own
     }
 
     /// Which of them are shown, by how they stand.
@@ -72,29 +74,48 @@ struct BotRoutines: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(plain ? .hidden : .automatic, for: .navigationBar)
         .containerBackground(plain ? Color.clear : Color.cardsPage, for: .navigation)
-        .task {
-            await load()
-            if let opensAt, opensAt.hasPrefix("routine-edit"), editing == nil, let m = models?.first(where: { $0.bot.id == bot.id }),
-               let one = m.routines?.first(where: { opensAt.hasSuffix(":" + $0.id) }) ?? m.routines?.first { editing = RoutineEditModel(one, in: m) }
-            #if DEBUG
-            // For a picture: a change that is still checked, and one that was refused.
-            if let opensAt, let e = editing, let typed = opensAt.hasPrefix("routine-edit-asks") ? ("words", "parcel") : opensAt.hasPrefix("routine-edit-refused") ? ("in", "Anna") : nil {
-                while e.loaded == nil, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(50)) }
-                e.values[typed.0] = typed.1
-                _ = await e.save()
-            }
-            #endif
-            if opensAt == "routine-new", editing == nil, let m = models?.first(where: { $0.bot.id == bot.id }) { editing = RoutineEditModel(newIn: m) }
-        }
+        .task { await load(); await opens() }
         .refreshable { await load() }
         .confirmationDialog(going.map { phoneText("Remove “{0}”?", Sealed.visible($0.name)) } ?? "", isPresented: Binding(get: { going != nil }, set: { if !$0 { going = nil } }), titleVisibility: .visible, presenting: going) { r in
             Button("Remove", role: .destructive) { Task { await models?.first { $0.bot.id == r.bot }?.remove(r) } }
         } message: { _ in Text(RoutineEditor.goes) }
-        .sheet(item: $editing) { e in RoutineEditor(model: e, bot: models?.first { $0.bot.id == e.routine.bot }?.bot ?? bot, onNow: { act in
+        .sheet(item: $editing) { editor($0) }
+    }
+    private func editor(_ e: RoutineEditModel) -> some View {
+        RoutineEditor(model: e, bot: models?.first { $0.bot.id == e.routine.bot }?.bot ?? bot, client: client, cards: cards, onNow: { act in
             let r = e.routine, list = models?.first { $0.bot.id == r.bot }
             editing = nil
             Task { switch act { case .run: await list?.run(r); case .pause: await list?.pause(r, true); case .resume: await list?.pause(r, false); case .remove: await list?.remove(r) } }
-        }) { editing = nil } }
+        }) { editing = nil }
+    }
+    /// For pictures and tests: the form the app opens at.
+    private func opens() async {
+        if let opensAt, opensAt.hasPrefix("routine-edit"), editing == nil, let m = models?.first(where: { $0.bot.id == bot.id }),
+           let one = m.routines?.first(where: { opensAt.hasSuffix(":" + $0.id) }) ?? m.routines?.first { editing = RoutineEditModel(one, in: m) }
+        #if DEBUG
+        // For a picture: a change that is still checked, and one that was refused.
+        if let opensAt, let e = editing, let typed = opensAt.hasPrefix("routine-edit-asks") ? ("words", "parcel") : opensAt.hasPrefix("routine-edit-refused") ? ("in", "Anna") : nil {
+            while e.loaded == nil, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(50)) }
+            e.values[typed.0] = typed.1
+            _ = await e.save()
+        }
+        #endif
+        if let opensAt, opensAt.hasPrefix("routine-new"), editing == nil, let m = models?.first(where: { $0.bot.id == bot.id }) {
+            let e = RoutineEditModel(newIn: m)
+            editing = e
+            #if DEBUG
+            // For a picture: one that something else starts (`routine-new:page`), as far as it is filled in; `-refused` and `-asks` press Create, `-connect` Connect.
+            let part = opensAt.split(separator: ":").map(String.init)
+            if part.count == 2 {
+                while e.starts.isEmpty, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(50)) }
+                e.name = "Morning mail"; e.instructions = "Tell me what it is about."
+                e.start(by: part[1])
+                if part[1] == "page" { e.values = ["url": "https://example.com/tickets", "browser": "bot"] }
+                if part[1] == "slack" { e.values = ["in": part[0] == "routine-new-refused" ? "Anna" : "Anna Example"] }
+                if ["routine-new-refused", "routine-new-asks"].contains(part[0]) { _ = await e.save() }
+            }
+            #endif
+        }
     }
 
     /// The bots as the person has them beside the chat; one that is there already keeps its rows while they are read again.
@@ -126,6 +147,7 @@ struct BotRoutines: View {
                 row(r, model)
                 if r.id != rows.last?.id { BubbleRim.colour.frame(height: 1).padding(.leading, 58) }
             }
+            if let why = model.notMade { Text(verbatim: why).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).padding(.leading, 58).padding(.trailing, 14).padding(.vertical, 6).accessibilityIdentifier("routine-not-made") }
             if let away = model.away { Text(away).font(.footnote).foregroundStyle(Theme.subtle).padding(.leading, 58).padding(.trailing, 14).padding(.vertical, 6).accessibilityIdentifier("routines-away") }
         }
         .padding(.bottom, 6)
@@ -198,6 +220,11 @@ struct RoutineEditor: View {
     @Bindable var model: RoutineEditModel
     @Environment(\.dynamicTypeSize) private var letters
     let bot: Bot
+    let client: any EngineClient
+    let cards: CardsModel?
+    /// The page a service is connected on, over the form: what was typed stays under it.
+    @State private var setUp: SetUpPlace?
+    @Environment(\.settingsOpensAt) private var opensAt
     /// What is done with the routine as it stands; the sheet closes for it.
     enum Now { case run, pause, resume, remove }
     var onNow: ((Now) -> Void)?
@@ -224,7 +251,7 @@ struct RoutineEditor: View {
                             .accessibilityIdentifier("routine-name").disabled(model.checking)
                     } header: { FormHeader(model.isNew ? phoneText("New for {0}", bot.name) : phoneText("Name")) }
                     if let hook = model.webhook { address(hook.url) }
-                    if let t = model.trigger { starts(t) } else if model.routine.schedule != nil { when } else if model.webhook == nil { Section { ForEach(model.routine.triggers.indices, id: \.self) { Text(Sealed.visible(model.routine.triggers[$0].words)) } } header: { FormHeader(phoneText("When")) } }
+                    whatStarts
                     Section {
                         TextField("What it does", text: $model.instructions, axis: .vertical).lineLimit(4...).padding(.vertical, 8).accessibilityIdentifier("routine-instructions").disabled(model.checking)
                     } header: { FormHeader(phoneText("What it does")) }
@@ -258,7 +285,18 @@ struct RoutineEditor: View {
                 .sharedBackgroundVisibility(.hidden)
             }
             .task { await model.load() }
+            // Connecting ends outside the form: on the service's page here, or at the environment.
+            .task(id: model.connect != nil) {
+                #if DEBUG
+                if model.connect != nil, opensAt?.hasPrefix("routine-new-connect") == true { setUp = await model.connectPlace() }
+                #endif
+                while model.connect != nil, !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(4))
+                    await model.look()
+                }
+            }
         }
+        .sheet(item: $setUp, onDismiss: { Task { await model.look() } }) { SetUpThereSheet(client: client, app: .moss, place: $0, cards: cards, onDone: { setUp = nil }) }
         .interactiveDismissDisabled(model.loaded != nil && !model.patch.isEmpty && !model.checking)
         .onDisappear { model.close() }
         .presentationDetents([.large])
@@ -291,9 +329,53 @@ struct RoutineEditor: View {
 
     /// What a plugin's trigger waits for: its fields under its title, as the plugin names them, and under them what came of a change.
     private func starts(_ t: RoutineTrigger) -> some View {
-        Section {
-            ForEach(t.form, id: \.key) { f in
-                let title = phoneText(Sealed.visible(f.title)), example = model.values[f.key]?.isEmpty == false ? nil : f.example.map { phoneText("For example, {0}", Sealed.visible($0)) }
+        Section { fields(t) } header: { FormHeader(phoneText(Sealed.visible(t.title))) } footer: { says(t.note.map { phoneText(Sealed.visible($0)) }) }
+    }
+    @ViewBuilder private var whatStarts: some View {
+        if model.isNew {
+            if !model.starts.isEmpty || model.missing { whatStartsIt }
+            if model.kind == RoutineEditModel.time { when }
+        } else {
+            if let connect = model.connect { Section { connecting(connect) } }
+            if let t = model.trigger { starts(t) } else if model.routine.schedule != nil { when } else if model.webhook == nil { Section { ForEach(model.routine.triggers.indices, id: \.self) { Text(Sealed.visible(model.routine.triggers[$0].words)) } } header: { FormHeader(phoneText("When")) } }
+        }
+    }
+    /// What starts a new one: a time, or anything else its environment offers, with its fields or its service that has to be connected first.
+    private var whatStartsIt: some View {
+        let kinds = [(id: RoutineEditModel.time, title: phoneText("Schedule"))] + model.starts.map { (id: $0.type, title: phoneText(Sealed.visible($0.title))) }, title = phoneText("What starts it")
+        return Section {
+            FadingMenuPicker(accessibilityLabel: title, currentTitle: kinds.first { $0.id == model.kind }?.title ?? phoneText("This trigger is no longer available here."),
+                             options: kinds.map { MenuOption(id: $0.id, title: $0.title, selected: $0.id == model.kind) }, whole: true) { model.start(by: $0) }
+                .disabled(model.saving)
+            if let connect = model.connect { connecting(connect) } else if let t = model.trigger { fields(t) }
+        } header: { FormHeader(title) } footer: {
+            says(model.kind == RoutineStart.webhook ? phoneText("Open the routine after creating it to copy its address.") : nil)
+        }
+    }
+    /// One line about the service that isn't connected, and the way to its page here. One of the Mac's own apps is connected at the environment, and the line says where.
+    @ViewBuilder private func connecting(_ connect: RoutineStart.Connect) -> some View {
+        let name = Sealed.visible(connect.name), on = model.startsOn ?? phoneText("your environment")
+        if connect.card == true {
+            Text(phoneText("Connect {0} on {1} to use this: MOSS, Settings, Plugins.", name, on)).fixedSize(horizontal: false, vertical: true).padding(.vertical, 5).accessibilityIdentifier("routine-connect-line")
+        } else {
+            Text(phoneText("Connect {0} on {1} to use this.", name, on)).fixedSize(horizontal: false, vertical: true).padding(.vertical, 5).accessibilityIdentifier("routine-connect-line")
+            Button { Task { setUp = await model.connectPlace() } } label: { Text(phoneText("Connect")).foregroundStyle(Color.primary).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(.rect) }
+                .accessibilityIdentifier("routine-connect")
+        }
+    }
+    @ViewBuilder private func says(_ note: String?) -> some View {
+        if model.checking { self.note(phoneText("Checking that this works. It can take two minutes. You can close this.")).id("routine-says") }
+        else if model.trigger != nil, let why = model.why { self.note(why).id("routine-says") }
+        else if let note { self.note(note).accessibilityIdentifier("routine-note") }
+    }
+    private func fields(_ t: RoutineTrigger) -> some View {
+        ForEach(t.form, id: \.key) { f in
+            let title = phoneText(Sealed.visible(f.title))
+            if let only = f.only {
+                Toggle(isOn: Binding(get: { model.values[f.key] == only }, set: { model.values[f.key] = $0 ? only : "" })) { Text(title).fixedSize(horizontal: false, vertical: true) }
+                    .tint(Theme.switchTint).accessibilityIdentifier("routine-field-\(f.key)")
+            } else {
+                let example = model.values[f.key]?.isEmpty == false ? nil : f.example.map { phoneText("For example, {0}", Sealed.visible($0)) }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).accessibilityHidden(true)
                     // The example wraps as what is written does: the system's own prompt is one line that ends in "…".
@@ -307,10 +389,8 @@ struct RoutineEditor: View {
                 }
                 .padding(.vertical, 5)
             }
-            .disabled(model.saving)
-        } header: { FormHeader(phoneText(Sealed.visible(t.title))) } footer: {
-            if model.checking { note(phoneText("Checking that this works. It can take two minutes. You can close this.")).id("routine-says") } else if let why = model.why { note(why).id("routine-says") } else if let how = t.note { note(phoneText(Sealed.visible(how))).accessibilityIdentifier("routine-note") }
         }
+        .disabled(model.saving)
     }
     /// Where a service calls to start it: to be read and copied, never changed. Without one: why.
     @State private var copied = false

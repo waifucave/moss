@@ -587,6 +587,8 @@
 "Connect" = "Connect";
 "Connect " = "Connect ";
 "Connect to an environment that allows shard changes." = "Connect to an environment that allows shard changes.";
+"Connect {0} on {1} to use this." = "Connect {0} on {1} to use this.";
+"Connect {0} on {1} to use this: MOSS, Settings, Plugins." = "Connect {0} on {1} to use this: MOSS, Settings, Plugins.";
 "Connected now" = "Connected now";
 "Connected through a slow relay: video is not available" = "Connected through a slow relay: video is not available";
 "Connecting" = "Connecting";
@@ -1882,6 +1884,7 @@
 "Open the part cut short above first." = "Open the part cut short above first.";
 "Open the plugin in Settings to finish setup." = "Open the plugin in Settings to finish setup.";
 "Open the rest first: some of this card is cut short." = "Open the rest first: some of this card is cut short.";
+"Open the routine after creating it to copy its address." = "Open the routine after creating it to copy its address.";
 "Open the session on the environment that keeps it." = "Open the session on the environment that keeps it.";
 "Open the side panel" = "Open the side panel";
 "Open the website" = "Open the website";
@@ -2949,6 +2952,7 @@
 "This tab can't be taken over right now." = "This tab can't be taken over right now.";
 "This tab can't be watched right now." = "This tab can't be watched right now.";
 "This text is too long to save here." = "This text is too long to save here.";
+"This trigger is no longer available here." = "This trigger is no longer available here.";
 "Thought" = "Thought";
 "Thought it through" = "Thought it through";
 "Thought it through · {0}" = "Thought it through · {0}";
@@ -3092,6 +3096,8 @@
 "Use new worktree" = "Use new worktree";
 "Use system language" = "Use system language";
 "Use the agent’s helpers" = "Use the agent’s helpers";
+"Use the bot’s sign-in" = "Use the bot’s sign-in";
+"Use the bot’s sign-in (bot)" = "Use the bot’s sign-in (bot)";
 "Use the default icon" = "Use the default icon";
 "Use the icon that comes with each update." = "Use the icon that comes with each update.";
 "Use the key saved for Google Vertex AI" = "Use the key saved for Google Vertex AI";
@@ -3201,6 +3207,7 @@
 "What should {0} do?" = "What should {0} do?";
 "What should %@ do?" = "What should %1$@ do?";
 "What should %lld do?" = "What should %1$lld do?";
+"What starts it" = "What starts it";
 "What the agent may do without asking you" = "What the agent may do without asking you";
 "What the bot does" = "What the bot does";
 "What this session changed in its folder" = "What this session changed in its folder";

@@ -696,6 +696,22 @@ for AP in light dark; do
   # A name that is longer than its field.
   shoot $AP moss $MOSS bot-routine-edit-long -screen conversation -scenario everything -open juniper -settingsTab routine-edit:juniper-ferry
   shoot $AP moss $MOSS bot-routine-new -screen conversation -open alpha -settingsTab routine-new
+  # What starts a new one: each kind, one whose service isn't connected with its page, one of the Mac's own apps, a check that goes on and a refusal.
+  N="-screen conversation -scenario quiet -open alpha -settingsTab"; LARGEST="-UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL"; JA="-moss.phone.language ja"
+  if [ "$LABEL" = after ]; then
+    shoot $AP moss $MOSS routine-starts-slack $N routine-new:slack
+    shoot $AP moss $MOSS routine-starts-page $N routine-new:page
+    shoot $AP moss $MOSS routine-starts-page-ja $N routine-new:page $JA
+    shoot $AP moss $MOSS routine-starts-page-largest $N routine-new:page $LARGEST
+    shoot $AP moss $MOSS routine-starts-address $N routine-new:webhook
+    shoot $AP moss $MOSS routine-starts-unconnected $N routine-new:gmail
+    shoot $AP moss $MOSS routine-starts-unconnected-ja $N routine-new:gmail $JA
+    shoot $AP moss $MOSS routine-starts-unconnected-largest $N routine-new:gmail $LARGEST
+    shoot $AP moss $MOSS routine-starts-connect $N routine-new-connect:gmail
+    shoot $AP moss $MOSS routine-starts-calendar $N routine-new:calendar
+    shoot $AP moss $MOSS routine-starts-asks $N routine-new-asks:slack -slowCheck
+    shoot $AP moss $MOSS routine-starts-refused $N routine-new-refused:slack
+  fi
   # One whose time is in another zone, and one that didn't run.
   shoot $AP moss $MOSS bot-routine-zone -screen conversation -scenario everything -open juniper -settingsTab routine-edit:juniper-prices
   shoot $AP moss $MOSS bot-routine-didnt-run -screen conversation -scenario everything -open ember -settingsTab routine-edit:ember-cake
@@ -1063,6 +1079,20 @@ if [[ "${PICTURES_ONLY:-}" == *title-pad* || "${PICTURES_ONLY:-}" == *table-pad*
     title_pictures "$PAD" pad "$AP"
     code_table_pictures "$PAD" pad "$AP"
     reply_pictures "$PAD" -pad "$AP"
+  done
+  alone "$PAD" "$SIM"
+fi
+
+# A routine's form on an iPad: a page starts it, and a service that isn't connected.
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *routine-starts* ]]; then
+  PAD="$(Scripts/pick-sim.sh "iPad Pro 11-inch (M5)" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")" || exit 1
+  alone "$SIM" "$PAD"
+  xcrun simctl status_bar "$PAD" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
+  xcrun simctl install "$PAD" "$PROD/MOSS.app" || exit 1
+  for AP in light dark; do
+    xcrun simctl ui "$PAD" appearance "$AP" || exit 1
+    SIM="$PAD" shoot $AP moss $MOSS routine-starts-pad-page -screen conversation -scenario quiet -open alpha -settingsTab routine-new:page
+    SIM="$PAD" shoot $AP moss $MOSS routine-starts-pad-unconnected -screen conversation -scenario quiet -open alpha -settingsTab routine-new:gmail
   done
   alone "$PAD" "$SIM"
 fi
