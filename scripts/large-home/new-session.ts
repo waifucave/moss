@@ -10,7 +10,7 @@ import { until, Window } from "./window";
 
 interface Context { cdp: Cdp; rpc: MossClient; root: string; dummyKey: string; again: { appPid(): number } }
 
-async function newPage(w: Window, n: number) {
+export async function newPage(w: Window, n: number) {
   const { cdp, page } = w;
   const metrics = async () => {
     const { metrics } = await cdp.send<{ metrics: { name: string; value: number }[] }>("Performance.getMetrics", {}, page);

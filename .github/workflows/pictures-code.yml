@@ -452,6 +452,8 @@ jobs:
       WALK_SCRIPT: ${{ inputs.workday && inputs.workday != 'off' && 'real-day-probe' || 'walk-probe' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 10
       - name: Windows Defender off the work folders, the image's own toolkits and toolchains out of the way (this runner only)
         if: ${{ inputs.walk_on == 'windows' }}
         shell: pwsh
@@ -525,7 +527,12 @@ jobs:
         timeout-minutes: 50
         env:
           SYSTEM: ${{ inputs.walk_on }}
+          SCENES: ${{ inputs.full_window_scenes }}
         run: |
+          if [[ $SCENES = tool-clocks && $SYSTEM = linux ]]; then
+            xvfb-run -a -s "-screen 0 2400x1400x24" scripts/with-private-secret-service.sh bash scripts/large-home/tool-pairs.sh
+            exit
+          fi
           t="$RUNNER_TEMP"; [ "$SYSTEM" = windows ] && t="$(cygpath -m "$RUNNER_TEMP")"
           mkdir -p "$t/seams" "$t/walk-logs" "$t/walk-out" "$t/walk-bin" "$t/probe-tmp"
           printf 'light' > "$t/seams/appearance"; printf 'front' > "$t/seams/front"; : > "$t/seams/size"; : > "$t/seams/quit"
