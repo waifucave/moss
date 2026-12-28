@@ -1,10 +1,76 @@
 import importlib.util
 import pathlib
+import re
 import unittest
 
 spec = importlib.util.spec_from_file_location("ui_parts", pathlib.Path(__file__).with_name("ui-parts.py"))
 ui = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ui)
+
+
+def async_stops(sources):
+    """Find exception-based stopping in an async XCTest, including setup and helpers."""
+    async_cases, stops, parents = set(), {}, {}
+    for path, text in sources:
+        # Ignore examples in comments and strings. Keep line numbers for the diagnostic.
+        text = re.sub(r'//[^\n]*|/\*.*?\*/|""".*?"""|"(?:\\.|[^"\\\n])*"',
+                      lambda m: " " + "\n" * m[0].count("\n"), text, flags=re.S)
+        owner, plain_test = None, False
+        for token in re.finditer(r'\b(?:class|extension)\s+(\w+)\s*(?::\s*(\w+))?\s*[{,]'
+                                 r'|\bfunc\s+(\w+)\s*\([^)]*\)\s*(async\b)?'
+                                 r'|\bcontinueAfterFailure\s*=\s*\(*\s*false\b', text):
+            name, parent, function, asynchronous = token.groups()
+            if name:
+                owner, plain_test = name, False
+                # XCTestCase extensions also contain unrelated, synchronous
+                # picture helpers. Follow only the project's own base classes.
+                if parent and parent != "XCTestCase":
+                    parents[name] = parent
+            elif function:
+                plain_test = function.startswith("test") and not asynchronous
+                if asynchronous and function.startswith(("test", "setUp", "tearDown")):
+                    async_cases.add(owner)
+            elif not plain_test:
+                line = text.count("\n", 0, token.start()) + 1
+                stops.setdefault(owner, []).append(f"{path}:{line}")
+    issues = set()
+    for case in async_cases | parents.keys():
+        chain = set()
+        while case and case not in chain:
+            chain.add(case)
+            case = parents.get(case)
+        if chain & async_cases:
+            for name in chain:
+                issues.update(stops.get(name, []))
+    return sorted(issues)
+
+
+class AsyncTests(unittest.TestCase):
+    def test_async_tests_throw_instead_of_stopping_with_an_exception(self):
+        ios = pathlib.Path(__file__).resolve().parents[1]
+        packages = list(ios.glob("Packages/*/Tests"))
+        self.assertTrue(packages)
+        roots = [ios / "UITests", ios / "EngineTests", ios / "Scripts", *packages]
+        files = []
+        for root in roots:
+            found = list(root.rglob("*.swift"))
+            self.assertTrue(found, root)
+            files.extend(found)
+        self.assertEqual(async_stops((p.relative_to(ios), p.read_text()) for p in files), [])
+
+    def test_async_stop_examples(self):
+        sources = [
+            ("direct", "class A: XCTestCase { func testA()\nasync throws { self.continueAfterFailure = false } }"),
+            ("setup", "class B: XCTestCase { override func setUp() { continueAfterFailure = false } }"),
+            ("child", "class C: B { func testC() async {} }"),
+            ("plain", "class D: XCTestCase { func testAsync() async {} func testD() { continueAfterFailure = false } }"),
+            ("extension", "extension F { func testF() async throws {} }"),
+            ("base", "class F: XCTestCase { override func setUp() { self.continueAfterFailure = false } }"),
+            ("shared", "extension XCTestCase { func picture() { continueAfterFailure = false } }"),
+            ("comment", 'class E: XCTestCase { func testE() async { /* continueAfterFailure = false */\n'
+                        'print("continueAfterFailure = false") } }'),
+        ]
+        self.assertEqual(async_stops(sources), ["base:1", "direct:2", "setup:1"])
 
 
 class UIParts(unittest.TestCase):
