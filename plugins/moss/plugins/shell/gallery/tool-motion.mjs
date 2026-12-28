@@ -2,6 +2,7 @@
 // including the small 16 px drawings. APNG needs only a frame control and a sequence number per picture.
 import { writeFileSync } from "node:fs";
 import { crc32 } from "node:zlib";
+import { captureAt, documentBox, documentShot } from "./capture.mjs";
 
 function word(n) {
   const b = Buffer.alloc(4);
@@ -57,19 +58,22 @@ function animation(frames) {
 // the poster frame of an APNG. All the pixels come from the live component.
 async function captureTerminal(page, sheet, file, problems) {
   const part = sheet.locator('svg[width="56"] [data-tool-motion="terminal"]');
-  const { clip, boxes } = await part.evaluate(n => {
+  const columnLayout = () => part.evaluate(n => {
     const column = n.ownerSVGElement.parentElement;
     const sizes = [...column.querySelectorAll("svg")].map(s => s.getBoundingClientRect());
     const rect = column.getBoundingClientRect();
-    const x = Math.floor(rect.left), y = Math.floor(rect.top) - 12;
-    const clip = { x, y, width: Math.ceil(rect.right) - x, height: Math.ceil(rect.bottom) - y + 12 };
-    const boxes = sizes.map(r => [r.x - x, r.y - y, r.width, r.height]);
+    const x = Math.floor(rect.left + scrollX), y = Math.floor(rect.top + scrollY) - 12;
+    const clip = { x, y, width: Math.ceil(rect.right + scrollX) - x, height: Math.ceil(rect.bottom + scrollY) - y + 12 };
+    const boxes = sizes.map(r => [r.x + scrollX - x, r.y + scrollY - y, r.width, r.height]);
     return { clip, boxes };
   });
   const samples = [];
   const frames = [];
   const inline = [];
-  const example = await sheet.locator("[data-terminal-example]").boundingBox();
+  const read = async () => ({ ...await columnLayout(), example: await sheet.locator("[data-terminal-example]").evaluate(documentBox) });
+  const layout = await read();
+  const { clip, boxes, example } = layout;
+  const take = (region, at) => captureAt(`terminal at ${at} ms`, read, () => documentShot(page, region, { scale: "device", animations: "allow" }), layout);
   if (!example || example.width !== 198 || example.height !== 39) throw new Error("Missing inline terminal");
   const region = { ...example, x: Math.round(example.x), y: Math.round(example.y) };
   // Sample a full cycle at phone display cadence. Include the approach to
@@ -121,9 +125,9 @@ async function captureTerminal(page, sheet, file, problems) {
       frames.at(-1).delay += stride;
       inline.at(-1).delay += stride;
     } else {
-      const png = await page.screenshot({ clip, scale: "device", animations: "allow" });
+      const png = await take(clip, at);
       frames.push({ png, x: 0, y: 0, delay: stride });
-      const row = await page.screenshot({ clip: region, scale: "device", animations: "allow" });
+      const row = await take(region, at);
       inline.push({ png: row, x: 0, y: 0, delay: stride });
       previous = pose;
     }
@@ -134,7 +138,7 @@ async function captureTerminal(page, sheet, file, problems) {
   await terminals.evaluateAll(nodes => {
     for (const n of nodes) for (const track of n.getAnimations({ subtree: true })) track.currentTime = 1667;
   });
-  const end = await page.screenshot({ clip: region, scale: "device", animations: "allow" });
+  const end = await take(region, 1667);
   if (!end.equals(inline[0].png)) problems.push("The inline terminal did not return to its starting pixels at 1667 ms");
   writeFileSync(file.replace("tools-live.png", "terminal-live.png"), animation(frames));
   writeFileSync(file.replace("tools-live.png", "terminal-inline.png"), animation(inline));
@@ -190,17 +194,21 @@ export async function captureToolMotion(page, sheet, file) {
   // The separate inline and close-up captures above loop at exactly 1667 ms.
   const ms = 13440;
   const step = 40;
-  const { base, active } = await sheet.evaluate(el => {
+  const readSheet = () => sheet.evaluate(el => {
     function bounds(rects) {
       const x = Math.floor(Math.min(...rects.map(r => r.left)));
       const y = Math.floor(Math.min(...rects.map(r => r.top)));
       const width = Math.ceil(Math.max(...rects.map(r => r.right))) - x;
       const height = Math.ceil(Math.max(...rects.map(r => r.bottom))) - y;
-      return { x, y, width, height };
+      return { x: x + scrollX, y: y + scrollY, width, height };
     }
     const marks = [...el.querySelectorAll("[data-tool-motion]")];
-    return { base: bounds([el.getBoundingClientRect()]), active: bounds(marks.map(n => n.ownerSVGElement.getBoundingClientRect())) };
+    const housings = marks.map(n => n.ownerSVGElement.getBoundingClientRect());
+    return { base: bounds([el.getBoundingClientRect()]), active: bounds(housings),
+      icons: housings.map(r => [r.x + scrollX, r.y + scrollY, r.width, r.height]) };
   });
+  const layout = await readSheet();
+  const { base, active } = layout;
   const frames = [];
   const poses = items.map(() => new Set());
   const pixels = new Map();
@@ -220,7 +228,7 @@ export async function captureToolMotion(page, sheet, file) {
     if (last === key) frames.at(-1).delay += step;
     else {
       const clip = at === 0 ? base : active;
-      const png = await page.screenshot({ clip, scale: "css", animations: "allow" });
+      const png = await captureAt(`tool motion at ${at} ms`, readSheet, () => documentShot(page, clip, { scale: "css", animations: "allow" }), layout);
       frames.push({ png, x: clip.x - base.x, y: clip.y - base.y, delay: step });
       last = key;
     }
@@ -231,7 +239,7 @@ export async function captureToolMotion(page, sheet, file) {
         for (const width of [56, 20, 16]) {
           const label = name + " at " + width;
           const svg = sheet.locator(`[data-tool-groups] svg[data-moss-icon="${name}"][width="${width}"]`);
-          const png = await svg.screenshot({ animations: "allow" });
+          const png = await captureAt(`${label} at ${at} ms`, () => svg.evaluate(documentBox), () => svg.screenshot({ animations: "allow" }));
           if (at === 0) pixels.set(label, png);
           else {
             const same = name === "attach" || (name === "terminal" ? at >= 1120 : at === 1920);

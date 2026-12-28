@@ -12,6 +12,7 @@ import { chromium } from "playwright";
 import { actOf, perform } from "./polish-checks.mjs";
 import { ownsPosition, parseShard } from "./shard.mjs";
 import { holdStill } from "./still.mjs";
+import { captureAt, documentBox, documentShot } from "./capture.mjs";
 
 if (process.env.GITHUB_ACTIONS !== "true") throw new Error("measure.mjs: renders in CI only (GITHUB_ACTIONS=true), since it runs Chromium");
 const [site, out, asked = "^screen/.*-1512$"] = process.argv.slice(2);
@@ -119,12 +120,15 @@ for (const theme of ["dark", "light"]) {
       const done = act ? await perform(page, id, act).catch((e) => void problems.push(`${theme}/${id}: could not ${act.kind} ${act.target}: ${String(e).split("\n")[0]}`)) : undefined;
       await page.waitForTimeout(350);
       const name = id.replaceAll("/", "--");
-      writeFileSync(join(out, theme, `${name}.json`), JSON.stringify(await page.evaluate(read, id)));
       await holdStill(page);
-      await page.screenshot({ path: join(out, theme, `${name}.png`), clip: await frame.boundingBox(), caret: "hide" });
+      const layout = async () => ({ at: await frame.evaluate(documentBox), rows: await page.evaluate(read, id) });
+      const measured = await layout();
+      writeFileSync(join(out, theme, `${name}.json`), JSON.stringify(measured.rows));
+      const take = (path, clip) => captureAt(`${theme}/${id}: measured window`, layout, () => documentShot(page, clip, { path }), measured);
+      await take(join(out, theme, `${name}.png`), measured.at);
       if (cut) {
-        const [x, y, width, height] = cut, at = await frame.boundingBox();
-        await page.screenshot({ path: join(out, "cut", theme, `${name}.png`), clip: { x: at.x + x, y: at.y + (y < 0 ? HEIGHT + y : y), width, height }, caret: "hide" });
+        const [x, y, width, height] = cut, { at } = measured;
+        await take(join(out, "cut", theme, `${name}.png`), { x: at.x + x, y: at.y + (y < 0 ? HEIGHT + y : y), width, height });
       }
       await done?.release?.();
     } catch (e) {
