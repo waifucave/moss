@@ -51,6 +51,11 @@ on:
         description: "Only the galleries job (use with stories)"
         type: boolean
         default: false
+      gallery_shard:
+        description: "With galleries_only, draw one whole gallery shard or all ten"
+        type: choice
+        options: [all, "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]
+        default: all
       readme_code:
         description: "Only the README's pictures of the two windows (assets/readme/), light and dark, drawn on a Mac"
         type: boolean
@@ -587,7 +592,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        shard: ${{ fromJSON(inputs.galleries_only && inputs.gallery_shard && inputs.gallery_shard != 'all' && format('[{0}]', inputs.gallery_shard) || '[1,2,3,4,5,6,7,8,9,10]') }}
     steps:
       - name: Start the leg's clock
         run: echo "LEG_START=$(date +%s)" >> "$GITHUB_ENV"
