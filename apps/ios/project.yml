@@ -48,10 +48,12 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         NSLocalNetworkUsageDescription: MOSS finds your own environments on your local network.
         NSCameraUsageDescription: MOSS uses the camera to read the pairing code shown on your environment, and to take a picture you choose to send. Nothing is recorded otherwise.
-        NSMicrophoneUsageDescription: MOSS writes down what you say in the message box, only after you tap the microphone. This happens on your device, and the sound is neither kept nor sent anywhere.
+        UIBackgroundModes: [audio]
+        NSMicrophoneUsageDescription: MOSS uses the microphone for on-device dictation or, when you start a voice conversation, to send your voice through the linked environment to the voice provider you chose.
         NSSpeechRecognitionUsageDescription: MOSS writes down what you say in the message box, only after you tap the microphone. This happens on your device, and the sound is neither kept nor sent anywhere.
     settings:
       base:
+        TARGETED_DEVICE_FAMILY: "1,2"
         PRODUCT_BUNDLE_IDENTIFIER: com.waifucave.moss.ios
         PRODUCT_NAME: MOSS
         ASSETCATALOG_COMPILER_APPICON_NAME: MossRelease

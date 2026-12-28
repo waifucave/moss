@@ -42,7 +42,7 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>MOSS finds your own environments on your local network.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>MOSS writes down what you say in the message box, only after you tap the microphone. This happens on your device, and the sound is neither kept nor sent anywhere.</string>
+	<string>MOSS uses the microphone for on-device dictation or, when you start a voice conversation, to send your voice through the linked environment to the voice provider you chose.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>MOSS writes down what you say in the message box, only after you tap the microphone. This happens on your device, and the sound is neither kept nor sent anywhere.</string>
 	<key>MossBuiltAt</key>
@@ -51,6 +51,10 @@
 	<string>$(MOSS_COMMIT)</string>
 	<key>MossPairingGroup</key>
 	<string>$(AppIdentifierPrefix)com.waifucave.moss.pairing</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>UILaunchScreen</key>

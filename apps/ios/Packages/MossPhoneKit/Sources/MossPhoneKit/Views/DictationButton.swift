@@ -68,6 +68,7 @@ struct Dictates: ViewModifier {
     /// Something opened over the box (the plus menu, a sheet).
     let covered: Bool
     @State private var keyboard = false
+    @Environment(\.botVoiceOpen) private var botVoiceOpen
     @Environment(\.dictationEar) private var ear
     @Environment(\.openURL) private var openURL
 
@@ -76,7 +77,7 @@ struct Dictates: ViewModifier {
             .onAppear { if dictation == nil { dictation = Dictation(ear: ear()) } }
             .onDisappear { dictation?.end() }
             .onChange(of: text) { _, now in dictation?.changed(to: now) }
-            .onChange(of: covered) { _, now in if now { dictation?.end() } }
+            .onChange(of: covered || botVoiceOpen) { _, now in if now { dictation?.end() } }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
                 // It announces itself again when only its height changes.
                 if !keyboard { dictation?.end() }

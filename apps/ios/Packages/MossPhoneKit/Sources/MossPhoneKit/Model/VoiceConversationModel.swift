@@ -126,12 +126,29 @@ final class VoiceConversationModel {
     @ObservationIgnored private var writer: Task<Void, Never>?
     @ObservationIgnored private let client: any VoiceTalkClient
     @ObservationIgnored private let session: String
+    @ObservationIgnored private var botCall = false
     @ObservationIgnored private let permit: () async -> Bool
     @ObservationIgnored private let make: () throws -> any TalkDevice
 
     init(client: any VoiceTalkClient, session: String, permit: @escaping () async -> Bool = { await AVAudioApplication.requestRecordPermission() },
          make: (() throws -> any TalkDevice)? = nil) {
         self.client = client; self.session = session; self.permit = permit; self.make = make ?? { try TalkHardware() }
+    }
+
+    convenience init(client: any VoiceTalkClient, bot: Bot, permit: @escaping () async -> Bool = { await AVAudioApplication.requestRecordPermission() },
+                     make: (() throws -> any TalkDevice)? = nil) {
+        self.init(client: client, session: bot.mainSession, permit: permit, make: make)
+        botCall = true
+    }
+
+    /// Only an established bot call can use MOSS's background audio mode.
+    /// A permission prompt makes the scene inactive, but must never start capture after a lock.
+    func leaveForeground(background: Bool) {
+        switch phase {
+        case .live where botCall, .asking where !background: return
+        case .live, .asking, .opening: stop()
+        default: break
+        }
     }
 
     func begin() async {
