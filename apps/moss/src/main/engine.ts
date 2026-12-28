@@ -1614,11 +1614,16 @@ export class MossEngine {
 
   async routineStarts(bot: string): Promise<RoutineStart[] | undefined> {
     const [r, environments] = await Promise.all([
-      this.ask<{ computer: string; starts: (Omit<RoutineStart, "connect"> & { connect?: { plugin: string; name: string } })[] }>("routine.starts", { bot }),
+      this.ask<{ computer: string; starts: (Omit<RoutineStart, "connect"> & { connect?: { plugin: string; name: string; card?: true } })[] }>("routine.starts", { bot }),
       this.ask<{ computers?: { name: string; link?: string }[] }>("computer.list"),
     ]);
     const here = environments?.computers?.find((c) => c.link === "self")?.name;
     return r?.starts.map(({ connect, ...start }) => ({ ...start, ...(connect === undefined ? {} : { connect: { ...connect, ...(here === undefined || r.computer === here ? {} : { on: r.computer }) } }) }));
+  }
+
+  async connectPart(plugin: string): Promise<{ ok: true } | { ok: false; why: string }> {
+    const r = await this.act("plugin.install", { source: { from: "part", id: plugin } }, windowText("moss.bots.actions.connect"), 30_000);
+    return r.ok ? { ok: true } : r;
   }
 
   async routineInstructions(bot: string, id: string): Promise<{ text: string; trigger?: RoutineTrigger; webhook?: { url?: string; keyGiven?: true } } | { ok: false; why: string }> {

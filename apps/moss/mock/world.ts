@@ -351,6 +351,7 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
     markRead: (bot) => engine.markRead(bot, Date.now()), placeBot: (bot, to) => engine.placeBot(bot, to), pinBot: (bot, pinned) => engine.pinBot(bot, pinned),
     routines: async (bot) => { const own = await engine.routines(bot); return "waiting" in own ? own : { away: [], rows: [...(own.rows.length > 0 ? own.rows : sampleRoutines(bot)), ...(made.get(bot) ?? []).map((m) => m.row)] }; },
     routineStarts: async () => sampleStarts("google", "mac-calendar"),
+    connectPart: async () => ({ ok: false, why: "The mockup connects nothing." }),
     createRoutine: async (bot, r) => {
       const all = made.get(bot) ?? [], start = r.trigger === undefined ? undefined : sampleStarts().find((s) => s.type === r.trigger.type)!, id = `${bot}-made-${all.length}`;
       const row: RoutineRow = { id, name: r.name, ...(r.schedule === undefined ? { schedule: start!.title } : { schedule: scheduleWords(r.schedule), scheduleSpec: r.schedule }), paused: false, state: "active", thread: r.thread ?? "fork" };

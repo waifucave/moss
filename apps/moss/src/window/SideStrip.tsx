@@ -55,7 +55,7 @@ export function SideStrip(now: {
   const { bot } = props;
   const shown = now.open || there ? ENTRIES.find((e) => e.id === props.at) : undefined;
   const file = shown?.id === "files" ? props.file : undefined;
-  const panel = (kind: string): ReactNode => <SidePanel key={`${bot.id}-${kind}`} bot={bot} environment={props.environment} kept={new Map([[bot.id, T.front(T.fromKinds([kind]), kind)]])} onClose={() => props.onAt(undefined)} />;
+  const panel = (kind: string): ReactNode => <SidePanel key={`${bot.id}-${kind}`} bot={bot} environment={props.environment} onPlugin={props.onPlugin} kept={new Map([[bot.id, T.front(T.fromKinds([kind]), kind)]])} onClose={() => props.onAt(undefined)} />;
   return (
     <aside id="bot-sidebar" className="side" aria-label={windowText("moss.bots.named.moreOf", { name: bot.name })} data-form={shown === undefined ? "thin" : "wide"} inert={!now.open}>
       {shown !== undefined ? (

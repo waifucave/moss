@@ -190,7 +190,7 @@ export interface RoutineEngineOptions {
     offered?(): { type: string; title: string; fields?: Record<string, unknown> }[];
     check?(type: string, fields: Record<string, unknown>, bot?: string): Promise<{ summary?: string; says?: string; fields?: Record<string, unknown> }>;
     /** The same types for the person's form, with those whose service has to be connected first (`plugin-host/trigger-services.ts`). */
-    starts?(): { type: string; title: unknown; fields?: Record<string, unknown>; connect?: { plugin: string; name: string } }[];
+    starts?(): { type: string; title: unknown; fields?: Record<string, unknown>; connect?: { plugin: string; name: string; card?: true } }[];
     onSaid?(fn: (routine: string, said: { summary?: string; why?: string; note?: string }) => void): () => void;
   };
   /** Watches the folder for changes; tests turn it off and call `rescan`. */

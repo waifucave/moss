@@ -865,6 +865,8 @@
     "moss.bots.trigger.note9": "現在、MOSSはSlackに接続できていません。つながりしだい、自分で確認しに行きます。",
     "moss.bots.trigger.note10": "MOSSが自分で確認しに行きます。キーをもう1つ追加すると、どの場所のメッセージもSlackがすぐに知らせます。作り方は「設定」「プラグイン」「Slack」にあり、いつでも追加できます。",
     "moss.bots.routine.starts": "開始条件",
+    "moss.bots.routine.connectPress": "サービスへの接続は、ご自身のキー操作やクリックの直後にのみ行えます。",
+    "moss.bots.actions.connect": "サービスの接続",
     "moss.bots.routine.connect": "接続",
     "moss.bots.routine.needs": "利用するには{name}に接続してください。",
     "moss.bots.routine.needsOn": "利用するには、環境「{on}」で{name}に接続してください。",

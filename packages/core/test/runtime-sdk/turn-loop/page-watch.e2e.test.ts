@@ -50,7 +50,7 @@ test("the person's window reads what can start one, with Slack not connected yet
     const make = (name: string, start: Record<string, unknown>) => window.request("routine.create", { bot, name, instructions: "Tell me.", thread: "new", ...start }), at = (url: string) => ({ trigger: { type: "page", fields: { url, part: "Tickets" } } });
     await expect(make("Members", at("https://members.tickets-site.com/x"))).rejects.toThrow("members.tickets-site.com asks for a sign-in");
     await expect(make("Chat", { trigger: { type: "slack", fields: { in: "#general" } } })).rejects.toThrow("Slack has to be connected first");
-    await expect(make("Both", { schedule: "every 1h", ...at("https://www.tickets-site.com/porto") })).rejects.toThrow("invalid params");
+    await expect(make("Both", { schedule: "every 1h", ...at("https://www.tickets-site.com/porto") })).rejects.toThrow("one start");
     const { routine } = await make("Porto", at("https://www.tickets-site.com/porto"));
     expect(routine).toMatchObject({ name: "Porto", state: "active", thread: "new", triggers: [{ type: "page" }] });
     await w.until("the first look to be kept", () => existsSync(kept(w.home)));

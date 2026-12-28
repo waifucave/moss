@@ -4,7 +4,7 @@ import type { PluginRecord, PluginRegistry } from "../contracts/plugin-registry"
 import { partList, setUpList } from "../registry/connector-list";
 
 export interface TriggerEntry { type: string; title: unknown; fields?: Record<string, unknown> }
-export interface TriggerToStart extends TriggerEntry { /** Its service has to be connected first. */ connect?: { plugin: string; name: string } }
+export interface TriggerToStart extends TriggerEntry { /** Its service has to be connected first; `card`: by its card, as one of the Mac's own apps is. */ connect?: { plugin: string; name: string; card?: true } }
 
 /** The core's own two, whose plugins only name them. */
 const OWN: ReadonlySet<string> = new Set(["schedule", "webhook"]);
@@ -24,10 +24,10 @@ export function triggersToStart(registry: Pick<PluginRegistry, "list" | "get" | 
     return servers.length > 0 && servers.every((s) => waits(plugin, s)) ? { ...entry, connect: { plugin, name: r === undefined ? plugin : nameOf(r) } } : entry;
   });
   const plugins = registry.list();
-  for (const { plugin, name, on: isOn } of [...setUpList(plugins), ...partList(plugins, os)]) {
+  for (const { plugin, name, on: isOn, setUp } of [...setUpList(plugins), ...partList(plugins, os)]) {
     const r = plugins.find((p) => p.id === plugin);
     if (isOn || r?.state !== "off") continue;
-    for (const entry of (r.manifest?.contributes?.triggers ?? []) as TriggerEntry[]) if (!OWN.has(entry.type) && !out.some((t) => t.type === entry.type)) out.push({ ...entry, connect: { plugin, name } });
+    for (const entry of (r.manifest?.contributes?.triggers ?? []) as TriggerEntry[]) if (!OWN.has(entry.type) && !out.some((t) => t.type === entry.type)) out.push({ ...entry, connect: { plugin, name, ...(setUp === true ? {} : { card: true as const }) } });
   }
   return out;
 }

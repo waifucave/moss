@@ -4,6 +4,7 @@
 // The list is this computer's routines; lane H's sync makes it the synced list every device shows (§8.5).
 import { MOSS_ERR, SESSIONS_METHODS } from "@waifucave/moss-protocol";
 import { handler, MethodError, requireUser, type MethodContext, type MethodHandler } from "../bots/rpc";
+import { ContractError } from "../contracts/common";
 import { requirePairedPhone, type PhoneMay } from "../rpc/phone-door";
 import type { RoutineEngine } from "./engine";
 
@@ -50,6 +51,7 @@ export function routineMethods(deps: { routines: RoutineEngine; phoneMay?: Phone
     }),
     [M.routineCreate.name]: handler(M.routineCreate, async ({ bot, trigger, ...made }, ctx) => {
       theWindowOrPhone(ctx, phoneMay, "make a routine");
+      if ((made.schedule === undefined) === (trigger === undefined)) throw new ContractError("invalid", "a routine has one start: a schedule or a trigger");
       if (trigger === undefined) return { routine: await routines.create(bot, made) };
       const routine = await routines.create(bot, { ...made, trigger: await routines.startOf(bot, made.name, trigger) });
       // Its address is there as the person opens it, not with the next round of the ingress; where it can't be had now, that round gets it.

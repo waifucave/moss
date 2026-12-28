@@ -12848,6 +12848,10 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 200
+                    },
+                    "card": {
+                      "type": "boolean",
+                      "const": true
                     }
                   },
                   "required": [

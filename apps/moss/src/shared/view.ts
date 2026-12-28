@@ -413,8 +413,8 @@ export interface RoutineTrigger {
 
 /** One thing beside the time that can start a routine where its bot runs (`routine.starts`). */
 export interface RoutineStart extends Pick<RoutineTrigger, "type" | "title" | "form"> {
-  /** Its service has to be connected first; `on`: the environment, when that is another one. */
-  connect?: { plugin: string; name: string; on?: string };
+  /** Its service has to be connected first; `card`: by its card (`connectPart`), not on its page in Settings; `on`: the environment, when that is another one. */
+  connect?: { plugin: string; name: string; card?: true; on?: string };
 }
 
 /** What the person changes on a routine (`routine.edit`): its file is rewritten by the engine. */
@@ -669,6 +669,8 @@ export interface MossBridge {
   routines(bot: string): Promise<{ rows: RoutineRow[]; away: string[] } | { waiting: true }>;
   /** What can start one of the bot's routines beside a time, where the bot runs; undefined when it can't be read, as from an environment whose MOSS is older. */
   routineStarts(bot: string): Promise<RoutineStart[] | undefined>;
+  /** Asks for one of the Mac's own apps to be connected (`plugin.install` from `part`), after the person's own press: its card comes up in the window. */
+  connectPart(plugin: string): Promise<{ ok: true } | { ok: false; why: string }>;
   /** A routine's instructions as its file has them now (`routine.get`), for the edit form, with what starts it where a plugin's trigger does. */
   routineInstructions(bot: string, id: string): Promise<{ text: string; trigger?: RoutineTrigger; /** One a call of its web address starts: the address, once there is one, and whether its key was given already. */ webhook?: { url?: string; keyGiven?: true } } | { ok: false; why: string }>;
   /** Runs a routine now (`routine.runNow`), after the person's own press. */
@@ -873,7 +875,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   markRead: "none",
   placeBot: "none",
   pinBot: "none",
-  routines: "none", routineStarts: "none",
+  routines: "none", routineStarts: "none", connectPart: "call",
   routineInstructions: "none",
   runRoutine: "call",
   editRoutine: "call", removeRoutine: "call", copyRoutineAddress: "call", createRoutine: "call",

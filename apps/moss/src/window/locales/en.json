@@ -870,6 +870,8 @@
     "moss.bots.trigger.note9": "MOSS has no connection to Slack just now, and looks by itself once it reaches it.",
     "moss.bots.trigger.note10": "MOSS looks by itself. With one more key Slack tells it at once, and anywhere: Settings, Plugins, Slack says how. It can be added at any time.",
     "moss.bots.routine.starts": "What starts it",
+    "moss.bots.routine.connectPress": "A service is connected only right after your own key press or click.",
+    "moss.bots.actions.connect": "Connecting it here",
     "moss.bots.routine.connect": "Connect",
     "moss.bots.routine.needs": "Connect {name} to use this.",
     "moss.bots.routine.needsOn": "Connect {name} on {on} to use this.",

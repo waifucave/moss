@@ -18,7 +18,7 @@ import ja from "../src/window/locales/ja.json";
 GlobalRegistrator.register();
 const { act, cleanup, render, fireEvent } = await import("@testing-library/react");
 const { createElement: h } = await import("react");
-const { Routines } = await import("../src/window/panel/SidePanel");
+const { Routines, SidePanel } = await import("../src/window/panel/SidePanel");
 const { showLanguage } = await import("../src/window/window-text");
 const closers: (() => unknown)[] = [];
 afterEach(async () => { cleanup(); showLanguage("en"); for (const c of closers.splice(0).reverse()) await c(); });
@@ -36,8 +36,9 @@ const press = async (selector: string) => act(async () => { fireEvent.click(q(se
 const save = () => q<HTMLButtonElement>("[data-routine-save]")!;
 const kinds = () => [...document.querySelectorAll("[data-routine-start] option")].map((o) => o.getAttribute("value"));
 
-type Options = Pick<FakeEngineOptions, "routineStarts" | "routineTriggers">;
-async function open(o: Options) {
+type Options = Pick<FakeEngineOptions, "routineStarts" | "routineTriggers" | "routineOn">;
+const JUNIPER = { id: "juniper", name: "Juniper", mood: "idle", unread: false } as const;
+async function open(o: Options, panel = false) {
   const home = mkdtempSync(join(tmpdir(), "routine-starts-"));
   closers.push(() => rmSync(home, { recursive: true, force: true }));
   const e = await startFakeEngine({ home, ...o });
@@ -52,16 +53,17 @@ async function open(o: Options) {
   const plugins: string[] = [];
   // As main takes them from the window (index.ts), but for the press it looks for.
   window.moss = {
-    routines: (b: string) => engine.routines(b), routineStarts: (b: string) => engine.routineStarts(b), routineInstructions: (b: string, id: string) => engine.routineInstructions(b, id),
+    routines: (b: string) => engine.routines(b), routineStarts: (b: string) => engine.routineStarts(b), connectPart: (p: string) => engine.connectPart(p), pictures: async () => [], routineInstructions: (b: string, id: string) => engine.routineInstructions(b, id),
     createRoutine: (b: string, r: unknown) => engine.createRoutine(b, routineNewOf(structuredClone(r))!), editRoutine: (b: string, id: string, p: unknown) => engine.editRoutine(b, id, routineEditOf(structuredClone(p))!),
   } as unknown as MossBridge;
-  await act(async () => { render(h(Routines, { front: true, bot: { id: "juniper", name: "Juniper", mood: "idle", unread: false }, onPlugin: (id) => plugins.push(id) })); });
+  await act(async () => { const onPlugin = (id: string) => { plugins.push(id); };
+    render(panel ? h(SidePanel, { bot: JUNIPER, onPlugin, onClose: () => {} }) : h(Routines, { front: true, bot: JUNIPER, onPlugin })); });
   await until(() => q("[data-routine-new]"));
   const calls = (method: string) => e.calls().filter((c) => c.method === method).map((c) => c.params as Record<string, unknown>);
   return { plugins, calls, o };
 }
-async function fresh(o: Options) {
-  const w = await open(o);
+async function fresh(o: Options, panel = false) {
+  const w = await open(o, panel);
   await press("[data-routine-new]");
   await change("[data-routine-name]", "Morning");
   await change("[data-routine-instructions]", "Tell me.");
@@ -116,6 +118,34 @@ test("a service that isn't connected stands there with one line and the way to c
   await press("[data-routine-save]");
   await until(() => calls("routine.create").length === 1);
   expect(calls("routine.create")[0]).toMatchObject({ name: "Morning", trigger: { type: "slack", fields: {} } });
+});
+
+test("one of the Mac's own apps is connected by its card, asked for by the press; once it is on, the form goes on by itself", async () => {
+  const { plugins, calls, o } = await fresh(here("mac-calendar"));
+  await until(() => q("[data-routine-start]"));
+  await change("[data-routine-start]", "calendar");
+  expect(q("[data-routine-connect] span")!.textContent).toBe("Connect Apple Calendar to use this.");
+  await press("[data-routine-connect] button");
+  await until(() => calls("plugin.install").length === 1);
+  expect([calls("plugin.install"), plugins]).toEqual([[{ source: { from: "part", id: "moss/mac-calendar" } }], []]);
+  o.routineStarts!.starts = sampleStarts();
+  await until(() => q("[data-routine-field=before]"));
+});
+
+test("the routines in a bot's own panel lead to the service's page as well", async () => {
+  const { plugins } = await fresh(here("slack"), true);
+  await until(() => q("[data-routine-start]"));
+  await change("[data-routine-start]", "slack");
+  await press("[data-routine-connect] button");
+  expect(plugins).toEqual(["plugin:moss/slack."]);
+});
+
+test("a routine that is on another environment than its bot isn't told what is missing where the bot runs", async () => {
+  const page = sampleStarts().find((s) => s.type === "page")!, { calls } = await open({ routineOn: "Attic", routineStarts: { computer: "Studio", starts: [{ ...page, connect: { plugin: "moss/slack", name: "Slack" } }] }, routineTriggers: { "juniper-prices": { ...page, fields: { url: "https://example.com" } } } });
+  await press("[data-routine=juniper-prices] [data-routine-edit]");
+  await until(() => calls("routine.starts").length > 0 && q("[data-routine-trigger]"));
+  await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+  expect(q("[data-routine-connect]")).toBeNull();
 });
 
 test("where the bot runs on another environment, the line names it, and Settings here isn't offered for it", async () => {

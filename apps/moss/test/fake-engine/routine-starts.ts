@@ -13,7 +13,7 @@ export function sampleStarts(...unconnected: (keyof typeof ADDED)[]): RoutineSta
   const all = (Object.keys(ADDED) as (keyof typeof ADDED)[]).map((id) => {
     const entry = (JSON.parse(readFileSync(join(PLUGINS, id, "moss.json"), "utf8")) as { contributes: { triggers: [{ type: string; title: string; fields?: Record<string, unknown> }] } }).contributes.triggers[0];
     const { type, title, form } = triggerForm(entry, {});
-    return { type, title, form, ...(unconnected.includes(id) ? { connect: { plugin: `moss/${id}`, name: ADDED[id] } } : {}) };
+    return { type, title, form, ...(unconnected.includes(id) ? { connect: { plugin: `moss/${id}`, name: ADDED[id], ...(id === "mac-calendar" ? { card: true as const } : {}) } } : {}) };
   });
   return [...all.filter((s) => s.connect === undefined), { type: "webhook", title: "Web address", form: [] }, ...all.filter((s) => s.connect !== undefined)];
 }

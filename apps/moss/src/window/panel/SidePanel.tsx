@@ -9,7 +9,7 @@ import en from "../locales/en.json" with { type: "json" };
 import { clockOf, dayName, onceAt, scheduleSent, scheduleShown, scheduleWords, specOf, tomorrow, WEEK, whenOf, zoneName, type When } from "./when";
 import { Face } from "../faces/Face";
 import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { PanelTabRow } from "../../../../../plugins/moss/plugins/shell/client/PanelTabRow";
 import { PanelOptions } from "../../../../../plugins/moss/plugins/shell/client/PanelOptions";
@@ -47,7 +47,7 @@ function withEnvironment(m: T.PanelTabs, e: EnvironmentTab | undefined): T.Panel
   return e.front ? T.front(has, ENVIRONMENT_SCREEN) : has;
 }
 
-export function SidePanel(props: { environment?: EnvironmentTab; bot: BotRow; kept?: Map<string, T.PanelTabs>; files?: readonly Attachment[]; blocked?: boolean; onClose: () => void; onSettings?: () => void; /** Changes when the window's cards do: an OK pressed changes a routine's state. */ cardsKey?: string; /** Changes when the routines are to be read again (the bot panel over it closed, or a routine changed elsewhere). */ readAgain?: number; }) {
+export function SidePanel(props: { environment?: EnvironmentTab; bot: BotRow; kept?: Map<string, T.PanelTabs>; files?: readonly Attachment[]; blocked?: boolean; /** Opens a plugin's page in Settings. */ onPlugin?: (id: string) => void; onClose: () => void; onSettings?: () => void; /** Changes when the window's cards do: an OK pressed changes a routine's state. */ cardsKey?: string; /** Changes when the routines are to be read again (the bot panel over it closed, or a routine changed elsewhere). */ readAgain?: number; }) {
   const [model, setModel] = useState(() => withEnvironment(props.kept?.get(props.bot.id) ?? T.front(T.fromKinds(["screen", "routines"]), "screen"), props.environment));
   const asked = useRef(props.environment?.asked);
   useEffect(() => {
@@ -181,7 +181,7 @@ export function SidePanel(props: { environment?: EnvironmentTab; bot: BotRow; ke
     const file = files.find(f => fileKey(f) === t.kind);
     const content = t.kind === "screen" || t.kind.startsWith("picture-") ? (t.id === model.front ? screen : null)
       : t.kind === ENVIRONMENT_SCREEN ? (props.environment !== undefined && <HostSlot host={props.environment.host} />)
-      : t.kind === "routines" ? <Routines front={model.front === t.id} bot={props.bot} {...(props.cardsKey !== undefined ? { cardsKey: props.cardsKey } : {})} {...(props.readAgain !== undefined ? { readAgain: props.readAgain } : {})} />
+      : t.kind === "routines" ? <Routines front={model.front === t.id} bot={props.bot} {...(props.onPlugin !== undefined ? { onPlugin: props.onPlugin } : {})} {...(props.cardsKey !== undefined ? { cardsKey: props.cardsKey } : {})} {...(props.readAgain !== undefined ? { readAgain: props.readAgain } : {})} />
       : t.kind === "memory" ? <Memory bot={id} name={name} />
       : file ? <ReplyDocument bot={id} file={file} /> : <p className="muted">{windowText("moss.bots.fileUnavailable")}</p>;
     return { id: t.id, title: look(t).title, content };
@@ -264,6 +264,8 @@ export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string
   const [making, setMaking] = useState(0), last = useRef(0);
   const [busy, setBusy] = useState<string | undefined>(undefined);
   const [reload, setReload] = useState(0);
+  /** Counts the looks whether a service was connected. */
+  const [looks, setLooks] = useState(0), look = useCallback(() => setLooks((n) => n + 1), []);
   const id = props.bot.id;
   useEffect(() => { setRoutines(undefined); setEditing(undefined); setMaking(0); setSaid(undefined); }, [id]);
   useEffect(() => {
@@ -281,7 +283,7 @@ export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string
     window.addEventListener("focus", again);
     return () => window.removeEventListener("focus", again);
   }, []);
-  const starts = useStarts(id, making !== 0 || editing !== undefined, `${reload} ${props.readAgain ?? ""}`);
+  const starts = useStarts(id, making !== 0 || editing !== undefined, `${reload} ${props.readAgain ?? ""} ${props.cardsKey ?? ""} ${looks}`);
   const name = props.bot.name;
   const run = async (r: RoutineRow): Promise<void> => {
     setBusy(r.id);
@@ -304,7 +306,7 @@ export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string
   return <section className="agents" aria-label={windowText("moss.bots.named.routinesFor", { name })}>
     <h3><Face name={name} {...(props.bot.face !== undefined ? { face: props.bot.face } : {})} mood={props.bot.mood} size={26} surface="page" /><span>{name}</span>
       <button type="button" className="agents__dots" data-routine-new aria-label={windowText("moss.bots.pages.newFor", { name })} title={windowText("moss.bots.pages.newRoutine")} aria-expanded={making !== 0} onClick={() => { setEditing(undefined); setSaid(undefined); setMaking(making === 0 ? ++last.current : 0); }}><MossIcon name="plus" size={20} /></button></h3>
-    {making !== 0 ? <RoutineForm key={making} bot={id} name={name} starts={starts} onPlugin={props.onPlugin} onDone={(saved) => {
+    {making !== 0 ? <RoutineForm key={making} bot={id} name={name} starts={starts} onLook={look} onPlugin={props.onPlugin} onDone={(saved) => {
       if (saved) setRoutines((all) => Array.isArray(all) ? [...all.filter((row) => row.id !== saved.id), saved] : all);
       setMaking((m) => m === making ? 0 : m); setReload((n) => n + 1);
     }} onRefusedLater={(called, why) => setSaid({ id: "", words: windowText("moss.bots.routine.notMade", { name: called, why }) })} /> : null}
@@ -323,7 +325,7 @@ export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string
           </button>
           {gone ? null : <button type="button" className="agents__dots" data-routine-edit aria-label={windowText("moss.bots.pages.editName", { name: r.name })} title={windowText("moss.bots.edit")} aria-expanded={open} onClick={edit}><MossIcon name="edit" size={20} /></button>}
         </div>
-        {open ? <RoutineForm bot={id} name={name} routine={r} busy={busy === r.id} starts={starts} onPlugin={props.onPlugin}
+        {open ? <RoutineForm bot={id} name={name} routine={r} busy={busy === r.id} starts={starts} onLook={look} onPlugin={props.onPlugin}
           {...(r.state === "active" ? { onRun: () => { shut(); void run(r); } } : {})}
           /* (One whose only time passed without a run has nothing to resume: another time starts it.) */
           {...(didntRun(r) ? {} : { onPause: (paused: boolean) => { shut(); void pause(r, paused); } })}
@@ -390,6 +392,7 @@ function useStarts(bot: string, open: boolean, again: string): readonly RoutineS
   return read?.bot === bot ? read.starts : NO_STARTS;
 }
 const NO_STARTS: readonly RoutineStart[] = [];
+const CONNECT_LOOK_MS = 3_000;
 
 /** What starts it where a plugin's trigger does: its fields, as the plugin describes them. */
 function TriggerField({ trigger, values, onChange, fresh, checking }: { trigger: RoutineTrigger; values: Record<string, string>; onChange: (values: Record<string, string>) => void; fresh: boolean; checking: boolean }) {
@@ -443,7 +446,7 @@ const THREADS: { id: RoutineThread; title: string; says(name: string): string }[
 
 /** Edits a routine, or makes one where none is given: its name, when it runs, what it does and where, as its file has them now (`routine.get`), so a
  *  save never writes over words the person couldn't see. Only what changed is sent. */
-function RoutineForm(props: { bot: string; /** The bot's name. */ name: string; routine?: RoutineRow; /** What can start one beside a time. */ starts: readonly RoutineStart[]; onPlugin?: (id: string) => void; busy?: boolean; /** Runs it now; none where it can't run. */ onRun?: () => void; onPause?: (paused: boolean) => void; onDone: (saved?: RoutineRow) => void; /** The engine refused it after the form was closed. */ onRefusedLater: (name: string, why: string) => void; onGone?: () => void }) {
+function RoutineForm(props: { bot: string; /** The bot's name. */ name: string; routine?: RoutineRow; /** What can start one beside a time. */ starts: readonly RoutineStart[]; /** Reads them again. */ onLook: () => void; onPlugin?: (id: string) => void; busy?: boolean; /** Runs it now; none where it can't run. */ onRun?: () => void; onPause?: (paused: boolean) => void; onDone: (saved?: RoutineRow) => void; /** The engine refused it after the form was closed. */ onRefusedLater: (name: string, why: string) => void; onGone?: () => void }) {
   const r = props.routine ?? NEW_ROUTINE, fresh = props.routine === undefined;
   const [name, setName] = useState(r.name);
   const [schedule, setSchedule] = useState(scheduleShown(r.scheduleSpec ?? ""));
@@ -456,7 +459,18 @@ function RoutineForm(props: { bot: string; /** The bot's name. */ name: string; 
   const trigger: RoutineTrigger | undefined = fresh ? start && { ...start, fields: {} } : stored;
   const values = trigger ? drafts.get(trigger.type) ?? triggerShown(trigger) : {};
   // (A routine that is there already can have its name and its words changed while its service isn't connected.)
-  const connect = fresh ? start?.connect : props.starts.find((t) => t.type === r.trigger)?.connect;
+  const unconnected = fresh ? start?.connect : props.starts.find((t) => t.type === r.trigger)?.connect;
+  // (They are those where the bot runs: another environment's routine is no matter of theirs.)
+  const connect = fresh || unconnected?.on === r.on ? unconnected : undefined;
+  // Connecting ends outside the form: in Settings, on a card, in macOS's own question or in a browser.
+  const waits = connect !== undefined, { onLook } = props;
+  useEffect(() => { if (!waits) return; const t = setInterval(onLook, CONNECT_LOOK_MS); return () => clearInterval(t); }, [waits, onLook]);
+  const connectIt = async (to: { plugin: string; card?: true }): Promise<void> => {
+    if (to.card !== true) return props.onPlugin!(`plugin:${to.plugin}.`);
+    setWhy(undefined);
+    const out = await bridge().connectPart(to.plugin);
+    if (!out.ok && open.current) setWhy(out.why);
+  };
   const missing = fresh && kind !== "schedule" && trigger === undefined;
   const [webhook, setWebhook] = useState<{ url?: string; keyGiven?: true } | undefined>(undefined);
   const [why, setWhy] = useState<string | undefined>(undefined);
@@ -537,7 +551,7 @@ function RoutineForm(props: { bot: string; /** The bot's name. */ name: string; 
       {(fresh ? kind === "schedule" : r.scheduleSpec !== undefined) && <WhenField spec={schedule} onSpec={setSchedule} />}
       {connect ? <div className="routine__note routine__connect" data-routine-connect><span>{connect.on === undefined ? windowText("moss.bots.routine.needs", { name: connect.name }) : windowText("moss.bots.routine.needsOn", { name: connect.name, on: connect.on })}</span>
         {/* (Settings here connects what is here.) */}
-        {props.onPlugin && connect.on === undefined && <button className="text-button" type="button" onClick={() => props.onPlugin!(`plugin:${connect.plugin}.`)}>{windowText("moss.bots.routine.connect")}</button>}
+        {(connect.card === true || props.onPlugin) && connect.on === undefined && <button className="text-button" type="button" onClick={() => void connectIt(connect)}>{windowText("moss.bots.routine.connect")}</button>}
       </div> : null}
       {trigger === undefined || (fresh && connect) ? null : trigger.type === "webhook" ? <small className="routine__note">{windowText("moss.bots.routine.addressAfter")}</small>
         : <TriggerField trigger={trigger} values={values} fresh={fresh} checking={checking} onChange={fields => {

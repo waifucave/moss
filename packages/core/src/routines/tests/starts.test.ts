@@ -76,7 +76,7 @@ describe("what can start a routine here", () => {
   test("a service that is off, or waits for its sign-in, comes last with what is to be connected", async () => {
     const off = await world({ on: ["moss/trigger-page"] });
     expect((await off.starts()).map((s) => [s.type, s.connect])).toEqual([
-      ["page", undefined], ["webhook", undefined], ["gmail", { plugin: "moss/google", name: "Google" }], ["slack", { plugin: "moss/slack", name: "Slack" }], ["calendar", { plugin: "moss/mac-calendar", name: "Apple Calendar" }],
+      ["page", undefined], ["webhook", undefined], ["gmail", { plugin: "moss/google", name: "Google" }], ["slack", { plugin: "moss/slack", name: "Slack" }], ["calendar", { plugin: "moss/mac-calendar", name: "Apple Calendar", card: true }],
     ]);
     // Gmail's own server alone counts for a mail.
     const waits = await world({ waits: ["moss/slack slack", "moss/google google-drive"] });

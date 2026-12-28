@@ -494,8 +494,9 @@ export type RoutineTriggerForm = z.infer<typeof RoutineTriggerForm>;
 /** One thing beside the time that can start a routine on an environment (`routine.starts`): the form a person fills in, in its plugin's words. `webhook`, a
  *  call of the routine's own web address, has no fields. */
 export const RoutineStart = RoutineTriggerForm.pick({ type: true, title: true, form: true }).extend({
-  /** Its service has to be connected first: the plugin to connect, and what the person calls it. */
-  connect: z.object({ plugin: AnyPluginId, name: utf16(200, 1) }).optional(),
+  /** Its service has to be connected first: the plugin to connect, and what the person calls it. `card`: one of the Mac's own apps, whose card connects it
+   *  (`plugin.install` from `part`); any other is set up on its page in Settings. */
+  connect: z.object({ plugin: AnyPluginId, name: utf16(200, 1), card: z.literal(true).optional() }).optional(),
 });
 export type RoutineStart = z.infer<typeof RoutineStart>;
 
@@ -1769,14 +1770,14 @@ export const SESSIONS_METHODS = {
       name: utf16(200, 1),
       /** As `routine.edit`'s: `every <N><s|m|h|d>`, a 5-field cron, or `in <N><s|m|h|d>` or `at <YYYY-MM-DD HH:MM>` for once. */
       schedule: utf16(200, 1).optional(),
-      /** In place of a schedule: one of `routine.starts`, with the fields the person filled in. The plugin is asked first whether it can work, and its why is the
+      /** In place of a schedule, exactly one of the two: one of `routine.starts`, with the fields the person filled in. The plugin is asked first whether it can work, and its why is the
        *  refusal's. An environment from before 2026-12-28 takes a schedule alone. */
       trigger: z.object({ type: utf16(64, 1), fields: z.record(utf16(64, 1), utf16(4096)) }).strict().optional(),
       /** What it does, the file's body. */
       instructions: utf16(60_000, 1),
       /** Absent (an app from before 2026-12-27): `fork`, as every routine made by hand was. */
       thread: z.enum(ROUTINE_THREADS).optional(),
-    }).refine((p) => (p.schedule === undefined) !== (p.trigger === undefined), { message: "a routine has one start: a schedule or a trigger" }),
+    }),
     result: z.object({ routine: RoutineView }),
     doc: "The person makes a routine for one of their bots by hand: the environment that runs the bots writes its file under the Routine tool's rules (§7), and it is theirs, not the bot's idea. It has one start, a schedule or a trigger (`routine.starts`). A schedule that doesn't read, a trigger that isn't offered or can't work and a name another routine of the bot has are refused. The person's window and their paired phone only.",
   }),
