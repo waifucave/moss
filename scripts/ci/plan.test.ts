@@ -203,8 +203,8 @@ describe("own: a lane's own checks", () => {
     // The links' tests run in the core's Linux shards (every core file but the macOS ones) and in the link job (scripts/ci/link-tests.ts, over the sidecar).
     const p = own(["packages/core/src/links/tests/session-delivery-hosts.test.ts"]);
     expect(p.own.mode).toBe("tests");
-    expect(jobIds(p).sort()).toEqual(["changes", "core-linux-old-bwrap", "core-linux-own", "gate", "lane-gate", "link", "lockfiles", "names", "protocol-codegen", "typecheck"]);
-    for (const id of [...BUILDS, "macos", "link-windows", "cli-linux", "cli-windows", "scripts", "workspaces-pr"]) expect([id, jobIds(p).includes(id)]).toEqual([id, false]);
+    expect(jobIds(p).sort()).toEqual(["changes", "core-linux-old-bwrap", "core-linux-own", "gate", "lane-gate", "link", "lockfiles", "names", "protocol-codegen", "typecheck-own"]);
+    for (const id of [...BUILDS, "macos", "link-windows", "cli-linux", "cli-windows", "scripts-own", "workspaces-pr"]) expect([id, jobIds(p).includes(id)]).toEqual([id, false]);
     expect(p.macos).toBe(0);
     expect(p.windows).toBe(0);
     // The same file in the scoped run started the builds, the Windows fence and parity: 49 checks, 5 on macOS (lane/link-stop-older-test, run 49610655034), and
@@ -212,7 +212,7 @@ describe("own: a lane's own checks", () => {
     // Windows fence's rows are shared out over more runners (win-parts.ts).
     expect(planForFiles(["packages/core/src/links/tests/session-delivery-hosts.test.ts"]).checks).toBe(70);
     // A core test with no other home: the Linux shards alone.
-    expect(jobIds(own(["packages/core/test/sessions/rename.test.ts"])).filter((id) => !["changes", "names", "typecheck", "lockfiles", "protocol-codegen", "lane-gate", "gate"].includes(id)).sort()).toEqual(["core-linux-old-bwrap", "core-linux-own"]);
+    expect(jobIds(own(["packages/core/test/sessions/rename.test.ts"])).filter((id) => !["changes", "names", "typecheck-own", "lockfiles", "protocol-codegen", "lane-gate", "gate"].includes(id)).sort()).toEqual(["core-linux-old-bwrap", "core-linux-own"]);
     // The app's UI test runs over the built app, on the machines only: that is its own job (a stand-in text that names no system: Linux and macOS legs).
     const ui = own(["apps/desktop/test/ui-smoke.test.ts"]);
     expect(jobIds(ui)).toEqual(expect.arrayContaining(["machine", "workspaces-pr"]));
@@ -293,7 +293,7 @@ describe("own: a lane's own checks", () => {
   test("own: forcing core starts all Linux shards without requesting a platform build", () => {
     const p = own(["packages/core/src/bots/records.ts", "packages/core/src/contracts/fakes/bot-records.ts", "packages/protocol/src/bots.ts"], {}, { force: ["core"] });
     expect(p.jobs.find((j) => j.id === "core-linux-own")?.checks).toBe(3);
-    expect(jobIds(p)).toEqual(expect.arrayContaining(["names", "lockfiles", "protocol-codegen", "typecheck", "workspaces-pr", "cli-linux", "scripts"]));
+    expect(jobIds(p)).toEqual(expect.arrayContaining(["names", "lockfiles", "protocol-codegen", "typecheck-own", "workspaces-pr", "cli-linux", "scripts-own"]));
     for (const id of [...BUILDS, "link", "macos", "cli-windows"]) expect(p.skipped).toContain(id);
     const count = (f: string, force: string[] = []) => own([f], {}, { force }).jobs.find((j) => j.id === "windows-fence")?.checks;
     expect(count("packages/core/src/plugin-host/api/outside-process.ts")).toBe(2);

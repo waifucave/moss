@@ -151,7 +151,7 @@ describe("ci-changes", () => {
     const QUEUE_FULL = ["cli-linux", "cli-windows", "mount-tests", "acceptance", "acceptance-packaged", "acceptance-linux", "acceptance-linux-packaged", "computers-windows", "computers-windows-packaged"];
     // What a queue group never runs: the lane gate (a push's and a manual run's), the Windows acceptance, the peer probe and the device preview (manual runs by design).
     // (`core-linux-own` and `parity-mac` are an own run's: the core's Linux shards and the parity rows' macOS leg under ids of their own)
-    const OWN_ONLY = ["core-linux-own", "parity-mac", "short-tests", "typecheck-at-once", "workspaces-at-once", "core-linux-at-once", "scripts-at-once"];
+    const OWN_ONLY = ["core-linux-own", "parity-mac", "short-tests", "typecheck-own", "workspaces-at-once", "core-linux-at-once", "scripts-own"];
     const LANE_ONLY = ["lane-gate", "acceptance-windows", "win-peer-probe", "preview-device", "bridge-proof", "transfer-speed", "acceptance-upgrade"];
     expect(on("pull_request")).toEqual(["changes", "core-linux", "lockfiles", "names", "protocol-codegen", "scripts", "test-extension", "typecheck", "unasked", "workspaces-pr"]);
     for (const id of on("pull_request")) expect([id, runners(jobs[id]!).every((r) => r.startsWith("ubuntu-24.04") && !r.endsWith("-arm"))]).toEqual([id, true]);
@@ -422,18 +422,18 @@ describe("CI for the lanes", () => {
   });
 
   // The jobs a lane's own run asks before it takes a Mac: the types and the packages' tests.
-  const QUICK = ["typecheck", "workspaces-pr", "core-linux-own", "scripts"];
+  const QUICK = ["typecheck-own", "workspaces-pr", "core-linux-own", "scripts-own"];
   // `parity` keeps its macOS leg in every run but an own one, where `parity-mac` has it; `transfer-speed` and `acceptance-upgrade` are manual runs
   // (`only=transfer-speed`, `only=acceptance-upgrade`) with no Linux job to wait for.
   const macJobs = () => Object.keys(ci.jobs).filter((id) => id !== "parity" && id !== "transfer-speed" && id !== "acceptance-upgrade" && runnersOf(ci.jobs[id]!).some((r) => r.startsWith("macos")));
 
-  test("outside --at-once each Mac waits for the typecheck and in an own run the packages too. A skipped need lets it start", () => {
+  test("only ordinary own runs hold Macs for the typecheck and package tests. A skipped need lets it start", () => {
     const mac = macJobs();
     expect(mac.sort()).toEqual(["acceptance", "acceptance-packaged", "installers", "machine", "macos", "mount-tests", "parity-mac", "preview-device", "sealed-core", "swift", "swift-cowork-launcher"]);
     for (const id of mac) {
       expect(needsOf(id), id).toEqual(["changes", ...QUICK]);
       // `!cancelled()` keeps a job whose need was SKIPPED (an area run without it) running; a plain `if:` over a skipped need skips it.
-      expect(ci.jobs[id]!.if, id).toStartWith("${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && (needs.changes.outputs.own != 'true' || (needs.workspaces-pr.result != 'failure' && needs.core-linux-own.result != 'failure' && needs.scripts.result != 'failure')) && (");
+      expect(ci.jobs[id]!.if, id).toStartWith("${{ !cancelled() && needs.typecheck-own.result != 'failure' && needs.workspaces-pr.result != 'failure' && needs.core-linux-own.result != 'failure' && needs.scripts-own.result != 'failure' && (");
     }
     // In an own run no Mac is left in `parity`: it gives its macOS leg to `parity-mac`.
     expect((ci.jobs.parity as { with?: unknown }).with).toEqual({ legs: "${{ needs.changes.outputs.own == 'true' && 'no-mac' || '' }}" });
@@ -443,10 +443,10 @@ describe("CI for the lanes", () => {
     for (const id of QUICK) expect([id, needsOf(id)]).toEqual([id, ["changes"]]);
   });
 
-  test("every other run takes its Macs when it did: the jobs the Macs also wait for are not in it, but the scripts' tests, whose result changes nothing there", () => {
+  test("full runs start the Mac jobs alongside the Linux checks", () => {
     for (const event of ["workflow_dispatch", "push", "merge_group"] as const) {
       const p = planForFiles(undefined, event);
-      expect([event, ...["workspaces-pr", "core-linux-own", "parity-mac"].filter((id) => !p.skipped.includes(id))]).toEqual([event]);
+      expect([event, ...[...QUICK, "parity-mac"].filter((id) => !p.skipped.includes(id))]).toEqual([event]);
       expect(p.jobs.find((j) => j.id === "core-linux")?.checks).toBe(3);
     }
     // One set of steps under both ids, so the core's tests of an own run and of the full one are the same.
@@ -535,7 +535,7 @@ describe("CI for the lanes", () => {
     expect(ci.jobs["acceptance-linux"]!.strategy!.matrix!.unit).toBe("${{ fromJSON(needs.changes.outputs.acceptance_units) }}");
     for (const id of ["acceptance", "acceptance-linux"]) {
       // (the macOS one also waits for the quick Linux jobs, see "a head that is not sound on Linux starts no macOS job")
-      expect(needsOf(id), id).toEqual(id === "acceptance" ? ["changes", "typecheck", "workspaces-pr", "core-linux-own", "scripts"] : ["changes"]);
+      expect(needsOf(id), id).toEqual(id === "acceptance" ? ["changes", "typecheck-own", "workspaces-pr", "core-linux-own", "scripts-own"] : ["changes"]);
       expect(ci.jobs[id]!.if, id).toContain("needs.changes.outputs.acceptance == 'true'");
     }
     // The units a run can start are ON_GITHUB: the line a new unit is added to.
