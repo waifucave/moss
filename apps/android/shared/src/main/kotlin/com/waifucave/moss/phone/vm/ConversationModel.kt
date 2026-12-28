@@ -368,12 +368,14 @@ class ConversationModel(
             val back = whole
             join(page(null, back = back), back, coming = false)
             firstRead = true
-            errorText = null
+            readAgain = false
+            if (errorText == UNREACHABLE_TEXT) errorText = null
             val s = source
             if (s is Source.OfBot) runCatching { client.markRead(s.bot.id) }
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             // What it already shows stays, with no error under it: it is read again when the link is back.
-            if (kept.isEmpty()) errorText = UNREACHABLE_TEXT else { behind = true; readAgain = true }
+            readAgain = true
+            if (kept.isEmpty()) errorText = UNREACHABLE_TEXT else behind = true
         }
     }
 
@@ -385,6 +387,9 @@ class ConversationModel(
         val back = setBack?.let { minOf(whole ?: it, it - 1) } ?: whole
         try {
             join(page(null, back = back), back, coming = true)
+            firstRead = true
+            readAgain = false
+            if (errorText == UNREACHABLE_TEXT) errorText = null
             setBack = null
             fill()
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
@@ -469,10 +474,14 @@ class ConversationModel(
         readFirst()
     }
 
-    private suspend fun readFirst() {
+    suspend fun reopen() {
         load()
         loadComposer()
         refreshBrowser()
+    }
+
+    private suspend fun readFirst() {
+        reopen()
         autoSend?.let { draft = it; send() }
     }
 
@@ -584,15 +593,10 @@ class ConversationModel(
             is EngineEvent.EventsMissed -> {
                 runningActions = emptySet()
                 retry = null
-                reread()
-                refreshBox(asking = true)
+                recover(missed = true)
             }
             // Back after a failed read: read now what was missed. (Away, whether a request is still tried again isn't known: the next one says.)
-            is EngineEvent.Connection -> if (event.state != ConnectionState.Connected) retry = null else if (event.state == ConnectionState.Connected && (readAgain || errorText == UNREACHABLE_TEXT)) {
-                readAgain = false
-                if (kept.isEmpty()) read() else reread()
-                refreshBox(asking = true)
-            }
+            is EngineEvent.Connection -> if (event.state != ConnectionState.Connected) retry = null else recover(missed = false)
             is EngineEvent.Delivered -> if (event.subject == sessionID) {
                 // Taken back in a bot's conversation, its place stays, and the files sent with it go.
                 kept = if (event.mark == Delivery.TakenBack) kept.mapNotNull { if (it.id != event.id) it else if (it.message == null || it.withMessage) null else it.tookBack() } else kept.map { if (it.id == event.id) it.copy(delivery = event.mark) else it }
@@ -1124,9 +1128,18 @@ class ConversationModel(
 
     // Composer
 
+    /** The link follows history again itself. A missed page and the composer's choices need separate reads. */
+    private suspend fun recover(missed: Boolean) {
+        if (gone) return
+        if (!firstRead && kept.isEmpty()) { read(); fill() }
+        else if (missed || readAgain || errorText == UNREACHABLE_TEXT) reread()
+        loadComposer()
+        refreshBrowser()
+    }
+
     suspend fun loadComposer() {
-        offers = try { client.composerOffers(sessionID, kind) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
-        try { asks(client.pendingQuestion(sessionID)) } catch (e: CancellationException) { throw e } catch (e: Exception) { question = null }
+        try { offers = client.composerOffers(sessionID, kind) } catch (e: CancellationException) { throw e } catch (_: Exception) {}
+        refreshQuestion()
         readBox(asking = true)
     }
     suspend fun setMode(mode: ComposerMode) {

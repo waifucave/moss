@@ -219,7 +219,7 @@ fun ConversationScreen(
         }
     }
     if (waitingCards.isEmpty() && model.messages.isEmpty() && !model.gone && (!model.firstRead || model.initialLoadFailed)) {
-        Connecting(loading = phoneText("Opening the conversation"), failed = model.initialLoadFailed, retry = { model.load() })
+        Connecting(loading = phoneText("Opening the conversation"), failed = model.initialLoadFailed, retry = { scope.launch { model.reopen() } })
         return
     }
     val speaker = when (val s = model.source) {

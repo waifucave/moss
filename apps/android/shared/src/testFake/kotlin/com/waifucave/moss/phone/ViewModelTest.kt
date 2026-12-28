@@ -843,6 +843,46 @@ class ViewModelTest {
     }
 
     /** Events went past unread (`Lagged`): an open conversation fills its gap from the page; a re-read that fails keeps what is shown. */
+    @Test fun aChatOpenedOfflineGetsItsComposerAndQuestionBackWithoutSendingTheDraft() = runTest {
+        val c = fake(Scenario.quiet)
+        val luna = SampleData.bots.first { it.id == "luna" }
+        val m = ConversationModel(ConversationModel.Source.OfBot(luna), c)
+        c.dropLink()
+        m.load(); m.loadComposer()
+        assertTrue(m.initialLoadFailed)
+        assertNull(m.offers)
+        m.draft = "For later"
+        c.comeBack()
+        m.apply(EngineEvent.Connection(ConnectionState.Connected))
+        assertTrue(m.firstRead)
+        assertTrue(m.offers?.files == true)
+        val q = requireNotNull(m.question)
+        c.closeQuestionElsewhere(luna.mainSession, q.callId, QuestionState.Answered)
+        m.apply(EngineEvent.EventsMissed)
+        assertNull(m.question)
+        assertEquals("For later", m.draft)
+        assertTrue(c.sent.isEmpty())
+    }
+
+    @Test fun aGapCanRecoverEvenAnEmptyFirstPageAndKeepTheFailedDraft() = runTest {
+        val c = fake(Scenario.quiet)
+        val m = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots[0]), c)
+        c.setConversation("s_alpha", emptyList())
+        c.dropLink()
+        m.load()
+        m.draft = "Unsent"
+        assertFalse(m.send())
+        val id = m.failedSend
+        c.comeBack()
+        m.apply(EngineEvent.EventsMissed)
+        assertTrue(m.firstRead)
+        assertFalse(m.initialLoadFailed)
+        assertEquals(id, m.failedSend)
+        assertEquals("Unsent", m.draft)
+        assertEquals("Your message wasn't sent. It is still here.", m.errorText)
+        assertTrue(c.sent.isEmpty())
+    }
+
     @Test fun missedEventsFillAnOpenConversationsGap() = runTest {
         val c = fake(Scenario.quiet)
         c.setConversation("s_alpha", listOf(rec(0, "one", 1)))
