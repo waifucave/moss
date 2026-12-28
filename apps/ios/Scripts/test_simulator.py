@@ -64,15 +64,25 @@ class Simulator(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(sim.boot("phone", True), 0)
         self.assertEqual([call.args[0] for call in run.call_args_list], [
-            ["xcrun", "simctl", "bootstatus", "phone", "-b"],
+            ["xcrun", "simctl", "boot", "phone", "--disabledJob=com.apple.apsd"],
+            ["xcrun", "simctl", "bootstatus", "phone"],
             ["xcrun", "simctl", "spawn", "phone", "defaults", "write", "-g", "MossAttachedKeyboard", "none"],
         ])
+
+    @patch.object(sim.time, "monotonic", side_effect=[0, 60, 60])
+    @patch.object(subprocess, "run")
+    def test_ui_boot_and_status_share_the_original_limit(self, run, clock):
+        run.side_effect = [subprocess.CompletedProcess([], 0), subprocess.TimeoutExpired("bootstatus", sim.BOOT - 60)]
+        self.assertNotEqual(sim.boot("phone", True), 0)
+        self.assertEqual([call.kwargs["timeout"] for call in run.call_args_list], [sim.BOOT, sim.BOOT - 60])
+        self.assertIn("the simulator hung, no test ran", self.err.getvalue())
 
     @patch.object(subprocess, "run")
     def test_an_unanswered_boot_fails_before_testing(self, run):
         run.side_effect = subprocess.TimeoutExpired("bootstatus", sim.BOOT)
         self.assertNotEqual(sim.boot("phone", False), 0)
         run.assert_called_once()
+        self.assertEqual(run.call_args.args[0], ["xcrun", "simctl", "bootstatus", "phone", "-b"])
         self.assertIn("the simulator hung, no test ran", self.err.getvalue())
 
     @patch.object(subprocess, "run")

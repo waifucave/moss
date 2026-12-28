@@ -29,16 +29,27 @@ def error(message):
 def boot(sim, ui):
     # bootstatus can finish minutes before a command inside the device answers.
     defaults = ["write", "-g", "MossAttachedKeyboard", "none"] if ui else ["domains"]
-    for phase, args, limit in [
-        ("boot", ["bootstatus", sim, "-b"], BOOT),
-        ("defaults", ["spawn", sim, "defaults", *defaults], DEFAULTS),
+    # PhonePushDelegate.attach excludes simulators. On hosted Macs the simulator's
+    # push daemon continuously logs failed connections, even before XCTest starts.
+    # Only this UI boot omits it. Keep the same deadline for boot and bootstatus.
+    boot_commands = [["bootstatus", sim, "-b"]]
+    if ui:
+        boot_commands = [["boot", sim, "--disabledJob=com.apple.apsd"], ["bootstatus", sim]]
+    for phase, commands, limit in [
+        ("boot", boot_commands, BOOT),
+        ("defaults", [["spawn", sim, "defaults", *defaults]], DEFAULTS),
     ]:
         start = time.monotonic()
+        remaining = limit
         try:
-            result = subprocess.run(["xcrun", "simctl", *args], stdout=subprocess.PIPE, timeout=limit)
+            for args in commands:
+                result = subprocess.run(["xcrun", "simctl", *args], stdout=subprocess.PIPE, timeout=remaining)
+                if result.returncode:
+                    break
+                remaining = max(0, limit - (time.monotonic() - start))
         except subprocess.TimeoutExpired:
             return error(f"the simulator hung, no test ran ({phase} did not answer in {limit} s)")
-        if phase == "boot" or result.returncode:
+        if args[0] == "bootstatus" or result.returncode:
             print("\n".join(result.stdout.decode(errors="replace").splitlines()[-3:]))
         print(f"Simulator {phase} took {time.monotonic() - start:.1f} s", flush=True)
         if result.returncode:

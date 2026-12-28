@@ -84,5 +84,11 @@ for where in ("ios","mac"):
     counts(where, "live", int(time.time()), 4)
 missing = set(os.environ["ONLY_TESTS"].split()) - passed
 print("CASES",len(passed),"missing",sorted(missing),flush=True)
+for command in (["list"], ["print-disabled", "system"]):
+    try:
+        jobs = subprocess.run(["xcrun","simctl","spawn",sim,"launchctl",*command],stdout=subprocess.PIPE,text=True,timeout=10)
+        print("PUSH JOBS",command,jobs.returncode,[s.strip() for s in jobs.stdout.splitlines() if "com.apple.apsd" in s],flush=True)
+    except subprocess.TimeoutExpired:
+        print("PUSH JOBS unavailable",flush=True)
 if missing:
     raise SystemExit(1)

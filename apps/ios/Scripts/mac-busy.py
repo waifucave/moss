@@ -25,7 +25,7 @@ LOOK = ("ps", "-Axo", "pid=,time=,ucomm=")
 
 
 def measured():
-    rows = [s.split(None, 3) for s in out("ps", "-Axo", "pid=,ppid=,time=,ucomm=").splitlines()]
+    rows = [s.rstrip().split(None, 3) for s in out("ps", "-Axo", "pid=,ppid=,time=,ucomm=").splitlines()]
     names = {r[0]: r[3] for r in rows if len(r) == 4}
     look = []
     for r in rows:
@@ -109,8 +109,11 @@ def sample(path):
             if not now:
                 continue
             by = took(before, now)
-            top = sorted(by.items(), key=lambda p: -p[1])[:8]
             services = {n: round(s, 3) for n, s in by.items() if "/" in n and n.split("/")[0] in ("diagnosticd", "apsd", "log", "simctl", "logd", "xcodebuild")}
+            for n in services:
+                plain = n.split("/")[0]
+                by[plain] = by.get(plain, 0) + by.pop(n)
+            top = sorted(by.items(), key=lambda p: -p[1])[:8]
             f.write(json.dumps({"at": at, "for": at - last, "all": round(sum(by.values()), 2), "load": os.getloadavg()[0],
                                 "services": services, "top": [[n, round(s, 2)] for n, s in top],
                                 "app": app_pids(now), **memory()}) + "\n")
