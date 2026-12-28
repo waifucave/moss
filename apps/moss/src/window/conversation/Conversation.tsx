@@ -1047,6 +1047,7 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
   const [text, setText] = useState("");
   const typed = useRef(false);
   const draftBot = useRef(props.bot.id);
+  const [draftReady, setDraftReady] = useState<string>();
   const pending = useRef(new Map<string, { edited: boolean }>());
   const [sending, setSending] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -1069,6 +1070,7 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
   useLayoutEffect(() => {
     if (draftBot.current !== props.bot.id) {
       draftBot.current = props.bot.id;
+      setDraftReady(undefined);
       typed.current = false;
       setSending(pending.current.has(props.bot.id));
       setWhy(undefined);
@@ -1077,7 +1079,12 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
       setText("");
     }
     let live = true;
-    void bridge().menuDraft?.(props.bot.id).then(value => { if (live && !typed.current && draftBot.current === props.bot.id) setText(value); });
+    const bot = props.bot.id;
+    void (bridge().menuDraft?.(bot) ?? Promise.resolve("")).catch(() => "").then(value => {
+      if (!live || draftBot.current !== bot) return;
+      if (!typed.current) setText(value);
+      setDraftReady(bot);
+    });
     return () => { live = false; };
   }, [props.bot.id]);
   const edit = (value: string) => {
@@ -1091,10 +1098,11 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
   const said = props.talk?.ready === true && props.talk.said?.bot === props.bot.id ? props.talk.said : undefined;
   const taken = useRef(0);
   useEffect(() => {
-    if (said?.words === undefined || taken.current === said.n) return;
+    // The first render on a bot switch can still carry the previous bot's text.
+    if (draftReady !== props.bot.id || said?.words === undefined || taken.current === said.n) return;
     taken.current = said.n;
     edit(text.trim() === "" ? said.words : `${text.trimEnd()} ${said.words}`);
-  }, [said?.n]);
+  }, [said?.n, draftReady, props.bot.id]);
   // Grow with the text, up to COMPOSER_MAX_HEIGHT, then scroll inside the box.
   useLayoutEffect(() => {
     const el = field.current;

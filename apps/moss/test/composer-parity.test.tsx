@@ -140,6 +140,27 @@ describe("the MOSS composer", () => {
     expect(within(r.container).queryByRole("status")).toBeNull();
   });
 
+  test("unsent speech waits for its own bot's draft when switching conversations", async () => {
+    const fake = fakeBridge();
+    fake.drafts.set("juniper", "Already written.");
+    const r = render(view(botA));
+    await settle();
+    const field = () => r.container.querySelector("textarea")!;
+    fireEvent.change(field(), { target: { value: "Only for Kite." } });
+    const talk = { ready: true as const, said: { bot: "juniper", why: "Not sent.", words: "Also spoken.", n: 1 } };
+    const juniper = () => h(Conversation, { bot: botB, cards: [], panelOpen: false, onPanel: () => {}, talk });
+    r.rerender(juniper());
+    await settle();
+    expect(field().value).toBe("Already written. Also spoken.");
+    expect(fake.drafts.get("juniper")).toBe(field().value);
+    r.rerender(view(botA));
+    await settle();
+    expect(field().value).toBe("Only for Kite.");
+    r.rerender(juniper());
+    await settle();
+    expect(field().value).toBe("Already written. Also spoken.");
+  });
+
   test("words that were said and not sent stand in the box, once, after what is there", async () => {
     fakeBridge();
     const said = (n: number) => ({ ready: true as const, said: { bot: "kite", why: "The engine didn't take the message. Your words are in the box.", words: "Book the table.", n } });
