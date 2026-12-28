@@ -328,7 +328,7 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
         (core.call as (m: string, p: unknown) => Promise<unknown>)("library.remove", { files: beside.kept!.files }).then(() => { setDeleting(undefined); setGone((was) => new Set([...was, ...beside.kept!.files])); setSelected((was) => (was?.id === beside.id ? undefined : was)); setSaved((n) => n + 1); }, (err: unknown) => { setDeleting(undefined); setProblem(err instanceof Error && err.message !== "" ? err.message : L.removeFailed); });
       } } })}
       {...(host.onPlugins === undefined ? {} : { onPlugins: () => leave(() => host.onPlugins!()) })}
-      {...(host.onStart === undefined ? {} : { onStart: host.onStart })} {...(host.drag === undefined ? {} : { drag: host.drag })}
+      {...(host.onStart === undefined ? {} : { onStart: (item: LibraryItem) => leave(() => host.onStart!(item)) })} {...(host.drag === undefined ? {} : { drag: host.drag })}
       onSelect={(i) => { if (i === undefined || i.id !== beside?.id) leave(() => setSelected(i)); }}
       onOpen={(action) => {
         if (core === undefined || beside === undefined) return;
@@ -337,7 +337,7 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
         (core.call("library.open", { id: beside.id, action }) as Promise<{ name: string; exists?: boolean; why?: string }>).then((r) => { if (r.exists !== true) setProblem(r.why ?? windowText("moss.panel.named.missingFile", { name: r.name })); }, () => setProblem(L.failed));
       }}
       {...(problem === undefined ? {} : { problem })}
-      onSession={(id) => { setProblem(undefined); void Promise.resolve(host.onSession(id)).then((why) => { if (typeof why === "string") setProblem(why); }); }}
+      onSession={(id) => leave(() => { setProblem(undefined); void Promise.resolve(host.onSession(id)).then((why) => { if (typeof why === "string") setProblem(why); }); })}
       now={props.now ?? Date.now()}
     />
   );
