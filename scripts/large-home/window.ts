@@ -169,9 +169,11 @@ export class Window {
     const since = await this.press(".cl-sidebar__action", "Library");
     const pressed = performance.now();
     await this.paint("document.querySelector('.cl-library__file')?.title.startsWith('review-')");
-    report("code_library_ms", millis(since));
+    const elapsed = millis(since);
+    report("code_library_ms", elapsed);
     report("library_phases", { pressMs: Math.round(pressed - since), afterPressMs: millis(pressed) });
     report("library_from_pointer_ms", await this.read("window.libraryReading()"));
+    return elapsed;
   }
 
   async front() {

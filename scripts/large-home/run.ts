@@ -107,7 +107,7 @@ export async function run(ctx: Context) {
   await measure("code conversation", () => code.conversation(ids[0]!, ids[1]!));
   await measure("changes", () => code.changes());
   await measure("search", () => code.search());
-  await measure("library", () => code.library());
+  await measure("library", async () => { await code.library(); });
   await measure("library count", () => time("engine_library_walk", () => library(client)));
   await measure("engine history", () => time("engine_history", async () => {
     const { events, hasMore } = await client.request<{ events: { type: string }[]; hasMore: boolean }>("session.history", { id: ids[0], limit: 200 });

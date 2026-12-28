@@ -67,11 +67,13 @@ function end(p: ChildProcess, signal: "SIGTERM" | "SIGKILL"): void {
   try { process.kill(-p.pid, signal); } catch { /* gone */ }
 }
 const children: ChildProcess[] = [];
+const launched = { daemon: 0, app: 0 };
 /** (On Windows the engine has a console without a window, as `moss-win-launch.exe` gives an installed one. With none, Windows makes one for each git it starts, 0.2 s
  *  each, and every time measured here would be longer than a person's.) */
 function start(name: string, cmd: string, args: string[], e: Record<string, string>): ChildProcess {
   const fd = openSync(join(logs, `${name}.log`), "a");
   const withConsole = process.platform === "win32" && name === "daemon";
+  if (name === "daemon" || name === "app") launched[name] = Date.now();
   const p = spawn(cmd, args, { cwd: REPO, env: e, detached: !withConsole, windowsHide: withConsole, stdio: ["ignore", fd, fd] });
   closeSync(fd);
   children.push(p);
@@ -152,6 +154,7 @@ async function main(): Promise<void> {
   const over = async (p: ChildProcess, ms: number) => { for (let t = 0; t < ms && p.exitCode === null && p.signalCode === null; t += 200) await sleep(200); return p.exitCode !== null || p.signalCode !== null; };
   /** What a script that walks a whole day needs beside the window: the engine gone and back, the app quit and opened again. */
   const again = {
+    launched,
     startWindow,
     appPid: () => app.pid!,
     enginePid: () => daemon.pid!,
