@@ -641,7 +641,8 @@ enum AuditRunner {
                 print("IW AUDIT TEXT \(page) \(kind) type \(e?.elementType.rawValue ?? 0) id '\(e?.identifier ?? "")' frame \(e?.frame ?? .zero) :: \(firstLine(e?.label))")
                 print("IW AUDIT TEXT DETAIL \(issue.detailedDescription)")
             }
-            if !textIssues.isEmpty && name != "routineEdit" {
+            // Compare the same words at the other size too, even where only one size raised a finding.
+            if !textIssues.isEmpty && name != "routineEdit" || ["unreachable", "appAccess", "routines", "sendFails", "warnings", "warningsDark"].contains(name) {
                 let tag = "text-" + page.replacingOccurrences(of: " ", with: "-")
                 let dark = args.contains("-dark")
                 printScreen(tag + (dark ? "-dark" : "-light"), header: nil, image: before)
