@@ -4,7 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -28,7 +28,7 @@ abstract class ScreenFanPictures(private val device: String) {
         rule.runOnUiThread { rule.activity.actionBar?.hide() }
         val client = FakeEngineClient(FakeEngineClient.Scenario.screenShare)
         rule.setContent { Themed(dark, if (largest) 2f else 1f) { MossTheme(dark) { ScreenFlow(client, "Studio") {} } } }
-        rule.waitUntil(15_000) { rule.waitForIdle(); rule.onAllNodesWithContentDescription("Clipboard").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(15_000) { rule.waitForIdle(); rule.onAllNodesWithTag("screen-fan-edge").fetchSemanticsNodes().isNotEmpty() }
         val edge = rule.onNodeWithTag("screen-fan-edge")
         fun shot(which: String) {
             rule.mainClock.advanceTimeBy(600)
@@ -38,6 +38,7 @@ abstract class ScreenFanPictures(private val device: String) {
         if (largest) {
             edge.performClick()
             rule.onNodeWithTag("screen-fan-keyboard").assertExists()
+            rule.onNodeWithTag("screen-fan-copy").assertExists()
             shot("largest")
         } else {
             edge.performTouchInput { down(center); moveTo(center + Offset(82f, 0f) * density) }
@@ -47,6 +48,7 @@ abstract class ScreenFanPictures(private val device: String) {
                 shot(action)
             }
             edge.performTouchInput { moveTo(center); up() }
+            rule.onNodeWithTag("screen-fan-copy").assertExists()
             shot("open")
         }
     }

@@ -26,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -98,8 +99,12 @@ internal fun ScreenFan(actions: List<ScreenFanAct>, typing: Boolean, state: Muta
         // Never exclude Back. With button navigation the gesture inset is zero.
         val inset = with(metrics) { max(WindowInsets.systemGestures.getLeft(this, LayoutDirection.Ltr), WindowInsets.safeDrawing.getLeft(this, LayoutDirection.Ltr)).toDp() }
         Box(Modifier.fillMaxSize()) {
-            if (pull.middle != null) {
+            pull.middle?.let { center ->
+                // Keep the names legible over a busy desktop, across the system insets too.
+                val shade = Color.Black.copy(alpha = 0.6f * pull.out)
+                val origin = Offset((inset.value + 74) * metrics.density, WindowInsets.safeDrawing.getTop(metrics) + center * metrics.density)
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f * pull.out))
+                    .background(Brush.radialGradient(0f to shade, 0.52f to shade, 1f to Color.Transparent, center = origin, radius = 310 * metrics.density))
                     .clickable(role = Role.Button, onClick = ::close)
                     .semantics { contentDescription = phoneText("Close"); traversalIndex = 10f }.testTag("screen-fan-close"))
             }
@@ -129,7 +134,8 @@ internal fun ScreenFan(actions: List<ScreenFanAct>, typing: Boolean, state: Muta
                             val scale by animateFloatAsState(if (on && !still) 1.16f else 1f, spring(), label = "selection")
                             Box(Modifier.offset((x - 25).dp, (y - 25).dp).size(50.dp).alpha(pull.out).scale(scale * (0.4f + 0.6f * pull.out))
                                 .shadow(4.dp, CircleShape).clip(CircleShape)
-                                .background(if (on) Color.White else Color.Black.copy(alpha = 0.54f))
+                                .background(if (on) Color.White else Color.Black.copy(alpha = 0.58f))
+                                .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.23f), Color.White.copy(alpha = 0.1f))))
                                 .border(1.dp, Color.White.copy(alpha = 0.36f), CircleShape)
                                 .clickable(role = Role.Button) { select(action) }
                                 .semantics { contentDescription = action.title(typing); selected = on; traversalIndex = n.toFloat() }
@@ -140,7 +146,7 @@ internal fun ScreenFan(actions: List<ScreenFanAct>, typing: Boolean, state: Muta
                                 val end = when (n) { 0 -> -1; actions.lastIndex -> 1; else -> 0 }
                                 val outside = end != 0 && height >= 390
                                 val nameX = if (outside) 10f else if (end == 0) x + 32 else 128f
-                                val nameY = y + end * (if (outside) 37 else 6)
+                                val nameY = y + end * (if (outside) 43 else 6)
                                 Box(Modifier.offset(nameX.dp, (nameY - 20).dp).widthIn(max = (maxWidth - nameX.dp - 4.dp).coerceAtLeast(1.dp))
                                     .height(40.dp).clearAndSetSemantics {}.clickable { select(action) }, contentAlignment = Alignment.CenterStart) {
                                     Text(action.title(typing), Modifier.background(Color.Black.copy(alpha = 0.75f), CircleShape).padding(horizontal = 9.dp, vertical = 4.dp),
