@@ -1211,7 +1211,6 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
   --tabs-right: max(var(--bar-end) + 68px, var(--side-w) + var(--page-radius));
   left: var(--tabs-left); right: auto;
   width: fit-content; max-width: calc(100vw - var(--tabs-left) - var(--tabs-right));
-  scrollbar-width: none;
 }
 :root[data-os]:not([data-os="mac"]) .top-tab { max-width: min(220px, 100%); }
 :root[data-os]:not([data-os="mac"]) .window[data-small] .top-tabs { display: none; }
