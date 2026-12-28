@@ -151,19 +151,34 @@ export class AccountDO extends DurableObject<Env> {
 
   /** Tries every pending step, the sign-in last and only once the others are done; when all are, forgets the account. */
   private async runDeletion(account: string): Promise<void> {
-    const d = this.deleting();
+    let d = this.deleting();
     if (!d) return;
+    // The device can go away during any outbound call, even the first. Leave a way back before making one.
+    d.next = Date.now() + retryDelayMs(d.tries);
+    this.setDeleting(d);
+    await this.schedule();
     const steps = stepsOf(this.env);
     for (const step of steps) {
+      d = this.deleting();
+      if (!d) return;
       if (d.done.includes(step)) continue;
-      if (step === "sign-in" && steps.some((s) => s !== "sign-in" && !d.done.includes(s))) break;
-      if (await runDeletionStep(this.env, account, step)) d.done.push(step);
+      const done = d.done;
+      if (step === "sign-in" && steps.some((s) => s !== "sign-in" && !done.includes(s))) break;
+      if (await runDeletionStep(this.env, account, step)) {
+        // A second request may have made progress, or finished, during the call.
+        d = this.deleting();
+        if (!d) return;
+        if (!d.done.includes(step)) d.done.push(step);
+        this.setDeleting(d);
+      }
     }
-    if (steps.every((s) => d.done.includes(s))) {
+    d = this.deleting();
+    if (!d) return;
+    const done = d.done;
+    if (steps.every((s) => done.includes(s))) {
+      // The other tables were emptied at the start. Replace the one remaining record without a gap.
+      this.sql.exec("UPDATE meta SET k = 'ended', v = ? WHERE k = 'deleting'", String(d.since));
       await this.ctx.storage.deleteAlarm();
-      await this.ctx.storage.deleteAll();
-      this.migrate();
-      this.sql.exec("INSERT INTO meta (k, v) VALUES ('ended', ?)", String(d.since));
       return;
     }
     d.next = Date.now() + retryDelayMs(d.tries);
