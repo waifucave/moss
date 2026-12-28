@@ -83,6 +83,8 @@ public actor FakeEngineClient: EngineClient {
         case connectTokenKept
         /// The same of a bot on another environment, Laptop, which is on.
         case connectThere
+        /// Paired; Claude on Google Cloud has no key yet, one kept for Gemini fits it, and its place is Belgium.
+        case claudeOnGoogle
         /// Paired and the bots are here; the environment's settings are on their way, or it went off before they came.
         case settingsWait, settingsOff
         case connectAll
@@ -529,6 +531,10 @@ public actor FakeEngineClient: EngineClient {
             settingsEnvironments[i].entries += FakeHostSettings.setUpFields(token: false, at: settingsEnvironments[i].asOf ?? 0)
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.setUpThereCard]
+        case .claudeOnGoogle:
+            settingsEnvironments[0].entries += FakeHostSettings.claudeOnGoogleFields(at: settingsEnvironments[0].asOf ?? 0)
+            settingsChoicesByList["models"] = FakeHostSettings.claudeOnGoogleModels + SampleData.settingsModelChoices
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
         case .connectToken, .connectTokenKept:
             settingsEnvironments[0].entries += FakeHostSettings.setUpFields(token: scenario == .connectTokenKept, at: settingsEnvironments[0].asOf ?? 0)
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
@@ -2509,6 +2515,7 @@ public actor FakeEngineClient: EngineClient {
             if scenario == .connectTokenKept { github.missing = nil }
             state.plugins = state.plugins.map { $0.id == "moss/slack" ? FakeHostSettings.slack : $0 } + [github, FakeHostSettings.meta, .init(id: "moss/mac-calendar", name: "Apple Calendar", enabled: false, state: "off", macAsks: true)]
         }
+        if hostStates[key] == nil, scenario == .claudeOnGoogle { state.plugins.append(FakeHostSettings.claudeOnGoogle) }
         defer { hostStates[key] = state }
         return try work(&state)
     }
@@ -2559,6 +2566,12 @@ public actor FakeEngineClient: EngineClient {
         typedValuesTaken += 1
         withHost { s in if let i = s.plugins.firstIndex(where: { $0.id == plugin }), s.plugins[i].keys.indices.contains(index) { s.plugins[i].keys[index].stored = true } }
         return true
+    }
+
+    public func providerBrowser(plugin: String, index: Int) async throws -> URL? {
+        guard hostPagesOffered, index == 1 else { throw NotSaved() }
+        withHost { s in if let i = s.plugins.firstIndex(where: { $0.id == plugin && $0.savedKey }) { s.plugins[i].keys[0].stored = true } }
+        return nil
     }
 
     public func emitSettingsChanged(computer: String, ids: [String]) { emit(.settingsChanged(computer: computer, ids: ids)) }

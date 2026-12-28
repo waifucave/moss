@@ -38,6 +38,10 @@ public struct SettingChoice: Identifiable, Hashable, Sendable {
     public var title: String
     /// Choosing this option needs the person's one plain confirmation on this device (`confirmed: true`).
     public var confirm: Bool
+    /// A few words beside it (a model's price).
+    public var detail: String?
+    /// It can't be chosen now: why (a model the chosen place doesn't serve).
+    public var off: String?
 
     public var id: String {
         switch value {
@@ -48,10 +52,12 @@ public struct SettingChoice: Identifiable, Hashable, Sendable {
         }
     }
 
-    public init(value: SettingValue, title: String, confirm: Bool = false) {
+    public init(value: SettingValue, title: String, confirm: Bool = false, detail: String? = nil, off: String? = nil) {
         self.value = value
         self.title = title
         self.confirm = confirm
+        self.detail = detail
+        self.off = off
     }
 }
 

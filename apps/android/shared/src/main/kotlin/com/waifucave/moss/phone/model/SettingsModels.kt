@@ -43,6 +43,10 @@ data class SettingChoice(
     val value: SettingValue,
     val title: String,
     val confirm: Boolean = false,
+    /** A few words beside it (a model's price). */
+    val detail: String? = null,
+    /** It can't be chosen now: why (a model the chosen place doesn't serve). */
+    val off: String? = null,
 ) {
     val id: String get() = value.choiceKey
 }

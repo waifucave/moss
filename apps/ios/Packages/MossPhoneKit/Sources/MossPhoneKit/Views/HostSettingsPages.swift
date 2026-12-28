@@ -268,7 +268,7 @@ private struct SetUpSteps: View {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text("\(i + 1)").monospacedDigit().foregroundStyle(Theme.subtle)
                     VStack(alignment: .leading, spacing: 10) {
-                        Text(step.text).fixedSize(horizontal: false, vertical: true)
+                        Text(phoneText(step.text)).fixedSize(horizontal: false, vertical: true)
                         if let page = step.page {
                             Button { openURL(page) } label: {
                                 Text("Open the page").padding(.horizontal, 16).frame(minHeight: 44).background(Theme.quietButtonFill, in: Capsule())
@@ -614,6 +614,13 @@ struct ProviderKeyPage: View {
             if let provider, provider.onComputer {
                 Section { HostNote(text: phoneText("Turn it on on a computer.")) }
             } else if let provider {
+                if provider.saved != nil {
+                    Section {
+                        PressRow(title: phoneText("Use the key saved for Gemini"), disabled: host.busy.contains("key"), id: "settings-key-use-saved") {
+                            Task { if await host.useSavedKey(provider) { await model.reloadSettings(); onSaved() } }
+                        }
+                    }
+                }
                 Section {
                     TypedOnce(label: phoneText("Paste a key"), input: input)
                     PressRow(title: phoneText("Save"), disabled: host.busy.contains("key"), id: "settings-key-save") {
@@ -622,6 +629,7 @@ struct ProviderKeyPage: View {
                     }
                     HostNote(text: host.notes["key"])
                 }
+                if let up = host.plugins.first(where: { $0.id == provider.plugin })?.setUp { SetUpSteps(steps: up.steps) }
             }
         }
         .onAppear { provider = provider ?? host.providers?.first { $0.id == id }; host.clearNote("key") }

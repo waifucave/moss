@@ -60,6 +60,16 @@ internal object PhoneWords {
 
 internal fun phoneText(english: String, vararg args: Any?): String = PhoneWords.text(english, args)
 
+private val RATE = Regex("""(\$\d+(?:\.\d+)?) in · (\$\d+(?:\.\d+)?) out / 1M tokens""")
+private val NOT_THERE = Regex("""(.+) isn't available with “(.+)”\. (.+)""")
+/** What the environment says beside a model of the two clouds that run Claude: its price there, or that the chosen place doesn't have it. Any other line
+ *  stays as it is said. */
+internal fun modelWords(said: String): String {
+    RATE.matchEntire(said)?.destructured?.let { (input, output) -> return phoneText("{0} in · {1} out / 1M tokens", input, output) }
+    NOT_THERE.matchEntire(said)?.destructured?.let { (name, place, then) -> return phoneText("{0} isn't available with “{1}”.", name, phoneText(place)) + " " + phoneText(then) }
+    return said
+}
+
 /** Only the app's own controls are translated, and only for the corresponding kind of answer. */
 internal val CardOption.phoneLabel: String
     get() = when (kind) {

@@ -78,6 +78,7 @@ public struct SettingsScreen: View {
                     case .provider(let id?): ProviderKeyPage(model: model, id: id, onSaved: { path.removeLast(min(2, path.count)) })
                     case .secret(let name): SecretPage(model: model, name: name, onDone: { if !path.isEmpty { path.removeLast() } })
                     case .device(let id): DevicePage(model: model, id: id, now: nowMs)
+                    case .choices(let id): if let entry = model.entry(id: id) { SettingsChoicePickerScreen(model: model, entry: entry) }
                     }
                 }
         }
@@ -213,7 +214,8 @@ public struct SettingsScreen: View {
         switch tab {
         case "plugins": return [first, part[1] == "models" ? .modelPlugins : .plugin(part[1], focus: nil)]
         case "tools": return [first, .tools(server: part[1])] + (part.count > 2 ? [.tool(server: part[1], name: part[2])] : [])
-        case "keys": return [first, part[1] == "provider" ? .provider(nil) : .secret(part[1] == "new" ? nil : part[1])]
+        case "keys" where part[1] == "models": return [first, .choices("model.default")]
+        case "keys": return [first] + (part[1] == "provider" ? [.provider(nil)] + part.dropFirst(2).map { .provider($0) } : [.secret(part[1] == "new" ? nil : part[1])])
         case "devices": return [first, .device(part[1])]
         default: return [first]
         }
@@ -856,9 +858,16 @@ private struct SettingsChoicePickerScreen: View {
                         }
                     } label: {
                         HStack {
-                            Text(choice.title)
-                                .foregroundStyle(Color.primary)
-                                .fadesWhenLong(wrapLines: 2)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(choice.title)
+                                    .foregroundStyle(choice.off == nil ? Color.primary : Theme.subtle)
+                                    .fadesWhenLong(wrapLines: 2)
+                                if let said = choice.off ?? choice.detail {
+                                    Text(modelWords(said)).font(.footnote).foregroundStyle(Theme.subtle)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                            .padding(.vertical, choice.off == nil && choice.detail == nil ? 0 : 6)
                             Spacer()
                             if choice.value == currentEntry.value {
                                 MossGlyph(.check, size: 18)
@@ -870,7 +879,10 @@ private struct SettingsChoicePickerScreen: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .disabled(choice.off != nil)
+                    .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(choice.value == currentEntry.value ? [.isSelected] : [])
+                    .accessibilityIdentifier("settings-choice-\(choice.value.displayText)")
                 }
             }
             if let err = model.error(for: currentEntry) {

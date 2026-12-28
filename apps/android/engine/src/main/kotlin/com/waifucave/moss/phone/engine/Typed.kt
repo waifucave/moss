@@ -371,7 +371,7 @@ object Typed {
     }
 
     fun settingChoice(c: CSettingChoice): SettingChoice =
-        SettingChoice(settingValue(c.value), c.title, c.confirm)
+        SettingChoice(settingValue(c.value), c.title, c.confirm, c.detail, c.off)
 
     fun settingChange(c: CSettingChange): SettingChange = when (c) {
         CSettingChange.YES -> SettingChange.yes

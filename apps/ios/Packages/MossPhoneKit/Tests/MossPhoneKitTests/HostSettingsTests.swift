@@ -228,6 +228,34 @@ final class HostSettingsTests: XCTestCase {
         XCTAssertTrue(model.fields(ofPlugin: "moss/github").isEmpty)
     }
 
+    /// Claude on Google Cloud: a key the environment has for Gemini is taken over with one press, without coming here; a model its place doesn't have is shown and
+    /// can't be chosen.
+    func testClaudeOnGoogleTakesOverTheKeyKeptForGeminiAndShowsWhatItsPlaceHasNot() async throws {
+        let client = FakeEngineClient(scenario: .claudeOnGoogle)
+        let model = SettingsModel(client: client, version: "1.0 (1)")
+        let host = model.host
+        await model.load()
+        await host.refresh()
+        await host.loadProviders()
+        let provider = try XCTUnwrap(host.providers?.first { $0.plugin == "moss/model-vertex-anthropic" })
+        XCTAssertEqual([provider.name, provider.saved.map(String.init) ?? ""], ["Claude on Google Cloud", "1"])
+        XCTAssertNil(host.providers?.first { $0.name == "Mistral" }?.saved)
+        XCTAssertEqual(host.plugins.first { $0.id == provider.plugin }?.setUp?.steps.count, 4)
+        XCTAssertEqual(model.fields(ofPlugin: provider.plugin).map(\.title), ["Project ID", "Where Claude runs"])
+        let taken = await host.useSavedKey(provider)
+        XCTAssertTrue(taken)
+        XCTAssertFalse(host.providers?.contains(provider) ?? true)
+        let typed = await client.typedValuesTaken
+        XCTAssertEqual(typed, 0)
+        let entry = try XCTUnwrap(model.entry(id: "model.default"))
+        await model.loadChoices(for: entry)
+        let off = try XCTUnwrap(model.choices(for: entry).first { $0.off != nil }), on = try XCTUnwrap(model.choices(for: entry).first { $0.detail != nil })
+        await model.choose(entry, value: off.value, choice: off)
+        XCTAssertNotEqual(model.entry(id: "model.default")?.value, off.value)
+        await model.choose(entry, value: on.value, choice: on)
+        XCTAssertEqual(model.entry(id: "model.default")?.value, on.value)
+    }
+
     func testAStepsPageIsAWebAddressOrNothing() throws {
         let row = #"{"id":"a","name":"A","state":"off","enabled":false,"source":"index","setUp":{"connector":"a","steps":[{"text":"One","url":"file:///tmp/x"},{"text":"Two","url":"https://example.com/new"},{"text":3}]}}"#
         let read = try HostRequest.plugins.answer(#"{"plugins":[\#(row)]}"#, visible: { $0 })

@@ -48,6 +48,10 @@ The catalog in runtime 0.0.161 includes prices for Claude's geographic profiles,
 
 Usage shows tokens only for Claude 3.5 Sonnet v2, which AWS no longer prices. Nova and gpt-oss-120b still use Northern Virginia's rate, which can understate cost elsewhere.
 
+### Claude on Google Cloud
+
+The catalog holds the price of the place `global`, and the engine works with the price of the place chosen in Settings (`runtime-sdk/model-plugins/google-cloud.ts`, `withGoogleChoice`): every other place costs 10% more. It is the price at the moment a turn is counted, so a later change of place doesn't change what was counted. A model the place doesn't have is `blocked` in the catalog in use. See [Google's prices](https://cloud.google.com/vertex-ai/generative-ai/pricing).
+
 ## Plan alarms
 
 An alarm belongs to one window of one plan and a percentage. It fires once, on the first fresh reading that reaches it, never on an older or stale one. The fired row stays until a client acknowledges it, so a restart loses none. Setting and listing them are still calls of the older protocol (`usage.alarms.*`).

@@ -143,6 +143,8 @@ export interface FakeEngineOptions {
   routinesAway?: string[];
   /** The plugin's trigger that starts a routine, by its id (`routine.get`'s `trigger`). */
   routineTriggers?: Record<string, RoutineTriggerForm>;
+  /** The plugin (one of the fixtures) that can take over a key saved for another provider, until it has. */
+  savedKey?: string;
   routineOn?: string;
   /** The lease `main.get` answers at first (default: held here, on Studio). */
   lease?: Record<string, unknown>;
@@ -877,6 +879,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return { ok: true };
       case "plugin.auth.signIn":
         if (typeof params.key === "string") keyed.add(String(params.id));
+        if (params.id === o.savedKey && params.index === 1) { keyed.add(o.savedKey); return { state: "signed-in" }; }
         return { state: typeof params.key === "string" ? "signed-in" : "signed-out", ...(typeof params.key === "string" ? {} : { authorizeUrl: "https://example.test/authorize" }) };
       case "plugin.auth.signOut":
         return { applied: false, card: "card_signout_000001" };
@@ -1083,6 +1086,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return { applied: false, card: "card_revoke" };
       case "plugin.auth.list":
         if (params.id === "moss/model-anthropic") return { auth: [{ index: 0, method: "api-key", state: "signed-in", ...authOrigin }] };
+        if (params.id === o.savedKey) return { auth: [{ index: 0, method: "api-key", secret: "key", state: keyed.has(o.savedKey) ? "signed-in" : "signed-out" }, ...(keyed.has(o.savedKey) ? [] : [{ index: 1, method: "custom", secret: "savedKey", name: "The key saved for Gemini on Google Cloud", state: "signed-out" }])] };
         if (params.id === "fish-audio") return { auth: [{ index: 0, method: "api-key", state: "signed-out" }] };
         if (params.id === "moss/google" && connecting === "connected") return { auth: ["Gmail", "Google Calendar", "Google Drive"].map((name, index) => ({ index, name, method: "oauth-pkce", state: index === 1 ? "signed-in" : "signed-out" })) };
         return { auth: [] };

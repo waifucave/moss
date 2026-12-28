@@ -339,7 +339,7 @@ enum Records {
         }
     }
     static func settingChoice(_ c: MossPhoneCore.SettingChoice) -> MossPhoneKit.SettingChoice {
-        MossPhoneKit.SettingChoice(value: settingValue(c.value), title: c.title, confirm: c.confirm)
+        MossPhoneKit.SettingChoice(value: settingValue(c.value), title: c.title, confirm: c.confirm, detail: c.detail, off: c.off)
     }
     static func settingsEntry(_ e: MossPhoneCore.SettingsEntry) -> MossPhoneKit.SettingsEntry {
         let change: MossPhoneKit.SettingChange

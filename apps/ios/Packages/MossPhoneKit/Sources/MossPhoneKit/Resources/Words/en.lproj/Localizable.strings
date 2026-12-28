@@ -239,6 +239,7 @@
 "Answered by a plugin" = "Answered by a plugin";
 "Answers" = "Answers";
 "Answers this request" = "Answers this request";
+"Anywhere (cheapest)" = "Anywhere (cheapest)";
 "App" = "App";
 "App icon" = "App icon";
 "App icon {0}" = "App icon {0}";
@@ -431,6 +432,7 @@
 "Change folder" = "Change folder";
 "Change icon" = "Change icon";
 "Change image" = "Change image";
+"Change where Claude runs." = "Change where Claude runs.";
 "Change working folder" = "Change working folder";
 "Change {0} to {1}?" = "Change {0} to {1}?";
 "Change %@ to %@?" = "Change %1$@ to %2$@?";
@@ -906,6 +908,7 @@
 "Error. %@" = "Error. %1$@";
 "Error. %lld" = "Error. %1$lld";
 "Every" = "Every";
+"Every choice except Anywhere costs 10% more. Ohio, Belgium and Singapore run only Opus 4.6, Sonnet 4.6 and Haiku 4.5 (Singapore without Haiku 4.5)." = "Every choice except Anywhere costs 10% more. Ohio, Belgium and Singapore run only Opus 4.6, Sonnet 4.6 and Haiku 4.5 (Singapore without Haiku 4.5).";
 "Every day" = "Every day";
 "Every day at 9 AM" = "Every day at 9 AM";
 "Every device sees every bot. The main environment runs them. Removing a device or choosing another main environment asks you on a card first." = "Every device sees every bot. The main environment runs them. Removing a device or choosing another main environment asks you on a card first.";
@@ -1033,6 +1036,7 @@
 "Folders of your existing sessions come first. A path is the folder's place on your environment." = "Folders of your existing sessions come first. A path is the folder's place on your environment.";
 "Font of code" = "Font of code";
 "Footer" = "Footer";
+"For Claude Opus 5.6, share data with Anthropic for the project. Without it Google refuses that model alone." = "For Claude Opus 5.6, share data with Anthropic for the project. Without it Google refuses that model alone.";
 "For review · " = "For review · ";
 "For {0}" = "For {0}";
 "For %@" = "For %1$@";
@@ -1300,6 +1304,7 @@
 "Layout" = "Layout";
 "Learn more" = "Learn more";
 "Leave" = "Leave";
+"Leave it empty to use the project your key belongs to." = "Leave it empty to use the project your key belongs to.";
 "Leave off this environment" = "Leave off this environment";
 "Leave your devices" = "Leave your devices";
 "Leave your devices?" = "Leave your devices?";
@@ -1402,6 +1407,7 @@
 "Make" = "Make";
 "Make a bot on your environment and it shows here." = "Make a bot on your environment and it shows here.";
 "Make a plan?" = "Make a plan?";
+"Make a service account in the same project and give it the role Agent Platform User." = "Make a service account in the same project and give it the role Agent Platform User.";
 "Make main" = "Make main";
 "Manage" = "Manage";
 "Manage connectors" = "Manage connectors";
@@ -1769,6 +1775,11 @@
 "Online" = "Online";
 "Online now" = "Online now";
 "Only a coding session in your session list can be deleted here." = "Only a coding session in your session list can be deleted here.";
+"Only in Belgium (older models)" = "Only in Belgium (older models)";
+"Only in Europe" = "Only in Europe";
+"Only in Ohio (older models)" = "Only in Ohio (older models)";
+"Only in Singapore (older models)" = "Only in Singapore (older models)";
+"Only in the US" = "Only in the US";
 "Only named in the conversation" = "Only named in the conversation";
 "Only part of this folder was searched." = "Only part of this folder was searched.";
 "Only recent sessions were searched." = "Only recent sessions were searched.";
@@ -1809,6 +1820,7 @@
 "Open project" = "Open project";
 "Open session" = "Open session";
 "Open tabs" = "Open tabs";
+"Open the account, then Keys, Add key, JSON. Paste the whole file as this provider's key under Keys and sign-ins." = "Open the account, then Keys, Add key, JSON. Paste the whole file as this provider's key under Keys and sign-ins.";
 "Open the browser" = "Open the browser";
 "Open the conversation this message came from" = "Open the conversation this message came from";
 "Open the copy" = "Open the copy";
@@ -2023,6 +2035,7 @@
 "Profile" = "Profile";
 "Progress" = "Progress";
 "Project" = "Project";
+"Project ID" = "Project ID";
 "Project created" = "Project created";
 "Project instructions" = "Project instructions";
 "Project lead" = "Project lead";
@@ -2914,6 +2927,7 @@
 "Trying again" = "Trying again";
 "Turn it on on a computer." = "Turn it on on a computer.";
 "Turn on" = "Turn on";
+"Turn on Claude in Model Garden: open the page, choose your project, find each Claude model you want and press Enable. The project needs billing." = "Turn on Claude in Model Garden: open the page, choose your project, find each Claude model you want and press Enable. The project needs billing.";
 "Turn on voice conversations in Settings on this environment." = "Turn on voice conversations in Settings on this environment.";
 "Turn the picture" = "Turn the picture";
 "Two of its answers are one and the same." = "Two of its answers are one and the same.";
@@ -3010,6 +3024,7 @@
 "Use the agent’s helpers" = "Use the agent’s helpers";
 "Use the default icon" = "Use the default icon";
 "Use the icon that comes with each update." = "Use the icon that comes with each update.";
+"Use the key saved for Gemini" = "Use the key saved for Gemini";
 "Use the plugin’s default" = "Use the plugin’s default";
 "Use the screen?" = "Use the screen?";
 "Use this folder" = "Use this folder";
@@ -3136,6 +3151,7 @@
 "When {0} uses a tool that shows its work, like the browser, you can watch it here." = "When {0} uses a tool that shows its work, like the browser, you can watch it here.";
 "When %@ uses a tool that shows its work, like the browser, you can watch it here." = "When %1$@ uses a tool that shows its work, like the browser, you can watch it here.";
 "When %lld uses a tool that shows its work, like the browser, you can watch it here." = "When %1$lld uses a tool that shows its work, like the browser, you can watch it here.";
+"Where Claude runs" = "Where Claude runs";
 "Where it runs" = "Where it runs";
 "Which environment becomes the main one?" = "Which environment becomes the main one?";
 "White" = "White";
@@ -3476,6 +3492,11 @@
 "%@ in · %lld out" = "%1$@ in · %2$lld out";
 "%lld in · %@ out" = "%1$lld in · %2$@ out";
 "%lld in · %lld out" = "%1$lld in · %2$lld out";
+"{0} in · {1} out / 1M tokens" = "{0} in · {1} out / 1M tokens";
+"%@ in · %@ out / 1M tokens" = "%1$@ in · %2$@ out / 1M tokens";
+"%@ in · %lld out / 1M tokens" = "%1$@ in · %2$lld out / 1M tokens";
+"%lld in · %@ out / 1M tokens" = "%1$lld in · %2$@ out / 1M tokens";
+"%lld in · %lld out / 1M tokens" = "%1$lld in · %2$lld out / 1M tokens";
 "{0} is already paired. To add another environment, open Settings and choose Add an environment." = "{0} is already paired. To add another environment, open Settings and choose Add an environment.";
 "%@ is already paired. To add another environment, open Settings and choose Add an environment." = "%1$@ is already paired. To add another environment, open Settings and choose Add an environment.";
 "%lld is already paired. To add another environment, open Settings and choose Add an environment." = "%1$lld is already paired. To add another environment, open Settings and choose Add an environment.";
@@ -3521,6 +3542,11 @@
 "%@ is %lld." = "%1$@ is %2$lld.";
 "%lld is %@." = "%1$lld is %2$@.";
 "%lld is %lld." = "%1$lld is %2$lld.";
+"{0} isn't available with “{1}”." = "{0} isn't available with “{1}”.";
+"%@ isn't available with “%@”." = "%1$@ isn't available with “%2$@”.";
+"%@ isn't available with “%lld”." = "%1$@ isn't available with “%2$lld”.";
+"%lld isn't available with “%@”." = "%1$lld isn't available with “%2$@”.";
+"%lld isn't available with “%lld”." = "%1$lld isn't available with “%2$lld”.";
 "{0} isn’t paired with this phone" = "{0} isn’t paired with this phone";
 "%@ isn’t paired with this phone" = "%1$@ isn’t paired with this phone";
 "%lld isn’t paired with this phone" = "%1$lld isn’t paired with this phone";

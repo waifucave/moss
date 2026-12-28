@@ -413,6 +413,7 @@ public final class SettingsModel {
         guard canEdit(entry), entry.knownKind == .choice else { return }
         if entry.value == value { return }
         let matched = choice ?? choices(for: entry).first(where: { $0.value == value })
+        if matched?.off != nil { return }
         if entry.change == .confirm, let matched, matched.confirm {
             guard let env = selectedList?.computer else { return }
             pendingConfirmation = PendingSettingConfirmation(computer: env, entry: entry, choice: matched)

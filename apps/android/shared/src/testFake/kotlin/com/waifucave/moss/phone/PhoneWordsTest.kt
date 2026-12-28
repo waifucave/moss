@@ -2,6 +2,7 @@ package com.waifucave.moss.phone
 
 import com.waifucave.moss.phone.ui.PhoneWords
 import com.waifucave.moss.phone.ui.failure
+import com.waifucave.moss.phone.ui.modelWords
 import com.waifucave.moss.phone.ui.phoneText
 import com.waifucave.moss.phone.ui.deletionRefusal
 import com.waifucave.moss.phone.model.SessionRow
@@ -29,6 +30,20 @@ class PhoneWordsTest {
             assertEquals("セッションを削除できませんでした", phoneText("Couldn’t delete the session"))
             assertEquals("このセッションをアーカイブできませんでした", phoneText("Couldn’t archive this session"))
             assertEquals("セッションを復元できませんでした", phoneText("Couldn’t restore the session"))
+        } finally { PhoneWords.choose(previous) }
+    }
+
+    @Test fun aModelsPriceAndWhyItIsNotThereAreSaidInTheLanguageChosen() {
+        PhoneWords.bind(RuntimeEnvironment.getApplication(), "en")
+        val previous = PhoneWords.choice
+        val off = "Claude Opus 5.6 isn't available with “Only in Europe”. Change where Claude runs."
+        try {
+            PhoneWords.choose("en")
+            for (said in listOf("\$4.4 in · \$22 out / 1M tokens", off, "Any line.")) assertEquals(said, modelWords(said))
+            PhoneWords.choose("ja")
+            assertEquals("100万トークンあたり 入力 \$4.4・出力 \$22", modelWords("\$4.4 in · \$22 out / 1M tokens"))
+            assertEquals("「ヨーロッパのみ」では Claude Opus 5.6 を利用できません。 Claude の実行場所を変更してください。", modelWords(off))
+            assertEquals("Any line.", modelWords("Any line."))
         } finally { PhoneWords.choose(previous) }
     }
 

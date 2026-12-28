@@ -778,6 +778,7 @@ class SettingsModel(
         if (!canEdit(entry) || entry.knownKind != SettingKind.choice) return
         if (entry.value == value) return
         val matched = choice ?: choices(entry).firstOrNull { it.value == value }
+        if (matched?.off != null) return
         if (entry.change == SettingChange.confirm && matched != null && matched.confirm) {
             val env = selectedList?.computer ?: return
             pendingConfirmation = PendingSettingConfirmation(env, entry, matched)

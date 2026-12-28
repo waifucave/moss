@@ -91,6 +91,10 @@ private fun host(name: String, vararg path: String, code: Boolean = false) =
 private fun setUp(name: String, vararg path: String, scenario: Scenario = Scenario.connectToken) =
     Picture("moss-set-up-$name", false, FakeLaunch.of(Screen.settings, scenario = scenario).still(), path = listOf("settings-tab-plugins") + path.map { "settings-$it" })
 
+private const val CLAUDE_ON_GOOGLE = "plugin-moss/model-vertex-anthropic"
+private fun claudeOnGoogle(name: String, code: Boolean, vararg path: String) =
+    Picture("${if (code) "code" else "moss"}-claude-google-$name", code, FakeLaunch.of(Screen.settings, scenario = Scenario.claudeOnGoogle).still(), path = path.map { "settings-$it" })
+
 /** Every screen and state of both apps, as the iPhone's rounds pictured them. */
 val PICTURES = listOf(
     Picture("code-work-step", true, FakeLaunch.of(Screen.session, Scenario.work, openID = "c3").still(), waitFor = "Watch folder picker tests"),
@@ -113,6 +117,9 @@ val PICTURES = listOf(
     Picture("moss-set-up-there", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.connectThere, openID = "alpha").still(), press = "set-up"),
     setUp("saved", "plugin-moss/github", "key-plugin:moss/github.token", scenario = Scenario.connectTokenKept).copy(show = true),
     setUp("sign-in", "plugin-moss/slack", "sign-in-there").copy(show = true), setUp("mac-asks", "plugin-moss/mac-calendar"),
+    // Claude on Google Cloud: its key's page with the one kept for Gemini, its own page from the start and at its settings, and the models with what its place doesn't have.
+    *listOf(false, true).flatMap { code -> listOf(claudeOnGoogle("key", code, "tab-keys", "add-provider", "provider-moss/model-vertex-anthropic#0"), claudeOnGoogle("page", code, "tab-plugins", "model-plugins", CLAUDE_ON_GOOGLE),
+        claudeOnGoogle("place", code, "tab-plugins", "model-plugins", CLAUDE_ON_GOOGLE, "entry-plugin:moss/model-vertex-anthropic.claudeLocation").copy(show = true), claudeOnGoogle("models", code, "tab-keys", "choices-model.default")) }.toTypedArray(),
     moss("settings-loading", FakeLaunch.of(Screen.settings, scenario = Scenario.loading)), moss("settings-off", FakeLaunch.of(Screen.settings, scenario = Scenario.unreachable)),
     host("connector-largest", "tab-plugins", "plugin-mcp-notes").copy(fontScale = 2f),
     host("connector-tools", "tab-tools", "tools-notes"),

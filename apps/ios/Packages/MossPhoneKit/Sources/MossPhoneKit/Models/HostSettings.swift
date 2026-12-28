@@ -193,7 +193,9 @@ public struct KeylessProvider: Identifiable, Hashable, Sendable {
     public var index: Int
     public var name: String
     public var onComputer: Bool
-    public init(plugin: String, index: Int, name: String, onComputer: Bool = false) { self.plugin = plugin; self.index = index; self.name = name; self.onComputer = onComputer }
+    /// The sign-in that takes over a key the environment already has for another provider, when there is one that fits.
+    public var saved: Int?
+    public init(plugin: String, index: Int, name: String, onComputer: Bool = false, saved: Int? = nil) { self.plugin = plugin; self.index = index; self.name = name; self.onComputer = onComputer; self.saved = saved }
 }
 
 /// The connector whose page a yes opens, and the other environment it is on; nil for the one this phone is with.
@@ -234,7 +236,9 @@ public struct KeySignIn: Hashable, Sendable {
     public var secret: String?
     public var stored: Bool
     public var onComputer: Bool
-    public init(index: Int, secret: String? = nil, stored: Bool = false, onComputer: Bool = false) { self.index = index; self.secret = secret; self.stored = stored; self.onComputer = onComputer }
+    /// The sign-in that takes over a key the environment already has for another provider, when there is one that fits.
+    public var saved: Int?
+    public init(index: Int, secret: String? = nil, stored: Bool = false, onComputer: Bool = false, saved: Int? = nil) { self.index = index; self.secret = secret; self.stored = stored; self.onComputer = onComputer; self.saved = saved }
 }
 
 /// A read rule, as the place it names (`~/Private`).
@@ -425,8 +429,10 @@ public extension HostRequest where Answer == [ServiceSignIn] {
 public extension HostRequest where Answer == [KeySignIn] {
     static func signIns(_ plugin: String) -> Self {
         make("plugin.auth.list", ["id": plugin]) { data, visible in
-            return try JSONDecoder().decode(Wire.SignInList.self, from: data).auth.rows.filter { ($0.method == "api-key" || $0.method == "core") && (0...31).contains($0.index) }
-                .map { KeySignIn(index: $0.index, secret: $0.secret.map(visible), stored: $0.state == "signed-in", onComputer: $0.method == "core") }
+            let rows = try JSONDecoder().decode(Wire.SignInList.self, from: data).auth.rows.filter { (0...31).contains($0.index) }
+            let saved = rows.first { $0.method == "custom" && $0.secret == "savedKey" }?.index
+            return rows.filter { $0.method == "api-key" || $0.method == "core" }
+                .map { KeySignIn(index: $0.index, secret: $0.secret.map(visible), stored: $0.state == "signed-in", onComputer: $0.method == "core", saved: $0.method == "api-key" ? saved : nil) }
         }
     }
 }

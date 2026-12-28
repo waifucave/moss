@@ -76,6 +76,8 @@ const TYPED = {
     choices: [
       { value: "m1", title: "M1 · Fireworks" },
       { value: "m2", title: "M2 · Anthropic", confirm: true },
+      { value: "m3", title: "M3 · Anthropic", detail: "$4 in · $20 out / 1M tokens" },
+      { value: "m4", title: "M4 · Anthropic", off: "M4 isn't available with “Only in Europe”. Change where Claude runs." },
     ],
   }),
   "settings.set": resultOf("settings.set", {
