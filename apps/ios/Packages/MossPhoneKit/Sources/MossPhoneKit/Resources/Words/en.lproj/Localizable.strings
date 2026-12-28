@@ -1611,6 +1611,7 @@
 "No installed agents can lead a project here." = "No installed agents can lead a project here.";
 "No label" = "No label";
 "No line changes" = "No line changes";
+"No log entries yet." = "No log entries yet.";
 "No longer listed" = "No longer listed";
 "No matches" = "No matches";
 "No matches." = "No matches.";
@@ -1996,6 +1997,7 @@
 "Playback unavailable" = "Playback unavailable";
 "Playing" = "Playing";
 "Plugin" = "Plugin";
+"Plugin log" = "Plugin log";
 "Plugin updated." = "Plugin updated.";
 "Plugins" = "Plugins";
 "Prepare export" = "Prepare export";

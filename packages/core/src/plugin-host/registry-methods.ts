@@ -481,9 +481,11 @@ export function pluginRegistryMethods(o: {
       return { plugins: all.map((r) => (partly.has(r.id) ? { ...summaryOf(r, keptIcon(r.id)), partlyRemoved: true as const } : summaryOf(r, keptIcon(r.id)))), adultConfirmed: registry.adultConfirmed, ...(computer !== undefined && o.self !== undefined ? { computer: o.self() } : {}) };
     }),
     [M.pluginConnectorList.name]: handler(M.pluginConnectorList, () => { const parts = [...partList(registry.list()).map(({ finds: _, ...p }) => { const picture = o.partPicture?.(p.plugin); return picture === undefined ? p : { ...p, picture }; }), ...setUpList(registry.list())]; return { connectors: connectorList(registry.list()), ...(parts.length > 0 ? { parts } : {}) }; }),
-    [M.pluginGet.name]: handler(M.pluginGet, ({ id }, ctx) => {
+    [M.pluginGet.name]: handler(M.pluginGet, ({ id, logTail }, ctx) => {
       const r = asItIs(must(id));
       const d = detailOf(r, o.home, o.indexes?.isPinned(id) ?? false, o.pluginList?.computersOf(id), o.pluginList?.okFromOf?.(id), keptIcon(id), isPhoneCaller(ctx.caller));
+      // Phone details normally omit the log. Only the Log page asks for its last lines, with the same redaction as plugin.logs.
+      if (logTail && isPhoneCaller(ctx.caller)) d.logTail = pluginLogTail(o.home, id, 100).map((line) => redactReadText(line).split(REDACTED).join("…"));
       return { plugin: partlyRemovedIds(o.home, [r]).has(id) ? { ...d, partlyRemoved: true as const } : d };
     }),
     [M.pluginSetEnabled.name]: handler(M.pluginSetEnabled, async ({ id, enabled, bots, part, computer }, ctx) => {

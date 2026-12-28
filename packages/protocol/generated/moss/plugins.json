@@ -338,6 +338,10 @@
             "type": "string",
             "maxLength": 81,
             "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+          },
+          "logTail": {
+            "type": "boolean",
+            "const": true
           }
         },
         "required": [

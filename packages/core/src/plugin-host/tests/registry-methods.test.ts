@@ -96,6 +96,9 @@ describe("plugin.* over the registry", () => {
       expect(list.adultConfirmed).toBe(false);
       const detail = PluginDetail.parse(((await call("plugin.get", { id: "tarot" })) as { plugin: unknown }).plugin);
       expect([detail.state, detail.logTail]).toEqual(["found", ["one", "two", "three"]]);
+      const phone = { caller: { kind: "user", client: "ios", device: "phone" } } as const;
+      expect(await m["plugin.get"]!({ id: "tarot" }, phone)).toMatchObject({ plugin: { logTail: [] } });
+      expect(await m["plugin.get"]!({ id: "tarot", logTail: true }, phone)).toMatchObject({ plugin: { logTail: ["one", "two", "three"] } });
       expect(await call("plugin.logs", { id: "tarot", lines: 2 })).toEqual({ lines: ["two", "three"] });
       // Switching a found plugin on raises its OK card, never loads it.
       expect(await call("plugin.setEnabled", { id: "tarot", enabled: true })).toMatchObject({ applied: false });

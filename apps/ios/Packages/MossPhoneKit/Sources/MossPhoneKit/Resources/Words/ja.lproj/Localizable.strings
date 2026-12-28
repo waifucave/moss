@@ -1611,6 +1611,7 @@
 "No installed agents can lead a project here." = "プロジェクトを担当できるエージェントがインストールされていません。";
 "No label" = "ラベルなし";
 "No line changes" = "行の変更なし";
+"No log entries yet." = "ログはまだありません。";
 "No longer listed" = "一覧から削除済み";
 "No matches" = "一致するものはありません";
 "No matches." = "該当する項目がありません。";
@@ -1996,6 +1997,7 @@
 "Playback unavailable" = "再生できません";
 "Playing" = "再生中";
 "Plugin" = "プラグイン";
+"Plugin log" = "プラグインのログ";
 "Plugin updated." = "プラグインを更新しました。";
 "Plugins" = "プラグイン";
 "Prepare export" = "書き出しを準備";
