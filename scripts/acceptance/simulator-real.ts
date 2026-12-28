@@ -5,7 +5,7 @@
 import { createHash } from "node:crypto";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
+import { cpus, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { downloadPinned } from "../release/plugin-staging";
 import { PreviewHost, type PreviewHostApi } from "../../plugins/preview/host/index";
@@ -134,11 +134,23 @@ const check = (what: string, good: boolean, seen = "") => {
   row(`${good ? "PASS" : "FAIL"} ${what}${good ? "" : ` | ${seen.slice(0, 1500)}`}`);
   if (!good) bad++;
 };
+// Machine-wide CPU time over the full call. Wall time alone cannot tell a busy runner
+// from an app that has yet to publish its accessibility tree.
+const cpu = () => cpus().reduce((sum, { times: t }) => ({
+  idle: sum.idle + t.idle, total: sum.total + t.idle + t.user + t.nice + t.sys + t.irq,
+}), { idle: 0, total: 0 });
 const use = async (args: Record<string, unknown>) => {
   const first = sent.length;
+  const startCPU = cpu();
   const from = Date.now();
   const r = await runSimulator(host.simulators, caller, args);
   const ms = Date.now() - from;
+  const endCPU = cpu();
+  const idle = endCPU.total > startCPU.total ? Math.round(100 * (endCPU.idle - startCPU.idle) / (endCPU.total - startCPU.total)) : undefined;
+  if (["tap", "type", "button", "swipe"].includes(String(args.do))) {
+    const reads = sent.slice(first).filter(e => e.line.includes('"describe_ui"')).length;
+    row(`${args.do} call_ms=${ms} cpu_idle=${idle === undefined ? "unknown" : idle + "%"} screen_reads=${reads}`);
+  }
   if (args.do === "swipe") {
     const events = sent.slice(first).filter(e => e.line.includes('"touch1-'));
     if (events.length) row(`swipe ${args.value ?? "edge"} stroke_ms=${events.at(-1)!.at - events[0]!.at} call_ms=${ms} read=${args.then === "read"}`);
