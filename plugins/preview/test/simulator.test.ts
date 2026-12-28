@@ -308,6 +308,21 @@ describe("the screen as text", () => {
     expect((await t.use({ do: "read", name: "More" })).text).toBe('button "More" 20,440 362x44');
   });
 
+  test("a focused field and the first keyboard rows arrive before the keyboard box", async () => {
+    const t = make();
+    t.s.focused = true;
+    t.s.extra = [..."qwertyuiop"].map((key, i) => node("AXButton", key, [5 + Math.round(38.2 * i), 560, 38, 54]));
+    // A row of letters alone can be the app's own controls.
+    expect((await t.use({ do: "read", ...one })).text).toContain('button "q"');
+    t.s.extra.push(node("AXButton", "a", [24, 614, 38, 54]), node("AXButton", "s", [62, 614, 38, 54]));
+    const { text } = await t.use({ do: "read" });
+    expect(text).toContain('field id "name-field"');
+    expect(text).toEndWith("keyboard 0,560 402x314");
+    expect(text).not.toContain('button "q"');
+    t.s.focused = false;
+    expect((await t.use({ do: "read" })).text).toContain('button "q"');
+  });
+
   test("a screen that is empty for a moment, as in a turn, is waited for", async () => {
     const t = make();
     t.s.blank = 3;
