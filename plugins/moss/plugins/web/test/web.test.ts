@@ -127,6 +127,9 @@ describe("the web plugin", () => {
       expect(r.isError).toBe(true);
       expect(r.content[0]!.text).toBe(OLD_SHAPE_LINE);
     }
+    const misplaced = await tools.call("WebFetch", { urls: [{ url: "https://img.example/" }], video: false }, s);
+    expect(misplaced.isError).toBe(true);
+    expect(misplaced.content[0]!.text).toContain("inside each item");
     expect(urls.length).toBe(before);
     // A long page is saved whole (never cut), and the answer names its facts.
     const page = await tools.call("WebFetch", { url: "http://big.example/" }, s);

@@ -33,9 +33,9 @@ const tool = (name: string, title: string, description: string, properties: Reco
 });
 
 export const FILE_TOOLS: readonly ToolDef[] = [
-  tool("scene_add_model", "Add a 3D model file to the scene", `Add a 3D model file (a path in the file tree, e.g. home/<Computer>/models/chair.glb; ${MODEL_EXTS.join(", ")}) to the 3D scene. Metres, +Y up; rotations are Euler degrees, order XYZ. The 3D panel loads it; use scene_read to see its parts once it has.`, {
+  tool("scene_add_model", "Add a 3D model file to the scene", `Add a 3D model file (a path in the file tree, e.g. home/<Environment>/models/chair.glb; ${MODEL_EXTS.join(", ")}) to the 3D scene. Metres, +Y up; rotations are Euler degrees, order XYZ. The 3D panel loads it; use scene_read to see its parts once it has.`, {
     path: { type: "string", minLength: 1, maxLength: 512, description: "The model file's path." },
-    node: { type: "string", maxLength: 512, description: "Show only one node of the file (names joined with /, as scene_read lists them)." },
+    node: { type: "string", maxLength: 512, description: "Part name from scene_read, or a path like Body/Arm. Omit for the whole model." },
     name: { type: "string", minLength: 1, maxLength: 80, description: "A name for it (defaults to the file's name)." },
     parent: { type: ["string", "null"], description: "A node (id or name) to put it under; omit for the top level." },
     position: vec3("[x, y, z] metres."), rotation: vec3("[x, y, z] Euler degrees."),
@@ -43,8 +43,8 @@ export const FILE_TOOLS: readonly ToolDef[] = [
     visible: { type: "boolean" },
     material: { type: "object", description: "color (#rrggbb), metalness, roughness, opacity (0 to 1)." },
   }, ["path"]),
-  tool("scene_export", "Export the 3D scene to a file", `Write the scene, as the open 3D panel holds it, to a file. The 3D panel must be open. The file's extension names the format: ${EXPORT_EXTS.join(", ")}.`, {
-    path: { type: "string", minLength: 1, maxLength: 512, description: "Where to write it, e.g. home/<Computer>/models/scene.glb." },
+  tool("scene_export", "Export the 3D scene to a file", `Write the open 3D panel’s scene (up to ${MAX_EXPORT_BYTES / 1048576} MiB). An existing file is replaced. Formats by extension: ${EXPORT_EXTS.join(", ")}.`, {
+    path: { type: "string", minLength: 1, maxLength: 512, description: "Where to write it, e.g. home/<Environment>/models/scene.glb." },
   }, ["path"]),
 ];
 
@@ -99,7 +99,7 @@ export async function runFileTool(name: string, args: unknown, d: Deps): Promise
     const path = args.path;
     if (typeof path !== "string" || path === "") return refuse("A model needs a path: the model file's path in the file tree.");
     if (!(MODEL_EXTS as readonly string[]).includes(extOf(path))) return refuse(`${JSON.stringify(path.slice(0, 120))} isn't a model file the 3D panel knows: it takes ${MODEL_EXTS.join(", ")}.`);
-    const help = (why: string) => `${why} Name the file by its path in the file tree (like home/<Computer>/models/chair.glb): ${JSON.stringify(path.slice(0, 120))}`;
+    const help = (why: string) => `${why} Name the file by its path in the file tree (like home/<Environment>/models/chair.glb): ${JSON.stringify(path.slice(0, 120))}`;
     let st: { type: string } | null;
     try {
       st = await d.stat(path);

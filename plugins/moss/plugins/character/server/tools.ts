@@ -24,16 +24,16 @@ const tool = (name: string, title: string, description: string, inputSchema: Rec
   name, title, description, inputSchema, annotations: { title, readOnlyHint: readOnly, destructiveHint: false, openWorldHint: false },
 });
 const str = (description: string, max = 64) => ({ type: "string", minLength: 1, maxLength: max, description });
-const ONLY = "It only moves the avatar MOSS shows (beside this session in MOSS Code, or on the screen); nothing else is touched.";
+const NAMES = "Use a name from figure_status.";
 
 export const FIGURE_TOOLS: readonly ToolDef[] = [
-  tool("set_expression", "Change the avatar's expression", `Show an expression on the avatar, by the name its model gives it (figure_status lists them). Use it sparingly, when it fits what you're saying. ${ONLY}`,
+  tool("set_expression", "Change the avatar's expression", `Show an avatar expression sparingly, when it fits. ${NAMES}`,
     { type: "object", properties: { name: str("The expression's name.") }, required: ["name"], additionalProperties: false }),
-  tool("play_motion", "Play an avatar motion", `Play one of the avatar model's motions (figure_status lists them): a wave hello, a nod. ${ONLY}`,
+  tool("play_motion", "Play an avatar motion", `Play an avatar motion. ${NAMES}`,
     { type: "object", properties: { name: str("The motion's name.") }, required: ["name"], additionalProperties: false }),
-  tool("toggle_outfit", "Change the avatar's outfit", `Turn one of the avatar model's outfit parts on or off (figure_status lists them and which are on). ${ONLY}`,
+  tool("toggle_outfit", "Change the avatar's outfit", `Turn an avatar outfit part on or off. ${NAMES}`,
     { type: "object", properties: { part: str("The part's name."), on: { type: "boolean" } }, required: ["part", "on"], additionalProperties: false }),
-  tool("figure_status", "Check the avatar", "Read what the avatar shown for this session can do: the expressions, motions and outfit parts of its model. It only reads.",
+  tool("figure_status", "Check the avatar", "List the avatar’s expressions, motions and outfit parts with their on/off states.",
     { type: "object", properties: {}, additionalProperties: false }, true),
 ];
 
@@ -46,7 +46,7 @@ type Answer = { ok: true; catalogue?: { renderer?: string; expressions?: string[
 
 const text = (t: string, isError = false): ToolResult => ({ content: [{ type: "text", text: t }], ...(isError ? { isError: true } : {}) });
 const field = (args: unknown, k: string): unknown => (args !== null && typeof args === "object" ? (args as Record<string, unknown>)[k] : undefined);
-const list = (xs: readonly string[] | undefined) => (xs === undefined || xs.length === 0 ? "none" : xs.slice(0, 24).join(", ") + (xs.length > 24 ? ", …" : ""));
+const list = (xs: readonly string[] | undefined) => (xs === undefined || xs.length === 0 ? "none" : xs.join(", "));
 
 /** Runs one tool: `ask` hands the request to the figures and resolves with the first answer, or undefined if none took it. */
 export async function runFigureTool(name: string, args: unknown, ask: (request: { cue?: unknown; status?: true }) => Promise<Answer | undefined>): Promise<ToolResult> {
@@ -55,7 +55,12 @@ export async function runFigureTool(name: string, args: unknown, ask: (request: 
   switch (name) {
     case "set_expression": request = { cue: { type: "expression", name: s("name") } }; break;
     case "play_motion": request = { cue: { type: "motion", name: s("name") } }; break;
-    case "toggle_outfit": request = { cue: { type: "outfit", part: s("part"), on: field(args, "on") === true } }; break;
+    case "toggle_outfit": {
+      const on = field(args, "on");
+      if (!s("part").trim() || typeof on !== "boolean") return text("Give an outfit part and set on to true or false.", true);
+      request = { cue: { type: "outfit", part: s("part"), on } };
+      break;
+    }
     case "figure_status": request = { status: true }; break;
     default: return text(`unknown tool ${name.slice(0, 64)}`, true);
   }
@@ -65,7 +70,7 @@ export async function runFigureTool(name: string, args: unknown, ask: (request: 
   if (name === "figure_status") {
     const c = "catalogue" in answer ? answer.catalogue : undefined;
     if (c === undefined || c === null) return text("An avatar is shown, but its model hasn't said what it has yet.");
-    return text(`The avatar (drawn by ${c.renderer ?? "its renderer"}) has expressions: ${list(c.expressions)}; motions: ${list(c.motions)}; outfit parts: ${c.outfits === undefined || c.outfits.length === 0 ? "none" : c.outfits.slice(0, 24).map((o) => `${o.name} (${o.on ? "on" : "off"})`).join(", ")}.`);
+    return text(`The avatar (drawn by ${c.renderer ?? "its renderer"}) has expressions: ${list(c.expressions)}; motions: ${list(c.motions)}; outfit parts: ${list(c.outfits?.map((o) => `${o.name} (${o.on ? "on" : "off"})`))}.`);
   }
   return text(name === "set_expression" ? `The avatar shows ${s("name")}.` : name === "play_motion" ? `The avatar plays ${s("name")}.` : `The avatar's ${s("part")} is ${field(args, "on") === true ? "on" : "off"}.`);
 }
