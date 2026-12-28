@@ -12,6 +12,26 @@ LABEL="$1"; IOS="$2"; SIM="$3"; DD="$4"; OUT="$5"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$OUT"
 cd "$IOS"
+if [ "${PICTURES_ONLY:-}" = '^code-approval-card-' ]; then
+  [ "${GITHUB_ACTIONS:-}" = true ] || exit 2
+  # The approval replaces the editor. For the keyboard pictures only, give -focus
+  # a first responder behind the card in both simulator checkouts. The keyboard,
+  # insets and card layout are the system's and the app's own.
+  python3 -I - <<'PY' || exit 1
+from pathlib import Path
+host = Path("Packages/MossPhoneKit/Sources/MossPhoneKit/Views/ComposerView.swift")
+source = host.read_text()
+anchor = "                    .id(asking.id).transition(.opacity)"
+assert source.count(anchor) == 1
+host.write_text(source.replace(anchor, anchor + '''
+                    .background {
+                        if preset.focus {
+                            TextField("", text: .constant("")).focused($focused)
+                                .tint(.clear).frame(width: 1, height: 1).accessibilityHidden(true)
+                        }
+                    }'''))
+PY
+fi
 readable=none
 case "${PICTURES_ONLY:-}" in
   '^(moss|code)-readable-') readable=all ;;
@@ -236,6 +256,14 @@ picture_failure=0
 for AP in light dark; do
   picture_tests=(); picture_names=()
   xcrun simctl ui "$SIM" appearance "$AP" || exit 1
+  if [ "${PICTURES_ONLY:-}" = '^code-approval-card-' ]; then
+    for size in default largest; do
+      card_args=(-screen session -draft "A short note" -keyboard none)
+      if [ "$size" = largest ]; then card_args+=(-UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL); fi
+      shoot "$AP" code "$CODE" "approval-card-$size-down" "${card_args[@]}"
+      shoot "$AP" code "$CODE" "approval-card-$size-up" "${card_args[@]}" -focus
+    done
+  fi
   if [ "$readable" = all ]; then
     shoot "$AP" moss "$MOSS" readable-cards -screen cards
     shoot "$AP" moss "$MOSS" readable-cardStates -screen cards -scenario cardStates
@@ -769,6 +797,7 @@ for AP in light dark; do
   shoot $AP code $CODE host-device-phone -screen settings -scenario quiet -settingsTab 'devices|phone00000000003'
   shoot $AP code $CODE host-voice -screen settings -scenario quiet -settingsTab 'plugin:moss/voice'
   shoot $AP code $CODE new-session -screen newSession
+  shoot $AP code $CODE new-session-largest -screen newSession -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE visual-reply -screen session -scenario visualReply
   if [ "$AP" = light ]; then shoot $AP code $CODE visual-reply-largest -screen session -scenario visualReply -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL; fi
   shoot $AP code $CODE visual-trip -screen session -scenario visualReply -scrollTo v2

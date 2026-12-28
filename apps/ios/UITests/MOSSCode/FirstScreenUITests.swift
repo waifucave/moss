@@ -22,6 +22,29 @@ final class FirstScreenCodeUITests: XCTestCase {
         running = app
         return app
     }
+
+    @MainActor
+    func testNewSessionKeepsBothActionsInTheNavigationBar() {
+        for dark in [false, true] {
+            for size in [nil, AuditRunner.largest] {
+                let letters = size.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? []
+                let app = launch(["-screen", "newSession"] + letters + (dark ? ["-dark"] : []))
+                defer { app.terminate() }
+                let start = app.buttons["Start"].firstMatch, cancel = app.buttons["Cancel"].firstMatch
+                XCTAssertTrue(start.wait(for: \.isHittable, toEqual: true, timeout: 30))
+                AuditRunner.settle(app, name: "newSession", size: size)
+                let tag = "text-com.waifucave.moss.code.ios-newSession-\(size == nil ? "default" : "largest")-\(dark ? "dark" : "light")"
+                AuditRunner.printScreen(tag, header: nil)
+                let bar = app.navigationBars["New session"].firstMatch
+                XCTAssertTrue(bar.exists)
+                for button in [start, cancel] {
+                    XCTAssertTrue(button.isHittable)
+                    XCTAssertTrue(bar.frame.contains(CGPoint(x: button.frame.midX, y: button.frame.midY)))
+                }
+                XCTAssertLessThan(cancel.frame.maxX, start.frame.minX)
+            }
+        }
+    }
     private func row(_ app: XCUIApplication, _ title: String) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'list-row' AND label BEGINSWITH %@", title)).firstMatch
     }

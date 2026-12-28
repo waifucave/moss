@@ -141,7 +141,7 @@ struct BotRoutines: View {
                 let said = [r.triggers.map { Sealed.visible($0.words) }.joined(separator: ", "), r.zoneWords ?? ""] + (on || r.didntRun ? [] : [state(r.state)])
                 // Where the two don't fit side by side the state stands on a line of its own: none begins with the dot between them.
                 ViewThatFits(in: .horizontal) {
-                    Text(said.filter { !$0.isEmpty }.joined(separator: " · ")).lineLimit(1)
+                    Text(said.filter { !$0.isEmpty }.joined(separator: " · ")).fixedSize()
                     VStack(alignment: .leading, spacing: 2) { ForEach(said.filter { !$0.isEmpty }, id: \.self) { Text($0) } }
                 }
                 .font(.footnote).foregroundStyle(Theme.subtle)
@@ -196,6 +196,7 @@ struct BotRoutines: View {
 /// A routine's name, when it runs and what it does.
 struct RoutineEditor: View {
     @Bindable var model: RoutineEditModel
+    @Environment(\.dynamicTypeSize) private var letters
     let bot: Bot
     /// What is done with the routine as it stands; the sheet closes for it.
     enum Now { case run, pause, resume, remove }
@@ -216,7 +217,12 @@ struct RoutineEditor: View {
                     if let why = model.why { note(phoneText(why)); Button("Try again") { Task { await model.load() } } }
                     else { DaybreakConnecting(loading: phoneText("Opening the routine"), compact: true, retry: { await model.load() }) }
                 } else {
-                    Section { TextField("Name", text: $model.name).fadesWhenLong(model.name).accessibilityIdentifier("routine-name").disabled(model.checking) } header: { FormHeader(model.isNew ? phoneText("New for {0}", bot.name) : phoneText("Name")) }
+                    Section {
+                        TextField("Name", text: $model.name, axis: letters.isAccessibilitySize ? .vertical : .horizontal)
+                            .modifier(FadesInField(words: model.name, wraps: letters.isAccessibilitySize))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("routine-name").disabled(model.checking)
+                    } header: { FormHeader(model.isNew ? phoneText("New for {0}", bot.name) : phoneText("Name")) }
                     if let hook = model.webhook { address(hook.url) }
                     if let t = model.trigger { starts(t) } else if model.routine.schedule != nil { when } else if model.webhook == nil { Section { ForEach(model.routine.triggers.indices, id: \.self) { Text(Sealed.visible(model.routine.triggers[$0].words)) } } header: { FormHeader(phoneText("When")) } }
                     Section {
@@ -238,11 +244,16 @@ struct RoutineEditor: View {
             .navigationTitle(model.isNew ? phoneText("New routine") : phoneText("Edit routine"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(model.checking ? phoneText("Close") : phoneText("Cancel"), action: onDone).buttonStyle(BarButtonStyle()) }
-                    .sharedBackgroundVisibility(.hidden)
+                ToolbarItem(placement: .cancellationAction) {
+                    let title = model.checking ? phoneText("Close") : phoneText("Cancel")
+                    Button(action: onDone) { actionLabel(title, .close) }
+                        .buttonStyle(BarButtonStyle()).accessibilityLabel(title)
+                }
+                .sharedBackgroundVisibility(.hidden)
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(model.isNew ? phoneText("Create") : phoneText("Save")) { Task { if await model.save() { onDone() } } }
-                        .buttonStyle(BarButtonStyle(main: true)).disabled(!model.canSave)
+                    let title = model.isNew ? phoneText("Create") : phoneText("Save")
+                    Button { Task { if await model.save() { onDone() } } } label: { actionLabel(title, .check) }
+                        .buttonStyle(BarButtonStyle(main: true)).accessibilityLabel(title).disabled(!model.canSave)
                 }
                 .sharedBackgroundVisibility(.hidden)
             }
@@ -251,6 +262,12 @@ struct RoutineEditor: View {
         .interactiveDismissDisabled(model.loaded != nil && !model.patch.isEmpty && !model.checking)
         .onDisappear { model.close() }
         .presentationDetents([.large])
+    }
+
+    /// The system bar cannot grow with the text. Keep the spoken action on the button at every size.
+    @ViewBuilder private func actionLabel(_ title: String, _ icon: MossIcon) -> some View {
+        if letters.isAccessibilitySize { MossGlyph(icon, size: 22).dynamicTypeSize(...ComposerMetrics.iconCap) }
+        else { Text(verbatim: title) }
     }
 
     /// Not while something changed isn't saved: it would be lost.
