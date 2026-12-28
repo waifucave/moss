@@ -134,7 +134,7 @@ internal fun SessionPageLinks(item: SessionConnector, session: String, client: E
             val scope = rememberCoroutineScope()
             val c = MossTheme.colors
             val page = remember(session, entry.id) {
-                OpenPage(96, {}, scope, { client.openPage(session, entry.id) },
+                OpenPage(480, {}, scope, { client.openPage(session, entry.id) },
                     { message, pressed -> client.pageMessage(session, entry.id, message, pressed) })
             }
             DisposableEffect(page) {

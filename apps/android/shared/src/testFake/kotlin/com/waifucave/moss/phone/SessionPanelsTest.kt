@@ -32,7 +32,10 @@ class SessionPanelsTest {
         model.setOption("c2", SessionOption.Connector("issues", false))
         val now = model.options("c2")
         assertTrue(now.awake)
-        assertEquals(listOf("calendar" to true, "issues" to false), now.connectors.map { it.id to it.on })
+        assertEquals(listOf("calendar" to true, "issues" to false, "walks" to true), now.connectors.map { it.id to it.on })
+        val page = now.connectors.single { it.id == "walks" }.pages.single()
+        assertEquals("Weekly distance", page.name)
+        assertEquals("walks", model.client.openPage("c2", page.id).from)
         assertFalse(model.options("c1").awake)
     }
 
