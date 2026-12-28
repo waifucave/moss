@@ -8,6 +8,7 @@ import XCTest
 final class SettingsMappingTests: XCTestCase {
     func testSettingsComputerAndEntryMapEveryField() {
         let coreEntry = MossPhoneCore.SettingsEntry(
+            downloadBytes: 12345,
             id: "computer.level",
             section: "levels",
             title: "Studio's level",
@@ -46,6 +47,7 @@ final class SettingsMappingTests: XCTestCase {
         XCTAssertEqual(mapped.entries.count, 1)
         let e = mapped.entries[0]
         XCTAssertEqual(e.id, "computer.level")
+        XCTAssertEqual(e.downloadBytes, 12345)
         XCTAssertEqual(e.change, .confirm)
         XCTAssertEqual(e.belongs, .computer)
         XCTAssertEqual(e.value, .text("ask"))

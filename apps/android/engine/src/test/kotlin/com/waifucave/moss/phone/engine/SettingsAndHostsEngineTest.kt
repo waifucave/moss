@@ -106,6 +106,7 @@ class SettingsAndHostsEngineTest {
             asOf = 10_000L,
             entries = listOf(
                 CEntry(
+                    downloadBytes = 12345L,
                     id = "levels.default",
                     section = "levels",
                     title = "Approval level",
@@ -127,6 +128,7 @@ class SettingsAndHostsEngineTest {
                     asOf = 10_000L,
                 ),
                 CEntry(
+                    downloadBytes = null,
                     id = "keys.anthropic",
                     section = "keys",
                     title = "Anthropic key",
@@ -146,6 +148,7 @@ class SettingsAndHostsEngineTest {
                     asOf = 10_000L,
                 ),
                 CEntry(
+                    downloadBytes = null,
                     id = "bot.name",
                     section = "bot:alpha",
                     title = "Alpha: Voice",
@@ -164,6 +167,7 @@ class SettingsAndHostsEngineTest {
                     asOf = 10_000L,
                 ),
                 CEntry(
+                    downloadBytes = null,
                     id = "state.ver",
                     section = "account",
                     title = "Engine",
@@ -191,6 +195,7 @@ class SettingsAndHostsEngineTest {
         assertEquals(4, mapped.entries.size)
 
         val choice = mapped.entries[0]
+        assertEquals(12345L, choice.downloadBytes)
         assertEquals(SettingChange.confirm, choice.change)
         assertEquals(SettingValue.Text("ask"), choice.value)
         assertEquals(true, choice.choices?.last()?.confirm)
