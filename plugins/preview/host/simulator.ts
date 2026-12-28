@@ -355,6 +355,26 @@ export class Simulators {
       return { x: Math.max(0, Math.min(g.width - 1, q.x)), y: Math.max(0, Math.min(g.height - 1, q.y)), ms: p.ms };
     }));
     const end = Math.max(...own.map((w) => w.at(-1)!.ms));
+    // A straight pinch can be dispatched as one hand. Baguette 0.5.9's fingers keeps
+    // the same two digitizer IDs from down through lift. Streaming touch2 uses mouse
+    // events instead and cannot name either contact. Keep it for arbitrary paths.
+    if (own.length === 2 && end > 0 && own.every(w => w.length === 2 && w[0]!.ms === 0 && w[1]!.ms === end)) {
+      const points = (index: number) => own.map(w => ({ x: w[index]!.x, y: w[index]!.y }));
+      const from = points(0), to = points(1);
+      this.#show(d, g, from, false);
+      const start = performance.now();
+      const marks = setInterval(() => {
+        const k = Math.min(1, (performance.now() - start) / end);
+        this.#show(d, g, from.map((p, i) => ({ x: p.x + (to[i]!.x - p.x) * k, y: p.y + (to[i]!.y - p.y) * k })), false);
+      }, 50);
+      try {
+        await this.#send(d, { type: "fingers", from, to, width: g.width, height: g.height, duration: end / 1000 }, end);
+      } finally {
+        clearInterval(marks);
+        this.#show(d, g, to, true);
+      }
+      return;
+    }
     const where = (t: number): Point[] => own.map((w) => {
       const i = w.findIndex((p) => p.ms > t);
       if (i === -1) return w.at(-1)!;
@@ -457,10 +477,6 @@ export class Simulators {
     if (ways.some((w) => w.some((p, i) => p.ms < (w[i - 1]?.ms ?? 0) || p.ms > 10_000))) refuse("The times of a path go up from 0 and end within 10000 ms.");
     const reading = await this.#read(d);
     await this.#fingers(d, reading.glass, ways);
-    // End the two-finger contact stream at its acknowledged lift. The first back gesture after a
-    // pinch has been lost even when every move was delivered. Start the next interaction with a
-    // fresh input helper, leaving the panel video and this session's ownership intact.
-    if (ways.length === 2) await this.#drop(d.udid);
     return { say: `${ways.length === 1 ? "One finger" : "Two fingers"} went the way you gave`, before: reading };
   }
 

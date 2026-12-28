@@ -386,7 +386,7 @@ describe("touching and typing", () => {
     expect(touches.at(-1)).toEqual({ type: "touch1-up", x: 201, y: 218.5, width: 402, height: 874 });
     expect(touches.filter((l) => l.type === "touch1-move").length).toBeGreaterThan(5);
     t.s.lines.length = 0;
-    expect((await t.use({ do: "path", paths: [[[100, 400], [50, 400, 40]], [[200, 400], [300, 400, 40]]] })).text).toBe("Two fingers went the way you gave.");
+    expect((await t.use({ do: "path", paths: [[[100, 400], [75, 390, 20], [50, 400, 40]], [[200, 400], [300, 400, 40]]] })).text).toBe("Two fingers went the way you gave.");
     const pinch = t.s.lines.filter((l) => String(l.type).startsWith("touch2"));
     expect(pinch[0]).toEqual({ type: "touch2-down", x1: 100, y1: 400, x2: 200, y2: 400, width: 402, height: 874 });
     expect(pinch.at(-1)).toEqual({ type: "touch2-up", x1: 50, y1: 400, x2: 300, y2: 400, width: 402, height: 874 });
@@ -413,15 +413,18 @@ describe("touching and typing", () => {
     expect(touches.filter(l => l.type === "touch1-down")).toHaveLength(1);
   });
 
-  test("a swipe after a pinch has a fresh contact stream on the same session's simulator", async () => {
+  test("a straight pinch keeps each finger in its own slot through lift and the next swipe uses the same helper", async () => {
     const t = make();
     const pinch = await t.use({ do: "path", ...one, paths: [[[180, 400], [60, 400, 40]], [[220, 400], [340, 400, 40]]], then: "read" });
     expect(pinch.failed).toBe(false);
-    expect(t.s.lines.filter(l => l.type === "touch2-up")).toHaveLength(1);
-    expect(t.stopped).toEqual(["agent-1"]);
+    expect(t.s.lines.filter(l => l.type === "fingers" || String(l.type).startsWith("touch"))).toEqual([{
+      type: "fingers", from: [{ x: 180, y: 400 }, { x: 220, y: 400 }], to: [{ x: 60, y: 400 }, { x: 340, y: 400 }],
+      width: 402, height: 874, duration: 0.04,
+    }]);
+    expect(t.stopped).toEqual([]);
     const swipe = await t.use({ do: "swipe", x: 0, y: 400, toX: 330, toY: 400 });
     expect(swipe.failed).toBe(false);
-    expect(t.spawned.map(s => s.udid)).toEqual([UDID, UDID]);
+    expect(t.spawned.map(s => s.udid)).toEqual([UDID]);
     expect(t.s.lines.filter(l => l.type === "touch1-down")).toHaveLength(1);
     expect(t.s.lines.at(-1)).toMatchObject({ type: "touch1-up", x: 330, edge: "left" });
   });
