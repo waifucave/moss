@@ -13,7 +13,7 @@ import { fieldShows } from "../../plugins/preview/host/screen";
 import { runSimulator } from "../../plugins/preview/host/tools";
 import { AVCC_TAG, AvccReader } from "../../plugins/preview/shared/avcc";
 import { AGENT_EVENT, BAGUETTE, type AgentEvent, type Device } from "../../plugins/preview/shared/protocol";
-import { onRunner, readManifest } from "./preview-device-step";
+import { checkPreviewStream, onRunner, readManifest } from "./preview-device-step";
 
 const REPO = resolve(import.meta.dir, "..", "..");
 if (!onRunner() || process.platform !== "darwin") { console.error("simulator-real: runs on GitHub's macOS runners only"); process.exit(2); }
@@ -161,6 +161,7 @@ async function tablet(): Promise<void> {
   check("it starts an iPad", !start.failed && start.text.startsWith("Started iPad"), start.text);
   if (start.failed) return;
   try {
+    await checkPreviewStream(program, pad.udid);
     const opened = await use({ do: "open", value: app, then: "read" });
     const size = /, (\d+)x(\d+) (?:portrait|landscape)/.exec(opened.text);
     check("iPad reads the app at tablet size", !opened.failed && opened.text.includes('button "Greet"') && !!size && Math.min(Number(size[1]), Number(size[2])) >= 700, opened.text);
@@ -183,9 +184,13 @@ async function phone(): Promise<void> {
   const started = await use({ do: "start", ...(process.argv[3] !== undefined ? { simulator: process.argv[3] } : {}) });
   check("it starts an iPhone", !started.failed && /^Started iPhone/.test(started.text), started.text);
   if (started.failed) throw new Error("no simulator to go on with");
+  if (process.argv[3] !== undefined) {
+    row(`runtime ready=iPhone cold_boot_ms=${started.ms}`);
+    await checkPreviewStream(program, process.argv[3]);
+  }
   check("the list shows it as this session's", / · running · this session/.test((await use({ do: "list" })).text));
 
-  const udid = (await host.devices()).devices.find((d) => d.state === "Booted")!.udid;
+  const udid = (await host.devices()).devices.find(d => d.state === "Booted" && d.name.startsWith("iPhone") && (process.argv[3] === undefined || d.udid === process.argv[3]))!.udid;
   ran.length = 0;
   const opened = await use({ do: "open", value: app, then: "read" });
   row(`the first start took ${ran.join(", ")}`);
@@ -288,6 +293,7 @@ async function phone(): Promise<void> {
   check("it locks", !locked.failed && !locked.text.includes('app "Sample"'), locked.text);
   const stopped = await use({ do: "stop" });
   check("it stops", !stopped.failed && (await use({ do: "list" })).text.includes("· running") === false, stopped.text);
+  check("runtime shutdown=confirmed", (await host.devices()).devices.some(d => d.udid === udid && d.state === "Shutdown"));
 }
 
 try {

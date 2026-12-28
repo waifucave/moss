@@ -3478,6 +3478,7 @@ jobs:
         run: |
           bun run typecheck
           bun test test/simulator.test.ts
+          (cd ../../scripts && bun test acceptance/preview-device-step.test.ts)
 
       - name: Acceptance · preview-device
         run: bun scripts/ci/acceptance-unit.ts preview-device "$RUNNER_TEMP/acceptance-preview-device"
