@@ -320,6 +320,7 @@ private fun LibraryHold(model: LibraryModel, item: LibraryItem, leads: Pair<Stri
     val keeps = item.kept.isNotEmpty()
     val context = LocalContext.current
     val op = rememberSheetOperation()
+    val save = rememberSaveCopy(item.id, item.name, op) { model.open(item) }
     val share = !model.away(item) && !coming && !op.busy
     fun send() { op.run(phoneText("Couldn’t share this file.")) { shareFile(context, requireNotNull(model.open(item))) } }
     val more = keeps || leads != null || share
@@ -327,10 +328,11 @@ private fun LibraryHold(model: LibraryModel, item: LibraryItem, leads: Pair<Stri
         Column(Modifier.combinedClickable(enabled = !model.away(item) || more, onLongClickLabel = if (more) phoneText("More") else null, onLongClick = { if (more) menu = true }, onClick = press)
             .semantics(mergeDescendants = true) {
                 contentDescription = (if (coming) phoneText("Stop getting ") else "") + "${item.name}, ${model.line(item)}"
-                customActions = listOfNotNull(if (share) CustomAccessibilityAction(phoneText("Share")) { send(); true } else null, leads?.let { (words, go) -> CustomAccessibilityAction(words) { go(); true } }, if (keeps) CustomAccessibilityAction(phoneText("Delete")) { model.deleting = item; true } else null)
+                customActions = listOfNotNull(if (share) CustomAccessibilityAction(phoneText("Save a copy")) { save(); true } else null, if (share) CustomAccessibilityAction(phoneText("Share")) { send(); true } else null, leads?.let { (words, go) -> CustomAccessibilityAction(words) { go(); true } }, if (keeps) CustomAccessibilityAction(phoneText("Delete")) { model.deleting = item; true } else null)
             }, content = content)
         DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(24.dp), containerColor = c.card) {
             leads?.let { (words, go) -> DropdownMenuItem({ Text(words) }, { menu = false; go() }) }
+            if (share) DropdownMenuItem({ Text(phoneText("Save a copy")) }, { menu = false; save() })
             if (share) DropdownMenuItem({ Text(phoneText("Share")) }, { menu = false; send() })
             if (keeps) DropdownMenuItem({ Text(phoneText("Delete"), color = c.destructive) }, { menu = false; model.deleting = item })
         }

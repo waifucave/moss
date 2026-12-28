@@ -233,6 +233,21 @@ class CodePanelPicturesTest(private val dark: Boolean) {
 
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
     fun phoneOutput() = output("phone")
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun saveWithoutOpeningViewer() {
+        val client = com.waifucave.moss.phone.client.FakeEngineClient()
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
+                Themed(dark, 1f) { MossTheme(dark) {
+                    com.waifucave.moss.phone.ui.OutputRow(client, "c1", com.waifucave.moss.phone.model.SessionOutputs.Item("notes", "Notes.md", "document"))
+                } }
+            }
+        }
+        compose.onNodeWithTag("save-output").assertIsDisplayed().assertIsEnabled()
+        captureScreenRoboImage("build/outputs/roborazzi/last-gaps-output-${if (dark) "dark" else "light"}.png")
+    }
     @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
     fun tabletOutput() = output("tablet")
 
