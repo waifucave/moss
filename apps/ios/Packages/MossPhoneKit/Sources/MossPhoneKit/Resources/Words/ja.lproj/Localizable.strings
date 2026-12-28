@@ -347,6 +347,7 @@
 "Background" = "バックグラウンド";
 "Background command" = "バックグラウンドコマンド";
 "Background tasks" = "バックグラウンドタスク";
+"Backspace" = "バックスペース";
 "Balances reasoning time and detail." = "思考時間と詳しさのバランスを取ります。";
 "Balances reasoning time and speed." = "考える時間と応答速度のバランスを取ります。";
 "Ball" = "ボール";
@@ -729,6 +730,7 @@
 "Couldn’t save this icon." = "このアイコンを保存できませんでした。";
 "Couldn’t save. Check the environment, folder, agent and schedule." = "保存できませんでした。環境、フォルダ、エージェント、スケジュールを確認してください。";
 "Couldn’t save. Your previous look is back." = "保存できなかったため前の外観に戻しました。";
+"Couldn’t send input to the simulator." = "シミュレータに操作を送信できませんでした。";
 "Couldn’t share the file." = "ファイルを共有できませんでした。";
 "Couldn’t share this file." = "このファイルを共有できませんでした。";
 "Couldn’t start the clone. Check the name and GitHub access on {0}." = "クローンを開始できませんでした。{0}で名前とGitHubへのアクセスを確認してください。";
@@ -809,6 +811,7 @@
 "Deny" = "拒否";
 "Description" = "説明";
 "Description from commits" = "コミットから説明を作成";
+"Design · FigCraft" = "デザイン · FigCraft";
 "Desktop releases" = "デスクトップ版";
 "Details" = "詳細";
 "Development servers" = "開発サーバー";
@@ -851,6 +854,11 @@
 "Dotted" = "点線";
 "Down arrow" = "下矢印";
 "Download" = "ダウンロード";
+"Download the local model ({0}) on {1}?" = "{1}にローカルモデル（{0}）をダウンロードしますか？";
+"Download the local model (%@) on %@?" = "%2$@にローカルモデル（%1$@）をダウンロードしますか？";
+"Download the local model (%@) on %lld?" = "%2$lldにローカルモデル（%1$@）をダウンロードしますか？";
+"Download the local model (%lld) on %@?" = "%2$@にローカルモデル（%1$lld）をダウンロードしますか？";
+"Download the local model (%lld) on %lld?" = "%2$lldにローカルモデル（%1$lld）をダウンロードしますか？";
 "Downloads aren't saved from a tab on this phone." = "この端末ではタブからダウンロードしたファイルは保存されません。";
 "Draft" = "下書き";
 "Drag a block to move it" = "ブロックをドラッグして移動";
@@ -1286,6 +1294,7 @@
 "Keeping 1 session current" = "セッション1件を最新の状態に維持しています";
 "Keeping bots current" = "ボットを最新に保つ";
 "Keeping sessions current" = "セッションを最新に保つ";
+"Keeps working longer on difficult tasks. This can cost more." = "難しい作業に時間をかけて取り組み続けます。費用が増えることがあります。";
 "Kept" = "保存済み";
 "Kept planning" = "計画を続行しました";
 "Kept {0} days" = "{0}日間保存";
@@ -1624,6 +1633,7 @@
 "No installed agents can lead a project here." = "プロジェクトを担当できるエージェントがインストールされていません。";
 "No label" = "ラベルなし";
 "No line changes" = "行の変更なし";
+"No log entries yet." = "ログはまだありません。";
 "No longer listed" = "一覧から削除済み";
 "No matches" = "一致するものはありません";
 "No matches." = "該当する項目がありません。";
@@ -2020,6 +2030,7 @@
 "Playback unavailable" = "再生できません";
 "Playing" = "再生中";
 "Plugin" = "プラグイン";
+"Plugin log" = "プラグインのログ";
 "Plugin updated." = "プラグインを更新しました。";
 "Plugins" = "プラグイン";
 "Prepare export" = "書き出しを準備";
@@ -2237,6 +2248,7 @@
 "Resume schedule" = "スケジュールを再開";
 "Retry" = "再試行";
 "Retry search" = "検索を再試行";
+"Return" = "改行";
 "Return after sending" = "送信後に改行";
 "Review" = "レビュー";
 "Review " = "レビュー：";
@@ -2760,6 +2772,7 @@
 "The matching line is no longer in this file." = "検索結果の行はこのファイルにもうありません。";
 "The microphone is in use" = "マイクを使用中です";
 "The microphone is off" = "マイクがオフです";
+"The model chooses how long to reason for each task." = "作業ごとにモデルが考える時間を決めます。";
 "The model couldn't produce the required format. Ask for a simpler result." = "モデルが指定の形式で回答できませんでした。よりシンプルな形式で依頼してください。";
 "The model declined to answer this. Ask in another way, or choose another model." = "モデルが回答を拒否しました。別の聞き方をするか、他のモデルを選んでください。";
 "The model kept pausing, so MOSS stopped it. Send a message to go on." = "モデルが何度も一時停止したため、MOSSが停止しました。続けるにはメッセージを送信してください。";
@@ -2955,6 +2968,7 @@
 "Type" = "種類";
 "Type / for commands" = "/ でコマンドを表示";
 "Type a folder or file, like ~/Private." = "~/Privateのようにフォルダやファイルを入力してください。";
+"Type in simulator" = "シミュレータに入力";
 "Type your answer" = "回答を入力";
 "Unassigned" = "未割り当て";
 "Unavailable" = "利用不可";

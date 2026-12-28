@@ -3,6 +3,7 @@ import SwiftUI
 struct CodeSessionHeader: View {
     @Environment(\.workBoard) private var board
     @Environment(SessionsListModel.self) private var sessions
+    @Environment(\.codePages) private var pages
     @State private var panel: CodePanel?
     @State private var renaming = false
     @State private var title = ""
@@ -193,6 +194,13 @@ struct CodeSessionHeader: View {
             guard opens else { return }
             sessions.openingChanges = nil
             panel = .changes
+        }
+        .onChange(of: panel) { _, value in
+            if let value { pages?.panel = (row.id, value) }
+            else if pages?.panel?.0 == row.id { pages?.panel = nil }
+        }
+        .onChange(of: pages?.panel?.1, initial: true) { _, value in
+            if pages?.panel?.0 == row.id { panel = value }
         }
         .sheet(item: $panel) { item in
             CodePanelSheet(panel: item, session: row.id).environment(sessions)

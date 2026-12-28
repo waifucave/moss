@@ -477,7 +477,7 @@ export const PLUGINS_METHODS = {
   }),
   pluginGet: defineMethod({
     name: "plugin.get", owner: "B", roles: ["app", "cli", "remote"],
-    params: IdParams, result: z.object({ plugin: PluginDetail }),
+    params: IdParams.extend({ logTail: z.literal(true).optional() }), result: z.object({ plugin: PluginDetail }),
     doc: "One plugin: its manifest, provenance, capabilities, hosts, findings and last log lines.",
   }),
   pluginSetEnabled: defineMethod({

@@ -4723,10 +4723,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       r.manifest?.contributes?.ui?.some((part) => part.spot === "panel" && part.key === "preview"));
     if (panels.length !== 1) return undefined;
     const pluginId = panels[0]!.id;
-    const call = (handler: "status" | "phoneOpen" | "close", args: Record<string, string>) =>
+    const call = (handler: "status" | "phoneOpen" | "phoneInput" | "close", args: Record<string, unknown>) =>
       plugin.host.invoke({ pluginId, handler, ui: true, args, caller: { kind: "core" }, timeoutMs: 20_000 });
     return {
       pluginId, hub: plugin.streams, status: () => call("status", {}),
+      input: (owner, input) => call("phoneInput", { owner, input }),
       open: (owner, udid) => call("phoneOpen", { owner, udid }), close: (owner) => call("close", { owner }),
     };
   }));

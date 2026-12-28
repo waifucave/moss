@@ -25,7 +25,12 @@ final class LibraryModel {
         self.client = client; kept = KeptFiles(client: client)
         ask.session = session
     }
-    func canCreate() async -> Bool { (try? await client.phoneControls())?.features.contains("libraryCreate") == true }
+    private(set) var canDesign = false
+    func canCreate() async -> Bool {
+        let features = (try? await client.phoneControls())?.features ?? []
+        canDesign = features.contains("designFile")
+        return features.contains("libraryCreate")
+    }
     func create(_ name: String, format: String) async throws -> CreatedFile {
         let result = try await client.createFile(name: name, format: format)
         ask = LibraryAsk()

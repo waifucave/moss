@@ -336,7 +336,7 @@ final class SessionWorkTests: XCTestCase {
 
     func testEffortHelpOnlyExplainsRecognisedChoices() {
         XCTAssertNotNil(ModelEffortSheet.explanation("high"))
-        XCTAssertNil(ModelEffortSheet.explanation("provider-specific"))
+        XCTAssertEqual(ModelEffortSheet.explanation("provider-specific"), phoneText("Higher effort gives the model more time to reason and may use more tokens."))
     }
 
     func testOnlyFinishedSuccessfulCommandsFoldTogether() {
@@ -351,6 +351,12 @@ final class SessionWorkTests: XCTestCase {
         XCTAssertEqual(workRows(messages, style: "all").count, 4)
         XCTAssertEqual(rows[1].step?.failed, true)
         XCTAssertNil(rows[2].step?.failed)
+    }
+
+    func testSimulatorTouchesUseThePictureAndIgnoreTheMargins() {
+        let map = SimulatorGeometry(image: CGSize(width: 400, height: 800), view: CGSize(width: 500, height: 500))
+        XCTAssertNil(map.point(CGPoint(x: 100, y: 200)))
+        XCTAssertEqual(map.point(CGPoint(x: 250, y: 125)), CGPoint(x: 0.5, y: 0.25))
     }
 
     func testReadOnlySimulatorPicturesHandleFragmentedDescriptionsAndFrames() throws {
@@ -397,16 +403,38 @@ final class SessionWorkTests: XCTestCase {
         XCTAssertEqual(text, "a🪴🎨b")
     }
 
+    func testReminderUsesExactUTF16QuestionEvenWhenItOccursTwice() {
+        let start = "🌱 Which one?\n" + String(repeating: "A long paragraph. ", count: 100)
+        let q = InputQuestion(seq: 1, start: Int64(start.utf16.count), end: Int64(start.utf16.count + 10))
+        let passage = QuestionPassage(q, in: start + "Which one? Then we can start.")
+        XCTAssertEqual(passage?.before, start)
+        XCTAssertEqual(passage?.question, "Which one?")
+        XCTAssertEqual(passage?.after, " Then we can start.")
+        XCTAssertNil(QuestionPassage(q, in: "short"))
+    }
+
+    func testPlaceHistoryReturnsToSheetsAndTabsWithoutReplayingAnAction() throws {
+        var trail = SessionTrail()
+        trail.open(.home); trail.open(.canvas); trail.open(.library); trail.open(.canvas)
+        let ahead = try XCTUnwrap(trail.destination(1, among: []))
+        XCTAssertEqual(ahead.place, .library)
+        trail.go(to: ahead.index)
+        trail.open(.settings([.phone])); trail.open(.settings([.phone, .about]))
+        XCTAssertEqual(trail.destination(-1, among: [])?.place, .settings([.phone]))
+        trail.open(.settings([.phone])); trail.open(.notices)
+        XCTAssertNil(trail.destination(1, among: []))
+    }
+
     func testSessionHistorySkipsArchivedSessionsAndDropsForwardAfterAnotherChoice() throws {
         var trail = SessionTrail()
         var rows = ["a", "b", "c", "d"].map { SessionRow(id: $0, computer: "Studio", status: .idle, startedAt: 0, updatedAt: 1) }
-        trail.open("a"); trail.open("b"); trail.open("c")
+        trail.open(.session("a")); trail.open(.session("b")); trail.open(.session("c"))
         rows[1].archived = true
         let earlier = try XCTUnwrap(trail.destination(-1, among: rows))
-        XCTAssertEqual(earlier.id, "a")
-        trail.go(to: earlier.index); trail.open(earlier.id)
-        XCTAssertEqual(trail.destination(1, among: rows)?.id, "c")
-        trail.open("d")
+        XCTAssertEqual(earlier.place, .session("a"))
+        trail.go(to: earlier.index); trail.open(earlier.place)
+        XCTAssertEqual(trail.destination(1, among: rows)?.place, .session("c"))
+        trail.open(.session("d"))
         XCTAssertNil(trail.destination(1, among: rows))
     }
 

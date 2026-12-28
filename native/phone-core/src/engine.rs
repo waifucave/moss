@@ -2524,7 +2524,7 @@ pub struct NewLibraryFile {
 }
 
 pub async fn create_library_file(c: &impl Caller, name: &str, extension: &str) -> Result<NewLibraryFile, CoreError> {
-    if name.encode_utf16().count() > 255 || !matches!(extension, "docx" | "xlsx" | "pptx" | "whiteboard" | "datapage" | "svg") {
+    if name.encode_utf16().count() > 255 || !matches!(extension, "docx" | "xlsx" | "pptx" | "whiteboard" | "datapage" | "svg" | "figcraft") {
         return Err(CoreError::invalid("invalid new file"));
     }
     let r = c.call_json("library.create", json!({"name":name,"extension":extension})).await?;
@@ -3085,6 +3085,7 @@ pub enum SettingBelongs {
 /// One entry of an environment's settings list (`SettingsEntry`). `kind` is an open string; the app skips an unknown kind.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct SettingsEntry {
+    pub download_bytes: Option<i64>,
     pub id: String,
     pub section: String,
     pub title: String,
@@ -3201,6 +3202,7 @@ pub fn settings_entry(v: &Value) -> Option<SettingsEntry> {
         _ => SettingChange::No,
     };
     Some(SettingsEntry {
+        download_bytes: int(v, "downloadBytes").filter(|n| *n > 0),
         id,
         section,
         title,

@@ -3,7 +3,8 @@ import SwiftUI
 /// The conversation and its sheets share the small task index. Output belongs to an open detail only.
 @MainActor @Observable
 final class WorkBoard {
-    enum Place: Identifiable {
+    enum Place: Identifiable, Equatable {
+        static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
         case edits([String]), file(FolderMatches.Hit)
         case simulator, messages, panels, files, changes, library
         case overview, tasks, controls, browser, terminal, commands, export, folders, memory, plugins, connectors, voice, detail(SessionWork.Row)
@@ -72,6 +73,7 @@ final class WorkBoard {
         } catch { retryFailed = message.id }
     }
     var jump: Int64?
+    var question: InputQuestion?
     var failed = false
     var busy = false
     private var reading = 0
@@ -120,6 +122,7 @@ struct ShowsWork: ViewModifier {
     @Environment(SessionsListModel.self) private var sessions: SessionsListModel?
     @Environment(\.sessionControls) private var controls
     @Environment(\.scenePhase) private var scene
+    @Environment(\.codePages) private var pages
     @State private var board: WorkBoard?
     private struct Watch: Equatable {
         let id: String
@@ -139,7 +142,14 @@ struct ShowsWork: ViewModifier {
             content.environment(\.workBoard, here)
                 .onDisappear { here?.reader.stop() }
                 .onChange(of: scene) { _, state in if state != .active { here?.reader.stop() } }
-                .onChange(of: here?.showing?.id) { _, id in if id != nil { here?.reader.stop() } }
+                .onChange(of: here?.showing?.id) { _, id in
+                    if id != nil { here?.reader.stop() }
+                    if let place = here?.showing { pages?.work = (row.id, place) }
+                    else if pages?.work?.0 == row.id { pages?.work = nil }
+                }
+                .onChange(of: here.map { _ in pages?.work?.1.id } ?? nil, initial: true) { _, _ in
+                    if let (session, place) = pages?.work, session == row.id { here?.showing = place }
+                }
                 .onChange(of: sessions?.match?.session == row.id, initial: true) { _, yes in
                     if yes, let hit = sessions?.match {
                         model.pinnedTarget = "\(row.id)#\(hit.seq)"
@@ -169,6 +179,7 @@ struct ShowsWork: ViewModifier {
                     default: here.showing = .controls
                     }
                 }
+                .onChange(of: row.inputQuestion) { _, value in if here?.question != value { here?.question = nil } }
                 .onChange(of: here?.jump) { _, target in
                     if let target {
                         model.pinnedTarget = "\(row.id)#\(target)"

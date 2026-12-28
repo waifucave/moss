@@ -347,6 +347,7 @@
 "Background" = "Background";
 "Background command" = "Background command";
 "Background tasks" = "Background tasks";
+"Backspace" = "Backspace";
 "Balances reasoning time and detail." = "Balances reasoning time and detail.";
 "Balances reasoning time and speed." = "Balances reasoning time and speed.";
 "Ball" = "Ball";
@@ -729,6 +730,7 @@
 "Couldn’t save this icon." = "Couldn’t save this icon.";
 "Couldn’t save. Check the environment, folder, agent and schedule." = "Couldn’t save. Check the environment, folder, agent and schedule.";
 "Couldn’t save. Your previous look is back." = "Couldn’t save. Your previous look is back.";
+"Couldn’t send input to the simulator." = "Couldn’t send input to the simulator.";
 "Couldn’t share the file." = "Couldn’t share the file.";
 "Couldn’t share this file." = "Couldn’t share this file.";
 "Couldn’t start the clone. Check the name and GitHub access on {0}." = "Couldn’t start the clone. Check the name and GitHub access on {0}.";
@@ -809,6 +811,7 @@
 "Deny" = "Deny";
 "Description" = "Description";
 "Description from commits" = "Description from commits";
+"Design · FigCraft" = "Design · FigCraft";
 "Desktop releases" = "Desktop releases";
 "Details" = "Details";
 "Development servers" = "Development servers";
@@ -851,6 +854,11 @@
 "Dotted" = "Dotted";
 "Down arrow" = "Down arrow";
 "Download" = "Download";
+"Download the local model ({0}) on {1}?" = "Download the local model ({0}) on {1}?";
+"Download the local model (%@) on %@?" = "Download the local model (%1$@) on %2$@?";
+"Download the local model (%@) on %lld?" = "Download the local model (%1$@) on %2$lld?";
+"Download the local model (%lld) on %@?" = "Download the local model (%1$lld) on %2$@?";
+"Download the local model (%lld) on %lld?" = "Download the local model (%1$lld) on %2$lld?";
 "Downloads aren't saved from a tab on this phone." = "Downloads aren't saved from a tab on this phone.";
 "Draft" = "Draft";
 "Drag a block to move it" = "Drag a block to move it";
@@ -1286,6 +1294,7 @@
 "Keeping 1 session current" = "Keeping 1 session current";
 "Keeping bots current" = "Keeping bots current";
 "Keeping sessions current" = "Keeping sessions current";
+"Keeps working longer on difficult tasks. This can cost more." = "Keeps working longer on difficult tasks. This can cost more.";
 "Kept" = "Kept";
 "Kept planning" = "Kept planning";
 "Kept {0} days" = "Kept {0} days";
@@ -1624,6 +1633,7 @@
 "No installed agents can lead a project here." = "No installed agents can lead a project here.";
 "No label" = "No label";
 "No line changes" = "No line changes";
+"No log entries yet." = "No log entries yet.";
 "No longer listed" = "No longer listed";
 "No matches" = "No matches";
 "No matches." = "No matches.";
@@ -2020,6 +2030,7 @@
 "Playback unavailable" = "Playback unavailable";
 "Playing" = "Playing";
 "Plugin" = "Plugin";
+"Plugin log" = "Plugin log";
 "Plugin updated." = "Plugin updated.";
 "Plugins" = "Plugins";
 "Prepare export" = "Prepare export";
@@ -2237,6 +2248,7 @@
 "Resume schedule" = "Resume schedule";
 "Retry" = "Retry";
 "Retry search" = "Retry search";
+"Return" = "Return";
 "Return after sending" = "Return after sending";
 "Review" = "Review";
 "Review " = "Review ";
@@ -2760,6 +2772,7 @@
 "The matching line is no longer in this file." = "The matching line is no longer in this file.";
 "The microphone is in use" = "The microphone is in use";
 "The microphone is off" = "The microphone is off";
+"The model chooses how long to reason for each task." = "The model chooses how long to reason for each task.";
 "The model couldn't produce the required format. Ask for a simpler result." = "The model couldn't produce the required format. Ask for a simpler result.";
 "The model declined to answer this. Ask in another way, or choose another model." = "The model declined to answer this. Ask in another way, or choose another model.";
 "The model kept pausing, so MOSS stopped it. Send a message to go on." = "The model kept pausing, so MOSS stopped it. Send a message to go on.";
@@ -2955,6 +2968,7 @@
 "Type" = "Type";
 "Type / for commands" = "Type / for commands";
 "Type a folder or file, like ~/Private." = "Type a folder or file, like ~/Private.";
+"Type in simulator" = "Type in simulator";
 "Type your answer" = "Type your answer";
 "Unassigned" = "Unassigned";
 "Unavailable" = "Unavailable";

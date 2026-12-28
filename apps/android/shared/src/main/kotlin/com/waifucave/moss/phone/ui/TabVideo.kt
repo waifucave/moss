@@ -47,7 +47,7 @@ class ScreenFrameCounts {
  * on the screen and not waiting for the next one. A frame it cannot take (no free buffer, a codec error) is `lost`, and every
  * delta frame after it waits for a keyframe.
  */
-class H264SurfaceDecoder : TabVideoDecoder {
+class H264SurfaceDecoder(private val onSize: ((Int, Int) -> Unit)? = null) : TabVideoDecoder {
     internal var counts: ScreenFrameCounts? = null
     private val lock = Any()
     private var surface: Surface? = null
@@ -119,7 +119,15 @@ class H264SurfaceDecoder : TabVideoDecoder {
                     try { codec.releaseOutputBuffer(index, info.size > 0) } catch (e: IllegalStateException) { frames?.errors?.incrementAndGet() }
                 }
                 override fun onError(codec: MediaCodec, e: MediaCodec.CodecException) { codecError = true; frames?.errors?.incrementAndGet() }
-                override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) {}
+                override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) {
+                    if (onSize == null) return
+                    fun dimension(key: String, start: String, end: String): Int =
+                        if (format.containsKey(start) && format.containsKey(end)) format.getInteger(end) - format.getInteger(start) + 1
+                        else format.getInteger(key)
+                    val w = dimension(MediaFormat.KEY_WIDTH, "crop-left", "crop-right")
+                    val h = dimension(MediaFormat.KEY_HEIGHT, "crop-top", "crop-bottom")
+                    if (w > 0 && h > 0) onSize.invoke(w, h)
+                }
             })
             c.configure(format, s, null, 0)
             if (frames != null) c.setOnFrameRenderedListener({ _, _, _ -> frames.rendered.incrementAndGet() }, null)

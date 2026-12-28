@@ -76,6 +76,18 @@ struct TurnList: View {
     }
 }
 
+/// The engine measures the exact question in UTF-16. Keep the two surrounding fragments in reading order.
+struct QuestionPassage: Equatable {
+    let before, question, after: String
+    init?(_ q: InputQuestion, in text: String) {
+        guard q.start >= 0, q.start < q.end, q.end <= text.utf16.count,
+              let range = Range(NSRange(location: Int(q.start), length: Int(q.end - q.start)), in: text) else { return nil }
+        before = String(text[..<range.lowerBound])
+        question = String(text[range])
+        after = String(text[range.upperBound...])
+    }
+}
+
 struct PendingInput: View {
     let board: WorkBoard
     let row: SessionRow
@@ -83,7 +95,7 @@ struct PendingInput: View {
     var body: some View {
         if let question = row.inputQuestion, question.seq != hidden {
             HStack(spacing: 8) {
-                Button { board.jump = question.seq } label: {
+                Button { board.question = question; board.jump = question.seq } label: {
                     Label(words(question), moss: .question).font(.subheadline).fadesWhenLong(wrapLines: 2)
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 }.accessibilityHint("Go to the question")
@@ -93,10 +105,9 @@ struct PendingInput: View {
     }
     private func words(_ question: InputQuestion) -> String {
         guard let message = board.conversation?.messages.last(where: { $0.id == "\(row.id)#\(question.seq)" }),
-              question.start >= 0, question.start < question.end, question.end <= message.text.utf16.count,
-              let range = Range(NSRange(location: Int(question.start), length: Int(question.end - question.start)), in: message.text) else {
+              let passage = QuestionPassage(question, in: message.text) else {
             return phoneText("Go to the question")
         }
-        return Sealed.visible(String(message.text[range]))
+        return Sealed.visible(passage.question)
     }
 }

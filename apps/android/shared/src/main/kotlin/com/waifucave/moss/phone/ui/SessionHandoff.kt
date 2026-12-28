@@ -107,6 +107,35 @@ internal fun HandoffActions(name: String, data: ByteArray) {
     op.Status()
 }
 
+/** Fetch the whole output before offering the system document picker. A cancelled download creates no document. */
+@Composable
+internal fun rememberSaveCopy(id: String, name: String, op: SheetOperation, fetch: suspend () -> File?): () -> Unit {
+    val context = LocalContext.current
+    var pending by remember(id) { mutableStateOf<File?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        val file = pending
+        pending = null
+        if (uri != null && file != null) op.run(phoneText("Couldn’t save the file.")) {
+            withContext(Dispatchers.IO) {
+                file.inputStream().use { source ->
+                    requireNotNull(context.contentResolver.openOutputStream(uri)).use { target -> source.copyTo(target) }
+                }
+            }
+            op.notice = phoneText("Saved.")
+        }
+    }
+    return {
+        op.run(phoneText("Couldn’t save the file.")) {
+            pending = fetch()
+            if (pending == null) op.notice = phoneText("The file didn’t download.")
+            else if (runCatching { picker.launch(FetchedFiles.safe(name)) }.isFailure) {
+                pending = null
+                op.notice = phoneText("No file picker is available.")
+            }
+        }
+    }
+}
+
 @Composable
 internal fun OutputRow(client: EngineClient, session: String, item: SessionOutputs.Item, libraryId: String? = null) {
     val context = LocalContext.current
@@ -115,6 +144,9 @@ internal fun OutputRow(client: EngineClient, session: String, item: SessionOutpu
     val key = libraryId ?: "o.$session.${item.id}"
     var file by remember(key) { mutableStateOf<File?>(null) }
     var showing by remember(key) { mutableStateOf(false) }
+    val save = rememberSaveCopy(key, item.name, op) {
+        file?.takeIf { it.isFile } ?: kept.fetch(key, false, item.name, FileAt.Library(key))?.also { file = it }
+    }
     if (showing) file?.let { MadePage(it) { showing = false } }
     val coming = kept.coming[key]
     Column {
@@ -130,7 +162,10 @@ internal fun OutputRow(client: EngineClient, session: String, item: SessionOutpu
             }
         }
         op.Status()
-        file?.let { got -> TextButton({ op.run { shareFile(context, got) } }) { Text(phoneText("Share")) } }
+        Row {
+            TextButton(save, enabled = !op.busy && coming == null, modifier = Modifier.testTag("save-output")) { Text(phoneText("Save a copy")) }
+            file?.let { got -> TextButton({ op.run { shareFile(context, got) } }) { Text(phoneText("Share")) } }
+        }
     }
     AsksBeforeLarge(kept)
 }

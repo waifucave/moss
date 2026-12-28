@@ -22,6 +22,7 @@ public struct SettingsScreen: View {
     @State private var helpEntry: SettingsEntry?
     @State private var showingAddHost = false
     @State private var addHostModel: PairingModel?
+    @Environment(\.codePages) private var historyPages
     @State private var path: [SettingsPage] = []
     @State private var query = ""
     @State private var showsScreen = false
@@ -81,7 +82,9 @@ public struct SettingsScreen: View {
                     }
                 }
         }
+        .onChange(of: path) { _, next in if model.app == .code { historyPages?.settings = next } }
         .onAppear {
+            if model.app == .code, let saved = historyPages?.settings, !saved.isEmpty, path.isEmpty { path = saved; return }
             if model.app == .code, let codeSetting, path.isEmpty { path = [codeSetting]; return }
             // For pictures and tests (Debug): open at one tab.
             if model.app == .code, opensAt == "shard", path.isEmpty { path = [.shard]; return }
@@ -188,7 +191,11 @@ public struct SettingsScreen: View {
             Button("Cancel", role: .cancel) { model.cancelConfirmation() }
             Button("Confirm") { Task { await model.confirmPending() } }
         } message: { pending in
-            Text(phoneText("Change {0} to {1}?", phoneText(pending.entry.title), phoneText(pending.choice.title)))
+            if let bytes = pending.entry.downloadBytes {
+                Text(phoneText("Download the local model ({0}) on {1}?", ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file), pending.computer))
+            } else {
+                Text(phoneText("Change {0} to {1}?", phoneText(pending.entry.title), phoneText(pending.choice.title)))
+            }
         }
         .task {
             // Code observes the account setting while its main window is open.

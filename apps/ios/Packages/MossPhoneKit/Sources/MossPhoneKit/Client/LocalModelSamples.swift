@@ -33,7 +33,7 @@ extension SampleData {
                 help: "MOSS downloads the local model once, by itself, from its own releases on GitHub, and both apps use the one copy. Its first download needs 3 GB of free space.",
                 apps: ["moss", "moss-code"], kind: "choice",
                 choices: ([now] + can).map { SettingChoice(value: .text($0.value), title: $0.title) },
-                value: .text(now.value), belongs: .computer, change: .yes, asOf: asOf),
+                value: .text(now.value), belongs: .computer, change: .yes, asOf: asOf, downloadBytes: 1_252_647_520),
         ]
     }
 }

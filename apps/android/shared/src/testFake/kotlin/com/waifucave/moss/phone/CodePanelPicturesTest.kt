@@ -1,5 +1,9 @@
 package com.waifucave.moss.phone
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Modifier
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.CompositionLocalProvider
@@ -331,6 +335,49 @@ class CodePanelPicturesTest(private val dark: Boolean) {
 
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
     fun phoneOutput() = output("phone")
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun codeSettingsSnapshot() {
+        val fields = listOf("ui.codeTheme" to "warm", "ui.codeFont" to "monospace").map { (id, value) ->
+            com.waifucave.moss.phone.model.SettingsEntry(id, "appearance", id, apps = listOf("moss-code"), kind = "text",
+                value = com.waifucave.moss.phone.model.SettingValue.Text(value))
+        }
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
+                Themed(dark, 1f) { MossTheme(dark) {
+                    Surface(Modifier.fillMaxSize(), color = MossTheme.colors.background, contentColor = MossTheme.colors.text) {
+                        Column {
+                            com.waifucave.moss.phone.ui.WorkHeading(phoneText("Settings as JSON"))
+                            com.waifucave.moss.phone.ui.CodeConfiguration(fields)
+                        }
+                    }
+                } }
+            }
+        }
+        compose.onNodeWithTag("settings-json").assertIsDisplayed()
+        captureScreenRoboImage("build/outputs/roborazzi/last-gaps-settings-${if (dark) "dark" else "light"}.png")
+    }
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun saveWithoutOpeningViewer() {
+        val client = com.waifucave.moss.phone.client.FakeEngineClient()
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
+                Themed(dark, 1f) { MossTheme(dark) {
+                    Surface(modifier = Modifier.fillMaxSize(), color = MossTheme.colors.background, contentColor = MossTheme.colors.text) {
+                        Column {
+                            com.waifucave.moss.phone.ui.WorkHeading(phoneText("Outputs"))
+                            com.waifucave.moss.phone.ui.OutputRow(client, "c1", com.waifucave.moss.phone.model.SessionOutputs.Item("notes", "Notes.md", "document"))
+                        }
+                    }
+                } }
+            }
+        }
+        compose.onNodeWithTag("save-output").assertIsDisplayed().assertIsEnabled()
+        captureScreenRoboImage("build/outputs/roborazzi/last-gaps-output-${if (dark) "dark" else "light"}.png")
+    }
     @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
     fun tabletOutput() = output("tablet")
 

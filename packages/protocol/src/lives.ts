@@ -101,6 +101,7 @@ const LINES: Lines = [
   // (A talk: the microphone, the voice and what is open are this device's. The session may be any of the person's: what they say goes there as their message does.)
   [{ of: "here" }, "talk.open talk.end talk.list talk.allow"],
   [{ of: "here", paired: "talk with a session" }, "talk.phoneReady talk.phoneOpen talk.phoneWrite talk.phoneRead talk.phoneEnd"],
+  [{ of: "here", paired: "control a watched iOS simulator" }, "session.simulatorInput"],
   [{ of: "here", paired: "watch an iOS simulator" }, "session.simulators session.watchSimulator session.simulatorFrames session.stopSimulator"],
   [{ of: "session", key: "id", older: "end" }, "session.stop"],
   // (A read of one that is away answers from here with why.)
@@ -133,7 +134,8 @@ const LINES: Lines = [
   // (Asked of the person here, on the card with what goes.)
   [{ of: "session", key: "id", first: "press", older: "gone", writes: true, paired: "delete a coding session" }, "session.delete"],
   // (Shown where it is pressed: this one's file manager; the page of a sign-in, which every environment then has.)
-  [{ of: "here" }, "session.folderOpen session.connectorSignIn"],
+  [{ of: "here", paired: "open a session folder in an installed program" }, "session.folderOpen session.programs"],
+  [{ of: "here" }, "session.connectorSignIn"],
   [{ of: "session", all: true }, "session.search"],
   [{ of: "session", key: "id", by: "tree" }, "session.files"],
   [{ of: "session", key: "id", by: "tree", paired: "search a session folder" }, "session.findFiles"],
@@ -142,7 +144,7 @@ const LINES: Lines = [
   [{ of: "environment", key: "computer", older: "start" }, "agent.backends agent.options agent.folders agent.repositories agent.cloneStatus agent.cloneStop"],
   [{ of: "environment", key: "computer", older: "start", writes: true, paired: "clone a repository" }, "agent.clone"],
   [{ of: "environment", key: "computer", older: "start", paired: "start a session", once: true }, "agent.start"],
-  [{ of: "here" }, "session.programs agent.definitions agent.recent codeAgent.open codeAgent.send session.post"],
+  [{ of: "here" }, "agent.definitions agent.recent codeAgent.open codeAgent.send session.post"],
   [{ of: "here", paired: "use a private chat" }, "agent.startPrivate session.closePrivate session.phoneFeatures"],
   [{ of: "here", paired: "read earlier sessions" }, "archive.list archive.history agent.listOutside agent.adoptOutside"],
   // ---- projects and routines ----

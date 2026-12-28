@@ -328,6 +328,25 @@ private fun PluginPage(id: String, model: SettingsModel, field: @Composable (Set
         var advanced by remember { mutableStateOf(false) }
         TextButton({ advanced = true }, Modifier.padding(horizontal = 16.dp)) { Text(phoneText("Version and access")) }
         if (advanced) PluginAccess(model, plugin) { advanced = false }
+        if ("pluginLog" in model.client.code.controls.collectAsState().value.features) {
+            var showingLog by remember(id) { mutableStateOf(false) }
+            TextButton({ showingLog = true }, Modifier.padding(horizontal = 16.dp).testTag("plugin-log")) { Text(phoneText("Plugin log")) }
+            if (showingLog) BottomSheet(plugin.name, "plugin-log-view", { showingLog = false }) {
+                var revision by remember { mutableIntStateOf(0) }
+                TextButton({ revision++ }) { Text(phoneText("Refresh")) }
+                CodeRead(id to revision, {
+                    model.client.host(HostRequest("plugin.get", org.json.JSONObject().put("id", id).put("logTail", true)) { reply, visible ->
+                        val lines = reply.getJSONObject("plugin").getJSONArray("logTail")
+                        List(lines.length()) { visible(lines.getString(it)) }
+                    })
+                }) { lines ->
+                    if (lines.isEmpty()) CodeNote(phoneText("No log entries yet."))
+                    else androidx.compose.foundation.text.selection.SelectionContainer {
+                        Text(lines.joinToString("\n"), style = MossType.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), color = MossTheme.colors.text)
+                    }
+                }
+            }
+        }
     }
     if (plugin.removable && there == null) {
         Spacer(Modifier.height(22.dp))

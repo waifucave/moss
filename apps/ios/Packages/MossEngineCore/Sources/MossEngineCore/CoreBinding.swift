@@ -371,7 +371,7 @@ enum Records {
             belongs: belongs,
             hereLine: e.hereLine,
             change: change,
-            asOf: e.asOf
+            asOf: e.asOf, downloadBytes: e.downloadBytes
         )
     }
     static func settingsComputer(_ l: MossPhoneCore.SettingsComputerList) -> MossPhoneKit.SettingsComputerList {

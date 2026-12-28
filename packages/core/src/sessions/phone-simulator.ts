@@ -1,5 +1,4 @@
-// Read-only, connection-owned display of an already running device on the linked Mac.
-// These four named methods never forward a plugin method, executable, path or input from a phone.
+// The linked Mac owns the device selection. Input is scoped to the same live connection as its pictures.
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { SESSIONS_METHODS as M } from "@waifucave/moss-protocol";
@@ -20,6 +19,7 @@ interface Host {
   status(): Promise<unknown>;
   open(owner: string, udid: string): Promise<unknown>;
   close(owner: string): Promise<unknown>;
+  input(owner: string, input: Record<string, unknown>): Promise<unknown>;
 }
 type Frame = { data?: string; ended?: true };
 
@@ -60,6 +60,20 @@ class SimulatorWatch {
     const data = Buffer.concat(this.#chunks.splice(0));
     if (this.#stream && data.length) this.host.hub.ack(this.#stream, this.viewer, data.length);
     return { data: data.toString("base64") };
+  }
+
+  async send(input: z.infer<typeof M.sessionSimulatorInput.params>["input"]) {
+    if (this.#closed || !this.#stream) throw unavailable();
+    const action = { ...input };
+    if (action.kind === "tap") {
+      action.x *= action.frameWidth; action.y *= action.frameHeight;
+    } else if (action.kind === "swipe") {
+      action.fromX *= action.frameWidth; action.toX *= action.frameWidth;
+      action.fromY *= action.frameHeight; action.toY *= action.frameHeight;
+    }
+    const result = await this.host.input(this.id, action);
+    if (!z.object({ ok: z.literal(true) }).safeParse(result).success) throw unavailable();
+    return { ok: true as const };
   }
 
   read(): Promise<Frame> | Frame {
@@ -112,6 +126,7 @@ export function phoneSimulatorMethods(forSession: (id: string) => Host | undefin
       return { watch: next.id };
     })(raw, { caller: c.caller }),
     [M.sessionSimulatorFrames.name]: (c, raw) => handler(M.sessionSimulatorFrames, ({ watch }) => mine(c, watch).read())(raw, { caller: c.caller }),
+    [M.sessionSimulatorInput.name]: (c, raw) => handler(M.sessionSimulatorInput, ({ watch, input }) => mine(c, watch).send(input))(raw, { caller: c.caller }),
     [M.sessionStopSimulator.name]: (c, raw) => handler(M.sessionStopSimulator, ({ watch }) => {
       mine(c, watch).close(); watches.delete(c); return { ok: true as const };
     })(raw, { caller: c.caller }),

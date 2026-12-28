@@ -70,6 +70,7 @@ fun SettingsScreen(
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     val now = nowMs()
+    val configurationPage = "configuration"
     var helpEntry by remember { mutableStateOf<SettingsEntry?>(null) }
     var choicePickerEntry by remember { mutableStateOf<SettingsEntry?>(null) }
     var addHostModel by remember { mutableStateOf<PairingModel?>(null) }
@@ -172,7 +173,7 @@ fun SettingsScreen(
         topBar = {
             CenterAlignedTopAppBar(
                 modifier = Modifier.softTop(),
-                title = { NameText(top?.title(model) ?: (if (bot != null && only == "look") phoneText("Customize") else bot?.name) ?: if (page == "") phoneText("This phone") else if (page == "about") phoneText("About") else current?.let { phoneText(it.title) } ?: phoneText("Settings"), MossType.title, c.text) },
+                title = { NameText(top?.title(model) ?: (if (bot != null && only == "look") phoneText("Customize") else bot?.name) ?: if (page == "") phoneText("This phone") else if (page == "about") phoneText("About") else if (page == "configuration") phoneText("Settings as JSON") else current?.let { phoneText(it.title) } ?: phoneText("Settings"), MossType.title, c.text) },
                 navigationIcon = {
                     Box(Modifier.padding(start = 8.dp)) {
                         if (nav != null && page == only && top == null) nav()
@@ -197,6 +198,12 @@ fun SettingsScreen(
                 .padding(pad)
                 .padding(bottom = 28.dp + LocalTabSpace.current),
         ) {
+            if (page == "configuration" && model.app == PhoneApp.code) {
+                val host = model.environments.firstOrNull { it.isSelf && !it.older && it.online }
+                if (host == null) CodeNote(phoneText("Couldn’t open or save these settings."))
+                else CodeConfiguration(host.entries)
+                return@Column
+            }
             if (top != null) {
                 HostPageBody(top, model, now, openPage, back = { n -> opened = opened.dropLast(n) }) { entry ->
                     SettingEntryRow(model, entry.copy(title = entry.tabName()), null, onHelp = { helpEntry = entry }, onOpenChoices = { choicePickerEntry = entry })
@@ -235,6 +242,11 @@ fun SettingsScreen(
                             TabLink("", phoneText(label), if (about) phoneText("About") else phoneText("This phone"), under = true) { page = if (about) "about" else ""; focus = label }
                         }
                     }
+                }
+                if (model.app == PhoneApp.code && model.there == null && model.environments.any { it.isSelf && !it.older } &&
+                    (q.isEmpty() || phoneText("Settings as JSON").matchesSetting(q))) {
+                    Spacer(Modifier.height(16.dp))
+                    SettingsGroup { TabLink(configurationPage, phoneText("Settings as JSON"), "") { page = configurationPage } }
                 }
                 if (q.isNotEmpty() && model.app == PhoneApp.code && "Shard".matchesSetting(q)) { Spacer(Modifier.height(26.dp)); SettingsGroup { ShardRow { previewShard = true } } }
             }
@@ -593,7 +605,11 @@ private fun PendingConfirmationDialog(model: SettingsModel) {
     AlertDialog(
         onDismissRequest = { model.cancelConfirmation() },
         title = { Text(phoneText(pending.entry.title)) },
-        text = { Text(phoneText("Change {0} to {1}?", phoneText(pending.entry.title), phoneText(pending.choice.title))) },
+        text = {
+            val bytes = pending.entry.downloadBytes
+            Text(if (bytes != null) phoneText("Download the local model ({0}) on {1}?", byteCount(bytes), pending.computer)
+                else phoneText("Change {0} to {1}?", phoneText(pending.entry.title), phoneText(pending.choice.title)))
+        },
         confirmButton = {
             TextButton(onClick = { scope.launch { model.confirmPending() } }) { Text(phoneText("Confirm"), color = c.text) }
         },

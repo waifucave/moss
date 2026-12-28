@@ -382,7 +382,13 @@ public struct ConversationScreen: View {
                 await FrameClock.presented()
                 proxy.scrollTo(row, anchor: .top)
                 await FrameClock.presented()
-                if !Task.isCancelled { proxy.scrollTo(row, anchor: .top) }
+                if !Task.isCancelled {
+                    proxy.scrollTo(row, anchor: .top)
+                    if let q = sessionControls?.row.inputQuestion, let session = sessionControls?.row.id, target == "\(session)#\(q.seq)" {
+                        await FrameClock.presented()
+                        if !Task.isCancelled { proxy.scrollTo(q, anchor: .center) }
+                    }
+                }
                 // The rows that were in view before it say that they went.
                 for _ in 0..<3 { await FrameClock.presented() }
                 atTarget = true
@@ -842,6 +848,7 @@ struct BubbleColumn: ViewModifier {
 }
 
 struct MessageRow: View, Equatable {
+    @Environment(\.workBoard) private var questionBoard
     @State private var galleryFiles: Set<Int> = []
     let message: ChatMessage
     let botName: String
@@ -906,8 +913,17 @@ struct MessageRow: View, Equatable {
                 VStack(alignment: .leading, spacing: 4) {
                     // An agent's report names the agent and how it ended ("Codex finished") above its words.
                     if let title = message.title { Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle).accessibilityHidden(true) }
-                    MarkdownText(blocks: style.hasBubble ? Markdown.cachedBlocks(text).map(Markdown.keepingLines) : Markdown.cachedBlocks(text),
-                                 speaker: message.title ?? botName, readAsOne: true, renderFence: nestedFence).hugging(style.hasBubble).tint(Theme.link)
+                    if let board = questionBoard, let q = board.question, message.id == "\(board.id)#\(q.seq)",
+                       let passage = QuestionPassage(q, in: text) {
+                        if !passage.before.isEmpty { MarkdownText(passage.before, renderFence: nestedFence) }
+                        MarkdownText(passage.question, renderFence: nestedFence)
+                            .padding(.vertical, 4).background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+                            .id(q).accessibilityIdentifier("pending-question-line")
+                        if !passage.after.isEmpty { MarkdownText(passage.after, renderFence: nestedFence) }
+                    } else {
+                        MarkdownText(blocks: style.hasBubble ? Markdown.cachedBlocks(text).map(Markdown.keepingLines) : Markdown.cachedBlocks(text),
+                                     speaker: message.title ?? botName, readAsOne: true, renderFence: nestedFence).hugging(style.hasBubble).tint(Theme.link)
+                    }
                 }
                 .replyBubble(style: style, wide: ChatRhythm.wide(Markdown.cachedBlocks(text)))
             }
