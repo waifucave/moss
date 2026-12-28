@@ -202,6 +202,9 @@ struct RoutineEditor: View {
     var onNow: ((Now) -> Void)?
     static var goes: String { phoneText("It doesn’t run any more. What its runs did stays.") }
     @State private var asking = false
+    @ScaledMetric(relativeTo: .subheadline) private var letter: CGFloat = 15
+    /// How wide the row of days is.
+    @State private var week: CGFloat = 0
     let onDone: () -> Void
 
     var body: some View {
@@ -211,7 +214,7 @@ struct RoutineEditor: View {
                     if let why = model.why { note(phoneText(why)); Button("Try again") { Task { await model.load() } } }
                     else { DaybreakConnecting(loading: phoneText("Opening the routine"), compact: true, retry: { await model.load() }) }
                 } else {
-                    Section { TextField("Name", text: $model.name).accessibilityIdentifier("routine-name").disabled(model.checking) } header: { FormHeader(model.isNew ? phoneText("New for {0}", bot.name) : phoneText("Name")) }
+                    Section { TextField("Name", text: $model.name).fadesWhenLong(model.name).accessibilityIdentifier("routine-name").disabled(model.checking) } header: { FormHeader(model.isNew ? phoneText("New for {0}", bot.name) : phoneText("Name")) }
                     if let t = model.trigger { starts(t) } else if model.routine.schedule != nil { when } else { Section { ForEach(model.routine.triggers.indices, id: \.self) { Text(Sealed.visible(model.routine.triggers[$0].words)) } } header: { FormHeader(phoneText("When")) } }
                     Section {
                         TextField("What it does", text: $model.instructions, axis: .vertical).lineLimit(4...).padding(.vertical, 8).accessibilityIdentifier("routine-instructions").disabled(model.checking)
@@ -326,7 +329,8 @@ struct RoutineEditor: View {
             switch model.form {
             case .at:
                 DatePicker("Time", selection: time, displayedComponents: .hourAndMinute)
-                HStack(spacing: 6) { ForEach(order, id: \.self) { day($0) } }.padding(.vertical, 5)
+                HStack(spacing: 6) { ForEach(order, id: \.self) { day($0) } }
+                    .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { week = $0 }.padding(.vertical, 5)
             case .every:
                 Stepper(value: $model.count, in: 1...999) { Text(model.unit.interval(model.count)) }
                 Picker("Unit", selection: $model.unit) {
@@ -353,13 +357,15 @@ struct RoutineEditor: View {
         return calendar
     }
     private var order: [Int] { (0..<7).map { ($0 + weekCalendar.firstWeekday - 1) % 7 } }
+    /// The days' letters, all of one size: as large as the person's, and at most what an M or a W has room for in a seventh of the row.
+    private var dayLetter: CGFloat { min(letter, week > 0 ? max(12, (week - 36) / 7 * 0.7) : 15) }
     private func day(_ d: Int) -> some View {
         let on = model.days.contains(d)
         return Button { if on { model.days.remove(d) } else { model.days.insert(d) } } label: {
-            Text(weekCalendar.veryShortStandaloneWeekdaySymbols[d]).font(.subheadline.weight(.medium))
+            Text(weekCalendar.veryShortStandaloneWeekdaySymbols[d]).font(.system(size: dayLetter, weight: .medium))
                 .foregroundStyle(on ? Color(uiColor: .systemBackground) : Color.primary)
-                .lineLimit(1).minimumScaleFactor(0.5).padding(.horizontal, 3)
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .lineLimit(1).fixedSize()
+                .frame(maxWidth: .infinity).frame(height: max(44, dayLetter * 1.4))
                 .background(on ? Theme.inverse : Theme.quietButtonFill, in: Capsule())
         }
         .buttonStyle(.plain)

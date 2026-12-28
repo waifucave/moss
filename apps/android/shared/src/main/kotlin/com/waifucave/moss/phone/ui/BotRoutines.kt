@@ -196,7 +196,7 @@ internal fun RoutineEditor(model: RoutineEditModel, bot: Bot, onNow: (suspend (R
                     return@Column
                 }
                 if (model.isNew) Text(phoneText("New for {0}", bot.name), style = MossType.footnote, color = c.secondary)
-                OutlinedTextField(model.name, { model.name = it.take(200) }, label = { Text(phoneText("Name")) }, singleLine = true, enabled = !model.checking, modifier = Modifier.fillMaxWidth().testTag("routine-name"), colors = fields)
+                NameField(model.name, { model.name = it }, phoneText("Name"), fields, Modifier.fillMaxWidth().testTag("routine-name"), enabled = !model.checking)
                 val trigger = model.trigger
                 if (trigger != null) Starts(model, trigger, fields)
                 else if (model.routine.schedule != null) Schedule(model, fields)

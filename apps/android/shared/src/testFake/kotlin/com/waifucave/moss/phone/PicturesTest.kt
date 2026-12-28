@@ -263,6 +263,9 @@ val PICTURES = listOf(
     moss("70-message-menu", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true), press = "hold-message"),
     moss("65-routines", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "Routines"),
     Picture("moss-65-routine-edit", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet).still(), press = "Routines", path = listOf("routine-morning")),
+    // A name that is longer than its field, also at the largest letters.
+    Picture("moss-65-routine-edit-long", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "luna").still(), press = "Routines", path = listOf("routine-statement")),
+    Picture("moss-65-routine-edit-long-largest", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "luna").still(), fontScale = 2f, press = "Routines", path = listOf("routine-statement")),
     // One whose time is in another zone, one that didn't run, and a new one; and the same at the largest letters.
     Picture("moss-65-routine-zone", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "juniper").still(), press = "Routines", path = listOf("routine-fares")),
     Picture("moss-65-routine-didnt-run", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "juniper").still(), press = "Routines", path = listOf("routine-passport")),

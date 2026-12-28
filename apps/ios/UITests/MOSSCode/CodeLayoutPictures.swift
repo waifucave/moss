@@ -366,6 +366,49 @@ final class CodeLayoutPictures: XCTestCase {
         try capture("list-menu", when: item("New session"))
     }
 
+    /// A routine's name that is longer than its field, once one writes elsewhere in the form: its beginning shows.
+    func testRoutineName() throws {
+        try routineForm()
+        let name = app.textFields["code-routine-name"].firstMatch, long = "Look over the open changes and write what still waits"
+        try ready(name)
+        name.tap()
+        name.typeText(long)
+        XCTAssertEqual(name.value as? String, long)
+        identified("code-routine-instructions").tap()
+        XCTAssertEqual(name.value as? String, long)
+        try capture("routine-name", when: name)
+    }
+
+    /// And its working folder: the path's end shows.
+    func testRoutineFolder() throws {
+        try routineForm()
+        let folder = app.textFields["code-routine-folder"].firstMatch, path = "/Users/me/Projects/moss/apps/ios/Packages/MossPhoneKit"
+        try ready(app.textFields["code-routine-name"].firstMatch)
+        for _ in 0..<5 where !(folder.exists && folder.isHittable) { app.swipeUp(velocity: .slow) }
+        folder.tap()
+        folder.typeText(path)
+        XCTAssertEqual(folder.value as? String, path)
+        app.textFields["code-routine-agent"].firstMatch.tap()
+        XCTAssertEqual(folder.value as? String, path)
+        try capture("routine-folder", when: folder)
+    }
+
+    /// A new routine's form, by the list's search: each opening of a system menu would cost the test tool a minute.
+    private func routineForm() throws {
+        app.launchArguments = ["-screen", "sessions", "-scenario", "threeHosts", "-everyPlace", "-stillMotion", "-searchOpen"]
+        app.launch()
+        let search = app.searchFields.firstMatch
+        try ready(search)
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 5) { search.tap() }
+        search.typeText(">Routines")
+        let place = app.buttons["Routines"].firstMatch
+        try ready(place)
+        place.tap()
+        let new = app.buttons["New routine"].firstMatch
+        try ready(new)
+        new.tap()
+    }
+
     /// What stands behind its rows, a test each: on iOS 27 each opening of a system menu costs the test tool a minute.
     func testListMenuView() throws { try listMenu("view", ["View"], last: "Archived") }
     func testListMenuMore() throws { try listMenu("more", ["More"], last: "Account") }

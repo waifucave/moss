@@ -20,7 +20,7 @@ extension SampleData {
         switch bot {
         case "luna": return [r("receipts", "Sort the week's receipts", "0 18 * * 5"), r("bank", "Check the bank statement", "0 8 * * 1"), r("scans", "Name new scans", "0 20 * * *", "paused")]
         case "juniper": return [PhoneRoutine(id: "juniper-prices", bot: bot, name: "Watch train prices", state: "active", triggers: [.init(summary: "0 7 * * *")], thread: .fork, zone: "America/New_York"), r("weather", "Weather for the weekend", "0 17 * * 4"),
-                                PhoneRoutine(id: "juniper-ferry", bot: bot, name: "Ferry timetable", state: "active", triggers: [.init(summary: "every 12h")], lately: .init(runs: 9, brought: 2), thread: .new),
+                                PhoneRoutine(id: "juniper-ferry", bot: bot, name: "Look up the ferry timetable for the weekend trips", state: "active", triggers: [.init(summary: "every 12h")], lately: .init(runs: 9, brought: 2), thread: .new),
                                 r("passport", "Pick up the passport", "at \(Date(timeIntervalSinceNow: 90_000).formatted(.iso8601))", "active", .main)]
         case "tansy": return [r("dinner", "Plan next week's dinners", "0 10 * * 6"),
                               PhoneRoutine(id: "tansy-anna", bot: bot, name: "Tell me when Anna writes", state: "active", triggers: [.init(summary: slackWords(annaWrites.fields), type: "slack")], thread: .main),

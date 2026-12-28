@@ -351,6 +351,20 @@ class ChatInteractionTest {
         compose.onNodeWithText("Morning brief").assertIsDisplayed()
     }
 
+    @Test fun aRoutinesNameIsWrittenOnAndItsDaysAreOfOneSize() {
+        chat()
+        compose.onNodeWithTag("tab-Routines").performClick()
+        compose.onNodeWithTag("routines").performScrollToNode(hasAnyDescendant(hasTestTag("routine-edit-morning")))
+        compose.onNodeWithTag("routine-edit-morning").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("routine-name").fetchSemanticsNodes().isNotEmpty() }
+        val sizes = listOf("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday").map { compose.onNodeWithContentDescription(it).fetchSemanticsNode().size }
+        assertTrue("$sizes", sizes.maxOf { it.height } == sizes.minOf { it.height } && sizes.maxOf { it.width } - sizes.minOf { it.width } <= 1)
+        val name = "Morning brief of what is due today, what can wait and who wrote"
+        compose.onNodeWithTag("routine-name").performTextReplacement(name)
+        compose.onNodeWithTag("routine-name").assertTextContains(name)
+        compose.onNodeWithText("Save").assertIsEnabled()
+    }
+
     @Test fun aLongAskedQuestionIsReadToItsEndByAPress() {
         val long = (1..12).joinToString("\n") { "Line $it of the question" }
         compose.setContent { MossTheme(false) { AskedQuestionRow(AskedQuestion("ask_long", text = long, state = QuestionState.Answered), "Luna") } }
