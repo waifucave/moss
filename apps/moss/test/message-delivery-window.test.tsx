@@ -95,6 +95,26 @@ test("the next words retry the same reply, with one diagnostic and no message or
 });
 
 describe("the window's delivery marks", () => {
+  test("a reply arriving while a reset page is on its way stays after the replacement history", async () => {
+    const live: { fn?: (b: string, m: Message) => void } = {};
+    let reset!: (bot: string) => void, finish!: (page: ConversationPage) => void;
+    const message = (seq: number, text: string): Message => ({ id: "s:" + seq, seq, at: seq, from: "bot", text });
+    const page = (...messages: Message[]): ConversationPage => ({ bot: bot.id, hasMore: false, messages });
+    window.moss = {
+      ...bridgeFor(page(message(1, "Old history")), live),
+      onConversationReset: (fn) => { reset = fn; return () => {}; },
+    };
+    const r = render(h(Conversation, { bot, cards: [], panelOpen: false, onPanel: () => {} }));
+    await settle();
+    window.moss.conversation = () => new Promise<ConversationPage>((resolve) => { finish = resolve; });
+    await act(async () => reset(bot.id));
+    const rows = () => [...r.container.querySelectorAll(".bubble--bot")].map(b => b.textContent);
+    expect(rows()).toEqual(["Old history"]);
+    await act(async () => live.fn!(bot.id, message(2, "Just arrived")));
+    await act(async () => finish(page(message(1, "New history"))));
+    expect(rows()).toEqual(["New history", "Just arrived"]);
+  });
+
   for (const place of ["chat", "thread", "small window", "file chat"]) test(`one reply that throws leaves the ${place} open with its words`, async () => {
     const text = "**Late train**\n\nPlatform 3 <b>east</b>";
     const broken = breakMarkdown(text);

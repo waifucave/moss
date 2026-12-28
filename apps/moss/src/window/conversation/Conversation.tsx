@@ -217,6 +217,9 @@ export function Conversation(props: { /** While the window is small: where the m
     // Read again (the same bot, its log set back): what is shown stays until the new read replaces it whole, so nothing
     // leaves the person's view meanwhile.
     const again = readFor.current?.id === id && readFor.current.rereads !== rereads;
+    // The old transcript stays on screen during a reset. Keep only changes heard
+    // during the new read when replacing that transcript, including removals.
+    let arrivals: Map<string, Message> | undefined = again ? new Map() : undefined;
     readFor.current = { id, rereads };
     const gen = more.current.gen + 1;
     more.current = { hasMore: false, loading: false, gen };
@@ -247,13 +250,25 @@ export function Conversation(props: { /** While the window is small: where the m
       more.current = { ...(page.before !== undefined ? { before: page.before } : {}), hasMore: page.hasMore && page.before !== undefined, loading: false, gen };
       setOlder(more.current.hasMore ? "idle" : "start");
       const got = page.messages.filter(isShown);
-      setMessages((now) => (again ? got : merge(got, now)));
+      const heard = arrivals;
+      arrivals = undefined;
+      setMessages((now) => {
+        if (!heard) return merge(got, now);
+        const fresh = new Map(now.filter(m => heard.has(m.id)).map(m => [m.id, m]));
+        const page = got.filter(m => !heard.get(m.id)?.gone).map(m => {
+          const current = fresh.get(m.id);
+          fresh.delete(m.id);
+          return current ?? m;
+        });
+        return [...page, ...fresh.values()];
+      });
       setState("ready");
       settled.current = performance.now() + 400;
     };
     settled.current = Infinity;
     void readPage();
     const take = (m: Message): void => {
+      arrivals?.set(m.id, m);
       if (!known.current.has(m.id)) {
         if (m.from === "user") {
           // The person reading further up is taken to the end; nothing makes room on that way.
