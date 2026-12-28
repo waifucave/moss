@@ -20,6 +20,16 @@ final class ConnectorPageOnEngineUITests: XCTestCase {
         return result
     }
 
+    /// Whether the cursor comes within 30 seconds. On a busy Mac XCTest can take longer than that for one look: what it saw then still counts.
+    private func cursor(in field: XCUIElement) async throws -> Bool {
+        let end = Date(timeIntervalSinceNow: 30)
+        while Date() < end {
+            if try checked({ field.exists && field.value(forKey: "hasKeyboardFocus") as? Bool == true }) { return true }
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        return false
+    }
+
     func testABotsMessageWithAConnectorsPageIsDrawnAndItsButtonTellsTheBot() async throws {
         guard ProcessInfo.processInfo.environment["MOSS_IW_ENGINE"] == "1" else { throw XCTSkip("no engine on this machine (MOSS_IW_ENGINE=1)") }
         continueAfterFailure = true
@@ -42,11 +52,15 @@ final class ConnectorPageOnEngineUITests: XCTestCase {
         try checked { enter.tap() }
         let field = app.secureTextFields["pair-entry"]
         try checked { XCTAssertTrue(field.wait(for: \.isHittable, toEqual: true, timeout: 20), "the code's field") }
+        // A person types once the cursor stands in the field, and taps again when it has gone: on a busy Mac the system's keyboard program can answer
+        // too late, and then the system itself takes the cursor back. That is said here; `DaybreakUITests` allows the page one tap only.
         try checked { field.tap() }
-        // A person types once the cursor stands in the field. On a busy Mac it comes late, and what is typed before is lost or refused.
-        let writes = expectation(for: NSPredicate(format: "hasKeyboardFocus == true"), evaluatedWith: field)
-        await fulfillment(of: [writes], timeout: 30)
-        try stopIfFailed()
+        if try await !cursor(in: field) {
+            print("IW the code's field: no cursor after the first tap, tapped again")
+            try checked { field.tap() }
+            let there = try await cursor(in: field)
+            try checked { XCTAssertTrue(there, "the cursor in the code's field") }
+        }
         let code = try XCTUnwrap(begun?["qr"] as? String)
         try checked { field.typeText(code) }
         try checked { app.buttons["Join"].firstMatch.tap() }
