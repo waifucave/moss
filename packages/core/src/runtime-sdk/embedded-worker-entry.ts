@@ -26,5 +26,21 @@ if (!isMainThread) {
   const thread = globalThis as unknown as { postMessage(m: unknown): void; addEventListener(type: "message", on: (e: MessageEvent) => void): void };
   // While it begins it is asked whether it is there: one that reads a long conversation answers, one that stands still in a call can't.
   thread.addEventListener("message", (e) => { if ((e.data as { kind?: unknown } | null)?.kind === EMBEDDED_THERE.kind) thread.postMessage(EMBEDDED_HERE); });
+  // A blocked worker cannot log its own timeout. Leave receipts at the host before the first prompt,
+  // including whether the event loop got another turn after the SDK queued the setting. No frame values.
+  const receipt = (step: string) => thread.postMessage({ kind: "moss-opening", step });
+  let opening = true, setting = 0;
+  thread.addEventListener("message", ({ data }) => {
+    if (!opening) return;
+    if (data?.kind === "abort") { receipt("abort"); opening = false; return; }
+    if (data?.kind !== "stdin" || typeof data.chunk !== "string") return;
+    // The pinned SDK writes one JSON frame per chunk. Only inspect the fixed header, never parse a prompt.
+    if (data.chunk.startsWith('{"type":"user"')) { receipt("prompt"); opening = false; return; }
+    const option = /^\{"type":"control_request","requestId":"[^"]{1,128}","subtype":"(set_model|set_effort|set_permission_mode)"/.exec(data.chunk)?.[1];
+    if (!option) return;
+    const n = ++setting;
+    receipt(option);
+    setImmediate(() => { if (opening && n === setting) receipt("tick"); });
+  });
   thread.postMessage(EMBEDDED_LOADED);
 }
