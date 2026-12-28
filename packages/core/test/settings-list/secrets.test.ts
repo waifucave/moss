@@ -47,6 +47,7 @@ test("the value is not in the log, tool results or command output", async () => 
       return new Response(value);
     },
   });
+  expect(t.description).toContain("one run at the current approval level");
   const call = async (input: Record<string, unknown>) => {
     const callId = String(log.length);
     const record = (event: {type:string}) => log.append({ type: "driver", event, ts: Date.now(), sessionId: session, seq: log.length }, { durable: false });
