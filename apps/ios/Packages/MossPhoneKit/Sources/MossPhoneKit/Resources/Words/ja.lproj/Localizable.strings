@@ -588,7 +588,15 @@
 "Connect " = "接続：";
 "Connect to an environment that allows shard changes." = "シャードを変更できる環境に接続してください。";
 "Connect {0} on {1} to use this." = "利用するには、環境「{1}」で{0}に接続してください。";
+"Connect %@ on %@ to use this." = "利用するには、環境「%2$@」で%1$@に接続してください。";
+"Connect %@ on %lld to use this." = "利用するには、環境「%2$lld」で%1$@に接続してください。";
+"Connect %lld on %@ to use this." = "利用するには、環境「%2$@」で%1$lldに接続してください。";
+"Connect %lld on %lld to use this." = "利用するには、環境「%2$lld」で%1$lldに接続してください。";
 "Connect {0} on {1} to use this: MOSS, Settings, Plugins." = "利用するには、環境「{1}」のMOSSの「設定」→「プラグイン」で{0}に接続してください。";
+"Connect %@ on %@ to use this: MOSS, Settings, Plugins." = "利用するには、環境「%2$@」のMOSSの「設定」→「プラグイン」で%1$@に接続してください。";
+"Connect %@ on %lld to use this: MOSS, Settings, Plugins." = "利用するには、環境「%2$lld」のMOSSの「設定」→「プラグイン」で%1$@に接続してください。";
+"Connect %lld on %@ to use this: MOSS, Settings, Plugins." = "利用するには、環境「%2$@」のMOSSの「設定」→「プラグイン」で%1$lldに接続してください。";
+"Connect %lld on %lld to use this: MOSS, Settings, Plugins." = "利用するには、環境「%2$lld」のMOSSの「設定」→「プラグイン」で%1$lldに接続してください。";
 "Connected now" = "接続中";
 "Connected through a slow relay: video is not available" = "中継接続が遅いため映像を表示できません";
 "Connecting" = "接続中";

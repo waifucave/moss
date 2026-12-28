@@ -588,7 +588,15 @@
 "Connect " = "Connect ";
 "Connect to an environment that allows shard changes." = "Connect to an environment that allows shard changes.";
 "Connect {0} on {1} to use this." = "Connect {0} on {1} to use this.";
+"Connect %@ on %@ to use this." = "Connect %1$@ on %2$@ to use this.";
+"Connect %@ on %lld to use this." = "Connect %1$@ on %2$lld to use this.";
+"Connect %lld on %@ to use this." = "Connect %1$lld on %2$@ to use this.";
+"Connect %lld on %lld to use this." = "Connect %1$lld on %2$lld to use this.";
 "Connect {0} on {1} to use this: MOSS, Settings, Plugins." = "Connect {0} on {1} to use this: MOSS, Settings, Plugins.";
+"Connect %@ on %@ to use this: MOSS, Settings, Plugins." = "Connect %1$@ on %2$@ to use this: MOSS, Settings, Plugins.";
+"Connect %@ on %lld to use this: MOSS, Settings, Plugins." = "Connect %1$@ on %2$lld to use this: MOSS, Settings, Plugins.";
+"Connect %lld on %@ to use this: MOSS, Settings, Plugins." = "Connect %1$lld on %2$@ to use this: MOSS, Settings, Plugins.";
+"Connect %lld on %lld to use this: MOSS, Settings, Plugins." = "Connect %1$lld on %2$lld to use this: MOSS, Settings, Plugins.";
 "Connected now" = "Connected now";
 "Connected through a slow relay: video is not available" = "Connected through a slow relay: video is not available";
 "Connecting" = "Connecting";
