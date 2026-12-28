@@ -287,7 +287,9 @@ public final class ConversationModel {
     /// What a press that didn't go says under the conversation.
     public static let pressNotSent = "Your choice wasn't sent."
     /// Words, or a picture or a file without any; nothing goes while a file from another app is on its way into the box. A message written anew has none of those, and a quote alone is no answer.
-    public var canSend: Bool { coming.isEmpty && (hasWords || (anew == nil && reply == nil && (!staged.isEmpty || !stagedFiles.isEmpty))) }
+    public var canSend: Bool { !submitting && coming.isEmpty && (hasWords || (anew == nil && reply == nil && (!staged.isEmpty || !stagedFiles.isEmpty))) }
+    // The box stays editable while the environment answers. The echo counted by 'sending' can come before or after that answer.
+    private var submitting = false
     private var hasWords: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     public var placeholder: String {
         switch source {
@@ -778,6 +780,8 @@ public final class ConversationModel {
             default: return await run(command, rest)
             }
         }
+        submitting = true
+        defer { submitting = false }
         showAll()
         // What is written while a bot's question waits is its answer. Pictures, files and a quote can't go in one: they are a message.
         if kind == .bot, let asked = question, staged.isEmpty, stagedFiles.isEmpty, reply == nil, openThread == nil {
@@ -807,8 +811,11 @@ public final class ConversationModel {
             if draft.trimmingCharacters(in: .whitespacesAndNewlines) == body { draft = "" }
             // The keyboard stays up, so the next message may already have been begun behind this one: only its words are left.
             else if draft.hasPrefix(sent) { draft.removeFirst(sent.count) }
-            (staged.map(\.path) + stagedFiles.map(\.path)).forEach(dropCopy)
-            staged = []; stagedFiles = []
+            // A picker or another app may already have put the next message's files here.
+            (images + files).forEach(dropCopy)
+            staged.removeAll { images.contains($0.path) }
+            stagedFiles.removeAll { files.contains($0.path) }
+            handedOver.removeAll { images.contains($0.path) || files.contains($0.path) }
             errorText = nil
             failedSend = nil
             nextHint()

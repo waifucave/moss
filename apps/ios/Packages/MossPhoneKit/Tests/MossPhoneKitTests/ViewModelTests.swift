@@ -78,6 +78,36 @@ final class ViewModelTests: XCTestCase {
         XCTAssertEqual(sent.map(\.text), ["Hello"])
     }
 
+    func testOneSendAtATimeAndOnlyItsAttachmentsLeaveTheBox() async throws {
+        let c = fake()
+        let m = ConversationModel(source: .bot(SampleData.bots[0]), client: c)
+        await m.loadComposer()
+        m.draft = "Here"
+        await m.stage(Data([1]), thumbnail: Data([1]))
+        await m.stageFile(name: "first.txt", size: 1, data: Data([1]))
+        let first = try XCTUnwrap(m.staged.first)
+        await c.holdSend()
+        let sending = Task { await m.send() }
+        await c.sendIsOnItsWay()
+        XCTAssertFalse(m.canSend, "Return or a second tap must not send the same message again")
+        await m.stage(Data([2]), thumbnail: Data([2]))
+        await m.stageFile(name: "next.mov", size: 1, data: Data([2]))
+        m.draft += "Next"
+        await c.letSendGo()
+        let went = await sending.value
+        XCTAssertTrue(went)
+        XCTAssertEqual(m.draft, "Next")
+        XCTAssertNil(m.copy(of: first.path))
+        XCTAssertEqual(m.staged.map(\.thumbnail), [Data([2])])
+        XCTAssertEqual(m.stagedFiles.map(\.name), ["next.mov"])
+        for path in m.staged.map(\.path) + m.stagedFiles.map(\.path) { XCTAssertNotNil(m.copy(of: path)) }
+        XCTAssertTrue(m.canSend)
+        await m.send()
+        let sent = await c.sent
+        XCTAssertEqual(sent.map(\.text), ["Here", "Next"])
+        XCTAssertTrue(m.staged.isEmpty && m.stagedFiles.isEmpty)
+    }
+
     // MARK: Read again (a set-aside, missed events)
 
     private func said(_ m: ConversationModel) -> [String] { m.messages.map(\.text) }
