@@ -1024,7 +1024,8 @@ public final class ConversationModel {
             case .work("plan"): await setPermission(.plan)
             case .work(let panel): workPanel = panel
             case .branch: branching = Branching(seq: nil)
-            case .plugin(let id): try await client.runCommand(session: sessionID, command: id)
+            case .plugin(let id):
+                guard await runPlugin(id, words: rest) else { return false }
             case .compact:
                 guard !isRunning else { errorText = "It can be compacted when this turn ends."; return false }
                 // It takes as long as a turn: the box is free meanwhile.
@@ -1175,7 +1176,34 @@ public final class ConversationModel {
             noteChange(running)
         } catch { errorText = "That didn't work." }
     }
+    var commandPrompt: CodeCommandForm?
+    var commandResult: String?
+    private(set) var runningPlugin = false
+    private(set) var commandProblem: String?
+
+    /// Only the command goes to the plugin. A choice from the plus menu has its own
+    /// field, so neither the request nor its reply replaces a message in progress.
+    @discardableResult
+    func runPlugin(_ name: String, words: String?) async -> Bool {
+        guard !runningPlugin, !gone, offers?.commands.contains(where: { $0.id == name }) == true else { return false }
+        runningPlugin = true; commandProblem = nil; commandResult = nil
+        defer { runningPlugin = false }
+        do {
+            let host = await client.pairedComputer?.id
+            let form = try await client.host(CodeCommandForm.read(name))
+            guard !Task.isCancelled, !gone, host == (await client.pairedComputer?.id) else { return false }
+            if words == nil, form.type != nil { commandPrompt = form; return false }
+            commandResult = try await client.host(form.request(words ?? ""))
+            commandPrompt = nil
+            return true
+        } catch let invalid as CodeCommandForm.Invalid { commandProblem = invalid.hint }
+        catch { commandProblem = phoneText("The environment didn’t confirm the command.") }
+        if commandPrompt == nil { errorText = commandProblem }
+        return false
+    }
+
     public func run(_ command: PluginCommand) async {
+        if kind == .codingSession { await runPlugin(command.id, words: nil); return }
         do { try await client.runCommand(session: sessionID, command: command.id) } catch { errorText = "That didn't work." }
     }
     /// A picture from the camera or the library, readied as the desktop readies one (`PicturePrep`) and staged.

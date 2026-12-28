@@ -159,6 +159,49 @@ struct SessionExport: View {
     }
 }
 
+struct CodeCommandEntry: View {
+    let model: ConversationModel
+    let form: CodeCommandForm
+    @State private var words = ""
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField(form.hint, text: $words, axis: .vertical)
+                        .lineLimit(1...8).textInputAutocapitalization(.never).autocorrectionDisabled()
+                } header: { Text(verbatim: form.hint) }
+                if let problem = model.commandProblem { Text(verbatim: problem) }
+            }
+            .navigationTitle("/" + form.id).navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Run") { Task { await model.runPlugin(form.id, words: words) } }
+                }
+            }
+            .disabled(model.runningPlugin)
+        }.tint(.primary).presentationDetents([.medium, .large]).interactiveDismissDisabled(model.runningPlugin)
+    }
+}
+
+struct CodeCommandResponse: View {
+    let model: ConversationModel
+    var body: some View {
+        HStack {
+            if model.runningPlugin { ProgressView("Running command") }
+            else if let result = model.commandResult {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    Text(verbatim: result).font(.footnote).textSelection(.enabled)
+                }
+                Button { model.commandResult = nil } label: { MossGlyph(.close).frame(width: 44, height: 44) }
+                    .accessibilityLabel("Dismiss")
+            }
+        }.padding(.horizontal, 20)
+    }
+}
+
 struct CodeCommands: View {
     let board: WorkBoard
     @State private var search = ""
