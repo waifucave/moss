@@ -4,6 +4,7 @@ import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { existsSync, rmdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { watchWorkerChild } from "../../../shared/testing/worker-child";
 import { createUpstream, type Plan, type Sent } from "./upstream";
 
 export type { Plan, Sent } from "./upstream";
@@ -23,6 +24,14 @@ export interface CloudHarness {
   /** What the upstream was sent. */
   sent(): Sent[];
   stop(): Promise<void>;
+  /** `guard(promise)` fails at once with why, if the Worker ended on its own while `promise` was running. */
+  guard<T>(promise: Promise<T>): Promise<T>;
+  /** Why the Worker ended on its own, or null while it runs (and after a `stop()` the test asked for). */
+  failure(): Error | null;
+  /** The Worker's own last lines (stdout and stderr, at most 40, each cut at 300 characters), oldest first. */
+  lastLines(): string[];
+  /** Prints `lastLines()` to stderr under a heading naming why; a test run calls it when a row fails otherwise. */
+  report(why: string): void;
 }
 
 /** Whether the harness can run here: wrangler installed, and node on the PATH. */
@@ -48,25 +57,29 @@ export async function startCloud(options: { vars?: Record<string, string> } = {}
         secrets: { UPSTREAM_KEY, PERSON_KEY: randomBytes(32).toString("base64url"), STATUS_KEY: "made-up-status-key" },
       }),
     },
-    stdin: "pipe", stdout: "pipe", stderr: "inherit",
+    stdin: "pipe", stdout: "pipe", stderr: "pipe",
   });
+  // Both streams are read to their end (the stdout pipe used to be read only as far as the first line, so what
+  // the Worker wrote there after that was lost), and when the child ends on its own the watcher says so at once
+  // — its code or signal, how long it lived, its last lines — and fails every `guard()`ed promise with that
+  // reason. See services/shared/testing/worker-child.ts.
+  const watch = watchWorkerChild(child, { label: "cloud" });
   const stop = async (): Promise<void> => {
-    await child.stdin.end();
-    if ((await Promise.race([child.exited, Bun.sleep(10_000).then(() => null)])) === null) child.kill();
+    await watch.stop();
     await upstream.stop(true);
     // Wrangler's runtime leaves an empty .wrangler/tmp behind.
     for (const leftover of [join(serviceDir, ".wrangler/tmp"), join(serviceDir, ".wrangler")]) {
       try { rmdirSync(leftover); } catch { /* not there, or not empty: left as it is */ }
     }
   };
-  const reader = child.stdout.getReader();
-  let said = "";
-  while (!said.includes("\n")) {
-    const { done, value } = await reader.read();
-    if (done) { await stop(); throw new Error("MOSS Cloud's harness ended before it was listening"); }
-    said += new TextDecoder().decode(value);
+  let url: string;
+  try {
+    ({ url } = JSON.parse(await watch.nextLine()) as { url: string });
+  } catch (err) {
+    if (!watch.failure()) watch.report(`the start failed: ${err instanceof Error ? err.message : String(err)}`);
+    await stop();
+    throw err;
   }
-  const { url } = JSON.parse(said.slice(0, said.indexOf("\n"))) as { url: string };
   const part = (v: unknown): string => Buffer.from(JSON.stringify(v)).toString("base64url");
   return {
     url,
@@ -78,5 +91,9 @@ export async function startCloud(options: { vars?: Record<string, string> } = {}
     plan: made.plan,
     sent: made.sent,
     stop,
+    guard: (promise) => watch.guard(promise),
+    failure: () => watch.failure(),
+    lastLines: () => watch.lastLines(),
+    report: (why) => watch.report(why),
   };
 }

@@ -106,8 +106,15 @@ const driverFor = (spawn: unknown, ctx: BotSessionContext): BotSessionDriver => 
   } as never);
 };
 
+/** A row, guarded by the harness: a Worker that ends mid-row fails the row at once with why, not at its timeout. */
+function row(name: string, body: () => Promise<void>): void {
+  test(name, async () => {
+    await cloud.guard(body());
+  });
+}
+
 describeWithEmbeddedRuntime("MOSS Cloud, from MOSS's engine to the upstream and back", (spawn) => {
-  test("it is asked nothing until the person turns it on, and an account that isn't on the list is told so", async () => {
+  row("it is asked nothing until the person turns it on, and an account that isn't on the list is told so", async () => {
     expect((await auth.list(PLUGIN))[0]!.state).toBe("signed-out");
     expect(await ph.host.invoke({ pluginId: PLUGIN, handler: "usage", method: "plan", args: { now: Date.now(), reports: {} }, caller: { kind: "core" } })).toEqual({ notInstalled: true });
     expect(reached).toEqual([]);
@@ -115,7 +122,7 @@ describeWithEmbeddedRuntime("MOSS Cloud, from MOSS's engine to the upstream and 
     expect([...await auth.signedInProviders()]).toEqual([]);
   });
 
-  test("a bot looks at a picture with a tool and answers; the upstream gets the model's own name, the tools and the picture, and nothing that says who asked", async () => {
+  row("a bot looks at a picture with a tool and answers; the upstream gets the model's own name, the tools and the picture, and nothing that says who asked", async () => {
     signIn("ada");
     expect(await auth.signIn(PLUGIN, 0)).toEqual({ state: "signed-in" });
     expect([...await auth.signedInProviders()]).toEqual(["moss-cloud"]);
@@ -157,7 +164,7 @@ describeWithEmbeddedRuntime("MOSS Cloud, from MOSS's engine to the upstream and 
     for (const s of cloud.sent()) expect(JSON.stringify(s.headers)).not.toMatch(/ada|b_luna|studio/i);
   });
 
-  test("the day's part that is used is read as a plan's window, and a title is written by the same model", async () => {
+  row("the day's part that is used is read as a plan's window, and a title is written by the same model", async () => {
     const { reading } = await ph.host.invoke<{ reading: { windows: { id: string; usedPercent: number }[] } }>({ pluginId: PLUGIN, handler: "usage", method: "plan", args: { now: Date.now(), reports: {} }, caller: { kind: "core" } });
     // 8,900 tokens kept for an hour, 300 only read, 9,000 read before and 35 written: 0.0019 dollars of 0.15.
     expect(reading.windows.map((w) => [w.id, w.usedPercent])).toEqual([["day", 1.3], ["everyone", 0]]);
@@ -173,7 +180,7 @@ describeWithEmbeddedRuntime("MOSS Cloud, from MOSS's engine to the upstream and 
     expect(title).toBe("A dot");
   });
 
-  test("the day used up in the middle of a turn: no error, the message waits until midnight UTC, and the service isn't asked again before", async () => {
+  row("the day used up in the middle of a turn: no error, the message waits until midnight UTC, and the service isn't asked again before", async () => {
     // One answer that uses the whole day and more, with a tool call after which the turn wants to go on.
     cloud.plan({ toolCall: { id: "call_2", name: "Bash", arguments: JSON.stringify({ command: "true" }) }, usage: { input: 0, output: 400_000 } });
     const wait = new AllowanceWait({ name: () => "MOSS Cloud", local: () => false, resume: () => {}, stillWaits: () => true, history: () => [] });
@@ -198,7 +205,7 @@ describeWithEmbeddedRuntime("MOSS Cloud, from MOSS's engine to the upstream and 
     }
   });
 
-  test("signed out of the account, it isn't had any more and nothing is sent", async () => {
+  row("signed out of the account, it isn't had any more and nothing is sent", async () => {
     signIn(undefined);
     const before = reached.length;
     expect([...await auth.signedInProviders()]).toEqual([]);

@@ -134,8 +134,15 @@ afterAll(async () => {
   for (const dir of [dist, profile]) if (dir) rmSync(dir, { recursive: true, force: true });
 }, 30_000);
 
+/** The row, guarded by the harness: a Worker that ends mid-row fails it at once with why, not at its timeout. */
+function row(name: string, body: () => Promise<void>, timeoutMs?: number): void {
+  test(name, async () => {
+    await harness.guard(body());
+  }, timeoutMs);
+}
+
 describe.skipIf(!enabled)("the web companion in headless Chrome", () => {
-  test("pairs, connects over WebRTC, lists the bots and sends a message", async () => {
+  row("pairs, connects over WebRTC, lists the bots and sends a message", async () => {
     const rtc: RtcEnvironment = {
       createPeerConnection: (config) => new RTCPeerConnection(config) as unknown as ReturnType<RtcEnvironment["createPeerConnection"]>,
       iceServers: [],

@@ -16,7 +16,7 @@ import { readInvite, type RtcEnvironment, type RtcLink } from "@waifucave/moss-s
 
 import { type DeviceChange, type DeviceInput, MemoryPairStore, type PairingProof } from "../src/contracts";
 import { WebLinkHost } from "../src/web-host";
-import { traceRtc, tracedTest } from "./rtc-trace";
+import { guardTracedRows, traceRtc, tracedTest } from "./rtc-trace";
 
 const ready = harnessReady();
 // Both ends are on this machine, so each binds to loopback and offers that one host candidate. Left to gather on every
@@ -70,6 +70,10 @@ class FakeRegistry {
 
 let harness: HandshakeHarness;
 let addresses = 0;
+
+// A Worker that ends on its own fails the row that is running at once, with why (see rtc-trace.ts). The harness
+// is set in beforeAll; this is only called while a row runs, by which time it is.
+guardTracedRows((promise) => harness.guard(promise));
 
 beforeAll(async () => {
   if (ready) harness = await startHandshake();

@@ -33,3 +33,54 @@ export async function workerReady(url, { label, limitMs = 75_000, tryMs = 5_000 
   }
   throw new Error(`the ${label} Worker didn't answer at ${origin} within ${limitMs} ms (last: ${last})`);
 }
+
+/**
+ * Watches a Worker that has answered, from inside its own harness process, and ends that process when the Worker
+ * stops answering: the listener on the port is workerd, behind this process, so workerd can end while this
+ * process stays alive on its stdin — the port then refuses connections and a test waits out its own long
+ * timeouts ("the handshake can't be reached") with nothing anywhere saying the Worker is gone. Three probes in
+ * a row that are refused, hang past `tryMs`, or come back 5xx end this process with a line on stderr saying so;
+ * the harness in the test process watches this process and reports its end, with its last lines, at once.
+ *
+ * A probe is `GET /`, which every Worker here answers 404 before any rate limit (each route checks its path
+ * first), so probing spends none of the limits the rows under test count against. The timer does not hold this
+ * process open on its own: stdin closing is still the way it stops.
+ *
+ * @param {string} origin the Worker's origin, as `workerReady` returned it
+ * @param {string} label the harness's name, as in its ready line
+ * @param {{ intervalMs?: number, failures?: number, tryMs?: number }} [options]
+ * @returns {() => void} stops watching
+ */
+export function watchOrigin(origin, label, { intervalMs = 1_000, failures = 3, tryMs = 5_000 } = {}) {
+  let strikes = 0;
+  let probing = false;
+  let last = "no answer";
+  const probe = async () => {
+    if (probing) return;
+    probing = true;
+    let answered = false;
+    try {
+      const response = await fetch(`${origin}/`, { signal: AbortSignal.timeout(tryMs) });
+      await response.text().catch(() => undefined);
+      answered = response.status < 500;
+      last = `${response.status}`;
+    } catch (err) {
+      last = String(err?.message ?? err);
+    } finally {
+      probing = false;
+    }
+    if (answered) {
+      strikes = 0;
+      return;
+    }
+    if (++strikes >= failures) {
+      process.stderr.write(
+        `${label} harness: the Worker stopped answering at ${origin} (${failures} probes in a row failed; last: ${last}), so this harness ends and the test hears why from its watcher\n`,
+      );
+      process.exit(1);
+    }
+  };
+  const timer = setInterval(() => void probe(), intervalMs);
+  timer.unref?.();
+  return () => clearInterval(timer);
+}

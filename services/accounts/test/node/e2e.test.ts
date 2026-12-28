@@ -63,7 +63,9 @@ describe.skipIf(!harnessReady())("against lane M's sign-in stub", () => {
       async () => {
         rowsOpen++;
         try {
-          await body();
+          // Guarded by the harness: a Worker that ends on its own fails the row at once with why — its code or
+          // signal, how long it lived, its last lines — instead of the row waiting out its own time.
+          await service.guard(body());
         } catch (err) {
           rowFailed = true;
           throw err;
@@ -76,7 +78,9 @@ describe.skipIf(!harnessReady())("against lane M's sign-in stub", () => {
   }
 
   afterAll(async () => {
-    if (service && (rowFailed || rowsOpen > 0)) service.report("a row did not pass");
+    // A Worker that ended on its own was already reported at once by the harness watcher; report again only a
+    // failure it did not cause.
+    if (service && !service.failure() && (rowFailed || rowsOpen > 0)) service.report("a row did not pass");
     await service?.stop();
     stub?.stop();
     // The harness's stop waits up to 10 s for the Worker's process to exit.
