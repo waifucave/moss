@@ -106,7 +106,7 @@ enum Formulas {
                 break
             }
             if c == "\\" {
-                guard j + 1 < t.count else { return nil }
+                guard j + 1 < t.count, display || t[j + 1] != "\n" else { return nil }
                 let escaped = t[j + 1]
                 j += 2
                 if slash, escaped == (display ? "]" : ")") { break }

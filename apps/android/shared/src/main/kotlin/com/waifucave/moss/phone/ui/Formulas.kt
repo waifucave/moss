@@ -117,6 +117,7 @@ internal object Formulas {
             }
             if (c == '\\') {
                 val escaped = t.getOrNull(j + 1) ?: return -1
+                if (!display && escaped == '\n') return -1
                 j += 2
                 if (slash && escaped == (if (display) ']' else ')')) break
                 length += 2; last = escaped
