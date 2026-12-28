@@ -790,7 +790,13 @@ class EngineFlowTests: XCTestCase {
         reader.cancel()
         try await eventually("the engine told the app to stop the encoder") { ((try? await harness.run("tabStreams", ["tab": tabId])) as? [String])?.last == "off" }
 
-        try await browserOnPhone(harness, client: client, host: browser, session: XCTUnwrap(codingSession ?? (bot?["mainSession"] as? String)))
+        let browserSession = try XCTUnwrap(codingSession ?? (bot?["mainSession"] as? String))
+        if let issue = await phoneBrowserIssue({
+            try await browserOnPhone(harness, client: client, host: browser, session: browserSession)
+        }) {
+            record(issue)
+            return
+        }
 
         // The engine restarts on the same home: the phone dials back, and the conversation keeps working.
         let before = conversation.messages.count

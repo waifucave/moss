@@ -5,6 +5,40 @@ import UIKit
 import WebKit
 import XCTest
 
+/// On iOS 27.2, releasing even an unused UITapGestureRecognizer can throw and catch
+/// Gestures.InvalidTransition internally. During window teardown XCTest can attribute
+/// that last throw to an async test instead of the error Swift actually delivered.
+/// Record the caught error explicitly after the window has gone.
+@MainActor
+func phoneBrowserIssue(_ exercise: @MainActor () async throws -> Void) async -> XCTIssue? {
+    do {
+        try await exercise()
+        return nil
+    } catch {
+        var issue = XCTIssue(type: .thrownError, compactDescription: "Phone browser: \(error)")
+        issue.associatedError = error
+        return issue
+    }
+}
+
+final class PhoneBrowserDiagnosticTests: XCTestCase {
+    @MainActor
+    func testGestureTeardownPreservesTheOriginalFailure() async {
+        let issue = await phoneBrowserIssue {
+            let tap = UITapGestureRecognizer()
+            defer { withExtendedLifetime(tap) {} }
+            try await withCheckedThrowingContinuation { (reply: CheckedContinuation<Void, Error>) in
+                DispatchQueue.main.async { reply.resume(throwing: Harness.Failure(description: "open: page timed out")) }
+            }
+        }
+        XCTAssertEqual(issue?.type, .thrownError)
+        XCTAssertEqual(issue?.compactDescription, "Phone browser: open: page timed out")
+        XCTAssertEqual((issue?.associatedError as? Harness.Failure)?.description, "open: page timed out")
+        let success = await phoneBrowserIssue {}
+        XCTAssertNil(success)
+    }
+}
+
 extension EngineFlowTests {
     /// The same js calls as Android, with a WKWebView in this app's own window. Only the test route is pictured.
     @MainActor
@@ -15,10 +49,8 @@ extension EngineFlowTests {
                 XCTAssertEqual(passed as? Bool, true)
                 print("IW phone browser \(name) passed")
             } catch {
-                // Said here: what XCTest names in the end can be an error of the system's own, from the window going away with the test.
-                // How far the tab came tells the system's late start (nothing after "asked for navigate") from a page that broke off or doesn't answer.
-                XCTFail("phone browser \(name): \(error); the newest tab: \(host.backend.howFar)")
-                throw error
+                // Capture the tab's progress before closing the window changes it.
+                throw Harness.Failure(description: "\(name): \(error); the newest tab: \(host.backend.howFar)")
             }
         }
         // A visible second window can still leave WebKit's input and presentation on the

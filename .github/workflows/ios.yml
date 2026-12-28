@@ -132,39 +132,6 @@ jobs:
           retention-days: 3
           if-no-files-found: error
 
-  transition:
-    name: Standalone XCTest error comparison
-    if: github.event_name == 'workflow_dispatch' && github.ref_name == 'lane/astra-invalid-transition'
-    runs-on: xcode-27
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: apps/ios
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - *xcodegen
-      - *xcode
-      - name: Compare an intentional throw before and after releasing a window
-        working-directory: apps/ios/EngineTests/TransitionProbe
-        run: |
-          xcodegen generate
-          # This separate program throws the same marker in every case. Read the actual
-          # diagnostics from the result bundle, including the control without any UIKit.
-          status=0
-          xcodebuild test -project Probe.xcodeproj -scheme ProbeTests -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/probe" -resultBundlePath "$RUNNER_TEMP/throw.xcresult" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/throw.log" 2>&1 || status=$?
-          grep -E 'error:|PROBE |Test Case|targetPhase:|phase: idle|Executed' "$RUNNER_TEMP/throw.log" | cut -c1-400 || true
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/throw.xcresult" > "$RUNNER_TEMP/throw.json"
-          python3 - "$status" "$RUNNER_TEMP/throw.json" <<'PY'
-          import json, sys
-          s = json.load(open(sys.argv[2]))
-          for item in s.get("testFailures", []):
-              print(item["testName"], item["failureText"][:240])
-          assert sys.argv[1] == "65" and s["failedTests"] == 14 and s["passedTests"] == 1 and not s["skippedTests"]
-          assert all("caught error:" in item["failureText"] for item in s["testFailures"])
-          PY
-
   package:
     name: package tests
     runs-on: xcode-27
