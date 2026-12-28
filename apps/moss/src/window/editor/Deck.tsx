@@ -1,6 +1,7 @@
-import { createContext, useCallback, useEffect, useRef, useState } from "react";
+import { createContext, useContext, useCallback, useEffect, useRef, useState } from "react";
 import type { LibraryHost } from "../../../../../plugins/moss/plugins/panel/client/library/entry";
 import type { Attachment } from "../../shared/view";
+import { BesideEditor } from "./layout";
 import { editorOf } from "../../shared/editors";
 import { bridge } from "../bridge";
 import { sentFile, shownFile, type OpenFile, type Tabs } from "../FileTabs";
@@ -16,17 +17,19 @@ export function useEditorOpen(open: Tabs["open"], bot: string | undefined, side:
   }, [bot, side, open, close]);
   const edit = useCallback<NonNullable<LibraryHost["openEditor"]>>((name, item) => {
     if (!bot) return;
-    const owner = item?.bot?.id ?? bot;
-    const file = sentFile(owner, { name, kind: item?.kind === "picture" ? "image" : "file", library: item?.id });
+    // The Library also lists sessions and bots that no longer have a conversation in this window.
+    const file = sentFile(bot, { name, kind: item?.kind === "picture" ? "image" : "file", library: item?.id });
     open(item ? file : { ...file, key: crypto.randomUUID(), draft: true });
     close({ open: false });
   }, [bot, open, close]);
   return bot && bridge().editorOpen ? edit : undefined;
 }
 
+export const editing = (file: OpenFile) => !file.previewOnly && !!bridge().editorOpen && !!editorOf(file.name);
+
 export function EditorDeck({ tabs }: { tabs: Tabs }) {
   if (!bridge().editorOpen) return null;
-  return <>{tabs.files.map(file => editorOf(file.name) ?
+  return <>{tabs.files.map(file => editing(file) ?
     <EditorTab key={file.key} file={file} tabs={tabs} /> : null)}</>;
 }
 
@@ -34,7 +37,7 @@ function EditorTab({ file, tabs }: { file: OpenFile; tabs: Tabs }) {
   const iframe = useRef<HTMLIFrameElement>(null);
   const [src, setSrc] = useState<string>();
   const [failed, setFailed] = useState(false);
-  const [wide, setWide] = useState(false);
+  const wide = useContext(BesideEditor);
   const front = tabs.front?.key === file.key;
   useEffect(() => {
     let live = true, address: string | undefined;
@@ -58,12 +61,8 @@ function EditorTab({ file, tabs }: { file: OpenFile; tabs: Tabs }) {
     return () => window.removeEventListener("message", message);
   }, [src, file.key, tabs.held, tabs.named]);
   useEffect(() => {
-    const parent = iframe.current?.closest(".middle");
-    if (!parent || !front || !src || typeof ResizeObserver === "undefined") return;
-    const resize = new ResizeObserver(([box]) => setWide((box?.contentRect.width ?? 0) >= 940));
-    resize.observe(parent);
-    return () => resize.disconnect();
-  }, [front, src]);
+    if (failed && !file.draft) tabs.preview(file.key);
+  }, [failed, file.key, file.draft, tabs.preview]);
   if (failed && !file.draft) return null;
   return <section className="editor-tab" data-wide={wide || undefined} aria-label={file.name} hidden={!front} inert={!front}>
     {failed ? <p role="alert">{windowText("moss.bots.editor.unavailable")}</p> :

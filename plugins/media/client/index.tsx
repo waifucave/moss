@@ -17,7 +17,7 @@ type PanelProps = { props?: { app?: string; documentId?: string; usedLast?: bool
 const mb = (n: number) => (n / 1_000_000).toFixed(1);
 
 /** One panel: a card until its editor is there, then the canvas with a strip over it. The editor comes with MOSS (`app.bundled`). */
-export function MediaPanel({ app, documentId, usedLast, session, editor, bundle }: { app: MediaApp; documentId?: string; usedLast?: boolean; session?: string; editor?: EditorLike; /** Tests: where the bundled build is found. */ bundle?: () => Promise<Bundled | undefined> }) {
+export function MediaPanel({ app, documentId, usedLast, session, editor, bundle, onFile }: { onFile?: (path: string, version?: string) => void; app: MediaApp; documentId?: string; usedLast?: boolean; session?: string; editor?: EditorLike; /** Tests: where the bundled build is found. */ bundle?: () => Promise<Bundled | undefined> }) {
   const api = usePluginApi();
   const pluginId = useEntry()?.pluginId ?? "media";
   const restart = useRestartFrame();
@@ -47,6 +47,8 @@ export function MediaPanel({ app, documentId, usedLast, session, editor, bundle 
   // The shell's "Close X? It has changes that aren't saved" follows the shown project's own report.
   useTabTitle(view.name ?? (view.editor === "ready" ? app.untitled : undefined));
   useHoldAwake(view.dirty);
+  const target = view.target?.kind === "path" ? view.target.path : view.target?.token;
+  useEffect(() => { if (target) onFile?.(target, ctl.savedVersion); }, [target, ctl.savedVersion]);
 
   const started = view.fetched === "ready" && view.editor !== "idle";
   return (

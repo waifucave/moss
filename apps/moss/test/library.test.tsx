@@ -52,6 +52,23 @@ async function draw() {
   return { r, went, press, file, asked };
 }
 
+test("the seven shared creation tiles and Open use the window's editor tabs, keeping Reveal separate", async () => {
+  const { OpenEditor } = await import("../src/window/editor/Deck");
+  const ed: [string, string | undefined][] = [];
+  const page = render(h(OpenEditor.Provider, { value: (name, item) => { ed.push([name, item?.id]); } },
+    h(Library, { bots, onBot: () => {} })));
+  await settle();
+  const tiles = [...page.container.querySelectorAll<HTMLButtonElement>(".cl-page__make")];
+  expect(tiles).toHaveLength(7);
+  for (const tile of tiles) await act(async () => { fireEvent.click(tile); });
+  expect(ed.map(([name]) => name.split(".").pop())).toEqual(["docx", "pptx", "xlsx", "figcraft", "svg", "whiteboard", "datapage"]);
+  await act(async () => { fireEvent.click(page.container.querySelector('[data-item="k.file_2"]')!); });
+  await settle();
+  await act(async () => { fireEvent.click(page.getByRole("button", { name: "Open" })); });
+  expect(ed.at(-1)).toEqual(["Ticket.pdf", "k.file_2"]);
+  expect(calls.some(([method]) => method === "library.open")).toBe(false);
+});
+
 test("every file stands there, and whose, one bot's and a type are asked of the engine", async () => {
   const { r, press, asked } = await draw();
   expect([...r.container.querySelectorAll(".cl-library__name")].map((e) => e.textContent)).toEqual(["Harbour.jpg", "Ticket.pdf", "Notes.md", "page.html"]);

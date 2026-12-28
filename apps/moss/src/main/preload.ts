@@ -1,6 +1,7 @@
 // MOSS's one preload, in every frame of its window (sandboxed, in an isolated world). It gives MOSS's own page
 // (`moss-app://app/`, top frame only) the fixed bridge of shared/view.ts `MossBridge`, and a sealed card's frame
-// (`moss-sealed://card/…`) its own channel, and nothing to any other document. There is no generic call: the page can ask
+// (`moss-sealed://card/…`) its own channel. Each built-in editor frame has a separate bridge for its plugin.
+// There is no generic call on the window bridge: the page can ask
 // only for what the bridge lists, and nothing it can reach answers a card or signs.
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { EditorPort } from "../shared/editors";
@@ -16,6 +17,7 @@ if (where === "moss-editor:" && window.parent === window.top && window !== windo
     info: () => ipcRenderer.invoke("moss:editor-info"),
     api: (method, params) => ipcRenderer.invoke("moss:editor-api", method, params, navigator.userActivation.isActive),
     event: receive => { ipcRenderer.on("moss:editor-event", (_e, method, params) => receive(method, params)); },
+    placed: id => ipcRenderer.invoke("moss:editor-placed", id),
     held: value => ipcRenderer.send("moss:editor-held", value),
     place: (name, extension) => ipcRenderer.invoke("moss:editor-place", name, extension),
   };

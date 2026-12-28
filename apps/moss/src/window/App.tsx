@@ -1,7 +1,7 @@
 import { showLanguage, windowText } from "./window-text";
 // MOSS's window (spec §6.10, the owner's picture of 2026-11-16): the bots on the left, the selected bot's one
 // conversation in the middle, its screen and routines on the right when asked for. Built in and fixed: no plugin part is
-// mounted anywhere in it. What it shows comes from MOSS's main process as plain data (shared/view.ts).
+// mounted in the chat document. Editors are separate frames on their own origins.
 import { MenuPreview } from "./MenuPreview";
 import { MenuPanel } from "./MenuPanel";
 import { startConnection, startStill, type StartState } from "@waifucave/moss-plugin-sdk/start";
@@ -15,7 +15,8 @@ import { Conversation } from "./conversation/Conversation";
 import { Strip } from "./cards/CardFrame";
 import { MossIcon, OverWaitsLine, UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { EnvironmentScreen, HostSlot } from "./panel/EnvironmentScreen";
-import { EditorDeck, OpenEditor, useEditorOpen } from "./editor/Deck";
+import { BesideEditor, useEditorWidth } from "./editor/layout";
+import { EditorDeck, OpenEditor, useEditorOpen, editing } from "./editor/Deck";
 import { FilePreview, FilesOf, useFileDrops } from "./drags";
 import { FilePage, FileTabs, sentFile, shownFile, useFileTabs } from "./FileTabs";
 import { SideButton, SideStrip, type SideEntry } from "./SideStrip";
@@ -278,6 +279,7 @@ export function App() {
   const panelShown = screenAlone;
   const botId = bot?.id;
   const openEditor = useEditorOpen(tabs.open, botId, side, setSide);
+  const editorWidth = useEditorWidth();
   /** The strip's own cards, asked for by a key: which, and how often. */
   const [asked, setAsked] = useState<{ what: "new" | "find"; n: number }>();
   const ask = (what: "new" | "find"): void => setAsked((a) => ({ what, n: (a?.n ?? 0) + 1 }));
@@ -326,7 +328,8 @@ export function App() {
     }} data-keys={keysHeld ? "" : undefined} data-small={small ? "" : undefined} data-side={bot !== undefined && side.open ? side.at === undefined ? "thin" : "wide" : undefined} data-side-full={side.open && (side.wide === true || library) ? "" : undefined} className={`window${panelShown ? " has-panel" : ""}`} style={edges.style} data-resizing={edges.resizing || undefined}>
       {edges.handles(panelShown)}
       <BotList {...(asked !== undefined ? { asked } : {})} view={listView} page={settings !== undefined ? { page: "settings" } : shown ?? { page: "plugins" }} onPage={openPage} newAsked={newAsked} onFound={(id, message) => { setSeek({ bot: id, message }); }} onBotSettings={(id) => { setSettings(undefined); setBotPanel(id); }} />
-      <div className="middle">
+      <BesideEditor.Provider value={editorWidth.wide && !!front && editing(front)}>
+      <div className="middle" ref={editorWidth.page}>
         <FileTabs tabs={tabs} />
         <EditorDeck tabs={tabs} />
         {!waiting && banner !== "" ? <p className="banner" role="status">{shownView.connection.reason ?? banner}</p> : null}
@@ -344,6 +347,7 @@ export function App() {
           </>
           : <main className="conversation conversation--empty" data-col="conversation">{strip}<p className="muted">{shownView.pieces.bots === "waiting" ? windowText("moss.bots.waitingForTheEngineSBots") : shownView.botsLoading === true ? windowText("moss.bots.loadingYourBots") : windowText("moss.bots.makeABotWithToStart")}</p></main>}
       </div>
+      </BesideEditor.Provider>
       {guide === "open" ? (
         // A card waiting in this window (an approval, a plugin's OK, the old home's copy) comes first: the guide, which
         // covers the whole window, steps aside (kept as it is, its step too) and is back once no card waits.

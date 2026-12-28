@@ -68,9 +68,10 @@ export async function editorPictures(x: MossUnitCtx, out: string) {
       await win.waitFor(name, "!!document.querySelector(" + JSON.stringify(selector) + ")");
       await win.eval("document.querySelector(" + JSON.stringify(selector) + ").scrollIntoView({block:'center'})");
       await win.click(selector);
+      await capture("before-open-" + name.split(".").at(-1)!, main);
       await win.click(".cl-library__act", "Open");
       const src = await win.waitFor<string>(name + " frame", "document.querySelector('.editor-tab:not([hidden]) iframe')?.src");
-      const d = await x.until(name + " document", 15000, async () => (await cdp.documents()).find(doc => doc.url === src));
+      const d = await x.until(name + " document", 15000, async () => (await cdp.documents()).find(doc => doc.url.split(/[?#]/)[0] === src));
       await x.until(name + " is open", 50000, async () => {
         const ready = await cdp.evaluate(d.session, "!!document.querySelector('[data-office-state=ready], [data-creative-state=ready], [data-media-state=ready], .work-page') && document.body.innerText.includes(" + JSON.stringify(name.split(".")[0]) + ")");
         return ready ? true : undefined;
@@ -85,9 +86,31 @@ export async function editorPictures(x: MossUnitCtx, out: string) {
       await capture(name.split(".").at(-1)!, session);
       if (!readFileSync(join(dir, name)).equals(original)) throw new Error("Opening modified " + name);
       if (name.endsWith(".whiteboard")) {
-        writeFileSync(join(dir, name), blankFile("whiteboard"));
+        const press = async (selector: string) => {
+          const point = await x.until(selector, 15000, () => cdp.centerOf(session, selector));
+          await cdp.click(session, point.x, point.y);
+        };
+        const add = async (count: number) => {
+          await press('.wb-tools button[aria-label="Rectangle"]');
+          await cdp.click(session, 180, 160);
+          await x.until("another shape", 10000, async () => await cdp.evaluate(session, "document.querySelectorAll('[data-object]').length === " + count) ? true : undefined);
+        };
+        const disk = join(dir, name);
+        await add(4);
+        await press("[data-quiet-main]");
+        await x.until("in-place board save", 10000, () => JSON.parse(readFileSync(disk, "utf8")).items.length === 3 ? true : undefined);
+        await add(5);
+        const other = blankFile("whiteboard");
+        writeFileSync(disk, other);
         await x.until("outside change visible", 12000, async () => await cdp.evaluate(session, "!!document.querySelector('.editor-note[role=status]')") ? true : undefined);
+        await press("[data-quiet-main]");
+        await x.until("local shapes kept after Save refused", 10000, async () => await cdp.evaluate(session, "document.body.innerText.includes('The file has changed') && document.querySelectorAll('[data-object]').length === 5") ? true : undefined);
+        if (!readFileSync(disk).equals(other)) throw new Error("Outside revision lost");
+        await press('.moss-quiet button[aria-label="Undo"]');
+        await x.until("back to the saved drawing", 10000, async () => await cdp.evaluate(session, "!document.querySelector('.moss-quiet__dot')") ? true : undefined);
       }
+      // Importing a movie makes a new, unsaved project. Keep its tab while creating the sheet.
+      if (name.endsWith(".webm")) continue;
       await win.click(".top-tab[data-front] .top-tab__close");
       await win.waitFor("back to chat", "!document.querySelector('.editor-tab')");
     }

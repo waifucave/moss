@@ -7,6 +7,7 @@ import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { fileSign } from "./fileSign";
 import { bridge } from "./bridge";
 import { dragOf } from "./drags";
+import { editing } from "./editor/Deck";
 import { FileView } from "./SideStrip";
 import type { Attachment, ShownFile } from "../shared/view";
 
@@ -28,21 +29,28 @@ function outline(rim: 0 | 1): string {
 const SHAPE = { "--foot": `${FOOT}px`, "--tab-outline": outline(0), "--tab-rim-outline": outline(1) } as CSSProperties;
 
 /** A file a bot sent. */
-export type OpenFile = { draft?: boolean; key: string; bot: string; name: string; file: Attachment };
+export type OpenFile = { previewOnly?: boolean; draft?: boolean; key: string; bot: string; name: string; file: Attachment };
 export const sentFile = (bot: string, file: Attachment): OpenFile => ({ key: file.library ?? `${bot}/${file.seq}/${file.n}/${file.name}`, bot, name: file.name, file });
 
 export const shownFile = (open: OpenFile): ShownFile => ({ ...open.file, bot: open.bot });
 
 export interface Tabs {
   held(key: string, value: boolean): void;
+  preview(key: string): void;
   named(key: string, name: string, library?: string): void;
   files: readonly OpenFile[]; front: OpenFile | undefined; open: (file: OpenFile) => void; show: (key: string | undefined) => void; close: (key: string) => void }
 export function useFileTabs(): Tabs {
   const [{ files, at }, set] = useState<{ files: OpenFile[]; at?: string }>({ files: [] });
   const dirty = useRef(new Set<string>());
+  const preview = useCallback((key: string) => set(s => ({ ...s, files: s.files.map(f => f.key === key ? { ...f, previewOnly: true } : f) })), []);
   const held = useCallback((key: string, value: boolean) => { if (value) dirty.current.add(key); else dirty.current.delete(key); }, []);
   const named = useCallback((key: string, name: string, library?: string) => set(s => ({
-    ...s, files: s.files.map(f => f.key === key ? { ...f, name, file: { ...f.file, name, ...(library ? { library } : {}) } } : f),
+    ...s, files: s.files.map(f => {
+      if (f.key !== key) return f;
+      const own = f.file.library?.match(/^p\.[^/]+\//)?.[0];
+      const id = library ?? (own ? own + name : f.file.library);
+      return { ...f, name, draft: !id && f.draft, file: { ...f.file, name, library: id } };
+    }),
   })), []);
   const open = useCallback((file: OpenFile) => set(s => {
     const found = s.files.find(f => f.key === file.key || (file.file.library && f.file.library === file.file.library));
@@ -54,11 +62,11 @@ export function useFileTabs(): Tabs {
     if (dirty.current.has(key) && !window.confirm(windowText("moss.bots.editor.discard"))) return;
     dirty.current.delete(key);
     set((s) => {
-    const i = s.files.findIndex((f) => f.key === key), left = s.files.filter((f) => f.key !== key), before = s.files[i - 1]?.key;
-    return s.at !== key ? { ...s, files: left } : before === undefined ? { files: left } : { files: left, at: before };
+      const i = s.files.findIndex((f) => f.key === key), left = s.files.filter((f) => f.key !== key), before = s.files[i - 1]?.key;
+      return s.at !== key ? { ...s, files: left } : before === undefined ? { files: left } : { files: left, at: before };
     });
   }, []);
-  return { held, named, files, front: files.find((f) => f.key === at), open, show, close };
+  return { held, named, preview, files, front: files.find((f) => f.key === at), open, show, close };
 }
 
 export function FileTabs({ tabs }: { tabs: Tabs }) {
@@ -89,8 +97,8 @@ export function FilePage({ open, corner, strip }: { open: OpenFile; /** The bell
     <main className="file-page" aria-label={open.name}>
       {corner !== undefined ? <div className="conversation__actions">{corner}</div> : null}
       {strip}
-      <FileView key={open.key} bare bot={open.bot} file={open.file} />
-      {act === undefined ? null : <div className="file-page__does">
+      {!editing(open) && <FileView key={open.key} bare bot={open.bot} file={open.file} />}
+      {editing(open) || act === undefined ? null : <div className="file-page__does">
         <button type="button" className="round-button" aria-label={windowText("moss.bots.openInItsOwnApp")} title={windowText("moss.bots.openInItsOwnApp")} onClick={() => press("open")}><MossIcon name="open" size={20} /></button>
         <button type="button" className="round-button" aria-label={windowText("moss.bots.showInFolder")} title={windowText("moss.bots.showInFolder")} onClick={() => press("reveal")}><MossIcon name="folder" size={20} /></button>
         {failed !== undefined ? <p role="alert">{failed}</p> : null}

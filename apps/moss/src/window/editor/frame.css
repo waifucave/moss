@@ -5,4 +5,5 @@
 .editor-note button, .editor-name { color: inherit; background: var(--moss-color-control); border-radius: 9px; border: 1px solid var(--moss-color-hairline); }
 .editor-note button { font: inherit; padding: 6px 12px; }
 .editor-name { align-self: center; margin: 8px; max-width: 90%; }
+.editor-body video { width: 100%; height: 100%; object-fit: contain; }
 .editor-note button:hover { background: var(--moss-color-hover); }

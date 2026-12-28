@@ -14,6 +14,7 @@ import { appById } from "../../../../../plugins/media/shared/apps";
 import { WhiteboardEdit, DataEdit } from "../../../../../plugins/whiteboard/client";
 import { writeFromPage } from "../../../../../plugins/creative/client/large";
 import type { EditProps } from "../../../../../vendor/craft/edit";
+import { Snapshot } from "./Snapshot";
 import { windowText } from "../../shared/window-words";
 import { extensionOf, type EditorInfo, type EditorPort } from "../../shared/editors";
 
@@ -34,7 +35,7 @@ function Media({ props }: { props: EditProps }) {
     void api.host.call<{ failed?: string; unsaved?: string }>("open", { path: props.path, documentId: props.id, app: app.id }, { timeoutMs: 160_000 })
       .then(r => setWhy(r.failed ?? r.unsaved), e => setWhy(String(e)));
   }, [props.id]);
-  return <>{why && <p role="alert">{why}</p>}<MediaPanel app={app} documentId={props.id} /></>;
+  return <>{why && <p role="alert">{why}</p>}<MediaPanel app={app} documentId={props.id} onFile={props.onFile} /></>;
 }
 const parts: Record<string, ComponentType<{ props: EditProps }>> = {
   DocumentsEdit, SheetsEdit, SlidesEdit, DesignEdit, PhotoEdit, VectorEdit, PdfEdit, WhiteboardEdit, DataEdit, VideoEdit: Media, MotionEdit: Media,
@@ -45,12 +46,14 @@ function Document({ info }: { info: EditorInfo }) {
   const api = usePluginApi();
   const [name, setName] = useState(info.name);
   const [path, setPath] = useState(info.path);
-  const [snapshot, setSnapshot] = useState(info.snapshot);
+  const snapshot = info.snapshot;
   const [place, setPlace] = useState<EditProps["place"]>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [changed, setChanged] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [revision, setRevision] = useState<string>();
+  const pending = useRef<{ id: string; path: string; name: string } | undefined>(undefined);
   useEffect(() => {
     const changed = (event: Event) => setDirty((event as CustomEvent<boolean>).detail);
     window.addEventListener("editor-held", changed);
@@ -72,9 +75,10 @@ function Document({ info }: { info: EditorInfo }) {
       const bytes = new Uint8Array(await response.arrayBuffer());
       if (!bytes.length || await api.files.stat(target.path)) throw new Error(windowText("moss.bots.editor.changed"));
       await writeFromPage(api.files, target.path, bytes);
+      if (!await port.placed(target.id)) throw new Error(windowText("moss.bots.filesMoved"));
       report(target);
-      setSnapshot(false);
-      setError(undefined);
+      // A Craft view owns this document's canvas and globals. Start the editable instance in a fresh document.
+      location.reload();
     } catch (e) { setError(String(e)); }
     finally { setBusy(false); }
   };
@@ -82,41 +86,63 @@ function Document({ info }: { info: EditorInfo }) {
   // The host checks the content again on Save, even between two observations here.
   useEffect(() => {
     if (!path || !api.files) return;
-    let live = true, previous: string | undefined, timer: ReturnType<typeof setTimeout>;
+    const files = api.files;
+    let live = true, previous: string | undefined, timer: ReturnType<typeof setTimeout>, stop: (() => void) | undefined;
+    let checking = false, missed = false;
+    setChanged(false);
     const check = async () => {
+      if (!live) return;
+      if (checking) { missed = true; return; }
+      checking = true;
+      clearTimeout(timer);
       try {
-        const f = await api.files!.stat(path);
-        const revision = f ? JSON.stringify([f.id, f.modifiedAt, f.size]) : "missing";
-        if (live && previous !== undefined && previous !== revision) setChanged(true);
-        previous = revision;
+        const f = await files.stat(path);
+        const stamp = f ? JSON.stringify([f.id, f.modifiedAt, f.size]) : "missing";
+        if (live && previous !== undefined && previous !== stamp) setChanged(true);
+        previous = stamp;
       } catch { /* The host still checks at save. Resume when the environment reconnects. */ }
-      if (live) timer = setTimeout(check, document.hidden ? 10000 : 2500);
+      checking = false;
+      if (live) timer = setTimeout(check, missed ? 0 : stop ? 30000 : 3000);
+      missed = false;
     };
     void check();
-    return () => { live = false; clearTimeout(timer); };
-  }, [api, path]);
+    const slash = path.lastIndexOf("/");
+    if (slash > 0) void files.watch(path.slice(0, slash), e => {
+      if (e.type === "resync" || e.paths.includes(path)) void check();
+    }).then(off => { if (!live) off(); else { stop = off; void check(); } }, () => { /* Keep checking the file itself. */ });
+    return () => { live = false; stop?.(); clearTimeout(timer); };
+  }, [api, path, revision]);
   const first = useRef(path);
-  if (!snapshot && !first.current && info.snapshot) first.current = path;
   return <div className="editor-sheet">
     {snapshot ? <div className="editor-note"><span>{windowText("moss.bots.editor.kept")}</span>
       <button disabled={busy} onClick={() => void copy()}>{windowText("moss.bots.editor.copy")}</button></div> : null}
+    {snapshot && <div className="editor-body"><Snapshot info={info} /></div>}
     {!snapshot && !path && <input className="editor-name" aria-label={windowText("moss.bots.editor.name")} value={name}
       onFocus={e => e.currentTarget.select()} onChange={e => setName(e.target.value)} />}
     {error && <p className="editor-note" role="alert">{error}</p>}
     {changed && <div className="editor-note" role="status"><span>{windowText(dirty ? "moss.bots.editor.keepBoth" : "moss.bots.editor.changed")}</span>
-      {!dirty && <button onClick={() => location.reload()}>{windowText("moss.bots.editor.reopen")}</button>}
+      {!dirty && (path === info.path || (!info.path && place?.path === path)) && <button onClick={() => location.reload()}>{windowText("moss.bots.editor.reopen")}</button>}
       <button onClick={() => setChanged(false)}>{windowText("moss.bots.close")}</button></div>}
     {!snapshot && <div className="editor-body"><Component props={{
       id: info.id, extension, path: first.current, place,
       onState: (_, s) => setDirty(s.dirty),
+      onFile: (next, version) => {
+        setRevision(version);
+        setPath(next);
+        if (pending.current?.path === next) {
+          void port.placed(pending.current.id);
+          report(pending.current);
+          pending.current = undefined;
+        }
+      },
       onRenamed: (_, next) => { setPath(next); send({ name: next.split("/").pop() }); },
       onPlace: async (_, ask, ext) => {
         try {
           const saved = await port.place(name, ext);
           if (!api.files || await api.files.stat(saved.path)) throw new Error(windowText("moss.bots.editor.changed"));
           setError(undefined);
+          pending.current = saved;
           setPlace({ ask, name: saved.name, path: saved.path });
-          report(saved);
         } catch (e) { setPlace({ ask }); setError(String(e)); }
       },
     }} /></div>}

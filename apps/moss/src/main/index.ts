@@ -6,8 +6,8 @@ import { createRequire } from "node:module";
 import { streetTiles } from "./map-tiles";
 import { MenuPanel } from "./menu-panel";
 // MOSS's main process (spec §1.2, §3.1, §3.4, §3.5, §5.5, §6.10): the app for bots, a fixed built-in window on the shared
-// engine. It connects as the `app` role with `surface: "moss"`, mounts no plugin part and runs no plugin UI runtime: its
-// one window is its own page (`moss-app://app/`), and the only other documents in it are the sealed card frames MOSS's
+// engine. It connects as the `app` role with `surface: "moss"`. Its fixed top page never mounts a plugin.
+// Built-in editors have their own documents and plugin connections. Sealed cards are frames that MOSS's
 // own store mints (`moss-sealed://card/…`), whose presses MOSS's main process judges itself (press.ts) and answers with
 // MOSS's own key (answer-key.ts). Quitting MOSS stops nothing: the engine, the host and every bot keep working.
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerMonitor, protocol, safeStorage, screen, session, shell, systemPreferences, webContents, webFrameMain, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebFrameMain } from "electron";
@@ -202,7 +202,7 @@ const SEALED_SCHEME = "moss-sealed";
 /** The connectors' pages open in the window (MCP Apps). */
 const pageFrames = new PageFrames();
 let filePreviews = new FilePreviews();
-protocol.registerSchemesAsPrivileged([APP_SCHEME, SEALED_SCHEME, PAGE_SCHEME, EDITOR_SCHEME].map((scheme) => ({ scheme, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: scheme === APP_SCHEME } })));
+protocol.registerSchemesAsPrivileged([APP_SCHEME, SEALED_SCHEME, PAGE_SCHEME, EDITOR_SCHEME].map((scheme) => ({ scheme, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: scheme === APP_SCHEME || scheme === EDITOR_SCHEME } })));
 
 const logLines: string[] = [];
 // MOSS's own file under the home's logs (`<home>/logs/moss-app.log`, the shared writer MOSS Code's `app.log` uses): a refused
@@ -341,14 +341,14 @@ const { catchUp, bringWatch } = createRelease({
 });
 
 function appToken() {
-    const fromEnv = devOverrides ? process.env.MOSS_APP_TOKEN : undefined;
-    if (fromEnv !== undefined && fromEnv !== "") return fromEnv;
-    try {
-      const t = readFileSync(tokenPath(home), "utf8").trim();
-      return t === "" ? undefined : t;
-    } catch {
-      return undefined;
-    }
+  const fromEnv = devOverrides ? process.env.MOSS_APP_TOKEN : undefined;
+  if (fromEnv !== undefined && fromEnv !== "") return fromEnv;
+  try {
+    const t = readFileSync(tokenPath(home), "utf8").trim();
+    return t === "" ? undefined : t;
+  } catch {
+    return undefined;
+  }
 }
 
 const editors = new Editors({

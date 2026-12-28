@@ -134,6 +134,9 @@ export class PanelController {
     }));
   }
 
+  /** The content version acknowledged by this panel's own host, for an outside-change indicator. */
+  get savedVersion(): string | undefined { return this.#was; }
+
   subscribe(fn: () => void): () => void {
     this.#listeners.add(fn);
     return () => this.#listeners.delete(fn);

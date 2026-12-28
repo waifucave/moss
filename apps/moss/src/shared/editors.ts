@@ -41,5 +41,6 @@ export interface EditorPort {
   api(method: string, params: unknown): Promise<unknown>;
   event(receive: (method: string, params: unknown) => void): void;
   held(value: boolean): void;
+  placed(id: string): Promise<boolean>;
   place(name: string, extension: string): Promise<{ name: string; id: string; path: string }>;
 }
