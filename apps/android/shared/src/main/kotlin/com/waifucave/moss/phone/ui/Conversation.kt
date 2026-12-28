@@ -234,6 +234,7 @@ fun ConversationScreen(
     // A bot's permission card takes the message box's place; a coding session's stands in the conversation.
     val listed = if (model.source is ConversationModel.Source.OfBot) emptyList() else waitingCards
     var expandedActions by remember(model) { mutableStateOf(emptySet<String>()) }
+    var voicePanel by remember(model) { mutableStateOf(false) }
     val bot = botRow?.bot ?: (model.source as? ConversationModel.Source.OfBot)?.bot
     val requests = LocalPrivateRequests.current
     val privatePrompts = requests?.pending.orEmpty().filter { it.bot == bot?.id }
@@ -792,7 +793,7 @@ fun ConversationScreen(
                     } else if (bot != null && (boxCard != null || boxed)) {
                         PermissionBox(boxCard, boxHold, cards, replyAccent) { boxed = false; if (backToKeys) { backToKeys = false; keysAgain++ } }
                     } else {
-                        Box(if (room == null) Modifier else Modifier.onGloballyPositioned { room.field = it.boundsInRoot() }) { Composer(model, preset, pickerOpen, onPicker = { pickerOpen = it }, closeRequest = closeRequest, accent = botAccent, onControls = { controlsOpen = it }, box = boxText, again = keysAgain) }
+                        Box(if (room == null) Modifier else Modifier.onGloballyPositioned { room.field = it.boundsInRoot() }) { Composer(model, preset, pickerOpen, onPicker = { pickerOpen = it }, closeRequest = closeRequest, accent = botAccent, onControls = { controlsOpen = it }, box = boxText, again = keysAgain, voicePanel = voicePanel) }
                     }
                 }
             },
@@ -840,7 +841,12 @@ fun ConversationScreen(
             },
         )
     }
-    if (bot != null) BotTop(bot, mood, { onBotLook(bot) }, { onBotSettings(bot) }, onBell, cards.waitingCount, browser = model.browserTab != null, onBack = onBack, onBrowser = { model.watchModel()?.let(onBrowser) })
+    if (bot != null) BotTop(bot, mood, { onBotLook(bot) }, { onBotSettings(bot) }, onBell, cards.waitingCount,
+        browser = model.browserTab != null, onBack = onBack, onBrowser = { model.watchModel()?.let(onBrowser) }) {
+        if (!model.gone && !model.reconnecting) key(model.engine, bot.mainSession) {
+            TalkButton(model.engine, bot.mainSession, bot) { voicePanel = it }
+        }
+    }
     else if (row != null) Column(if (showProject || sideWaits != null) Modifier.background(c.background) else Modifier) {
         ConversationHeader(model, row, onBack, onNewSession, sessions, onArchived, onBrowser = { model.watchModel()?.let(onBrowser) },
             onSideChats = if (beside?.of(row.id).isNullOrEmpty() && !model.asksBeside) null else ({ sideChats = SideChatsAt(null) }))
@@ -893,7 +899,7 @@ private val BOT_CAPSULE_OVERLAP = 10.dp
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BotTop(bot: Bot, mood: FaceMood, look: () -> Unit, settings: () -> Unit, bell: (() -> Unit)?, count: Int, browser: Boolean, onBack: () -> Unit, onBrowser: () -> Unit) {
+private fun BotTop(bot: Bot, mood: FaceMood, look: () -> Unit, settings: () -> Unit, bell: (() -> Unit)?, count: Int, browser: Boolean, onBack: () -> Unit, onBrowser: () -> Unit, voice: @Composable () -> Unit) {
     val c = MossTheme.colors
     Box(Modifier.fillMaxWidth().testTag("bot-top")) {
         Box(Modifier.fillMaxWidth().height(BOT_TOP_HEIGHT).padding(horizontal = 8.dp)) {
@@ -904,6 +910,7 @@ private fun BotTop(bot: Bot, mood: FaceMood, look: () -> Unit, settings: () -> U
                 navigationIcon = {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         RoundButton(MossIcon.ChevronsRight.vector, phoneText("Open the side panel"), onClick = onBack)
+                        voice()
                     }
                 },
                 actions = {

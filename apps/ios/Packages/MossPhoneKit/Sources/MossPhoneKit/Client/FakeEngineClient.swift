@@ -249,6 +249,10 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var typedValuesTaken = 0
     /// When set, the next call that can fail throws it, once.
     public private(set) var failNext: Failure?
+    public func voiceReady() async throws -> Bool {
+        ProcessInfo.processInfo.arguments.contains("-botVoiceSheet")
+    }
+
     public func setFail(_ f: Failure?) { failNext = f }
 
     private let waitForComputer: Bool

@@ -94,7 +94,7 @@ private fun hasCamera(context: android.content.Context): Boolean =
 @Composable
 fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boolean, onPicker: (Boolean) -> Unit, closeRequest: Int = 0, /** The bot's colour, which Send wears; a coding session has none. */ accent: String? = null, onControls: (String) -> Unit = {},
     /** The text with its cursor, held by the screen where something may stand in the box's place. */
-    box: BoxText = rememberBoxText(model, { model.draft }, { model.draft = it }), /** Counts the times the keyboard is to come back. */ again: Int = 0) {
+    box: BoxText = rememberBoxText(model, { model.draft }, { model.draft = it }), /** Counts the times the keyboard is to come back. */ again: Int = 0, voicePanel: Boolean = false) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -121,7 +121,7 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
     // None for a message written anew: files are put into the chat it is sent to, which isn't there yet.
     val hasRows = if (model.anew != null) false else if (twoRow) model.opensSessions || offers.pictures || offers.files || offers.modes.isNotEmpty() || offers.commands.isNotEmpty() else ComposerRules.rows(offers, true).isNotEmpty()
     val primary = ComposerRules.primary(model.isRunning, model.draft, takes = model.box != null)
-    val dictation = rememberDictation(model, covered = pickerOpen)
+    val dictation = rememberDictation(model, covered = pickerOpen || voicePanel)
     // Spoken words in the box: the microphone stays beside Send until it is empty again.
     var spoken by remember(model) { mutableStateOf(false) }
     if (dictation.isOn) spoken = true else if (model.draft.isEmpty()) spoken = false

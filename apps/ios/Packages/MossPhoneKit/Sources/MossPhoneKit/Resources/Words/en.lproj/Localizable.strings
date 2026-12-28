@@ -3049,6 +3049,9 @@
 "View, sort and filter files" = "View, sort and filter files";
 "Visual answers" = "Visual answers";
 "Voice" = "Voice";
+"Check Voice in Settings on your linked environment." = "Check Voice in Settings on your linked environment.";
+"Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Voice stays on when the screen locks. Close this sheet to end it." = "Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Voice stays on when the screen locks. Close this sheet to end it.";
+"Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Android may pause the microphone when the screen locks." = "Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Android may pause the microphone when the screen locks.";
 "Voice conversation" = "Voice conversation";
 "Voice conversation ended." = "Voice conversation ended.";
 "Voice stopped. Check the link and voice provider on your environment." = "Voice stopped. Check the link and voice provider on your environment.";

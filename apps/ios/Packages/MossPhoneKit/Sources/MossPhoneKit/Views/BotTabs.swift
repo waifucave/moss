@@ -7,6 +7,7 @@ enum BotTab: Hashable {
 }
 
 struct BotTabs: View {
+    @State private var voice = false
     @State private var model: ConversationModel
     let bot: Bot
     let client: any EngineClient
@@ -43,6 +44,20 @@ struct BotTabs: View {
             Tab(value: BotTab.chat) {
                 NavigationStack {
                     ConversationScreen(model: model, cards: cards).wholeWithAttachedKeys()
+                        .environment(\.botVoiceOpen, voice)
+                        .environment(\.openBotVoice, model.gone || model.reconnecting ? nil : { voice = true })
+                        .sheet(isPresented: $voice) {
+                            NavigationStack {
+                                VoiceConversation(client: client, bot: bot)
+                                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { voice = false } } }
+                            }
+                            .tint(CardPalette.reply(bot.voiceAccent, .text))
+                        }
+                        .onChange(of: bot.mainSession) { voice = false }
+                        .onChange(of: model.gone || model.reconnecting) { if model.gone || model.reconnecting { voice = false } }
+                        #if DEBUG
+                        .onAppear { if ProcessInfo.processInfo.arguments.contains("-botVoiceSheet") { voice = true } }
+                        #endif
                 }
                 .toolbarVisibility(.hidden, for: .tabBar)
             } label: { MossGlyph(.chat, size: 22).accessibilityLabel("Chat") }

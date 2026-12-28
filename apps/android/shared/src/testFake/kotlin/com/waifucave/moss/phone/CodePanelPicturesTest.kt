@@ -18,6 +18,7 @@ import com.waifucave.moss.phone.model.MessageRole
 import com.waifucave.moss.phone.model.TerminalText
 import com.waifucave.moss.phone.model.WorkProposal
 import com.waifucave.moss.phone.ui.AppLaunch.Screen
+import com.waifucave.moss.phone.ui.MossApp
 import com.waifucave.moss.phone.ui.MossCodeApp
 import com.waifucave.moss.phone.ui.MadePage
 import com.waifucave.moss.phone.ui.LocalTalkSound
@@ -181,22 +182,28 @@ class CodePanelPicturesTest(private val dark: Boolean) {
     fun phoneVoice() = voice("phone")
     @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
     fun tabletVoice() = voice("tablet")
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun botVoice() = voice("phone", bot = true)
+    @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
+    fun botVoiceTablet() = voice("tablet", bot = true)
 
     @OptIn(ExperimentalRoborazziApi::class)
-    private fun voice(device: String) {
+    private fun voice(device: String, bot: Boolean = false) {
         org.robolectric.Shadows.shadowOf(compose.activity.application).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
-        val launch = FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c1").still()
+        val launch = if (bot) FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha").still()
+            else FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c1").still()
         val fake = launch.client()
+        val suffix = if (dark) "dark" else "light"
         var checked = false
         var starts = 0
         var ends = 0
         val current = fake.code.controls.value
-        fake.code.controls.value = current.copy(features = current.features + if (device == "phone") "talk" else "voice")
+        if (!bot) fake.code.controls.value = current.copy(features = current.features + if (device == "phone") "talk" else "voice")
         fake.voice = object : PhoneTalk {
             override suspend fun ready(): TalkReady { checked = true; return TalkReady(true, true) }
             override suspend fun open(session: String): OpenTalk {
                 org.junit.Assert.assertTrue(checked)
-                org.junit.Assert.assertEquals("c1", session)
+                org.junit.Assert.assertEquals(if (bot) "s_alpha" else "c1", session)
                 starts++
                 return OpenTalk("one", PhoneTalk.RATE, System.currentTimeMillis() + 600000)
             }
@@ -213,15 +220,23 @@ class CodePanelPicturesTest(private val dark: Boolean) {
         }
         compose.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity, LocalTalkSound provides { _, _ -> sound }) {
-                Themed(dark, 1f) { MossCodeApp(fake, launch.launch, dark) }
+                Themed(dark, 1f) { if (bot) MossApp(fake, launch.launch, dark) else MossCodeApp(fake, launch.launch, dark) }
             }
         }
         compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Voice conversation").fetchSemanticsNodes().isNotEmpty() }
+        if (bot) captureScreenRoboImage("build/outputs/roborazzi/moss-$device-voice-header-$suffix.png")
         compose.onNodeWithContentDescription("Voice conversation").performClick()
+        if (bot) {
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("Start voice conversation").fetchSemanticsNodes().isNotEmpty() }
+            compose.runOnIdle { assertEquals(0, starts) }
+            captureScreenRoboImage("build/outputs/roborazzi/moss-$device-voice-start-$suffix.png")
+            compose.onNodeWithText("Start voice conversation").performClick()
+        }
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Microphone on").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Mute").performClick()
         compose.onNodeWithText("Microphone off").assertIsDisplayed()
-        captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-voice-${if (dark) "dark" else "light"}.png")
+        if (bot) captureScreenRoboImage("build/outputs/roborazzi/moss-$device-voice-live-$suffix.png")
+        else captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-voice-${if (dark) "dark" else "light"}.png")
         compose.onNodeWithText("Unmute").performClick()
         compose.onNodeWithText("Microphone on").assertIsDisplayed()
         compose.onNodeWithText("End").performClick()
