@@ -233,7 +233,7 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     func thread(session: String, message: String) async throws -> LinkPage {
         LinkPage(session: session, items: [(5, .message(ChatMessage(id: "s1#5", role: .agent, text: "Shall I?", at: 1)))], hasMore: false)
     }
-    func stageFile(session: String, name: String, data: Data) async throws -> (name: String, path: String) { (name, "bots/a/\(name)") }
+    func stageFile(session: String, name: String, data: Data) async throws -> (name: String, path: String) { await answersLate(); return (name, "bots/a/\(name)") }
     func stageImage(session: String, mediaType: String, data: Data) async throws -> String { "staged/1.png" }
     /// What is done with a piece before it is handed on, when a test says so: the unpacking of a large one.
     var unpacks: (() -> Void)?
@@ -525,6 +525,32 @@ final class ClientTests: XCTestCase {
             XCTAssertTrue(core.computers.isEmpty)
         }
         chat.stopListening(); cards.stopListening(); keeper.stop()
+    }
+
+    /// The lists, the notices and a file added to a message, with none of Swift's shared threads free.
+    @MainActor
+    func testListsNoticesAndAddedFilesGoOnWhileTheSystemHoldsEveryOneOfSwiftsThreads() {
+        let conn = FakeConnection()
+        conn.late = true
+        let alpha = Bot(id: "alpha", name: "Alpha", mainSession: "s1")
+        conn.botList = [alpha]
+        let (c, _) = client(conn)
+        let bots = BotsListModel(client: c, store: MemoryPinStore()), sessions = SessionsListModel(client: c), notices = NoticesModel(client: c)
+        let chat = ConversationModel(source: .bot(alpha), client: c)
+        bots.start(); sessions.start(); notices.start()
+        conn.push(.up)
+        XCTAssertTrue(ThreadsWaiting.main(20) { bots.loaded && sessions.loaded && notices.loaded })
+        ThreadsWaiting().during {
+            conn.push(.botChanged(Bot(id: "beta", name: "Beta", mainSession: "s2")))
+            conn.push(.sessionChanged(SessionRow(id: "c9", computer: "Studio", title: "Lamp", status: .idle, startedAt: 1, updatedAt: 5)))
+            conn.push(.noticeChanged([EngineNotice(id: "n1", text: "An update is ready.")], gone: false))
+            XCTAssertTrue(ThreadsWaiting.main(10) { (bots.pinned + bots.others).contains { $0.bot.id == "beta" } }, "a new bot")
+            XCTAssertTrue(ThreadsWaiting.main(10) { sessions.sessions.contains { $0.id == "c9" } }, "a new session")
+            XCTAssertTrue(ThreadsWaiting.main(10) { notices.notices.map(\.id) == ["n1"] }, "a notice")
+            Task { await chat.stageFile(name: "plan.txt", size: 4, data: Data("plan".utf8)) }
+            XCTAssertTrue(ThreadsWaiting.main(10) { chat.stagedFiles.map(\.name) == ["plan.txt"] }, "a file added to a message")
+        }
+        bots.stop(); sessions.stopListening(); notices.stopListening()
     }
 
     /// A large file is unpacked in the link's own queue: the main thread, and with it scrolling and typing, goes on.

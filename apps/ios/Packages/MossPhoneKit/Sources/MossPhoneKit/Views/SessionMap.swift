@@ -89,13 +89,15 @@ struct SessionMap: View {
             // Subscribe first so a transient link crossing during the snapshot is replayed over it.
             let stream = await client.events()
             await refreshLinks()
-            for await event in stream {
-                guard !Task.isCancelled else { break }
-                switch event {
-                case .sessionLink(let pair): links.received(pair)
-                case .sessionRemoved(let id): links.remove(id)
-                case .eventsMissed, .connection(.connected): await refreshLinks()
-                default: break
+            await withTaskExecutorPreference(OwnQueue.link) {
+                for await event in stream {
+                    guard !Task.isCancelled else { break }
+                    switch event {
+                    case .sessionLink(let pair): links.received(pair)
+                    case .sessionRemoved(let id): links.remove(id)
+                    case .eventsMissed, .connection(.connected): await refreshLinks()
+                    default: break
+                    }
                 }
             }
         }

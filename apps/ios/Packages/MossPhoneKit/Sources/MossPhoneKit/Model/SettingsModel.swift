@@ -263,9 +263,11 @@ public final class SettingsModel {
     public func run() async {
         let stream = await client.events()
         await load()
-        for await event in stream {
-            if Task.isCancelled { break }
-            apply(event)
+        await withTaskExecutorPreference(OwnQueue.link) {
+            for await event in stream {
+                if Task.isCancelled { break }
+                apply(event)
+            }
         }
     }
 
