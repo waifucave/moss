@@ -13,7 +13,7 @@
 import type { HookCallbackMatcher } from "@waifucave/clover-agent-sdk";
 import type { Level, ReplyFile } from "@waifucave/moss-protocol";
 import type { ReplyFilesDeps } from "../../sessions/reply-files";
-import { otherComputersLine } from "../../bots/prompt";
+import { devicesBlock } from "../../runtime-sdk/turn-loop/prompt";
 import { sessionScratchDir } from "../../bots/paths";
 import { insideEnginePlace } from "../../tree/engine-places";
 import type { Os } from "@waifucave/moss-protocol";
@@ -230,7 +230,7 @@ export function agentRouting(d: AgentRoutingDeps): AgentRoutingFactory {
     const otherToolsOn = d.otherTools === undefined ? undefined : (computer: string): number => otherToolsOf(d.otherTools!(s.kind, s.bot)).filter((t) => t.home !== true && t.computers.includes(computer)).length;
     const tools = door.computerTools({ ...(s.harness === true ? { builtIns: true as const } : {}), ...(otherToolsOn === undefined ? {} : { otherToolsOn }) });
     const names = new Set(tools.map((t) => t.name));
-    const note = lost ? ` The environment you were attached to is no longer one of the user's, so you are attached to ${s.computer}, where this session runs.` : "";
+    const note = lost ? "Your previous environment is no longer paired." : undefined;
     return {
       attached: () => (router.attachedFolder === undefined ? undefined : { computer: router.attachedTo, folder: router.attachedFolder }),
       attach: (computer, folder) => {
@@ -245,7 +245,7 @@ export function agentRouting(d: AgentRoutingDeps): AgentRoutingFactory {
       tools,
       answered: (id) => done.delete(id),
       ownTool: (name) => names.has(name),
-      instructions: `${otherComputersLine({ computer: s.computer, scratch: "", shell: "attached" })}${note}`,
+      instructions: devicesBlock(s.computer, door.openingEnvironments(), false, true, note, router.attachedTo),
       door,
     };
   };

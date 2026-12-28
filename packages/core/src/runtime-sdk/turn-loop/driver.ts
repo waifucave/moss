@@ -1796,9 +1796,17 @@ export class BotSessionDriver implements SessionDriver {
     return tree.toTreePath(tree.directory.self(), real) ?? undefined;
   }
 
+  /** The registry knows which environment is main. The door also knows phones. */
+  #promptComputers(): readonly PromptComputer[] | undefined {
+    const known = this.#d.computers?.();
+    if (this.#router?.shell !== "attached" || !this.#door) return known;
+    const all = this.#door.openingEnvironments();
+    return known?.length ? [...known, ...all.filter(c => c.phone && !known.some(k => k.name === c.name))] : all;
+  }
+
   /** The prompt's one line when the recorded attached computer is no longer paired. */
   #attachedNoteLine(): string | undefined {
-    return this.#attachedLost === undefined ? undefined : `The environment you were attached to is no longer one of the user's, so you are attached to ${this.#ctx.computer}, where this session runs.`;
+    return this.#attachedLost === undefined ? undefined : "Your previous environment is no longer paired.";
   }
 
   /** Test seam (lane XC): what a call on another computer meets, as the runtime calls it: this driver's PreToolUse
@@ -2549,9 +2557,9 @@ export class BotSessionDriver implements SessionDriver {
       bot: { id: bot.id, name: typeof bot.name === "string" ? bot.name : (bot.name as { en: string }).en, instructions: ownThread ? inOwnThread(bot.instructions) : bot.instructions },
       ...(ownThread ? { ownThread: true as const } : {}), ...(ownThread && this.#builtAhead ? { ahead: true as const } : {}),
       kind: asBot ? "bot" : ctx.kind, computer: ctx.computer, memory: ctx.memoryBlock(this.#router === undefined ? undefined : { shell: this.#router.shell }),
-      ...(this.#router?.shell === "attached" ? { attached: true } : {}),
+      ...(this.#router?.shell === "attached" ? { attached: true, attachedTo: this.#router.attachedTo } : {}),
       ...(this.#attachedNoteLine() === undefined ? {} : { attachedNote: this.#attachedNoteLine()! }),
-      ...(this.#d.computers === undefined ? {} : { computers: this.#d.computers() }),
+      computers: this.#promptComputers(),
       ...(this.#d.mounts?.canMount() && this.#router?.shell !== "attached" ? { mounted: true } : {}),
       ...(person === undefined ? {} : person.unreadable !== undefined ? { readRulesUnreadable: true } : person.held.length === 0 ? {} : { readRulesHeld: true }),
       mcpServers: promptServers,

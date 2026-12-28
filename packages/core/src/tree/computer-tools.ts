@@ -246,11 +246,12 @@ const answer = (fields: Record<string, unknown>, isError: boolean, more?: string
 });
 
 const PERSISTS = "The attach lasts across turns until attach_environment is called again, also to come back to this one.";
-/** The standing sentence on where the built-in browser's tabs open (the attach answers, the tools' descriptions, the bots' own text).
- *  It names the browser, never the tool that drives it: a bot and an agent have that tool under different names. */
-export const BROWSER_FOLLOWS_ATTACH = "MOSS's built-in browser opens a new tab on the environment you are attached to, and the tab stays there: to use it again later, attach to that environment again.";
-/** What a phone is, where the environments are explained. */
-export const PHONE_ENVIRONMENT = "A phone (kind phone) has one folder of files, MOSS, which the person sees in the phone's Files app: home/<Name>/… for file tools while attached. transfer_files works across environments. It has no shell and no apps for you (attach back for those), and all of it works only while its MOSS app is open. transfer_files with delete: true deletes a file there.";
+/** Shared by the core and harnesses. The opening snapshot belongs in the prompt, never in the schemas. */
+export const ENVIRONMENT_DESCRIPTIONS = {
+  list_environments: "Shows live availability, IDs and the current attachment.",
+  attach_environment: "Switch to an online environment by name, ID or list index. The selection lasts across turns until you switch again.",
+  transfer_files: "Copy or move files and folders between environments without overwriting. Use home/<name or ID>/… or a relative path on the attached environment. Phones also support local moves, copies and deletion.",
+} as const;
 
 /** What `computerTools` makes, by name: the approval check of a bot's calls knows them as MOSS's own (`CORE_TOOL_RULES`). */
 export const COMPUTER_TOOL_NAMES = ["list_environments", "attach_environment", "transfer_files"] as const;
@@ -275,7 +276,7 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
   return [
     {
       name: "list_environments",
-      description: "Lists the environments you can work in: for each, its environment_id, name, kind (desktop, headless, phone), OS, whether it is online, which one your shell, your file tools and the built-in browser's new tabs act on now (selected_for_turn) and which one this session runs on (session_start). A phone has the files of its MOSS folder. Its description says when MOSS's built-in browser is available.",
+      description: ENVIRONMENT_DESCRIPTIONS.list_environments,
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
       readOnly: true,
       async run() {
@@ -295,14 +296,14 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
     },
     {
       name: "attach_environment",
-      description: `Attaches to an environment: from now on your shell commands and file tools act there, across turns, until you call attach_environment again (also to come back), and a path you give (/…, ~, C:\\… or a relative one) is that environment's. Only the attached environment’s home/<Name>/… and local tools work. The places MOSS named to you (your scratch folder, memory, saved tool output, what the person sent) still open there. A relative path starts in the folder you attach to (its home folder unless you name one). ${BROWSER_FOLLOWS_ATTACH} ${PHONE_ENVIRONMENT} An offline environment can't be attached.`,
+      description: ENVIRONMENT_DESCRIPTIONS.attach_environment,
       inputSchema: {
         type: "object",
         properties: {
-          environment_id: { type: "string", description: "The environment's environment_id from list_environments. Without strict_match, also a longer start of its id or its name." },
-          list_index: { type: "integer", minimum: 0, description: "The environment's list_index from list_environments, instead of environment_id." },
-          strict_match: { type: "boolean", description: "Match environment_id exactly (the 8-character id or the full id), never a name or a start of an id. False when left out." },
-          folder: { type: "string", description: "Where your commands start there: a folder of that environment, home/<Name>/… or relative to its home folder. Its home folder when left out. Returning to the session environment keeps the current shell folder." },
+          environment_id: { type: "string", description: "Name or ID from list_environments. A longer ID prefix also works." },
+          list_index: { type: "integer", minimum: 0, description: "List index instead of environment_id." },
+          strict_match: { type: "boolean", description: "Require the exact eight-character or full ID. Defaults to false." },
+          folder: { type: "string", description: "Starting folder under home. Defaults to home. Returning to the session host keeps its shell folder." },
         },
         additionalProperties: false,
       },
@@ -385,7 +386,7 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
     },
     {
       name: "transfer_files",
-      description: "Copies (or, with move, moves) files or folders between environments, straight from one to the other: paths are home/<Name>/…, where <Name> is the environment's name or its environment_id (a relative path is the attached environment's). A folder goes whole. Nothing that is already there is overwritten: remove it first. Not for two paths in one environment: use cp or mv in your shell there. On a phone, which has no shell, it also moves and copies within its MOSS folder, and delete: true deletes what from names.",
+      description: ENVIRONMENT_DESCRIPTIONS.transfer_files,
       inputSchema: {
         type: "object",
         properties: {

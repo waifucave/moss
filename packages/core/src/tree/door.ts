@@ -560,6 +560,16 @@ export class TreeDoor {
     return { place: { path: posix.normalize(posix.join(folder.replace(/\\/g, "/"), given)) }, picture };
   }
 
+  /** A snapshot for the opening prompt. Use the same names, IDs and phones as list_environments. */
+  openingEnvironments() {
+    const tree = this.#tree;
+    return environmentsOf({ directory: tree.directory, names: () => tree.names?.() ?? [tree.directory.self()], phones: tree.phones?.() })
+      .map(({ entry: e, device }) => ({
+        name: e.name, id: device === undefined ? undefined : e.environment_id, os: e.os === "unknown" ? undefined : e.os,
+        online: e.status === "online", phone: e.kind === "phone",
+      }));
+  }
+
   /** An attached session's own tools (`list_environments`, `attach_environment`, `transfer_files`): none in a by-folder one.
    *  `send_file` rides along in both: showing a file is not an environment act. `sendFile: false`: a bot, which names files in its message. */
   computerTools(o: { sendFile?: false; builtIns?: true; otherToolsOn?: (computer: string) => number } = {}): readonly CoreToolDef[] {

@@ -177,12 +177,10 @@ describe("attached: where each call goes", () => {
 });
 
 describe("what a session is taught", () => {
-  test("attached teaches attach, list and transfer, and not cd into an environment; by-folder is as it was", () => {
+  test("attached mode leaves routing out of memory and by-folder keeps its own words", () => {
     const base = { computer: "Alpha", scratch: "/s" };
     const attached = otherComputersLine({ ...base, shell: "attached" });
-    for (const word of ["list_environments", "attach_environment", "transfer_files", "does not move you", "environment offline"]) expect(attached).toContain(word);
-    expect(attached).not.toContain("start the command with");
-    expect(attached).not.toContain("only `cp` and `mv`");
+    expect(attached).toBe("");
     // Attached mode never speaks of a live folder, whether or not this computer can make one: nothing is mounted for it.
     const mounted = otherComputersLine({ ...base, shell: "attached", mount: { writeNote: "the project's folder" } });
     expect(mounted).toBe(attached);
@@ -224,15 +222,11 @@ describe("what a session is taught", () => {
     expect(reason).toContain("attach_environment");
     expect(reason).not.toContain("\n");
     expect(reason).not.toMatch(PER_CALL_COMPUTER);
-    // The bot's and the coding session's computers line (the MOSS Code bridge's instructions are this line).
-    const line = otherComputersLine({ computer: "Alpha", scratch: "/s", shell: "attached" });
-    expect(line).toContain("attach_environment");
-    expect(line).toContain("transfer_files");
-    expect(line).not.toMatch(PER_CALL_COMPUTER);
-    // The devices block: a `computer` field is a plugin tool's, never a built-in tool's.
+    // The devices block owns the rule. Only the tool describes how to switch.
     const devices = devicesBlock("Alpha", undefined, false, true);
-    expect(devices).toContain("(list_environments, attach_environment; an attach lasts across turns until you attach again); transfer_files carries files between environments.");
-    expect(devices).toContain("plugin tools and browser tabs require attachment");
+    expect(devices).toContain("session host, online, attached");
+    expect(devices).toContain("plugin tools and browser tabs only on the attached environment");
+    expect(devices).not.toContain("attach_environment");
     expect(devicesBlock("Alpha", undefined, false, false)).toContain("A plugin tool that takes a `computer` field says where it runs.");
     expect(devices).not.toContain("Where a tool takes");
     expect(devices).not.toMatch(PER_CALL_COMPUTER);
@@ -259,7 +253,7 @@ describe("what a session is taught", () => {
       await by("transfer_files").run({ from: "a", to: "b" }),
     ]) said.push(answer.text);
     for (const text of said) expect([text, PER_CALL_COMPUTER.test(text)]).toEqual([text, false]);
-    expect(by("attach_environment").description).toContain("until you call attach_environment again");
+    expect(by("attach_environment").description).toContain("across turns until you switch again");
     expect(by("transfer_files").description).toContain("between environments");
     expect(said.join("\n")).toContain("Call attach_environment with Alpha to work there again.");
   });
