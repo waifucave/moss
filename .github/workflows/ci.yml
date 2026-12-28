@@ -2747,9 +2747,6 @@ jobs:
         unit: ${{ fromJSON(needs.changes.outputs.mac_units || needs.changes.outputs.acceptance_units) }}
     env:
       MOSS_PINNED_BUN: "0"
-      # Row 37 counts a hidden page's 100 ms ticks over 3 s (30 on a free machine, about 3 when throttled; the bar is 20): a shared runner
-      # can starve the page, so the bar here is 10, still well above a throttled page.
-      MOSS_ACCEPT_TICK_MIN: "10"
       # Every "not within N s" wait of the run takes this many times as long (scripts/acceptance/time-scale.ts; a Mac keeps 1): a
       # shared runner is several times slower than the machine the waits were set on, and its speed moves from run to run. A
       # unit runs once (scripts/ci/acceptance-unit.ts), so the one run is the patient one.
@@ -2998,7 +2995,6 @@ jobs:
         unit: ${{ fromJSON(needs.changes.outputs.acceptance_units) }}
     env:
       MOSS_PINNED_BUN: "0"
-      MOSS_ACCEPT_TICK_MIN: "10"
       MOSS_ACCEPT_TIME_SCALE: "3"
       MOSS_ACCEPT_MEASURE: "mac-only"
     steps:
@@ -3116,7 +3112,6 @@ jobs:
     timeout-minutes: 60
     env:
       MOSS_PINNED_BUN: "0"
-      MOSS_ACCEPT_TICK_MIN: "10"
       MOSS_ACCEPT_TIME_SCALE: "3"
       MOSS_ACCEPT_MEASURE: "mac-only"
     steps:
@@ -3244,7 +3239,6 @@ jobs:
         shell: bash
     env:
       MOSS_PINNED_BUN: "0"
-      MOSS_ACCEPT_TICK_MIN: "10"
       MOSS_ACCEPT_TIME_SCALE: "3"
       MOSS_ACCEPT_MEASURE: "mac-only"
     steps:
@@ -3443,7 +3437,6 @@ jobs:
     timeout-minutes: 30
     env:
       MOSS_PINNED_BUN: "0"
-      MOSS_ACCEPT_TICK_MIN: "10"
       MOSS_ACCEPT_TIME_SCALE: "3"
       MOSS_ACCEPT_MEASURE: "mac-only"
     steps:
@@ -3529,7 +3522,6 @@ jobs:
         shell: bash
     env:
       MOSS_PINNED_BUN: "0"
-      MOSS_ACCEPT_TICK_MIN: "10"
       MOSS_ACCEPT_TIME_SCALE: "3"
       MOSS_ACCEPT_MEASURE: "mac-only"
       MOSS_ACCEPT_COMPUTERS_PART: ${{ matrix.part }}
@@ -3692,7 +3684,6 @@ jobs:
         shell: bash
     env:
       MOSS_PINNED_BUN: "0"
-      MOSS_ACCEPT_TICK_MIN: "10"
       MOSS_ACCEPT_TIME_SCALE: "3"
       MOSS_ACCEPT_MEASURE: "mac-only"
     steps:
@@ -4017,7 +4008,6 @@ jobs:
     timeout-minutes: 25
     env:
       MOSS_PINNED_BUN: "0"
-      MOSS_ACCEPT_TICK_MIN: "10"
       MOSS_ACCEPT_TIME_SCALE: "3"
       MOSS_ACCEPT_MEASURE: "mac-only"
       # The build in /Applications since 2026-12-20 (every MOSS so far says 0.124.0, and none has a release tag). The one place that names it.

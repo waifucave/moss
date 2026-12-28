@@ -169,7 +169,6 @@ jobs:
     env:
       MOSS_ACCEPT_POINTER: ${{ inputs.only == 'pointer' && '1' || '0' }}
       MOSS_PINNED_BUN: "0"
-      MOSS_ACCEPT_TICK_MIN: "10"
       MOSS_ACCEPT_TIME_SCALE: "3"
       MOSS_ACCEPT_MEASURE: "mac-only"
     steps:
