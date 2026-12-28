@@ -519,9 +519,7 @@ enum AuditRunner {
                             let kind = issue.auditType == .textClipped ? "textClipped" : "dynamicType"
                             print("IW AUDIT TEXT \(page) \(kind) type \(e?.elementType.rawValue ?? 0) id '\(e?.identifier ?? "")' frame \(e?.frame ?? .zero) :: \(firstLine(e?.label))")
                             print("IW AUDIT TEXT DETAIL \(issue.detailedDescription)")
-                            if bundleID == "com.waifucave.moss.ios" && name == "routineEdit" {
-                                print("IW AUDIT TEXT DEFERRED \(page) \(kind): routine editor")
-                            } else if let reason = sheetTextReason(app: bundleID, screen: name, size: size, check: issue.auditType, element: e) {
+                            if let reason = sheetTextReason(app: bundleID, screen: name, size: size, check: issue.auditType, element: e) {
                                 print("IW AUDIT TEXT KNOWN \(page) \(kind) \(firstLine(e?.label)): \(reason)")
                             } else {
                                 XCTFail("\(page) \(kind): \(firstLine(e?.label)) \(e?.identifier ?? "") — \(issue.detailedDescription)")
