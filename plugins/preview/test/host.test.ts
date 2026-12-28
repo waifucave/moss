@@ -412,6 +412,30 @@ describe("touch and typing", () => {
 describe("one picture and input process", () => {
   const tap = { udid: UDID, x: 603, y: 1311, frameWidth: 1206, frameHeight: 2622 };
   const held = () => ({ source: fakeStream([bytes(1)]), streams: fakeStreams({ hold: true }) });
+  test("a phone starts one input process only on its first gesture and stops with its watch", async () => {
+    const owner = "phone-00000000-0000-0000-0000-000000000001";
+    const commands: unknown[] = [];
+    let starts = 0;
+    const t = make({ ...held(), input: async () => {
+      starts++;
+      let output!: ReadableStreamDefaultController<Uint8Array>;
+      const stdout = new ReadableStream<Uint8Array>({ start(c) { output = c; } });
+      const stdin = new WritableStream<Uint8Array>({ write(b) {
+        commands.push(JSON.parse(new TextDecoder().decode(b)));
+        output.enqueue(new TextEncoder().encode('{"ok":true}\n'));
+      } });
+      return { name: "input", stdout, stdin, exited: new Promise(() => {}) };
+    } });
+    await t.host.phoneOpen({ udid: UDID, owner });
+    expect(starts).toBe(0);
+    expect(await t.host.phoneInput({ owner, input: { kind: "tap", x: 603, y: 1311, frameWidth: 1206, frameHeight: 2622 } })).toEqual({ ok: true });
+    expect(await t.host.phoneInput({ owner, input: { kind: "key", code: "Enter" } })).toEqual({ ok: true });
+    expect(starts).toBe(1);
+    expect(commands).toEqual([{ type: "tap", x: 201, y: 437, width: 402, height: 874 }, { type: "key", code: "Enter" }]);
+    await t.host.close({ owner });
+    t.streams.release();
+  });
+
   test("ten taps, a drag, text and a key use one input process, with a new one after exit", async () => {
     const commands: unknown[] = [];
     let starts = 0;

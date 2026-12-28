@@ -42,7 +42,7 @@ export type Asker = (question: unknown) => Promise<Answer>;
 export async function answer(part: Part, message: { id?: unknown; method?: unknown; params?: unknown }, asker: Asker): Promise<unknown> {
   if (message.id === undefined) return undefined;
   const reply = (result: unknown) => ({ jsonrpc: "2.0", id: message.id, result });
-  const text = (t: string, isError = false) => reply({ content: [{ type: "text", text: t }], ...(isError ? { isError } : {}) });
+  const text = (t: string, isError = false, why?: string) => reply({ content: [{ type: "text", text: t }], ...(isError ? { isError } : {}), ...(why === undefined ? {} : { structuredContent: { why } }) });
   const params = (message.params ?? {}) as { name?: unknown; arguments?: unknown; protocolVersion?: unknown };
   switch (message.method) {
     case "initialize":
@@ -55,7 +55,8 @@ export async function answer(part: Part, message: { id?: unknown; method?: unkno
       const tool = part.tools.find((t) => t.name === params.name);
       if (tool === undefined) return text("There is no such tool here.", true);
       const a = await asker({ op: "call", call: tool.call, args: params.arguments ?? {} });
-      if (!a.ok) return text(a.error ?? "It didn't work.", true);
+      // (Why, in one word too: the trigger of the same part goes by it.)
+      if (!a.ok) return text(a.error ?? "It didn't work.", true, a.why);
       const said = JSON.stringify(a.result);
       return text(tool.others === true ? `${OTHERS}\n${said}` : said);
     }
@@ -65,7 +66,7 @@ export async function answer(part: Part, message: { id?: unknown; method?: unkno
 
 /** Serves `part` until its input ends. */
 export function serve(part: Part): void {
-  const socket = process.env.MOSS_CONNECT_SOCKET ?? "";
+  const socket = process.env.CONNECT_SOCKET ?? "";
   const asker: Asker = (q) => ask(socket, q);
   createInterface({ input: process.stdin }).on("line", (line) => {
     if (line.trim() === "") return;

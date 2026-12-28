@@ -307,30 +307,36 @@ export const commandRLibrary = (runHome: string): string => win32.join(runHome, 
  *  Gradle's `gradle.properties` under GRADLE_USER_HOME, Cargo's `credentials` and `credentials.toml` under CARGO_HOME, npm's
  *  global config under NPM_CONFIG_PREFIX (`etc\npmrc`) and the one `npm_config_globalconfig` names, the per-user one `npm_config_userconfig` names and pip's `PIP_CONFIG_FILE`. The default places are
  *  the secret-read list's; these are read-denied to every fenced command with them. */
-export function movedStoreSecrets(env: PersonEnv | null, processEnv?: Record<string, string | undefined>): string[] {
-  if (env === null) return [];
+export function movedStoreFiles(env: PersonEnv | null, processEnv?: Record<string, string | undefined>): { other: string[]; globalNpm: string[] } {
   const out: string[] = [];
+  const globalNpm: string[] = [];
+  if (env === null) return { other: out, globalNpm };
   const gradle = regValue(env, "GRADLE_USER_HOME", processEnv);
   if (gradle !== undefined && win32.isAbsolute(gradle)) out.push(win32.join(gradle, "gradle.properties"));
   const cargo = regValue(env, "CARGO_HOME", processEnv);
   if (cargo !== undefined && win32.isAbsolute(cargo)) out.push(win32.join(cargo, "credentials"), win32.join(cargo, "credentials.toml"));
   const prefix = regValue(env, "NPM_CONFIG_PREFIX", processEnv);
-  if (prefix !== undefined && win32.isAbsolute(prefix)) out.push(win32.join(prefix, "etc", "npmrc"));
+  if (prefix !== undefined && win32.isAbsolute(prefix)) globalNpm.push(win32.join(prefix, "etc", "npmrc"));
   const global = regValue(env, "NPM_CONFIG_GLOBALCONFIG", processEnv);
-  if (global !== undefined && win32.isAbsolute(global)) out.push(win32.normalize(global));
+  if (global !== undefined && win32.isAbsolute(global)) globalNpm.push(win32.normalize(global));
   // npm's per-user config (`npm_config_userconfig`, the person's `.npmrc` moved) and pip's (`PIP_CONFIG_FILE`: index URLs with a token): the
   // default places are the secret-read list's, these are the same files where the person moved them.
   const user = regValue(env, "NPM_CONFIG_USERCONFIG", processEnv);
   if (user !== undefined && win32.isAbsolute(user)) out.push(win32.normalize(user));
   const pip = regValue(env, "PIP_CONFIG_FILE", processEnv);
   if (pip !== undefined && win32.isAbsolute(pip)) out.push(win32.normalize(pip));
-  return out;
+  return { other: out, globalNpm };
+}
+
+export function movedStoreSecrets(env: PersonEnv | null, processEnv?: Record<string, string | undefined>): string[] {
+  const { other, globalNpm } = movedStoreFiles(env, processEnv);
+  return [...other, ...globalNpm];
 }
 
 /** Whether the person can change a file's permissions, from one try at opening it for WRITE_DAC (`open`: whether it opened, and the Windows error when
  *  not). Only ACCESS_DENIED (5) is a no: that is a file the person can't change (a machine-wide npm prefix an administrator installed). A file another
  *  program has open (a sharing or lock violation, 32 and 33) is tried again briefly; if it is still busy it counts as changeable, so the stamp is tried
- *  and, failing, REFUSES the command: a credential file the person could deny is never left undenied for a lock. Any other error (the path is gone, a
+ *  and a lock never counts as permission denied. Any other error (the path is gone, a
  *  name Windows can't open) is not an answer about the permissions either: changeable, the stamp decides. */
 export function canChangePermissions(open: () => { opened: boolean; error: number }, o: { sleep: (ms: number) => void; retries?: number; pauseMs?: number }): boolean {
   for (let i = 0; ; i++) {
@@ -351,9 +357,22 @@ export function stampableStoreSecrets(paths: readonly string[], o: { home: strin
   const out: string[] = [];
   for (const p of paths) {
     if (pathWithin(p, o.home, "windows") || !exists(p) || o.writable(p)) { out.push(p); continue; }
-    o.say?.(`a credential file the person can't change (${p}) can't be denied by name to a command; it is left to its own permissions`, p);
+    o.say?.(storePermissionNotice(p), p);
   }
   return out;
+}
+
+export const storePermissionNotice = (p: string) => `a credential file the person can't change (${p}) can't be denied by name to a command; it is left to its own permissions`;
+
+/** Match the pinned launcher's read-only ACL failure for this exact file. A sharing
+ *  violation, a different object or an unrelated access error leaves the refusal intact. */
+export function npmReadStampDenied(path: string, result: { code: number; stderr: string; stdout: string }): boolean {
+  if (result.code !== 1) return false;
+  const line = (result.stderr || result.stdout).trim().split(/\r?\n/, 1)[0]!.toLowerCase();
+  return [path, win32.toNamespacedPath(path)].some((name) => {
+    const p = name.toLowerCase();
+    return line === `srt-win: deny '${p}': recompose '${p}' (sbaceset { grant: none, deny: some(readdeny), deny_fdc: false, deny_delete: false }): recompose '${p}': setnamedsecurityinfow('${p}'): win32_error=0x00000005`;
+  });
 }
 
 const regValue = (env: PersonEnv, name: string, processEnv?: Record<string, string | undefined>): string | undefined => {

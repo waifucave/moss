@@ -1305,6 +1305,10 @@ class CoreEngineClient(
         val link = lock.withLock { conn?.takeIf { it.state() == LinkState.UP } } ?: throw NotSaved()
         try { link.providerKey(plugin, index.toUInt(), key) } catch (e: CancellationException) { throw e } catch (_: Exception) { throw NotSaved() }
     }
+    override suspend fun useSavedKey(plugin: String, index: Int): Unit = io {
+        val link = lock.withLock { conn?.takeIf { it.state() == LinkState.UP } } ?: throw NotSaved()
+        try { link.providerBrowser(plugin, index.toUInt()); Unit } catch (e: CancellationException) { throw e } catch (_: Exception) { throw NotSaved() }
+    }
 
     // Sessions
 

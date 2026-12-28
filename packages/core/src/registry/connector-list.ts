@@ -118,7 +118,7 @@ interface MacPart extends Omit<KnownPart, "on"> {
 }
 const asks = (yes = "Allow") => `macOS asks next. Choose ${yes}.`;
 export const MAC_PARTS: readonly MacPart[] = [
-  { id: "apple-calendar", plugin: "moss/mac-calendar", name: "Apple Calendar", does: "look up, add and change your appointments", about: "Looks up, adds and changes your appointments, in every account your Mac has: Google, Outlook, iCloud.", asks: asks("Allow Full Access"), finds: "google calendar outlook exchange icloud appointments events schedule meeting" },
+  { id: "apple-calendar", plugin: "moss/mac-calendar", name: "Apple Calendar", does: "look up, add and change your appointments", about: "Looks up, adds and changes your appointments, in every account your Mac has: Google, Outlook, iCloud. While a routine waits for an appointment, MOSS looks into your calendars by itself.", asks: asks("Allow Full Access"), finds: "google calendar outlook exchange icloud appointments events schedule meeting" },
   { id: "apple-mail", plugin: "moss/mac-mail", name: "Apple Mail", does: "find, read and write your mail", about: "Finds, reads and writes your mail, in every account Mail has: Gmail, Outlook, iCloud.", asks: asks(), finds: "gmail google email e-mail mail outlook hotmail icloud inbox" },
   { id: "imessage", plugin: "moss/mac-messages", name: "iMessage", does: "send messages in your name", about: "Sends messages to people in your name, through Messages.", asks: asks(), finds: "messages sms text apple message send" },
   { id: "imessage-history", plugin: "moss/mac-message-history", name: "iMessage history", does: "read the messages kept on your Mac", about: "Reads the messages kept on your Mac.", switch: true,

@@ -13,6 +13,31 @@ afterAll(() => { for (const t of temps) rmSync(t, { recursive: true, force: true
 const declOf = (agent: string) => readQuirksFile(join(import.meta.dir, `../../../../../plugins/moss/plugins/agent-${agent}`), "quirks.json").savedSessions!;
 const LONG_AGO = new Date(Date.now() - 3_600_000);
 
+test("a current session export keeps flat message ids, the words and their order when imported back", async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "moss-import-")));
+  temps.push(dir);
+  const sid = "ses_123456789012345", msg = "msg_123456789012345";
+  let text = JSON.stringify({ unrelated: "outside the conversation", info: { id: sid, location: { directory: dir } }, messages: [
+    { id: msg, type: "user", text: msg }, { id: "msg_223456789012345", type: "assistant", content: [], credentialID: "local-reference" },
+  ] });
+  const store = new SavedSessions({ name: "OpenCode", decl: declOf("opencode"), env: () => ({}), command: async (args) => {
+    if (args[1] === "export") return text;
+    text = readFileSync(args[2]!, "utf8");
+    return "";
+  } });
+  const { files } = await store.look(sid, dir, undefined, dir);
+  const transfer = readFileSync(files[0]!.path, "utf8");
+  expect(transfer).not.toContain("local-reference");
+  expect(transfer).not.toContain("outside the conversation");
+  const id = await store.commands!.importSession(files.map(f => ({ ...f, from: f.path })), sid, dir);
+  const copy = JSON.parse(text);
+  expect(id).not.toBe(sid);
+  expect(copy.info.id).toBe(id);
+  expect(copy.messages[0].id).not.toBe(msg);
+  expect(copy.messages[0].text).toBe(msg);
+  expect(copy.messages.map((m: { type: string }) => m.type)).toEqual(["user", "assistant"]);
+});
+
 test("a session back on its first environment gets fresh record ids, with its references intact and its words unchanged", async () => {
   const dir = mkdtempSync(join(tmpdir(), "moss-import-"));
   temps.push(dir);

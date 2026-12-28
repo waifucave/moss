@@ -64,7 +64,7 @@ const hillAtDawn = (): Uint8Array => paintedPng(1040, 586, (x, y) => {
 });
 
 /** The small real documents, generated here (no file of the repository's): written into the coding session's folder. */
-function fixtures(): Record<string, Uint8Array> {
+export function fixtures(): Record<string, Uint8Array> {
   return {
     [DOCS.documents]: richDocx(),
     [DOCS.sheets]: richXlsx(),

@@ -3,6 +3,7 @@
 // could send them (the mux in the process is no trust boundary).
 import { describe, expect, test } from "bun:test";
 import type { ApiRouter } from "../../contracts/plugin-host";
+import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { FETCH_LIMITS } from "../fetch-wire";
 import { fetchChannel } from "../fetch-daemon";
 import { InvocationTable } from "../invocations";
@@ -10,7 +11,7 @@ import { InvocationTable } from "../invocations";
 const CORE = { caller: { kind: "core" } } as never;
 
 /** A router whose `net.fetch` answers what `answer` gives; records each request's init. */
-function harness(answer: (url: string, init: RequestInit) => Promise<Response> | Response, limits?: Parameters<typeof fetchChannel>[0]["limits"], owns?: (pluginId: string) => boolean) {
+function harness(answer: (url: string, init: RequestInit) => Promise<Response> | Response, limits?: Parameters<typeof fetchChannel>[0]["limits"], owns?: (pluginId: string) => boolean, clock?: FakeClock) {
   const sent: { m: string; p: Record<string, unknown> }[] = [];
   const inits: RequestInit[] = [];
   const router: ApiRouter = async (call) => {
@@ -19,7 +20,7 @@ function harness(answer: (url: string, init: RequestInit) => Promise<Response> |
     inits.push(init);
     return answer(url, init);
   };
-  const ch = fetchChannel({ process: "moss", router, invocations: new InvocationTable(), send: (m, p) => sent.push({ m, p: p as Record<string, unknown> }), ...(limits !== undefined ? { limits } : {}), ...(owns !== undefined ? { owns } : {}) });
+  const ch = fetchChannel({ process: "moss", router, invocations: new InvocationTable(), send: (m, p) => sent.push({ m, p: p as Record<string, unknown> }), ...(limits !== undefined ? { limits } : {}), ...(owns !== undefined ? { owns } : {}), ...(clock && { clock }) });
   const call = (m: string, p: Record<string, unknown>) => ch.methods[m]!(p, CORE);
   const head = (pluginId: string, fetchId: string, extra: Record<string, unknown> = {}) => call("pluginHost.fetch", { pluginId, fetchId, url: "https://api.example.com/x", method: "GET", headers: [], ...extra });
   return { ch, sent, inits, call, head };
@@ -222,34 +223,31 @@ describe("the daemon's fetch limits, against a misbehaving peer", () => {
   });
 
   test("a body nobody reads (no credit back) is held at most the credit wait: then it ends, its slot freed, the worker told why", async () => {
-    // The credit wait is the test's own: a timer asked for with this marker length is held here and fired by hand, so what
-    // the test checks never depends on how long the 32 heads take (a real 100 ms wait ran out under load, freeing slots).
-    const WAIT = 987_654;
-    const held: (() => void)[] = [];
-    const real = globalThis.setTimeout;
-    globalThis.setTimeout = ((fn: () => void, ms?: number, ...rest: unknown[]) => {
-      if (ms === WAIT) { held.push(fn); return 0; }
-      return (real as (...a: unknown[]) => unknown)(fn, ms, ...rest);
-    }) as unknown as typeof setTimeout;
+    const clock = new FakeClock();
+    const h = harness(() => new Response(new Uint8Array(1024 * 1024), { status: 429 }), undefined, undefined, clock);
     try {
-      const h = harness(() => new Response(new Uint8Array(1024 * 1024), { status: 429 }), { creditWaitMs: WAIT });
       for (let i = 0; i < 32; i++) expect(((await h.head("moss/aa", `u${i}`)) as { status: number }).status).toBe(429);
       // Each of the 32 has sent its first window and is waiting for credit: wait for that, not for a time.
-      for (let i = 0; i < 1000 && held.length < 32; i++) await tick();
-      expect(held).toHaveLength(32);
+      for (let i = 0; i < 1000 && clock.pending() < 32; i++) await tick();
+      expect(clock.pending()).toBe(32);
+      clock.stall(5 * 3_600_000);
+      clock.advance(FETCH_LIMITS.creditWaitMs - 1);
+      await flush();
+      expect(h.ch.open).toBe(32);
       // 32 open, each waiting for credit: the 33rd is refused now...
       expect((await rejection(h.head("moss/aa", "u32")))?.message).toContain("32 fetches open");
       // ...and goes out once the wait has ended them.
-      for (const fire of held.splice(0)) fire();
+      clock.advance(1);
       for (let i = 0; i < 1000 && h.ch.open > 0; i++) await tick();
       expect(h.ch.open).toBe(0);
       expect(((await h.head("moss/aa", "u33")) as { status: number }).status).toBe(429);
       const errors = h.sent.filter((s) => s.m === "pluginHost.fetchBody" && s.p.error !== undefined);
       expect(errors).toHaveLength(32);
       expect((errors[0]!.p.error as { code: string; message: string })).toMatchObject({ code: "timeout", message: expect.stringContaining("nobody read the response body") });
-      h.ch.closeAll();
     } finally {
-      globalThis.setTimeout = real;
+      h.ch.closeAll();
     }
+    await flush();
+    expect(clock.pending()).toBe(0);
   });
 });

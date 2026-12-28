@@ -406,6 +406,10 @@ public final class SettingsModel {
 
     public func setToggle(_ entry: SettingsEntry, to value: Bool) async {
         guard canEdit(entry), entry.knownKind == .toggle else { return }
+        if entry.id == "model.local", value, entry.downloadBytes != nil, let env = selectedList?.computer {
+            pendingConfirmation = PendingSettingConfirmation(computer: env, entry: entry, choice: SettingChoice(value: .bool(true), title: entry.title))
+            return
+        }
         await sendSet(entry, value: .bool(value), confirmed: false)
     }
 
@@ -413,7 +417,13 @@ public final class SettingsModel {
         guard canEdit(entry), entry.knownKind == .choice else { return }
         if entry.value == value { return }
         let matched = choice ?? choices(for: entry).first(where: { $0.value == value })
-        if entry.change == .confirm, let matched, matched.confirm {
+        if matched?.off != nil { return }
+        let download = entry.id == "model.localFiles" && (value == .text("on") || value == .text("again"))
+        if download && entry.downloadBytes == nil, let env = selectedList?.computer {
+            rowErrors[rowKey(computer: env, id: entry.id)] = phoneText("Update MOSS on this environment to change this here.")
+            return
+        }
+        if let matched, download || (entry.change == .confirm && matched.confirm) {
             guard let env = selectedList?.computer else { return }
             pendingConfirmation = PendingSettingConfirmation(computer: env, entry: entry, choice: matched)
             return
@@ -550,6 +560,7 @@ public final class SettingsModel {
         case "tools": return "Tools"
         case "opensky": return "OpenSky"
         case "privacy": return "Private files"
+        case "telemetry": return "Telemetry"
         case "levels": return "Approval level"
         default:
             if sectionId.hasPrefix("bot:") {

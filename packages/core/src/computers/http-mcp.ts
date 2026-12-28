@@ -64,6 +64,9 @@ export interface HttpMcpOptions {
   log?(line: string): void;
 }
 
+/** How long a server that has had too many requests wants to be left alone, where it says so in seconds. */
+const asksToWait = (after: string | null): string => (after !== null && /^\d{1,6}$/.test(after.trim()) ? ` and asks to wait ${Number(after)} s` : "");
+
 /** Opens a plugin's `http` MCP servers as channels, for PluginMcp (`PluginMcpOptions.http`). */
 export class HttpMcpOpener implements Pick<PluginHost, "openMcp"> {
   readonly #o: HttpMcpOptions;
@@ -281,7 +284,7 @@ class HttpChannel implements McpChannel {
         const said = currentHeaders(message) === undefined ? undefined : errorOf(await readCapped(res).catch(() => undefined));
         if (said !== undefined) return this.#deliver({ jsonrpc: "2.0", id: message.id, error: said });
         await res.body?.cancel().catch(() => undefined);
-        return this.#fail(message, res.status === 401 || res.status === 403 ? `the server refused the request (${res.status}): its key or sign-in is missing or wrong` : `the server answered ${res.status}`);
+        return this.#fail(message, res.status === 401 || res.status === 403 ? `the server refused the request (${res.status}): its key or sign-in is missing or wrong` : `the server answered ${res.status}${res.status === 429 ? asksToWait(res.headers.get("retry-after")) : ""}`);
       }
       const type = (res.headers.get("content-type") ?? "").toLowerCase();
       if (type.includes("text/event-stream")) return await this.#events(res, message);

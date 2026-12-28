@@ -386,7 +386,7 @@ export const MOUNT_METHODS = {
   },
   "mount.symlink": { params: z.object({ path: MountPath, target: z.string().min(1).max(4096), as: MountOpener.optional() }), result: z.object({ attr: MountAttr }) },
   "mount.readlink": { params: z.object({ path: MountPath }), result: z.object({ target: z.string().max(4096) }) },
-  /** Every answered write is already durable; answered at once. */
+  /** macOS waits for a full sync of the existing file on its holder, under the write grant. */
   "mount.fsync": { params: z.object({ path: MountPath }), result: Ok },
   /** 1.3, LINUX ONLY (Form A): the launcher's word that the mount is made, sent once, after the hello and before it
    *  execs bubblewrap, right after its OWN read of `/proc/self/mountinfo` shows exactly the mount point with type

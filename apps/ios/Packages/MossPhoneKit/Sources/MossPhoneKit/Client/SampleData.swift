@@ -924,6 +924,10 @@ public enum SampleData {
                     accessEntry("browser-extension", "Your own browser", "ask", studioAt),
                     accessEntry("com.example.notebook", "Notebook", "always", studioAt),
                     accessEntry("com.example.shell", "Shell", "refuse", studioAt),
+                    SettingsEntry(id: "telemetry.tools", section: "telemetry", title: "Tools", help: "Calls and failures by built-in tool. Plugins and connectors count as other.", kind: "toggle", value: .bool(false), change: .no, asOf: studioAt),
+                    SettingsEntry(id: "telemetry.failures", section: "telemetry", title: "Failure reports", help: "Failure code, place in MOSS, MOSS version and system, with a count.", kind: "toggle", value: .bool(false), change: .no, asOf: studioAt),
+                    SettingsEntry(id: "telemetry.startup", section: "telemetry", title: "Startup time", help: "How often the engine starts in each time range.", kind: "toggle", value: .bool(false), change: .no, asOf: studioAt),
+                    SettingsEntry(id: "telemetry.preview", section: "telemetry", title: "Show what would be sent", kind: "state", choicesFrom: "telemetry.preview", value: .text("Reporting is unavailable. Nothing is sent."), change: .no, asOf: studioAt),
                     SettingsEntry(
                         id: "computer.level", section: "levels", title: "Studio's level",
                         help: "What bots and agents on this environment may do without asking you.",

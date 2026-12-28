@@ -3,11 +3,13 @@
 // letter-sized stripes in place of the messages are sharp in the middle of the page, fade step by step at both ends, and can't be read through any glass.
 // (Until then a bar with a blur of its own lay at the top and one blurred band under the box; `compareMaterials` measured those.)
 
+import { captureAt } from "./capture.mjs";
+
 const settled = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
 
 /** Red of each device pixel around the points, `radius` CSS pixels to both sides, in one finished picture. */
-async function rows(page, points) {
-  const data = (await page.screenshot({ caret: "hide", animations: "disabled" })).toString("base64");
+async function rows(page, points, take) {
+  const data = (await take()).toString("base64");
   return page.evaluate(async ({ data, points }) => {
     const img = new Image();
     img.src = "data:image/png;base64," + data;
@@ -32,7 +34,7 @@ export async function checkBotGlass(page, name) {
     .messages > *, .jump, .composer__box > *, .conversation__capsule > *, .conversation__actions svg { visibility: hidden !important }
     .conversation[data-floating] > .messages { background: ${css} !important }`);
   try {
-    const at = await page.evaluate(() => {
+    const measure = () => page.evaluate(() => {
       const rect = (s) => document.querySelector(s).getBoundingClientRect();
       const pane = rect(".messages"), box = rect(".composer__box"), capsule = rect(".conversation__capsule"), round = rect(".conversation__actions .round-button");
       const edges = [".soft-edge--top", ".soft-edge--foot"].map((s) => {
@@ -50,9 +52,11 @@ export async function checkBotGlass(page, name) {
     });
     await paint("repeating-linear-gradient(90deg, black 0 3px, white 3px 6px)");
     await page.evaluate(settled);
+    const at = await measure();
+    const take = () => captureAt(name + " glass", measure, () => page.screenshot({ caret: "hide", animations: "disabled" }), at);
     const ramp = ({ top, bottom }, down) => Array.from({ length: 12 }, (_, i) => ({ x: at.side, y: down ? top + 2 + (i * (bottom - top - 4)) / 11 : bottom - 2 - (i * (bottom - top - 4)) / 11 })).reverse();
     const heads = ramp(at.edges[0], true), feet = ramp(at.edges[1], false);
-    const read = (await rows(page, [{ x: at.side, y: at.middle }, ...heads, ...feet, ...at.glass])).map(range);
+    const read = (await rows(page, [{ x: at.side, y: at.middle }, ...heads, ...feet, ...at.glass], take)).map(range);
     const seen = { middle: read[0], top: read.slice(1, 13), foot: read.slice(13, 25), glass: read.slice(25) };
     console.log(`BOT_GLASS ${name} box/name/button ${JSON.stringify(seen)}`);
     if (seen.middle < 240) throw new Error("The page itself must be sharp: " + seen.middle);
@@ -64,7 +68,7 @@ export async function checkBotGlass(page, name) {
     if (Math.max(...seen.glass) > 8) throw new Error("Letters can be read through the glass (box, name, button): " + seen.glass);
     // The glass still says what lies under it: two colours side by side stay two, their line softened.
     await paint(`linear-gradient(90deg, #ed5841 ${at.glass[0].x}px, #4466cf ${at.glass[0].x}px) fixed`);
-    const [box] = await rows(page, [{ ...at.glass[0], radius: 64 }]);
+    const [box] = await rows(page, [{ ...at.glass[0], radius: 64 }], take);
     const tone = (i) => box[i][0] - box[i][1], n = box.length;
     const colour = { far: Math.abs(tone(4) - tone(n - 5)), near: Math.abs(tone(Math.floor(n / 2 - n / 32)) - tone(Math.floor(n / 2 + n / 32))) };
     console.log(`BOT_GLASS_COLOUR ${name} ${JSON.stringify(colour)}`);

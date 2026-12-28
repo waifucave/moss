@@ -22,6 +22,7 @@ public struct SettingsScreen: View {
     @State private var helpEntry: SettingsEntry?
     @State private var showingAddHost = false
     @State private var addHostModel: PairingModel?
+    @Environment(\.codePages) private var historyPages
     @State private var path: [SettingsPage] = []
     @State private var query = ""
     @State private var showsScreen = false
@@ -68,6 +69,8 @@ public struct SettingsScreen: View {
                     switch page {
                     case .phone: phonePage
                     case .about: aboutPage
+                    case .licences: LicencesPage(appName: appName)
+                    case .licence(let part): LicencePage(part: part)
                     case .shard: ShardCreator(model: model)
                     case .tab(let id, let focus): tabPage(id, focus: focus)
                     case .plugin(let id, let focus): PluginPage(model: model, id: id, onHelp: { helpEntry = $0 }).id(focus)
@@ -78,10 +81,13 @@ public struct SettingsScreen: View {
                     case .provider(let id?): ProviderKeyPage(model: model, id: id, onSaved: { path.removeLast(min(2, path.count)) })
                     case .secret(let name): SecretPage(model: model, name: name, onDone: { if !path.isEmpty { path.removeLast() } })
                     case .device(let id): DevicePage(model: model, id: id, now: nowMs)
+                    case .choices(let id): if let entry = model.entry(id: id) { SettingsChoicePickerScreen(model: model, entry: entry) }
                     }
                 }
         }
+        .onChange(of: path) { _, next in if model.app == .code { historyPages?.settings = next } }
         .onAppear {
+            if model.app == .code, let saved = historyPages?.settings, !saved.isEmpty, path.isEmpty { path = saved; return }
             if model.app == .code, let codeSetting, path.isEmpty { path = [codeSetting]; return }
             // For pictures and tests (Debug): open at one tab.
             if model.app == .code, opensAt == "shard", path.isEmpty { path = [.shard]; return }
@@ -188,7 +194,11 @@ public struct SettingsScreen: View {
             Button("Cancel", role: .cancel) { model.cancelConfirmation() }
             Button("Confirm") { Task { await model.confirmPending() } }
         } message: { pending in
-            Text(phoneText("Change {0} to {1}?", phoneText(pending.entry.title), phoneText(pending.choice.title)))
+            if let bytes = pending.entry.downloadBytes {
+                Text(phoneText("Download the local model ({0}) on {1}?", ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file), pending.computer))
+            } else {
+                Text(phoneText("Change {0} to {1}?", phoneText(pending.entry.title), phoneText(pending.choice.title)))
+            }
         }
         .task {
             // Code observes the account setting while its main window is open.
@@ -206,6 +216,9 @@ public struct SettingsScreen: View {
     /// For pictures and tests (Debug): the pages a `-settingsTab` name opens, from the tab down (`plugins/weather`).
     static func place(_ name: String) -> [SettingsPage] {
         if name == "phone" { return [.phone] }
+        if name == "about" { return [.about] }
+        if name == "licences" { return [.about, .licences] }
+        if name == "licence" { return [.about, .licences] + Licences.kept.parts.prefix(1).map(SettingsPage.licence) }
         let part = name.split(separator: "|").map(String.init)
         guard let tab = part.first else { return [] }
         let first = SettingsPage.tab(tab, focus: nil)
@@ -213,7 +226,8 @@ public struct SettingsScreen: View {
         switch tab {
         case "plugins": return [first, part[1] == "models" ? .modelPlugins : .plugin(part[1], focus: nil)]
         case "tools": return [first, .tools(server: part[1])] + (part.count > 2 ? [.tool(server: part[1], name: part[2])] : [])
-        case "keys": return [first, part[1] == "provider" ? .provider(nil) : .secret(part[1] == "new" ? nil : part[1])]
+        case "keys" where part[1] == "models": return [first, .choices("model.default")]
+        case "keys": return [first] + (part[1] == "provider" ? [.provider(nil)] + part.dropFirst(2).map { .provider($0) } : [.secret(part[1] == "new" ? nil : part[1])])
         case "devices": return [first, .device(part[1])]
         default: return [first]
         }
@@ -297,7 +311,7 @@ public struct SettingsScreen: View {
 
     /// The tabs as cards: what is the person's, how it looks and tells, what bots can use, what they may do; then what plugins add.
     private var groups: [[SettingsSectionGroup]] {
-        let known = [["account", "keys", "models", "devices"], ["appearance", "notifications"], ["plugins", "tools", "opensky"], ["privacy", "levels"]]
+        let known = [["account", "keys", "models", "devices"], ["appearance", "notifications"], ["plugins", "tools", "opensky"], ["privacy", "telemetry", "levels"]]
         let rest = model.tabs.filter { tab in !known.contains { $0.contains(tab.id) } }
         return (known.map { ids in model.tabs.filter { ids.contains($0.id) } } + [rest]).filter { !$0.isEmpty }
     }
@@ -420,6 +434,7 @@ public struct SettingsScreen: View {
                 FadingDetailRow(label: phoneText("Version"), value: model.version)
                 if let built = model.built { FadingDetailRow(label: phoneText("Built"), value: built) }
             }
+            Section { NavigationLink(phoneText("Licences"), value: SettingsPage.licences).accessibilityIdentifier("settings-licences") }
         }
         .contentMargins(.top, 8, for: .scrollContent)
         .navigationTitle("About")
@@ -585,6 +600,7 @@ private struct KeyField: View {
 }
 
 struct SettingEntryRow: View {
+    @State private var report: String?
     @Bindable var model: SettingsModel
     let entry: SettingsEntry
     let onHelp: () -> Void
@@ -601,12 +617,13 @@ struct SettingEntryRow: View {
             switch entry.knownKind {
             case .toggle:
                 rowLayout {
-                    if editable {
+                    if editable || entry.section == "telemetry" {
                         Toggle(phoneText(entry.title), isOn: Binding(
                             get: { if case .bool(let b) = entry.value { return b }; return false },
                             set: { v in Task { await model.setToggle(entry, to: v) } }
                         ))
                         .labelsHidden()
+                        .disabled(!editable)
                         .tint(Theme.switchTint)
                     } else {
                         Text(phoneText(entry.value?.displayText ?? "Off"))
@@ -741,6 +758,16 @@ struct SettingEntryRow: View {
                 .padding(.top, 8)
                 if editable { KeyField(model: model, entry: entry) }
 
+            case .state where entry.id == "telemetry.preview":
+                Text(entry.value?.displayText ?? "").font(.footnote).foregroundStyle(Theme.subtle)
+                Button(phoneText(entry.title)) {
+                    Task {
+                        await model.loadChoices(for: entry)
+                        report = model.choicesError(for: entry) ?? model.choices(for: entry).map(\.title).joined()
+                    }
+                }.foregroundStyle(.primary)
+                .onChange(of: model.selectedList) { _, _ in report = nil }
+                if let report { Text(verbatim: report.isEmpty ? "[]" : report).font(.system(.footnote, design: .monospaced)).textSelection(.enabled) }
             case .state:
                 rowLayout {
                     Text(entry.value?.displayText ?? "—")
@@ -753,6 +780,9 @@ struct SettingEntryRow: View {
                 EmptyView()
             }
 
+            if entry.section == "telemetry", let help = entry.help {
+                Text(phoneText(help)).font(.footnote).foregroundStyle(Theme.subtle)
+            }
             // The environment may already have registered another phone. This build
             // still needs push setup, even when the shared list has no setup row.
             if entry.id == "push.enabled", model.entry(id: "push.setup") == nil,
@@ -805,7 +835,7 @@ struct SettingEntryRow: View {
             Text(entry.id.hasPrefix("opensky:") ? entry.title : phoneText(SettingsModel.nameInTab(entry)))
                 .foregroundStyle(Color.primary)
                 .fixedSize(horizontal: false, vertical: true)
-            if entry.help != nil {
+            if entry.help != nil && entry.section != "telemetry" {
                 Button(action: onHelp) {
                     MossGlyph(.help, size: 20)
                         .font(.footnote)
@@ -847,30 +877,20 @@ private struct SettingsChoicePickerScreen: View {
                     .foregroundStyle(Theme.subtle)
             } else {
                 ForEach(filtered) { choice in
-                    Button {
-                        Task {
-                            await model.choose(currentEntry, value: choice.value, choice: choice)
-                            if model.pendingConfirmation == nil && model.error(for: currentEntry) == nil {
-                                dismiss()
+                    // One that can't be chosen is no button: greyed once, so its reason can be read.
+                    if choice.off != nil { row(choice).accessibilityElement(children: .combine) } else {
+                        Button {
+                            Task {
+                                await model.choose(currentEntry, value: choice.value, choice: choice)
+                                if model.pendingConfirmation == nil && model.error(for: currentEntry) == nil {
+                                    dismiss()
+                                }
                             }
-                        }
-                    } label: {
-                        HStack {
-                            Text(choice.title)
-                                .foregroundStyle(Color.primary)
-                                .fadesWhenLong(wrapLines: 2)
-                            Spacer()
-                            if choice.value == currentEntry.value {
-                                MossGlyph(.check, size: 18)
-                                    .foregroundStyle(Color.primary)
-                                    .accessibilityHidden(true)
-                            }
-                        }
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+                        } label: { row(choice) }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(choice.value == currentEntry.value ? [.isSelected] : [])
+                        .accessibilityIdentifier("settings-choice-\(choice.value.displayText)")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(choice.value == currentEntry.value ? [.isSelected] : [])
                 }
             }
             if let err = model.error(for: currentEntry) {
@@ -888,6 +908,29 @@ private struct SettingsChoicePickerScreen: View {
         .task { await model.loadChoices(for: currentEntry) }
         .tint(Theme.accent)
     }
+
+    private func row(_ choice: SettingChoice) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(choice.title)
+                    .foregroundStyle(choice.off == nil ? Color.primary : Theme.subtle)
+                    .fadesWhenLong(wrapLines: 2)
+                if let said = choice.off ?? choice.detail {
+                    Text(modelWords(said)).font(.footnote).foregroundStyle(Theme.subtle)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.vertical, choice.off == nil && choice.detail == nil ? 0 : 6)
+            Spacer()
+            if choice.value == currentEntry.value {
+                MossGlyph(.check, size: 18)
+                    .foregroundStyle(Color.primary)
+                    .accessibilityHidden(true)
+            }
+        }
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+    }
 }
 
 /// A read-only label/value row whose value fades at its trailing end when long instead of showing an ellipsis.
@@ -900,7 +943,7 @@ struct FadingDetailRow: View {
         FadingLabeledControl(label: label) {
             Text(value)
                 .foregroundStyle(Theme.subtle)
-                .fadesWhenLong(wrapLines: 2)
+                .fadesWhenLong(wrapLines: nil)
                 .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
         }
         .accessibilityElement(children: .combine)
@@ -974,7 +1017,7 @@ struct FadingMenuPicker: View {
 
     @ViewBuilder
     private var title: some View {
-        if whole {
+        if leading {
             Text(currentTitle)
                 .foregroundStyle(Theme.subtle)
                 .fixedSize(horizontal: false, vertical: true)

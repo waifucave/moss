@@ -110,14 +110,17 @@ test("a coding session recorded as attached: its calls go to the attached enviro
     const out = await preTool(options, "Bash", { command: "cat proj/who" }, "t1");
     expect(toolResult(out)?.content).toBe("Beta");
     expect(ran).toEqual(["Beta: cat proj/who"]);
-    // A file tool: a relative path is Beta's; a tree path names its own computer; this computer's own tree path is rewritten
-    // to its real path for the fence and the runtime's own tool.
     expect(toolResult(await preTool(options, "Read", { file_path: "proj/who" }, "t2"))?.content).toContain("Beta");
-    expect(toolResult(await preTool(options, "Read", { file_path: "home/Gamma/proj/who" }, "t3"))?.content).toContain("Gamma");
-    expect(await preTool(options, "Read", { file_path: "home/Alpha/x" }, "t4")).toEqual({});
-    // A `cd home/<Other>` line moves nothing.
-    await preTool(options, "Bash", { command: "cd home/Gamma/proj && cat who" }, "t5");
-    expect(ran.at(-1)).toBe("Beta: cd home/Gamma/proj && cat who");
+    for (const [id, name, input] of [
+      ["t3", "Read", { file_path: "home/Gamma/proj/who" }],
+      ["t4", "Read", { file_path: "home/Alpha/x" }],
+      ["t5", "Bash", { command: "cd home/Gamma/proj && cat who" }],
+      ["t8", "Write", { file_path: "home/Gamma/no.txt", content: "no" }],
+    ] as const) expect(await preTool(options, name, input, id)).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("attach_environment") } });
+    expect(ran).toEqual(["Beta: cat proj/who"]);
+    expect(await Bun.file(join(gamma.home, "no.txt")).exists()).toBe(false);
+    expect(toolResult(await preTool(options, "Write", { file_path: "home/Beta/yes.txt", content: "yes" }, "t9"))?.isError).toBeFalsy();
+    expect(await Bun.file(join(beta.home, "yes.txt")).text()).toBe("yes");
     // The call the door answered is let through the permission check once; its own tools need no card; another call is asked as before.
     const canUse = (options as unknown as { canUseTool: (n: string, i: Record<string, unknown>, o: { signal: AbortSignal; toolUseID: string }) => Promise<{ behavior: string }> }).canUseTool;
     const sig = new AbortController().signal;
@@ -157,6 +160,8 @@ test("what an edit of an attached session did is counted: on this environment by
       writeFileSync(file, "one\n2\n3\n");
       for (const m of (options!.hooks as { PostToolUse: HookCallbackMatcher[] }).PostToolUse) for (const h of m.hooks) await h({ hook_event_name: "PostToolUse", tool_name: "Edit", tool_input: { ...here, file_path: file }, tool_use_id: "e1", tool_response: "Edited." } as never, "e1", { signal: new AbortController().signal } as never);
       yield did("e1");
+      const server = (options!.mcpServers as Record<string, { instance: { callTool(n: string, a: unknown): Promise<unknown> } }>).moss_core!.instance;
+      await server.callTool("attach_environment", { environment_id: "Beta" });
       // On Beta: the call is answered there, and no file of this environment is read for it.
       const there = { file_path: "home/Beta/proj/who", old_string: "Beta", new_string: "Gamma\nDelta" };
       yield use("e2", there);
@@ -209,9 +214,10 @@ test("a recorded environment that is paired but off fails the call and stays; on
   const failed = (await off.hooks.handOff[0]!.hooks[0]!(raw as never, "o1", sig)) as { hookSpecificOutput: { toolResult: { content: string; isError: boolean } } };
   expect(failed.hookSpecificOutput.toolResult).toEqual({ content: "Error: environment offline: Beta is offline", isError: true });
   expect(ran).toEqual([]);
-  expect(off.instructions).not.toContain("no longer one of the user's");
+  expect(off.instructions).not.toContain("no longer paired");
   const lost = session("dev_not_paired_0000");
-  expect(lost.instructions).toContain("The environment you were attached to is no longer one of the user's, so you are attached to Alpha, where this session runs.");
-  expect(lost.instructions).toContain("attach_environment");
+  expect(lost.instructions).toContain("Your previous environment is no longer paired.");
+  expect(lost.instructions).toContain("session host, online, attached");
+  expect(lost.tools.find(t => t.name === "attach_environment")!.description).toContain("Switch to an online environment");
   expect(lost.door.computerFor({ name: "Bash", input: { command: "ls" } })).toBe(alpha.node.registry.self().device);
 }, 60_000);

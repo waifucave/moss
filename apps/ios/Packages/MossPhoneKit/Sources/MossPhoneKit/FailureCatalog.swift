@@ -21,7 +21,7 @@ enum FailureCatalog {
         "unknown_error": ["The answer stopped unexpectedly. Check what finished before continuing."],
         "refusal": ["The model declined to answer this. Ask in another way, or choose another model."],
         "pause_turn_limit": ["The model kept pausing, so MOSS stopped it. Send a message to go on."],
-        "data_retention": ["This model needs 30-day data retention, which your organisation doesn't allow. Claude Opus 5.5 works without it: choose it as the model."],
+        "data_retention": ["This model needs 30-day data retention, which your organisation doesn't allow. Claude Opus 5.5 works without it: choose it as the model.", "This model needs data sharing with Anthropic, which isn't on for your Google Cloud project. Claude Opus 5.5 works without it: choose it as the model."],
         "aborted": ["The answer was stopped before it was finished."],
         "process_death": ["The agent stopped unexpectedly. Try again."],
         "protocol_decode": ["The agent stopped unexpectedly. Try again."],

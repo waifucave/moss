@@ -3,6 +3,7 @@ import { windowText } from "./window-text";
 // over each app's own gate (MOSS Code: apps/desktop/src/main/ui/tree-calls.ts; MOSS: apps/moss/src/main/settings-calls.ts), which
 // takes a change only right after the person's press. Nothing is kept here: a change goes to the engine and the list is read again.
 import { guideSteps, type GuideStep } from "@waifucave/moss-plugin-sdk/guide-steps";
+import { label } from "./listed-words";
 import { S } from "./strings";
 import type { PluginState, SettingsPlugin, ToolPermission, ToolsView } from "./types";
 
@@ -136,7 +137,7 @@ export function settingsDoor(call: SettingsCall, o: { environments: readonly Lis
       services: async () => (((await call("plugin.connector.list", {})) as { parts?: (SetUpService & { setUp?: true })[] }).parts ?? []).filter((p) => p.setUp === true),
       read: async (id) => {
         const { plugin } = (await call("plugin.get", { id })) as { plugin: { manifest?: { guide?: unknown; contributes?: { mcpServers?: Record<string, { oauth?: unknown }> } } } };
-        const guide = guideSteps(plugin.manifest?.guide, (t) => (typeof t === "string" ? t : String((t as { en?: unknown } | null | undefined)?.en ?? "")));
+        const guide = guideSteps(plugin.manifest?.guide, (t) => label(typeof t === "string" ? t : String((t as { en?: unknown } | null | undefined)?.en ?? "")));
         if (guide.length === 0) return undefined;
         const signs = Object.values(plugin.manifest?.contributes?.mcpServers ?? {}).some((s) => s.oauth !== undefined);
         return { guide, signs, signIns: signs ? ((await call("plugin.auth.list", { id })) as { auth: SetUpSignIn[] }).auth : [] };

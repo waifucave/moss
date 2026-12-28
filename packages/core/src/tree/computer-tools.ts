@@ -31,8 +31,7 @@ export class AttachmentBook {
   readonly #by = new Map<string, string>();
   /** The sessions recorded as attached (their calls pick their environment by attaching), whether they moved yet or not. */
   readonly #attachedMode = new Set<string>();
-  /** Every device (or name) each session has been attached to: the tools only those environments have are what its tool search
-   *  finds (`tree/run-tool.ts`). */
+  /** Attachment history for saved sessions. */
   readonly #seen = new Map<string, Set<string>>();
   set(session: string, device: string): void {
     this.#by.set(session, device);
@@ -44,7 +43,7 @@ export class AttachmentBook {
   get(session: string): string | undefined {
     return this.#by.get(session);
   }
-  /** The session was attached to `device` (or a name) before, as its record says: what its tool search finds, not where it is. */
+  /** The session was attached to `device` (or a name) before, as its record says. This does not select it. */
   saw(session: string, device: string): void {
     let seen = this.#seen.get(session);
     if (seen === undefined) this.#seen.set(session, (seen = new Set()));
@@ -76,7 +75,7 @@ export function attachedPhoneName(book: Pick<AttachmentBook, "get">, phones: rea
 
 /** What the runtime's script tool needs of the session's environments to key its lock (one per environment): the NAMES, lowercased.
  *  `localName` is the environment the session runs in, `attachedComputer` the one it acts in now (the same name when it is not
- *  attached elsewhere). A call's own per-call value is its `environment_id` as the model wrote it: an environment id or a name.
+ *  attached elsewhere). Legacy calls can also carry an id or name.
  *  Routing uses device ids (`BotSessionDriver.computerFor`), never these. */
 export interface RuntimeComputerHints {
   localName: string;
@@ -93,16 +92,6 @@ export interface RuntimeComputerHintsSink {
 }
 
 export const runtimeComputerHints = (localName: string, attachedComputer: string): RuntimeComputerHints => ({ localName: localName.toLowerCase(), attachedComputer: attachedComputer.toLowerCase() });
-
-/** The input-schema fragment of the optional per-call `environment_id` field a MOSS tool that acts on a computer carries, and
- *  only when the person has two or more (with one there is nothing to choose). `{}` otherwise. The value is matched as
- *  `attach_environment` matches without `strict_match` (an id, a longer prefix of the device's id, or a name); the door
- *  (`TreeDoor.dispatchRoutedCall`) resolves it before anything runs. */
-export function computerField(names: readonly string[]): Record<string, unknown> {
-  return names.length < 2 ? {} : {
-    environment_id: { type: "string", description: `The environment this call runs in instead of the attached one, by its environment_id or name (${names.join(", ")}).` },
-  };
-}
 
 // ---- environments ---------------------------------------------------------------------------------------------------------
 
@@ -257,11 +246,12 @@ const answer = (fields: Record<string, unknown>, isError: boolean, more?: string
 });
 
 const PERSISTS = "The attach lasts across turns until attach_environment is called again, also to come back to this one.";
-/** The standing sentence on where the built-in browser's tabs open (the attach answers, the tools' descriptions, the bots' own text).
- *  It names the browser, never the tool that drives it: a bot and an agent have that tool under different names. */
-export const BROWSER_FOLLOWS_ATTACH = "MOSS's built-in browser opens a new tab on the environment you are attached to, and the tab stays there: to use it again later, attach to that environment again.";
-/** What a phone is, where the environments are explained. */
-export const PHONE_ENVIRONMENT = "A phone (kind phone) has one folder of files, MOSS, which the person sees in the phone's Files app: home/<Name>/… for Read, Write, Edit, Glob, Grep and transfer_files, attached to it or not. It has no shell and no apps for you (attach back for those), and all of it works only while its MOSS app is open. transfer_files with delete: true deletes a file there.";
+/** Shared by the core and harnesses. The opening snapshot belongs in the prompt, never in the schemas. */
+export const ENVIRONMENT_DESCRIPTIONS = {
+  list_environments: "Shows live availability, IDs and the current attachment.",
+  attach_environment: "Switch to an online environment by name, ID or list index. The selection lasts across turns until you switch again.",
+  transfer_files: "Copy or move files and folders between environments without overwriting. Use home/<name or ID>/… or a relative path on the attached environment. Phones also support local moves, copies and deletion.",
+} as const;
 
 /** What `computerTools` makes, by name: the approval check of a bot's calls knows them as MOSS's own (`CORE_TOOL_RULES`). */
 export const COMPUTER_TOOL_NAMES = ["list_environments", "attach_environment", "transfer_files"] as const;
@@ -286,7 +276,7 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
   return [
     {
       name: "list_environments",
-      description: "Lists the environments you can work in: for each, its environment_id, name, kind (desktop, headless, phone), OS, whether it is online, which one your shell, your file tools and the built-in browser's new tabs act on now (selected_for_turn) and which one this session runs on (session_start). A phone has the files of its MOSS folder. Its description says when MOSS's built-in browser is available.",
+      description: ENVIRONMENT_DESCRIPTIONS.list_environments,
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
       readOnly: true,
       async run() {
@@ -306,14 +296,14 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
     },
     {
       name: "attach_environment",
-      description: `Attaches to an environment: from now on your shell commands and file tools act there, across turns, until you call attach_environment again (also to come back), and a path you give (/…, ~, C:\\… or a relative one) is that environment's. The files of the one this session runs on stay at home/<Name>/…, and the places MOSS named to you there (your scratch folder, memory, saved tool output, what the person sent) still open there. A relative path starts in the folder you attach to (its home folder unless you name one). ${BROWSER_FOLLOWS_ATTACH} ${PHONE_ENVIRONMENT} An offline environment can't be attached.`,
+      description: ENVIRONMENT_DESCRIPTIONS.attach_environment,
       inputSchema: {
         type: "object",
         properties: {
-          environment_id: { type: "string", description: "The environment's environment_id from list_environments. Without strict_match, also a longer start of its id or its name." },
-          list_index: { type: "integer", minimum: 0, description: "The environment's list_index from list_environments, instead of environment_id." },
-          strict_match: { type: "boolean", description: "Match environment_id exactly (the 8-character id or the full id), never a name or a start of an id. False when left out." },
-          folder: { type: "string", description: "Where your commands start there: a folder of that environment, home/<Name>/… or relative to its home folder. Its home folder when left out. Returning to the session environment keeps the current shell folder." },
+          environment_id: { type: "string", description: "Name or ID from list_environments. A longer ID prefix also works." },
+          list_index: { type: "integer", minimum: 0, description: "List index instead of environment_id." },
+          strict_match: { type: "boolean", description: "Require the exact eight-character or full ID. Defaults to false." },
+          folder: { type: "string", description: "Starting folder under home. Defaults to home. Returning to the session host keeps its shell folder." },
         },
         additionalProperties: false,
       },
@@ -371,7 +361,7 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
         const system = osName(c.os);
         if (c.name === self()) {
           const homeNote = folderIn ? " Your shell stays in its current folder. Use the requested path in your command to work there, subject to this session's permissions." : "";
-          const was = before === c.name ? "" : fromPhone ? ` New tabs of the built-in browser open here again; a tab on ${before} stays there.` : ` ${before}'s files are home/${before}/…, and a path you give is no longer ${before}'s.`;
+          const was = before === c.name ? "" : fromPhone ? ` New tabs of the built-in browser open here again; a tab on ${before} stays there.` : ` Attach to ${before} again to work there.`;
           const back = { environment_id: id, status: "attached", workspace_roots: [`home/${c.name}`], persists_across_turns: true };
           if (d.builtIns === true) {
             return answer(back, false, `Attached to ${c.name} (where this session runs${system === undefined ? "" : `, ${system}`}). exec_command, apply_patch and view_image act here again, and a path you give them (/…, ~ or a relative one) is this environment's.${c.os === "windows" ? ` ${WINDOWS_SHELL_ATTACHED}` : ""}${homeNote}${was} ${DETACH_BUILTINS_CLAUSE} ${PERSISTS}`);
@@ -388,15 +378,15 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
           return answer(there, false,
             `Attached to ${c.name}${system === undefined ? "" : ` (${system})`}. exec_command, apply_patch and view_image act on ${c.name} now, starting in ${start}${folder === undefined ? " (its home folder)" : ""}.${winShell} ${PERSISTS}\n`
             + `A path you give them (/…, ~, C:\\… or a relative one) is ${c.name}'s, outside its home folder too, judged there as a command there is: its rules and level apply. ${ATTACH_BUILTINS_CLAUSE} `
-            + `To run exec_command, apply_patch or view_image on ${self()} for one call, pass environment_id: "${all.find((x) => x.entry.session_start)?.entry.environment_id ?? self()}"; transfer_files moves files between the two.${folderHint}${toolsLine(c.name)}`);
+            + `Call attach_environment with ${self()} to work there again. transfer_files moves files between the two.${folderHint}${toolsLine(c.name)}`);
         }
         return answer(there, false,
-          `Attached to ${c.name}${system === undefined ? "" : ` (${system})`}, starting in ${start}${folder === undefined ? " (its home folder)" : ""}. The files of ${self()}, where this session runs, are home/${self()}/….${winShell}${toolsLine(c.name)}`);
+          `Attached to ${c.name}${system === undefined ? "" : ` (${system})`}, starting in ${start}${folder === undefined ? " (its home folder)" : ""}. Call attach_environment with ${self()} to work there again.${winShell}${toolsLine(c.name)}`);
       },
     },
     {
       name: "transfer_files",
-      description: "Copies (or, with move, moves) files or folders between environments, straight from one to the other: paths are home/<Name>/…, where <Name> is the environment's name or its environment_id (a relative path is the attached environment's). A folder goes whole. Nothing that is already there is overwritten: remove it first. Not for two paths in one environment: use cp or mv in your shell there. On a phone, which has no shell, it also moves and copies within its MOSS folder, and delete: true deletes what from names.",
+      description: ENVIRONMENT_DESCRIPTIONS.transfer_files,
       inputSchema: {
         type: "object",
         properties: {

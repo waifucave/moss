@@ -111,7 +111,7 @@ public final class HostSettingsModel {
                     group.addTask {
                         guard let signIns = try? await client.host(HostRequest.signIns(p.id)) else { return [] }
                         return signIns.filter { !$0.stored }.map { s in
-                            KeylessProvider(plugin: p.id, index: s.index, name: signIns.count > 1 && s.secret != nil ? "\(p.name) · \(s.secret!)" : p.name, onComputer: s.onComputer)
+                            KeylessProvider(plugin: p.id, index: s.index, name: signIns.count > 1 && s.secret != nil ? "\(p.name) · \(s.secret!)" : p.name, onComputer: s.onComputer, saved: s.saved)
                         }
                     }
                 }
@@ -244,6 +244,14 @@ public final class HostSettingsModel {
         var taken = false
         let done = await change("key", provider.name) { taken = try await client.saveProviderKey(plugin: provider.plugin, index: provider.index, key: key); return .applied }
         guard done, taken else { notes["key"] = "The key wasn't taken."; return false }
+        providers?.removeAll { $0.id == provider.id }
+        return true
+    }
+    /// Has the environment use the key it already has for another provider. The key itself never comes to this phone.
+    public func useSavedKey(_ provider: KeylessProvider) async -> Bool {
+        guard let saved = provider.saved else { return false }
+        let done = await change("key", provider.name) { _ = try await client.providerBrowser(plugin: provider.plugin, index: saved); return .applied }
+        guard done else { notes["key"] = "The key wasn't taken."; return false }
         providers?.removeAll { $0.id == provider.id }
         return true
     }

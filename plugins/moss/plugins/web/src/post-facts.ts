@@ -1,6 +1,7 @@
 import { decodeHtmlEntities } from "@waifucave/clover-web";
 import { readPost, xPostOf, type CoreFetch, type PostCtx, type WebDocument } from "@waifucave/clover-web/media";
 import { publicAddress } from "./preview";
+import { xReplies, type XOptions } from "./x-replies";
 
 type Fields = Record<string, unknown>;
 const fields = (v: unknown): Fields => typeof v === "object" && v !== null && !Array.isArray(v) ? v as Fields : {};
@@ -43,15 +44,18 @@ function reddit(body: unknown): string | undefined {
 }
 
 function xMedia(doc: WebDocument, details: unknown): string {
+  const missing = doc.facts.notes.some(n => n.includes("pictures"));
   if (Array.isArray(details)) {
     const pictures = details.filter(m => fields(m).type === "photo").length;
     const videos = details.filter(m => fields(m).type === "video" || fields(m).type === "animated_gif").length;
-    if (pictures + videos === details.length && pictures >= doc.facts.images && (videos || !doc.facts.video)) return counts(pictures, videos);
+    if (pictures + videos === details.length && pictures >= doc.facts.images && (videos || !doc.facts.video) && (pictures || !missing)) {
+      return counts(pictures, videos) + (pictures > doc.facts.images ? ". Some picture addresses were unavailable" : "");
+    }
   }
   // oEmbed alone is not an inventory. Even a link to /photo/1 can stand for several pictures.
   const known = [];
   if (doc.facts.images) known.push(count(doc.facts.images, "picture"));
-  else if (doc.facts.notes.some(n => n.includes("pictures"))) known.push("pictures without public addresses");
+  else if (missing) known.push("pictures without public addresses");
   if (doc.facts.video) known.push("1 video");
   return known.length ? `X shows ${known.join(" and ")}. Total unknown` : "unknown (X supplied no media details)";
 }
@@ -84,14 +88,17 @@ function xCard(answer: Fields, card: Fields, redirects: Map<string, string>, url
   return lines;
 }
 
-/** Keep the relevant fields from the same bounded answers the SDK reads. No additional requests, including on sign-in. */
-export async function postWithFacts(ctx: PostCtx, url: URL, json: (copy: Response) => Promise<unknown>) {
+/** Reuse the SDK's bounded responses. When oEmbed says nothing about attachments, ask X for public details.
+ *  Only an explicit request for replies can use the person's X connection. */
+export async function postWithFacts(ctx: PostCtx, url: URL, json: (copy: Response) => Promise<unknown>, comments: XOptions) {
   const redirects = new Map<string, string>();
   const post = xPostOf(url);
   let embed: Promise<unknown> | undefined, data: Promise<unknown> | undefined;
+  let syndicationTried = false;
   const observe = (fetch: CoreFetch): CoreFetch => async (address, init, opts) => {
-    const res = await fetch(address, init, opts);
     const { hostname, pathname } = new URL(address);
+    if (hostname === "cdn.syndication.twimg.com") syndicationTried = true;
+    const res = await fetch(address, init, opts);
     if (hostname === "t.co") {
       const location = res.status >= 300 && res.status < 400 ? res.headers.get("location") : res.url;
       if (location && URL.canParse(location, address)) redirects.set(address, new URL(location, address).href);
@@ -105,13 +112,42 @@ export async function postWithFacts(ctx: PostCtx, url: URL, json: (copy: Respons
   const signIn = ctx.signIn?.cookieFetch ? { ...ctx.signIn, cookieFetch: observe(ctx.signIn.cookieFetch) } : ctx.signIn;
   const doc = await readPost({ ...ctx, fetch: observe(ctx.fetch), signIn }, url);
   if (!doc) return undefined;
-  const body = await data;
+  let body = await data;
+  if (post && !syndicationTried && (comments.requested || (!doc.facts.images && !doc.facts.video))) {
+    const endpoint = publicAddress(`https://cdn.syndication.twimg.com/tweet-result?id=${post.id}&lang=en`, url.href, ctx.blocked());
+    if (endpoint) {
+      try {
+        const res = await ctx.fetch(endpoint.href, { signal: ctx.signal, redirect: "error" });
+        if (res.ok) body = await json(res);
+        else await res.body?.cancel().catch(() => {});
+      } catch (error) {
+        if (ctx.signal.aborted) throw error;
+      }
+    }
+  }
   const lines: string[] = [];
   let media: string | undefined;
   if (post) {
     const tweet = fields(body).id_str === post.id ? fields(body) : {};
-    media = xMedia(doc, tweet.mediaDetails);
+    // A post with no picture marker in oEmbed can still have pictures in X's public details.
+    const photos = Array.isArray(tweet.photos) ? tweet.photos.map(fields) : undefined;
+    const details = Array.isArray(tweet.mediaDetails) ? tweet.mediaDetails.map(fields) : undefined;
+    if (!syndicationTried) {
+      const pictures = details?.filter(m => m.type === "photo").map(m => m.media_url_https) ?? photos?.map(m => m.url);
+      for (const src of pictures ?? []) {
+        if (typeof src !== "string") continue;
+        const photo = publicAddress(src, url.href, ctx.blocked());
+        if (photo?.hostname !== "pbs.twimg.com" || !photo.pathname.startsWith("/media/") || doc.markdown.includes(photo.href)) continue;
+        lines.push(`Picture ${++doc.facts.images}: ${photo.href}`);
+      }
+    }
+    media = xMedia(doc, details);
+    if (!details && photos && !doc.facts.video && !doc.facts.notes.some(n => n.includes("pictures")) && photos.length >= doc.facts.images) {
+      media = photos.length === 0 ? "no pictures. Video count unknown" : `${count(photos.length, "picture")}${photos.length > doc.facts.images ? " (some addresses unavailable)" : ""}. Video count unknown`;
+    }
     lines.push(...xCard(fields(await embed), fields(tweet.card), redirects, url, ctx.blocked()));
+    const line = await xReplies(doc, ctx, post.id, tweet, comments, json);
+    doc.facts.notes.push(line);
   } else if (doc.facts.site === "Bluesky") media = bluesky(body);
   else if (doc.facts.site === "Reddit") media = reddit(body);
   lines.unshift(`Post attachments: ${media ?? "unknown (no attachment details)"}.`);

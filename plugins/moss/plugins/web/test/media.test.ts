@@ -538,6 +538,101 @@ describe("durations", () => {
 });
 
 describe("posts, prompts and the reader", () => {
+  const postUrl = "https://x.com/u/status/20";
+  const embedUrl = `https://publish.x.com/oembed?url=${encodeURIComponent(postUrl)}`;
+  const detailsUrl = "https://cdn.syndication.twimg.com/tweet-result?id=20&lang=en";
+  const postPage = () => Response.json({ html: "<blockquote><p>New in the shop</p></blockquote>" });
+
+  test("a public post without a photo marker still distinguishes absent, available and withheld pictures", async () => {
+    let signed = false;
+    for (const [details, expected] of [
+      [{ photos: [] }, "no pictures. Video count unknown"],
+      [{ mediaDetails: [{ type: "photo" }] }, "Some picture addresses were unavailable"],
+      [{ mediaDetails: [{ type: "photo", media_url_https: "https://pbs.twimg.com/media/kite.jpg" }] }, "Picture 1: https://pbs.twimg.com/media/kite.jpg"],
+    ] as const) {
+      const { tools } = fake({ [embedUrl]: postPage, [detailsUrl]: () => Response.json({ id_str: "20", ...details }) },
+        undefined, { xApi: async () => { signed = true; return new Response(null, { status: 401 }); } });
+      const post = await tools.call("WebFetch", { url: postUrl }, plain);
+      for (const result of [docText(post), textOf(post)]) expect(result).toContain(expected);
+    }
+    expect(signed).toBe(false);
+  });
+
+  test("requested X replies reach the saved post and reader, without quotes or replies to another post", async () => {
+    const calls: URL[] = [];
+    let read = "";
+    const { tools } = fake({ [embedUrl]: postPage }, undefined, {
+      xApi: async address => {
+        const url = new URL(address);
+        calls.push(url);
+        if (url.pathname === "/2/tweets/20") return Response.json({ data: { id: "20", public_metrics: { reply_count: 3 } } });
+        return Response.json({
+          data: [
+            { id: "21", author_id: "1", text: "Short", note_tweet: { text: "Does the kite come in green?" }, referenced_tweets: [{ type: "replied_to", id: "20" }] },
+            { id: "22", text: "Another thread", referenced_tweets: [{ type: "replied_to", id: "21" }] },
+            { id: "23", text: "A quote", referenced_tweets: [{ type: "quoted", id: "20" }] },
+          ], includes: { users: [{ id: "1", username: "reader" }] },
+        });
+      },
+      complete: async req => { read = req.messages.map(m => m.content).join("\n"); return { text: "One shown.", model: "fake" }; },
+    });
+    const r = await tools.call("WebFetch", { url: postUrl, comments: true, prompt: "What do the replies ask?" }, plain);
+    expect(calls.map(c => c.origin + c.pathname)).toEqual(["https://api.x.com/2/tweets/20", "https://api.x.com/2/tweets/search/recent"]);
+    expect(calls[1]!.searchParams.get("query")).toBe("in_reply_to_tweet_id:20");
+    for (const result of [read, docText(r)]) {
+      expect(result).toContain("@reader");
+      expect(result).toContain("Does the kite come in green?");
+      expect(result).toContain("https://x.com/i/web/status/21");
+      expect(result).not.toMatch(/Another thread|A quote|only to a signed-in reader/);
+    }
+    expect(textOf(r)).toContain("comments (1 of 3)");
+    expect(textOf(r)).toContain("Some replies are missing");
+    expect(textOf(r)).not.toContain("gives no replies");
+  });
+
+  test("X gives a count without access to the replies and confirms no attachments", async () => {
+    const { tools } = fake({
+      [embedUrl]: postPage, [detailsUrl]: () => Response.json({ id_str: "20", conversation_count: 4, mediaDetails: [] }),
+    }, undefined, { xApi: async () => { throw Object.assign(new Error("not configured"), { code: "no_credential" }); } });
+    const r = await tools.call("WebFetch", { urls: [{ url: postUrl, comments: true }] }, plain);
+    for (const result of [textOf(r), docText(r)]) {
+      expect(result).toContain("Post attachments: no pictures or videos.");
+      expect(result).toContain("X reports 4 replies that could not be read");
+      expect(result).toContain("Keys and sign-ins");
+      expect(result).not.toContain("not configured");
+    }
+  });
+
+  test("zero replies needs no account and an unavailable picture stays distinct from none", async () => {
+    const { tools, calls } = fake({
+      [embedUrl]: () => Response.json({ html: "<blockquote><p>pic.twitter.com/example</p></blockquote>" }),
+      [detailsUrl]: () => Response.json({ id_str: "20", reply_count: 0, mediaDetails: [{ type: "photo" }] }),
+    });
+    const r = await tools.call("WebFetch", { url: postUrl, comments: true }, plain);
+    expect(calls.filter(c => c.url === detailsUrl)).toHaveLength(1);
+    for (const result of [textOf(r), docText(r)]) {
+      expect(result).toContain("1 picture, 0 videos. Some picture addresses were unavailable.");
+      expect(result).toContain("X reports no replies.");
+      expect(result).not.toContain("no pictures or videos");
+    }
+  });
+
+  test("an empty recent search, unavailable access and a post-only request are distinct", async () => {
+    let reads = 0;
+    const { tools } = fake({
+      [embedUrl]: postPage, [detailsUrl]: () => Response.json({ id_str: "20", reply_count: 2 }),
+    }, undefined, { xApi: async () => ++reads === 1 ? Response.json({ meta: { result_count: 0 } }) : new Response(null, { status: 401 }) });
+    const empty = await tools.call("WebFetch", { url: postUrl, comments: true }, plain);
+    expect(textOf(empty)).toContain("2 replies that could not be read in the last seven days of results");
+    const expired = await tools.call("WebFetch", { url: postUrl, comments: true }, plain);
+    expect(textOf(expired)).toContain("connect your own X API account");
+    const off = await tools.call("WebFetch", { comments: true, urls: [{ url: postUrl, comments: false }] }, plain);
+    expect(textOf(off)).toContain("replies were not requested");
+    const bad = await tools.call("WebFetch", { url: postUrl, comments: "yes" }, plain);
+    expect(bad.isError).toBe(true);
+    expect(reads).toBe(2);
+  });
+
   test("what's this? Follow the X post's last link, then fetch the shop's main picture", async () => {
     const url = "https://x.com/u/status/20";
     const embed = `https://publish.x.com/oembed?url=${encodeURIComponent(url)}`;
@@ -564,12 +659,12 @@ describe("posts, prompts and the reader", () => {
     expect(textOf(post)).toContain("Reader's answer:\nThe text shows no pictures.");
     const link = /^Linked page: (.+)$/m.exec(textOf(post))?.[1];
     expect(link).toBe(shop);
-    expect(calls.map(c => c.url)).toEqual([embed, "https://t.co/abc"]);
+    expect(calls.map(c => c.url)).toEqual([embed, "https://t.co/abc", detailsUrl]);
     const page = await tools.call("WebFetch", { url: link }, plain);
     expect(textOf(page)).toContain("Swallow kite");
     expect(docText(page)).toContain("Handmade in spring.");
     expect(textOf(page).match(/^Main image: .+$/gm)).toEqual([`Main image: ${photo}`]);
-    expect(calls.map(c => c.url)).toEqual([embed, "https://t.co/abc", shop]);
+    expect(calls.map(c => c.url)).toEqual([embed, "https://t.co/abc", detailsUrl, shop]);
     const image = await tools.call("WebFetch", { url: /^Main image: (.+)$/m.exec(textOf(page))![1] }, plain);
     expect(readFileSync(pathOf(links(image)[0]!), "utf8")).toBe(kite);
   });
@@ -587,7 +682,7 @@ describe("posts, prompts and the reader", () => {
       expect(result).toContain(`Link preview image: ${image}`);
       expect(result).toContain("Linked page: https://shop.example/42");
     }
-    expect(calls.map(c => c.url)).toEqual([embed]);
+    expect(calls.map(c => c.url)).toEqual([embed, detailsUrl]);
   });
 
   test("X's media details give counts even when video saving is off", async () => {
@@ -674,6 +769,10 @@ describe("posts, prompts and the reader", () => {
     expect(docText(post)).toContain("Posted: 2024-01-01");
     expect(docText(post)).not.toContain("fictional");
     const doc = await tools.call("WebFetch", { url: "https://weixin.qq.com/sph/abc", video: false }, plain);
+    for (const result of [textOf(post), docText(post), textOf(doc), docText(doc)]) {
+      expect(result).toContain("WebFetch can’t read WeChat Channels comments");
+      expect(result).not.toContain("No comments");
+    }
     expect(docText(doc)).toContain("Author: Example");
     expect(links(doc)).toHaveLength(0);
     expect(calls.map(c => c.url)).toEqual(["https://finder.video.qq.com/video.mp4"]);
@@ -718,7 +817,7 @@ describe("posts, prompts and the reader", () => {
     expect(docText(r)).toContain("2024-03-01");
     expect(docText(r)).toContain("https://example.com/story");
     expect(textOf(r)).toContain("Linked page: https://example.com/story");
-    expect(calls.map((c) => c.url)).toEqual([oembed, "https://t.co/abc"]);
+    expect(calls.map((c) => c.url)).toEqual([oembed, "https://t.co/abc", detailsUrl]);
   });
 
   test("an X post with a video goes to the video tools for its file (here: not installed, said once)", async () => {

@@ -208,6 +208,66 @@ final class PhoneBrowserTests: XCTestCase {
         do { _ = try await devtools("Network.enable"); XCTFail("not one of the nine") } catch let e as PhoneBrowserError { XCTAssertEqual(e.code, "method_refused") }
     }
 
+    func testATabClosedWhileItsPageIsOnItsWayIsGoneAndTheNextOneOpens() async throws {
+        let backend = WebKitBrowserBackend()
+        for round in 1...8 {
+            // Closed as soon as it is there, before its page can be.
+            let opening = Task { try await backend.openTab(html: self.page) }
+            var early: String?
+            await until("the tab, round \(round)") { early = await backend.listTabs().first?.id; return early != nil }
+            try await backend.closeTab(id: XCTUnwrap(early))
+            do { _ = try await opening.value; if round > 1 { print("round \(round): the page was there before the close") } } catch { XCTAssertEqual(error as? PhoneBrowserError, .closed) }
+            // The next one opens as if nothing had been.
+            let tab = try await backend.openTab(html: page)
+            // (WebKit may give the title a moment after the page.)
+            await until("its title, round \(round)") { await backend.listTabs().first { $0.id == tab.id }?.title == "Test page" }
+            guard case .json(let read) = try await backend.run(.read(maxText: nil, maxElements: nil), in: tab.id) else { return XCTFail("no reading") }
+            XCTAssertTrue(read.contains("Press me"))
+            try await backend.closeTab(id: tab.id)
+        }
+        let left = await backend.listTabs()
+        XCTAssertTrue(left.isEmpty)
+    }
+
+    /// A page busy with itself for some seconds, as one whose script never ends.
+    private func busy(_ seconds: Int) -> PhoneTabCommand {
+        .devtools(method: "Runtime.evaluate", paramsJSON: #"{"expression":"(() => { const end = Date.now() + \#(seconds)000; while (Date.now() < end) {} return 1; })()"}"#)
+    }
+
+    func testAPageThatDoesntAnswerIsGivenUpOnInPlainWordsAndAnswersAgainOnceItCan() async throws {
+        let backend = WebKitBrowserBackend(answerLimit: .seconds(2))
+        XCTAssertEqual(WebKitBrowserBackend.answerLimit, .seconds(30))
+        let tab = try await backend.openTab(html: page)
+        func said(_ command: PhoneTabCommand) async -> String? {
+            do { _ = try await backend.run(command, in: tab.id); return nil } catch { return (error as? PhoneBrowserError)?.message ?? "\(error)" }
+        }
+        let words = "The page in this tab stopped answering: a script of its own may be running without end. Close the tab, or open another one."
+        let first = await said(busy(8))
+        XCTAssertEqual(first, words)
+        // Given up on, it holds nobody up a second time.
+        let asked = Date()
+        let second = await said(.read(maxText: nil, maxElements: nil))
+        XCTAssertEqual(second, words)
+        XCTAssertLessThan(Date().timeIntervalSince(asked), 1)
+        XCTAssertTrue(backend.howFar.contains("the page doesn't answer"), backend.howFar)
+        var again: String? = words
+        for _ in 0..<60 where again != nil { try await Task.sleep(for: .milliseconds(500)); again = await said(.read(maxText: nil, maxElements: nil)) }
+        XCTAssertNil(again, "its script has ended")
+        try await backend.closeTab(id: tab.id)
+    }
+
+    func testAClosedTabEndsWhatWaitsOnIt() async throws {
+        let backend = WebKitBrowserBackend()
+        let tab = try await backend.openTab(html: page)
+        let command = busy(20)
+        let waiting = Task { try await backend.run(command, in: tab.id) }
+        try await Task.sleep(for: .seconds(1))
+        let asked = Date()
+        try await backend.closeTab(id: tab.id)
+        do { _ = try await waiting.value; XCTFail("the page answered") } catch { XCTAssertEqual(error as? PhoneBrowserError, .closed) }
+        XCTAssertLessThan(Date().timeIntervalSince(asked), 5)
+    }
+
     func testTheBackendRefusesAnAddressThatIsNotAWebPage() async throws {
         let backend = WebKitBrowserBackend()
         do { _ = try await backend.openTab(id: nil, url: "file:///etc/hosts"); XCTFail("a file is not a web page") } catch let e as PhoneBrowserError { XCTAssertEqual(e.code, "bad_url") }

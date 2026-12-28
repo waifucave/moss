@@ -90,6 +90,8 @@
 // keyframe request work as above. A receiver that sees `meta.mode === "stills"` (or a jpeg config after a video one) says
 // in its view, exactly: "Connected through a slow relay: video is not available".
 import { createHash, randomBytes } from "node:crypto";
+import type { Clock } from "../contracts/clock";
+import { KEY_REQUEST_MIN_MS, KeyframeRequests } from "../streams/keyframe-requests";
 import type { LinkStream, LinkTransport } from "../contracts/link-transport";
 import { MAX_VIEWPORT_PIXELS, type StreamChunk, type StreamCodec } from "./contract";
 import { BrowserError } from "./policy";
@@ -353,7 +355,7 @@ export const DEFAULT_STREAM_TUNING: StreamTuning = {
   highWaterMinBytes: 64 * 1024,
   lowWaterFraction: 0.25,
   keyframeRetryMs: 1000,
-  keyRequestMinMs: 500,
+  keyRequestMinMs: KEY_REQUEST_MIN_MS,
   stillsMinGapMs: 1000,
   stillsRefreshMs: 5000,
   stillsMaxWidth: 960,
@@ -371,6 +373,7 @@ export interface TabStreamsOptions {
   /** The app's port (the same one `BrowserService` has), or undefined while no app runs here. */
   app: () => AppTabPort | undefined;
   now?: () => number;
+  keyframeClock?: Clock;
   newId?: () => string;
   tuning?: Partial<StreamTuning>;
   /** A viewer's stream ended (stopped, the tab closed, the device went, or the link cut it). */
@@ -416,8 +419,7 @@ interface Viewer {
   offData: () => void;
   /** Frames sent and not yet acknowledged: their timestamps and when they were sent. */
   unacked: { ts: number; at: number }[];
-  /** When this receiver's last request for a keyframe was answered. */
-  keyRequestedAt?: number;
+  keyframes: KeyframeRequests;
   /** On a relayed link: pictures only, about one a second, when changed. */
   stills: boolean;
   stillCheckedAt: number;
@@ -506,6 +508,7 @@ export class TabStreams {
     group ??= { id: this.newId(), tab: args.tab, ...(codecs !== undefined ? { codecs } : {}), stills, viewers: new Set(), kbps: maxKbps, started: false };
     const now = this.now();
     const viewer: Viewer = {
+      keyframes: new KeyframeRequests(this.tuning.keyRequestMinMs, this.opts.keyframeClock, this.opts.now),
       id, tab: args.tab, device: args.device, link: stream, group, maxKbps, kbps: maxKbps, ...(codecs !== undefined ? { codecs } : {}),
       stills, stillCheckedAt: -Infinity, stillPending: false, stillSentAt: now,
       backlog: 0, configSent: false, needKey: true, calmSince: now, done: false, offEnd: () => {}, offData: () => {}, unacked: [], window, acking: false, acks: new StreamAckReader(), sent: 0, dropped: 0, lowered: 0, raised: 0,
@@ -525,6 +528,7 @@ export class TabStreams {
         this.groups.delete(group.id);
         for (const v of [...group.viewers]) {
           v.done = true;
+          v.keyframes.cancel();
           v.offEnd();
           v.offData();
           this.viewers.delete(v.id);
@@ -551,6 +555,7 @@ export class TabStreams {
 
   private async switchToStills(v: Viewer): Promise<void> {
     const old = v.group;
+    v.keyframes.cancel();
     old.viewers.delete(v);
     if (this.groups.has(old.id) && old.started) {
       if (old.viewers.size > 0) this.syncKbps(old);
@@ -845,14 +850,13 @@ export class TabStreams {
     if (stamps.length > 0 && !v.done && v.needKey && v.configSent && v.backlog <= this.low(v) && v.unacked.length < v.window) this.askKey(v.group, false);
   }
 
-  /** The receiver can't decode what it has: deltas wait for a keyframe, which the app is asked for now (the bitrate stays),
-   *  at most once per `keyRequestMinMs` for this receiver. */
+  /** Ask the app once per viewer interval, even if the tab stays still. */
   private keyRequest(v: Viewer): void {
-    const now = this.now();
-    if (v.keyRequestedAt !== undefined && now - v.keyRequestedAt < this.tuning.keyRequestMinMs) return;
-    v.keyRequestedAt = now;
-    v.needKey = true;
-    this.askKey(v.group, true);
+    v.keyframes.request(() => {
+      if (v.done) return;
+      v.needKey = true;
+      this.askKey(v.group, true);
+    });
   }
 
   /** Asks the app for a keyframe, at most once per `keyframeRetryMs` unless `now` (a viewer joined). */
@@ -883,6 +887,7 @@ export class TabStreams {
   private finish(v: Viewer, chunk: Extract<StreamChunk, { kind: "ended" }>): void {
     this.send(v, chunk);
     v.done = true;
+    v.keyframes.cancel();
     v.offEnd();
     v.offData();
     this.viewers.delete(v.id);
@@ -899,6 +904,7 @@ export class TabStreams {
       this.finish(v, { kind: "ended", reason: "stopped" });
     } else {
       v.done = true;
+      v.keyframes.cancel();
       v.offEnd();
       v.offData();
       this.viewers.delete(v.id);

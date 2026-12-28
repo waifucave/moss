@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { captureCrossing, checkRest, compareMaterials, scrollFilm } from "./material-comparison.mjs";
+import { captureAt, layoutOf } from "./capture.mjs";
 import { checkBotGlass } from "./bot-glass.mjs";
 import { ownsPosition } from "./shard.mjs";
 import { inspectIconControls } from "./icon-measures.mjs";
@@ -56,7 +57,7 @@ async function measure(page, session, name) {
 // across both shots: the face's own box and the name's capsule. Nothing is
 // drawn around them (the owner, 2026-12-21), so the space between is not measured.
 async function checkPortrait(page, theme) {
-  const clip = await page.evaluate(() => {
+  const areas = () => page.evaluate(() => {
     const capsule = document.querySelector(".conversation__capsule");
     const name = capsule.getBoundingClientRect();
     const pane = document.querySelector(".conversation");
@@ -73,6 +74,7 @@ async function checkPortrait(page, theme) {
       { x: Math.round(name.left + 8), y: Math.round(name.top + 3), width: Math.round(name.width - 16), height: Math.round(name.height - 6) },
     ].filter((c) => c.width > 0 && c.height > 0);
   });
+  const clip = await areas();
   if (clip.length !== 2) throw new Error("The portrait or its name has no area to measure");
   const style = await page.addStyleTag({ content: `
     .messages > * { visibility: hidden }
@@ -81,7 +83,10 @@ async function checkPortrait(page, theme) {
   // The stripes stand for messages that passed under the name. A runner draws without graphics, where a blur lets a share of the sharp page through:
   // MOSS says so to its page there, and the name is drawn plain (window.css). So it is measured as the app draws it on such a machine.
   await page.evaluate(() => document.documentElement.toggleAttribute("data-opaque", true));
-  const shot = async () => Promise.all(clip.map(async (c) => (await page.screenshot({ clip: c, animations: "disabled", caret: "hide" })).toString("base64")));
+  const shot = async () => Promise.all(clip.map(async c => {
+    const png = await captureAt(theme + " portrait", areas, () => page.screenshot({ clip: c, animations: "disabled", caret: "hide" }), clip);
+    return png.toString("base64");
+  }));
   const firsts = await shot();
   await style.evaluate(el => { el.textContent += ".messages { background-position: 3px 0 }"; });
   const seconds = await shot();
@@ -152,8 +157,10 @@ export async function chromePictures(browser, site, out, shard) {
     await page.mouse.move(1, 1);
     console.log(`CHROME_WHEEL ${name} 850 -> ${positions.join(" -> ")} no scrollbar or gutter`);
     mkdirSync(join(out, theme), { recursive: true });
+    const surfaces = layoutOf(page, ".messages, .cl-conv__viewport, .conversation__head, .cl-window__bar, .conversation__who canvas, .conversation__capsule, .composer__box, .cl-composer__box, [data-crossing]");
     const capture = async (file, source = page, clip) => {
-      const bytes = Buffer.isBuffer(source) ? source : await source.screenshot({ path: join(out, theme, file), clip, animations: "disabled", caret: "hide" });
+      const take = () => source.screenshot({ path: join(out, theme, file), clip, animations: "disabled", caret: "hide" });
+      const bytes = Buffer.isBuffer(source) ? source : source === page ? await captureAt(file, surfaces, take) : await take();
       console.log(`@@BEGIN chrome ${theme}_${file} ${bytes.length} ${createHash("sha256").update(bytes).digest("hex")}`);
       const data = bytes.toString("base64");
       for (let b = 0; b < data.length; b += 3000) console.log(`@@D ${data.slice(b, b + 3000)}`);
@@ -208,10 +215,12 @@ export async function chromePictures(browser, site, out, shard) {
       el.scrollTop += box.top + box.height / 2 - lip;
       row.dataset.crossing = "";
     });
+    let crossing;
     for (const weight of ["thin", "ultra-thin"]) {
       await page.evaluate(value => document.dispatchEvent(new CustomEvent("bar-weight", { detail: value })), weight);
       await page.waitForTimeout(400);
-      await capture(`chrome--${app}-${weight}.png`);
+      crossing ??= await surfaces();
+      await captureAt(name + " " + weight, surfaces, () => capture(`chrome--${app}-${weight}.png`), crossing);
     }
     const geometry = await page.evaluate(app => {
       const log = document.querySelector(".messages, .cl-conv__viewport");

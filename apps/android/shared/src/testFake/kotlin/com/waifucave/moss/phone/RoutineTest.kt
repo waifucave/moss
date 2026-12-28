@@ -212,6 +212,7 @@ class RoutineTest {
         assertEquals("When a Slack message comes", e.trigger?.title)
         assertEquals(listOf("in", "from", "words", "every"), e.trigger?.form?.map { it.key })
         assertEquals("whom it waits for by name, not by the id", mapOf("in" to "Anna Example"), e.values)
+        assertTrue("how it works now, in the plugin's words", e.trigger!!.note!!.startsWith("MOSS looks by itself."))
         assertFalse("nothing is changed", e.canSave)
         e.values = e.values + ("from" to "  ")
         assertFalse("an empty field that was empty is no change", e.canSave)
@@ -241,6 +242,20 @@ class RoutineTest {
         // An older environment names nobody: the id, as it was.
         val old = com.waifucave.moss.phone.model.RoutineTrigger.of(org.json.JSONObject("""{"type":"slack","title":"When a Slack message comes","fields":{"in":"U0ANNA00001"},"form":[{"key":"in","title":"Channel or person"}]}"""))
         assertEquals(mapOf("in" to "U0ANNA00001"), old?.shown)
+        assertNull(old?.note)
+    }
+
+    @Test fun whatACallStartsShowsItsAddressOrThatThereIsNone() = runTest {
+        val m = RoutinesModel(SampleData.bots.first { it.id == "ember" }, FakeEngineClient(Scenario.quiet)).also { it.load() }
+        suspend fun open(id: String) = RoutineEditModel(m.routines!!.first { it.id == id }, m).also { it.load() }
+        val orders = open("orders")
+        assertEquals("https://hooks.example.com/t0sample/orders", orders.webhook?.url)
+        assertFalse("there is nothing to save", orders.canSave)
+        assertFalse("never written out with the rest", "example.com" in orders.webhook.toString())
+        val door = open("door")
+        assertNotNull(door.webhook); assertNull(door.webhook?.url)
+        // An older environment says nothing of it.
+        assertNull(HostCalls.routine("r", "ember").answer("""{"routine":{"id":"r","bot":"ember","name":"Old","state":"active","triggers":[{"type":"webhook","summary":"a webhook URL"}]},"instructions":"Look."}""") { it }.webhook)
     }
 
     @Test fun aPluginsRefusalIsShownInItsWordsAndWhatWasTypedStays() = runTest {

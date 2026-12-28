@@ -30,14 +30,17 @@ internal fun ElapsedStep(start: Long) {
 }
 
 @Composable
-internal fun TurnProgress(info: TurnInfo, board: WorkBoard?, at: Long?) {
+internal fun TurnProgress(info: TurnInfo, board: WorkBoard?, at: Long?, groupShown: Boolean) {
     val tasks = board?.list?.tasks.orEmpty().filter { it.running }
     val commands = tasks.count { it.kind == "command" }
-    val agents = info.running ?: tasks.count { it.kind == "agent" || it.kind == "session" }.toLong()
+    // A split task already has its own progress, in the conversation or under the title.
+    val agents = if (groupShown) tasks.count { (it.kind == "agent" || it.kind == "session") && it.of == null && it.many == null }.toLong()
+        else info.running ?: tasks.count { it.kind == "agent" || it.kind == "session" }.toLong()
     val details = listOfNotNull(
         info.tokens?.let { phoneText("{0} tokens", it) },
-        if (agents == 1L) phoneText("1 agent running") else if (agents > 0 || info.finished != null) phoneText("{0} agents running", agents) else null,
-        info.finished?.let { phoneText("{0} finished", it) }, info.agentTokens?.let { phoneText("{0} agent tokens", it) },
+        if (agents == 1L) phoneText("1 agent running") else if (agents > 0 || (!groupShown && info.finished != null)) phoneText("{0} agents running", agents) else null,
+        if (groupShown) null else info.finished?.let { phoneText("{0} finished", it) },
+        if (groupShown) null else info.agentTokens?.let { phoneText("{0} agent tokens", it) },
         if (commands == 1) phoneText("1 command") else if (commands > 1) phoneText("{0} commands", commands) else null)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (at != null) ElapsedStep(at)
@@ -95,7 +98,7 @@ internal fun ReadAnswer(text: String, ink: Color) {
                         end(true)
                         return@post
                     }
-                    val chunks = text.chunked(TextToSpeech.getMaxSpeechInputLength())
+                    val chunks = MarkdownParser.plainText(MarkdownParser.parse(text), spoken = true).chunked(TextToSpeech.getMaxSpeechInputLength())
                     voice.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(id: String?) {}
                         override fun onDone(id: String?) { if (id == chunks.lastIndex.toString()) end(false) }

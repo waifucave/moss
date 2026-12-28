@@ -1,3 +1,4 @@
+import { withoutTarget } from "../../tree/attach-first";
 // `Settings`: an agent of a coding session finds, reads and changes a setting of MOSS for the person, on any environment of theirs (the owner,
 // 2026-12-24). It is the default bot's own three tools (`settings-list/bot-tools.ts`) behind one name, with its cards: what widens what agents
 // may do waits for the person's yes, and so does every change in a turn the person's own message didn't start. What a connector's tools may do it
@@ -34,6 +35,12 @@ export const SETTINGS: BridgeToolDef = {
     required: ["do"],
     additionalProperties: false,
   },
+};
+
+export const ATTACHED_SETTINGS: BridgeToolDef = {
+  ...SETTINGS,
+  description: "Use attach_environment first to work on another environment. " + SETTINGS.description,
+  inputSchema: withoutTarget(SETTINGS.inputSchema),
 };
 
 export async function settingsCall(raw: unknown, o: { tools: readonly CoreToolDef[]; readOnly: boolean; signal?: AbortSignal }): Promise<{ text: string; isError: boolean }> {

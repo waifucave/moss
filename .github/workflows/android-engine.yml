@@ -178,6 +178,8 @@ jobs:
           # Every hook is in every fake APK (so the search is known to find each one) and in no real APK.
           check() { # check <apk> <want: present|absent>
             local dir; dir=$(mktemp -d); unzip -qq "$1" -d "$dir"
+            # The licence texts of others are no code of ours, and one of them is Juniper Networks': the committed file, and only that, isn't searched.
+            if cmp -s "$dir/assets/licences.json" shared/src/main/assets/licences.json; then rm "$dir/assets/licences.json"; fi
             for h in "${hooks[@]}"; do
               if grep -rlaF -- "$h" "$dir" >/dev/null; then found=1; else found=0; fi
               if [ "$2" = absent ] && [ $found = 1 ]; then echo "::error::$1 holds \"$h\""; bad=1; fi
@@ -332,7 +334,7 @@ jobs:
             adb shell df -h /data
             adb shell dumpsys webviewupdate
             gradle --no-daemon --stacktrace --continue $VERIFY_ARGS -PphoneBrowserSuite=true -Pandroid.testInstrumentationRunnerArguments.class=com.waifucave.moss.phone.browser.PhoneBrowserTest :moss:connectedRealDebugAndroidTest :code:connectedRealDebugAndroidTest ; status=$? ; adb logcat -d -s MossE2E:V CodeE2E:V MossEngine:V TestRunner:V AndroidRuntime:E '*:F' >> "$RUNNER_TEMP/logcat.txt" ; exit $status
-      - name: Both packages ran the paired browser row
+      - name: Both packages ran the browser's rows
         if: ${{ inputs.only != 'screen' }}
         working-directory: apps/android
         run: |
@@ -340,10 +342,9 @@ jobs:
           import pathlib, xml.etree.ElementTree as xml
           for app in ("moss", "code"):
               reports = pathlib.Path(app, "build/outputs/androidTest-results")
-              cases = [case for path in reports.rglob("*.xml") for case in xml.parse(path).iter("testcase")
-                       if case.get("name") == "agentAndPersonUseTheSameTab" and case.get("classname", "").endswith(".PhoneBrowserTest")]
-              if not cases or any(c.find("failure") is not None or c.find("error") is not None or c.find("skipped") is not None for c in cases):
-                  raise SystemExit(f"{app} did not pass the browser row")
+              cases = [case for path in reports.rglob("*.xml") for case in xml.parse(path).iter("testcase") if case.get("classname", "").endswith(".PhoneBrowserTest")]
+              if {c.get("name") for c in cases} != {"agentAndPersonUseTheSameTab", "aPageWhoseScriptDoesntEndHoldsUpNoOtherTab"} or any(c.find("failure") is not None or c.find("error") is not None or c.find("skipped") is not None for c in cases):
+                  raise SystemExit(f"{app} did not pass the browser's rows")
               print(f"{app}: phone browser passed")
           PY
       - name: Phone and tablet browser pictures

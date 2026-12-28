@@ -11,6 +11,7 @@
     "./encoding": "./encoding.ts",
     "./http": "./http.ts",
     "./jwks": "./jwks.ts",
+    "./telemetry": "./telemetry.ts",
     "./web": "./web.ts",
     "./testing/step-limiter": "./testing/step-limiter.ts"
   },

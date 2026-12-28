@@ -221,6 +221,17 @@ describe("an unsaved edit, discarded", () => {
   });
 });
 
+test("opening a clip in its own tab starts the timeline once and leaves both source files intact", async () => {
+  const path = "home/S/work/clip.png", another = "home/S/work/other.png";
+  const w = await world({ [path]: png(1), [another]: png(2) }, { sequenceFrom: path });
+  expect((await w.tool("MediaOpen", { path })).error).toBe(false);
+  expect(w.film.clips).toBe(1);
+  expect((await w.tool("MediaOpen", { path: another })).error).toBe(false);
+  expect(w.film.calls.filter(c => c === "file.newSequenceFromClip")).toHaveLength(1);
+  expect(w.fs.store.get(path)).toEqual(png(1));
+  expect(w.fs.store.get(another)).toEqual(png(2));
+});
+
 describe("exports and saved copies", () => {
   test("a GIF export writes one file; H.264 is refused; a copy to another path is a project there", async () => {
     const w = await world({ "home/S/work/clip.png": png(1) });

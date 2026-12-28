@@ -117,7 +117,7 @@ private fun NotificationLine(id: String, title: String, whose: String, open: Boo
             .heightIn(min = 56.dp).padding(start = 12.dp, end = 16.dp, top = 12.dp, bottom = 12.dp).testTag(id), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) { sign() }
             Spacer(Modifier.width(12.dp))
-            if (open) Text(title, Modifier.weight(1f), style = MossType.chat, color = tint?.ink ?: c.text) else FadingText(title, MossType.chat, tint?.ink ?: c.text, Modifier.weight(1f))
+            if (open || largeText()) Text(title, Modifier.weight(1f), style = MossType.chat, color = tint?.ink ?: c.text) else FadingText(title, MossType.chat, tint?.ink ?: c.text, Modifier.weight(1f))
             Spacer(Modifier.width(12.dp))
             Icon(MossIcon.ChevronDown.vector, null, Modifier.size(18.dp).rotate(turn), tint = tint?.ink ?: c.quiet)
         }

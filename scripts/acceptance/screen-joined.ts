@@ -17,6 +17,7 @@
 // With --sessions they carry sessions: one begun on Beta stands in the list of MOSS Code's window on Alpha, its conversation comes when it is opened, a message
 // typed there is answered on Beta, and the cards of its steps are shown in that window: pressed there the step runs on Beta, answered on Beta they go, and with
 // Beta away the card says so. The person talks with it aloud from there too, and with Beta away the talk says so and ends. Before that, a bot: it runs on the main environment of the two, and its card is shown and pressed in MOSS's window on the other one.
+// A chat moves through the window with its files. Once Beta is off, another goes on here in a copy with only its words.
 // With --relay the two links have only the product's default relay between them (a few megabytes go through it): the smaller video.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -25,6 +26,7 @@ import { createRequire } from "node:module";
 import { cpus, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { TEST_KEYCHAIN_PASSWORD } from "../../packages/core/src/auth/login-keychain";
+import { chatFolderOf } from "../../packages/core/src/bots/staged-files";
 import { HARNESS_TOKEN_FILE } from "../../packages/core/src/platform/pair/run-files";
 import { USAGE_INERT_ENV } from "../../packages/core/src/usage/wiring";
 import { MOSS_PROTOCOL_VERSION } from "../../packages/protocol/src/index";
@@ -97,7 +99,9 @@ const logOf = (name: string): string => { try { return readFileSync(join(logs, `
 interface Engine { name: string; home: string; user: string; env: Record<string, string>; app: MossClient; words: string[][]; /** Its engine's process, which leads a group of its own: its link and what it runs are in it. */ proc: ChildProcess; /** Starts it again on the same home, once it ended. */ again(): Promise<void> }
 
 async function engine(name: "Alpha" | "Beta", extra: Record<string, string>, settings: object): Promise<Engine> {
-  const home = join(root, name, "home"), user = join(root, name, "user"), tmp = join(root, name, "tmp"), keychain = join(root, name, "k.keychain-db");
+  const user = join(root, name, "user"), tmp = join(root, name, "tmp"), keychain = join(root, name, "k.keychain-db");
+  // Chats have their folders beside MOSS's home, inside the person's.
+  const home = SESSIONS && !OUTPUT ? join(user, ".moss") : join(root, name, "home");
   for (const d of [home, user, tmp]) mkdirSync(d, { recursive: true, mode: 0o700 });
   spawnSync("security", ["create-keychain", "-p", TEST_KEYCHAIN_PASSWORD, keychain]);
   spawnSync("security", ["set-keychain-settings", keychain]);
@@ -471,6 +475,69 @@ async function startRows(alpha: Engine, beta: Engine): Promise<void> {
   await until("Beta online on Alpha again", 60_000, async () => (await alpha.app.request<{ computer: { state?: string } }>("computer.get", { name: "Beta" })).computer.state === "online");
 }
 
+/** Bring a chat here through the window. Leave another one on Beta for when it goes away. */
+async function chatRows(alpha: Engine, beta: Engine, say: (text: string) => Promise<void>, pressWords: (what: string, selector: string, words: string) => Promise<void>): Promise<() => Promise<void>> {
+  type Chat = { id: string; computer: string; status: string; chat?: object };
+  const chats = async (e: Engine) => (await e.app.request<{ sessions: Chat[] }>("session.list", { kinds: ["coding"] })).sessions.filter((s) => s.chat !== undefined);
+  const list = (e: Engine, id: string) => readFileSync(join(chatFolderOf(e.home, id), "list.txt"), "utf8");
+  const begin = async (item: string) => {
+    const prompt = `ACCEPTANCE-CALL Bash ${J({ command: `printf '${item}' > list.txt && cat list.txt`, description: "Write the list" })}`;
+    const { session: id } = await beta.app.request<{ session: string }>("agent.start", { backend: "moss-code", computer: "Beta", chat: true, model: "anthropic/claude-opus-5-5", prompt }, 60_000);
+    await until(`the list with ${item} on Beta`, 90_000, async () => list(beta, id) === item && (await chats(beta)).some((s) => s.id === id && s.status === "idle"));
+    return id;
+  };
+  // Switching sides can itself open the last chat. Wait for the selected row and its own words, even then.
+  const side = async (name: "Chats" | "Code") => {
+    const button = `.cl-sidebar__switch-option[aria-label^=${name}]`;
+    if (!await docWith(`${button}[aria-pressed=true]`)) await press(name, `${button}[aria-pressed=false]`);
+    await until(`the ${name} side`, 30_000, () => docWith(`${button}[aria-pressed=true]`));
+  };
+  const shows = async (selector: string, ...words: string[]) => {
+    for (const d of await cdp.documents()) {
+      const shown = await cdp.evaluate(d.session, `[...document.querySelectorAll(${J(selector)})].some(n => n.getClientRects().length && ${J(words)}.every(w => n.innerText.includes(w)))`).catch(() => false);
+      if (shown === true) return true;
+    }
+    return false;
+  };
+  const current = (id: string) => docWith(`${sessionRowSelector(id)}[aria-current=page]`);
+  const conversation = ".cl-conv__viewport", line = ".cl-move__here", main = ".cl-move .cl-answer[data-main]:enabled";
+  const open = async (id: string, item: string) => {
+    await side("Chats");
+    if (!await current(id)) await press(`the chat with ${item}`, sessionRowSelector(id), 60_000);
+    await until(`the answer about ${item}`, 30_000, async () => await current(id) !== undefined && await shows(conversation, item, "ACCEPTANCE-DONE"));
+  };
+  const kept = await begin("flour"), moved = await begin("eggs");
+  await open(kept, "flour");
+  await until("the conversation kept on Alpha", 30_000, async () => (await alpha.app.request<{ session: { listed?: boolean } }>("session.get", { id: kept })).session.listed !== true);
+  await open(moved, "eggs");
+  check("the_chat_names_beta_and_offers_to_move_here", await until("the line over the box", 30_000, () => shows(line, "This chat runs on Beta.", "Move here")).then(() => true, () => false));
+  await pressWords("Move here", ".cl-move__here .cl-move__button:enabled", "Move here");
+  await until("the size and destination", 60_000, () => shows(".cl-move", "The whole chat goes to Alpha, with every file in its folder.", "free there"));
+  check("the_chat_is_still_on_beta_before_confirmation", !existsSync(chatFolderOf(alpha.home, moved)) && list(beta, moved) === "eggs");
+  await pressWords("Move to Alpha", main, "Move to Alpha");
+  await until("the end of the move", 120_000, () => shows(".cl-move", "It is on Alpha now."));
+  await pressWords("Open the chat", main, "Open the chat");
+  await until("the same chat on Alpha", 30_000, async () => await current(moved) !== undefined && !await docWith(".cl-move, .cl-move__here") && (await chats(alpha)).some((s) => s.id === moved && s.computer === "Alpha"));
+  check("the_chat_came_with_its_file", list(alpha, moved) === "eggs");
+  await say(`ACCEPTANCE-CALL Bash ${J({ command: "printf ' and milk' >> list.txt", description: "Add to the list" })}`);
+  check("it_works_on_here_in_its_folder", await until("the change on Alpha", 90_000, () => list(alpha, moved) === "eggs and milk").then(() => true, () => false));
+  check("betas_list_is_unchanged", list(beta, moved) === "eggs");
+  await side("Code");
+
+  return async () => {
+    await open(kept, "flour");
+    check("beta_off_the_chat_says_what_a_copy_lacks", await until("what the copy lacks", 60_000, () => shows(line, "Beta is off. A copy here has what was said, without the files: they are on Beta and stay there.")).then(() => true, () => false));
+    const before = new Set((await chats(alpha)).map((s) => s.id));
+    await pressWords("Go on here with a copy", ".cl-move__here .cl-move__button:enabled", "Go on here with a copy");
+    const copy = await until("a new chat on Alpha", 60_000, async () => (await chats(alpha)).find((s) => s.computer === "Alpha" && !before.has(s.id))?.id);
+    await until("the copy open", 30_000, async () => await current(copy) !== undefined && !await docWith(line));
+    check("the_copy_keeps_the_words", await until("the old exchange in the copy", 30_000, () => shows(conversation, "flour", "ACCEPTANCE-DONE")).then(() => true, () => false));
+    check("the_copy_starts_empty_and_the_file_stays_on_beta", readdirSync(chatFolderOf(alpha.home, copy)).length === 0 && list(beta, kept) === "flour");
+    await say("ACCEPTANCE-TAG-ONTHECOPY");
+    check("the_copy_is_answered_here", await until("the answer in the copy", 90_000, () => shows(conversation, "ACCEPTANCE-REPLY-OK ACCEPTANCE-TAG-ONTHECOPY")).then(() => true, () => false));
+  };
+}
+
 /** Beta's sessions and their cards in the window on Alpha (`--sessions`). */
 async function sessionRows(alpha: Engine, beta: Engine): Promise<void> {
   await signIn(beta);
@@ -657,6 +724,8 @@ async function sessionRows(alpha: Engine, beta: Engine): Promise<void> {
     const toMember = async (): Promise<boolean> => (await beta.app.request<{ events: { from?: string; text?: string }[] }>("session.history", { id: member, limit: 100 })).events.some((x) => x.text?.includes("ACCEPTANCE-TAG-ALLOFYOU") === true);
     check("words_to_every_session_typed_here_reach_it_on_beta", await until("the words on Beta", 60_000, toMember).then(() => true, () => false));
 
+    const copyWhileAway = await chatRows(alpha, beta, say, pressWords);
+
     // Beta away: the card stays, and says so before anyone presses.
     // (The routine's run is a session of its own, which joins the list about now and moves its rows: the press is on this one once its row is the current one.)
     await until("the session shown again", 60_000, async () => {
@@ -675,7 +744,12 @@ async function sessionRows(alpha: Engine, beta: Engine): Promise<void> {
     check("beta_away_the_talk_says_so_and_ends", await until("why it ended", 90_000, async () => (await line()).includes("Beta can't be reached any more, so the talk ended.") && (await talks(alpha)).length === 0).then(() => true, talkRed));
     check("beta_away_the_card_says_so", await until("the line on the card", 90_000, () => says("Beta can't be reached now. You can answer once it is back.")).then(() => true, () => false));
     check("and_it_stays", (await cardsOf(alpha)).some((c) => c.id === third));
+    await copyWhileAway();
   } catch (e) {
+    for (const d of await cdp.documents()) {
+      const state = await cdp.evaluate(d.session, `[...document.querySelectorAll(".cl-sidebar__switch-option[aria-pressed=true], .cl-sidebar__row[aria-current], .cl-move, .cl-move__here")].map(n => n.getAttribute("data-session") || n.getAttribute("aria-label") || n.innerText).join(" | ")`).catch(() => "");
+      if (typeof state === "string" && state !== "") row("sidebar_and_move", state.slice(0, 600));
+    }
     row("window_text", (await windowText().catch(() => "(unread)")).slice(0, 4000));
     for (const e of [alpha, beta]) row(`listed_on_${e.name}`, await listed(e));
     for (const [name, about] of [["Alpha", /cards: |sessions: |\[approvals\]/], ["Beta", /cards: |sessions: |\[approvals\]/], ["app", /sealed: |card: /]] as const) for (const l of logOf(name).split("\n").filter((x) => about.test(x)).slice(-15)) row(`log_${name}`, l.slice(0, 300));

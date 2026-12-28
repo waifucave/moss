@@ -14,7 +14,8 @@ import { opensAt } from "../fence/open-level";
 import type { BotSessionContext } from "../bots/service";
 import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
 import type { HookSession, TurnHooks } from "../runtime-sdk/turn-loop/hooks";
-import { type AttachmentBook, computerTools, environmentIdOf, environmentsOf, matchEnvironment, runtimeComputerHints, type RuntimeComputerHintsSink, withEnvironmentName } from "./computer-tools";
+import { attachFirst } from "./attach-first";
+import { type AttachmentBook, computerTools, environmentsOf, matchEnvironment, runtimeComputerHints, type RuntimeComputerHintsSink, withEnvironmentName } from "./computer-tools";
 import type { HereJudge } from "./here-judge";
 import { phoneNoShellLine, treeBashFailed, type TreeRoute, type TreeRouteDeps, type TreeRouter } from "./route";
 import { ContractError } from "../contracts/common";
@@ -46,9 +47,7 @@ export type DoorTreeDeps = TreeRouteDeps & {
   onCard?: CardNoticeHook;
 };
 
-/** A call through THE DOOR: one of the tree's tools (Bash, Read, Write, Edit, Glob, Grep) with its input; `environment_id`, for
- *  this call alone, the environment that wins over the attached one, matched as `attach_environment` matches without
- *  `strict_match` (its environment_id, a longer start of its device's id, or its name). */
+/** A script's nested call. A target from a saved call must match the current attachment. */
 export interface RoutedCall {
   name: string;
   input: unknown;
@@ -116,8 +115,7 @@ export interface DoorHost {
   copyForRead?(fetch: NonNullable<TreeHandOffTools["fetchShownLocally"]>, input: unknown, ctx: Parameters<TreeTools["run"]>[2], callId: string): Promise<{ path: string; original: string } | undefined>;
   /** The line for a failed command that names another computer's path. */
   elsewhereHint?(input: unknown, ranOn: string): string | undefined;
-  /** A path (absolute or `~`) this computer holds, as its tree path (`home/<This>/…`), or undefined: only a path the session may read,
-   *  looked at without blocking (`fs/promises`). For the hint a READ that missed on the attached computer gets. */
+  /** A possible spelling on this environment, without checking its disk. */
   hereHint?(path: string): Promise<string | undefined>;
   /** The session attached to another computer (its device id): the host records it. */
   attachedChanged?(device: string): void;
@@ -283,13 +281,12 @@ export class TreeDoor {
       const hint = r.isError || treeBashFailed(r.output) ? this.#h.elsewhereHint?.(input, r.computer) : undefined;
       if (hint !== undefined) text = `${text}\n${hint}`;
     }
-    // A READ whose path is not on the attached computer but is on this one: said, with where. Reads only: a write is never
-    // redirected, and nothing is guessed. The look at this computer is asynchronous (`hereHint`).
+    // A read miss can suggest an attachment, but never probes the session host.
     if (r.isError && READ_TOOLS.has(name) && this.#router.shell === "attached" && this.#h.hereHint !== undefined && typeof r.output === "object" && r.output !== null && (r.output as { error?: unknown }).error === "not_found") {
       const given = (call.input as { file_path?: unknown; path?: unknown } | null)?.file_path ?? (call.input as { path?: unknown } | null)?.path;
       if (typeof given === "string") {
         const there = await this.#h.hereHint(given).catch(() => undefined);
-        if (there !== undefined) text = `${text}\n${given} is not on ${route.computer}; where this session runs it is ${there}.`;
+        if (there !== undefined) text = `${text}\nIf you meant ${there}, call attach_environment with ${this.#tree.directory.self()} first.`;
       }
     }
     if (r.isError && typeof r.output === "object" && r.output !== null && (r.output as { error?: unknown }).error === "refused") return { kind: "denied", reason: text, held: true };
@@ -298,8 +295,7 @@ export class TreeDoor {
 
   /** THE DOOR for a call that is not the runtime's own hook: one entry for a direct call and for a nested one (a script
    *  tool's), with what the hook path gives a call to another computer: the plugins' `tool.before` (a deny refuses, a
-   *  rewrite is what runs, an ask raises this computer's card), the router (the attached computer, or `call.environment_id`
-   *  for this call alone), this computer's floor, the pause and the lease, the level, the holder's own judgement and
+   *  rewrite is what runs, an ask raises this computer's card), the router (the attached environment), this computer's floor, the pause and the lease, the level, the holder's own judgement and
    *  cards, the person's read rules (on the holder), and the plugins' `tool.after`.
    *
    *  `answered`: it ran on another computer; `denied`: it was refused before anything ran there (or the holder refused it);
@@ -405,7 +401,7 @@ export class TreeDoor {
     const resolve = (cwd: string, path: string): string => {
       const at = this.#router.route("Write", { file_path: path, content: "" }, { computer: route.computer });
       if (at.kind === "refused") throw new Error(at.reason);
-      if (at.kind !== "other") throw new Error(`this patch is for ${route.computer}; ${path} is where this session runs: to patch it, pass environment_id: "${this.#selfEnvironmentId()}" for that call`);
+      if (at.kind !== "other") throw new Error(attachFirst(this.#tree.directory.self()));
       if (typeof at.input?.file_path === "string") return posix.normalize(at.input.file_path);
       return at.cwd === undefined ? posix.normalize(path) : posix.normalize(posix.join(cwd, path));
     };
@@ -439,11 +435,9 @@ export class TreeDoor {
     return phone === undefined ? undefined : phoneNoShellLine(phone.name, this.#tree.directory.self());
   }
 
-  /** The environment_id of where this session runs. */
-  #selfEnvironmentId(): string {
-    const self = this.#tree.directory.self();
-    const device = this.#tree.directory.get(self)?.device;
-    return environmentIdOf({ name: self, ...(device === undefined ? {} : { device }) });
+  /** The harness also routes local work before it calls its own shell or patch writer. */
+  routeHere(name: "Write" | "Bash", input: Record<string, unknown>) {
+    return this.#router.route(name, input);
   }
 
   /** transfer_files' input with each `home/<environment_id>/…` under that environment's name. */
@@ -566,6 +560,16 @@ export class TreeDoor {
     return { place: { path: posix.normalize(posix.join(folder.replace(/\\/g, "/"), given)) }, picture };
   }
 
+  /** A snapshot for the opening prompt. Use the same names, IDs and phones as list_environments. */
+  openingEnvironments() {
+    const tree = this.#tree;
+    return environmentsOf({ directory: tree.directory, names: () => tree.names?.() ?? [tree.directory.self()], phones: tree.phones?.() })
+      .map(({ entry: e, device }) => ({
+        name: e.name, id: device === undefined ? undefined : e.environment_id, os: e.os === "unknown" ? undefined : e.os,
+        online: e.status === "online", phone: e.kind === "phone",
+      }));
+  }
+
   /** An attached session's own tools (`list_environments`, `attach_environment`, `transfer_files`): none in a by-folder one.
    *  `send_file` rides along in both: showing a file is not an environment act. `sendFile: false`: a bot, which names files in its message. */
   computerTools(o: { sendFile?: false; builtIns?: true; otherToolsOn?: (computer: string) => number } = {}): readonly CoreToolDef[] {
@@ -645,8 +649,7 @@ export class TreeDoor {
 
   /** THE LOCK KEY: the device id of the computer a call runs on, for G4's script tool's lock (one per computer). Pure: the
    *  directory, the attach state and the call's own text, no change to the router and no I/O; the same routing
-   *  `dispatchRoutedCall` uses (`TreeRouter.computerOf` asks `route` of a copy). Order: the call's own `environment_id`, the
-   *  attached computer, this computer; by-folder: the computer the paths or the leading `cd` name. A `cp`/`mv` between
+   *  `dispatchRoutedCall` uses (`TreeRouter.computerOf` asks `route` of a copy). Attached: the current environment; by-folder: the computer the paths or the leading `cd` name. A `cp`/`mv` between
    *  computers and `transfer_files` take the destination's. A paired computer that is off still answers its own id. */
   computerFor(call: { name: string; input: unknown; environment_id?: string }): string {
     const tree = this.#tree;

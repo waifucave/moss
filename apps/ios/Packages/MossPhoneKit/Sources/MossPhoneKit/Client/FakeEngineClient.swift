@@ -2,8 +2,20 @@ import Foundation
 
 // Debug only: a Release build carries no fake and no sample data (see Roots.swift `Fake`).
 #if DEBUG
+/// Exercise the live controls without opening the microphone, speaker or a network connection.
+@MainActor
+final class SilentTalkDevice: TalkDevice {
+    let audio: AsyncStream<Data>
+    private let input: AsyncStream<Data>.Continuation
+
+    init() { (audio, input) = AsyncStream<Data>.makeStream() }
+    func play(_ part: VoiceAudio) {}
+    func mute(_ on: Bool) {}
+    func close() { input.finish() }
+}
+
 /// The engine client the screens run on until lane PC's core exists: in memory, serving `SampleData`, and
-/// deterministic. It sleeps never; a turn it starts is finished by `finishTurn` (the apps call it after a short
+/// deterministic. A turn it starts is finished by `finishTurn` (the apps call it after a short
 /// delay, tests call it directly).
 public actor FakeEngineClient: EngineClient {
     public enum Scenario: Sendable {
@@ -83,6 +95,8 @@ public actor FakeEngineClient: EngineClient {
         case connectTokenKept
         /// The same of a bot on another environment, Laptop, which is on.
         case connectThere
+        /// Paired; Claude on Google Cloud has no key yet, one kept for Gemini fits it, and its place is Belgium.
+        case claudeOnGoogle
         /// Paired and the bots are here; the environment's settings are on their way, or it went off before they came.
         case settingsWait, settingsOff
         case connectAll
@@ -249,11 +263,21 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var typedValuesTaken = 0
     /// When set, the next call that can fail throws it, once.
     public private(set) var failNext: Failure?
+    public func setFail(_ f: Failure?) { failNext = f }
+
     public func voiceReady() async throws -> Bool {
         ProcessInfo.processInfo.arguments.contains("-botVoiceSheet") || ProcessInfo.processInfo.arguments.contains("-botVoiceReady")
     }
 
-    public func setFail(_ f: Failure?) { failNext = f }
+    public func startVoice(_ session: String) async throws -> String {
+        guard try await voiceReady(), botList.contains(where: { $0.mainSession == session }) else { throw SessionPanelUnavailable() }
+        return session
+    }
+
+    public func readVoice(_ id: String) async throws -> VoiceAudio {
+        try await Task.sleep(for: .seconds(2))
+        return VoiceAudio()
+    }
 
     private let waitForComputer: Bool
     public init(scenario: Scenario = .idle, sharedPhone: Bool = false, waitForComputer: Bool = false, previewGlow: Bool = false, everyLook: Bool = false, replyPage: String? = nil, clock: @escaping @Sendable () -> Int64 = { SampleData.now }) {
@@ -388,6 +412,11 @@ public actor FakeEngineClient: EngineClient {
                     ChatMessage(id: "c3#1", role: .user, text: "Check the folder picker on each platform.", at: SampleData.ago(75)),
                     ChatMessage(id: "c3#2", role: .agent, text: answer, at: SampleData.ago(60)), split,
                 ]
+                if ProcessInfo.processInfo.arguments.contains("-agentHistory") {
+                    // Leave more than a full screen to scroll even on an iPad where each case fits on one line.
+                    let cases = (1...96).map { "• Restore folder \($0) after restarting." }.joined(separator: "\n")
+                    conversations["c3"]?.insert(ChatMessage(id: "c3#0", role: .user, text: "Check these cases before the next build:\n" + cases, at: SampleData.ago(120)), at: 0)
+                }
                 pinnedAnswers = [.init(seq: 2, text: answer)]
                 sectionOrder = "pins,agents,environment,connectors,outputs,changes,tasks"
                 jobs = [
@@ -427,6 +456,23 @@ public actor FakeEngineClient: EngineClient {
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
             if let replyPage, let sample = BasicReplySamples.messages(replyPage) { conversations["s_alpha"] = sample }
+            if let replyPage, replyPage.hasPrefix("code-table-") {
+                // The Mac's release notes in pictures-probe.ts, or the long and wide bot samples.
+                let page = String(replyPage.dropFirst("code-table-".count))
+                let source = BasicReplySamples.messages("basic-table-" + page)?.last?.text ?? """
+                    How long the pages take now:
+
+                    | Page | Before | Now |
+                    | --- | --- | --- |
+                    | Orders | 2.4 s | 0.6 s |
+                    | Cart | 0.9 s | 0.5 s |
+                    | Checkout | 1.1 s | 1.0 s |
+                    """
+                var message = ChatMessage(id: "c1#1", role: .agent, text: source, at: SampleData.ago(15))
+                message.coming = page == "writing"
+                conversations["c1"] = [message]
+            }
+            if let replyPage, let answer = BasicReplySamples.codeAnswer(replyPage) { conversations["c2"] = answer }
             if replyPage == "connector-page" { conversations["s_alpha"] = ConnectorPageSample.chat; conversations["c2"] = ConnectorPageSample.session }
             if replyPage == "connector-page-gone" { conversations["s_alpha"] = ConnectorPageSample.gone }
             if replyPage == "provider-words" || replyPage == "provider-words-long" {
@@ -551,6 +597,10 @@ public actor FakeEngineClient: EngineClient {
             settingsEnvironments[i].entries += FakeHostSettings.setUpFields(token: false, at: settingsEnvironments[i].asOf ?? 0)
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.setUpThereCard]
+        case .claudeOnGoogle:
+            settingsEnvironments[0].entries += FakeHostSettings.claudeOnGoogleFields(at: settingsEnvironments[0].asOf ?? 0)
+            settingsChoicesByList["models"] = FakeHostSettings.claudeOnGoogleModels + SampleData.settingsModelChoices
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
         case .connectToken, .connectTokenKept:
             settingsEnvironments[0].entries += FakeHostSettings.setUpFields(token: scenario == .connectTokenKept, at: settingsEnvironments[0].asOf ?? 0)
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
@@ -1089,6 +1139,9 @@ public actor FakeEngineClient: EngineClient {
     public func setOff(_ places: Set<String>, takes: Duration) { offPlaces = places; offTakes = takes }
     /// The numbers each ask came with, and the bots whose screen was given back.
     public private(set) var botScreenAsks: [UInt64?] = [], givenBack: [String] = []
+    /// Delay one already captured reply while another request reads the current holder.
+    private var beforeScreenReply: (@Sendable () async -> Void)?
+    func holdNextScreenReply(_ hold: @escaping @Sendable () async -> Void) { beforeScreenReply = hold }
     public func botScreen(bot: String, after: UInt64?, on: String?) async throws -> BotScreenNow? {
         try reaches(on)
         // One that is off: the engine dials it for seconds before it says so.
@@ -1097,6 +1150,7 @@ public actor FakeEngineClient: EngineClient {
         if case .unreachable = await connectionState() { throw Failure("not reachable") }
         if var now = botScreens[bot] {
             if now.number == after { now.picture = nil }
+            if let hold = beforeScreenReply { beforeScreenReply = nil; await hold() }
             return now
         }
         guard scenario == .everything, on == nil, let b = botList.first(where: { $0.id == bot }) else { return nil }
@@ -1112,7 +1166,7 @@ public actor FakeEngineClient: EngineClient {
             // Kept with the others once they were asked for, so that what is changed on them stays changed.
             let own = withHost { host in
                 if !host.routines.contains(where: { $0.bot == bot }) {
-                    host.routines += SampleData.routines(for: bot).map { .init(id: $0.id, name: $0.name, state: $0.state, schedule: $0.schedule ?? "", text: "Do it, then tell me in one line how it went.", lately: $0.lately, bot: bot, thread: $0.thread ?? .fork, zone: $0.zone, why: $0.pausedWhy, starts: $0.schedule == nil ? $0.triggers.first : nil, form: $0.id == "tansy-anna" ? SampleData.annaWrites : nil) }
+                    host.routines += SampleData.routines(for: bot).map { .init(id: $0.id, name: $0.name, state: $0.state, schedule: $0.schedule ?? "", text: "Do it, then tell me in one line how it went.", lately: $0.lately, bot: bot, thread: $0.thread ?? .fork, zone: $0.zone, why: $0.pausedWhy, starts: $0.schedule == nil ? $0.triggers.first : nil, form: $0.id == "tansy-anna" ? SampleData.annaWrites : nil, address: SampleData.addresses[$0.id]) }
                 }
                 return host.routines.filter { $0.bot == bot }.map(\.view)
             }
@@ -1390,7 +1444,7 @@ public actor FakeEngineClient: EngineClient {
     }
     public func phoneControls() async throws -> PhoneControls {
         guard scenario == .work || ProcessInfo.processInfo.arguments.contains("-everyPlace") else { throw SessionPanelUnavailable() }
-        return PhoneControls(features: ["private", "worktree", "archive", "outside", "terminals", "plugins", "toolPreview", "indexApproval", "fileSearch", "libraryCreate", "deleteSession"], privateChats: privateChats)
+        return PhoneControls(features: ["private", "worktree", "archive", "outside", "terminals", "plugins", "toolPreview", "indexApproval", "fileSearch", "libraryCreate", "designFile", "deleteSession"], privateChats: privateChats)
     }
     private var terminals: [String: String] = [:]
     private var readers: [String: AsyncStream<TerminalText>.Continuation] = [:]
@@ -2535,6 +2589,7 @@ public actor FakeEngineClient: EngineClient {
             if scenario == .connectTokenKept { github.missing = nil }
             state.plugins = state.plugins.map { $0.id == "moss/slack" ? FakeHostSettings.slack : $0 } + [github, FakeHostSettings.meta, .init(id: "moss/mac-calendar", name: "Apple Calendar", enabled: false, state: "off", macAsks: true)]
         }
+        if hostStates[key] == nil, scenario == .claudeOnGoogle { state.plugins.append(FakeHostSettings.claudeOnGoogle) }
         defer { hostStates[key] = state }
         return try work(&state)
     }
@@ -2586,6 +2641,12 @@ public actor FakeEngineClient: EngineClient {
         typedValuesTaken += 1
         withHost { s in if let i = s.plugins.firstIndex(where: { $0.id == plugin }), s.plugins[i].keys.indices.contains(index) { s.plugins[i].keys[index].stored = true } }
         return true
+    }
+
+    public func providerBrowser(plugin: String, index: Int) async throws -> URL? {
+        guard hostPagesOffered, index == 1 else { throw NotSaved() }
+        withHost { s in if let i = s.plugins.firstIndex(where: { $0.id == plugin && $0.savedKey }) { s.plugins[i].keys[0].stored = true } }
+        return nil
     }
 
     public func emitSettingsChanged(computer: String, ids: [String]) { emit(.settingsChanged(computer: computer, ids: ids)) }

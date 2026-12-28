@@ -5,14 +5,53 @@ import UIKit
 import WebKit
 import XCTest
 
+/// On iOS 27.2, releasing even an unused UITapGestureRecognizer can throw and catch
+/// Gestures.InvalidTransition internally. During window teardown XCTest can attribute
+/// that last throw to an async test instead of the error Swift actually delivered.
+/// Record the caught error explicitly after the window has gone.
+@MainActor
+func phoneBrowserIssue(_ exercise: @MainActor () async throws -> Void) async -> XCTIssue? {
+    do {
+        try await exercise()
+        return nil
+    } catch {
+        var issue = XCTIssue(type: .thrownError, compactDescription: "Phone browser: \(error)")
+        issue.associatedError = error
+        return issue
+    }
+}
+
+final class PhoneBrowserDiagnosticTests: XCTestCase {
+    @MainActor
+    func testGestureTeardownPreservesTheOriginalFailure() async {
+        let issue = await phoneBrowserIssue {
+            let tap = UITapGestureRecognizer()
+            defer { withExtendedLifetime(tap) {} }
+            try await withCheckedThrowingContinuation { (reply: CheckedContinuation<Void, Error>) in
+                DispatchQueue.main.async { reply.resume(throwing: Harness.Failure(description: "open: page timed out")) }
+            }
+        }
+        XCTAssertEqual(issue?.type, .thrownError)
+        XCTAssertEqual(issue?.compactDescription, "Phone browser: open: page timed out")
+        XCTAssertEqual((issue?.associatedError as? Harness.Failure)?.description, "open: page timed out")
+        let success = await phoneBrowserIssue {}
+        XCTAssertNil(success)
+    }
+}
+
 extension EngineFlowTests {
     /// The same js calls as Android, with a WKWebView in this app's own window. Only the test route is pictured.
     @MainActor
     func browserOnPhone(_ harness: Harness, client: CoreEngineClient, host: PhoneBrowserHost, session: String) async throws {
         func step(_ name: String) async throws {
-            let passed = try await harness.run("phoneBrowser", ["step": name, "session": session])
-            XCTAssertEqual(passed as? Bool, true)
-            print("IW phone browser \(name) passed")
+            do {
+                let passed = try await harness.run("phoneBrowser", ["step": name, "session": session])
+                XCTAssertEqual(passed as? Bool, true)
+                print("IW phone browser \(name) passed")
+            } catch {
+                // Capture the tab's progress before closing the window changes it.
+                throw Harness.Failure(description: "\(name): \(error); the newest tab: \(host.backend.howFar)")
+            }
         }
         // A visible second window can still leave WebKit's input and presentation on the
         // original app window. Use the foreground scene and restore its responder on exit.
@@ -76,5 +115,19 @@ extension EngineFlowTests {
         await model.giveBack()
         try await step("finish")
         try await eventually("the agent closed the tab") { await host.backend.listTabs().isEmpty }
+
+        // Opened and closed again and again at once, while the person sends each sheet away as soon as it is there.
+        @MainActor final class Sheets { var seen = 0 }
+        let sheets = Sheets()
+        let person = Task { @MainActor in
+            while !Task.isCancelled {
+                if host.presented != nil { sheets.seen += 1; host.presented = nil }
+                try? await Task.sleep(for: .milliseconds(80))
+            }
+        }
+        defer { person.cancel() }
+        try await step("again")
+        XCTAssertGreaterThan(sheets.seen, 1, "the sheet comes again for a new tab")
+        try await eventually("nothing is left open") { await host.backend.listTabs().isEmpty }
     }
 }

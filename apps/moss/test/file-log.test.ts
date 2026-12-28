@@ -12,6 +12,8 @@ const BOT = "Juniper";
 
 /** [the line as MOSS logs it, what the file gets]; the same text means it is kept as it is. */
 const KEPT: string[] = [
+  "reply: Markdown failed (RangeError)",
+  "reply: pictures failed (TypeError)",
   "start-time: ready at 812 ms",
   "start-time: engine install took 2345 ms (done at 7012 ms)",
   "start-time: connection starting-engine at 7480 ms",
@@ -76,6 +78,7 @@ const KEPT: string[] = [
 
 /** Lines that carry someone else's text: [as logged (with the planted words), what the file gets]. */
 const REDUCED: [string, string][] = [
+  [`reply: Markdown failed (RangeError) ${SECRET}`, "reply: (text not kept in the file)"],
   ["render: missing file page heading", "render: (text not kept in the file)"],
   ["render: file-views-gif first frame true, second frame true", "render: (text not kept in the file)"],
   ["render: PRIVATE dark narrow: only 20 of 300 background samples are dark", "render: (text not kept in the file)"],

@@ -30,7 +30,7 @@ import { fillOf } from "../../sessions/context-kept";
 import { WAITING_NOTE, WAITING_TEXT } from "../../local-model/offline";
 import { isLocalModel, localAddress, localModelGone, LOCAL_PROVIDER_ID, localModel, type LocalModelPresence } from "../../local-model/address";
 import { ALLOWANCE_NOTE, ledBy, type AllowanceWait } from "../../allowance-wait";
-import { DATA_RETENTION_TEXT, isDataRetentionRefusal, type RetentionOffer } from "../../model-retention";
+import { DATA_RETENTION_TEXT, DATA_SHARING_TEXT, isDataRetentionRefusal, isDataSharingRefusal, type RetentionOffer } from "../../model-retention";
 import { alreadySaid, endedRefusalText, isModelRefusal, MODEL_ENDED_NOTE, movedOn, movedText, saidEnded, type EndedModelDeps } from "../../model-ended";
 import { LOCAL_MODEL_NOTE, localModelNoteText } from "../../local-model/bot-driver";
 import { caughtUp, type Meanwhile } from "../../local-model/meanwhile";
@@ -45,12 +45,14 @@ import { runtimeGit } from "../../platform/git-program";
 import { FORK_AGENTS_RUNTIME_MIN, runtimeAtLeast, runtimeVersionForGate } from "../../runtime-sdk/versions";
 import { scriptWorkerAvailable } from "../../runtime-sdk/script-worker";
 import { serveAcpAgent, toolKindOf, type AcpAgentServer, type AcpQuery, type AcpQueryFn } from "@waifucave/clover-agent-sdk/acp";
+import { ToolCalls, type SessionToolCount } from "../../usage/tool-calls";
 import type { AgentBackend, AgentDetection, AgentQuirks } from "../../contracts/agent-backend";
 import type { Clock } from "../../contracts/clock";
 import { MidTurn } from "./mid-turn";
 import { ContractError } from "../../contracts/common";
 import { UserSelections } from "../acp/selections";
 import { AcpAgentSession, type AgentProcess } from "../acp/session";
+import { NOT_OPENED_AGAIN } from "../heard";
 import type { AcpStartSpec, AgentWire } from "../backend";
 import type { AgentPauseGate } from "../manager";
 import { COMMAND_MAX, type TaskInfo } from "../../sessions/work/tasks";
@@ -151,7 +153,7 @@ export const MOSS_CODE_QUIRKS: AgentQuirks = {
   progress: { countsChildProcesses: false },
   placement: "local",
   marks: [],
-  // The runtime's `Agent` tool, titled by its name (`toolTitleOf`) on the ACP wire: only the person's own sessions have it, so it is
+  // The runtime's `Agent` tool, titled by its name (`toolTitleOf`) on the ACP wire: it is offered per session, so it is
   // not in `MOSS_CODE_TOOLS` (§9.5 "Subagents").
   subagents: { toolNameAt: "title", tools: ["Agent", "Task"], name: ["description", "subagent_type"], model: "model" },
 };
@@ -160,6 +162,7 @@ export const MOSS_CODE_QUIRKS: AgentQuirks = {
 export const MOSS_CODE_READ_ONLY_MODE = { option: "mode", values: ["plan"] } as const;
 
 export interface MossCodeDeps {
+  countTool?: SessionToolCount;
   helperLimit?(): number;
   execTool?(bot?: string): boolean;
   clock: Clock;
@@ -395,7 +398,7 @@ export class MossCodeBackend implements AgentBackend {
     return { installed: true, version: SDK_VERSION, identityOk: true, versionOk: true, sandboxed: true };
   }
 
-  async start(spec: AcpStartSpec): Promise<AcpAgentSession> {
+  async start({ opening, ...spec }: AcpStartSpec): Promise<AcpAgentSession> {
     const readRules = this.#deps.readRules;
     const own = this.#deps.local;
     // The person's model for this session (none: the default), and what answers now: that model, or the one MOSS runs
@@ -426,7 +429,8 @@ export class MossCodeBackend implements AgentBackend {
     let stopped = false;
     const { instructions: _first, reattach: _again, model: _model, effort: _effort, ...plain } = spec;
     const startLocal = () => this.#startOnce({ ...plain, ...(level === undefined ? {} : { level }), levelNow: () => level, model: own!.now()?.model ?? LOCAL_PROVIDER_ID } as AcpStartSpec);
-    let current = on === "local" ? await startLocal() : await this.#startOnce(nowSpec());
+    // Only the manager's initial resume is eligible, never a switch or restart inside prompt().
+    let current = on === "local" ? await startLocal() : await this.#startOnce(nowSpec(), opening);
     const reportedId = ownId ?? current.agentSessionId;
     if (on === "own") ownId = current.agentSessionId;
     // What the host did to the session since it started (the level, the read-only switch, an option), kept so a restart
@@ -516,7 +520,7 @@ export class MossCodeBackend implements AgentBackend {
           if (why !== undefined) return { ...end, text: why, said: why };
         }
         if (end.stopReason !== "error" || !isDataRetentionRefusal(end.text)) return end;
-        if (model !== undefined || this.#deps.retention?.waits({ session: spec.sessionId, model: () => model ?? this.#deps.defaultModel(), asks: input.byUser === true }) !== true) return { ...end, text: DATA_RETENTION_TEXT, said: failureWords("data_retention") };
+        if (model !== undefined || this.#deps.retention?.waits({ session: spec.sessionId, model: () => model ?? this.#deps.defaultModel(), asks: input.byUser === true }) !== true) return { ...end, text: isDataSharingRefusal(end.text) ? DATA_SHARING_TEXT : DATA_RETENTION_TEXT, said: failureWords("data_retention", end.text) };
         refused = true;
         return { stopReason: "cancelled", text: "", held: true };
       };
@@ -599,7 +603,7 @@ export class MossCodeBackend implements AgentBackend {
     return catalog === undefined ? undefined : movedOn(catalog, model ?? this.#deps.defaultModel(), effort ?? (model === undefined ? this.#deps.defaultEffort?.() : undefined));
   }
 
-  async #startOnce(asked: AcpStartSpec): Promise<AcpAgentSession> {
+  async #startOnce(asked: AcpStartSpec, opening?: AcpStartSpec["opening"]): Promise<AcpAgentSession> {
     const deps = this.#deps;
     const to = this.#moved(asked.model, asked.effort);
     const { effort: _was, ...others } = asked;
@@ -624,7 +628,18 @@ export class MossCodeBackend implements AgentBackend {
     const away = new Map<string, string>();
     const midTurn = new MidTurn(deps.log);
     const firstTurn = new FirstTurn((line) => deps.log?.(`${spec.sessionId}: ${line}`));
-    const { query, options, abort, bridgeCalls, asking, routing } = await this.#agentParts({ ...spec, shellSession: spec.sessionId, session: () => activeSession, ownTurn: (words, signal) => { firstTurn.once("its turn began"); return midTurn.ownTurn(words, signal); } }, bridge, spec.pause ?? deps.pause ?? CLOSED_GATE, usage.report, {
+    const worked = () => { if (opening) opening.unsafeToRepeat = true; };
+    const begunAnew = () => {
+      // The record may have disappeared while the first worker was closing. Never substitute an empty session.
+      if (opening?.replacing) throw new ContractError("failed", NOT_OPENED_AGAIN, { method: "session/resume" });
+      worked();
+      spec.begunAnew?.();
+    };
+    const { query, options, abort, bridgeCalls, asking, routing } = await this.#agentParts({ ...spec, begunAnew, shellSession: spec.sessionId, session: () => activeSession, worked, ownTurn: (words, signal) => {
+      worked();
+      firstTurn.once("its turn began");
+      return midTurn.ownTurn(words, signal);
+    } }, bridge, spec.pause ?? deps.pause ?? CLOSED_GATE, usage.report, {
       started: (task, info) => {
         // (One of many agents is known by its task: its steps name that as what they belong to.)
         const by = info?.of === undefined ? info?.call : task;
@@ -647,7 +662,11 @@ export class MossCodeBackend implements AgentBackend {
     const agent = inMemoryAgent((write) => serveAcpAgent({
       query: (args) => {
         firstTurn.once("the runtime asked for");
-        return midTurn.watch(query({ ...args, prompt: firstTurn.prompts(midTurn.prompts(args.prompt) as AsyncIterable<unknown>) } as typeof args), (m) => firstTurn.frame(m));
+        return midTurn.watch(query({ ...args, prompt: firstTurn.prompts(midTurn.prompts(args.prompt) as AsyncIterable<unknown>) } as typeof args), (m) => {
+          const frame = m as { type?: string; subtype?: string };
+          if (opening && !(frame?.type === "system" && frame.subtype === "init")) worked();
+          firstTurn.frame(m);
+        });
       },
       options: options as unknown as Record<string, unknown>,
       agentInfo: { name: MOSS_CODE_ID, title: "MOSS's coding agent", version: SDK_VERSION },
@@ -658,12 +677,18 @@ export class MossCodeBackend implements AgentBackend {
     // At its end the runtime waits for the agents it sent off, for minutes: a session that is ended has nobody waiting for them.
     const proc: AgentProcess = { ...agent, stop: async () => {
       midTurn.end();
+      if (opening) {
+        // No prompt to finish. Abort the worker immediately and drain the ACP server before another open.
+        abort.abort();
+        return agent.stop();
+      }
       const cut = setTimeout(() => abort.abort(), ENDS_WITHIN_MS);
       try { await agent.stop(); } finally { clearTimeout(cut); }
     } };
     void proc.exited.then(() => abort.abort());
     const readOnly = spec.readOnly === true;
     const session = await AcpAgentSession.open({
+      ...(opening ? { opening } : {}),
       quirks: this.quirks,
       clock: deps.clock,
       process: proc,
@@ -697,6 +722,7 @@ export class MossCodeBackend implements AgentBackend {
     });
     // A question waiting on the person is the session waiting on them, as a permission card is (the stall watchdog's
     // `waitingOnUser`): never a stall. Its question goes to the bridge, not over ACP, so the client's own count misses it.
+    opening = undefined;
     activeSession = session;
     spec.began?.(session.agentSessionId);
     const own = session.waitingOnUser.bind(session);
@@ -747,7 +773,7 @@ export class MossCodeBackend implements AgentBackend {
 
   /** What `start` and `serve` share: the session's query on the embedded runtime and its options (the coding tools,
    *  the fence's sandbox and deny rules, the pause and the fence's hooks), checked and filled. */
-  async #agentParts(spec: Pick<AcpStartSpec, "root" | "model" | "effort" | "fence"> & Partial<Pick<AcpStartSpec, "begunAnew" | "readingPoint" | "cacheOf" | "folders" | "compactAt" | "bot" | "chat" | "memory" | "level" | "sessionRouting" | "background" | "manyAgents" | "personQuestions" | "coordinating" | "planAsked" | "held" | "helpers" | "bridgeFull" | "bridge">> & { shellSession: string; served?: boolean; session?: () => AcpAgentSession | undefined; ownTurn?: (words: unknown, signal: AbortSignal) => Promise<"go" | "over"> }, bridge: AcpStartSpec["inProcessBridge"], gate: AgentPauseGate, onContext?: (tokens: number) => void, onTasks?: TaskFrames, scripts?: ScriptCalls, edits?: EditWatch, onSpent?: (tokens: number) => void): Promise<{ query: AcpQueryFn; options: Options; abort: AbortController; bridgeCalls: Map<string, BridgeCall>; asking: () => boolean; routing: AgentRouting | undefined }> {
+  async #agentParts(spec: Pick<AcpStartSpec, "root" | "model" | "effort" | "fence"> & Partial<Pick<AcpStartSpec, "begunAnew" | "readingPoint" | "cacheOf" | "folders" | "compactAt" | "bot" | "chat" | "memory" | "level" | "sessionRouting" | "background" | "manyAgents" | "personQuestions" | "coordinating" | "planAsked" | "held" | "helpers" | "bridgeFull" | "bridgeSchemas" | "bridge">> & { shellSession: string; served?: boolean; session?: () => AcpAgentSession | undefined; worked?: () => void; ownTurn?: (words: unknown, signal: AbortSignal) => Promise<"go" | "over"> }, bridge: AcpStartSpec["inProcessBridge"], gate: AgentPauseGate, onContext?: (tokens: number) => void, onTasks?: TaskFrames, scripts?: ScriptCalls, edits?: EditWatch, onSpent?: (tokens: number) => void): Promise<{ query: AcpQueryFn; options: Options; abort: AbortController; bridgeCalls: Map<string, BridgeCall>; asking: () => boolean; routing: AgentRouting | undefined }> {
     const deps = this.#deps;
     // The session's own question card (`questions`): a session MOSS runs, never the served query.
     const questions = spec.served === true ? undefined : deps.questions;
@@ -772,6 +798,7 @@ export class MossCodeBackend implements AgentBackend {
         failClosed: true,
         timeout: 86_400,
         hooks: [async (_input, _id, { signal }) => {
+          spec.worked?.();
           const point = spec.readingPoint?.();
           if (point) await point;
           return await holdWhilePaused(gate, AbortSignal.any([signal, abort.signal]))
@@ -839,12 +866,12 @@ export class MossCodeBackend implements AgentBackend {
     // Sending an agent off does nothing yet, so it is never asked about: each step of that agent is judged as the session's own are. It works in
     // the background unless the call says otherwise, so the person writes on meanwhile. A chat has no repository, so its agents work in its folder.
     const sendsAgents = spec.served !== true && spec.coordinating !== true && !small && mayHave(spec.held, "Agent", true);
-    const places = sendsAgents && spec.bot !== undefined ? this.#helpers.session(abort.signal) : undefined;
+    const places = this.#helpers.session(abort.signal);
     const agentHook: HookCallbackMatcher[] = !sendsAgents ? [] : [{
       matcher: "Agent",
       failClosed: true,
       hooks: [async (input, id) => {
-        const why = places?.reserve((input as { tool_use_id?: string }).tool_use_id ?? id ?? randomUUID());
+        const why = places.reserve((input as { tool_use_id?: string }).tool_use_id ?? id ?? randomUUID());
         if (why) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: why } };
         const { isolation, ...rest } = (input as { tool_input?: Record<string, unknown> }).tool_input ?? {};
         return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", ...(chat === undefined || isolation === undefined ? {} : { updatedInput: rest }) } };
@@ -957,7 +984,10 @@ export class MossCodeBackend implements AgentBackend {
       ...runtimeGit(),
       ...(spec.folders?.length ? { additionalDirectories: [...spec.folders] } : {}),
       ...(spec.compactAt === undefined ? {} : { compactionThreshold: spec.compactAt }),
-      ...(gateOfMany === undefined ? {} : { workflowAgents: { atOnce: many!.atOnce, onStart: (agent: ManyAgentStart, { signal }: { signal: AbortSignal }) => gateOfMany.may(agent, signal) } }),
+      ...(gateOfMany === undefined ? {} : { workflowAgents: { atOnce: many!.atOnce, onStart: async (agent: ManyAgentStart, { signal }: { signal: AbortSignal }): Promise<"start" | "stop"> => {
+        if (await gateOfMany.may(agent, signal) === "stop" || signal.aborted || abort.signal.aborted) return "stop";
+        return places.workflow(agent.taskId, agent.agentId, agent.label, signal);
+      } } }),
       tools: small ? SMALL_TOOLS.filter((t) => nativeTools.includes(t)) : [...(shellTools === undefined ? nativeTools : nativeTools.filter((t) => t !== "Bash" && t !== "PowerShell")), ...(asksPerson ? [ASK_USER_QUESTION_TOOL] : []), ...(script ? ["exec"] : [])],
       // Every MCP tool the bridge doesn't flag starts deferred (a plugin tool set "on demand"), and the bridge's `Glossary` loads
       // it in the turn (the runtime's load key in its result), as a bot's does; the flagged ones (always on, `anthropic/alwaysLoad`) are up front.
@@ -1078,6 +1108,7 @@ export class MossCodeBackend implements AgentBackend {
       };
       // A step of an agent in the background is asked about for itself: the turn that sent it off may be over.
       const canUseTool = checked(async (name, input, opts) => {
+        spec.worked?.();
         const session = spec.session?.();
         if (session?.ofAgentAway(opts.toolUseID) !== true) return o.canUseTool!(name, input, opts);
         const ok = await underSentOff(spec.shellSession, session.sentOffBy(opts.toolUseID), () =>
@@ -1114,7 +1145,10 @@ export class MossCodeBackend implements AgentBackend {
       const q = run({ prompt: args.prompt, options: { ...opened(o, spec.begunAnew), ...(own !== undefined ? { sandbox: own.sandbox } : {}), ...(own?.env !== undefined ? { env: own.env as Options["env"] } : {}), mcpServers: servers as Options["mcpServers"], canUseTool } }) as unknown as AcpQuery;
       const watched = stoppingTasksWhilePaused(q, gate, abort.signal, deps.log);
       const told = onTasks === undefined ? watched : reportingTasks(watched, onTasks, deps.log, undefined, places);
-      return onContext === undefined ? told : reportingContext(told, onContext, scripts, onSpent);
+      const count = deps.countTool;
+      const calls = count && !spec.served ? new ToolCalls((name, field) => count(spec.shellSession, name, field), spec.bridgeSchemas,
+        (name, failed) => count.result?.(spec.shellSession, spec.bridgeFull?.[name] ? "other" : name, failed)) : undefined;
+      return onContext === undefined ? told : reportingContext(told, onContext, scripts, onSpent, calls);
     };
     return { query, options, abort, bridgeCalls, asking: () => asked > 0, routing };
   }
@@ -1361,7 +1395,11 @@ export function reportingTasks(q: AcpQuery, tell: TaskFrames, log?: (line: strin
                   const failed = status === "failed" || (what.get(id)?.kind === "agent" && what.get(id)?.many === undefined && status !== undefined && status !== "completed");
                   what.delete(id);
                   say(() => tell.ended(id, failed, status === "killed"));
-                } else if ((msg.subtype === "task_started" && msg.is_backgrounded !== false) || patch?.is_backgrounded === true) say(() => tell.started(id, what.get(id)));
+                } else if ((msg.subtype === "task_started" && msg.is_backgrounded !== false) || patch?.is_backgrounded === true) {
+                  const info = what.get(id);
+                  if (info?.many && places) info.waiting = () => places.waiting(id);
+                  say(() => tell.started(id, info));
+                }
               }
               outputs();
               yield m;
@@ -1417,7 +1455,7 @@ export function contextUpdates(): { report: (tokens: number) => void; /** What t
 
 /** The query, with each `result`'s `context_tokens` (the runtime's count of the last main-loop request's whole prompt,
  *  cache included: what a bot's turn reports as its context) handed to `report` before the result goes on. */
-export function reportingContext(q: AcpQuery, report: (tokens: number) => void, scripts?: ScriptCalls, spent?: (tokens: number) => void): AcpQuery {
+export function reportingContext(q: AcpQuery, report: (tokens: number) => void, scripts?: ScriptCalls, spent?: (tokens: number) => void, calls?: ToolCalls): AcpQuery {
   // The main loop's requests of this turn: those that ended, and the one that runs (its count only grows).
   let ended = 0, now = 0;
   return new Proxy(q, {
@@ -1427,6 +1465,7 @@ export function reportingContext(q: AcpQuery, report: (tokens: number) => void, 
           let streamed = 0;
           for await (const m of target) {
             scripts?.observe(m);
+            calls?.frame(m);
             const msg = m as { type?: unknown; context_tokens?: unknown; parent_tool_use_id?: unknown; event?: { type?: unknown; usage?: { output_tokens?: unknown } } };
             if (spent !== undefined && msg?.type === "stream_event" && msg.parent_tool_use_id == null) {
               if (msg.event?.type === "message_start") { ended += now; now = 0; }

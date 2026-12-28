@@ -103,6 +103,8 @@ public final class RoutineEditModel: Identifiable {
     /// What starts it, where that is a plugin's trigger, and what the person has in its fields.
     public private(set) var trigger: RoutineTrigger?
     public var values: [String: String] = [:]
+    /// Where a service calls to start it, for one that is started so.
+    public private(set) var webhook: RoutineAddress?
     /// Its plugin looks whether the changed trigger can work, which can take two minutes.
     public private(set) var checking = false
     @ObservationIgnored private var closed = false
@@ -146,7 +148,7 @@ public final class RoutineEditModel: Identifiable {
             if got.routine.thread != routine.thread { thread = got.routine.thread }
             routine = got.routine; list.keep(got.routine)
             instructions = got.instructions.trimmingCharacters(in: .newlines); loaded = instructions
-            trigger = got.trigger; values = got.trigger?.shown ?? [:]
+            webhook = got.webhook; trigger = got.trigger; values = got.trigger?.shown ?? [:]
         } catch is HostSettingsNotOffered { list.mustAsk(); why = "Update MOSS on \(list.place) to edit a routine here. Until then, ask \(list.bot.name)." }
         catch let e as SettingsRefused { why = Sealed.visible(e.words) }
         catch { why = "Couldn't read this routine." }

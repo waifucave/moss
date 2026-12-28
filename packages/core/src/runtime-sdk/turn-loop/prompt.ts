@@ -45,6 +45,7 @@ export interface PromptComputer {
   id?: string;
   os?: string;
   online: boolean;
+  phone?: boolean;
   /** The main computer, the one that runs the bots (§6.4). */
   main?: boolean;
 }
@@ -65,7 +66,9 @@ export interface HarnessPromptInput {
   mounted?: boolean;
   /** The session is attached to one computer (`tree/route.ts` `ShellMode`): the block says so in place of the by-folder line. */
   attached?: boolean;
-  /** One plain line for the devices block: where an attached session is, when that is not where it was. */
+  /** Opening snapshot only. Later changes arrive in tool answers. */
+  attachedTo?: string;
+  /** One line when the previously attached environment is no longer paired. */
   attachedNote?: string;
   /** The read rules the person wrote, as they wrote them (`Read(~/.ssh/**)`), which the session is held to. */
   /** The person has read rules that bind this session (never listed in the prompt). */
@@ -188,8 +191,33 @@ export function mcpBlock(servers: readonly PromptMcpServer[]): string {
 /** The devices block (§9.1): the computers of the folder tree and where this session runs. */
 /** `mounted`: the session's shell has the other computers' files as a live folder (lane XC's slice d, the memory
  *  block's line says where); without it only `cp` and `mv` carry files between computers. */
-export function devicesBlock(computer: string, computers: readonly PromptComputer[] | undefined, mounted = false, attached = false, attachedNote?: string): string {
+export function devicesBlock(computer: string, computers: readonly PromptComputer[] | undefined, mounted = false, attached = false, attachedNote?: string, attachedTo = computer): string {
   const list = computers === undefined || computers.length === 0 ? [{ name: computer, online: true } satisfies PromptComputer] : computers;
+  if (attached) {
+    // All changing values follow the stable instructions, in the same late block as before.
+    const rows: PromptComputer[] = list.slice(0, 64);
+    for (const name of new Set([computer, attachedTo])) {
+      if (rows.some(c => c.name === name)) continue;
+      const row = list.find(c => c.name === name);
+      if (rows.length === 64) rows.splice(rows.findLastIndex(c => c.name !== computer && c.name !== attachedTo), 1);
+      rows.push(row ?? { name, online: name === computer });
+    }
+    return [
+      "<devices>",
+      "Your environments are the user's paired devices.",
+      "Use files, commands, apps, plugin tools and browser tabs only on the attached environment. Changing folders keeps you there.",
+      "Paths MOSS gives you stay available. Tool search covers all environments.",
+      "Status when this prompt was built",
+      ...rows.map(c => {
+        const bits = [c.id && defuseTags(c.id), c.os && defuseTags(c.os), c.phone && "phone", c.main && "main",
+          c.name === computer && "session host", c.online ? "online" : "offline", c.name === attachedTo && "attached"];
+        return `- ${defuseTags(c.name)} (${bits.filter(Boolean).join(", ")})`;
+      }),
+      ...(rows.some(c => c.phone) ? ["A phone has a MOSS folder and no shell. Its app must be open."] : []),
+      ...(attachedNote === undefined ? [] : [defuseTags(attachedNote)]),
+      "</devices>",
+    ].join("\n");
+  }
   const lines = list.map((c) => {
     const bits = [c.id === undefined ? undefined : `environment_id ${defuseTags(c.id)}`, c.os === undefined ? undefined : defuseTags(c.os), c.online ? "on" : "off", c.main === true ? "the main environment" : undefined, c.name === computer ? "this session runs here" : undefined].filter((b): b is string => b !== undefined);
     return `- ${defuseTags(c.name)} (${bits.join(", ")})`;
@@ -198,9 +226,7 @@ export function devicesBlock(computer: string, computers: readonly PromptCompute
     "<devices>",
     `You run on ${defuseTags(computer)}. The user's environments:`,
     ...lines,
-    attached
-      ? `A tool that works on files or runs commands works in the environment that holds them; one that is off answers "environment offline". A plugin tool that takes a \`computer\` field says where it runs. Your shell and file tools act on the environment you are attached to (list_environments, attach_environment; an attach lasts across turns until you attach again); transfer_files carries files between environments. MOSS's built-in browser opens a new tab on the attached environment, and the tab stays there; a phone has that browser only.`
-      : `A tool that works on files or runs commands works in the environment that holds them; one that is off answers "environment offline". A plugin tool that takes a \`computer\` field says where it runs. ${mounted ? "A shell command runs in one environment, and reaches the others' files as a live folder in your scratch folder, home/<Environment>/…." : "A shell command runs in one environment; only `cp` and `mv` move files between environments."}`,
+    `A tool that works on files or runs commands works in the environment that holds them; one that is off answers "environment offline". A plugin tool that takes a \`computer\` field says where it runs. ${mounted ? "A shell command runs in one environment, and reaches the others' files as a live folder in your scratch folder, home/<Environment>/…." : "A shell command runs in one environment; only `cp` and `mv` move files between environments."}`,
     ...(attachedNote === undefined ? [] : [attachedNote]),
     "</devices>",
   ].join("\n");
@@ -248,7 +274,7 @@ const FOLDER_REQUESTS: Readonly<Record<FolderRequests, string>> = {
 export const PROPOSE_LINE = "- When what the user asks is in an account or a service of theirs that you have no tool for (GitHub, mail, a calendar), load Suggest with Glossary and propose its connector before you say you can't.";
 
 /** Said where the level opens the environment (`fence/open-level.ts`): true of the commands, the file tools and every agent it starts. */
-export const OPEN_LINE = "- You work here as the user does: your shell commands run without a sandbox, in any folder, with the network and with the user's own signed-in tools (`git`, `gh`, `ssh`, cloud tools), and your file tools reach any folder too. Ordinary work runs at once. Unless the level is fully automatic, where nobody is asked, MOSS looks at anything else before it runs and asks the user on a card only for what is really risky: deleting or overwriting what can't be taken back, sending or publishing something, keys, money, system settings. So look before you delete or overwrite what you didn't make, and never put a key or a password in a message or a file others see. The same holds for the agents you start.";
+export const OPEN_LINE = "- You work here as the user does: your shell commands run without a sandbox, in any folder, with the network and with the user's own signed-in tools (`git`, `gh`, `ssh`, cloud tools), and your file tools follow the user's read rules. A Git commit on another environment runs there under the stricter of the two approval levels. On Windows file tools can use remote shares and mapped drives, but a share back to this environment needs the local path. Ordinary work runs at once. Unless the level is fully automatic, where nobody is asked, MOSS looks at anything else before it runs and asks the user on a card only for what is really risky: deleting or overwriting what can't be taken back, sending or publishing something, keys, money, system settings. So look before you delete or overwrite what you didn't make, and never put a key or a password in a message or a file others see. The same holds for the agents you start.";
 
 /** Said where the bot talks by its tools and "Starts things by itself" is on for it: it looks after things by itself (the owner, 2026-12-26). When, how many and how they are kept is `CreateRoutine`'s own to say. */
 export const AHEAD_LINE = "- Look ahead by yourself. When something recurs or is worth another look later (a price, a delivery, a date, something the user said they would do), make a routine for it with CreateRoutine without being asked, and say so in half a sentence. Delete it once nobody needs it.";
@@ -304,7 +330,7 @@ export function harnessPrompt(i: HarnessPromptInput): string {
     instructions.length > 0 ? instructions : "(none)",
     "</bot-instructions>",
     ...(i.memory !== undefined && i.memory.trim() !== "" ? [defuseMemoryBlock(i.memory)] : []),
-    devicesBlock(i.computer, i.computers, i.mounted === true, i.attached === true, i.attachedNote),
+    devicesBlock(i.computer, i.computers, i.mounted === true, i.attached === true, i.attachedNote, i.attachedTo),
     mcpBlock(i.mcpServers ?? []),
   ].join("\n\n");
 }

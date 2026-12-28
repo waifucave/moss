@@ -327,7 +327,7 @@ export class TreeService {
         throw new ContractError("invalid", `${p.path}: a write carries at most ${TREE_IO_MAX} bytes`);
       }
       const stat = await h.writeAt(p.path, p.offset, p.data, call);
-      await changed(call, p.path, false);
+      if ((p.data.encoding === "base64" ? p.data.data : p.data.text) !== "") await changed(call, p.path, false);
       return { stat };
     });
     serve("tree.grant", (p, call, from) => this.#grant(p, call, from));

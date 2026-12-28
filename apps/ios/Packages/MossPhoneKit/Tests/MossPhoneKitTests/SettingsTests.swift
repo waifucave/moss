@@ -17,7 +17,7 @@ final class SettingsTests: XCTestCase {
         await moss.load()
         XCTAssertFalse(moss.olderMoss)
         XCTAssertEqual(moss.selectedEnvironment, "Studio")
-        XCTAssertEqual(moss.sections.map(\.id), ["account", "keys", "devices", "appearance", "notifications", "tools", "opensky", "levels", "plugin:weather", "plugin:moss/voice", "bot:alpha"])
+        XCTAssertEqual(moss.sections.map(\.id), ["account", "keys", "devices", "appearance", "notifications", "tools", "opensky", "telemetry", "levels", "plugin:weather", "plugin:moss/voice", "bot:alpha"])
         let mossIds = moss.sections.flatMap(\.entries).map(\.id)
         XCTAssertTrue(mossIds.contains("bot:alpha.name"))
         XCTAssertTrue(mossIds.contains("bot:alpha.visualAnswers"))
@@ -27,7 +27,7 @@ final class SettingsTests: XCTestCase {
 
         let (_, code) = make(app: .code)
         await code.load()
-        XCTAssertEqual(code.sections.map(\.id), ["account", "keys", "devices", "appearance", "notifications", "tools", "opensky", "levels", "plugin:weather", "plugin:moss/voice"])
+        XCTAssertEqual(code.sections.map(\.id), ["account", "keys", "devices", "appearance", "notifications", "tools", "opensky", "telemetry", "levels", "plugin:weather", "plugin:moss/voice"])
         let codeIds = code.sections.flatMap(\.entries).map(\.id)
         XCTAssertTrue(codeIds.contains("plugin:moss/settings.appearance.textSize"))
         XCTAssertTrue(codeIds.contains("computers.mode"))
@@ -114,6 +114,18 @@ final class SettingsTests: XCTestCase {
         let codeCalls = await codeClient.settingsSetCalls
         XCTAssertEqual(codeCalls.count, 1)
         XCTAssertEqual(codeCalls[0].value, .number(16))
+    }
+
+    func testDownloadWaitsForThePersonAndShowsTheSizeFromTheEnvironment() async throws {
+        let (client, model) = make(app: .code)
+        await model.load()
+        let choice = SettingChoice(value: .text("on"), title: "Download now")
+        let entry = SettingsEntry(id: "model.localFiles", section: "models", title: "Local model download", kind: "choice", choices: [choice], value: .text("waiting"), downloadBytes: 12345)
+        await model.choose(entry, value: choice.value, choice: choice)
+        XCTAssertEqual(model.pendingConfirmation?.entry.downloadBytes, 12345)
+        model.cancelConfirmation()
+        let calls = await client.settingsSetCalls
+        XCTAssertTrue(calls.isEmpty)
     }
 
     func testConfirmOptionSendsNothingUntilConfirmed() async throws {

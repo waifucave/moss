@@ -326,7 +326,7 @@ export class Headless extends Desks<Copy> {
     if (source && (c.target !== undefined || at === undefined)) {
       if (c.target === undefined) refuse(`Not saved: this document came from a format ${app.title} can't write: OfficeSave with a path ending .${app.native}.`);
       const data = new Uint8Array(readFileSync(join(c.dir, c.file)));
-      const w = await writeInPlace(this.d.files, this.d.guards, c.target!, data, c.target!, by);
+      const w = await writeInPlace(this.d.files, this.d.guards, c.target!, data, c.target!, by, replace ? undefined : c.was);
       if (!w.written) {
         const why = refusalText(w.refused);
         return refuse(`Not saved: ${why}${isRefusalText(why) ? ". The original file is unchanged. OfficeSave with a path of its own writes a copy, or tell the person to use Save as." : ""}`);

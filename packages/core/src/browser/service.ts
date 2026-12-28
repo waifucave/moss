@@ -1,3 +1,4 @@
+import { attachFirst } from "../tree/attach-first";
 // The MOSS Browser's API in the core (spec §12.1; plan §4 L, M1). Plugins with `browser`, and the browser view, call
 // these through lane B's `browser.*` methods; on a desktop the tabs themselves live in the app's Electron, which this
 // service drives with `app.tab.open`, `app.tab.command` and `app.tab.list`, and which reports back with
@@ -244,10 +245,12 @@ export class BrowserService {
     return this.phones?.environments() ?? [];
   }
 
+  #attachedMode: ((session: string) => boolean) | undefined;
   #placeOf: ((session: string) => string | undefined) | undefined;
 
   /** Gives the service where each session is attached (the daemon knows it once its sessions' book is up). */
-  servePlaces(fn: (session: string) => string | undefined): void {
+  servePlaces(fn: (session: string) => string | undefined, attached?: (session: string) => boolean): void {
+    this.#attachedMode = attached;
     this.#placeOf = fn;
   }
 
@@ -491,7 +494,7 @@ export class BrowserService {
   async close(caller: BrowserCaller, id: string): Promise<void> {
     const away = this.away(caller, id);
     if (away !== undefined) return away.close(id);
-    if (this.isRemote(id)) return this.remote!.close(caller, id);
+    if (this.isRemote(caller, id)) return this.remote!.close(caller, id);
     const entry = this.entry(caller, id, { lookOnly: false });
     try {
       await this.command(id, { kind: "close" });
@@ -512,7 +515,7 @@ export class BrowserService {
     this.checkUrl(url);
     const away = this.away(caller, id);
     if (away !== undefined) return away.navigate(id, url);
-    if (this.isRemote(id)) return this.remote!.navigate(caller, id, url);
+    if (this.isRemote(caller, id)) return this.remote!.navigate(caller, id, url);
     this.entry(caller, id, { lookOnly: false });
     await this.command(id, { kind: "navigate", url });
     return this.view(id);
@@ -526,7 +529,7 @@ export class BrowserService {
       for (const e of [...this.entries.values()]) if (e.view.place === "shown" && e.view.view === view) await this.hide(caller, e.view.id);
       return away.show(id, view);
     }
-    if (this.isRemote(id)) throw new BrowserError("not_yours", `a tab on ${this.remote!.computerOf(id)} is shown only in that environment's app; watch it as a stream`);
+    if (this.isRemote(caller, id)) throw new BrowserError("not_yours", `a tab on ${this.remote!.computerOf(id)} is shown only in that environment's app; watch it as a stream`);
     const here = this.entry(caller, id, { lookOnly: false });
     if (here.phone !== undefined) throw new BrowserError("not_yours", `a tab on ${here.view.computer} is shown only on the phone`);
     checkViewport(viewport);
@@ -547,7 +550,7 @@ export class BrowserService {
   async hide(caller: BrowserCaller, id: string): Promise<TabView> {
     const away = this.away(caller, id);
     if (away !== undefined) return away.hide(id);
-    if (this.isRemote(id)) return this.remote!.hide(caller, id);
+    if (this.isRemote(caller, id)) return this.remote!.hide(caller, id);
     const entry = this.entry(caller, id, { lookOnly: false });
     if (entry.phone !== undefined) throw new BrowserError("not_yours", `a tab on ${entry.view.computer} is shown only on the phone`);
     await this.command(id, { kind: "place", place: "headless", viewport: AGENT_VIEWPORT });
@@ -571,7 +574,7 @@ export class BrowserService {
   }
 
   async screenshot(caller: BrowserCaller, id: string, opts: { format?: ScreenshotFormat; quality?: number } = {}): Promise<Screenshot> {
-    if (this.isRemote(id)) return this.remote!.screenshot(caller, id, opts);
+    if (this.isRemote(caller, id)) return this.remote!.screenshot(caller, id, opts);
     const entry = this.entry(caller, id, { lookOnly: true });
     if (entry.stalledSince !== undefined) {
       throw new BrowserError("stalled", `the tab stopped drawing ${Math.round((this.now() - entry.stalledSince) / 1000)} s ago, so there's no fresh picture of it`);
@@ -586,7 +589,7 @@ export class BrowserService {
 
   async cdp(caller: BrowserCaller, id: string, method: string, params?: Record<string, unknown>, opts: { viewport?: Viewport } = {}): Promise<unknown> {
     checkCdpMethod(method);
-    if (this.isRemote(id)) return this.remote!.cdp(caller, id, method, params, opts.viewport);
+    if (this.isRemote(caller, id)) return this.remote!.cdp(caller, id, method, params, opts.viewport);
     const entry = this.entry(caller, id, { lookOnly: false });
     checkPoint(method, opts.viewport, entry.view.viewport);
     return this.command(id, { kind: "cdp", method, ...(params !== undefined ? { params } : {}) });
@@ -601,7 +604,7 @@ export class BrowserService {
 
   /** `onCdpEvent` for a tab on any computer: another computer's tab subscribes there first. */
   async watchCdp(caller: BrowserCaller, id: string, listener: CdpListener): Promise<() => void> {
-    if (this.isRemote(id)) return this.remote!.onCdpEvent(caller, id, listener);
+    if (this.isRemote(caller, id)) return this.remote!.onCdpEvent(caller, id, listener);
     return this.onCdpEvent(caller, id, listener);
   }
 
@@ -769,7 +772,13 @@ export class BrowserService {
   }
 
   /** Another computer's tab this computer reached (never one of its own). */
-  private isRemote(id: string): boolean {
+  private isRemote(caller: BrowserCaller, id: string): boolean {
+    // Tabs stay open on their original host. A session must return there to use one.
+    if (caller.kind === "agent" && caller.device === undefined && caller.session !== undefined && this.#attachedMode?.(caller.session) === true) {
+      const current = this.placeOf(caller.session);
+      const host = this.entries.get(id)?.view.computer ?? this.remote?.computerOf(id);
+      if (host && host !== current) throw new BrowserError("not_yours", attachFirst(host));
+    }
     return !this.entries.has(id) && this.remote?.has(id) === true;
   }
 

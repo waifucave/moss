@@ -64,22 +64,34 @@ class PhoneBrowser(context: Context) {
                 }
             }
             val wire = BrowserWire()
+            // The last request of each tab: the next one waits for it, those of other tabs don't. A close waits for nothing: it ends what its tab is still at.
+            val turns = mutableMapOf<String, Job>()
             for (line in requests) {
                 val message = runCatching { wire.receive(line) }.getOrNull() ?: continue
                 val id = message.optLong("id", -1)
                 if (id < 0) continue
-                val response = try {
-                    val value = withContext(Dispatchers.Main.immediate) { answer(message) }
-                    json("id" to id, "ok" to true, "value" to value)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: BrowserFailure) {
-                    BrowserWire.failure(id, e.code, e.message)
-                } catch (_: Exception) {
-                    BrowserWire.failure(id, "app_failed", "The phone couldn't complete that browser request.")
+                val params = message.optJSONObject("params")
+                val tab = params?.optString("id").orEmpty()
+                val closes = message.optString("method") == "tab.command" && params?.optJSONObject("command")?.optString("kind") == "close"
+                val before = if (closes) null else turns[tab]
+                // (Begun here and now, so that requests reach the UI thread in the order they came.)
+                val turn = launch(start = CoroutineStart.UNDISPATCHED) {
+                    before?.join()
+                    tell(respond(id, message))
                 }
-                tell(response)
+                if (closes) turns.remove(tab) else if (tab.isNotEmpty()) turns[tab] = turn
             }
+        }
+
+        private suspend fun respond(id: Long, message: JSONObject): JSONObject = try {
+            val value = withContext(Dispatchers.Main.immediate) { answer(message) }
+            json("id" to id, "ok" to true, "value" to value)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: BrowserFailure) {
+            BrowserWire.failure(id, e.code, e.message)
+        } catch (_: Exception) {
+            BrowserWire.failure(id, "app_failed", "The phone couldn't complete that browser request.")
         }
 
         fun tell(message: JSONObject) { replies.trySend(message) }

@@ -8,6 +8,9 @@ public enum SettingsPage: Hashable, Sendable {
     case phone
     /// What this build is.
     case about
+    /// The software of others in the app, and one licence of it.
+    case licences
+    case licence(Licences.Part)
     case shard
     /// One section of the engine's list, opened at its top or at one setting (`focus`, from a search).
     case tab(String, focus: String?)
@@ -20,6 +23,8 @@ public enum SettingsPage: Hashable, Sendable {
     case provider(String?)
     case secret(String?)
     case device(String)
+    /// A choice's own page, opened at once (for pictures).
+    case choices(String)
 }
 
 /// One result of the search over every setting: the setting and the tab it is under.
@@ -49,6 +54,7 @@ extension SettingsModel {
         case "keys": return .key
         case "models": return .chip
         case "privacy": return .documentLock
+        case "telemetry": return .chart
         case "devices": return .devices
         case "appearance": return .palette
         case "notifications": return .bell
@@ -83,7 +89,7 @@ extension SettingsModel {
 
     /// Plugins with a page of settings of their own on the desktop too; every other plugin's fields are on its page under Plugins.
     nonisolated private static let ownPages: Set<String> = ["plugin:moss/voice", "plugin:moss/character"]
-    nonisolated private static let hostOrder = ["account", "keys", "models", "devices", "appearance", "notifications", "plugins", "tools", "opensky", "privacy", "levels"]
+    nonisolated private static let hostOrder = ["account", "keys", "models", "devices", "appearance", "notifications", "plugins", "tools", "opensky", "privacy", "telemetry", "levels"]
 
     /// The first page's tabs. On the paired environment they are the desktop's, in its order, its own pages among them; on another one,
     /// or with an older MOSS, the settings list's.

@@ -94,7 +94,7 @@ const ARGS: Record<string, unknown[]> = {
   "conversation.get": ["s_none"], "conversation.history": ["s_none", { limit: 1 }], "conversation.follow": ["s_none", FN],
   "conversation.note": ["s_none", { text: "truth" }], "conversation.send": ["s_none", "truth"], "conversation.answer": ["s_none", "c_none", {}],
   "memory.list": ["alpha"], "memory.read": ["alpha", "MEMORY.md"],
-  "bots.get": ["alpha"], "bots.watch": [FN], "routines.runs": ["r_none"], "routines.fire": ["r_none", "schedule"],
+  "bots.get": ["alpha"], "bots.watch": [FN], "routines.runs": ["r_none"], "routines.fire": ["r_none", "schedule"], "routines.say": ["r_none", "schedule", {}],
   "computers.get": ["Studio"], "computers.watch": [FN], "computers.holds": ["Studio"], "computers.takeHold": ["Studio", { kind: "app", app: "com.example.none" }],
   "computers.releaseHold": ["h_none"], "computers.setUserWorking": ["Studio", false], "computers.setActionRunning": ["Studio", false], "computers.mossWindows": ["Studio"],
   "devices.watch": [FN], "approvals.watch": [FN],
@@ -112,6 +112,7 @@ const ARGS: Record<string, unknown[]> = {
   "shell.watch": [FN], "plugins.install": [{ from: "folder", path: "/nonexistent/truth" }],
   "usage.rows": [{ since: 0 }], "usage.summary": [{ from: 0, to: Date.now(), groupBy: "source" }], "usage.watch": [FN],
   "logs.read": ["core", { lines: 1 }], "logs.follow": [{ plugin: PLUGIN }, FN],
+  "elsewhere.tell": [{ truth: true }], "elsewhere.watch": [FN],
   "notify.send": [{ title: "truth" }], "desktop.show": [{ title: "truth" }], "desktop.close": ["n_none"],
   "avatar.cue": [{ kind: "expression", name: "none" }], "avatar.watch": [FN], "avatar.report": ["truth", undefined],
 };

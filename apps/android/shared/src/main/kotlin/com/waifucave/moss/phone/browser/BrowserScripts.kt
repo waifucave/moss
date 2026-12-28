@@ -40,9 +40,9 @@ internal class BrowserScripts(web: WebView) {
         """.trimIndent(), WebViewCompat.INJECTION_EVENT_DOCUMENT_START, origins, world)
     }
 
-    fun reset() {
+    fun reset(why: BrowserFailure = BrowserFailure("app_failed", "The page changed.")) {
         frame = null
-        waiting?.completeExceptionally(BrowserFailure("app_failed", "The page changed."))
+        waiting?.completeExceptionally(why)
     }
 
     suspend fun evaluate(expression: String): JSONObject {
@@ -72,7 +72,7 @@ internal class BrowserScripts(web: WebView) {
                 }
             })
             return withTimeoutOrNull(15_000) { answer.await() }
-                ?: throw BrowserFailure("app_failed", "The page didn't answer in time.")
+                ?: throw BrowserFailure("app_failed", "The page in this tab didn't answer in time: a script of its own may be running without end. Close the tab, or open another one.")
         } finally { waiting = null }
     }
 

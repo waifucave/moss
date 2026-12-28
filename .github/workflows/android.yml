@@ -27,6 +27,10 @@ on:
         description: "With print_pictures: only the pictures whose name matches this regular expression (for example '^remote-screen-'); empty prints all"
         type: string
         default: ""
+      notification_cycles:
+        description: "Number of light and dark notification picture cycles in the full suite (1–100). Every case counts."
+        type: string
+        default: "1"
       probe_plugin_lookup:
         description: "Before the build, resolve the build's plugins three times, each in a fresh Gradle home, and print what each repository answered (diagnosis only)"
         type: boolean
@@ -118,7 +122,36 @@ jobs:
         # The fake variants: the real ones need the shared core's native library and binding, built by android-engine.yml.
         run: gradle --no-daemon --stacktrace :moss:assembleFakeDebug :code:assembleFakeDebug
       - name: Tests and pictures
-        run: gradle --no-daemon --stacktrace :shared:recordRoborazziFakeDebug
+        env:
+          CYCLES: ${{ inputs.notification_cycles || '1' }}
+        run: |
+          [[ "$CYCLES" =~ ^([1-9][0-9]?|100)$ ]] || { echo "::error::invalid notification cycle count"; exit 1; }
+          gradle --no-daemon --stacktrace -PnotificationCycles="$CYCLES" :shared:recordRoborazziFakeDebug
+      # Keep the failing thread and its native and Java frames. Raw JVM reports can contain
+      # environment values, process arguments and memory contents, which do not belong in CI logs.
+      - name: Keep JVM crash stacks
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/jvm-crashes"
+          while IFS= read -r -d '' report; do
+            name=$(basename "$report")
+            echo "JVM crash: $name"
+            awk '
+              /^#  (SIG|EXCEPTION)|^# (JRE version|Java VM|Problematic frame)|^# [CVJj]  |^Current thread |^siginfo:|^Stack: / { print; next }
+              /^(Native frames|Java frames):/ { frames=1; print; next }
+              frames && /^[CVJjvA] / { print; next }
+              { frames=0 }
+            ' "$report" | tee "$RUNNER_TEMP/jvm-crashes/$name"
+          done < <(find . -type f -name 'hs_err_pid*.log' -print0)
+      - name: Upload JVM crash stacks
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: android-jvm-crashes
+          path: ${{ runner.temp }}/jvm-crashes/hs_err_pid*.log
+          if-no-files-found: ignore
+          retention-days: 14
       # Only on a by-hand run that asks for it: every picture printed whole, so two runs (a `before` and an `after`) can be
       # compared from their logs alone. Per picture: `@@BEGIN <label> <name>.png <size> <sha256>`, its base64 in lines that
       # start `@@D `, then `@@END <name>.png`; `@@DONE` after the last. A missing or empty folder fails the step.

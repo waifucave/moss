@@ -36,6 +36,7 @@ import type {
 import { AGENT_CANCEL_WAIT_MS, AGENT_COMMANDS_MAX } from "../../contracts/agent-backend";
 import type { AgentPermissionOption } from "../../contracts/approval-broker";
 import type { Clock } from "../../contracts/clock";
+import { afterRunning } from "../../clock/running-time";
 import { ContractError, Listeners, type Unsubscribe } from "../../contracts/common";
 import { agentFailureWords, providerOfModel } from "../../projector/failure-words";
 import { RPC_METHOD_NOT_FOUND, RpcError, RpcPeer, type JsonRpcMessage } from "@waifucave/clover-agent-sdk/acp";
@@ -92,8 +93,27 @@ const IN_PROMPT: ReadonlySet<string> = new Set(["image/png", "image/jpeg", "imag
 /** A picture of the person's message: its data for an agent that takes pictures, and where it lies for one that doesn't. */
 export interface PromptPicture { mimeType: string; data: string; n?: number; path?: string }
 
+/** Only the in-process coding worker, while opening a saved session for a waiting message. */
+export interface SavedOpening {
+  signal: AbortSignal;
+  clock: Clock;
+  step: string;
+  replacing: boolean;
+  /** Work may have started, the saved record is missing, or shutdown failed. */
+  unsafeToRepeat: boolean;
+}
+
+/** Issued by our own deadline only. An error reply, even with identical words, is not silence. */
+export class SilentConfig extends ContractError {
+  constructor() {
+    super("failed", `session/set_config_option got no answer within ${CONFIG_TIMEOUT_MS} ms`, { method: "session/set_config_option" });
+  }
+}
+
 export interface OpenOptions {
-  listing?: OutsideSession[];
+  opening?: SavedOpening;
+  /** Discovery has no prompt or bridge. A load check names just the imported session. */
+  listing?: OutsideSession[] | { load: string };
   importHistory?: OutsideHistory;
   quirks: AgentQuirks;
   clock: Clock;
@@ -245,6 +265,7 @@ export class AcpAgentSession implements AgentSession {
   readonly #calls = new Map<string, ToolCallRecord>();
   #agentSessionId = "";
   #state: AgentSessionState = "starting";
+  #opening: SavedOpening | undefined;
   #caps: AgentCaps | undefined;
   #config: ConfigOption[] = [];
   #labels = new Map<string, { name?: string; values: Map<string, string> }>();
@@ -340,15 +361,31 @@ export class AcpAgentSession implements AgentSession {
    *  effort. A signed-out agent fails `sign_in`; the user signs in to it themselves, never through MOSS. */
   static async open(opts: OpenOptions): Promise<AcpAgentSession> {
     const s = new AcpAgentSession(opts);
+    const opening = opts.opening;
+    s.#opening = opening;
+    const stopped = opening && Promise.withResolvers<void>();
+    const cancel = () => {
+      s.#peer.close(new ContractError("closed", "The opening was stopped."));
+      stopped?.resolve();
+    };
+    opening?.signal.addEventListener("abort", cancel, { once: true });
     try {
+      if (opening?.signal.aborted) cancel();
       await s.#start(opts);
       return s;
     } catch (err) {
       s.#stopping = true;
       s.#state = "failed";
       s.#peer.close();
-      await opts.process.stop().catch(() => {});
+      if (opening) opening.step = "the worker to close";
+      const closed = opts.process.stop().catch(() => { if (opening) opening.unsafeToRepeat = true; });
+      // Only Stop can leave the shutdown draining. The embedded host also fences the next start on worker exit.
+      if (stopped) await Promise.race([closed, stopped.promise]);
+      else await closed;
       throw err;
+    } finally {
+      opening?.signal.removeEventListener("abort", cancel);
+      s.#opening = undefined;
     }
   }
 
@@ -452,6 +489,17 @@ export class AcpAgentSession implements AgentSession {
       throw new ContractError("refused", `the agent speaks ACP version ${caps.protocolVersion}; MOSS speaks ${ACP_PROTOCOL_VERSION}`);
     }
     if (opts.listing) {
+      if (!Array.isArray(opts.listing)) {
+        if (!this.#quirks.sessions.load.supported || !caps.loadSession) throw new ContractError("refused", "This agent cannot open a saved session.");
+        this.#agentSessionId = opts.listing.load;
+        this.#replaying = true;
+        try {
+          await this.#call("session/load", { sessionId: this.#agentSessionId, cwd: opts.cwd, mcpServers: [] }, timeoutMs);
+        } finally {
+          this.#replaying = false;
+        }
+        return;
+      }
       const capabilities = obj(obj(init)?.agentCapabilities);
       if (!this.#quirks.sessions.list || !caps.loadSession || !obj(obj(capabilities?.sessionCapabilities)?.list)) {
         throw new ContractError("refused", "This agent does not offer both session listing and loading.");
@@ -531,7 +579,21 @@ export class AcpAgentSession implements AgentSession {
 
   /** A request whose error answer becomes a contract error: `sign_in` when the agent needs its own login. */
   async #call(method: string, params: unknown, timeoutMs?: number): Promise<unknown> {
+    const opening = this.#opening;
+    if (opening) {
+      const id = obj(params)?.["configId"];
+      opening.step = method + (id === "model" || id === "thought_level" || id === "mode" ? ` (${id})` : "");
+    }
     try {
+      if (opening && method === "session/set_config_option") {
+        const deadline = new AbortController();
+        const cancelTimeout = afterRunning(CONFIG_TIMEOUT_MS, () => deadline.abort(new SilentConfig()), opening.clock);
+        try {
+          return await this.#peer.request(method, params, { signal: deadline.signal });
+        } finally {
+          cancelTimeout();
+        }
+      }
       return await this.#peer.request(method, params, timeoutMs === undefined ? {} : { timeoutMs });
     } catch (err) {
       if (err instanceof RpcError) {
@@ -676,7 +738,7 @@ export class AcpAgentSession implements AgentSession {
     const blocks: Obj[] = [{ type: "text", text: this.#withPictures(input) }];
     if (this.#caps?.image) for (const img of input.images ?? []) if (IN_PROMPT.has(img.mimeType)) blocks.push({ type: "image", mimeType: img.mimeType, data: img.data });
     const gaveUp = new AbortController();
-    const timer = this.#clock.setTimeout(() => gaveUp.abort(new Error("no answer in time")), STEER_TIMEOUT_MS);
+    const cancelTimeout = afterRunning(STEER_TIMEOUT_MS, () => gaveUp.abort(new Error("no answer in time")), this.#clock);
     try {
       const result = obj(await this.#peer.request(method, { sessionId: this.#agentSessionId, prompt: blocks, _meta: { steering: { idleBehavior: "promptRequired" } } }, { signal: gaveUp.signal }));
       const outcome = str(result?.["outcome"]);
@@ -687,7 +749,7 @@ export class AcpAgentSession implements AgentSession {
       // An error answer is the agent's word that it took nothing; anything else (the time, the link) says nothing.
       return err instanceof RpcError ? "refused" : "unclear";
     } finally {
-      this.#clock.clearTimeout(timer);
+      cancelTimeout();
     }
   }
 

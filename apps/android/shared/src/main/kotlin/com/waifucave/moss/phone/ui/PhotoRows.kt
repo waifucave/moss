@@ -36,7 +36,9 @@ import com.waifucave.moss.phone.vm.LocalKeptFiles
 internal object PhotoRows {
     /** The `photos` blocks of a reply, in order. */
     fun blocks(text: String): List<List<BasicItem>> = if ("moss-bot" !in text) emptyList() else
-        replyPieces(MarkdownParser.segments(text), always = true).orEmpty().filterIsInstance<ReplyPiece.Part>().filter { it.part.type == "photos" }.map { it.part.rows }
+        readPart(ReplyPart.Component, text) {
+            replyPieces(MarkdownParser.segments(text), always = true).orEmpty().filterIsInstance<ReplyPiece.Part>().filter { it.part.type == "photos" }.map { it.part.rows }
+        }.orEmpty()
 
     /** The pictures that are a row of their own: two or more a bot sent. One stands as it is, and so do those of a coding session. */
     fun row(m: ChatMessage): List<ChatReplyFile> = if (m.role != MessageRole.bot || m.markdownOnly) emptyList() else m.files.filter { it.picture }.takeIf { it.size > 1 }.orEmpty()

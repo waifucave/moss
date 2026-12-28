@@ -11,7 +11,7 @@ export interface SupervisorRequest {
   readonly env: Record<string, string>;
   /** bwrap's `--seccomp` fd number in this process (3, passed through from runCommand); -1 when the program is not bwrap (inside the runtime's sandbox). */
   readonly seccompFd: number;
-  /** More fds passed through to bwrap at the same numbers after the seccomp fd (the credential broker's pipes). */
+  /** After the seccomp fd, pass through the optional credential pipes and bwrap's --args descriptors. */
   readonly extraFds?: readonly number[];
   /** Trap `bind` and `connect` too (the run lets a command use Unix sockets of its own, `MOSS_SOCKET_ROOTS`). */
   readonly sockets?: boolean;

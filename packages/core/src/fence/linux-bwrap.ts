@@ -72,8 +72,11 @@ export const GLOB_MASK_CAP = 1000;
 export interface HeldFolder { readonly folder: string; readonly because: string; /** `because` is a link (held under its own name) rather than a fenced place that isn't there yet. */ readonly link?: boolean }
 
 /** The arguments, and the folders held for missing fenced items (for the refusal's explanation). */
-export function bwrapPlan(input: BwrapInput): { args: string[]; held: HeldFolder[] } {
+export interface ProjectMasks { at: number; end: number; folders: string[]; roots: Map<string, number> }
+
+export function bwrapPlan(input: BwrapInput): { args: string[]; held: HeldFolder[]; projectMasks?: ProjectMasks } {
   const held: HeldFolder[] = [];
+  let projectMasks: ProjectMasks | undefined;
   const fs = input.fs ?? realFs;
   const { policy, mossHome } = input;
   const writable = policy.allowWrite.filter((w) => fs.kind(w) === "dir");
@@ -169,13 +172,17 @@ export function bwrapPlan(input: BwrapInput): { args: string[]; held: HeldFolder
     a.push("--tmpfs", mossHome);
     const listed = (dir: string) => (fs.kind(dir) === "dir" ? fs.list(dir).sort() : []);
     const named = open === null ? [] : policy.denyRead.filter((d) => d !== mossHome && inside(d, mossHome) && !d.includes("*"));
+    const readOnly = new Map<string, number>();
     const view = (dir: string): void => {
       for (const name of listed(dir)) {
         const e = `${dir}/${name}`;
         if (named.includes(e)) continue;
         if (named.some((d) => d !== e && inside(d, e))) { a.push("--dir", e); view(e); continue; }
         const k = fs.kind(e);
-        if (k === "dir" || k === "file") a.push("--ro-bind", e, e);
+        if (k === "dir" || k === "file") {
+          a.push("--ro-bind", e, e);
+          if (k === "dir") readOnly.set(e, a.length - 3);
+        }
       }
     };
     if (open !== null) view(mossHome);
@@ -232,10 +239,17 @@ export function bwrapPlan(input: BwrapInput): { args: string[]; held: HeldFolder
         }
         for (const m of at) { const k = fs.kind(m); if (k !== null) matches.push({ path: m, kind: k }); }
       }
-      // One mount per sidecar is one per session: past `GLOB_MASK_CAP` the folders holding them are hidden instead
-      // (their transcripts with them, failing closed), so the arguments and the mounts stay bounded.
+      // The same containing folders past the cap, however many distinct folders there are.
+      // Only a direct child of a tree the final view binds recursively read-only can be prepared
+      // ahead of that bind. Never fold an unrelated folder into a mask.
       if (matches.length > GLOB_MASK_CAP) {
-        for (const d of [...new Set(matches.map((m) => dirname(m.path)))].sort()) a.push("--tmpfs", d, "--remount-ro", d);
+        const folders = [...new Set(matches.map(m => dirname(m.path)))].sort();
+        const at = a.length;
+        for (const d of folders) a.push("--tmpfs", d, "--remount-ro", d);
+        const roots = [...new Set(folders.map(d => dirname(d)))];
+        if (roots.every(root => readOnly.has(root) && !own.some(p => inside(root, p) || inside(p, root)))) {
+          projectMasks = { at, end: a.length, folders, roots: new Map(roots.map(root => [root, readOnly.get(root)!])) };
+        }
       } else {
         for (const m of matches) {
           if (m.kind === "dir") a.push("--tmpfs", m.path, "--remount-ro", m.path);
@@ -259,7 +273,7 @@ export function bwrapPlan(input: BwrapInput): { args: string[]; held: HeldFolder
   }
   if (input.seccompFd !== undefined) a.push("--seccomp", String(input.seccompFd));
   a.push("--chdir", input.cwd);
-  return { args: a, held };
+  return { args: a, held, ...(projectMasks ? { projectMasks } : {}) };
 }
 
 /** What a refused write in a held folder means, for the command's stderr (the controller's ruling: say which fenced

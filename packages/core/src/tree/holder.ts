@@ -36,6 +36,7 @@
 //   `judge.ts`, R1): at `ask-risky` this computer's reviewer passes what isn't risky, and where the level asks, only the
 //   user's signed answer bound to exactly that call lets it through; the refusal carries this computer's card for the
 //   calling computer to show. Reads, lists, glob and grep are fenced but never asked about.
+import { replaceUnchanged, writing } from "../files-pieced/revision";
 import { createHmac, randomBytes } from "node:crypto";
 import { constants as FS, promises as fsp, realpathSync, type Dirent, type Stats } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve as resolvePath, sep } from "node:path";
@@ -241,6 +242,8 @@ export interface LocalHolderOptions {
    *  phase. Absent, the phases are measured only under the mount trace seam (`MOSS_TEST_MOUNT_TRACE=1` in a test
    *  build), which logs them as one line each; otherwise not at all. */
   phases?: (p: HolderPhases) => void;
+  /** Tests can supply the disk's answer to an explicit file sync. */
+  syncFile?: (file: fsp.FileHandle) => Promise<void>;
   /** Tests only: how long a peer's read leaves its file open after its last use (ms); default `KEEP_OPEN_MS`. */
   keepOpenMs?: number;
 }
@@ -776,23 +779,26 @@ export class LocalHolder implements Holder {
     if (!call.approved) await this.#judge(call, treeCallBinding("tree.write", { path, data }), "edit", [r.real]);
     if (r.st?.isDirectory()) throw new ContractError("invalid", `${path} is a folder`);
     await this.#mkdirs(r.root, dirname(r.real), path);
-    // Truncated only once the open file is checked (a hard link to a fenced item is refused untouched).
-    const fh = await this.#openChecked(r, FS.O_WRONLY | FS.O_CREAT, call, "write", path);
+    const end = writing(r.real);
     try {
-      await fh.truncate(0);
-      let off = 0;
-      while (off < bytes.length) off += (await fh.write(bytes, off, bytes.length - off)).bytesWritten;
-      // On the holder's disk before the call answers (S6 review S5: a write that returned wasn't always there).
-      await fh.datasync();
-      // A file keeps its mode unless the call says whether it is executable: then x follows each r bit.
-      if (this.os !== "windows" && call.executable !== undefined) {
-        const mode = (await fh.stat()).mode & 0o7777;
-        const next = call.executable ? mode | ((mode & 0o444) >> 2) | 0o100 : mode & ~0o111;
-        if (next !== mode) await fh.chmod(next);
+      // Truncated only once the open file is checked (a hard link to a fenced item is refused untouched).
+      const fh = await this.#openChecked(r, FS.O_WRONLY | FS.O_CREAT, call, "write", path);
+      try {
+        await fh.truncate(0);
+        let off = 0;
+        while (off < bytes.length) off += (await fh.write(bytes, off, bytes.length - off)).bytesWritten;
+        // On the holder's disk before the call answers (S6 review S5: a write that returned wasn't always there).
+        await fh.datasync();
+        // A file keeps its mode unless the call says whether it is executable: then x follows each r bit.
+        if (this.os !== "windows" && call.executable !== undefined) {
+          const mode = (await fh.stat()).mode & 0o7777;
+          const next = call.executable ? mode | ((mode & 0o444) >> 2) | 0o100 : mode & ~0o111;
+          if (next !== mode) await fh.chmod(next);
+        }
+      } finally {
+        await fh.close();
       }
-    } finally {
-      await fh.close();
-    }
+    } finally { end(); }
     this.changedAt(r.real);
   }
 
@@ -821,36 +827,47 @@ export class LocalHolder implements Holder {
     laps?.lap("judge");
     if (!r.exists) throw new ContractError("not_found", `${path} doesn't exist`);
     if (r.st?.isDirectory()) throw new ContractError("invalid", `${path} is a folder`, { errno: "EISDIR" });
-    const seen: Opened = {};
-    const fh = await this.#openChecked(r, FS.O_WRONLY, call, "write", path, laps, v.kept !== undefined || this.#fencedJustNow(call) ? r.real : undefined, seen);
-    await this.#confirmVerdict(v, "write", r, call, seen, fh);
-    laps?.lap("open");
-    // Measured, the file's stat (below) still runs beside the close as it always does: each is timed from its own start.
-    let stated: Promise<boolean> | undefined;
+    const end = writing(r.real);
     try {
-      let off = 0;
-      while (off < bytes.length) off += (await fh.write(bytes, off, bytes.length - off, offset + off)).bytesWritten;
-      laps?.lap("write");
-      await fh.datasync();
-      laps?.lap("datasync");
-      const st = await fh.stat();
-      laps?.lap("stat");
-      this.changedAt(r.real);
-      laps?.lap("changedAt");
-      const out = this.#statOf(this.#treePath(path), r.real, st);
-      if (laps !== undefined) {
+      const seen: Opened = {};
+      const fh = await this.#openChecked(r, FS.O_WRONLY, call, "write", path, laps, v.kept !== undefined || this.#fencedJustNow(call) ? r.real : undefined, seen);
+      await this.#confirmVerdict(v, "write", r, call, seen, fh);
+      laps?.lap("open");
+      // Measured, the file's stat (below) still runs beside the close as it always does: each is timed from its own start.
+      let stated: Promise<boolean> | undefined;
+      try {
+        let off = 0;
+        while (off < bytes.length) off += (await fh.write(bytes, off, bytes.length - off, offset + off)).bytesWritten;
+        laps?.lap("write");
+        try {
+          // A mount's explicit flush uses the existing durable writeAt with no bytes.
+          // Sync metadata too, on the very handle just checked, without writing or truncating.
+          if (bytes.length === 0) await (this.#o.syncFile ? this.#o.syncFile(fh) : fh.sync());
+          else await fh.datasync();
+        } catch (e) {
+          if ((e as NodeJS.ErrnoException)?.code === "ENOSPC") throw new ContractError("failed", "No space left on the device.", { errno: "ENOSPC" });
+          throw diskError(e, path);
+        }
+        laps?.lap(bytes.length === 0 ? "sync" : "datasync");
+        const st = await fh.stat();
+        laps?.lap("stat");
+        if (bytes.length > 0) this.changedAt(r.real);
+        laps?.lap("changedAt");
+        const out = this.#statOf(this.#treePath(path), r.real, st);
+        if (laps !== undefined) {
+          const from = performance.now();
+          stated = out.then(() => { laps.since("statOf", from); return true; }, () => false);
+        }
+        return out;
+      } finally {
         const from = performance.now();
-        stated = out.then(() => { laps.since("statOf", from); return true; }, () => false);
+        await fh.close();
+        if (laps !== undefined && stated !== undefined) {
+          laps.since("close", from);
+          void stated.then((ok) => { if (ok) this.#phasesOf(laps.done("writeAt", bytes.length)); });
+        }
       }
-      return out;
-    } finally {
-      const from = performance.now();
-      await fh.close();
-      if (laps !== undefined && stated !== undefined) {
-        laps.since("close", from);
-        void stated.then((ok) => { if (ok) this.#phasesOf(laps.done("writeAt", bytes.length)); });
-      }
-    }
+    } finally { end(); }
   }
 
   /** A call's phases, measured only when a test asks (`phases`) or the mount trace seam is on. */
@@ -1140,7 +1157,7 @@ export class LocalHolder implements Holder {
     this.changedAt(r.real);
   }
 
-  async move(from: string, to: string, call: HolderCall & { replace?: boolean }): Promise<void> {
+  async move(from: string, to: string, call: HolderCall & { replace?: boolean; was?: string }): Promise<void> {
     this.#caller(call, from, to);
     this.#namesChanged("move", call, [from, to]);
     const src = await this.#resolve(from, call, { follow: false });
@@ -1180,7 +1197,12 @@ export class LocalHolder implements Holder {
     }
     await this.#mkdirs(dst.root, dirname(dst.real), to);
     try {
-      await this.#rename(src, dst, from, call.replace === true && dst.exists && !sameName ? to : undefined);
+      const rename = () => this.#rename(src, dst, from, call.replace === true && dst.exists && !sameName ? to : undefined);
+      if (call.was !== undefined) await replaceUnchanged(dst.real, call.was, rename);
+      else {
+        const end = writing(dst.real);
+        try { await rename(); } finally { end(); }
+      }
     } catch (e) {
       if (replacedEmptyDir !== undefined) await fsp.mkdir(replacedEmptyDir).catch(() => {});
       throw e;

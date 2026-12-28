@@ -3,6 +3,11 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { captureAt, layoutOf } from "./capture.mjs";
+
+// These comparisons intentionally change paint between samples. Keep
+// their measurement points, including the swatches under the glass, fixed.
+const surfacesOf = page => layoutOf(page, '.messages, .cl-conv__viewport, .cl-conv__column, .garden-palette, [data-moss-material], .cl-conversation-edge, .cl-composer__spacer, .list');
 
 // Chromium on the gallery runner has no desktop material. Supply one simulated
 // backing behind the window. The two samples in the log scroll with its rows.
@@ -122,6 +127,8 @@ async function checkCutEdge(page, name) {
   ` });
   const control = await page.addStyleTag({ content: "/* Cut edge */" });
   try {
+    const surfaces = surfacesOf(page);
+    const original = await surfaces();
     const area = await page.evaluate(inset => {
       const field = document.querySelector(".cl-composer__box"), r = field.getBoundingClientRect();
       const log = document.querySelector(".cl-conv__viewport"), pane = log.getBoundingClientRect();
@@ -141,7 +148,8 @@ async function checkCutEdge(page, name) {
         await document.fonts.ready;
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
       }, css);
-      return (await page.screenshot({ clip: area.clip, caret: "hide" })).toString("base64");
+      const png = await captureAt(name + " input edge", surfaces, () => page.screenshot({ clip: area.clip, caret: "hide" }), original);
+      return png.toString("base64");
     };
     const finished = await shot(""), flat = await shot(".cl-composer__box { box-shadow: none !important }");
     const seen = await page.evaluate(async ({ area: a, shots }) => {
@@ -199,6 +207,8 @@ async function checkInputEdges(page, name) {
   ` });
   const control = await page.addStyleTag({ content: "/* Edge comparison */" });
   try {
+    const surfaces = surfacesOf(page);
+    const original = await surfaces();
     const area = await page.evaluate(inset => {
       const field = document.querySelector('[data-moss-material="composer"]');
       const r = field.getBoundingClientRect();
@@ -244,7 +254,8 @@ async function checkInputEdges(page, name) {
         await document.fonts.ready;
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
       }, css);
-      return (await page.screenshot({ clip: area.clip, caret: "hide" })).toString("base64");
+      const png = await captureAt(name + " input edge", surfaces, () => page.screenshot({ clip: area.clip, caret: "hide" }), original);
+      return png.toString("base64");
     };
     const blank = await shot(".messages, .cl-conv__viewport { background: var(--cl-glass-plane) !important }");
     const normal = await shot("");
@@ -365,7 +376,7 @@ async function checkInputEdges(page, name) {
 export async function captureCrossing(page, app, capture) {
   const reply = page.locator(".cl-conv-md").filter({ hasText: "A small list at the back would work." }).first();
   await reply.scrollIntoViewIfNeeded();
-  const clip = await reply.evaluate(async (node, inset) => {
+  await reply.evaluate(async node => {
     const log = node.closest(".messages, .cl-conv__viewport");
     const box = document.querySelector('[data-moss-material="composer"]').getBoundingClientRect();
     const line = document.createRange();
@@ -373,15 +384,19 @@ export async function captureCrossing(page, app, capture) {
     const last = Array.from(line.getClientRects()).at(-1);
     log.scrollTop += (last.top + last.bottom) / 2 - box.top - 1;
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  const read = () => reply.evaluate((node, inset) => {
+    const log = node.closest(".messages, .cl-conv__viewport");
+    const box = document.querySelector('[data-moss-material="composer"]').getBoundingClientRect();
     const r = node.getBoundingClientRect();
     if (r.top >= box.top || r.bottom <= box.top || Math.abs(r.left - box.left - inset) > 1) {
       throw new Error("Missing left-aligned reply at the input");
     }
     const pane = log.getBoundingClientRect();
     const y = Math.floor(box.top) - 132;
-    return { x: Math.ceil(pane.left), y, width: Math.floor(pane.width), height: innerHeight - y };
+    return { row: [r.left, r.top, r.bottom], top: box.top, clip: { x: Math.ceil(pane.left), y, width: Math.floor(pane.width), height: innerHeight - y } };
   }, inset(app));
-  await capture(`material--${app}-curve.png`, page, clip);
+  await captureAt(app + " crossing", read, ({ clip }) => capture(`material--${app}-curve.png`, page, clip));
 }
 
 // A transparent tint alone preserves the sharp step between two colours.
@@ -389,17 +404,20 @@ export async function captureCrossing(page, app, capture) {
 // than the eight pixels immediately around the step.
 async function colourTransition(page, name) {
   const samples = page.locator(".garden-palette");
-  const points = await samples.evaluateAll(panels => {
+  await samples.evaluateAll(panels => {
+    for (const panel of panels) panel.style.background = "linear-gradient(to right, #ed5841 50%, #4466cf 50%)";
+  });
+  const read = () => samples.evaluateAll(panels => {
     const surfaces = ["bar", "composer"];
     return panels.flatMap((panel, i) => {
-      panel.style.background = "linear-gradient(to right, #ed5841 50%, #4466cf 50%)";
       const r = panel.getBoundingClientRect();
       const f = document.querySelector(`[data-moss-material="${surfaces[i]}"]`).getBoundingClientRect();
       return [-60, -4, 4, 60].map(dx => [r.left + r.width / 2 + dx, f.top + f.height / 2]);
     });
   });
   try {
-    const data = (await page.screenshot({ caret: "hide" })).toString("base64");
+    const points = await read();
+    const data = (await captureAt(name + " colour", read, () => page.screenshot({ caret: "hide" }), points)).toString("base64");
     const levels = await page.evaluate(readPatches, { data, points, redBlue: true });
     const steps = [0, 4].map(i => ({
       near: Math.abs(levels[i + 1] - levels[i + 2]), far: Math.abs(levels[i] - levels[i + 3]),
@@ -413,7 +431,9 @@ async function colourTransition(page, name) {
 
 // Render the former 96% title over the same moving log. Keep the input
 // and sidebar fixed, and compare the real pixels under the title.
-async function compareTitle(page, board, app, theme, capture, current, colour) {
+async function compareTitle(page, board, app, theme, capture, current, colour, layout) {
+  const surfaces = surfacesOf(page);
+  const titleShot = options => captureAt(app + " title", surfaces, () => page.screenshot(options), layout);
   // MOSS Code's bar is one blur under one tint: what passes beneath is a soft patch at about a seventh of its strength. MOSS's has a
   // second layer that takes nearly all of it away.
   const frosted = app === "code";
@@ -450,7 +470,7 @@ async function compareTitle(page, board, app, theme, capture, current, colour) {
     .cl-title-tone { display: none !important }
     [data-moss-material="bar"] { backdrop-filter: contrast(.18) saturate(1.4) blur(26px) !important }
   ` });
-  const previous = await page.screenshot({ animations: "disabled", caret: "hide" });
+  const previous = await titleShot({ animations: "disabled", caret: "hide" });
   await old.evaluate(el => el.remove());
   const [before] = await page.evaluate(readPatches, { data: previous.toString("base64"), points: [[box.x, box.bottom - 18]] });
   const width = Math.ceil(box.width);
@@ -473,7 +493,7 @@ async function compareTitle(page, board, app, theme, capture, current, colour) {
   try {
     for (const tone of ["black", "white"]) {
       await swatch.evaluate((el, value) => { el.style.background = value; }, tone);
-      const data = (await page.screenshot({ caret: "hide" })).toString("base64");
+      const data = (await titleShot({ caret: "hide" })).toString("base64");
       levels.push(await page.evaluate(readPatches, { data, brightness: true,
         points: [[box.x, box.bottom - 6], [box.x, box.bottom / 2]] }));
     }
@@ -491,16 +511,33 @@ export async function compareMaterials(browser, page, app, theme, capture) {
   const board = await browser.newPage({ viewport: { width: 2800, height: 960 }, colorScheme: theme });
   try {
     const pair = [];
-    let scroll;
+    const surfaces = surfacesOf(page);
+    // Measure the fade where it appears, before changing the title and
+    // taking the comparison pictures below.
+    const readFade = () => page.evaluate(() => {
+      const row = document.querySelector(".cl-conversation-edge");
+      const style = getComputedStyle(row);
+      if (style.boxShadow !== "none" || parseFloat(style.borderTopWidth) || parseFloat(style.borderBottomWidth)) {
+        throw new Error("Unexpected footer outline or shadow");
+      }
+      const end = row.getBoundingClientRect().bottom;
+      const start = document.querySelector('[data-moss-material="composer"]').getBoundingClientRect().bottom;
+      const p = document.querySelectorAll(".garden-palette")[1].getBoundingClientRect();
+      return [.18, .82].map(t => [p.left + p.width * .14, start + (end - start) * t]);
+    });
+    let scroll, layout, fade;
     const colour = [];
     for (const look of ["colour", "neutral"]) {
       await sheet.evaluate((el, css) => { el.textContent = css; }, wallpaper + (look === "colour" ? vivid : ""));
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      layout ??= await surfaces();
       const info = await page.evaluate(checkSamples);
       console.log(`MATERIAL ${app} ${theme} ${look} ${JSON.stringify(info)}`);
       if (scroll !== undefined && scroll !== info.scroll) throw new Error("Conversation moved between samples");
       scroll = info.scroll;
-      const png = await capture(`material--${app}-${look}.png`);
+      const sample = async () => ({ surfaces: await surfaces(), fade: await readFade(), info: await page.evaluate(checkSamples) });
+      fade = await readFade();
+      const png = await captureAt(app + " swatches " + look, sample, () => capture(`material--${app}-${look}.png`), { surfaces: layout, fade, info });
       pair.push(png);
       colour.push(await page.evaluate(readPatches, { data: png.toString("base64"), points: info.points }));
     }
@@ -515,25 +552,14 @@ export async function compareMaterials(browser, page, app, theme, capture) {
       <img src="data:image/png;base64,${png.toString("base64")}"></section>`).join(""));
     await board.evaluate(() => Promise.all(Array.from(document.images, img => img.decode())));
     await capture(`material--${app}-pair.png`, board);
-    const title = await compareTitle(page, board, app, theme, capture, pair[1], colour[1][0]);
+    const title = await compareTitle(page, board, app, theme, capture, pair[1], colour[1][0], layout);
     const field = await page.locator('[data-moss-material="composer"]').boundingBox();
     const pane = await page.locator(".cl-conversation-edge").boundingBox();
-    await capture(`material--${app}-footer.png`, page, {
+    await captureAt(app + " footer", surfaces, () => capture(`material--${app}-footer.png`, page, {
       x: pane.x, y: field.y - 76, width: pane.width, height: page.viewportSize().height - field.y + 76,
-    });
+    }), layout);
     // The sample continues behind the row, but the log has dissolved by
     // the input's lower edge: no colour, border or shadow below it.
-    const fade = await page.evaluate(() => {
-      const row = document.querySelector(".cl-conversation-edge");
-      const style = getComputedStyle(row);
-      if (style.boxShadow !== "none" || parseFloat(style.borderTopWidth) || parseFloat(style.borderBottomWidth)) {
-        throw new Error("Unexpected footer outline or shadow");
-      }
-      const end = row.getBoundingClientRect().bottom;
-      const start = document.querySelector('[data-moss-material="composer"]').getBoundingClientRect().bottom;
-      const p = document.querySelectorAll(".garden-palette")[1].getBoundingClientRect();
-      return [.18, .82].map(t => [p.left + p.width * .14, start + (end - start) * t]);
-    });
     const [start, end] = await page.evaluate(readPatches, { data: pair[1].toString("base64"), points: fade });
     console.log(`MATERIAL_FADE ${app} ${theme} ${start} to ${end}`);
     const steps = await colourTransition(page, app + "-" + theme);
@@ -619,7 +645,7 @@ export async function compareMaterials(browser, page, app, theme, capture) {
 export async function checkRest(page, name) {
   await page.waitForFunction(() => document.querySelector("[data-dock-clear]") &&
     getComputedStyle(document.querySelector(".cl-conversation-edge")).visibility === "hidden");
-  const box = await page.evaluate(() => {
+  const measure = () => page.evaluate(() => {
     const field = document.querySelector('[data-moss-material="composer"]');
     const bar = document.querySelector('[data-moss-material="bar"]');
     const sidebar = document.querySelector('[data-moss-material="sidebar"]');
@@ -638,6 +664,7 @@ export async function checkRest(page, name) {
     });
     return { points, gap, ground: getComputedStyle(document.querySelector(".middle, .cl-window__main")).backgroundColor };
   });
+  const box = await measure();
   const hide = await page.addStyleTag({ content: `
     .messages > *, .cl-conv__column > * { visibility: hidden !important }
     html, body { background: ${box.ground} !important }
@@ -648,7 +675,7 @@ export async function checkRest(page, name) {
         await hide.evaluate(el => { el.textContent += ".conversation, .cl-bot-tab { --cl-edge-display: none !important }"; });
         if (await page.locator(".cl-conversation-edge").evaluate(el => el.offsetHeight !== 0)) throw new Error("Edge still active");
       }
-      const data = (await page.screenshot({ caret: "hide" })).toString("base64");
+      const data = (await captureAt(name + " rest " + mode, measure, () => page.screenshot({ caret: "hide" }), box)).toString("base64");
       const levels = await page.evaluate(readPatches, { points: box.points, data, brightness: true });
       console.log(`MATERIAL_REST ${name} ${mode} bar/input/sidebar ${levels.join("/")} end gap ${box.gap}px`);
       const own = SIDEBAR_GROUND[name];
@@ -699,32 +726,54 @@ export async function scrollFilm(browser, site, out, app, theme, capture) {
     }));
     const fps = 30, count = 10 * fps;
     let both = 0;
+    const pane = await frames[0].locator(edgeOf).boundingBox();
+    const readFilm = async () => {
+      const [edge, box, ...samples] = await Promise.all([
+        frames[0].locator(edgeOf).boundingBox(),
+        frames[0].locator('[data-moss-material="composer"]').boundingBox(),
+        ...frames.map(frame => frame.evaluate(() => {
+          const log = document.querySelector(".messages, .cl-conv__viewport");
+          const bar = document.querySelector('[data-moss-material="bar"]').getBoundingClientRect();
+          const field = document.querySelector('[data-moss-material="composer"]').getBoundingClientRect();
+          const rows = [...log.querySelectorAll(".bubble, .cl-conv-user__bubble, .cl-conv-md")].map(el => el.getBoundingClientRect());
+          const crosses = y => rows.filter(r => r.top < y && r.bottom > y).map(r => [r.x, r.y, r.width, r.height]);
+          return { y: log.scrollTop, top: bar.bottom, bottom: field.top, upper: crosses(bar.bottom), lower: crosses(field.top) };
+        })),
+      ]);
+      if (!edge || edge.x !== pane.x || edge.width !== pane.width || edge.y + edge.height !== pane.y + pane.height) throw new Error("Film crop moved");
+      return { samples, box };
+    };
     for (let n = 0; n < count; n++) {
       // Glide down, rest, then scroll back to the same point.
       const t = Math.max(0, Math.min(1, (n / fps - .5) / 9));
       const y = Math.round(120 + 470 * (1 - Math.cos(2 * Math.PI * t)));
-      const samples = await Promise.all(frames.map(frame => frame.evaluate(top => {
-        const log = document.querySelector(".messages, .cl-conv__viewport");
-        log.scrollTop = top;
-        const bar = document.querySelector('[data-moss-material="bar"]').getBoundingClientRect();
-        const field = document.querySelector('[data-moss-material="composer"]').getBoundingClientRect();
-        const rows = [...log.querySelectorAll(".bubble, .cl-conv-user__bubble, .cl-conv-md")].map(el => el.getBoundingClientRect());
-        const crosses = y => rows.some(r => r.top < y && r.bottom > y);
-        return { y: log.scrollTop, crossing: crosses(bar.bottom) && crosses(field.top) };
+      await Promise.all(frames.map(frame => frame.evaluate(async top => {
+        document.querySelector(".messages, .cl-conv__viewport").scrollTop = top;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       }, y)));
-      if (samples.some(s => s.y !== y)) throw new Error("Unexpected scroll offset at " + n);
-      const png = await page.screenshot({ caret: "hide" });
+      const view = await readFilm();
+      if (view.samples.some(s => s.y !== y)) throw new Error("Unexpected scroll offset at " + n);
+      const png = await captureAt(`${app} film frame ${n}`, readFilm, () => page.screenshot({ caret: "hide" }), view);
       writeFileSync(join(dir, n + ".png"), png);
-      if (samples.every(s => s.crossing)) {
+      if (view.samples.every(s => s.upper.length && s.lower.length)) {
         if (!both) {
           writeFileSync(join(out, theme, still), png);
-          // Keep the rim at the original scale, with the surrounding pane
-          // and footer in view. This is the same frame as the wider still.
-          const box = await frames[0].locator('[data-moss-material="composer"]').boundingBox();
-          const pane = await frames[0].locator(edgeOf).boundingBox();
-          const clip = { x: pane.x, y: box.y - 102, width: pane.width, height: 840 - 16 - box.y + 102 };
+          // The close view is cut from this exact frame at native pixels.
           const detail = `material--${app}-input.png`;
-          await capture(detail, await page.screenshot({ clip, path: join(out, theme, detail), caret: "hide" }));
+          const pixels = await page.evaluate(async ({ data, pane, box }) => {
+            const img = new Image();
+            img.src = "data:image/png;base64," + data;
+            await img.decode();
+            const canvas = document.createElement("canvas");
+            const top = Math.round(box.y - 102);
+            canvas.width = Math.ceil(pane.width);
+            canvas.height = img.height - 16 - top;
+            canvas.getContext("2d").drawImage(img, -Math.round(pane.x), -top);
+            return canvas.toDataURL("image/png").split(",")[1];
+          }, { data: png.toString("base64"), pane, box: view.box });
+          const picture = Buffer.from(pixels, "base64");
+          writeFileSync(join(out, theme, detail), picture);
+          await capture(detail, picture);
         }
         both++;
       }
@@ -741,7 +790,6 @@ export async function scrollFilm(browser, site, out, app, theme, capture) {
     await capture(file, readFileSync(target));
     // A close view of the same scroll at native pixel size. Keep the
     // whole pane, including the margins and everything below the input.
-    const pane = await frames[0].locator(edgeOf).boundingBox();
     const close = `material--${app}-edge.mp4`;
     const crop = `crop=${Math.floor(pane.width)}:292:${Math.ceil(pane.x)}:${Math.round(pane.y + pane.height) - 292}`;
     execFileSync("ffmpeg", ["-v", "error", "-y", "-framerate", String(fps), "-i", join(dir, "%d.png"),

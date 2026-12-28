@@ -147,13 +147,15 @@ export interface AgentsOptions {
   group?: AgentManagerOptions["group"];
   /** The device a delegating session is attached to now (`AgentManagerOptions.attachedOf`). */
   attachedOf?: (session: string) => string | undefined;
+  /** The current environment by name when a session has moved from its host. */
+  attachedElsewhere?: AgentManagerOptions["attachedElsewhere"];
   /** The levels changed (the computer registry's `watch`): running agents follow straight away (`levelsChanged`). */
   watchLevels?: (fn: () => void) => () => void;
   /** The pause switch (lane D's gate): paused, delegated agents are held. */
   pause?: AgentPauseGate;
   /** MOSS's own coding agent (`moss-code`) on the embedded runtime: lane A's embedded-session seam
    *  (`embeddedSessionOptions`, `fillProvider`) and the user's default model. Without it the backend isn't offered. */
-  mossCode?: Pick<MossCodeDeps, "helperLimit" | "execTool" | "local" | "ended" | "baseOptions" | "fillProvider" | "defaultModel" | "defaultEffort" | "query" | "tasks" | "windowsShell" | "sandboxReady" | "openHere" | "readRules" | "questions" | "routing" | "chatFiles">;
+  mossCode?: Pick<MossCodeDeps, "countTool" | "helperLimit" | "execTool" | "local" | "ended" | "baseOptions" | "fillProvider" | "defaultModel" | "defaultEffort" | "query" | "tasks" | "windowsShell" | "sandboxReady" | "openHere" | "readRules" | "questions" | "routing" | "chatFiles">;
   /** Agents on other computers (K-M3, remote.ts), over lane J's link: the transport, the computers' devices, who may
    *  call, and this computer's lease fence (#237). Without it, an agent runs only here. */
   peers?: Pick<AgentPeersOptions, "transport" | "computer" | "mayCall" | "fence">;
@@ -272,6 +274,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.judgeHere === undefined ? {} : { judgeHere: o.judgeHere }),
     ...(o.group === undefined ? {} : { group: o.group }),
     ...(o.attachedOf === undefined ? {} : { attachedOf: o.attachedOf }),
+    ...(o.attachedElsewhere === undefined ? {} : { attachedElsewhere: o.attachedElsewhere }),
     watchdog: new StallWatchdog({ clock: o.clock, ...(o.log ? { log: o.log } : {}) }),
     oks: new FileAgentOks(o.home),
     // Only an agent of the bundled tree has its name in a card's title; by its install record (`approvals/title-name.ts`).
@@ -357,7 +360,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     const registry = o.registry;
     backends = (id) => [...(registry ? cache.backends(registry, o.log, id) : []), ...core];
   }
-  const moss = bridgeMossParts(tokens, manager.bridgeHandlers());
+  const moss = bridgeMossParts(tokens, manager.bridgeHandlers(), o.mossCode?.countTool);
   const peers = o.peers
     ? new AgentPeers(manager, { ...o.peers, home: o.home, clock: o.clock, ...(o.pause ? { pause: o.pause } : {}), ...(o.log ? { log: o.log } : {}) })
     : undefined;

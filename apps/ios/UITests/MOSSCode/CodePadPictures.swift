@@ -95,6 +95,12 @@ final class CodePadPictures: XCTestCase {
         try agentPictures(largest: true)
     }
 
+    func testAgentSummary() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        try agentPictures(largest: false, scroll: true)
+        try agentPictures(largest: true, scroll: true)
+    }
+
     func testWork() throws {
         guard UIDevice.current.userInterfaceIdiom == .pad else { return }
         try workPictures()

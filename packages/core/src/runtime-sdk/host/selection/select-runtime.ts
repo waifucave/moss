@@ -291,6 +291,8 @@ function labelForProvider(providerId: string): string {
       return "Amazon Bedrock";
     case "vertex":
       return "Google Vertex AI";
+    case "vertex-anthropic":
+      return "Claude on Google Cloud";
     case "openrouter":
       return "OpenRouter";
     default:
@@ -336,7 +338,7 @@ function claudeAlternatives(rows: readonly ModelRow[], input: Pick<SelectionInpu
       push({ providerId: "anthropic", authKind: "console-profile", label: "Anthropic Console login" });
       continue;
     }
-    if (row.providerId === "bedrock" || row.providerId === "vertex") {
+    if (row.providerId === "bedrock" || row.providerId === "vertex" || row.providerId === "vertex-anthropic") {
       push({ providerId: row.providerId, authKind: "cloud-credential-chain", label: labelForProvider(row.providerId) });
       continue;
     }

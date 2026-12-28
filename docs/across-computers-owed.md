@@ -6,6 +6,23 @@ Begun on 25 November 2026. A bot works on all of the person's paired computers a
 and the `computers` acceptance unit (`scripts/acceptance/computers-step.ts`). This file lists what those proofs cannot
 reach, because it needs something that isn't in a test run.
 
+## Git on another environment
+
+A bot can commit in a repository on another paired environment. In attached mode, attach to the
+environment with the repository and run Git there using that environment’s paths. In by-folder mode,
+a leading `cd home/<Environment>/…` runs the command there. A local command that sees the repository
+through a live folder does not have the same access to Git’s files.
+
+The stricter of the two approval levels applies. At Ask if risky and Accept edits an ordinary Git
+commit in a project can run immediately in Bash. PowerShell commits and other commands outside the
+ordinary list go to the receiving environment’s reviewer and its usual card if needed. At Fully automatic on both it
+runs as the person there. Ask and Read only keep their existing restrictions. Git uses the identity
+and signing setup on the receiving environment. If Git needs a sign-in or an interactive signing
+prompt, complete it on that environment.
+
+`packages/core/test/computers/peer-open.test.ts` checks the resulting commit in a real repository
+using two environments on an in-memory link. This does not exercise two physical devices.
+
 ## Needs a deployed service
 
 - **The lease's handshake service.** Which computer may act for a bot (the lease, `links/handshake*.ts`) is settled
@@ -121,9 +138,9 @@ reach, because it needs something that isn't in a test run.
   on the CLI caller check alone: the person's own terminal, outside the sandbox and not under a process the daemon
   started. That is no weaker than the item above (the app role has no signature check there, so any first key
   already proves only "a process running as you"), and it tightens with that item.
-- **A peer's command writing its folder on Windows** (step 3b). On a macOS or Linux holder, another computer's
-  command writes the folder it runs in where a bot there would: on the holder reviewer's "safe" where the level's own
-  shell roots cover it, or after the person's yes to the holder's card (a one-call RequestAccess grant).
+- **A sandboxed command writing its folder on another environment** (step 3b). The folder grants and limits below
+  apply when the command runs in a sandbox. At Ask if risky, Accept edits and Fully automatic, a session’s
+  command runs as the person on that environment when both levels permit it.
   - Linux (done, on agent runtime 0.0.91's `./sandbox` entry): MOSS's own
     bubblewrap held a run-later place by its path at the command's start, so `mv proj proj-old && mkdir -p
     proj/.git/hooks` could put a planted repo at the held path . A call given its
@@ -138,7 +155,7 @@ reach, because it needs something that isn't in a test run.
   - The Linux limit, for a LOCAL bot too (backlog, after the first release): bubblewrap can't refuse a name that
     doesn't exist yet, so a local bot's sandboxed command can make a new repository with hooks in a folder it writes
     (macOS refuses the write). The sweep isn't used there: after the fact it can't tell the command's new files from
-    the person's, and at fully automatic the roots are the whole home. A proper fix needs who made each file: an
+    the person's, and a command at Fully automatic runs without that sandbox. A proper fix needs who made each file: an
     overlay upper layer for the write roots, or seccomp user notification on the creating calls.
   - Windows (`docs/windows-peer-folder.md` §7): built (Linux's rule checked by identity, the grant forgotten when
     idle, at the stop or at the next start), proven by unit tests and the `computers` unit's folder rows on the Windows job;

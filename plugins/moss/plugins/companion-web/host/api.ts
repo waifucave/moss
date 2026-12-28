@@ -6,7 +6,7 @@ import type { PluginApi } from "@waifucave/moss-plugin-sdk";
 import type { AdoptLink, DeviceRegistryLike, PairStore } from "../src/contracts";
 
 export type HostApi = Pick<PluginApi, "plugin" | "settings" | "confirm"> & {
-  /** Not in lane B's API: the device registry itself (lane H), to add a paired browser and hear of revocations. */
+  /** The current device list, adding a paired browser and hearing of revocations. */
   registry: DeviceRegistryLike;
   /** Not in lane B's API: where a browser's link goes (lane H's LinkTransport). */
   adoptLink: AdoptLink;

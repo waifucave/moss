@@ -347,7 +347,7 @@ struct EffortOverlay: View {
     }
 
     private var noteLine: String? {
-        let lines = [EffortWord.costsMore(shown ?? effort) ? EffortWord.costsMoreLine : nil, note].compactMap { $0 }
+        let lines = [ModelEffortSheet.explanation(shown ?? effort), note].compactMap { $0 }
         return lines.isEmpty ? nil : lines.joined(separator: " ")
     }
 
@@ -420,11 +420,15 @@ struct ModelEffortSheet: View {
 
     static func explanation(_ effort: String?) -> String? {
         switch effort?.lowercased() {
-        case "minimal", "low": "Uses less reasoning for quick, straightforward tasks."
-        case "medium", "normal": "Balances reasoning time and speed."
-        case "high": "Spends more time checking complex work."
-        case "xhigh", "extra-high", "max": "Uses the most reasoning for difficult tasks. This can take longer and cost more."
-        default: nil
+        case nil, "": nil
+        case "none", "off", "minimal": phoneText("Minimal reasoning for quick, direct answers.")
+        case "low": phoneText("Uses less reasoning for quick, straightforward tasks.")
+        case "medium", "normal": phoneText("Balances reasoning time and speed.")
+        case "high": phoneText("Spends more time checking complex work.")
+        case "xhigh", "extra-high", "max", "ultra": phoneText("Uses the most reasoning for difficult tasks. This can take longer and cost more.")
+        case "auto", "adaptive", "default": phoneText("The model chooses how long to reason for each task.")
+        case "persistent": phoneText("Keeps working longer on difficult tasks. This can cost more.")
+        default: phoneText("Higher effort gives the model more time to reason and may use more tokens.")
         }
     }
 

@@ -87,7 +87,7 @@ function Pick({ entry, computer, door, busy, onPick, children }: { entry: Listed
               <div role="radiogroup" aria-label={entry.title} className="cl-settings__pick-list">
                 {(entry.choicesFrom === "models" ? shown.map(modelWords) : shown).map((c) => (
                   <button key={c.value} type="button" role="radio" aria-checked={c.value === value} data-value={c.value} disabled={c.off !== undefined} className="cl-settings__pick-option" onClick={() => { setOpen(false); if (c.value !== value) onPick(c.value); }}>
-                    <span>{c.title}{(titles.get(c.title) ?? 0) > 1 ? <span className="cl-settings__pick-id">{c.value.slice(c.value.indexOf("/") + 1)}</span> : null}{c.off !== undefined || c.detail !== undefined ? <span className="cl-settings__pick-id">{c.off ?? c.detail}</span> : null}</span>
+                    <span>{c.title}{(titles.get(c.title) ?? 0) > 1 ? <span className="cl-settings__pick-id">{c.value.slice(c.value.indexOf("/") + 1)}</span> : null}{c.off !== undefined || c.detail !== undefined ? <span className="cl-settings__pick-said">{c.off ?? c.detail}</span> : null}</span>
                     {c.value === value ? <IconCheck /> : null}
                   </button>
                 ))}
@@ -141,6 +141,19 @@ export function OwnRow({ door, id, item }: { door: SettingsDoor | undefined; id:
 }
 
 /** One entry of the list, with the control its kind takes. `label`: shorter words where the page already says the rest. */
+function TelemetryPreview({ title, computer, door, detail }: { title: string; computer: string; door: SettingsDoor; detail: string }) {
+  const [json, show] = useState("");
+  const read = async () => {
+    try { show((await door.choices(computer, "telemetry.preview")).map(c => c.title).join("") || "[]"); }
+    catch { show(S.choiceFailed(title)); }
+  };
+  return <>
+    <p className="cl-settings__note">{detail}</p>
+    <button type="button" className="cl-settings__button" data-item="telemetry.preview" onClick={() => void read()}>{title}</button>
+    {json && <pre role="status" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", userSelect: "text" }}>{json}</pre>}
+  </>;
+}
+
 export function EntryRow({ entry, computer, door, item, label }: { entry: ListedSetting; computer: string; door: SettingsDoor; item?: string | undefined; label?: string }) {
   const change = useChange(entry.id);
   const title = label ?? fieldWords(entry.title);
@@ -157,6 +170,17 @@ export function EntryRow({ entry, computer, door, item, label }: { entry: Listed
     </Saves.Provider>
   );
   const failed = change.state.failed ? <span className="cl-settings__save-failed" role="alert">{S.choiceFailed(title)}</span> : null;
+  if (entry.id === "telemetry.preview") {
+    const choices = door.environments.find(e => e.computer === computer)?.entries.filter(e => e.section === "telemetry").map(e => e.value);
+    return <TelemetryPreview key={JSON.stringify([computer, choices])} title={title} computer={computer} door={door} detail={String(value)} />;
+  }
+  if (entry.section === "telemetry" && entry.kind === "toggle") return (
+    <Saves.Provider value={change.saves}>
+      <Row label={title} detail={entry.help ?? ""} mark={marks(item, entry.id)}>
+        <Toggle label={title} on={value === true} path={entry.id} disabled={!open} onChange={set} />
+      </Row>
+    </Saves.Provider>
+  );
   if (!open || entry.kind === "state") {
     const shown = entry.kind === "toggle" ? (value === true ? S.on : S.off) : entry.choices?.find((c) => c.value === value)?.title ?? (value === null || value === undefined || value === "" ? S.notSet : String(value));
     return row(<span className="cl-settings__value">{shown}</span>);

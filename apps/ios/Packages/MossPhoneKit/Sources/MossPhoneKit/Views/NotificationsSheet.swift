@@ -89,7 +89,7 @@ private struct NotificationRow<Sign: View, More: View>: View {
                 HStack(spacing: 12) {
                     sign().frame(width: 32, height: 32).accessibilityHidden(true)
                     Group {
-                        if isOpen { Text(title).fixedSize(horizontal: false, vertical: true) } else { Text(title).fadesWhenLong(wrapLines: 1) }
+                        if isOpen { Text(title).fixedSize(horizontal: false, vertical: true) } else { Text(title).fadesWhenLong(wrapLines: nil) }
                     }
                     .font(.body).foregroundStyle(tint?.ink ?? Color.primary).multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)

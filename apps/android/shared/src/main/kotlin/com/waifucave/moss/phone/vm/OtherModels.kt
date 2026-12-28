@@ -771,6 +771,11 @@ class SettingsModel(
 
     suspend fun setToggle(entry: SettingsEntry, value: Boolean) {
         if (!canEdit(entry) || entry.knownKind != SettingKind.toggle) return
+        if (entry.id == "model.local" && value && entry.downloadBytes != null) {
+            val env = selectedList?.computer ?: return
+            pendingConfirmation = PendingSettingConfirmation(env, entry, SettingChoice(SettingValue.Bool(true), entry.title))
+            return
+        }
         sendSet(entry, value = SettingValue.Bool(value), confirmed = false)
     }
 
@@ -778,7 +783,14 @@ class SettingsModel(
         if (!canEdit(entry) || entry.knownKind != SettingKind.choice) return
         if (entry.value == value) return
         val matched = choice ?: choices(entry).firstOrNull { it.value == value }
-        if (entry.change == SettingChange.confirm && matched != null && matched.confirm) {
+        if (matched?.off != null) return
+        val download = entry.id == "model.localFiles" && (value == SettingValue.Text("on") || value == SettingValue.Text("again"))
+        if (download && entry.downloadBytes == null) {
+            val env = selectedList?.computer ?: return
+            rowErrors = rowErrors + (rowKey(env, entry.id) to "Update MOSS on this environment to change this here.")
+            return
+        }
+        if (matched != null && (download || entry.change == SettingChange.confirm && matched.confirm)) {
             val env = selectedList?.computer ?: return
             pendingConfirmation = PendingSettingConfirmation(env, entry, matched)
             return
@@ -945,7 +957,7 @@ class SettingsModel(
     companion object {
         /** Plugins with a page of settings of their own on the desktop too; every other plugin's fields are on its page under Plugins. */
         private val ownPages = setOf("plugin:moss/voice", "plugin:moss/character")
-        private val hostOrder = listOf("account", "keys", "models", "devices", "appearance", "notifications", "plugins", "tools", "opensky", "privacy", "levels")
+        private val hostOrder = listOf("account", "keys", "models", "devices", "appearance", "notifications", "plugins", "tools", "opensky", "privacy", "telemetry", "levels")
 
         fun sectionTitle(sectionId: String, entries: List<SettingsEntry> = emptyList()): String = when (sectionId) {
             "account" -> "Account"
@@ -958,6 +970,7 @@ class SettingsModel(
             "opensky" -> "OpenSky"
             "models" -> "Models"
             "privacy" -> "Private files"
+            "telemetry" -> "Telemetry"
             "levels" -> "Approval level"
             else -> when {
                 sectionId.startsWith("bot:") -> {

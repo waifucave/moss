@@ -214,7 +214,7 @@ test("a size is taken away only when no extra capture is under way: one that end
   const seen: string[] = [];
   const held: { ws: { send(data: string): void }; id: number }[] = [];
   const answer = (h: (typeof held)[number]): void => { seen.push("capture ended"); h.ws.send(JSON.stringify({ id: h.id, result: { data: "AAAA" } })); };
-  let first = true;
+  let real: (typeof held)[number] | undefined, first = true;
   server = Bun.serve({
     port: 0,
     fetch(req, srv) {
@@ -226,9 +226,10 @@ test("a size is taken away only when no extra capture is under way: one that end
         const m = JSON.parse(String(data)) as { id: number; method: string };
         if (m.method !== "Page.captureScreenshot") { if (m.method.startsWith("Emulation.")) seen.push(m.method); ws.send(JSON.stringify({ id: m.id, result: {} })); return; }
         seen.push("capture");
-        // The real one is answered by itself, just after an extra one was sent; that one waits for the next.
-        if (first) { first = false; setTimeout(() => answer({ ws, id: m.id }), 60); return; }
+        // The real one is answered once an extra one has come, by that and not by the clock; the extra one waits for the next.
+        if (first) { first = false; real = { ws, id: m.id }; return; }
         held.push({ ws, id: m.id });
+        if (real) { const done = real; real = undefined; answer(done); }
         if (held.length === 2) for (const h of held.splice(0)) answer(h);
       },
     },

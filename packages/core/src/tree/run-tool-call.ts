@@ -10,15 +10,15 @@ export function isRunTool(name: string): boolean {
 
 /** The tool and its arguments a `run_tool` call names, when it has the shape; undefined otherwise. The ONE reading of the
  *  inner tool, for every place that must see it instead of `run_tool`. */
-export function innerOfRunTool(input: unknown): { tool: string; environment: string; arguments: Record<string, unknown> } | undefined {
+export function innerOfRunTool(input: unknown): { tool: string; environment?: string; arguments: Record<string, unknown> } | undefined {
   if (input === null || typeof input !== "object" || Array.isArray(input)) return undefined;
   const i = input as Record<string, unknown>;
   // (`environment` is what the field was called before.)
   const environment = i.environment_id ?? i.environment;
-  if (typeof i.tool !== "string" || i.tool === "" || typeof environment !== "string" || environment === "") return undefined;
+  if (typeof i.tool !== "string" || i.tool === "" || (environment !== undefined && (typeof environment !== "string" || environment === ""))) return undefined;
   const args = i.arguments;
   if (args === null || typeof args !== "object" || Array.isArray(args)) return undefined;
-  return { tool: i.tool, environment, arguments: args as Record<string, unknown> };
+  return { tool: i.tool, ...(environment === undefined ? {} : { environment }), arguments: args as Record<string, unknown> };
 }
 
 /** A `run_tool` input with the inner tool's arguments replaced (a hook's or a check's rewrite of them). */
@@ -42,5 +42,6 @@ export function shortToolName(tool: string): string {
 export function runToolRowTitle(input: unknown, titleOf?: (tool: string) => string | undefined): string | undefined {
   const inner = innerOfRunTool(input);
   if (inner === undefined) return undefined;
-  return `${titleOf?.(inner.tool) ?? shortToolName(inner.tool)} on ${inner.environment}`;
+  const title = titleOf?.(inner.tool) ?? shortToolName(inner.tool);
+  return inner.environment === undefined ? title : `${title} on ${inner.environment}`;
 }

@@ -64,10 +64,29 @@ public struct PhoneBrowserSheet: View {
             }
             return 'data:' + response.headers.get('Content-Type').split(';')[0] + ';base64,' + btoa(bytes);
             """
-            let result = try? await webView.callAsyncJavaScript(script, arguments: [:], in: nil, in: .defaultClient)
+            let result = await Self.asked(webView, script)
             if !Task.isCancelled { icon = result as? String }
         }
         .onDisappear { Task { await model.leave() } }
+    }
+}
+
+private extension PhoneBrowserSheet {
+    /// The page's answer, waited for no longer than the sheet is there: a page that never answers doesn't keep its web view.
+    static func asked(_ web: WKWebView, _ script: String) async -> Any? {
+        @MainActor final class Once {
+            var waits: CheckedContinuation<Any?, Never>?
+            var over = false
+            func end(_ value: Any?) { over = true; let was = waits; waits = nil; was?.resume(returning: value) }
+        }
+        let once = Once()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { k in
+                if once.over { k.resume(returning: nil); return }
+                once.waits = k
+                web.callAsyncJavaScript(script, arguments: [:], in: nil, in: .defaultClient) { once.end(try? $0.get()) }
+            }
+        } onCancel: { Task { @MainActor in once.end(nil) } }
     }
 }
 

@@ -81,7 +81,7 @@ import {
 import { capRoots, credentialPlaces, droppedRootsNoteWin, homeTopRefusalNote, noLinkOnTheWay, realList, runLaterFolders, standingDenies, withoutCredentialHolders, type CredentialRootsOptions, type RootLstat } from "./win-credential-roots";
 import { runLaterExtras } from "./run-later";
 import { forgetDone } from "./peer-roots-windows";
-import { canChangePermissions, childStoreEnv, childToolEnv, commandRLibrary, enginePathFolders, movedStoreSecrets, personEnvNow, personPathFolders, stampableStoreSecrets, STORE_VARS, toolHomeFolders, type ChildToolEnv } from "./win-tool-env";
+import { canChangePermissions, childStoreEnv, childToolEnv, commandRLibrary, enginePathFolders, movedStoreFiles, movedStoreSecrets, npmReadStampDenied, personEnvNow, personPathFolders, stampableStoreSecrets, storePermissionNotice, STORE_VARS, toolHomeFolders, type ChildToolEnv } from "./win-tool-env";
 import { winfspDefaultCheck, winfspGateNow } from "./win-winfsp";
 import { windowsMountLease } from "../mount/windows-mounts";
 import { runReapTaskArgs, reapAllConfirmed, DCOM_GROUP, dcomProblem, dcomStatePath, dcomQueryArgs, parseRegValue, regBinary, DCOM_SPECS, DCOM_OLE_KEY, DCOM_POLICY_KEY, type DcomState } from "./win-dcom";
@@ -659,6 +659,8 @@ export interface WinFencedDeps {
   readonly leases: () => LeaseStore;
   /** The pool's state folder (`poolStateDir`): the leases' locks and each principal's generation and used record. */
   readonly leasesDir: string;
+  /** A test may send a store file straight to the launcher as after an inconclusive WRITE_DAC check. */
+  tryStoreStamp?(path: string): boolean;
   /** A short helper process (srt-win's acl and status, reg): exit code and output. */
   exec(argv: readonly string[], o?: { stdin?: string; timeoutMs?: number }): Promise<{ code: number; stdout: string; stderr: string }>;
   readFile(path: string): string | null;
@@ -2841,12 +2843,23 @@ export function winFencedSpawner(o: {
           // Rule 8d: registered BEFORE its denies are drawn from the disk, so a folder made after that draw and granted by
           // another command's refresh gets this command's denies stamped first (`stampRunningFor`).
           // The credential files beside a store the person moved (their GRADLE_USER_HOME, CARGO_HOME, npm prefix): read-denied as the default places are.
-          const readDenies = [...plan.denyRead, ...(homeReadDenies.get(grantKey) ?? []), ...stampableStoreSecrets(movedStoreSecrets(personEnv), { home: fence.home, writable: personCanWrite, say: sayOnce })];
+          const stores = movedStoreFiles(personEnv);
+          const permission = { home: fence.home, writable: (p: string) => deps.tryStoreStamp?.(p) || personCanWrite(p), say: sayOnce };
+          // Keep the source of each hold until after pattern expansion. A person's rule,
+          // a built-in hold or another store can independently name the same npm file.
+          const required = [...plan.denyRead, ...(homeReadDenies.get(grantKey) ?? []), ...stampableStoreSecrets(stores.other, permission)];
+          const npm: string[] = [];
+          for (const p of stampableStoreSecrets(stores.globalNpm, permission)) {
+            if (winUnder(p, fence.home) || GLOB.test(p)) required.push(p);
+            else npm.push(p);
+          }
+          const readDenies = [...required, ...npm];
           running = { denyRead: readDenies, ...(deps.lateWalk !== undefined ? { walk: deps.lateWalk } : {}), lateStamped: new Set(), stamp: refreshStampFor(lease.principal, got.marker.members.find((m) => m.principal === lease.principal)?.principalSid ?? null, lease.usedGen) };
           releaseReads = holdReadsForRefresh(running);
           const personKeys = new Set(personDenies.map(fold));
-          const readWalk = blocking("fence: read-deny walk", () => existingDeniesOf(personDenies.length === 0 ? readDenies : readDenies.filter((d) => !personKeys.has(fold(d)))));
-          const denyRead = await perExecReadDenies(blocking("win fence: stray roots looked at", () => uniq([...readWalk.paths, ...personHeld, ...stray.filter((x) => existsSync(x)), ...personStray.filter((x) => existsSync(x))])));
+          const readWalk = blocking("fence: read-deny walk", () => existingDeniesOf(personDenies.length === 0 ? required : required.filter((d) => !personKeys.has(fold(d)))));
+          const heldReads = blocking("win fence: stray roots looked at", () => [...readWalk.paths, ...personHeld, ...stray.filter((x) => existsSync(x)), ...personStray.filter((x) => existsSync(x))]);
+          const denyRead = await perExecReadDenies(blocking("win fence: store files looked at", () => uniq([...heldReads, ...existingDenies(npm)])));
           // Rule 8c's start, for a long command: the protected places that are there already and are shut to it by its own read denies, each as it stands.
           // One under a denied folder counts only while no folder between the two is opened to the command (on one and the same folder the deny comes first).
           const shutFromStart = new Map<string, string | undefined>();
@@ -2946,7 +2959,23 @@ export function winFencedSpawner(o: {
             if (changed !== undefined) return refuse(`${changed}, so it didn't run; try it again`);
           }
           if (denyRead.length > 0 || denyWrite.length > 0 || personAbove.length > 0) {
-            const st = await stampNow(denyRead, denyWrite, personAbove);
+            let st = await stampNow(denyRead, denyWrite, personAbove);
+            // An inconclusive WRITE_DAC check (e.g. a busy file) leaves the stamp to decide.
+            // Only a global npm config held solely as such can take the existing notice path.
+            // Stamp the entire remaining set again before starting the command even once.
+            while (st.code !== 0) {
+              const file = npm.find((p) => denyRead.includes(p) && npmReadStampDenied(p, st));
+              if (!file || heldReads.some((d) => winUnder(file, d)) || personKeys.has(fold(file))) break;
+              if (denyWrite.some((d) => fold(d) === fold(file)) || personAbove.some((d) => fold(d) === fold(file))) break;
+              if (!(await lstatAsync(file).then((s) => s.isFile(), () => false))) break;
+              sayOnce(storePermissionNotice(file), file);
+              denyRead.splice(denyRead.indexOf(file), 1);
+              for (let i = readDenies.length - 1; i >= required.length; i--) {
+                if (fold(readDenies[i]!) === fold(file)) readDenies.splice(i, 1);
+              }
+              st = denyRead.length || denyWrite.length || personAbove.length
+                ? await stampNow(denyRead, denyWrite, personAbove) : { code: 0, stdout: "", stderr: "" };
+            }
             if (st.code !== 0) {
               const said = (st.stderr || st.stdout).trim();
               // A held file with a second name: said in plain words, naming the file once (the srt-win line stays in the engine log).

@@ -194,6 +194,7 @@ export class AgentDriver implements SessionDriver {
   #starting: Promise<AgentSession> | undefined;
   #origin: TurnOrigin | undefined;
   #signal: AbortSignal | undefined;
+  #retriedStart = false;
   #stopping = false;
   #stalled = false;
   /** The limit the watchdog found run out, for the turn's end. */
@@ -247,6 +248,13 @@ export class AgentDriver implements SessionDriver {
   /** The running turn's signal: a request the turn made is withdrawn with it. */
   currentSignal(): AbortSignal | undefined {
     return this.#signal;
+  }
+
+  /** One budget for a cold start and any before-prompt tool refreshes in this same turn. */
+  takeStartRetry(): boolean {
+    if (this.#retriedStart || this.#stopping || this.#signal?.aborted !== false) return false;
+    this.#retriedStart = true;
+    return true;
   }
 
   busy(): boolean {
@@ -433,12 +441,16 @@ export class AgentDriver implements SessionDriver {
     this.#cancelIdle();
     this.#origin = ctl.origin;
     this.#signal = ctl.signal;
+    this.#retriedStart = false;
     try { this.#opts.turnStarted?.(input, ctl.origin); } catch { /* an observer never stops a turn */ }
     let session: AgentSession;
     try {
       // The agent that cannot be started is tried once more before the turn says so.
       // (Not one that was waited for to its limit: the person's next message tries that again.)
-      session = await this.#ensure().catch((err: unknown) => (isContractError(err, "refused") || (isContractError(err) && err.detail?.waited === true) ? Promise.reject(err) : this.#ensure()));
+      session = await this.#ensure().catch((err: unknown) => {
+        if (isContractError(err, "refused") || (isContractError(err) && err.detail?.waited === true) || !this.takeStartRetry()) throw err;
+        return this.#ensure();
+      });
       // Said once per process, by the first turn on it (the process may have been started before that turn, by `warm`).
       if (!this.#announced) {
         this.#announced = true;
@@ -448,6 +460,7 @@ export class AgentDriver implements SessionDriver {
       this.#origin = undefined;
       this.#signal = undefined;
       if (this.#stopping) return { reason: "stopped", unread: true };
+      if (ctl.signal.aborted) { await this.#release(); return { reason: "interrupted" }; }
       const end = await this.#fail(err);
       // (A start the person said no to isn't one that failed.)
       return isContractError(err, "refused") ? end : { ...end, unread: true };
@@ -464,6 +477,7 @@ export class AgentDriver implements SessionDriver {
       } catch (err) {
         this.#origin = undefined;
         this.#signal = undefined;
+        if (ctl.signal.aborted) { await this.#release(); return { reason: "interrupted" }; }
         if (isContractError(err, "refused")) return { reason: "refusal", text: err instanceof Error ? err.message : String(err) };
         return this.#fail(err);
       }

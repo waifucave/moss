@@ -94,7 +94,7 @@ async function started(opts: { mode?: string; judged?: { served: string; input: 
 }
 
 describe("the group a harness is fed", () => {
-  test("seven tools with the same names beside the bridge's own; short descriptions that each say which environment; all preloaded; none when the session is by folder", async () => {
+  test("seven tools with the same names beside the bridge's own; one explanation of the attachment; all preloaded; none when the session is by folder", async () => {
     const t = await started();
     const view = await t.h.tools(t.r.sessionId);
     expect(view.tools.map((x) => x.name)).toEqual(["SendMessage", "ListSessions", "Glossary", "list_environments", "attach_environment", "exec_command", "write_stdin", "apply_patch", "view_image", "transfer_files"]);
@@ -104,8 +104,11 @@ describe("the group a harness is fed", () => {
       expect(d.description.split("\n\n")[0]!.length).toBeLessThan(260);
       expect(d.preload).toBe(true);
     }
-    for (const n of ["exec_command", "apply_patch", "view_image"]) expect(group.find((x) => x.name === n)!.description).toContain("the environment you are attached to (where this session runs when you are not)");
-    expect(group.find((x) => x.name === "write_stdin")!.description).toContain("in the environment it runs in");
+    const descriptions = group.map(t => t.description.split("\n\n")[0]!);
+    for (const text of descriptions) expect(text).not.toContain("Call attach_environment");
+    expect(group.find(t => t.name === "write_stdin")!.description).toContain("where the command started");
+    expect(group.find(t => t.name === "list_environments")!.description).toContain("current attachment");
+    expect(group.find(t => t.name === "attach_environment")!.description).toContain("by name, ID or list index");
     // exec_command's shell: bash or powershell, nothing else.
     expect((group.find((x) => x.name === "exec_command")!.inputSchema as { properties: Record<string, { enum?: string[] }> }).properties["shell"]?.enum).toEqual(["bash", "powershell"]);
     await t.w.close();
@@ -119,6 +122,7 @@ describe("the group a harness is fed", () => {
   test("not attached: every tool acts on this environment, in the session's folder; attaching moves them all; attaching back moves them back", async () => {
     const t = await started();
     expect(statusOf(t.textOf(await t.call("list_environments")), "Studio")).toEqual({ status: "attached", session_start: true });
+    const before = await t.h.tools(t.r.sessionId);
     const here = await t.call("exec_command", { cmd: "ls" });
     expect(here.isError).toBe(false);
     expect(t.exec.calls.at(-1)).toMatchObject({ tool: "exec_command", folder: expect.stringContaining("project1") });
@@ -127,6 +131,7 @@ describe("the group a harness is fed", () => {
     const attach = await t.call("attach_environment", { environment_id: "Beta" });
     expect(attach.isError).toBe(false);
     expect(t.textOf(attach)).toContain("Attached to Beta");
+    expect(await t.h.tools(t.r.sessionId)).toEqual(before);
     expect(t.textOf(attach)).toContain("All your own built-in tools (shell, file reading and editing, search, images) still act where you run");
     // ONE attachment: the host's record of the session is the same state, and the guard's source.
     expect(t.w.host.get(t.r.sessionId)!.attachedComputer).toBe(t.beta.node.registry.self().device);
@@ -170,18 +175,29 @@ describe("the group a harness is fed", () => {
     expect(local.content.find((c) => c.type === "image")!.mimeType).toBe("image/png");
   }, 60_000);
 
-  test("a call's own `computer` is for that call alone: the attachment stays; this environment's own name runs it here", async () => {
+  test("a command, patch or picture on Gamma needs an attach first", async () => {
     const t = await started();
     await t.call("attach_environment", { environment_id: "Beta" });
-    expect(t.textOf(await t.call("exec_command", { cmd: "cat proj/who", environment_id: "Gamma" }))).toBe("Gamma");
-    expect(t.exec.calls.at(-1)).toMatchObject({ computer: "Gamma" });
-    expect(t.textOf(await t.call("exec_command", { cmd: "cat proj/who" }))).toBe("Beta");
-    await t.call("exec_command", { cmd: "ls", environment_id: "Studio" });
-    expect(t.exec.calls.at(-1)!.computer).toBeUndefined();
+    for (const [name, input] of [
+      ["exec_command", { cmd: "cat proj/who", environment_id: "Gamma" }],
+      ["exec_command", { cmd: "cd home/Gamma/proj && ls" }],
+      ["apply_patch", { input: "WRITE proj/new.txt\nno", environment_id: "Gamma" }],
+      ["apply_patch", { input: "WRITE home/Gamma/proj/new.txt\nno" }],
+      ["view_image", { path: "pic.png", environment_id: "Gamma" }],
+      ["view_image", { path: "home/Gamma/pic.png" }],
+    ] as const) {
+      const result = await t.call(name, input);
+      expect(result.isError).toBe(true);
+      expect(t.textOf(result)).toContain("That is on Gamma. Call attach_environment with Gamma first.");
+    }
+    expect(existsSync(join(t.gamma.home, "proj", "new.txt"))).toBe(false);
+    expect(existsSync(join(t.beta.home, "proj", "new.txt"))).toBe(false);
+    expect(t.textOf(await t.call("exec_command", { cmd: "cat proj/who", environment_id: "Beta" }))).toBe("Beta");
+    expect(t.textOf(await t.call("exec_command", { cmd: "ls", environment_id: "Studio" }))).toContain("attach_environment with Studio");
     expect(statusOf(t.textOf(await t.call("list_environments")), "Beta")).toEqual({ status: "attached", session_start: false });
     const defs = (await t.h.tools(t.r.sessionId)).tools;
-    for (const n of ["exec_command", "apply_patch", "view_image"]) expect(defs.find((d) => d.name === n)!.description).toContain("the attachment stays");
-    expect(defs.find((d) => d.name === "attach_environment")!.description).toContain("until you call attach_environment again");
+    for (const n of ["exec_command", "apply_patch", "view_image"]) expect(defs.find((d) => d.name === n)!.inputSchema).not.toHaveProperty("properties.environment_id");
+    expect(defs.find((d) => d.name === "attach_environment")!.description).toContain("across turns until you switch again");
   }, 60_000);
 
   test("what the conversation shows beside a call is found by tool and arguments, whichever way the adapter wraps them", async () => {

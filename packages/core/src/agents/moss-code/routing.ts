@@ -13,7 +13,7 @@
 import type { HookCallbackMatcher } from "@waifucave/clover-agent-sdk";
 import type { Level, ReplyFile } from "@waifucave/moss-protocol";
 import type { ReplyFilesDeps } from "../../sessions/reply-files";
-import { otherComputersLine } from "../../bots/prompt";
+import { devicesBlock } from "../../runtime-sdk/turn-loop/prompt";
 import { sessionScratchDir } from "../../bots/paths";
 import { insideEnginePlace } from "../../tree/engine-places";
 import type { Os } from "@waifucave/moss-protocol";
@@ -23,13 +23,12 @@ import { otherToolsOf } from "../../tree/run-tool";
 import { TreeDoor, type DoorTreeDeps } from "../../tree/door";
 import type { HereJudge } from "../../tree/here-judge";
 import { isAbsolute, join } from "node:path";
-import { stat as statAsync } from "node:fs/promises";
 import { secretPlaceOf } from "../../fence/secret-reads";
 import { TreeRouter, shellModeOf } from "../../tree/route";
 import type { AgentPauseGate } from "../manager";
 
 /** The tools whose calls go through the tree. */
-const TREE_CALLS: ReadonlySet<string> = new Set(["Bash", "Read", "Write", "Edit", "Glob", "Grep"]);
+const TREE_CALLS: ReadonlySet<string> = new Set(["Bash", "PowerShell", "Monitor", "Read", "Write", "Edit", "Glob", "Grep"]);
 /** The longest answer a hook-answered call gives (the runtime's own bound for a tool's answer). */
 const ANSWER_MAX = 100_000;
 const HOOK_TIMEOUT_S = 86_400;
@@ -79,8 +78,7 @@ export interface AgentRouting {
   door: TreeDoor;
 }
 
-/** A path (absolute or `~`) this computer holds, as its tree path (`home/<This>/…`), or undefined: only inside the user's home, never
- *  one of the secret places, looked at without blocking (`fs/promises`). For the hint a READ that missed on the attached computer gets. */
+/** How to spell the path if the caller meant home. Never look for the file there. */
 export async function hereHintOf(path: string, tree: Pick<DoorTreeDeps, "directory" | "toTreePath">, os: Os): Promise<string | undefined> {
   if (tree.toTreePath === undefined) return undefined;
   const self = tree.directory.self();
@@ -90,7 +88,6 @@ export async function hereHintOf(path: string, tree: Pick<DoorTreeDeps, "directo
   if (path === "~" || path.startsWith("~/") || path.startsWith("~\\")) real = path === "~" ? home : join(home, path.slice(2));
   if (!isAbsolute(real)) return undefined;
   if (secretPlaceOf(real, { userHome: home, os, cwd: home }) !== undefined) return undefined;
-  try { await statAsync(real); } catch { return undefined; }
   return tree.toTreePath(self, real) ?? undefined;
 }
 
@@ -233,7 +230,7 @@ export function agentRouting(d: AgentRoutingDeps): AgentRoutingFactory {
     const otherToolsOn = d.otherTools === undefined ? undefined : (computer: string): number => otherToolsOf(d.otherTools!(s.kind, s.bot)).filter((t) => t.home !== true && t.computers.includes(computer)).length;
     const tools = door.computerTools({ ...(s.harness === true ? { builtIns: true as const } : {}), ...(otherToolsOn === undefined ? {} : { otherToolsOn }) });
     const names = new Set(tools.map((t) => t.name));
-    const note = lost ? ` The environment you were attached to is no longer one of the user's, so you are attached to ${s.computer}, where this session runs.` : "";
+    const note = lost ? "Your previous environment is no longer paired." : undefined;
     return {
       attached: () => (router.attachedFolder === undefined ? undefined : { computer: router.attachedTo, folder: router.attachedFolder }),
       attach: (computer, folder) => {
@@ -248,7 +245,7 @@ export function agentRouting(d: AgentRoutingDeps): AgentRoutingFactory {
       tools,
       answered: (id) => done.delete(id),
       ownTool: (name) => names.has(name),
-      instructions: `${otherComputersLine({ computer: s.computer, scratch: "", shell: "attached" })}${note}`,
+      instructions: devicesBlock(s.computer, door.openingEnvironments(), false, true, note, router.attachedTo),
       door,
     };
   };

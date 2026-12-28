@@ -5,10 +5,12 @@ import { apiCallAllowed } from "@waifucave/moss-plugin-sdk";
 import type { ToolSettingAnswer } from "../../approvals/tool-permissions";
 import { ContractError } from "../../contracts/common";
 import { readOwnTool, type OwnToolsDeps } from "../own-tools";
+import { FakeClock } from "../../contracts/fakes/clock";
 
-function world(o: { setting?: ToolSettingAnswer; signedOut?: () => boolean; call?: OwnToolsDeps["call"] } = {}) {
+function world(o: { setting?: ToolSettingAnswer; signedOut?: () => boolean; call?: OwnToolsDeps["call"]; clock?: FakeClock } = {}) {
   const calls: Parameters<OwnToolsDeps["call"]>[0][] = [];
   const d: OwnToolsDeps = {
+    ...(o.clock && { clock: o.clock }),
     listing: () => [
       { server: "post", plugin: "moss/post", name: "post", tools: [{ name: "find", readOnly: true }, { name: "send" }] },
       { server: "other", plugin: "moss/other", name: "other", tools: [{ name: "find", readOnly: true }] },
@@ -22,6 +24,19 @@ function world(o: { setting?: ToolSettingAnswer; signedOut?: () => boolean; call
 }
 
 describe("tools.read", () => {
+  test("a held watch can still answer after waking, without a second call", async () => {
+    const clock = new FakeClock(), ready = Promise.withResolvers<void>();
+    const w = world({ clock, call: async () => { await ready.promise; return { content: [{ type: "text", text: "changed" }] }; } });
+    const waiting = w.read();
+    clock.advance(35_000);
+    clock.stall(5 * 3_600_000);
+    clock.advance(5_000);
+    expect(w.calls).toHaveLength(1);
+    expect(w.calls[0]!.signal!.aborted).toBe(false);
+    ready.resolve();
+    expect(await waiting).toEqual({ ok: true, text: "changed" });
+    expect(clock.pending()).toBe(0);
+  });
   test("is a bundled host half's, with its capability", () => {
     expect(apiCallAllowed("tools.read", "moss", ["tools.read"])).toBe(true);
     expect(apiCallAllowed("tools.read", "moss", [])).toBe(false);

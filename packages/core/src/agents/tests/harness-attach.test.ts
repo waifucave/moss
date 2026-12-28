@@ -24,7 +24,7 @@ const PLUGINS = join(import.meta.dir, "../../../../../plugins/moss/plugins");
 const bundled = (folder: string): AgentQuirks => quirksWithCommand(readQuirksFile(join(PLUGINS, folder), "quirks.json").quirks, { program: "agent", acpArgs: ["acp"] });
 
 const SERVER = "moss_0123456789abcdef";
-const INSTRUCTION = `You are running inside MOSS. This session can be attached to another of the person's environments. The MOSS tools (exec_command, apply_patch of the "${SERVER}" server) act in the attached environment. Your built-in tools (shell, file reading and editing, search, images) always act where you run. Work meant for the attached environment goes through the MOSS tools; use your built-in tools for work meant for where you run.`;
+const INSTRUCTION = `Work meant for the attached environment goes through the MOSS tools (exec_command, apply_patch of the "${SERVER}" server). Use your built-in tools only while attached to the session host.`;
 
 describe("the instruction, written once with the names the group really exposes", () => {
   test("exec_command and apply_patch; Bash, Edit and Write; none when the group has no shell or edit tool", () => {
@@ -56,11 +56,12 @@ describe("each harness's door", () => {
     expect(needsGroupDescription("claude-code", bundled("agent-claude-code"))).toBe(false);
   });
 
-  test("the group's tool descriptions carry it, once, on the tools that say how to work while attached", () => {
+  test("the group carries the instruction once, even when it exposes several tools", () => {
     const tools = [{ name: "SendMessage", description: "Sends." }, { name: "exec_command", description: "Runs a command." }, { name: "apply_patch", description: "Edits." }];
     const once = withInstructionInDescriptions(tools, INSTRUCTION);
     expect(once[0]!.description).toBe("Sends.");
     expect(once[1]!.description).toBe(`Runs a command.\n\n${INSTRUCTION}`);
+    expect(once[2]!.description).toBe("Edits.");
     expect(withInstructionInDescriptions(once, INSTRUCTION)).toEqual(once);
   });
 });
@@ -118,23 +119,23 @@ describe("the attach and detach results, for a harness", () => {
     expect(attach.text).toContain(
       `Attached to Beta (macOS). exec_command, apply_patch and view_image act on Beta now, starting in home/Beta (its home folder). ${persists}\n`
       + `A path you give them (/…, ~, C:\\… or a relative one) is Beta's, outside its home folder too, judged there as a command there is: its rules and level apply. ${ATTACH_BUILTINS_CLAUSE} `
-      + 'To run exec_command, apply_patch or view_image on Alpha for one call, pass environment_id: "Alpha"; transfer_files moves files between the two.',
+      + 'Call attach_environment with Alpha to work there again. transfer_files moves files between the two.',
     );
     // The file tools of Claude Code have these names and act where it runs: the result never says they act on Beta.
     for (const name of ["Read, Write, Edit, Glob, Grep", "file tools act there", "your file tools"]) expect(attach.text).not.toContain(name);
     const back = await t("attach_environment").run({ environment_id: "Alpha" });
     expect(back.text).toContain(
       "Attached to Alpha (where this session runs, macOS). exec_command, apply_patch and view_image act here again, and a path you give them (/…, ~ or a relative one) is this environment's."
-      + ` Beta's files are home/Beta/…, and a path you give is no longer Beta's. ${DETACH_BUILTINS_CLAUSE} ${persists}`,
+      + ` Attach to Beta again to work there. ${DETACH_BUILTINS_CLAUSE} ${persists}`,
     );
     expect(back.text).not.toContain("file tools");
     // A bot's and MOSS Code's own agent's results (no built-ins): their own text, never the harness's clauses.
     const plain = tools(false);
     const plainAttach = (await plain("attach_environment").run({ environment_id: "Beta" })).text;
-    expect(plainAttach).toEndWith("\nAttached to Beta (macOS), starting in home/Beta (its home folder). The files of Alpha, where this session runs, are home/Alpha/….");
+    expect(plainAttach).toEndWith("\nAttached to Beta (macOS), starting in home/Beta (its home folder). Call attach_environment with Alpha to work there again.");
     expect(plainAttach).not.toContain(ATTACH_BUILTINS_CLAUSE);
     expect((await plain("attach_environment").run({ environment_id: "Alpha" })).text).toContain(
-"Attached to Alpha (where this session runs, macOS). Beta's files are home/Beta/…, and a path you give is no longer Beta's.",
+"Attached to Alpha (where this session runs, macOS). Attach to Beta again to work there.",
     );
   });
 });
@@ -197,16 +198,17 @@ describe("through the manager", () => {
     return text();
   };
 
-  test("a harness with no door: the instruction is in the group's tool descriptions and server instructions, not in the first prompt; a harness with the system-prompt door: in the system prompt, not in the descriptions", async () => {
+  test("a harness with no door: the instruction is in one tool description only; a harness with the system-prompt door: in the system prompt, not in the descriptions", async () => {
     // No door.
     world = new World({ pluginTools: GROUP, script: [[{ say: "ready" }]] });
     const a = await personStart(world);
     const viewA = await world.manager.bridgeHandlers().tools(a.sessionId);
     const exec = viewA.tools.find((t) => t.name === "exec_command")!;
-    expect(exec.description).toContain("You are running inside MOSS. This session can be attached to another of the person's environments. The MOSS tools");
+    expect(exec.description).toContain("Work meant for the attached environment goes through the MOSS tools");
     expect(exec.description).toContain("(exec_command, apply_patch of the");
-    expect(viewA.tools.find((t) => t.name === "SendMessage")!.description).not.toContain("You are running inside MOSS");
-    expect(viewA.instructions).toContain("You are running inside MOSS.");
+    expect(viewA.tools.find((t) => t.name === "SendMessage")!.description).not.toContain("Work meant for the attached environment");
+    expect(viewA.instructions).not.toContain("Work meant for the attached environment");
+    expect(viewA.tools.filter(t => t.description.includes("Work meant for the attached environment"))).toHaveLength(1);
     const wireA = await wireOf(world, a.transcript);
     expect(wireA).not.toContain("Work meant for the attached environment goes through the MOSS tools");
     await world.close();

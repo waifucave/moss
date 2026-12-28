@@ -176,6 +176,16 @@ describe("RequestAccess", () => {
     expect(JSON.parse(readFileSync(file, "utf8")).grants).toEqual([]);
   });
 
+  test("an open session already has the person's network, with no grant or card", async () => {
+    const w = world(), broker = brokerAt("ask-risky"), grants = new SandboxGrants({ isOrdinary: () => true });
+    const tool = requestAccessTool({ broker, grants, pathClass: w.classOf, home: w.user, levelOf: () => "ask-risky", open: () => true }, w.ctx, () => "user");
+    const answer = await tool.run({ network: ["storage.example.com"], why: "Read a shared folder" });
+    expect(answer).toMatchObject({ isError: false, text: expect.stringContaining("already run") });
+    expect(answer.endTurn).toBeUndefined();
+    expect(grants.folders(w.ctx.sessionId, w.ctx.botId, "ask-risky")).toEqual([]);
+    expect(broker.cards()).toEqual([]);
+  });
+
   test("hosts: refused with no card and nothing granted (the runtime's sandbox can't let only some hosts through)", async () => {
     for (const bad of ["*.example.com", "example", "10.0.0.5", "localhost", "https://api.example.com", "api.example.com:443", "api.example.com/x", "a..b.com", "x.123"]) expect([bad, validHost(bad)]).toEqual([bad, undefined]);
     expect(validHost("API.Example.com.")).toBe("api.example.com");

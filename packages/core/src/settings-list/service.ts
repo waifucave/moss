@@ -16,7 +16,9 @@
 //   `secret` carries only `set`.
 import { LINK_FEATURE_SETTINGS, LINK_FEATURE_SETTINGS_ICON, SETTINGS_LIST_METHODS, SettingsEntry, SettingsRecordEntry, type SettingChange, type SettingsComputerList, type SettingValue, SETTING_RULES, SettingChoice } from "@waifucave/moss-protocol";
 import { activeCatalog } from "../runtime-sdk/model-plugins/catalog-source";
-import { bedrockModelName, bedrockPrice, locationRefusal } from "../runtime-sdk/model-plugins/bedrock";
+import { bedrockModelName, bedrockPrice } from "../runtime-sdk/model-plugins/bedrock";
+import { CLAUDE_ON_GOOGLE, claudeOnGoogleName, claudeOnGooglePrice } from "../runtime-sdk/model-plugins/google-cloud";
+import { placeRefusal } from "../runtime-sdk/model-plugins/place-refusal";
 import { changePolicy } from "./change-policy";
 import { z } from "zod";
 import { ContractError } from "../contracts/common";
@@ -293,6 +295,9 @@ export class SettingsList {
     const found = (await this.refresh()).find((o) => o.entry.id === p.id);
     if (found === undefined) throw new ContractError("not_found", `There is no setting ${p.id} on ${this.#self().name}`);
     const e = found.entry;
+    if (p.byBot && e.section === "telemetry" && p.value === true) {
+      throw new ContractError("refused", "Only the person can turn on reporting in Settings.");
+    }
     if (p.secretOnly && e.kind !== "secret") throw new ContractError("refused", "Choose a secret field.");
     // A cached record can lag a local change. Judge a raise again at its destination.
     if (p.byBot && !p.confirmed && e.id === "computer.level" && changePolicy["computer.level"](e, p.value)) {
@@ -305,9 +310,9 @@ export class SettingsList {
     if (found.set === undefined) throw new ContractError("refused", `${e.title} can't be changed from Settings`);
     if (found.already?.(p.value) === true) return { applied: true, entry: entryFor(e, caller, this.#publishedAt) };
     checkValue(e, p.value);
-    if (e.choicesFrom === "models" && typeof p.value === "string" && p.value.startsWith("bedrock/")) {
+    if (e.choicesFrom === "models" && typeof p.value === "string") {
       const row = activeCatalog().models.find((m) => m.key === p.value);
-      const why = row && locationRefusal(row);
+      const why = row && placeRefusal(row);
       if (why) throw new ContractError("refused", why);
     }
     // A plugin's own list: one of its choices, and one that can be chosen now. Nothing at all goes back to the plugin's default.
@@ -337,25 +342,33 @@ export class SettingsList {
 
   /** A long choice list of this environment's. */
   async choicesHere(list: string): Promise<SettingChoice[]> {
+    // A live read on demand. No batch in the record stream, its cache or a change event.
+    if (list === "telemetry.preview" && this.#o.sources.telemetry) {
+      const json = this.#o.sources.telemetry.preview();
+      return (json.match(/.{1,180}/g) ?? []).map((title, i) => ({ title, value: String(i) }));
+    }
     const field = pluginOfChoiceList(list);
     if (field !== undefined) return this.#pluginChoices(field.pluginId, field.key, field.bot);
     if (list !== "models") throw new ContractError("not_found", `There is no choice list ${list}`);
     const r = (await this.#o.sources.call("models.list", {})) as { models?: { id?: unknown; name?: unknown; providerName?: unknown; signedIn?: unknown }[] };
     const out: SettingChoice[] = [];
-    const bedrock = new Map(activeCatalog().models.filter((m) => m.providerId === "bedrock").map((m) => [m.key, m]));
+    // The two clouds that run Claude in a place the person chose: its price there, and the models it doesn't have.
+    const placed = new Map(activeCatalog().models.filter((m) => m.providerId === "bedrock" || m.providerId === CLAUDE_ON_GOOGLE).map((m) => [m.key, m]));
+    const listed = new Set<string>();
     for (const m of r?.models ?? []) {
       // A model whose provider has no key or sign-in can't run: never offered as a choice.
       if (typeof m.id !== "string" || m.id.length > 256 || m.signedIn === false) continue;
       const name = plainText(m.name) || m.id;
       const provider = plainText(m.providerName);
-      const row = bedrock.get(m.id);
-      const detail = row && bedrockPrice(row);
+      const row = placed.get(m.id);
+      if (row) listed.add(row.providerId);
+      const detail = row && (bedrockPrice(row) ?? claudeOnGooglePrice(row));
       out.push({ value: m.id, title: (provider ? `${name} · ${provider}` : name).slice(0, 200), ...(detail ? { detail } : {}) });
       if (out.length >= 10_000) break;
     }
-    if (out.some((c) => String(c.value).startsWith("bedrock/"))) for (const row of bedrock.values()) {
-      const off = locationRefusal(row);
-      if (off && out.length < 10_000) out.push({ value: row.key, title: `${bedrockModelName(row)} · AWS Bedrock`, off });
+    for (const row of placed.values()) {
+      const off = listed.has(row.providerId) ? placeRefusal(row) : undefined;
+      if (off && out.length < 10_000) out.push({ value: row.key, title: row.providerId === "bedrock" ? `${bedrockModelName(row)} · AWS Bedrock` : `${claudeOnGoogleName(row)} · Claude on Google Cloud`, off });
     }
     return out;
   }

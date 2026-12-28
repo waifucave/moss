@@ -40,6 +40,7 @@ import { describeModelAdapter, pluginHostModelAdapter } from "./host-adapter";
 import { buildModelPluginSet, buildModelPluginSetSliced, planModelPluginReads, SliceAborted, readModelPlugins, readModelPluginsAsync, type ModelPluginSet, type PlannedModelEntry } from "./load";
 import { buildInputsOf, finishBuildInputs, planBuildInputs, readKeptCatalog, readPlannedInputsAsync, sdkCatalogIdentity, sdkCatalogIdentityMade, setFromKept, writeKeptCatalog, type BuildInputs, type InputsPlan } from "./kept-catalog";
 import { modelPluginId } from "./bundled";
+import { CLAUDE_ON_GOOGLE, CLAUDE_ON_GOOGLE_PLUGIN, googleChoice, placeKey as googlePlaceKey, projectKey, withGoogleChoice, type GoogleChoice } from "./google-cloud";
 import { BEDROCK_PLUGIN, bedrockChoice, bedrockRoute, regionKey, placeKey, withBedrockChoice, type BedrockChoice } from "./bedrock";
 import type { PluginSettings } from "../../plugin-host/api/settings";
 import { START_RANK, type StartLine } from "../../plugin-host/start-line";
@@ -129,6 +130,7 @@ type HostModelAdapterContextConnection = Parameters<HostModelAdapter["validateCr
 
 export interface ModelPluginsSnapshot {
   bedrock?: BedrockChoice;
+  google?: GoogleChoice;
   set: ModelPluginSet;
   /** Whether the merged catalog overrides the SDK's own (a model plugin is on, or one was turned off). */
   override: boolean;
@@ -391,7 +393,7 @@ export class ModelPlugins {
       rebuild();
     });
     const offHost = this.#o.host.watch((s) => { if ((s.state === "running" || s.state === "stopped") && this.#rested.delete(s.pluginId)) rebuild(); });
-    const offSettings = this.#o.settings?.watch(({ pluginId }) => { if (pluginId === BEDROCK_PLUGIN) rebuild(); });
+    const offSettings = this.#o.settings?.watch(({ pluginId }) => { if (pluginId === BEDROCK_PLUGIN || pluginId === CLAUDE_ON_GOOGLE_PLUGIN) rebuild(); });
     this.#off = () => { offRegistry(); offHost(); offSettings?.(); };
     return this.refresh();
   }
@@ -945,18 +947,22 @@ export class ModelPlugins {
     // user turned off. The same set with the same of both is the same file.
     const off = loadCatalog().providers.filter((p) => turnedOff(p.id)).map((p) => p.id);
     const unserved = [...set.adapters].filter(([, a]) => a.handler !== undefined && !served.has(a.adapterId)).map(([provider]) => provider);
-    const owner = set.byProvider.get("bedrock")?.input;
-    const fields = owner?.trusted && owner.pluginId === BEDROCK_PLUGIN ? this.#o.settings?.valuesOf(BEDROCK_PLUGIN).account : undefined;
+    const fieldsOf = (provider: string, pluginId: string) => {
+      const owner = set.byProvider.get(provider)?.input;
+      return owner?.trusted && owner.pluginId === pluginId ? this.#o.settings?.valuesOf(pluginId).account ?? {} : undefined;
+    };
+    const fields = fieldsOf("bedrock", BEDROCK_PLUGIN), googleFields = fieldsOf(CLAUDE_ON_GOOGLE, CLAUDE_ON_GOOGLE_PLUGIN);
     const bedrock = bedrockChoice(fields?.[regionKey], fields?.[placeKey]);
-    const connection = bedrock ? { bedrock } : {};
-    const key = JSON.stringify([unserved, off, bedrock]);
+    const google = googleFields && googleChoice(googleFields[googlePlaceKey], googleFields[projectKey]);
+    const connection = { ...(bedrock ? { bedrock } : {}), ...(google ? { google } : {}) };
+    const key = JSON.stringify([unserved, off, bedrock, google?.place]);
     // Nothing is overridden while no model plugin is on and none was turned off (a test daemon's own store).
     const override = set.byProvider.size > 0 || off.length > 0;
     const m = this.#merged;
     if (m !== undefined && m.set === set && m.key === key && sizeOf(m.path) === m.size) {
       return { ...connection, set: { ...set, catalog: m.merged }, catalogPath: m.path, catalogSha256: m.sha256, served, refused, override, describing };
     }
-    const merged = withBedrockChoice(mergeWithCompiled(set, served, turnedOff), bedrock);
+    const merged = withGoogleChoice(withBedrockChoice(mergeWithCompiled(set, served, turnedOff), bedrock), google);
     const { path, sha256, size } = blocking("model plugins: write the catalog", () => this.#writeCatalog(merged));
     this.#merged = { set, key, merged, path, sha256, size };
     return { ...connection, set: { ...set, catalog: merged }, catalogPath: path, catalogSha256: sha256, served, refused, override, describing };
@@ -1041,7 +1047,7 @@ export class ModelPlugins {
   providerKey(provider: string): string {
     const snap = this.#snapshot;
     if (snap === undefined || !this.active) return compiledProviderKey(provider);
-    return providerKeyIn(snap.set.catalog, provider, snap.served) + (provider === "bedrock" && snap.bedrock ? JSON.stringify(snap.bedrock) : "");
+    return providerKeyIn(snap.set.catalog, provider, snap.served) + (provider === "bedrock" && snap.bedrock ? JSON.stringify(snap.bedrock) : provider === CLAUDE_ON_GOOGLE && snap.google ? JSON.stringify(snap.google) : "");
   }
 
   /** What a session's `modelProviders` option is made of now: the catalog file and the code adapters served, or
@@ -1050,7 +1056,7 @@ export class ModelPlugins {
   sessionKey(): string {
     const snap = this.#snapshot;
     if (snap === undefined || !this.active) return "compiled";
-    return `${snap.catalogSha256}:${[...snap.served.keys()].sort().join(",")}` + (snap.bedrock ? JSON.stringify(snap.bedrock) : "");
+    return `${snap.catalogSha256}:${[...snap.served.keys()].sort().join(",")}` + (snap.bedrock ? JSON.stringify(snap.bedrock) : "") + (snap.google ? JSON.stringify(snap.google) : "");
   }
 
   /**
@@ -1073,9 +1079,11 @@ export class ModelPlugins {
       const name = (typeof named === "string" ? named : named?.en) ?? s.pluginId;
       const adapter = pluginHostModelAdapter(this.#o.host, { pluginId: s.pluginId, handler: s.handler }, { caller: opts.caller, ...(opts.session !== undefined ? { session: opts.session } : {}), countTokens: s.description.countTokens, name });
       const bedrock = s.pluginId === BEDROCK_PLUGIN ? snap.bedrock : undefined;
-      if (connectionFor === undefined && !bedrock) return adapter;
+      const google = s.pluginId === CLAUDE_ON_GOOGLE_PLUGIN ? snap.google : undefined;
+      if (connectionFor === undefined && !bedrock && !google) return adapter;
       const fill = async <C extends { connection: HostModelAdapterContextConnection }>(ctx: C): Promise<C> => {
-        const connection = connectionFor ? await connectionFor(s.pluginId, ctx.connection) : ctx.connection;
+        const own = google ? { ...ctx.connection, location: google.place, ...(google.project !== undefined ? { project: google.project } : {}) } : ctx.connection;
+        const connection = connectionFor ? await connectionFor(s.pluginId, own) : own;
         return { ...ctx, connection: bedrock ? { ...connection, region: bedrock.region } : connection };
       };
       const filled: HostModelAdapter = {

@@ -14,6 +14,31 @@ import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+/** Optional counters for a watched screen. The engine logs its sent total when the watch ends.
+ *  Queuing an input, receiving a decoded output, and rendering it on the surface are separate events.
+ *  The platform can batch or omit rendering callbacks, so the motion check still compares the pixels. */
+class ScreenFrameCounts {
+    internal val received = AtomicInteger()
+    internal val keys = AtomicInteger()
+    internal val queued = AtomicInteger()
+    internal val lost = AtomicInteger()
+    internal val waiting = AtomicInteger()
+    internal val decoded = AtomicInteger()
+    internal val rendered = AtomicInteger()
+    internal val resets = AtomicInteger()
+    internal val noInput = AtomicInteger()
+    internal val errors = AtomicInteger()
+
+    override fun toString() = "received=$received keyframes=$keys queued=$queued lost=$lost waiting=$waiting " +
+        "decoded=$decoded rendered=$rendered resets=$resets noInput=$noInput errors=$errors"
+
+    companion object {
+        /** Set by the instrumentation row before it opens a single watch. No frame content or identity is recorded. */
+        @Volatile var observing: ScreenFrameCounts? = null
+    }
+}
 
 /**
  * H.264 (Annex B, the SPS and PPS in band before each keyframe) through the platform's `MediaCodec` onto a surface, in
@@ -22,7 +47,8 @@ import java.util.concurrent.TimeUnit
  * on the screen and not waiting for the next one. A frame it cannot take (no free buffer, a codec error) is `lost`, and every
  * delta frame after it waits for a keyframe.
  */
-class H264SurfaceDecoder : TabVideoDecoder {
+class H264SurfaceDecoder(private val onSize: ((Int, Int) -> Unit)? = null) : TabVideoDecoder {
+    internal var counts: ScreenFrameCounts? = null
     private val lock = Any()
     private var surface: Surface? = null
     private var width = 1280
@@ -69,6 +95,7 @@ class H264SurfaceDecoder : TabVideoDecoder {
         waitingForKey = true
         codecError = false
         if (c != null) {
+            counts?.resets?.incrementAndGet()
             try { c.stop() } catch (e: Exception) {}
             try { c.release() } catch (e: Exception) {}
         }
@@ -84,15 +111,26 @@ class H264SurfaceDecoder : TabVideoDecoder {
             if (Build.VERSION.SDK_INT >= 30) format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
             val c = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
             made = c
+            val frames = counts
             c.setCallback(object : MediaCodec.Callback() {
                 override fun onInputBufferAvailable(codec: MediaCodec, index: Int) { free.offer(index) }
                 override fun onOutputBufferAvailable(codec: MediaCodec, index: Int, info: MediaCodec.BufferInfo) {
-                    try { codec.releaseOutputBuffer(index, info.size > 0) } catch (e: IllegalStateException) {}
+                    if (info.size > 0) frames?.decoded?.incrementAndGet()
+                    try { codec.releaseOutputBuffer(index, info.size > 0) } catch (e: IllegalStateException) { frames?.errors?.incrementAndGet() }
                 }
-                override fun onError(codec: MediaCodec, e: MediaCodec.CodecException) { codecError = true }
-                override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) {}
+                override fun onError(codec: MediaCodec, e: MediaCodec.CodecException) { codecError = true; frames?.errors?.incrementAndGet() }
+                override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) {
+                    if (onSize == null) return
+                    fun dimension(key: String, start: String, end: String): Int =
+                        if (format.containsKey(start) && format.containsKey(end)) format.getInteger(end) - format.getInteger(start) + 1
+                        else format.getInteger(key)
+                    val w = dimension(MediaFormat.KEY_WIDTH, "crop-left", "crop-right")
+                    val h = dimension(MediaFormat.KEY_HEIGHT, "crop-top", "crop-bottom")
+                    if (w > 0 && h > 0) onSize.invoke(w, h)
+                }
             })
             c.configure(format, s, null, 0)
+            if (frames != null) c.setOnFrameRenderedListener({ _, _, _ -> frames.rendered.incrementAndGet() }, null)
             c.start()
             inputs = free
             return c
@@ -128,6 +166,7 @@ class H264SurfaceDecoder : TabVideoDecoder {
             val index = inputs.poll(30, TimeUnit.MILLISECONDS)
             val buffer = index?.let { c.getInputBuffer(it) }
             if (index == null || buffer == null || buffer.capacity() < annexB.size) {
+                if (index == null) counts?.noInput?.incrementAndGet()
                 if (index != null) c.queueInputBuffer(index, 0, 0, timestampUs, 0)
                 waitingForKey = true
                 DecodeResult.lost

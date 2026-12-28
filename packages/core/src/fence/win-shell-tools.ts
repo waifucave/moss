@@ -38,6 +38,7 @@ import { join, win32 } from "node:path";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import { LEVELS, type Caller, type Level, type SessionKind } from "@waifucave/moss-protocol";
 import type { CoreToolDef, CoreToolResult } from "../runtime-sdk/turn-loop/servers";
+import { windowsDriveHint } from "./win-network-drive";
 import { isOpenSandbox } from "./open-level";
 import { BACKGROUND_MAX_MS, backgroundTimeoutMs } from "./command-timeout";
 import type { FencedSpawner } from "./spawn";
@@ -278,10 +279,12 @@ function tempOf(o: Pick<WindowsShellToolsOptions, "project" | "temp" | "userHome
 }
 
 /** What the model reads of a finished command. */
-function resultText(r: { stdout: string; stderr: string; code?: number | null; timedOut?: boolean }): string {
+function resultText(r: { stdout: string; stderr: string; code?: number | null; timedOut?: boolean }, command?: string): string {
   const parts = [r.stdout.replace(/\s+$/, ""), r.stderr.replace(/\s+$/, "")].filter((s) => s.length > 0);
   if (r.timedOut) parts.push("Command timed out");
   else if (r.code !== undefined && r.code !== null && r.code !== 0) parts.push(`Exit code ${r.code}`);
+  const hint = command && windowsDriveHint(command, r.stderr);
+  if (hint) parts.push(hint);
   return parts.length === 0 ? "(no output)" : parts.join("\n");
 }
 
@@ -295,7 +298,7 @@ export function agentShellTools(o: Omit<WindowsShellToolsOptions, "kind" | "proj
   return windowsShellTools({ ...o, kind: "side-thread", project: true });
 }
 
-/** The two tools, for a session on Windows. */
+/** The two tools, for a session on Windows: PowerShell first, the usual one there (the owner, 2026-12-18). */
 export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
   const toldRules = new Set<string>();
   const tool = (name: "Bash" | "PowerShell", shell: "bash" | "powershell", description: string): CoreToolDef => ({
@@ -347,8 +350,8 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
       point("win shell tool: run answered");
       if (r.kind === "refused") return { text: `${name} was refused: ${r.reason}`, isError: true };
       if (extra?.signal?.aborted === true) return { text: `${name}: stopped`, isError: true };
-      if (r.kind === "timeout") return { text: resultText({ ...r, timedOut: true }), isError: true };
-      return { text: resultText(r), isError: r.code !== 0 };
+      if (r.kind === "timeout") return { text: resultText({ ...r, timedOut: true }, open || escape ? i.command : undefined), isError: true };
+      return { text: resultText(r, open || escape ? i.command : undefined), isError: r.code !== 0 };
     },
   });
   /** Rule B: start a background command and answer at once (or with the refusal, when it comes within a second). */
@@ -408,7 +411,7 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
       try { backgroundWatch?.ended(o.caller.sessionId, id); } catch { /* a report never stops the command */ }
       try { o.tasks?.ended(id, status !== "completed", status === "stopped"); } catch { /* a report never stops the command */ }
       settle();
-      const tail = r.kind === "refused" ? "" : resultText(r).slice(-2_000);
+      const tail = r.kind === "refused" ? "" : resultText(r, isOpenSandbox(sandbox) ? command : undefined).slice(-2_000);
       const text = backgroundEndText(name, id, how, log, tail);
       try { await o.wake?.({ task: id, status, text }); } catch { /* the session is gone */ }
       return { r, how };
@@ -420,8 +423,8 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
     return { text: `Command running in the background with ID: ${id}. Its output is being written to ${log} (read it with Read). You will be told when it ends; TaskStop with this id stops it.`, isError: false };
   };
   return [
-    tool("Bash", "bash", windowsShellDescription("Bash", o)),
     tool("PowerShell", "powershell", windowsShellDescription("PowerShell", o)),
+    tool("Bash", "bash", windowsShellDescription("Bash", o)),
   ];
 }
 
@@ -433,12 +436,12 @@ export function windowsShellDescription(name: "Bash" | "PowerShell", o: Pick<Win
   const bash = name === "Bash";
   const lines = [
     bash
-      ? `Runs a command in bash (Git for Windows' bash, with its usual tools: ls, cat, grep, sed, find, git) on this Windows environment${o.open === true ? "" : ", inside MOSS's sandbox"}.`
-      : `Runs a command in Windows PowerShell on this environment${o.open === true ? "" : ", inside MOSS's sandbox"}.`,
+      ? `Runs a command in bash (Git for Windows' bash, with its usual tools: ls, cat, grep, sed, find, git) on this Windows environment${o.open === true ? "" : ", inside MOSS's sandbox"}. For a command that needs bash, like a shell script; otherwise use PowerShell.`
+      : `Runs a command in Windows PowerShell on this environment${o.open === true ? "" : ", inside MOSS's sandbox"}. The usual shell here: use it unless a command needs bash.`,
     "",
     "Where it runs:",
     o.open === true
-      ? "- It runs as the user: any folder, the network and the tools they are signed in to, on this environment. This includes their mapped drives and network shares. File tools follow the user's read rules on remote shares and refuse shares that lead back to this environment."
+      ? "- It runs as the user: any folder, the network and the tools they are signed in to, on this environment. This includes their mapped drives and network shares. File tools follow the user's read rules on remote shares and refuse shares that lead back to this environment. If Windows needs a separate sign-in, the user can connect the folder in File Explorer on this environment."
       : "- It runs as one of the sandbox's own Windows accounts, not as the user. It can read most of the user's files, but not their keys and credentials, browser data, or MOSS's own folder; it writes only the folders the sandbox allows (this session's own working folders and its temp folder), and reaches no network. A refusal says which. Don't try to work around one: say what you needed.",
     "- Each call starts fresh in this session's working folder: a `cd`, a variable or a function doesn't carry to the next call, so chain steps in one command or use full paths.",
     "- Nothing can answer a prompt: never run anything interactive (an editor, a pager, a password or y/n question); pass the flags that skip questions.",

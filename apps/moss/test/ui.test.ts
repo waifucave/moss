@@ -154,15 +154,10 @@ describe.skipIf(!enabled)("MOSS in Electron, headless, against the fake engine",
       // While a card waits it stands in the message box, which is there again where none does.
       expect(f.composer).toBeNull();
       expect(f.freeComposer).toBe("Message Cobalt");
-      // Juniper's card stands in the message box, in its own sealed frame. Kite's has the strip over the conversation, in one too; on a Mac it
-      // waits behind the bell, which says so, and is drawn there once the person opens it.
-      if (process.platform === "darwin") {
-        expect({ cards: f.cards, frames: f.cardFrames, behindBell: f.behindBell }, output).toEqual({ cards: ["conversation"], frames: 1, behindBell: 1 });
-        expect(f.fromBell?.place, JSON.stringify(f.fromBell)).toBe("strip");
-        expect(f.fromBell?.says).toStartWith("Kite: ");
-      } else {
-        expect({ cards: f.cards.sort(), frames: f.cardFrames, behindBell: f.behindBell }, output).toEqual({ cards: ["conversation", "strip"], frames: 2, behindBell: 0 });
-      }
+      // Only Juniper's frame stands in the message box. Kite's opens behind the bell on every desktop.
+      expect({ cards: f.cards, frames: f.cardFrames, behindBell: f.behindBell }, output).toEqual({ cards: ["conversation"], frames: 1, behindBell: 1 });
+      expect(f.fromBell?.place, JSON.stringify(f.fromBell)).toBe("strip");
+      expect(f.fromBell?.says).toStartWith("Kite: ");
       // The strip on the right: the live picture, and in its place every bot's routines, Juniper's five and Fern's two.
       expect(f.picture).toBe(1);
       expect(f.panel).toBe(7);

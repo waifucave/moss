@@ -21,6 +21,8 @@
 import { Database } from "bun:sqlite";
 import { appendFileSync, closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, truncateSync } from "node:fs";
 import { join } from "node:path";
+import { liveRecordedPid } from "../lock";
+import { responsibleProcess } from "../platform/caller-probe";
 import { SessionStore, SYNCED_SESSION_ID_RE } from "../sessions/store";
 import { openRuntimeStateDb, RUNTIME_STATE_SCHEMA_VERSION, RuntimeStateUnavailableError, scrubExcludedTables, type RuntimeStateDb } from "./db";
 import { ALLOWED_TRANSITIONS, RuntimeSessionRecords } from "./records";
@@ -97,6 +99,17 @@ export interface RepairResult {
 }
 
 export const DAEMON_RUNNING_REFUSAL = "daemon is running; stop it first";
+
+/** A read-only observation, independent of the checks for repairs and caller identity. */
+export function callerDoctorLine(home: string, platform: NodeJS.Platform = process.platform, lookup = responsibleProcess): string | undefined {
+  if (platform !== "darwin") return undefined;
+  const pid = liveRecordedPid(join(home, "run", "core.lock"), platform);
+  if (pid === null) return "Caller check unavailable. No running engine found.";
+  let owner: number | null;
+  try { owner = lookup(pid); } catch { owner = null; }
+  if (owner === null) return "The engine’s responsible process could not be read.";
+  return owner === pid ? "macOS identifies the engine as its own responsible process." : "macOS attributes the engine to another process.";
+}
 
 /**
  * Is the daemon lock held right now?

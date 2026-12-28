@@ -130,6 +130,7 @@ interface Stream {
 }
 
 interface Tab {
+  watch?: string[];
   id: string;
   owner: TabOwner;
   profile: Profile;
@@ -174,10 +175,10 @@ export class HeadlessBrowser implements AppTabPort {
     profileName(args.owner); // refuses a bad owner before anything starts
     if (args.url !== undefined && !isBrowserUrlAllowed(args.url)) throw new Error(`the browser doesn't open ${args.url}`);
     if (args.place === "shown") throw new Error(SHOWN_REFUSED);
-    if (args.publicPage !== undefined && (args.owner.kind !== "plugin" || args.url !== undefined)) throw new Error("a public page starts in a plugin's blank tab");
-    const profile = args.publicPage === undefined ? await this.profile(args.owner) : await this.start(`page-${args.id}`, args.owner, args.publicPage);
+    if (args.publicPage && ((args.owner.kind !== "plugin" && args.owner.kind !== "bot") || args.url !== undefined || args.place !== "headless")) throw new Error("a page watch starts in a blank hidden tab");
+    const profile = args.publicPage && args.owner.kind === "plugin" ? await this.start(`page-${args.id}`, args.owner, args.publicPage) : await this.profile(args.owner);
     if (this.tabs.has(args.id)) throw new Error(`there's already a tab ${args.id}`);
-    const tab = await this.newTarget(profile, args.id);
+    const tab = await this.newTarget(profile, args.id, undefined, args.publicPage);
     if (args.url !== undefined) this.navigate(tab, args.url);
     if (args.place === "resting") tab.place = "resting";
     return this.view(tab);
@@ -212,7 +213,7 @@ export class HeadlessBrowser implements AppTabPort {
   }
 
   async list(): Promise<TabView[]> {
-    return [...this.tabs.values()].filter((t) => !t.closed && !t.profile.publicPage).map((t) => this.view(t));
+    return [...this.tabs.values()].filter((t) => !t.closed && !t.watch).map((t) => this.view(t));
   }
 
   // -----------------------------------------------------------------------------------------------
@@ -263,7 +264,7 @@ export class HeadlessBrowser implements AppTabPort {
       }
       for (const tab of tabs) {
         this.tabs.delete(tab.id);
-        if (next === undefined) {
+        if (next === undefined || tab.watch) {
           this.queue({ kind: "closed", id: tab.id, by: "crash" });
           continue;
         }
@@ -431,7 +432,7 @@ export class HeadlessBrowser implements AppTabPort {
   // -----------------------------------------------------------------------------------------------
 
   /** A new page in the profile, set up and running at the agent's size, as the tab `id`. */
-  private async newTarget(profile: Profile, id: string, keep?: { place: TabPlace; viewport: Viewport }): Promise<Tab> {
+  private async newTarget(profile: Profile, id: string, keep?: { place: TabPlace; viewport: Viewport }, watch?: string[]): Promise<Tab> {
     clearTimeout(profile.idle);
     profile.creating++;
     let targetId: string | undefined;
@@ -440,7 +441,7 @@ export class HeadlessBrowser implements AppTabPort {
       targetId = (await profile.conn.send<{ targetId: string }>("Target.createTarget", { url: "about:blank", width: viewport.width, height: viewport.height }, undefined, this.callMs)).targetId;
       const attached = await this.claim(profile, targetId);
       const tab: Tab = {
-        id, owner: profile.owner, profile, targetId, sessionId: attached.sessionId, url: "about:blank", title: "", loading: false,
+        id, watch, owner: profile.owner, profile, targetId, sessionId: attached.sessionId, url: "about:blank", title: "", loading: false,
         place: keep?.place ?? "headless", viewport: { ...viewport }, closed: false, closing: false,
       };
       this.tabs.set(id, tab);
@@ -503,7 +504,7 @@ export class HeadlessBrowser implements AppTabPort {
 
   private async adoptPopup(profile: Profile, a: Attached): Promise<void> {
     if (profile.leaving || profile.conn.closed) return;
-    if (profile.publicPage) {
+    if (profile.publicPage || (a.openerId && this.tabByTarget(profile, a.openerId)?.watch)) {
       await profile.conn.send("Target.closeTarget", { targetId: a.targetId }, undefined, this.callMs).catch(() => undefined);
       return;
     }
@@ -772,7 +773,7 @@ export class HeadlessBrowser implements AppTabPort {
         return;
     }
     // Only the allow list's events reach the API, as in the app.
-    if (profile.publicPage && e.method !== "Page.frameNavigated" && !(e.method === "Network.responseReceived" && p.type === "Document")) return;
+    if (tab.watch && e.method !== "Page.frameNavigated" && !(e.method === "Network.responseReceived" && p.type === "Document")) return;
     if (isAllowedEvent(e.method)) this.queue({ kind: "cdp", id: tab.id, method: e.method, params: p });
   }
 
@@ -783,7 +784,8 @@ export class HeadlessBrowser implements AppTabPort {
         // The URL rule, for every request in the profile however it started.
         const request = p.request as { url?: string; urlFragment?: string } | undefined;
         const url = `${request?.url ?? ""}${request?.urlFragment ?? ""}`;
-        const allowed = isBrowserUrlAllowed(url) && (!profile.publicPage || pageRequestAllowed(url, String(p.resourceType), profile.publicPage));
+        const blocked = profile.publicPage ?? this.tabByTarget(profile, String(p.frameId))?.watch;
+        const allowed = isBrowserUrlAllowed(url) && (!blocked || pageRequestAllowed(url, String(p.resourceType), blocked));
         void profile.conn.send(allowed ? "Fetch.continueRequest" : "Fetch.failRequest", allowed ? { requestId: p.requestId } : { requestId: p.requestId, errorReason: "BlockedByClient" }, undefined, this.callMs).catch(() => undefined);
         if (!allowed) this.log(`refused a ${url.split(":")[0]?.slice(0, 32) ?? "?"}: request in ${profile.name}`);
         return;
@@ -872,7 +874,7 @@ export class HeadlessBrowser implements AppTabPort {
   }
 
   private changed(tab: Tab): void {
-    if (!tab.closed && !tab.profile.publicPage) this.queue({ kind: "changed", tab: this.view(tab) });
+    if (!tab.closed && !tab.watch) this.queue({ kind: "changed", tab: this.view(tab) });
   }
 
   private queue(event: AppTabEvent): void {

@@ -27,6 +27,7 @@ import { fenceContextFor, ownFoldersOf } from "../contracts/fence";
 import { mkdirNoLinks } from "../fence/fenced-process";
 import { pathWithin } from "../fence/fold";
 import { peerFolderDenies, peerFolderFor, peerFolderLookOffLoop, type PeerFloorOptions, type PeerOutsideDeps, type PeerWriteFolder } from "../fence/peer-floor";
+import { windowsDriveHint } from "../fence/win-network-drive";
 import { openEnv } from "../fence/open-env";
 import { backgroundTimeoutMs } from "../fence/command-timeout";
 import { OPEN_SPAWNER, type EndProblems, type FencedRunResult, type FencedSpawner } from "../fence/spawn";
@@ -286,7 +287,8 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
       // The folder granted is the one the command started in, never more (the owner's ruling, kept narrow): a command
       // that met a refused write is told which folder that was, and how to ask for another one.
       const granted = ready !== undefined && "folder" in ready && r.kind === "exited" && r.code !== 0 && WRITE_REFUSED.test(r.stderr) ? grantedOnlyNote(ctx.treeCwd) : undefined;
-      const allNotes = [note, runNote, granted].filter((n): n is string => n !== undefined && n.length > 0).join("\n");
+      const drive = o.os === "windows" && ctx.open && r.kind !== "refused" ? windowsDriveHint(i.command, r.stderr) : undefined;
+      const allNotes = [note, runNote, granted, drive].filter((n): n is string => n !== undefined && n.length > 0).join("\n");
       const noted = allNotes.length === 0 ? {} : { note: allNotes };
       if (r.kind === "refused") return { output: { error: `refused: ${r.reason}`, ...noted }, isError: true };
       // A peer's folder the end couldn't fully check, or a path in it it couldn't move aside: the PERSON here is told (the

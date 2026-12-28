@@ -25,6 +25,18 @@ const KINDS: { type: string; extra: Record<string, unknown> }[] = [
   { type: "plugin_message", extra: { from: { kind: "plugin", pluginId: "blender" }, text: "Render the next frame." } },
 ];
 
+test("sent documents and photos carry their own Library ids, even without thumbnails", () => {
+  const file = "file_" + "a".repeat(32), image = "file_" + "b".repeat(32);
+  const event = ev("user_message", 4, {
+    text: "The route", files: [{ path: "home/Studio/map.docx", file }],
+    images: [{ n: 1, path: "home/Studio/map.png", file: image }],
+  });
+  expect(messageOf(event)?.files).toEqual([
+    { name: "map.docx", kind: "file", library: "k." + file },
+    { name: "map.png", kind: "image", sent: 1, library: "k." + image },
+  ]);
+});
+
 describe("the mark on each message event", () => {
   for (const k of KINDS) {
     test(`${k.type}: queued reads queued, with its seq; other dispositions and none read nothing`, () => {

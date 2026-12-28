@@ -100,3 +100,21 @@ test("a session's own thread answers that it is there from the moment it has loa
   expect(heard).toEqual([EMBEDDED_LOADED, EMBEDDED_HERE, EMBEDDED_HERE]);
   w.terminate();
 }, 45_000);
+
+test("the worker reports a setting's arrival, its next loop and Stop without any frame contents", async () => {
+  const w = new Worker(embeddedWorkerEntry()), heard: unknown[] = [];
+  w.onmessage = (e: MessageEvent) => heard.push(e.data);
+  try {
+    // The real bridge can queue input before start. No session or model is needed.
+    for (let i = 0; i < 1_200 && !heard.length; i++) await Bun.sleep(25);
+    const send = (subtype: string) => w.postMessage({ kind: "stdin", chunk: JSON.stringify({
+      type: "control_request", requestId: "example", subtype, payload: { model: "sample" },
+    }) + "\n" });
+    send("other");
+    send("set_model");
+    for (let i = 0; i < 200 && heard.length < 3; i++) await Bun.sleep(25);
+    w.postMessage({ kind: "abort" });
+    for (let i = 0; i < 200 && heard.length < 4; i++) await Bun.sleep(25);
+    expect(heard).toEqual([EMBEDDED_LOADED, ...["set_model", "tick", "abort"].map(step => ({ kind: "moss-opening", step }))]);
+  } finally { w.terminate(); }
+}, 45_000);

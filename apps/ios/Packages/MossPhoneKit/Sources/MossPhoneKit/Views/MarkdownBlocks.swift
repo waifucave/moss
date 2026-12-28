@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import SwiftUI
 
 /// One block of a reply drawn as Markdown: a paragraph, a heading, a fenced code block, a table row or a rule, with how
@@ -25,6 +26,8 @@ struct MarkdownBlock: Identifiable, Equatable, Sendable {
 }
 
 enum Markdown {
+    typealias Reader = (String) throws -> AttributedString
+    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.waifucave.moss.phone", category: "reply")
     /// Past this many characters a reply is drawn as plain text (its web addresses still linked), as on Android.
     static let maxChars = 20_000
     /// A line that opens with more than this many quote, list or indent marks is nested past what is drawn as structure.
@@ -34,18 +37,18 @@ enum Markdown {
     private static let cache: NSCache<NSString, Box> = { let c = NSCache<NSString, Box>(); c.countLimit = 256; c.totalCostLimit = 4_000_000; return c }()
 
     /// `blocks`, parsed once per text: a view that is built again (each scroll, each streamed word elsewhere) reuses it.
-    static func cachedBlocks(_ source: String) -> [MarkdownBlock] {
+    static func cachedBlocks(_ source: String, reader: Reader? = nil) -> [MarkdownBlock] {
         let key = source as NSString
-        if let hit = cache.object(forKey: key) { return hit.blocks }
-        let parsed = blocks(source)
+        if reader == nil, let hit = cache.object(forKey: key) { return hit.blocks }
+        let parsed = blocks(source, reader: reader)
         cache.setObject(Box(parsed), forKey: key, cost: source.utf8.count)
         return parsed
     }
 
-    /// The words of the blocks as they read once drawn: what VoiceOver says, never the Markdown marks.
-    static func plainText(_ blocks: [MarkdownBlock]) -> String {
+    /// The words of the blocks as they read once drawn, never the Markdown marks. `spoken`: what VoiceOver says, a formula by what it means.
+    static func plainText(_ blocks: [MarkdownBlock], spoken: Bool = false) -> String {
         blocks.map { b in
-            let words = String(b.text.characters)
+            let words = spoken ? b.text.spoken : String(b.text.characters)
             switch b.style {
             case .rule: return ""
             case .code: return words
@@ -71,14 +74,26 @@ enum Markdown {
 
     /// A reply's text as blocks. A reply the parser can't read at all is one plain paragraph; a reply past `maxChars`
     /// or nested past the cap is plain text with its addresses linked.
-    static func blocks(_ source: String) -> [MarkdownBlock] {
+    static func blocks(_ source: String, reader: Reader? = nil) -> [MarkdownBlock] {
         if source.utf16.count > maxChars || nestedTooDeep(source) { return plainBlocks(source) }
+        let held: (text: String, formulas: [String])?
+        do { held = try Formulas.held(source) } catch {
+            log.warning("Formula reading failed (invalid range)")
+            return plainBlocks(source)
+        }
         let options = AttributedString.MarkdownParsingOptions(
             allowsExtendedAttributes: false,
             interpretedSyntax: .full,
             failurePolicy: .returnPartiallyParsedIfPossible)
-        guard let parsed = try? AttributedString(markdown: source, options: options) else {
-            return [MarkdownBlock(id: 0, style: .paragraph, text: Linked.linkified(AttributedString(source)))]
+        let parsed: AttributedString
+        do {
+            if let reader { parsed = try reader(held?.text ?? source) }
+            else { parsed = try AttributedString(markdown: held?.text ?? source, options: options) }
+        } catch {
+            // An error's description may include the source. Keep only a fixed kind.
+            if error is CocoaError { log.warning("Markdown reading failed (CocoaError)") }
+            else { log.warning("Markdown reading failed (Error)") }
+            return plainBlocks(source)
         }
         var out: [MarkdownBlock] = []
         var leaf: Int? = nil          // the identity of the block being filled
@@ -133,7 +148,13 @@ enum Markdown {
             if isCell, let l = lastLeaf, l != leafID { current?.text.append(AttributedString("  |  ")) }
             lastLeaf = leafID
             current?.text.append(AttributedString(parsed[run.range]))
-            if let cells = current?.row?.cells, cells.indices.contains(column) { current?.row?.cells[column].append(AttributedString(parsed[run.range])) }
+            if isCell {
+                guard let cells = current?.row?.cells, cells.indices.contains(column) else {
+                    log.warning("Table reading failed (invalid column)")
+                    return plainBlocks(source)
+                }
+                current?.row?.cells[column].append(AttributedString(parsed[run.range]))
+            }
         }
         flush()
         // Ids follow the final order.
@@ -141,6 +162,11 @@ enum Markdown {
         return out.map { b in
             var b = cleaned(b)
             if let cells = b.row?.cells { b.row?.cells = cells.map { cleaned(MarkdownBlock(id: 0, style: .paragraph, text: $0)).text } }
+            if let held {
+                let code = if case .code = b.style { true } else { false }
+                b.text = Formulas.back(b.text, held.formulas, code: code)
+                if let cells = b.row?.cells { b.row?.cells = cells.map { Formulas.back($0, held.formulas) } }
+            }
             return b
         }
     }

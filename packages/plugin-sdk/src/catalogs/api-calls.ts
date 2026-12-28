@@ -6,9 +6,10 @@ import type {
   ApprovalsApi, BotsApi, DesktopNotifications, BrowserApi, CommandsApi, ComputersApi, ConversationApi, DevicesApi, FilesApi, HostApi, KeysApi,
   LogsApi, MemoryApi, ModelApi, NetApi, NotifyApi, OutsideApi, PluginApi, PluginsApi, PointsApi, RoutinesApi, SecretsApi, SettingsApi, SyncedStore,
   ShellApi, TerminalApi, UiSendApi, UsageApi,
-  TurnsApi, StreamsApi, SessionsApi, TalksApi, ActivityApi, PicturesApi, DownloadsApi, ToolsApi,
+  TurnsApi, StreamsApi, SessionsApi, TalksApi, ActivityApi, PicturesApi, DownloadsApi, ElsewhereApi, ToolsApi,
 } from "../api/plugin-api";
-import { isKindFamily, kindCapability, type HostProcess } from "@waifucave/moss-protocol";
+import type { HostProcess } from "@waifucave/moss-protocol";
+import { isKindFamily, kindCapability } from "@waifucave/moss-protocol/plugin-host";
 
 type Fn = (...args: never[]) => unknown;
 type FnKeys<T> = { [K in keyof T & string]-?: NonNullable<T[K]> extends Fn ? K : never }[keyof T & string];
@@ -26,7 +27,8 @@ export type ApiCallPath =
   | `desktop.${FnKeys<DesktopNotifications>}`
   | `turns.${FnKeys<TurnsApi>}` | `streams.${FnKeys<StreamsApi>}`
   | `sessions.${FnKeys<SessionsApi>}` | `talks.${FnKeys<TalksApi>}` | `activity.${FnKeys<ActivityApi>}` | `pictures.${FnKeys<PicturesApi>}`
-  | `downloads.${FnKeys<DownloadsApi>}` | `tools.${FnKeys<ToolsApi>}` | `model.${FnKeys<ModelApi>}`;
+  | `downloads.${FnKeys<DownloadsApi>}` | `tools.${FnKeys<ToolsApi>}` | `model.${FnKeys<ModelApi>}`
+  | `elsewhere.${FnKeys<ElsewhereApi>}`;
 
 /** How many notifications a plugin may send in a minute, and in an hour (`notify.send`, its host half and its layer
  *  together). */
@@ -120,7 +122,7 @@ export const API_CALLS = {
   "routines.list": both(), "routines.runs": both(),
   /** A host half's own trigger firing a routine it was armed for: no capability, the core checks the plugin contributes
    *  that trigger type (its card says it starts routines). */
-  "routines.fire": { where: "host" },
+  "routines.fire": { where: "host" }, "routines.say": { where: "host" },
   /** A talk the person opened with a press in a part of this plugin's (`useTalk`): its host half sends that one session what it hears them say. */
   "talks.say": { capability: "user.send", where: "host" }, "talks.close": { capability: "user.send", where: "host" }, "talks.watch": { capability: "user.send", where: "host" },
   "computers.list": both("computers.read"), "computers.get": both("computers.read"), "computers.watch": both("computers.read"),
@@ -212,6 +214,8 @@ export const API_CALLS = {
   "tools.currentCaller": { where: "host" },
   /** A tool of the plugin's own MCP server that only reads, outside any session (`ToolsApi.read`): the bundled tree's triggers. */
   "tools.read": { capability: "tools.read", where: "moss" },
+  /** The same plugin's host half on the person's other environments (`ElsewhereApi`): the bundled tree's alone, no capability. */
+  "elsewhere.tell": { where: "moss" }, "elsewhere.watch": { where: "moss" },
   /** One model call for the session whose tool call the host half is serving, under that session's provider credentials
    *  inside the core (the plugin never sees a key): no capability, a host half's alone, refused outside a tool call and
    *  when the session's provider has no small model to run it. Absent a named model tag it runs on the session's

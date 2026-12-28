@@ -508,13 +508,32 @@ export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): E
     const startAfter = bootstrap ? Promise.all([bootstrap, predecessorExited ?? Promise.resolve()]) : predecessorExited;
     const began = performance.now();
     let loadedAt = began;
+    // Only the current worker's receipts count. They never enter the runtime's stdout or the session history.
+    let setting = "none", tick = false, aborted = false, prompted = false;
+    let observed: Worker | undefined;
+    const observe = (w: Worker) => {
+      observed = w;
+      setting = "none";
+      tick = aborted = prompted = false;
+      const receive = ({ data }: MessageEvent) => {
+        if (observed !== w || data?.kind !== "moss-opening") return;
+        switch (data.step) {
+          case "set_model": case "set_effort": case "set_permission_mode": setting = data.step; tick = false; break;
+          case "tick": tick = true; break;
+          case "abort": aborted = true; break;
+          case "prompt": prompted = true; w.removeEventListener("message", receive); break;
+        }
+      };
+      w.addEventListener("message", receive);
+      return w;
+    };
     const prepared: ProtectedWorkerOptions = {
       workerEntry: deps.workerEntry ?? embeddedWorkerEntry(),
       spawn: withEngineTemp(options),
       workflowWorkerCommand,
       killGraceMs: deps.killGraceMs ?? EMBEDDED_KILL_GRACE_MS,
       // (Another entry says nothing when it has loaded.)
-      ...(deps.workerEntry !== undefined ? {} : { createWorker: (entry: string, env: Record<string, string>) => threadThatLoads(() => { const real = () => new Worker(entry, { env } as WorkerOptions); return deps.thread?.make(real) ?? real(); }, {
+      ...(deps.workerEntry !== undefined ? {} : { createWorker: (entry: string, env: Record<string, string>) => threadThatLoads(() => { const real = () => new Worker(entry, { env } as WorkerOptions); return observe(deps.thread?.make(real) ?? real()); }, {
         loaded: (m) => {
           if ((m as { kind?: unknown }).kind !== EMBEDDED_LOADED.kind) return false;
           loadedAt = performance.now();
@@ -563,7 +582,10 @@ export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): E
       // One line for an abnormal end only — an ordinary session ends 0 on every idle reap. The code
       // and signal are all this says: the Worker's stderr reaches the wrapper's `stderr` option, never
       // this log (it can carry a provider's error text).
-      if (exit.code !== 0) log(`embedded session ${sessionId} ended (code ${exit.code ?? "none"}${exit.signal !== null ? `, ${exit.signal}` : ""})`);
+      if (exit.code !== 0) {
+        const opening = !observed || prompted ? "" : `; worker ${worker} before first prompt: last setting received ${setting}, loop advanced ${tick}, abort received ${aborted}`;
+        log(`embedded session ${sessionId} ended (code ${exit.code ?? "none"}${exit.signal !== null ? `, ${exit.signal}` : ""})${opening}`);
+      }
     });
     if (needsBootstrapAck) {
       const update = (proc as ProtectedWorker).updateHostCodeProtection;

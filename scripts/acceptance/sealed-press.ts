@@ -2,6 +2,21 @@
 // take a press, and when the page's own answer to a press means "press again". Pure and with injected time, so each is tested.
 // Nothing here takes a press without the page's own reading: the press still needs the page's `data-ready` and its fresh report
 // (apps/desktop/src/main/sealed-pages.ts), and the app and the core still judge the answer.
+import { FRAME_GONE, type Cdp } from "./cdp";
+
+/** When the island's buttons appear, the app closes its fallback. A detach during this read and a
+ *  missing session before it mean the same thing: find this card again, before sending any input. */
+export async function readFallback(cdp: Pick<Cdp, "evaluate">, session: string): Promise<{ w: number; h: number; text: string } | "gone" | "slow"> {
+  let seen: unknown;
+  try {
+    seen = await cdp.evaluate(session, "JSON.stringify({w:innerWidth,h:innerHeight,text:document.body.innerText})");
+  } catch (err) {
+    if (FRAME_GONE.test(String(err))) return "gone";
+    if (/Runtime\.evaluate: no answer/.test(String(err))) return "slow";
+    throw err;
+  }
+  return JSON.parse(String(seen));
+}
 
 /** What a sealed page's `body[data-ready]` read as: "yes" (it takes a press), "no" (visible or opened too lately), "none" (the page
  *  has not marked yet, or is an older build that never does), or undefined (the read failed: the frame was between documents). */

@@ -346,7 +346,9 @@ describe("child-parser contract (clover-sdk coerceMaterial)", () => {
     // `git diff v0.0.132 v0.0.160 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
     // 0.0.160 → 0.0.161 (every provider's conversations hold, and a refused one is repaired): checked 2026-12-27 with
     // `git diff v0.0.132 v0.0.161 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
-    expect(pkg.version).toBe("0.0.161");
+    // 0.0.161 → 0.0.162 (Claude on Google Cloud; no waiting on a dead connection after a change of network): checked 2026-12-28 with
+    // `git diff v0.0.132 v0.0.162 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    expect(pkg.version).toBe("0.0.162");
   });
 
 

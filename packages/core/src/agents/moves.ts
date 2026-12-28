@@ -86,7 +86,7 @@ export interface MovesOptions {
   host: MovesHost;
   ask<T>(computer: string, call: AgentPlaceCall, params: Record<string, unknown>): Promise<T>;
   /** The agent's own session, and whether this agent can be moved. `folders`: those the person added to it, which stay. */
-  agent(id: string): { agentSession?: string; movable: boolean; name: string; /** Another program's agent, by its id: it keeps the conversation itself. */ saved?: string; /** Held to some tools (held-tools.ts): it stays where it is. */ held?: true; folders?: readonly string[] } | undefined;
+  agent(id: string): { agentSession?: string; movable: boolean; name: string; /** Another program's agent, by its id: it keeps the conversation itself. */ saved?: string; commands?: boolean; /** Held to some tools (held-tools.ts): it stays where it is. */ held?: true; folders?: readonly string[] } | undefined;
   /** The switch (`AgentManager.moveSession`): the session's agent runs at `root` on `computer` from now on, or everything is as before. */
   switchTo(id: string, to: { computer: string; root: string; fresh: boolean }): Promise<void>;
   /** This computer's name. */
@@ -638,7 +638,7 @@ export class SessionMoves {
         }
         const its = go.move!;
         delete go.move;
-        try { await this.#handOver(part.id, over, its, heard, pack.spoke, -1, came); } catch (err) {
+        try { await this.#handOver(part.id, over, its, heard, pack.spoke, -1, came, pack.pack); } catch (err) {
           if (went === 0) throw err;
           throw new Halfway("refused", this.#half(m, err instanceof ContractError ? err.message : "Something went wrong.", went));
         }
@@ -718,7 +718,7 @@ export class SessionMoves {
       if (m.to.toLowerCase() !== this.o.self().toLowerCase()) {
         const its = move;
         move = undefined;
-        await this.#handOver(id, m, its, heard, pack.spoke, -1, movedOf(m, pack, there, host.length(id)));
+        await this.#handOver(id, m, its, heard, pack.spoke, -1, movedOf(m, pack, there, host.length(id)), pack.pack);
         return;
       }
       // Kept here all along, its agent comes home.
@@ -755,11 +755,31 @@ export class SessionMoves {
   }
 
   /** `heard`: what its agent is told there first; without it, it is told nothing and rests as it did. */
-  async #handOver(id: string, m: Move, move: string, heard: { label: string; text: string; later?: true } | undefined, spoke: boolean, sent = -1, moved?: Moved): Promise<void> {
+  async #handOver(id: string, m: Move, move: string, heard: { label: string; text: string; later?: true } | undefined, spoke: boolean, sent = -1, moved?: Moved, pack?: string): Promise<void> {
     const { host, record } = this.o;
     const its = record.handedRecord(id);
     if (its === undefined) { await this.o.ask(m.to, "move.drop", { move }).catch(() => {}); throw refuse("The session's record can't be read."); }
     if (!spoke) delete its.agentSessionId;
+    const firstPage = () => this.o.ask(m.to, "move.session", { move, handed: { from: this.o.self(), view: host.get(id), meta: host.handedMeta(id), record: its }, records: [], after: sent });
+    // A command import can succeed without leaving a loadable conversation.
+    // Keep the source running until the destination has opened this exact id.
+    const agent = this.o.agent(id);
+    const checkFirst = spoke && pack !== undefined && agent?.commands;
+    if (checkFirst) {
+      const length = host.length(id);
+      try {
+        await firstPage();
+        const { same, open } = await this.o.ask<{ same: boolean; open?: true }>(m.from, "move.same", { pack });
+        if (!same) throw refuse("Files in its folder changed while they were copied.");
+        if (open) throw refuse(openElsewhere(agent.name));
+        m.stop.signal.throwIfAborted();
+        const now = host.get(id);
+        if (!now || host.length(id) !== length || this.#cannot(now, true, m.project !== undefined) !== undefined) throw refuse("It went on working while it was copied.");
+      } catch (err) {
+        await this.o.ask(m.to, "move.drop", { move }).catch(() => {});
+        throw err;
+      }
+    }
     // (A reason a message may start it again after: if it stays, a message reopens it here.)
     const ended = ["stopped", "failed"].includes(host.get(id)?.status ?? "");
     const notes = ended ? [] : await host.letGo(id);
@@ -767,7 +787,7 @@ export class SessionMoves {
     host.setHanding(id, { to: m.to, move, ...(notes.length === 0 ? {} : { notes }), ...(ended ? { ended: true as const } : {}), ...(heard === undefined ? { quiet: true as const } : {}), ...(moved === undefined ? {} : { moved }) });
     let why: unknown;
     try {
-      await this.o.ask(m.to, "move.session", { move, handed: { from: this.o.self(), view: host.get(id), meta: host.handedMeta(id), record: its }, records: [], after: sent });
+      if (!checkFirst) await firstPage();
       await this.#records(id, m.to, move, sent);
       m.stop.signal.throwIfAborted();
       await this.o.ask(m.to, "move.take", { move, ...(heard === undefined ? {} : { heard }) });

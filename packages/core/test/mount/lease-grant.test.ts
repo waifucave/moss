@@ -30,12 +30,18 @@ function setup(withLeases: boolean, command?: string) {
     ...(withLeases ? { commandOfLease: (l: string) => (l === LEASE_A ? "live-a" : l === LEASE_B ? "live-b" : undefined) } : {}),
   } as unknown as Parameters<typeof mountRequests>[0]);
   const write = (path: string, as?: string) => requests("mount.write", { path, offset: 0, data: "eA==", ...(as === undefined ? {} : { as }) }, new AbortController().signal);
-  return { write, written };
+  const flush = () => requests("mount.fsync", { path: "proj/a.txt" }, new AbortController().signal);
+  return { write, written, flush };
 }
 
 const errno = (p: Promise<unknown>) => p.then(() => "ok", (e: unknown) => (e instanceof MountError ? e.errno : String(e)));
 
 describe("a change judged by the opening command's grant (the lease in `as`)", () => {
+  test("a Windows flush still acknowledges the write without borrowing a different command's grant", async () => {
+    const { flush, written } = setup(true);
+    expect(await flush()).toEqual({ ok: true });
+    expect(written).toEqual([]);
+  });
   test("each command writes only under its own grant", async () => {
     const { write, written } = setup(true);
     expect(await errno(write("proj/a.txt", LEASE_A))).toBe("ok");

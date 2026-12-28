@@ -42,8 +42,16 @@
   },
   "capabilities": [
     "network:mcp.exa.ai",
+    "network:api.x.com",
     "network:*.reddit.com",
     "network:public"
+  ],
+  "auth": [
+    {
+      "method": "api-key",
+      "secret": "x-replies",
+      "help": "Optional for X replies. Use your own X API OAuth 2.0 user access token with tweet.read and users.read. X may charge for API reads. MOSS uses it only for requested replies on api.x.com."
+    }
   ],
   "settings": {
     "blockedDomains": {

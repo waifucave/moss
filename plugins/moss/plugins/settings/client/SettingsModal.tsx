@@ -27,12 +27,12 @@ import { ScreenRow } from "./ScreenRow";
 import { S } from "./strings";
 import type { KeyRow, OneAtATimeView, RelayChoice, SettingsDevice, SettingsModalProps, SettingsPlugin, SettingsSection, ToolAvailability, ToolsView } from "./types";
 
-export const SECTIONS: readonly SettingsSection[] = ["account", "keys", "models", "devices", "appearance", "notifications", "coding", "plugins", "tools", "opensky", "privacy", "levels"];
+export const SECTIONS: readonly SettingsSection[] = ["account", "keys", "models", "devices", "appearance", "notifications", "coding", "plugins", "tools", "opensky", "privacy", "telemetry", "levels"];
 
 const groups = S.groups;
 const sectionGroup: Record<SettingsSection, string> = {
   get account() { return groups.account; }, get keys() { return groups.account; }, get models() { return groups.account; }, get appearance() { return groups.app; }, get notifications() { return groups.app; },
-  get devices() { return groups.integrations; }, get plugins() { return groups.integrations; }, get coding() { return groups.coding; }, get tools() { return groups.coding; }, get opensky() { return groups.integrations; }, get privacy() { return groups.privacy; }, get levels() { return groups.coding; },
+  get devices() { return groups.integrations; }, get plugins() { return groups.integrations; }, get coding() { return groups.coding; }, get tools() { return groups.coding; }, get opensky() { return groups.integrations; }, get telemetry() { return groups.privacy; }, get privacy() { return groups.privacy; }, get levels() { return groups.coding; },
 };
 
 /** The settings each page holds, for the search box. */
@@ -42,6 +42,7 @@ export const INDEX: Record<SettingsSection, string[]> = {
   get models() { return ["Default model"]; },
   get devices() { return [S.devices, S.relayTitle, S.rename, "attach", "environments"]; },
   get appearance() { return [S.shard, S.theme, S.themePlugin, S.textSize, S.language]; },
+  get telemetry() { return ["reporting", "startup", "failures"]; },
   get privacy() { return [S.privacyPlace, "read", "block"]; },
   get notifications() { return [S.notifyNeedsYou, S.notifyAgentDone, S.notifySounds]; },
   get coding() { return [S.codingProjects, S.codingNotes, "MOSS.md", "AGENTS.md", "CLAUDE.md", "worktree"]; },
@@ -531,9 +532,10 @@ function KeyRowView({ row, props, item }: { row: KeyRow; props: SettingsModalPro
       <div className="cl-settings__control">
         {askKey ? (
           <KeyField name={row.name} onCancel={() => setEditing(false)} onSave={(key) => { if (!props.onKeySave) return; setEditing(false); say(props.onKeySave(row.id, key)); }} />
-        ) : row.method === "api-key" ? (
+        ) : row.method === "api-key" ? (<>
+          {row.saved !== undefined ? <button type="button" className="cl-settings__button" data-key-use="saved" onClick={() => say(props.onKeySignIn?.(row.saved!))}>{S.keysUseSaved}</button> : null}
           <button type="button" className="cl-settings__button" data-key-edit onClick={() => { setNote(undefined); if (props.onKeyDialog) say(props.onKeyDialog(row.id)); else setEditing(true); }}>{row.connected ? S.keysReplace : S.keysAddKey}</button>
-        ) : row.byAccount?.signedIn === true ? (
+        </>        ) : row.byAccount?.signedIn === true ? (
           <button type="button" className="cl-settings__button" data-key-use onClick={() => say(props.onKeySignIn?.(row.id))}>{S.keysUse(row.name)}</button>
         ) : row.byAccount !== undefined ? (
           (["discord", "google"] as const).map((by) => (
@@ -876,6 +878,8 @@ function Page({ props }: { props: SettingsModalProps }) {
       return <EntryRows door={props.door} app={props.app ?? "code"} page="models" item={props.item} />;
     case "coding":
       return <CodingPage door={props.door} item={props.item} />;
+    case "telemetry":
+      return <EntryRows door={props.door} app={props.app ?? "code"} page="telemetry" item={props.item} />;
     case "privacy":
       return <PrivateFilesPage door={props.door} />;
     case "opensky":
@@ -948,7 +952,7 @@ export function SettingsModal(input: SettingsModalProps) {
     render: () => <AttachRow entry={toolType} onPick={input.onSetToolType} path="coding.toolType" />,
   }] } : input;
   // MOSS's own sections this app shows; an added section with a section's id is that section's page, listed in its place.
-  const among = props.sections ?? SECTIONS.filter((s) => (s !== "models" && s !== "privacy" && s !== "opensky" && s !== "coding") || props.door !== undefined).filter((s) => s !== "coding" || props.app !== "moss").filter((s) => s !== "keys" || props.keysListed === true || props.onKeySave !== undefined || props.onKeyDialog !== undefined || props.onKeySignIn !== undefined);
+  const among = props.sections ?? SECTIONS.filter((s) => (s !== "models" && s !== "privacy" && s !== "telemetry" && s !== "opensky" && s !== "coding") || props.door !== undefined).filter((s) => s !== "coding" || props.app !== "moss").filter((s) => s !== "keys" || props.keysListed === true || props.onKeySave !== undefined || props.onKeyDialog !== undefined || props.onKeySignIn !== undefined);
   // The chosen section is kept by its id; one this app does not list (yet) shows the first section meanwhile, never an empty page.
   const code = props.app !== "moss";
   const section = (among as readonly string[]).includes(asked) || (props.extraSections ?? []).some((x) => x.id === asked) ? asked : (among[0] ?? asked);

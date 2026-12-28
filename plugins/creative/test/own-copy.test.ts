@@ -194,6 +194,23 @@ describe("a file somebody else changed since is not written over unasked", () =>
     expect((await w.tool("CreativeSave", { app: "vector", path }, "s1")).text).toStartWith("Saved Logo.svg");
   });
 
+  test("a Library SVG save to its own tree path keeps an outside change and the unsaved drawing", async () => {
+    const path = "home/S/Trail.svg", w = await world("vectorcraft", { [path]: svgFile("first") });
+    await w.tool("CreativeOpen", { path }, "s1");
+    await w.tool("CreativeExecute", { app: "vector", command: "shape.rectangle", params: { x: 1 } }, "s1");
+    await w.editor.refresh();
+    w.fs.store.set(path, svgFile("elsewhere"));
+    const grant = { token: path, path, name: "Trail.svg", kind: "file", access: "write" } as const;
+    w.picks.save = { grants: [grant] };
+    const saving = w.ctl.saveAs();
+    for (let i = 0; i < 100 && !w.ctl.view.sheet; i++) await new Promise(r => setTimeout(r, 5));
+    w.ctl.answerSheet(true);
+    expect(await saving).toMatchObject({ saved: false });
+    expect(w.ctl.view.note?.text).toContain("changed since");
+    expect(w.ctl.view.dirty).toBe(true);
+    expect(w.fs.store.get(path)).toEqual(svgFile("elsewhere"));
+  });
+
   test("Design: the person's own save key too", async () => {
     const path = "home/S/Card.figcraft", w = await world("figcraft", { [path]: new TextEncoder().encode("PK\x03\x04first") });
     await w.tool("CreativeOpen", { path }, "s1");

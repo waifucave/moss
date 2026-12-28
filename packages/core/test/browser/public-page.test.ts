@@ -3,26 +3,27 @@ import { PublicPages } from "../../src/browser/public-page";
 import { NetworkFilter, pageRequestAllowed, PUBLIC_PAGE_POLICY } from "../../src/browser/network";
 import type { AppTabPort } from "../../src/browser/service";
 import { FakeApp } from "./fakes";
+import { FakeClock } from "../../src/contracts/fakes/clock";
 
 const first = "https://concert.example/porto", second = "https://concert.example/lisbon";
 const plugin = "moss/trigger-page";
 
-function fixture(limitMs?: number) {
+function fixture(limitMs?: number, bot?: string, clock?: FakeClock) {
   const app = new FakeApp(), opened: string[] = [], blocked: string[][] = [];
   let battery = false, i = 0, url = "", peak = 0;
   const port: AppTabPort = {
     open: async (a) => {
-      expect(a.owner).toEqual({ kind: "plugin", plugin });
+      expect(a.owner).toEqual(bot ? { kind: "bot", bot } : { kind: "plugin", plugin });
       expect(a.url).toBeUndefined();
       expect(a.place).toBe("headless");
       blocked.push(a.publicPage!);
       const tab = await app.open(a);
       peak = Math.max(peak, app.tabs.size);
-      return { ...tab, partition: `page-${a.id}` };
+      return bot ? tab : { ...tab, partition: `page-${a.id}` };
     },
     command: (id, command) => app.command(id, command), list: () => app.list(), configure: (c) => app.configure(c),
   };
-  const pages = new PublicPages({ app: () => port, newId: () => `read_${++i}`, battery: async () => battery, limitMs });
+  const pages = new PublicPages({ app: () => port, newId: () => `read_${++i}`, battery: async () => battery, limitMs, ...(clock && { clock }) });
   let answer = async () => ({ result: { value: { url, html: "<h2>Tickets</h2><p>12 left</p>", status: 200 } } });
   app.cdpAnswer = (method, p) => {
     if (method === "Page.getFrameTree") return { frameTree: { frame: { id: "main" } } };
@@ -38,12 +39,24 @@ function fixture(limitMs?: number) {
   };
   return {
     app, pages, opened, blocked, peak: () => peak, power: (onBattery: boolean) => { battery = onBattery; },
-    read: (at: string) => pages.read(plugin, at, () => ["*.closed.example"]),
-    wait: (fn: () => Promise<never>) => { answer = fn; },
+    read: (at: string) => pages.read(plugin, at, () => ["*.closed.example"], bot),
+    wait: (fn: typeof answer) => { answer = fn; },
   };
 }
 
 describe("one-use public pages", () => {
+  test("a page that settles after a pause is read once and the tab closes", async () => {
+    const clock = new FakeClock(), f = fixture(20_000, "alpha", clock);
+    f.wait(async () => {
+      clock.stall(5 * 3_600_000);
+      clock.advance(0);
+      return { result: { value: { url: first, html: "ready", status: 200 } } };
+    });
+    expect(await f.read(first)).toMatchObject({ html: "ready" });
+    expect(f.opened).toEqual([first]);
+    expect(f.app.tabs.size).toBe(0);
+    expect(clock.pending()).toBe(0);
+  });
   test("two simultaneous reads open one after the other, with no tab left in the browser", async () => {
     const f = fixture();
     const got = await Promise.all([f.read(first), f.read(second)]);
@@ -53,6 +66,15 @@ describe("one-use public pages", () => {
     expect(f.peak()).toBe(1);
     expect(f.app.tabs.size).toBe(0);
     expect(f.app.commands.filter((c) => c.command.kind === "close")).toHaveLength(2);
+  });
+
+  test("a signed watch opens and closes a fresh hidden tab of the bot, leaving the bot's own tab alone", async () => {
+    const f = fixture(undefined, "alpha");
+    const own = await f.app.open({ id: "own", owner: { kind: "bot", bot: "alpha" }, place: "headless" });
+    expect(await f.read(first)).toMatchObject({ status: 200, url: first });
+    expect(f.peak()).toBe(2);
+    expect(await f.app.list()).toEqual([own]);
+    expect(f.blocked[0]).toContain("closed.example");
   });
 
   test("battery power opens nothing and a missing or older browser is unavailable", async () => {

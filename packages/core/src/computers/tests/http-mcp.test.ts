@@ -60,6 +60,7 @@ function remoteServer(o: { greets?: number } = {}) {
         const body = `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: m.id, result: { tools: [{ name: "echo", description: "Says it back.", inputSchema: { type: "object", properties: { text: { type: "string" } } } }] } })}\n\n`;
         return new Response(body, { headers: { "content-type": "text/event-stream" } });
       }
+      if (m.method === "tools/call" && m.params?.arguments?.text === "too much") return new Response("no more now", { status: 429, headers: { "retry-after": "30" } });
       if (m.method === "tools/call") {
         return Response.json({ jsonrpc: "2.0", id: m.id, result: { content: [{ type: "text", text: `echo: ${m.params?.arguments?.text} (${req.headers.get("authorization") === "Bearer key-123" ? "with the key" : "no key"})` }] } });
       }
@@ -143,6 +144,10 @@ describe("a plugin's http MCP server", () => {
       });
       expect((again.content[0] as { text: string }).text).toBe("echo: again (with the key)");
       expect(r.seen.filter((s) => s.method === "initialize").length).toBe(2);
+      // Too many requests: how long it wants to be left alone is passed on, and nothing else of its answer.
+      const often = await w.mcp.call({ server: "remote-tools-remote", tool: "echo", input: { text: "too much" }, as: BOT, session: "b_alpha" } as never).then(() => "", (e: Error) => e.message);
+      expect(often).toContain("the server answered 429 and asks to wait 30 s");
+      expect(often).not.toContain("no more now");
       // Closing the door ends the session at the server.
       w.mcp.close();
       await until("the session ended at the server", 10_000, () => (r.seen.some((s) => s.httpMethod === "DELETE" && s.session === "sess-2") ? true : undefined));

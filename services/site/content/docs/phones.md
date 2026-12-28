@@ -99,7 +99,7 @@ On any of your environments, open MOSS → **Settings** → **Devices**. Press *
 
 ## The MOSS folder on your phone
 
-Your bots and agents can read and change files in one folder on your phone, called MOSS. Ask for it in your own words: "put the packing list on my phone", or "read the notes I saved in the MOSS folder on my phone". They see nothing else on the phone: no photos, and no other app's files.
+Bots and agents attach to your phone to read and change files in its MOSS folder. They can transfer files there from any environment. Ask for it in your own words: "put the packing list on my phone", or "read the notes I saved in the MOSS folder on my phone". They see nothing else on the phone: no photos, and no other app's files.
 
 - **On an iPhone** the folder is in Files, under **On My iPhone**. **On Android** it is a place of its own in the Files app.
 - In MOSS on the phone, **Settings, This phone** shows how much is in it, and **Open in Files** goes there.

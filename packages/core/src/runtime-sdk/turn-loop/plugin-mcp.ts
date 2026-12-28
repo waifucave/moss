@@ -40,6 +40,7 @@ import { readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative } from "node:path";
 import { topPluginIdOf, type Caller } from "@waifucave/moss-protocol";
 import { ContractError, Listeners, type Unsubscribe } from "../../contracts/common";
+import { afterRunning, type WaitClock } from "../../clock/running-time";
 import { hostProcessFor, isCrashStop, type McpChannel, type PluginHost } from "../../contracts/plugin-host";
 import { listingKey, ownFiles, type KeptListings } from "./kept-listings";
 import { START_RANK, type StartLine, type StartRank } from "../../plugin-host/start-line";
@@ -241,7 +242,7 @@ class ChannelClient {
 
   /** `probe`: ask the server which protocol it speaks; without it, it is spoken to as always (`initialize`). `pages`: an older server hears that
    *  pages can be shown (off for the connection beside, `#plain`). */
-  constructor(private readonly open: () => Promise<McpChannel>, private readonly handshakeMs: number = LIST_TIMEOUT_MS, private readonly asks?: ChannelAsks, private readonly probe = false, private readonly pages = true) {}
+  constructor(private readonly open: () => Promise<McpChannel>, private readonly handshakeMs: number = LIST_TIMEOUT_MS, private readonly asks?: ChannelAsks, private readonly probe = false, private readonly pages = true, private readonly clock?: WaitClock) {}
 
   /** The server has pages: who can't be shown one asks it on a connection of its own (an older server; the current protocol says it each time). */
   hasPages = false;
@@ -390,9 +391,8 @@ class ChannelClient {
   #send(channel: McpChannel, method: string, params: Record<string, unknown>, as: Caller | undefined, signal: AbortSignal | undefined, timeoutMs: number, headers?: Readonly<Record<string, string>>): Promise<unknown> {
     const id = this.#next++;
     return new Promise<unknown>((resolve, reject) => {
-      const timers: ReturnType<typeof setTimeout>[] = [];
       const done = () => {
-        for (const t of timers) clearTimeout(t);
+        cancelTimeout();
         clearInterval(watch);
         signal?.removeEventListener("abort", onAbort);
         this.#pending.delete(id);
@@ -408,12 +408,12 @@ class ChannelClient {
         reject(new ContractError("closed", "the plugin's MCP channel closed during the call"));
       }, CLOSED_POLL_MS);
       (watch as { unref?: () => void }).unref?.();
-      timers.push(setTimeout(() => {
+      const cancelTimeout = afterRunning(timeoutMs, () => {
         done();
         // Given up here, it goes no further there either.
         if (method === "tools/call" && !channel.closed) channel.send({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: id, reason: "timeout" } });
         reject(new ContractError("timeout", `the plugin's MCP server didn't answer ${method} in ${Math.round(timeoutMs / 1000)} s`));
-      }, timeoutMs));
+      }, this.clock);
       this.#pending.set(id, { resolve: (v) => { done(); resolve(v); }, reject: (e) => { done(); reject(e); } });
       if (signal?.aborted) return onAbort();
       signal?.addEventListener("abort", onAbort, { once: true });
@@ -429,7 +429,7 @@ class ChannelClient {
   /** `tasks`: the caller can wait for a task or an answer of the person's. `schema`: the called tool's, for the headers it asks for. `pages`: a page
    *  can be shown to who asks. */
   async request(method: string, params: Record<string, unknown>, o: { as?: Caller; signal?: AbortSignal; timeoutMs: number; tasks?: boolean; schema?: unknown; pages?: boolean }): Promise<unknown> {
-    if (this.hasPages && o.pages !== true && this.#era === "older") return (this.#plain ??= new ChannelClient(this.open, this.handshakeMs, undefined, false, false)).request(method, params, o);
+    if (this.hasPages && o.pages !== true && this.#era === "older") return (this.#plain ??= new ChannelClient(this.open, this.handshakeMs, undefined, false, false, this.clock)).request(method, params, o);
     const channel = await this.#ready();
     if (this.#era !== "current") return this.#send(channel, method, params, o.as, o.signal, o.timeoutMs);
     return this.#send(channel, method, currentParams(params, CLIENT_INFO, { tasks: o.tasks === true, pages: o.pages === true }), o.as, o.signal, o.timeoutMs, o.schema === undefined ? undefined : paramHeaders(o.schema, params.arguments));
@@ -463,6 +463,7 @@ class ChannelClient {
 }
 
 export interface PluginMcpOptions {
+  clock?: WaitClock;
   /** Called after each successful listing of a server (the Tools tab drops values for tools a listing no longer names). */
   onListed?: () => void;
   /** Prepare the cleanup before publishing, so the common read-only case never waits on disk in the listener. */
@@ -668,6 +669,8 @@ export class PluginMcp {
   #want = new Map<string, Contribution>();
   /** Each server's listing in flight (one per server at a time, so a slow one holds up only itself). */
   readonly #inflight = new Map<string, Promise<void>>();
+  /** A turn can ask while a listing is still checking its saved answer, before it joins the start line. */
+  readonly #requested = new WeakSet<Promise<void>>();
   /** A server asked to list again while its listing ran: it lists once more when that one ends. */
   readonly #againKeys = new Set<string>();
   /** Servers whose last listing failed: `settled` doesn't wait for them (a server that never answers would hold every
@@ -804,7 +807,7 @@ export class PluginMcp {
           running.refusals.add(said.refused);
           return "decline";
         },
-      }, probe);
+      }, probe, true, this.#o.clock);
       c = { plugin, name, client };
       this.#clients.set(key, c);
     }
@@ -956,13 +959,13 @@ export class PluginMcp {
     const name = this.#nameOf(c);
     const timeoutMs = this.#o.listTimeoutMs ?? LIST_TIMEOUT_MS;
     const client = this.#client(key, c.pluginId, name, (c.value as HostServerEntry).type);
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let cancelTimeout: (() => void) | undefined;
     const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
+      cancelTimeout = afterRunning(timeoutMs, () => {
         client.close();
         this.#clients.delete(key);
         reject(new ContractError("timeout", `the plugin's MCP server didn't answer in ${Math.round(timeoutMs / 1000)} s`));
-      }, timeoutMs);
+      }, this.#o.clock);
     });
     try {
       const r = await during("plugin MCP: waiting for listing", () => Promise.race([client.request("tools/list", {}, { timeoutMs, pages: true }), timeout]));
@@ -1016,7 +1019,7 @@ export class PluginMcp {
         return undefined;
       });
       client.restPlain();
-      clearTimeout(timer);
+      cancelTimeout?.();
       point("plugin MCP: listing tools ready");
       const marks = isObject(r) && Array.isArray(r.tools) && r.tools.some((t) => isObject(t) && isObject(t.annotations) && typeof t.annotations.readOnlyHint === "boolean");
       const instructions = await during("plugin MCP: a server's instructions read", () => this.#instructions(c));
@@ -1024,7 +1027,7 @@ export class PluginMcp {
       const record = blocking("plugin MCP: listing registry lookup", () => this.#o.registry.get(c.pluginId));
       return { plugin: c.pluginId, bundled: record !== undefined && isBundledMoss(record), name, entry: c.value as HostServerEntry, tools, ...(marks ? {} : { unmarked: true as const }), ...(plain === undefined ? {} : { plain }), ...(instructions === undefined ? {} : { instructions }), ...(client.resources ? { resources: true as const } : {}) };
     } finally {
-      clearTimeout(timer);
+      cancelTimeout?.();
     }
   }
 
@@ -1309,7 +1312,8 @@ export class PluginMcp {
               if (latest === undefined || this.#closed || (this.#stoppedOnPurpose(latest.pluginId) && !this.#isCrashStopped(latest.pluginId))) return Promise.resolve(undefined);
               return this.#list(key, latest);
             });
-            const rank = this.#wakes(key, c);
+            const pending = this.#inflight.get(key);
+            const rank = pending && this.#requested.has(pending) ? undefined : this.#wakes(key, c);
             listed = await (rank === undefined || this.#o.starts === undefined ? list() : this.#o.starts.run(`mcp:${key}`, rank, list, c.pluginId));
           } catch (err) {
             // The channel closed under the listing: its plugin's worker went (a crash, a reload; the host closes its
@@ -1468,13 +1472,19 @@ export class PluginMcp {
     return hostProcessFor({ id: record.id, source: record.source, ...(runtime === undefined ? {} : { runtime }), ...(process === undefined ? {} : { process }) }) === "moss" ? START_RANK.moss : START_RANK.own;
   }
 
+  /** Bring forward only the current listings. Keep using any valid saved answer and leave later background starts alone. */
+  requestListings(): void {
+    for (const task of this.#inflight.values()) this.#requested.add(task);
+    this.#o.starts?.ask((id) => id.startsWith("mcp:"));
+  }
+
   /** Waits, at most `timeoutMs`, for the first listing of every server wanted but not yet listed (one just installed
    *  or enabled), so a turn that starts right after it sees its tools. A server whose last listing failed isn't
    *  waited for. Answers the plugins asked anew after a change that haven't answered by then: the turn goes on, and is told. */
   async settled(timeoutMs: number, signal?: AbortSignal): Promise<{ id: string; name: string }[]> {
     if (signal?.aborted) return [];
     // A turn needs them: what still stands in line is listed now.
-    this.#o.starts?.ask((id) => id.startsWith("mcp:"));
+    this.requestListings();
     const began = Date.now();
     await this.#startingSettled(Math.min(timeoutMs, MCP_STARTING_PLUGIN_WAIT_MS), signal);
     if (signal?.aborted) return [];
@@ -1773,11 +1783,8 @@ export class PluginMcp {
 
   /** The servers a session of `kind` gets, as the driver lists them (`BotDriverDeps.mcp.servers`); an agent's or a
    *  coding session's only from plugins whose `onlyBackends` name its `backend` (default MOSS's own). */
-  /** `oneHome` (an attached session, the owner's decision of 2026-12-18 for the normal tool mode): the list a session loads
-   *  once and keeps whatever it attaches to. A local server's tools carry no `computer` field (a home plugin answers from
-   *  home; a built-in that acts on its machine's screen is marked `followsAttach` and runs where the session is attached),
-   *  and no other computer's server is registered here: those are found through `Glossary` and run with `run_tool`
-   *  (`remoteOnly`). */
+  /** An attached session registers a stable list. Calls use its current environment.
+   *  Tools only other environments have are searchable through `remoteOnly`. */
   servers(kind: "bot" | "side-thread" | "agent" | "coding", backend?: string, bot?: string, opts?: { keepOff?: boolean; level?: Level | undefined; oneHome?: boolean; pagesOnly?: boolean }): BotMcpServer[] {
     const out: BotMcpServer[] = [];
     const { clashes } = this.#bundledTools();
@@ -1876,7 +1883,7 @@ export class PluginMcp {
 
   /** A built-in tool that acts on its own machine's screen: a bundled plugin's server whose plugin brings a native helper of its own
    *  (its manifest's `helper`). Its calls follow an attached session (`BotMcpTool.followsAttach`). One that only borrows another's helper
-   *  (`helper.of`: the person's own apps, through MOSS Connect) has nothing to do with a screen and answers from home. No plugin is named here. */
+   *  (`helper.of`: the person's own apps, through MOSS Connect) does not serve phone tabs. No plugin is named here. */
   #followsAttach(pluginId: string): boolean {
     const record = this.#o.registry.get(pluginId);
     if (record === undefined || !isBundledMoss(record)) return false;

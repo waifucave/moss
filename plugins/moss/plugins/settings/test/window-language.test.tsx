@@ -42,7 +42,7 @@ test("Bedrock settings and model hints use the window language without changing 
   const place = { ...region, id: "plugin:moss/model-bedrock.claudeLocation", title: "Where Claude runs",
     help: "Only global routing is available from this AWS Region.",
     choices: [{ value: "local", title: "Only in London" }, { value: "global", title: "Anywhere (about 9% less)" }] };
-  const model = { value: "bedrock/claude", title: "Claude · AWS Bedrock", detail: "$2.2 in · $11 out / 1M tokens" };
+  const model = { value: "bedrock/claude", title: "Claude · AWS Bedrock", detail: "$2.20 in · $11 out / 1M tokens" };
   const blocked = { value: model.value, title: model.title, off: "Claude isn't available with “Only in Europe”. Choose a different AWS Region or change where Claude runs." };
   expect(listedWords(place)).toEqual(place);
   expect(modelWords(model)).toEqual(model);
@@ -51,10 +51,24 @@ test("Bedrock settings and model hints use the window language without changing 
   expect(listedWords(region)).toEqual({ ...region, title: "AWS リージョン" });
   expect(listedWords(place)).toEqual({ ...place, title: "Claude の実行場所", help: "この AWS リージョンではグローバルルーティングのみ利用できます。",
     choices: [{ value: "local", title: "ロンドンのみ" }, { value: "global", title: "指定なし（約9%割安）" }] });
-  expect(modelWords(model)).toEqual({ ...model, detail: "100万トークンあたり 入力 $2.2・出力 $11" });
+  expect(modelWords(model)).toEqual({ ...model, detail: "100万トークンあたり 入力 $2.20・出力 $11" });
   expect(modelWords(blocked)).toEqual({ ...blocked, off: "「ヨーロッパのみ」では Claude を利用できません。 別の AWS リージョンを選ぶか、Claude の実行場所を変更してください。" });
   const other = { ...model, value: "another/claude" };
   expect(modelWords(other)).toBe(other);
+});
+
+test("Claude on Google Cloud's settings, prices and missing models use the window language too", () => {
+  const id = "plugin:moss/model-vertex-anthropic.claudeLocation";
+  const place = { id, section: "models", title: "Where Claude runs", kind: "choice", change: "yes", choices: [{ value: "global", title: "Anywhere (cheapest)" }, { value: "europe-west1", title: "Only in Belgium (older models)" }] };
+  const project = { id: "plugin:moss/model-vertex-anthropic.projectId", section: "models", title: "Project ID", kind: "text", change: "yes", value: "Save" };
+  const model = { value: "vertex-anthropic/claude-opus-4-6", title: "Claude Opus 4.6 · Claude on Google Cloud", detail: "$5.50 in · $27.50 out / 1M tokens" };
+  const blocked = { value: "vertex-anthropic/claude-opus-5-6", title: "Claude Opus 5.6 · Claude on Google Cloud", off: "Claude Opus 5.6 isn't available with “Only in Belgium (older models)”. Change where Claude runs." };
+  expect([listedWords(place), modelWords(model), modelWords(blocked)]).toEqual([place, model, blocked] as never);
+  setWindowStrings(ja);
+  expect(listedWords(place)).toMatchObject({ title: "Claude の実行場所", choices: [{ title: "指定なし（最安）" }, { title: "ベルギーのみ（旧モデル）" }] });
+  expect(listedWords(project)).toMatchObject({ title: "プロジェクト ID", value: "Save" });
+  expect(modelWords(model)).toEqual({ ...model, detail: "100万トークンあたり 入力 $5.50・出力 $27.50" });
+  expect(modelWords(blocked)).toEqual({ ...blocked, off: "「ベルギーのみ（旧モデル）」では Claude Opus 5.6 を利用できません。 Claude の実行場所を変更してください。" });
 });
 
 test("settings translate built-in labels without translating a model, a typed value or a plugin field", () => {

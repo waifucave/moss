@@ -21,8 +21,12 @@ export type PairingProof = { via: "code"; card: string };
 
 export type DeviceChange = { type: "added" | "changed"; device: { id: string } } | { type: "revoked"; id: string; reason?: string };
 
-/** Lane B's DeviceRegistry: `add` and `watch` are what this plugin uses. */
+type PairedDevices = readonly Pick<DeviceInput, "id" | "kind">[];
+
+/** The current device list may come directly from the registry or across the host link. */
 export interface DeviceRegistryLike {
+  /** Only devices still paired. Throw or reject when unavailable, never substitute an empty list. */
+  list(): PairedDevices | Promise<PairedDevices>;
   add(device: DeviceInput, proof: PairingProof): Promise<unknown>;
   watch(fn: (change: DeviceChange) => void): () => void;
 }

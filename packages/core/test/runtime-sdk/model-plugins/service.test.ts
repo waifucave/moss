@@ -93,7 +93,7 @@ async function text(events: AsyncIterable<ProviderEvent>): Promise<string> {
 }
 
 describe("the model plugins, loaded", () => {
-  test("every bundled plugin makes the catalog: the SDK's providers and rows, the six code adapters served", async () => {
+  test("every bundled plugin makes the catalog: the SDK's providers and rows, the seven code adapters served", async () => {
     const { plugins } = await world();
     const snap = await plugins.start();
     expect(snap.refused).toEqual([]);
@@ -105,12 +105,12 @@ describe("the model plugins, loaded", () => {
     const ends = (models: typeof sdk.models) => models.filter((m) => m.successor !== undefined || m.endsOn !== undefined).map((m) => `${m.key} ${m.endsOn?.value ?? ""} ${m.successor?.value ?? ""}`).sort();
     expect(ends(listed).length).toBeGreaterThan(0);
     expect(ends(snap.set.catalog.models)).toEqual(ends(listed));
-    expect([...snap.served.keys()].sort()).toEqual(["winter.azure-openai", "winter.bedrock-converse", "winter.codex-oauth", "winter.google-generate-content", "winter.vertex-gemini", "winter.xai-oauth"]);
+    expect([...snap.served.keys()].sort()).toEqual(["winter.azure-openai", "winter.bedrock-converse", "winter.codex-oauth", "winter.google-generate-content", "winter.vertex-anthropic", "winter.vertex-gemini", "winter.xai-oauth"]);
     // The file the sessions read: content-addressed, and it is the catalog.
     const bytes = readFileSync(snap.catalogPath);
     expect(createHash("sha256").update(bytes).digest("hex")).toBe(snap.catalogSha256);
-    // The bundled plugins' 220, and the model MOSS runs itself where the runtime has the engine (the core's own, no plugin's).
-    expect(JSON.parse(bytes.toString("utf8")).providers.filter((p: { id: string }) => p.id !== "local").length).toBe(220);
+    // The bundled plugins' 221, and the model MOSS runs itself where the runtime has the engine (the core's own, no plugin's).
+    expect(JSON.parse(bytes.toString("utf8")).providers.filter((p: { id: string }) => p.id !== "local").length).toBe(221);
     const option = plugins.sessionOption({ caller: { kind: "core" } })!;
     expect(option.catalog).toEqual({ path: snap.catalogPath, sha256: snap.catalogSha256 });
     expect(option.hostAdapters!.map((a) => a.id).sort()).toEqual([...snap.served.keys()].sort());

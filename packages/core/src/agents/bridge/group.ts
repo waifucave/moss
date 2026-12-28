@@ -15,6 +15,8 @@
 // cards, the read rules, the key files) before it runs; at fully automatic nothing asks. The harness does not ask a second time:
 // the bridge's tools are answered by MOSS's own broker without a card (rule 2), and Codex's entry is `approve`
 // (`bridge/attached.ts`).
+import { ENVIRONMENT_DESCRIPTIONS } from "../../tree/computer-tools";
+import { attachFirst } from "../../tree/attach-first";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import type { ToolDisplay } from "@waifucave/moss-protocol";
@@ -28,16 +30,12 @@ export type GroupToolName = (typeof GROUP_TOOLS)[number];
 
 /** The short description of each tool: what it does and which computer it acts on. */
 export const GROUP_DESCRIPTIONS: Readonly<Record<GroupToolName, string>> = {
-  list_environments: "Lists the user's environments: each one's environment_id, name, kind, os, list_index, whether it is online, which one you are attached to and which one this session runs on.",
-  attach_environment: "Attaches this session to an environment (environment_id or list_index): exec_command, apply_patch, view_image and your paths act there across turns, until you call attach_environment again. Attach where this session runs to detach.",
-  exec_command: "Runs a command in the environment you are attached to (where this session runs when you are not), in its working folder. `environment_id` runs this one call elsewhere; the attachment stays.",
-  write_stdin: "Sends input to a command exec_command left running, in the environment it runs in, or reads its new output.",
-  apply_patch: "Applies a patch to files in the environment you are attached to (where this session runs when you are not). Its paths are that environment's, outside its home too. `environment_id` patches elsewhere for this one call; the attachment stays.",
-  view_image: "Shows a picture file from the environment you are attached to (where this session runs when you are not). `environment_id` is for this one call; the attachment stays.",
-  transfer_files: "Copies or moves files between the user's environments, straight from one to the other; a folder goes whole and nothing already there is overwritten. On a phone it also moves and copies within its MOSS folder, and delete: true deletes what from names.",
+  ...ENVIRONMENT_DESCRIPTIONS,
+  exec_command: "Run a command in the working folder.",
+  write_stdin: "Send input or read output where the command started, even after switching.",
+  apply_patch: "Apply a patch to files, including files outside the home folder.",
+  view_image: "Show a picture file.",
 };
-
-const ENVIRONMENT_ARG = { type: "string", description: "Act in this environment (its environment_id, from list_environments) for this call only; the session stays attached where it is." };
 
 const SCHEMAS: Readonly<Record<"exec_command" | "write_stdin" | "apply_patch" | "view_image", Record<string, unknown>>> = {
   exec_command: {
@@ -45,7 +43,6 @@ const SCHEMAS: Readonly<Record<"exec_command" | "write_stdin" | "apply_patch" | 
     properties: {
       cmd: { type: "string", description: "The shell command to run." },
       timeout: { type: "number", description: "Command time limit in milliseconds, up to 2 hours. Omit for no limit." },
-      environment_id: ENVIRONMENT_ARG,
       workdir: { type: "string", description: "The folder to run it in (a folder of the environment it runs in); the working folder when left out." },
       shell: { type: "string", enum: ["bash", "powershell"], description: "The shell. On Windows Windows PowerShell unless bash is named (Git Bash, where Git for Windows is installed); on macOS and Linux bash, and powershell is refused." },
       tty: { type: "boolean", description: "Run it in a terminal." },
@@ -67,12 +64,12 @@ const SCHEMAS: Readonly<Record<"exec_command" | "write_stdin" | "apply_patch" | 
   },
   apply_patch: {
     type: "object",
-    properties: { input: { type: "string", description: "The whole patch, from *** Begin Patch to *** End Patch." }, environment_id: ENVIRONMENT_ARG },
+    properties: { input: { type: "string", description: "The whole patch, from *** Begin Patch to *** End Patch." } },
     required: ["input"], additionalProperties: false,
   },
   view_image: {
     type: "object",
-    properties: { path: { type: "string", description: "The picture's path (png, jpg, gif, webp or bmp)." }, environment_id: ENVIRONMENT_ARG },
+    properties: { path: { type: "string", description: "The picture's path (png, jpg, gif, webp or bmp)." } },
     required: ["path"], additionalProperties: false,
   },
 };
@@ -113,6 +110,9 @@ export class HarnessGroup {
     this.#o = o;
   }
 
+  /** Fixed when routing opens, including the original attachment. */
+  get openingEnvironments(): string { return this.#o.routing.instructions; }
+
   /** The tools offered: all seven, or the four that don't run commands where no exec tools are given. All preloaded. */
   defs(): BridgeToolDef[] {
     const own = new Map(this.#o.routing.tools.map((t) => [t.name, t]));
@@ -142,24 +142,29 @@ export class HarnessGroup {
   }
 
   /** The session as the exec tools take it. */
-  execSession(computer?: string): ExecSession {
+  execSession(): ExecSession {
     const door = this.#o.routing.door;
-    // A call's own `computer` is for that call alone: another computer is reached through the door, this computer's own name is here.
-    const a = computer === undefined || computer === "" ? this.#o.routing.attached() : computer === this.#o.self ? undefined : { computer, folder: `home/${computer}` };
+    const a = this.#o.routing.attached();
     return {
       id: this.#o.session, folder: this.#o.folder,
+      localPatchPath: (path) => {
+        const route = door.routeHere("Write", { file_path: path });
+        if (route.kind === "refused") throw new Error(route.reason);
+        if (route.kind === "other") throw new Error(attachFirst(route.computer));
+        return route.kind === "here" ? String(route.input.file_path) : path;
+      },
       ...(a === undefined ? {} : {
         attached: {
           computer: a.computer, folder: a.folder,
-          run: (call, signal) => door.dispatchRoutedCall({ ...call, ...(computer === undefined || computer === "" ? {} : { environment_id: computer }) }, signal),
-          start: (call, opts) => door.startRoutedCall({ ...call, ...(computer === undefined || computer === "" ? {} : { environment_id: computer }) }, opts),
+          run: (call, signal) => door.dispatchRoutedCall({ ...call, environment_id: a.computer }, signal),
+          start: (call, opts) => door.startRoutedCall({ ...call, environment_id: a.computer }, opts),
           files: (callId, signal) => door.patchFiles({ callId, computer: a.computer, folder: a.folder }, signal),
         },
       }),
     };
   }
 
-  /** One call: judged, run on the computer it names (the attached one, or this call's `computer`), its text bounded, and, when it
+  /** One call: judged, run on the attached environment, its text bounded, and, when it
    *  worked, what the conversation shows of it (the computer and the command or file, beside the call). */
   async call(tool: string, input: Record<string, unknown>, ctx: { callId: string; signal: AbortSignal }): Promise<GroupResult> {
     const r = await this.#run(tool, input, ctx);
@@ -184,7 +189,7 @@ export class HarnessGroup {
     return here && shell !== "bash" ? "PowerShell" : "Bash";
   }
 
-  /** The computer a call acts on: its own `environment_id`, else the attached one, else this one. */
+  /** The intended target for the transcript, including a refused legacy call. */
   #where(input: Record<string, unknown>): string {
     const own = this.#callComputer(input);
     return (typeof own === "string" ? own : undefined) ?? this.#o.routing.attached()?.computer ?? this.#o.self;
@@ -226,11 +231,14 @@ export class HarnessGroup {
 
   async #run(tool: string, input: Record<string, unknown>, ctx: { callId: string; signal: AbortSignal }): Promise<GroupResult> {
     const exec = this.#o.exec;
-    // A phone has no shell: a command there answers one line, before any check or card. A patch and a picture are its MOSS folder's.
+    if (tool === "exec_command" || tool === "apply_patch" || tool === "view_image") {
+      const own = this.#callComputer(input);
+      if (typeof own === "object") return text(own.refused, true);
+      if (own !== undefined && own !== (this.attachedElsewhere() ?? this.#o.self)) return text(attachFirst(own), true);
+    }
     if (tool === "exec_command") {
-      const own = input["environment_id"];
-      const line = this.#o.routing.door.phoneLineFor(typeof own === "string" && own !== "" ? own : undefined);
-      if (line !== undefined) return text(line, true);
+      const route = this.#o.routing.door.routeHere("Bash", { command: input.cmd, workdir: input.workdir });
+      if (route.kind === "refused") return text(route.reason, true);
     }
     switch (tool) {
       case "exec_command": {
@@ -240,9 +248,7 @@ export class HarnessGroup {
         const verdict = await this.#judge(this.#shellHere(input), { command: typeof input["cmd"] === "string" ? input["cmd"] : "" }, ctx.callId,
           this.#where(input) !== this.#o.self ? undefined : typeof input["workdir"] === "string" && input["workdir"] !== "" ? resolve(this.#o.folder, input["workdir"]) : this.#o.folder);
         if (verdict !== undefined) return verdict;
-        const where = this.#callComputer(input);
-        if (typeof where === "object") return text(where.refused, true);
-        return asResult(await exec.exec_command(this.execSession(where), withoutEnvironment(input) as never, ctx.signal));
+        return asResult(await exec.exec_command(this.execSession(), withoutEnvironment(input) as never, ctx.signal));
       }
       case "write_stdin": {
         if (exec === undefined) return text("write_stdin isn't available here.", true);
@@ -252,14 +258,10 @@ export class HarnessGroup {
         if (exec === undefined) return text("apply_patch isn't available here.", true);
         const verdict = await this.#judge("apply_patch", input, ctx.callId);
         if (verdict !== undefined) return verdict;
-        const where = this.#callComputer(input);
-        if (typeof where === "object") return text(where.refused, true);
-        return asResult(await exec.apply_patch(this.execSession(where), withoutEnvironment(input) as never, ctx.signal));
+        return asResult(await exec.apply_patch(this.execSession(), withoutEnvironment(input) as never, ctx.signal));
       }
       case "view_image": {
-        const where = this.#callComputer(input);
-        if (typeof where === "object") return text(where.refused, true);
-        return this.#viewImage(typeof input["path"] === "string" ? input["path"] : "", where, ctx);
+        return this.#viewImage(typeof input["path"] === "string" ? input["path"] : "", ctx);
       }
       case "list_environments":
       case "attach_environment":
@@ -283,9 +285,9 @@ export class HarnessGroup {
 
   /** A picture: through the door on the attached computer (its holder judges), else this computer's own file (judged here as a Read:
    *  the read rules and the key files), read without blocking and no larger than `VIEW_IMAGE_MAX`. */
-  async #viewImage(path: string, computer: string | undefined, ctx: { callId: string; signal: AbortSignal }): Promise<GroupResult> {
+  async #viewImage(path: string, ctx: { callId: string; signal: AbortSignal }): Promise<GroupResult> {
     if (path === "") return text("view_image takes a path.", true);
-    const got = await this.#o.routing.door.readPicture(path, ctx.signal, computer);
+    const got = await this.#o.routing.door.readPicture(path, ctx.signal);
     if (got.kind === "error") return text(got.text, true);
     if (got.kind === "image") {
       // A model that calls our tools from inside its own script gets text only: the picture is also copied here, and its path said.

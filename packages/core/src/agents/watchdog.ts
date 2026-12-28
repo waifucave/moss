@@ -15,6 +15,7 @@
 // stall (review 3). The session counts the answer as progress, so the 10 minutes start again from it.
 import { AGENT_STALL_MS } from "../contracts/agent-backend";
 import type { Clock, TimerHandle } from "../contracts/clock";
+import { paused, sample } from "../clock/running-time";
 import { descendantsOf, readProcessTable, type ProcessTableReader } from "./process/table";
 
 export const STALL_CHECK_EVERY_MS = 60_000;
@@ -58,7 +59,7 @@ export class StallWatchdog {
   readonly #wallNow: () => number;
   readonly #log: ((line: string) => void) | undefined;
   #unreadable = false;
-  readonly #watched = new Map<Watched, { onStall: (limitMs: number) => void; timer?: TimerHandle }>();
+  readonly #watched = new Map<Watched, { onStall: (limitMs: number) => void; timer?: TimerHandle; resumedAt?: number }>();
 
   constructor(opts: StallWatchdogOptions) {
     this.#clock = opts.clock;
@@ -72,8 +73,8 @@ export class StallWatchdog {
 
   /** Watches a session until the returned function is called; `onStall` runs at most once, with the limit that ran out. */
   watch(w: Watched, onStall: (limitMs: number) => void): () => void {
-    const entry = { onStall } as { onStall: (limitMs: number) => void; timer?: TimerHandle };
-    this.#watched.set(w, entry);
+    this.#unwatch(w);
+    this.#watched.set(w, { onStall });
     this.#schedule(w);
     return () => this.#unwatch(w);
   }
@@ -87,7 +88,13 @@ export class StallWatchdog {
   #schedule(w: Watched): void {
     const e = this.#watched.get(w);
     if (!e) return;
-    e.timer = this.#clock.setTimeout(() => void this.#check(w), this.#every);
+    const before = sample(this.#clock);
+    e.timer = this.#clock.setTimeout(() => {
+      if (this.#watched.get(w) !== e) return;
+      const now = sample(this.#clock);
+      if (paused(before, now, this.#every)) e.resumedAt = now.wall;
+      void this.#check(w);
+    }, this.#every);
   }
 
   /** This session's limit now: its own, else the watchdog's. */
@@ -101,7 +108,8 @@ export class StallWatchdog {
     if (!w.busy() || w.waitingOnUser?.() === true) return false;
     const limit = this.limitOf(w);
     if (limit === null) return false;
-    if (this.#clock.now() - w.lastProgressAt() < limit) return false;
+    const sinceProgress = Math.max(w.lastProgressAt(), this.#watched.get(w)?.resumedAt ?? -Infinity);
+    if (this.#clock.now() - sinceProgress < limit) return false;
     const commands = w.runningCommands();
     if (commands.length === 0 || w.pid <= 0) return true;
     const wall = this.#wallNow();
@@ -123,7 +131,13 @@ export class StallWatchdog {
   async #check(w: Watched): Promise<void> {
     const e = this.#watched.get(w);
     if (!e) return;
-    if (await this.stalled(w)) {
+    const before = sample(this.#clock), progress = w.lastProgressAt();
+    const stalled = await this.stalled(w);
+    if (this.#watched.get(w) !== e) return;
+    // The process table itself can still be outstanding when this environment sleeps.
+    const now = sample(this.#clock);
+    if (paused(before, now, 0)) e.resumedAt = now.wall;
+    else if (stalled && w.busy() && !w.waitingOnUser?.() && w.lastProgressAt() === progress) {
       this.#unwatch(w);
       e.onStall(this.limitOf(w) ?? this.#stallMs);
       return;

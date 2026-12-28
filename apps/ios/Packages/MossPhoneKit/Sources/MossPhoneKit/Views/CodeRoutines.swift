@@ -148,8 +148,8 @@ private struct ScheduleEditor: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Name", text: $draft.name)
-                    TextField("What should the agent do?", text: $draft.instructions, axis: .vertical).lineLimit(4...16)
+                    TextField("Name", text: $draft.name).fadesWhenLong(draft.name).accessibilityIdentifier("code-routine-name")
+                    TextField("What should the agent do?", text: $draft.instructions, axis: .vertical).lineLimit(4...16).accessibilityIdentifier("code-routine-instructions")
                 }
                 Section("When") {
                     Menu("Set schedule") {
@@ -158,7 +158,7 @@ private struct ScheduleEditor: View {
                         Button("Weekdays at 9 AM") { draft.schedule = "0 9 * * 1-5" }
                         Button("Mondays at 9 AM") { draft.schedule = "0 9 * * 1" }
                     }
-                    TextField("Schedule", text: $draft.schedule).font(.body.monospaced())
+                    TextField("Schedule", text: $draft.schedule).fadesWhenLong(draft.schedule).font(.body.monospaced())
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                     Text(Sealed.visible(RoutineSchedule(draft.schedule).words())).font(.footnote).foregroundStyle(Theme.subtle)
                 }
@@ -173,11 +173,11 @@ private struct ScheduleEditor: View {
                             }
                         }
                     }
-                    TextField("Environment", text: $draft.computer).disabled(original != nil)
-                    TextField("Working folder", text: $draft.root)
-                    TextField("Agent", text: $draft.backend)
-                    TextField("Model (optional)", text: $draft.model)
-                    TextField("Effort (optional)", text: $draft.effort)
+                    TextField("Environment", text: $draft.computer).fadesWhenLong(draft.computer).disabled(original != nil)
+                    TextField("Working folder", text: $draft.root).fadesWhenLong(draft.root, keepsEnd: true).accessibilityIdentifier("code-routine-folder")
+                    TextField("Agent", text: $draft.backend).fadesWhenLong(draft.backend).accessibilityIdentifier("code-routine-agent")
+                    TextField("Model (optional)", text: $draft.model).fadesWhenLong(draft.model)
+                    TextField("Effort (optional)", text: $draft.effort).fadesWhenLong(draft.effort)
                 } header: { Text("Run on") } footer: {
                     Text("Each run starts a session in this folder, with the environment’s time and approval level.")
                 }.autocorrectionDisabled().textInputAutocapitalization(.never)

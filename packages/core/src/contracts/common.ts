@@ -4,7 +4,7 @@
 // the tests in `tests/` pin each fake's behaviour, so a lane can build against the fake and trust it to act as the real
 // implementation will. The real implementations live in their owners' folders and pass the same tests where a test
 // is not about the fake itself. After the spine merges, a contract changes only through the controller (plan §3).
-import { ERR, MOSS_ERR } from "@waifucave/moss-protocol";
+import { ERR, MOSS_ERR } from "@waifucave/moss-protocol/plugin-host";
 
 export type Unsubscribe = () => void;
 

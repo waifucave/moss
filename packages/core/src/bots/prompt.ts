@@ -10,7 +10,6 @@
 // file of its own (no link, one name), inside folders that are real folders, and capped, so a bot can't have the core
 // read something else into its prompt.
 import { dirname, join } from "node:path";
-import { BROWSER_FOLLOWS_ATTACH, PHONE_ENVIRONMENT } from "../tree/computer-tools";
 import { MEMORY_INDEX } from "./memory";
 import { readOwnFile } from "./own-file";
 import { MEMORY_TREE_PATH, type BotPaths } from "./paths";
@@ -53,13 +52,8 @@ export function escapeTags(text: string): string {
  *  local files without `cd`, and `cd` into one still runs there; without one (`mount` undefined: no mount can be had
  *  on this computer, or it failed), only `cp` and `mv` carry files between computers, as before. */
 export function otherComputersLine(o: { computer: string; scratch: string; shell?: "attached" | "by-folder"; mount?: { writeNote?: string; readOnly?: boolean; macPrivacy?: boolean } }): string {
-  // Attached to one computer (`tree/route.ts` `ShellMode`), an ENVIRONMENT to the agent: the tools to attach, list and transfer
-  // are taught, `cd` into another computer is not; the other computers' files are reached through the tools.
-  if (o.shell === "attached") {
-    const head = `- Your environments (the places the user lets you work in): you are attached to one environment at a time, and your shell commands and file tools (Read, Write, Edit, Glob, Grep) act on it; you start attached to ${o.computer}, where you run. list_environments shows each environment's environment_id, whether it is online and which one you are attached to; attach_environment {environment_id} moves you to another, and you stay there across turns until you call attach_environment again (an offline one can't be attached; if the one you are attached to goes off, calls answer "environment offline" and you stay attached to it). A path you give (/…, ~, C:\\… or a relative one) is the attached environment's; every environment's files are also home/<Name>/… (home/${o.computer}/… for this one), which names that environment whichever one you are attached to. The places MOSS named to you on ${o.computer} (your scratch folder, your memory, saved tool output, what the person sent) still open there. A \`cd home/<Name>/…\` in a command does not move you: it is only the command's own text. To carry files between environments use transfer_files {from, to, move?}: it copies (or moves) straight from one environment to the other, never replaces a file that's there (remove it there first), and takes a folder whole. ${BROWSER_FOLLOWS_ATTACH} ${PHONE_ENVIRONMENT}`;
-    // Attached mode never speaks of a live folder: nothing is mounted for it.
-    return head;
-  }
+  // In attached mode only the devices block describes environments.
+  if (o.shell === "attached") return "";
   const head = `- The files of each of the user's environments: home/ and the environment's name (home/${o.computer}/… for this one) in Read, Write, Edit, Glob and Grep, always as the full path. A shell command that starts with \`cd home/…\` into another environment runs in that environment, and the commands after it stay there; your file tools' relative paths stay in your scratch folder.`;
   if (o.mount === undefined) {
     return `${head} A shell command runs in one environment: of shell commands only \`cp\` and \`mv\` move files between environments (\`cp home/A/… home/B/…\`; they never replace a file that's there, \`-f\` included: remove it there first); to use another environment's files in any other command, run it there or copy them here first.`;
@@ -76,12 +70,15 @@ export function memoryBlock(o: { paths: BotPaths; computer: string; shell?: "att
   const lines = [
     "<memory>",
     "You keep a persistent memory of your own, across every conversation and restart, kept the same in all of the user's environments: Markdown files in one folder of your folder tree. Read them with Read, and write and edit them with Write and Edit; only your own conversation and side threads can reach it.",
-    `- Your memory folder: ${MEMORY_TREE_PATH}/ (in Read, Write, Edit, Glob and Grep). Inside a shell command it is ${paths.memory}/: the shell doesn't know folder-tree paths other than a leading \`cd\`.`,
+    o.shell === "attached"
+      ? `- Your memory folder is ${MEMORY_TREE_PATH}/. Its path on the session host is ${paths.memory}/.`
+      : `- Your memory folder: ${MEMORY_TREE_PATH}/ (in Read, Write, Edit, Glob and Grep). Inside a shell command it is ${paths.memory}/: the shell doesn't know folder-tree paths other than a leading \`cd\`.`,
     `  ${MEMORY_INDEX} links to each memory file, one line per file. Read relevant files. Save lasting facts and agreements in a file and link it here. Correct or remove mistakes. Only the first ${MEMORY_INDEX_MAX_LINES} lines (up to ${MEMORY_INDEX_MAX_BYTES} bytes) appear here.`,
     `- Your background agents' transcripts: ${paths.agents}/ (each task notification names its file).`,
-    `- Scratch, for working files: ${paths.scratch}/ on ${o.computer}. It is never synced and isn't memory.`,
-    // Lane XC (the controller's ruling: file tools never follow the shell's tree folder).
-    otherComputersLine({ computer: o.computer, scratch: paths.scratch, ...(o.shell === undefined ? {} : { shell: o.shell }), ...(o.mount ? { mount: o.mount } : {}) }),
+    o.shell === "attached"
+      ? `- Scratch files in ${paths.scratch}/ stay local and are separate from memory.`
+      : `- Scratch, for working files: ${paths.scratch}/ on ${o.computer}. It is never synced and isn't memory.`,
+    ...(o.shell === "attached" ? [] : [otherComputersLine({ computer: o.computer, scratch: paths.scratch, mount: o.mount })]),
   ];
   if (index === undefined || (!index.cut && index.text.trim() === "")) lines.push(`${MEMORY_INDEX} is empty so far.`);
   else {

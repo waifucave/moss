@@ -8,6 +8,9 @@ import PackageDescription
 // natively with OpenUI's own SwiftUI renderer (`OpenUI`) and judged drawable with its parser (`OpenUILang`), over the
 // same catalogue the desktop draws (plugins/moss/plugins/conversation/openui-spec.json). The exact version is pinned,
 // and Package.resolved pins swift-syntax, which builds OpenUI's macros (nothing of it ships in the app).
+//
+// A formula in a reply is drawn by SwiftMath (https://github.com/mgriebling/SwiftMath, MIT) with CoreText, no web page. The
+// maths fonts it carries are under the GUST font licence and the SIL Open Font License; their texts are in its bundle.
 let package = Package(
     name: "MossPhoneKit",
     defaultLocalization: "en",
@@ -15,6 +18,7 @@ let package = Package(
     products: [.library(name: "MossPhoneKit", targets: ["MossPhoneKit"])],
     dependencies: [
         .package(url: "https://github.com/thesysdev/openui", exact: "1.3.0"),
+        .package(url: "https://github.com/mgriebling/SwiftMath", exact: "1.8.1"),
     ],
     targets: [
         .target(
@@ -22,8 +26,9 @@ let package = Package(
             dependencies: [
                 .product(name: "OpenUI", package: "openui"),
                 .product(name: "OpenUILang", package: "openui"),
+                .product(name: "SwiftMath", package: "SwiftMath"),
             ],
-            resources: [.process("Resources/Words"), .process("Resources/AgentMarks.xcassets"), .copy("Resources/living-bots.js"), .copy("Resources/shard-bots.js"), .copy("Resources/session-icons.json"), .copy("Resources/tab-page-script.js")],
+            resources: [.process("Resources/Words"), .process("Resources/AgentMarks.xcassets"), .copy("Resources/living-bots.js"), .copy("Resources/shard-bots.js"), .copy("Resources/session-icons.json"), .copy("Resources/licences.json"), .copy("Resources/tab-page-script.js")],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         .testTarget(

@@ -1,20 +1,15 @@
 // What a coding harness (Claude Code, Codex, Grok, OpenCode and the rest of the agents registry) is told about an attached
 // session, written ONCE here, and the door each harness takes it through.
 //
-// The point: while the session is attached to another of the person's computers, the harness can work on both at once: MOSS's own
-// tools (the group the bridge serves) act on the attached computer, and all of its built-in tools (shell, file reading and editing, search, images) always act on
-// the computer it runs on. Work meant for the attached computer goes through the MOSS tools. The wording is the one checked on a
-// real Codex (3 of 3 attached tasks, 2 of 2 with work on both computers at once), with the server's real name and tool names. Nothing of the harness's is hidden,
-// disabled or rerouted: it is told, and the one note (`ownCallNote`) names the computer a built-in call ran on, as information.
-//
+// A harness's built-ins are local. Tell it to return before using them.
 // THE DOORS (what each harness reads, from its quirks file `systemPromptChannel` and what MOSS builds for it):
 //
 // | Door                                   | Harnesses                                                                                         |
 // | :------------------------------------- | :------------------------------------------------------------------------------------------------ |
 // | `developer_instructions` in the session's `CODEX_CONFIG` | Codex                                                                           |
 // | the system prompt, appended (`_meta.systemPrompt`)       | Claude Code (MOSS's own coding agent too)                                       |
-// | the system prompt, appended (`_meta.antigravity.systemPrompt.append`, when the adapter offers it) | Antigravity (and its group description, for when it doesn't) |
-// | none: the group's own description (the tools' descriptions and the MCP server's instructions)    | Copilot, Cursor, DeepSeek, Devin, Devin Cloud, Gemini, Grok, Kimi, OpenCode, Qwen |
+// | the system prompt, appended (`_meta.antigravity.systemPrompt.append`, when the adapter offers it) | Antigravity uses the group description because this channel is optional |
+// | none: the description of one preloaded group tool    | Copilot, Cursor, DeepSeek, Devin, Devin Cloud, Gemini, Grok, Kimi, OpenCode, Qwen |
 //
 // A harness a plugin adds takes the door its own quirks file names (`systemPromptChannel`), else the group's description.
 import type { AgentQuirks } from "../../contracts/agent-backend";
@@ -28,19 +23,14 @@ export const GROUP_ATTACH_TOOLS: readonly string[] = [...GROUP_SHELL_TOOLS, ...G
 
 /** The instruction, with the names the group REALLY exposes (`tools`, the group's tool names, `server` its name); undefined when
  *  the group has no shell, edit or picture tool, because then there is nothing to tell the harness to use. */
-export function attachedInstruction(a: { server: string; tools: readonly string[] }): string | undefined {
+export function attachedInstruction(a: { server: string; tools: readonly string[]; opening?: string }): string | undefined {
   const shell = GROUP_SHELL_TOOLS.find((t) => a.tools.includes(t));
   const edits = GROUP_EDIT_TOOLS.filter((t) => a.tools.includes(t));
   const pictures = GROUP_IMAGE_TOOLS.filter((t) => a.tools.includes(t));
   if (shell === undefined && edits.length === 0 && pictures.length === 0) return undefined;
   const names = [...(shell === undefined ? [] : [shell]), ...edits, ...pictures].join(", ");
-  return [
-    "You are running inside MOSS.",
-    "This session can be attached to another of the person's environments.",
-    `The MOSS tools (${names} of the "${a.server}" server) act in the attached environment.`,
-    "Your built-in tools (shell, file reading and editing, search, images) always act where you run.",
-    "Work meant for the attached environment goes through the MOSS tools; use your built-in tools for work meant for where you run.",
-  ].join(" ");
+  const use = `Work meant for the attached environment goes through the MOSS tools (${names} of the "${a.server}" server). Use your built-in tools only while attached to the session host.`;
+  return a.opening ? `${use}\n${a.opening}` : use;
 }
 
 /** One clause the attach result adds for a harness: its own tools stay on the computer it runs on. */
@@ -63,15 +53,15 @@ export function instructionDoorOf(backend: string, quirks: Pick<AgentQuirks, "mc
   return channel === "_meta.systemPrompt" || channel === "_meta.antigravity.systemPrompt.append" ? "system-prompt" : "group";
 }
 
-/** Whether the instruction also goes into the group's description: for a harness with no door, and for Antigravity, whose door
- *  depends on what the adapter offers at its start. */
+/** Use one preloaded description when the system channel is missing or optional. */
 export function needsGroupDescription(backend: string, quirks: Pick<AgentQuirks, "mcp">): boolean {
   return instructionDoorOf(backend, quirks) === "group" || quirks.mcp.systemPromptChannel === "_meta.antigravity.systemPrompt.append";
 }
 
-/** The group's tool descriptions with the instruction added to the tools that carry it, once each. */
+/** A harness without a reliable system channel sees the instruction on one preloaded tool. */
 export function withInstructionInDescriptions<T extends { name: string; description: string }>(tools: readonly T[], instruction: string): T[] {
-  return tools.map((t) => (GROUP_ATTACH_TOOLS.includes(t.name) && !t.description.includes(instruction) ? { ...t, description: `${t.description}\n\n${instruction}` } : t));
+  const carrier = GROUP_ATTACH_TOOLS.find(name => tools.some(t => t.name === name));
+  return tools.map(t => t.name === carrier && !t.description.includes(instruction) ? { ...t, description: `${t.description}\n\n${instruction}` } : t);
 }
 
 /** Codex's cap on one tool result, in tokens (its default is lower, and cuts at about 48,000 characters). */

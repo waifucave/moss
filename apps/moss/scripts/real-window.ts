@@ -24,8 +24,10 @@ const electron = createRequire(join(root, "package.json"))("electron") as string
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // The provider-words scene uses the same laptop-sized display as MOSS Code.
 const eventFile = process.env.GITHUB_EVENT_PATH;
-const failures = eventFile !== undefined && JSON.parse(readFileSync(eventFile, "utf8")).inputs?.scenes === "provider-words";
-if (failures) {
+const scene = eventFile && JSON.parse(readFileSync(eventFile, "utf8")).inputs?.scenes;
+const failures = scene === "provider-words";
+const telemetry = scene === "settings-tab-telemetry";
+if (failures || telemetry) {
   const tool = join(out, "pictures-screen");
   if (spawnSync("clang", ["-fobjc-arc", "-framework", "Cocoa", join(root, "../desktop/scripts/pictures-screen.m"), "-o", tool]).status !== 0) throw new Error("Could not build the test display");
   const screen = spawn(tool, [], { stdio: ["ignore", "pipe", "inherit"] });
@@ -44,6 +46,7 @@ for (const theme of ["light", "dark"] as const) for (const long of failures ? [f
   // MOSS as a person opens it: nothing drives the window (a shown one takes no debugging port), the look is the one the engine keeps.
   const engine = await startFakeEngine({ home, world: "strip", appearance: theme, noCards: true, peerPid: () => pid });
   const env: NodeJS.ProcessEnv = { ...process.env, MOSS_HOME: home, MOSS_USER_DATA: join(home, "user-data"), MOSS_RENDER_SCENES: "native-day" };
+  if (telemetry) env.MOSS_TELEMETRY_PICTURE = theme;
   if (failures) {
     env.MOSS_PROVIDER_PICTURE = theme;
     if (long) env.MOSS_PROVIDER_LONG = "1";
@@ -62,20 +65,20 @@ for (const theme of ["light", "dark"] as const) for (const long of failures ? [f
   const child = spawn(electron, [root, "--use-mock-keychain", "--mute-audio"], { env, stdio: ["ignore", "inherit", "inherit"] });
   pid = child.pid;
   try {
-    const shown = () => engine.calls().some((c) => c.method === "presence.report" && JSON.stringify(c.params).includes('"kind":"bot"'));
+    const shown = () => telemetry ? existsSync(join(home, "native-telemetry")) : engine.calls().some((c) => c.method === "presence.report" && JSON.stringify(c.params).includes('"kind":"bot"'));
     for (let i = 0; i < 180 && !shown(); i++) await sleep(500);
     if (!shown()) throw new Error("the window never said it shows a bot");
     // To the front, so the buttons are in colour; then the start page has left.
     const front = spawnSync("osascript", ["-e", `tell application "System Events" to set frontmost of (first process whose unix id is ${pid}) to true`], { encoding: "utf8", timeout: 15_000 });
     if (front.status !== 0) console.log(`real-window: not brought to the front: ${front.stderr}`);
-    if (failures) {
-      const marker = join(home, "native-words");
+    if (failures || telemetry) {
+      const marker = join(home, telemetry ? "native-telemetry" : "native-words");
       for (let i = 0; i < 150 && !existsSync(marker); i++) await sleep(200);
       if (!existsSync(marker)) throw new Error("The failure line was not shown");
       const { x, y, width, height } = JSON.parse(readFileSync(marker, "utf8"));
       console.log("Chat ready", theme, x, y, width, height);
       if (width !== 1512 || height !== 949) throw new Error("The app did not fill the laptop display");
-      const shot = spawnSync("screencapture", ["-x", "-t", "png", "-R" + x + "," + y + ",1512,949", join(out, "provider-words-" + (long ? "long-" : "") + theme + ".png")], { timeout: 30_000 });
+      const shot = spawnSync("screencapture", ["-x", "-t", "png", "-R" + x + "," + y + ",1512,949", join(out, (telemetry ? "telemetry-" : "provider-words-") + (long ? "long-" : "") + theme + ".png")], { timeout: 30_000 });
       if (shot.status !== 0) throw new Error("Could not capture the chat");
       continue;
     }

@@ -69,7 +69,7 @@ const allowing = (w: World): World => {
   return w;
 };
 
-function make(spawn: SpawnClaudeCodeProcess, o: WorldOptions & { pause?: WorldOptions["pause"]; base?: Partial<Options>; query?: MossCodeDeps["query"]; execTool?: MossCodeDeps["execTool"]; many?: MossCodeDeps["many"]; windowsShell?: MossCodeDeps["windowsShell"]; sandboxReady?: () => boolean } = {}): World {
+function make(spawn: SpawnClaudeCodeProcess, o: WorldOptions & { pause?: WorldOptions["pause"]; base?: Partial<Options>; query?: MossCodeDeps["query"]; execTool?: MossCodeDeps["execTool"]; many?: MossCodeDeps["many"]; helperLimit?: () => number; windowsShell?: MossCodeDeps["windowsShell"]; sandboxReady?: () => boolean } = {}): World {
   let w!: World;
   w = new World({
     ...o,
@@ -84,7 +84,7 @@ function make(spawn: SpawnClaudeCodeProcess, o: WorldOptions & { pause?: WorldOp
       pause: o.pause ?? { mayAct: () => true },
       ...(o.query ? { query: o.query } : {}),
       ...(o.execTool ? { execTool: o.execTool } : {}),
-      ...(o.many ? { many: o.many, tasks: {
+      ...(o.many ? { many: o.many, helperLimit: o.helperLimit, tasks: {
         started: (id: string, task: string, info: never) => (w.host as unknown as DurableSessionHost).taskStarted(id, task, info),
         ended: (id: string, task: string, failed?: boolean) => (w.host as unknown as DurableSessionHost).taskEnded(id, task, failed), gone: () => {},
       } } : {}),
@@ -586,8 +586,8 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     expect(w.host.get(JSON.parse(String(result["output"])).member)).toMatchObject({ title: "Review" });
   });
   /** A session with many agents on, that sends off one writer for each of `files`, `together` or one after the other. */
-  async function writers(level: "ask" | "read-only", files: readonly string[], together: boolean) {
-    const w = make(spawn, { durableHost: true, level, many: { atOnce: () => 20, planPercent: async () => undefined } });
+  async function writers(level: "ask" | "read-only", files: readonly string[], together: boolean, limit = 60) {
+    const w = make(spawn, { durableHost: true, level, helperLimit: () => limit, many: { atOnce: () => 20, planPercent: async () => undefined } });
     const paths = files.map((f) => join(w.project, f));
     const agents = paths.map((f) => `agent(${JSON.stringify(`CALL Write ${JSON.stringify({ file_path: f, content: "ok" })}`)})`);
     const script = `export const meta = { name: "writers", description: "a file each" };\nreturn ${together ? `await parallel([${agents.map((x) => `() => ${x}`).join(", ")}])` : `[${agents.map((x) => `await ${x}`).join(", ")}]`};`;
@@ -602,7 +602,7 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
       expect(await w.approvals.answer(card.id, { optionId: card.options.find((o) => o.kind === kind)!.id, hash: card.hash, proof: { via: "sealed-frame", frame, input: "click", at: w.clock.now() } }, { role: "app" })).toBe("accepted");
     };
     const over = () => waitFor(() => (w.host as unknown as DurableSessionHost).tasks.list(sessionId).some((t) => t.many !== undefined && t.endedAt !== undefined), "the end of them all");
-    return { w, answer, over, written: () => paths.filter((f) => existsSync(f)).length };
+    return { w, answer, over, sessionId, written: () => paths.filter((f) => existsSync(f)).length };
   }
 
   // The owner's condition for "Many agents": the level of the session holds for each of them.
@@ -617,6 +617,17 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     const reads = await writers("read-only", ["one.txt"], false);
     await reads.over();
     expect([reads.written(), reads.w.approvals.cards()]).toEqual([0, []]);
+  });
+
+  test("a parallel workflow at the shared limit waits and finishes with every result", async () => {
+    const s = await writers("ask", ["first.txt", "second.txt", "third.txt"], true, 1);
+    const tasks = () => (s.w.host as unknown as DurableSessionHost).tasks.list(s.sessionId);
+    await waitFor(() => tasks().find(t => t.many)?.waiting?.(), "an agent waiting for a place");
+    for (let i = 0; i < 3; i++) await s.answer("approve");
+    await s.over();
+    expect(s.written()).toBe(3);
+    expect(tasks().find(t => t.many)?.agents).toMatchObject({ running: 0, finished: 3 });
+    expect(tasks().filter(t => t.of && t.endedAt !== undefined && !t.failed)).toHaveLength(3);
   });
 
   test("many agents that ask at once wait for their place among the open cards, and none is refused for it", async () => {

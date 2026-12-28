@@ -33,8 +33,8 @@ describe("the settings window", () => {
     const dialog = screen.getByRole("dialog", { name: "Settings" });
     expect(dialog.getAttribute("aria-modal")).toBe("true");
     const nav = screen.getByRole("navigation", { name: "Sections" });
-    // Keys and sign-ins, Models, OpenSky, Private files and the coding agent are listed only where the host gives their doors (their own tests).
-    expect(within(nav).getAllByRole("tab")).toHaveLength(SECTIONS.length - 5);
+    // Keys and sign-ins, Models, OpenSky, Private files, Telemetry and the coding agent are listed only where the host gives their doors (their own tests).
+    expect(within(nav).getAllByRole("tab")).toHaveLength(SECTIONS.length - 6);
     expect(within(nav).getAllByRole("tab").map((b) => b.textContent)).toEqual([
       "Account", "Appearance", "Notifications", "Devices", "Plugins", "Tools", "Approval level",
     ]);
@@ -702,6 +702,17 @@ describe("Keys and sign-ins", () => {
     fireEvent.keyDown(field, { key: "Enter" });
     expect(onKeySave).toHaveBeenCalledWith("p27#0", "sk-dummy");
     expect(document.querySelector("[data-key-field]")).toBeNull();
+  });
+
+  test("a key saved for another provider is offered on the row of the one it fits, beside adding one", () => {
+    const onKeySignIn = mock(async (_id: string) => "Signed in.");
+    const claude = { id: "moss/model-vertex-anthropic#0", name: "Claude on Google Cloud", method: "api-key" as const, connected: false, status: "Key saved", saved: "moss/model-vertex-anthropic#1" };
+    setup({ section: "keys", keys: [rows[0]!, claude], onKeySave: async () => undefined, onKeySignIn });
+    fireEvent.click(screen.getByRole("button", { name: "Add a provider" }));
+    const row = within(screen.getByRole("group", { name: "Claude on Google Cloud" }));
+    expect(row.getAllByRole("button").map((b) => b.textContent)).toEqual(["Use the key saved for Google Vertex AI", "Add key"]);
+    fireEvent.click(row.getByRole("button", { name: "Use the key saved for Google Vertex AI" }));
+    expect(onKeySignIn).toHaveBeenCalledWith("moss/model-vertex-anthropic#1");
   });
 
   test("a link that names a provider opens it among the rest, marked", () => {

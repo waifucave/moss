@@ -162,6 +162,7 @@ export { runRuntimesProbe, type RuntimesProbeResult } from "./runtime-sdk/runtim
 // WS-23: reached only by the CLI's static `__embedded-probe` argv route (`scripts/verify-embedded-compiled.ts`).
 export { runEmbeddedProbe, type EmbeddedProbeResult } from "./runtime-sdk/embedded-probe";
 export { diagnoseRuntimes, type RuntimesReport } from "./runtime-sdk/runtimes-doctor";
+export { toolCallsDoctorLine } from "./usage/ledger";
 export { RUNTIME_BUNDLE_LAYOUT, bundleRuntimePath, parseVersionsJson, type VersionsJson, type RuntimeBundleEntry } from "./runtime-sdk/bundle-layout";
 export { WorkflowRuntime, type WorkflowRuntimeDeps, type WorkflowRuntimeEvent, type WorkflowLaunch } from "./workflows/runtime";
 export { WorkflowStore, userWorkflowsDir, type ResolvedWorkflow } from "./workflows/store";
@@ -225,6 +226,7 @@ export { resolveAntExecutable, antExecutablePath } from "./runtime-sdk/bundle-la
 // is to work when the daemon does not — so the CLI reaches these two through the package barrel.
 export {
   diagnoseRuntimeState,
+  callerDoctorLine,
   repairRuntimeState,
   isDaemonLockHeld,
   DAEMON_RUNNING_REFUSAL,

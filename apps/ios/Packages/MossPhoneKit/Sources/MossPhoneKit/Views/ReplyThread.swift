@@ -41,6 +41,24 @@ struct ReplyLine: View {
         .accessibilityLabel(phoneText("Reply to: {0}", words)).accessibilityHint("Shows the whole thread")
     }
 }
+
+/// Request focus only after the overlay has left and the original line is back in the accessibility tree.
+struct ReturnToReplyLine: ViewModifier {
+    let id: String
+    let model: ConversationModel
+    @AccessibilityFocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        content.accessibilityFocused($focused)
+            .task(id: model.restoreReplyLine == id) {
+                guard model.restoreReplyLine == id else { return }
+                await FrameClock.presented()
+                guard !Task.isCancelled, model.restoreReplyLine == id, model.openThread == nil else { return }
+                focused = true
+                model.restoreReplyLine = nil
+            }
+    }
+}
 /// Down, then to the right.
 private struct ReplyArrow: Shape {
     func path(in r: CGRect) -> Path {
@@ -191,11 +209,10 @@ struct ThreadOver: View {
         }
         .environment(\.replyInterface, context).environment(\.replyStyle, .bubbles)
         .background { Rectangle().fill(.regularMaterial).overlay(Color(uiColor: .systemBackground).opacity(0.45)).ignoresSafeArea().opacity(ground ? 1 : 0) }
-        .onAppear { AttachedKeyboard.shared.threads = model }
         .onChange(of: messages.map(\.id)) { _, ids in if here { model.flight.inThread = Set(ids); model.flight.linesAway = Set(ids) } }
         .onChange(of: model.saidBeside) { _, beside in if beside != nil { model.closeThread() } }
         .onChange(of: model.threadCloses) { _, closes in if closes { close() } }
-        // No modal: the message box under it answers in the thread, so it stays in reach. (The chat behind is out of it: ConversationScreen.)
+        // The composer is a sibling. Keep both in reach, with the transcript hidden by ConversationScreen.
         .accessibilityElement(children: .contain).accessibilityLabel("Thread")
         .accessibilityAction(.escape) { model.closeThread() }
         .accessibilityIdentifier("reply-thread")

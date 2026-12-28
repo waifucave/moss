@@ -1,9 +1,23 @@
 package com.waifucave.moss.phone.ui
 
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import com.waifucave.moss.phone.model.*
+
+internal data class CodeAppearance(val theme: String, val font: FontFamily)
+internal val LocalCodeAppearance = compositionLocalOf<CodeAppearance?> { null }
+
+internal fun codeAppearance(host: SettingsComputerList?): CodeAppearance {
+    fun value(id: String) = (host?.entries?.firstOrNull { it.id == id && it.shown(PhoneApp.code) }?.value as? SettingValue.Text)?.value
+    val face = value("ui.codeFont")?.takeIf { it.isNotBlank() && it.length <= 60 }?.let {
+        android.graphics.Typeface.create(it, android.graphics.Typeface.NORMAL).takeUnless { found -> found == android.graphics.Typeface.DEFAULT }
+    }
+    return CodeAppearance(value("ui.codeTheme") ?: "theme", if (face == null) FontFamily.Monospace else FontFamily(face))
+}
 
 /**
  * Colours for a block of code in a bot's answer: words, strings, numbers, calls, types and comments, told apart by one pass of one
@@ -91,8 +105,30 @@ internal object CodeColours {
         Kind.comment -> quiet
     }
 
-    fun coloured(code: String, language: String?, dark: Boolean, quiet: Color): AnnotatedString = buildAnnotatedString {
-        append(code)
-        for (p in pieces(code, language).orEmpty()) addStyle(SpanStyle(color = colour(p.kind, dark, quiet)), p.start, p.end)
+    private fun palette(theme: String, kind: Kind, dark: Boolean, quiet: Color) = when (theme to kind) {
+        "warm" to Kind.keyword -> if (dark) Color(0xFFF0957F) else Color(0xFFA03A2E)
+        "warm" to Kind.string -> if (dark) Color(0xFFE2C46B) else Color(0xFF6E5B00)
+        "warm" to Kind.number -> if (dark) Color(0xFFE0A0CC) else Color(0xFF8A3F74)
+        "warm" to Kind.call -> if (dark) Color(0xFFF0B06E) else Color(0xFF8A4B12)
+        "warm" to Kind.type -> if (dark) Color(0xFFC3CC7A) else Color(0xFF5B6416)
+        "cool" to Kind.keyword -> if (dark) Color(0xFF93AEFF) else Color(0xFF3A55B8)
+        "cool" to Kind.string -> if (dark) Color(0xFF7FD6C4) else Color(0xFF0A6A5C)
+        "cool" to Kind.number -> if (dark) Color(0xFFC6A6F5) else Color(0xFF7044A8)
+        "cool" to Kind.call -> if (dark) Color(0xFF86C8F2) else Color(0xFF1F6391)
+        "cool" to Kind.type -> if (dark) Color(0xFFB0BEE6) else Color(0xFF4A5A86)
+        "strong" to Kind.keyword -> if (dark) Color(0xFFFF7AC6) else Color(0xFFB0007A)
+        "strong" to Kind.string -> if (dark) Color(0xFF7EE787) else Color(0xFF0A6B1F)
+        "strong" to Kind.number -> if (dark) Color(0xFF79C0FF) else Color(0xFF0550C8)
+        "strong" to Kind.call -> if (dark) Color(0xFFD2A8FF) else Color(0xFF6A32C9)
+        "strong" to Kind.type -> if (dark) Color(0xFFFFB870) else Color(0xFF9A4600)
+        else -> colour(kind, dark, quiet)
     }
+
+    fun coloured(code: String, language: String?, dark: Boolean, quiet: Color, theme: String = "theme"): AnnotatedString =
+        readPart(ReplyPart.Code, code) {
+            buildAnnotatedString {
+                append(code)
+                if (theme != "plain") for (p in pieces(code, language).orEmpty()) addStyle(SpanStyle(color = palette(theme, p.kind, dark, quiet)), p.start, p.end)
+            }
+        } ?: AnnotatedString(code)
 }

@@ -24,6 +24,9 @@
 //   (`account-use.ts`) turns a provider on that is reached with the person's MOSS account: nothing is typed or opened, and it
 //   waits (`refreshing`) for the account's own sign-in (`account.signIn`) where there is none yet.
 //
+//   `google-cloud-key`: Claude on Google Cloud takes over the key saved for Gemini there, with one press. That entry is listed only while there is such a
+//   key and none of its own.
+//
 // * a plugin's remote MCP servers (`connectors`, `agent/mcp/connector-sign-in.ts`): one that asked for an OAuth sign-in, or has
 //   one, is listed after the others as an `oauth-pkce` sign-in. Its tokens are the MCP sign-ins' own, not the plugin's secret.
 //
@@ -49,6 +52,7 @@ import { handler, requireUser, type MethodHandler } from "../rpc/handler";
 import { credentialValueRefusal, removeCredential } from "./credentials";
 import { ACCOUNT_USE, accountUseOn, isAccountFlow, usesAccount } from "./account-use";
 import { bundledModelProviderOf, modelPluginSlotFor } from "./model-plugins/keychain-tokens";
+import { CLAUDE_ON_GOOGLE, GEMINI_ON_GOOGLE, googleKeyToKeep, keyFromGemini, SAVED_KEY_FLOW, SAVED_KEY_HANDLER, SAVED_KEY_NAME } from "./model-plugins/google-cloud";
 import { NO_KEY_ORIGINS, type KeyItemId, type KeyOrigins } from "../sync/key-origin";
 import { installedModelPlugins } from "./model-plugins";
 import { activeCatalog } from "./model-plugins/catalog-source";
@@ -364,6 +368,14 @@ export function createPluginAuth(deps: PluginAuthDeps): PluginAuth {
     return { state: "signed-in" };
   };
   const runCoreFlow = async (id: string, index: number, flow: string, provider: string | undefined): Promise<{ state: PluginAuthView["state"]; authorizeUrl?: string }> => {
+    if (flow === SAVED_KEY_FLOW) {
+      const key = provider === CLAUDE_ON_GOOGLE ? keyFromGemini(await deps.secrets.get(modelPluginSlotFor(GEMINI_ON_GOOGLE).account)) : undefined;
+      if (key === undefined) throw new ContractError("refused", "There is no key saved for Google Vertex AI here.");
+      await writeCredentialMaterial(deps.secrets, modelPluginSlotFor(CLAUDE_ON_GOOGLE).account, { kind: "api-key", key });
+      await afterKeyChange([CLAUDE_ON_GOOGLE]);
+      for (const n of authEntriesOf(record(id))) await announce(id, n.index);
+      return { state: "signed-in" };
+    }
     if (flow !== "xai-device") throw new ContractError("refused", `the ${flow} sign-in runs from its own door (provider.login), not here`);
     if (provider === undefined) throw new ContractError("refused", "xAI's device sign-in is for its bundled model plugin only");
     const store = storeIntoSlot(deps.secrets, modelPluginSlotFor(provider).account);
@@ -469,7 +481,11 @@ export function createPluginAuth(deps: PluginAuthDeps): PluginAuth {
         ...own.map((n) => view(id, n, bundled !== undefined && n.provider === bundled ? bundled : undefined)),
         ...connectors.map((server, k) => connectorView(id, own.length + k, server)),
       ]);
-      return views.filter((v): v is PluginAuthView => v !== undefined);
+      const offered = views.filter((v): v is PluginAuthView => v !== undefined);
+      if (bundled !== CLAUDE_ON_GOOGLE) return offered;
+      const saved = !offered.some((v) => v.method === "api-key" && v.state === "signed-in")
+        && keyFromGemini(await deps.secrets.get(modelPluginSlotFor(GEMINI_ON_GOOGLE).account).catch(() => null)) !== undefined;
+      return offered.flatMap((v) => (v.secret !== SAVED_KEY_HANDLER ? [v] : saved ? [{ ...v, name: SAVED_KEY_NAME, state: v.state === "signed-in" ? "signed-out" as const : v.state }] : []));
     },
 
     originsOf(id) {
@@ -496,6 +512,10 @@ export function createPluginAuth(deps: PluginAuthDeps): PluginAuth {
       if (running.get(runKey) === "refreshing") throw new ContractError("busy", "this sign-in is already running");
       if (entry.method === "api-key") {
         if (key === undefined) throw new ContractError("invalid", "an API key sign-in needs the key");
+        // The file Google gives is JSON on several lines: kept on one, once it is known to be one of those.
+        const google = provider === CLAUDE_ON_GOOGLE || provider === GEMINI_ON_GOOGLE ? googleKeyToKeep(key) : undefined;
+        if (google !== undefined && "refused" in google) throw new ContractError("invalid", google.refused);
+        if (google !== undefined) key = google.key;
         const refusal = credentialValueRefusal(key);
         if (refusal !== undefined) throw new ContractError("invalid", refusal.message);
         const value = key.trim();

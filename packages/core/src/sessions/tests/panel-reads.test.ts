@@ -393,8 +393,9 @@ describe("the session panels' reads", () => {
     expect(await make("darwin")["session.programs"]!({}, USER)).toEqual({ programs: [{ id: "zed", name: "Zed" }] });
     expect(await make("linux")["session.programs"]!({}, USER)).toEqual({ programs: [{ id: "vscode", name: "VS Code" }] });
     await make("darwin")["session.folderOpen"]!({ id: "s_code", program: "zed" }, USER);
+    await make("darwin")["session.folderOpen"]!({ id: "s_code", program: "zed" }, { caller: { kind: "user", client: "ios", device: "phone" } });
     await make("linux")["session.folderOpen"]!({ id: "s_code", program: "vscode" }, USER);
-    expect(did).toEqual([["/usr/bin/open", "-a", join(apps, "Zed.app"), dir], ["/usr/bin/code", dir]]);
+    expect(did).toEqual([["/usr/bin/open", "-a", join(apps, "Zed.app"), dir], ["/usr/bin/open", "-a", join(apps, "Zed.app"), dir], ["/usr/bin/code", dir]]);
     await expect(make("darwin")["session.folderOpen"]!({ id: "s_code", program: "cursor" }, USER)).rejects.toMatchObject({ message: "That program isn't installed here any more." });
   });
   test("session.folderOpen: the session's folder is shown here; one that is on another computer, or gone, is refused, and so is another device", async () => {

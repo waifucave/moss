@@ -67,6 +67,7 @@ struct BotTopBar: View {
     @Environment(\.openBotVoice) private var openVoice
     @Environment(\.botControls) private var controls
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var letters
     static let faceSize: CGFloat = 64
     /// The free room under the name's capsule, part of the bar.
     static let foot: CGFloat = 14
@@ -93,7 +94,13 @@ struct BotTopBar: View {
 
     /// The shade on the glass of the name in the dark: the face's glow spreads behind its letters, and a message of the person's own lies under them, which
     /// wears the bot's colour. White is the brightest of both.
-    private var nameShade: some View { Capsule().fill(Color.black.opacity(0.36)).allowsHitTesting(false) }
+    private var nameShade: some View {
+        let ink = Color.black.opacity(0.36)
+        return Group {
+            if letters.isAccessibilitySize { RoundedRectangle(cornerRadius: 24).fill(ink) }
+            else { Capsule().fill(ink) }
+        }.allowsHitTesting(false)
+    }
 
     private var botHeader: some View {
         ZStack(alignment: .top) {
@@ -106,11 +113,14 @@ struct BotTopBar: View {
                         Text(bot.name)
                             .font(.body)
                             .foregroundStyle(.primary)
-                            .fadesWhenLong(wrapLines: 1)
-                        MossGlyph(.chevronRight, size: 14).foregroundStyle(Theme.subtle)
+                            .modifier(ConversationTitle())
+                        MossGlyph(.chevronRight, size: 14).foregroundStyle(Theme.subtle).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     }
                         .padding(.leading, 16).padding(.trailing, 9).padding(.vertical, 6)
-                        .background { TranscriptGlass(interaction: edge.top).overlay { if scheme == .dark { nameShade } } }
+                        .background {
+                            TranscriptGlass(interaction: edge.top, radius: letters.isAccessibilitySize ? 24 : nil)
+                                .overlay { if scheme == .dark { nameShade } }
+                        }
                 }
                 // One element named for the bot: the face and the capsule are its picture.
                 .accessibilityElement(children: .ignore)
@@ -128,7 +138,9 @@ struct BotTopBar: View {
                 .accessibilityAction { controls?.look() }
                 .accessibilityAction(named: phoneText("Bot settings")) { controls?.settings() }
                 .accessibilityIdentifier("bot-top-name")
-                .padding(.horizontal, onBrowser == nil && openVoice == nil ? 52 : 100)
+                // The capsule begins below the voice and browser buttons.
+                // Give a large name the space beneath them on narrow phones.
+                .padding(.horizontal, letters.isAccessibilitySize || (onBrowser == nil && openVoice == nil) ? 52 : 100)
             }
 
             HStack(spacing: 8) {

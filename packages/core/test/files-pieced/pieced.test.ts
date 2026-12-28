@@ -54,6 +54,34 @@ describe("a pieced write to a tree path", () => {
     expect(temps(join(studio.home, "Decks"))).toEqual([]);
   }, 120_000);
 
+  test("a bot and the panel save the same sheet together: one whole file wins and the other save reports a conflict", async () => {
+    cluster = new Cluster();
+    const studio = await cluster.add("Studio");
+    await cluster.join();
+    const path = "home/Studio/Budget.xlsx", disk = join(studio.home, "Budget.xlsx");
+    writeFileSync(disk, "old");
+    // Run through independent routes so the result cannot depend on a queue shared by one handle.
+    const save = async (text: string) => {
+      const files = filesApiRoutes(studio.node.tree, undefined, new PiecedWrites({ timer: false }));
+      const { handle } = await files["files.writeBegin"]!([path], ctx()) as { handle: string };
+      await files["files.writePiece"]!([handle, new TextEncoder().encode(text), 0], ctx());
+      return () => files["files.writeEnd"]!([handle, { commit: true }], ctx());
+    };
+    const [bot, panel] = await Promise.all([save("bot"), save("person")]);
+    const results = await Promise.allSettled([bot(), panel()]);
+    expect(results.filter(r => r.status === "fulfilled")).toHaveLength(1);
+    const lost = results.find(r => r.status === "rejected");
+    expect(lost?.status === "rejected" && isContractError(lost.reason, "conflict")).toBe(true);
+    expect(readFileSync(disk, "utf8")).toBe(results[0]!.status === "fulfilled" ? "bot" : "person");
+    expect(temps(studio.home)).toEqual([]);
+
+    const pending = await save("another edit");
+    await filesApiRoutes(studio.node.tree)["files.write"]!([path, "a bot wrote while Save was in flight"], ctx("creative"));
+    expect(isContractError(await rejection(Promise.resolve(pending())), "conflict")).toBe(true);
+    expect(readFileSync(disk, "utf8")).toBe("a bot wrote while Save was in flight");
+    expect(temps(studio.home)).toEqual([]);
+  }, 60_000);
+
   test("a reader sees the old file until the commit, then the whole new one", async () => {
     cluster = new Cluster();
     const studio = await cluster.add("Studio");
@@ -256,6 +284,18 @@ describe("a pieced write to a picked save file (grant:)", () => {
     return { home, files: filesApiRoutes(tree, () => grantFiles(grants), store), store };
   }
 
+  test("a picked file changed during a panel save keeps the new contents", async () => {
+    const { home, files } = picked(), file = join(home, "Documents/talk.pptx");
+    const { handle } = await files["files.writeBegin"]!([SAVE], ctx()) as { handle: string };
+    await files["files.writePiece"]!([handle, new TextEncoder().encode("panel"), 0], ctx());
+    writeFileSync(file, "bot");
+    const refused = await rejection(Promise.resolve(files["files.writeEnd"]!([handle, { commit: true }], ctx())));
+    expect(isContractError(refused, "conflict")).toBe(true);
+    expect(String(refused)).toContain("file changed");
+    expect(readFileSync(file, "utf8")).toBe("bot");
+    expect(temps(join(home, "Documents"))).toEqual([]);
+  });
+
   test("40 MB into the picked save file: the bytes match, no temp is left, and a reader saw the old file until the commit", async () => {
     const { home, files } = picked();
     const big = new Uint8Array(randomBytes(40 * MB));
@@ -310,7 +350,7 @@ describe("a pieced write to a picked save file (grant:): the rest", () => {
     const store = new PiecedWrites({ timer: false });
     let failNext = false;
     const h = await store.begin("office", async () => {
-      const b = picked.pieced("office", RO);
+      const b = await picked.pieced("office", RO);
       return { ...b, piece: async (offset: number, bytes: Uint8Array) => { await b.piece(offset, bytes); if (failNext) { failNext = false; throw new Error("disk hiccup"); } } };
     });
     await store.piece("office", h, 0, new Uint8Array(1000).fill(1));

@@ -43,7 +43,7 @@ interface BRegistry {
   add(device: DeviceInput, proof: PairingProof): Promise<{ addedBy: string; kind: string }>;
   revoke(id: string): Promise<void>;
   watch(fn: (change: DeviceChange) => void): () => void;
-  list(): { id: string; kind: string; addedBy: string }[];
+  list(): { id: string; kind: DeviceInput["kind"]; addedBy: string }[];
 }
 
 class FakeRegistry {
@@ -278,7 +278,7 @@ describe.skipIf(!ready)("the web companion", () => {
     const { record, b } = await pairUp(first);
     first.host.stop();
     await serviceSeesOffline(record);
-    const second = await computer({ store });
+    const second = await computer({ store, registry: first.registry });
     await second.host.start();
     const connection = await b.connect(record);
     expect(await connection.link.request<unknown>("bot.list", {})).toMatchObject({ bots: [{ id: "alpha" }] });
@@ -309,6 +309,7 @@ describe.skipIf(!ready)("the web companion", () => {
     let computerUp = Infinity;
     const second = await computer({
       store,
+      registry: first.registry,
       connect: async (url) => {
         await Bun.sleep(1500);
         computerUp = Math.min(computerUp, Date.now());
@@ -350,7 +351,9 @@ describe.skipIf(!ready)("the web companion", () => {
     const c = await computer({
       rtc: { ...rtc, createPeerConnection: (config) => {
         const pc = rtc.createPeerConnection(config);
-        // The two ends have met, and the environment hasn't taken the link yet.
+        // The two ends have met, and the environment hasn't taken the link yet: its first channel is there, or the connection says so.
+        // (Both channels can come before the connection's own word; the link is whole with the second.)
+        (pc as unknown as EventTarget).addEventListener("datachannel", () => connected());
         (pc as unknown as EventTarget).addEventListener("connectionstatechange", () => { if (pc.connectionState === "connected") connected(); });
         return pc;
       } },

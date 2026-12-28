@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { downloadPinned } from "../release/plugin-staging";
 import { PreviewHost, type PreviewHostApi } from "../../plugins/preview/host/index";
+import { fieldShows } from "../../plugins/preview/host/screen";
 import { runSimulator } from "../../plugins/preview/host/tools";
 import { AVCC_TAG, AvccReader } from "../../plugins/preview/shared/avcc";
 import { AGENT_EVENT, BAGUETTE, type AgentEvent, type Device } from "../../plugins/preview/shared/protocol";
@@ -141,6 +142,12 @@ const use = async (args: Record<string, unknown>) => {
   return { text, failed: r.isError === true, content: r.content, ms: Date.now() - from };
 };
 
+// Sample has one field. Compare its entire value, independently of its label, position and focus.
+function entered(result: Awaited<ReturnType<typeof use>>, expected: string): boolean {
+  const value = /^field .*? = ("(?:[^"\\]|\\.)*") /m.exec(result.text)?.[1];
+  return !result.failed && !result.text.includes("Check it before typing again") && value !== undefined && fieldShows(JSON.parse(value), expected, true);
+}
+
 try {
   const none = await use({ do: "read" });
   check("with no simulator running it says how to start one", none.failed && none.text.includes('do: "start"'), none.text);
@@ -164,7 +171,7 @@ try {
   const field = await use({ do: "tap", name: "Your name", then: "read" });
   check("an open keyboard is one line", field.text.includes("\nkeyboard ") && !field.text.includes('button "q"'), field.text);
   const typed = await use({ do: "type", name: "name-field", value: "Luna", then: "read" });
-  check("it types into the field by its name", /field .*= "Luna"/.test(typed.text), typed.text);
+  check("it types into the field by its name", entered(typed, "Luna"), typed.text);
   events.length = 0;
   const greeted = await use({ do: "tap", name: "Greet", then: "read" });
   check("a tap by name changes the app", greeted.text.includes('text "Hello, Luna"'), greeted.text);
@@ -172,7 +179,7 @@ try {
   const touch = events.find((e) => e.touch?.up === false);
   if (touch !== undefined) await panelPictures((await host.devices()).devices.find((d) => d.udid === udid)!, touch);
   const other = await use({ do: "type", name: "name-field", value: "Zoë 日", clear: true, then: "read" });
-  check("other alphabets, in place of what was there", /field .*= "Zoë 日"/.test(other.text), other.text);
+  check("other alphabets, in place of what was there", entered(other, "Zoë 日"), other.text);
   await use({ do: "key", value: "Enter" });
   const two = await use({ do: "tap", name: "Delete" });
   check("two of one name tap nothing and are both said", two.failed && two.text.startsWith('2 elements are named "Delete"'), two.text);
@@ -213,7 +220,7 @@ try {
   const wide = await use({ do: "rotate", value: "landscape-left", then: "read" });
   check("it turns, and the app with it", /, (\d+)x(\d+) landscape-left/.test(wide.text) && Number(/, (\d+)x/.exec(wide.text)![1]) > 600, wide.text);
   const more = await use({ do: "tap", name: "Greet", then: "read" });
-  check("a tap by name lands on the turned screen", !more.failed && more.text.includes('text "Hello, Zoë 日"'), more.text);
+  check("a tap by name lands on the turned screen", !more.failed && more.text.normalize("NFC").includes('text "Hello, Zoë 日"'), more.text);
   const wideShot = await use({ do: "picture" });
   const w = /picture (\d+)x(\d+)/.exec(wideShot.text);
   check("the turned picture is wide", w !== null && Number(w[1]) > Number(w[2]), wideShot.text);

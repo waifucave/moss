@@ -85,7 +85,7 @@ class HostSettingsTest {
         for (app in PhoneApp.entries) {
             val (_, model) = made(app)
             val titles = model.tabs.map { it.title }
-            assertEquals(listOf("Plugins", "Tools", "OpenSky", "Private files", "Approval level", "Voice"), titles.takeLast(6))
+            assertEquals(listOf("Plugins", "Tools", "OpenSky", "Private files", "Telemetry", "Approval level", "Voice"), titles.takeLast(7))
             assertTrue(titles.indexOf("Keys and sign-ins") in 0 until titles.indexOf("Devices"))
             assertEquals(listOf("Units", "Home town", "Severe weather only"), model.fieldsOf("weather").map { fieldWords(it.title) })
             val ids = model.tabs.flatMap { it.entries }.map { it.id }
@@ -417,6 +417,31 @@ class HostSettingsTest {
         host.loadSignIns("moss/slack")
         assertEquals(listOf(ServiceSignIn(0, "Slack", false, "Signed out")), host.signIns["moss/slack"])
         assertTrue(host.plugins.first { it.id == "moss/mac-calendar" }.macAsks)
+    }
+
+    /** Claude on Google Cloud: a key the environment has for Gemini is taken over with one press, without coming here; a model its place doesn't have is shown and
+     *  can't be chosen. */
+    @Test fun claudeOnGoogleTakesOverTheKeyKeptForGeminiAndShowsWhatItsPlaceHasNot() = runTest {
+        val client = FakeEngineClient(Scenario.claudeOnGoogle)
+        val model = SettingsModel(client, "1.0 (1)", PhoneApp.moss)
+        val host = model.host
+        model.load(); host.refresh(); host.loadProviders()
+        val provider = host.providers!!.first { it.plugin == "moss/model-vertex-anthropic" }
+        assertEquals("Claude on Google Cloud" to 1, provider.name to provider.saved)
+        assertNull(host.providers!!.first { it.name == "Mistral" }.saved)
+        assertEquals(4, host.plugins.first { it.id == provider.plugin }.setUp?.steps?.size)
+        assertEquals(listOf("Project ID", "Where Claude runs"), model.fieldsOf(provider.plugin).map { it.title })
+        assertTrue(host.useSavedKey(provider))
+        assertFalse(provider in host.providers!!)
+        assertEquals(0, client.typedValuesTaken)
+        val entry = model.entry("keys.defaultModel")!!
+        model.loadChoices(entry)
+        val off = model.choices(entry).first { it.off != null }
+        val on = model.choices(entry).first { it.detail != null }
+        model.choose(entry, off.value, off)
+        assertFalse(model.entry("keys.defaultModel")!!.value == off.value)
+        model.choose(entry, on.value, on)
+        assertEquals(on.value, model.entry("keys.defaultModel")!!.value)
     }
 
     @Test fun aStepsPageIsAWebAddressOrNothing() {

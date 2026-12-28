@@ -10,7 +10,7 @@ import { ROUTINES_OFFLINE, WHEN_OFFLINE, type RoutineOffline, type WhenOffline }
 import { activeCatalog, activeCatalogGeneration } from "./runtime-sdk/model-plugins/catalog-source";
 import { modelEnded } from "@waifucave/clover-provider-catalog";
 import { familyOfModel, lightModelForJob, type LightChoice } from "./runtime-sdk/model-plugins/light-model";
-import { choicesOf, FAMILY_LIGHT_MODELS } from "./runtime-sdk/model-plugins/family-defaults";
+import { choicesOn } from "./runtime-sdk/model-plugins/family-defaults";
 import { ensureGlobalGitignore, MOSS_PERSONAL_IGNORES } from "./global-gitignore";
 import { consoleProfileCredentialFile } from "./runtime-sdk/anthropic-paths";
 import { canonicalModelTag, facingNameToTag, isModelTag, splitTag, UNSTATED_TAG, MOSS_TEST_PREFIX, type ModelTag } from "./runtime-sdk/model-tag";
@@ -29,7 +29,7 @@ import { effortVocabularyFor, implicitEffortFor, internalEffortNoEscalationFor, 
 // `Provider` translation can drive. Both are leaf reads — neither module imports this one, so these
 // are static imports rather than a lazy hop.
 import { credentialInventory } from "./runtime-sdk/keychain";
-import { internalDrivableAdapterIds } from "./providers/internal-adapters";
+import { internalDrivableAdapterIds, signingAdapterOf } from "./providers/internal-adapters";
 import { accountProviders } from "./runtime-sdk/account-use";
 import { liveSdkGlobalConfig, liveSdkSettings } from "./sdk-files";
 import { scriptWorkerAvailable } from "./runtime-sdk/script-worker";
@@ -665,6 +665,7 @@ export const Settings = z.object({
   /** "Agents at once": how many agents one bot of this environment may have (`agentsPerBotFrom`, live at each start). A plain
    *  number on purpose: a value outside the range never makes this file invalid, and is read as the nearest one in it. */
   botAgents: z.object({ perBot: z.number().optional(), helpers: z.number().optional() }).optional(),
+  telemetry: z.object({ tools: z.boolean().optional(), failures: z.boolean().optional(), startup: z.boolean().optional() }).optional(),
   phoneAlerts: z.record(z.string(), z.boolean()).optional(),
   /** Whether bots and agents may still look at the apps they may use while this Mac's screen is locked (approvals/screen-lock.ts): on unless turned off. Live. */
   whileLocked: z.object({ apps: z.boolean().optional() }).optional(),
@@ -980,6 +981,7 @@ export const SYNCED_SETTINGS_KEYS = [
 /** The top-level keys that never sync (see `SYNCED_SETTINGS_KEYS`). */
 export const DEVICE_LOCAL_SETTINGS_KEYS = [
   "localModel",
+  "telemetry",
   "phoneAlerts",
   "whileLocked",
   "schemaVersion",
@@ -1573,7 +1575,7 @@ export const cleanerEnabledFrom = (s: Settings): boolean => s.cleaner?.enabled !
  *  the mode a new session records (not set: the default, `attached`; an unknown value reads as `by-folder`). */
 export const computersModeFrom = (s: Settings | null | undefined): string | undefined => s?.computers?.mode;
 
-/** All helpers in coding sessions that bots started on this environment. */
+/** Helpers in all coding sessions and chats on this environment. */
 export function helperLimitFrom(s: Settings | null | undefined): number {
   const n = s?.botAgents?.helpers;
   return n === undefined || !Number.isFinite(n) ? DEFAULT_HELPERS : Math.min(MAX_HELPERS, Math.max(1, Math.trunc(n)));
@@ -2496,7 +2498,7 @@ export function internalEligibleProviderIds(): ReadonlySet<string> {
     // Reached with the person's MOSS account: no slot, and its own plugin's adapter.
     if (byAccount.has(p.providerId)) { out.add(p.providerId); continue; }
     const adapterId = activeCatalog().providers.find((c) => c.id === p.providerId)?.adapterId;
-    if (!withSlots.has(p.providerId) && adapterId !== "winter.bedrock-converse") continue;
+    if (!withSlots.has(p.providerId) && signingAdapterOf(p.providerId) !== adapterId) continue;
     if (adapterId === undefined || !drivable.has(adapterId)) continue;
     out.add(p.providerId);
   }
@@ -2672,7 +2674,7 @@ export function describeInternalJobModels(settings: Settings | null | undefined,
       const defaultsFamily = familyOfModel(activeCatalog(), ownProviderFor(settings) ?? "", settings?.provider?.model ?? "");
       why = fam === defaultsFamily ? `the light model of the default's ${fam} family` : `the ${fam} family's light model: the default's own family has none on its provider`;
       const row = activeCatalog().models.find((m) => m.key === internalRoleLight(settings, role, snapshot)!.choice.tag);
-      if (row !== undefined && !choicesOf(FAMILY_LIGHT_MODELS[fam]).some((c) => c.model === row.canonicalModelId)) why = `the ${fam} family's default: its provider serves no family's light model`;
+      if (row !== undefined && !choicesOn(row.providerId, fam, "light").some((c) => c.model === row.canonicalModelId)) why = `the ${fam} family's default: its provider serves no family's light model`;
     }
     parts.push(`${label[role]} on ${tag ?? "nothing"} (${why})`);
   }

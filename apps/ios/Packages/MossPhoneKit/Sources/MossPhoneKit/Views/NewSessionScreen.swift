@@ -7,6 +7,7 @@ public struct NewSessionScreen: View {
     let onCancel: () -> Void
     /// The form appears again when the Agent picker's page goes back; only its first appearance loads the screen afresh.
     @State private var opened = false
+    @Environment(\.dynamicTypeSize) private var letters
 
     public init(model: NewSessionModel, onStarted: @escaping (String) -> Void, onCancel: @escaping () -> Void) {
         self.model = model; self.onStarted = onStarted; self.onCancel = onCancel
@@ -56,13 +57,13 @@ public struct NewSessionScreen: View {
                                 Picker("Speed", selection: $model.model) {
                                     ForEach(g.speeds) { sp in Text(sp.label).tag(Optional(sp.choice.id)) }
                                 }
-                                .pickerStyle(.segmented)
+                                .modifier(SessionChoiceStyle(large: letters.isAccessibilitySize))
                             }
                             if !model.efforts.isEmpty {
                                 Picker("Effort", selection: $model.effort) {
                                     ForEach(model.efforts, id: \.self) { e in Text(e.capitalized).tag(Optional(e)) }
                                 }
-                                .pickerStyle(.segmented)
+                                .modifier(SessionChoiceStyle(large: letters.isAccessibilitySize))
                             }
                         }
                     } header: { FormHeader(model.creatingProject ? phoneText("Project lead") : phoneText("Agent")) }
@@ -96,14 +97,24 @@ public struct NewSessionScreen: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(model.note == nil ? phoneText("Cancel") : phoneText("Close")) { model.noted(); onCancel() }.disabled(model.creatingProject && model.starting)
+                    Button { model.noted(); onCancel() } label: {
+                        MossGlyph(.close, size: 22)
+                    }
+                    .accessibilityLabel(model.note == nil ? phoneText("Cancel") : phoneText("Close"))
+                    .disabled(model.creatingProject && model.starting)
                 }
                 if model.note == nil {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(model.creatingProject ? phoneText("Create") : phoneText("Start")) {
+                        Button {
                             Task { if let id = await model.start() { onStarted(id) } }
-                        }.disabled(!model.canStart)
+                        } label: {
+                            startLabel(model.creatingProject ? phoneText("Create") : phoneText("Start"))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(model.creatingProject ? phoneText("Create") : phoneText("Start"))
+                        .disabled(!model.canStart)
                     }
+                    .sharedBackgroundVisibility(.hidden)
                 }
             }
             .task {
@@ -112,5 +123,29 @@ public struct NewSessionScreen: View {
                 await model.open()
             }
         }
+    }
+
+    /// The leading slot is only a circle on compact bars. Use the same named
+    /// close glyph as Settings there, and a check for Start at large sizes.
+    private func startLabel(_ title: String) -> some View {
+        Group {
+            if letters.isAccessibilitySize {
+                MossGlyph(.check, size: 22).dynamicTypeSize(...ComposerMetrics.iconCap)
+            } else {
+                Text(verbatim: title).font(.body.weight(.semibold)).fixedSize().padding(.horizontal, 14)
+            }
+        }
+        .foregroundStyle(Color.primary)
+        .frame(minWidth: 44, minHeight: 44)
+        .contentShape(.capsule)
+        .glassEffect(.regular.interactive(), in: .capsule)
+    }
+}
+
+private struct SessionChoiceStyle: ViewModifier {
+    let large: Bool
+    @ViewBuilder func body(content: Content) -> some View {
+        if large { content.pickerStyle(.navigationLink) }
+        else { content.pickerStyle(.segmented) }
     }
 }

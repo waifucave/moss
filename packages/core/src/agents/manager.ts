@@ -1,3 +1,4 @@
+import { attachFirst } from "../tree/attach-first";
 // The agent manager: what the `Agent` and `TaskStop` tools, lane D's session hooks, the bridge and the `agent.*` methods do
 // (spec §9.3, plan §4 K-M1). It owns no session state of its own beyond each agent's wiring; the session host keeps
 // the sessions (a background agent is a session like any other), and its task notifications.
@@ -45,7 +46,7 @@ import { keptContext, windowOf } from "../sessions/context-kept";
 import { HarnessGroup } from "./bridge/group";
 import { PANEL, panelCall, type PanelShow } from "./bridge/panel";
 import { isRoutinesTool, ROUTINES, routinesCall, type RoutinesCall } from "./bridge/routines";
-import { SETTINGS, settingsCall } from "./bridge/settings";
+import { SETTINGS, ATTACHED_SETTINGS, settingsCall } from "./bridge/settings";
 import type { IdleNotices, SessionWatches } from "../sessions/session-watches";
 import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
 import { WORKSPACE, workspaceCall, type WorkspaceHere } from "./bridge/workspace";
@@ -115,7 +116,7 @@ import type { SessionProposals } from "../sessions/proposals";
 import { formatPageContext, formatSessionMessage, formatTurnInput, PAGE_MESSAGE_FRAME, type AboutAgent } from "../runtime-sdk/turn-loop/input";
 import { agentPaths, MAX_CHECKED_PATHS, namesUnlistedPaths } from "./paths";
 import { answeredWith, cardQuestions, formContent, type AgentForm, type AgentPage, type FormAnswer } from "./agent-questions";
-import type { AcpAgentSession } from "./acp/session";
+import { SilentConfig, type AcpAgentSession, type SavedOpening } from "./acp/session";
 import { chatChangedSince, chatCopyWords, chatDeletes, chatFoldersLine, chatInstructions, chatPolicy, chatVersionWords, copyChatFolder, freeInChat, makeChatFolder, programPlaces, type ChatPlaces } from "./chat";
 import { agentPolicyOf, allInMemory, homeReach, reachesInside, realPathOf, withHomeDenied, withSecretsDenied } from "./memory";
 import { inLiveFolders, inWorkFolder, treeRootOf, workFolderOf } from "./work-folder";
@@ -1094,6 +1095,25 @@ export class AgentManager {
   /** The agents that list the conversations they had outside MOSS. */
   outsideBackends() {
     return this.#o.backends().filter(b => b.userStartable !== false && b.quirks.placement === "local" && b.quirks.sessions.list && b.quirks.sessions.load.supported && b.listExternal !== undefined);
+  }
+
+  /** Prove a command import is loadable before accepting the session. Use the
+   * same admission and containment as discovery, without starting a turn. */
+  async checkImported(backendId: string, root: string, sid: string): Promise<void> {
+    const backend = this.#backend(backendId);
+    if (!(backend instanceof AcpAgentBackend)) throw new ContractError("refused", "The agent cannot open the imported conversation.");
+    const path = await this.#rootPathAsync(root);
+    const admission = await this.#admit({ backend, root, computer: this.#o.computer }, new StepTimer());
+    const sessionId = "checking_" + randomUUID();
+    const dir = this.setupDir(sessionId);
+    try {
+      await backend.checkImported({
+        sessionId, root: path, ...admission, level: this.#o.levelOf?.(this.#o.computer) ?? "read-only",
+        fence: withPersonLiterals(withSecretsDenied(withHomeDenied(agentPolicyOf(this.#o.fence.policy()), this.#o.home), this.#o.userHome, hostOsOf()), this.#o.readRules),
+      }, dir, sid);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   }
 
   async listOutside(backendId: string) {
@@ -2610,9 +2630,30 @@ export class AgentManager {
 
   async #startAgent(e: Entry, reattach?: { agentSessionId: string }, warm = false): Promise<AgentSession> {
     const t = new StepTimer();
+    const signal = e.driver.currentSignal();
+    const opening: SavedOpening | undefined = !warm && reattach && signal && e.backend instanceof MossCodeBackend
+      ? { signal, clock: this.#o.clock, step: "the session setup", replacing: false, unsafeToRepeat: false } : undefined;
+    const open = async () => {
+      if (!opening) return this.#startAgentTimed(e, reattach, t, warm);
+      if (opening.signal.aborted) throw new ContractError("closed", "The opening was stopped.");
+      opening.step = "the session setup";
+      const slow = opening.clock.setTimeout(() => {
+        this.#o.log?.(`[agents] ${e.id}: opening saved session ${reattach!.agentSessionId} for 10 s, waiting for ${opening.step} from moss-code`);
+      }, 10_000);
+      try { return await this.#startAgentTimed(e, reattach, t, warm, opening); }
+      finally { opening.clock.clearTimeout(slow); }
+    };
     try {
-      return await this.#startAgentTimed(e, reattach, t, warm);
+      try { return await open(); }
+      catch (err) {
+        // ACP has closed the failed worker. The driver still owns the original input and hasn't sent a prompt.
+        if (!(err instanceof SilentConfig) || !opening || opening.unsafeToRepeat || !e.driver.takeStartRetry()) throw err;
+        opening.replacing = true;
+        this.#o.log?.(`[agents] ${e.id}: session/set_config_option timed out before the prompt; reopening the saved session once on a fresh worker`);
+        return await open();
+      }
     } catch (err) {
+      if (opening?.signal.aborted) throw err;
       this.#o.log?.(`[agents] ${e.id}: ${e.backend.id} ${reattach === undefined ? "didn't start" : "couldn't open its saved session"}: ${(err instanceof Error ? err.message : String(err)).replace(/\s+/g, " ").slice(0, 500)}`);
       const own = (e.backend as { inProcess?: boolean }).inProcess === true;
       e.allRead = false;
@@ -2632,7 +2673,7 @@ export class AgentManager {
         return anew;
       }
       if (!warm) e.notOpened = true;
-      throw new ContractError("failed", NOT_OPENED_AGAIN);
+      throw new ContractError("failed", NOT_OPENED_AGAIN, opening?.unsafeToRepeat || err instanceof SilentConfig ? { waited: true } : undefined);
     } finally {
       // One line a start, whether it ended well or not: where the time went before the agent's first answer.
       this.#o.log?.(`[agents] ${e.id}: ${e.backend.id} ${warm ? "warm " : ""}${reattach === undefined ? "" : "reattached "}${t.line()}`);
@@ -2643,7 +2684,7 @@ export class AgentManager {
     await this.#o.pluginTools?.settled?.(MCP_SETTLE_WAIT_MS).catch(() => {});
   }
 
-  async #startAgentTimed(e: Entry, reattach: { agentSessionId: string } | undefined, t: StepTimer, warm: boolean): Promise<AgentSession> {
+  async #startAgentTimed(e: Entry, reattach: { agentSessionId: string } | undefined, t: StepTimer, warm: boolean, opening?: SavedOpening): Promise<AgentSession> {
     const { admitted, detected } = await this.#admit(e, t, warm);
     // It begins as a copy of another session (beside.ts), until it has one of its own.
     const fork = reattach === undefined ? e.daemon.fork : undefined;
@@ -2676,17 +2717,21 @@ export class AgentManager {
     e.toolNames = noticeTools(view.tools);
     e.toolsRestart = false;
     e.toolsUntold = undefined;
-    const attachedText = this.#attachedInstructionOf(e, e.bridgeTools);
+    const attachedText = needsGroupDescription(e.backend.id, e.backend.quirks) ? undefined : this.#attachedInstructionOf(e, e.bridgeTools);
     if (!cold) e.memory = await this.#memoryOf(e);
     const door = instructionDoorOf(e.backend.id, e.backend.quirks);
     const coordinating = projectLead(this.#o.host.get(e.id));
     const spec: AcpStartSpec = {
+      ...(opening ? { opening } : {}),
       // Only a bridge carrying plugin tools can start a background child.
       ...(e.background && view.tools.some((t) => !this.#ownTool(e, t.name) && !projectTools.includes(t)) ? { background: e.background } : {}),
       ...(coordinating ? { coordinating: true } : {}),
       ...(e.daemon.held === undefined ? {} : { held: e.daemon.held }),
       ...(e.personQuestions === undefined ? {} : { personQuestions: e.personQuestions }),
-      ...(e.backend.id !== MOSS_CODE_ID ? {} : { helpers: e.parts.agents, bridgeFull: Object.fromEntries(view.tools.flatMap((x) => (x.full === undefined ? [] : [[x.name, x.full]]))) }),
+      ...(e.backend.id !== MOSS_CODE_ID ? {} : {
+        helpers: e.parts.agents, bridgeFull: Object.fromEntries(view.tools.flatMap((x) => (x.full === undefined ? [] : [[x.name, x.full]]))),
+        bridgeSchemas: new Map(view.tools.map(t => [t.name, t.inputSchema])),
+      }),
       ...(e.memory === undefined ? {} : { memory: e.memory }),
       ...(e.chat === true ? { chat: await this.#chatPlaces(e) } : {}),
       sessionId: e.id,
@@ -2745,6 +2790,7 @@ export class AgentManager {
         : {}),
     };
     t.mark("spec");
+    if (opening) opening.step = "the worker setup";
     const startedAt = e.backend instanceof AcpAgentBackend && spec.level !== undefined ? e.backend.startKeyOf(spec.level) : undefined;
     const session = await e.backend.start({ ...spec, ...(detected === undefined ? {} : { detected }), mark: (step) => t.mark(step) } as AcpStartSpec);
     e.session = session;
@@ -3852,6 +3898,11 @@ export class AgentManager {
         }
         const signal = e.driver.currentSignal();
         if (this.#windowTools(e).some((t) => t.name === c.tool)) {
+          // A workspace and its terminal live on the session host. An open command keeps its handle.
+          const local = c.tool === WORKSPACE.name || c.tool === PANEL.name || (c.tool === TERMINAL.name && (c.input as { do?: unknown })?.do === "open");
+          if (local && (this.#o.attachedElsewhere?.(e.id) ?? this.#groups.get(e.id)?.attachedElsewhere()) !== undefined) {
+            return { content: [{ type: "text", text: attachFirst(e.computer) }], isError: true };
+          }
           const judged = async (call: { served: string; input: Record<string, unknown>; cwd?: string; outsideTab?: { cwd: string }; startsSession?: StartsSession; removesWorktrees?: readonly string[]; makesRoutine?: MakesRoutine }) => {
             const level = this.#routineLevelOf(e);
             return source.judge?.(this.#facts(e), {
@@ -4018,7 +4069,10 @@ export class AgentManager {
     // (A held agent has none of these: each does what one of the tools it may not have would.)
     if (e.peer !== undefined || e.chat === true || e.daemon.held !== undefined || projectLead(this.#o.host.get(e.id))) return [];
     if (e.bot !== undefined) return this.#o.sessionCalls === undefined ? [] : [SESSIONS];
-    return [...(this.#o.terminals === undefined ? [] : [TERMINAL]), ...(this.#o.panel === undefined ? [] : [PANEL]), ...(this.#o.sessionCalls === undefined ? [] : [SESSIONS]), ...(this.#o.workspace === undefined ? [] : [WORKSPACE]), ...(this.#o.settings === undefined ? [] : [SETTINGS]), ...(this.#o.sessionCalls === undefined ? [] : ROUTINES)];
+    const settings = shellModeOf((this.#o.host.get(e.id) ?? e.opening)?.shellMode) === "attached"
+      ? ATTACHED_SETTINGS
+      : SETTINGS;
+    return [...(this.#o.terminals === undefined ? [] : [TERMINAL]), ...(this.#o.panel === undefined ? [] : [PANEL]), ...(this.#o.sessionCalls === undefined ? [] : [SESSIONS]), ...(this.#o.workspace === undefined ? [] : [WORKSPACE]), ...(this.#o.settings === undefined ? [] : [settings]), ...(this.#o.sessionCalls === undefined ? [] : ROUTINES)];
   }
 
   /** Whether the bridge serves this tool itself for the session, always there or on demand: never a plugin's. */
@@ -4067,13 +4121,11 @@ export class AgentManager {
     // A harness session recorded as attached is fed the one group beside the bridge's own tools (`bridge/group.ts`).
     const group = e === undefined ? undefined : this.#groupFor(e);
     let tools = [...(e?.chat === true ? [GLOSSARY] : BRIDGE_OWN_TOOLS), ...(e !== undefined && this.#mayTell(e) ? [NOTIFY_PERSON] : []), ...(facts?.onDemand ?? []).filter((t) => !waitsToLoad(t, facts)), ...(group?.defs() ?? []), ...plugin].filter((t) => mayHave(e?.daemon.held, t.full ?? t.name, true));
-    let instructions = own ? `${essentials}\n\n${own}` : essentials;
-    // A harness with no instruction door of its own is told what an attached session does in the group's own description: its
-    // tools' descriptions and the server's instructions (`bridge/attached.ts`).
+    const instructions = own ? `${essentials}\n\n${own}` : essentials;
+    // Put the fallback on a single preloaded tool, including when the system channel is optional.
     const attached = e === undefined ? undefined : this.#attachedInstructionOf(e, tools.map((t) => t.name));
     if (e !== undefined && attached !== undefined && needsGroupDescription(e.backend.id, e.backend.quirks)) {
       tools = withInstructionInDescriptions(tools, attached);
-      instructions = `${instructions}\n\n${attached}`;
     }
     return { tools, instructions };
   }
@@ -4167,7 +4219,7 @@ export class AgentManager {
    *  own coding agent (it serves the door itself) and none when the group has no shell or edit tool to name. */
   #attachedInstructionOf(e: Entry, tools: readonly string[]): string | undefined {
     if (e.backend.id === MOSS_CODE_ID) return undefined;
-    return attachedInstruction({ server: e.serverName, tools });
+    return attachedInstruction({ server: e.serverName, tools, opening: this.#groups.get(e.id)?.openingEnvironments });
   }
 
   /** How a running session takes a changed tool list (`listChangeModeOf`). */

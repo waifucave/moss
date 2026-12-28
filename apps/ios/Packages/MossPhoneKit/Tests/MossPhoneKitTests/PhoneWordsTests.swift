@@ -38,6 +38,18 @@ final class PhoneWordsTests: XCTestCase {
         XCTAssertEqual(words.text("Settings"), "Settings")
     }
 
+    func testAModelsPriceAndWhyItIsNotThereAreSaidInTheLanguageChosen() {
+        let before = PhoneWords.current.choice
+        defer { PhoneWords.current.choose(before) }
+        let off = "Claude Opus 5.6 isn't available with “Only in Europe”. Change where Claude runs."
+        PhoneWords.current.choose("en")
+        XCTAssertEqual([modelWords("$4.40 in · $22 out / 1M tokens"), modelWords(off), modelWords("Any line.")], ["$4.40 in · $22 out / 1M tokens", off, "Any line."])
+        PhoneWords.current.choose("ja")
+        XCTAssertEqual(modelWords("$4.40 in · $22 out / 1M tokens"), "100万トークンあたり 入力 $4.40・出力 $22")
+        XCTAssertEqual(modelWords(off), "「ヨーロッパのみ」では Claude Opus 5.6 を利用できません。 Claude の実行場所を変更してください。")
+        XCTAssertEqual(modelWords("Any line."), "Any line.")
+    }
+
     func testOneHasItsOwnWords() {
         XCTAssertEqual([0, 1, 2].map(CountWords.needYou), ["0 need you", "1 needs you", "2 need you"])
         XCTAssertEqual([1, 3].map(CountWords.sessions), ["1 session", "3 sessions"])

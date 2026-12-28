@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 
 extension EnvironmentValues {
+    @Entry var threadPresented = false
     @Entry var drawerFacesPaused = false
     /// The panel is on its way: its faces hold their first pose until it stands.
     @Entry var drawerMoving = false
@@ -187,6 +188,7 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
     @State private var displayedOpen: Bool
     @State private var settling = false
     @State private var snapID = 0
+    @Environment(\.threadPresented) private var threadPresented
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
 
@@ -267,11 +269,11 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                         .padding(docked || fullWidth ? still : insets)
                         .background(ground)
                         .ignoresSafeArea(docked ? .keyboard : [])
-                        .environment(\.drawerFacesPaused, !out && !settling)
+                        .environment(\.drawerFacesPaused, threadPresented || (!out && !settling))
                         .environment(\.drawerMoving, settling)
-                        .allowsHitTesting(!swapped && (open || docked))
+                        .allowsHitTesting(!threadPresented && !swapped && (open || docked))
                         .accessibilityElement(children: .contain)
-                        .accessibilityHidden(swapped || (!open && !docked))
+                        .accessibilityHidden(threadPresented || swapped || (!open && !docked))
                         .accessibilityAddTraits(covers ? .isModal : [])
                         .accessibilityIdentifier("sidebar")
                         .opacity((reduceMotion ? displayedOpen || docked : shows) ? 1 : 0)
@@ -283,7 +285,7 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                     .environment(\.drawerCoversPage, covers)
                     .environment(\.drawerDocked, docked)
                     .allowsHitTesting(!covers && !(swapped && side?.full == true))
-                    .accessibilityHidden(covers || (swapped && side?.full == true))
+                    .accessibilityHidden(true, isEnabled: covers || (swapped && side?.full == true))
                     .background(Theme.panel)
                     // The page steps back behind a light veil while the panel is open; it comes and goes with the slide.
                     .overlay { Color.white.opacity(displayedOpen && !docked ? (scheme == .dark ? 0.12 : 0.55) : 0).allowsHitTesting(false) }
@@ -305,7 +307,9 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                     .padding(.leading, docked && !swapped ? insets.leading + width : 0)
                     .padding(.trailing, swapped && side?.full != true ? insets.trailing + aside : 0)
                     .zIndex(1)
-                if docked, let side {
+                // iPadOS still lists a scrolled-off strip's buttons even when its outer container is
+                // accessibilityHidden. Keep the space and selection, but not the controls, under a thread.
+                if docked, let side, !threadPresented {
                     let whole = swapped && side.full
                     side.view.frame(width: whole ? geo.size.width - insets.leading - insets.trailing : aside).frame(maxHeight: .infinity).padding(whole ? still : EdgeInsets(top: still.top, leading: 0, bottom: still.bottom, trailing: still.trailing))
                         .background { if whole { ground } }
@@ -318,7 +322,7 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                 }
             }
             .animation(reduceMotion || Motion.stillForTests ? nil : .smooth(duration: 0.32), value: swapped ? (side?.full == true ? geo.size.width : aside) : 0)
-            .gesture(HorizontalPan(leftward: open, enabled: !docked && (open || edge), changed: { _, gone in
+            .gesture(HorizontalPan(leftward: open, enabled: !threadPresented && !docked && (open || edge), changed: { _, gone in
                 guard !swiped, Self.swipes(open: open, dx: gone, predicted: gone) else { return }
                 swiped = true
                 open.toggle()

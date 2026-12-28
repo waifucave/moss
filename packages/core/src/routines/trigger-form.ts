@@ -5,7 +5,7 @@ import { namesOf } from "./file";
 
 const said = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.trim() !== "" ? v.trim().slice(0, max) : undefined);
 
-export function triggerForm(t: { type: string; title: unknown; fields?: Record<string, unknown> }, values: Record<string, unknown>): RoutineTriggerForm {
+export function triggerForm(t: { type: string; title: unknown; fields?: Record<string, unknown> }, values: Record<string, unknown>, /** How it works now, in the plugin's words. */ note?: string): RoutineTriggerForm {
   const title = typeof t.title === "string" ? t.title : (t.title as { en?: unknown } | undefined)?.en, must = Array.isArray(t.fields?.["required"]) ? t.fields!["required"] as unknown[] : [];
   const form = Object.entries((t.fields?.["properties"] ?? {}) as Record<string, { type?: unknown; title?: unknown; examples?: unknown; maxLength?: unknown } | undefined>)
     .filter(([key, f]) => f?.type === "string" && key.length <= 64 && (values[key] === undefined || typeof values[key] === "string")).slice(0, 16)
@@ -14,5 +14,5 @@ export function triggerForm(t: { type: string; title: unknown; fields?: Record<s
       return { key, title: said(f!.title, 200) ?? key, ...(must.includes(key) ? { required: true as const } : {}), ...(example === undefined ? {} : { example }), ...(typeof f!.maxLength === "number" && f!.maxLength > 0 ? { max: Math.min(Math.floor(f!.maxLength), 4096) } : {}) };
     });
   const names = namesOf(values), called = form.flatMap(({ key }) => (typeof values[key] === "string" && Object.hasOwn(names, values[key] as string) ? [[key, names[values[key] as string]!]] : []));
-  return { type: t.type, title: said(title, 200) ?? t.type, form, ...(called.length === 0 ? {} : { names: Object.fromEntries(called) as Record<string, string> }), fields: Object.fromEntries(form.flatMap(({ key }) => (typeof values[key] === "string" ? [[key, (values[key] as string).slice(0, 4096)]] : []))) };
+  return { type: t.type, title: said(title, 200) ?? t.type, form, ...(note === undefined ? {} : { note }), ...(called.length === 0 ? {} : { names: Object.fromEntries(called) as Record<string, string> }), fields: Object.fromEntries(form.flatMap(({ key }) => (typeof values[key] === "string" ? [[key, (values[key] as string).slice(0, 4096)]] : []))) };
 }

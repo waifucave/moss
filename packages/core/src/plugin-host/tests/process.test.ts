@@ -7,6 +7,7 @@ import { join } from "node:path";
 import type { Caller, HostProcess } from "@waifucave/moss-protocol";
 import { ContractError } from "../../contracts/common";
 import { SystemClock } from "../../clock/system-clock";
+import { FakeClock, advanceAndSettle, flush } from "../../contracts/fakes/clock";
 import { CorePluginHost, type HostedRecord } from "../core-host";
 import { HOST_PROCESS_ENTRY, spawnHostProcess } from "../launch";
 import { HostMux, type WorkerHandle } from "../mux";
@@ -210,20 +211,54 @@ describe("the process's heartbeat", () => {
     worker.handle("ping", () => new Promise(() => {}));
     let terminated = false;
     const handle: WorkerHandle = { peer: w, terminate: () => void (terminated = true), onExit: () => {} };
-    const realNow = Date.now;
-    let now = realNow();
-    Date.now = () => now;
+    const clock = new FakeClock();
+    const mux = new HostMux({ daemon: host, spawnWorker: () => handle, clock, heartbeatMs: 1_000 });
     try {
-      const mux = new HostMux({ daemon: host, spawnWorker: () => handle, heartbeatMs: 5 });
       await daemon.request("pluginHost.start", { pluginId: "tarot", folder: "/x", entry: "e.js", runtime: "bun", dataFolder: "/d", process: "shared" });
-      now += 31_000;
-      await Bun.sleep(30);
+      await advanceAndSettle(clock, 29_000, 1_000);
+      expect(terminated).toBe(false);
+      await advanceAndSettle(clock, 2_000, 1_000);
       expect(terminated).toBe(true);
       expect(states).toEqual([{ pluginId: "tarot", state: "heartbeat-missed", reason: "no answer to the heartbeat for 30 seconds" }]);
-      mux.close();
     } finally {
-      Date.now = realNow;
+      mux.close();
     }
+  });
+
+  for (const gap of ["sleep", "engine stall"] as const) test(`after a five-hour ${gap} only the worker that stays silent is ended`, async () => {
+    const clock = new FakeClock();
+    const [daemon, host] = loopbackPeers();
+    const states: unknown[] = [], ended: string[] = [];
+    daemon.handle("pluginHost.state", x => { states.push(x); });
+    const answer = Promise.withResolvers<string>();
+    let awake = false, calls = 0;
+    const mux = new HostMux({ daemon: host, clock, heartbeatMs: 1_000, spawnWorker: ({ pluginId }) => {
+      const [peer, worker] = loopbackPeers();
+      worker.handle("pluginHost.start", () => ({ ok: true }));
+      worker.handle("pluginHost.invoke", () => { calls++; return answer.promise; });
+      worker.handle("ping", () => awake && pluginId === "working" ? "pong" : new Promise(() => {}));
+      return { peer, terminate: () => { ended.push(pluginId); }, onExit: () => {} };
+    } });
+    try {
+      for (const pluginId of ["working", "silent"]) await daemon.request("pluginHost.start", { pluginId });
+      const saving = daemon.request("pluginHost.invoke", { pluginId: "working", callId: "save" });
+      await advanceAndSettle(clock, 29_000, 1_000);
+      if (gap === "sleep") clock.correct(clock.now() + 5 * 3_600_000);
+      else clock.stall(5 * 3_600_000);
+      awake = true;
+      clock.advance(gap === "sleep" ? 1_000 : 0);
+      await flush();
+      expect(ended).toEqual([]);
+      answer.resolve("saved");
+      expect(await saving).toBe("saved");
+      expect(calls).toBe(1);
+      await advanceAndSettle(clock, 29_000, 1_000);
+      expect(states).toEqual([]);
+      await advanceAndSettle(clock, 2_000, 1_000);
+      expect(ended).toEqual(["silent"]);
+      expect(states).toEqual([expect.objectContaining({ pluginId: "silent", state: "heartbeat-missed" })]);
+    } finally { mux.close(); }
+    expect(clock.pending()).toBe(0);
   });
 });
 

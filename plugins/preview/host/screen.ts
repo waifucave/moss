@@ -101,7 +101,7 @@ export function readTree(tree: unknown): Reading | undefined {
       const name = words(node.label) || words(node.title);
       const id = words(node.identifier);
       const said = words(node.value);
-      const value = kind === "switch" ? (said === "1" ? "on" : said === "0" ? "off" : said) : said === name ? "" : said;
+      const value = kind === "switch" ? (said === "1" ? "on" : said === "0" ? "off" : said) : said === name && kind !== "field" ? "" : said;
       const usable = USABLE.has(kind);
       const repeats = parent !== undefined && !usable && value === "" && name === parent.name;
       if ((name !== "" || value !== "" || usable) && !repeats) {
@@ -123,7 +123,7 @@ export function readTree(tree: unknown): Reading | undefined {
     if (added !== undefined) added.end = elements.length;
   };
   walk(tree, undefined, true);
-  const seen = withoutKeyboard(withoutStatusBar(elements, signs, glass.width), bottoms);
+  const seen = withoutKeyboard(withoutStatusBar(elements, signs, glass.width), bottoms, size);
   return { glass, app: words(tree.label) || words(tree.title), elements: seen };
 }
 
@@ -143,11 +143,29 @@ function withoutStatusBar(all: Element[], signs: ReadonlySet<Element>, width: nu
   return only(elements, (e) => !(["element", "text"].includes(e.kind) && e.place.y >= top && e.place.y + e.place.height <= bottom));
 }
 
+/** During keyboard presentation AX can send the keys before their container. Only infer a docked
+ *  keyboard from a full-width letter row and the staggered row directly under it. */
+function keyboardRows(elements: Element[], size: { width: number; height: number }): Rect | undefined {
+  const keys = elements.filter(e => e.kind === "button" && /^\p{L}$/u.test(e.name) && e.place.y >= size.height / 2);
+  for (const first of keys) {
+    const { x, y, width, height } = first.place;
+    if (x > width / 2 || width < size.width / 14 || width > size.width / 9 || height < 20) continue;
+    const row = keys.filter(e => e.place.y === y && e.place.height === height).sort((a, b) => a.place.x - b.place.x);
+    if (row.length < 9 || row[0] !== first || row.at(-1)!.place.x + width < size.width * 0.95) continue;
+    if (!row.every((e, i) => Math.abs(e.place.x - x - i * width) <= 3)) continue;
+    const lower = keys.filter(e => Math.abs(e.place.y - y - height) <= 2 && e.place.height === height);
+    if ([0.5, 1.5].every(n => lower.some(e => Math.abs(e.place.x - x - n * width) <= 2))) {
+      return { x: 0, y, width: size.width, height: size.height - y };
+    }
+  }
+  return undefined;
+}
+
 /** The keyboard as one element in place of its forty keys, and without what it covers. */
-function withoutKeyboard(elements: Element[], bottoms: readonly Rect[]): Element[] {
+function withoutKeyboard(elements: Element[], bottoms: readonly Rect[], size: { width: number; height: number }): Element[] {
   if (!elements.some((e) => e.states.includes("focused"))) return elements;
   const within = (e: Element, r: Rect) => e.at.y >= r.y && e.at.x >= r.x && e.at.x < r.x + r.width;
-  const place = bottoms.find((r) => elements.filter((e) => e.kind === "button" && e.name.length === 1 && within(e, r)).length >= 9);
+  const place = bottoms.find((r) => elements.filter((e) => e.kind === "button" && e.name.length === 1 && within(e, r)).length >= 9) ?? keyboardRows(elements, size);
   if (place === undefined) return elements;
   const left = only(elements, (e) => !within(e, place));
   return [...left, { kind: "keyboard", name: "", states: [], place, at: { x: Math.floor(place.x + place.width / 2), y: Math.floor(place.y + place.height / 2) }, disabled: false, end: left.length + 1 }];
@@ -192,6 +210,13 @@ export function at(r: Reading, p: Point): Element | undefined {
 }
 
 const plain = (s: string) => words(s).normalize("NFC").replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"');
+
+/** Accessibility flattens whitespace, and iOS may compose letters or curl quotes. An insertion can be anywhere
+ *  in the field. A replacement must account for its entire value. */
+export function fieldShows(value: string, text: string, replace: boolean): boolean {
+  const want = plain(text), seen = plain(value);
+  return replace || !want ? seen === want : seen.includes(want);
+}
 
 /** The elements of this name (or this identifier), whole: as written, else without regard to capitals. One without a name goes by what stands in it,
  *  as an empty field does by its hint. */

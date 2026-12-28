@@ -50,13 +50,14 @@ test("the arguments are checked against the tool's own schema, and the error nam
 
 test("run_tool's own schema is constant, an object whose every object has properties; its inner tool is read in one place", () => {
   expect(RUN_TOOL_SCHEMA.type).toBe("object");
-  expect(RUN_TOOL_SCHEMA.required).toEqual(["tool", "environment_id", "arguments"]);
-  expect(Object.keys(RUN_TOOL_SCHEMA.properties)).toEqual(["tool", "environment_id", "arguments"]);
+  expect(RUN_TOOL_SCHEMA.required).toEqual(["tool", "arguments"]);
+  expect(Object.keys(RUN_TOOL_SCHEMA.properties)).toEqual(["tool", "arguments"]);
   expect(isRunTool("run_tool")).toBe(true);
   expect(isRunTool("mcp__moss_core__run_tool")).toBe(true);
   expect(isRunTool("mcp__forge__run_tool")).toBe(false);
   const call = { tool: "mcp__forge__build", environment: "Beta", arguments: { target: "app", options: { depth: 1 } } };
   expect(innerOfRunTool(call)).toEqual(call);
+  expect(innerOfRunTool({ tool: call.tool, arguments: call.arguments })).toEqual({ tool: call.tool, arguments: call.arguments });
   expect(innerOfRunTool({ tool: "mcp__forge__build", environment: "Beta", arguments: [] })).toBeUndefined();
   expect(withInnerArguments(call, { target: "lib", options: { depth: 0 } })).toEqual({ ...call, arguments: { target: "lib", options: { depth: 0 } } });
 });
@@ -88,6 +89,7 @@ const FORGE_RO: BotMcpServer = { ...FORGE, tools: [{ ...FORGE.tools[0]!, annotat
 test("run_tool's checks: a home tool, a phone, the wrong environment, an offline one, bad arguments; nothing is sent for any", () => {
   const dir = directory([computer("Alpha"), computer("Beta"), computer("Gamma", false)]);
   const deps = {
+    attached: () => "Beta",
     self: () => "Alpha",
     home: () => new Set(["mcp__notes__write"]),
     others: () => otherToolsOf([FORGE, { ...FORGE, server: "kiln", computers: ["Gamma"] }]),
@@ -95,10 +97,10 @@ test("run_tool's checks: a home tool, a phone, the wrong environment, an offline
   };
   const ok = { target: "app", options: { depth: 1 } };
   expect(prepareRunTool(deps, { tool: "mcp__forge__build", environment: "Beta", arguments: ok })).toMatchObject({ at: "Beta", arguments: ok, tool: { server: "forge", tool: "build" } });
-  expect(prepareRunTool(deps, { tool: "mcp__notes__write", environment: "Beta", arguments: {} })).toEqual({ error: "mcp__notes__write is one of your tools here: call it directly, not through run_tool." });
-  expect(prepareRunTool(deps, { tool: "mcp__forge__build", environment: "Pixel", arguments: ok })).toEqual({ error: "Pixel is a phone, which runs no plugin's tools: mcp__forge__build doesn't run there. Nothing ran." });
-  expect(prepareRunTool(deps, { tool: "mcp__forge__build", environment: "Gamma", arguments: ok })).toEqual({ error: "Gamma has no tool mcp__forge__build (it has: mcp__kiln__build). Nothing ran." });
-  expect(prepareRunTool(deps, { tool: "mcp__kiln__build", environment: "Gamma", arguments: ok })).toEqual({ error: "environment offline: Gamma is offline, so mcp__kiln__build didn't run." });
+  expect(prepareRunTool(deps, { tool: "mcp__notes__write", environment: "Beta", arguments: {} })).toEqual({ error: "That is on Alpha. Call attach_environment with Alpha first." });
+  expect(prepareRunTool(deps, { tool: "mcp__forge__build", environment: "Pixel", arguments: ok })).toEqual({ error: "That is on Pixel. Call attach_environment with Pixel first." });
+  expect(prepareRunTool(deps, { tool: "mcp__forge__build", environment: "Gamma", arguments: ok })).toEqual({ error: "That is on Gamma. Call attach_environment with Gamma first." });
+  expect(prepareRunTool({ ...deps, attached: () => "Gamma" }, { tool: "mcp__kiln__build", environment: "Gamma", arguments: ok })).toEqual({ error: "environment offline: Gamma is offline, so mcp__kiln__build didn't run." });
   expect((prepareRunTool(deps, { tool: "mcp__forge__build", environment: "Beta", arguments: { target: "app", options: {} } }) as { error: string }).error)
     .toStartWith("mcp__forge__build wasn't run: arguments.options.depth is required. Its input schema: ");
   expect(prepareRunTool(deps, { tool: "mcp__forge__build", environment: "Beta" })).toEqual({ error: "run_tool takes arguments: an object with the tool's own arguments." });
@@ -108,6 +110,7 @@ test("the per-call concurrency answer: a read-only inner tool runs beside the ro
   const dir = directory([computer("Alpha"), computer("Beta"), computer("Gamma", false)]);
   const writeForge: BotMcpServer = { ...FORGE, server: "kiln", tools: [{ ...FORGE.tools[0]!, annotations: { readOnlyHint: false } }] };
   const deps = {
+    attached: () => "Beta",
     self: () => "Alpha",
     home: () => new Set(["mcp__notes__write"]),
     others: () => otherToolsOf([FORGE_RO, { ...writeForge, computers: ["Beta"] }, { ...FORGE, server: "mill", computers: ["Gamma"] }]),
@@ -144,12 +147,12 @@ test("the per-call concurrency answer: a read-only inner tool runs beside the ro
   expect(def.concurrentWhen!(call("mcp__kiln__build", "Beta"))).toBe(false);
 });
 
-test("the tool search finds a tool only another environment has only on one the session attached to; the attach answer's line", () => {
+test("the tool search finds a tool only another environment has before attachment; the attach answer's line", () => {
   const tools = otherToolsOf([FORGE]);
-  expect(otherToolItems(tools, ["Alpha"], "Alpha")).toEqual([]);
-  const [item] = otherToolItems(tools, ["Alpha", "Beta"], "Alpha");
+  expect(otherToolItems(tools, "Beta")).toEqual([]);
+  const [item] = otherToolItems(tools, "Alpha");
   expect(item!.name).toBe("mcp__forge__build");
-  expect(item!.description).toBe("on Beta, run with run_tool: Builds the project with the forge.");
+  expect(item!.description).toBe("on Beta, attach with attach_environment first, then run with run_tool: Builds the project with the forge.");
   expect(item!.body).toContain(`Input schema: ${JSON.stringify(NESTED)}`);
   expect(otherToolsLine("Beta", 0)).toBeUndefined();
   expect(otherToolsLine("Beta", 2)).toBe("Beta has 2 tools this environment doesn't: the tool search finds them (with their input schema), and run_tool runs them there.");
@@ -207,11 +210,11 @@ test("bridge, attached: one home's list with run_tool; by-folder: as before, no 
   expect(plain.seen.servers.every((s) => s?.oneHome !== true)).toBe(true);
 });
 
-test("bridge: a built-in that follows the attach runs on the attached environment; a home plugin at home; attached to a phone, both at home", async () => {
+test("bridge: a built-in that follows the attach runs on the attached environment; a home-only plugin needs an attach; the phone uses its screen broker", async () => {
   const b = bridge({ attached: "Beta" });
   await b.tools.call(SESSION.id, { callId: "c1", tool: "screen__act", input: { x: 1 } }, b.ctx);
   await b.tools.call(SESSION.id, { callId: "c2", tool: "notes__write", input: {} }, b.ctx);
-  expect(b.seen.ran.map((r) => `${r.server}.${r.tool}@${r.at}`)).toEqual(["screen.act@Beta", "notes.write@Alpha"]);
+  expect(b.seen.ran.map((r) => `${r.server}.${r.tool}@${r.at}`)).toEqual(["screen.act@Beta"]);
   const p = bridge({ attached: "Pixel", phone: "Pixel" });
   const r = await p.tools.call(SESSION.id, { callId: "c3", tool: "screen__act", input: {} }, p.ctx);
   expect(r.isError).not.toBe(true);
@@ -221,13 +224,13 @@ test("bridge: a built-in that follows the attach runs on the attached environmen
 test("bridge: run_tool goes through the plugins' hooks and the judge as the INNER tool, and runs on the environment named", async () => {
   const b = bridge({ attached: "Beta" });
   const args = { target: "app", options: { depth: 1 } };
-  const r = await b.tools.call(SESSION.id, { callId: "c1", tool: "run_tool", input: { tool: "mcp__forge__build", environment: "Beta", arguments: args } }, b.ctx);
+  const r = await b.tools.call(SESSION.id, { callId: "c1", tool: "run_tool", input: { tool: "mcp__forge__build", arguments: args } }, b.ctx);
   expect(r.isError).toBe(false);
   expect(b.seen.hooked).toEqual([{ name: "mcp__forge__build", input: args }]);
   expect(b.seen.judged).toEqual([{ served: "mcp__forge__build", input: args }]);
   expect(b.seen.ran).toEqual([{ server: "forge", tool: "build", at: "Beta", input: args }]);
   const home = await b.tools.call(SESSION.id, { callId: "c2", tool: "run_tool", input: { tool: "mcp__notes__write", environment: "Beta", arguments: {} } }, b.ctx);
-  expect((home.content[0] as { text: string }).text).toBe("mcp__notes__write is one of your tools here: call it directly, not through run_tool.");
+  expect((home.content[0] as { text: string }).text).toBe("That is on Alpha. Call attach_environment with Alpha first.");
   const bad = await b.tools.call(SESSION.id, { callId: "c3", tool: "run_tool", input: { tool: "mcp__forge__build", environment: "Beta", arguments: { target: "app", options: { depth: "x" } } } }, b.ctx);
   expect((bad.content[0] as { text: string }).text).toStartWith("mcp__forge__build wasn't run: arguments.options.depth must be an integer, not string.");
   expect(b.seen.ran.length).toBe(1);
@@ -267,14 +270,14 @@ test("the in-process bridge server declares concurrentCalls from its listed tool
   expect((plain as { concurrentCalls?: unknown }).concurrentCalls).toBeUndefined();
 });
 
-test("bridge Glossary: a tool only Beta has, once the session attached there, with its schema; never loaded", async () => {
+test("bridge Glossary: a tool only Beta has, before or after attaching, with its schema; never loaded", async () => {
   const before = bridge({ attached: "Alpha", visited: ["Alpha"] });
   const none = await before.glossary(SESSION.id, { query: "forge build" }, SESSION);
-  expect(JSON.stringify(none.results)).not.toContain("mcp__forge__build");
+  expect(JSON.stringify(none.results)).toContain("mcp__forge__build");
   const after = bridge({ attached: "Alpha", visited: ["Alpha", "Beta"] });
   const found = await after.glossary(SESSION.id, { query: "forge build", load: "mcp__forge__build" }, SESSION);
   const text = JSON.stringify(found);
-  expect(text).toContain("mcp__forge__build on Beta (run with run_tool");
+  expect(text).toContain("mcp__forge__build on Beta (attach with attach_environment first, then run with run_tool");
   expect(found.load ?? []).not.toContain("mcp__forge__build");
 });
 
@@ -284,28 +287,28 @@ const calendar = (computers: string[], more: Partial<BotMcpServer> = {}): BotMcp
 });
 
 test("one of the person's own apps is found wherever it is: several environments are named, those that are off are said to be, home's own is left to home", () => {
-  const items = (computers: string[], on: string[], more = {}) => otherToolItems(otherToolsOf([calendar(computers, more)]), [], "Alpha", (n) => on.includes(n));
-  expect(items(["Beta"], ["Beta"]).map((i) => i.description)).toEqual(["on Beta, run with run_tool: Looks up appointments."]);
+  const items = (computers: string[], on: string[], more = {}) => otherToolItems(otherToolsOf([calendar(computers, more)]), "Alpha", (n) => on.includes(n));
+  expect(items(["Beta"], ["Beta"]).map((i) => i.description)).toEqual(["on Beta, attach with attach_environment first, then run with run_tool: Looks up appointments."]);
   const two = items(["Beta", "Gamma", "Delta"], ["Beta", "Gamma"])[0]!;
-  expect(two.description).toStartWith("on Beta and Gamma, run with run_tool");
-  expect(two.body).toEndWith("Beta and Gamma each have one of their own: name the environment the user means.");
+  expect(two.description).toStartWith("on Beta and Gamma, attach with attach_environment first, then run with run_tool");
+  expect(two.body).toEndWith("Beta and Gamma each have one of their own: attach to the environment the user means.");
   expect(items(["Beta"], [])[0]).toMatchObject({ description: "Apple Calendar: only Beta has it, and that environment is off now: say so, it can't run until then. Looks up appointments.", body: "Apple Calendar: only Beta has it, and that environment is off now. It can't run until then: say so in one short sentence." });
   expect(items(["Beta"], ["Beta"], { home: true })).toEqual([]);
 });
 
-test("bridge: a coding session finds the person's calendar on Beta without attaching there and runs it there; home's own answers from home when attached to Beta; with Beta off, the one line says so", async () => {
+test("bridge: a coding session finds the person's calendar on Beta before attaching and runs it only when attached there; with Beta off, the one line says so", async () => {
   const b = bridge({ attached: "Alpha", visited: [], remote: [calendar(["Beta"])] });
   const found = JSON.stringify(await b.glossary(SESSION.id, { query: "calendar appointments" }, SESSION));
-  expect(found).toContain("mcp__calendar__FindEvents on Beta (run with run_tool");
+  expect(found).toContain("mcp__calendar__FindEvents on Beta (attach with attach_environment first, then run with run_tool");
   await b.tools.call(SESSION.id, { callId: "c1", tool: "run_tool", input: { tool: "mcp__calendar__FindEvents", environment_id: "Beta", arguments: {} } }, b.ctx);
-  expect(b.seen.ran).toEqual([{ server: "calendar", tool: "FindEvents", at: "Beta", input: {} }]);
-  // Home has it, attached to Beta: home answers, and Beta's own is reached by its name.
+  expect(b.seen.ran).toEqual([]);
+  // Home has it, attached to Beta: both calls reach Beta.
   const h = bridge({ attached: "Beta", own: [calendar(["Alpha", "Beta"])], remote: [calendar(["Beta"], { home: true })] });
   await h.tools.call(SESSION.id, { callId: "c2", tool: "calendar__FindEvents", input: {} }, h.ctx);
   await h.tools.call(SESSION.id, { callId: "c3", tool: "run_tool", input: { tool: "mcp__calendar__FindEvents", environment_id: "Beta", arguments: {} } }, h.ctx);
-  expect(h.seen.ran.map((r) => r.at)).toEqual(["Alpha", "Beta"]);
+  expect(h.seen.ran.map((r) => r.at)).toEqual(["Beta", "Beta"]);
   // Beta off: nothing runs.
-  const off = bridge({ attached: "Alpha", visited: [], remote: [calendar(["Beta"])], betaOff: true });
+  const off = bridge({ attached: "Beta", visited: [], remote: [calendar(["Beta"])], betaOff: true });
   expect(JSON.stringify(await off.glossary(SESSION.id, { query: "calendar appointments" }, SESSION))).toContain("Apple Calendar: only Beta has it, and that environment is off now");
   const r = await off.tools.call(SESSION.id, { callId: "c4", tool: "run_tool", input: { tool: "mcp__calendar__FindEvents", environment_id: "Beta", arguments: {} } }, off.ctx);
   expect((r.content[0] as { text: string }).text).toBe("environment offline: Beta is offline, so mcp__calendar__FindEvents didn't run.");

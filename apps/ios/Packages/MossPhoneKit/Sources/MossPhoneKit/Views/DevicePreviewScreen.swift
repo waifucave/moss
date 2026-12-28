@@ -1,4 +1,5 @@
 import SwiftUI
+import CoreVideo
 
 public struct SimulatorList: Decodable, Sendable {
     struct Device: Decodable, Sendable, Identifiable {
@@ -103,6 +104,19 @@ struct DevicePreviewScreen: View {
     }
 }
 
+/// Convert gestures only inside the displayed picture. Margins do not belong to the simulator.
+struct SimulatorGeometry {
+    let image, view: CGSize
+    func point(_ p: CGPoint) -> CGPoint? {
+        guard image.width > 0, image.height > 0, view.width > 0, view.height > 0 else { return nil }
+        let scale = min(view.width / image.width, view.height / image.height)
+        let x = (p.x - view.width / 2) / (image.width * scale) + 0.5
+        let y = (p.y - view.height / 2) / (image.height * scale) + 0.5
+        guard (0...1).contains(x), (0...1).contains(y) else { return nil }
+        return CGPoint(x: x, y: y)
+    }
+}
+
 private struct SimulatorPicture: View {
     let board: WorkBoard
     let device: SimulatorList.Device
@@ -112,6 +126,31 @@ private struct SimulatorPicture: View {
     @State private var showing = false
     @State private var failed = false
     @State private var current: String?
+    @State private var size: CGSize = .zero
+    @State private var typing = ""
+    @State private var inputFailed = false
+    private var controls: Bool { board.features.contains("simulatorInput") }
+
+    private func send(_ input: [String: Any]) {
+        guard controls, let watch = current, showing, scene == .active else { return }
+        let request = HostRequest<Void>.make("session.simulatorInput", ["watch": watch, "input": input]) { _, _ in }
+        Task {
+            do { try await board.client.host(request) }
+            catch { if current == watch { inputFailed = true } }
+        }
+    }
+
+    private func gesture(_ drag: DragGesture.Value, in view: CGSize) {
+        let map = SimulatorGeometry(image: size, view: view)
+        guard let a = map.point(drag.startLocation), let b = map.point(drag.location) else { return }
+        var input: [String: Any] = ["frameWidth": Int(size.width), "frameHeight": Int(size.height)]
+        if hypot(drag.translation.width, drag.translation.height) < 6 {
+            input["kind"] = "tap"; input["x"] = b.x; input["y"] = b.y
+        } else {
+            input["kind"] = "swipe"; input["fromX"] = a.x; input["fromY"] = a.y; input["toX"] = b.x; input["toY"] = b.y
+        }
+        send(input)
+    }
     var body: some View {
         ZStack {
             TabVideoRepresentable(view: video)
@@ -119,7 +158,26 @@ private struct SimulatorPicture: View {
             else if failed { Text("The preview ended. Check that Device Preview is available on the linked Mac.") }
             else if !showing { ProgressView("Opening preview") }
         }
-        .accessibilityElement(children: .combine)
+        .overlay {
+            if controls && showing {
+                GeometryReader { area in
+                    Color.clear.contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 0).onEnded { gesture($0, in: area.size) })
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if controls && showing {
+                HStack {
+                    TextField("Type in simulator", text: $typing)
+                        .autocorrectionDisabled().textInputAutocapitalization(.never).textFieldStyle(.roundedBorder)
+                    Button("Send") { send(["kind": "type", "text": typing]); typing = "" }.disabled(typing.isEmpty)
+                    Button { send(["kind": "key", "code": "Backspace"]) } label: { Text(verbatim: "⌫") }.accessibilityLabel("Backspace")
+                    Button { send(["kind": "key", "code": "Enter"]) } label: { Text(verbatim: "↵") }.accessibilityLabel("Return")
+                }.padding(.horizontal).buttonStyle(.bordered)
+            }
+        }
+        .alert("Couldn’t send input to the simulator.", isPresented: $inputFailed) { Button("OK") {} }
+        .accessibilityElement(children: .contain)
         .accessibilityLabel(phoneText("Live simulator preview, {0}", Sealed.visible(device.name)))
         .navigationTitle(Sealed.visible(device.name)).navigationBarTitleDisplayMode(.inline)
         .task(id: scene) {
@@ -134,7 +192,7 @@ private struct SimulatorPicture: View {
             current = nil
             Task { await board.client.stopSimulator(token) }
         }
-        showing = false; seed = nil; video.clear()
+        showing = false; seed = nil; typing = ""; size = .zero; video.clear()
     }
 
     private func watch() async {
@@ -157,6 +215,8 @@ private struct SimulatorPicture: View {
                         let time = Int64(ProcessInfo.processInfo.systemUptime * 1_000_000)
                         if let image = await decoder.decode(annexB: bytes, key: key, timestampUs: time) {
                             guard !Task.isCancelled, current == token else { return }
+                            let dimensions = CGSize(width: CVPixelBufferGetWidth(image), height: CVPixelBufferGetHeight(image))
+                            if size != dimensions { size = dimensions }
                             seed = nil; video.show(image, timestampUs: time); showing = true
                         }
                     }

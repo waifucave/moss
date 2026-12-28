@@ -5,10 +5,12 @@ import SwiftUI
 /// name keeps its wrap (`wrapLines` lines) and is not faded. VoiceOver still reads the whole name (the text is not cut, only clipped).
 struct FadingName: ViewModifier {
     @Environment(\.dynamicTypeSize) private var typeSize
-    /// How many lines the name may take at the accessibility sizes.
-    var wrapLines = 3
+    /// Use nil for a scrolling page where the row can grow with the text.
+    var wrapLines: Int? = 3
     /// Fade at every size, the accessibility sizes too (a name in a one-line control that must not grow, like the model chip).
     var alwaysFade = false
+    /// A path says the most at its end: that is what shows, and its beginning fades.
+    var keepsEnd = false
 
     /// The width of the fade at the trailing end.
     static let fadeWidth: CGFloat = 28
@@ -17,10 +19,10 @@ struct FadingName: ViewModifier {
         if typeSize.isAccessibilitySize && !alwaysFade {
             content.lineLimit(wrapLines)
         } else {
-            FadeFit {
+            FadeFit(keepsEnd: keepsEnd) {
                 content.lineLimit(1).fixedSize(horizontal: true, vertical: false)
                 // Erases what is under it (this strip only has any width when the name overflows).
-                LinearGradient(colors: [.black.opacity(0), .black], startPoint: .leading, endPoint: .trailing)
+                LinearGradient(colors: [.black.opacity(0), .black], startPoint: keepsEnd ? .trailing : .leading, endPoint: keepsEnd ? .leading : .trailing)
                     .blendMode(.destinationOut)
                     .accessibilityHidden(true)
             }
@@ -33,6 +35,8 @@ struct FadingName: ViewModifier {
 /// The name at the width it has (never wider than it is offered), and, only when it is longer than that, a strip over its last
 /// `FadingName.fadeWidth` points. Decided in layout: nothing is measured after the fact.
 struct FadeFit: Layout {
+    /// The end shows, and the strip stands over the beginning.
+    var keepsEnd = false
     /// The width of the fading strip: none when the name fits (a half point of slack), else the fade's width (never more than the room).
     static func stripWidth(ideal: CGFloat, width: CGFloat) -> CGFloat {
         ideal > width + 0.5 ? min(FadingName.fadeWidth, max(width, 0)) : 0
@@ -47,9 +51,49 @@ struct FadeFit: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard subviews.count == 2 else { return }
         let ideal = subviews[0].sizeThatFits(.unspecified)
-        subviews[0].place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: ideal.width, height: ideal.height))
+        subviews[0].place(at: CGPoint(x: keepsEnd ? min(bounds.minX, bounds.maxX - ideal.width) : bounds.minX, y: bounds.minY), anchor: .topLeading, proposal: ProposedViewSize(width: ideal.width, height: ideal.height))
         let strip = Self.stripWidth(ideal: ideal.width, width: bounds.width)
-        subviews[1].place(at: CGPoint(x: bounds.maxX - strip, y: bounds.minY), anchor: .topLeading, proposal: ProposedViewSize(width: strip, height: bounds.height))
+        subviews[1].place(at: CGPoint(x: keepsEnd ? bounds.minX : bounds.maxX - strip, y: bounds.minY), anchor: .topLeading, proposal: ProposedViewSize(width: strip, height: bounds.height))
+    }
+}
+
+/// Only the conversation header grows. Measure at most two lines, then draw from the
+/// full layout so the system never inserts a truncation mark into the visible text.
+struct ConversationTitle: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.layoutDirection) private var direction
+
+    func body(content: Content) -> some View {
+        if size.isAccessibilitySize {
+            content.lineLimit(2).fixedSize(horizontal: false, vertical: true).hidden()
+                .overlay(alignment: .topLeading) {
+                    content.lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                        .textRenderer(TitleLines(rtl: direction == .rightToLeft))
+                }
+                .clipped()
+        } else {
+            content.fadesWhenLong(alwaysFade: true)
+        }
+    }
+
+    private struct TitleLines: TextRenderer {
+        let rtl: Bool
+        func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+            for (index, line) in layout.prefix(2).enumerated() {
+                guard index == 1, layout.count > 2 else { context.draw(line); continue }
+                // A wrapped line may stop well before the trailing edge of the column.
+                let rect = line.typographicBounds.rect
+                let width = min(FadingName.fadeWidth, rect.width / 2)
+                guard width > 0 else { context.draw(line); continue }
+                let end = rtl ? rect.minX : rect.maxX
+                context.drawLayer { layer in
+                    layer.draw(line)
+                    layer.blendMode = .destinationOut
+                    layer.fill(Path(rect), with: .linearGradient(Gradient(colors: [.clear, .black]),
+                        startPoint: CGPoint(x: end + (rtl ? width : -width), y: 0), endPoint: CGPoint(x: end, y: 0)))
+                }
+            }
+        }
     }
 }
 
@@ -63,6 +107,22 @@ struct FadingLabel: View {
 
     var body: some View {
         Label { Text(name).fadesWhenLong(wrapLines: wrapLines) } icon: { Image(uiImage: icon.template(side: 20)).renderingMode(.template) }
+    }
+}
+
+/// A name in a field of one line. Written in, the field shows it as ever; otherwise its letters are drawn as a name's are, faded at
+/// the end where they don't fit, which the system's field ends in "…". The field keeps its value, for VoiceOver and all else.
+struct FadesInField: ViewModifier {
+    let words: String
+    var keepsEnd = false
+    @FocusState private var writing: Bool
+
+    func body(content: Content) -> some View {
+        let drawn = !writing && !words.isEmpty
+        content.lineLimit(1).focused($writing).foregroundStyle(drawn ? Color.clear : Color.primary)
+            .overlay(alignment: .leading) {
+                if drawn { Text(verbatim: words).foregroundStyle(Color.primary).modifier(FadingName(alwaysFade: true, keepsEnd: keepsEnd)).allowsHitTesting(false).accessibilityHidden(true) }
+            }
     }
 }
 
@@ -85,5 +145,10 @@ struct Folded: ViewModifier {
 
 extension View {
     /// A session's or bot's name: whole when it fits, faded at its end when it does not.
-    func fadesWhenLong(wrapLines: Int = 3, alwaysFade: Bool = false) -> some View { modifier(FadingName(wrapLines: wrapLines, alwaysFade: alwaysFade)) }
+    func fadesWhenLong(wrapLines: Int? = 3, alwaysFade: Bool = false) -> some View { modifier(FadingName(wrapLines: wrapLines, alwaysFade: alwaysFade)) }
+}
+
+extension TextField {
+    /// `words`: what stands in the field. `keepsEnd`: a path, whose end shows.
+    func fadesWhenLong(_ words: String, keepsEnd: Bool = false) -> some View { modifier(FadesInField(words: words, keepsEnd: keepsEnd)) }
 }

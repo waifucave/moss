@@ -66,7 +66,7 @@ extension WebKitBrowserBackend {
     /// `Runtime.evaluate`: the expression, in the isolated world when asked, its value by value.
     private func evaluate(_ tab: Tab, expression: String, isolated: Bool) async throws -> String {
         do {
-            let value = try await tab.web.callAsyncJavaScript("return (\(expression)\n);", arguments: [:], in: nil, contentWorld: isolated ? world : .page)
+            let value = try await tab.js("return (\(expression)\n);", [:], in: isolated ? world : .page)
             let type: String
             switch value {
             case nil, is NSNull: type = "undefined"
@@ -77,6 +77,8 @@ extension WebKitBrowserBackend {
             var result: [String: Any] = ["type": type]
             if let value, !(value is NSNull) { result["value"] = value }
             return try Self.json(["result": result])
+        } catch let e as PhoneBrowserError {
+            throw e
         } catch {
             return try Self.json(["exceptionDetails": ["text": "Uncaught", "exception": ["description": error.localizedDescription]]])
         }
@@ -104,7 +106,7 @@ extension WebKitBrowserBackend {
         }
         return true;
         """
-        _ = try await tab.web.callAsyncJavaScript(js, arguments: ["type": type, "x": x, "y": y, "clicks": clicks, "dx": dx, "dy": dy], in: nil, contentWorld: world)
+        _ = try await tab.js(js, ["type": type, "x": x, "y": y, "clicks": clicks, "dx": dx, "dy": dy], in: world)
     }
 
     /// Text into the focused element, never into a password or a secret field.
@@ -112,7 +114,7 @@ extension WebKitBrowserBackend {
         let a = try await page(tab, "active", [:]) as? [String: Any]
         let k = facts(a)
         if PhoneBrowserRules.isSecure(type: k.type, autocomplete: k.autocomplete) { throw PhoneBrowserError("secure", "That is a password or secret field; the person types it themselves.") }
-        let ok = try await tab.web.callAsyncJavaScript("return document.execCommand('insertText', false, text);", arguments: ["text": text], in: nil, contentWorld: world) as? Bool ?? false
+        let ok = try await tab.js("return document.execCommand('insertText', false, text);", ["text": text], in: world) as? Bool ?? false
         if !ok { throw PhoneBrowserError("not_typable", "Nothing there takes typed text.") }
     }
 
@@ -145,6 +147,6 @@ extension WebKitBrowserBackend {
         }
         return true;
         """
-        _ = try await tab.web.callAsyncJavaScript(js, arguments: ["type": type, "key": key, "code": p["code"] as? String ?? "", "text": text as Any? ?? NSNull()], in: nil, contentWorld: world)
+        _ = try await tab.js(js, ["type": type, "key": key, "code": p["code"] as? String ?? "", "text": text as Any? ?? NSNull()], in: world)
     }
 }

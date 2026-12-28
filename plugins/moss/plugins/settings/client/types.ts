@@ -12,7 +12,7 @@ import type { AccountControls } from "./account";
 import type { SettingsDoor } from "./door";
 
 /** MOSS's own sections. Usage is the usage plugin's, which fills `settings.section` (the controller's R3). */
-export type SettingsSection = "account" | "keys" | "models" | "devices" | "appearance" | "notifications" | "coding" | "plugins" | "tools" | "opensky" | "privacy" | "levels";
+export type SettingsSection = "account" | "keys" | "models" | "devices" | "appearance" | "notifications" | "coding" | "plugins" | "tools" | "opensky" | "privacy" | "telemetry" | "levels";
 
 /** One of the keys and sign-ins a plugin asks for (a model's or a voice's provider): its state only, never a key. */
 export interface KeyRow {
@@ -26,6 +26,8 @@ export interface KeyRow {
   connected: boolean;
   /** Its state in a few words ("Key saved", the account it signed in as, "Expired"). */
   status: string;
+  /** The sign-in that takes over a key saved for another provider, when there is one that fits (the host's own id for it). */
+  saved?: string;
   /** Lines the host adds under the row (which computer added it, which renews it), drawn as they are. */
   lines?: ReactNode;
   /** `core`, not on: it is reached with the person's MOSS account. Signed in to that, they turn it on; else they sign in first and it goes on by itself. */

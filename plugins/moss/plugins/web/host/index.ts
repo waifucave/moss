@@ -85,7 +85,12 @@ export const mcp = {
     };
     await readBlocked();
     const tools = webTools({
-      fetch: (url, init, opts) => api.net.fetch(url, init, opts),
+      // The core would otherwise attach a plugin's sole credential by default.
+      fetch: (url, init, opts) => api.net.fetch(url, init, { ...opts, auth: false }),
+      xApi: (url, init) => {
+        if (new URL(url).origin !== "https://api.x.com") throw new Error("Expected an X API address.");
+        return api.net.fetch(url, { ...init, redirect: "error" }, { auth: "x-replies" });
+      },
       blockedDomains: () => blockedNow,
       maxVideoMB: () => maxVideoNow,
       ...(api.points === undefined ? {} : {

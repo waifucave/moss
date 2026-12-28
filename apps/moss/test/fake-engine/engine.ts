@@ -141,8 +141,13 @@ export interface FakeEngineOptions {
   signedOutWhileFile?: string;
   /** The environments whose routines can't be asked for now, and the one the first of a bot's routines runs on (default: here, on Studio). */
   routinesAway?: string[];
+  /** The routines a call of their web address starts, and the address once there is one. */
+  routineHooks?: Record<string, { url?: string }>;
   /** The plugin's trigger that starts a routine, by its id (`routine.get`'s `trigger`). */
   routineTriggers?: Record<string, RoutineTriggerForm>;
+  helperTitle?: string;
+  /** The plugin (one of the fixtures) that can take over a key saved for another provider, until it has. */
+  savedKey?: string;
   routineOn?: string;
   /** The lease `main.get` answers at first (default: held here, on Studio). */
   lease?: Record<string, unknown>;
@@ -280,7 +285,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   let authOrigin: { from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } } = {};
   let account: { signedIn: boolean; provider?: string; user?: { id: string; name?: string; email?: string } } = { signedIn: true, provider: "email", user: { id: "u_1", name: "Sam", email: "sam@example.test" } };
   /** The MOSS Cloud pictures' state. */
-  let cloud: "cloud-out" | "cloud-off" | "cloud-on" | undefined;
+  let cloud: "cloud-out" | "cloud-off" | "cloud-on" | "cloud-google" | undefined;
   let signInAnswer: { url: string } | { refuse: string } = { url: "https://accounts.example.test/start" };
   /** How agents reach other environments (`computers.mode`): attached unless a test sets it by folder. */
   let attachMode: "attached" | "by-folder" = "attached";
@@ -314,6 +319,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     bots: () => bots.list().map((b) => ({ id: b.id, name: typeof b.name === "string" ? b.name : b.name.en })), mode: () => attachMode, model: "anthropic/claude-sonnet",
     tools: () => PLUGINS.filter((p) => Object.keys(p.tools).length > 0).map((p) => ({ pluginId: p.id, name: p.name, server: p.server, tools: tools.list().filter((r) => r.server === p.server) })),
   });
+  if (o.helperTitle) settings.here.push({ id: "bots.helperLimit", section: "levels", title: o.helperTitle, apps: ["moss", "moss-code"], kind: "number", min: 1, max: 200, value: 60, belongs: "computer", change: "yes" });
   for (const p of PLUGINS) tools.declare(p.server, { ...p.tools } as Record<string, "preload" | "on-demand">);
   for (const v of TOOL_VALUES) {
     if (v.availability !== undefined) tools.setAvailability(v.server, v.tool, v.availability);
@@ -323,11 +329,18 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   /** Each bot's routines, changed by `routine.edit`, and their instructions. */
   const routines = new Map<string, RoutineView[]>();
   const routineText = new Map<string, string>();
+  /** How many keys each routine's address was given. */
+  const hookKeys = new Map<string, number>();
   /** What a plugin's trigger waits for, by routine (`o.routineTriggers`). */
   const routineTriggers = new Map(Object.entries(o.routineTriggers ?? {}));
   const routinesFor = (bot: string): RoutineView[] => {
     if (!routines.has(bot)) routines.set(bot, routinesOf(bot, now).map((r, i) => (i === 0 && o.routineOn !== undefined ? { ...r, computer: o.routineOn } : r)));
-    return routines.get(bot)!;
+    const rows = routines.get(bot)!;
+    for (const row of rows) {
+      const trigger = routineTriggers.get(row.id);
+      if (trigger?.type === "page") row.triggers = [{ type: trigger.type, summary: trigger.title }];
+    }
+    return rows;
   };
   /** Each bot's conversation, as its main session's events. */
   const talk = new Map<string, Record<string, unknown>[]>();
@@ -472,6 +485,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       const mine = params.id === "moss/model-moss-cloud", name = cloud === "cloud-out" ? {} : { account: "Sam" };
       if (method === "setup.state") return cloud === "cloud-on" ? { ready: true, missing: [], providers: ["moss-cloud"], default: { model: o.guide.model, source: "chosen", effort: o.guide.effort }, dismissed: false } : { ready: false, missing: ["provider"], providers: [], dismissed: false };
       if (method === "account.status") return cloud === "cloud-out" ? { signedIn: false } : account;
+      if (method === "plugin.auth.list" && cloud === "cloud-google" && params.id === "moss/model-vertex-anthropic") return { auth: [{ index: 0, method: "api-key", secret: "gcp-service-account", state: "signed-out" }, { index: 1, method: "custom", secret: "savedKey", name: "The key saved for Google Vertex AI", state: "signed-out" }] };
       if (method === "plugin.auth.list" && mine) return { auth: [{ index: 0, method: "core", state: cloud === "cloud-on" ? "signed-in" : "signed-out", ...name }] };
       if (method === "plugin.auth.signIn" && mine) return { state: "refreshing" };
       if (method === "usage.plans") return { readings: [{ source: "moss-cloud", computer: "Studio", plan: "Free", window: "other@1440", usedPercent: 62, readAt: now, resetsAt: Math.ceil(now / 86_400_000) * 86_400_000 }] };
@@ -556,7 +570,15 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         piece("routines", method);
         const r = routinesFor(String(params.bot)).find((x) => x.id === params.id);
         if (r === undefined) throw new RpcError(-32004, `no routine ${String(params.id)} of this bot on this environment`);
-        return { routine: r, instructions: routineText.get(r.id) ?? `What ${r.name} does.\n`, ...(routineTriggers.has(r.id) ? { trigger: routineTriggers.get(r.id) } : {}) };
+        return { routine: r, instructions: routineText.get(r.id) ?? `What ${r.name} does.\n`, ...(routineTriggers.has(r.id) ? { trigger: routineTriggers.get(r.id) } : {}), ...(o.routineHooks?.[r.id] === undefined ? {} : { webhook: { ...o.routineHooks[r.id], ...(hookKeys.has(r.id) ? { keyGiven: true } : {}) } }) };
+      }
+      case "routine.webhookKey": {
+        piece("routines", method);
+        const id = String(params.id), url = o.routineHooks?.[id]?.url;
+        if (url === undefined) throw new RpcError(-32600, "it has no address yet");
+        if (hookKeys.has(id) && params.rotate !== true) throw new RpcError(-32600, "the key was shown once already");
+        hookKeys.set(id, (hookKeys.get(id) ?? 0) + 1);
+        return { url, key: `made-up-${hookKeys.get(id)}` };
       }
       case "routine.runNow": {
         piece("routines", method);
@@ -848,7 +870,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "plugin.list":
         // Names as the real engine sends them: a plugin's `Text` may be a table of languages (the first as one, the rest
         // as plain strings), which the window must never draw as it is (it once took the whole window down).
-        return { plugins: [...(o.connector?.plugins ?? []).map((p) => ({ id: p.pluginId, name: p.name, version: "1.0.0", source: "wrapped", enabled: true, state: "running", labels: ["Tools"] })), ...(o.connector?.unconnected ?? []).map((p) => ({ id: p.pluginId, name: p.name, version: "1.0.0", source: "bundled", parent: "moss", enabled: true, state: "running" })), ...(connecting === undefined ? [] : setUpServices(connecting === "connected").map((p) => ({ id: p.plugin, name: p.name, version: "1.0.0", source: "bundled", enabled: p.on, state: p.on ? "running" : "off" }))), ...(cloud === undefined ? [] : [{ id: "moss/model-moss-cloud", name: "MOSS Cloud", version: "1.0.0", source: "bundled", enabled: true, state: "running", labels: ["Model"] }]), ...PLUGINS.map((p) => ({ id: p.id, name: p.id === "fish-audio" ? { en: p.name } : p.name, version: "1.0.0", source: "bundled", enabled: p.enabled && !disabled.has(p.id), state: disabled.has(p.id) ? "off" : "running", ...(p.id.startsWith("moss/model-") ? { labels: ["Model"] } : {}) })), ...(readme ? [] : [
+        return { plugins: [...(o.connector?.plugins ?? []).map((p) => ({ id: p.pluginId, name: p.name, version: "1.0.0", source: "wrapped", enabled: true, state: "running", labels: ["Tools"] })), ...(o.connector?.unconnected ?? []).map((p) => ({ id: p.pluginId, name: p.name, version: "1.0.0", source: "bundled", parent: "moss", enabled: true, state: "running" })), ...(connecting === undefined ? [] : setUpServices(connecting === "connected").map((p) => ({ id: p.plugin, name: p.name, version: "1.0.0", source: "bundled", enabled: p.on, state: p.on ? "running" : "off" }))), ...(cloud === undefined ? [] : [{ id: "moss/model-moss-cloud", name: "MOSS Cloud", version: "1.0.0", source: "bundled", enabled: true, state: "running", labels: ["Model"] }]), ...(cloud === "cloud-google" ? [{ id: "moss/model-vertex-anthropic", name: "Claude on Google Cloud", version: "1.0.0", source: "bundled", enabled: true, state: "running", labels: ["Model"] }] : []), ...PLUGINS.map((p) => ({ id: p.id, name: p.id === "fish-audio" ? { en: p.name } : p.name, version: "1.0.0", source: "bundled", enabled: p.enabled && !disabled.has(p.id), state: disabled.has(p.id) ? "off" : "running", ...(p.id.startsWith("moss/model-") ? { labels: ["Model"] } : {}) })), ...(readme ? [] : [
           { id: "moss/web", name: "Web search and fetch", version: "1.0.0", source: "bundled", enabled: true, state: "running" }, { id: "weather-notes", name: "Weather notes", version: "1.0.0", source: "npm", enabled: !disabled.has("weather-notes"), state: disabled.has("weather-notes") ? "off" : "running" },
           { id: "moss/relay-cloudflare", name: "Cloudflare relay", version: "1.0.0", enabled: false, state: "off", reason: "not available in this build yet", source: "bundled", labels: ["Relay"] }])] };
       case "tool.permissions": {
@@ -877,6 +899,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return { ok: true };
       case "plugin.auth.signIn":
         if (typeof params.key === "string") keyed.add(String(params.id));
+        if (o.savedKey !== undefined && params.id === o.savedKey && params.index === 1) { keyed.add(o.savedKey); return { state: "signed-in" }; }
         return { state: typeof params.key === "string" ? "signed-in" : "signed-out", ...(typeof params.key === "string" ? {} : { authorizeUrl: "https://example.test/authorize" }) };
       case "plugin.auth.signOut":
         return { applied: false, card: "card_signout_000001" };
@@ -950,6 +973,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         if (String(params.id).startsWith(CONNECTOR_ROW)) return partPicture(MAC_PARTS.find((p) => `${CONNECTOR_ROW}${p.id}` === params.id)?.plugin ?? "", partIcons).then(() => ({ png: partIcons.read(String(params.id)) }));
         return { png: FAKE_APP_ICONS[String(params.id)] ?? null };
       case "settings.choices":
+        if (params.list === "telemetry.preview") return { choices: [{ value: "0", title: "[]" }] };
         if (params.list === "plugin:moss/voice.listener") return { choices: listenerChoices(settings.here.find((e) => e.id === params.list)?.value, keyed) };
         if (params.list === "plugin:moss/voice.language") return { choices: [{ value: "", title: "This environment's", now: true }, { value: "de", title: "Deutsch" }, { value: "en", title: "English" }, { value: "fr", title: "Français" }] };
         if (params.list === "plugin:moss/voice.provider@juniper") return { choices: [{ value: "system", title: "This Mac" }, { value: "fish-audio", title: "Fish Audio" }] };
@@ -1083,6 +1107,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return { applied: false, card: "card_revoke" };
       case "plugin.auth.list":
         if (params.id === "moss/model-anthropic") return { auth: [{ index: 0, method: "api-key", state: "signed-in", ...authOrigin }] };
+        if (o.savedKey !== undefined && params.id === o.savedKey) return { auth: [{ index: 0, method: "api-key", secret: "key", state: keyed.has(o.savedKey) ? "signed-in" : "signed-out" }, ...(keyed.has(o.savedKey) ? [] : [{ index: 1, method: "custom", secret: "savedKey", name: "The key saved for Google Vertex AI", state: "signed-out" }])] };
         if (params.id === "fish-audio") return { auth: [{ index: 0, method: "api-key", state: "signed-out" }] };
         if (params.id === "moss/google" && connecting === "connected") return { auth: ["Gmail", "Google Calendar", "Google Drive"].map((name, index) => ({ index, name, method: "oauth-pkce", state: index === 1 ? "signed-in" : "signed-out" })) };
         return { auth: [] };
@@ -1165,7 +1190,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       connecting = set === "connect" || set === "connected" ? set : undefined;
       // As the engine says it when a plugin came, went or was turned on: what is open reads it again.
       if (was !== connecting) event("plugins", { type: "plugin_changed", id: "moss/google", state: connecting === "connected" ? "running" : "off" });
-      cloud = set === "cloud-out" || set === "cloud-off" || set === "cloud-on" ? set : undefined;
+      cloud = set === "cloud-out" || set === "cloud-off" || set === "cloud-on" || set === "cloud-google" ? set : undefined;
       const want = new Map((cloud !== undefined || set === "none" ? [] : set === "readme" ? readmeCardsAt(now) : set === "offline" ? [noInternetCardAt(now)] : set === "retention" ? [retentionCardAt(now)] : set === "app" ? appCardsAt(now) : set === "unlock" ? unlockCardsAt(now) : set === "connect" || set === "connected" ? connectCardsAt(now) : set === "wanted" || set === "wanted-plugin" ? [wantedCard(now, set)] : set === "start-model" ? [startModelCard(now)] : set === "edit-bot" ? [editBotCard(now)] : set === "agent" ? [agentCard(now)] : set === "start" || set === "start-old" || set === "invented" ? [askingCard(now, set)] : cardsAt(now, set === "three", set === "long")).map((c) => [c.id, c]));
       // A card that was resolved and is wanted again comes back under a new id (the window keeps the ids it has seen answered).
       for (const [base, id] of [...cardNow]) {

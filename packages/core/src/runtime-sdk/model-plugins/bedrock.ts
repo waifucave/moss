@@ -5,6 +5,7 @@
 import { bedrockInferenceId, bedrockModelForRegion, loadCatalog, type WinterCatalog, type WinterModelDescriptor } from "@waifucave/clover-provider-catalog";
 import type { PluginSettingView } from "@waifucave/moss-protocol";
 import { BEDROCK_REGIONS } from "./bundled";
+import { rateWords } from "./price-words";
 
 export const BEDROCK_PLUGIN = "moss/model-bedrock";
 export const regionKey = "awsRegion";
@@ -22,7 +23,6 @@ const words = {
   gov: "GovCloud requests stay in the US and cost 20% more than the global rate.",
   world: "Only global routing is available from this AWS Region.",
   missing: (name: string, place: string) => `${name} isn't available with “${place}”.`,
-  rate: (input: number, output: number) => `$${input} in · $${output} out / 1M tokens`,
   elsewhere: "Choose a different AWS Region or change where Claude runs.",
 };
 
@@ -103,7 +103,7 @@ const unavailable = new WeakMap<WinterModelDescriptor, string>();
 export const locationRefusal = (row: WinterModelDescriptor) => unavailable.get(row);
 export function bedrockPrice(row: WinterModelDescriptor): string | undefined {
   const p = row.pricing?.value;
-  return row.providerId === "bedrock" && row.modelFamily === "claude" && p ? words.rate(p.inputPerMTokUsd, p.outputPerMTokUsd) : undefined;
+  return row.providerId === "bedrock" && row.modelFamily === "claude" && p ? rateWords(p.inputPerMTokUsd, p.outputPerMTokUsd) : undefined;
 }
 
 export function withBedrockChoice(catalog: WinterCatalog, choice: BedrockChoice | undefined): WinterCatalog {

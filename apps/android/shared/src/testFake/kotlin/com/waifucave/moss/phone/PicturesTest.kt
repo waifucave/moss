@@ -33,15 +33,22 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -52,6 +59,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -69,6 +77,8 @@ import com.waifucave.moss.phone.client.FakeLaunch
 import com.waifucave.moss.phone.ui.AppLaunch.Screen
 import com.waifucave.moss.phone.ui.MossApp
 import com.waifucave.moss.phone.ui.MossCodeApp
+import com.waifucave.moss.phone.ui.LocalReplyReader
+import com.waifucave.moss.phone.ui.ordinaryReader
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -94,8 +104,12 @@ private fun host(name: String, vararg path: String, code: Boolean = false) =
 private fun setUp(name: String, vararg path: String, scenario: Scenario = Scenario.connectToken) =
     Picture("moss-set-up-$name", false, FakeLaunch.of(Screen.settings, scenario = scenario).still(), path = listOf("settings-tab-plugins") + path.map { "settings-$it" })
 
-private fun trigger(state: String, routine: String = "anna") =
-    Picture("moss-65-routine-trigger$state", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "tansy").still(), fontScale = if (state.endsWith("-largest")) 2f else 1f, press = "Routines", path = listOf("routine-$routine"))
+private const val CLAUDE_ON_GOOGLE = "plugin-moss/model-vertex-anthropic"
+private fun claudeOnGoogle(name: String, code: Boolean, vararg path: String) =
+    Picture("${if (code) "code" else "moss"}-claude-google-$name", code, FakeLaunch.of(Screen.settings, scenario = Scenario.claudeOnGoogle).still(), path = path.map { "settings-$it" })
+
+private fun trigger(state: String, routine: String = "anna", bot: String = "tansy") =
+    Picture("moss-65-routine-trigger$state", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = bot).still(), fontScale = if (state.endsWith("-largest")) 2f else 1f, press = "Routines", path = listOf("routine-$routine"))
 
 /** Every screen and state of both apps, as the iPhone's rounds pictured them. */
 val PICTURES = listOf(
@@ -119,6 +133,9 @@ val PICTURES = listOf(
     Picture("moss-set-up-there", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.connectThere, openID = "alpha").still(), press = "set-up"),
     setUp("saved", "plugin-moss/github", "key-plugin:moss/github.token", scenario = Scenario.connectTokenKept).copy(show = true),
     setUp("sign-in", "plugin-moss/slack", "sign-in-there").copy(show = true), setUp("mac-asks", "plugin-moss/mac-calendar"),
+    // Claude on Google Cloud: its key's page with the one kept for Gemini, its own page, and the models with what its place doesn't have.
+    *listOf(false, true).flatMap { code -> listOf(claudeOnGoogle("key", code, "tab-keys", "add-provider", "provider-moss/model-vertex-anthropic#0"), claudeOnGoogle("page", code, "tab-plugins", "model-plugins", CLAUDE_ON_GOOGLE),
+        claudeOnGoogle("models", code, "tab-keys", "choices-keys.defaultModel")) }.toTypedArray(),
     moss("settings-loading", FakeLaunch.of(Screen.settings, scenario = Scenario.loading)), moss("settings-off", FakeLaunch.of(Screen.settings, scenario = Scenario.unreachable)),
     host("connector-largest", "tab-plugins", "plugin-mcp-notes").copy(fontScale = 2f),
     host("connector-tools", "tab-tools", "tools-notes"),
@@ -127,6 +144,7 @@ val PICTURES = listOf(
     host("tools", "tab-tools"),
     host("tools-plugin", "tab-tools", "tools-web"),
     host("tool", "tab-tools", "tools-web", "tool-WebFetch"),
+    host("telemetry", "tab-telemetry"), host("telemetry", "tab-telemetry", code = true),
     host("opensky", "tab-opensky"), host("opensky", "tab-opensky", code = true),
     host("privacy", "tab-privacy"),
     host("devices", "tab-devices"),
@@ -199,6 +217,7 @@ val PICTURES = listOf(
     Picture("code-chats-folders", true, FakeLaunch.of(Screen.session, Scenario.chatVersions, openID = "chat1b").still(), press = "folders"),
     Picture("code-chats-environments", true, FakeLaunch.of(scenario = Scenario.chats).still(), press = "Environments"),
     code("new-replies-line", FakeLaunch.of(Screen.session, Scenario.newRepliesDone, openID = "c1")),
+    code("send-before", FakeLaunch.of(Screen.session, Scenario.quiet, openID = "c2", composer = FakeComposer("Please check the totals again."))),
     code("new-replies-count", FakeLaunch.of(Screen.session, Scenario.newReplies, scrollTo = "c1#2", openID = "c1")),
     code("new-replies-done", FakeLaunch.of(Screen.session, Scenario.newRepliesDone, scrollTo = "c1#2", openID = "c1")),
     code("box-hint", FakeLaunch.of(Screen.session, Scenario.quiet, openID = "c3")),
@@ -218,6 +237,7 @@ val PICTURES = listOf(
     Picture("code-64-changes", true, FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2").still(), press = "show-changes"),
     Picture("code-65-files", true, FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2").still(), press = "show-files"),
     Picture("code-92-options", true, FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2").still(), press = "show-options"),
+    Picture("code-92-options-largest", true, FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2").still(), fontScale = 2f, press = "show-options"),
     Picture("code-66-patch", true, FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2").still(), press = "show-patch"),
     Picture("code-62-shard-creator", true, FakeLaunch.of(Screen.settings, scenario = Scenario.quiet).still(), press = "Shard"),
     Picture("code-63-shard-places", true, FakeLaunch.of(Screen.settings, scenario = Scenario.quiet).still(), press = "shard-places"),
@@ -262,6 +282,9 @@ val PICTURES = listOf(
     moss("70-message-menu", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true), press = "hold-message"),
     moss("65-routines", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "Routines"),
     Picture("moss-65-routine-edit", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet).still(), press = "Routines", path = listOf("routine-morning")),
+    // A name that is longer than its field, also at the largest letters.
+    Picture("moss-65-routine-edit-long", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "luna").still(), press = "Routines", path = listOf("routine-statement")),
+    Picture("moss-65-routine-edit-long-largest", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "luna").still(), fontScale = 2f, press = "Routines", path = listOf("routine-statement")),
     // One whose time is in another zone, one that didn't run, and a new one; and the same at the largest letters.
     Picture("moss-65-routine-zone", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "juniper").still(), press = "Routines", path = listOf("routine-fares")),
     Picture("moss-65-routine-didnt-run", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "juniper").still(), press = "Routines", path = listOf("routine-passport")),
@@ -270,7 +293,9 @@ val PICTURES = listOf(
     Picture("moss-65-routine-edit-largest", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "juniper").still(), fontScale = 2f, press = "Routines", path = listOf("routine-fares")),
     Picture("moss-65-routine-thread-largest", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "juniper").still(), fontScale = 2f, press = "Routines", path = listOf("routine-fares", "routine-thread-new"), show = true),
     // One that a Slack message starts: its fields, a change that is still checked, one that was refused, and one whose trigger can only be read.
-    trigger(""), trigger("-ja"), trigger("-largest"), trigger("-asks"), trigger("-asks-ja"), trigger("-refused"), trigger("-refused-largest"), trigger("-read", "tickets"),
+    trigger(""), trigger("-ja"), trigger("-largest"), trigger("-asks"), trigger("-asks-ja"), trigger("-refused"), trigger("-refused-largest"), trigger("-example-largest"), trigger("-read", "tickets"),
+    // One a call of its web address starts, and one that has no address yet.
+    trigger("-address", "orders", "ember"), trigger("-address-ja", "orders", "ember"), trigger("-address-largest", "orders", "ember"), trigger("-address-none", "door", "ember"),
     moss("66-bot-settings", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "hold-face"),
     moss("customize", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "press-name"),
     moss("71-jump-arrow", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true)),
@@ -289,6 +314,7 @@ val PICTURES = listOf(
     code("52-script-closed", FakeLaunch.of(Screen.session, openID = "c1")),
     Picture("code-53-script-open", true, FakeLaunch.of(Screen.session, openID = "c1").still(), press = "Script"),
     Picture("code-67-tool-sets", true, FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c1").still(), waitFor = "Browser"),
+    code("steps-largest", FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c1"), fontScale = 2f, waitFor = "Browser"),
     moss("63-stored-seed", FakeLaunch.of(Screen.conversation, scenario = Scenario.multiHost, openID = "alpha")),
     moss("61-first-conversation", FakeLaunch.of(scenario = Scenario.multiHost)),
     code("50-first-session", FakeLaunch.of(scenario = Scenario.multiHost)),
@@ -334,6 +360,11 @@ val PICTURES = listOf(
     moss("59-settings-account", FakeLaunch.of(Screen.settings), press = "Account"),
     moss("13-settings", FakeLaunch.of(Screen.settings)),
     // Which app this is: the version, the build, when it was built and from which commit.
+    // The software of others in the app: the row under About, the list, and one licence.
+    moss("licences", FakeLaunch.of(Screen.settings), press = "About MOSS").copy(path = listOf("settings-licences")),
+    moss("licences-ja", FakeLaunch.of(Screen.settings), press = "About MOSS").copy(path = listOf("settings-licences")),
+    moss("licences-text", FakeLaunch.of(Screen.settings), press = "About MOSS").copy(path = listOf("settings-licences")),
+    moss("licences-largest", FakeLaunch.of(Screen.settings), fontScale = 2f, press = "About MOSS").copy(path = listOf("settings-licences")),
     moss("61-settings-version", FakeLaunch.of(Screen.settings), press = "About MOSS").copy(path = listOf("settings-built")),
     moss("14-unpair-confirm", FakeLaunch.of(Screen.settings, confirmUnpair = true)),
     moss("15-new-bot", FakeLaunch.of(Screen.newBot, scenario = Scenario.quiet, newBotName = "Hazel")),
@@ -401,6 +432,11 @@ val PICTURES = listOf(
     moss("notifications", FakeLaunch.of(Screen.notices), waitFor = "Notifications"),
     moss("notifications-largest", FakeLaunch.of(Screen.notices), fontScale = 2f, waitFor = "Notifications"),
     moss("settings-largest", FakeLaunch.of(Screen.settings), fontScale = 2f),
+    code("settings-largest", FakeLaunch.of(Screen.settings), fontScale = 2f),
+    code("notices-largest", FakeLaunch.of(Screen.notices, scenario = Scenario.notices), fontScale = 2f, waitFor = "Dismiss all"),
+    code("library-largest", FakeLaunch.of(Screen.search, scenario = Scenario.keptFiles), fontScale = 2f).copy(path = listOf("open-library")),
+    code("routines-largest", FakeLaunch.of(Screen.search, scenario = Scenario.multiHost), fontScale = 2f).copy(press = "Session list actions", path = listOf("list-menu-more")),
+    moss("routines-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), fontScale = 2f, press = "Routines"),
     // Scrolled under the conversation's top at the largest text (the bot's face and name; a session's title and agent).
     moss("44-visual-trip-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply, scrollTo = "v2"), fontScale = 2f),
     moss("45-conversation-largest", FakeLaunch.of(Screen.conversation), fontScale = 2f),
@@ -514,6 +550,15 @@ val PICTURES = listOf(
     val top = page == "thirty" || page.endsWith("largest")
     moss("tables-$page", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha", scrollTop = top, scrollTo = if (page == "thirtymiddle") "s_alpha#2" else null,
         scrollBy = if (page == "thirtymiddle") 560 else 0), fontScale = if (page.endsWith("largest")) 2f else 1f, press = if (page.endsWith("end")) "table-end" else null)
+} + listOf("before", "after").flatMap { state ->
+    listOf(moss("reply-read-$state", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha")),
+        code("reply-read-$state", FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2")))
+} + formulaPages.keys.flatMap { page ->
+    val scale = if (page.endsWith("largest")) 2f else 1f
+    val top = page.startsWith("grid") || "moved" in page
+    val press = if ("moved" in page) "formula-middle" else null
+    listOf(moss("formulas-$page", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha", scrollTop = top), fontScale = scale, press = press),
+        code("formulas-$page", FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2", scrollTop = top), fontScale = scale).copy(press = press))
 } + codeReplyPages.keys.map { page ->
     code("widgets-$page", FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2"))
 } + replyPrograms.keys.flatMap { page ->
@@ -577,6 +622,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 r.updateConfiguration(Configuration(r.configuration).apply { fontScale = picture.fontScale }, r.displayMetrics)
             }
         }
+        if ("-formulas-" in picture.name) formulaFonts()
         val sampleClient = picture.launch.client()
         val materials = if (picture.name.startsWith("moss-materials-")) kotlinx.coroutines.runBlocking {
             sampleClient.settingsList(null).flatMap { it.entries }.first { it.id == "bot:alpha.material" }.choices.orEmpty()
@@ -588,8 +634,9 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 applicationInfo!!.metaData = android.os.Bundle().apply { putString("moss.built", "at 1797987249"); putString("moss.commit", "commit 83e38dfb") }
             }
         }
+        val reader = if (picture.name.endsWith("-reply-read-after")) throwingReader(ticket) else ordinaryReader
         compose.setContent {
-            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity, LocalDictationEar provides { ScriptedEar() }) {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity, LocalDictationEar provides { ScriptedEar() }, LocalReplyReader provides reader) {
                 Themed(dark, picture.fontScale) {
                     if (picture.name.contains("-daybreak-") && picture.launch.scenario == Scenario.multiHost) {
                         val gone = picture.name.endsWith("-unpaired")
@@ -673,6 +720,11 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                             }
                             if (picture.name.startsWith("moss-basic-") && picture.name.substringAfterLast('-') in basicSamples.keys + chatPages.keys + photoRowPages.keys + "top")
                                 fake.apply { keepsThreads = "report" in picture.name }.setConversation("s_alpha", basicMessages(picture.name.substringAfterLast('-').let { if (it == "top") "forms" else it }))
+                            if ("-reply-read-" in picture.name) fake.setConversation(if (picture.code) "c2" else "s_alpha", ticketPage(picture.code))
+                            if ("-formulas-" in picture.name) formulaPages.getValue(picture.name.substringAfterLast('-')).let { page ->
+                                if (picture.code) fake.setConversation("c2", page.map { it.copy(id = it.id.replace("s_alpha", "c2"), role = if (it.role == MessageRole.bot) MessageRole.agent else it.role) })
+                                else fake.setConversation("s_alpha", page)
+                            }
                             if (picture.name.startsWith("moss-tables-")) fake.setConversation("s_alpha", tablePages.getValue(picture.name.substringAfterLast('-')))
                             if (picture.name.startsWith("code-widgets-")) {
                                 val page = picture.name.substringAfterLast('-')
@@ -725,7 +777,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                                     files = listOf(ChatReplyFile(1, "Weekly totals.jpg", true, "ok", preview = preview),
                                         ChatReplyFile(2, "Weekly report.pdf", false, "ok", 42000L)))))
                             }
-                            if (picture.name == "code-67-tool-sets") {
+                            if (picture.name == "code-67-tool-sets" || picture.name == "code-steps-largest") {
                                 val sample = listOf("attach_environment", "Read", "Edit", "Browser", "WebSearch", "Agent", "TaskList")
                                 fake.setConversation("c1", sample.flatMapIndexed { i, name ->
                                     val id = "tool-$i"
@@ -767,7 +819,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
             if (picture.name == "moss-73-jump-answer") compose.runOnIdle { sampleClient.finishTurn("s_alpha") }
             compose.waitForIdle()
         }
-        if (picture.name == "code-67-tool-sets") {
+        if (picture.name == "code-67-tool-sets" || picture.name == "code-steps-largest") {
             val group = "step-run-c1#1"
             compose.waitUntil(10_000) { compose.onAllNodesWithTag(group).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag(group).performClick()
@@ -892,6 +944,10 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     compose.onNodeWithContentDescription("Session actions").performClick()
                     compose.onNodeWithText("Options").performClick()
                     compose.waitUntil(10_000) { compose.onAllNodesWithText("Keep awake").fetchSemanticsNodes().isNotEmpty() }
+                    if (picture.fontScale > 1f) compose.onNodeWithTag("open-connector-page").performScrollTo()
+                    val connector = compose.onNodeWithText("Walks", useUnmergedTree = true).getUnclippedBoundsInRoot()
+                    val page = compose.onNodeWithText("Weekly distance", useUnmergedTree = true).getUnclippedBoundsInRoot()
+                    check(page.left == connector.left) { "Connector and page names must line up" }
                 }
                 "shard-places" -> {
                     compose.onNodeWithTag("settings-shard").performClick()
@@ -899,6 +955,10 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     compose.onNodeWithTag("shard-creator").performTouchInput { swipeUp() }
                 }
                 "table-end" -> repeat(4) { compose.onNodeWithTag("table", useUnmergedTree = true).performTouchInput { swipeLeft() }; compose.waitForIdle() }
+                "formula-middle" -> compose.onAllNodesWithTag("reply-formula", useUnmergedTree = true).onFirst().let { formula ->
+                    val more = formula.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange].maxValue()
+                    formula.performSemanticsAction(SemanticsActions.ScrollBy) { move -> move(more / 2, 0f) }
+                }
                 "swipe-message" -> compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").performTouchInput { swipeLeft() }
                 "hold-message" -> compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").performTouchInput { longClick() }
                 "bot-top-face" -> compose.onNodeWithTag(it, useUnmergedTree = true).performClick()
@@ -939,7 +999,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         if (picture.name == "moss-bot-memory") { compose.onNodeWithText("Memory").performScrollTo().performClick(); compose.waitForIdle(); compose.onAllNodesWithTag("memory-file")[0].performClick(); compose.waitForIdle() }
         // (Tansy's card is far down: at the largest letters the list hasn't made it yet.)
         if (picture.name.startsWith("moss-65-routine-trigger")) { compose.waitUntil(10_000) { compose.onAllNodesWithTag("routines").fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithTag("routines").performScrollToNode(hasTestTag("routines-of-tansy")); compose.waitForIdle() }
+            compose.onNodeWithTag("routines").performScrollToNode(hasTestTag("routines-of-" + picture.launch.launch.openID)); compose.waitForIdle() }
         picture.path.forEach { tag ->
             if (tag == "hold-place") compose.onNodeWithTag("place-Library").performTouchInput { longClick() }
             else {
@@ -959,6 +1019,22 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 compose.onNodeWithText("Save").performClick()
                 compose.waitUntil(10_000) { compose.onAllNodesWithTag("routine-why").fetchSemanticsNodes().isNotEmpty() }
             }
+            // An empty field shows its example once one is about to write in it.
+            if ("-example" in picture.name) compose.onNodeWithTag("routine-field-every").performScrollTo().performClick()
+            if (picture.name.endsWith("-ja")) compose.runOnIdle { com.waifucave.moss.phone.ui.PhoneWords.choose("ja") }
+            compose.waitForIdle()
+        }
+        if (picture.name == "code-routines-largest") {
+            compose.onNode(hasText("Routines") and hasAnyAncestor(isPopup())).performScrollTo().performClick()
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("New routine").fetchSemanticsNodes().isNotEmpty() }
+        }
+        if (picture.name == "code-library-largest") {
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("library-filter").fetchSemanticsNodes().isNotEmpty() }
+        }
+        // The list is read off the page's own thread, which idle doesn't wait for.
+        if (picture.name.startsWith("moss-licences")) {
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("licence-row").fetchSemanticsNodes().isNotEmpty() }
+            if ("-text" in picture.name) compose.onAllNodesWithTag("licence-row")[0].performClick()
             if (picture.name.endsWith("-ja")) compose.runOnIdle { com.waifucave.moss.phone.ui.PhoneWords.choose("ja") }
             compose.waitForIdle()
         }
@@ -985,7 +1061,52 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         picture.scroll?.let { tag -> compose.onNodeWithTag(tag).performTouchInput { swipeUp(startY = bottom * 0.8f, endY = bottom * 0.55f, durationMillis = 800) }; compose.waitForIdle() }
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
+        if ("-reply-read-" in picture.name) {
+            val beginning = if (picture.name.endsWith("-after")) "**The 9:40 train**" else "The 9:40 train leaves"
+            compose.onNodeWithText(beginning, substring = true, useUnmergedTree = true).assertExists()
+            compose.onNodeWithText("Yes, they’re side by side.", useUnmergedTree = true).assertExists()
+        }
         captureScreenRoboImage("build/outputs/roborazzi/${picture.name}-${if (dark) "dark" else "light"}.png")
+        if (picture.name == "code-send-before") {
+            compose.onNodeWithContentDescription("Send").performClick()
+            compose.waitUntil(10_000) { compose.onAllNodes(hasContentDescription("Please check the totals again.", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+            compose.waitForIdle()
+            captureScreenRoboImage("build/outputs/roborazzi/code-send-after-${if (dark) "dark" else "light"}.png")
+        }
+        val lastFilter = when (picture.name) {
+            "moss-routines-largest" -> "routines-Done"
+            "moss-library-largest", "code-library-largest" -> "library-Other"
+            else -> null
+        }
+        if (lastFilter != null) {
+            val filter = compose.onNodeWithTag(lastFilter).assertIsDisplayed().getUnclippedBoundsInRoot()
+            val page = compose.onNodeWithTag(lastFilter.substringBefore('-')).getUnclippedBoundsInRoot()
+            check(filter.left >= page.left && filter.right <= page.right) {
+                "$lastFilter is cut off at double size: $filter"
+            }
+        }
+        if (picture.name in setOf("moss-kind-command-largest", "code-78-quiet-lines-largest", "code-steps-largest", "moss-settings-largest",
+                "code-settings-largest", "moss-library-largest", "code-library-largest", "moss-routines-largest",
+                "code-routines-largest", "moss-notifications-largest", "code-notices-largest")) {
+            // Read the merged tree that supplies TalkBack. A test tag is never a spoken name.
+            val actions = compose.onAllNodes(hasClickAction()).fetchSemanticsNodes()
+            check(actions.isNotEmpty()) { "No controls on ${picture.name}" }
+            for (action in actions) {
+                val info = action.config
+                val named = info.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { it.isNotBlank() } ||
+                    info.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text.isNotBlank() }
+                if (info.getOrNull(SemanticsProperties.Role) == Role.Button) {
+                    check(named) { "Unnamed button on ${picture.name} at ${action.boundsInRoot}" }
+                }
+            }
+        }
+        if (picture.name == "code-steps-largest") {
+            val hide = compose.onNodeWithTag("step-run-c1#1").assertIsDisplayed()
+            val header = compose.onNodeWithTag("session-top", useUnmergedTree = true).getUnclippedBoundsInRoot()
+            check(hide.getUnclippedBoundsInRoot().top >= header.bottom) { "Hide steps is behind the header" }
+            hide.performClick()
+            compose.onNodeWithTag("step-run-c1#1").assertIsDisplayed()
+        }
         if (picture.name == "moss-chat-files") com.waifucave.moss.phone.vm.Fetches.shared.pose(emptyMap())
     }
 }

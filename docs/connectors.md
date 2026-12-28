@@ -36,6 +36,13 @@ Nothing but a person can answer macOS's question, so this is pressed once on an 
 4. Ask it to send you an iMessage. The same for iMessage; the message arrives.
 5. Ask "What did (somebody) write me last?". After Connect, System Settings opens at Full Disk Access: switch on MOSS Connect. MOSS notices within some seconds. If macOS offers to quit and reopen MOSS Connect, either answer is right.
 6. After the next update of MOSS, ask step 2 again: no question comes.
+7. "Remind me two minutes before each appointment", then add one on your iPhone that begins in five minutes. The bot writes two minutes before. Move another one, and take one out: the first is told for its new time, the second not at all. No question of macOS comes while the routine is made.
+8. The same with the Mac asleep: one that begins ten minutes after you open it is still told.
+
+How the calendar is watched (`mac-connect/src/calendar-watch.ts`, `mac/Changes.swift`): macOS posts `EKEventStoreChanged` to a running program whenever the calendars change, a sync from another device included
+(https://developer.apple.com/documentation/eventkit/ekeventstorechangednotification). MOSS Connect runs while such a routine waits. Whether the notice reaches it with no window, and what a sleep does to it, was never seen on a real Mac.
+
+Mail has nothing of the kind for another program. Even asking macOS whether MOSS Connect may use Mail needs Mail to run, and a look is a search over the whole inbox in Mail's own process. So no routine waits for Apple Mail.
 
 ## Services MOSS signs in to by itself
 
@@ -128,14 +135,20 @@ Read on 2026-12-27 for the triggers of routines that wait for a message (`plugin
 
 * **Slack, one place:** `slack_read_channel` takes `oldest`; reading a channel is allowed 50 times a minute and more (https://docs.slack.dev/ai/slack-mcp-server/, "Rate limits").
   For an app that searches too, another page has 5 reads a minute of 100 messages, and that limits come quickly to calls made "outside of a user initiated action"
-  (https://docs.slack.dev/reference/methods/assistant.search.context, "Rate limiting"). **Slack may slow down the person's sign-in, or their whole workspace, if it is read too often, which is why MOSS looks so seldom:** each routine every
-  15 minutes (10 at the closest), all of them together once a minute at most, each look one read unless more than 100 messages came, and with longer and longer rests when Slack asks for them.
+  (https://docs.slack.dev/reference/methods/assistant.search.context, "Rate limiting"). The tight limit of one a minute is for apps given out outside
+  the Marketplace; "internal apps", as the person's own is, keep 50 and more (https://docs.slack.dev/reference/methods/conversations.history, read on 2026-12-28). **Slack may still slow down the person's sign-in, or their whole workspace,**
+  so MOSS stays under the five: each routine every 2 minutes (1 at the closest), all of them together four times a minute at most, each look one read unless more than 100 messages came, and with longer and longer rests when Slack asks for them (its Retry-After at least).
 * **Slack, everywhere:** only by its search, which "is intended to be used in response to user interactions", isn't real-time and has a daily limit for each person
   (https://docs.slack.dev/apis/web-api/real-time-search-api, https://docs.slack.dev/reference/methods/assistant.search.context). So nothing looks with it again and again. It is asked who wrote
   `from:me` only while the person or their bot makes or changes such a routine, since Slack's server names nobody as the signed-in person. Without an answer a channel's routine must name
   somebody in `from`. After a sign-in ended, what an app sent for somebody doesn't count until the routine's trigger is set again: another person may have signed in.
 * **Slack, names:** `slack_search_users` finds by name, email or id and `slack_search_channels` by name, 20 and more a minute, with the rights the sign-in has already (https://docs.slack.dev/ai/slack-mcp-server/).
   They are asked only while a routine is made or changed. Reading a person's profile would take a right more, so it isn't used.
+* **Slack tells itself (Socket Mode),** read on 2026-12-28: `apps.connections.open` with an app-level token (`connections:write`, made by hand; a manifest can't hold it) answers with an address that opens
+  the connection by itself, so it is never logged (https://docs.slack.dev/reference/methods/apps.connections.open). Each envelope is acknowledged; the connection is renewed every few hours, and up to 10 may be open, each event going to any one of them
+  (https://docs.slack.dev/apis/events-api/using-socket-mode/). The manifest switches on Socket Mode and the four events of the scopes the app has already (`message.channels`, `message.groups`, `message.im`, `message.mpim`).
+  An event names only one of the people it is for, and an app may have several who signed in, so MOSS reads every message again with its own person's sign-in.
+* **Not said in Slack's pages:** that a person's own events (`user_events`) come over Socket Mode, and whether what came while nobody was connected is sent again. MOSS counts on neither: it looks as before until the first event came, and once after each gap.
 * **Not in Slack's pages:** the text its tools answer with, how its search of channels is asked for private ones (`channel_types`), and that `channel_id` takes a person's id for their direct messages. Both were seen in other people's public code. `answer.ts` takes several forms,
   and an answer in none of them starts nothing.
 * **Gmail:** `search_threads` takes Gmail's own search, with days and not moments, and shows up to five mails of a thread; `get_thread` and `get_message` give the rest
@@ -148,7 +161,8 @@ Read on 2026-12-27 for the triggers of routines that wait for a message (`plugin
 2. "Tell me when <somebody> writes to me in Slack": the bot makes a routine, and its line and its form name that person, not an id. In the form write another person's name, then one that several have: the first is found, the second is refused with the names it could be.
 3. That person writes, then you answer them: one message from the bot within a quarter of an hour, about theirs, none about yours.
 4. The same with a channel both of you are in, and once with your own message alone: nothing comes.
-5. "Tell me when a mail from <address> comes", then a mail from there and an answer of yours: one message within a quarter of an hour, with what the mail says. If any of it says "a form MOSS doesn't know", its words in brackets are what is needed to put it right; they hold nothing of a message.
+5. The same with Slack's key for being told at once: the steps are on Slack's page in Settings. The routine's form says "MOSS is connected"; after the first message anywhere, "Slack tells MOSS at once". If it stays at the first, Slack sends no events of a person this way, and the looking goes on.
+6. "Tell me when a mail from <address> comes", then a mail from there and an answer of yours: one message within a quarter of an hour, with what the mail says. If any of it says "a form MOSS doesn't know", its words in brackets are what is needed to put it right; they hold nothing of a message.
 
 Read on 2026-12-25. No sign-in of these was begun: that takes an app or a key of the person's own, and nobody has made one for it yet; each page's steps are its manifest's `guide`:
 

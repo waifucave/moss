@@ -1,6 +1,7 @@
 package com.waifucave.moss.phone
 
 import android.view.KeyEvent
+import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.FakeScreenSamples
@@ -11,6 +12,7 @@ import com.waifucave.moss.phone.ui.ScreenSounding
 import com.waifucave.moss.phone.ui.heldAsShown
 import com.waifucave.moss.phone.vm.ScreenDisplaysModel
 import com.waifucave.moss.phone.vm.ScreenWatchModel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
@@ -496,6 +498,67 @@ class ScreenWatchTest {
         assertEquals("shown, lost and waiting are each answered", listOf(1L, 2L, 3L), r.watch.acked)
         assertEquals(1, r.model.framesShown)
         assertEquals("only the lost frame asked", 1, r.watch.keyframeRequests)
+    }
+
+    @Test fun aLostDeltaJustAfterTheSurfaceOpensStillGetsANewKeyframe() = runTest {
+        // ScreenHost.keyRequest honours only one request per half second. A surface asks when it opens,
+        // then the codec takes that keyframe but loses the next input. Later deltas need a new keyframe.
+        val incoming = Channel<TabPiece>(Channel.UNLIMITED)
+        val requests = mutableListOf<Long>()
+        val watch = object : ScreenWatching by FakeScreenWatch(emptyList()) {
+            var acceptedAt = -500L
+            override suspend fun nextPiece() = incoming.receive()
+            override fun requestKeyframe() {
+                val now = testScheduler.currentTime
+                requests += now
+                if (now - acceptedAt < 500) return
+                acceptedAt = now
+                incoming.trySend(TabPiece.Frame(true, now * 1000, byteArrayOf(1)))
+            }
+        }
+        val client = object : EngineClient by FakeEngineClient() {
+            override suspend fun watchScreen(display: Long, on: String?) = watch
+        }
+        val decoder = object : TabVideoDecoder by ScreenStubVideo() {
+            override suspend fun decode(annexB: ByteArray, key: Boolean, timestampUs: Long) = when {
+                key -> DecodeResult.shown
+                timestampUs == 33_000L -> DecodeResult.lost
+                else -> DecodeResult.waiting
+            }
+        }
+        val model = ScreenWatchModel(MAIN, client, video = decoder, scope = backgroundScope, clock = { testScheduler.currentTime / 1000.0 })
+        incoming.trySend(TabPiece.Config(TabVideoCodec.h264, 1280, 800, "avc1.42001f"))
+        model.start()
+        testScheduler.runCurrent()
+        model.resume()
+        testScheduler.runCurrent()
+        assertEquals(1, model.framesShown)
+        repeat(30) {
+            testScheduler.advanceTimeBy(33)
+            incoming.trySend(TabPiece.Frame(false, testScheduler.currentTime * 1000, byteArrayOf(2)))
+            testScheduler.runCurrent()
+        }
+        assertEquals("new keyframe within the same second, requests at $requests ms", 2, model.framesShown)
+        assertEquals("one request for the surface and one for the loss", 2, requests.size)
+        model.stop()
+    }
+
+    @Test fun aFreshKeyframeOrClosingTheWatchCancelsTheOutstandingNeed() = runTest {
+        val config = TabPiece.Config(TabVideoCodec.h264, 1280, 800, "avc1.42001f")
+        val key = TabPiece.Frame(true, 1, byteArrayOf(1))
+        val r = ScreenRig(backgroundScope, listOf(config, key, key, key),
+            ScreenStubVideo(mutableListOf(DecodeResult.lost, DecodeResult.lost, DecodeResult.shown)))
+        r.model.start()
+        testScheduler.runCurrent()
+        testScheduler.advanceTimeBy(1000)
+        assertEquals(1, r.model.framesShown)
+        assertEquals(1, r.watch.keyframeRequests)
+        r.seconds = 1.0
+        r.model.resume()
+        r.model.resume()
+        r.model.stop()
+        testScheduler.advanceTimeBy(1000)
+        assertEquals(2, r.watch.keyframeRequests)
     }
 
     @Test fun aPhoneWithNoH264DecoderGetsPicturesAndVp8SaysSoAndIsLetGo() = runTest {
