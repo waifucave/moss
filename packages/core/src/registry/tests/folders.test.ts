@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PLUGIN_API_VERSION, catalogPointDecl } from "@waifucave/moss-plugin-sdk";
 import { RegistryCore } from "../core";
-import { DEV_FOLDER_MS, PluginFolders } from "../folders";
+import { DEV_FOLDER_MS, PluginFolders, readPluginFolder } from "../folders";
 import { fileRegistryStore } from "../state";
 
 // The watched-folder cases wait on outcomes, bounded at 30 s for a loaded machine.
@@ -264,6 +264,45 @@ describe("PluginFolders", () => {
     await w.folders.refresh(own);
     expect(kept).toEqual(["own", "own"]);
     expect(w.store.loadOk("own")?.okHash).toBe(w.core.get("own")!.treeHash!);
+  });
+
+  test("a bundled plugin that hasn't changed since the records were kept is known at the next start as before, without its scripts being read for their imports again", async () => {
+    const w = world();
+    const own = join(w.bundledDir, "own");
+    const files = (more: Record<string, string> = {}) => ({
+      "moss.json": manifest("own", { host: { entry: "host/index.ts" } }), "host/index.ts": "import { x } from \"lib\";\nexport const main = () => x;\n",
+      "tsconfig.json": JSON.stringify({ compilerOptions: { paths: { lib: ["./data/lib.txt"] } } }), "data/lib.txt": "one", ...more,
+    });
+    w.write(own, files());
+    await w.folders.scan();
+    const kept = w.store.loadOk("own")!;
+    // What a config reaches counts as code, whatever its ending.
+    expect(kept.codePaths).toContain("data/lib.txt");
+    const known = w.core.get("own")!;
+    const read = (over: { bundled?: boolean; ok?: typeof kept } = {}) => readPluginFolder(own, { source: "bundled", bundled: over.bundled ?? true, keptOk: () => over.ok ?? kept });
+    expect((await read()).snapshot?.codePaths).toEqual(kept.codePaths);
+
+    // The next start, on the same records: nothing is written again and the plugin is the same.
+    const saved: string[] = [];
+    const save = w.store.saveOk.bind(w.store);
+    w.store.saveOk = (id, snapshot) => { saved.push(id); save(id, snapshot); };
+    const core: RegistryCore = new RegistryCore({ catalog: catalogPointDecl, store: w.store, onOk: (id, hash) => next.okGiven(id, hash) });
+    const next: PluginFolders = new PluginFolders({ core, store: w.store, pluginsDir: w.pluginsDir, bundledDirs: [w.bundledDir] });
+    await next.scan();
+    expect(saved).toEqual([]);
+    expect(core.get("own")).toEqual(known);
+
+    // The records answer only for the very tree they hold, and only for a bundled plugin.
+    const marked = { ...kept, codePaths: [...kept.codePaths, "data/marked.txt"] };
+    expect((await read({ ok: marked })).snapshot?.codePaths).toContain("data/marked.txt");
+    expect((await read({ ok: marked, bundled: false })).snapshot?.codePaths).toEqual(kept.codePaths);
+    w.write(own, files({ "tsconfig.json": JSON.stringify({ compilerOptions: { paths: { lib: ["./data/other.txt"] } } }), "data/other.txt": "two" }));
+    const changed = (await read({ ok: marked })).snapshot!;
+    expect(changed.codePaths).toContain("data/other.txt");
+    expect(changed.codePaths).not.toContain("data/marked.txt");
+    await next.scan();
+    expect(saved).toEqual(["own"]);
+    expect(w.store.loadOk("own")?.codePaths).toEqual(changed.codePaths);
   });
 
   test("a bundled bot plugin updated with its tools and commands moved inside the bot and a new setting runs again on the next scan with no card (Alpha's own-bot step, 2026-11-14)", async () => {
