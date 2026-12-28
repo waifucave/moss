@@ -412,7 +412,7 @@ export function writeOfficePanels(root: string, o: { titleless?: boolean } = {})
 /** The background part's plugins (window row 28): `acc-background` holds `audio`, `acc-background-quiet` doesn't. Each keeps one
  *  `app.background` part, `Ticker`, which counts its own timer's ticks, says how the page sees itself (visibility), and starts a
  *  short generated tone (a 440 Hz oscillator through an analyser) on its own, with no press: what the run reads from its DOM is how
- *  many ticks it has counted since it started (and when it started), the audio context's state, the loudest level the analyser
+ *  many ticks it has counted since it started, the gaps between them in ms, the audio context's state, the loudest level the analyser
  *  saw and how far the context's clock has gone. The tone is made and measured in the page; the app is muted at its output. */
 export const BACKGROUND_IDS = { sound: "acc-background", quiet: "acc-background-quiet" } as const;
 export function writeBackground(root: string, id: string, o: { audio: boolean }): string {
@@ -426,7 +426,7 @@ export function writeBackground(root: string, id: string, o: { audio: boolean })
       "import { useEffect, useState } from \"react\";",
       "const startedAt = Date.now();",
       "export function Ticker() {",
-      "  const [s, set] = useState({ ticks: 0, ctx: \"none\", rms: 0, time: 0, vis: document.visibilityState });",
+      "  const [s, set] = useState({ ticks: 0, gaps: \"\", ctx: \"none\", rms: 0, time: 0, vis: document.visibilityState });",
       "  useEffect(() => {",
       "    let ticks = 0, rms = 0, ctxState = \"none\", analyser = null, ctx = null;",
       "    try {",
@@ -439,17 +439,21 @@ export function writeBackground(root: string, id: string, o: { audio: boolean })
       "      ctx.resume().catch(() => undefined);",
       "    } catch { ctxState = \"refused\"; }",
       "    const buf = new Float32Array(512);",
+      "    let last; const gaps = [];",
       "    const timer = setInterval(() => {",
+      "      const now = performance.now();",
+      "      if (last !== undefined) { gaps.push(Math.round(now - last)); if (gaps.length > 128) gaps.shift(); }",
+      "      last = now;",
       "      ticks++;",
       "      if (ctx !== null) {",
       "        ctxState = ctx.state;",
       "        if (analyser !== null && ctx.state === \"running\") { analyser.getFloatTimeDomainData(buf); let sum = 0; for (const v of buf) sum += v * v; rms = Math.max(rms, Math.sqrt(sum / buf.length)); }",
       "      }",
-      "      set({ ticks, ctx: ctxState, rms, time: ctx === null ? 0 : ctx.currentTime, vis: document.visibilityState });",
+      "      set({ ticks, gaps: gaps.join(\",\"), ctx: ctxState, rms, time: ctx === null ? 0 : ctx.currentTime, vis: document.visibilityState });",
       "    }, 100);",
       "    return () => { clearInterval(timer); if (ctx !== null) ctx.close().catch(() => undefined); };",
       "  }, []);",
-      "  return jsx(\"div\", { \"data-acc-background\": \"\", \"data-started\": String(startedAt), \"data-ticks\": String(s.ticks), \"data-ctx\": s.ctx, \"data-rms\": s.rms.toFixed(4), \"data-time\": s.time.toFixed(3), \"data-vis\": s.vis, children: \"background\" });",
+      "  return jsx(\"div\", { \"data-acc-background\": \"\", \"data-started\": String(startedAt), \"data-ticks\": String(s.ticks), \"data-gaps\": s.gaps, \"data-ctx\": s.ctx, \"data-rms\": s.rms.toFixed(4), \"data-time\": s.time.toFixed(3), \"data-vis\": s.vis, children: \"background\" });",
       "}",
       "",
     ].join("\n"),

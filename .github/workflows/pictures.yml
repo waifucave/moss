@@ -388,7 +388,6 @@ jobs:
         unit: [setup, canvas-app, window-2, chain]
     env:
       MOSS_PINNED_BUN: "0"
-      MOSS_ACCEPT_TICK_MIN: "10"
       MOSS_ACCEPT_TIME_SCALE: "3"
       MOSS_ACCEPT_MEASURE: "mac-only"
     steps:
