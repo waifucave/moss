@@ -22,3 +22,14 @@ test("a full phone folder with another page left is never transferred as complet
   await expect(holder.source(folder, user)).rejects.toThrow("more than");
   expect(page * PHONE_FILES_LIST_MAX).toBe(20_000);
 });
+
+test("a phone returning the same upload offset stops the write with a clear error", async () => {
+  let pieces = 0;
+  const holder = phone((method, p) => {
+    if (method !== "files.upload") throw new Error(method);
+    if (p.data !== "" && ++pieces > 1) throw new Error("sent again without progress");
+    return { have: 0 };
+  });
+  await expect(holder.write(folder + "/map.txt", { encoding: "utf8", text: "map" }, user)).rejects.toThrow("didn't take");
+  expect(pieces).toBe(1);
+});

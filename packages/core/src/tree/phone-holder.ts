@@ -163,6 +163,7 @@ export class PhoneHolder implements Holder {
       const at = have;
       // Sent again after a break, the phone says what it has: a piece that had arrived is not written twice.
       have = (await this.#through(call, () => this.#ask("files.upload", { upload, offset: at, data: b64(piece) }, call))).have;
+      if (have <= at) throw new ContractError("failed", `${this.o.name()} didn't take the next piece of the file. Try the transfer again.`);
       if (have > size) throw new ContractError("failed", `${this.o.name()} has more of a file than was sent`);
     }
   }
