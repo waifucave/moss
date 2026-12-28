@@ -1161,11 +1161,28 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
       ${body}
     })()`;
     // Another entry of the strip closes it, so each scene begins with the list.
-    const close = `(await find('.side__rail [aria-label="Memory"]')).click(); await new Promise((r) => setTimeout(r, 200)); (await find('.side__rail [aria-label="Computer"]')).click(); await new Promise((r) => setTimeout(r, 200));`;
+    const close = `(await find('.side__rail [aria-label="Screen"]')).click(); await new Promise((r) => setTimeout(r, 200)); (await find('.side__rail [aria-label="Computer"]')).click(); await new Promise((r) => setTimeout(r, 200));`;
     const list = `${close} await find('[data-computer="Laptop"]');`;
     const laptop = '[data-computer="Laptop"]';
     const live = `await find("[data-screen-view][data-phase=live]"); await new Promise((r) => setTimeout(r, 1500));`;
     const control = `${live} (await find("[data-screen-take]")).click(); await find("[data-screen-control]");`;
+    if (only === "environment-screen-notice") return [{ name: only, go, run: steps(list), press: laptop, after: steps(`
+      ${control}
+      const notice = await find("[data-relay-notice]");
+      const view = await find("[data-screen-view]");
+      const stop = await find("[data-screen-stop]");
+      const places = () => [view, stop].map(e => e.getBoundingClientRect().top).join(",");
+      const withNotice = places();
+      notice.hidden = true;
+      const withoutNotice = places();
+      notice.hidden = false;
+      console.log("Screen and Stop with notice " + withNotice + " without " + withoutNotice);
+      if (view.contains(notice)) {
+        if (withNotice !== withoutNotice) throw new Error("The overlay moved the screen or Stop");
+        const r = notice.getBoundingClientRect();
+        if (document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) !== view) throw new Error("The notice takes the screen's press");
+      }
+    `) }];
     return [
       { name: "environment-screen-list", go, run: steps(list) },
       { name: "environment-screen-two-displays", go, run: steps(list), press: '[data-computer="Mini"]', after: steps(`if ((await find("[data-screen-displays]")).querySelectorAll("[data-display]").length !== 2) throw new Error("not its two displays");`) },
@@ -1467,7 +1484,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
       // sets it back to the engine's (the fake's "system", light on a runner), which drew every scene after one of those light.
       renderTheme.held = theme;
       nativeTheme.themeSource = theme;
-      for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : only === "paste-picture" || only === "photo-row" ? [{ name: "usual", width: 1512, height: 949 } as const] : readme ? SIZES.slice(0, 1) : website ? SIZES.slice(0, 2) : SIZES) {
+      for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : only === "paste-picture" || only === "photo-row" || only === "environment-screen-notice" ? [{ name: "usual", width: 1512, height: 949 } as const] : readme ? SIZES.slice(0, 1) : website ? SIZES.slice(0, 2) : SIZES) {
         win.setContentSize(size.width, size.height);
         const scenes = partOf(scenesFor(only), process.env.MOSS_RENDER_PART).flatMap(scene => scene.name === "menu-bar-card" && only === "menu-bar-card" && size.name === "usual"
           ? [1, 2, 3].map(n => ({ ...scene, name: scene.name + "-" + n, go: { ...scene.go, menu: "juniper-" + n } })) : [scene]);

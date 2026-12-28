@@ -135,6 +135,31 @@
   pointer-events: none;
 }
 
+/* A notice never moves the picture or the controls. The pointer stays above it and input reaches the view. */
+.cl-screen__notices {
+  position: absolute;
+  inset-inline: var(--moss-space-s);
+  bottom: var(--moss-space-s);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--moss-space-xs);
+  pointer-events: none;
+  user-select: none;
+}
+
+.cl-screen__notices > p {
+  margin: 0;
+  padding: var(--moss-space-xs) var(--moss-space-s);
+  border: var(--moss-line-width) solid var(--moss-color-hairline);
+  border-radius: var(--moss-radius-medium);
+  background: var(--moss-color-raised);
+  color: var(--moss-color-text);
+  font-size: var(--moss-font-size-label);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
 .cl-screen__cursor {
   position: absolute;
   pointer-events: none;

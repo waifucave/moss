@@ -215,9 +215,6 @@ export function ScreenView({ sources, header = null, pick, onShown, floating = f
       ) : null}
       {shown !== undefined && state !== undefined ? (
         <>
-          {state.relayed ? <p className="cl-screen__note" role="status" data-relay-notice>{RELAY_NOTICE}</p> : null}
-          {state.session !== undefined && state.phase === "live" ? <p className="cl-screen__note" role="status" data-screen-session={state.session}>{sessionLine(state.session, controlling)}</p> : null}
-          {state.notice !== undefined ? <p className="cl-screen__note" role="status" data-screen-notice>{shown.computer} — {state.notice}</p> : null}
           <div
             ref={box} className="cl-screen__view" role="group" aria-label={(controlling ? windowText("moss.screen-view.named.control", { computer: shown.computer }) : windowText("moss.screen-view.named.watch", { computer: shown.computer }))} data-screen-view data-phase={state.phase}
             style={{ aspectRatio: `${shown.display.width} / ${shown.display.height}`, "--cl-screen-ratio": shown.display.width / shown.display.height } as CSSProperties}
@@ -236,6 +233,11 @@ export function ScreenView({ sources, header = null, pick, onShown, floating = f
             onContextMenu={(e) => e.preventDefault()}
           >
             <canvas ref={canvas} className="cl-screen__canvas" />
+            <div className="cl-screen__notices">
+              {state.relayed ? <p role="status" data-relay-notice>{RELAY_NOTICE}</p> : null}
+              {state.session !== undefined && state.phase === "live" ? <p role="status" data-screen-session={state.session}>{sessionLine(state.session, controlling)}</p> : null}
+              {state.notice !== undefined ? <p role="status" data-screen-notice>{shown.computer} — {state.notice}</p> : null}
+            </div>
             {cursor?.shape !== undefined ? (
               <img
                 alt="" draggable={false} src={`data:image/png;base64,${cursor.shape.png}`} className="cl-screen__cursor" data-screen-cursor

@@ -72,6 +72,7 @@ export interface FakeEngineOptions {
   drop?: readonly FakePiece[];
   /** What the other environment's screen shows once it is watched (a png or jpeg). */
   screenPicture?: Buffer;
+  screenRelay?: boolean;
   /** The first N reads of these methods fail with an internal error (an engine just started, its bot side not made yet:
    *  the app's read times out), then answer. */
   failFirst?: Record<string, number>;
@@ -979,7 +980,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return { displays: [SCREEN] };
       case "screen.remote.watch":
         if (params.display === undefined && params.computer === "Mini") return { displays: [SCREEN, { ...SCREEN, id: 2, main: false, width: 1920, height: 1080 }] };
-        return { only: SCREEN, session: "sr_fake", viewer: "fake", window: 8, mode: "stills" };
+        return { only: SCREEN, session: "sr_fake", viewer: "fake", window: 8, mode: "stills", ...(o.screenRelay ? { relayed: true } : {}) };
       case "screen.remote.stop":
       case "stream.write":
       case "stream.ack":

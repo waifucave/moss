@@ -208,7 +208,7 @@ describe("the screen panel", () => {
   test("a relayed session says so in the protocol's words and shows stills, never a wait for video", async () => {
     const r = rig({ relayed: true, mode: "stills", window: 1 });
     const view = await watching(r);
-    expect(view.container.querySelector("[data-relay-notice]")?.textContent).toBe(RELAY_NOTICE);
+    expect(view.container.querySelector("[data-screen-view] [data-relay-notice]")?.textContent).toBe(RELAY_NOTICE);
     expect(view.container.querySelector("[data-screen-waiting]")?.textContent).toContain("first picture");
     await act(async () => { r.push(new Uint8Array([...stillsConfig(), ...still(1n)])); });
     await sleep(30);
@@ -223,9 +223,26 @@ describe("the screen panel", () => {
     const line = "Control needs Accessibility: allow it for MOSS Screen in MOSS's Settings. Viewing works without it.";
     await act(async () => { r.push(new Uint8Array([...stillsConfig(), ...frame(5, 0, 0n, utf8.encode(JSON.stringify({ ev: "notice", text: line })))])); });
     await sleep(30);
-    const note = view.container.querySelector("[data-screen-notice]");
+    const note = view.container.querySelector("[data-screen-view] [data-screen-notice]");
     expect(note?.textContent).toBe(`Studio — ${line}`);
     expect(note?.getAttribute("role")).toBe("status");
+  });
+
+  test("the lock notice comes and goes over the same picture, with the controls still beside it", async () => {
+    const r = rig();
+    const view = await watching(r);
+    const box = view.container.querySelector("[data-screen-view]")!;
+    const canvas = box.querySelector("canvas");
+    const stop = view.container.querySelector("[data-screen-stop]");
+    await act(async () => { r.push(new Uint8Array([...stillsConfig(), ...still(1n)])); });
+    await sleep(30);
+    for (const locked of [true, false]) {
+      await act(async () => { r.push(frame(5, 0, 0n, utf8.encode(JSON.stringify({ ev: "stats", path: "direct", fps: 1, kbps: 1, maxKbps: 1, locked })))); });
+      await sleep();
+      expect(box.querySelector("[data-screen-session]")?.getAttribute("data-screen-session")).toBe(locked ? "locked" : undefined);
+      expect(view.container.querySelector("[data-screen-view] canvas")).toBe(canvas);
+      expect(view.container.querySelector("[data-screen-bar] [data-screen-stop]")).toBe(stop);
+    }
   });
 
   test("a session the environment refuses says why, and Try again asks once more", async () => {
