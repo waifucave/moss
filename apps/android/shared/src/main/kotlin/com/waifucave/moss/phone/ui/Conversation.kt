@@ -609,7 +609,11 @@ fun ConversationScreen(
     } }
     val summary = group?.takeUnless { groupInSight }
     var summaryHeight by remember(model) { mutableStateOf(0.dp) }
-    val headerHeight = if (bot != null) BOT_TOP_HEIGHT else sessionHeaderHeight() +
+    val largeTitle = largeText()
+    val minimum = if (bot != null) BOT_TOP_HEIGHT else sessionHeaderHeight()
+    var titleHeight by remember(model, minimum, largeTitle) { mutableStateOf(minimum) }
+    val measureTitle = if (largeTitle) Modifier.onSizeChanged { titleHeight = with(density) { it.height.toDp() } } else Modifier
+    val headerHeight = if (bot != null) titleHeight else titleHeight +
         (if (summary != null) summaryHeight else 0.dp) +
         (if (showProject) projectBarHeight(row?.isProjectLead == true) else 0.dp) + (if (sideWaits != null) sideChatWaitsHeight() else 0.dp)
     val appCtx = LocalContext.current
@@ -653,7 +657,8 @@ fun ConversationScreen(
     KeepSessions(model.messages, model.linkedSessions)
     LinkedSession(linked, cards) { linked = null }
     AsksBeforeLarge(model.keptFiles)
-    CompositionLocalProvider(LocalWork provides work, LocalReplyInterface provides reply, LocalKeptFiles provides model.keptFiles, LocalOpenSession provides openLinked,
+    CompositionLocalProvider(LocalBotTopHeight provides (if (bot == null) BOT_TOP_HEIGHT else titleHeight),
+        LocalWork provides work, LocalReplyInterface provides reply, LocalKeptFiles provides model.keptFiles, LocalOpenSession provides openLinked,
         // A card in a bot's conversation leads to its agent's session; one in that session is there already.
         LocalOpenCardSession provides (if (bot != null) openLinked else null), LocalLinkedSessions provides model.linkedSessions,
         LocalConnectorPages provides connectorPages, LocalAskForPage provides model::sendPress,
@@ -931,13 +936,13 @@ fun ConversationScreen(
         )
     }
     if (bot != null && !threadOpen) BotTop(bot, mood, { onBotLook(bot) }, { onBotSettings(bot) }, onBell, cards.waitingCount,
-        browser = model.browserTab != null, onBack = onBack, onBrowser = { model.watchModel()?.let(onBrowser) }) {
+        browser = model.browserTab != null, onBack = onBack, onBrowser = { model.watchModel()?.let(onBrowser) }, modifier = measureTitle) {
         if (!model.gone && !model.reconnecting) key(model.engine, bot.mainSession) {
             TalkButton(model.engine, bot.mainSession, bot) { voicePanel = it }
         }
     }
     else if (row != null) Column(if (showProject || sideWaits != null) Modifier.background(c.background) else Modifier) {
-        ConversationHeader(model, row, onBack, onNewSession, sessions, onArchived, onBrowser = { model.watchModel()?.let(onBrowser) },
+        ConversationHeader(model, row, onBack, onNewSession, sessions, onArchived, measureTitle, onBrowser = { model.watchModel()?.let(onBrowser) },
             onSideChats = if (beside?.of(row.id).isNullOrEmpty() && !model.asksBeside) null else ({ sideChats = SideChatsAt(null) }))
         if (summary != null && work != null) {
             TextButton(onClick = { work.open(work.list?.activeGroup) },
@@ -982,8 +987,9 @@ private fun Modifier.goesBefore(foot: Dp): Modifier {
 /** How much of a day's line is seen with its top this far (in dp) under the name's foot. */
 internal fun dayLineSeen(under: Float): Float = (under / 6f).coerceIn(0f, 1f)
 
-/** The height of a bot's top: the face, and the name's capsule to its lower edge. The list starts below it. */
+/** At ordinary sizes the face and name occupy 92 dp. A larger name moves the list and sticky table headings down together. */
 internal val BOT_TOP_HEIGHT = 92.dp
+internal val LocalBotTopHeight = compositionLocalOf { BOT_TOP_HEIGHT }
 private val BOT_FACE = 64.dp
 private val BOT_CAPSULE_OVERLAP = 10.dp
 
@@ -995,10 +1001,12 @@ private val BOT_CAPSULE_OVERLAP = 10.dp
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BotTop(bot: Bot, mood: FaceMood, look: () -> Unit, settings: () -> Unit, bell: (() -> Unit)?, count: Int, browser: Boolean, onBack: () -> Unit, onBrowser: () -> Unit, voice: @Composable () -> Unit) {
+private fun BotTop(bot: Bot, mood: FaceMood, look: () -> Unit, settings: () -> Unit, bell: (() -> Unit)?, count: Int, browser: Boolean, onBack: () -> Unit, onBrowser: () -> Unit, modifier: Modifier, voice: @Composable () -> Unit) {
     val c = MossTheme.colors
-    Box(Modifier.fillMaxWidth().testTag("bot-top")) {
-        Box(Modifier.fillMaxWidth().height(BOT_TOP_HEIGHT).padding(horizontal = 8.dp)) {
+    val large = largeText()
+    Box(modifier.fillMaxWidth().testTag("bot-top")) {
+        val height = if (large) Modifier.heightIn(min = BOT_TOP_HEIGHT) else Modifier.height(BOT_TOP_HEIGHT)
+        Box(Modifier.fillMaxWidth().then(height).padding(horizontal = 8.dp)) {
             CenterAlignedTopAppBar(
                 title = {},
                 windowInsets = WindowInsets(0, 0, 0, 0),
@@ -1028,8 +1036,8 @@ private fun BotTop(bot: Bot, mood: FaceMood, look: () -> Unit, settings: () -> U
                 // The pill overlaps the face's foot: its layout height is shorter than it draws, so the title's bottom is the pill's.
                 val overlap = with(LocalDensity.current) { BOT_CAPSULE_OVERLAP.roundToPx() }
                 val density = LocalDensity.current
-                // The name keeps to a large-text limit so the pill stays within the room the list leaves for it.
-                CompositionLocalProvider(LocalDensity provides Density(density.density, minOf(density.fontScale, 1.3f))) {
+                val nameDensity = if (large) density else Density(density.density, minOf(density.fontScale, 1.3f))
+                CompositionLocalProvider(LocalDensity provides nameDensity) {
                     Row(
                         Modifier
                             .layout { m, constraints ->
@@ -1037,8 +1045,8 @@ private fun BotTop(bot: Bot, mood: FaceMood, look: () -> Unit, settings: () -> U
                                 val p = m.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
                                 layout(p.width, p.height - overlap) { p.place(0, -overlap) }
                             }
-                            .widthIn(max = 220.dp)
-                            .clip(CircleShape)
+                            .widthIn(max = if (large) 360.dp else 220.dp)
+                            .clip(if (large) RoundedCornerShape(22.dp) else CircleShape)
                             .drawBehind {
                                 drawRect(c.softButton)
                                 if (android.os.Build.VERSION.SDK_INT >= 31) { val r = 2.5.dp.toPx(); shine.renderEffect = androidx.compose.ui.graphics.BlurEffect(r, r, androidx.compose.ui.graphics.TileMode.Decal) }
@@ -1052,7 +1060,7 @@ private fun BotTop(bot: Bot, mood: FaceMood, look: () -> Unit, settings: () -> U
                             .padding(start = 16.dp, end = 9.dp, top = 5.dp, bottom = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        NameText(bot.name, MossType.chat, c.text, Modifier.weight(1f, fill = false).testTag("name"))
+                        ConversationTitle(bot.name, MossType.chat, c.text, Modifier.weight(1f, fill = false).testTag("name"))
                         Spacer(Modifier.width(2.dp))
                         // It says that a press opens something: the bot's look and its name.
                         Icon(MossIcon.ChevronRight.vector, null, tint = c.quiet, modifier = Modifier.size(14.dp))
@@ -1066,14 +1074,12 @@ private fun BotTop(bot: Bot, mood: FaceMood, look: () -> Unit, settings: () -> U
 /** The open panel of a session's side chats: at one chat, or at the list. */
 private data class SideChatsAt(val chat: String?, /** The answer a new one is asked about. */ val about: String? = null)
 
-// Reserve the extra room for text by reducing the decorative shard at accessibility sizes.
+// A minimum at accessibility sizes. The title and environment can each need a second line.
 @Composable
-private fun sessionHeaderHeight() = if (largeText()) with(LocalDensity.current) {
-    MossType.name.lineHeight.toDp() * 2 + MossType.footnote.lineHeight.toDp() + 14.dp
-} else 64.dp
+private fun sessionHeaderHeight() = if (largeText()) 96.dp else 64.dp
 
 @Composable
-private fun ConversationHeader(model: ConversationModel, session: SessionRow, onBack: () -> Unit, create: (() -> Unit)?, sessions: com.waifucave.moss.phone.vm.SessionsListModel?, onArchived: () -> Unit, onBrowser: () -> Unit, onSideChats: (() -> Unit)? = null) {
+private fun ConversationHeader(model: ConversationModel, session: SessionRow, onBack: () -> Unit, create: (() -> Unit)?, sessions: com.waifucave.moss.phone.vm.SessionsListModel?, onArchived: () -> Unit, modifier: Modifier, onBrowser: () -> Unit, onSideChats: (() -> Unit)? = null) {
     val c = MossTheme.colors
     val side = session.sideOf != null
     var menu by remember(session.id) { mutableStateOf(false) }
@@ -1123,14 +1129,16 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
             }
         }
     }
-    Row(Modifier.fillMaxWidth().height(sessionHeaderHeight()).background(c.background.copy(alpha = .95f))
-        .padding(horizontal = 16.dp).testTag("session-top"), verticalAlignment = Alignment.CenterVertically,
+    val height = if (largeText()) Modifier.heightIn(min = sessionHeaderHeight()).padding(vertical = 6.dp)
+        else Modifier.height(sessionHeaderHeight())
+    Row(modifier.fillMaxWidth().background(c.background.copy(alpha = .95f)).testTag("session-top").then(height)
+        .padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (side) RoundButton(MossIcon.ArrowLeft.vector, phoneText("All side chats"), onClick = onBack)
         else RoundButton(MossIcon.Sidebar.vector, phoneText("Open the side panel"), onClick = onBack)
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            FadingText(session.codingProject?.takeIf { session.isProjectLead }?.name ?: if (side) session.sideTitle else session.title ?: if (session.chat) phoneText(session.untitled) else phoneText("Session"), MossType.name, c.text, Modifier.testTag("session-title"), maxLines = if (largeText()) 2 else 1)
-            NameText(if (privateChat) phoneText("Private chat") else if (side) phoneText("Side chat") else listOf(session.computer, session.place).filter { it.isNotBlank() }.joinToString(" • "),
+            ConversationTitle(session.codingProject?.takeIf { session.isProjectLead }?.name ?: if (side) session.sideTitle else session.title ?: if (session.chat) phoneText(session.untitled) else phoneText("Session"), MossType.name, c.text, Modifier.testTag("session-title"))
+            ConversationTitle(if (privateChat) phoneText("Private chat") else if (side) phoneText("Side chat") else listOf(session.computer, session.place).filter { it.isNotBlank() }.joinToString(" • "),
                 MossType.footnote, c.secondary, Modifier.testTag("session-subtitle"))
         }
         if (request != null && sessions != null) RoundButton(MossIcon.Panel.vector, phoneText("Review ") + request.what) {

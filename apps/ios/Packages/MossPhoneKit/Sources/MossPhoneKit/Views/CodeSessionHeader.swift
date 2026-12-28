@@ -1,7 +1,6 @@
 import SwiftUI
 
 struct CodeSessionHeader: View {
-    @Environment(\.dynamicTypeSize) private var letters
     @Environment(\.workBoard) private var board
     @Environment(SessionsListModel.self) private var sessions
     @Environment(\.codePages) private var pages
@@ -110,11 +109,10 @@ struct CodeSessionHeader: View {
             RoundButton(icon: .sidebar, label: phoneText("Sessions"), action: session.open)
                 .accessibilityIdentifier("sidebar-open")
             VStack(alignment: .leading, spacing: 2) {
-                let title = Text(name).font(.subheadline.weight(.semibold))
-                if letters.isAccessibilitySize { title.modifier(Folded(open: false, lines: 2)) }
-                else { title.fadesWhenLong(alwaysFade: true) }
+                Text(name).font(.subheadline.weight(.semibold))
+                    .modifier(ConversationTitle())
                 Text([row.computer, row.place].filter { !$0.isEmpty }.joined(separator: " • "))
-                    .font(.caption).foregroundStyle(Theme.subtle).fadesWhenLong(alwaysFade: true)
+                    .font(.caption).foregroundStyle(Theme.subtle).modifier(ConversationTitle())
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .ignore)

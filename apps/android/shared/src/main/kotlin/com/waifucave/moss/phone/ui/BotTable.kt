@@ -81,7 +81,7 @@ internal class KeptHeads {
 @Composable
 private fun Modifier.keepsHeads(kept: KeptHeads, grows: Boolean): Modifier {
     val rim = rimColour()
-    val limit = WindowInsets.systemBars.getTop(LocalDensity.current) + with(LocalDensity.current) { BOT_TOP_HEIGHT.toPx() }
+    val limit = WindowInsets.systemBars.getTop(LocalDensity.current) + with(LocalDensity.current) { LocalBotTopHeight.current.toPx() }
     SideEffect { kept.limit = limit }
     return onGloballyPositioned { kept.top = it.positionInRoot().y }.drawWithContent {
         val down = kept.down

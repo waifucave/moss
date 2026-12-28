@@ -202,6 +202,15 @@ if [ -n "${PICTURES_ONLY:-}" ] && [ "$LABEL" = after ] && echo moss-message-fram
   for N in 20 240 1000; do message_frames "$N"; message_frames "$N" -allRows; done
 fi
 
+# Same conversations, app builds and text sizes on the phone and tablet, before and after.
+title_pictures() {
+  local SIM="$1" device="$2" look="$3"
+  shoot "$look" moss "$MOSS" "title-$device" -screen conversation -scenario longNames -open longbot -scrollTop
+  shoot "$look" code "$CODE" "title-$device" -screen session -scenario longNames -open ln1 -scrollTop
+  shoot "$look" moss "$MOSS" "title-$device-largest" -screen conversation -scenario longNames -open longbot -scrollTop -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot "$look" code "$CODE" "title-$device-largest" -screen session -scenario longNames -open ln1 -scrollTop -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+}
+
 picture_failure=0
 for AP in light dark; do
   picture_tests=(); picture_names=()
@@ -771,6 +780,7 @@ for AP in light dark; do
   shoot $AP code $CODE bar-largest -screen session -open c2 -scenario tabBar -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS composer-largest -screen conversation -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   # Names longer than their rows fade out at their ends: the lists, a bot's conversation, a session's, and Edit bar.
+  title_pictures "$SIM" phone "$AP"
   shoot $AP moss $MOSS names-home -screen home -scenario longNames
   shoot $AP moss $MOSS names-conversation -screen conversation -scenario longNames -open longbot
   shoot $AP code $CODE names-sessions -screen sessions -scenario longNames
@@ -947,6 +957,19 @@ if [ "${PICTURES_ONLY:-}" = '^(moss|code)-readable-' ]; then
         cp "$container/tmp/readable-$page.png" "$OUT/$prefix-readable-$device-$page-largest.png" || picture_failure=1
       done
     done
+  done
+  alone "$PAD" "$SIM"
+fi
+
+if [[ "${PICTURES_ONLY:-}" == *title-pad* ]]; then
+  PAD="$(Scripts/pick-sim.sh "iPad Pro 11-inch (M5)" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")" || exit 1
+  alone "$SIM" "$PAD"
+  xcrun simctl status_bar "$PAD" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
+  xcrun simctl install "$PAD" "$PROD/MOSS.app" || exit 1
+  xcrun simctl install "$PAD" "$PROD/MOSS Code.app" || exit 1
+  for AP in light dark; do
+    xcrun simctl ui "$PAD" appearance "$AP" || exit 1
+    title_pictures "$PAD" pad "$AP"
   done
   alone "$PAD" "$SIM"
 fi
