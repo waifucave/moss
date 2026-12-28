@@ -597,6 +597,26 @@ final class ViewModelTests: XCTestCase {
         XCTAssertEqual(code.offers?.effort, first)
     }
 
+    func testReturnCanRetryABotsAnswersAfterALostConnection() async {
+        var attempts: [[String: String]] = []
+        let run = QuestionRun(SampleData.twoQuestions, onSubmit: { _, answers in
+            attempts.append(answers)
+            return attempts.count == 2
+        }, onSkip: nil)
+        run.cards = true
+        XCTAssertTrue(run.pick(number: 1))
+        XCTAssertTrue(run.pick(number: 2))
+        await barEventually("the first send finishes") { !run.sending }
+        XCTAssertEqual(run.turn, 1)
+        XCTAssertTrue(run.draft.isPicked(0, in: 0))
+        XCTAssertTrue(run.draft.isPicked(1, in: 1))
+        run.goOn()
+        await barEventually("the retry finishes") { !run.sending }
+        XCTAssertEqual(attempts.count, 2)
+        XCTAssertEqual(attempts.first, attempts.last)
+        XCTAssertNil(run.turn)
+    }
+
     func testQuestionIsAnsweredOnce() async {
         let c = fake()
         let m = ConversationModel(source: .session(SampleData.sessions.first { $0.id == "c4" }!), client: c)
