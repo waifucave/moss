@@ -114,8 +114,10 @@ function includeOf(include: unknown, mac: MacPart | undefined): Array<Record<str
 /** Every leg of a matrix's include in the runs that leave none out (for the tests that read a job's machines). */
 export const fullInclude = (include: unknown): Array<Record<string, unknown>> => includeOf(include, undefined);
 
-/** An axis written `${{ fromJSON(needs.changes.outputs.X == 'true' && '[..]' || '[..]') }}` (core-linux's shards): the list for these outputs. Any other form throws. */
+/** A matrix selected by a changes output or by a particular manual run's inputs. Any other form throws. */
 function fromJson(text: string, areas: Record<string, boolean | string>): unknown[] {
+  const manual = /^\$\{\{\s*fromJSON\(inputs\.only == '([^']+)' && inputs\.why == '([^']+)' && '(\[[^']*\])' \|\| '(\[[^']*\])'\)\s*\}\}$/.exec(text.trim());
+  if (manual) return JSON.parse(areas["inputs.only"] === manual[1] && areas["inputs.why"] === manual[2] ? manual[3]! : manual[4]!) as unknown[];
   const m = /^\$\{\{\s*fromJSON\(needs\.changes\.outputs\.([a-z_]+) == 'true' && '(\[[^']*\])' \|\| '(\[[^']*\])'\)\s*\}\}$/.exec(text.trim());
   if (m === null) throw new Error(`plan: cannot read the matrix axis ${JSON.stringify(text)}`);
   return JSON.parse(String(areas[m[1]!] ?? "") === "true" ? m[2]! : m[3]!) as unknown[];
@@ -156,10 +158,14 @@ function fenceJobRuns(cond: string, inputs: { only: string; skipE2e: boolean; sk
 }
 
 /** What the run starts for `areas` (and the acceptance `units`), on `event`. */
-export function planFor(areas: Record<CiArea, boolean> & Partial<Record<string, boolean>>, units: readonly string[], event: PlanEvent, only = "all", root = ROOT, mac?: MacPart): Plan {
+export function planFor(areas: Record<CiArea, boolean> & Partial<Record<string, boolean>>, units: readonly string[], event: PlanEvent, only = "all", root = ROOT, mac?: MacPart, why = ""): Plan {
   const wf = readWorkflow("ci.yml", root);
   const ctx = { event, only, areas: { ...areas } as Record<string, boolean | string>, units, ...(mac !== undefined ? { mac } : {}) };
   for (const [k, v] of Object.entries(ctx.areas)) ctx.areas[k] = String(v);
+  if (event === "workflow_dispatch") {
+    ctx.areas["inputs.only"] = only;
+    ctx.areas["inputs.why"] = why;
+  }
   const jobs: PlannedJob[] = [];
   const names: string[] = [];
   const skipped: string[] = [];
@@ -260,10 +266,10 @@ export function coreReadsTests(changed: readonly string[], root = ROOT): string[
 }
 
 /** The plan for the files changed (`undefined`: every area) as a lane's manual run takes them: the areas ci-changes.ts selects. */
-export function planForFiles(changed: readonly string[] | undefined, event: PlanEvent = "workflow_dispatch", only = "all", root = ROOT, parked?: readonly string[] | "all"): Plan & { areas: CiArea[]; units: string[] } {
+export function planForFiles(changed: readonly string[] | undefined, event: PlanEvent = "workflow_dispatch", only = "all", root = ROOT, parked?: readonly string[] | "all", why = ""): Plan & { areas: CiArea[]; units: string[] } {
   const areas = areasFor(changed, parked);
   const units = areas.acceptance ? acceptanceUnits(changed) : [];
-  return { ...planFor(areas, units, event, only, root), areas: CI_AREA_NAMES.filter((a) => areas[a]), units };
+  return { ...planFor(areas, units, event, only, root, undefined, why), areas: CI_AREA_NAMES.filter((a) => areas[a]), units };
 }
 
 if (import.meta.main) {
@@ -328,7 +334,7 @@ if (import.meta.main) {
       const longToo = sensitiveParts(changed);
       if (longToo.length) console.log(`Wait for the long checks before joining changes to ${longToo.join(", ")}.`);
     }
-  } else p = planForFiles(changed, event, flag("--only") ?? "all", ROOT, parked);
+  } else p = planForFiles(changed, event, flag("--only") ?? "all", ROOT, parked, flag("--why"));
   console.log(`${p.checks} checks start (${p.macos} on macOS, ${p.windows} on Windows), ${p.skipped.length} jobs skipped; areas: ${p.areas.join(" ") || "none"}; acceptance units: ${p.units.length} of ${ON_GITHUB.length}`);
   const also = alsoDispatchFor(changed ?? (Array.isArray(parkedDiff) ? parkedDiff : undefined), ROOT);
   if (also.length > 0) console.log(`also dispatch on this head by hand (the diff hits their paths; not part of this run): ${also.join(", ")}`);

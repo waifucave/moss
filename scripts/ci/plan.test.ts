@@ -69,6 +69,11 @@ describe("planFor: the checks and macOS runners a run starts", () => {
     const only = planFor(none, [], "workflow_dispatch", "preview-device");
     expect(only.jobs.find((j) => j.id === "preview-device")).toMatchObject({ checks: 1, macos: 1 });
     expect(only.macos).toBe(1);
+    const traces = planFor(none, [], "workflow_dispatch", "preview-device", undefined, undefined, "pinch-traces");
+    expect(traces.jobs.find(j => j.id === "preview-device")).toMatchObject({ checks: 3, macos: 3 });
+    expect(traces.names).toContain("preview-device (macos-26, Xcode 26.6)");
+    expect(traces.names).toContain("preview-device · iPhone (macos-26, Xcode 26.6)");
+    expect(traces.names).toContain("preview-device · iPad (macos-26, Xcode 26.6)");
     expect(only.jobs.map((j) => j.id)).not.toContain("acceptance");
     expect(planFor({ ...none, previewdevice: true }, [], "workflow_dispatch", "all").jobs.map((j) => j.id)).toContain("preview-device");
     expect(planFor(none, [], "workflow_dispatch", "all").jobs.map((j) => j.id)).not.toContain("preview-device");
