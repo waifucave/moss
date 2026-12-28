@@ -343,7 +343,7 @@ val PICTURES = listOf(
     // Which app this is: the version, the build, when it was built and from which commit.
     // The software of others in the app: the row under About, the list, and one licence.
     moss("licences", FakeLaunch.of(Screen.settings), press = "About MOSS").copy(path = listOf("settings-licences")),
-    moss("licences-ja", FakeLaunch.of(Screen.settings), press = "MOSSについて").copy(path = listOf("settings-licences")),
+    moss("licences-ja", FakeLaunch.of(Screen.settings), press = "About MOSS").copy(path = listOf("settings-licences")),
     moss("licences-largest", FakeLaunch.of(Screen.settings), fontScale = 2f, press = "About MOSS").copy(path = listOf("settings-licences")),
     moss("61-settings-version", FakeLaunch.of(Screen.settings), press = "About MOSS").copy(path = listOf("settings-built")),
     moss("14-unpair-confirm", FakeLaunch.of(Screen.settings, confirmUnpair = true)),
