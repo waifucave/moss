@@ -23,11 +23,11 @@ The smaller case uses 2,000 requests and about 12,000 writes per day. Paid inclu
 
 ## Owner deployment
 
-Use the repository's pinned Wrangler from this folder under an authorized Cloudflare account. No application secrets or public reports endpoint are needed.
+Install the workspace packages as described in [CONTRIBUTING.md](../../CONTRIBUTING.md). From `services/telemetry`, use `../../node_modules/.bin/wrangler login` and check the intended account with `../../node_modules/.bin/wrangler whoami`. No application secrets or public reports endpoint are needed.
 
 1. Check that the custom domain is free, the rate limit namespace is unused, and Workers logs, request tracing, Logpush and any zone-level collection retaining addresses or bodies are off for this endpoint. Verify the provider's own handling before enabling the app.
-2. Run `../../node_modules/.bin/wrangler d1 create moss-telemetry`. Put the database ID in the production binding in `wrangler.jsonc`. Keep preview URLs and observability off.
-3. Run `../../node_modules/.bin/wrangler d1 execute moss-telemetry --env production --remote --file schema.sql`, then `../../node_modules/.bin/wrangler deploy --env production`. Verify the daily trigger and that invalid input returns 400. Check the sums using a synthetic batch on a separate test database first.
+2. Check the schema and a synthetic batch first. In this folder, run `../../scripts/pinned-bun test ./test/worker.test.ts` against the in-memory database. Then run `../../node_modules/.bin/wrangler d1 create moss-telemetry`. Put the database ID in the production binding in `wrangler.jsonc`. Keep preview URLs and observability off.
+3. Run `../../node_modules/.bin/wrangler d1 execute moss-telemetry --env production --remote --file schema.sql`, then `../../node_modules/.bin/wrangler deploy --env production`. Check the daily trigger at midnight UTC in the dashboard. Run `curl -sS -o /dev/null -w '%{http_code}\n' -H 'content-type: application/json' --data '[]' https://telemetry.waifucave.com/v1/counts`. Expect 400 for the empty batch. This checks routing and validation only. Check the sums on a separate test database before enabling reporting.
 4. Only after verification, set the one app constant to `https://telemetry.waifucave.com/v1/counts`, update the availability wording in the privacy guide, and ship the reviewed build. No existing choice is turned on by this step.
 
 Read the last 30 UTC days with the operator's Cloudflare access.
