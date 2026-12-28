@@ -117,9 +117,9 @@ val PICTURES = listOf(
     Picture("moss-set-up-there", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.connectThere, openID = "alpha").still(), press = "set-up"),
     setUp("saved", "plugin-moss/github", "key-plugin:moss/github.token", scenario = Scenario.connectTokenKept).copy(show = true),
     setUp("sign-in", "plugin-moss/slack", "sign-in-there").copy(show = true), setUp("mac-asks", "plugin-moss/mac-calendar"),
-    // Claude on Google Cloud: its key's page with the one kept for Gemini, its own page from the start and at its settings, and the models with what its place doesn't have.
+    // Claude on Google Cloud: its key's page with the one kept for Gemini, its own page, and the models with what its place doesn't have.
     *listOf(false, true).flatMap { code -> listOf(claudeOnGoogle("key", code, "tab-keys", "add-provider", "provider-moss/model-vertex-anthropic#0"), claudeOnGoogle("page", code, "tab-plugins", "model-plugins", CLAUDE_ON_GOOGLE),
-        claudeOnGoogle("place", code, "tab-plugins", "model-plugins", CLAUDE_ON_GOOGLE, "entry-plugin:moss/model-vertex-anthropic.claudeLocation").copy(show = true), claudeOnGoogle("models", code, "tab-keys", "choices-model.default")) }.toTypedArray(),
+        claudeOnGoogle("models", code, "tab-keys", "choices-keys.defaultModel")) }.toTypedArray(),
     moss("settings-loading", FakeLaunch.of(Screen.settings, scenario = Scenario.loading)), moss("settings-off", FakeLaunch.of(Screen.settings, scenario = Scenario.unreachable)),
     host("connector-largest", "tab-plugins", "plugin-mcp-notes").copy(fontScale = 2f),
     host("connector-tools", "tab-tools", "tools-notes"),

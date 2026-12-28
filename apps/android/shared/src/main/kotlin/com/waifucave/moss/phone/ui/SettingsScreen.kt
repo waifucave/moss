@@ -701,7 +701,6 @@ internal fun SettingEntryRow(
     Column(
         Modifier
             .fillMaxWidth()
-            .testTag("settings-entry-${entry.id}")
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {

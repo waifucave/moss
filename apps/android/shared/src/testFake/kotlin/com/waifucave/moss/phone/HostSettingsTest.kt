@@ -434,14 +434,14 @@ class HostSettingsTest {
         assertTrue(host.useSavedKey(provider))
         assertFalse(provider in host.providers!!)
         assertEquals(0, client.typedValuesTaken)
-        val entry = model.entry("model.default")!!
+        val entry = model.entry("keys.defaultModel")!!
         model.loadChoices(entry)
         val off = model.choices(entry).first { it.off != null }
         val on = model.choices(entry).first { it.detail != null }
         model.choose(entry, off.value, off)
-        assertFalse(model.entry("model.default")!!.value == off.value)
+        assertFalse(model.entry("keys.defaultModel")!!.value == off.value)
         model.choose(entry, on.value, on)
-        assertEquals(on.value, model.entry("model.default")!!.value)
+        assertEquals(on.value, model.entry("keys.defaultModel")!!.value)
     }
 
     @Test fun aStepsPageIsAWebAddressOrNothing() {
