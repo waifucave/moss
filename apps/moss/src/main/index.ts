@@ -18,7 +18,7 @@ import { engineGone } from "@waifucave/moss-app-release/engine-gone";
 import { existsSync, readFileSync, rmSync, watchFile, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { APP_METHODS, shortAccessCardOf, unlockGivenOf, BotFace as ProtocolBotFace, compareReleases, CORE_EVENT_NOTIFICATION, MessageReplyOn, ReleaseChangedEvent, TOOL_AVAILABILITIES, type MossHelloResult, type ToolAvailability } from "@waifucave/moss-protocol";
+import { APP_METHODS, shortAccessCardOf, unlockGivenOf, BotFace as ProtocolBotFace, CORE_EVENT_NOTIFICATION, MessageReplyOn, ReleaseChangedEvent, TOOL_AVAILABILITIES, type MossHelloResult, type ToolAvailability } from "@waifucave/moss-protocol";
 import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, engineAnswered, prepareHomeEngine, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "@waifucave/moss-app-release/engine-launch";
 import { createRelease, type ReleaseNotice } from "@waifucave/moss-app-release/release";
 import { InstallGate, MOSS_APP_FEED_PREFIX, startUpdater, type Updater } from "@waifucave/moss-app-release/updater";
@@ -322,7 +322,7 @@ async function startEngine(): Promise<boolean> {
 }
 /** The release notice now (behind: updating, offline, can't; ahead: waiting, switching, engine down), or none. */
 let releaseNow: ReleaseNotice | undefined;
-const { catchUp, bringWatch } = createRelease({
+const { catchUp, event: releaseEvent, bringWatch } = createRelease({
   ...((typeof __MOSS_TEST_BUILD__ === "string") ? { stand: { outcome: process.env.MOSS_TEST_UPDATE_OUTCOME, retryMs: process.env.MOSS_TEST_RELEASE_RETRY_MS } } : {}),
   updater: () => updater,
   // The way out for a MOSS that can never connect: its own engine takes the home's out (`engine reset`); the next start installs its own.
@@ -389,9 +389,7 @@ connection.onNotification((method, params) => {
 function releaseChanged(params: unknown): void {
   const parsed = ReleaseChangedEvent.safeParse(params);
   if (!parsed.success) return;
-  const inc = parsed.data.incoming;
-  if (inc !== undefined && compareReleases(inc, release) > 0 && parsed.data.state !== "current") catchUp.start(inc);
-  else bringWatch.event(parsed.data);
+  releaseEvent(release, parsed.data);
 }
 
 /** What the window's banner says: the release notice when one is up (in the connection banner while MOSS isn't connected, as
