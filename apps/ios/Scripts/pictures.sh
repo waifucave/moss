@@ -1010,6 +1010,13 @@ if [ "$LABEL" = after ] && [ "${PICTURES_ONLY:-}" = '^moss-fan-' ]; then
     wait "$test_pid" || picture_failure=1
     grep -E 'Test Case|error:|Executed' "$log" | cut -c1-500 | tail -30
     container="$(xcrun simctl get_app_container "$udid" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-fan-"$device"-*.png "$OUT/" || picture_failure=1
+    # XCTest can return the panel's native portrait pixels even after a turn to landscapeLeft.
+    for image in "$OUT"/moss-fan-"$device"-side-*.png; do
+      [ -f "$image" ] || continue
+      if sips -g pixelWidth -g pixelHeight "$image" | awk '/pixelWidth:/ {w=$2} /pixelHeight:/ {h=$2} END {exit !(h>w)}'; then
+        sips -r 270 "$image" >/dev/null || picture_failure=1
+      fi
+    done
     print_new
   done
   alone "$TABLET" "$SIM"

@@ -6,12 +6,12 @@ final class ScreenFanUITests: XCTestCase {
     private lazy var app = XCUIApplication(bundleIdentifier: code ? "com.waifucave.moss.code.ios" : "com.waifucave.moss.ios")
     private func item(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
 
-    private func open(_ options: [String] = []) {
+    private func open(_ options: [String] = [], target: String = "screen-fan-edge") {
         XCUIDevice.shared.orientation = .portrait
         app.launchArguments = (code ? ["-screen", "environments"] : ["-screen", "conversation", "-open", "alpha"])
             + ["-scenario", "screenShare", "-environmentScreen", "Studio", "-screenSays"] + options
         app.launch()
-        XCTAssertTrue(item("screen-fan-edge").waitForExistence(timeout: 45), app.debugDescription)
+        XCTAssertTrue(item(target).waitForExistence(timeout: 45), target)
     }
 
     private func slide(_ dx: CGFloat, _ dy: CGFloat) {
@@ -47,11 +47,13 @@ final class ScreenFanUITests: XCTestCase {
         guard let device = ProcessInfo.processInfo.environment["MOSS_FAN_DEVICE"] else { return }
         for look in ["light", "dark"] {
             for end in ["First", "Last"] {
-                open(["-fan" + end] + (look == "dark" ? ["-dark"] : []))
+                let target = end == "First" ? "screen-fan-search" : "screen-fan-screenshot"
+                open(["-fan" + end] + (look == "dark" ? ["-dark"] : []), target: target)
                 for way in ["upright", "side"] {
                     if way == "side" { XCUIDevice.shared.orientation = .landscapeLeft }
                     Thread.sleep(forTimeInterval: 1.5)
                     XCTAssertTrue(item("screen-fan-screenshot").waitForExistence(timeout: 10))
+                    XCTAssertTrue(item(target).isSelected, target)
                     let file = "moss-fan-\(device)-\(way)-\(look)-\(end).png"
                     try XCUIScreen.main.screenshot().pngRepresentation.write(to: FileManager.default.temporaryDirectory.appendingPathComponent(file))
                 }

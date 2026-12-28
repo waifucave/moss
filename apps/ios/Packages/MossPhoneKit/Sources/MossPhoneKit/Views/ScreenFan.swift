@@ -82,7 +82,14 @@ struct ScreenFan: View {
             let size = page.size
             ZStack(alignment: .topLeading) {
                 if let middle = pull.middle {
-                    Color.black.opacity(0.45 * pull.out).contentShape(Rectangle())
+                    Color.black.opacity(0.45 * pull.out)
+                        .overlay {
+                            RadialGradient(colors: [.black.opacity(0.6 * pull.out), .clear],
+                                           center: UnitPoint(x: 74 / max(size.width, 1), y: middle / max(size.height, 1)),
+                                           startRadius: 160, endRadius: 310)
+                        }
+                        .ignoresSafeArea(.container, edges: .horizontal)
+                        .contentShape(Rectangle())
                         .onTapGesture { close() }
                         .accessibilityLabel(phoneText("Close")).accessibilityAddTraits(.isButton)
                         .accessibilityAction { close() }.accessibilitySortPriority(-1)
@@ -109,11 +116,14 @@ struct ScreenFan: View {
                     Capsule().fill(.white.opacity(pull.middle == nil ? 0.65 : 0)).shadow(color: .black.opacity(0.65), radius: 2)
                         .frame(width: 4, height: 44).position(x: 6, y: size.height * (size.height > size.width ? 0.66 : 0.5))
                         .allowsHitTesting(false).accessibilityHidden(true)
-                    Color.clear.frame(width: 26).contentShape(Rectangle())
+                    // On either side of the camera the pull can still begin at the physical edge.
+                    Color.clear.frame(width: 26 + page.safeAreaInsets.leading).contentShape(Rectangle())
                         .gesture(gesture(size.height))
                         .onTapGesture { open(size.height) }
                         .accessibilityElement().accessibilityLabel(phoneText("Screen controls")).accessibilityAddTraits(.isButton)
                         .accessibilityAction { open(size.height) }.accessibilityIdentifier("screen-fan-edge")
+                        .accessibilityHidden(pull.middle != nil)
+                        .offset(x: -page.safeAreaInsets.leading)
                 }
             }
             .frame(width: size.width, height: size.height, alignment: .topLeading)
@@ -148,7 +158,7 @@ struct ScreenFan: View {
         let end: CGFloat = n == 0 ? -1 : n == acts.count - 1 ? 1 : 0
         let namedOutside = end != 0 && size.height >= 390
         let nameX = namedOutside ? 10 : end == 0 ? x + 32 : 128
-        let nameY = namedOutside ? y + end * 37 : y + end * 6
+        let nameY = namedOutside ? y + end * 43 : y + end * 6
         return Button { choose(one) } label: {
             MossGlyph(one == .keyboard && typing ? .hideKeyboard : one.icon, size: 22)
                 .foregroundStyle(on ? Color.black : .white).frame(width: 50, height: 50)
@@ -167,6 +177,7 @@ struct ScreenFan: View {
                 }
         }
         .buttonStyle(.plain).opacity(pull.out).position(x: x, y: y)
+        .accessibilityAddTraits(on ? .isSelected : [])
         .accessibilityLabel(title(one)).accessibilityIdentifier("screen-fan-" + one.id)
         .accessibilityFocused($focus, equals: one).accessibilitySortPriority(Double(acts.count - n))
     }
