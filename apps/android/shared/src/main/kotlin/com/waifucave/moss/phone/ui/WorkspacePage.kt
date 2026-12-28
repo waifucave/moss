@@ -190,7 +190,7 @@ private fun CodingSchedules(sessions: SessionsListModel, session: SessionRow?, o
         var draft by remember(r) { mutableStateOf(r) }
         fun update(task: suspend () -> Unit) = op.run { task(); reload() }
         CodeNote(r.computer)
-        CodeField(phoneText("Name"), draft.name, "routine-name") { draft = draft.copy(name = it) }
+        key(r) { NameField(draft.name, { draft = draft.copy(name = it) }, phoneText("Name"), OutlinedTextFieldDefaults.colors(), Modifier.fillMaxWidth().padding(8.dp).testTag("routine-name")) }
         CodeField(phoneText("Schedule"), draft.schedule, "routine-schedule") { draft = draft.copy(schedule = it) }
         CodeNote(RoutineSchedule.of(draft.schedule).words())
         CodeField(phoneText("Instructions"), draft.instructions, "routine-instructions", false) { draft = draft.copy(instructions = it) }

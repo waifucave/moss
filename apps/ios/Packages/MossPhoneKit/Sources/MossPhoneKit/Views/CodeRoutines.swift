@@ -148,8 +148,8 @@ private struct ScheduleEditor: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Name", text: $draft.name)
-                    TextField("What should the agent do?", text: $draft.instructions, axis: .vertical).lineLimit(4...16)
+                    TextField("Name", text: $draft.name).fadesWhenLong(draft.name).accessibilityIdentifier("code-routine-name")
+                    TextField("What should the agent do?", text: $draft.instructions, axis: .vertical).lineLimit(4...16).accessibilityIdentifier("code-routine-instructions")
                 }
                 Section("When") {
                     Menu("Set schedule") {

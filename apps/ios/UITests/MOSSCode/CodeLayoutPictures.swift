@@ -366,6 +366,29 @@ final class CodeLayoutPictures: XCTestCase {
         try capture("list-menu", when: item("New session"))
     }
 
+    /// A routine's name that is longer than its field, once one writes elsewhere in the form.
+    func testRoutineName() throws {
+        try launch("sessions", scenario: "threeHosts")
+        app.buttons["sessions-more"].tap()
+        try ready(app.buttons["More"].firstMatch)
+        Thread.sleep(forTimeInterval: 0.8)
+        app.buttons["More"].firstMatch.tap()
+        try ready(item("Routines"))
+        Thread.sleep(forTimeInterval: 0.8)
+        item("Routines").tap()
+        let new = app.buttons["New routine"].firstMatch
+        try ready(new)
+        new.tap()
+        let name = app.textFields["code-routine-name"].firstMatch, long = "Look over the open changes and write what still waits"
+        try ready(name)
+        name.tap()
+        name.typeText(long)
+        XCTAssertEqual(name.value as? String, long)
+        identified("code-routine-instructions").tap()
+        XCTAssertEqual(name.value as? String, long)
+        try capture("routine-name", when: name)
+    }
+
     /// What stands behind its rows, a test each: on iOS 27 each opening of a system menu costs the test tool a minute.
     func testListMenuView() throws { try listMenu("view", ["View"], last: "Archived") }
     func testListMenuMore() throws { try listMenu("more", ["More"], last: "Account") }

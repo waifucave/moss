@@ -131,6 +131,34 @@ class CodePanelPicturesTest(private val dark: Boolean) {
         capture("session") { compose.onNodeWithContentDescription("セッションの操作").assertIsDisplayed() }
     }
 
+    /** A coding routine's form, its name longer than the field; the name is written on. */
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun phoneRoutine() {
+        compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        val launch = FakeLaunch.of(Screen.search, scenario = Scenario.multiHost).still()
+        val fake = launch.client()
+        val name = "Look over the open changes and write what still waits"
+        kotlinx.coroutines.runBlocking { fake.code.saveRoutine(com.waifucave.moss.phone.model.CodingRoutine("changes", SampleData.computerName, name, "0 9 * * 1-5", "/Users/me/moss", "codex", instructions = "Say it in five lines.")) }
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
+                Themed(dark, 1f) { MossCodeApp(fake, launch.launch, dark) }
+            }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Session list actions").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Session list actions").performClick()
+        compose.onNodeWithTag("list-menu-more").performClick()
+        compose.onNode(hasText("Routines") and hasClickAction() and hasAnyAncestor(isPopup())).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("routine-open").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("routine-open").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("routine-name").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("routine-name").assertTextContains(name)
+        compose.waitForIdle()
+        captureScreenRoboImage("build/outputs/roborazzi/code-tools-phone-routine-${if (dark) "dark" else "light"}.png")
+        compose.onNodeWithTag("routine-name").performTextReplacement("Open changes")
+        compose.onNodeWithText("Save routine").performScrollTo().assertIsEnabled()
+    }
+
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
     fun phoneTerminal() = terminal("phone")
     @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
