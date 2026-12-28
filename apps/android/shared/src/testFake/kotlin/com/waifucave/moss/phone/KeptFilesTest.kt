@@ -184,6 +184,13 @@ class KeptFilesTest {
         assertEquals(long.toList(), job.await()?.readBytes()?.toList())
     }
 
+    @Test fun aMovingPictureComesByItselfOnMobileDataOnlyWhenItIsSmall() {
+        val mega = 1024L * 1024
+        val itself = { size: Long?, metered: Boolean -> com.waifucave.moss.phone.vm.Fetches.byItself(size, metered) }
+        assertEquals(listOf(true, false, false), listOf(itself(3 * mega, true), itself(3 * mega + 1, true), itself(null, true)))
+        assertEquals(listOf(true, true, false), listOf(itself(20 * mega, false), itself(null, false), itself(com.waifucave.moss.phone.vm.Fetches.LARGE + 1, false)))
+    }
+
     @Test fun noRoomIsSaidAndAVeryLargeOneIsAskedAboutOnMobileData() = runTest {
         var free = FetchedFiles.LEAVES + 10
         val (client, kept) = fetching { free }

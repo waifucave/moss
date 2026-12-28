@@ -327,6 +327,8 @@
 "Attached: an agent works on one environment at a time and moves when it attaches to another. By folder (Beta 1): each command runs on the environment whose folder it names." = "Attached: an agent works on one environment at a time and moves when it attaches to another. By folder (Beta 1): each command runs on the environment whose folder it names.";
 "Attachment" = "Attachment";
 "Attachments" = "Attachments";
+"Audio output" = "Audio output";
+"Audio output unavailable" = "Audio output unavailable";
 "Auto" = "Auto";
 "Auto-compact at" = "Auto-compact at";
 "Automatic" = "Automatic";
@@ -2048,6 +2050,7 @@
 "Plan usage, " = "Plan usage, ";
 "Plans" = "Plans";
 "Play" = "Play";
+"Playback position" = "Playback position";
 "Playback unavailable" = "Playback unavailable";
 "Playing" = "Playing";
 "Plugin" = "Plugin";
@@ -2559,6 +2562,7 @@
 "Sort by activity" = "Sort by activity";
 "Sort by name" = "Sort by name";
 "Sound" = "Sound";
+"Sound: " = "Sound: ";
 "Sounds" = "Sounds";
 "Source" = "Source";
 "Sources" = "Sources";

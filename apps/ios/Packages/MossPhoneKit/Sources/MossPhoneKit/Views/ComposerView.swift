@@ -806,6 +806,14 @@ struct ComposerView: View {
     #endif
     private var hasAttachments: Bool { !model.staged.isEmpty || !model.stagedFiles.isEmpty || !model.coming.isEmpty }
 
+    @ViewBuilder private func stagedPicture(_ image: StagedImage, poster: UIImage) -> some View {
+        if let source = model.copy(of: image.path), GIFInput.matches(image.path) || GIFInput.matches(source.lastPathComponent) {
+            GIFFrames(id: image.path, pixels: 168, load: { .file(source) }) { frame in
+                Image(uiImage: frame ?? poster).resizable().scaledToFill()
+            }
+        } else { Image(uiImage: poster).resizable().scaledToFill() }
+    }
+
     /// What a message to a bot takes along, over its words inside the box, as on the desktop: one row that scrolls when there is more than fits.
     private var attachments: some View {
         ScrollView(.horizontal) {
@@ -813,7 +821,7 @@ struct ComposerView: View {
                 ForEach(model.coming) { file in comingSquare(file) }
                 ForEach(model.staged) { image in
                     attached("picture", image.path, remove: { model.unstage(image) }) {
-                        if let ui = UIImage(data: image.thumbnail) { Image(uiImage: ui).resizable().scaledToFill() }
+                        if let ui = UIImage(data: image.thumbnail) { stagedPicture(image, poster: ui) }
                     }
                 }
                 ForEach(model.stagedFiles) { file in
@@ -835,8 +843,8 @@ struct ComposerView: View {
     }
     /// The attached pictures and films, as they stand in the box.
     private var attachedWhole: [ZoomedFile] {
-        model.staged.map { image in ZoomedFile(id: image.path, name: "picture", film: false, preview: { UIImage(data: image.thumbnail) }) { model.copy(of: image.path) } }
-            + (twoRow ? [] : model.stagedFiles.filter { ZoomedFile.kind($0.name) == .film }.map { file in ZoomedFile(id: file.path, name: file.name, film: true, preview: { nil }) { model.copy(of: file.path) } })
+        model.staged.map { image in ZoomedFile(id: image.path, name: GIFInput.matches(image.path) ? "picture.gif" : "picture", film: false, preview: { UIImage(data: image.thumbnail) }) { model.copy(of: image.path) } }
+            + (twoRow ? [] : model.stagedFiles.filter { ZoomedFile.kind($0.name) == .film || ZoomedFile.kind($0.name) == .sound }.map { file in ZoomedFile(id: file.path, name: file.name, film: true, preview: { nil }, sound: ZoomedFile.kind(file.name) == .sound) { model.copy(of: file.path) } })
     }
     private static let attachmentRadius: CGFloat = 15
     private static let attachmentShape = RoundedRectangle(cornerRadius: attachmentRadius, style: .continuous)
@@ -871,7 +879,7 @@ struct ComposerView: View {
                     ZStack(alignment: .topTrailing) {
                         if let ui = UIImage(data: image.thumbnail) {
                             Button { if let file = attachedWhole.first(where: { $0.id == image.path }) { zoom?.show(file, in: ZoomRow(files: { attachedWhole })) } } label: {
-                                Image(uiImage: ui).resizable().scaledToFill().frame(width: 56, height: 56)
+                                stagedPicture(image, poster: ui).frame(width: 56, height: 56)
                                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous)).contentShape(.rect(cornerRadius: 12))
                                     .zoomSource(image.path, radius: 12)
                             }

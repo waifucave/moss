@@ -125,7 +125,7 @@ internal fun PhotoRow(files: List<ChatReplyFile>, message: ChatMessage, onOpen: 
                     .clickable(enabled = onOpen != null && there && (!library.shut(f) || coming != null), role = Role.Button) { if (coming != null) library.stop(key) else onOpen?.invoke(f) }
                     .semantics(mergeDescendants = true) { contentDescription = said }) {
                     Box(Modifier.fillMaxWidth().height(PHOTO_HIGH), contentAlignment = Alignment.Center) {
-                        if (picture != null) Image(picture.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        if (picture != null || (there && isGif(f.name) && !library.shut(f))) ReplyPicture(picture?.asImageBitmap(), null, Modifier.fillMaxSize(), f, message, ContentScale.Crop, small)
                         else if (!waits) Text(phoneText("Photo unavailable"), style = MossType.line, color = c.quiet)
                         if (coming != null) FetchRing(coming)
                     }

@@ -1,6 +1,11 @@
 package com.waifucave.moss.phone.ui.openui
 
 import com.waifucave.moss.phone.ui.phoneText
+import com.waifucave.moss.phone.ui.GifInput
+import com.waifucave.moss.phone.ui.GifPicture
+import com.waifucave.moss.phone.ui.LocalGifMessage
+import com.waifucave.moss.phone.ui.ReplyPicture
+import androidx.compose.ui.layout.ContentScale
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -55,7 +60,7 @@ fun CwGallery(pictures: List<CwPicture>, mode: String? = null) {
         val p = pictures[i]
         val file = matches[i]
         val original: (() -> Unit)? = if (file != null && open != null) ({ open(file) }) else null
-        CodePhoto(p, file?.preview, original, chosen[i]) { chosen[i] = it }
+        CodePhoto(p, file, original, chosen[i]) { chosen[i] = it }
     }
     CodeGroup {
         if (mode == "carousel") CodeCarousel(pictures.size) { Tile(it) }
@@ -68,7 +73,8 @@ fun CwGallery(pictures: List<CwPicture>, mode: String? = null) {
 }
 
 @Composable
-private fun CodePhoto(p: CwPicture, preview: String?, original: (() -> Unit)?, local: Uri?, choose: (Uri) -> Unit) {
+private fun CodePhoto(p: CwPicture, file: ChatReplyFile?, original: (() -> Unit)?, local: Uri?, choose: (Uri) -> Unit) {
+    val preview = file?.preview
     val context = LocalContext.current
     var expanded by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
@@ -98,11 +104,18 @@ private fun CodePhoto(p: CwPicture, preview: String?, original: (() -> Unit)?, l
     }
     CodeGroup {
         picture?.let { bitmap ->
-            Image(bitmap, p.alt, Modifier.fillMaxWidth().heightIn(max = 212.dp).clickable(enabled = !LocalVisualBlock.current.live) {
+            val place = Modifier.fillMaxWidth().heightIn(max = 212.dp).clickable(enabled = !LocalVisualBlock.current.live) {
                 if (original != null && local == null) original() else expanded = true
-            })
+            }
+            @Composable fun Photo(modifier: Modifier, full: Boolean) {
+                if (local != null) GifPicture(bitmap, p.alt, modifier, ContentScale.Fit, local, full = full, enabled = full || !expanded, pixels = 1600) {
+                    GifInput.Picked(context.contentResolver, local)
+                } else if (file != null) ReplyPicture(bitmap, p.alt, modifier, file, LocalGifMessage.current)
+                else Image(bitmap, p.alt, modifier)
+            }
+            Photo(place, false)
             if (expanded) Dialog(onDismissRequest = { expanded = false }) {
-                Surface { CodeGroup { Image(bitmap, p.alt, Modifier.fillMaxWidth()); TextButton(onClick = { expanded = false }) { Text(phoneText("Done")) } } }
+                Surface { CodeGroup { Photo(Modifier.fillMaxWidth(), true); TextButton(onClick = { expanded = false }) { Text(phoneText("Done")) } } }
             }
         }
         Text(p.alt, style = MossType.footnote)

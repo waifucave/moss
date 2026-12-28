@@ -63,21 +63,34 @@ private struct CodeImage: View {
     @Environment(\.openCodeFile) private var openFile
     private var preview: String? { file?.preview }
     @State private var item: PhotosPickerItem? = nil
+    @Environment(\.gifMessage) private var message
+    @State private var gif: Data?
     @State private var image: UIImage? = nil
     @State private var expanded = false
     @State private var failed = false
+
+    @ViewBuilder private func picture(_ image: UIImage, full: Bool) -> some View {
+        if let gif {
+            GIFFrames(id: alt, pixels: full ? 2048 : 800, enabled: full || !expanded, full: full, load: { .bytes(gif) }) { frame in
+                Image(uiImage: frame ?? image).resizable().scaledToFit()
+            }
+        } else if let file, item == nil {
+            ReplyGIF(file: file, message: message) { frame in Image(uiImage: frame ?? image).resizable().scaledToFit() }
+        } else { Image(uiImage: image).resizable().scaledToFit() }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let image {
                 Button {
                     if let file, let openFile, item == nil { openFile(file) } else { expanded = true }
                 } label: {
-                    Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 208)
+                    picture(image, full: false).frame(maxHeight: 208)
                         .clipShape(RoundedRectangle(cornerRadius: 12)).accessibilityLabel(alt)
                 }.buttonStyle(.plain)
                 .sheet(isPresented: $expanded) {
                     NavigationStack {
-                        Image(uiImage: image).resizable().scaledToFit().accessibilityLabel(alt)
+                        picture(image, full: true).accessibilityLabel(alt)
                             .toolbar { Button("Done") { expanded = false } }
                     }
                 }
@@ -97,6 +110,7 @@ private struct CodeImage: View {
             if let item { bytes = try? await item.loadTransferable(type: Data.self) }
             else { bytes = preview.flatMap { Data(base64Encoded: $0) } }
             guard !Task.isCancelled else { return }
+            gif = bytes.flatMap { GIFInput.matches($0) ? $0 : nil }
             image = bytes.flatMap { UIImage(data: $0) }
             failed = image == nil && (item != nil || preview != nil)
         }
@@ -191,6 +205,8 @@ struct CWVideo: View {
             if url.startAccessingSecurityScopedResource() { access = url }
             failed = false
             let loaded = AVPlayer(url: url)
+            loaded.allowsExternalPlayback = true
+            loaded.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
             player = loaded
             Task { @MainActor in
                 let playable = try? await loaded.currentItem?.asset.load(.isPlayable)

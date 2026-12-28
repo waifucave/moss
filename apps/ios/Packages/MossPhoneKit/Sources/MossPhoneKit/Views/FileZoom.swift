@@ -1,4 +1,5 @@
 import AVFoundation
+import AVKit
 import SwiftUI
 
 /// A picture or a film to show whole. `id` is the one its place in the page carries (`zoomSource`): it grows out of it and goes back into it.
@@ -11,13 +12,15 @@ struct ZoomedFile: Identifiable {
     /// Who gets it and by what it is told there, for how far it is and why it doesn't come; none for a file that is on this device.
     var kept: KeptFiles?
     var key = ""
+    var sound = false
     let fetch: @MainActor () async -> URL?
 
-    enum Kind { case picture, film }
+    enum Kind { case picture, film, sound }
     /// Nil for a file that is neither: it opens as files do.
     static func kind(_ name: String, picture: Bool = false) -> Kind? {
         switch AttachmentSymbol.forName(name) {
         case .film: .film
+        case .waveform: .sound
         case .image: picture || (name as NSString).pathExtension.lowercased() != "svg" ? .picture : nil
         default: picture ? .picture : nil
         }
@@ -34,8 +37,8 @@ extension ConversationModel {
     func zooms(_ f: ChatReplyFile, in m: ChatMessage) -> ZoomedFile? {
         guard let kind = ZoomedFile.kind(f) else { return nil }
         let kept = keptFiles
-        return ZoomedFile(id: ZoomedFile.place(f, in: m), name: f.name, film: kind == .film, preview: { f.file.flatMap { kept.small[$0] } ?? f.still },
-                          look: { await kept.look(f); return f.file.flatMap { kept.small[$0] } }, kept: kept, key: KeptFiles.key(f, m)) { await self.fetchReplyFile(f, in: m) }
+        return ZoomedFile(id: ZoomedFile.place(f, in: m), name: f.name, film: kind != .picture, preview: { f.file.flatMap { kept.small[$0] } ?? f.still },
+                          look: { await kept.look(f); return f.file.flatMap { kept.small[$0] } }, kept: kept, key: KeptFiles.key(f, m), sound: kind == .sound) { await self.fetchReplyFile(f, in: m) }
     }
     /// Every picture and film of the conversation, or of the thread that is open, in the order they stand on the page. One that can't be had now is left
     /// out, but for the pressed one.
@@ -210,7 +213,13 @@ private struct ZoomedFiles: View {
     /// It has the phone's sound.
     @ObservationIgnored private var sounds = false
 
-    init(_ url: URL) { player = AVPlayer(url: url) }
+    let soundOnly: Bool
+    init(_ url: URL, soundOnly: Bool = false) {
+        self.soundOnly = soundOnly
+        player = AVPlayer(url: url)
+        player.allowsExternalPlayback = true
+        player.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
+    }
 
     func begin() {
         clock = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 20), queue: .main) { [weak self] time in
@@ -224,7 +233,7 @@ private struct ZoomedFiles: View {
         ending = Task { [weak self] in
             for await _ in NotificationCenter.default.notifications(named: AVPlayerItem.didPlayToEndTimeNotification, object: self?.player.currentItem).map({ _ in () }) {
                 guard let self else { return }
-                self.runs = false
+                self.rest()
                 self.at = self.length
             }
         }
@@ -232,14 +241,16 @@ private struct ZoomedFiles: View {
         press()
     }
     func press() {
-        if runs { player.pause(); runs = false; return }
+        guard !ended else { return }
+        if runs { rest(); return }
         runs = true
         // At its end it begins again, once it is back there: played before, it would end at once.
         let over = length > 0 && at >= length - 0.1
         starting = true
         if over { at = 0; held = true }
         Task {
-            if !sounds { sounds = true; await FilmSound.take() }
+            guard runs, !ended else { return }
+            if !sounds { sounds = true; await FilmSound.take(soundOnly: soundOnly) }
             if over { await player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero); held = false }
             starting = false
             if runs, !ended { player.play() }
@@ -247,7 +258,7 @@ private struct ZoomedFiles: View {
     }
     /// The person swiped on: it stops where it is, and what else played may go on.
     func rest() {
-        player.pause(); runs = false
+        player.pause(); runs = false; ran = false
         if sounds { sounds = false; FilmSound.giveBack() }
     }
     func hold(_ holds: Bool) {
@@ -271,14 +282,34 @@ private struct ZoomedFiles: View {
 /// and the page stood still for as long.
 private enum FilmSound {
     private static let line = DispatchQueue(label: "film-sound", qos: .userInitiated)
-    static func take() async {
+    static func take(soundOnly: Bool) async {
         await withCheckedContinuation { done in
-            line.async { try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback); done.resume() }
+            line.async {
+                let session = AVAudioSession.sharedInstance()
+                try? session.setCategory(.playback, mode: soundOnly ? .default : .moviePlayback)
+                try? session.setActive(true)
+                done.resume()
+            }
         }
     }
     static func giveBack() {
         line.async { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
     }
+}
+
+/// AVPlayerLayer supplies the picture only. AVKit owns the route list and the active route indication.
+struct PlaybackRoutes: UIViewRepresentable {
+    let video: Bool
+    func makeUIView(context: Context) -> AVRoutePickerView { Self.picker(video: video) }
+    static func picker(video: Bool) -> AVRoutePickerView {
+        let picker = AVRoutePickerView()
+        picker.prioritizesVideoDevices = video
+        picker.tintColor = .label
+        picker.activeTintColor = .label
+        picker.accessibilityIdentifier = "player-routes"
+        return picker
+    }
+    func updateUIView(_ picker: AVRoutePickerView, context: Context) { picker.prioritizesVideoDevices = video }
 }
 
 /// At a film's foot: play or pause, where it is, and how much is left.
@@ -298,15 +329,16 @@ private struct FilmBar: View {
     }
     private var slider: some View {
         Slider(value: Binding(get: { min(film.at, film.length) }, set: { film.go(to: $0) }), in: 0...max(film.length, 0.1)) { film.hold($0) }
-            .tint(Color.primary).accessibilityLabel("Place in the film").accessibilityValue(phoneText("At {0} of {1}", Self.clock(film.at), Self.clock(film.length)))
+            .tint(Color.primary).accessibilityLabel(film.soundOnly ? phoneText("Playback position") : phoneText("Place in the film")).accessibilityValue(phoneText("At {0} of {1}", Self.clock(film.at), Self.clock(film.length)))
     }
     private var line: some View {
         HStack(spacing: 12) {
             Button { film.press() } label: { MossGlyph(film.runs ? .pause : .play, size: 22).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 40, height: 44).contentShape(.rect) }
                 .buttonStyle(.plain).keyboardShortcut(.space, modifiers: []).accessibilityLabel(phoneText(film.runs ? "Pause" : "Play")).accessibilityIdentifier("film-play")
-            Text(Self.clock(film.at))
+            Text(Self.clock(film.at)).lineLimit(1).minimumScaleFactor(0.6)
             if letters.isAccessibilitySize { Spacer(minLength: 0) } else { slider }
-            Text("-" + Self.clock(max(0, film.length - film.at)))
+            Text("-" + Self.clock(max(0, film.length - film.at))).lineLimit(1).minimumScaleFactor(0.6)
+            PlaybackRoutes(video: !film.soundOnly).frame(width: 44, height: 44)
         }
     }
     private static func clock(_ seconds: Double) -> String {

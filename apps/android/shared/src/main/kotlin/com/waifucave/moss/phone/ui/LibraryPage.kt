@@ -88,7 +88,7 @@ internal fun LibraryPage(client: EngineClient, bots: List<Bot>, ways: LibraryWay
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
     // Which line of the list a file stands in.
     val lineOf = remember { arrayOf<(String) -> Int?>({ null }) }
-    fun kindOf(item: LibraryItem) = if (item.kind == "video") ZoomKind.Film else zoomKind(item.name, item.kind == "picture")
+    fun kindOf(item: LibraryItem) = if (item.kind == "video") ZoomKind.Film else if (item.kind == "sound") ZoomKind.Sound else zoomKind(item.name, item.kind == "picture")
     /** What a press shows whole; one that lies only on an environment that is off can't be opened now. */
     fun whole(item: LibraryItem): ZoomedFile? {
         val kind = kindOf(item) ?: return null
@@ -268,7 +268,17 @@ private fun LibraryPreview(model: LibraryModel, item: LibraryItem, sign: android
     val away = model.away(item)
     val picture = pictureOf(model, item)
     Box(modifier.background(if (away) c.softButton else c.fileGround), contentAlignment = Alignment.Center) {
-        if (picture != null) Image(picture, null, Modifier.fillMaxSize().testTag("library-small"), contentScale = ContentScale.Crop)
+        if (isGif(item.name) && !away) {
+            GifPicture(picture, null, Modifier.fillMaxSize().testTag("library-small"), ContentScale.Crop, item.id,
+                pixels = if (plays) 800 else 144) {
+                val bytes = model.previews[item.id]
+                when {
+                    bytes != null && gifBytes(bytes) -> GifInput.Bytes(bytes)
+                    model.key(item) !in model.kept.here && !com.waifucave.moss.phone.vm.Fetches.byItself(item.size, model.kept.metered()) -> null
+                    else -> model.open(item)?.let(GifInput::Disk)
+                }
+            }
+        } else if (picture != null) Image(picture, null, Modifier.fillMaxSize().testTag("library-small"), contentScale = ContentScale.Crop)
         else Icon(FileKind.sign(item.name).vector, null, Modifier.size(sign), tint = if (away) c.quiet else c.fileInk)
         if (plays && picture != null && item.kind == "video" && model.key(item) !in model.kept.coming) PlaySign(side = 36.dp)
         model.kept.coming[model.key(item)]?.let { FetchRing(it) }
