@@ -240,6 +240,8 @@ export function checkEngine(home: string, errors: string[] = []) {
     if (line.includes("[loop] named step totals")) report("costs", line.slice(line.indexOf("named step totals"), line.indexOf("named step totals") + 650));
     const start = line.match(/(?:moss-code start|first turn) took [\d ]+ms: [\w ,()-]+/);
     if (start) report("agent", start[0]);
+    const setup = line.match(/setup clocks (\{["\w:,]+\})/);
+    if (setup) report("setup", JSON.parse(setup[1]!));
     const phase = line.match(/worker load \d+ ms, handshake \d+ ms|rewind: (?:prepare \d+ ms, snapshot|git [a-z-]+) \d+ ms/);
     if (phase) report("phase", phase[0]);
   }
