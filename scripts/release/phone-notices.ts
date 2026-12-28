@@ -20,6 +20,14 @@ export interface Listed { parts: { name: string; version: string; licence: strin
 /** What a package builds with and does not put in the app, and why. */
 export const BUILD_ONLY: Record<string, string> = { "swift-syntax": "OpenUI's macros run on it while the app is built" };
 
+/** Modules whose POM only names a licence, with the text of the project they are made from. */
+export const OWN_TEXT: Record<string, string> = {
+  // Protocol Buffers under another package name.
+  "androidx.datastore:datastore-preferences-external-protobuf": "https://raw.githubusercontent.com/protocolbuffers/protobuf/v3.21.12/LICENSE",
+};
+/** The licences whose text is the same for everybody, taken from the SPDX list at this tag where a part carries none. */
+const SPDX = "https://raw.githubusercontent.com/spdx/license-list-data/v3.29.0/text", SAME_FOR_ALL = ["MPL-2.0", "OFL-1.1"];
+
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const tidy = (text: string): string => text.replace(/\r\n/g, "\n").replace(/[ \t]+$/gm, "").trim();
 
@@ -108,10 +116,23 @@ function run(cmd: string[], cwd?: string): string {
   return r.stdout.toString();
 }
 
-function crates(core: string, targets: string[], problems: string[]): Part[] {
+async function text(url: string): Promise<string> {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${url}: ${r.status}`);
+  return r.text();
+}
+
+/** Rust's own library is in every program it builds, and is no crate of the lock. */
+function rustLibrary(problems: string[]): Part[] {
+  const root = join(run(["rustc", "--print", "sysroot"]).trim(), "share/doc"), files = existsSync(root) ? under(root).filter((f) => /^LICENSE-(MIT|APACHE)$/.test(basename(f))).sort(cmp) : [];
+  if (files.length === 0) { problems.push(`no licence of Rust's own library under ${root}`); return []; }
+  return [{ name: "Rust standard library", version: run(["rustc", "--version"]).split(" ")[1]!, licence: "MIT OR Apache-2.0", texts: [...new Set(files.map((f) => readFileSync(f, "utf8")))] }];
+}
+
+async function crates(core: string, targets: string[], problems: string[]): Promise<Part[]> {
   run(["cargo", "fetch", "--locked"], core);
   const tree = targets.map((t) => run(["cargo", "tree", "--locked", "--target", t, "-e", "normal,no-proc-macro", "--prefix", "none", "--format", "{p}"], core)).join("\n");
-  const registry = join(process.env["CARGO_HOME"] ?? join(process.env["HOME"]!, ".cargo"), "registry/src"), out: Part[] = [];
+  const registry = join(process.env["CARGO_HOME"] ?? join(process.env["HOME"]!, ".cargo"), "registry/src"), out = rustLibrary(problems);
   for (const c of linkedCrates(tree)) {
     const dir = readdirSync(registry).sort(cmp).map((i) => join(registry, i, `${c.name}-${c.version}`)).find(existsSync);
     if (dir === undefined) { problems.push(`the crate ${c.name} ${c.version} was not unpacked`); continue; }
@@ -119,6 +140,7 @@ function crates(core: string, targets: string[], problems: string[]): Part[] {
     let texts = licenceFilesIn(dir).map((f) => readFileSync(join(dir, f), "utf8"));
     const authors = authorsFileIn(dir);
     if (texts.length === 0 && authors !== undefined) texts = [readFileSync(join(dir, authors), "utf8")];
+    if (texts.length === 0 && SAME_FOR_ALL.includes(licence)) texts = [await text(`${SPDX}/${licence}.txt`)];
     // Its workspace holds the licence file and the crate as published doesn't: the standard text, by its authors or its repository's.
     if (texts.length === 0) texts = [spdxText(licence.replace(/\//g, " OR "), authorsField(manifest).length > 0 ? authorsField(manifest) : [`the ${c.name} authors`]) ?? ""];
     out.push({ ...c, licence, texts });
@@ -135,10 +157,10 @@ function fonts(files: { name: string; bytes: Uint8Array }[], from: string, texts
     const is = `${says.licence} ${says.url} ${says.copyright}`;
     const [licence, whole] = /GUST/i.test(is) || /latinmodern|texgyre/i.test(f.name) ? ["GUST Font License", texts.find((t) => /GUST Font License/i.test(t))]
       : /Open Font Licen[sc]e|\bOFL\b|scripts\.sil\.org/i.test(is) ? ["OFL-1.1", texts.find((t) => /SIL OPEN FONT LICENSE/i.test(t))]
-      : ["", texts.find((t) => /MIT License/i.test(t) && /KaTeX|Khan/i.test(t))];
+      : ["", undefined];
     if (whole === undefined) { problems.push(`the font ${f.name} in ${from} has no licence text here; it says: ${is.trim().slice(0, 300)}`); continue; }
     const own = [says.copyright, says.licence, says.url].filter((s) => s !== "").join("\n\n"), had = out.get(says.family);
-    out.set(says.family, { name: says.family, version: says.version, licence: licence === "" ? "MIT" : licence!, texts: [...new Set([...(had?.texts ?? []), own, whole])].filter((t) => t !== "") });
+    out.set(says.family, { name: says.family, version: says.version, licence: licence!, texts: [...new Set([...(had?.texts ?? []), own, whole])].filter((t) => t !== "") });
   }
   return [...out.values()];
 }
@@ -200,9 +222,10 @@ async function maven(list: string, work: string, problems: string[]): Promise<Pa
       const read = (n: string): Uint8Array => { const r = Bun.spawnSync(["unzip", "-p", file, n.replace(/[[\]*?]/g, "\\$&")]); return new Uint8Array(r.stdout); };
       texts = names.filter((n) => /^(META-INF\/)?(LICEN[SC]E|NOTICE)([-._][^/]*)?$/i.test(n)).sort(cmp).map((n) => decode(read(n)));
       const faces = names.filter((n) => /\.(otf|ttf)$/i.test(n)).sort(cmp).map((n) => ({ name: basename(n), bytes: read(n) }));
-      // The library's repository carries the notice of the KaTeX fonts, not the archive.
-      if (faces.length > 0) out.push(...fonts(faces, m, group === "io.github.huarangmeng" ? [await katexNotice(version)] : texts, problems));
+      if (faces.length > 0) out.push(...fonts(faces, m, [...texts, await text(`${SPDX}/OFL-1.1.txt`)], problems));
     }
+    const from = OWN_TEXT[`${group}:${name}`];
+    if (from !== undefined) { out.push({ name: `${group}:${name}`, version, licence: says.licences[0]?.name ?? "", texts: [...texts, await text(from)] }); continue; }
     const licence = moduleLicence(says);
     if (texts.length === 0 && licence === undefined) { problems.push(`${m} names no licence there is a text for: ${says.licences.map((l) => `${l.name} ${l.url}`).join("; ") || "none"}`); continue; }
     if (licence !== undefined && !texts.some((t) => /Apache License|MIT License|Permission is hereby granted/i.test(t))) texts = [...texts, licence.text];
@@ -211,25 +234,19 @@ async function maven(list: string, work: string, problems: string[]): Promise<Pa
   return out;
 }
 
-async function katexNotice(version: string): Promise<string> {
-  const r = await fetch(`https://raw.githubusercontent.com/huarangmeng/latex/release-${version}/THIRD_PARTY_NOTICES.md`);
-  if (!r.ok) throw new Error(`the KaTeX fonts' notice: ${r.status}`);
-  return /## KaTeX fonts\n([\s\S]*?)(?=\n## |$)/.exec(await r.text())?.[1]?.trim() ?? "";
-}
-
 async function main(): Promise<void> {
   const args = process.argv.slice(2), system = args[0];
   const get = (k: string): string => { const v = args[args.indexOf(k) + 1]; if (!args.includes(k) || v === undefined) { console.error(`missing ${k}`); process.exit(2); } return v; };
   const problems: string[] = [], work = get("--work");
   mkdirSync(work, { recursive: true });
   let parts: Part[];
-  if (system === "ios") parts = [...crates(get("--core"), ["aarch64-apple-ios"], problems), ...swift(get("--resolved"), work, problems)];
+  if (system === "ios") parts = [...await crates(get("--core"), ["aarch64-apple-ios"], problems), ...swift(get("--resolved"), work, problems)];
   else if (system === "android") {
     const own = get("--parts").split(",").map((p) => { const [app, file] = p.split("=") as [string, string]; return { app, list: readFileSync(file, "utf8") }; });
     const all = await maven(own.map((o) => o.list).join("\n"), work, problems);
     // A part only one of the two apps has is named with it.
     for (const p of all) { const has = own.filter((o) => o.list.includes(`${p.name}:${p.version}`)).map((o) => o.app); if (has.length > 0 && has.length < own.length) p.apps = has; }
-    parts = [...crates(get("--core"), ["aarch64-linux-android", "armv7-linux-androideabi", "x86_64-linux-android"], problems), ...all];
+    parts = [...await crates(get("--core"), ["aarch64-linux-android", "armv7-linux-androideabi", "x86_64-linux-android"], problems), ...all];
   } else { console.error("ios or android"); process.exit(2); }
   problems.push(...without(parts).map((p) => `${p} has no licence text`));
   writeFileSync(get("--out"), `${JSON.stringify(listed(parts), null, 1)}\n`);
