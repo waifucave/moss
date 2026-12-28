@@ -26,7 +26,7 @@ afterEach(async () => { for (const h of hosts.splice(0)) await h.dispose(); });
 
 /** A form: a field, two buttons of one name, a switch, a button that is off, what is hidden and what is below the screen. */
 function form() {
-  const s = { board: 0, chosen: false, said: "Nobody yet", field: "", focused: false, dark: false, turn: "portrait", lines: [] as Record<string, unknown>[], pages: 0, mute: false, unread: 0, png: PNG, extra: [] as Node[], blank: 0, stall: 0 };
+  const s = { board: 0, chosen: false, said: "Nobody yet", field: "", focused: false, dark: false, turn: "portrait", lines: [] as Record<string, unknown>[], pages: 0, mute: false, unread: 0, png: PNG, extra: [] as Node[], blank: 0, stall: 0, format: (text: string) => text };
   const tree = () => node("AXApplication", "Sample", [0, 0, 402, 874], {
     screen: { width: 402, height: 874, orientation: s.turn },
     children: [
@@ -52,7 +52,7 @@ function form() {
       if (line.y >= 200 && line.y < 244) s.said = `Hello, ${s.field}`;
     }
     if (line.type === "paste" && s.board-- > 0) return { ok: false, error: "xcrun simctl pasteboard command exited 60" };
-    if (line.type === "type" || line.type === "paste") { s.field = (s.chosen ? "" : s.field) + line.text; s.chosen = false; }
+    if (line.type === "type" || line.type === "paste") { s.field = s.format((s.chosen ? "" : s.field) + line.text); s.chosen = false; }
     if (line.type === "key" && line.code === "KeyA") s.chosen = true;
     if (line.type === "key" && line.code === "Backspace") { s.field = s.chosen ? "" : s.field.slice(0, -1); s.chosen = false; }
     return { ok: true };
@@ -414,6 +414,29 @@ describe("touching and typing", () => {
     expect(fieldShows("a Luna b", "Luna", true)).toBe(false);
     expect(fieldShows("Zoë 日Zoë 日", "Zoë 日", true)).toBe(false);
     expect(fieldShows("luna", "Luna", true)).toBe(false);
+  });
+
+  test("a duplicate paste is reported with no second send", async () => {
+    const t = make();
+    t.s.format = text => text + text;
+    const result = await t.use({ do: "type", ...one, name: "name-field", value: "Zoë 日", clear: true, then: "read" });
+    expect(result.failed).toBe(false);
+    expect(result.text).toContain("The field shows the pasted text twice");
+    expect(t.s.lines.filter(l => l.type === "paste")).toHaveLength(1);
+  });
+
+  test("a formatted value is read back without replaying a keystroke", async () => {
+    const t = make();
+    t.s.format = text => text.normalize("NFD").replace("'", "’");
+    const result = await t.use({ do: "type", ...one, name: "name-field", value: "Zoë's", clear: true, then: "read" });
+    expect(result.text).toStartWith('Pasted 5 characters into field id "name-field".\n\n');
+    expect(result.text).toContain("Zoe\u0308’s");
+    t.s.format = text => text.toUpperCase();
+    const formatted = await t.use({ do: "type", name: "name-field", value: "Luna", clear: true, then: "read" });
+    expect(formatted.failed).toBe(false);
+    expect(formatted.text).toContain("Check it before typing again");
+    expect(formatted.text).toContain('= "LUNA"');
+    expect(t.s.lines.filter(l => l.type === "type")).toHaveLength(1);
   });
 
   test("typing goes by keys, or over the pasteboard for other letters; into a field by its name, emptied first", async () => {

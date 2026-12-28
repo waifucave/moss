@@ -145,7 +145,7 @@ const use = async (args: Record<string, unknown>) => {
 // Sample has one field. Compare its entire value, independently of its label, position and focus.
 function entered(result: Awaited<ReturnType<typeof use>>, expected: string): boolean {
   const value = /^field .*? = ("(?:[^"\\]|\\.)*") /m.exec(result.text)?.[1];
-  return !result.failed && value !== undefined && fieldShows(JSON.parse(value), expected, true);
+  return !result.failed && !result.text.includes("Check it before typing again") && value !== undefined && fieldShows(JSON.parse(value), expected, true);
 }
 
 try {
