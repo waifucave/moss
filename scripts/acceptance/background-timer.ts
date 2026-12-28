@@ -7,14 +7,16 @@ export function backgroundTimer(before: Reading, after: Reading): { ok: boolean;
   const saved = (after["data-gaps"] || "").split(",").filter(Boolean).map(Number);
   // Drop the gap straddling the first reading. Both callbacks of every gap must be in this sample.
   const gaps = ticks > 1 ? saved.slice(1 - ticks) : [];
-  // Within a factor of two of the requested period. A busy renderer can miss one beat
-  // or catch up on the next. A timer coalesced to 1 Hz takes ten periods every time.
+  // Classify each gap by the nearer of the two periods in relative terms. The midpoint
+  // is the geometric mean: a 200 ms gap is 2x the requested period but 5x faster than
+  // a throttled tick. Catch-up bursts under half a period don't count as regular ticks.
+  const nearer = gaps.filter(ms => ms >= 50 && ms / 100 < 1000 / ms).length;
   const near = gaps.filter(ms => ms >= 50 && ms <= 200).length;
   const same = !!before["data-started"] && before["data-started"] === after["data-started"];
   const complete = Number.isSafeInteger(ticks) && gaps.length === ticks - 1 && gaps.every(ms => Number.isFinite(ms) && ms > 0);
-  // Require a strict majority near 100 ms, with at least two such gaps to establish repetition.
-  const ok = same && complete && near >= 2 && near * 2 > gaps.length;
-  const detail = `${ticks} ticks, ${near}/${gaps.length} gaps in 50–200 ms, gaps (ms) [${gaps.join(", ")}]${same ? "" : ", part restarted"}${complete ? "" : ", incomplete sample"}`;
+  // Require a strict majority closer to 100 ms, with repeated evidence within a factor of two.
+  const ok = same && complete && near >= 2 && nearer * 2 > gaps.length;
+  const detail = `${ticks} ticks, ${near}/${gaps.length} gaps in 50–200 ms, ${nearer}/${gaps.length} nearer 100 than 1000 ms, gaps (ms) [${gaps.join(", ")}]${same ? "" : ", part restarted"}${complete ? "" : ", incomplete sample"}`;
   return { ok, detail };
 }
 

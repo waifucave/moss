@@ -24,6 +24,17 @@ test("the busy Mac's recorded gaps stay around one or two timer periods (window-
   expect(reading.detail).toContain("18 ticks, 13/17 gaps");
 });
 
+test("both readings on the Mac that counted 13 ticks while closed (window-3, run 52211108420)", () => {
+  const hidden = [240, 194, 208, 112, 109, 126, 244, 203, 198, 192, 163, 247, 137, 123, 242, 135];
+  const closed = [201, 178, 204, 208, 206, 205, 146, 258, 172, 172, 252, 70];
+  expect(backgroundTimer(before, sample(hidden)).ok).toBe(true);
+  const reading = backgroundTimer(before, sample(closed));
+  expect(reading.ok).toBe(true);
+  expect(reading.detail).toContain("12/12 nearer 100 than 1000 ms");
+  // Two quick intervals cannot outweigh a majority closer to the throttled period.
+  expect(backgroundTimer(before, sample([100, 103, 400, 900, 1000])).ok).toBe(false);
+});
+
 test("a slowed timer stays red even with a fast history or an occasional short gap", () => {
   for (const gaps of [[1002, 998], [996, 1004, 1001, 999], [101, 1001, 100, 999], [225, 209, 250, 240]]) {
     const reading = backgroundTimer(before, sample(gaps));
