@@ -307,7 +307,9 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                     .padding(.leading, docked && !swapped ? insets.leading + width : 0)
                     .padding(.trailing, swapped && side?.full != true ? insets.trailing + aside : 0)
                     .zIndex(1)
-                if docked, let side {
+                // iPadOS still lists a scrolled-off strip's buttons even when its outer container is
+                // accessibilityHidden. Keep the space and selection, but not the controls, under a thread.
+                if docked, let side, !threadPresented {
                     let whole = swapped && side.full
                     side.view.frame(width: whole ? geo.size.width - insets.leading - insets.trailing : aside).frame(maxHeight: .infinity).padding(whole ? still : EdgeInsets(top: still.top, leading: 0, bottom: still.bottom, trailing: still.trailing))
                         .background { if whole { ground } }
@@ -315,8 +317,8 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                         .ignoresSafeArea(.keyboard)
                         .offset(x: swapped ? 0 : aside + insets.trailing)
                         .zIndex(whole ? 2 : 0)
-                        .accessibilityHidden(threadPresented || !swapped)
-                        .allowsHitTesting(!threadPresented && swapped)
+                        .accessibilityHidden(!swapped)
+                        .allowsHitTesting(swapped)
                 }
             }
             .animation(reduceMotion || Motion.stillForTests ? nil : .smooth(duration: 0.32), value: swapped ? (side?.full == true ? geo.size.width : aside) : 0)

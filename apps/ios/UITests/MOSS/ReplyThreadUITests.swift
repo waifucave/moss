@@ -30,7 +30,8 @@ final class ReplyThreadUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Close thread"].exists)
         XCTAssertTrue(element("chrome-composer").isHittable)
         XCTAssertTrue(thread.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'platform 3, not 5'")).firstMatch.waitForExistence(timeout: 10))
-        for id in ["bot-top-name", "bot-voice", "bell", "drawer-open", "side-open", "new", "side-settings", "phone-tabs"] {
+        for id in ["bot-top-name", "bot-voice", "bell", "drawer-open", "side-open", "new", "side-settings", "phone-tabs",
+                   "bot-search", "rail-settings", "side-Library", "side-Routines", "side-Screen", "open-moss-code"] {
             XCTAssertFalse(element(id).exists, "Behind the thread: \(id)")
         }
         XCTAssertFalse(app.buttons["Library"].exists)
