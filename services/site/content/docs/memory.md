@@ -9,11 +9,11 @@ description: Each bot keeps notes for itself in a memory folder of its own, as o
 
 Each bot keeps notes for itself in a memory folder of its own. At its top is an index, `MEMORY.md`, which the bot keeps up to date and which links to its other memory files. A bot remembers what you tell it to, and what it decides is worth keeping: your preferences, the people it works with and the work you share, how a job went last time.
 
-There is no special memory tool. The bot reads and writes its memory files with the same file tools it uses for anything else, and its instructions tell it where they are.
+MOSS includes the first 200 lines of `MEMORY.md`, up to 25,000 bytes, in the bot’s instructions. The bot can read the rest from the file. There is no special memory tool. The bot reads and writes its memory files with the same file tools it uses for anything else, and its instructions tell it where they are.
 
 ## Where it is
 
-A bot's memory is in `~/.moss/bots/` on the environment that runs the bot, in the bot's own folder, under `memory/`. Beside it, `agents/` holds what the coding agents the bot started did. A bot also has a scratch folder for working files, `~/.moss/scratch/` and its name, kept on each environment and not part of its memory.
+A bot's memory is in `~/.moss/bots/` on the environment that runs the bot, in the bot's own folder, under `memory/`. Beside it, `agents/` holds what the coding agents the bot started did. A bot also has a scratch folder for working files, `~/.moss/scratch/` and its bot ID, kept on each environment and separate from memory. Renaming a bot doesn’t rename its folder.
 
 ## Reading it
 
