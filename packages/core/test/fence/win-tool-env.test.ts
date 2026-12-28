@@ -1,7 +1,7 @@
 // The person's tools for a fenced command on Windows (lane PW): the PATH and tool homes read from the registry, never
 // the rest of the environment; the PATH folders under the home never write roots.
 import { describe, expect, test } from "bun:test";
-import { canChangePermissions, childStoreEnv, childToolEnv, enginePathFolders, expandEnv, goFileProxy, homePathFolders, movedStoreSecrets, stampableStoreSecrets, parseRegQuery, personPathFolders, readPersonEnv, readPersonEnvNow, storeCandidates, STORE_VARS, TOOL_HOME_VARS, toolHomeFolders } from "../../src/fence/win-tool-env";
+import { canChangePermissions, childStoreEnv, childToolEnv, enginePathFolders, expandEnv, goFileProxy, homePathFolders, movedStoreFiles, movedStoreSecrets, npmReadStampDenied, stampableStoreSecrets, parseRegQuery, personPathFolders, readPersonEnv, readPersonEnvNow, storeCandidates, STORE_VARS, TOOL_HOME_VARS, toolHomeFolders } from "../../src/fence/win-tool-env";
 import { standingDenies } from "../../src/fence/win-credential-roots";
 import { onPathNote, planFromSettings, winChildEnv, windowsRoots } from "../../src/fence/win-fenced";
 import { botSandboxSettings } from "../../src/fence/sandbox-settings";
@@ -276,7 +276,7 @@ describe("whether the person can change a credential file's permissions", () => 
     const r = canChangePermissions(() => answers[Math.min(i++, answers.length - 1)]!, { sleep: () => { slept++; } });
     return { r, tries: i, slept };
   };
-  test("only access denied is a no; a lock is tried again and, still busy, counts as changeable so the stamp decides (and a failed stamp refuses the command)", () => {
+  test("only access denied is a no; a lock is tried again and, still busy, counts as changeable so the stamp decides", () => {
     expect(run([{ opened: true, error: 0 }])).toEqual({ r: true, tries: 1, slept: 0 });
     expect(run([{ opened: false, error: 5 }])).toEqual({ r: false, tries: 1, slept: 0 });
     // A sharing violation that clears: changeable after a retry.
@@ -288,5 +288,23 @@ describe("whether the person can change a credential file's permissions", () => 
     // Any other error (gone, a name Windows can't open) is no answer about the permissions.
     expect(run([{ opened: false, error: 2 }]).r).toBe(true);
     expect(run([{ opened: false, error: 123 }]).r).toBe(true);
+  });
+
+  test("only the launcher’s access denial changing this global npm file's read permissions counts", () => {
+    const config = "C:\\npm\\prefix\\etc\\npmrc";
+    const own = readPersonEnv("C:\\Windows", { query: (k) => k.startsWith("HKLM") ? MACHINE : [
+      "HKEY_CURRENT_USER\\Environment", "    NPM_CONFIG_PREFIX    REG_SZ    C:\\npm\\prefix",
+      "    NPM_CONFIG_USERCONFIG    REG_SZ    D:\\config\\.npmrc", "",
+    ].join("\r\n") })!;
+    expect(movedStoreFiles(own, PROC)).toEqual({ globalNpm: [config], other: ["D:\\config\\.npmrc"] });
+    const p = "\\\\?\\" + config;
+    const stderr = `srt-win: deny '${p}': recompose '${p}' (SbAceSet { grant: None, deny: Some(ReadDeny), deny_fdc: false, deny_delete: false }): recompose '${p}': SetNamedSecurityInfoW('${p}'): WIN32_ERROR=0x00000005\r\n`;
+    const result = { code: 1, stderr, stdout: "" };
+    expect(npmReadStampDenied(config, result)).toBe(true);
+    expect(npmReadStampDenied("D:\\config\\.npmrc", result)).toBe(false);
+    for (const other of [stderr.replace("ReadDeny", "WriteDeny"), stderr.replace("00000005", "00000020"),
+      stderr.replace("SetNamedSecurityInfoW", "GetNamedSecurityInfoW"), stderr.replace(p, "C:\\other"), "Access denied"]) {
+      expect(npmReadStampDenied(config, { ...result, stderr: other })).toBe(false);
+    }
   });
 });
