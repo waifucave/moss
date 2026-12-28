@@ -4,7 +4,7 @@
 // frames (each panel's), and a panel's frame carries its mount id (`data-moss-mount`), which is how a panel's element is
 // matched to a hold.
 import { Answer, Answers } from "@waifucave/moss-plugin-sdk/answers";
-import { useLayerMessage } from "@waifucave/moss-plugin-sdk/ui";
+import { useDims, useLayerMessage } from "@waifucave/moss-plugin-sdk/ui";
 import { Component, useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { S } from "./strings";
@@ -75,6 +75,7 @@ export function CloseConfirm({ title, leave = false, words, onKeep, onClose }: {
       (document.activeElement === keep.current ? anyway : keep).current?.focus();
     }
   };
+  useDims();
   return (
     <div className="cl-confirm" data-close-confirm="" onKeyDown={onKeyDown}>
       <div className="cl-confirm__box" role="alertdialog" aria-modal="true" aria-labelledby="cl-confirm-text">

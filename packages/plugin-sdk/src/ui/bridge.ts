@@ -261,7 +261,7 @@ export type LayerMessage =
   /** The window's shell only: whether the engine has notices for the person. The app draws their bell itself; the shell only leaves it room.
    *  `waiting`: while an approval card waits anywhere the app draws nothing over the shell's frame, its bell neither, so MOSS's own shell
    *  draws the bell at that same place, with the sessions that wait for the person. */
-  | { type: "notices"; any: boolean; waiting?: readonly WaitingSession[] }
+  | { type: "notices"; any: boolean; /** One of them hasn't been seen. */ unseen?: true; waiting?: readonly WaitingSession[] }
   /** Where the window is now (`ShellState`), to the frames of the plugin whose bot's tab shows that hold `shell.read`. */
   | { type: "shell-state"; state: ShellState }
   /** Which essential handles the shown bot's own controls offer (`shell.provide`), to the `moss` shell only. */
@@ -463,7 +463,7 @@ export interface LayerBridge {
    *  the plugin shows its tab, and for an act the user's own key press or click in this frame. */
   shell(mount: string, method: ShellMethod, args?: unknown): Promise<unknown>;
   /** The `moss` shell only: where the window is now (and its sidebar's app buttons); main keeps it for the plugin frames that read it. */
-  shellReport(mount: string, report: { state: ShellState; apps: readonly ShellApp[]; account?: ShellAccount; trail?: ShellTrailView; tabs?: ShellTabCounts }): void;
+  shellReport(mount: string, report: { state: ShellState; apps: readonly ShellApp[]; account?: ShellAccount; trail?: ShellTrailView; tabs?: ShellTabCounts; /** Something dims the window now: the app takes its bell off it, and the shell draws it. */ dimmed?: boolean }): void;
   /** The window's shell only (the part the core mounted in `app.root`): a session in a window of its own (`SessionWindowAsk`).
    *  Main takes it only from that part of that window, and decides each ask itself (a drop by where the pointer let go). */
   sessionWindow?(mount: string, ask: SessionWindowAsk): void;

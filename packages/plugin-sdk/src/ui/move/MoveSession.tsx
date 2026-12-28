@@ -5,6 +5,7 @@
 // leave the folder's part out. `useMoveSession` is the page for whatever opens it (a menu, a button), `MoveButton` the button.
 import { Answer, Answers } from "../answers";
 import { MossIcon } from "../icons";
+import { useDims } from "../dims";
 import { useOverWaits } from "../over-waits";
 import { WindowOver } from "../window-over";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -161,6 +162,7 @@ export function MovePage({ title, to, stand, refused, busy = false, chat, projec
   useEffect(() => { box.current?.focus(); }, []);
   const ground = useRef<HTMLDivElement>(null);
   const over = useOverWaits(ground);
+  useDims(!over.aside);
   const where = stand?.computer ?? to;
   const button = (label: string, on: () => void, main = false) => <Answer main={main} keyed={main} disabled={busy} onPress={on}>{label}</Answer>;
 

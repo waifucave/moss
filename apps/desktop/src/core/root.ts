@@ -104,7 +104,10 @@ function note(lines: string[], action?: { label: string; run: () => void }): voi
  *  own shell draws the bell meanwhile, at the same place inside that frame, so nothing moves; with another shell it goes under the stage. */
 function placeBell(floating: boolean): void {
   noticesHost.toggleAttribute("data-floating", floating);
-  noticesHost.toggleAttribute("data-in-shell", !floating && stage.querySelector('iframe[data-moss-layer="moss"]') !== null);
+  const inShell = !floating && stage.querySelector('iframe[data-moss-layer="moss"]') !== null;
+  noticesHost.toggleAttribute("data-in-shell", inShell);
+  // Its list doesn't come back by itself with it.
+  if (inShell) notices?.close();
 }
 
 /** What the app says of its release (the main process's `ReleaseNotice`, release.ts): the words, and "Switch now" while a newer app waits. */

@@ -102,7 +102,7 @@ let seam: number | undefined;
 export function setOwnRoom(room: number | undefined): void { seam = room; }
 export const ownRoomSeam = (): number | undefined => seam;
 
-const SHRINKS = [".cl-tabs", ".cl-window__title", ".cl-window__note", ".cl-window__page-bar", ".cl-agent-tab__status", ".cl-skin-paint"];
+const SHRINKS = [".cl-tabs", ".cl-window__title", ".cl-window__room", ".cl-window__page-bar", ".cl-agent-tab__status", ".cl-skin-paint"];
 const px = (v: string) => Number.parseFloat(v) || 0;
 
 /**

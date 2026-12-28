@@ -483,6 +483,8 @@ export interface IpcHooks {
   };
   /** How many tabs the window's shell could close now (the panel's and the session strip's): what the close chord asks. */
   shellTabs?(windowId: number, tabs: { panel: number; sessions: number }): void;
+  /** Whether something dims the window now (Settings, the search, a question over it). */
+  shellDimmed?(windowId: number, on: boolean): void;
   /** The root's measured title-bar area, for the frame's variables. */
   frameMetrics(windowId: number, m: { top: number; start: number; end: number }): void;
   /** The text size's factor of a window (text-size.ts): a place in its pages is that many times as far in its points. None: 1. */
@@ -1083,6 +1085,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     shellWindows.set(s.windowId, report);
     hooks.shellState?.(s.windowId, report.state);
     if (report.tabs !== undefined) hooks.shellTabs?.(s.windowId, report.tabs);
+    hooks.shellDimmed?.(s.windowId, report.dimmed === true);
     sayProvides(s.windowId);
     if (JSON.stringify(report.state) !== before) runtime.windowPluginMessage(s.windowId, (p) => hearsShell(p, report.state), { type: "shell-state", state: report.state });
   });

@@ -138,7 +138,7 @@ export async function textSizeStep(ctx: ExampleCtx): Promise<string> {
     let last: { x: number; y: number } | undefined;
     const at = await until("its button, at rest", 30_000, async () => {
       for (const d of await ctx.cdp.documents()) {
-        if (!d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/`)) continue;
+        if (!d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/`) || d.url.includes("/own?")) continue; // (never the app's own card window)
         const c = await ctx.cdp.centerOf(d.session, ".seal-button", "Allow once").catch(() => undefined);
         if (c === undefined) continue;
         const rests = last?.x === c.x && last.y === c.y;
@@ -180,6 +180,9 @@ export async function textSizeStep(ctx: ExampleCtx): Promise<string> {
     session = (await rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: `home/${computer}/text-size`, model, prompt: "Say hello." }, 30_000)).session;
     await until("the session at rest", 90_000, async () => ((await rpc.request<{ session: { status?: string } }>("session.get", { id: session })).session.status === "idle" ? true : undefined));
     await rpc.request("session.setLevel", { id: session, level: "ask" });
+    // A card is answered in the window that is in front: with the window behind, the app shows it on the island and takes no press here.
+    if (ctx.setMainFront === undefined) fail("this run has no seam to say the window is in front");
+    ctx.setMainFront!(true);
     await toSessionTab(ctx);
     const row = await until("the session's row", 30_000, async () => {
       for (const d of await treeDocs(ctx.cdp)) { const c = await ctx.cdp.centerOf(d.session, `[data-session=${JSON.stringify(session)}]`).catch(() => undefined); if (c !== undefined) return { doc: d.session, ...c }; }
@@ -222,6 +225,7 @@ export async function textSizeStep(ctx: ExampleCtx): Promise<string> {
   } catch (err) {
     return fail(`${err instanceof Error ? err.message : String(err)} (passed before it: ${done.join("; ") || "nothing"})`);
   } finally {
+    ctx.setMainFront?.(false);
     if (sized !== undefined) await ctx.cdp.send("Emulation.clearDeviceMetricsOverride", {}, sized).catch(() => undefined);
     await setElsewhere(null).catch(() => undefined);
     await closeSettings().catch(() => undefined);

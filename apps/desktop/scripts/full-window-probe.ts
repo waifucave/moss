@@ -279,6 +279,11 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
       await send(id, "please put a reading list in my home folder");
       await open(id);
     },
+    ask: async () => {
+      const id = await start(tower);
+      await send(id, "which day should the story hour be?");
+      await open(id);
+    },
   }));
   if (ONLY.includes("window-languages")) {
     await scene("window-languages", 180_000, async () => {

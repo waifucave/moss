@@ -25,6 +25,8 @@ interface Tools {
   open(): Promise<void>;
   /** A session whose agent asks for a file in the person's home folder: its card waits. */
   card(): Promise<void>;
+  /** A session whose agent asks a question: it waits, and no card does. */
+  ask(): Promise<void>;
 }
 
 const AT = { x: 0, y: 33 };
@@ -115,6 +117,21 @@ export async function textSizeScene(t: Tools): Promise<void> {
   const panel = "button.cl-panel-toggle[aria-label=Panel]";
   const closePanel = async (): Promise<void> => { if (await t.doc(`${panel}[aria-pressed=true]`) !== undefined) await t.press("the panel", `${panel}[aria-pressed=true]`).catch(() => undefined); };
 
+  const settings = async (size: TextSize): Promise<void> => {
+    if (await t.doc("[data-code-settings]") === undefined) { await t.key(",", 188, 4); await sleep(500); }
+    if (await t.doc("[data-code-settings]") === undefined) { await t.press("the person's row", ".cl-sidebar__account"); await t.press("Settings", "[data-menu-item=settings]"); }
+    await t.press("Appearance", "button.cl-settings__section", "Appearance");
+    await t.until("the text size's row", 10_000, () => t.doc(`[aria-label="Text size"] [data-value="${size}"][aria-checked=true]`));
+  };
+  const closeSettings = async (): Promise<void> => { await t.page("(document.querySelector('.cl-settings__close')?.click(), true)"); await sleep(400); };
+  /** Where a bell stands in the window's page: the app's own, over the window's frame, or the one the window draws while a card waits or Settings dims it. */
+  const bellAt = async (selector: string): Promise<string | undefined> => {
+    const d = await t.doc(selector);
+    if (d === undefined) return undefined;
+    return String(await t.cdp.evaluate(d.session, `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return r.width === 0 ? '' : [r.x, r.y, r.width, r.height].map((n) => n.toFixed(1)).join(' '); })()`)) || undefined;
+  };
+  const OWN_BELL = "[data-notices-row]", SHELL_BELL = ".cl-bell__button";
+
   await t.open();
   // Once as a person does it: a press on the row in Settings, and back.
   await resize(1440, 900, "default");
@@ -138,14 +155,8 @@ export async function textSizeScene(t: Tools): Promise<void> {
       await closePanel();
       await shoot("menu", size, at, async () => { await clear(); await t.end(); await t.press("the model menu", ".cl-composer__under button[aria-label^='Model:']"); });
       await clear();
-      await shoot("settings", size, at, async () => {
-        if (await t.doc("[data-code-settings]") === undefined) { await t.key(",", 188, 4); await sleep(500); }
-        if (await t.doc("[data-code-settings]") === undefined) { await t.press("the person's row", ".cl-sidebar__account"); await t.press("Settings", "[data-menu-item=settings]"); }
-        await t.press("Appearance", "button.cl-settings__section", "Appearance");
-        await t.until("the text size's row", 10_000, () => t.doc(`[aria-label="Text size"] [data-value="${size}"][aria-checked=true]`));
-      });
-      await t.page("(document.querySelector('.cl-settings__close')?.click(), true)");
-      await sleep(400);
+      await shoot("settings", size, at, () => settings(size));
+      await closeSettings();
     }
   }
   // The panel's other parts, at Large in the narrow window: the file list and a terminal.
@@ -175,6 +186,12 @@ export async function textSizeScene(t: Tools): Promise<void> {
       const read = await Promise.all((await sealed()).filter((d) => d.url.includes("/button")).map(async (d) => String(await t.cdp.evaluate(d.session, "(document.querySelector('.seal-button')?.innerText ?? '?').trim() + ': ' + document.body.dataset.ready").catch(() => "?"))));
       t.say(`text-size: card-${at.w}-${size}: ${read.join(", ")}`);
       if (!read.length || read.some((r) => !r.endsWith(": yes"))) problems.push(`the card at ${size}, ${at.w}: not every button is ready for a press (${read.join(", ")})`);
+      if (at.w !== 1024) continue;
+      // The bell's list with a card waiting, and Settings over both: the window draws the bell itself, and what dims the window lies over it.
+      await shoot("card-bell", size, at, async () => { if (await t.doc(".cl-bell__panel") === undefined) await t.press("the bell", SHELL_BELL); });
+      await t.press("the bell again", SHELL_BELL).catch(() => undefined);
+      await shoot("card-settings", size, at, () => settings(size));
+      await closeSettings();
     }
   }
 
@@ -210,6 +227,26 @@ export async function textSizeScene(t: Tools): Promise<void> {
       await t.until(`the file the card allowed at ${size}`, 30_000, () => (existsSync(file) ? true : undefined));
       t.say(`text-size: a press of the mouse on Allow once at ${size} counted, and its command ran`);
     } catch (e) { problems.push(`the mouse's press at ${size}: ${e instanceof Error ? e.message : String(e)}`); }
+  }
+  // The app's own bell, which stands over the window's frame while no card waits: its list, and the window's own in its place once Settings lies over the window.
+  await t.ask();
+  await t.until("the app's own bell", 60_000, () => bellAt(OWN_BELL));
+  for (const size of SIZES) {
+    try {
+      await setSize(size);
+      for (const at of WIDTHS) {
+        await resize(at.w, at.h, size);
+        await sleep(1_000);
+        const own = await t.until("the app's own bell", 15_000, () => bellAt(OWN_BELL));
+        await shoot("bell", size, at, async () => { if (await t.doc("[data-notices-list]") === undefined) await t.press("the bell", OWN_BELL); });
+        await t.press("the bell again", OWN_BELL).catch(() => undefined);
+        await shoot("bell-settings", size, at, () => settings(size));
+        const drawn = await t.until("the window's own bell under Settings", 15_000, () => bellAt(SHELL_BELL));
+        t.say(`text-size: bell-${at.w}-${size}: the app's at ${own}, the window's under Settings at ${drawn}`);
+        if (own !== drawn) problems.push(`the bell moves at ${size}, ${at.w}: ${own}, then ${drawn}`);
+        await closeSettings();
+      }
+    } catch (e) { problems.push(`the bell at ${size}: ${e instanceof Error ? e.message.slice(0, 300) : String(e)}`); }
   }
   await setSize("default");
   await t.rpc.request("plugin.settings.set", { id: TEXT_SIZE_PLUGIN, key: TEXT_SIZE_KEY, value: null });

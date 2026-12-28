@@ -488,6 +488,8 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
       for (const f of files) expect(readFileSync(f, "utf8"), `control: the person reads ${f}`).toContain("dummy321");
       say("planted dummies, each read by the person (the control) and asserted unreadable to the command", files.map((f) => f.replace(home, "~")).join(" | "));
       const r = await pb.run({ command: `echo "GOPROXY=$GOPROXY"; echo "R_LIBS_USER=$R_LIBS_USER"; echo "R_LIBS=$R_LIBS"; for f in ${files.map((f) => `'${fw(f)}'`).join(" ")}; do cat "$f" 2>/dev/null | grep -q dummy321 && echo "READ $f"; done; echo done` });
+      // Without its last line the command didn't run to its end, and nothing below would say anything (run 52358243288: every value was empty).
+      expect(r.text.includes("done") ? "ran to its end" : `came back with: ${oneLine(r.text, 600)}`).toBe("ran to its end");
       const read = r.text.split(/\r?\n/).filter((l) => l.startsWith("READ "));
       say("GOPROXY in a command", oneLine(/GOPROXY=([^\r\n]*)/.exec(r.text)?.[1] ?? "", 200), r.text.includes("dummytoken9") ? "the person's token IN" : "no token");
       say("R in a command", oneLine(`${/R_LIBS_USER=([^\r\n]*)/.exec(r.text)?.[1] ?? ""} | ${/R_LIBS=([^\r\n]*)/.exec(r.text)?.[1] ?? ""}`, 300));

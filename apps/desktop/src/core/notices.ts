@@ -77,7 +77,7 @@ export function sinceTime(at: number, now: number = Date.now()): string {
 /** Mounts the pill in `host` (the window's root); `refresh` reads the notices again (at start, and when the engine says they changed)
  *  and tells whether the read worked (a thrown or unusable answer is a miss). `retry` is for the engine's "ready" signal: it reads
  *  again only while no read has worked yet, so a first read that came too early is made up and a later one costs nothing. */
-export function mountNotices(host: HTMLElement, t: Translate, call: Call): { refresh(): Promise<boolean>; retry(): Promise<void> } {
+export function mountNotices(host: HTMLElement, t: Translate, call: Call): { refresh(): Promise<boolean>; retry(): Promise<void>; close(): void } {
   let worked = false;
   let open = false;
   let rows: NoticeRow[] = [];
@@ -176,5 +176,5 @@ export function mountNotices(host: HTMLElement, t: Translate, call: Call): { ref
   async function retry(): Promise<void> {
     if (!worked) await refresh();
   }
-  return { refresh, retry };
+  return { refresh, retry, close };
 }

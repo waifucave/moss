@@ -1,6 +1,7 @@
 // Where the search window lies: over the whole window with its scrim, or, while a card waits in the window, only over the free part above or below it. A
 // card's own buttons take a press only while nothing covers them, and one that is covered is shown in a window of its own: so the search never lies
 // over one where there is room beside it, and the person can answer with the search open.
+import { useDims } from "@waifucave/moss-plugin-sdk/ui";
 import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 
 /** Between the search and the card under it. */
@@ -47,6 +48,7 @@ export function SearchLayer({ cards, onClose, children }: { cards: boolean; onCl
     const t = setInterval(measure, 250);
     return () => clearInterval(t);
   }, [cards]);
+  useDims(room === undefined);
   // Without the scrim a press beside the search closes it too; one on the card is the card's.
   useLayoutEffect(() => {
     if (room === undefined) return;

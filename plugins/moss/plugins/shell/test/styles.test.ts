@@ -12,7 +12,7 @@ const css = readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8");
  *  it, and holds only the title and the panel toggles. */
 const LEAVES: string[] = [
   // The fade (docs/brand.md): a mask over a text's end, on the text itself, which holds nothing.
-  ".cl-window__title-text", ".cl-window__note", ".cl-agent-tab__where", ".cl-panel__title",
+  ".cl-window__title-text", ".cl-agent-tab__where", ".cl-panel__title",
   ".cl-window-icon", ".cl-window__bar", ".cl-tabs__scroll", ".cl-skin-paint__layer", ".cl-skin-paint__layer[data-out]", ".cl-panel-toggle__image", // a bar button's picture, drawn as a mask: it holds nothing
   // A name's fade (a mask over its end) and a divider's circle (its transform puts it on the line): text and a picture, they hold nothing.
   ".cl-tab__title", ".cl-tab__stem", ".cl-tab__tail", ".cl-divider__knob",
@@ -29,7 +29,7 @@ const POSITIONED: string[] = [
   // The two buttons to the place before and after, beside it there.
   ".cl-window__places",
   // The bell while a card waits, in the window's first row beside that button, its dot, and its list, which keeps to the sidebar's width: no card there.
-  ".cl-bell__button", ".cl-bell__button[data-waits]::after", ".cl-bell__panel",
+  ".cl-bell__button", ".cl-bell__button[data-new]::after", ".cl-bell__panel",
   ".cl-window__bar", ".cl-window__dialog", ".cl-skin-paint", ".cl-skin-paint__layer",
   // A bot's shape (SHELL_SHAPE): the shell's own panel lifted over the page (shell over frames, never a frame over the shell),
   // and the no-bar fallback (a place to drag, the sidebar's button), all inside the window.
@@ -119,8 +119,8 @@ describe("the bell while a card waits", () => {
     // A session's own window has no back and forward before it, in both drawings.
     const own = /:root\[data-one-session\] #moss-notices\[data-floating\] \{ left: calc\(var\(--moss-frame-window-controls, 80px\) \+ ([0-9.]+px)\)/.exec(root)!;
     expect(of(".cl-window:not([data-places]) .cl-bell__button", "left")).toBe(`calc(var(--cl-safe-left, 0px) + ${own[1]})`);
-    for (const property of ["left", "top", "width"]) expect(root).toContain(`${property}: ${of(".cl-bell__button[data-waits]::after", property)}`);
-    expect(root).toContain(of(".cl-bell__button[data-waits] .cl-bell__icon", "mask-image")!.split(",")[0]!);
+    for (const property of ["left", "top", "width"]) expect(root).toContain(`${property}: ${of(".cl-bell__button[data-new]::after", property)}`);
+    expect(root).toContain(of(".cl-bell__button[data-new] .cl-bell__icon", "mask-image")!.split(",")[0]!);
   });
 
   test("its list never reaches past the sidebar, and the tabs of a window without one keep the bell's place free, there or not", () => {
@@ -158,7 +158,7 @@ describe("the frame's material and its bar", () => {
   test("a page that fills the bar (page.bar) runs up under it, unless it stopped: the shell's own page then starts below the bar", () => {
     expect(decl(".cl-window[data-under-bar] .cl-window__content", "padding-top")).toBe("0");
     expect(decl(".cl-window[data-under-bar] .cl-window__content:has([data-start-stopped])", "padding-top")).toBe("var(--moss-plugin-moss-bar-height)");
-    expect(decl(".cl-window__page-bar + .cl-window__note", "flex")).toBe("0 1 auto");
+    expect(decl(".cl-window__page-bar + .cl-window__room", "flex")).toBe("0 1 auto");
   });
 
   test("the bar is translucent and blurs what passes under it; the bot tab tells the conversation its height", () => {
@@ -557,4 +557,24 @@ test("the side chat's stylesheet: every colour a token, nothing out of the flow,
   const all = beside.flatMap((r) => r.declarations.map((d) => ({ on: r.prelude, ...d })));
   expect(all.filter((d) => COLOR_LITERAL.test(d.value.replace(/#7A7A7A|#000\b/g, ""))).map((d) => `${d.on}: ${d.value}`)).toEqual([]);
   expect(all.filter((d) => d.property === "position" || (d.property === "text-overflow" && d.value !== "clip"))).toEqual([]);
+});
+
+describe("what dims the whole window", () => {
+  // The app's bell stands over the window's frame, where no ground in it reaches: whatever dims the window has to say so (`useDims`), or the bell stays bright.
+  const root = join(import.meta.dir, "../../../../..");
+  const read = (pattern: string) => [...new Bun.Glob(pattern).scanSync({ cwd: root })].filter((f) => !f.includes("node_modules")).map((f) => ({ f, text: readFileSync(join(root, f), "utf8") }));
+  const sheets = [...read("plugins/moss/plugins/*/client/*.css"), ...read("packages/plugin-sdk/src/ui/**/*.css")];
+  const parts = [...read("plugins/moss/plugins/*/client/*.tsx"), ...read("packages/plugin-sdk/src/ui/**/*.tsx")];
+  const grounds = sheets.flatMap(({ text }) => [...text.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .filter(([, , body]) => /background:\s*var\(--moss-plugin-moss-scrim\)/.test(body!) && /inset:\s*0\s*;/.test(body!)).map(([, selector]) => selector!.trim()));
+
+  test("every such ground is known, and each part that draws one says so", () => {
+    // Settings' own question lies in Settings, which dims the window already.
+    const inSettings = "[data-code-settings] > .cl-settings__cards";
+    expect(grounds.sort()).toEqual([".cl-confirm", ".cl-move", ".cl-over-ground", ".cl-window__dialog", ".cl-window__search", inSettings].sort());
+    for (const ground of grounds.filter((g) => g !== inSettings)) {
+      const draws = parts.filter(({ text }) => text.includes(`className="${ground.slice(1)}"`));
+      expect([ground, draws.length > 0, draws.filter(({ text }) => !text.includes("useDims(")).map(({ f }) => f)]).toEqual([ground, true, []]);
+    }
+  });
 });
