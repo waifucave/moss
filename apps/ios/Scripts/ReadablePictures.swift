@@ -54,10 +54,11 @@ final class ReadablePictures: XCTestCase {
 
     func testRoutines() throws {
         if code {
-            open(["-screen", "sessions", "-scenario", "quiet", "-everyPlace"])
+            open(["-screen", "sessions", "-scenario", "work", "-everyPlace"])
             try press("sessions-more")
             try press("More")
             try press("Routines")
+            XCTAssertTrue(app.staticTexts["No coding routines"].firstMatch.waitForExistence(timeout: 10))
             try check("routines", button("New routine"))
         } else {
             open(["-screen", "conversation", "-open", "alpha", "-settingsTab", "routines"])
@@ -87,11 +88,33 @@ final class ReadablePictures: XCTestCase {
             if !live.isHittable { app.swipeDown() }
             try check("command", live)
             try press("view-live-output")
-            XCTAssertTrue(SettingsTabsChecks.element(app, "task-output").waitForExistence(timeout: 15))
+            // Output is fetched only while its list row is visible. The
+            // command above it can itself be taller than a phone at this size.
+            let output = SettingsTabsChecks.element(app, "task-output")
+            let list = app.collectionViews.firstMatch
+            XCTAssertTrue(list.waitForExistence(timeout: 15))
+            for _ in 0..<8 where !output.exists {
+                list.swipeUp()
+                AuditRunner.settle(app, name: "output", size: AuditRunner.largest)
+            }
+            XCTAssertTrue(output.waitForExistence(timeout: 15))
+            XCTAssertTrue(output.label.contains("12 passed"))
         } else {
             open(["-screen", "conversation", "-open", "alpha"])
-            try check("waiting", button("Deny"))
+            // A tall card must open at its heading. Scroll inside the card,
+            // just as CardGateUITests does, before checking its answers.
+            let deny = button("Deny")
+            XCTAssertTrue(deny.waitForExistence(timeout: 30))
+            let window = app.windows.firstMatch
+            for _ in 0..<8 where !deny.isHittable {
+                let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+                start.press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)))
+                AuditRunner.settle(app, name: "waiting", size: AuditRunner.largest)
+            }
+            try check("waiting", deny)
             XCTAssertTrue(button("Allow").exists)
+            deny.tap()
+            XCTAssertTrue(deny.waitForNonExistence(timeout: 10))
         }
     }
 }
