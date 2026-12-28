@@ -279,9 +279,9 @@ internal fun InverseCircle(size: Dp, label: String?, enabled: Boolean = true, on
 }
 
 /** The attached pictures and films, as they stand in the box. */
-private fun attachedWhole(model: ConversationModel, films: Boolean = true): List<ZoomedFile> =
+private fun attachedWhole(model: ConversationModel): List<ZoomedFile> =
     model.staged.filter { model.copy(it.path) != null }.map { image -> ZoomedFile(image.path, if (isGif(image.path) || isGif(model.copy(image.path)?.name.orEmpty())) "picture.gif" else "picture", ZoomKind.Picture, { BitmapFactory.decodeByteArray(image.thumbnail, 0, image.thumbnail.size) }) { model.copy(image.path) } } +
-        (if (films) model.stagedFiles else emptyList()).mapNotNull { file -> zoomKind(file.name)?.takeIf { model.copy(file.path) != null }?.let { kind -> ZoomedFile(file.path, file.name, kind, { null }) { model.copy(file.path) } } }
+        model.stagedFiles.mapNotNull { file -> zoomKind(file.name)?.takeIf { model.copy(file.path) != null }?.let { kind -> ZoomedFile(file.path, file.name, kind, { null }) { model.copy(file.path) } } }
 
 @Composable
 private fun StagedPicture(model: ConversationModel, path: String, bitmap: android.graphics.Bitmap, modifier: Modifier) {
@@ -336,7 +336,7 @@ private fun StagedStrip(model: ConversationModel) {
         for (image in model.staged) {
             Box {
                 val bmp = remember(image.path) { BitmapFactory.decodeByteArray(image.thumbnail, 0, image.thumbnail.size) }
-                if (bmp != null) StagedPicture(model, image.path, bmp, Modifier.size(56.dp).then(if (zoom == null || model.copy(image.path) == null) Modifier else Modifier.zoomPlace(image.path, 12.dp).clickable(role = Role.Button) { attachedWhole(model, films = false).let { all -> all.firstOrNull { it.id == image.path }?.let { zoom.show(it, ZoomRow({ attachedWhole(model, films = false) })) } } }.semantics { contentDescription = phoneText("Show picture") }).clip(RoundedCornerShape(12.dp)))
+                if (bmp != null) StagedPicture(model, image.path, bmp, Modifier.size(56.dp).then(if (zoom == null || model.copy(image.path) == null) Modifier else Modifier.zoomPlace(image.path, 12.dp).clickable(role = Role.Button) { attachedWhole(model).firstOrNull { it.id == image.path }?.let { zoom.show(it, ZoomRow({ attachedWhole(model) })) } }.semantics { contentDescription = phoneText("Show picture") }).clip(RoundedCornerShape(12.dp)))
                 else Box(Modifier.size(56.dp).background(c.softButton, RoundedCornerShape(12.dp)))
                 Box(
                     Modifier.align(Alignment.TopEnd).offset(6.dp, (-6).dp).size(24.dp).clip(CircleShape).clickable { model.unstage(image) }
@@ -344,16 +344,23 @@ private fun StagedStrip(model: ConversationModel) {
                 ) { Icon(MossIcon.Dismiss.vector, null, tint = c.inverse) }
             }
         }
-        for (file in model.stagedFiles) FileChip(file) { model.unstageFile(file) }
+        for (file in model.stagedFiles) {
+            val preview = attachedWhole(model).firstOrNull { it.id == file.path }
+            val open = if (zoom == null || preview == null) Modifier else Modifier.zoomPlace(file.path, 18.dp)
+                .clickable(role = Role.Button, onClickLabel = phoneText("Show {0}", file.name)) {
+                    zoom.show(preview, ZoomRow({ attachedWhole(model) }))
+                }.testTag("staged-preview-${file.name}")
+            FileChip(file, open) { model.unstageFile(file) }
+        }
     }
 }
 
 /** A file staged for the next message: its name and size, and an x that takes it off. */
 @Composable
-private fun FileChip(file: com.waifucave.moss.phone.model.StagedFile, onRemove: () -> Unit) {
+private fun FileChip(file: com.waifucave.moss.phone.model.StagedFile, modifier: Modifier, onRemove: () -> Unit) {
     val c = MossTheme.colors
     Row(
-        Modifier.background(c.softButton, RoundedCornerShape(18.dp)).border(0.5.dp, c.stroke, RoundedCornerShape(18.dp)).padding(start = 12.dp),
+        modifier.background(c.softButton, RoundedCornerShape(18.dp)).border(0.5.dp, c.stroke, RoundedCornerShape(18.dp)).padding(start = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(MossIcon.File.vector, null, tint = c.secondary, modifier = Modifier.size(20.dp))

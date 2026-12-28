@@ -316,6 +316,19 @@ class SharingTest {
         assertTrue(client.sent.isEmpty())
     }
 
+    @Test fun codeCanPreviewAPickedMediaFileAndBackKeepsItInTheDraft() {
+        show(code = true, launch = FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2"))
+        waitFor("composer-input")
+        compose.runOnIdle { Doors.handed = Handed("", listOf(other("sized/walk.mp4"))) }
+        waitFor("staged-preview-walk.mp4")
+        compose.onNodeWithTag("staged-preview-walk.mp4", useUnmergedTree = true).performClick()
+        waitFor("zoom")
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        waitForNo("zoom")
+        waitFor("staged-preview-walk.mp4")
+        assertTrue(client.sent.isEmpty())
+    }
+
     @Test fun theShortcutIcons() {
         val faces = SampleData.bots.take(6).map { AppShortcuts.faceIcon(it.name, it.face) } + AppShortcuts.faceIcon("Gold", BotFaceSpec(shape = "ball", color = "gold", material = "glow"))
         compose.runOnUiThread { compose.activity.actionBar?.hide() }
