@@ -1,0 +1,32 @@
+name: queue red
+
+# Give the queue an early signal. The regular gate still checks every selected job.
+on:
+  merge_group:
+    types: [checks_requested]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  report:
+    name: queue failure report
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci
+            .github/workflows
+            .bun-version
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Report the first failed job needed by the gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/ci/queue-red.ts
