@@ -10,7 +10,7 @@
 // `chunkBytes`, or out of order cuts the fetch off (its request aborted), never buffered. A body message, a credit or a
 // cancel naming a fetch another plugin opened changes nothing.
 import type { HostProcess } from "@waifucave/moss-protocol";
-import { afterRunning } from "../clock/running-time";
+import { afterRunning, type WaitClock } from "../clock/running-time";
 import { PLUGINS_METHODS } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
 import type { ApiRouter } from "../contracts/plugin-host";
@@ -20,6 +20,7 @@ import type { InvocationTable } from "./invocations";
 import { errorToWire } from "./link";
 
 export interface FetchChannelOptions {
+  clock?: WaitClock;
   process: HostProcess;
   router: ApiRouter;
   invocations: InvocationTable;
@@ -153,7 +154,7 @@ export function fetchChannel(o: FetchChannelOptions): FetchChannel {
           let cancelTimeout: (() => void) | undefined;
           const credited = await new Promise<boolean>((r) => {
             f.creditWake = () => r(true);
-            cancelTimeout = afterRunning(L.creditWaitMs, () => r(false));
+            cancelTimeout = afterRunning(L.creditWaitMs, () => r(false), o.clock);
           });
           cancelTimeout?.();
           f.creditWake = undefined;
