@@ -69,7 +69,10 @@ function Pick({ entry, computer, door, busy, onPick, children }: { entry: Listed
   const titles = new Map<string, number>();
   for (const c of all ?? []) titles.set(c.title, (titles.get(c.title) ?? 0) + 1);
   const words = query.trim().toLowerCase().split(/\s+/);
-  const found = (all ?? []).filter((c) => words.every((w) => c.title.toLowerCase().includes(w)));
+  const found = (all ?? []).filter((c) => {
+    const text = (entry.choicesFrom === "models" ? c.title + " " + c.value : c.title).toLowerCase();
+    return words.every((w) => text.includes(w));
+  });
   const shown = [...found.filter((c) => c.value === value), ...found.filter((c) => c.value !== value)].slice(0, PICK_SHOWN);
   return (
     <>

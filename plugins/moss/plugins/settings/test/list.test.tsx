@@ -391,6 +391,8 @@ describe("the rows", () => {
     await settle();
     fireEvent.click(screen.getByRole("button", { name: "Change" }));
     expect(within(screen.getByRole("radiogroup", { name: "Default model" })).getAllByRole("radio").map((r) => r.textContent)).toEqual(["One · Alpha", "Two · Alphatwo-1", "Two · Alphatwo-2"]);
+    fireEvent.change(screen.getByRole("searchbox", { name: "Find: Default model" }), { target: { value: "alpha two-2" } });
+    expect(screen.queryAllByRole("radio").filter(r => r.closest(".cl-settings__pick")).map(r => r.getAttribute("data-value"))).toEqual(["a/two-2"]);
   });
 
   test("a change that isn't taken goes back to what holds and says so", async () => {
