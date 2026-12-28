@@ -454,6 +454,7 @@ public actor FakeEngineClient: EngineClient {
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
             if let replyPage, let sample = BasicReplySamples.messages(replyPage) { conversations["s_alpha"] = sample }
+            if let replyPage, let answer = BasicReplySamples.codeAnswer(replyPage) { conversations["c2"] = answer }
             if replyPage == "connector-page" { conversations["s_alpha"] = ConnectorPageSample.chat; conversations["c2"] = ConnectorPageSample.session }
             if replyPage == "connector-page-gone" { conversations["s_alpha"] = ConnectorPageSample.gone }
             if replyPage == "provider-words" || replyPage == "provider-words-long" {

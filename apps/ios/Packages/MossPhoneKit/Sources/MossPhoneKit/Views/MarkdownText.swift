@@ -49,7 +49,7 @@ struct MarkdownText: View {
                     }
                 } else if readAsOne, headed {
                     // A heading is one for VoiceOver too, so the blocks are read one by one, the first led by who says it.
-                    let words = Markdown.plainText([b])
+                    let words = Markdown.plainText([b], spoken: true)
                     MarkdownBlockView(block: b)
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(b.id == blocks.first?.id ? speaker.map { "\($0): \(words)" } ?? words : words)
@@ -63,7 +63,7 @@ struct MarkdownText: View {
         }
         .frame(maxWidth: hugs ? nil : .infinity, alignment: .leading)
         if readAsOne, !drawsAFence, !headed {
-            let words = Markdown.plainText(blocks)
+            let words = Markdown.plainText(blocks, spoken: true)
             column.accessibilityElement(children: .ignore).accessibilityLabel(speaker.map { "\($0): \(words)" } ?? words)
         } else {
             column
@@ -108,6 +108,7 @@ struct MarkdownBlockView: View {
     @Environment(\.codeAppearance) private var codeAppearance
     @Environment(\.replyStyle) private var style
     @Environment(\.personalShard) private var design
+    @Environment(\.pageBounds) private var bounds
     /// A list's column across the page: its numbers end where it does, and a point's disc stands in it.
     @ScaledMetric(relativeTo: .body) private var column: CGFloat = 21
     @ScaledMetric(relativeTo: .body) private var disc: CGFloat = 7
@@ -152,7 +153,14 @@ struct MarkdownBlockView: View {
                     MossGlyph(.browser, size: 17, relativeTo: .body).foregroundStyle(link)
                         .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2.5 }.padding(.trailing, -1.5).accessibilityHidden(true)
                 }
-                (across ? Text(Self.quietCode(Self.unlined(block.text))) : KnownSite.text(block.text)).font(font)
+                Group {
+                    if block.text.hasFormula {
+                        FormulaWords(words: block.text, letters: letters, room: formulaRoom, centred: across && !listed && block.quoteDepth == 0) {
+                            across ? Text(Self.quietCode(Self.unlined($0))) : KnownSite.text($0)
+                        }
+                    } else { across ? Text(Self.quietCode(Self.unlined(block.text))) : KnownSite.text(block.text) }
+                }
+                    .font(font)
                     .foregroundStyle(block.quoteDepth > 0 ? Theme.subtle : Color.primary).tint(link)
             }
             .lineSpacing(across ? AnswerRhythm.line : 0)
@@ -182,6 +190,16 @@ struct MarkdownBlockView: View {
     private var quoted: CGFloat { block.quoteDepth > 0 ? 12 : 0 }
     private var quoteBar: some View {
         Rectangle().fill(Theme.subtle.opacity(0.5)).frame(width: 3).opacity(block.quoteDepth > 0 ? 1 : 0).accessibilityHidden(true)
+    }
+    /// About how wide a line is here: a formula wider than that has a line of its own, to be moved sideways.
+    private var formulaRoom: CGFloat {
+        let page = min(bounds.isEmpty ? 393 : bounds.width, 760)
+        return max(120, (style.hasBubble ? page * 0.70 - 2 * ChatRhythm.horizontal : page - 40) - quoted - 24 * CGFloat(block.listDepth))
+    }
+    /// The size of `font`.
+    private var letters: UIFont.TextStyle {
+        guard case .heading(let level) = block.style, !style.hasBubble else { return .body }
+        return switch level { case 1: .title2; case 2: .title3; case 3: .headline; default: .subheadline }
     }
     private var font: Font {
         switch block.style {

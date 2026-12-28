@@ -58,6 +58,8 @@ data class MdInline(
     val strike: Boolean = false,
     val code: Boolean = false,
     val link: String? = null,
+    /** The run is one formula, as it was written ([Formulas]). */
+    val formula: Boolean = false,
 )
 
 object MarkdownParser {
@@ -149,16 +151,17 @@ object MarkdownParser {
     /** How far an unmatched opener looks for its closer. */
     private const val WINDOW = 2_000
 
-    /** The text of the blocks as it reads once drawn (what a screen reader says). */
-    fun plainText(blocks: List<MdBlock>): String = blocks.joinToString("\n") { b ->
+    /** The text of the blocks as it reads once drawn. [spoken]: what a screen reader says, a formula by what it means. */
+    fun plainText(blocks: List<MdBlock>, spoken: Boolean = false): String = blocks.joinToString("\n") { b ->
+        fun words(runs: List<MdInline>) = if (spoken) Formulas.said(runs) else runs.joinToString("") { it.text }
         when (b) {
-            is MdBlock.Paragraph -> b.inlines.joinToString("") { it.text }
-            is MdBlock.Heading -> b.inlines.joinToString("") { it.text }
-            is MdBlock.Quote -> plainText(b.blocks)
+            is MdBlock.Paragraph -> words(b.inlines)
+            is MdBlock.Heading -> words(b.inlines)
+            is MdBlock.Quote -> plainText(b.blocks, spoken)
             is MdBlock.Code -> b.text
-            is MdBlock.ListBlock -> b.items.mapIndexed { n, item -> (b.start?.let { "${it + n}." } ?: "\u2022") + " " + plainText(item) }.joinToString("\n")
+            is MdBlock.ListBlock -> b.items.mapIndexed { n, item -> (b.start?.let { "${it + n}." } ?: "\u2022") + " " + plainText(item, spoken) }.joinToString("\n")
             MdBlock.Rule -> ""
-            is MdBlock.Table -> (listOf(b.head) + b.rows).joinToString("\n") { row -> row.joinToString(" ") { cell -> cell.joinToString("") { it.text } } }
+            is MdBlock.Table -> (listOf(b.head) + b.rows).joinToString("\n") { row -> row.joinToString(" ") { words(it) } }
         }
     }
 
@@ -359,9 +362,10 @@ object MarkdownParser {
 
     private val URL = Regex("""https?://[^\s<>]+[^\s<>.,;:!?)"'*_~\]]""", RegexOption.IGNORE_CASE)
 
-    fun inlines(text: String, depth: Int = 0): List<MdInline> {
+    fun inlines(text: String, depth: Int = 0, formulas: Boolean = true): List<MdInline> {
+        val held = if (formulas) Formulas.held(text) else null
         val out = ArrayList<MdInline>()
-        inline(text, MdInline(""), out, depth)
+        inline(held?.first ?: text, MdInline(""), out, depth)
         // Neighbouring runs with the same style are one.
         val merged = ArrayList<MdInline>()
         for (r in out) {
@@ -369,7 +373,7 @@ object MarkdownParser {
             val last = merged.lastOrNull()
             if (last != null && last.copy(text = "") == r.copy(text = "")) merged[merged.size - 1] = last.copy(text = last.text + r.text) else merged.add(r)
         }
-        return merged
+        return if (held == null) merged else Formulas.back(merged, held.second)
     }
 
     private fun isPunct(c: Char) = c in "\\`*_{}[]()#+-.!~<>|\"'&$%/:;=?@^,"
@@ -550,6 +554,7 @@ fun markdownText(runs: List<MdInline>, codeBackground: androidx.compose.ui.graph
                  /** A bare address of a known site is said by its name; MOSS Code's answers keep the address, as on the iPhone. */ sites: Boolean = true): AnnotatedString {
     return buildAnnotatedString {
         for (r in runs) {
+            if (r.formula) { with(Formulas) { formula(r.text) }; continue }
             val style = SpanStyle(
                 fontWeight = if (r.bold) FontWeight.Bold else null,
                 fontStyle = if (r.italic) FontStyle.Italic else null,
@@ -588,14 +593,14 @@ internal fun MarkdownBlocks(blocks: List<MdBlock>, modifier: Modifier = Modifier
     // blocks are read one by one, the first led by who says it.
     val headed = bubble && blocks.any { it is MdBlock.Heading }
     val said = if (speaker == null || headed) modifier else modifier.semantics(mergeDescendants = true) {
-        contentDescription = "$speaker: ${MarkdownParser.plainText(blocks)}"
+        contentDescription = "$speaker: ${MarkdownParser.plainText(blocks, spoken = true)}"
     }
     Column(said, verticalArrangement = Arrangement.spacedBy(if (across) 0.dp else 8.dp)) {
         blocks.forEachIndexed { n, block ->
             if (across) Box(Modifier.padding(top = if (n == 0) 0.dp else AnswerRhythm.gap(blocks[n - 1], block).dp)) { MarkdownBlockView(block, across = true) }
             else if (!headed) MarkdownBlockView(block, bubble)
             else Box(Modifier.semantics(mergeDescendants = true) {
-                contentDescription = (if (n == 0 && speaker != null) "$speaker: " else "") + MarkdownParser.plainText(listOf(block))
+                contentDescription = (if (n == 0 && speaker != null) "$speaker: " else "") + MarkdownParser.plainText(listOf(block), spoken = true)
                 if (block is MdBlock.Heading) heading()
             }) { MarkdownBlockView(block, true) }
         }
@@ -641,7 +646,12 @@ internal fun MarkdownBlockView(block: MdBlock, bubble: Boolean = false, across: 
     val c = MossTheme.colors
     val words = if (bubble) MossType.chat else MossType.body
     when (block) {
-        is MdBlock.Paragraph -> if (across) Text(markdownText(block.inlines, link = codeLink(), underline = false, quietCode = quietGrey(c.dark), sites = false), style = MossType.body.copy(color = c.text, lineHeight = 24.sp))
+        is MdBlock.Paragraph -> if (across) {
+            val style = MossType.body.copy(color = c.text, lineHeight = 24.sp)
+            FormulaWords(markdownText(block.inlines, link = codeLink(), underline = false, quietCode = quietGrey(c.dark), sites = false), style, share = .84f, centred = true) { words, own, pictures ->
+                Text(words, own, style = style, inlineContent = pictures)
+            }
+        }
             else LinkedWords(markdownText(block.inlines, signs = true), style = words.copy(color = c.text), hugs = bubble)
         // In a bubble a heading doesn't shout: the words' own size, bold, whatever its level.
         is MdBlock.Heading -> if (bubble) LinkedWords(markdownText(block.inlines, signs = true), style = words.copy(color = c.text, fontWeight = FontWeight.Bold), hugs = true) else {

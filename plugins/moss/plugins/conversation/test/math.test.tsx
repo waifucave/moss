@@ -18,6 +18,24 @@ test("TeX survives Markdown inside lists, quotes and tables", () => {
   expect(container.querySelectorAll(".cl-conv-formula-block")).toHaveLength(2);
 });
 
+// The phones find formulas by the same rules (`Formulas`): bubble-cases.json is the table all three are read against.
+test("every surface finds the same formulas", async () => {
+  const { formulas } = await Bun.file(new URL("../bubble-cases.json", import.meta.url)).json() as { formulas: { name: string; text: string; formulas: string[] }[] };
+  expect(formulas.length).toBeGreaterThan(10);
+  for (const c of formulas) {
+    const { container, unmount } = render(<MarkdownText text={c.text} />);
+    const written = [...container.querySelectorAll("math")].map(math => {
+      const event = new Event("copy", { bubbles: true, cancelable: true });
+      let copied = "";
+      Object.defineProperty(event, "clipboardData", { value: { setData(_: string, value: string) { copied = value; } } });
+      math.dispatchEvent(event);
+      return copied;
+    });
+    expect({ name: c.name, formulas: written }).toEqual({ name: c.name, formulas: c.formulas });
+    unmount();
+  }
+});
+
 test("money, invalid formulas and code stay literal", () => {
   const { container } = render(<MarkdownText text={"it costs $5 and $10\n\n$\\badcommand$\n\n`$x$`\n\n```\n\\(x\\)\n```"} />);
   expect(container.querySelector("math")).toBeNull();

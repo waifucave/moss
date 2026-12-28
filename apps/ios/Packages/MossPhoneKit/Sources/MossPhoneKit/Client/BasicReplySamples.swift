@@ -57,6 +57,8 @@ enum BasicReplySamples {
                 "Not much, and you may have most of it at home.",
                 "For two people:\n\n- 300 g cooked rice\n- 3 eggs\n- 2 spring onions\n- Soy sauce",
                 "Shall I add the onions to your list?"])
+        // Formulas among the words, on lines of their own and in a list; wider than the page, in a table, and one that can't be drawn.
+        case "basic-formulas", "basic-formulas-wide": return formulas(wide: page.hasSuffix("-wide"), said)
         case "basic-words-table":
             return said("Which train should I take on Friday?", [
                 "There are three good ones.",
@@ -192,6 +194,22 @@ enum BasicReplySamples {
             return said("How do I start the site here?", ["Three steps:", "1. Get the packages:\n\n   ```sh\n   bun install\n   ```\n\n2. Start it:\n\n   ```sh\n   PORT=4000 bun run dev --open\n   ```\n\n3. Open the page it names."])
         default: return nil
         }
+    }
+
+    private static func formulas(wide: Bool, _ said: (String, [String]) -> [ChatMessage]) -> [ChatMessage] {
+        wide ? said("Show me the series and the areas", [
+            #"The first terms:"#, #"$$e^x = 1 + x + \frac{x^2}{2!} + \frac{x^3}{3!} + \frac{x^4}{4!} + \frac{x^5}{5!} + \frac{x^6}{6!} + \cdots$$"#,
+            "| Shape | Area |\n|---|---|\n| Circle | $\\pi r^2$ |\n| Triangle | $\\frac{1}{2}bh$ |\n| Ellipse | $\\pi ab$ |",
+            #"This one stays as it was written: $\unknownsign{x}$."#])
+        : said("How do I solve x² − 5x + 6 = 0?", [
+            #"The roots of $ax^2+bx+c=0$ are"#, "$$\nx=\\frac{-b\\pm\\sqrt{b^2-4ac}}{2a}\n$$",
+            "With $a=1$, $b=-5$ and $c=6$:\n\n- $x_1=\\frac{5+1}{2}=3$\n- $x_2=\\frac{5-1}{2}=2$",
+            "One ticket is $5, two are $10."])
+    }
+    /// The same as an answer in MOSS Code.
+    static func codeAnswer(_ page: String) -> [ChatMessage]? {
+        guard page.hasPrefix("answer-formulas") else { return nil }
+        return messages("basic-" + page.dropFirst("answer-".count))?.map { ChatMessage(id: $0.id, role: $0.role == .bot ? .agent : $0.role, text: $0.text, at: $0.at) }
     }
 }
 #endif

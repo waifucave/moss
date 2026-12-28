@@ -98,7 +98,7 @@ internal fun ReadAnswer(text: String, ink: Color) {
                         end(true)
                         return@post
                     }
-                    val chunks = text.chunked(TextToSpeech.getMaxSpeechInputLength())
+                    val chunks = MarkdownParser.plainText(MarkdownParser.parse(text), spoken = true).chunked(TextToSpeech.getMaxSpeechInputLength())
                     voice.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(id: String?) {}
                         override fun onDone(id: String?) { if (id == chunks.lastIndex.toString()) end(false) }
