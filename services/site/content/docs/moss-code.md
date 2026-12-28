@@ -1,6 +1,6 @@
 ---
 title: MOSS Code and coding agents
-description: MOSS Code runs the coding agents you already use, each in a session of its own, side by side on one canvas. This page covers starting a session, chats, side chats, commands, search, the library, routines, the canvas, the cards, and adding an agent.
+description: MOSS Code runs the coding agents you already use, each in a session of its own, side by side on one canvas. This page covers starting a session, chats, side chats, commands, running a command from an answer, search, the library, routines, the canvas, the cards, and adding an agent.
 ---
 
 > **Not released yet.** This page describes MOSS Code as it is being built for the first release.
@@ -8,6 +8,8 @@ description: MOSS Code runs the coding agents you already use, each in a session
 ## What MOSS Code is
 
 MOSS Code is the app for working with coding agents. A session in it is a conversation with one coding agent, the one you pick, working in one folder. Its window has a sidebar of your sessions, the conversation, the box you type in, and panels beside it: a terminal, the changes the agent made, the session's files, and a browser.
+
+{{picture moss-code-window "A session in MOSS Code. Asked why a page is slow, the agent made it faster: it lists the three files it changed and shows the times in a chart. On a wide screen the sessions stand on the left, by folder, and the changed lines on the right." "A session in MOSS Code."}}
 
 Its window is made of plugins, so it can be restyled and rearranged. You talk to your bots in MOSS. In MOSS Code you see only the coding sessions they start.
 
@@ -87,6 +89,14 @@ Type `/` in the message box for the commands of MOSS, the session's agent and yo
 
 A command a session can't use is left out of the menu, or says why.
 
+## Run a command from an answer
+
+Sometimes it's you who should run a command, for example because it asks for your password. The agent then writes it in a block of its own, and beside **Copy** stands **Run in the terminal**, a small triangle. Nothing runs until you press it.
+
+One press runs exactly the line you see, in a terminal of the session, on the environment and in the folder it works in. What it prints shows under the block. If it asks you something, **Type in terminal** takes you there. The agent can read what came out, so you don't have to paste it.
+
+Only a command on a single line has the button.
+
 ## Search
 
 **⌘K**, or **Ctrl+K** on Windows and Linux, opens one search window over your sessions and what was said in them, your projects, files, routines and settings, and what the window can do. What was said on an environment that is off may be missing; the window says so.
@@ -101,7 +111,7 @@ On the desktop, use **Make something new** to start a [Whiteboard or Data page](
 
 **Routines** in the sidebar is for coding work that comes back, such as *“Update the packages, run the tests, and say what broke.”* Choose **New routine**, say what it should do, and pick a folder, an agent and a time: every hour, every day, on weekdays, every week, or a schedule of your own. Every run starts a new session with your words and is told how the last run went. When a run needs an answer it waits for you, and no other run starts meanwhile.
 
-The page lists each routine with its runs. **Run now** starts one at once, and **Pause** stops its schedule. Deleting a routine keeps the sessions of its runs. A bot's [routines](/docs/routines/) are its own, in MOSS.
+The page lists each routine with its runs. **Run now** starts one at once, and **Pause** stops its schedule. Deleting a routine keeps the sessions of its runs. An agent can make, change or delete one when you ask for it; its session's approval level decides whether you see a card first. A bot's [routines](/docs/routines/) are its own, in MOSS.
 
 ## Tabs and windows
 
@@ -151,14 +161,14 @@ The folder's menu under the box has **Add folder**, which gives the session one 
 
 MOSS Code's start page is a canvas of all your sessions, each one a block with its agent, its title, its model and one line saying what it's doing.
 
-{{picture moss-code-canvas "MOSS Code's canvas with sample sessions: Fix login redirect loop, idle; Run the dev server, waiting on one background job, with a dashed edge; Profile checkout page load, running and lit; and MOSS, a bot, joined by a line to Study notes, the session it started." "Sample sessions on MOSS's own coding agent, and the bot that started one of them."}}
+{{picture moss-code-canvas "MOSS Code's start page: every session a block with its title, its model and what it is doing. The running ones are lit, and the bot MOSS is joined by a line to the session it started. On a wide screen one more waits on a background job and one needs an answer." "Sample sessions on MOSS's own coding agent, and the bot that started one of them."}}
 
 - A block that is running is lit; one that is waiting on its own background work shows that it's waiting.
 - A helper an agent started (a subagent) hangs from its block by a line.
 - When a bot in MOSS starts a coding session, the bot has a block of its own, joined to each session it started. Pressing it offers **Open in MOSS**.
 - When one session sends another a message, the line between them lights up.
 
-Click a block to write to that session without leaving the canvas, or open it in its tab. A control in a tab's corner switches between the tab and the canvas.
+Click a block to write to that session without leaving the canvas, or open it in its tab. The first tab at the top, **Start page**, brings the canvas back. [The canvas](/docs/canvas/) has more.
 
 ## The cards
 

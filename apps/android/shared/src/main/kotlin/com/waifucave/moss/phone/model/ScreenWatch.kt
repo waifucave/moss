@@ -44,10 +44,6 @@ data class ComputerDisplay(
 
     /** The size input and the cursor are measured in. */
     val size: Dim get() = Dim(width, height)
-    /** What a list names it by. */
-    val name: String get() = if (main) "Main display" else "Display"
-    /** Its size in points, as a person reads it. */
-    val sizeText: String get() = "${Math.round(width)} × ${Math.round(height)}"
 }
 
 /** `screen.displays`' answer: the displays, and the computer's words when the list is empty for a reason. */
@@ -173,9 +169,18 @@ interface ScreenWatching {
     fun mark(id: Long)
     /** This phone's figures, for the computers' logs. */
     fun report(numbers: ScreenNumbers)
+    /** Takes the screen over from a bot, through this watch: the bot stops there until it is given back. Throws [ScreenRefused] with the words that say why not. */
+    suspend fun takeFrom(bot: String)
     /** Stops watching: what was queued is written, then the computer is told; [nextPiece] returns `null`. */
     fun stop()
 }
+
+/**
+ * What a bot does on an environment's screen now (`screen.bot`). [whole]: the whole screen, or the part of it the bot looked at; else one app's window. [doing]
+ * is in its own words. [number] is the newest picture's, [picture] that JPEG where it is a new one, [pointer] the bot's own pointer in it, as parts of its width
+ * and height. [taken]: one of the person's devices has the screen, and the bot waits.
+ */
+class BotScreenNow(val whole: Boolean = false, val app: String? = null, val doing: String? = null, val number: Long? = null, val picture: ByteArray? = null, val pointer: Pt? = null, val taken: Boolean = false)
 
 // Touches
 
@@ -257,6 +262,7 @@ class ScreenPointer(val display: Dim) {
     private var lastAt = Pt.zero
     private var lastTime = 0.0
     private var lastCount = 0
+    private var lastScroll: Double? = null
 
     /** The computer's cursor moved: the phone's pointer follows it (brought onto the display), unless a drag is under way. */
     fun follow(cursor: Pt) {
@@ -327,8 +333,13 @@ class ScreenPointer(val display: Dim) {
                 } else click(ScreenButton.right, now)
             is ScreenGesture.Pan -> if (direct) directDrag(g.phase, g.at, surface, now) else trackpadMove(g.phase, g.delta, k)
             is ScreenGesture.Press -> if (direct) directDrag(g.phase, g.at, surface, now) else trackpadDrag(g.phase, g.delta, k, now)
-            is ScreenGesture.Scroll ->
-                if (g.dx == 0.0 && g.dy == 0.0) emptyList() else listOf(ScreenInput.Wheel(g.dx * k, g.dy * k))
+            is ScreenGesture.Scroll -> {
+                if (g.dx == 0.0 && g.dy == 0.0) return emptyList()
+                // What scrolls is what lies under the pointer: with direct touch the fingers bring it there first.
+                val begins = direct && (lastScroll?.let { now - it > 0.4 } ?: true)
+                lastScroll = now
+                listOfNotNull(if (begins) moveTo(g.at, surface) else null) + ScreenInput.Wheel(g.dx * k, g.dy * k)
+            }
             // A wheel turned DOWN scrolls the computer's view down, which is a negative step in the computer's own sign.
             is ScreenGesture.Wheel ->
                 if (g.dx == 0.0 && g.dy == 0.0) emptyList() else listOf(ScreenInput.Wheel(0.0 - g.dx * WHEEL_NOTCH, 0.0 - g.dy * WHEEL_NOTCH))

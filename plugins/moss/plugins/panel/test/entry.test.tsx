@@ -251,6 +251,22 @@ describe("the session column", () => {
     expect(screen.queryByText("Finish signing in in your browser.")).toBeNull();
   });
 
+  test("only an enabled connector offers its page, which opens and closes in this session", async () => {
+    mount(() => <SessionColumn props={{ session: "code-1" }} />, SESSIONS, {
+      "session.connectors": () => ({ total: 1, needSignIn: 0, items: [
+        { plugin: "acme/notes", name: "Notes", needSignIn: false, pages: [{ id: "entry-1", name: "New note" }] },
+        { plugin: "acme/calendar", name: "Calendar", off: true, needSignIn: false, pages: [{ id: "entry-2", name: "New event" }] },
+      ] }),
+    });
+    await act(() => settle());
+    expect(screen.queryByText("New event")).toBeNull();
+    fireEvent.click(screen.getByText("New note"));
+    expect(document.querySelector("[data-moss-app-view]")?.getAttribute("data-moss-app-view")).toBe("entry-1");
+    fireEvent.click(screen.getByRole("button", { name: "Close New note" }));
+    expect(document.querySelector("[data-moss-app-view]")).toBeNull();
+    expect(screen.getByText("Notes")).toBeTruthy();
+  });
+
   /** The pictures asked for from now on: this world serves none, so each has failed already when it is looked for. */
   const picturesTried = () => {
     const tried: string[] = [], set = HTMLImageElement.prototype.setAttribute;

@@ -13,6 +13,8 @@ const NO_TASK_LIST = "There is no task list here any more. Keep track of the ste
 /** The runtime's own among them. */
 export const GONE_BUILTINS = ["TaskCreate", "TaskUpdate", "TaskGet", "TaskList", "TaskOutput"] as const;
 
+const ROUTINE_TOOLS = "Routine is now four tools: CreateRoutine, EditRoutine, ListRoutines and DeleteRoutine. A new one takes name, instructions, schedule or trigger, and thread: main, fork or new.";
+
 /** What a bot no longer has. */
 export const GONE_BOT_TOOLS: Readonly<Record<string, string>> = {
   TaskCreate: NO_TASK_LIST,
@@ -22,11 +24,12 @@ export const GONE_BOT_TOOLS: Readonly<Record<string, string>> = {
   TaskOutput: "TaskOutput is gone: read the output file with Read. Its path is in the answer that started the command and in the notice that it ended.",
   send_file: 'send_file is gone: write the file in your message, in a closed moss-bot block such as {"type":"files","items":["/full/path/report.pdf"]}. It then shows as an attachment.',
   RequestAccess: "RequestAccess is gone: run the command. When the sandbox stops it at a folder, MOSS asks for that folder itself and tells you.",
+  Routine: ROUTINE_TOOLS, mcp__moss_core__Routine: ROUTINE_TOOLS,
   EditBotInstructions: "EditBotInstructions is now EditBot, which changes everything about a bot: its bot and instructions fields are the same. Load it with Glossary and call it.",
 };
 
 /** The same for a bot that messages the person with a tool (`bots/messages/`). */
-export const GONE_OWN_THREAD: Readonly<Record<string, string>> = { ...GONE_BOT_TOOLS, send_file: "send_file is gone: send files with MessagePerson, in its files." };
+export const GONE_OWN_THREAD: Readonly<Record<string, string>> = { ...GONE_BOT_TOOLS, send_file: "send_file is gone: put the file into the library with UploadFiles and send its id with MessagePerson, in attachmentIds." };
 
 /** Answers, before anything is asked about it, what a copy of a conversation may not use and what would show a card or cost a start: by its plain name, or the one
  *  it has on the core's server. The rest says so itself when it runs. */

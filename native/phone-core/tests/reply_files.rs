@@ -17,7 +17,7 @@ fn the_protocols_reply_files_fixture_decodes() {
     let i = engine::session_item(&fixture("reply_files")).expect("reply_files decodes");
     let ItemKind::ReplyFiles { files, caption } = i.kind else { panic!("{:?}", i.kind) };
     assert_eq!(caption.as_deref(), Some("the build"));
-    assert_eq!(files, vec![ReplyFile { n: 1, name: "app.dmg".into(), picture: false, state: "ok".into(), size: Some(5_600_000), preview: None, file: None, width: None, height: None }]);
+    assert_eq!(files, vec![ReplyFile { n: 1, name: "app.dmg".into(), picture: false, state: "ok".into(), size: Some(5_600_000), preview: None, file: None, width: None, height: None, title: Some("Version 2".into()), caption: Some("For both kinds of Mac".into()) }]);
 }
 
 #[test]
@@ -25,14 +25,17 @@ fn a_replys_pictures_ride_its_message() {
     let v = json!({
         "type": "assistant_message", "seq": 9, "sessionId": "s1", "ts": 5, "threadId": "main", "text": "![cat](/ok/cat.png)",
         "files": [
-            { "n": 1, "written": "/ok/cat.png", "name": "cat.png", "kind": "picture", "state": "ok", "size": 100, "preview": "QUJD" },
-            { "n": 2, "written": "/ok/report.pdf", "name": "report.pdf", "kind": "file", "state": "too_large", "size": 70000000 }
+            { "n": 1, "written": "/ok/cat.png", "name": "cat.png", "kind": "picture", "state": "ok", "size": 100, "preview": "QUJD", "title": "Mochi", "caption": "On the warm step" },
+            { "n": 2, "written": "/ok/report.pdf", "name": "report.pdf", "kind": "file", "state": "too_large", "size": 70000000, "title": " ", "caption": 3 }
         ]
     });
     let i = engine::session_item(&v).expect("assistant_message decodes");
     let ItemKind::Assistant { text, files, .. } = i.kind else { panic!("{:?}", i.kind) };
     assert_eq!(text, "![cat](/ok/cat.png)");
     assert_eq!(files.len(), 2);
+    assert_eq!((files[0].title.as_deref(), files[0].caption.as_deref()), (Some("Mochi"), Some("On the warm step")));
+    // No words, or none that show: none are drawn.
+    assert_eq!((files[1].title.as_deref(), files[1].caption.as_deref()), (None, None));
     assert!(files[0].picture);
     assert_eq!(files[0].preview.as_deref(), Some("QUJD"));
     assert_eq!(files[0].size, Some(100));
@@ -124,7 +127,7 @@ fn what_the_person_attached_comes_with_their_message() {
         "files": [{ "n": 1, "path": "home/Studio/.moss-received/s1/phone-0/report.pdf", "file": "somewhere" }, { "n": 2, "path": " " }, { "n": 3, "path": "C:\\Users\\a\\b\\plan.txt" }]
     });
     let ItemKind::User { files, .. } = engine::session_item(&v).expect("decodes").kind else { panic!("a user message") };
-    let as_is = |n, name: &str, picture, file: Option<String>| ReplyFile { n, name: name.into(), picture, state: "attached".into(), size: None, preview: None, file, width: None, height: None };
+    let as_is = |n, name: &str, picture, file: Option<String>| ReplyFile { n, name: name.into(), picture, state: "attached".into(), size: None, preview: None, file, width: None, height: None, title: None, caption: None };
     // As it happens it comes with its whole path, in a page read later with its name. One whose id isn't one is shown by its name; one without a name isn't shown.
     // How large a picture is shown is said by both sides or by neither.
     let cat = ReplyFile { width: Some(400), height: Some(300), ..as_is(1, "cat.png", true, Some(id)) };
@@ -157,6 +160,26 @@ impl Caller for Answers {
 }
 
 #[tokio::test]
+async fn the_library_sorts_and_filters_before_paging_and_preserves_a_valid_source() {
+    let c = Answers("library.list", Default::default(), json!({ "items": [
+        { "id": "a", "name": "a.pdf", "at": 1, "computer": "Studio", "session": "s1" },
+        { "id": "b", "name": "b.pdf", "at": 2, "computer": "Studio", "session": "bad/path" },
+    ] }));
+    let mut ask = engine::LibraryAsk {
+        session: Some("s1".into()), computer: Some("Studio".into()), kinds: vec!["document".into()],
+        origin: Some("sessions".into()), sort: Some("name".into()), ..Default::default()
+    };
+    let page = engine::library_list(&c, &ask, Some("after")).await.unwrap();
+    assert_eq!(page.items[0].session.as_deref(), Some("s1"));
+    assert_eq!(page.items[1].session, None);
+    assert_eq!(c.1.lock().unwrap().as_slice(), [json!({"limit":60,"cursor":"after","session":"s1",
+        "computer":"Studio","kinds":["document"],"from":"sessions","sort":"name"})]);
+    ask.session = Some("not a session".into());
+    assert!(engine::library_list(&c, &ask, None).await.is_err());
+    assert_eq!(c.1.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
 async fn the_librarys_list_space_and_deleting() {
     let id = |c: &str| format!("file_{}", c.repeat(32));
     let c = Answers("library.list", Default::default(), json!({ "more": true, "cursor": "5 k.1", "asking": true, "items": [
@@ -184,9 +207,18 @@ async fn the_librarys_list_space_and_deleting() {
     assert_eq!(names(engine::library_list(&c, &ask("bots"), None).await.unwrap()), [("trip.pdf".to_string(), None, false, Some("luna".to_string()))]);
     assert_eq!(names(engine::library_list(&c, &ask("sessions"), None).await.unwrap()), [("fix.png".to_string(), Some("a1".to_string()), true, Some("luna".to_string()))]);
     assert_eq!(names(engine::library_list(&c, &ask("person"), None).await.unwrap()), [("letter.docx".to_string(), None, false, None)]);
-    let all = engine::LibraryAsk { words: String::new(), kinds: vec!["picture".into()], by: None, bot: Some("luna".into()), sort: Some("name".into()) };
+    let all = engine::LibraryAsk { words: String::new(), kinds: vec!["picture".into()], by: None, bot: Some("luna".into()), sort: Some("name".into()), ..Default::default() };
     assert_eq!(engine::library_list(&c, &all, None).await.unwrap().items.len(), 2);
     assert_eq!(c.1.lock().unwrap().last(), Some(&json!({ "limit": 60, "kinds": ["picture"], "bot": "luna", "sort": "name" })));
+
+    let scoped = engine::LibraryAsk {
+        session: Some("a1".into()), computer: Some("Studio".into()), origin: Some("sessions".into()),
+        by: Some("sessions".into()), ..all
+    };
+    let page = engine::library_list(&c, &scoped, Some("after")).await.unwrap();
+    assert_eq!(names(page), [("fix.png".to_string(), Some("a1".to_string()), true, Some("luna".to_string()))]);
+    assert_eq!(c.1.lock().unwrap().last(), Some(&json!({ "limit": 60, "kinds": ["picture"], "bot": "luna", "sort": "name",
+        "session": "a1", "computer": "Studio", "from": "sessions", "by": "sessions", "cursor": "after" })));
 
     let c = Answers("library.space", Default::default(), json!({ "on": "Studio", "bytes": 1.5e9, "files": 3, "waiting": [{ "computer": "Laptop", "files": 2, "bytes": 5 }] }));
     let s = engine::library_space(&c).await.unwrap();

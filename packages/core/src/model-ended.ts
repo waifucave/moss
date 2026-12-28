@@ -1,4 +1,4 @@
-// A model its provider has ended (the owner, 2026-12-23). What is still set to it (a bot, a session, a routine, an agent a bot starts, the
+// A model its provider has ended (the owner, 2026-12-23). What is still set to it (a bot, a session, an agent a bot starts, the
 // default) goes on with the model the catalog names in its place, at the effort it had as far as that one has it, and the person reads one plain
 // sentence about it once in each conversation. What they set stays written as it is: it is read through `movedOn` each time.
 //
@@ -7,6 +7,7 @@
 import { modelEnded, successorOf, type WinterCatalog } from "@waifucave/clover-provider-catalog";
 import type { SessionRecord, TurnControl, TurnEnd, TurnInput } from "./contracts/session-host";
 import type { DriverFactory } from "./bots/service";
+import type { SayWarning } from "./bots/warnings";
 import { effortVocabularyOf } from "./runtime-sdk/provider-selection";
 
 /** The record's `warning` (`continuity_warning`), and an agent's notice. */
@@ -24,7 +25,7 @@ type Catalog = Pick<WinterCatalog, "models">;
 const nameOf = (catalog: Catalog, model: string): string => catalog.models.find((m) => m.key === model)?.displayName ?? model;
 
 /** The name of a model that has ended; undefined for one that is still served. */
-export function endedName(catalog: Catalog, model: string, now: Date = new Date()): string | undefined {
+function endedName(catalog: Catalog, model: string, now: Date = new Date()): string | undefined {
   const row = catalog.models.find((m) => m.key === model);
   return row !== undefined && modelEnded(row, now) ? row.displayName : undefined;
 }
@@ -67,6 +68,8 @@ export function endedRefusalText(catalog: Catalog, asked: string, from: string |
 
 export interface EndedModelDeps {
   catalog(): Catalog;
+  /** Puts it behind the bell too (`bots/warnings.ts`). */
+  tell?: SayWarning;
   /** The session's records so far: a sentence that stands in them isn't said again, after a restart either. */
   history(session: string): readonly SessionRecord[];
 }
@@ -103,7 +106,11 @@ export function withEndedModels(own: DriverFactory, d: EndedModelDeps): DriverFa
       const { model, movedFrom } = ctx.current();
       if (movedFrom !== undefined && ctx.kind === "bot") {
         const text = movedText(d.catalog(), movedFrom, model);
-        if (said !== text && !alreadySaid(d.history(ctx.sessionId), text)) ctl.record({ type: "continuity_warning", threadId: ctx.sessionId, warning: MODEL_ENDED_NOTE, text });
+        if (said !== text && !alreadySaid(d.history(ctx.sessionId), text)) {
+          ctl.record({ type: "continuity_warning", threadId: ctx.sessionId, warning: MODEL_ENDED_NOTE, text });
+          const at = text.indexOf(" has ended. ") + " has ended".length;
+          d.tell?.({ warning: MODEL_ENDED_NOTE, title: text.slice(0, at), said: text.slice(at + 2), of: movedFrom });
+        }
         said = text;
       }
       let refused: string | undefined;

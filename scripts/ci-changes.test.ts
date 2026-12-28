@@ -597,7 +597,7 @@ describe("the path-to-area map", () => {
     { name: "a document", files: ["docs/moss-spec.md", "README.md", "follow_up.md", "LICENSE"], areas: [], units: [] },
     // The iPhone apps and the phone core have their own workflows: no desktop job, no macOS runner, only the scripts' Linux tests.
     { name: "the iPhone apps", files: ["apps/ios/project.yml", "apps/ios/Apps/MOSS/Assets.xcassets/AccentColor.colorset/Contents.json", "apps/ios/Packages/MossPhoneKit/Package.swift", "apps/ios/Apps/MOSS/Assets.xcassets/AppIcon.appiconset/Contents.json"], areas: ["scripts"], units: [] },
-    { name: "the iOS workflow", files: [".github/workflows/ios.yml"], areas: ["corelinux","scripts"], units: [] },
+    { name: "the iOS workflows", files: [".github/workflows/ios.yml", ".github/workflows/ios-pull-request.yml"], areas: ["corelinux","scripts"], units: [] },
     { name: "the phone core (lane PC, when it lands)", files: ["native/phone-core/src/lib.rs", "native/phone-core/Cargo.toml"], areas: ["scripts"], units: [] },
     { name: "the native helpers", files: ["native/sandbox/windows-probe.cs", "native/input/macos/Package.swift", "native/link-sidecar/src/main.rs"], areas: ["scripts"], units: [] },
     // The macOS installer, the daemon and the packages carry the screen helper's app, built with the daemon.

@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.waifucave.moss.phone.model.KeyedText
 import com.waifucave.moss.phone.model.TabGesture
 import com.waifucave.moss.phone.vm.TabWatchModel
 
@@ -141,13 +142,14 @@ private fun TabPictureArea(model: TabWatchModel) {
     @Composable fun said(words: String) {
         Text(phoneText(words), style = MossType.line, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp))
     }
-    when (val s = model.state) {
-        is TabWatchModel.State.Failed -> if (model.framesShown > 0) TabPictureView(model) else said(s.words)
-        is TabWatchModel.State.Ended -> if (model.framesShown > 0) TabPictureView(model) else said(s.words)
-        TabWatchModel.State.Starting -> if (model.framesShown == 0) {
-            Connecting(loading = phoneText("Opening the tab"), retry = { model.retry() })
-        } else TabPictureView(model)
-        TabWatchModel.State.Live -> TabPictureView(model)
+    val s = model.state
+    // A video is decoded onto its surface: that is there before the first picture, or none would ever come, and stays the same one when it has come.
+    if (model.framesShown > 0 || s == TabWatchModel.State.Live || s == TabWatchModel.State.Starting && model.showsVideo) TabPictureView(model)
+    if (model.framesShown == 0) when (s) {
+        is TabWatchModel.State.Failed -> said(s.words)
+        is TabWatchModel.State.Ended -> said(s.words)
+        TabWatchModel.State.Starting -> Box(Modifier.fillMaxSize().background(c.background), contentAlignment = Alignment.Center) { Connecting(loading = phoneText("Opening the tab"), retry = { model.retry() }) }
+        TabWatchModel.State.Live -> {}
     }
 }
 
@@ -283,13 +285,9 @@ private fun TabTouchSurface(active: Boolean, modifier: Modifier, onGesture: (Tab
     )
 }
 
-/** What the zero-width character the hidden field always holds is; the keyboard's typing is read as changes to it. */
-private const val KEY_SENTINEL = "​"
-
 /**
  * An invisible text field that takes the system keyboard while the tab is held and hands what is typed to the model: text as it
- * is committed (a keyboard's IME included), Return and Backspace as keys. The field always holds one zero-width character, so a
- * Backspace on an "empty" field still shows as a change.
+ * is committed (a keyboard's IME included), Return and Backspace as keys. How its changes are read: [KeyedText].
  */
 @Composable
 private fun TabKeyboard(active: Boolean, onText: (String) -> Unit, onReturn: () -> Unit, onBackspace: () -> Unit) {
@@ -300,7 +298,8 @@ private fun TabKeyboard(active: Boolean, onText: (String) -> Unit, onReturn: () 
 private fun HeldKeyboard(onText: (String) -> Unit, onReturn: () -> Unit, onBackspace: () -> Unit) {
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
-    var value by remember { mutableStateOf(TextFieldValue(KEY_SENTINEL, TextRange(KEY_SENTINEL.length))) }
+    val keyed = remember { KeyedText() }
+    var value by remember { mutableStateOf(TextFieldValue(keyed.seen, TextRange(keyed.seen.length))) }
     LaunchedEffect(Unit) {
         // After the field is laid out: asking for the focus sooner finds no field to give it to.
         withFrameNanos { }
@@ -310,11 +309,10 @@ private fun HeldKeyboard(onText: (String) -> Unit, onReturn: () -> Unit, onBacks
     BasicTextField(
         value = value,
         onValueChange = { next ->
-            val text = next.text
-            if (text.length > KEY_SENTINEL.length && text.startsWith(KEY_SENTINEL)) onText(text.substring(KEY_SENTINEL.length))
-            else if (text.length < KEY_SENTINEL.length) onBackspace()
-            else if (text != KEY_SENTINEL) onText(text.replace(KEY_SENTINEL, ""))
-            value = TextFieldValue(KEY_SENTINEL, TextRange(KEY_SENTINEL.length))
+            val change = keyed.changed(next.text)
+            repeat(change.back) { onBackspace() }
+            if (change.typed.isNotEmpty()) onText(change.typed)
+            value = keyed.after(next)
         },
         singleLine = true,
         textStyle = TextStyle(color = Color.Transparent),

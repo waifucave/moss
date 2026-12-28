@@ -54,14 +54,6 @@
       },
       "default": true
     },
-    "notifications.routineFailed": {
-      "type": "boolean",
-      "hidden": true,
-      "title": {
-        "en": "Notify when a routine fails"
-      },
-      "default": true
-    },
     "notifications.sounds": {
       "type": "boolean",
       "hidden": true,

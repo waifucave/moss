@@ -5,7 +5,6 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ERR, MOSS_ERR, MOSS_ROLES, SESSIONS_METHODS, type Caller, type Level, type RoutineRunView } from "@waifucave/moss-protocol";
-import type { ApprovalDecision, ApprovalRequest } from "../../contracts/approval-broker";
 import { gateMossRequest } from "../../auth/moss-caller";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { MemorySecretStore } from "../../contracts/fakes/secret-store";
@@ -43,12 +42,12 @@ function fakeBots(installed = new Set(["alpha", "luna"])) {
   };
 }
 
-function engineOn(home: string, clock: FakeClock, opts: { level?: Level; approvals?: { request(req: ApprovalRequest): Promise<ApprovalDecision> }; secrets?: MemorySecretStore } = {}) {
+function engineOn(home: string, clock: FakeClock, opts: { level?: Level; secrets?: MemorySecretStore } = {}) {
   const bots = fakeBots();
   const engine = new RoutineEngine({
     home, computer: "Studio", clock, bots: bots.bots, computerLevel: () => opts.level ?? "ask-risky", watchFiles: false,
     userTimeZone: () => "UTC",
-    ...(opts.approvals ? { approvals: opts.approvals } : {}), ...(opts.secrets ? { secrets: opts.secrets } : {}),
+    ...(opts.secrets ? { secrets: opts.secrets } : {}),
   });
   return { engine, bots };
 }
@@ -150,12 +149,12 @@ describe("routine.create: one the person makes by hand", () => {
     const home = tempHome(), clock = new FakeClock(), { engine, bots } = engineOn(home, clock);
     await engine.start();
     const methods = routineMethods({ routines: engine, phoneMay: (d) => d === "dev_phone" });
-    const made = (await methods[M.routineCreate.name]!({ bot: "alpha", name: " Water the plants ", schedule: "every 6h", instructions: "Remind me.\n", model: "pack/model", effort: "high", offline: "skip" }, { caller: theWindow })) as { routine: { id: string } };
+    const made = (await methods[M.routineCreate.name]!({ bot: "alpha", name: " Water the plants ", schedule: "every 6h", instructions: "Remind me.\n", offline: "skip" }, { caller: theWindow })) as { routine: { id: string } };
     const view = engine.get(made.routine.id)!;
-    expect(view).toMatchObject({ bot: "alpha", name: "Water the plants", state: "active", triggers: [{ type: "schedule", summary: "every 6h" }], model: "pack/model", effort: "high", offline: "skip" });
-    expect(view.own).toBeUndefined();
+    expect(view).toMatchObject({ bot: "alpha", name: "Water the plants", state: "active", triggers: [{ type: "schedule", summary: "every 6h" }], thread: "fork", chat: true });
+    expect("offline" in view).toBe(false);
     const read = parseRoutine(readFileSync(routineFilePath(home, "alpha", "water-the-plants"), "utf8"), "x");
-    expect(read).toMatchObject({ ok: true, routine: { id: made.routine.id, chat: true, missed: "run-once", body: "Remind me.\n" } });
+    expect(read).toMatchObject({ ok: true, routine: { id: made.routine.id, thread: "fork", body: "Remind me.\n" } });
     clock.advance(6 * 3_600_000);
     await flush();
     expect(bots.runs).toHaveLength(1);
@@ -189,43 +188,77 @@ describe("routine.edit: the file", () => {
     const { engine } = engineOn(home, clock);
     await engine.start();
     const view = await engine.edit("r_brief001", "alpha", { name: "Evening digest", schedule: "every 2h", instructions: "Sum up the day." });
-    expect(view).toMatchObject({ id: "r_brief001", name: "Evening digest", file: "home/Studio/.moss/routines/alpha/evening-digest.md", level: "ask", state: "active" });
+    expect(view).toMatchObject({ id: "r_brief001", name: "Evening digest", file: "home/Studio/.moss/routines/alpha/evening-digest.md", level: "ask-risky", state: "active" });
     expect(view.triggers.map((t) => t.summary)).toEqual(["every 2h", JSON.stringify({ channel: "general" })]);
     expect(existsSync(path)).toBe(false);
     const text = readFileSync(routineFilePath(home, "alpha", "evening-digest"), "utf8");
     const parsed = parseRoutine(text, "evening-digest");
-    expect(parsed.ok && parsed.routine).toMatchObject({ id: "r_brief001", name: "Evening digest", level: "ask", timezone: "Europe/London", missed: "skip", body: "Sum up the day.\n" });
+    expect(parsed.ok && parsed.routine).toMatchObject({ id: "r_brief001", name: "Evening digest", body: "Sum up the day.\n" });
+    // Its level and its zone from before went with the change of what it does and when.
+    expect(text).not.toMatch(/^(level|timezone):/m);
     expect(readdirSync(join(path, ".."))).toEqual(["evening-digest.md"]);
     engine.stop();
   });
 
-  test("model and effort are set in its file, changed, and taken out again; the rest of the file stays as it was", async () => {
-    const home = tempHome();
-    const path = write(home, "brief", "id: r_brief001\nname: Brief # kept\nlevel: ask\ntriggers:\n  - schedule: \"0 8 * * *\"");
+  test("an older app's request with what a routine no longer has reads, and changes nothing by it; a newer one's `thread` arrives", async () => {
+    const home = tempHome(), path = write(home, "brief", "id: r_brief001\nname: Brief\nchat: true\ntriggers:\n  - schedule: \"0 8 * * *\"");
     const { engine } = engineOn(home, new FakeClock());
     await engine.start();
-    const view = await engine.edit("r_brief001", "alpha", { model: "anthropic/claude-sonnet-5-5", effort: "high" });
-    expect(view).toMatchObject({ model: "anthropic/claude-sonnet-5-5", effort: "high" });
-    let text = readFileSync(path, "utf8");
-    expect(text).toContain('model: "anthropic/claude-sonnet-5-5"');
-    expect(text).toContain('effort: "high"');
-    expect(text).toContain("level: ask");
-    const changed = await engine.edit("r_brief001", "alpha", { model: "openai/gpt-5" });
-    expect(changed).toMatchObject({ model: "openai/gpt-5", effort: "high" });
-    expect(readFileSync(path, "utf8")).toContain('model: "openai/gpt-5"');
-    const cleared = await engine.edit("r_brief001", "alpha", { model: null, effort: null });
-    expect(cleared.model).toBeUndefined();
-    expect(cleared.effort).toBeUndefined();
-    text = readFileSync(path, "utf8");
-    expect(text).not.toContain("model:");
-    expect(text).not.toContain("effort:");
-    // An empty model is refused and the file is untouched.
-    const before = readFileSync(path, "utf8");
-    expect(code(await engine.edit("r_brief001", "alpha", { model: "  " }).catch((e: unknown) => e))).toBe("invalid");
-    expect(readFileSync(path, "utf8")).toBe(before);
-    // A file whose model is not text doesn't read as a routine at all.
-    expect(parseRoutine("---\nid: r_brief001\nname: Brief\nmodel: 5\ntriggers: []\n---\nx\n", "brief").ok).toBe(false);
+    const methods = routineMethods({ routines: engine });
+    const old = M.routineEdit.params.parse({ bot: "alpha", id: "r_brief001", patch: { offline: "skip", model: null, instructions: "Do it well." } });
+    expect(await methods[M.routineEdit.name]!(old, { caller: theWindow })).toMatchObject({ routine: { state: "active", thread: "fork", chat: true } });
+    expect(readFileSync(path, "utf8")).toBe("---\nid: r_brief001\nname: Brief\nchat: true\ntriggers:\n  - schedule: \"0 8 * * *\"\n---\nDo it well.\n");
+    const made = M.routineCreate.params.parse({ bot: "alpha", name: "Old", schedule: "every 1d", instructions: "Go.", offline: "skip" }), next = M.routineCreate.params.parse({ bot: "alpha", name: "Next", schedule: "every 1d", instructions: "Go.", thread: "new" });
+    for (const params of [made, next]) await methods[M.routineCreate.name]!(params, { caller: theWindow });
+    expect(engine.list("alpha").map((r) => [r.name, r.thread]).sort()).toEqual([["Brief", "fork"], ["Next", "new"], ["Old", "fork"]]);
     engine.stop();
+  });
+
+  test("another start takes the place of the one before, and reads back as it was given", () => {
+    const text = "---\nid: r_brief001\nname: Brief\ntriggers:\n  - schedule: every 1h # often\n---\nLook.\n", page = { type: "page", fields: { url: "https://example.com/a?b=\"c\"", part: "Tickets: \u2013 today", every: "30m" } };
+    const watching = patchRoutine(text, "brief", { trigger: page });
+    expect(watching.ok && watching.routine.triggers).toEqual([page]);
+    const timed = watching.ok ? patchRoutine(watching.text, "brief", { trigger: { type: "schedule", fields: { spec: "0 9 * * *" } } }) : watching;
+    expect(timed.ok && timed.routine.triggers).toMatchObject([{ type: "schedule", spec: "0 9 * * *" }]);
+  });
+
+  test("a model and an effort an older app sends are passed over, in a new routine and in a change; nothing is refused and nothing written", async () => {
+    const home = tempHome();
+    const path = write(home, "brief", "id: r_brief001\nname: Brief\ntriggers:\n  - schedule: \"0 8 * * *\"");
+    const { engine } = engineOn(home, new FakeClock());
+    await engine.start();
+    const methods = routineMethods({ routines: engine, phoneMay: (d) => d === "dev_phone" }), phone = { kind: "user", client: "ios", device: "dev_phone" } as Caller, before = readFileSync(path, "utf8");
+    for (const patch of [{ model: "openai/gpt-6.2-sol", effort: "high" }, { model: null, effort: null }]) {
+      const { routine } = (await methods[M.routineEdit.name]!({ bot: "alpha", id: "r_brief001", patch }, { caller: phone })) as { routine: Record<string, unknown> };
+      expect([routine["name"], "model" in routine, "effort" in routine, readFileSync(path, "utf8")]).toEqual(["Brief", false, false, before]);
+    }
+    await methods[M.routineEdit.name]!({ bot: "alpha", id: "r_brief001", patch: { schedule: "every 2h", model: "openai/gpt-6.2-sol" } }, { caller: phone });
+    expect(readFileSync(path, "utf8")).toBe(before.replace("0 8 * * *", "every 2h"));
+    await methods[M.routineCreate.name]!({ bot: "alpha", name: "Evening", schedule: "0 18 * * *", instructions: "Go.", model: "openai/gpt-6.2-sol", effort: "high" }, { caller: phone });
+    expect(readFileSync(routineFilePath(home, "alpha", "evening"), "utf8")).not.toMatch(/model|effort/);
+    engine.stop();
+  });
+
+  test("a file that names a model and an effort, whatever stands there, loads and runs as any other, and an edit leaves those lines as they are", async () => {
+    for (const old of ["model: anthropic/claude-sonnet-5-5\neffort: high", "model: 5\neffort: []", "model: \"\""]) {
+      const home = tempHome(), clock = new FakeClock(), path = write(home, "brief", `id: r_brief001\nname: Brief\n${old}\ntriggers:\n  - schedule: every 1h`), { engine, bots } = engineOn(home, clock);
+      await engine.start();
+      const view = engine.get("r_brief001")!;
+      expect([view.state, view.pausedWhy, "model" in view, "effort" in view]).toEqual(["active", undefined, false, false]);
+      clock.advance(3_600_000);
+      await flush();
+      expect(bots.runs).toHaveLength(1);
+      expect(["model" in bots.runs[0]!, "effort" in bots.runs[0]!, "light" in bots.runs[0]!]).toEqual([false, false, false]);
+      await engine.edit("r_brief001", "alpha", { schedule: "every 2h" });
+      expect(readFileSync(path, "utf8")).toContain(old);
+      engine.stop();
+    }
+  });
+
+  test("a coding routine's file keeps its model and effort, and one that isn't text doesn't read", () => {
+    const file = (model: string) => `---\nid: r_code0001\nname: Shop\nagent: claude\nfolder: home/Studio/shop\nmodel: ${model}\neffort: high\ntriggers: []\n---\nx\n`;
+    expect(parseRoutine(file("opus"), "shop")).toMatchObject({ ok: true, routine: { model: "opus", effort: "high" } });
+    expect(parseRoutine(file("5"), "shop").ok).toBe(false);
   });
 
   test("a schedule that doesn't read, or empty instructions, are refused as the tool refuses them; the file is untouched", async () => {
@@ -341,26 +374,6 @@ describe("routine.edit: pause and resume", () => {
     clock.advance(3_600_000);
     await flush();
     expect(bots.runs.length).toBeGreaterThanOrEqual(2);
-    engine.stop();
-  });
-
-  test("an edit to an approved raised level waits for a new OK, as a hand edit does", async () => {
-    const home = tempHome();
-    const asked: ApprovalRequest[] = [];
-    let answer: ApprovalDecision = { allowed: true, by: "card", cardId: "card_1" };
-    const approvals = { request: async (req: ApprovalRequest) => (asked.push(req), answer) };
-    write(home, "deploy", "id: r_deploy01\nname: Deploy\nlevel: automatic\ntriggers: []");
-    const { engine } = engineOn(home, new FakeClock(), { approvals });
-    await engine.start();
-    await flush();
-    await flush();
-    expect(engine.get("r_deploy01")).toMatchObject({ state: "active", level: "automatic" });
-    answer = { allowed: false, by: "card", cardId: "card_2" };
-    const view = await engine.edit("r_deploy01", "alpha", { instructions: "Deploy now." });
-    await flush();
-    expect(view).toMatchObject({ state: "waiting-for-ok", level: "ask-risky" });
-    expect(asked).toHaveLength(2);
-    expect(asked[1]).toMatchObject({ kind: "change", change: "routine-level" });
     engine.stop();
   });
 });
@@ -483,7 +496,7 @@ describe("routine.edit changes only what the patch names", () => {
     };
     const extras = ["# a comment", "owner: someone", "level: ask", "timezone: \"Europe/London\"", "missed: run-once", "x-flag: 3 # kept"];
     const named = (line: string, p: RoutinePatch) =>
-      (p.name !== undefined && /^name\s*:/.test(line)) || (p.paused !== undefined && /^paused\s*:/.test(line)) || (p.schedule !== undefined && /^\s*-\s*schedule\s*:/.test(line));
+      (p.name !== undefined && /^name\s*:/.test(line)) || (p.paused !== undefined && /^paused\s*:/.test(line)) || (p.schedule !== undefined && /^\s*-\s*schedule\s*:/.test(line)) || (p.schedule !== undefined && /^timezone\s*:/.test(line)) || ((p.schedule !== undefined || p.instructions !== undefined) && /^level\s*:/.test(line));
     for (let round = 0; round < 40; round++) {
       const fm = ["id: r_gen00001", `name: "Gen ${round}"`];
       for (const e of extras) if (rand(2) === 0) fm.splice(rand(fm.length + 1), 0, e);
@@ -517,8 +530,8 @@ describe("routine.edit changes only what the patch names", () => {
         expect(after.id).toBe("r_gen00001");
         expect(after.name).toBe(p.name ?? before.routine.name);
         expect(after.paused === true).toBe(p.paused ?? before.routine.paused === true);
-        expect(after.level).toBe(before.routine.level);
-        expect(after.timezone).toBe(before.routine.timezone);
+        expect(after.level).toBe(p.schedule !== undefined || p.instructions !== undefined ? undefined : before.routine.level);
+        expect(after.timezone).toBe(p.schedule !== undefined ? undefined : before.routine.timezone);
         expect(after.triggers.filter((t) => t.type !== "schedule")).toEqual(before.routine.triggers.filter((t) => t.type !== "schedule"));
         if (p.schedule === undefined) expect(JSON.stringify(after.triggers)).toBe(JSON.stringify(before.routine.triggers));
         text = out.text;

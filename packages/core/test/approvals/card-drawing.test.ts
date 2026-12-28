@@ -27,7 +27,7 @@ import { retentionCard } from "../../src/model-retention";
 import { markFresh } from "../../src/migration/old-home/choice";
 import { runOldHomeOffer } from "../../src/migration/old-home/offer";
 import { underWish, wantedBy, withWish, type Wish } from "../../src/approvals/wanted-by";
-import { pluginRegistryMethods } from "../../src/plugin-host/registry-methods";
+import { phoneIndexCard, pluginRegistryMethods } from "../../src/plugin-host/registry-methods";
 import type { OkCardBroker } from "../../src/registry/ok-cards";
 import { openPluginRegistry } from "../../src/registry/open";
 import { changeSaid, confirmChange } from "../../src/settings-list/bot-tools";
@@ -93,6 +93,7 @@ async function okCard(value: string, wish?: Wish): Promise<MossApprovalRequest> 
 async function direct(): Promise<{ site: string; card: AnyCard }[]> {
   const out: { site: string; card: AnyCard }[] = [];
   const add = (site: string, card: AnyCard) => void out.push({ site, card });
+  add("plugin-host/registry-methods.ts", raised(phoneIndexCard("https://example.org/plugins.json")));
   add("computers/rpc.ts", raised(reviewFolderCard("D:\\Work\\Spring")));
   add("approvals/bot-check.ts", await startCard("opencode", "OpenCode"));
   add("approvals/bot-check.ts", await startCard("someones-agent"));
@@ -140,7 +141,6 @@ async function direct(): Promise<{ site: string; card: AnyCard }[]> {
   const change = (site: string, change: ChangeSubject, fields: MossApprovalRequest["fields"], over: Partial<MossApprovalRequest> = {}) => add(site, raised({ kind: "change", change, computers: [], effect: "other", fields, ...over }));
   const text = (t: string) => ({ type: "text" as const, text: t });
   change("bots/provider-consent.ts", "bot-provider", { title: text("Let this bot use a provider its plugin chose?"), what: text("This bot's plugin, not you, chose a model whose provider uses your stored key."), reason: text("You can choose the model yourself in the bot's settings instead: then nothing asks."), source: { type: "code", code: "cook" }, host: { type: "code", code: "fireworks" }, command: { type: "code", code: "fireworks/kimi-k3" } }, { bot: "cook", words: { title: "Use your key?", does: "use the model its plugin chose, with your key", labels: { source: "Bot", host: "Provider", command: "Model" } } });
-  change("routines/engine.ts", "routine-level", { title: text("Let a routine run at a higher level?"), what: text("The routine named below asks to run at automatic."), detail: { type: "rows", rows: [{ label: "The routine", value: "Morning", name: true }] }, computer: text("Beta"), command: { type: "code", code: "# Morning\n\nRead the news.", language: "markdown" } }, { bot: "cook", computers: ["Beta"], words: { labels: { detail: "Which one", command: "What it does" }, title: "Let a routine do more?", says: "wants Morning to run fully automatic", folded: ["command"] } });
   const rows = { type: "rows" as const, rows: [{ label: "Plugin", value: "Notes", name: true as const }] };
   change("plugin-host/api/settings.ts", "plugin-setting-host", { title: text("Change where this plugin sends its requests?"), source: rows, detail: { type: "list", items: ["a.example → b.example"] } }, { options: verbs("Change"), words: { title: "Change where it sends?", does: "send Notes's requests to another address", acts: ["detail"] } });
   change("runtime-sdk/plugin-auth.ts", "plugin-sign-out", { title: text("Sign out of this plugin?"), source: rows, detail: { type: "list", items: ["Its saved sign-in on this environment is deleted."] } }, { options: verbs("Sign out"), words: { title: "Sign out of a plugin?", does: "sign out of Notes here and delete its saved sign-in" } });
@@ -266,7 +266,7 @@ describe("a card in two lines: a short question, and who wants what", () => {
       // No path, no address of a page, no fine print and nothing "below" in either.
       expect(`${title} ${line}`).not.toMatch(/(^|\s)[~.]?\/|:\/\/|named below|\n|undefined|\[object/);
       expect(title).not.toBe("Allow this?");
-      for (const n of ["command", "paths", "host"]) if (card.fields[n] !== undefined && card.change !== "routine-level") expect([site, acts!.includes(n)]).toEqual([site, true]);
+      for (const n of ["command", "paths", "host"]) if (card.fields[n] !== undefined) expect([site, acts!.includes(n)]).toEqual([site, true]);
       expect(acts!.filter((n) => card.fields[n] === undefined)).toEqual([]);
     }
   });
@@ -316,7 +316,7 @@ describe("a card in two lines: a short question, and who wants what", () => {
   });
   test("the cards this file builds by hand say what their source says", () => {
     const words: Record<string, readonly string[]> = {
-      "bots/provider-consent.ts": ["Use your key?", "use the model its plugin chose, with your key"], "routines/engine.ts": ["Let a routine do more?", "fully automatic"], "plugin-host/api/settings.ts": ["Change where it sends?"],
+      "bots/provider-consent.ts": ["Use your key?", "use the model its plugin chose, with your key"], "plugin-host/api/settings.ts": ["Change where it sends?"],
       "runtime-sdk/plugin-auth.ts": ["Sign out of a plugin?"], "plugin-host/registry-methods.ts": ["Update a plugin?", "Remove a plugin index?", "remove this index. The plugins from it get no more updates"], "settings-list/secrets-tool.ts": ["Send a saved secret?"],
     };
     for (const [site, said] of Object.entries(words)) for (const w of said) {

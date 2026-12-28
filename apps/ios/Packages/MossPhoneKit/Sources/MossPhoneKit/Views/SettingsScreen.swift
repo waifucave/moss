@@ -24,9 +24,11 @@ public struct SettingsScreen: View {
     @State private var addHostModel: PairingModel?
     @State private var path: [SettingsPage] = []
     @State private var query = ""
+    @State private var showsScreen = false
     /// A raised card the person put away without answering.
     @State private var setAside: String?
     @Environment(\.settingsOpensAt) private var opensAt
+    @Environment(\.codeSetting) private var codeSetting
 
     public init(
         model: SettingsModel,
@@ -80,6 +82,7 @@ public struct SettingsScreen: View {
                 }
         }
         .onAppear {
+            if model.app == .code, let codeSetting, path.isEmpty { path = [codeSetting]; return }
             // For pictures and tests (Debug): open at one tab.
             if model.app == .code, opensAt == "shard", path.isEmpty { path = [.shard]; return }
             if bot == nil, let opensAt, !opensAt.hasPrefix("bot:"), path.isEmpty { path = Self.place(opensAt) }
@@ -382,9 +385,9 @@ public struct SettingsScreen: View {
 
             if let c = model.computer {
                 Section {
-                    NavigationLink { ScreenDisplaysScreen(model: model.displaysModel(), computerName: c.name) } label: {
+                    Button { showsScreen = true } label: {
                         // Plain text like the other rows: the tinted icon of a Label failed the contrast audit (and clipped).
-                        Text("Screen")
+                        Text("Screen").foregroundStyle(Color.primary).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                     }
                     // Longer than 15 bytes on purpose: a shorter literal is stored inline in the x86_64 code, where its last
                     // eight bytes ("-screen") read as the launch argument the Release check looks for.
@@ -403,6 +406,10 @@ public struct SettingsScreen: View {
             } footer: { Text(model.leavesAll ? phoneText("This phone leaves all of your environments. To use {0} here again, pair it with any one of them.", appName) : phoneText("This phone forgets the environment. To use {0} again, pair it once more. To cut off a lost phone, remove it in the environment's Settings; unpairing here only affects this phone.", appName)).foregroundStyle(Theme.subtle).cardNote() }
         }
         .contentMargins(.top, 8, for: .scrollContent)
+        // Over the whole app, as from everywhere else.
+        .fullScreenCover(isPresented: $showsScreen) {
+            NavigationStack { ScreenDisplaysScreen(model: model.displaysModel(), computerName: model.computer?.name ?? "") }
+        }
         .navigationTitle(thisDevice)
         .navigationBarTitleDisplayMode(.inline)
     }

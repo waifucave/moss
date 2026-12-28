@@ -188,14 +188,31 @@ button.cl-session__row[aria-current="true"] {
   white-space: nowrap;
 }
 
+.cl-session--page {
+  height: 100%;
+  min-height: 320px;
+}
+
+.cl-session__page {
+  flex: 1;
+  min-height: 280px;
+}
+
 .cl-session__connector {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
 }
 
 .cl-session__connector > .cl-session__row {
   flex: 1 1 0;
   min-width: 0;
+}
+
+.cl-session__connector > .cl-session__entry {
+  flex: 0 0 100%;
+  padding-left: 32px;
+  color: var(--moss-color-text-secondary);
 }
 
 .cl-session__connector > .cl-session__switch {

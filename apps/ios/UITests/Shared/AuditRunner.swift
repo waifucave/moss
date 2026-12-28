@@ -18,7 +18,8 @@ enum AuditRunner {
             // With a draft, as the composer's own audit: over an empty composer at rest the system's audit doesn't finish ("Audit failed to
             // complete in time"), whatever the conversation holds (visualReply below is one).
             ("startAgent", ["-screen", "conversation", "-scenario", "startAgent", "-draft", "A short note"]), ("inventedCard", ["-screen", "conversation", "-scenario", "inventedCard", "-draft", "A short note"]),
-            ("appAccess", ["-screen", "conversation", "-scenario", "appAccess", "-moreOptions", "-draft", "A short note"]), ("settingsApps", ["-screen", "settings", "-settingsTab", "opensky"]), ("routines", ["-screen", "conversation", "-open", "alpha", "-settingsTab", "routines"]),
+            ("appAccess", ["-screen", "conversation", "-scenario", "appAccess", "-moreOptions", "-draft", "A short note"]),
+            ("warnings", ["-screen", "conversation", "-scenario", "warnings", "-draft", "A short note"]), ("warningsDark", ["-screen", "conversation", "-scenario", "warnings", "-draft", "A short note", "-dark"]), ("settingsApps", ["-screen", "settings", "-settingsTab", "opensky"]), ("routines", ["-screen", "conversation", "-open", "alpha", "-settingsTab", "routines"]),
             ("routineEdit", ["-screen", "conversation", "-open", "alpha", "-settingsTab", "routine-edit"]),
             ("visualReply", ["-screen", "conversation", "-scenario", "visualReply"]),
             ("choices", ["-screen", "conversation", "-scenario", "quiet", "-open", "alpha", "-settingsTab", "basic-choices-long"]),
@@ -117,6 +118,13 @@ enum AuditRunner {
             image.draw(in: CGRect(origin: .zero, size: size))
         }
         print("IW audit screen \(name): \(image.size.width) points wide, header \(header.map { "\($0)" } ?? "none")")
+        printPicture(name, data)
+    }
+    /// A part of the screen in the log, as sharp as it was drawn.
+    static func printPart(_ name: String, _ part: CGRect, of image: UIImage) {
+        let s = image.scale
+        guard let cut = image.cgImage?.cropping(to: CGRect(x: part.minX * s, y: part.minY * s, width: part.width * s, height: part.height * s)),
+              let data = UIImage(cgImage: cut).jpegData(compressionQuality: 0.8) else { return }
         printPicture(name, data)
     }
     /// A small picture in the log, in the picture flow's format: a green run keeps nothing else.

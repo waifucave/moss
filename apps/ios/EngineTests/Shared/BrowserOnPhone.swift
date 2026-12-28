@@ -21,13 +21,23 @@ extension EngineFlowTests {
                 throw error
             }
         }
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        // A visible second window can still leave WebKit's input and presentation on the
+        // original app window. Use the foreground scene and restore its responder on exit.
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.keyWindow
         let window = UIWindow(windowScene: scene)
         let root = UIHostingController(rootView: Color.clear.phoneBrowserSheet(host))
         window.rootViewController = root
-        window.isHidden = false
-        defer { window.isHidden = true }
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            previous?.makeKey()
+        }
         host.start()
+        try await eventually("the phone browser has its own interactive window") {
+            window.isKeyWindow && root.viewIfLoaded?.window === window && window.bounds.height > 100
+        }
         try await step("foreground")
         await client.inFront(false)
         try await step("background")
@@ -36,7 +46,8 @@ extension EngineFlowTests {
         let model = try XCTUnwrap(host.presented)
         let web = try XCTUnwrap(host.backend.webView(for: model.tab.id))
         try await eventually("the sheet finished presenting the tab") {
-            web.window === window && web.bounds.height > 100 && model.title == "Harbour walks" &&
+            window.isKeyWindow && web.window === window && !web.isLoading &&
+                web.bounds.height > 100 && model.title == "Harbour walks" &&
                 root.presentedViewController?.transitionCoordinator == nil
         }
         try await step("act")

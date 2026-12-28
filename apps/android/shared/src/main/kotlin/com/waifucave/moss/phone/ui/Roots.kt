@@ -67,7 +67,7 @@ data class AppLaunch(
     /** The fake build's sample computer; `null` on the real build. */
     val sample: Sample? = null,
 ) {
-    enum class Screen { home, conversation, cards, pairScan, pairWords, pairLink, pairLinkOther, session, settings, newSession, newBot, search, browser, screenDisplays, screenWatch, notices, barIcons, barEdit }
+    enum class Screen { home, conversation, cards, pairScan, pairWords, pairLink, pairLinkOther, session, settings, newSession, newBot, search, browser, screenWatch, notices, barIcons, barEdit }
 }
 
 /** The fake build's sample computer, as the screens' pictures show it. The real build has none. */
@@ -304,7 +304,7 @@ fun MossApp(
                             when (launch.screen) {
                                 AppLaunch.Screen.conversation -> sample?.bots?.firstOrNull { it.id == (launch.openID ?: "alpha") }?.let { s.add(MossDest.Conversation(it)) }
                                 AppLaunch.Screen.settings -> s.add(MossDest.Settings)
-                                AppLaunch.Screen.screenDisplays, AppLaunch.Screen.screenWatch -> { s.add(MossDest.Settings); s.add(MossDest.Screen) }
+                                AppLaunch.Screen.screenWatch -> { s.add(MossDest.Settings); s.add(MossDest.Screen) }
                                 AppLaunch.Screen.browser -> {
                                     sample?.bots?.firstOrNull { it.id == (launch.openID ?: "alpha") }?.let { s.add(MossDest.Conversation(it)) }
                                     sample?.browserTab?.let { s.add(MossDest.Browser(TabWatchModel(it, client))) }
@@ -448,7 +448,7 @@ fun MossApp(
                                                 }
                                                 PhoneTab.Agents -> AgentsPage(client, cards, hostID, draftStore, nav)
                                                 PhoneTab.Computer -> ComputersPage(settings, nav)
-                                                PhoneTab.Screen -> BotScreenPage(currentBot, model, nav)
+                                                PhoneTab.Screen -> BotScreenPage(currentBot, model, client, nav)
                                                 PhoneTab.Plugins -> SettingsScreen(settings, "MOSS", onUnpaired = {}, onBack = { if (tab == PhoneTab.More) place = null else tab = PhoneTab.Chat }, cards = cards, only = "plugins", nav = nav)
                                                 else -> ConversationScreen(model, cards, onBack = open, preset = if (typing == dest.bot.id) launch.composer.copy(focus = true) else launch.composer, hosted = true,
                                                     startsAtTop = launch.scrollTop, scrollTo = dest.target ?: launch.scrollTo, scrollBy = launch.scrollBy,
@@ -479,7 +479,7 @@ fun MossApp(
                                 sampleCode = sample?.pairCode,
                             )
                             is MossDest.SetUp -> SettingsScreen(setUpModel(dest.place, client, settings), "MOSS", onUnpaired = {}, onBack = { stack.removeAt(stack.lastIndex) }, cards = cards, plugin = dest.place.plugin)
-                            MossDest.Screen -> ScreenFlow(client, computerName, if (launch.screen == AppLaunch.Screen.screenWatch) 1L else null) { stack.removeAt(stack.lastIndex) }
+                            MossDest.Screen -> ScreenFlow(client, computerName) { stack.removeAt(stack.lastIndex) }
                         }
                     }
                     LaunchedEffect(cards.setUpWanted) { cards.setUpPage()?.let { bell = false; stack.add(MossDest.SetUp(it)) } }
@@ -679,7 +679,7 @@ fun MossCodeApp(
                                 AppLaunch.Screen.cards -> s.add(CodeDest.NeedsYou)
                                 AppLaunch.Screen.notices -> s.add(CodeDest.Notices)
                                 AppLaunch.Screen.settings -> s.add(CodeDest.Settings)
-                                AppLaunch.Screen.screenDisplays, AppLaunch.Screen.screenWatch -> { s.add(CodeDest.Settings); s.add(CodeDest.Screen) }
+                                AppLaunch.Screen.screenWatch -> { s.add(CodeDest.Settings); s.add(CodeDest.Screen) }
                                 else -> {}
                             }
                         }
@@ -694,6 +694,14 @@ fun MossCodeApp(
                 val places = rememberSaveableStateHolder()
                 val browserState = remember { CodeBrowserState() }
                 val openedSessions = remember { mutableMapOf<PhoneTab, SessionRow>() }
+                LaunchedEffect(sessions.removedIDs) {
+                    val removed = sessions.removedIDs
+                    if (removed.isNotEmpty()) {
+                        openedSessions.entries.removeAll { it.value.id in removed }
+                        stack.removeAll { it is CodeDest.Session && it.session.id in removed }
+                        if (stack.isEmpty()) stack.add(CodeDest.Home)
+                    }
+                }
                 /** The page a new one begins on. */
                 fun goHome() {
                     openedSessions.remove(PhoneTab.Home)
@@ -775,6 +783,30 @@ fun MossCodeApp(
                 // The session chosen last, for what another app shares.
                 val recent = remember { RecentConversation(context, "code", hostID, sample == null) }
                 LaunchedEffect(shownSession) { bar.show(shownSession); (top as? CodeDest.Session)?.let { recent.id = it.session.id; newSession.opened(it.session) } }
+                LaunchedEffect(page, top) {
+                    val session = stack.filterIsInstance<CodeDest.Session>().lastOrNull()?.session?.id
+                    val panel = when (top) {
+                        CodeDest.Home, is CodeDest.Session -> null
+                        CodeDest.Settings -> "settings"
+                        CodeDest.NeedsYou -> "requests"
+                        CodeDest.Notices -> "notices"
+                        else -> return@LaunchedEffect
+                    }
+                    sessions.visited(com.waifucave.moss.phone.model.CodeVisit(page.name, session, panel))
+                }
+                fun returnTo(place: com.waifucave.moss.phone.model.CodeVisit) {
+                    val tab = codeTabs.firstOrNull { it.name == place.tab } ?: return
+                    val target = place.session?.let { id -> sessions.rows.firstOrNull { it.id == id && it.archived != true } ?: return }
+                    if (page != tab) (stack.lastOrNull() as? CodeDest.Session)?.let { openedSessions[page] = it.session }
+                    page = tab
+                    while (stack.size > 1) stack.removeAt(stack.lastIndex)
+                    if (target != null) selectOnBar(stack, target) else openedSessions.remove(tab)
+                    when (place.panel) {
+                        "settings" -> stack.add(CodeDest.Settings)
+                        "requests" -> stack.add(CodeDest.NeedsYou)
+                        "notices" -> stack.add(CodeDest.Notices)
+                    }
+                }
                 val listed = remember(sessions.rows) { sessions.rows.filter { it.archived != true && it.isListed }.sortedByDescending { it.updatedAt } }
                 fun openRow(row: SessionRow) {
                     page = PhoneTab.Home
@@ -843,7 +875,7 @@ fun MossCodeApp(
                                             onProject = ::startBeside, onNewProject = ::createProject, client = client,
                                             onOpen = { selectOnBar(stack, it) }, notices = notices,
                                             onNotices = { stack.add(CodeDest.Notices) }, bar = bar,
-                                            selectedSession = shownSession,
+                                            selectedSession = shownSession, returnTo = ::returnTo,
                                             startOpen = dest == CodeDest.Home && launch.screen == AppLaunch.Screen.search,
                                             shortcuts = { close ->
                                                 TabBar(bar, shownSession,
@@ -892,7 +924,7 @@ fun MossCodeApp(
                                         sampleCode = sample?.pairCode,
                                     )
                                     is CodeDest.SetUp -> SettingsScreen(setUpModel(dest.place, client, settings), "MOSS Code", onUnpaired = {}, onBack = { stack.removeAt(stack.lastIndex) }, settingsFollowed = dest.place.there == null, cards = cards, plugin = dest.place.plugin)
-                                    CodeDest.Screen -> ScreenFlow(client, computerName, if (launch.screen == AppLaunch.Screen.screenWatch) 1L else null) { stack.removeAt(stack.lastIndex) }
+                                    CodeDest.Screen -> ScreenFlow(client, computerName) { stack.removeAt(stack.lastIndex) }
                                     CodeDest.NewProject -> projectStart?.let { start ->
                                         ProjectStartScreen(start, sessions) { row ->
                                             if (stack.lastOrNull() == CodeDest.NewProject) {

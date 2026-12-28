@@ -167,6 +167,7 @@ import { markUnread } from "./sessions/unread";
 import { agentMemoryDirs } from "./agents/agent-memory";
 import { MOSS_CODE_ID } from "./agents/moss-code/backend";
 import { computerNodeLinks, fencingLease, type DeviceLinks } from "./links/node";
+import type { OutOf } from "./links/away";
 import { deviceOfComputer, linkBotRelay, linkDeliverySender, mountSessionDoors, outboxRelay, outOfDevices, peerAgentsOf } from "./links/bot-relay";
 import { LinkOutbox } from "./links/outbox";
 import { leaseFence } from "./tree/fencing";
@@ -174,6 +175,7 @@ import { asPersonThere } from "./links/as-person";
 import { opensAt } from "./fence/open-level";
 import { mountPeerUserMessageDoor, peerSessionMethods, sentThere, stagePictureHere } from "./bots/rpc";
 import { KeptFiles } from "./sessions/kept-files";
+import { answerRoutines, askRoutines, knowsRoutines, RoutineHandOver } from "./routines/hand-over";
 import { answerLibrary, askLibrary } from "./sessions/kept-files/link";
 import { getFileTool, givenTo } from "./sessions/get-file-tool";
 import { smallPreview } from "./sessions/picture-previews";
@@ -216,7 +218,6 @@ export interface DaemonBotsInput {
   modelOffer?: BotSideOptions["modelOffer"];
   /** Where a model that has ended goes (`model-ended.ts`), for the bots and MOSS's coding agent. */
   movedOn?: BotSideOptions["movedOn"];
-  endedName?: BotSideOptions["endedName"];
   /** Asks the local servers again where their answer is out of date (`LocalServers.refresh`). */
   refreshModels?: BotSideOptions["refreshModels"];
   /** The models a session may run, as `models.list {session}` lists them: with it, a phone's `session.composerOffers` is served. */
@@ -354,6 +355,8 @@ export interface DaemonPartsInput {
   screen?: false | { helper?: ScreenHelperChoice; idleMs?: number };
   /** Told when a live screen begins to be watched here, this computer's or another's, and when none is any more. */
   screenLive?(on: boolean): void;
+  /** A device's watch of this environment's screen is over (screen/bot-screen.ts). */
+  screenWatchEnded?(stream: string): void;
   /** Cloud computers (spec §9.2): the plugin registry's `computer` folders and its `computerProviders` handlers, run on
    *  the lease's holder only. Their cards (create, resize, delete, pair again) go through this daemon's own approval
    *  broker: nothing is created, resized or deleted without the person's answer. Without it no cloud computer runs. */
@@ -410,7 +413,9 @@ export interface DaemonParts {
   agents?: DaemonAgents;
   /** The files the library keeps (sessions/kept-files/), and a session's `get_file`. */
   keptFiles?: KeptFiles;
-  getFile?(session: { sessionId: string; bot?: string }): (elsewhere: () => boolean) => CoreToolDef;
+  /** Whether an environment was one of the person's and isn't any more. */
+  outOf?: OutOf;
+  getFile?(session: { sessionId: string; bot?: string; copyOf?: string }): (elsewhere: () => boolean) => CoreToolDef;
   /** Where a session starts, here and on the person's other environments (agents/places.ts). */
   place?: AnyPlace;
   /** Which of the person's environments keeps a session, and what they do with it there. */
@@ -629,6 +634,16 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     let replyRefusalOf: ((sessionId: string, realPath: string) => Promise<string | undefined>) | undefined;
     let moves: SessionMoves | undefined;
     let there: KeptThere | undefined;
+    /** A bot's routines on the other environments that can be asked now. */
+    const routinesThere = async (bot: string): Promise<{ id: string; name: string; computer: string; webhook: boolean }[]> => {
+      const at = there, method = SESSIONS_METHODS.routineList;
+      if (at === undefined) return [];
+      return (await Promise.all(at.others().filter((c) => at.linked(c)).map(async (computer) => {
+        const late = new Promise<undefined>((r) => { (setTimeout(() => r(undefined), 3_000) as { unref?(): void }).unref?.(); });
+        const said = await Promise.race([at.carry(computer, method.name, { bot }, async () => undefined).then((r) => method.result.safeParse(r).data).catch(() => undefined), late]);
+        return (said?.routines ?? []).filter((r) => r.bot === bot).map((r) => ({ id: r.id, name: r.name, computer, webhook: r.triggers.some((t) => t.type === "webhook") }));
+      }))).flat();
+    };
     let place: AnyPlace | undefined;
     /** The person's own call on another environment, for what is carried live from there. */
     const personThere = (transport: DeviceLinks["transport"], device: (computer: string) => string | undefined) => asPersonThere({ transport, device, there: () => (place === undefined ? undefined : there), timeoutMs: 60_000 });
@@ -638,6 +653,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     let tellOthers: (event: ListChanged) => void = () => {};
     let records: SessionRecordSync | undefined;
     let putAway: PutAway | undefined;
+    let phoneLists: SessionLists | undefined;
+    let forgetListing: ((id: string) => void) | undefined;
     let besides: Besides | undefined;
     let followed: DaemonParts["followed"];
     let side: BotSide | undefined;
@@ -678,8 +695,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       if (links.main) closers.push(links.main.choice.watch(() => keptFiles.handOn()));
     }
     /** `get_file` of a session: into its bot's scratch, or the folder beside MOSS's home where what comes to it lies. */
-    const getFileOf = (sess: { sessionId: string; bot?: string }) => (elsewhere: () => boolean) => getFileTool({
-      kept: () => keptFiles, out: outOf, session: sess.sessionId, given: (id) => { const h = side?.host; return h?.get(sess.sessionId) !== undefined && givenTo(h.history(sess.sessionId), id); },
+    const getFileOf = (sess: { sessionId: string; bot?: string; copyOf?: string }) => (elsewhere: () => boolean) => getFileTool({
+      kept: () => keptFiles, out: outOf, session: sess.sessionId, given: (id) => { const h = side?.host; return [sess.sessionId, ...(sess.copyOf === undefined ? [] : [sess.copyOf])].some((s) => h?.get(s) !== undefined && givenTo(h.history(s), id)) || (h?.get(sess.sessionId) === undefined && (agents?.manager.wasGiven(sess.sessionId, id) ?? false)); },
       folder: sess.bot === undefined ? join(sentRootOf(input.mossHome, sess.sessionId), sess.sessionId) : join(botPaths(input.mossHome, sess.bot).scratch, "attachments"),
       said: (path) => (elsewhere() ? homeTreePath({ userHome: input.userHome, computer: here, dir: path }) ?? path : path),
     });
@@ -806,6 +823,10 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       if (input.coreEvent) {
         const panel = appTerminals({ terminals: n.terminals, tabs: terminalTabs, agent: () => agentTerminals, coreEvent: input.coreEvent, log: (line) => log(`[environments] ${line}`),
           shared: () => sharedTerminals, computerOf: (device) => links?.registry.get(device)?.computer,
+          sessionFolder: (id) => {
+            const v = replies?.get(id);
+            return v?.root !== undefined && (v.kind === "coding" || v.kind === "agent") ? { computer: v.computer, cwd: v.root } : undefined;
+          },
           // (Its folder, where that is on this environment's disk.)
           reply: {
             text: (id, seq) => replies?.answerText(id, seq),
@@ -975,7 +996,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
                 home: input.mossHome, os: hostOs(), pluginFolders: () => b.registry.list().map((r) => r.folder),
                 ...(b.otherTools === undefined ? {} : { otherTools: (kind: "agent" | "coding", bot?: string) => b.otherTools!(kind, bot) }),
                 log: (line) => console.error(`[agents] ${line}`),
-                replyFiles: (sess) => replyFilesDepsFor({ tree: n.tree, fence, mossHome: input.mossHome, userHome: input.userHome, self: here, personReads, kept: () => (d.host.get(sess.sessionId)?.private === true ? undefined : keptFiles) }, replyCallerOf(sess.sessionId, sess.kind, sess.bot), sess.bot),
+                replyFiles: (sess) => replyFilesDepsFor({ tree: n.tree, fence, mossHome: input.mossHome, userHome: input.userHome, self: here, personReads, out: outOf, records: () => d.host.history(sess.sessionId), kept: () => (d.host.get(sess.sessionId)?.private === true ? undefined : keptFiles) }, replyCallerOf(sess.sessionId, sess.kind, sess.bot), sess.bot),
                 getFile: (sess, elsewhere) => getFileOf(sess)(elsewhere),
                 recordReplyFiles: (id, files, caption) => d.host.recordReplyFiles(id, files, caption),
           };
@@ -1080,6 +1101,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
               folder: async (path) => { try { const at = n.tree.resolve(path); return at.computer === here ? at.path : undefined; } catch { return undefined; } },
             },
             ...(a.suggest ? { suggest: a.suggest } : {}),
+            getFile: (sess) => getFileOf(sess)(() => false),
             ...(a.memoryFolder ? { memoryFolder: a.memoryFolder } : {}),
             depths: d.host.depths,
             ...(a.plugins?.pluginTools ? { pluginTools: a.plugins.pluginTools } : {}),
@@ -1103,7 +1125,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       // Reply files: one checks factory for the host (every session's pictures and `send_file` entries), the
       // driver's `send_file` tool and the reply-file door's re-check, all from this computer's tree and fence.
       const replyWiring: ReplyFilesWiring | undefined = node === undefined ? undefined : {
-        tree: node.tree, fence, mossHome: input.mossHome, userHome: input.userHome, self: runner.self, personReads, kept: () => keptFiles,
+        tree: node.tree, fence, mossHome: input.mossHome, userHome: input.userHome, self: runner.self, personReads, out: outOf, kept: () => keptFiles,
       };
       function replyCallerOf(sessionId: string, kind: SessionMeta["kind"], bot: string | undefined) { return { kind: "session" as const, sessionId, sessionKind: kind, ...(bot === undefined ? {} : { bot }) }; }
       // Windows: whether the sandbox is set up is looked at off the event loop here; the bot side made next asks for it at once.
@@ -1123,7 +1145,6 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         ...(b.hasKeyFor ? { hasKeyFor: b.hasKeyFor } : {}),
         ...(b.modelOffer ? { modelOffer: b.modelOffer } : {}),
         ...(b.movedOn ? { movedOn: b.movedOn } : {}),
-        ...(b.endedName ? { endedName: b.endedName } : {}),
         ...(b.refreshModels ? { refreshModels: b.refreshModels } : {}),
         ...(b.bundledChoice ? { bundledChoice: b.bundledChoice } : {}),
         ...(b.workshop ? { workshop: b.workshop } : {}),
@@ -1134,9 +1155,10 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         userHome: input.userHome,
         homeReads: { fence, personReads, userHome: input.userHome },
         keptFiles: () => keptFiles,
+        notices: () => sessionWatches,
         ...(input.codeWindowOpen === undefined ? {} : { codeWindowOpen: input.codeWindowOpen }),
         ...(replyWiring === undefined ? {} : {
-          replyFiles: (meta: SessionMeta) => replyFilesDepsFor(meta.private === true ? { ...replyWiring, kept: () => undefined } : replyWiring, replyCallerOf(meta.id, meta.kind, meta.bot), meta.bot),
+          replyFiles: (meta: SessionMeta) => replyFilesDepsFor({ ...replyWiring, records: () => side?.host.history(meta.id) ?? [], ...(meta.private === true ? { kept: () => undefined } : {}) }, replyCallerOf(meta.id, meta.kind, meta.bot), meta.bot),
           replyRefusal: replyRefusalOf = async (sessionId: string, realPath: string) => {
             const meta = side?.host.get(sessionId);
             return replyRefusal(replyWiring, replyCallerOf(sessionId, meta?.kind ?? "bot", meta?.bot), meta?.bot, realPath);
@@ -1149,7 +1171,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         ...(input.ownWork ? { ownWork: input.ownWork } : {}),
         ...(agentsFactory ? { agents: agentsFactory } : {}),
         // Lane D's bot-side options: the relay to the computer running a bot, routines, voices, compaction, assets.
-        ...botSideOptions({ b, links, node, computer: runner.self, ...(outbox ? { outbox } : {}) }),
+        ...botSideOptions({ b, links, node, computer: runner.self, ...(outbox ? { outbox } : {}), routinesThere }),
         warn: (line) => log(`[bots] ${line}`),
         log: (line) => log(`[bots] ${line}`),
       }));
@@ -1193,6 +1215,18 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           // A message from one session (or the person) to another (§9.5 `session_link`, no words): sent as the person hears
           // it, each connection gated by both ends' kinds (`sendCoreEvent`).
           closers.push(s.host.graph.watchLinks({ kind: "user" }, (l) => send(l)));
+        }
+        // The bots' routines live on the main environment: those here go to it when this isn't it (routines/hand-over.ts).
+        if (links && s.routines) {
+          const engine = s.routines, mainNow = (): string | undefined => (main === undefined ? (otherEnvironments().length === 0 ? here : undefined) : main.main());
+          closers.push(answerRoutines({ transport: links.transport, registry: links.registry, engine, isMain: () => keptFiles.isMain() }));
+          const hand = new RoutineHandOver({
+            engine, clock: links.clock, self: () => here, main: mainNow, knows: knowsRoutines({ transport: links.transport, registry: links.registry }), out: outOf,
+            ask: askRoutines({ transport: links.transport, registry: links.registry, self: () => here }), log,
+          });
+          closers.push(() => hand.close(), links.transport.watch((v) => { if (v.up) hand.soon(); }));
+          if (main !== undefined) closers.push(main.watch(() => hand.soon()));
+          if (links.main) closers.push(links.main.choice.watch(() => hand.soon()));
         }
         // Lane D's bot-side options, the receiving half: other computers' messages to the bots this computer runs.
         if (links) {
@@ -1321,8 +1355,18 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         settlePlaced();
         closers.push(() => { if (placedAgain !== undefined) clearTimeout(placedAgain); });
         if (links) closers.push(links.transport.watch((v) => { const c = v.up ? links!.registry.get(v.peer)?.computer : undefined; if (c !== undefined) settlePlaced(c); }));
+        forgetListing = (id) => { library.forget(id); s.bots.sessionRemoved(id); };
         const made = s.methods({ localDevice: links?.key.id ?? "local", there: elsewhere, ...(taken === undefined ? {} : { sentThere: taken }),
-          deletion: { there: { up: isUp, out: (computer) => elsewhere.out(computer), delete: (computer, id) => elsewhere.delete(computer, id) }, gone: (ids) => { for (const id of ids) library.forget(id); }, placed, ...(putAway === undefined ? {} : { putAway: (ids: readonly string[], computer: string) => putAway!.put(ids, computer) }) },
+          deletion: {
+            phoneDeleted: (ids) => phoneLists?.withdraw(ids),
+            phoneDeleteThere: async (computer, id, by) => {
+              const call = SESSIONS_METHODS.sessionDelete;
+              const result = await elsewhere.act(computer, { method: call.name, params: { id, confirm: true }, by, phone: true });
+              if (!call.result.parse(result).applied) throw new ContractError("refused", "The other environment did not confirm deletion.");
+            },
+            there: { up: isUp, out: (computer) => elsewhere.out(computer), delete: (computer, id) => elsewhere.delete(computer, id) },
+            gone: (ids) => { for (const id of ids) library.forget(id); }, placed, ...(putAway === undefined ? {} : { putAway: (ids: readonly string[], computer: string) => putAway!.put(ids, computer) }),
+          },
           ...(links ? { phoneMay: (device: string) => mayStartSessions(links.registry.get(device)) } : {}), ...(b.composerModels === undefined ? {} : { composer: { models: b.composerModels, commands: () => commandViews(b.registry).map((c) => ({ name: c.name, description: c.description })) } }) });
         Object.assign(input.handlers, laneMethodHandlers(made));
         // The session panels' reads: a coding session's or an agent's changes (its folder on this computer, through the
@@ -1407,7 +1451,13 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           drop: async (w) => { if (place === undefined) throw new ContractError("refused", "worktrees can't be removed here."); await place.ask(runner.self, "worktree.drop", { ...w }); },
         });
         wired.start();
-        const heard = sessionWatches = new SessionWatches({ host: s.host, log: (line) => log(`[sessions] ${line}`) });
+        const heard = sessionWatches = new SessionWatches({
+          host: s.host, clock: input.clock, log: (line) => log(`[sessions] ${line}`),
+          off: (v) => {
+            const at = v.kind === "bot" && v.bot !== undefined ? s.bots.computerFor(v.bot) ?? v.computer : v.computer;
+            return at.toLowerCase() === runner.self.toLowerCase() || linkedTo(at) ? undefined : at;
+          },
+        });
         closers.push(() => heard.close());
         const search = sessionSearch({ home: input.mossHome, list: () => s.host.list(), log: (line) => log(`[sessions] ${line}`), ...(input.oldSessions === undefined ? {} : { old: (q) => input.oldSessions!(q) }) });
         Object.assign(input.handlers, laneMethodHandlers(search.handlers));
@@ -1563,6 +1613,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         ...(sc?.idleMs !== undefined ? { tuning: { idleMs: sc.idleMs } } : {}),
         ...(coreEvent ? { emit: (device, event) => void coreEvent(event, { to: (c) => c.caller.kind === "user" && c.caller.device === device }) } : {}),
         ...(input.screenLive !== undefined ? { live: input.screenLive } : {}),
+        ...(input.screenWatchEnded !== undefined ? { ended: input.screenWatchEnded } : {}),
         // The person's own app watching another of their computers through this engine: a computer by the name on the device list.
         remote: { deviceOf: screenOf, call: personThere(links.transport, screenOf) },
         log: (line) => log(`[screen] ${line}`),
@@ -1653,7 +1704,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         up: () => links.transport.links().flatMap((l) => (l.up ? [named(l.peer) ?? []].flat() : [])), tell: (computer, what) => p.ask(computer, "session.terminals", what),
         show: (id, tabs) => side!.host.setTerminals(id, tabs), kept: (id, tab) => terminalTabs.kept(id, tab),
       });
-      const lists: SessionLists = new SessionLists({
+      const lists: SessionLists = phoneLists = new SessionLists({
+        removed: (id) => forgetListing?.(id),
         host: side!.host, up: () => links.transport.links().flatMap((l) => (l.up ? [named(l.peer) ?? []].flat() : [])), log: (line) => log(line),
         offer: (computer, p2) => p.ask(computer, "session.offer", p2), again: (computer) => linked(computer),
       });
@@ -1701,7 +1753,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       closers.push(() => made.close());
       void made.start().catch((err: unknown) => log(`code routines: not started: ${err instanceof Error ? err.message : String(err)}`));
     }
-    return { keptFiles, getFile: getFileOf, ...(everywhere ? { cards: everywhere } : {}), ...(place ? { place } : {}), ...(there ? { there } : {}), ...(moves ? { moves } : {}), ...(besides ? { besides } : {}), ...(followed ? { followed } : {}), ...(startThere ? { startThere } : {}), ...(projects ? { projects } : {}), ...(codeRoutines ? { codeRoutines } : {}), ...(node ? { node } : {}), ...(browser ? { browser } : {}), ...(mountedScreen ? { screen: mountedScreen } : {}), ...(side ? { bots: side } : {}), ...(agents ? { agents } : {}), ...(agents && registry ? { agentDefinitions: () => pluginAgentDefinitions(registry) } : {}), ...(broker ? { broker } : {}), ...(main ? { main } : {}), ...(usageLedger ? { usage: usageLedger } : {}), close };
+    return { keptFiles, outOf, getFile: getFileOf, ...(everywhere ? { cards: everywhere } : {}), ...(place ? { place } : {}), ...(there ? { there } : {}), ...(moves ? { moves } : {}), ...(besides ? { besides } : {}), ...(followed ? { followed } : {}), ...(startThere ? { startThere } : {}), ...(projects ? { projects } : {}), ...(codeRoutines ? { codeRoutines } : {}), ...(node ? { node } : {}), ...(browser ? { browser } : {}), ...(mountedScreen ? { screen: mountedScreen } : {}), ...(side ? { bots: side } : {}), ...(agents ? { agents } : {}), ...(agents && registry ? { agentDefinitions: () => pluginAgentDefinitions(registry) } : {}), ...(broker ? { broker } : {}), ...(main ? { main } : {}), ...(usageLedger ? { usage: usageLedger } : {}), close };
   } catch (err) {
     await close();
     throw err;
@@ -1721,7 +1773,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
  *   triggers' arming run on the plugin host, once there is one (#277).
  * * **Push-to-talk** (§6.6, the listening half) runs on the plugin host too.
  * * **Compaction** takes the daemon's numbers; **assets**, the app's URL for a plugin's file. */
-export function botSideOptions(o: { b: DaemonBotsInput; links: DeviceLinks | null; node: ComputerNode | undefined; computer: string; outbox?: LinkOutbox }): Partial<BotSideOptions> {
+export function botSideOptions(o: { b: DaemonBotsInput; links: DeviceLinks | null; node: ComputerNode | undefined; computer: string; outbox?: LinkOutbox; routinesThere?(bot: string): Promise<{ id: string; name: string; computer: string; webhook: boolean }[]> }): Partial<BotSideOptions> {
   const { b, links, node } = o;
   const host = b.pluginHost;
   const relay = links === null ? undefined : outboxRelay(linkBotRelay({
@@ -1731,14 +1783,8 @@ export function botSideOptions(o: { b: DaemonBotsInput; links: DeviceLinks | nul
     ...(b.routines?.secrets ? { secrets: b.routines.secrets } : {}),
     ...(b.routines?.userTimeZone ? { userTimeZone: b.routines.userTimeZone } : {}),
     ...(b.routines?.webhookBase !== undefined ? { webhookBase: b.routines.webhookBase } : {}),
-    triggers: b.registry,
+    triggers: b.registry, ...(links === null || o.routinesThere === undefined ? {} : { elsewhere: o.routinesThere }),
     watchSleep: (onWake) => watchSleep(() => onWake()),
-    ...(node ? {
-      computers: () => node.registry.list().map((c) => ({ name: c.name, level: c.level })),
-      // The tree path names the computer (`home/<computer>/…`), so the tree reaches it from the path alone. It writes as
-      // the core: the routine tool (the bot's level, its card for a raised one) is the gate (#313 review Q).
-      writeRemote: (_computer: string, treePath: string, text: string) => node.tree.write(treePath, { encoding: "utf8", text }, { as: { kind: "core" } }),
-    } : {}),
     ...(host ? { ingress: { registry: b.registry, host }, ...(host.triggers ? { pluginTriggers: host.triggers } : {}) } : {}),
     ...(!host?.triggers && b.pluginTriggers ? { pluginTriggers: b.pluginTriggers } : {}),
   };

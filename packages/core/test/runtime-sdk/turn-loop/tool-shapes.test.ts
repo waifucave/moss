@@ -25,7 +25,7 @@ import { timeWords } from "../../../src/clock/time-words";
 import type { TurnInput } from "../../../src/contracts/session-host";
 import { workshopToolDefs } from "../../../src/registry/workshop";
 import pageTrigger from "../../../../../plugins/moss/plugins/trigger-page/moss.json";
-import { routineToolDef } from "../../../src/routines/tool";
+import { routineToolDefs } from "../../../src/routines/tool";
 import { glossaryTool } from "../../../src/runtime-sdk/turn-loop/glossary";
 import { formatTurnInput } from "../../../src/runtime-sdk/turn-loop/input";
 import { RESOURCES_DESCRIPTION, RESOURCES_NAME, RESOURCES_SCHEMA } from "../../../src/runtime-sdk/turn-loop/mcp-resources";
@@ -43,7 +43,7 @@ import { runToolDef } from "../../../src/tree/run-tool";
 interface Def { name: string; description: string; inputSchema: unknown }
 const none = {} as never;
 
-/** The bundled page trigger, as it is offered in `Routine`. */
+/** The bundled page trigger, as it is offered in `CreateRoutine`. */
 const PAGE_TRIGGER = pageTrigger.contributes.triggers;
 
 function tools(): Def[] {
@@ -52,12 +52,12 @@ function tools(): Def[] {
   const group = new HarnessGroup({ routing: { tools: environments }, exec: {} } as never).defs();
   if (group.length !== GROUP_TOOLS.length) throw new Error("the harness group isn't whole here");
   return [
-    ...botToolDefs(none, "s_1"), ...agentToolDefs(none, none, stop), routineToolDef({ routines: { triggersOffered: () => PAGE_TRIGGER } } as never, none), ...recordToolDefs(none, "s_1"), ...messageTools({} as never),
+    ...botToolDefs(none, "s_1"), ...agentToolDefs(none, none, stop), ...routineToolDefs({ routines: { triggersOffered: () => PAGE_TRIGGER, webhooksAvailable: () => true } } as never, none), ...recordToolDefs(none, "s_1"), ...messageTools({} as never),
     forkToolDef(none, "b_alpha"), ...workshopToolDefs(none, none), appScreenshotToolDef(none, none), requestAccessTool(none, none, () => undefined),
     ...settingsTools(none), ...toolPermissionTools(none), secretsTool(none, { prompts: {} } as never), glossaryTool(none), runToolDef(none), getFileTool(none), sendFileTool(none),
     ...environments, ...group, chatDeleteTool({ remove: none })!, ...windowsShellTools(none), ...simulatorTools,
     { name: RESOURCES_NAME, description: RESOURCES_DESCRIPTION, inputSchema: RESOURCES_SCHEMA },
-    ...BRIDGE_OWN_TOOLS, NOTIFY_PERSON, SUGGEST, SESSIONS, ROUTINES, TERMINAL, PANEL, WORKSPACE, SETTINGS,
+    ...BRIDGE_OWN_TOOLS, NOTIFY_PERSON, SUGGEST, SESSIONS, ...ROUTINES, TERMINAL, PANEL, WORKSPACE, SETTINGS,
   ];
 }
 
@@ -65,12 +65,12 @@ function tools(): Def[] {
 const HELD = [
   "agents/chat.ts", "fence/win-shell-tools.ts",
   "agents/bridge/group.ts", "agents/bridge/panel.ts", "agents/bridge/routines.ts", "agents/bridge/sessions.ts", "agents/bridge/settings.ts", "agents/bridge/terminal.ts", "agents/bridge/tools.ts",
-  "agents/bridge/workspace.ts", "agents/tools.ts", "approvals/request-access.ts", "bots/app-screenshot.ts", "bots/edit-bot.ts", "bots/fork-tool.ts", "bots/messages/tools.ts", "bots/records-tools.ts", "bots/tools.ts", "registry/workshop.ts", "routines/tool.ts",
-  "runtime-sdk/turn-loop/glossary.ts", "sessions/get-file-tool.ts", "sessions/send-file-tool.ts", "settings-list/bot-tools.ts", "settings-list/secrets-tool.ts", "settings-list/tool-change.ts", "tree/computer-tools.ts", "tree/run-tool.ts",
+  "agents/bridge/workspace.ts", "agents/tools.ts", "approvals/request-access.ts", "bots/app-screenshot.ts", "bots/edit-bot.ts", "bots/fork-tool.ts", "bots/messages/tools.ts", "bots/messages/upload.ts", "bots/records-tools.ts", "bots/tools.ts", "registry/workshop.ts", "routines/tool.ts",
+  "runtime-sdk/turn-loop/glossary.ts", "sessions/get-file-tool.ts", "sessions/send-file-tool.ts", "sessions/send-message.ts", "settings-list/bot-tools.ts", "settings-list/secrets-tool.ts", "settings-list/tool-change.ts", "tree/computer-tools.ts", "tree/run-tool.ts",
 ];
 /** Files that hand on tools made elsewhere (a plugin's, the runtime's) or put a held one on a list, and make none of their own. */
 const PASSES_ON = [
-  "agents/plugin-reach.ts", "computer-use/browser/engine.ts", "computers/mcp-listing.ts", "computers/mcp.ts", "daemon.ts", "glossary/index.ts", "local-model/profile.ts", "mcp-apps/bridge.ts",
+  "agents/manager.ts", "agents/plugin-reach.ts", "computer-use/browser/engine.ts", "computers/mcp-listing.ts", "computers/mcp.ts", "daemon.ts", "glossary/index.ts", "local-model/profile.ts", "mcp-apps/bridge.ts",
   "runtime-sdk/turn-loop/driver.ts", "runtime-sdk/turn-loop/plugin-mcp.ts", "runtime-sdk/turn-loop/servers.ts",
 ];
 

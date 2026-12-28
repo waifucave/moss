@@ -14,7 +14,7 @@
 // | a task notification                      | `agent_finished`, except in a bot's conversation: none         |
 // | a routine result given as a notification | `routine_notification` (its report for the bot, §7; clients   |
 // |   in a bot's conversation (`notify`)     |   do not draw it: the bot writes it up)                        |
-// | a posted routine result in a bot's       | `routine_result` (its short result, §7: shown as it is when  |
+// | a posted routine result in a bot's       | nothing (only MOSS from before 2026-12-27 wrote one, when    |
 // |   conversation (no `notify`)             |   the bot could not write it up, and results written before)|
 // | a routine's input in a side thread       | `note` from the core, labelled with the routine's name (the run's instructions) |
 // | a plugin's message                       | `plugin_message`, in a bot's conversation only a page's own (`app`) |
@@ -56,7 +56,7 @@ export const WIRE_EVENT_TYPES: ReadonlySet<string> = new Set([
 /** The types the host projects from its own records. A runtime event of one of them is an echo (or a forgery: a
  *  driver's `user_message` would read as the user's) and never reaches clients. */
 export const HOST_EVENT_TYPES: ReadonlySet<string> = new Set([
-  "user_message", "turn_started", "turn_completed", "bot_message", "agent_message", "agent_finished", "routine_result", "routine_notification",
+  "user_message", "turn_started", "turn_completed", "bot_message", "agent_message", "agent_finished", "routine_notification",
   "note", "plugin_message", "session_message", "message_delivery", "turn_step", "reply_bubble",
 ]);
 
@@ -209,21 +209,22 @@ export function onOf(on: MessageReplyOn | undefined, m: BotMessage | undefined):
 /** The label of what the person answered on a card about an app, as whoever asked is told of it. */
 export const APP_ACCESS_LABEL = "App access";
 /** Notes under these start no turn, and are written to the bot all the same: what became of a tab of its, a background command's end. */
-const TO_THE_BOT = new Set(["Browser", "Background command"]);
+const TO_THE_BOT = new Set(["Routine paused", "Browser", "Background command"]);
 
-/** The label of the note that a plugin a bot built has crashed and stands still: a tool of the person's that is gone, which nothing else tells them. */
+/** The label of the notice that a plugin a bot built has crashed and stands still: the bot is woken by it and tells the person. */
 export const PLUGIN_STOPPED_LABEL = "Plugin stopped";
-/** That note in the person's chat: without the sentence that tells the bot where to look. */
-const stoppedForPerson = (text: string): string => text.replace(/ PluginStatus \S+ has the log\.[\s\S]*$/, "");
+/** The label of the note that opens what another environment held before it followed the conversation here (`DurableSessionHost`), and of no other. */
+export const EARLIER_ON = "Earlier on ";
 
 /** What is said to a bot and not to the person: an agent's report and its messages, another bot's, session's or plugin's words, and the engine's own
  *  notes to it (an app it may use now, a tab given back, a message that didn't arrive, a background task's end; the owner, 2026-12-26). A bot's
- *  conversation doesn't show them, and nothing of them is unread: the bot says what matters itself. (A page a plugin shows speaks where the person used it;
- *  a command they answered has its outcome, `approval`; and a note the engine writes for them, "Paused by itself", or that a plugin a bot built
- *  has stopped, is theirs. What the others say the person has done themselves, sees where it is, or hears from the bot: docs/moss-spec.md §6.10.) */
+ *  conversation doesn't show them, and nothing of them is unread: the bot says what matters itself. What became of a command they answered (`approval`) and that a routine was
+ *  paused are said nowhere either (the owner, 2026-12-27: "just the approval cards"). Nor are a plugin's own note, that a plugin stopped
+ *  and where a conversation went on before (the owner, the same day). (A page a plugin shows speaks where the person used it, and a note the engine writes for them,
+ *  "Paused by itself", is theirs. What the others say the person has done themselves, sees where it is, or hears from the bot: docs/moss-spec.md §6.10.) */
 const botAlone = (input: Extract<SessionRecord, { type: "input" }>["input"]): boolean =>
   input.from === "task-notification" || input.from === "agent" || input.from === "bot" || input.from === "session" || (input.from === "plugin" && input.app === undefined)
-  || ((input.from === "notice" || input.from === "task") && input.approval === undefined && !(input.from === "notice" && input.label === PLUGIN_STOPPED_LABEL)) || (input.from === "note" && input.by.kind === "core" && TO_THE_BOT.has(input.label));
+  || input.from === "notice" || input.from === "task" || (input.from === "note" && (input.by.kind !== "core" || TO_THE_BOT.has(input.label) || input.label.startsWith(EARLIER_ON)));
 
 /** Whether a caller reads sealed card parts: only the user, through the app, a phone or the web, never the CLI. */
 export function readsSealed(caller: Caller): boolean {
@@ -319,7 +320,7 @@ function eventOf(record: SessionRecord, opts: ProjectOptions): WireEvent | undef
       // a fresh event of how the messages they name stand now.
       // A command the person allowed, started in the background (bots/deferred-commands.ts): the person's note that it runs. The
       // bot is told nothing until it ends.
-      if (record.event.type === APPROVED_RUN_STARTED_EVENT) return approvedRunNote(record.event, envelope);
+      if (record.event.type === APPROVED_RUN_STARTED_EVENT) return opts.kind === "bot" && opts.botsOwn !== true ? undefined : approvedRunNote(record.event, envelope);
       if (record.event.type === INPUTS_DROPPED_EVENT || record.event.type === INPUTS_WITHDRAWN_EVENT) {
         const messages = messageSeqs(record.event["orders"]);
         if (messages === undefined) return undefined;
@@ -402,11 +403,11 @@ function inputEvent(record: Extract<SessionRecord, { type: "input" }>, envelope:
         ...(typeof input.clientMessageId === "string" && input.clientMessageId.startsWith("question-") && input.clientMessageId.length > 9 && input.clientMessageId.length <= 209 ? { answersQuestion: input.clientMessageId.slice(9) } : {}),
       };
     case "bot":
-      return { type: "bot_message", ...envelope, from: input.bot, fromSession: input.session, text: input.text };
+      return { type: "bot_message", ...envelope, from: input.bot, fromSession: input.session, text: input.text, ...(input.summary === undefined ? {} : { summary: input.summary }) };
     case "agent":
-      return { type: "agent_message", ...envelope, agent: input.agent, text: input.text };
+      return { type: "agent_message", ...envelope, agent: input.agent, text: input.text, ...(input.summary === undefined ? {} : { summary: input.summary }) };
     case "session":
-      return { type: "session_message", ...envelope, fromSession: input.session, text: input.text };
+      return { type: "session_message", ...envelope, fromSession: input.session, text: input.text, ...(input.summary === undefined ? {} : { summary: input.summary }) };
     case "task-notification":
       return {
         type: "agent_finished", ...envelope, agent: input.agent, backend: input.backend, stopReason: input.stopReason,
@@ -416,15 +417,15 @@ function inputEvent(record: Extract<SessionRecord, { type: "input" }>, envelope:
       if (opts.kind === "side-thread" || opts.kind === "coding") {
         return { type: "note", ...envelope, from: { kind: "core" }, label: input.name.slice(0, 120), text: input.said ?? input.text };
       }
-      // A notification is the bot's to write up: projected under its own type, which clients do not draw (a client
-      // that doesn't know the type ignores it the same way). A posted result is shown as it is, as before.
+      // The bot's to write up: projected under its own type, which clients do not draw (a client that doesn't know the type ignores it the same way).
       if (input.notify === true) {
         return {
           type: "routine_notification", ...envelope, routine: input.routine, name: input.name, sideThread: input.sideThread,
           text: input.text, failed: input.failed ?? false, ...(input.at === undefined ? {} : { at: input.at }),
         };
       }
-      return { type: "routine_result", ...envelope, routine: input.routine, name: input.name, sideThread: input.sideThread, text: input.said ?? input.text, failed: input.failed ?? false };
+      // One posted as it was, by MOSS from before 2026-12-27, where its bot couldn't write it up: the bot has it, and nobody is shown it.
+      return undefined;
     case "plugin":
       return {
         type: "plugin_message", ...envelope, from: { kind: "plugin", pluginId: input.pluginId }, text: input.text,
@@ -434,7 +435,7 @@ function inputEvent(record: Extract<SessionRecord, { type: "input" }>, envelope:
       return { type: "note", ...envelope, from: input.by, label: input.label, text: input.text,
         ...(opts.kind === "coding" && input.by.kind === "core" && input.task && input.task.length <= 256 ? { taskId: input.task } : {}) };
     case "notice":
-      return { type: "note", ...envelope, from: { kind: "core" }, label: input.label, text: input.label === PLUGIN_STOPPED_LABEL && opts.botsOwn !== true ? stoppedForPerson(input.text) : input.text, ...(input.approval === undefined ? {} : { approval: input.approval }) };
+      return { type: "note", ...envelope, from: { kind: "core" }, label: input.label, text: input.text, ...(input.approval === undefined ? {} : { approval: input.approval }) };
     case "task":
       return {
         type: "note", ...envelope, from: { kind: "core" }, label: input.label ?? (input.status === "event" ? "Background task event" : `Background task ${input.status}`), text: input.text,

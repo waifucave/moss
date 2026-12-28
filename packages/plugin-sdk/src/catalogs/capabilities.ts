@@ -18,7 +18,7 @@ export interface CapabilityInfo {
 
 export const CAPABILITIES: readonly CapabilityInfo[] = [
   { name: "conversation.read", lets: "Read every bot's conversations and follow them live (there is no per-bot grant yet); sealed card fields never reach it", ok: "reads your conversations with all your bots", warns: false },
-  { name: "conversation.post", lets: "Add a note to any bot's conversation, or send any bot a message (there is no per-bot grant yet); a turn it starts is the plugin's, never the user's", ok: "adds notes and sends messages to any of your bots", warns: false },
+  { name: "conversation.post", lets: "Leave any bot a note, which only the bot reads, or send any bot a message (there is no per-bot grant yet); a turn it starts is the plugin's, never the user's", ok: "leaves notes and sends messages to any of your bots", warns: false },
   { name: "memory.read", lets: "Read bots' memories", ok: "reads your bots' memories", warns: false },
   { name: "bots.read", lets: "Read the list of every bot and their settings (there is no per-bot grant yet)", ok: "sees all your bots and their settings", warns: false },
   { name: "routines.read", lets: "Read the list of routines and their runs", ok: "sees your routines and their runs", warns: false },
@@ -117,6 +117,7 @@ export const CAPABILITIES: readonly CapabilityInfo[] = [
   { name: "picture.read.sessions", lets: "Show the live pictures tools publish of their work in the user's code sessions (inert pixels, with the publisher's id): a computer-use tool's can show the user's own screen, a browser tool's a page the user is signed in to", ok: "shows live pictures of what tools are doing in your code sessions, which can include your own screen and pages you are signed in to", warns: true },
   { name: "picture.read.bots", lets: "Show the live pictures tools publish of every bot's work (inert pixels, with the publisher's id): a computer-use tool's can show the user's own screen, a browser tool's a page the user is signed in to", ok: "shows live pictures of what all your bots' tools are doing, which can include your own screen and pages you are signed in to", warns: true },
   { name: "browser.page", lets: "Read a public page after its scripts run in the built-in browser, without a session or access to existing tabs. Bundled host halves only", ok: "opens public pages in the background without your sign-ins. The sites see your IP address", warns: true },
+  { name: "tools.read", lets: "Call the tools of its own servers that only read, by itself, with the user's sign-in there, while they are at Always allow. Bundled host halves only", ok: "looks for something new in its own service by itself, with your sign-in, while a routine waits for it", warns: false },
   { name: "call:<plugin-id>", lets: "Run that plugin's commands", ok: "runs commands of {plugin}", warns: false },
   /** Lane A's web plugin (WebFetch): any public host, through the core's fetch with the web floors (public addresses
    *  only, the dangerous-domain list, a private address refused with no card, the audit log). Its components get no host from

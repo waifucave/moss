@@ -27,7 +27,8 @@ import { SignedCardAnswer } from "./approvals";
 import { NOT_A_SETTING } from "./chat-reach";
 import { LIBRARY_LINK, LIBRARY_LINK_CALLS } from "./library";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
-import { CommandApprovalNote, SESSION_WORK_CALLS, SESSION_WORK_BRANCHES_MAX, SessionWork, SpokenWords, UserMessageInput } from "./sessions";
+import { SEND_SUMMARY_MAX } from "./session-graph";
+import { CommandApprovalNote, RoutineRunView, SESSION_WORK_CALLS, SESSION_WORK_BRANCHES_MAX, SessionWork, SpokenWords, UserMessageInput } from "./sessions";
 
 /** The add card's sentence and rows (`device-add`, raised by the engine's `devices/rpc.ts`): the engine writes them and the app's sealed
  *  pages read them back, so the four words are drawn large and numbered on the card the engine opens and nowhere else. The words are
@@ -267,6 +268,28 @@ export const LINK_FEATURE_APPROVAL_NOTE = "session-deliver.approval";
 /** The same for a failed report's and a failed run's `said`: the sentence the person reads in place of `text`, which the
  *  model reads. Without it the receiver words the text itself. */
 export const LINK_FEATURE_SAID = "session-deliver.said";
+
+/** The same for a session's message's `summary`: its one line on the person's screens. An older MOSS takes the message without it. */
+export const LINK_FEATURE_SUMMARY = "session-deliver.summary";
+
+/** The hello's feature of an environment that takes a bot's routine from another (`link.routines`). One that doesn't name it is sent none: the routine runs on where it is. */
+export const LINK_FEATURE_ROUTINES = "routines-1";
+
+/** A bot's routine on its way to the main environment (the engine's `routines/hand-over.ts`). */
+export const HandedRoutine = z.object({
+  id: utf16(128, 1), bot: BotId,
+  /** When it was set aside there: names this one handing over, so that asked again it is taken once. */
+  at: Timestamp,
+  /** Its file: the name in its bot's folder, without the ending, and the text. */
+  name: utf16(128, 1), text: utf16(200_000, 1),
+  /** Its last runs, the latest last, and when each of its triggers last came. */
+  runs: z.array(RoutineRunView).max(200), fires: z.record(utf16(160), Timestamp),
+  /** The time zone its schedule was read in there. */
+  zone: utf16(64, 1),
+  /** Runs its bot is still to be told of (`routines/not-run.ts`). */
+  owed: z.unknown().optional(),
+});
+export type HandedRoutine = z.infer<typeof HandedRoutine>;
 
 export const PhonePush = z.object({
   v: z.literal(1), front: z.boolean().optional(), off: z.boolean().optional(),
@@ -519,11 +542,11 @@ export const DEVICES_METHODS = {
       input: z.discriminatedUnion("from", [
         // `depth`: how far the exchange has gone without the person (the loop brake, sessions/exchange-depth.ts); the receiver
         // reads one beyond its limit as the limit.
-        z.strictObject({ from: z.literal("bot"), bot: BotId, session: SessionId, text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional() }),
-        z.strictObject({ from: z.literal("agent"), agent: utf16(128, 1), text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional() }),
+        z.strictObject({ from: z.literal("bot"), bot: BotId, session: SessionId, text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional(), summary: utf16(SEND_SUMMARY_MAX, 1).optional() }),
+        z.strictObject({ from: z.literal("agent"), agent: utf16(128, 1), text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional(), summary: utf16(SEND_SUMMARY_MAX, 1).optional() }),
         /** Another session's `SendMessage` (§9.5): `session` is the sending session, which the receiver's own copy of it
          *  must say runs on the sending computer; the protocol's reach rule (`reachRefusal`) judges it there. */
-        z.strictObject({ from: z.literal("session"), session: SessionId, text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional() }),
+        z.strictObject({ from: z.literal("session"), session: SessionId, text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional(), summary: utf16(SEND_SUMMARY_MAX, 1).optional() }),
         /** The engine's own word to a session that runs on the receiving computer (a message it sent wasn't delivered):
          *  never the person's; it starts a turn as the engine's notice does. */
         z.strictObject({ from: z.literal("notice"), label: utf16(120, 1), text: utf16(1_000_000), approval: CommandApprovalNote.optional() }),
@@ -581,6 +604,13 @@ export const DEVICES_METHODS = {
     params: z.object({ computer: ComputerName, call: z.enum(LIBRARY_LINK_CALLS), params: z.record(z.string(), z.unknown()) }),
     result: z.object({ result: z.unknown() }),
     doc: "Hands the library's kept files on to the main environment, and answers what another environment asks about one.",
+  }),
+  linkRoutines: defineMethod({
+    /** Taken only from a paired computer running moss-core whose tree name is `computer`. */
+    name: "link.routines", owner: "H", roles: ["peer"],
+    params: z.object({ computer: ComputerName, /** Take this one. */ take: HandedRoutine.optional(), /** Whether this one arrived. */ has: z.object({ id: utf16(128, 1), at: Timestamp }).optional() }),
+    result: z.object({ yes: z.boolean() }),
+    doc: "Hands a bot's routine to the main environment, which takes it by its id, once.",
   }),
   linkSessionWork: defineMethod({
     /** A coding session's folder is on the computer that runs it: the person's read or press on another of their computers

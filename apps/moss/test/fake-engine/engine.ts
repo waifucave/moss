@@ -15,6 +15,7 @@ import { join } from "node:path";
 import {
   ADD_CARD_ROW_LABELS, ADD_CARD_WORDS_LEAD, BotFaceInput, encodeLine, LineDecoder, programCardAnswerSigningInput, RELEASE_DOOR_METHODS, releaseStanding, SURFACE_MOUNTS, MOSS_ERR,
   type ActivityState, type Card, type CardPlacement, type RoutineView, type Surface,
+  type RoutineTriggerForm,
 } from "@waifucave/moss-protocol";
 import { FakeActivityFeed, FakeBotRecords, FakeCardRouter, FakeLivePictures, FakeProgramAnswerKeys, FakeToolSettings } from "@waifucave/moss-core/contracts/fakes";
 import type { Clock, TimerHandle } from "@waifucave/moss-core/contracts";
@@ -22,6 +23,7 @@ import { daemonEndpoint } from "../../src/main/client";
 import type { CardSet } from "../../src/main/render-marker";
 import { appCardsAt, UNLOCK_KEPT, unlockCardsAt, connectCardsAt, setUpServices, agentCard, askingCard, editBotCard, startModelCard, wantedCard, BOTS, botId, cardsAt, noInternetCardAt, sealedCard, LONG_MODELS, MEMORY, MODELS, PLUGINS, README_BOTS, STRIP_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES, retentionCardAt } from "./fixtures";
 import { partPicture } from "../../../../packages/core/src/plugin-host/part-pictures";
+import { smallPreview } from "../../../../packages/core/src/sessions/picture-previews";
 import { ConnectorPage, PAGE_CALL, PAGE_FROM } from "./connector-page";
 import { MAC_PARTS } from "../../../../packages/core/src/registry/connector-list";
 import { CONNECTOR_PICTURES } from "../../../../packages/core/src/registry/connector-pictures";
@@ -38,6 +40,27 @@ const SCREEN = { id: 1, x: 0, y: 0, width: 1710, height: 1028, pixelWidth: 3420,
 /** What a session's downlink begins with: its config, a picture, and the pointer in points of the display (the frames of `screen.ts`). */
 /** The library's picture, small: a drawn one of the mockup's. */
 export const HARBOUR = readFileSync(join(import.meta.dir, "../../mock/pictures/harbour.jpg")).toString("base64");
+const TEST_FILM = join(import.meta.dir, "../../../desktop/test/fixtures/media/generated-testsrc.webm");
+
+/** Two frames, a charcoal dot on the left then on the right, a third of a second each. */
+function movingDot(): string {
+  const bytes = [...Buffer.from("GIF89a"), 160, 0, 96, 0, 0x80, 0, 0, 240, 240, 240, 40, 40, 40,
+    0x21, 0xff, 11, ...Buffer.from("NETSCAPE2.0"), 3, 1, 0, 0, 0];
+  for (const centre of [40, 120]) {
+    bytes.push(0x21, 0xf9, 4, 0, 33, 0, 0, 0, 0x2c, 0, 0, 0, 0, 160, 0, 96, 0, 0, 2);
+    // GIF LZW, a clear code before each pixel keeps every code three bits long.
+    for (let y = 0; y < 96; y++) {
+      bytes.push(120);
+      for (let x = 0; x < 160; x += 4) {
+        let bits = 0;
+        for (let k = 0; k < 4; k++) bits |= ((x + k - centre) ** 2 + (y - 48) ** 2 < 28 ** 2 ? 12 : 4) << (6 * k);
+        bytes.push(bits & 255, (bits >> 8) & 255, bits >> 16);
+      }
+    }
+    bytes.push(1, 5, 0);
+  }
+  return Buffer.from([...bytes, 0x3b]).toString("base64");
+}
 
 function screenFrames(picture: Buffer): Buffer {
   const frame = (kind: number, flags: number, payload: Buffer): Buffer => {
@@ -118,6 +141,8 @@ export interface FakeEngineOptions {
   signedOutWhileFile?: string;
   /** The environments whose routines can't be asked for now, and the one the first of a bot's routines runs on (default: here, on Studio). */
   routinesAway?: string[];
+  /** The plugin's trigger that starts a routine, by its id (`routine.get`'s `trigger`). */
+  routineTriggers?: Record<string, RoutineTriggerForm>;
   routineOn?: string;
   /** The lease `main.get` answers at first (default: held here, on Studio). */
   lease?: Record<string, unknown>;
@@ -127,7 +152,7 @@ export interface FakeEngineOptions {
   /** What `host.status` answers (the background host's state). */
   host?: { state: string; crashes: number; since: number; gaveUp?: boolean };
   /** What the engine has to tell the person (`notices.list`); without it the method is unknown, as an older engine's. */
-  notices?: readonly { id: string; kind: string; text: string; first: number; at: number; count: number; seen: boolean }[];
+  notices?: readonly { id: string; kind: string; text: string; first: number; at: number; count: number; seen: boolean; warning?: string; said?: string }[];
   /** Which made-up world it serves: the tests' (default) or the README pictures' (`README_BOTS`, its one card, the catalog's
    *  current models, no plugin that isn't in this build). */
   world?: "test" | "readme" | "strip";
@@ -251,7 +276,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   // "Use moss in the terminal" (cli.path.*): off at first, set by the person's press.
   let cliPath = { available: true, on: false, say: "New terminal windows see the change; windows already open don't." };
   // The notifier's own fields (the moss/notifications plugin): every switch at its default, on.
-  const notices: Record<string, boolean> = { needsYou: true, agentDone: true, routineFailed: true, sounds: true };
+  const notices: Record<string, boolean> = { needsYou: true, agentDone: true, sounds: true };
   let authOrigin: { from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } } = {};
   let account: { signedIn: boolean; provider?: string; user?: { id: string; name?: string; email?: string } } = { signedIn: true, provider: "email", user: { id: "u_1", name: "Sam", email: "sam@example.test" } };
   /** The MOSS Cloud pictures' state. */
@@ -298,6 +323,8 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   /** Each bot's routines, changed by `routine.edit`, and their instructions. */
   const routines = new Map<string, RoutineView[]>();
   const routineText = new Map<string, string>();
+  /** What a plugin's trigger waits for, by routine (`o.routineTriggers`). */
+  const routineTriggers = new Map(Object.entries(o.routineTriggers ?? {}));
   const routinesFor = (bot: string): RoutineView[] => {
     if (!routines.has(bot)) routines.set(bot, routinesOf(bot, now).map((r, i) => (i === 0 && o.routineOn !== undefined ? { ...r, computer: o.routineOn } : r)));
     return routines.get(bot)!;
@@ -529,7 +556,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         piece("routines", method);
         const r = routinesFor(String(params.bot)).find((x) => x.id === params.id);
         if (r === undefined) throw new RpcError(-32004, `no routine ${String(params.id)} of this bot on this environment`);
-        return { routine: r, instructions: routineText.get(r.id) ?? `What ${r.name} does.\n` };
+        return { routine: r, instructions: routineText.get(r.id) ?? `What ${r.name} does.\n`, ...(routineTriggers.has(r.id) ? { trigger: routineTriggers.get(r.id) } : {}) };
       }
       case "routine.runNow": {
         piece("routines", method);
@@ -547,12 +574,12 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       }
       case "routine.create": {
         piece("routines", method);
-        const p = params as { bot: string; name: string; schedule: string; instructions: string; model?: string; effort?: string; offline?: "wait" | "local" | "skip" }, list = routinesFor(p.bot);
+        const p = params as { bot: string; name: string; schedule: string; instructions: string; thread?: "main" | "fork" | "new" }, list = routinesFor(p.bot);
         if (!/^(every \d+[smhd]|in \d+[smhd]|at \S+Z|(\S+ ){4}\S+)$/.test(p.schedule)) throw new RpcError(-32602, `the schedule doesn't read: "${p.schedule}"`);
         const id = `${p.bot}-made-${list.length}`;
         const r = { ...list[0]!, id, name: p.name, state: "active" as const, triggers: [{ type: "schedule", summary: p.schedule }] };
-        for (const k of ["own", "lately", "once", "nextRunAt", "pausedWhy", "model", "effort", "offline"] as const) delete (r as Record<string, unknown>)[k];
-        Object.assign(r, { ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }), ...(p.offline === undefined ? {} : { offline: p.offline }) });
+        for (const k of ["lately", "once", "nextRunAt", "pausedWhy", "chat"] as const) delete (r as Record<string, unknown>)[k];
+        r.thread = p.thread ?? "fork";
         list.push(r);
         routineText.set(id, `${p.instructions}\n`);
         return { routine: r };
@@ -562,16 +589,23 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         const list = routinesFor(String(params.bot));
         const i = list.findIndex((x) => x.id === params.id);
         if (i < 0) throw new RpcError(-32004, `no routine ${String(params.id)} of this bot on this environment`);
-        const patch = params.patch as { name?: string; schedule?: string; instructions?: string; paused?: boolean; model?: string | null; effort?: string | null };
+        const patch = params.patch as { name?: string; schedule?: string; instructions?: string; paused?: boolean; thread?: string; trigger?: { type: string; fields: Record<string, string> } };
+        if (patch.trigger !== undefined) {
+          const had = routineTriggers.get(String(params.id));
+          if (had?.type !== patch.trigger.type) throw new RpcError(-32600, "what starts the routine has changed meanwhile; open it again");
+          if (patch.trigger.fields.every === "1m") throw new RpcError(-32602, "MOSS looks every 2 minutes at the closest, and once a day at least");
+          routineTriggers.set(String(params.id), { ...had, fields: Object.fromEntries(Object.entries({ ...had.fields, ...patch.trigger.fields }).filter(([, v]) => v !== "")) });
+        }
         if (patch.schedule !== undefined && !/^(every \d+[smhd]|in \d+[smhd]|at \S+Z|(\S+ ){4}\S+)$/.test(patch.schedule)) throw new RpcError(-32602, `the schedule doesn't read: "${patch.schedule}"`);
         const r = { ...list[i]! };
         if (patch.name !== undefined) r.name = patch.name;
+        if (patch.thread !== undefined) r.thread = patch.thread;
         if (patch.schedule !== undefined) r.triggers = [{ type: "schedule", summary: patch.schedule }, ...r.triggers.filter((t) => t.type !== "schedule")];
+        // One that runs once has a new moment: it is on again, also after it was skipped.
+        const moment = /^at (\S+Z)$/.exec(patch.schedule ?? "");
+        if (patch.schedule !== undefined) { delete r.once; delete r.pausedWhy; delete r.nextRunAt; }
+        if (moment !== null) Object.assign(r, { once: true, state: "active", nextRunAt: Date.parse(moment[1]!) });
         if (patch.instructions !== undefined) routineText.set(r.id, `${patch.instructions}\n`);
-        if (patch.model === null) delete r.model;
-        else if (patch.model !== undefined) r.model = patch.model;
-        if (patch.effort === null) delete r.effort;
-        else if (patch.effort !== undefined) r.effort = patch.effort;
         if (patch.paused === true) r.state = "paused";
         if (patch.paused === false && r.state === "paused") r.state = "active";
         list[i] = r;
@@ -740,6 +774,12 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       }
       // Two pages of three files.
       case "library.list": {
+        if (process.env.MOSS_RENDER_SCENES?.startsWith("file-views")) {
+          const items = [["Weekend.html", "page"], ["Test pattern.webm", "video"], ["Silence.wav", "sound"], ["Dot.gif", "picture"]].map(([name, kind], i) => ({
+            id: "k.sample_" + i, name, kind, at: now - (i + 1) * 3_600_000, computer: "Studio", title: "Juniper", bot: { id: "juniper", name: "Juniper" },
+          }));
+          return { items, more: false, asking: false };
+        }
         const all = [
           { id: "k.file_1", name: "Trip plan.pdf", kind: "document", at: now - 3_600_000, size: 1_240_000, computer: "Studio", title: "Juniper", bot: { id: "juniper", name: "Juniper" }, kept: { files: ["file_1"], bot: "Juniper" } },
           { id: "k.file_2", name: "Harbour.jpg", kind: "picture", at: now - 86_400_000, computer: "Studio", title: "Juniper", bot: { id: "juniper", name: "Juniper" }, kept: { files: ["file_2"], bot: "Juniper", attached: true } },
@@ -748,10 +788,30 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return params.cursor === "2" ? { items: all.slice(2), more: false, asking: false } : { items: all.slice(0, 2), more: all.length > 2, ...(all.length > 2 ? { cursor: "2" } : {}), asking: false };
       }
       case "library.read":
+        if (params.id === "k.sample_3") return { name: "Dot.gif", mediaType: "image/gif", dataBase64: movingDot() };
+        if (params.id === "k.sample_0") {
+          const text = '<!doctype html><meta name="color-scheme" content="light dark"><style>body{font:16px/1.6 system-ui;margin:9%}hr{opacity:.25}</style><h1>Weekend</h1><hr><h3>Saturday</h3>Walk along the harbour<br>Lunch at the market<h3>Sunday</h3>Take the ferry to the island';
+          return params.whole ? { name: "Weekend.html", dataBase64: Buffer.from(text).toString("base64"), size: text.length } : { name: "Weekend.html", text };
+        }
+        if (params.id === "k.sample_1") return { name: "Test pattern.webm", mediaType: "video/webm", dataBase64: readFileSync(TEST_FILM).toString("base64") };
+        if (params.id === "k.sample_2") {
+          const wave = Buffer.alloc(44 + 80_000);
+          wave.write("RIFF"); wave.writeUInt32LE(wave.length - 8, 4); wave.write("WAVEfmt ", 8);
+          wave.writeUInt32LE(16, 16); wave.writeUInt16LE(1, 20); wave.writeUInt16LE(1, 22); wave.writeUInt32LE(8_000, 24);
+          wave.writeUInt32LE(16_000, 28); wave.writeUInt16LE(2, 32); wave.writeUInt16LE(16, 34); wave.write("data", 36); wave.writeUInt32LE(wave.length - 44, 40);
+          return { name: "Silence.wav", mediaType: "audio/wav", dataBase64: wave.toString("base64") };
+        }
         return params.id === "k.file_2" ? { name: "Harbour.jpg", dataBase64: HARBOUR, mediaType: "image/jpeg" } : { name: "Trip plan.pdf" };
       case "library.open":
         return params.id === "o.c1.Budget.xlsx" ? { name: "Budget.xlsx", why: "Laptop can't be reached." } : { name: "Trip plan.pdf", exists: true };
       case "library.preview":
+        // Use the same stills as the real Library, including the fallback when the system has no film decoder.
+        if (params.id === "k.sample_1") return { picture: await smallPreview(TEST_FILM) };
+        if (params.id === "k.sample_3") {
+          const path = join(o.home, "fake", "Dot.gif");
+          writeFileSync(path, movingDot(), "base64");
+          return { picture: await smallPreview(path) };
+        }
         return params.id === "k.file_2" ? { picture: HARBOUR } : {};
       case "bot.file": {
         const file = (params.file ?? {}) as { n?: number; path?: string; library?: string };
@@ -1106,7 +1166,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       // As the engine says it when a plugin came, went or was turned on: what is open reads it again.
       if (was !== connecting) event("plugins", { type: "plugin_changed", id: "moss/google", state: connecting === "connected" ? "running" : "off" });
       cloud = set === "cloud-out" || set === "cloud-off" || set === "cloud-on" ? set : undefined;
-      const want = new Map((cloud !== undefined ? [] : set === "offline" ? [noInternetCardAt(now)] : set === "retention" ? [retentionCardAt(now)] : set === "app" ? appCardsAt(now) : set === "unlock" ? unlockCardsAt(now) : set === "connect" || set === "connected" ? connectCardsAt(now) : set === "wanted" || set === "wanted-plugin" ? [wantedCard(now, set)] : set === "start-model" ? [startModelCard(now)] : set === "edit-bot" ? [editBotCard(now)] : set === "agent" ? [agentCard(now)] : set === "start" || set === "start-old" || set === "invented" ? [askingCard(now, set)] : cardsAt(now, set === "three", set === "long")).map((c) => [c.id, c]));
+      const want = new Map((cloud !== undefined || set === "none" ? [] : set === "readme" ? readmeCardsAt(now) : set === "offline" ? [noInternetCardAt(now)] : set === "retention" ? [retentionCardAt(now)] : set === "app" ? appCardsAt(now) : set === "unlock" ? unlockCardsAt(now) : set === "connect" || set === "connected" ? connectCardsAt(now) : set === "wanted" || set === "wanted-plugin" ? [wantedCard(now, set)] : set === "start-model" ? [startModelCard(now)] : set === "edit-bot" ? [editBotCard(now)] : set === "agent" ? [agentCard(now)] : set === "start" || set === "start-old" || set === "invented" ? [askingCard(now, set)] : cardsAt(now, set === "three", set === "long")).map((c) => [c.id, c]));
       // A card that was resolved and is wanted again comes back under a new id (the window keeps the ids it has seen answered).
       for (const [base, id] of [...cardNow]) {
         if (want.has(base)) continue;

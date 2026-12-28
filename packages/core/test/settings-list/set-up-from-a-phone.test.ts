@@ -32,7 +32,7 @@ async function environment(name: string) {
   const home = temp("moss-phone-set-up-"), bundled = temp("moss-phone-set-up-tree-"), secrets = new MemorySecretStore();
   mkdirSync(join(bundled, "moss"));
   writeFileSync(join(bundled, "moss", "moss.json"), JSON.stringify({ manifest: 1, id: "moss", name: "MOSS", version: "1.0.0", engines: { moss: "^1.0.0" } }));
-  for (const id of ["mac-calendar", ...BY_HAND]) cpSync(join(import.meta.dir, "../../../../plugins/moss/plugins", id), join(bundled, "moss", "plugins", id), { recursive: true });
+  for (const id of ["mac-calendar", ...BY_HAND]) cpSync(join(import.meta.dir, "../../../../plugins/moss/plugins", id), join(bundled, "moss", "plugins", id), { recursive: true, filter: (src) => !src.includes("node_modules") });
   const opened = await openPluginRegistry({ mossHome: home, os: "macos", broker: new FakeApprovalBroker({ clock: new FakeClock() }), secrets, bundledDirs: [bundled] });
   const methods = pluginRegistryMethods({ opened, host: { restart: async () => {} }, home, secrets, self: () => name });
   const fields = new PluginSettings({ registry: opened.registry, backend: filePluginSettings(home), secrets });

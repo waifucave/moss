@@ -27,6 +27,7 @@ The engine knows no program by name. A source is an entry of the point `usage.so
 - `usage.plans` keeps apart what runs now (`readings`) from the last known windows that are over (`last`) and the programs never read (`unread`). Whatever decides by a plan (a bot's own work, the side bar's ring, the composer's note) reads `readings` alone; the page and the island show the other two as words, with the time and without a bar.
 - A source's log lines are written once while they stay the same, again when they change, and once more when the plan is read again. Codex's refusals name the method, its error code and, for the known cases, what it was about; never its own text.
 - Sources are called only by an engine on the person's own home. A test has none unless it names them; both test preloads switch them off.
+- A program that ran out of time may ask for a pause (`retryAfterMs`; Antigravity: an hour). The pause ends early when the links' network watch sees a wake or a new address (`networkBack`): then it is asked once at the next read.
 - Reading happens when someone looks, not all the time. Plans are also read every half hour, and more often while an alarm is set.
 
 How each program is read, with its traps, is at the top of its reader: Codex's running totals, OpenCode's days, Claude Code's `stats-cache.json` for days whose transcripts are gone. How this was first built, in much more detail and partly overtaken: [the older page](../archive/old-app/usage.md).
@@ -56,4 +57,5 @@ An alarm belongs to one window of one plan and a percentage. It fires once, on t
 - `usage.db` has a schema number of its own (`USAGE_DB_SCHEMA_VERSION`), apart from the engine's database.
 - A source's text and paths can name the person's projects. Store a hash, never the path; log fixed words, never what a program printed.
 - `settings.usage` switches each program off, live. Off means nothing of it is read and nothing is run.
+- MOSS Code on the phones shows the plans by the page's rules, written again for each (`PlanRows.swift`, `PlanRows.kt`; the amounts in `UsageLines.swift`, `UsageLines.kt`): a change of the page's `planRows`, `quietRows`, `breakdown`, `dayBars` or `totals`, or a new split or period, changes them too. The bars are the system's own on Apple and drawn by hand on Android. MOSS itself has no Usage page, on the desktop or the phones.
 - The old sources of a test are real plugin handlers with fake programs: `packages/core/test/usage/sources-harness.ts`.

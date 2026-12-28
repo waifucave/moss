@@ -3045,6 +3045,21 @@
                 },
                 "seen": {
                   "type": "boolean"
+                },
+                "warning": {
+                  "type": "string",
+                  "enum": [
+                    "waiting_for_internet",
+                    "local_model",
+                    "waiting_for_allowance",
+                    "plan",
+                    "model_ended"
+                  ]
+                },
+                "said": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
                 }
               },
               "required": [
@@ -3627,6 +3642,21 @@
                 },
                 "seen": {
                   "type": "boolean"
+                },
+                "warning": {
+                  "type": "string",
+                  "enum": [
+                    "waiting_for_internet",
+                    "local_model",
+                    "waiting_for_allowance",
+                    "plan",
+                    "model_ended"
+                  ]
+                },
+                "said": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
                 }
               },
               "required": [

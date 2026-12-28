@@ -3,6 +3,9 @@
 // behind, closed), MOSS Code leaves it as it is and shows ONE silent system notification instead, whose click brings the
 // window forward (`bringWindowForward`). Pure: no Electron import, so Bun tests it (test/notify.test.ts).
 
+import type { StringTable } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import { needsWords } from "./native-words";
+
 export interface ClickableWindow {
   isDestroyed(): boolean;
   isMinimized(): boolean;
@@ -72,6 +75,7 @@ export interface OwnChangeDeps {
   showNotification: (n: OwnChangeNotification, onClick: () => void) => void;
   log: (line: string) => void;
   appName?: string;
+  strings?(): StringTable;
 }
 
 /** Handles an arriving own-change card without ever raising, showing, restoring, focusing or opening a window.
@@ -115,7 +119,7 @@ export class OwnChangeNotifier {
     const appName = this.deps.appName ?? "MOSS Code";
     const payload: OwnChangeNotification = card.notice !== undefined
       ? { title: card.notice.title, body: card.notice.body, silent: true }
-      : { title: `${card.botName ?? appName} needs you`, body: `Open ${appName} to answer.`, silent: true };
+      : { ...needsWords(this.deps.strings?.(), card.botName ?? appName, appName), silent: true };
 
     try {
       this.deps.showNotification(payload, () => this.deps.bringForward());

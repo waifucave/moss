@@ -252,7 +252,7 @@ export async function realDay(app: string, electron: string, pictures: string) {
       return "Eight picture paths and a note reached the provider, with eight thumbnails in the conversation";
     });
     await row("Ask for the picture and note back and open Library", "both files in the reply and the note in Library", async () => {
-      await send(call("MessagePerson", { text: "Here they are.", files: [photo, file].map(p => p.replaceAll("\\", "/")), ends_turn: true }));
+      await send(call("MessagePerson", { body: "Here they are.", attachmentIds: [photo, file].map(p => p.replaceAll("\\", "/")) }));
       await w.waitFor("two returned files", "document.querySelectorAll('.bubble-row--bot .reply-files button').length >= 2");
       await side("Library");
       await w.waitFor("the note kept", contains(".library", "Travel"));
@@ -300,17 +300,17 @@ export async function realDay(app: string, electron: string, pictures: string) {
     for (const [kind, name, trigger] of [
       ["schedule", "Morning train", { schedule: "every 6h" }],
       ["page", "Timetable", { trigger: { type: "page", url: "https://" + FAKE_PUBLIC_SITE + "/article", every: "1h" } }],
-      ["webhook", "Arrivals", { webhook: true }],
+      ["webhook", "Arrivals", { trigger: { type: "webhook" } }],
     ] as const) {
       await row("Ask for " + name, "a " + kind + " routine in the sidebar", async () => {
         await open("brook", "Brook");
         const start = home.fake.requests.length;
-        await send(call("Routine", { do: "create", name, instructions: "Report the train time.", ...trigger }));
+        await send(call("CreateRoutine", { thread: "new", name, instructions: "Report the train time.", ...trigger }));
         const routine = await until(kind + " trigger saved", 45_000, async () => {
           const list = await home.client.request<{ routines: { id: string; name: string; triggers: { type: string }[] }[] }>("routine.list", { bot: "brook" });
           const found = list.routines.find(r => r.name === name && r.triggers.some(t => t.type === kind));
           const attempts = home.fake.requests.slice(start);
-          const called = attempts.findIndex(r => r.toolUse?.endsWith("Routine") && r.lastUserText.includes(name));
+          const called = attempts.findIndex(r => r.toolUse?.endsWith("CreateRoutine") && r.lastUserText.includes(name));
           const refusal = called < 0 ? undefined : attempts.slice(called + 1).find(r => r.toolResult?.isError)?.toolResult;
           if (!found && refusal) throw new Error("Did not see " + kind + " saved (" + routineFailure(refusal.text) + ")");
           return found;

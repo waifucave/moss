@@ -86,13 +86,16 @@ function taskNotification(fields: Record<string, string | undefined>, block: "re
 }
 
 /** `deviceLine`: the device line due before a user's message (`sessions/device-line.ts`), when the caller has one; it goes
- *  first, in the model's input only. `about`: what is known of the agent a message or a report is from. */
-export function formatTurnInput(input: TurnInput, kind: "bot" | "side-thread", deviceLine?: string, about?: AboutAgent): string {
+ *  first, in the model's input only. `ids`: the session attaches files by their ids. `about`: what is known of the agent a message or a report is from. */
+export function formatTurnInput(input: TurnInput, kind: "bot" | "side-thread", deviceLine?: string, about?: AboutAgent, ids = false): string {
   switch (input.from) {
     case "user": {
       const parts = [deviceLine ?? "", spokenLine(input.spoken) ?? "", input.text];
       for (const img of input.images ?? []) parts.push(`[Image #${img.n}: ${img.path}]`);
       for (const f of input.files ?? []) parts.push(`[File #${f.n}: ${f.path}]`);
+      // (On a line of its own: a line above is copied into a task as it is, and read there.)
+      const kept = [...(input.images ?? []).map((f) => ["Image", f] as const), ...(input.files ?? []).map((f) => ["File", f] as const)].flatMap(([what, f]) => (f.file === undefined ? [] : [`${what} #${f.n} is ${f.file}`]));
+      if (ids && kept.length > 0) parts.push(`[In the library: ${kept.join(", ")}]`);
       return parts.filter((p) => p.length > 0).join("\n");
     }
     case "reaction":
@@ -115,7 +118,8 @@ export function formatTurnInput(input: TurnInput, kind: "bot" | "side-thread", d
       }, "result", `${input.text}${filesNamedLine(input.text)}`);
     }
     case "routine":
-      if (kind === "side-thread") return wrap("routine", { name: input.name, id: input.routine }, input.text);
+      if (kind === "side-thread" || input.wakes === "due") return wrap("routine", { name: input.name, id: input.routine }, input.text);
+      if (input.wakes === "missed") return wrap("routine", { name: input.name }, input.text);
       // A notification: the frame tells the bot to write it up for the person. A posted result folded in here
       // (the shown fallback, or one written before the flag) is already the person's to see, so it reads as it is.
       return wrap("routine-result", {

@@ -19,7 +19,7 @@ public struct MessagePage: Hashable, Sendable {
 ///
 /// A client never gives a screen raw JSON: it hands back the models in `Models.swift`. It signs card answers and
 /// user messages with the device's own key itself (no Face ID, Touch ID or passcode is asked for).
-public protocol EngineClient: AnyObject, Sendable {
+public protocol EngineClient: AnyObject, SessionWorkClient, StartLocationClient, RepositoryClient, CodeDirectoryClient, SessionTerminalClient, CodeProjectClient, CodeScheduleClient, VoiceTalkClient {
     /// The computer this phone is paired with; `nil` before the first pairing.
     var pairedComputer: PairedComputer? { get async }
     func joinSharedEnvironments() async
@@ -40,7 +40,10 @@ public protocol EngineClient: AnyObject, Sendable {
     func memory(bot: String) async throws -> [BotMemoryFile]
     func memoryText(bot: String, path: String) async throws -> String
     /// What a bot is looking at now; no engine serves a phone this yet.
-    func screenNow(bot: String) async throws -> BotScreenNow?
+    /// What a bot does on an environment's screen (`on`: another one than the phone is connected to), its picture only where it isn't the one numbered `after`; nil: it uses nothing there.
+    func botScreen(bot: String, after: UInt64?, on: String?) async throws -> BotScreenNow?
+    /// The bot has the screen again that this phone took over (`ScreenWatching.takeFrom`), and goes on.
+    func giveBackScreen(bot: String, on: String?) async throws
     func botMoods() async -> [String: String]
     /// `bot.list` joined with `bot.summaries`.
     func bots() async throws -> [Bot]
@@ -69,7 +72,10 @@ public protocol EngineClient: AnyObject, Sendable {
     @discardableResult func move(session: String, _ act: MoveAct) async throws -> String?
     func changes(session: String) async throws -> SessionChanges
     func files(session: String, path: String, offset: Int) async throws -> SessionFilePage
+    func findFiles(session: String, query: String, mode: String, cursor: String?) async throws -> FolderMatches
+    func createFile(name: String, format: String) async throws -> CreatedFile
     func organize(session: String, edit: SessionEdit) async throws
+    func deleteCodingSession(_ id: String, confirmed: Bool) async throws -> [String]
     func options(session: String) async throws -> SessionOptions
     func setOption(session: String, _ change: SessionOption) async throws
     func sessions() async throws -> [SessionRow]
@@ -196,6 +202,7 @@ public protocol EngineClient: AnyObject, Sendable {
     func saveSecret(name: String, purpose: String, value: String) async throws
     /// `plugin.auth.signIn` with a provider's key, once over the live link: whether the key was taken.
     func saveProviderKey(plugin: String, index: Int, key: String) async throws -> Bool
+    func providerBrowser(plugin: String, index: Int) async throws -> URL?
 
     /// The state of the link now (`events()` tells the changes), and forgetting this computer.
     func connectionState() async -> ConnectionState
@@ -242,7 +249,7 @@ public struct LevelChange: Equatable, Sendable {
 public struct SessionEditUnavailable: Error, Sendable { public init() {} }
 
 public enum SessionEdit: Sendable, Encodable {
-    case title(String), pinned(Bool), archived(Bool)
+    case title(String), pinned(Bool), archived(Bool), label(String?), unread, transcript(String)
     /// Under another session in the list, or at the top level.
     case under(String?)
 
@@ -250,6 +257,9 @@ public enum SessionEdit: Sendable, Encodable {
         var value = encoder.singleValueContainer()
         switch self {
         case .title(let title): try value.encode(["title": title])
+        case .label(let name): try value.encode(["label": name])
+        case .unread: try value.encode(["unread": true])
+        case .transcript(let style): try value.encode(["transcript": style])
         case .pinned(let pinned): try value.encode(["pinned": pinned])
         case .archived(let archived): try value.encode(["archived": archived])
         case .under(let session): try value.encode(["under": session])
@@ -263,7 +273,11 @@ public struct SessionOptions: Equatable, Sendable {
         public let id: String
         public let name: String
         public var on: Bool
-        public init(id: String, name: String, on: Bool) { self.id = id; self.name = name; self.on = on }
+        public var needsSignIn: Bool
+        public var canSignIn: Bool
+        public init(id: String, name: String, on: Bool, needsSignIn: Bool = false, canSignIn: Bool = false) {
+            self.id = id; self.name = name; self.on = on; self.needsSignIn = needsSignIn; self.canSignIn = canSignIn
+        }
     }
     public var awake: Bool
     public var connectors: [Connector]
@@ -315,14 +329,18 @@ public extension EngineClient {
     func move(session: String, _ act: MoveAct) async throws -> String? { throw EnvironmentRefused(words: "That didn't work.") }
     func changes(session: String) async throws -> SessionChanges { throw SessionPanelUnavailable() }
     func files(session: String, path: String, offset: Int) async throws -> SessionFilePage { throw SessionPanelUnavailable() }
+    func findFiles(session: String, query: String, mode: String, cursor: String?) async throws -> FolderMatches { throw SessionPanelUnavailable() }
+    func createFile(name: String, format: String) async throws -> CreatedFile { throw SessionPanelUnavailable() }
     func organize(session: String, edit: SessionEdit) async throws { throw SessionEditUnavailable() }
+    func deleteCodingSession(_ id: String, confirmed: Bool) async throws -> [String] { throw SessionEditUnavailable() }
     func options(session: String) async throws -> SessionOptions { throw SessionEditUnavailable() }
     func setOption(session: String, _ change: SessionOption) async throws { throw SessionEditUnavailable() }
     func routines(bot: String) async throws -> RoutineListing { throw RoutineListUnavailable() }
     func looks(session: String) async throws -> OwnWorkListing { throw RepliesNotOffered() }
     func memory(bot: String) async throws -> [BotMemoryFile] { [] }
     func memoryText(bot: String, path: String) async throws -> String { "" }
-    func screenNow(bot: String) async throws -> BotScreenNow? { nil }
+    func botScreen(bot: String, after: UInt64?, on: String?) async throws -> BotScreenNow? { nil }
+    func giveBackScreen(bot: String, on: String?) async throws {}
     func searchPage(bot: String, cursor: Int64?) async throws -> (messages: [ChatMessage], next: Int64?) {
         let page = try await conversation(bot: bot, before: cursor, limit: 60)
         return (page.messages, page.hasMore ? page.messages.first?.at : nil)
@@ -369,6 +387,7 @@ public extension EngineClient {
     func host<A: Sendable>(_ request: HostRequest<A>) async throws -> A { throw HostSettingsNotOffered() }
     func saveSecret(name: String, purpose: String, value: String) async throws { throw NotSaved() }
     func saveProviderKey(plugin: String, index: Int, key: String) async throws -> Bool { throw NotSaved() }
+    func providerBrowser(plugin: String, index: Int) async throws -> URL? { throw HostSettingsNotOffered() }
     func saveSettingKey(computer: String, id: String, value: String?) async throws -> SettingsEntry { throw NotSaved() }
     /// Single-host fallback for clients that do not track multiple hosts.
     func keptFiles(_ ids: [String]) async throws -> [KeptFile] { [] }

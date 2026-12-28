@@ -8,8 +8,20 @@ public struct BotMemoryFile: Identifiable, Hashable, Sendable {
     public var name: String { ((path as NSString).lastPathComponent as NSString).deletingPathExtension }
     public init(path: String, at: Int64) { self.path = path; self.at = at }
 }
-/// What a bot is looking at now: the picture of its page (base64), the page's title and address.
+/// What a bot does on an environment's screen now (`screen.bot`): in which app, and the newest picture it took there itself.
 public struct BotScreenNow: Hashable, Sendable {
-    public var picture: String, title: String, address: String
-    public init(picture: String, title: String, address: String) { self.picture = picture; self.title = title; self.address = address }
+    /// The whole screen, or the part of it the bot looked at; false: one app's window.
+    public var whole: Bool
+    public var app: String?
+    /// What it does, in its own words.
+    public var doing: String?
+    /// The newest picture's number, and the picture where it is a new one.
+    public var number: UInt64?, picture: Data?
+    /// The bot's own pointer in the picture, as parts of its width and height.
+    public var pointer: CGPoint?
+    /// One of the person's devices has the screen, and the bot waits.
+    public var taken: Bool
+    public init(whole: Bool = false, app: String? = nil, doing: String? = nil, number: UInt64? = nil, picture: Data? = nil, pointer: CGPoint? = nil, taken: Bool = false) {
+        self.whole = whole; self.app = app; self.doing = doing; self.number = number; self.picture = picture; self.pointer = pointer; self.taken = taken
+    }
 }

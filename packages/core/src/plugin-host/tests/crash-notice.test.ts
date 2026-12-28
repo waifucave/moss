@@ -138,9 +138,9 @@ describe("a bot's plugin stopped by the crash rules", () => {
       expect(w.delivered).toEqual([{ bot: "alpha", disposition: "turn", text }]);
       await until("the bot's turn", 20_000, () => (w.driver.turns.length === 1 ? true : undefined));
       expect(w.driver.turns[0]).toMatchObject({ input: { from: "notice", label: "Plugin stopped", text }, origin: "plugin" });
-      // On the wire, the core's note, in a turn of its own: what stopped and why, without where the bot finds the log.
-      const wire = projectRecords(w.sessions.history("b_alpha"), { sessionId: "b_alpha" } as never) as { type: string; from?: unknown; label?: string; text?: string }[];
-      expect(wire.find((e) => e.type === "note")).toMatchObject({ from: { kind: "core" }, label: "Plugin stopped", text: text.replace(" PluginStatus reel has the log.", "") });
+      // On the wire a turn of its own, and no line of it in the chat: the bot tells the person (the owner, 2026-12-27).
+      const wire = projectRecords(w.sessions.history("b_alpha"), { sessionId: "b_alpha", kind: "bot" } as never) as { type: string; from?: unknown; label?: string; text?: string }[];
+      expect(wire.find((e) => e.type === "note")).toBeUndefined();
       expect(wire.some((e) => e.type === "turn_started")).toBe(true);
       expect(w.lines.some((l) => l.includes("reel stopped; told its builder alpha (turn)"))).toBe(true);
 

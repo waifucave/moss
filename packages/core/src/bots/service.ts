@@ -9,9 +9,8 @@
 // * **Side threads** (§6.4, §7): a routine's run gets a session of its own under the bot, with the same instructions
 //   and memory, on the computer that holds the routine; its short result is given to the bot's main conversation as
 //   a notification the person does not see (`notify`, contracts/session-host.ts), the bot takes a turn on it and
-//   writes it up in its own words, and the side thread ends. Only when the bot cannot write it up — the conversation
-//   stopped or failed, or its turn on the notification failed — is the raw result posted as it was (`routine_result`),
-//   once. A run a crash cut off says it was interrupted when its bot loads again, and ends. The routine
+//   writes it up in its own words, and the side thread ends. Where its turn fails or the conversation is closed, the report waits
+//   for the bot's next turn, once, and nobody is shown it. A run a crash cut off says it was interrupted when its bot loads again, and ends. The routine
 //   engine that decides when runs happen is M3's; `runSideThread` is its door.
 // * **Tasks** (§6.4): `Fork` gives a copy of the bot, which knows the conversation, one task beside it (`fork`), in a side thread marked `fork`. Its report comes
 //   as an agent's does.
@@ -49,11 +48,11 @@ import {
 import type { Clock } from "../contracts/clock";
 import { ContractError, Listeners, type Unsubscribe } from "../contracts/common";
 import type { PluginRegistry } from "../contracts/plugin-registry";
-import { DELIVERY_ID_MAX, type DeliveredInput, type Disposition, type SessionDriver, type TurnEnd, type UserInput } from "../contracts/session-host";
+import { DELIVERY_ID_MAX, type DeliveredInput, type Disposition, type SessionDriver, type TurnEnd, type UserInput, type TurnInput } from "../contracts/session-host";
 import type { DurableSessionHost, PersonsInput } from "../sessions/durable-host";
 import type { BotGate } from "./gate";
 import { memoryBlock } from "./prompt";
-import { isOwnWork } from "./own-work";
+import { isOwnWork, PLAN_NOTE_LABEL } from "./own-work";
 import type { CopyPoint } from "../runtime-sdk/turn-loop/copied-chat";
 import { EXCHANGE_DEPTH_LIMIT } from "../sessions/exchange-depth";
 import { visualAnswersOn } from "./visual-answers";
@@ -84,7 +83,9 @@ import { moveInputs, pendingPluginBots } from "./move";
 import { botOrderFile, readMarkFile, type BotRecordStore, type SyncedBotFields } from "./records";
 import type { BotSource } from "./source";
 import { hostOs } from "../tree/names";
-import { ENDING_QUESTION, endingOf, wantedToSay } from "../routines/ending";
+import type { Brought } from "../routines/calls";
+import { ENDING_QUESTION, endingOf, SMALL_ENDING, wantedToSay } from "../routines/ending";
+import { isLocalModel } from "../local-model/address";
 import type { OutboxHooks } from "../links/outbox";
 
 /** A bot as it stands now: its plugin's entry under the user layer. */
@@ -135,6 +136,8 @@ export interface BotSessionContext {
   readonly task?: { title: string; point?: CopyPoint };
   /** That copy is of what MOSS keeps of the conversation, in words, not of what the model has read. */
   readonly copyInWords?: true;
+  /** With `copyOf`: it begins with the conversation's instructions and tools, to the letter, and knows nothing that was said there (a routine's `thread: new`). */
+  readonly copyAlone?: true;
   /** The device an attached session acts on, as recorded for it (`attachedComputer` of its meta); absent: its own computer. */
   readonly attachedComputer?: string;
   /** The session attached to another computer (a device id): the host records it, so a restart and a takeover keep it. */
@@ -220,24 +223,14 @@ export function routineResultId(sideThread: string): string {
   return `routine-result:${sideThread}`.slice(0, DELIVERY_ID_MAX);
 }
 
-/** The delivery id of the posted (shown) fallback for a side thread's result, when its bot could not write the
- *  notification up: its own id, so the fallback lands once beside the notification, never instead of it. */
-export function routineShownId(sideThread: string): string {
-  return `routine-shown:${sideThread}`.slice(0, DELIVERY_ID_MAX);
-}
-
-/** A side thread's finished result, as its bot's conversation is told it (`#postRoutineResult`). `note` is one plain
- *  line the notification carries beside the report (a routine model that fell back to the bot's own). */
-interface RoutineResultNotice {
+/** A side thread's finished result, as its bot's conversation is told it. */
+interface RoutineReport {
   routine: string;
   name: string;
   sideThread: string;
   text: string;
-  /** The person's words for a run that failed; its bot reads `text`. */
-  said?: string;
   failed: boolean;
-  at?: number;
-  note?: string;
+  at: number;
   lately?: string;
   unasked?: true;
 }
@@ -316,8 +309,6 @@ export interface BotServiceOptions {
   modelOffer?(model: string): "offered" | "starting" | "absent" | "not-running";
   /** Where a model that has ended goes, and the sentence that says so (`model-ended.ts`); undefined for one that is still served. */
   movedOn?(model: string, effort?: string): { model: string; effort?: string; from: string; text: string } | undefined;
-  /** The name of a model that has ended, for the line that says so; undefined for one that is still served. */
-  endedName?(model: string): string | undefined;
   /** Asks the local servers again where their answer is out of date (`LocalServers.refresh`, at most 1.5 s), before a
    *  decision that needs a fresh fact: a bot made or edited on a local model. Default: nothing to ask. */
   refreshModels?(): Promise<void>;
@@ -348,10 +339,9 @@ export interface SideThreadRun {
   computer?: string;
   /** The level the run gets: the routine's own, once its card was answered, else its computer's (§7). */
   level?: Level;
-  /** The model (and effort) the routine's file names for its runs; without them, the bot's own. An unavailable
-   *  model falls back to the bot's own, said in one plain line in the result notification. */
-  model?: string;
-  effort?: string;
+  /** A look's (`own-work.ts`): the light model it goes on where that can be used. Every other run goes on the bot's own model and effort as they are when it
+   *  begins (the owner, 2026-12-27), so it reads what that model has read already. */
+  light?: { model: string; effort?: string };
   /** Told the side thread's id as the run starts (`routine.runNow` answers with it). */
   onSession?(id: string): void;
   /** Its result stays with whoever ran it: nothing of it is posted (a look, `own-work.ts`). */
@@ -383,7 +373,7 @@ const SUMMARY_PAGE = 200;
 /** The events that make a bot's last line, and who it is from. */
 const SUMMARY_FROM: Readonly<Record<string, "user" | "bot" | "note">> = {
   user_message: "user", assistant_message: "bot",
-  routine_result: "note", note: "note", plugin_message: "note",
+  note: "note", plugin_message: "note",
 };
 
 /** A message as one line for MOSS's list: line breaks and hiding characters as spaces, at most 200 characters. */
@@ -443,17 +433,12 @@ export class BotService {
   readonly #bots = new Map<string, Live>();
   /** By session, the model as checked for the turn or compaction running now (`ctx.current()`, #311 B1). */
   readonly #pins = new Map<string, Pick<EffectiveBot, "model" | "modelFrom" | "modelBundled">>();
-  /** By side thread, the model its routine's file named (checked at the run's start): `ctx.current()` runs on it
-   *  instead of the bot's own for that run alone. */
+  /** By side thread, the model a look or a task (`fork`) goes on: `ctx.current()` runs on it instead of the bot's own for that one alone. */
   readonly #sideModels = new Map<string, { model: string; effort?: string }>();
   /** The sessions that began as a copy of their bot's conversation (`isCopy`). */
   readonly #copies = new Set<string>();
   /** The level each running routine works at (`runLevel`). */
   readonly #sideLevels = new Map<string, Level>();
-  /** The routine results whose notification a turn has yet to answer (by side thread): watched until that turn ends,
-   *  so a failed write-up still shows the raw result once (`#armRoutineWatcher`). `seqs`: the notification's record
-   *  seqs (its first record, its put-backs), which a `turn_started` names when its turn takes it. */
-  readonly #routineWatchers = new Map<string, { off: () => void; seqs: Set<number> }>();
   /** Each session's merged `event` wakes, waiting for its turn to end. */
   readonly #wakes = new Map<string, PendingWakes>();
   readonly #events = new Listeners<BotServiceEvent>();
@@ -530,8 +515,6 @@ export class BotService {
     for (const finish of [...this.#copyWaits]) finish(new ContractError("bot_asleep", "the engine is stopping; the draft is kept"));
     for (const w of this.#wakes.values()) w.off();
     this.#wakes.clear();
-    for (const w of this.#routineWatchers.values()) w.off();
-    this.#routineWatchers.clear();
     this.#sideModels.clear();
     this.#sideLevels.clear();
     this.#copies.clear();
@@ -910,27 +893,26 @@ export class BotService {
     const session = mintSessionId("side-thread", { home: this.#o.home });
     const computer = run.computer ?? this.#o.computer;
     const eff = this.#effective(live);
-    // The model the routine's file names, when it is available (offered, keyed, its provider allowed as for an
-    // agent the bot starts); else the bot's own, said in one plain line in the result notification.
-    const chosen = await this.#routineModel(live, eff, session, run);
-    if (chosen.model !== eff.model || chosen.effort !== eff.effort) this.#sideModels.set(session, { model: chosen.model, ...(chosen.effort === undefined ? {} : { effort: chosen.effort }) });
+    const light = await this.#lookModel(live, eff, session, run), { model, effort } = light ?? eff;
+    if (light !== undefined) this.#sideModels.set(session, light);
     if (run.level !== undefined) this.#sideLevels.set(session, run.level);
-    if (run.chat === true) this.#copies.add(session);
+    // A run that knows nothing of the conversation begins with its instructions and tools all the same. (A look does not, nor one elsewhere than the conversation.)
+    const alone = run.chat !== true && run.quiet !== true && computer === this.#runner();
+    if (run.chat === true || alone) this.#copies.add(session);
     const startedAt = this.#o.clock.now();
     const shellMode = this.#newShellMode();
     // A copy of a conversation that is nearly full would shorten itself, at every run anew: the conversation is shortened first, once, for itself too. Where that
     // can't be now (a turn runs), the run gets it as MOSS keeps it in words.
     // (On another environment than the one that runs the bot only those words are there.)
     let inWords = run.chat === true && computer !== this.#runner();
-    if (run.chat === true && !inWords && this.#o.nearlyFull?.(live.mainSession, chosen.model) === true) {
+    if (run.chat === true && !inWords && this.#o.nearlyFull?.(live.mainSession, model) === true) {
       inWords = host.turnOrigin(live.mainSession) !== undefined || await host.compact(live.mainSession, "full").then((r) => r !== "compacted", () => true);
     }
-    // (Another model or effort reads the conversation for itself.)
-    const readOver = run.chat === true && !inWords && chosen.model === eff.model && chosen.effort === eff.effort ? this.#o.copyReads?.(live.mainSession) : undefined;
+    const readOver = run.chat === true && !inWords ? this.#o.copyReads?.(live.mainSession) : undefined;
     host.open({
       id: session, kind: "side-thread", bot: id, parent: live.mainSession, computer, title: run.name, routine: run.routine,
-      model: chosen.model, ...(chosen.effort === undefined ? {} : { effort: chosen.effort }), shellMode,
-    }, this.#driver(live, this.#context(live, session, "side-thread", computer, run.level, shellMode, undefined, run.chat !== true ? undefined : inWords ? "words" : "copy")));
+      model, ...(effort === undefined ? {} : { effort }), shellMode,
+    }, this.#driver(live, this.#context(live, session, "side-thread", computer, run.level, shellMode, undefined, run.chat !== true ? alone ? "alone" : undefined : inWords ? "words" : "copy")));
     run.onSession?.(session);
     const turnOver = (): Promise<TurnEnd> => new Promise<TurnEnd>((resolve) => {
       const off = host.subscribe(session, (r) => {
@@ -955,22 +937,20 @@ export class BotService {
     if (end.reason === "end_turn" && run.always !== true && run.lately !== undefined) {
       // What it tried to send the person and couldn't is its report, where its last message holds none: "I've told them" would lose it.
       const wanted = endingOf(end.text) === undefined ? wantedToSay(host.history(session)) : "";
-      const ending = endingOf(end.text) ?? (wanted === "" ? undefined : { report: wanted }) ?? await turn(ENDING_QUESTION).then((r) => (r.reason === "end_turn" && (r.text ?? "").trim() !== "" ? endingOf(r.text) : undefined), () => undefined);
+      const ending = endingOf(end.text) ?? (wanted === "" ? undefined : { report: wanted }) ?? await this.#shortly(session, model, () => turn(ENDING_QUESTION)).then((r) => (r?.reason === "end_turn" && (r.text ?? "").trim() !== "" ? endingOf(r.text) : undefined), () => undefined);
       if (ending !== undefined && "nothing" in ending) nothing = true;
       else if (ending !== undefined && ending.report !== "") end = { ...end, text: ending.report };
     }
     readOver?.(end.reason === "end_turn");
     const text = sideThreadResult(end), said = sideThreadSaid(end);
     // Only a turn that ended on its own went well; a refusal, a failure (a timeout among them), a stop or a cut-off
-    // didn't (lane G's routineFailed).
+    // didn't.
     const failed = end.reason !== "end_turn";
     const endedAt = this.#o.clock.now();
-    // The report goes to the bot's conversation as a notification it writes up itself (to the computer running the
-    // bot, wherever that is: the host forwards it, review S1); one id per side thread's result, so the restart
-    // sweep's "interrupted" for the same run is the same delivery and never lands beside the real one.
-    if (run.quiet !== true && !nothing) await this.#postRoutineResult(live.mainSession, {
-      routine: run.routine, name: run.name, sideThread: session, text, ...(said === undefined ? {} : { said }), failed, at: endedAt,
-      ...(chosen.note === undefined ? {} : { note: chosen.note }), ...(run.lately === undefined || failed ? {} : { lately: run.lately() }), ...(run.unasked === true ? { unasked: true as const } : {}),
+    // One id per side thread's result, so the restart sweep's "interrupted" for the same run is the same delivery and never lands beside the real one.
+    if (run.quiet !== true && !nothing) this.#report(live.mainSession, {
+      routine: run.routine, name: run.name, sideThread: session, text, failed, at: endedAt,
+      ...(run.lately === undefined || failed ? {} : { lately: run.lately() }), ...(run.unasked === true ? { unasked: true as const } : {}),
     });
     await host.stop(session, "the run ended");
     this.#sideModels.delete(session);
@@ -982,213 +962,75 @@ export class BotService {
     };
   }
 
-  /** The model a routine's run goes on: its file's, when offered, keyed and its provider allowed as for a model an
-   *  agent the bot starts runs on (`checkAgentModel`); else the bot's own, with the one plain line the result
-   *  notification carries saying so. Its effort: its file's, else the bot's own one's when the model is the bot's. */
-  async #routineModel(live: Live, eff: EffectiveBot, session: string, run: SideThreadRun): Promise<{ model: string; effort?: string; note?: string }> {
-    const named = run.model?.trim();
-    if (named === undefined || named === "") {
-      const effort = run.effort ?? eff.effort;
-      return { model: eff.model, ...(effort === undefined ? {} : { effort }) };
-    }
-    // The model the routine names has ended: the one that takes its place, said once in the bot's conversation.
-    const to = this.#o.movedOn?.(named, run.effort);
-    const wanted = to?.model ?? named;
-    const said = to !== undefined && this.#o.host.history(live.mainSession).some((r) => r.type === "input" && r.input.from === "routine" && (r.input as { note?: string }).note === to.text);
-    const fallback = (): { model: string; effort?: string; note: string } => ({
-      model: eff.model, ...(eff.effort === undefined ? {} : { effort: eff.effort }),
-      note: ((ended) => (ended === undefined ? `The routine's model ${wanted} isn't available, so this run used the bot's own model (${eff.model}).`
-        : `${ended} has ended, so this run used the bot's own model (${eff.model}). Another can be picked in the routine.`))(this.#o.endedName?.(named)),
+  /** A run's short question on the model MOSS runs itself, held to `SMALL_ENDING`; undefined where the answer didn't come within it: the run ends then, and its
+   *  session's stop ends the turn, so the model is free for the next one. On any other model it takes what it takes. */
+  async #shortly(session: string, model: string, ask: () => Promise<TurnEnd>): Promise<TurnEnd | undefined> {
+    const { host, clock } = this.#o;
+    const small = isLocalModel(model) || host.history(session).some((r) => r.type === "driver" && r.event.type === "continuity_warning" && r.event["warning"] === "local_model");
+    if (!small) return ask();
+    const began = clock.monotonic();
+    let wrote = 0, last = began, tooMuch!: () => void;
+    const long = new Promise<"length">((resolve) => { tooMuch = () => resolve("length"); });
+    const off = host.onTransient(session, (e) => {
+      if (e.type !== "assistant_delta" || typeof e["delta"] !== "string") return;
+      wrote += e["delta"].length;
+      last = clock.monotonic();
+      if (wrote > SMALL_ENDING.characters) tooMuch();
     });
-    const offer = this.#o.modelOffer?.(wanted);
-    if (offer === "absent" || offer === "not-running") return fallback();
-    if (this.#o.hasKeyFor?.(wanted) === false) return fallback();
-    const consent = this.#o.providerConsent;
-    if (consent !== undefined) {
-      const verdict = await consent.checkAgentModel(eff, wanted, live.mainSession, { asker: session, origin: "routine" });
-      if (!verdict.ok) return fallback();
-    }
-    const effort = to !== undefined && run.effort !== undefined ? to.effort : run.effort ?? (wanted === eff.model ? eff.effort : undefined);
-    return { model: wanted, ...(effort === undefined ? {} : { effort }), ...(to === undefined || said ? {} : { note: to.text }) };
-  }
-
-  /** Gives a finished run's report to its bot's conversation: as a notification (`notify`) the bot takes a turn on
-   *  and writes up, watched until that turn ends; when the conversation is already stopped or failed, or the
-   *  delivery itself is refused (it ended meanwhile), the raw result is posted as it was instead, once. */
-  async #postRoutineResult(mainSession: string, n: RoutineResultNotice): Promise<void> {
-    const host = this.#o.host;
-    const main = host.get(mainSession);
-    if (main === undefined || main.status === "stopped" || main.status === "failed") {
-      await this.#showRoutineResult(mainSession, n);
-      return;
-    }
-    const watcher = this.#armRoutineWatcher(mainSession, n);
+    let timer!: ReturnType<Clock["setTimeout"]>;
+    const late = new Promise<"time">((resolve) => { timer = clock.setTimeout(() => resolve("time"), SMALL_ENDING.ms); });
     try {
-      const { seq } = await host.deliver(mainSession, {
-        from: "routine", routine: n.routine, name: n.name, sideThread: n.sideThread, text: n.text, ...(n.said === undefined ? {} : { said: n.said }), failed: n.failed,
-        notify: true, ...(n.at === undefined ? {} : { at: n.at }), ...(n.note === undefined ? {} : { note: n.note }), ...(n.lately === undefined ? {} : { lately: n.lately }), ...(n.unasked === true ? { unasked: true as const } : {}),
-        deliveryId: routineResultId(n.sideThread),
-      } as DeliveredInput);
-      // A deduped retry records nothing new: seed the watch with the first record's seq, which its turn names.
-      watcher?.seed(seq);
-    } catch (err) {
-      watcher?.cancel();
-      this.#warn(`the side thread ${n.sideThread}'s result didn't reach ${mainSession} as a notification: ${err instanceof Error ? err.message : String(err)}`);
-      await this.#showRoutineResult(mainSession, n);
-    }
-  }
-
-  /** Posts a run's raw result into its bot's conversation, titled with the routine's name, as it was always shown:
-   *  the fallback when the bot could not write the notification up. Its own delivery id, so it lands once. */
-  async #showRoutineResult(mainSession: string, n: RoutineResultNotice): Promise<void> {
-    try {
-      await this.#o.host.deliver(mainSession, {
-        from: "routine", routine: n.routine, name: n.name, sideThread: n.sideThread, text: n.text, ...(n.said === undefined ? {} : { said: n.said }), failed: n.failed,
-        deliveryId: routineShownId(n.sideThread),
-      } as DeliveredInput);
-    } catch (err) {
-      this.#warn(`the side thread ${n.sideThread}'s result wasn't shown in ${mainSession}: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  }
-
-  /** Watches one notification (`notify` for `n.sideThread`) until the turn that took it ends: written up
-   *  (`end_turn`) and it is done; failed, refused or stopped and the raw result is shown instead. Cut off
-   *  (`interrupted`/`cancelled`): if the host put the notification back in line it waits for its next turn
-   *  (noted, kept watching); if it never went back, the bot never got it, and the raw result is shown.
-   *  Returns its cancel (unsubscribe only) and `seed` (a deduped delivery's first seq); absent when the session
-   *  can't be watched here (it loads later: `#rearmRoutineResults` arms it then). Already armed: the seeds join
-   *  the existing watch and nothing is returned. */
-  #armRoutineWatcher(mainSession: string, n: RoutineResultNotice, seedSeqs: Iterable<number> = []): { cancel: () => void; seed: (seq: number) => void } | undefined {
-    const existing = this.#routineWatchers.get(n.sideThread);
-    if (existing !== undefined) {
-      for (const s of seedSeqs) existing.seqs.add(s);
+      const end = ask();
+      end.catch(() => {});
+      const first = await Promise.race([end, long, late]);
+      if (typeof first !== "string") return first;
+      const now = clock.monotonic();
+      this.#o.warn?.(`session ${session}: the local model's answer to the run's short question was cut at its ${first} limit after ${((now - began) / 1000).toFixed(1)} s: ${wrote} characters written, ${wrote > 0 && now - last < 3_000 ? "more was still coming" : "nothing more was coming"}; the run's own words are its report`);
       return undefined;
-    }
-    const host = this.#o.host;
-    const seqs = new Set<number>(seedSeqs);
-    let took = false;
-    let settled = false;
-    let off: () => void = () => {};
-    const settle = (show: boolean): void => {
-      if (settled) return;
-      settled = true;
+    } finally {
+      clock.clearTimeout(timer);
       off();
-      this.#routineWatchers.delete(n.sideThread);
-      if (show) void this.#showRoutineResult(mainSession, n);
-    };
-    try {
-      off = host.subscribe(mainSession, (r) => {
-        if (settled) return;
-        if (r.type === "input" && r.input.from === "routine" && r.input.sideThread === n.sideThread && r.input.notify === true) {
-          seqs.add(r.seq);
-          if (r.requeues !== undefined) seqs.add(r.requeues);
-          if (r.disposition === "folded") took = true;
-          return;
-        }
-        if (r.type === "turn_started") {
-          const body = r as { takes?: unknown; inputSeq?: unknown };
-          const takes = Array.isArray(body.takes) ? body.takes.filter((x): x is number => typeof x === "number") : typeof body.inputSeq === "number" ? [body.inputSeq] : [];
-          if (takes.some((s) => seqs.has(s))) took = true;
-          return;
-        }
-        if (r.type === "status" && (r.status === "stopped" || r.status === "failed") && !took) {
-          settle(true);
-          return;
-        }
-        if (r.type !== "turn_ended" || !took) return;
-        took = false;
-        switch (r.end.reason) {
-          case "end_turn":
-            settle(false);
-            return;
-          case "failed":
-          case "refusal":
-          case "stopped":
-            settle(true);
-            return;
-          default: {
-            // Interrupted or cancelled: shown only when the notification never went back in line for another turn.
-            const back = host.history(mainSession).some((x) => x.type === "input" && x.requeues !== undefined && seqs.has(x.requeues));
-            if (!back) settle(true);
-          }
-        }
-      });
-    } catch {
-      return undefined;
-    }
-    this.#routineWatchers.set(n.sideThread, { off, seqs });
-    return {
-      cancel: () => {
-        if (settled) return;
-        settled = true;
-        off();
-        this.#routineWatchers.delete(n.sideThread);
-      },
-      seed: (seq: number) => { seqs.add(seq); },
-    };
-  }
-
-  /** Re-arms the watch on notifications a restart left unanswered in a bot's conversation (its write-up turn cut
-   *  off, or failed while no engine watched): a turn that already failed taking one shows its raw result now;
-   *  one still waiting (in line, or put back) is watched again; one written up is left alone. */
-  #rearmRoutineResults(live: Live): void {
-    const host = this.#o.host;
-    const pending = new Map<string, RoutineResultNotice>();
-    const seqsOf = new Map<string, Set<number>>();
-    const lastEnd = new Map<string, TurnEnd["reason"]>();
-    const requeued = new Set<number>();
-    let takes: Set<number> | undefined;
-    const addSeq = (side: string, seq: number): void => {
-      const set = seqsOf.get(side) ?? new Set<number>();
-      set.add(seq);
-      seqsOf.set(side, set);
-    };
-    for (const r of host.history(live.mainSession)) {
-      if (r.type === "input") {
-        if (r.requeues !== undefined) requeued.add(r.requeues);
-        const input = r.input;
-        if (input.from !== "routine" || input.own !== undefined) continue;
-        if (input.notify === true) {
-          if (r.requeues === undefined) pending.set(input.sideThread, {
-            routine: input.routine, name: input.name, sideThread: input.sideThread, text: input.text,
-            failed: input.failed ?? false, ...(input.at === undefined ? {} : { at: input.at }), ...(input.note === undefined ? {} : { note: input.note }),
-          });
-          else if (!pending.has(input.sideThread)) pending.set(input.sideThread, {
-            routine: input.routine, name: input.name, sideThread: input.sideThread, text: input.text,
-            failed: input.failed ?? false, ...(input.at === undefined ? {} : { at: input.at }), ...(input.note === undefined ? {} : { note: input.note }),
-          });
-          addSeq(input.sideThread, r.seq);
-          if (r.disposition === "folded") takes?.add(r.seq);
-        } else pending.delete(input.sideThread);
-        continue;
-      }
-      if (r.type === "turn_started") {
-        const body = r as { takes?: unknown; inputSeq?: unknown };
-        const list = Array.isArray(body.takes) ? body.takes.filter((x): x is number => typeof x === "number") : typeof body.inputSeq === "number" ? [body.inputSeq] : [];
-        takes = new Set(list);
-        continue;
-      }
-      if (r.type === "turn_ended" && takes !== undefined) {
-        for (const seq of takes) {
-          for (const [side, set] of seqsOf) if (set.has(seq) && pending.has(side)) lastEnd.set(side, r.end.reason);
-        }
-        takes = undefined;
-      }
-    }
-    for (const [side, notice] of pending) {
-      const end = lastEnd.get(side);
-      const back = [...(seqsOf.get(side) ?? [])].some((seq) => requeued.has(seq));
-      if (end === "failed" || end === "refusal" || end === "stopped" || ((end === "interrupted" || end === "cancelled") && !back)) {
-        this.#routineWatchers.get(side)?.off();
-        this.#routineWatchers.delete(side);
-        void this.#showRoutineResult(live.mainSession, notice);
-      } else if (end === undefined || ((end === "interrupted" || end === "cancelled") && back)) {
-        this.#armRoutineWatcher(live.mainSession, notice, seqsOf.get(side) ?? []);
-      }
-      // Answered (`end_turn`): nothing owed.
     }
   }
 
+  /** A routine that runs in its bot's conversation (`thread: main`): at its time its instructions wake the bot there, after a running turn. Resolves once the
+   *  conversation has them, on disk; undefined: the ones before still wait there, and what the bot does then is this one's too. `delivery` names that one time. */
+  async wake(id: string, w: { routine: string; name: string; text: string; at: number; delivery: string; missed?: true; unasked?: true; brought?: Brought; /** It brings something of its own (a message, a webhook):
+   *  where one still waits, that one entry has both, in these words. */ joined?: (waiting: { text: string; brought?: Brought }) => { text: string; brought: Brought } }): Promise<string | undefined> {
+    const live = this.#must(id), host = this.#o.host;
+    if (this.#o.gate.paused) throw new ContractError("refused", "the bots are paused; routines don't run until the user resumes them");
+    const same = (i: TurnInput): boolean => i.from === "routine" && i.wakes === "due" && i.routine === w.routine, { joined } = w;
+    if (joined !== undefined) { if (await host.rewordWaiting(live.mainSession, same, (i) => (i.from === "routine" ? { ...i, ...joined(i) } : i))) return live.mainSession; }
+    else if (w.missed !== true && host.waitsInLine(live.mainSession, same)) return undefined;
+    await host.deliver(live.mainSession, {
+      from: "routine", routine: w.routine, name: w.name, sideThread: live.mainSession, text: w.text, notify: true, wakes: w.missed === true ? "missed" : "due", at: w.at,
+      ...(w.unasked === true ? { unasked: true as const } : {}), ...(w.brought === undefined ? {} : { brought: w.brought }), deliveryId: w.delivery.slice(0, DELIVERY_ID_MAX),
+    });
+    return live.mainSession;
+  }
+
+  /** The light model a look goes on (`own-work.ts`), when it is offered, keyed and its provider allowed as for a model an agent the bot starts runs on
+   *  (`checkAgentModel`); undefined: it goes on the bot's own. */
+  async #lookModel(live: Live, eff: EffectiveBot, session: string, run: SideThreadRun): Promise<{ model: string; effort?: string } | undefined> {
+    const { model, effort } = run.light ?? {};
+    if (model === undefined) return undefined;
+    const offer = this.#o.modelOffer?.(model);
+    if (offer === "absent" || offer === "not-running" || this.#o.hasKeyFor?.(model) === false) return undefined;
+    const verdict = await this.#o.providerConsent?.checkAgentModel(eff, model, live.mainSession, { asker: session, origin: "routine" });
+    if (verdict?.ok === false) return undefined;
+    const at = effort ?? (model === eff.model ? eff.effort : undefined);
+    return { model, ...(at === undefined ? {} : { effort: at }) };
+  }
+
+  /** A finished run's report to its bot's conversation: a notification the bot takes a turn on. The run's own session owes it, on disk, until the conversation has
+   *  it, once (`SessionHost.owe`); what the bot's turn never took comes with its next one (the host puts it back). Nothing of it is ever drawn for the person: the
+   *  bot decides what to say of it (the owner, 2026-12-27). */
+  #report(mainSession: string, n: RoutineReport): void {
+    this.#o.host.owe(n.sideThread, mainSession, {
+      from: "routine", routine: n.routine, name: n.name, sideThread: n.sideThread, text: n.text, failed: n.failed,
+      notify: true, at: n.at, ...(n.lately === undefined ? {} : { lately: n.lately }), ...(n.unasked === true ? { unasked: true as const } : {}), deliveryId: routineResultId(n.sideThread),
+    });
+  }
 
   // ── Bots as engine data (lane BT): with records as the source ────────────────────────────────────
 
@@ -1553,14 +1395,17 @@ export class BotService {
   #summaryOf(live: Live): BotSummary {
     const host = this.#o.host;
     const id = live.mainSession;
-    let last: BotSummary["last"];
+    let last: BotSummary["last"], saidSince = false;
     const length = host.length(id), stands = host.standing(id);
     for (let end = length, scanned = 0; end > 0 && last === undefined && scanned < SUMMARY_SCAN; end -= SUMMARY_PAGE, scanned += SUMMARY_PAGE) {
       const start = Math.max(0, end - SUMMARY_PAGE);
       const events = projectRecords(host.history(id, { afterSeq: start - 1, limit: end - start }), { kind: "bot", sealed: true, ...(stands === undefined ? {} : { stands }) });
       for (let i = events.length - 1; i >= 0 && last === undefined; i--) {
-        const e = events[i] as { type: string; text?: unknown; ts?: unknown };
+        const e = events[i] as { type: string; text?: unknown; ts?: unknown; label?: unknown };
         const from = SUMMARY_FROM[e.type];
+        // The card about the plan goes with any message after it, one with files alone or one taken back too: then it is no line here either.
+        if (e.type === "reply_files" || e.type === "message_gone") saidSince = true;
+        if (saidSince && e.type === "note" && e.label === PLAN_NOTE_LABEL) continue;
         if (from === undefined || typeof e.text !== "string" || e.text.trim() === "") continue;
         const answers = (e as { answersQuestion?: unknown }).answersQuestion;
         last = { text: summaryLine(typeof answers === "string" ? answerLine(events.slice(0, i), answers) : e.text), from, at: typeof e.ts === "number" ? e.ts : 0 };
@@ -1753,7 +1598,6 @@ export class BotService {
     }
     if (plugin === undefined) this.#followSummary(live);
     await this.#endCutOffRuns(bot.id, live.mainSession);
-    this.#rearmRoutineResults(live);
     this.#emitBot(live);
   }
 
@@ -1768,9 +1612,8 @@ export class BotService {
       try {
         const main = host.get(mainSession);
         if (s.routine !== undefined && !isOwnWork(s.routine) && main !== undefined) {
-          // As a finished run's report: a notification the bot writes up, or the raw result shown when it cannot
-          // (the conversation stopped or failed included, `#postRoutineResult`).
-          await this.#postRoutineResult(mainSession, {
+          // As a finished run's report.
+          this.#report(mainSession, {
             routine: s.routine, name: s.title ?? s.routine, sideThread: s.id, text: sideThreadResult({ reason: "interrupted" }), failed: true, at: s.updatedAt,
           });
         }
@@ -1950,7 +1793,7 @@ export class BotService {
   }
 
   /** The bot now, with the model pinned while a checked turn or compaction runs (#311 B1): the rest stays fresh.
-   *  A side thread whose routine named a model runs on that one instead (checked at its start, `#routineModel`). */
+   *  A look on its light model (`#lookModel`) and a task (`fork`) run on theirs instead. */
   #current(live: Live, sessionId: string): EffectiveBot {
     const bot = this.#effective(live);
     const pin = this.#pins.get(sessionId);
@@ -1978,7 +1821,7 @@ export class BotService {
     return newSessionShellMode(this.#o.shellMode?.());
   }
 
-  #context(live: Live, sessionId: string, kind: "bot" | "side-thread", computer: string, level?: Level, shellMode?: string, attachedComputer?: string, copy?: "copy" | "words", task?: BotSessionContext["task"]): BotSessionContext {
+  #context(live: Live, sessionId: string, kind: "bot" | "side-thread", computer: string, level?: Level, shellMode?: string, attachedComputer?: string, copy?: "copy" | "words" | "alone", task?: BotSessionContext["task"]): BotSessionContext {
     const paths = botPaths(this.#o.home, live.id);
     const gate = this.#o.gate;
     // A bot's conversation moves with the environment that runs the bots, and its context lives on: read now, never as it was when it
@@ -1995,7 +1838,7 @@ export class BotService {
       visitedChanged: (visited: readonly string[]) => {
         try { this.#o.host.setAttachedVisited?.(sessionId, visited); } catch { /* a session that has ended records nothing */ }
       },
-      ...(kind === "side-thread" ? { parentSession: live.mainSession } : {}), ...(copy === undefined ? {} : { copyOf: live.mainSession, ...(copy === "words" ? { copyInWords: true as const } : {}), ...(task === undefined ? {} : { task }) }),
+      ...(kind === "side-thread" ? { parentSession: live.mainSession } : {}), ...(copy === undefined ? {} : { copyOf: live.mainSession, ...(copy === "words" ? { copyInWords: true as const } : copy === "alone" ? { copyAlone: true as const } : {}), ...(task === undefined ? {} : { task }) }),
       botId: live.id,
       sessionId,
       kind,

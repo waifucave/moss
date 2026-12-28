@@ -38,6 +38,7 @@ public struct MessageBox: Equatable, Sendable {
     public var waiting: [Waiting]
     /// How much of the context's window is used (0 to 1); `nil` when the agent reports none.
     public var used: Double?
+    public var work: WorkControls?
     /// The folders it works in beside its own; `nil`: it can't be given any.
     public var folders: [String]?
     public init(joins: Bool = false, compacts: Bool = false, sideChats: Bool = false, commands: [Command] = [], waiting: [Waiting] = [], used: Double? = nil, folders: [String]? = nil) {
@@ -54,6 +55,10 @@ extension MessageBox: Decodable {
                   sideChats: try c.decodeIfPresent(Bool.self, forKey: .sideChats) ?? false,
                   commands: try c.decode([Command].self, forKey: .commands), waiting: try c.decode([Waiting].self, forKey: .waiting),
                   folders: try c.decodeIfPresent([String].self, forKey: .folders))
+        if let more = try? WorkControls(from: decoder),
+           more.compactAt != nil || more.manyAgents != nil || more.style != nil || more.changesFolder == true || more.plans == true {
+            work = more
+        }
     }
 }
 
@@ -65,7 +70,6 @@ public enum BoxAct: Equatable, Sendable {
     case sendNow(Int64)
     /// The conversation so far becomes a summary.
     case compact
-    case resend
     /// A side chat beside the session; its id comes back.
     case sideChat
     /// Another version of a chat, up to the person's message at this place, which they write anew; its id comes back.
@@ -85,6 +89,7 @@ public struct RepliesNotOffered: Error, Sendable { public init() {} }
 struct SlashCommand: Equatable, Identifiable, Sendable {
     enum Does: Equatable, Sendable {
         case model, permissions, changes, compact, sideChat, branch, rename
+        case work(String)
         /// A plugin's command, by its full name.
         case plugin(String)
         /// The agent's own (`true`): only ever a message of its own, never inside a running turn. Or a skill.
@@ -100,11 +105,12 @@ struct SlashCommand: Equatable, Identifiable, Sendable {
     var id: String { name }
 }
 
-/// The commands of a session's message box, and what a typed line means. The desktop's `slash-rows.ts`, with what a phone can do: what needs
-/// the computer's own window (another folder, a file saved, the files taken back) is not in it.
+/// The commands of a session's message box. A session supplies its own optional controls.
 enum SlashCommands {
     /// `agent`: the session's, once it is known and a new session could be shown from here.
-    static func all(box: MessageBox, offers: ComposerOffers, sideChat: Bool, agent: AgentBackend? = nil) -> [SlashCommand] {
+    static func all(box: MessageBox, offers: ComposerOffers, sideChat: Bool, agent: AgentBackend? = nil, work: Bool = false,
+                    terminal: Bool = false, startOver: Bool = false, rewind: Bool = false, memory: Bool = false,
+                    plugins: Bool = false) -> [SlashCommand] {
         var out: [SlashCommand] = []
         // In the desktop's order.
         if !offers.models.isEmpty { out.append(.init(name: "model", about: "Choose the model this session runs on", does: .model)) }
@@ -115,6 +121,27 @@ enum SlashCommands {
         else if let agent, !agent.sideChats, !sideChat { out.append(.init(name: "btw", about: "Ask something on the side; the conversation doesn't see it", does: .sideChat, off: SideAsk.off(agent.name))) }
         if let agent, !sideChat { out.append(.init(name: "fork", about: "Go on from here in a session of its own", does: .branch, off: agent.branches == nil ? Branches.off(agent.name) : nil)) }
         if !sideChat { out.append(.init(name: "rename", about: "Give this session another name", takes: "the new name", does: .rename)) }
+        if work, !sideChat {
+            if plugins {
+                out.append(.init(name: "plugins", about: "Open plugins and the catalogue", does: .work("plugins")))
+                out.append(.init(name: "mcp", about: "Open connectors and MCP servers", does: .work("connectors")))
+            }
+            if rewind { out.append(.init(name: "rewind", about: "Review changes and restore earlier files", does: .changes)) }
+            if startOver { out.append(.init(name: "clear", about: "Start a new session in this folder", does: .work("clear"))) }
+            if memory { out.append(.init(name: "memory", about: "Edit instructions and project notes", does: .work("memory"))) }
+            out.append(.init(name: "help", about: "Find a command", does: .work("commands")))
+            out.append(.init(name: "copy", about: "Copy the last answer", does: .work("copy")))
+            out.append(.init(name: "export", about: "Save or share the session as Markdown", does: .work("export")))
+            out.append(.init(name: "environment", about: "Show the working environment and folder", does: .work("agents")))
+            if box.folders != nil { out.append(.init(name: "add-dir", about: "Choose another folder to work in", does: .work("folders"))) }
+            if offers.plans { out.append(.init(name: "plan", about: "Have the agent plan before making changes", does: .work("plan"))) }
+            if terminal { out.append(.init(name: "terminal", about: "Open the session’s terminal", does: .work("terminal"))) }
+            out.append(.init(name: "tasks", about: "Show background tasks", does: .work("tasks")))
+            out.append(.init(name: "agents", about: "Open the session overview", does: .work("agents")))
+            if box.used != nil || box.work?.compactAt != nil { out.append(.init(name: "context", about: "Show context and compaction", does: .work("context"))) }
+            if box.work?.style != nil { out.append(.init(name: "output-style", about: "Choose how the agent answers", does: .work("style"))) }
+            if !offers.efforts.isEmpty { out.append(.init(name: "effort", about: "Choose the effort", does: .model)) }
+        }
         for c in box.commands {
             out.append(.init(name: c.name, about: c.description, takes: c.hint ?? (c.kind == "skill" ? "what it should do" : nil), does: .agent(own: c.kind != "skill")))
         }

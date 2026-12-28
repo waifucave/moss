@@ -20,6 +20,8 @@ import {
   type UsageGroup,
 } from "../src/model/usage";
 import { memoryUsage } from "../src/fake";
+import ja from "../locales/ja.json" with { type: "json" };
+import { setLanguage, setTranslator } from "../src/strings";
 import { NOW, LAST_KNOWN, SAMPLE_PLANS, sampleRows } from "../src/fixtures";
 import { UsageTab } from "../src/ui/UsageTab";
 import { UsageView } from "../src/ui/UsageView";
@@ -45,6 +47,8 @@ describe("words and numbers", () => {
     expect(sourceTitle("private-chats")).toBe("Private chats");
     expect(sourceTitle("someone-else")).toBe("someone-else");
     expect(["5h", "weekly", "7d", "daily", "monthly", "session"].map(windowTitle)).toEqual(["5-hour", "Weekly", "Weekly", "Daily", "Monthly", "session"]);
+    // As the engine names them.
+    expect(["five_hour", "weekly_scoped:opus", "five_hour:gemini", "weekly:claude & gpt", "other@1440"].map(windowTitle)).toEqual(["5-hour", "Weekly · Opus", "5-hour · Gemini", "Weekly · Claude & gpt", "Daily"]);
   });
 
   test("relative times", () => {
@@ -99,9 +103,22 @@ describe("plans", () => {
       ["Antigravity", undefined, "Not read yet"],
     ]);
     expect(quietRows({ readings: [], last: [{ ...LAST_KNOWN.last![0]!, readAt: NOW - 16 * 3_600_000 }] }, NOW, "UTC")[0]!.status).toBe("80% on Nov 4, 23:20");
+    try {
+      setLanguage("ja");
+      setTranslator((key, vars) => String((ja.strings as Record<string, unknown>)[key] ?? key).replace(/\{(\w+)\}/g, (_, name: string) => String(vars?.[name])));
+      expect(quietRows({ readings: [], last: [{ ...LAST_KNOWN.last![0]!, readAt: NOW - 16 * 3_600_000 }] }, NOW, "UTC")[0]!.status).toBe("11月4日 23:20時点で80%");
+    } finally {
+      setLanguage(undefined);
+      setTranslator(null);
+    }
     expect(quietRows({ readings: SAMPLE_PLANS }, NOW)).toEqual([]);
     // Nothing read of any app is the page's one line, not one for each.
     expect(quietRows({ readings: [], unread: ["codex", "antigravity"] }, NOW)).toEqual([]);
+  });
+
+  test("a plan's name starts large; an app that names none stands alone", () => {
+    const title = (source: string, plan: string) => planRows([{ ...SAMPLE_PLANS[0]!, source, plan }], NOW)[0]!.title;
+    expect([title("codex", "pro"), title("antigravity", "antigravity")]).toEqual(["Codex · Pro", "Antigravity"]);
   });
 
   test("readings from two environments name the environment", () => {
@@ -295,6 +312,17 @@ describe("the Usage section of Settings", () => {
     };
     expect(await drawn([CLOUD])).toEqual(["Tokens per day", "Nov 5: 1.5k tokens", "100%"]);
     expect(await drawn([CLOUD, use("p:1", "anthropic/claude-sonnet-5-5", 0.5)])).toEqual(["Cost per day", "Nov 5: $0.50", "100%", "0%"]);
+  });
+
+  test("a day nobody has a price for says so, one without use is $0; a bot's own part has its share also where all was free", async () => {
+    const { container, unmount } = render(<UsageView api={memoryUsage([use("u:1", "studio/text")], [])} now={() => NOW} timeZone="UTC" />);
+    await settle();
+    expect([...container.querySelectorAll(".cl-usage__day")].slice(-2).map((d) => d.getAttribute("aria-label"))).toEqual(["Nov 4: $0", "Nov 5: not priced"]);
+    unmount();
+    const own = render(<UsageView api={memoryUsage([{ ...CLOUD, bot: "alpha" }, { ...CLOUD, id: "c:2", bot: "alpha", kind: "own" }], [])} now={() => NOW} by="bot" />);
+    await settle();
+    expect([...own.container.querySelectorAll(".cl-usage__table tbody td:nth-child(5)")].map((c) => c.textContent)).toEqual(["100%", "50%"]);
+    own.unmount();
   });
 
   test("a local server beside a paid provider: the paid sum alone, the server's own row Free", async () => {

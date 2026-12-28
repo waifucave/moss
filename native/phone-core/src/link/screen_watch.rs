@@ -37,7 +37,7 @@ use iroh::endpoint::{RecvStream, SendStream, VarInt};
 use serde_json::{json, Value};
 use tokio::sync::{mpsc, oneshot, watch, Notify, OwnedSemaphorePermit, Semaphore};
 
-use super::tab_watch::{ack_frame, ack_with, parse_frame, PathNote, TabEnd, TabFrame, MAX_PAYLOAD};
+use super::tab_watch::{ack_frame, ack_with, parse_frame, PathNote, TabEnd, TabFrame, MAX_PAYLOAD, TAKE_CALL};
 use super::{Inner, Session, DIAL_TIMEOUT, HELLO_TIMEOUT};
 use crate::{
     bytes::{b64, from_b64},
@@ -1329,6 +1329,23 @@ impl ScreenWatch {
             Some(q) => q.push(droppable, line),
             None => Err(CoreError::refused("this screen can't be controlled from here right now")),
         }
+    }
+
+    /// Takes the screen over from a bot (`screen.take`), through this watch: the bot stops there until it is given back, or a moment after the watch ended.
+    /// Refused in the environment's own words. Asked again for the same bot it changes nothing.
+    pub async fn take_from(&self, bot: String) -> Result<(), CoreError> {
+        let (shared, session) = (self.shared.clone(), self.session.clone());
+        crate::runtime::spawn(async move {
+            if shared.stopped() || shared.over.load(Ordering::Acquire) {
+                return Err(CoreError::Closed { reason: "the watch has ended".into() });
+            }
+            let r = session.request("screen.take", whose(json!({ "bot": bot, "stream": shared.stream }), shared.on.as_deref()), Some(TAKE_CALL)).await?;
+            if r.is_object() && r.get("ok").and_then(Value::as_bool) != Some(false) {
+                return Ok(());
+            }
+            Err(CoreError::refused("the screen couldn't be taken over"))
+        })
+        .await
     }
 
     /// Hears the computer, or no longer. Only after it said that it can be heard (`Session`): an older one skips the line.

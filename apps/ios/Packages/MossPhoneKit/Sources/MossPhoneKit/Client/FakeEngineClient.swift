@@ -13,6 +13,7 @@ public actor FakeEngineClient: EngineClient {
         case quiet
         case privateEntry
         case codeLayout
+        case work
         /// Paired; two sessions stand under another one, one of them a step further in.
         case nested
         case replyFiles
@@ -122,6 +123,10 @@ public actor FakeEngineClient: EngineClient {
         case cardColours
         /// Paired; Alpha's conversation holds four notes about commands that waited for the person: allowed, finished (exit 0 and 2) and declined.
         case approvals
+        /// Paired; the person's own long messages from edge to edge, so one lies under the bot's name wherever the chat stands.
+        case longSaid
+        /// Paired; every warning a bot's chat can hold, one of each kind, at the foot of Alpha's conversation.
+        case warnings
         /// Paired; Alpha's and the coding session c2's conversations hold a Queued message, a Not delivered one and a Not run one.
         case delivery
         /// Paired; the computer shares its two displays (Settings, Screen): still pictures, the pointer and its shape.
@@ -163,6 +168,9 @@ public actor FakeEngineClient: EngineClient {
         /// Paired; a running coding session (c1) with its reasoning rows: titled and done, done with no title, hidden, and
         /// one still thinking.
         case thinking
+        /// Paired; a running coding session (c1) with its quiet lines: a compaction, the model out of reach, background tasks that ended, and the request
+        /// that is tried again.
+        case quietLines
         /// Paired with two separate hosts (Studio active, Workstation inactive), each with its own bots, sessions,
         /// environments, settings, notices and cards.
         case multiHost
@@ -241,6 +249,10 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var typedValuesTaken = 0
     /// When set, the next call that can fail throws it, once.
     public private(set) var failNext: Failure?
+    public func voiceReady() async throws -> Bool {
+        ProcessInfo.processInfo.arguments.contains("-botVoiceSheet") || ProcessInfo.processInfo.arguments.contains("-botVoiceReady")
+    }
+
     public func setFail(_ f: Failure?) { failNext = f }
 
     private let waitForComputer: Bool
@@ -264,6 +276,8 @@ public actor FakeEngineClient: EngineClient {
         #if DEBUG
         // For pictures: what the engine has to say, beside whatever the scenario holds.
         if ProcessInfo.processInfo.arguments.contains("-withNotices") { noticeList = SampleData.notices }
+        // And a coding session (c3) that wrote to other agents.
+        if ProcessInfo.processInfo.arguments.contains("-sentMessages") { conversations["c3"] = SampleData.sentMessages }
         #endif
         switch scenario {
         case .paleRail:
@@ -333,6 +347,55 @@ public actor FakeEngineClient: EngineClient {
                 sessionList[i].title = "Faster orders page"
                 sessionList[i].root = "home/Studio/code/shop"
                 sessionList[i].needsYou = nil
+            }
+        case .work:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            libraryBytes["o.c3.Test report.html"] = Data("<h1>Folder picker</h1><p>12 passed. 0 failed.</p>".utf8)
+            if let i = sessionList.firstIndex(where: { $0.id == "c3" }) {
+                sessionList[i].title = "Check the folder picker"
+                sessionList[i].backend = "moss-code"
+            }
+            for id in ["c1", "c2"] {
+                if let index = sessionList.firstIndex(where: { $0.id == id }) {
+                    sessionList[index].status = .idle
+                    sessionList[index].title = "Check the shopping list"
+                }
+                var suggestion = ChatMessage(id: id + "#2", role: .note, text: "", at: SampleData.ago(8))
+                suggestion.proposal = WorkProposal(id: "addition", state: "open", title: "Test the list offline",
+                    task: "Check that items added on the train are still there when the connection returns.",
+                    root: "home/Studio/shop", session: nil, worktree: id == "c1", conversation: id == "c1")
+                conversations[id] = [
+                    ChatMessage(id: id + "#1", role: .agent, text: "I can check offline changes in a separate session.", at: SampleData.ago(12)),
+                    suggestion,
+                ]
+            }
+            var call = ChatMessage(id: "c3#2", role: .note, text: "", at: SampleData.ago(60))
+            call.step = WorkStep(call: "watch", name: "Bash", mark: .longLabel)
+            var result = ChatMessage(id: "c3#3", role: .note, text: "", at: SampleData.ago(55))
+            result.step = WorkStep(call: "watch", name: nil, failed: false)
+            conversations["c3"] = [
+                ChatMessage(id: "c3#1", role: .user, text: "Run the folder picker tests and keep watching for changes.", at: SampleData.ago(75)),
+                call, result,
+                ChatMessage(id: "c3#4", role: .agent, text: "All 12 tests passed. I’ll run them again when a file changes.", at: SampleData.ago(12)),
+            ]
+            if ProcessInfo.processInfo.arguments.contains("-agentGroup"), let index = sessionList.firstIndex(where: { $0.id == "c3" }) {
+                sessionList[index].many = AgentGroup(call: "split", running: 1, finished: 2, tokens: 840)
+                let answer = "The folder picker now remembers the last folder."
+                var split = ChatMessage(id: "c3#3", role: .note, text: "", at: SampleData.ago(50))
+                split.step = WorkStep(call: "split", name: "Workflow")
+                conversations["c3"] = [
+                    ChatMessage(id: "c3#1", role: .user, text: "Check the folder picker on each platform.", at: SampleData.ago(75)),
+                    ChatMessage(id: "c3#2", role: .agent, text: answer, at: SampleData.ago(60)), split,
+                ]
+                pinnedAnswers = [.init(seq: 2, text: answer)]
+                sectionOrder = "pins,agents,environment,connectors,outputs,changes,tasks"
+                jobs = [
+                    .init(id: "picker", kind: "agent", title: "Check the folder picker", state: "running", startedAt: SampleData.ago(50), canStop: false, many: .init(running: 1, finished: 2)),
+                    .init(id: "keyboard", kind: "agent", title: "Check keyboard navigation", state: "running", startedAt: SampleData.ago(44), canStop: false, note: "Testing the arrow keys", of: "picker"),
+                    .init(id: "recent", kind: "agent", title: "Restore the last folder", state: "done", startedAt: SampleData.ago(42), endedAt: SampleData.ago(20), canStop: false, of: "picker"),
+                    .init(id: "empty", kind: "agent", title: "Open an empty folder", state: "failed", startedAt: SampleData.ago(40), endedAt: SampleData.ago(15), canStop: false, of: "picker"),
+                ]
             }
         case .codeLayout:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
@@ -580,6 +643,15 @@ public actor FakeEngineClient: EngineClient {
                 ChatMessage(id: "l1", role: .user, text: "Chart the steps, in colours you pick.", at: SampleData.ago(900)),
                 ChatMessage(id: "l2", role: .agent, text: "Here it is:\n\n\(SampleData.fenced(SampleData.colourPicked))", at: SampleData.ago(400)),
             ]
+        case .longSaid:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_alpha"] = (1...30).map { ChatMessage(id: "l\($0)", role: .user, text: "Compare the early train with the late one: what each costs, how long I wait at the change, whether there is a quiet coach, and which leaves me time for lunch at the harbour before the boat goes at two.", at: SampleData.ago(Int64(1000 - $0 * 30))) }
+        case .warnings:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_alpha"] = SampleData.warningConversation()
+            noticeList = SampleData.warningNotices + SampleData.notices.suffix(1)
         case .approvals:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -702,6 +774,12 @@ public actor FakeEngineClient: EngineClient {
             cardList = []
             conversations["c1"] = SampleData.thinkingConversation()
             statusLines["c1"] = "Working"
+        case .quietLines:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["c1"] = SampleData.quietLines
+            statusLines["c1"] = "Working"
+            if let i = sessionList.firstIndex(where: { $0.id == "c1" }) { sessionList[i].title = "Check the orchard packing lists"; sessionList[i].needsYou = nil }
         case .multiHost, .threeHosts, .joinedHosts:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             noticeList = SampleData.notices
@@ -992,6 +1070,9 @@ public actor FakeEngineClient: EngineClient {
     /// Environments that can't be asked for their routines now.
     public private(set) var routinesAway: [String]?
     public func setRoutinesAway(_ names: [String]?) { routinesAway = names }
+    /// The check of a routine's changed trigger doesn't end while this is on.
+    private var checksHeld = ProcessInfo.processInfo.arguments.contains("-slowCheck")
+    public func holdChecks(_ on: Bool) { checksHeld = on }
     public func memory(bot: String) async throws -> [BotMemoryFile] {
         try await maybeFail()
         return scenario == .everything ? SampleData.memory(for: bot).map { BotMemoryFile(path: $0.name + ".md", at: $0.at) } : []
@@ -1000,14 +1081,38 @@ public actor FakeEngineClient: EngineClient {
         try await maybeFail()
         return SampleData.memory(for: bot).first { $0.name + ".md" == path }?.text ?? ""
     }
-    public func screenNow(bot: String) async throws -> BotScreenNow? { scenario == .everything ? SampleData.screen : nil }
+    /// What a bot does on the screen, as a test sets it; the made-up computer's in `everything`.
+    private var botScreens: [String: BotScreenNow] = [:]
+    public func setBotScreen(_ now: BotScreenNow?, bot: String) { botScreens[bot] = now; emit(.botScreenChanged(bot: bot)) }
+    /// Environments that are off, and how long it takes to say so.
+    private var offPlaces = Set<String>(), offTakes: Duration = .seconds(5)
+    public func setOff(_ places: Set<String>, takes: Duration) { offPlaces = places; offTakes = takes }
+    /// The numbers each ask came with, and the bots whose screen was given back.
+    public private(set) var botScreenAsks: [UInt64?] = [], givenBack: [String] = []
+    public func botScreen(bot: String, after: UInt64?, on: String?) async throws -> BotScreenNow? {
+        try reaches(on)
+        // One that is off: the engine dials it for seconds before it says so.
+        if let on, offPlaces.contains(on) { try await Task.sleep(for: offTakes); throw Failure("not reachable") }
+        botScreenAsks.append(after)
+        if case .unreachable = await connectionState() { throw Failure("not reachable") }
+        if var now = botScreens[bot] {
+            if now.number == after { now.picture = nil }
+            return now
+        }
+        guard scenario == .everything, on == nil, let b = botList.first(where: { $0.id == bot }) else { return nil }
+        return await MainActor.run { FakeMac.of(bot: b).now }
+    }
+    public func giveBackScreen(bot: String, on: String?) async throws {
+        givenBack.append(bot)
+        if scenario == .everything, let b = botList.first(where: { $0.id == bot }) { await MainActor.run { FakeMac.of(bot: b).taken(false) } }
+    }
     public func routines(bot: String) async throws -> RoutineListing {
         try await maybeFail()
         if scenario == .everything, bot != "alpha" {
             // Kept with the others once they were asked for, so that what is changed on them stays changed.
             let own = withHost { host in
                 if !host.routines.contains(where: { $0.bot == bot }) {
-                    host.routines += SampleData.routines(for: bot).map { .init(id: $0.id, name: $0.name, state: $0.state, schedule: $0.schedule ?? "", text: "Do it, then tell me in one line how it went.", own: $0.own, bot: bot) }
+                    host.routines += SampleData.routines(for: bot).map { .init(id: $0.id, name: $0.name, state: $0.state, schedule: $0.schedule ?? "", text: "Do it, then tell me in one line how it went.", lately: $0.lately, bot: bot, thread: $0.thread ?? .fork, zone: $0.zone, why: $0.pausedWhy, starts: $0.schedule == nil ? $0.triggers.first : nil, form: $0.id == "tansy-anna" ? SampleData.annaWrites : nil) }
                 }
                 return host.routines.filter { $0.bot == bot }.map(\.view)
             }
@@ -1193,11 +1298,347 @@ public actor FakeEngineClient: EngineClient {
         return nil
     }
 
+    private static let watchCommand = "npm test -- --watch --filter folder-picker --reporter verbose"
+    private var jobs: [SessionWork.Row] = [
+        .init(id: "tests", kind: "command", title: FakeEngineClient.watchCommand, state: "running", startedAt: SampleData.ago(60), canStop: true, step: "watch", output: true),
+        .init(id: "review", kind: "agent", title: "Check keyboard navigation", state: "running", startedAt: SampleData.ago(44), canStop: true, steps: true),
+        .init(id: "types", kind: "command", title: "Check types", state: "done", startedAt: SampleData.ago(120), endedAt: SampleData.ago(88), canStop: false),
+    ]
+    private var pinnedAnswers = [AnswerPins.Pin]()
+    private var sectionOrder = ""
+    private var privateChats: [String] = []
+    private var schedules: [String: CodeSchedulePage] = [:]
+    public func codeSchedules() async throws -> CodeSchedules {
+        guard scenario == .work else { throw SessionPanelUnavailable() }
+        return CodeSchedules(routines: schedules.values.map(\.routine))
+    }
+    public func codeSchedule(_ row: CodeSchedule) async throws -> CodeSchedulePage {
+        guard let page = schedules[row.key] else { throw SessionPanelUnavailable() }
+        return page
+    }
+    public func saveSchedule(_ draft: CodeScheduleDraft, editing: CodeSchedulePage?) async throws -> CodeSchedule {
+        _ = try draft.request(editing: editing)
+        var row = CodeSchedule(id: editing?.routine.id ?? "r_" + UUID().uuidString.lowercased().prefix(8), computer: draft.computer,
+                               name: draft.name, schedule: draft.schedule, backend: draft.backend, root: draft.root, state: editing?.routine.state ?? "active")
+        row.model = draft.model; row.effort = draft.effort; row.running = editing?.routine.running
+        schedules[row.key] = CodeSchedulePage(routine: row, instructions: draft.instructions, runs: editing?.runs ?? [])
+        return row
+    }
+    public func scheduleAction(_ row: CodeSchedule, _ action: ScheduleAction) async throws -> String? {
+        let current = try await codeSchedule(row)
+        switch action {
+        case .pause(let paused): schedules[row.key]?.routine.state = paused ? "paused" : "active"
+        case .run:
+            guard current.routine.running == nil else { throw SessionPanelUnavailable() }
+            schedules[row.key]?.routine.running = "c3"
+            schedules[row.key]?.runs = [.init(session: "c3", outcome: "running", startedAt: SampleData.now)]
+            return "c3"
+        case .open(let session): return session
+        case .stop: schedules[row.key]?.routine.running = nil
+        case .remove: schedules[row.key] = nil
+        }
+        return nil
+    }
+    private var sampleProject = ProjectInfo(id: "c3", name: "Shop", computer: "Studio", root: "home/Studio/shop", backend: "moss-code")
+    private var instructionEdits: [String: String] = [:]
+    public func codeProjects() async throws -> ProjectList {
+        guard scenario == .work else { throw SessionPanelUnavailable() }
+        return ProjectList(projects: [sampleProject])
+    }
+    public func codeProject(_ id: String) async throws -> ProjectPage {
+        guard scenario == .work, id == sampleProject.id else { throw SessionPanelUnavailable() }
+        let members = sessionList.filter { $0.id == id || $0.codingProject?.id == id }.map {
+            ProjectPage.Member(id: $0.id, computer: $0.computer, status: $0.status.rawValue, title: $0.title, archived: $0.archived)
+        }
+        return ProjectPage(project: sampleProject, sessions: members, suggestions: [.init(title: "Review", text: "Check the latest changes.")])
+    }
+    public func editProject(_ original: ProjectInfo, to updated: ProjectInfo) async throws {
+        guard sampleProject.id == original.id else { throw SessionPanelUnavailable() }
+        _ = try updated.patch(from: original)
+        sampleProject = updated
+    }
+    public func openMember(_ id: String, session: String) async throws {
+        guard try await codeProject(id).sessions.contains(where: { $0.id == session }) else { throw SessionPanelUnavailable() }
+    }
+    public func moveMember(_ session: String, to project: String?) async throws {
+        guard project == nil || project == sampleProject.id, session != sampleProject.id,
+              let i = sessionList.firstIndex(where: { $0.id == session }) else { throw SessionPanelUnavailable() }
+        sessionList[i].codingProject = project.map { CodingProject(id: $0, name: sampleProject.name) }
+        emit(.sessionChanged(sessionList[i]))
+    }
+    public func tellMembers(_ id: String, words: String, message: String) async throws -> ProjectDelivery {
+        let members = try await codeProject(id).sessions.filter { $0.archived != true }
+        return ProjectDelivery(told: members.count, missed: [])
+    }
+    public func instructionFolders() async throws -> AgentInstructions {
+        AgentInstructions(projects: [.init(project: sampleProject.root, name: sampleProject.name, notes: ["MEMORY.md"])])
+    }
+    public func instructionText(project: String?, note: String?) async throws -> String {
+        instructionEdits[(project ?? "") + "/" + (note ?? "")] ?? ""
+    }
+    public func saveInstructions(project: String?, note: String?, text: String?) async throws {
+        instructionEdits[(project ?? "") + "/" + (note ?? "")] = text
+    }
+    public func exportMessages(_ id: String) async throws -> [ChatMessage] { conversations[id] ?? [] }
+    public func nextMessages(_ id: String) async throws -> [String] {
+        guard scenario == .work, id == "c3" else { return [] }
+        return ["Review the changes", "Show the test results"]
+    }
+    public func toolPictures(_ id: String, call: String, after: Int64) async throws -> ToolPictures {
+        guard scenario == .work, id == "c3" else { throw SessionPanelUnavailable() }
+        return ToolPictures(items: [])
+    }
+    public func phoneControls() async throws -> PhoneControls {
+        guard scenario == .work || ProcessInfo.processInfo.arguments.contains("-everyPlace") else { throw SessionPanelUnavailable() }
+        return PhoneControls(features: ["private", "worktree", "archive", "outside", "terminals", "plugins", "toolPreview", "indexApproval", "fileSearch", "libraryCreate", "deleteSession"], privateChats: privateChats)
+    }
+    private var terminals: [String: String] = [:]
+    private var readers: [String: AsyncStream<TerminalText>.Continuation] = [:]
+    public func openTerminal(_ id: String, on environment: String, cols: Int, rows: Int) async throws -> String {
+        guard scenario == .work, id == "c3", environment == "Studio" else { throw SessionPanelUnavailable() }
+        let tab = UUID().uuidString
+        terminals[tab] = "$ "
+        return tab
+    }
+    public func runCommand(_ id: String, command: ReplyCommand) async throws -> String {
+        let tab = try await openTerminal(id, on: "Studio", cols: 80, rows: 24)
+        terminals[tab] = "$ " + command.line + "\n"
+        return tab
+    }
+    public func watchTerminal(_ id: String, tab: String) async throws -> (TerminalText, AsyncStream<TerminalText>) {
+        guard id == "c3", let kept = terminals[tab] else { throw SessionPanelUnavailable() }
+        let (stream, reader) = AsyncStream<TerminalText>.makeStream()
+        readers[tab]?.finish()
+        readers[tab] = reader
+        return (TerminalText(kept), stream)
+    }
+    public func terminalAction(_ id: String, tab: String, _ action: TerminalAction) async throws {
+        guard id == "c3", terminals[tab] != nil else { throw SessionPanelUnavailable() }
+        switch action {
+        case .write(let data, _):
+            let part = data + "\n$ "
+            terminals[tab]?.append(part)
+            readers[tab]?.yield(TerminalText(part))
+        case .resize: break
+        case .close:
+            readers.removeValue(forKey: tab)?.finish()
+            terminals[tab] = nil
+        }
+    }
+    private var openedTab: ViewableTab?
+    public func servers(_ id: String) async throws -> ServedPages {
+        ServedPages(servers: [.init(url: "http://localhost:3000", computer: "Studio", title: "Shop", inside: nil)], notice: nil)
+    }
+    public func openPage(_ id: String, url: String) async throws -> ViewableTab {
+        let tab = ViewableTab(id: "sample-tab", computer: "Studio", owner: .session(id), title: "Shop", url: url)
+        openedTab = tab
+        return tab
+    }
+    public func findSessions(_ query: String) async throws -> SessionMatches {
+        let hits: [SessionMatches.Hit] = sessionList.compactMap { row in
+            guard let m = conversations[row.id]?.last(where: { !$0.text.isEmpty && $0.text.localizedCaseInsensitiveContains(query) }) else { return nil }
+            return SessionMatches.Hit(session: row.id, text: m.text, by: m.role == .user ? "person" : "agent", seq: EarlierShown.seq(ofMessage: m.id))
+        }
+        return SessionMatches(hits: hits, old: [], reading: false, cut: false)
+    }
+    public func earlierSessions(_ query: String, cursor: String?) async throws -> SessionArchive {
+        let archive = SessionArchive.Row(id: "old", title: "Check keyboard navigation", project: "shop", messages: 1)
+        return SessionArchive(sessions: query.isEmpty || archive.title?.localizedCaseInsensitiveContains(query) == true ? [archive] : [], cursor: nil)
+    }
+    public func earlierMessages(_ id: String, cursor: String?) async throws -> ArchivedMessages {
+        ArchivedMessages(events: [.init(type: "assistant_message", seq: 1, text: "The arrow keys move the selection.")], cursor: nil)
+    }
+    public func outsideSessions() async throws -> OutsideSessions {
+        OutsideSessions(sessions: [.init(token: "sample", folder: "shop", title: "Check the folder picker", backend: "MOSS Code")], failed: nil)
+    }
+    public func openOutside(_ token: String) async throws -> String { "c3" }
+    public func planUsage(on computer: String?) async throws -> PlanUsage {
+        // Codex last read two hours ago, its 5 hours over since; Claude Code just read; Antigravity never.
+        let now = clock(), hour: Int64 = 3_600_000, here = computer ?? "Studio"
+        // For pictures of the ring: `-planUsed 100`.
+        let said = ProcessInfo.processInfo.arguments, used = said.firstIndex(of: "-planUsed").flatMap { said.dropFirst($0 + 1).first }.flatMap { Double($0) } ?? 46
+        return PlanUsage(readings: [.init(source: "codex", computer: here, plan: "pro", window: "weekly", usedPercent: used, resetsAt: now + 72 * hour, readAt: now - 2 * hour),
+                                    .init(source: "claude-code", computer: here, plan: "max", window: "five_hour", usedPercent: min(23, used / 2), resetsAt: now + 4 * hour, readAt: now - 120_000)],
+                         last: [.init(source: "codex", computer: here, plan: "pro", window: "five_hour", usedPercent: 80, resetsAt: now - hour, readAt: now - 2 * hour)],
+                         unread: ["antigravity"])
+    }
+    public func usageTotals(on computer: String?, from: Int64, to: Int64, group: String, bot: String?) async throws -> UsageTotals {
+        // A longer period has more of it.
+        let part = from == 0 ? 6 : Double(to - from) / 604_800_000
+        func of(_ key: String, _ input: Double, _ output: Double, _ cost: Double?) -> UsageTotals.Total {
+            .init(key: key, inputTokens: Int64(input * part), outputTokens: Int64(output * part), costUsd: cost.map { $0 * part })
+        }
+        switch group {
+        case "source": return UsageTotals(groups: [of("claude-code", 758_000, 74_000, nil), of("codex", 535_000, 41_000, nil), of("moss", 2_040_000, 208_000, 5.41), of("opencode", 117_000, 7000, 0.04)])
+        case "model": return UsageTotals(groups: [of("anthropic/claude-opus", 1_400_000, 151_000, 4.62), of("moss-cloud/haiku", 640_000, 57_000, 0), of("unknown", 535_000, 41_000, nil)])
+        case "bot": return UsageTotals(groups: [of("-", 1_375_000, 129_000, 2.35), of("alpha", 1_200_000, 120_000, 3.1), of("luna", 90_000, 8000, 0)])
+        case "computer": return UsageTotals(groups: [of("Laptop", 275_000, 28_000, 0.4), of("Studio", 2_300_000, 221_000, 5.05)])
+        case "day":
+            // Each week alike: a day without use, one with nothing priced, one free.
+            let week: [(part: Double, cost: Double?)?] = [(0.22, 1.2), (0.1, nil), nil, (0.31, 2.4), (0.05, 0), (0.18, 0.9), (0.14, 0.95)]
+            let days = UsageTotals(groups: []).days(from: from, to: to, by: .tokens, most: 42).reversed()
+            return UsageTotals(groups: days.enumerated().compactMap { i, day in
+                week[i % 7].map { .init(key: day.key, inputTokens: Int64(3_450_000 * $0.part), outputTokens: Int64(330_000 * $0.part), costUsd: $0.cost) }
+            })
+        case "session": return UsageTotals(groups: [of("-", 40_000, 3000, nil), of("c1", 1_200_000, 120_000, 3.1)])
+        case "kind" where bot == "alpha": return UsageTotals(groups: [of("-", 960_000, 100_000, 2.6), of("own", 240_000, 20_000, 0.5)])
+        default: return UsageTotals(groups: [])
+        }
+    }
+    public func usageRows(on computer: String?, from: Int64, to: Int64, cursor: String?) async throws -> CodeUsageRows {
+        CodeUsageRows(rows: [.init(id: "row", computer: computer ?? "Studio", source: "MOSS Code", at: to - 60000,
+                                   inputTokens: 14000, outputTokens: 1200, model: nil, costUsd: nil)], next: nil)
+    }
+    public func beginPrivate(computer: String, model: String?, effort: String?) async throws -> String {
+        let id = "private-" + UUID().uuidString
+        privateChats.append(id)
+        conversations[id] = []
+        return id
+    }
+    public func endPrivate(_ id: String) async throws {
+        guard privateChats.contains(id) else { throw SessionPanelUnavailable() }
+        conversations[id] = nil
+        privateChats.removeAll { $0 == id }
+    }
+    public func overviewOrder() async throws -> String { sectionOrder }
+    public func saveOverviewOrder(_ order: String) async throws { sectionOrder = order }
+    public func context(_ id: String) async throws -> CodeContext {
+        CodeContext(used: 0.25, tokens: 32000, window: 128000, measured: true, fill: nil)
+    }
+    private var workControls = WorkControls(manyAgents: .init(on: false, atOnce: 4, helpers: nil),
+        style: .init(now: "default", list: [.init(name: "Brief")]), compactAt: .init(size: nil, auto: .init(limit: 128000, room: 8000),
+        sizes: [.init(limit: 128000, room: 8000), .init(limit: 64000, room: 4000)]), changesFolder: true, plans: true)
+    public func changeWork(_ id: String, _ change: WorkChange) async throws {
+        switch change {
+        case .many(let on): workControls.manyAgents?.on = on
+        case .style(let name): workControls.style?.now = name
+        case .compactAt(let size): workControls.compactAt?.size = size
+        case .folder(let path):
+            guard let index = sessionList.firstIndex(where: { $0.id == id }) else { throw SessionPanelUnavailable() }
+            sessionList[index].root = path
+            emit(.sessionChanged(sessionList[index]))
+        }
+    }
+    private(set) var outputReads = 0
+    private(set) var retries = [String]()
+    public func retryFailedTurn(_ id: String) async throws -> Int64 {
+        guard scenario == .work else { throw SessionPanelUnavailable() }
+        retries.append(id)
+        return 13
+    }
+    public func turnChanges(_ id: String, calls: [String]) async throws -> TurnChanges {
+        guard scenario == .work else { throw SessionPanelUnavailable() }
+        let diff = try await changes(session: id)
+        return TurnChanges(edits: diff.files.map { .init(call: calls.first ?? "", path: $0.path, hunks: $0.hunks) }, dropped: false)
+    }
+    public func work(_ id: String) async throws -> SessionWork {
+        // One of the finished tasks its quiet line tells of has its output still.
+        if scenario == .quietLines, id == "c1" {
+            return SessionWork(tasks: [.init(id: "crates", kind: "command", title: "Count the empty crates", state: "done", startedAt: SampleData.ago(60), endedAt: SampleData.ago(9), canStop: false, output: true)], running: 0, finished: 1)
+        }
+        guard scenario == .work else { throw SessionPanelUnavailable() }
+        let rows = id == "c3" ? jobs : []
+        let count = rows.filter(\.running).count
+        return SessionWork(tasks: rows, running: count, finished: rows.count - count)
+    }
+    public func taskPrint(_ id: String, task: String) async throws -> TaskPrint {
+        if scenario == .quietLines, task == "crates" { outputReads += 1; return TaskPrint(command: "count crates", text: "14 empty crates", cut: false) }
+        guard id == "c3", task == "tests" else { throw SessionPanelUnavailable() }
+        outputReads += 1
+        return TaskPrint(command: Self.watchCommand, text: "PASS  FolderPicker.test.ts\n\n✓ Opens the current folder\n✓ Keeps the selected item\n✓ Moves up one level\n\n12 passed · 0 failed\nWatching for changes", cut: false)
+    }
+    public func taskSteps(_ id: String, task: String) async throws -> TaskSteps {
+        TaskSteps(steps: [.init(title: "Read the focus order", state: "done", id: "read"), .init(title: "Test each arrow key", state: "running", id: "check")], more: 0)
+    }
+    public func labels(_ id: String, of: [String], make: Bool) async throws -> WorkLabels {
+        WorkLabels(labels: of.filter { ["call:watch", "task:tests"].contains($0) }.map { .init(of: $0, label: "Watch folder picker tests") }, making: [])
+    }
+    public func stopTask(_ id: String, task: String?) async throws -> Int {
+        var count = 0
+        for i in jobs.indices where jobs[i].canStop && (task == nil || task == jobs[i].id) {
+            jobs[i].state = "done"; jobs[i].canStop = false; jobs[i].endedAt = clock(); count += 1
+        }
+        return count
+    }
+    public func clearTasks(_ id: String) async throws { jobs.removeAll { !$0.running } }
+    public func answerProposal(_ id: String, proposal: String, start: Bool) async throws -> String? { start ? (id == "c1" ? "c3" : "c1") : nil }
+    public func outputs(_ id: String) async throws -> SessionOutputs {
+        SessionOutputs(items: [.init(id: "Test report.html", name: "Test report.html", kind: "page")], more: 0)
+    }
+    public func pins(_ id: String) async throws -> AnswerPins {
+        guard scenario == .work else { throw SessionPanelUnavailable() }
+        return AnswerPins(pins: pinnedAnswers)
+    }
+    public func pin(_ id: String, seq: Int64, on: Bool) async throws {
+        pinnedAnswers.removeAll { $0.seq == seq }
+        if on { pinnedAnswers.append(.init(seq: seq, text: conversations[id]?.first(where: { $0.id == "\(id)#\(seq)" })?.text ?? "")) }
+    }
+
+    private var currentBranch = "folder-picker"
+    private var seenPatch = false
+    private var pullMade = false
+    public func repositoryChanges(_ id: String) async throws -> RepositoryChanges? {
+        guard scenario == .work else { return nil }
+        let pulls: [RepositoryChanges.Pull] = pullMade ? [.init(number: 7, title: "Check keyboard navigation", url: "https://example.com/pull/7",
+            state: "open", repo: "sample/shop", checks: "running", counts: .init(total: 4, done: 2, failed: 0), added: 1, removed: 1, linked: nil)] : []
+        return RepositoryChanges(label: currentBranch, base: "main", repository: "sample/shop", added: 1, removed: 1, files: 1, uncommitted: 0, prs: pulls, canCreatePr: !pullMade)
+    }
+    public func branches(_ id: String) async throws -> BranchList {
+        guard scenario == .work else { throw SessionPanelUnavailable() }
+        return BranchList(current: currentBranch, branches: ["main", "folder-picker", "release"].map { .init(name: $0, elsewhere: nil, remote: nil) })
+    }
+    public func filePoints(_ id: String) async throws -> FilePoints {
+        guard scenario == .work else { throw SessionPanelUnavailable() }
+        return FilePoints(git: true, points: [.init(id: "first", at: SampleData.ago(80), text: "Check the folder picker")])
+    }
+    public func restorePreview(_ id: String, point: String) async throws -> RestorePreview {
+        RestorePreview(now: "current", total: 1, after: 0, largeTotal: 0, files: [.init(path: "Sources/Retry.swift", what: "changes", after: nil)], large: [])
+    }
+    public func repositoryAction(_ id: String, _ action: RepositoryAction) async throws {
+        switch action {
+        case .seen(_, let mark, let seen):
+            guard mark == "revision" else { throw SessionPanelUnavailable() }
+            seenPatch = seen
+        case .branch(let name, _): currentBranch = name
+        case .createPR: pullMade = true
+        case .unlinkPR: pullMade = false
+        case .restore(_, let now): guard now == "current" else { throw SessionPanelUnavailable() }
+        }
+    }
+    public func compare(_ id: String, base: String?, target: String?) async throws -> SessionChanges {
+        var patch = try await changes(session: id)
+        patch.base = base ?? "main"; patch.target = target ?? "working tree"
+        return patch
+    }
+    public func unchanged(_ id: String, path: String, base: String?, target: String?, from: Int, to: Int) async throws -> [String] {
+        (from...to).map { "// Line \($0)" }
+    }
     public func changes(session: String) async throws -> SessionChanges {
         try await maybeFail()
+        if scenario == .work {
+            let lines = [SessionChanges.Line(old: 3, kind: "del", text: "let delay = 2"), SessionChanges.Line(new: 3, kind: "add", text: "let delay = 4")]
+            return SessionChanges(files: [.init(mark: "revision", seen: seenPatch, path: "Sources/Retry.swift", status: "modified", from: nil,
+                added: 1, removed: 1, hunks: [.init(header: "@@ -3 +3 @@", lines: lines)], tooLarge: nil, binary: nil)], notice: nil,
+                base: "main", target: "working tree", bases: ["main", "release"], targets: ["working tree", "last commit"])
+        }
         let lines = [SessionChanges.Line(kind: "del", text: "let delay = 2"), SessionChanges.Line(kind: "add", text: "let delay = 4")]
         return SessionChanges(files: [.init(path: "Sources/Retry.swift", status: "modified", from: nil, added: 1, removed: 1,
                                              hunks: [.init(header: "@@ -1 +1 @@", lines: lines)], tooLarge: nil, binary: nil)], notice: nil)
+    }
+    public func findFiles(session: String, query: String, mode: String, cursor: String?) async throws -> FolderMatches {
+        guard scenario == .work else { throw SessionPanelUnavailable() }
+        var hits: [FolderMatches.Hit] = []
+        let path = "Sources/Retry.swift"
+        if mode != "content", path.localizedCaseInsensitiveContains(query) { hits.append(.init(path: path, folder: false, line: nil, text: nil)) }
+        if mode != "name", "let delay = 4".localizedCaseInsensitiveContains(query) { hits.append(.init(path: path, folder: false, line: 1, text: "let delay = 4")) }
+        return FolderMatches(hits: hits, next: nil, cut: false)
+    }
+    public func createFile(name: String, format: String) async throws -> CreatedFile {
+        guard scenario == .work else { throw SessionPanelUnavailable() }
+        let file = (name.isEmpty ? "Untitled" : name) + "." + format
+        let id = "p.Studio/" + file
+        libraryItems.insert(LibraryItem(id: id, name: file, at: SampleData.now, on: "Studio", own: true), at: 0)
+        return CreatedFile(id: id, name: file)
     }
     public func files(session: String, path: String, offset: Int) async throws -> SessionFilePage {
         try await maybeFail()
@@ -1220,11 +1661,25 @@ public actor FakeEngineClient: EngineClient {
         }
         optionsBySession[session] = now
     }
+    public private(set) var deletedCodingSessions: [String] = []
+    public func deleteCodingSession(_ id: String, confirmed: Bool) async throws -> [String] {
+        try await maybeFail()
+        guard confirmed, scenario == .work, !privateChats.contains(id),
+              sessionList.contains(where: { $0.id == id && $0.canDeleteFromCode }) else { throw SessionEditUnavailable() }
+        deletedCodingSessions.append(id)
+        sessionList.removeAll { $0.id == id }
+        conversations[id] = nil
+        emit(.sessionRemoved(id: id))
+        return []
+    }
     public func organize(session: String, edit: SessionEdit) async throws {
         try await maybeFail()
         guard let i = sessionList.firstIndex(where: { $0.id == session }) else { throw SessionEditUnavailable() }
         switch edit {
         case .title(let title): sessionList[i].title = title
+        case .label(let name): sessionList[i].label = name
+        case .unread: sessionList[i].unread = true
+        case .transcript(let style): sessionList[i].transcript = style
         case .pinned(let pinned): sessionList[i].pinned = pinned
         case .archived(let archived): sessionList[i].archived = archived
         case .under(let session):
@@ -1321,6 +1776,7 @@ public actor FakeEngineClient: EngineClient {
         guard var box = boxSays, let row = sessionList.first(where: { $0.id == session }) else { throw MessageBoxNotOffered() }
         box.sideChats = box.sideChats && row.sideOf == nil && (scenario != .branches || SampleData.backends.first { $0.id == row.backend }?.sideChats == true)
         box.waiting = waiting[session] ?? []
+        if scenario == .work { box.work = workControls; box.used = 0.25 }
         if row.kind == "coding", row.sideOf == nil { box.folders = addedFolders[session] ?? [] }
         return box
     }
@@ -1351,7 +1807,7 @@ public actor FakeEngineClient: EngineClient {
         switch act {
         case .takeBack(let seq): return try leaves(seq, .takenBack).text
         case .sendNow(let seq): _ = try leaves(seq, .taken); return nil
-        case .compact, .resend: return nil
+        case .compact: return nil
         case .folder(let path, let on):
             if let refusal { throw EnvironmentRefused(words: refusal) }
             addedFolders[session, default: []].removeAll { $0 == path }
@@ -1563,7 +2019,10 @@ public actor FakeEngineClient: EngineClient {
         let words = ask.words.lowercased().split(separator: " ")
         func by(_ i: LibraryItem) -> LibraryAsk.By { i.attached || i.own ? .person : i.session == nil && i.bot != nil ? .bots : .sessions }
         var all = libraryItems.filter { i in
-            words.allSatisfy { i.name.lowercased().contains($0) } && (ask.kinds.isEmpty || ask.kinds.contains(i.kind)) && (ask.by == nil || ask.by == by(i)) && (ask.bot == nil || ask.bot == i.bot)
+            if let session = ask.session, i.session != session { return false }
+            if let on = ask.computer, i.on != on { return false }
+            if let origin = ask.origin, (origin == "own") != i.own { return false }
+            return words.allSatisfy { i.name.lowercased().contains($0) } && (ask.kinds.isEmpty || ask.kinds.contains(i.kind)) && (ask.by == nil || ask.by == by(i)) && (ask.bot == nil || ask.bot == i.bot)
         }
         switch ask.sort { case .newest: break; case .oldest: all.sort { $0.at < $1.at }; case .name: all.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
         let from = cursor.flatMap(Int.init) ?? 0, to = min(from + 60, all.count)
@@ -1638,12 +2097,13 @@ public actor FakeEngineClient: EngineClient {
         // Not through `maybeFail`: a screen asks this on its own and must not spend a failure meant for another call.
         guard offersWatching else { throw Failure("no such door") }
         if case .unreachable = connection { throw Failure("unreachable") }
+        if scenario == .work, let openedTab { return [openedTab] }
         return scenario == .browserTab ? [SampleData.alphaTab] : []
     }
     public func watchTab(id: String, on: String?) async throws -> TabWatching {
         try reaches(on)
         try await maybeFail()
-        guard scenario == .browserTab, id == SampleData.alphaTab.id else { throw Failure("no such tab") }
+        guard (scenario == .browserTab && id == SampleData.alphaTab.id) || (scenario == .work && id == openedTab?.id) else { throw Failure("no such tab") }
         let w = FakeTabWatch(pieces: tabScript ?? SampleData.tabPieces, relayed: relayedWatches)
         w.refusesTake = takeRefused
         watches.append(w)
@@ -1663,6 +2123,9 @@ public actor FakeEngineClient: EngineClient {
     /// A computer whose engine doesn't offer its screen: `computerDisplays` and `watchScreen` throw `ScreenNotOffered`.
     private var offersScreen = true
     public func setOffersScreen(_ on: Bool) { offersScreen = on }
+    /// The displays the computer lists, in its order; nil: the sample's.
+    private var screenDisplays: [ComputerDisplay]?
+    public func setScreenDisplays(_ all: [ComputerDisplay]) { screenDisplays = all }
     /// The computer refuses the next watches in these words (empty: with none).
     private var screenRefusal: String?
     public func setScreenRefusal(_ words: String?) { screenRefusal = words }
@@ -1673,16 +2136,18 @@ public actor FakeEngineClient: EngineClient {
         try reaches(on)
         guard offersScreen else { throw ScreenNotOffered() }
         try await maybeFail()
+        if scenario == .everything { return await MainActor.run { ComputerDisplays(displays: [FakeMac.own.display]) } }
         guard scenario == .screenShare else { return ComputerDisplays(displays: [], reason: "screen control is not on this environment yet") }
-        return ComputerDisplays(displays: FakeScreenSamples.displays, away: FakeScreenSamples.away)
+        return ComputerDisplays(displays: screenDisplays ?? FakeScreenSamples.shared, away: FakeScreenSamples.away)
     }
     public func watchScreen(display: UInt32, on: String?) async throws -> ScreenWatching {
         try reaches(on)
         guard offersScreen else { throw ScreenNotOffered() }
         try await maybeFail()
-        if let words = screenRefusal { throw ScreenRefused(words: words) }
-        guard scenario == .screenShare, FakeScreenSamples.displays.contains(where: { $0.id == display }) else { throw Failure("no such display") }
-        let w = FakeScreenWatch(pieces: screenScript ?? FakeScreenSamples.pieces, cursor: FakeScreenSamples.cursorEvents(relayed: screenRelayed), relayed: screenRelayed, canControl: screenControl,
+        if let words = screenRefusal ?? (FakeScreenSamples.kind == "refused" ? FakeScreenSamples.refusal : nil) { throw ScreenRefused(words: words) }
+        if scenario == .everything, let w = await MainActor.run(body: { FakeMac.with(id: display).map(FakeMacWatch.init) }) { return w }
+        guard scenario == .screenShare, (screenDisplays ?? FakeScreenSamples.shared).contains(where: { $0.id == display }) else { throw Failure("no such display") }
+        let w = FakeScreenWatch(pieces: screenScript ?? FakeScreenSamples.pieces(of: display), cursor: FakeScreenSamples.cursorEvents(relayed: screenRelayed), relayed: screenRelayed, canControl: screenControl,
                                 // In the app, not in a test: what is copied there is a sample, so that copying can be seen.
                                 copies: ProcessInfo.processInfo.arguments.contains("-screen") ? "The numbers from the sheet" : nil)
         screenWatches.append(w)
@@ -1843,6 +2308,31 @@ public actor FakeEngineClient: EngineClient {
     public func recentStart() async throws -> RecentStart { try await maybeFail(); return recent }
     private var recent = SampleData.recentStart
     public private(set) var started: [StartRequest] = []
+    public func startDirectory(on computer: String, root: String?) async throws -> StartDirectory {
+        guard scenario == .work else { throw SessionPanelUnavailable() }
+        let home = "home/\(computer)"
+        if let root, root != home {
+            return StartDirectory(root: root, name: "shop", parent: home, folders: [], more: false,
+                                  git: .init(repository: "shop", branch: "main", branches: [.init(name: "main"), .init(name: "release")]))
+        }
+        return StartDirectory(root: home, name: computer, folders: [.init(root: home + "/shop", name: "shop", repository: true, branch: "main")], more: false)
+    }
+    public func repositories(on computer: String, refresh: Bool) async throws -> StartRepositories {
+        guard scenario == .work else { throw SessionPanelUnavailable() }
+        return StartRepositories(signedIn: true, repositories: [.init(repo: "sample/shop"), .init(repo: "sample/tools", root: "home/\(computer)/tools")], more: false)
+    }
+    private var clones: [String: String] = [:]
+    public func clone(on computer: String, repo: String) async throws -> String {
+        let id = UUID().uuidString
+        clones[id] = repo
+        return id
+    }
+    public func cloneStatus(on computer: String, id: String) async throws -> RepositoryClone {
+        guard let repo = clones[id] else { return RepositoryClone(state: "stopped") }
+        let name = String(repo.split(separator: "/").last ?? "")
+        return RepositoryClone(state: "done", folder: .init(root: "home/\(computer)/MOSS/\(name)", name: name, repository: true))
+    }
+    public func stopClone(on computer: String, id: String) async throws { clones[id] = nil }
     public func startSession(_ request: StartRequest) async throws -> String {
         try await maybeFail()
         if let refusal { throw EnvironmentRefused(words: refusal) }
@@ -2051,6 +2541,7 @@ public actor FakeEngineClient: EngineClient {
         try await maybeFail()
         if olderSettings || !hostPagesOffered { throw HostSettingsNotOffered() }
         hostCalls.append((request.method, request.params))
+        if request.method == "routine.edit", request.params.contains(#""trigger""#) { while checksHeld { try await Task.sleep(for: .milliseconds(20)) } }
         // Three calls may name another environment, which answers them itself.
         let named = ["plugin.list", "plugin.setEnabled", "plugin.auth.list"].contains(request.method)
             ? ((try? JSONSerialization.jsonObject(with: Data(request.params.utf8))) as? [String: Any])?["computer"] as? String : nil
@@ -2268,6 +2759,8 @@ public actor FakeEngineClient: EngineClient {
         // What is true right now, so a subscriber that joins mid-turn still shows it.
         for (subject, line) in statusLines {
             c.yield(.statusLine(subject: subject, line: line))
+            // (It stands as long as anyone looks.)
+            if scenario == .quietLines { c.yield(.retrying(subject: subject, TurnRetry(attempt: 3, most: 10, wait: 600_000))) }
             if scenario == .toolActivity {
                 let name = subject == "s_alpha" ? "mcp__moss__Browser" : "Read"
                 c.yield(.toolActivity(subject: subject, callId: "current", icon: MossIcon.tool(named: name)))

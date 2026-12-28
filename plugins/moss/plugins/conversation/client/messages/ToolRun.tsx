@@ -13,7 +13,7 @@ import { countsOf, madeBy, editedFiles } from "../edits";
 import { AppPage } from "./AppPage";
 import { Counts } from "./EditsBox";
 import { ToolResult, shortPath, writeVerb } from "../result";
-import { bridgeLabel, callWords, computerUse, connectorName, foldedPurpose, isOwnTool, pluginStep, runStatus, runSteps, scriptAction, sharedComputer, shortenPaths, splitPluginTool, titleFor, toolSentence, toolWords, sendsAgent } from "../tool-phrases";
+import { bridgeLabel, callWords, computerUse, connectorName, foldedPurpose, isOwnTool, ownBridgeTool, pluginStep, runStatus, runSteps, scriptAction, sharedComputer, shortenPaths, splitPluginTool, titleFor, toolSentence, toolWords, sendsAgent } from "../tool-phrases";
 import type { ToolCall, ToolRunItem } from "../types";
 import { isRaw, labelled } from "../work-labels";
 
@@ -225,10 +225,12 @@ function CallWords({ call, ctx, nested, alone }: { call: ToolCall; ctx: MessageC
     );
   }
   // A coding agent's name for a call can hold the whole path or command: its tool's own name heads it, the rest is its hint.
-  const name = call.edits !== undefined && !nested ? toolSentence([call]) : label ?? call.tool ?? callName(call, ctx.botId);
+  // One of MOSS's own is said in words ("Messaged an agent"); under its run's own sentence, by its plain name.
+  const own = call.tool === "SendMessage" ? call.tool : ownBridgeTool(call.name);
+  const name = call.edits !== undefined && !nested || own !== undefined && !alone ? toolSentence([call]) : label ?? own ?? call.tool ?? callName(call, ctx.botId);
   return (
     <>
-      <span className="cl-conv-call__name" title={callName(call, ctx.botId)}>{nested ? toolSentence([scriptAction(call)]) : shortenPaths(name)}</span>
+      <span className="cl-conv-call__name" title={own ?? callName(call, ctx.botId)}>{nested ? toolSentence([scriptAction(call)]) : shortenPaths(name)}</span>
       {title ? <span className="cl-conv-call__detail"><bdi>{title}</bdi></span> : null}
       {failed}
     </>

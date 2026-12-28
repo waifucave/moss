@@ -77,7 +77,7 @@ describe("the update gate", () => {
 
     // A bot's message and a routine's run arrive meanwhile: recorded and held, no turn starts.
     await b.host.deliver("b_alpha", { from: "bot", bot: "luna", session: "b_luna", text: "ping" });
-    await b.side.tools("b_alpha").find((t) => t.name === "Routine")!.run({ name: "Brief", instructions: "Brief me.", schedule: "0 8 * * *" });
+    await b.side.tools("b_alpha").find((t) => t.name === "CreateRoutine")!.run({ name: "Brief", instructions: "Brief me.", schedule: "0 8 * * *", thread: "new" });
     clock.advance(60_000);
     await flush();
     const side = b.host.list({ kind: "side-thread" })[0]!;

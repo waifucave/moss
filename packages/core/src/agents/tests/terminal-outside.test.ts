@@ -82,7 +82,7 @@ describe("a terminal in the person's own shell", () => {
       { as: "Panel", served: "mcp__web__WebFetch", input: { url: "https://example.com/" } },
       { as: "Workspace", served: "mcp__moss__Workspace", input: { remove: ["/work/a"] }, removesWorktrees: ["/work/a"] },
       { as: "Sessions", served: "mcp__moss__Sessions", input: { task: "Go." }, startsSession: { folder: "home/Studio/app", agent: "moss-code" } },
-      { as: "Routines", served: "mcp__moss__Routines", input: { instructions: "Look." }, makesRoutine: { name: "Hourly look", schedule: "every 1h", folder: "home/Studio/shop", agent: "moss-code" } },
+      { as: "CreateRoutine", served: "mcp__moss__CreateRoutine", input: { instructions: "Look." }, makesRoutine: { name: "Hourly look", schedule: "every 1h", folder: "home/Studio/shop", agent: "moss-code" } },
       { served: "Bash", input: { command: LINE }, outsideTab: { cwd: "/work/shop" } },
     ];
     for (const [level, why] of [["ask", "the person declined it"], ["read-only", "this environment's level doesn't allow it"]] as const) {

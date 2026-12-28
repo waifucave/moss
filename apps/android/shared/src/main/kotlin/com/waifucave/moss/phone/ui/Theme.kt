@@ -65,9 +65,15 @@ data class MossColors(
     /** A file's sign, and the square it stands on. */
     val fileInk: Color,
     val fileGround: Color,
+    /** "failed" in a coding session's line of finished tasks: the desktop's (its red, a fifth of it the quiet grey). */
+    val failedWord: Color,
     val errorInk: Color,
     val errorRim: Color,
     val errorGround: Color,
+    /** The same card in orange. */
+    val warningInk: Color,
+    val warningRim: Color,
+    val warningGround: Color,
 )
 
 val Ink = Color(0xFF1B1D2B)
@@ -75,7 +81,8 @@ val Ink = Color(0xFF1B1D2B)
 internal val WaitingFill = Color(0xFFB24F00)
 
 private val Light = MossColors(
-    errorInk = Color(0xFFB02018), errorRim = Color(0xFFD7261C).copy(alpha = .5f), errorGround = Color(0xFFD7261C).copy(alpha = .07f),
+    failedWord = Color(0xFFB64545), errorInk = Color(0xFFB02018), errorRim = Color(0xFFD7261C).copy(alpha = .5f), errorGround = Color(0xFFD7261C).copy(alpha = .07f),
+    warningInk = Color(0xFF8F4A00), warningRim = Color(0xFFD97A00).copy(alpha = .55f), warningGround = Color(0xFFE68200).copy(alpha = .09f),
     dark = false, background = Color.White, text = Color(0xFF111111), secondary = Color(0xFF5C5C5C), tertiary = Color(0xFFC4C4C7),
     userBubble = Color(0xFF121212), userBubbleText = Color.White, botBubble = Color(0xFFF0F0F0),
     inverse = Color(0xFF121212), onInverse = Color.White, softButton = Color(0xFFF3F3F3),
@@ -84,7 +91,8 @@ private val Light = MossColors(
     quiet = Color(0xFF5C5C5C), cardGround = Color.White, fileInk = Color(0xFFC9382A), fileGround = Color(0x17C9382A),
 )
 private val Dark = MossColors(
-    errorInk = Color(0xFFFFA69E), errorRim = Color(0xFFFF453A).copy(alpha = .6f), errorGround = Color(0xFFFF453A).copy(alpha = .13f),
+    failedWord = Color(0xFFCC7974), errorInk = Color(0xFFFFA69E), errorRim = Color(0xFFFF453A).copy(alpha = .6f), errorGround = Color(0xFFFF453A).copy(alpha = .13f),
+    warningInk = Color(0xFFFFC88A), warningRim = Color(0xFFFF9F0A).copy(alpha = .55f), warningGround = Color(0xFFFF9F0A).copy(alpha = .12f),
     dark = true, background = Color.Black, text = Color(0xFFF2F2F2), secondary = Color(0xFFADADAD), tertiary = Color(0xFF48484A),
     userBubble = Color(0xFFEDEDED), userBubbleText = Color(0xFF121212), botBubble = Color(0xFF212121),
     inverse = Color(0xFFEDEDED), onInverse = Color(0xFF121212), softButton = Color(0xFF2B2B2B),

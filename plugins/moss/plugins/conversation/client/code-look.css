@@ -718,6 +718,28 @@ button.cl-conv-working__beside[aria-expanded="true"] > span {
   color: inherit;
 }
 
+/* The words beside a step's name give way, never the name. */
+.cl-conv__column .cl-conv-call__head > :is(.cl-conv-call__detail, .cl-conv-call__path) {
+  flex: 0 999999 auto;
+}
+
+/* What a message is about is said in words, as on the row where it arrives: also on a step that stands alone, while it is folded. */
+.cl-conv__column .cl-conv-call[data-tool="sendmessage"] > .cl-conv-call__head > .cl-conv-call__detail {
+  font-family: inherit;
+  font-size: inherit;
+}
+
+.cl-conv__column .cl-conv-tools[data-tool="sendmessage"]:not([data-open]) .cl-conv-tools__detail {
+  display: block;
+  flex: 0 999999 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+  white-space: nowrap;
+}
+
 /* In an opened row the path stands whole, over what the call gave back. */
 .cl-conv__column .cl-conv-call__body > :is(.cl-conv-call__path, .cl-conv-call__detail) {
   display: block;
@@ -883,9 +905,19 @@ button.cl-conv-working__beside[aria-expanded="true"] > span {
   pointer-events: none;
 }
 
-.cl-conv-folded__title,
-.cl-conv-folded__after {
+.cl-conv-folded__title {
   flex: none;
+  white-space: nowrap;
+}
+
+/* What the message is about, in its sender's words: it gives way before the name does. */
+.cl-conv-folded__after {
+  flex: 0 999999 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
 
@@ -1367,7 +1399,9 @@ button.cl-conv-working__beside[aria-expanded="true"] > span {
   }
 
   .cl-conv .cl-conv-call__file,
-  .cl-conv .cl-conv-folded__name {
+  .cl-conv .cl-conv-folded__name,
+  .cl-conv .cl-conv-folded__after,
+  .cl-conv .cl-conv-tools[data-tool="sendmessage"] .cl-conv-tools__detail {
     animation: cl-fade-end linear both !important;
     animation-timeline: scroll(self inline) !important;
   }

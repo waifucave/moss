@@ -20,7 +20,7 @@ import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { TabView } from "./browser";
 import { TALK_EVENTS, TALK_METHODS } from "./talks";
 import { MESSAGE_CHANGED_SHAPE, MESSAGE_GONE_SHAPE, MESSAGE_REACTION_SHAPE, MESSAGES_METHODS, MessageId, MessageReply, MessageReplyOn } from "./messages";
-import { SessionLinkEvent, SessionLinksParams, SessionLinksResult, SessionStarter, SessionSubagent, SessionWaiting, SUBAGENTS_MAX } from "./session-graph";
+import { SEND_SUMMARY_MAX, SessionLinkEvent, SessionLinksParams, SessionLinksResult, SessionStarter, SessionSubagent, SessionWaiting, SUBAGENTS_MAX } from "./session-graph";
 import { KEPT_FILE_MAX, PICTURE_PREVIEW_B64_MAX_LENGTH, ReplyFile, REPLY_FILE_SEND_TOOL_MAX } from "./events";
 
 // -------------------------------------------------------------------------------------------------
@@ -439,6 +439,11 @@ export function userMessageSigningInput(a: { session: string; clientMessageId: s
   return `clover/user-message/1\n${a.session}\n${a.clientMessageId}\n${a.hash}\n${a.sentAt}`;
 }
 
+/** Where a bot's routine runs: `main`, its instructions wake the bot in its own conversation; `fork`, beside it, as a copy that knows it; `new`, beside it, knowing
+ *  the instructions alone. */
+export const ROUTINE_THREADS = ["main", "fork", "new"] as const;
+export type RoutineThread = (typeof ROUTINE_THREADS)[number];
+
 /** A routine, as the synced list keeps it (§8.5): any device can show it, even while its computer is off. */
 export const RoutineView = z.object({
   id: utf16(128, 1),
@@ -453,27 +458,34 @@ export const RoutineView = z.object({
   state: z.enum(["active", "paused", "waiting-for-ok", "duplicate", "bot-removed"]),
   /** It runs once, at `nextRunAt`, and then goes from the list. */
   once: z.literal(true).optional(),
-  /** Its runs begin as a copy of the bot's conversation as it is then; absent: with nothing of it. */
+  /** Where it runs (`ROUTINE_THREADS`). A plain string, so that a later one still reads here. Absent on an environment from before 2026-12-27: `chat` says it. */
+  thread: utf16(32).optional(),
+  /** The time zone its schedule is read in, where that isn't the person's (a file from before 2026-12-27 can have its own). */
+  zone: utf16(64, 1).optional(),
+  /** `thread` is `fork`, for an app from before `thread`. */
   chat: z.literal(true).optional(),
-  /** Its bot made it by itself: why, in the bot's words. */
-  own: utf16(300).optional(),
   /** Its runs of the last 30 days that ended well, and how many of them brought something. */
   lately: z.object({ runs: z.number().int().nonnegative(), brought: z.number().int().nonnegative() }).optional(),
   /** Why MOSS paused it, while it stays paused (a plugin's trigger started it too often, §7); the user's resume (the
    *  file's `paused` taken out) clears it. */
   pausedWhy: utf16(300).optional(),
-  /** The model its file names for its runs, and its effort; absent: its bot's own model (and effort). */
-  model: utf16(256).optional(),
-  effort: utf16(128).optional(),
-  /** What its file says a run does with no internet: waits for the connection and runs once, runs on the local model, or is skipped; absent: the
-   *  setting's (`model.routinesOffline`). */
-  offline: z.enum(["wait", "local", "skip"]).optional(),
   /** A run of it waits for the connection now. */
   waitsForInternet: z.literal(true).optional(),
   lastRunAt: Timestamp.optional(),
   nextRunAt: Timestamp.optional(),
 });
 export type RoutineView = z.infer<typeof RoutineView>;
+
+/** What starts a routine where a plugin's trigger does, for the person's edit: its fields as its file has them, and the form they are changed in, from the
+ *  plugin's manifest. Text fields alone; any other stays as it is in the file. */
+export const RoutineTriggerForm = z.object({
+  type: utf16(64, 1),
+  /** The trigger's own title ("When a web page changes"). */
+  title: utf16(200),
+  fields: z.record(utf16(64, 1), utf16(4096)),
+  form: z.array(z.object({ key: utf16(64, 1), title: utf16(200), required: z.literal(true).optional(), /** What it may look like, to show while it is empty. */ example: utf16(200).optional(), max: z.number().int().positive().optional() })).max(16),
+});
+export type RoutineTriggerForm = z.infer<typeof RoutineTriggerForm>;
 
 export const RoutineRunView = z.object({
   routine: utf16(128),
@@ -1000,6 +1012,53 @@ export const SESSIONS_METHODS = {
     params: SessionParams, result: Ok,
     doc: "Takes a session's finished tasks out of `session.tasks`. Nothing is deleted: a session it started stays in the lists.",
   }),
+  sessionPhoneFeatures: defineMethod({
+    name: "session.phoneFeatures", owner: "D", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.looking,
+    params: z.strictObject({}),
+    result: z.object({ features: z.array(utf16(64, 1)).max(64), privateChats: z.array(SessionId) }),
+    doc: "Which session controls this engine offers to the paired phone and the private chats that phone still holds, to resume after a reconnect.",
+  }),
+  sessionToolPreview: defineMethod({
+    name: "session.toolPreview", owner: "D", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.looking,
+    params: z.strictObject({ id: SessionId, call: utf16(256, 1), after: z.number().int().nonnegative() }),
+    result: z.object({ items: z.array(z.object({ n: z.number().int().positive(), name: utf16(255, 1), preview: utf16(PICTURE_PREVIEW_B64_MAX_LENGTH, 1) })).max(8) }),
+    doc: "Small checked previews of pictures read by one tool call, just after its step. No original, path or reasoning.",
+  }),
+  sessionSimulators: defineMethod({
+    name: "session.simulators", owner: "D", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.looking,
+    params: z.strictObject({ id: SessionId }),
+    result: z.object({ devices: z.array(z.object({ udid: utf16(36, 36), name: utf16(256, 1), runtime: utf16(128, 1) })).max(64) }),
+    doc: "The running iOS simulators which the linked Mac can show for this coding session. Nothing is installed or booted.",
+  }),
+  sessionWatchSimulator: defineMethod({
+    name: "session.watchSimulator", owner: "D", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.looking,
+    params: z.strictObject({ id: SessionId, udid: utf16(36, 36) }),
+    result: z.object({ watch: utf16(64, 1) }),
+    doc: "Watch an already booted simulator using the enabled Device Preview plugin. A phone receives pictures only.",
+  }),
+  sessionSimulatorFrames: defineMethod({
+    name: "session.simulatorFrames", owner: "D", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.looking,
+    params: z.strictObject({ watch: utf16(64, 1) }),
+    result: z.object({ data: utf16(350_000).optional(), ended: z.literal(true).optional() }),
+    doc: "Read a bounded base64 piece of the simulator's AVCC stream on this connection. An empty reply just means no new picture.",
+  }),
+  sessionStopSimulator: defineMethod({
+    name: "session.stopSimulator", owner: "D", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.looking,
+    params: z.strictObject({ watch: utf16(64, 1) }), result: Ok,
+    doc: "End this phone's preview. The simulator stays running.",
+  }),
+  sessionFindFiles: defineMethod({
+    name: "session.findFiles", owner: "D", roles: ["remote"], userOnly: true, chat: "reads",
+    params: z.strictObject({
+      id: SessionId, query: utf16(200, 1), mode: z.enum(["name", "content", "both"]),
+      cursor: utf16(64, 1).optional(), limit: z.number().int().min(1).max(30).optional(),
+    }),
+    result: z.object({
+      hits: z.array(z.object({ path: utf16(4096, 1), folder: z.boolean(), line: z.number().int().positive().optional(), text: utf16(320).optional() })).max(30),
+      cut: z.boolean(), next: utf16(64, 1).optional(),
+    }),
+    doc: "Look for literal words in names or text under a session's folder, with the same access as session.files. Paths are relative and lines count from one. Continue on this connection with next as cursor. A partial search says cut.",
+  }),
   sessionFiles: defineMethod({
     name: "session.files", owner: "D", roles: ["remote"], userOnly: true,
     chat: "reads",
@@ -1181,6 +1240,8 @@ export const SESSIONS_METHODS = {
         icon: z.literal(true).optional(),
         /** The names its servers' tools go by (`mcp__<name>__…`). */
         servers: z.array(utf16(64, 1)).max(32).optional(),
+        /** Directly openable pages. Their ids are scoped to this session for mcpApp.open. */
+        pages: z.array(z.object({ id: utf16(128, 1), name: utf16(256, 1) })).max(32).optional(),
       })).max(100).optional(),
     }),
     doc: "How many plugin MCP servers a session gets, and how many of them belong to a plugin with a sign-in that isn't signed in; and which plugins those are, by name.",
@@ -1188,7 +1249,7 @@ export const SESSIONS_METHODS = {
   sessionConnectorSignIn: defineMethod({
     /** The person's press on "Sign in" in the session's connectors: the engine starts it and has the app open its page, on this
      *  environment, where the sign-in ends too (so never from a phone). No address comes back. */
-    name: "session.connectorSignIn", owner: "D", roles: ["app"], userOnly: true,
+    name: "session.connectorSignIn", owner: "D", roles: ["app", "remote"], userOnly: true,
     chat: NOT_A_SETTING.opens,
     params: z.object({ id: SessionId, plugin: AnyPluginId }),
     result: Ok,
@@ -1206,7 +1267,7 @@ export const SESSIONS_METHODS = {
     chat: NOT_A_SETTING.talk,
     params: z.object({ session: SessionId }),
     result: z.object({ seq: z.number().int().nonnegative() }),
-    doc: "Try again on a bot's main conversation or a coding session (the person's own, an ACP agent's too) whose latest turn ended in an error: the host sends the message that began that turn again, as a new message from this client, when that message was the user's own (a relay another computer's device did not sign, a task notification, a routine, a plugin, a bot or an agent is refused), nothing was sent or started since, and it carries no file and no picture it no longer holds (a picture is checked as the composer's send checks it; a message with files is refused: send it again from the composer). Once per failed turn. The caller names only the session: never the words, a message id or attachments. Not for a side thread or a bot's background agent, nor for a bot's conversation another computer runs. App role only: it is the app's \"Try again\" button; the terminal and a phone have none.",
+    doc: "Try again on a bot's main conversation or a coding session (the person's own, an ACP agent's too) whose latest turn ended in an error: the host sends the message that began that turn again, as a new message from this client, when that message was the user's own (a relay another computer's device did not sign, a task notification, a routine, a plugin, a bot or an agent is refused), nothing was sent or started since, and it carries no file and no picture it no longer holds (a picture is checked as the composer's send checks it; a message with files is refused: send it again from the composer). Once per failed turn. The caller names only the session: never the words, a message id or attachments. Not for a side thread or a bot's background agent, nor for a bot's conversation another computer runs. Try again is available in the app and on the person's paired phone.",
   }),
   sessionPost: defineMethod({
     name: "session.post", owner: "D", roles: ["layer"], capability: "conversation.post",
@@ -1653,8 +1714,8 @@ export const SESSIONS_METHODS = {
     name: "routine.get", owner: "D", roles: ["app", "remote"], userOnly: true, windowOnly: true,
     chat: "reads",
     params: z.object({ bot: BotId, id: utf16(128, 1) }),
-    result: z.object({ routine: RoutineView, instructions: z.string() }),
-    doc: "One routine of the bot on this computer with its instructions, read from its file as it is now, for the person's edit (`routine.edit`), so an edit never writes over text the person couldn't see. The person's window and their paired phone only.",
+    result: z.object({ routine: RoutineView, instructions: z.string(), /** Where a plugin's trigger alone starts it and that plugin is on. Absent on an environment from before 2026-12-28. */ trigger: RoutineTriggerForm.optional() }),
+    doc: "One routine of the bot on this computer with its instructions and what starts it, read from its file as it is now, for the person's edit (`routine.edit`), so an edit never writes over text the person couldn't see. The person's window and their paired phone only.",
   }),
   routineRemove: defineMethod({
     name: "routine.remove", owner: "D", roles: ["app", "remote"], userOnly: true, windowOnly: true,
@@ -1664,7 +1725,7 @@ export const SESSIONS_METHODS = {
   }),
   routineCreate: defineMethod({
     name: "routine.create", owner: "D", roles: ["app", "remote"], userOnly: true, windowOnly: true,
-    chat: { not: "A bot asked for a routine makes it with its own Routine tool." },
+    chat: { not: "A bot asked for a routine makes it with its own CreateRoutine." },
     params: z.object({
       bot: BotId,
       name: utf16(200, 1),
@@ -1672,11 +1733,8 @@ export const SESSIONS_METHODS = {
       schedule: utf16(200, 1),
       /** What it does, the file's body. */
       instructions: utf16(60_000, 1),
-      /** The model its runs go on and their effort; absent: its bot's own. */
-      model: utf16(256, 1).optional(),
-      effort: utf16(128, 1).optional(),
-      /** What a run does with no internet; absent: the setting's. */
-      offline: z.enum(["wait", "local", "skip"]).optional(),
+      /** Absent (an app from before 2026-12-27): `fork`, as every routine made by hand was. */
+      thread: z.enum(ROUTINE_THREADS).optional(),
     }),
     result: z.object({ routine: RoutineView }),
     doc: "The person makes a routine for one of their bots by hand: the environment that runs the bots writes its file under the Routine tool's rules (§7), and it is theirs, not the bot's idea. A schedule that doesn't read and a name another routine of the bot has are refused. The person's window and their paired phone only.",
@@ -1692,15 +1750,18 @@ export const SESSIONS_METHODS = {
         name: utf16(200, 1).optional(),
         /** Replaces its schedule trigger (`every <N><s|m|h|d>`, a 5-field cron, or `in <N><s|m|h|d>` or `at <YYYY-MM-DD HH:MM>` for once); its other triggers stay. */
         schedule: utf16(200, 1).optional(),
+        /** Other values for the fields of the plugin's trigger it has (`routine.get`'s `trigger`): an empty one takes the field out, one not named stays. The
+         *  plugin is asked first whether that can work, and its why is the refusal's. */
+        trigger: z.object({ type: utf16(64, 1), fields: z.record(utf16(64, 1), utf16(4096)) }).strict().optional(),
         /** The instructions, the file's body. */
         instructions: utf16(60_000, 1).optional(),
         /** `paused: true` in its file, or taken out (resume). */
         paused: z.boolean().optional(),
-        /** The model its runs go on (`model:` in its file), or null to take it out and run on its bot's own model. */
+        /** Passed over: a routine runs on its bot's own model and effort. An app from before 2026-12-27 still sends them, and isn't refused for it. */
         model: utf16(256, 1).nullable().optional(),
-        /** The effort its runs go on at (`effort:` in its file), or null to take it out. */
         effort: utf16(128, 1).nullable().optional(),
-        /** What a run does with no internet (`offline:` in its file), or null to take it out and follow the setting. */
+        thread: z.enum(ROUTINE_THREADS).optional(),
+        /** Passed over as well: a run with no internet is skipped, and the bot is told once there is a connection. */
         offline: z.enum(["wait", "local", "skip"]).nullable().optional(),
       }).strict(),
     }),
@@ -1715,7 +1776,7 @@ export const SESSIONS_METHODS = {
     doc: "A webhook routine's URL and key, for the user to paste into the service that calls it (§7). The key is shown once; after that only a new one (`rotate`), which replaces it, is shown. Never to a bot, a plugin or a remote client.",
   }),
   archiveList: defineMethod({
-    name: "archive.list", owner: "D", roles: ["app", "cli"],
+    name: "archive.list", owner: "D", roles: ["app", "cli", "remote"],
     params: z.object({
       query: utf16(1000).optional(),
       /** The last page's `cursor`, for the next page (opaque: it names the last session shown, by its `updatedAt` and
@@ -1727,7 +1788,7 @@ export const SESSIONS_METHODS = {
     doc: "The previous app's sessions, newest first, for the archive view (§14.1).",
   }),
   archiveHistory: defineMethod({
-    name: "archive.history", owner: "D", roles: ["app", "cli"],
+    name: "archive.history", owner: "D", roles: ["app", "cli", "remote"],
     params: z.object({ id: utf16(128, 1), cursor: Cursor.optional(), limit: z.number().int().min(1).max(500).optional() }),
     result: z.object({
       /** The previous app's `SessionEvent`s as it stored them, oldest first: read with the inherited schema,
@@ -1738,7 +1799,8 @@ export const SESSIONS_METHODS = {
     doc: "A previous-app session's transcript, read-only; it never becomes a bot's history.",
   }),
   sessionClosePrivate: defineMethod({
-    name: "session.closePrivate", owner: "D", roles: ["app"], userOnly: true, windowOnly: true,
+    name: "session.closePrivate", owner: "D", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    roleParams: { remote: z.strictObject({ id: SessionId }) },
     chat: NOT_A_SETTING.session,
     params: z.object({ id: SessionId.optional() }).strict(), result: Ok,
     doc: "Closes a private chat (`SessionView.private`), which deletes it for good: the conversation, its folder and the files sent into it. Never any other session. Without `id`: every one, as MOSS Code starts or quits.",
@@ -1746,13 +1808,14 @@ export const SESSIONS_METHODS = {
   sessionDelete: defineMethod({
     /** The person only (the deletion lane, item 3; the standing rule: sessions are deleted only by the person): from an
      *  app the engine raises its sealed card naming what goes, and deletes on its yes alone; in their own terminal
-     *  `confirm: true` is the CLI's typed confirmation. Never a bot, an agent, a plugin, a routine, a phone, the web
-     *  page or another computer. A bot's conversation deleted starts again empty; the bot stays. */
-    name: "session.delete", owner: "D", roles: ["app", "cli"], userOnly: true, change: "sensitive",
+     *  `confirm: true` is the CLI's typed confirmation. A paired phone asks first and may delete only a listed coding
+     *  session. The desktop's separate rule for deleting a bot's conversation is unchanged. */
+    name: "session.delete", owner: "D", roles: ["app", "cli", "remote"], userOnly: true, change: "sensitive",
     chat: { action: "session.delete" },
     params: z.object({ id: SessionId, confirm: z.literal(true).optional() }),
+    roleParams: { remote: z.strictObject({ id: SessionId, confirm: z.literal(true) }) },
     result: DeletionResult,
-    doc: "Deletes a session or a bot's conversation on this computer, with the sessions it started: its transcript, staged and received files, outputs, agent transcripts, runtime state and logs. `session_removed` follows for each.",
+    doc: "Deletes a session with its transcript, side chats, versions, staged and received files, outputs, agent transcripts, runtime state and logs. The person confirms on the paired phone before deleting one listed coding session. A bot's conversation requires the desktop or CLI. Each deletion emits session_removed.",
   }),
 } as const;
 
@@ -1874,14 +1937,16 @@ export const PicturePreviewEvent = sessionEvent("picture_preview", {
   preview: z.string().min(1).max(PICTURE_PREVIEW_B64_MAX_LENGTH),
 });
 
+/** What a message between sessions is about, in its sender's few words: the one line its row shows, never the receiver's model's. */
+const summary = { summary: utf16(SEND_SUMMARY_MAX, 1).optional() };
 /** Another bot's `SendMessage`, folded into this conversation (§6.4). */
-export const BotMessageEvent = sessionEvent("bot_message", { from: BotId, fromSession: SessionId, text: utf16(1_000_000), ...delivered });
+export const BotMessageEvent = sessionEvent("bot_message", { from: BotId, fromSession: SessionId, text: utf16(1_000_000), ...summary, ...delivered });
 /** Another session's `SendMessage` to this one, where neither is a bot's (§9.5: a session the person drives messaging
  *  another of the person's code sessions): the sending session and the words. A message between a bot's sessions stays
  *  `bot_message` / `agent_message`. */
-export const SessionMessageEvent = sessionEvent("session_message", { fromSession: SessionId, text: utf16(1_000_000), ...delivered });
+export const SessionMessageEvent = sessionEvent("session_message", { fromSession: SessionId, text: utf16(1_000_000), ...summary, ...delivered });
 /** A background agent's `SendMessage` to its bot while it works (§9.3). Shown as `agent-report` (§5.5). */
-export const AgentMessageEvent = sessionEvent("agent_message", { agent: SessionId, text: utf16(1_000_000), ...delivered });
+export const AgentMessageEvent = sessionEvent("agent_message", { agent: SessionId, text: utf16(1_000_000), ...summary, ...delivered });
 /** A background agent finished: the task notification, with the final text unchanged (spike S5 §8). */
 export const AgentFinishedEvent = sessionEvent("agent_finished", {
   agent: SessionId,
@@ -1895,8 +1960,8 @@ export const AgentFinishedEvent = sessionEvent("agent_finished", {
   tookMs: z.number().int().nonnegative().optional(),
   ...delivered,
 });
-/** A routine run's short result, posted into the bot's main conversation (§7) when its bot could not write it up
- *  (the conversation stopped or failed, or its turn on the report failed): the one form the person is shown as it is. */
+/** A routine run's short result as it was: sent only by MOSS from before 2026-12-27, where its bot could not write it up. Now the report waits for the bot's next
+ *  turn, and nobody is shown it. */
 export const RoutineResultEvent = sessionEvent("routine_result", {
   routine: utf16(128), name: utf16(200), sideThread: SessionId, text: utf16(100_000),
   /** The run didn't finish well: an error, a timeout, a refusal, or it was stopped or cut off (lane G's notifier shows
@@ -2074,12 +2139,12 @@ export const SESSIONS_EVENTS = {
   routineResult: defineEvent({
     type: "routine_result", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: RoutineResultEvent,
     fixture: { type: "routine_result", seq: 15, sessionId: "s_alpha", ts: 1781270003000, routine: "r_morning", name: "Morning brief", sideThread: "s_side_9", text: "3 new issues, no failed deploys.", failed: false },
-    doc: "A routine run's result in the main conversation, shown as it is when its bot could not write it up.",
+    doc: "A routine run's result as it was, which MOSS from before 2026-12-27 posted where its bot could not write it up. Nothing sends it any more.",
   }),
   routineNotification: defineEvent({
     type: "routine_notification", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: RoutineNotificationEvent,
     fixture: { type: "routine_notification", seq: 21, sessionId: "s_alpha", ts: 1781270003000, routine: "r_morning", name: "Morning brief", sideThread: "s_side_9", text: "3 new issues, no failed deploys.", failed: false, at: 1781270003000 },
-    doc: "A routine run's report to its bot, not drawn: the bot writes it up for the person; a routine_result follows only when it cannot.",
+    doc: "A routine run's report to its bot, not drawn: the bot decides what to tell the person of it.",
   }),
   note: defineEvent({
     type: "note", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: NoteEvent,
@@ -2113,7 +2178,7 @@ export const SESSIONS_EVENTS = {
   }),
   replyFiles: defineEvent({
     type: "reply_files", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: ReplyFilesEvent,
-    fixture: { type: "reply_files", seq: 21, sessionId: "s_alpha", ts: 1781270009000, threadId: "main", caption: "the build", files: [{ n: 1, written: "~/build/app.dmg", treePath: "home/Studio/build/app.dmg", name: "app.dmg", size: 5600000, kind: "file", state: "ok" }] },
+    fixture: { type: "reply_files", seq: 21, sessionId: "s_alpha", ts: 1781270009000, threadId: "main", caption: "the build", files: [{ n: 1, written: "~/build/app.dmg", treePath: "home/Studio/build/app.dmg", name: "app.dmg", size: 5600000, kind: "file", state: "ok", title: "Version 2", caption: "For both kinds of Mac" }] },
     doc: "The files one `send_file` call showed the person, at the call's place.",
   }),
   sessionProposal: defineEvent({

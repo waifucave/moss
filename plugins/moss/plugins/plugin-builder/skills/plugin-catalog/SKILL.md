@@ -92,7 +92,7 @@ How to read it:
 | capability | what it lets | the OK card says | |
 | :- | :- | :- | :- |
 | `conversation.read` | Read every bot's conversations and follow them live (there is no per-bot grant yet); sealed card fields never reach it | reads your conversations with all your bots |  |
-| `conversation.post` | Add a note to any bot's conversation, or send any bot a message (there is no per-bot grant yet); a turn it starts is the plugin's, never the user's | adds notes and sends messages to any of your bots |  |
+| `conversation.post` | Leave any bot a note, which only the bot reads, or send any bot a message (there is no per-bot grant yet); a turn it starts is the plugin's, never the user's | leaves notes and sends messages to any of your bots |  |
 | `memory.read` | Read bots' memories | reads your bots' memories |  |
 | `bots.read` | Read the list of every bot and their settings (there is no per-bot grant yet) | sees all your bots and their settings |  |
 | `routines.read` | Read the list of routines and their runs | sees your routines and their runs |  |
@@ -137,6 +137,7 @@ How to read it:
 | `picture.read.sessions` | Show the live pictures tools publish of their work in the user's code sessions (inert pixels, with the publisher's id): a computer-use tool's can show the user's own screen, a bro… | shows live pictures of what tools are doing in your code sessions, which can include your own screen and pages you are signed in to | a warning |
 | `picture.read.bots` | Show the live pictures tools publish of every bot's work (inert pixels, with the publisher's id): a computer-use tool's can show the user's own screen, a browser tool's a page the… | shows live pictures of what all your bots' tools are doing, which can include your own screen and pages you are signed in to | a warning |
 | `browser.page` | Read a public page after its scripts run in the built-in browser, without a session or access to existing tabs. Bundled host halves only | opens public pages in the background without your sign-ins. The sites see your IP address | a warning |
+| `tools.read` | Call the tools of its own servers that only read, by itself, with the user's sign-in there, while they are at Always allow. Bundled host halves only | looks for something new in its own service by itself, with your sign-in, while a routine waits for it |  |
 | `call:<plugin-id>` | Run that plugin's commands | runs commands of {plugin} |  |
 | `network:public` | Reach any public host, from its code through the core's fetch and from its programs through its proxy, with the web floors: ports 443 and 80, public addresses only (a private addr… | connects to any public website, from its code and from the programs it runs, through MOSS's web safeguards, so what you or your bots give it can leave your computer | a warning |
 | `network:<host>` | Reach that host through the core's fetch, which adds the plugin's own keys and tokens, and from the plugin's components, which reach no other host | connects to {host} |  |
@@ -168,6 +169,7 @@ How to read it:
 - **sessions.read**: `sessions.follow` (both), `sessions.get` (both), `sessions.history` (both), `sessions.list` (both), `sessions.watch` (both)
 - **activity.read.***: `activity.list` (both), `activity.watch` (both)
 - **picture.read.***: `pictures.list` (both), `pictures.open` (both), `pictures.watch` (both)
+- **tools.read**: `tools.read` (moss)
 
 ## Hook events (`contributes.hooks[].on`) and what a hook may return on each
 

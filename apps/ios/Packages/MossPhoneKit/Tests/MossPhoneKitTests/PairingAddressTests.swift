@@ -30,6 +30,7 @@ final class PairingAddressTests: XCTestCase {
     /// MOSS opens MOSS Code with a link of its own, which carries nothing: pairing never hears it, whatever is written behind it.
     func testTheLinkThatOpensMossCodeIsNoPairingLink() {
         XCTAssertEqual(MossCodeApp.link.absoluteString, "mosscode://open")
+        XCTAssertEqual([true, false].map(MossCodeApp.missing), ["MOSS Code isn’t on this iPad", "MOSS Code isn’t on this phone"])
         XCTAssertTrue(MossCodeApp.isLink(MossCodeApp.link))
         XCTAssertTrue(MossCodeApp.isLink(URL(string: "MOSSCODE://open")!))
         XCTAssertFalse(MossCodeApp.isLink(URL(string: link("code", raw))!))

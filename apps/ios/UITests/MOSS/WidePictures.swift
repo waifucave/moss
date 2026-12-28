@@ -12,7 +12,7 @@ final class WidePictures: XCTestCase {
         // Each begins upright and is turned, as an iPad is.
         XCUIDevice.shared.orientation = .portrait
         app.launch()
-        XCTAssertTrue((id == "Settings" ? app.staticTexts[id].firstMatch : identified(id)).waitForExistence(timeout: 40), id)
+        XCTAssertTrue((["Settings", "Notifications"].contains(id) ? app.staticTexts[id].firstMatch : identified(id)).waitForExistence(timeout: 40), id)
         Thread.sleep(forTimeInterval: 2)
         XCUIDevice.shared.orientation = .landscapeLeft
         Thread.sleep(forTimeInterval: 3)
@@ -37,6 +37,23 @@ final class WidePictures: XCTestCase {
                 XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'tool_result'")).firstMatch.exists)
                 try shot(scene)
             }
+        }
+    }
+
+    /// What a bot can't say itself: five cards, orange and one red, and at the largest letters.
+    func testWarnings() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        for look in ["light", "dark"] {
+            self.look = look
+            try open(["-screen", "conversation", "-scenario", "warnings", "-open", "alpha"], until: "chrome-composer")
+            XCTAssertEqual(app.staticTexts.matching(identifier: "warning-orange").count, 4)
+            XCTAssertEqual(app.staticTexts.matching(identifier: "warning-red").count, 1)
+            XCTAssertTrue(app.staticTexts["warning-red"].firstMatch.label.hasPrefix("Warning. "))
+            try shot("warnings")
+            try open(["-screen", "conversation", "-scenario", "warnings", "-open", "alpha", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"], until: "chrome-composer")
+            try shot("warnings-largest")
+            try open(["-screen", "cards", "-scenario", "warnings"], until: "Notifications")
+            try shot("warnings-bell")
         }
     }
 
@@ -136,6 +153,62 @@ final class WidePictures: XCTestCase {
         try shot("code-block-opened")
     }
 
+    /// The iPad's right sidebar with MOSS Code's row, on its side and upright.
+    private func codeRow(_ letters: [String], side: Bool) -> XCUIElement {
+        app.launchArguments = ["-screen", "conversation", "-open", "ember", "-stillMotion"] + letters + (look == "dark" ? ["-dark"] : [])
+        XCUIDevice.shared.orientation = .portrait
+        app.launch()
+        XCTAssertTrue(identified("chrome-composer").waitForExistence(timeout: 40))
+        if side { Thread.sleep(forTimeInterval: 2); XCUIDevice.shared.orientation = .landscapeLeft }
+        Thread.sleep(forTimeInterval: 3)
+        let row = app.buttons["open-moss-code"]
+        // Closed after every start, the sidebar still counts as there, outside the window.
+        app.buttons["side-open"].firstMatch.tap()
+        let stands = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in row.exists && row.isHittable }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [stands], timeout: 10), .completed, "the sidebar opens")
+        Thread.sleep(forTimeInterval: 1)
+        return row
+    }
+    /// Without that app: the row stands under the bot's own places, open and as a sign alone, and the press says what is missing on this iPad.
+    func testMossCodePadMissing() throws {
+        guard mossCode("Missing") else { return }
+        continueAfterFailure = true
+        for look in ["light", "dark"] {
+            self.look = look
+            for side in [true, false] {
+                for (size, letters) in [("", []), ("-largest", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])] {
+                    let name = "code-row-\(side ? "side" : "upright")\(size)", row = codeRow(letters, side: side)
+                    XCTAssertGreaterThan(row.frame.minY, app.buttons["side-Plugins"].frame.maxY - 1, "under the bot's own places")
+                    XCTAssertLessThan(row.frame.maxY, app.buttons["side-settings"].frame.minY)
+                    try shot(name)
+                    row.tap()
+                    XCTAssertTrue(app.alerts["MOSS Code isn’t on this iPad"].waitForExistence(timeout: 10), name)
+                    try shot(name + "-missing")
+                    app.alerts.buttons["OK"].tap()
+                    XCTAssertTrue(row.waitForExistence(timeout: 10) && row.isHittable)
+                    if size.isEmpty {
+                        app.buttons["side-Library"].tap()
+                        Thread.sleep(forTimeInterval: 2)
+                        XCTAssertTrue(row.isHittable, "its sign stands beside an open page")
+                        try shot(name + "-page")
+                    }
+                }
+            }
+        }
+    }
+    /// With it: it comes to the front.
+    func testMossCodePadThere() throws {
+        guard mossCode("There") else { return }
+        codeRow([], side: true).tap()
+        let code = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Open"]
+        if !code.wait(for: .runningForeground, timeout: 5), ask.exists { print("IW the system asked first"); ask.tap() }
+        XCTAssertTrue(code.wait(for: .runningForeground, timeout: 20))
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        XCTAssertTrue(code.buttons.firstMatch.waitForExistence(timeout: 30), "its first page")
+        try shot("code-row-opened")
+    }
+
     /// Swiped on from a photo of the library to a film, which waits for a press. On whichever device runs it.
     func testSwipe() throws {
         continueAfterFailure = true
@@ -155,6 +228,30 @@ final class WidePictures: XCTestCase {
                 XCTAssertTrue(app.buttons["film-start"].waitForExistence(timeout: 10))
                 Thread.sleep(forTimeInterval: 1)
                 try shot(name)
+            }
+        }
+    }
+
+    /// The pictures of one message in their row: without a word, with some, of very different shapes with a document beside them, two and one. On whichever device runs it.
+    func testPhotoRow() throws {
+        continueAfterFailure = true
+        for look in ["light", "dark"] {
+            self.look = look
+            for kind in ["five", "titled", "mixed", "two", "one"] {
+                app.launchArguments = ["-screen", "conversation", "-scenario", "quiet", "-open", "alpha", "-settingsTab", "basic-row-\(kind)", "-stillMotion"] + (look == "dark" ? ["-dark"] : [])
+                app.launch()
+                XCUIDevice.shared.orientation = UIDevice.current.userInterfaceIdiom == .pad ? .landscapeLeft : .portrait
+                let first = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Frame 1.jpg' OR label BEGINSWITH 'The whole bay' OR label BEGINSWITH 'The harbour'")).firstMatch
+                XCTAssertTrue(first.waitForExistence(timeout: 40), kind)
+                Thread.sleep(forTimeInterval: 2)
+                try shot("photo-row-\(kind)")
+                guard kind == "mixed" || kind == "five" else { continue }
+                let was = first.frame
+                first.swipeLeft()
+                Thread.sleep(forTimeInterval: 1)
+                XCTAssertTrue(!first.exists || first.frame.minX < was.minX - 100, "\(kind): the row is swiped on")
+                if first.exists { XCTAssertEqual(first.frame.minY, was.minY, accuracy: 1, "the chat stays where it is") }
+                try shot("photo-row-\(kind)-on")
             }
         }
     }

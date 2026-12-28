@@ -71,6 +71,9 @@ export interface NoticeRow {
   at: number;
   count: number;
   seen: boolean;
+  /** What a bot can't say itself, a card in its chat too: `text` is its few words, `said` the sentence under them. */
+  warning?: Warning;
+  said?: string;
 }
 
 export interface MossView {
@@ -235,6 +238,11 @@ export interface Attachment {
   seq?: number;
   /** The entry's state as recorded (`ok`, `too_large`, `unchecked`). */
   state?: string;
+  /** Whoever sent it wrote these for this one file: shown with it. */
+  title?: string;
+  caption?: string;
+  /** Its id in the library, for the small picture of one that came without. */
+  kept?: string;
   /** Its id in the library's list, for one that is opened from there. */
   library?: string;
   /** A picture the person sent, by its number in their message: its small picture comes by it (`preview`). */
@@ -247,6 +255,8 @@ export interface Attachment {
 /** A file as the window shows it, and whose it is: one a bot or the person sent (`seq` and `n` where the engine knows it by them), or one in
  *  the bot's own folder (`path`). */
 export interface ShownFile extends Attachment { bot: string; path?: string }
+/** Only the window's temporary addresses cross the bridge. */
+export interface FileLook { picture?: string; text?: string; page?: string; media?: { url: string; mediaType: string } }
 
 /** One question a bot asked (`AskUserQuestion`): its words and its options, as plain data. */
 export interface QuestionView {
@@ -303,12 +313,10 @@ export interface Message {
   recovery?: "shorten" | "none";
   failureCode?: string;
   failureDetail?: string;
-  /** A routine's run that failed: its note says why, marked as a failure. */
-  routineFailed?: true;
+  /** A note about the connection, a plan or the model, which the bot can't say itself: a card like a failed turn's, orange, or red when the model has ended. */
+  warning?: Warning;
   /** The coding session this message says the bot started: its block stands here, and not again where the bot names it. */
   opened?: string;
-  /** A note that answers a held command: the command's first line, shortened, drawn in mono under the words. */
-  command?: string;
   /** The `seq` of the event this message was first shown as, which a later delivery change names. */
   seq?: number;
   /** How the message stands while it is not simply with the model: `queued` waits for the next turn, `not_delivered` was dropped
@@ -341,6 +349,8 @@ export interface Message {
 /** One bubble of a message, held to answer it (the protocol's `MessageReplyOn`): which piece, and what it says, its own name first where it isn't words. */
 export interface HeldBubble { piece: string; words?: string }
 
+/** No internet (it waits, or the local model answered), an allowance or a plan used up, a model that has ended. */
+export type Warning = "waiting_for_internet" | "local_model" | "waiting_for_allowance" | "plan" | "model_ended";
 export type MessageDelivery = { state: "queued" } | { state: "not_delivered"; why?: string };
 
 export interface ConversationPage {
@@ -350,6 +360,9 @@ export interface ConversationPage {
   /** The seq to page back from. */
   before?: number;
 }
+
+/** Where a routine runs (`ROUTINE_THREADS`): in the conversation, or beside it, as a copy of it or with its instructions alone. */
+export type RoutineThread = "main" | "fork" | "new";
 
 export interface RoutineRow {
   id: string;
@@ -364,19 +377,14 @@ export interface RoutineRow {
   pausedWhy?: string;
   /** It runs once, then goes from the list. */
   once?: true;
-  /** Its bot made it by itself: why, in the bot's words. */
-  own?: string;
   /** Its runs of the last 30 days, and how many brought something. */
   lately?: { runs: number; brought: number };
   /** Its schedule trigger as written (`every 6h`, `0 8 * * 1-5`), for the edit form; none when it has no schedule. */
   scheduleSpec?: string;
-  /** The model its file names for its runs, and its effort; absent: its bot's own model runs it. */
-  model?: string;
-  effort?: string;
-  /** What a run does with no internet; absent: as Settings says. */
-  offline?: "wait" | "local" | "skip";
-  /** A run of it waits for the internet now. */
-  waitsForInternet?: true;
+  /** Where it runs. */
+  thread: RoutineThread;
+  /** The time zone its times are in, where that isn't the person's. */
+  zone?: string;
   nextRunAt?: number;
   /** The environment it runs on, when that is another one. */
   on?: string;
@@ -387,21 +395,26 @@ export interface RoutineNew {
   name: string;
   schedule: string;
   instructions: string;
-  model?: string;
-  effort?: string;
-  offline?: "wait" | "local" | "skip";
+  thread?: RoutineThread;
 }
 
-/** What the person changes on a routine (`routine.edit`): its file is rewritten by the engine. `model`/`effort`:
- *  a string sets it, null takes it out (the bot's own model runs it then); `offline: null`: as Settings says. */
+/** What starts a routine where a plugin's trigger does (`routine.get`): its values, and the fields to change them in, as the plugin describes them. */
+export interface RoutineTrigger {
+  type: string;
+  title: string;
+  fields: Record<string, string>;
+  form: { key: string; title: string; required?: true; example?: string; max?: number }[];
+}
+
+/** What the person changes on a routine (`routine.edit`): its file is rewritten by the engine. */
 export interface RoutineEdit {
   name?: string;
   schedule?: string;
+  /** Other values for its trigger's fields; an empty one takes the field out. */
+  trigger?: { type: string; fields: Record<string, string> };
   instructions?: string;
   paused?: boolean;
-  model?: string | null;
-  effort?: string | null;
-  offline?: "wait" | "local" | "skip" | null;
+  thread?: RoutineThread;
 }
 
 /** One file of a bot's memory, as the engine serves it to MOSS (`memory.list`): read only here. */
@@ -553,7 +566,7 @@ export interface Attached { id: string; name: string; kind: "image" | "file"; no
 export type ShowWhat = { bot: string } | { page: "settings"; section?: string; item?: string } | { page: "new-bot" };
 
 /** The notifier's switches, by its own field names. */
-export const NOTIFICATION_KEYS = ["needsYou", "agentDone", "routineFailed", "sounds"] as const;
+export const NOTIFICATION_KEYS = ["needsYou", "agentDone", "sounds"] as const;
 export type NotificationKey = (typeof NOTIFICATION_KEYS)[number];
 export type NotificationSwitches = Record<NotificationKey, boolean>;
 
@@ -631,8 +644,8 @@ export interface MossBridge {
   fileInFront?(close: (() => void) | undefined): void;
   /** Opens a shown file in its own app, or shows it in its folder. */
   openShown?(file: ShownFile, action: "open" | "reveal"): Promise<{ ok: boolean; why?: string }>;
-  /** What a file's own page shows of it: a text as it is, a document's first page or a picture (a data URL). Neither: its sign. */
-  fileLook?(file: ShownFile): Promise<{ picture?: string; text?: string }>;
+  fileLook?(file: ShownFile): Promise<FileLook>;
+  libraryPage?(id: string): Promise<string | undefined>;
   /** A small preview of one of the library's files: a picture (a data URL) or a text's beginning. */
   libraryPreview?(id: string): Promise<{ picture?: string; text?: string }>;
   /** Makes a bot with the model the person chose in the + flow (one of `models`), so its first turn has a credential. */
@@ -643,8 +656,8 @@ export interface MossBridge {
   pinBot(bot: string, pinned: boolean): void;
   /** The bot's routines on every environment; `away`: those that can't be reached now, so theirs aren't among them. */
   routines(bot: string): Promise<{ rows: RoutineRow[]; away: string[] } | { waiting: true }>;
-  /** A routine's instructions as its file has them now (`routine.get`), for the edit form. */
-  routineInstructions(bot: string, id: string): Promise<{ text: string } | { ok: false; why: string }>;
+  /** A routine's instructions as its file has them now (`routine.get`), for the edit form, with what starts it where a plugin's trigger does. */
+  routineInstructions(bot: string, id: string): Promise<{ text: string; trigger?: RoutineTrigger } | { ok: false; why: string }>;
   /** Runs a routine now (`routine.runNow`), after the person's own press. */
   runRoutine(id: string): Promise<{ ok: true } | { ok: false; why: string }>;
   /** Makes a routine of the person's own (`routine.create`), after their own press; the engine's why on a refusal. */
@@ -838,6 +851,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   fileInFront: "none",
   openShown: "none",
   fileLook: "none",
+  libraryPage: "none",
   libraryPreview: "none",
   createBot: "call",
   markRead: "none",

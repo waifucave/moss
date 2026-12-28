@@ -131,6 +131,24 @@ class ProjectScreensTest {
         assertEquals("Shopping cart", fake.started.single().projectName)
     }
 
+    /** The list's menu shows all it holds at once, no place in it twice, and the rest is behind View and More, as on the iPhone. */
+    @Test fun theListMenuIsWholeInSightAndTheRestIsOnePressFurther() {
+        open(AppLaunch.Screen.search, FakeEngineClient.Scenario.multiHost)
+        fun rows(names: List<String>) = names.forEach { name ->
+            compose.onNode(hasText(name) and hasClickAction() and hasAnyAncestor(isPopup())).assertIsDisplayed()
+        }
+        compose.onNodeWithContentDescription("Session list actions").performClick()
+        rows(listOf("New session", "New project", "Search", "View", "More", "Settings"))
+        compose.onNode(hasText("Usage") and hasAnyAncestor(isPopup())).assertDoesNotExist()
+        compose.onNodeWithTag("list-menu-view").performClick()
+        rows(listOf("Priority", "By folder", "By time", "By label", "Newest first", "Archived"))
+        compose.onNode(hasText("View") and hasAnyAncestor(isPopup())).performClick()
+        compose.onNodeWithTag("list-menu-more").performClick()
+        rows(listOf("Library", "Projects", "Routines", "Instructions and memory", "Earlier conversations", "From other agents"))
+        compose.onNode(hasText("Library") and hasAnyAncestor(isPopup())).performClick()
+        compose.onNodeWithTag("library-filter").assertIsDisplayed()
+    }
+
     @Test fun openAMemberWithItsOwnCardAndReturnToLead() {
         val fake = open(AppLaunch.Screen.search)
         compose.onNodeWithTag("project-c5").assertIsDisplayed().performClick()

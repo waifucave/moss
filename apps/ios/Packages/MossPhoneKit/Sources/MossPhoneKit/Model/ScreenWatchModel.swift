@@ -17,15 +17,24 @@ public final class ScreenDisplaysModel {
     @ObservationIgnored private let client: EngineClient
     /// Another environment than the one this phone is connected to, by its name.
     @ObservationIgnored let on: String?
+    /// The bot the screen is taken over from; nil: it is a computer's own.
+    @ObservationIgnored let bot: String?
 
-    public init(client: EngineClient, on: String? = nil) { self.client = client; self.on = on }
+    public init(client: EngineClient, on: String? = nil, bot: String? = nil) { self.client = client; self.on = on; self.bot = bot }
+
+    /// The bot goes on with its screen.
+    func giveBack() async {
+        guard let bot else { return }
+        try? await client.giveBackScreen(bot: bot, on: on)
+    }
 
     public func load() async {
+        state = .loading
         do {
             let list = try await client.computerDisplays(on: on)
             away = list.away
             if list.displays.isEmpty {
-                state = .empty(list.reason.map { "Your environment can't share its screen: \($0)" } ?? Self.noDisplayWords)
+                state = .empty(list.reason.map { phoneText("Your environment can't share its screen: {0}", $0) } ?? Self.noDisplayWords)
             } else {
                 // The main display first, then as the computer listed them.
                 state = .loaded(list.displays.filter(\.main) + list.displays.filter { !$0.main })
@@ -46,7 +55,7 @@ public final class ScreenDisplaysModel {
     public var displays: [ComputerDisplay] { if case .loaded(let all) = state { all } else { [] } }
 
     /// The live view of one display.
-    public func watchModel(for display: ComputerDisplay) -> ScreenWatchModel { ScreenWatchModel(display: display, client: client, on: on) }
+    public func watchModel(for display: ComputerDisplay) -> ScreenWatchModel { ScreenWatchModel(display: display, client: client, on: on, bot: bot) }
 
     public static let noDisplayWords = "Your environment has no screen to share right now."
     public static let notOfferedWords = "Your environment doesn't share its screen with this phone yet. Update MOSS on the environment."
@@ -83,8 +92,13 @@ public final class ScreenWatchModel {
     /// The link goes through a slow relay: a smaller video (`relayWords` is shown).
     public private(set) var relayed = false
     public private(set) var framesShown = 0
+    /// A picture can be seen. `framesShown` counts what was handed to the video layer, which shows its first one a moment later: until then the page is still opening.
+    public private(set) var seen = false
     /// Touches put the pointer where the finger is, instead of moving it like a trackpad.
-    public var directTouch = false { didSet { pointer.direct = directTouch } }
+    public var directTouch = true { didSet { pointer.direct = directTouch } }
+    /// What the person chose for it, kept on this phone; nil: they never did.
+    static let touchKey = "moss.phone.screen.directTouch"
+    static var chosenTouch: Bool? { UserDefaults.standard.object(forKey: touchKey) == nil ? nil : UserDefaults.standard.bool(forKey: touchKey) }
     /// The computer's pointer, in display points, once it said where; and its shape's picture, once it sent it.
     public private(set) var cursor: CGPoint?
     public private(set) var cursorShape: CursorShape?
@@ -138,10 +152,13 @@ public final class ScreenWatchModel {
 
     /// Another environment than the one this phone is connected to, by its name.
     @ObservationIgnored let on: String?
+    /// The bot the screen is taken over from: it stops before the first picture shows.
+    @ObservationIgnored let bot: String?
 
-    public init(display: ComputerDisplay, client: EngineClient, on: String? = nil) {
-        self.display = display; self.client = client; self.on = on
+    public init(display: ComputerDisplay, client: EngineClient, on: String? = nil, bot: String? = nil) {
+        self.display = display; self.client = client; self.on = on; self.bot = bot
         pointer = ScreenPointer(display: display.size)
+        pointer.direct = directTouch
     }
 
     /// Starts watching (once). Safe to call again after `stop`.
@@ -174,7 +191,7 @@ public final class ScreenWatchModel {
     /// Watches again after an end or a failure.
     public func retry() {
         stop()
-        picture = nil; showsVideo = false; framesShown = 0; controlNote = nil; computerNotice = nil
+        picture = nil; showsVideo = false; framesShown = 0; seen = false; controlNote = nil; computerNotice = nil
         start()
     }
 
@@ -441,6 +458,14 @@ public final class ScreenWatchModel {
             return
         }
         guard g == generation else { w.stop(); return }
+        if let bot {
+            do { try await w.takeFrom(bot: bot) } catch {
+                w.stop()
+                if g == generation { state = .failed(Self.failureWords(error)); task = nil }
+                return
+            }
+            guard g == generation else { w.stop(); return }
+        }
         watch = w
         relayed = w.relayed
         session = nil; numbers = nil; takesCopies = false
@@ -528,6 +553,7 @@ public final class ScreenWatchModel {
             if let image = await decoder.decode(annexB: data, key: key, timestampUs: timestamp) {
                 video.show(image, timestampUs: timestamp)
                 shown(timestamp, since: began)
+                if framesShown == 1 { video.whenSeen { [weak self, generation] in if self?.generation == generation { self?.seen = true } } }
             } else if !waiting || key {
                 watch.requestKeyframe()
             }
@@ -536,6 +562,7 @@ public final class ScreenWatchModel {
             if let image {
                 picture = image
                 shown(timestamp, since: began)
+                seen = true
             }
         case .vp8, nil:
             break

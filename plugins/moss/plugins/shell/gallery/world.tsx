@@ -362,6 +362,8 @@ export interface WorldOptions {
   /** The coding routines the core lists. */
   routines?: readonly CodeRoutineView[];
   suggestions?: readonly { title: string; text: string }[];
+  /** The person's bots, instead of the usual four (`face`: its record's, as the app sends it). */
+  bots?: readonly (BotView & { face?: Record<string, string> })[];
   extra?: { pluginId: string; entries: Omit<UiEntry, "pluginId" | "source" | "enabledAt">[]; components: Record<string, EntryComponent>; capabilities?: string[] }[];
 }
 
@@ -531,6 +533,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
     on: () => () => undefined,
   };
 
+  const bots = [...(options.bots ?? BOTS)];
   const extra = options.extra ?? [];
   const plugins = [
     ...BUNDLED,
@@ -563,7 +566,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
       // The Browser panel's plugin: a browser that holds one empty tab and never draws a live view (the panel shows its placeholder).
       ...(caps.has("browser") ? { browser: fakeBrowser(options.browserTabs !== undefined ? options.browserTabs.map((t, i) => tabView(`b${i + 1}`, { owner: { kind: "session", session: "session-panels" }, ...t })) : [tabView("b1", { owner: { kind: "session", session: "session-panels" } })], { shows: false }) as never } : {}),
       points: { ...base.points, entries: <T,>(point: string) => later((points[point] ?? []) as PointEntry<T>[]) },
-      ...(has("bots.read") ? { bots: { list: () => later(BOTS), get: (id: string) => (BOTS.find((b) => b.id === id) ? later(BOTS.find((b) => b.id === id)!) : fail("no bot")), watch: () => () => undefined } } : {}),
+      ...(has("bots.read") ? { bots: { list: () => later(bots), get: (id: string) => (bots.find((b) => b.id === id) ? later(bots.find((b) => b.id === id)!) : fail("no bot")), watch: () => () => undefined } } : {}),
       ...(has("conversation.read")
         ? {
             conversation: {
@@ -600,7 +603,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
                         state: options.sessionStates?.[s.id] ?? (s.status === "prompting" ? "working" : s.status === "stopped" ? "asleep" : "idle"),
                         since: NOW,
                       }))
-                    : BOTS.map((b): ActivityView => ({ subject: { kind: "bots", id: b.id }, state: b.state === "paused" ? "asleep" : b.state, since: NOW })),
+                    : bots.map((b): ActivityView => ({ subject: { kind: "bots", id: b.id }, state: b.state === "paused" ? "asleep" : b.state, since: NOW })),
                   "activity.list",
                 ),
               watch: () => () => undefined,

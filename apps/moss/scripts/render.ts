@@ -26,7 +26,7 @@ const ASKS = ["What's in the fridge that should go first?", "Can you make Tuesda
 const ANSWERS = ["The spinach and the leftover rice. I'd start Monday with a stir-fry that uses both.", "Done: a lentil curry on Tuesday, and the leftovers make Wednesday's lunch too.", "A chickpea wrap takes ten minutes and uses what's already open.", "About $64 with the pantry staples you already have.", "Chicken thighs instead: the same protein for about $9 less.", "The list is ready, grouped by shop aisle, with quantities for two."];
 const longText = (i: number): string => (i % 2 === 0 ? ASKS : ANSWERS)[Math.floor(i / 2) % 6]!;
 const out = process.argv.slice(2).find((a) => !a.startsWith("--"));
-const twice = process.argv.includes("--2x") || process.env.MOSS_RENDER_SCENES === "paste-picture";
+const twice = process.argv.includes("--2x") || ["paste-picture", "photo-row"].includes(process.env.MOSS_RENDER_SCENES ?? "") || process.env.MOSS_RENDER_SCENES?.startsWith("site-") === true || process.env.MOSS_RENDER_SCENES?.startsWith("file-views") === true;
 if (out === undefined || out === "") {
   console.error("usage: bun run scripts/render.ts <out dir>");
   process.exit(2);
@@ -78,7 +78,7 @@ const meals = [
     "```",
   ].join("\n"),
 ];
-// MOSS_RENDER_SCENES=site-setup-: the website's pictures of the setup guide, with the providers MOSS really has and Anthropic added.
+// MOSS_RENDER_SCENES=site-: the website's pictures: MOSS's window, its card, the Plugins page, and the setup guide with the providers MOSS really has and Anthropic added.
 // MOSS_RENDER_SCENES=cloud-: MOSS Cloud in the same guide, in Settings, and in a chat once the day is used up.
 const cloud = (process.env.MOSS_RENDER_SCENES ?? "").startsWith("cloud-");
 const site = cloud || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("site-");
@@ -96,6 +96,13 @@ const engine = strip ? await startFakeEngine({ home, world: "strip", noCards: tr
     // Maple reads the grocery list. The spoken status includes the file name.
     running: { maple: { name: "Read", argsJson: JSON.stringify({ file_path: "/Users/sam/Documents/Groceries.xlsx" }) } } })
   : await startFakeEngine({ home, signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), longModelsWhileFile: join(resolve(out), LONG_MODELS_FILE), ...(japanese ? { language: "ja" } : {}), noCards: japanese || basic || visual || neutral || screens || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("question-") || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-"), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-") ? { pairCard: true, pairScanWhileFile: join(resolve(out), PAIR_SCAN_FILE) } : {}), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("polish-") ? { names: { onyx: "Onyx, who keeps the weekend errands and the paperwork" } } : {}), ...(screens ? { screenPicture: readFileSync(join(import.meta.dir, "../../../services/site/public/pictures/moss-code-canvas-dark.png")) } : {}), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("connector") ? { connector: { ...connectorAnswer({ set: true }), plugins: [...connectorAnswer({ set: true }).plugins, ...connectorAnswer({ pluginId: "mcp-billing", title: "Billing", server: "billing", unmarked: true }).plugins] } } : {}), picturePng: await pagePng(), frameMs: 400, peerPid: () => pid, longTalk: visual ? { bot: "maple", messages: 2, text: i => meals[i]! } : process.env.MOSS_RENDER_SCENES?.startsWith("menu-bar") ? { bot: "fern", messages: 0 } : { bot: "maple", messages: 60, text: longText },
+  ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("warnings") ? { notices: ([
+    ["waiting_for_internet", "No internet", "What you write is sent when the connection is back.", 60000],
+    ["waiting_for_allowance", "MOSS Cloud is used up for today", "Your messages wait until tomorrow at 01:00, or go on now with another model: the local model, an API key or a sign-in, in Settings.", 200000],
+    ["plan", "95 % of your Claude plan is used", "Your bots start nothing on their own until it is new (18:00). They answer you as always.", 400000],
+    ["local_model", "The local model answers", "No internet: Gemma answers on this environment. Your own model is back when the connection is.", 580000],
+    ["model_ended", "Claude Opus 5 has ended", "Claude Opus 5.6 answers from now on.", 590000],
+  ] as const).map(([warning, text, said, ago]) => ({ id: `n-${warning}`, kind: `warning.${warning}`, warning, text, said, first: Date.now() - ago, at: Date.now() - ago, count: 1, seen: false })) } : {}),
   ...(process.env.MOSS_RENDER_SCENES === "notices" ? { notices: [
     { id: "n-1", kind: "two-relays", text: "Two relays are on, so MOSS keeps no mail for your environments that are off. Turn one off.", first: Date.now() - 600_000, at: Date.now() - 600_000, count: 1, seen: false },
   ] } : {}),
@@ -164,6 +171,16 @@ const cardSetWatch = setInterval(() => {
       const at = Date.now();
       engine.say("juniper", { type: "user_message", text: "Is seat 14A by the window?", disposition: "queued", clientMessageId: "cloud-1" });
       engine.say("juniper", { type: "continuity_warning", warning: "waiting_for_allowance", text: usedUpText({ name: "MOSS Cloud", now: at, until: Math.ceil(at / 86_400_000) * 86_400_000, local: true }) });
+    }
+    if (set === "answered") engine.say("juniper", { type: "assistant_message", text: "It is: 14A is by the window." });
+    if (set === "warnings") {
+      const warn = (warning: string, text: string) => engine.say("juniper", { type: "continuity_warning", warning, text });
+      engine.say("juniper", { type: "user_message", text: "Is seat 14A by the window?", clientMessageId: "warnings-1" });
+      warn("model_ended", "Claude Opus 5 has ended. Claude Opus 5.6 answers from now on.");
+      warn("local_model", "No internet: answered by Gemma on this environment. Your own model is back when the connection is.");
+      engine.say("juniper", { type: "note", from: { kind: "core" }, label: "Paused by itself", text: "95 % of your Claude plan is used, so your bots start nothing on their own until it is new (18:00). They answer you as always." });
+      warn("waiting_for_allowance", usedUpText({ name: "MOSS Cloud", now: Date.now(), until: Math.ceil(Date.now() / 86_400_000) * 86_400_000, local: true }));
+      warn("waiting_for_internet", WAITING_TEXT);
     }
     if (set === "offline" && !offlineSaid) {
       offlineSaid = true;
@@ -389,6 +406,29 @@ if (sentFiles) {
   engine.say("maple", { type: "user_message", text: "Can you send me the plan and the samples?", clientName: "MOSS" });
   engine.say("maple", { type: "reply_files", caption: "The plan, the samples, and the first draft.", files: ["garden-plan.pdf", "soil-samples.xlsx", "first-draft.md", "beds.svg"].map((name, i) => ({ n: i + 1, name, kind: "file", state: "ok" })) });
   engine.files.set(1, { on: "Studio" }).set(2, { exists: undefined, on: "Laptop", state: "away", why: "soil-samples.xlsx is on Laptop, which can't be reached now. Try again when it is back." }).set(3, { exists: undefined, state: "deleted", why: "first-draft.md was deleted from the library." });
+}
+// The pictures of one message in their row: five without a word, two, one, with an older message's titles, and of very different shapes with a document beside them.
+if (process.env.MOSS_RENDER_SCENES === "photo-row") {
+  const { drawnView } = await import("./drawn-view");
+  const frame = (n: number, more: Record<string, unknown> = {}, width = 480, height = 270) => ({ n, name: `Frame ${n}.jpg`, kind: "picture", state: "ok", preview: drawnView(n, width, height), ...more });
+  const film = "Which moments of the film are worth keeping?", five = [1, 2, 3, 4, 5].map((n) => frame(n));
+  const titles = ["```moss-bot", JSON.stringify({ type: "photos", items: [{ file: 1, title: "The harbour" }, { file: 3, title: "Night", caption: "Just before the end" }] }), "```"].join("\n");
+  const rows: [string, string, string, unknown[]][] = [
+    ["maple", film, "Five of them, in the order they come.", five],
+    ["onyx", film, "These two.", five.slice(0, 2)],
+    ["kite", film, "This one, right at the start.", five.slice(0, 1)],
+    ["fern", film, `Five moments.\n\n${titles}`, five],
+    ["cobalt", "Send me the views and the plan.", "Here they are, with the plan.", [
+      frame(1, { name: "Bay.jpg", title: "The whole bay", caption: "From the lighthouse, on a clear morning" }, 640, 180), { n: 2, name: "Trip plan.pdf", kind: "file", state: "ok" },
+      frame(3, { name: "Tower.jpg" }, 180, 640), { n: 4, name: "Garden.jpg", kind: "picture", state: "ok" }, frame(5, { name: "Steps.jpg", title: "The steps" }, 240, 320)]],
+  ];
+  for (const [bot, asks, says, files] of rows) {
+    engine.feed.set({ subject: { kind: "bots", id: bot }, state: "idle", name: bot[0]!.toUpperCase() + bot.slice(1), since: Date.now() });
+    engine.setTalk(bot, []);
+    engine.say(bot, { type: "user_message", text: asks, clientName: "MOSS" });
+    engine.say(bot, { type: "assistant_message", text: says, message: "m2-aaaaa" });
+    engine.say(bot, { type: "reply_files", of: "m2-aaaaa", message: "m2-aaaaa", files });
+  }
 }
 const dir = resolve(out);
 const child = spawn(electron, [root, `--moss-render=${dir}`, ...(twice ? ["--moss-render-scale=2"] : [])], { env, stdio: ["ignore", "inherit", "inherit"] });

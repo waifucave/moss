@@ -28,19 +28,41 @@ import org.robolectric.annotation.GraphicsMode
 
 /** A coding session's message box: the commands of a typed `/`, the messages that wait, the side chat, and the hints. The iPhone's `MessageBoxTests`, case for case. */
 class MessageBoxTest {
-    @Test fun onlyTheLastFailureStandsInABotChat() = runTest {
+    @Test fun onlyTheLastFailureStandsInABotChatUntilANewMessage() = runTest {
         val client = FakeEngineClient(Scenario.quiet)
         val first = ChatMessage("f", MessageRole.note, "First", 1, turnError = true)
-        val next = ChatMessage("n", MessageRole.note, "Second", 2, turnError = true, retryTurn = true)
+        val next = ChatMessage("n", MessageRole.note, "Second", 2, turnError = true, failureDetails = "Network")
         client.setConversation("s_alpha", listOf(first, next))
         val m = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots[0]), client)
         m.load()
         assertEquals(listOf("Second"), m.messages.map { it.text })
-        m.retryTurn(next.id)
+        assertEquals("Network", m.messages.single().failureDetails)
+        assertFalse(m.canRetryTurn)
+        m.draft = "Hi"
+        assertTrue(m.send())
+        assertEquals(listOf("Hi"), client.sent.map { it.second })
         assertTrue(client.acts.isEmpty())
+        assertTrue(client.code.resent.isEmpty())
         client.setConversation("s_alpha", listOf(first, next, ChatMessage("u", MessageRole.user, "Hi", 3)))
         m.load()
         assertEquals(listOf("Hi"), m.messages.map { it.text })
+    }
+
+    @Test fun warningsStandUntilTheNextMessage() = runTest {
+        val client = FakeEngineClient(Scenario.warnings)
+        val m = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots[0]), client)
+        val all = client.conversation("alpha", null, 50).messages
+        suspend fun shown(vararg more: ChatMessage): List<ChatMessage> { client.setConversation("s_alpha", all + more); m.load(); return m.messages }
+        assertEquals(listOf(Warning.modelEnded, Warning.localModel, Warning.plan, Warning.allowance, Warning.internet), shown().mapNotNull { it.warning })
+        // Of each kind only the newest.
+        val again = ChatMessage("again", MessageRole.note, "Again.", 5, warning = Warning.internet)
+        assertEquals(listOf("Again."), shown(again).filter { it.warning == Warning.internet }.map { it.text })
+        // Any message takes them away, the person's or the bot's; one said since stands.
+        for (role in listOf(MessageRole.user, MessageRole.bot)) {
+            val said = ChatMessage("said", role, "Hi", 6)
+            assertEquals(emptyList<Warning>(), shown(again, said).mapNotNull { it.warning })
+            assertEquals(listOf(Warning.internet), shown(said, again).mapNotNull { it.warning })
+        }
     }
 
     @Test fun shortenDoesNotResendOrReplaceTheDraft() = runTest {
@@ -71,6 +93,62 @@ class MessageBoxTest {
         m.draft = "/review "
         assertTrue(m.commandRows.isEmpty())
         for (plain in listOf("/usr/bin is missing", " /", "a /re", "/re\nmore", "/ x")) { m.draft = plain; assertTrue(plain, m.commandRows.isEmpty()) }
+    }
+
+    @Test fun theSessionLauncherOpensTheSamePanelsWithoutSending() = runTest {
+        val client = FakeEngineClient(Scenario.quiet)
+        val model = model("c3", client)
+        model.opensSessions = true
+        for ((word, page) in listOf("context" to CodePage.Context, "tasks" to CodePage.Tasks, "output-style" to CodePage.Style,
+            "rewind" to CodePage.Rewind, "help" to CodePage.Help, "agents" to CodePage.Overview)) {
+            model.draft = "/$word"
+            assertTrue(model.send())
+            assertEquals(page, model.page)
+            assertEquals("", model.draft)
+        }
+        assertTrue(client.sent.isEmpty())
+    }
+
+    @Test fun aCodingFailureUsesOnlyTheCompletedTurnRetry() = runTest {
+        val client = FakeEngineClient(Scenario.quiet)
+        val row = SampleData.sessions.first { it.id == "c3" }.copy(status = SessionStatus.idle)
+        val error = ChatMessage("c3#89", MessageRole.note, "Offline", 1, turnError = true, failureDetails = "Network")
+        client.setConversation(row.id, listOf(error))
+        client.failures[row.id] = 90L
+        val model = ConversationModel(ConversationModel.Source.OfSession(row), client)
+        model.load()
+        assertEquals("Network", model.messages.single().failureDetails)
+        assertTrue(client.code.resent.isEmpty())
+        assertTrue(client.acts.isEmpty())
+        assertTrue(model.canRetryTurn)
+        model.retryTurn()
+        model.retryTurn()
+        assertEquals(listOf(row.id), client.code.resent)
+    }
+
+    @Test fun retryingAFailedTurnKeepsTheDraftAndDoesNotReplayIt() = runTest {
+        val client = FakeEngineClient(Scenario.quiet)
+        val row = SampleData.sessions.first { it.id == "c3" }.copy(status = SessionStatus.idle)
+        client.failures[row.id] = 90L
+        val m = ConversationModel(ConversationModel.Source.OfSession(row), client)
+        m.load()
+        m.draft = "A later thought"
+        assertTrue(m.canRetryTurn)
+        m.retryTurn()
+        assertFalse(m.canRetryTurn)
+        m.retryTurn()
+        assertEquals(listOf(row.id), client.code.resent)
+        assertTrue(client.sent.isEmpty())
+        assertEquals("A later thought", m.draft)
+        m.apply(EngineEvent.StatusLine(row.id, null, 102, true))
+        assertTrue(m.canRetryTurn)
+        m.apply(EngineEvent.StatusLine(row.id, "Working"))
+        assertFalse(m.canRetryTurn)
+        m.apply(EngineEvent.StatusLine(row.id, null, 103, false))
+        assertFalse(m.canRetryTurn)
+        m.apply(EngineEvent.StatusLine(row.id, null, 104, true))
+        m.apply(EngineEvent.Message(row.id, ChatMessage("c3#105", MessageRole.user, "New message", 20)))
+        assertFalse(m.canRetryTurn)
     }
 
     @Test fun anOlderEnvironmentShowsNoListAndNoHint() = runTest {

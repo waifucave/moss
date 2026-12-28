@@ -649,11 +649,62 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(thread.messages.map { [$0.id, $0.role == .bot ? "bot" : "?"] }, [["s1#5", "bot"]])
     }
 
+    func testWorkNamesOneTaskBeforeAskingForOutput() async throws {
+        let conn = FakeConnection()
+        conn.answers["session.tasks"] = #"{"tasks":[{"id":"job","kind":"command","title":"Test","state":"running","startedAt":1,"failed":0,"canStop":true,"output":true,"step":"call"}],"running":1,"finished":0}"#
+        conn.answers["session.taskOutput"] = #"{"command":"make test","text":"ok","cut":false}"#
+        conn.answers["session.labels"] = #"{"labels":[],"making":["call:one"]}"#
+        conn.answers["session.stopTask"] = #"{"stopped":1}"#
+        let (c, _) = client(conn)
+        let list = try await c.work("s")
+        XCTAssertEqual(list.tasks.first?.step, "call")
+        XCTAssertEqual(conn.calls.map(\.0), ["session.tasks"])
+        let output = try await c.taskPrint("s", task: "job")
+        XCTAssertEqual(output.command, "make test")
+        XCTAssertEqual(output.text, "ok")
+        _ = try await c.labels("s", of: ["call:one"], make: false)
+        _ = try await c.labels("s", of: ["call:one"], make: true)
+        _ = try await c.stopTask("s", task: "job")
+        _ = try await c.stopTask("s", task: nil)
+        try await c.clearTasks("s")
+        let parameters = try conn.calls.map { try JSONSerialization.jsonObject(with: Data($0.1.utf8)) as? [String: Any] }
+        XCTAssertEqual(parameters[1]?["task"] as? String, "job")
+        XCTAssertNil(parameters[2]?["make"])
+        XCTAssertEqual(parameters[3]?["make"] as? Bool, true)
+        XCTAssertEqual(parameters[4]?["task"] as? String, "job")
+        XCTAssertNil(parameters[5]?["task"])
+        XCTAssertEqual(conn.calls.last?.0, "session.clearTasks")
+    }
+
+    func testRepositoryPickerAndOverviewUseTheirNamedMethods() async throws {
+        let conn = FakeConnection()
+        conn.answers["agent.folders"] = #"{"root":"home/Studio/code","parent":"home/Studio","name":"code","folders":[],"more":false,"git":{"repository":"code","branch":"main","branches":[{"name":"release"}]}}"#
+        conn.answers["agent.repositories"] = #"{"signedIn":true,"repositories":[{"repo":"sample/shop","private":false}],"more":false}"#
+        conn.answers["agent.clone"] = #"{"clone":"job"}"#
+        conn.answers["agent.cloneStatus"] = #"{"state":"running","step":"downloading","percent":40}"#
+        conn.answers["plugin.settings.get"] = #"{"settings":[{"key":"sections","value":"tasks,changes"}]}"#
+        conn.answers["plugin.settings.set"] = #"{"applied":true}"#
+        let (c, _) = client(conn)
+        _ = try await c.startDirectory(on: "Studio", root: "home/Studio/code")
+        _ = try await c.repositories(on: "Studio", refresh: true)
+        let job = try await c.clone(on: "Studio", repo: "sample/shop")
+        _ = try await c.cloneStatus(on: "Studio", id: job)
+        try await c.stopClone(on: "Studio", id: job)
+        let order = try await c.overviewOrder()
+        XCTAssertEqual(order, "tasks,changes")
+        try await c.saveOverviewOrder("changes,tasks")
+        XCTAssertEqual(conn.calls.map(\.0), ["agent.folders", "agent.repositories", "agent.clone", "agent.cloneStatus", "agent.cloneStop", "plugin.settings.get", "plugin.settings.set"])
+        let saved = try JSONSerialization.jsonObject(with: Data(conn.calls[6].1.utf8)) as? [String: Any]
+        XCTAssertEqual(saved?["noSecret"] as? Bool, true)
+        XCTAssertEqual(saved?["key"] as? String, "sections")
+        XCTAssertEqual(saved?["id"] as? String, "moss/panel")
+    }
+
     func testLibraryAskReachesTheLinkWithItsFiltersAndCursor() async throws {
         let conn = FakeConnection()
         let (c, _) = client(conn)
         let engine: any EngineClient = c
-        let query = LibraryAsk("notes", kinds: ["document"], by: .bots, bot: "alpha", sort: .oldest)
+        let query = LibraryAsk("notes", kinds: ["document"], by: .bots, bot: "alpha", sort: .oldest, computer: "Studio")
         let page = try await engine.library(query, cursor: "here")
         XCTAssertEqual(conn.libraryRequest?.0, query)
         XCTAssertEqual(conn.libraryRequest?.1, "here")
@@ -675,7 +726,9 @@ final class ClientTests: XCTestCase {
         try await c.act(session: "c1", .compact)
         XCTAssertEqual([words, chat, none], ["then this", "c9", nil])
         XCTAssertEqual(conn.calls.map(\.0), ["session.offers", "session.context", "session.takeBack", "session.sideChat", "session.sendWaiting", "session.compact"])
-        try await c.act(session: "c1", .resend)
+        conn.answers["session.resend"] = #"{"seq":42}"#
+        let retried = try await c.retryFailedTurn("c1")
+        XCTAssertEqual(retried, 42)
         XCTAssertEqual(conn.calls.last?.0, "session.resend")
         let payload = try XCTUnwrap(conn.calls.last?.1.data(using: .utf8))
         XCTAssertEqual(try JSONDecoder().decode([String: String].self, from: payload), ["session": "c1"])
@@ -1261,6 +1314,52 @@ final class ClientTests: XCTestCase {
             }
         }
         XCTAssertTrue(saw)
+    }
+
+    /// MOSS Code's quiet lines: what they go by is told of a coding session, live and on a page, and a request that is tried again until anything
+    /// of an answer comes. A bot's conversation hears none of it.
+    func testQuietLinesReachACodingSessionOnlyAndARetryEndsWithTheAnswer() async throws {
+        let conn = FakeConnection()
+        conn.botList = [Bot(id: "alpha", name: "Alpha", mainSession: "s1")]
+        let log: (String) -> [(seq: UInt64, item: LinkItem)] = { s in [
+            (3, .turnStarted(messages: [], at: 70)),
+            (4, .message(.quiet(.connection, id: "\(s)#4", at: 5))),
+            (5, .toolActivity(callId: "a", icon: .terminal)), (6, .toolActivity(callId: "a", icon: nil)), (7, .toolActivity(callId: "b", icon: .terminal)),
+            (8, .message(.quiet(.ended(FinishedTask(title: "Count the crates", end: .completed), task: "a"), id: "\(s)#8", at: 5))),
+            (9, .message(ChatMessage(id: "\(s)#9", role: .agent, text: "Done.", at: 5))),
+        ] }
+        let (c, _) = client(conn)
+        let stream = await c.events()
+        _ = try await c.bots()
+        conn.pages = [nil: LinkPage(session: "s1", items: log("s1"), hasMore: false)]
+        let bot = try await c.conversation(bot: "alpha", before: nil, limit: 60)
+        XCTAssertEqual(bot.messages.map(\.id), ["s1#9"])
+        conn.pages = [nil: LinkPage(session: "c9", items: log("c9"), hasMore: false)]
+        let page = try await c.history(session: "c9", before: nil, limit: 60)
+        XCTAssertEqual(page.messages.map(\.quiet), [.began, .connection, .worked, .ended(FinishedTask(title: "Count the crates", end: .completed), task: "a"), nil], "one sign, however many steps")
+        XCTAssertEqual(page.messages.first?.at, 70)
+
+        conn.push(.up)
+        let retry = TurnRetry(attempt: 3, most: 10, wait: 1000)
+        for s in ["s1", "c9"] {
+            conn.push(.sessionItem(session: s, seq: 10, item: .turnStarted(messages: [], at: 80)))
+            conn.push(.sessionItem(session: s, seq: 11, item: .message(.quiet(.connection, id: "\(s)#11", at: 5))))
+            conn.push(.sessionItem(session: s, seq: 11, item: .retrying(retry)))
+            conn.push(.sessionItem(session: s, seq: 12, item: .message(.quiet(.ended(FinishedTask(title: "Weigh the pears", end: .failed), task: "b"), id: "\(s)#12", at: 5))))
+            conn.push(.sessionItem(session: s, seq: 12, item: .answering))
+            conn.push(.sessionItem(session: s, seq: 12, item: .answering))
+            conn.push(.sessionItem(session: s, seq: 13, item: .message(ChatMessage(id: "\(s)#13", role: .agent, text: "Done.", at: 9))))
+        }
+        var heard: [String] = []
+        var it = stream.makeAsyncIterator()
+        while heard.last != "c9 c9#13", let e = await it.next() {
+            switch e {
+            case .retrying(let s, let r): heard.append("\(s) \(r.map { "retrying \($0.attempt) of \($0.most)" } ?? "answers")")
+            case .message(let s, let m) where Int(m.id.split(separator: "#").last ?? "") ?? 0 >= 10: heard.append("\(s) \(m.id)")
+            default: break
+            }
+        }
+        XCTAssertEqual(heard, ["s1 s1#13", "c9 c9#10", "c9 c9#11", "c9 retrying 3 of 10", "c9 c9#12", "c9 answers", "c9 c9#13"])
     }
 
     /// MOSS Code's reasoning rows: a coding session's are told (a live one only when its title changes, its close always);

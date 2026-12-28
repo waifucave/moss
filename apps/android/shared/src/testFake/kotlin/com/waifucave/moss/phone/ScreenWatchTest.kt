@@ -8,6 +8,7 @@ import com.waifucave.moss.phone.client.FakeScreenWatch
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.ui.ScreenSoundChange
 import com.waifucave.moss.phone.ui.ScreenSounding
+import com.waifucave.moss.phone.ui.heldAsShown
 import com.waifucave.moss.phone.vm.ScreenDisplaysModel
 import com.waifucave.moss.phone.vm.ScreenWatchModel
 import kotlinx.coroutines.CoroutineScope
@@ -66,10 +67,15 @@ class ScreenWatchTest {
         assertTrue("the displays are loaded, not $s", s is ScreenDisplaysModel.State.Loaded)
         val displays = (s as ScreenDisplaysModel.State.Loaded).displays
         assertEquals("the main display comes first", listOf(1L, 2L), displays.map { it.id })
-        assertEquals("Main display", displays[0].name)
-        assertEquals("Display", displays[1].name)
-        assertEquals("1440 × 900", displays[0].sizeText)
-        assertEquals(displays[1], m.display(2))
+        assertNull(m.words)
+        // Listed between others, and with none marked: then the first is taken.
+        fun display(id: Long, main: Boolean = false) = ComputerDisplay(id, width = 1920.0, height = 1080.0, main = main)
+        client.screens.displays = listOf(display(7), display(3, main = true), display(9))
+        m.load()
+        assertEquals(listOf(3L, 7L, 9L), m.displays.map { it.id })
+        client.screens.displays = listOf(display(7), display(3))
+        m.load()
+        assertEquals(listOf(7L, 3L), m.displays.map { it.id })
     }
 
     @Test fun aComputerWithNoScreenSaysWhy() = runTest {
@@ -173,11 +179,11 @@ class ScreenWatchTest {
         r.model.start(); testScheduler.runCurrent()
         r.model.handle(ScreenGesture.Press(GesturePhase.began, Pt(10.0, 10.0), Pt.zero), SURFACE)
         assertTrue(r.model.hardwareKey(true, KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.META_SHIFT_ON))
-        assertEquals("the button and the key went down", 2, r.watch.inputs.size)
+        assertEquals("the pointer went to the finger, the button and the key went down", 3, r.watch.inputs.size)
         r.model.stop()
         assertEquals(
             "the button is let go, then the key",
-            listOf(up(ScreenButton.left, 720.0, 450.0), ScreenInput.KeyUp(56, listOf(ScreenModifier.shift))),
+            listOf(up(ScreenButton.left, 40.0, 40.0), ScreenInput.KeyUp(56, listOf(ScreenModifier.shift))),
             r.watch.inputs.takeLast(2),
         )
         assertTrue("and only then the watch stops", r.watch.stopped)
@@ -188,7 +194,7 @@ class ScreenWatchTest {
         r.model.start(); testScheduler.runCurrent()
         r.model.handle(ScreenGesture.Press(GesturePhase.began, Pt(10.0, 10.0), Pt.zero), SURFACE)
         r.model.handle(ScreenGesture.Cancelled, SURFACE)
-        assertEquals(listOf(down(ScreenButton.left, 720.0, 450.0), up(ScreenButton.left, 720.0, 450.0)), r.watch.inputs)
+        assertEquals(listOf(ScreenInput.Move(40.0, 40.0), down(ScreenButton.left, 40.0, 40.0), up(ScreenButton.left, 40.0, 40.0)), r.watch.inputs)
         assertTrue(r.model.hardwareKey(true, KeyEvent.KEYCODE_A, 0))
         r.model.releaseHeld()
         assertEquals("the held key goes up", ScreenInput.KeyUp(0, emptyList()), r.watch.inputs.last())
@@ -554,7 +560,6 @@ class ScreenWatchTest {
     @Test fun trackpadModeMovesThePointerByTheFingerAndClicksWhereItIs() {
         val p = ScreenPointer(MAIN.size)
         val at = Pt(5.0, 5.0)
-        assertFalse("trackpad mode is the default", p.direct)
         assertEquals("the pointer starts in the middle", Pt(720.0, 450.0), p.position)
         assertEquals(listOf(down(ScreenButton.left, 720.0, 450.0), up(ScreenButton.left, 720.0, 450.0)), p.handle(ScreenGesture.Tap(at), SURFACE, 0.0))
         assertEquals(emptyList<ScreenInput>(), p.handle(ScreenGesture.Pan(GesturePhase.began, at, Pt.zero), SURFACE, 10.0))
@@ -567,6 +572,11 @@ class ScreenWatchTest {
         assertEquals("two fingers dragged down scroll the environment's view up: a positive wheel, in display points",
             listOf<ScreenInput>(ScreenInput.Wheel(0.0, 40.0)), p.handle(ScreenGesture.Scroll(at, 0.0, 10.0), SURFACE, 30.0))
         assertEquals(emptyList<ScreenInput>(), p.handle(ScreenGesture.Scroll(at, 0.0, 0.0), SURFACE, 30.0))
+        // With direct touch what lies under the fingers scrolls: the pointer goes there as they begin, once.
+        val d = ScreenPointer(Dim(1440.0, 900.0)).also { it.direct = true }
+        val fingers = Pt(SURFACE.width / 4, SURFACE.height / 4)
+        assertEquals(ScreenInput.Move(360.0, 225.0), d.handle(ScreenGesture.Scroll(fingers, 0.0, 10.0), SURFACE, 30.0).first())
+        assertEquals(1, d.handle(ScreenGesture.Scroll(fingers, 0.0, 10.0), SURFACE, 30.1).size)
         // Held, then dragged: the button goes down, the pointer moves with it, and it comes up at the end.
         assertEquals(listOf(down(ScreenButton.left, 1440.0, 0.0)), p.handle(ScreenGesture.Press(GesturePhase.began, at, Pt.zero), SURFACE, 40.0))
         assertEquals(setOf(ScreenButton.left), p.held)
@@ -642,11 +652,13 @@ class ScreenWatchTest {
     @Test fun theDirectTouchSwitchChangesWhatATapDoes() = runTest {
         val r = ScreenRig(backgroundScope)
         r.model.start(); testScheduler.runCurrent()
-        assertFalse(r.model.directTouch)
-        r.model.useDirectTouch(true)
-        assertTrue(r.model.directTouch)
+        assertTrue("on to begin with", r.model.directTouch)
         r.model.handle(ScreenGesture.Tap(Pt(90.0, 45.0)), SURFACE)
         assertEquals("a tap moves the pointer to the finger first", ScreenInput.Move(360.0, 180.0), r.watch.inputs.first())
+        r.model.useDirectTouch(false)
+        r.seconds = 10.0
+        r.model.handle(ScreenGesture.Tap(Pt(10.0, 10.0)), SURFACE)
+        assertEquals("off, it clicks where the pointer is", listOf(down(ScreenButton.left, 360.0, 180.0), up(ScreenButton.left, 360.0, 180.0)), r.watch.inputs.takeLast(2))
     }
 
     // Keys
@@ -821,14 +833,31 @@ class ScreenWatchTest {
 
     @Test fun onItsSideTheButtonsAreBesideThePictureWhereverThatCostsItNothing() {
         val mac = Dim(1440.0, 900.0); val hd = Dim(1920.0, 1080.0)
-        // A long phone has room for them beside both; its camera's edge is not theirs.
+        // A long phone has room for them beside both, at the right whichever way it lies: its camera there is between them.
         val phone = Dim(915.0, 412.0)
-        for (d in listOf(mac, hd)) assertEquals(ScreenSide(beside = true, onLeft = false, left = 30.0, right = 64.0), ScreenSide.of(phone, 30.0, 0.0, d))
-        assertEquals(ScreenSide(beside = true, onLeft = true, left = 64.0, right = 30.0), ScreenSide.of(phone, 0.0, 30.0, mac))
+        for (d in listOf(mac, hd)) {
+            assertEquals(ScreenSide(beside = true, left = 30.0, right = 64.0), ScreenSide.of(phone, 30.0, 0.0, d))
+            assertEquals(ScreenSide(beside = true, left = 0.0, right = 64.0), ScreenSide.of(phone, 0.0, 30.0, d))
+        }
+        // One whose camera is in the corner has them beside it.
+        assertEquals(ScreenSide(beside = true, left = 0.0, right = 94.0, off = 30.0), ScreenSide.of(phone, 0.0, 30.0, mac, cutAtAnEnd = true))
+        fun atAnEnd(vararg cuts: Place) = ScreenSide.cutAtAnEnd(cuts.toList(), phone, 126.0)
+        assertFalse("in the middle", atAnEnd(Place(885.0, 176.0, 30.0, 60.0)))
+        assertTrue("in the corner", atAnEnd(Place(885.0, 20.0, 30.0, 30.0)))
+        assertFalse("at the other side", atAnEnd(Place(0.0, 20.0, 30.0, 30.0)))
+        assertFalse(atAnEnd())
         // Where the screen fills the phone they lie over it.
         val small = Dim(667.0, 375.0)
-        assertEquals(ScreenSide(beside = false, onLeft = false, left = 0.0, right = 0.0), ScreenSide.of(small, 0.0, 0.0, hd))
+        assertEquals(ScreenSide(beside = false, left = 0.0, right = 0.0), ScreenSide.of(small, 0.0, 0.0, hd))
         assertTrue(ScreenSide.of(small, 0.0, 0.0, mac).beside)
+    }
+
+    @Test fun aPageTurnedByItsButtonTurnsWithTheHandOnceThePhoneIsHeldThatWay() {
+        // Shown a quarter turn to the left (ROTATION_90), the phone is held at 270 degrees.
+        assertTrue(heldAsShown(270, 1)); assertTrue(heldAsShown(250, 1)); assertFalse(heldAsShown(0, 1)); assertFalse(heldAsShown(90, 1))
+        assertTrue(heldAsShown(90, 3))
+        assertTrue(heldAsShown(350, 0)); assertTrue(heldAsShown(10, 0)); assertFalse(heldAsShown(45, 0))
+        assertFalse("lying flat it is held no way", heldAsShown(-1, 0))
     }
 
     @Test fun aTouchInTheRoomIsOneOnThePicture() {

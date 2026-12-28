@@ -35,8 +35,8 @@ const daemonRun = async (_w: World, id: string) => ({ session: await daemon!.mos
 const bare = (v: unknown): unknown => JSON.parse(JSON.stringify(v, (k, x) => (k === "cache_control" ? undefined : x)));
 const head = (b: Sent) => { const { messages: _m, diagnostics: _d, ...rest } = b; return bare(rest); };
 const talk = async (w: World): Promise<void> => {
-  await w.turn(w.bot, "Hello row-one", { call: "Read", input: { file_path: join(w.work, "none.txt") } }, { call: "mcp__moss_core__MessagePerson", input: { text: "Hello to you" } }, { say: "" });
-  await w.turn(w.bot, "Tell me about row-two", { call: "mcp__moss_core__MessagePerson", input: { text: "It is a row" } }, { say: "" });
+  await w.turn(w.bot, "Hello row-one", { call: "Read", input: { file_path: join(w.work, "none.txt") } }, { call: "mcp__moss_core__MessagePerson", input: { body: "Hello to you" } }, { say: "" });
+  await w.turn(w.bot, "Tell me about row-two", { call: "mcp__moss_core__MessagePerson", input: { body: "It is a row" } }, { say: "" });
 };
 
 const nextOf = async (w: World, text: string): Promise<Sent> => {
@@ -255,14 +255,98 @@ describe("a run that knows the conversation", () => {
     expect(JSON.stringify(next.messages)).not.toContain("Do alpha.");
   }, 120_000);
 
-  test("asks for the hour of cache its conversation asks for; one without the conversation for nothing longer", async () => {
+  test("runs on the bot's own model and effort, whatever its file names, and on the new ones right after the person changed them: each time to the letter as the conversation", async () => {
+    const w = await engine(), side = daemon!.mossParts.bots()!, bot = side.host.get(w.bot)!.bot!;
+    await talk(w);
+    // (A new effort alone stands as a marker where it begins, so what comes before it stays as it was.)
+    const on = (b: Sent) => [b["model"], [b, ...b.messages].flatMap((m) => (m as { output_config?: { effort?: string } }).output_config?.effort ?? []).at(-1)];
+    const old = "chat: true\nmodel: anthropic/claude-haiku-5-5\neffort: low\n";
+    const before = await run(w, "alpha", old, { say: "NOTHING" });
+    alike(before.asked, await nextOf(w, "And row-three?"));
+    expect(on(before.asked)).toEqual(["claude-opus-5-5", "medium"]);
+    await side.bots.records!.edit(bot, { model: "anthropic/claude-sonnet-5-5", effort: "high" });
+    const after = await run(w, "beta", old, { say: "NOTHING" });
+    alike(after.asked, await nextOf(w, "And row-four?"));
+    expect(on(after.asked)).toEqual(["claude-sonnet-5-5", "high"]);
+    // The effort alone.
+    await side.bots.records!.edit(bot, { effort: "low" });
+    const third = await run(w, "gamma", old, { say: "NOTHING" });
+    alike(third.asked, await nextOf(w, "And row-five?"));
+    expect(on(third.asked)).toEqual(["claude-sonnet-5-5", "low"]);
+    // Without the conversation too.
+    expect(on((await run(w, "delta", old.replace("true", "false"), { say: "NOTHING" })).asked)).toEqual(["claude-sonnet-5-5", "low"]);
+  }, 120_000);
+
+  test("a routine the bot makes or changes naming a model, out of habit, is made and changed all the same, and it is told that its runs go on its own", async () => {
+    const w = await engine(), own = "A routine always runs on your own model and effort.";
+    await w.turn(w.bot, "Watch row-one", { call: "mcp__moss_core__CreateRoutine", input: { name: "Row watch", instructions: "Look at the row.", schedule: "every 1d", thread: "new", model: "anthropic/claude-haiku-5-5", effort: "low" } }, { say: "" });
+    const routines = daemon!.mossParts.bots()!.routines!, { id } = routines.list()[0]!;
+    await w.turn(w.bot, "Change row-one", { call: "mcp__moss_core__EditRoutine", input: { id, schedule: "every 2d", effort: "high" } }, { say: "" });
+    const [made, changed] = w.results("Change row-one");
+    expect([made!.startsWith("Created."), made!.includes(own), changed!.startsWith("Changed."), changed!.includes(own)]).toEqual([true, true, true, true]);
+    expect(routines.get(id)!.triggers).toEqual([{ type: "schedule", summary: "every 2d" }]);
+  }, 120_000);
+
+  test("one that knows nothing of the conversation begins with its instructions and tools all the same, to the letter, also when the memory changed since, and with no word of what was said", async () => {
+    const w = await engine();
+    await talk(w);
+    // (What the conversation was opened with stands until its cache is cold: the run has the same, not the newer memory.)
+    writeFileSync(join(botPaths(w.home, daemon!.mossParts.bots()!.host.get(w.bot)!.bot!).memory, "MEMORY.md"), "# Memory\n\n- They like rows.\n");
+    const one = await run(w, "alpha", "thread: new\n", { call: "mcp__moss_core__MessagePerson", input: { text: "Straight to you" } }, { say: "NOTHING" }), next = await nextOf(w, "And row-three?");
+    expect(JSON.stringify(head(one.asked))).toBe(JSON.stringify(head(next)));
+    expect(JSON.stringify(one.asked.system)).not.toContain("They like rows");
+    const said = JSON.stringify(one.asked.messages);
+    expect(["row-one", "row-two"].filter((x) => said.includes(x))).toEqual([]);
+    for (const words of ["Nothing of that conversation is here", "The person isn't here", "Do alpha."]) expect(said).toContain(words);
+    // What it may not do is refused as it is called, and nothing of the run is in the conversation.
+    expect(JSON.stringify(one.all.at(-1)!.messages)).toContain("nothing goes out to the person from here");
+    expect(JSON.stringify(next.messages)).not.toContain("Do alpha.");
+    // The next run of another one begins the same.
+    expect(head((await run(w, "beta", "thread: new\n", { say: "NOTHING" })).asked)).toEqual(head(one.asked));
+  }, 120_000);
+
+  test("a report whose turn fails or is refused at the provider is in the bot's next turn, once, and nobody is shown it; its run is listed", async () => {
+    for (const how of [{ fails: 403 }, { refuses: true }] as const) {
+      const w = await engine();
+      await talk(w);
+      // (The conversation's turn on the report, and none of the run's own: those carry its instructions.)
+      w.api.answer("The blue one is there.", how);
+      const side = daemon!.mossParts.bots()!, ends = () => side.host.history(w.bot).flatMap((r) => (r.type === "turn_ended" ? [r.end.reason] : [])), before = ends().length;
+      const { session } = await run(w, "colours", undefined, { say: "REPORT: The blue one is there." });
+      // (The run is listed as its report leaves, so the conversation may not have begun its turn yet.)
+      await w.until("the turn on the report to end", () => ends().length > before);
+      expect([how, ends().at(-1)]).toEqual([how, "fails" in how ? "failed" : "refusal"]);
+      const next = JSON.stringify((await nextOf(w, "And row-three?")).messages);
+      expect([how, next.split("The blue one is there.").length - 1]).toEqual([how, 1]);
+      expect((await w.events(w.bot)).filter((e) => e.type === "routine_result")).toEqual([]);
+      expect(side.routines!.runs(`${ID}colours`).runs[0]).toMatchObject({ session, summary: "The blue one is there." });
+      await stopEngine();
+    }
+  }, 120_000);
+
+  test("a run's question to its own bot reaches the conversation, and the conversation's answer reaches the run while it works, with the conversation or without", async () => {
+    for (const more of ["thread: fork\n", "thread: new\n"]) {
+      const w = await engine(), go = join(w.work, "go");
+      w.api.verdict = "safe";
+      await talk(w);
+      const side = daemon!.mossParts.bots()!, beside = () => side.host.list({ bot: side.host.get(w.bot)!.bot!, kind: "side-thread" }).find((s) => s.title === "colours")!.id;
+      w.api.answer("Which colour is it?", () => ({ call: "mcp__moss_core__SendMessage", input: { to: beside(), message: "It is blue." } }), () => { writeFileSync(go, ""); return { say: "" }; });
+      const { all } = await run(w, "colours", more, { call: "mcp__moss_core__SendMessage", input: { to: w.bot, message: "Which colour is it?" } },
+        { call: "Bash", input: { command: `until [ -f '${go}' ]; do sleep 0.1; done; echo went-on`, description: "Go on" } }, { say: "REPORT: The blue one is there." });
+      const last = JSON.stringify(all.at(-1)!.messages);
+      expect([more, all.length, last.includes("went-on"), last.includes("It is blue.")]).toEqual([more, 3, true, true]);
+      const chat = JSON.stringify((await nextOf(w, "And row-three?")).messages);
+      expect([more, ...["Which colour is it?", "The blue one is there."].map((x) => chat.includes(x))]).toEqual([more, true, true]);
+      await stopEngine();
+    }
+  }, 120_000);
+
+  test("asks for the hour of cache its conversation asks for, with the conversation or without", async () => {
     const w = await engine();
     await talk(w);
     const lives = (b: Sent): string[] => [...new Set([...JSON.stringify([b.system, b.messages]).matchAll(/"cache_control":(\{[^}]*\})/g)].map((m) => (JSON.parse(m[1]!) as { ttl?: string }).ttl ?? "default"))];
-    const { asked } = await run(w, "alpha", undefined, { say: "NOTHING" });
-    const alone = await run(w, "beta", "chat: false\n", { say: "NOTHING" });
-    const next = await nextOf(w, "And row-three?");
-    expect([lives(asked), lives(next), lives(alone.asked)]).toEqual([["1h"], ["1h"], ["default"]]);
+    const { asked } = await run(w, "alpha", undefined, { say: "NOTHING" }), alone = await run(w, "beta", "thread: new\n", { say: "NOTHING" });
+    expect([lives(asked), lives(await nextOf(w, "And row-three?")), lives(alone.asked)]).toEqual([["1h"], ["1h"], ["1h"]]);
   }, 120_000);
 
   test("the same when its memory changed since the conversation's runtime opened, and when the cache had run out and the conversation begins anew", async () => {
@@ -282,7 +366,7 @@ describe("a run that knows the conversation", () => {
   test("its report comes back to the bot alone, and what it did stays beside; it reaches the person from there with nothing and asks nothing", async () => {
     const w = await engine();
     await talk(w);
-    const { all, session } = await run(w, "beta", undefined, { call: "mcp__moss_core__MessagePerson", input: { text: "Straight to you" } }, { call: "Bash", input: { command: "echo inner-work" } }, { say: "REPORT: The parcel is there." });
+    const { all, session } = await run(w, "beta", undefined, { call: "mcp__moss_core__MessagePerson", input: { body: "Straight to you" } }, { call: "Bash", input: { command: "echo inner-work" } }, { say: "REPORT: The parcel is there." });
     expect(JSON.stringify(all.at(-1)!.messages)).toContain("nothing goes out to the person from here");
     const next = await nextOf(w, "And row-three?"), text = JSON.stringify(next.messages);
     expect([text.includes("The parcel is there."), text.includes("inner-work"), text.includes("Straight to you")]).toEqual([true, false, false]);
@@ -361,7 +445,7 @@ describe("a run that knows the conversation", () => {
   test("what a run wanted to send the person is never lost: the tool says it wasn't sent and where to write it, and a run that ends without repeating it has it as its report", async () => {
     const w = await engine();
     await talk(w);
-    const say = { call: "mcp__moss_core__MessagePerson", input: { text: "The parcel comes at four." } };
+    const say = { call: "mcp__moss_core__MessagePerson", input: { body: "The parcel comes at four." } };
     const { all } = await run(w, "alpha", undefined, say, { say: "Nothing to add." });
     const refused = JSON.stringify(all.at(-1)!.messages);
     for (const words of ["Not sent, and nobody has read it", "write there, in full, what you wanted to say, beginning with REPORT:"]) expect(refused).toContain(words);

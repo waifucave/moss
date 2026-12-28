@@ -5,8 +5,8 @@ import { windowText } from "./window-text";
 //   assistant_message, thinking_delta and thinking_block, tool_call and tool_result, question_asked and
 //   question_resolved, turn_completed, session_titled; and approval_requested and approval_resolved, which only old
 //   sessions from the app MOSS replaces hold (the archive), drawn as notes since no sealed card exists for them;
-// - MOSS's session events (`sessions.ts`): bot_message, agent_message, session_message, agent_finished, routine_result
-//   (only when its bot could not write the run up), routine_notification (never drawn: the bot's reply carries it), note,
+// - MOSS's session events (`sessions.ts`): bot_message, agent_message, session_message, agent_finished, routine_notification
+//   (never drawn: the bot's reply carries it), note,
 //   plugin_message;
 // - the cards (`approvals.ts`): card_pending and card_resolved, for this session's cards. A card carries no text; the
 //   view places its sealed frames.
@@ -16,7 +16,7 @@ import { readEdits } from "./edits";
 import { S } from "./strings";
 import { computerUse, doesByWord, knownTool, splitPluginTool } from "./tool-phrases";
 import type { ProposalItem,
-  AgentReportItem, ApprovalItem, ApprovalState, BotItem, ConversationItem, Delivery, FilesItem, NoteItem, Question, QuestionItem, ReasoningKind, ReplyFileView, RoutineResultItem,
+  AgentReportItem, ApprovalItem, ApprovalState, BotItem, ConversationItem, Delivery, FilesItem, NoteItem, Question, QuestionItem, ReasoningKind, ReplyFileView,
   FinishedTask, ThinkingItem, ToolCall, ToolItem, TurnState, UserItem,
 } from "./types";
 
@@ -68,6 +68,9 @@ export function toolHint(argsJson: string | undefined): string | undefined {
   return undefined;
 }
 
+const summaryOf = (e: { [key: string]: unknown }): { summary?: string } => { const summary = oneLine(e["summary"], 120); return summary === undefined ? {} : { summary }; };
+/** A message to another session, as each make of agent names the call. */
+const SENDS = /(^|__|[/.: ])SendMessage$/;
 /** What a project's main agent starts a session with, and the session it got. An agent of another make says the tool in its own way
  *  ("Tool: moss/ProjectCreate") and may put its arguments one step in. */
 const STARTS = /(^|__|[/.: ])ProjectCreate$/;
@@ -79,6 +82,11 @@ const readObject = (json: string | undefined): Record<string, unknown> => {
   try { const v: unknown = JSON.parse(json ?? ""); return typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {}; } catch { return {}; }
 };
 const inside = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {});
+/** What a message's step says of it: the line its sender gave it, else how it begins, and where only the notice was asked for, of whom. */
+function sentLine(args: Record<string, unknown>): string | undefined {
+  const sent = [args, inside(args["arguments"]), inside(inside(args["invocation"])["arguments"])].find((x) => x["to"] !== undefined || x["message"] !== undefined) ?? args;
+  return oneLine(sent["summary"], 120) ?? oneLine(str(sent["message"])?.trim().split("\n")[0], 200) ?? oneLine(sent["to"], 120);
+}
 const roleOf = (args: Record<string, unknown>): unknown => args["role"] ?? inside(args["arguments"])["role"] ?? inside(inside(args["invocation"])["arguments"])["role"];
 
 /** A preview's address, one string for one event: a transcript is projected again as it grows, and a picture that is the very same string
@@ -157,6 +165,8 @@ export function readReplyFiles(v: unknown, seq?: number): ReplyFileView[] | unde
       n, name, kind, state,
       ...(num(r.size) !== undefined ? { size: num(r.size) } : {}),
       ...(str(r.reason) ? { reason: str(r.reason) } : {}),
+      ...(str(r.title)?.trim() ? { title: str(r.title) } : {}),
+      ...(str(r.caption)?.trim() ? { caption: str(r.caption) } : {}),
       ...(preview ? { previewUrl: `data:image/jpeg;base64,${preview}` } : {}),
       ...((treePath ?? written) ? { path: treePath ?? written } : {}),
       ...(seq !== undefined ? { seq } : {}),
@@ -390,7 +400,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         const callId = str(e.callId) ?? key;
         const call: ToolCall = { callId, name: str(e.name) ?? "tool", status: "running" };
         Object.assign(call, toolFacts(call.name, str(e.argsJson)));
-        const hint = toolHint(str(e.argsJson));
+        const hint = SENDS.test(call.name) ? sentLine(readObject(str(e.argsJson))) : toolHint(str(e.argsJson));
         if (hint) call.detail = hint;
         const start = SESSIONS.test(call.name) ? startOf(readObject(str(e.argsJson))) : undefined;
         if (start) {
@@ -606,18 +616,18 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         break;
       case "bot_message": {
         const from = str(e.from) ?? "bot";
-        mark(add<AgentReportItem>({ id: `r${key}`, kind: "agent-report", at, from: { kind: "bot", id: from, name: name("bot", from) }, text: str(e.text) ?? "", folded: turn.running }), seq, e);
+        mark(add<AgentReportItem>({ id: `r${key}`, kind: "agent-report", at, from: { kind: "bot", id: from, name: name("bot", from) }, text: str(e.text) ?? "", ...summaryOf(e), folded: turn.running }), seq, e);
         break;
       }
       case "agent_message": {
         const agent = str(e.agent) ?? "agent";
-        mark(add<AgentReportItem>({ id: `r${key}`, kind: "agent-report", at, from: { kind: "agent", id: agent, name: name("agent", agent) }, text: str(e.text) ?? "", folded: turn.running }), seq, e);
+        mark(add<AgentReportItem>({ id: `r${key}`, kind: "agent-report", at, from: { kind: "agent", id: agent, name: name("agent", agent) }, text: str(e.text) ?? "", ...summaryOf(e), folded: turn.running }), seq, e);
         break;
       }
       case "session_message": {
         // Another session's message (spec §9.5), drawn like a report, never as the person's words.
         const from = str(e.fromSession) ?? "session";
-        mark(add<AgentReportItem>({ id: `r${key}`, kind: "agent-report", at, from: { kind: "session", id: from, name: name("session", from), ...(options.nested?.(from) === true ? { nested: true as const } : {}) }, text: str(e.text) ?? "", folded: turn.running }), seq, e);
+        mark(add<AgentReportItem>({ id: `r${key}`, kind: "agent-report", at, from: { kind: "session", id: from, name: name("session", from), ...(options.nested?.(from) === true ? { nested: true as const } : {}) }, text: str(e.text) ?? "", ...summaryOf(e), folded: turn.running }), seq, e);
         break;
       }
       case "plugin_message": {
@@ -648,17 +658,6 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         // The bot's report, not the person's: never drawn. Its run waits for the bot's written reply to carry.
         const thread = str(e.sideThread);
         if (thread) pendingThreads.push(thread);
-        break;
-      }
-      case "routine_result": {
-        const routine = str(e.routine) ?? "routine";
-        mark(add<RoutineResultItem>({
-          id: `o${key}`, kind: "routine-result", at,
-          routine: { id: routine, name: str(e.name) ?? routine, computer: str(e.computer) ?? "" },
-          status: e.failed === true ? "failed" : "succeeded",
-          summary: str(e.text) ?? "",
-          threadId: str(e.sideThread) ?? "",
-        }), seq, e);
         break;
       }
       case "note": {

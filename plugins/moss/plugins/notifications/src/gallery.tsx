@@ -20,7 +20,6 @@ const SAMPLES: { update: NotifierUpdate; name?: string }[] = [
   { update: { seq: 2, kind: "message", unseen: 3, bot: "alpha", at, sender }, name: "Alpha" },
   { update: { seq: 3, kind: "card", unseen: 4, bot: "scout", at, sender }, name: "Scout" },
   { update: { seq: 4, kind: "question", unseen: 5, bot: "luna", at, sender }, name: "Luna" },
-  { update: { seq: 5, kind: "routine-result", unseen: 6, bot: "alpha", at, sender }, name: "Alpha" },
   { update: { seq: 6, kind: "agent-finished", unseen: 7, bot: "scout", at, sender }, name: "Scout" },
   { update: { seq: 7, kind: "notification", unseen: 1, at, notification: { title: "Render finished", body: "scene.blend, 240 frames, 12 min" }, sender: { pluginId: "blender", name: "Blender", bundled: false } } },
   // A plugin trying to speak as a bot: its name comes first, marked as a plugin's.

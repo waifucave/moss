@@ -563,7 +563,7 @@ describe("a part the person sets up by hand", () => {
     // MOSS's own two manifests as they are, in a tree with a version, as a release gives it one.
     mkdirSync(join(bundled, "moss"));
     writeFileSync(join(bundled, "moss", "moss.json"), manifest("moss"));
-    for (const id of ["google", "github", "canva", "google-cloud", "meta", "render"]) cpSync(join(import.meta.dir, "../../../../../plugins/moss/plugins", id), join(bundled, "moss", "plugins", id), { recursive: true });
+    for (const id of ["google", "github", "canva", "google-cloud", "meta", "render"]) cpSync(join(import.meta.dir, "../../../../../plugins/moss/plugins", id), join(bundled, "moss", "plugins", id), { recursive: true, filter: (src) => !src.includes("node_modules") });
     const opened = await openPluginRegistry({ mossHome: home, os: "macos", broker: new FakeApprovalBroker({ clock: new FakeClock() }), secrets, bundledDirs: [bundled] });
     try {
       await opened.folders.scan();

@@ -46,6 +46,8 @@ export interface AppSite {
 }
 
 export interface McpAppsDeps {
+  entry?(sessionId: string, id: string): AppSite | undefined;
+  sampler?(sessionId: string, plugin: string): BridgeHost["sample"];
   version: string;
   /** A connector's name as the person knows it (its plugin's); undefined: the server's own is said. */
   name?(pluginId: string): string | undefined;
@@ -201,6 +203,12 @@ export class McpAppsService {
 
   /** `mcpApp.open`: reads the page and starts its bridge. */
   async open(sessionId: string, callId: string): Promise<McpAppOpen> {
+    const direct = /^entry-[a-f0-9]{64}$/.test(callId);
+    if (direct) {
+      const current = this.deps.entry?.(sessionId, callId);
+      if (!current) throw new McpAppRefusal("not_found", "this connector no longer offers the page");
+      if (!this.#sessions.get(sessionId)?.has(callId)) this.bind(sessionId, callId, current);
+    }
     const b = await this.#binding(sessionId, callId);
     const { site } = b;
     // The server must still list the tool with this very page: what the event said, or a changed server, proves nothing.
@@ -211,8 +219,8 @@ export class McpAppsService {
     // conversation re-mounts, the shell reloads) attaches another view to it, so a call waiting for its card is never cut off.
     // Only the binding's end (`detach`, `bind` of the same call again, the cap) closes it.
     // Shown now, so kept from now on.
-    const kept = await this.#keep(sessionId, callId, b);
-    b.bridge ??= new AppBridge(this.#hostFor(sessionId, callId, b, tool, kept));
+    const kept = !direct && await this.#keep(sessionId, callId, b);
+    b.bridge ??= new AppBridge({ ...this.#hostFor(sessionId, callId, b, tool, kept), direct });
     b.opens++;
     return { from: this.#from(site), csp: uiCspHeader(page.csp), html: page.html, ...(page.prefersBorder !== undefined ? { prefersBorder: page.prefersBorder } : {}), ...(page.modes === undefined ? {} : { modes: page.modes }), maxHeight: MCP_APP_HEIGHT_MAX };
   }
@@ -250,6 +258,7 @@ export class McpAppsService {
     return {
       hostInfo: { name: site.hears === true ? "MOSS" : "MOSS Code", version: this.deps.version },
       tool, input: site.input, result: site.result,
+      sample: this.deps.sampler?.(sessionId, site.pluginId),
       listTools: () => site.listTools(),
       callTool: (name, args, signal, ticket) => site.callTool(name, args, signal, ticket),
       readResource: (uri) => site.readResource(uri),

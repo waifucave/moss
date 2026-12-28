@@ -104,6 +104,16 @@ export class FakeSessionHost implements SessionHost {
     s.queue.splice(at < 0 ? s.queue.length : at, 0, input);
   }
 
+  waitsInLine(id: string, is: (input: TurnInput) => boolean): boolean { return this.#sessions.get(id)?.queue.some(is) === true; }
+  async rewordWaiting(id: string, is: (input: DeliveredInput) => boolean, to: (input: DeliveredInput) => DeliveredInput): Promise<boolean> {
+    const queue = this.#sessions.get(id)?.queue ?? [], at = queue.findLastIndex((i) => i.from !== "user" && is(i));
+    if (at < 0) return false;
+    queue[at] = to(queue[at] as DeliveredInput);
+    return true;
+  }
+
+  owe(_from: string, to: string, input: DeliveredInput & { deliveryId: string }): void { void this.deliver(to, input).catch(() => {}); }
+
   async deliver(id: string, input: DeliveredInput): Promise<{ disposition: Disposition }> {
     const s = this.#live(id);
     // The same delivery sent again answers its first answer and records nothing.
@@ -308,8 +318,12 @@ export class FakeSessionDriver implements SessionDriver {
   readonly setModel?: (model: string, effort?: string) => Promise<void>;
   #current?: { resolve: (end: TurnEnd) => void; ctl: TurnControl };
 
+  /** `acks`: it says what its model took (`took`), as the real one does. */
+  readonly acksInputs?: true;
+
   /** `setsModel: false` for a driver that can't switch models. */
-  constructor(opts: { canFold?: boolean; setsModel?: boolean } = {}) {
+  constructor(opts: { canFold?: boolean; setsModel?: boolean; acks?: boolean } = {}) {
+    if (opts.acks === true) this.acksInputs = true;
     this.canFold = opts.canFold ?? true;
     if (opts.setsModel !== false) this.setModel = async (model, effort) => void this.models.push(effort === undefined ? { model } : { model, effort });
   }
@@ -331,6 +345,9 @@ export class FakeSessionDriver implements SessionDriver {
   emit(event: { type: string; [key: string]: unknown }): void {
     this.#current?.ctl.record(event);
   }
+
+  /** Its model took the turn's first `count` inputs, the start and what folded in. */
+  took(count: number): void { this.#current?.ctl.inputsTaken?.(count); }
 
   /** Ends the running turn. */
   end(end: Partial<TurnEnd> = {}): void {

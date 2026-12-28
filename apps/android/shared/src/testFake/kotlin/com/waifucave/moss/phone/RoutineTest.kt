@@ -3,13 +3,16 @@ package com.waifucave.moss.phone
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.SampleData
+import com.waifucave.moss.phone.model.HostCalls
 import com.waifucave.moss.phone.model.RoutinePatch
 import com.waifucave.moss.phone.model.RoutineSchedule
+import com.waifucave.moss.phone.model.RoutineThread
 import com.waifucave.moss.phone.ui.RoutineKind
 import com.waifucave.moss.phone.ui.builtLine
 import com.waifucave.moss.phone.ui.routineCards
 import com.waifucave.moss.phone.vm.RoutineEditModel
 import com.waifucave.moss.phone.vm.RoutinesModel
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
@@ -128,19 +131,64 @@ class RoutineTest {
         assertEquals(RoutinePatch(schedule = "every 2h", instructions = "$said\nBe brief."), e.patch)
         assertTrue(e.save())
         assertEquals("every 2h", m.routines!![0].schedule)
-        // A model of its own, then the bot's again.
-        val again = RoutineEditModel(m.routines!![0], m).also { it.load() }
-        val model = again.models.first().id
-        again.model = model
-        assertEquals(RoutinePatch(model = RoutinePatch.Pick(model)), again.patch)
-        assertTrue(again.save())
-        assertEquals(model, m.routines!![0].model)
-        val back = RoutineEditModel(m.routines!![0], m).also { it.load() }
-        back.model = null
-        assertEquals(RoutinePatch(model = RoutinePatch.Pick(null)), back.patch)
-        assertEquals("""{"model":null}""", back.patch.json.toString())
-        assertTrue(back.save())
-        assertNull(m.routines!![0].model)
+    }
+
+    @Test fun whereItRunsIsChosenAndOnlyTheChoiceIsSent() = runTest {
+        val fake = FakeEngineClient(Scenario.quiet)
+        val m = loaded(fake)
+        val e = RoutineEditModel(m.routines!![0], m).also { it.load() }
+        assertEquals(RoutineThread.fork, e.thread)
+        e.thread = RoutineThread.main
+        assertEquals(RoutinePatch(thread = RoutineThread.main), e.patch)
+        assertEquals("""{"thread":"main"}""", e.patch.json.toString())
+        assertTrue(e.save())
+        assertEquals(RoutineThread.main, m.routines!![0].thread)
+        // A new one runs on the side with what the chat says, until another is chosen.
+        val made = RoutineEditModel.newIn(m).also { it.load(); it.name = "Tide"; it.instructions = "Say when it turns." }
+        assertEquals(RoutineThread.fork, made.thread)
+        made.thread = RoutineThread.new
+        assertTrue(made.save())
+        assertEquals(RoutineThread.new, m.routines!!.last().thread)
+    }
+
+    /** Nobody paused it: it says why it didn't run, has nothing to resume, and runs again at a new time. */
+    @Test fun oneThatDidntRunSaysWhyAndIsOnAgainAtANewTime() = runTest {
+        val juniper = SampleData.bots.first { it.id == "juniper" }
+        val m = RoutinesModel(juniper, FakeEngineClient(Scenario.quiet)).also { it.load() }
+        val passport = m.routines!!.first { it.id == "passport" }
+        assertTrue(passport.didntRun)
+        assertEquals("It didn't run: its environment was asleep. Its bot is told as soon as it can work.", passport.pausedWhy)
+        assertEquals(RoutineKind.Done, RoutineKind.of(passport))
+        val e = RoutineEditModel(passport, m).also { it.load() }
+        assertEquals(RoutineEditModel.Form.once, e.form)
+        e.moment = System.currentTimeMillis() / 60_000 * 60_000 + 86_400_000
+        assertTrue(e.save())
+        val now = m.routines!!.first { it.id == "passport" }
+        assertFalse(now.didntRun); assertEquals("active", now.state)
+        // Every other one that is paused was paused by somebody.
+        assertEquals(RoutineKind.Paused, RoutineKind.of(m.routines!!.first { it.id == "visa" }))
+    }
+
+    @Test fun aTimeInAnotherZoneSaysWhichUntilAnotherIsChosen() = runTest {
+        val m = RoutinesModel(SampleData.bots.first { it.id == "juniper" }, FakeEngineClient(Scenario.quiet)).also { it.load() }
+        val fares = m.routines!!.first { it.id == "fares" }
+        assertEquals("New York time", fares.zoneWords)
+        assertNull("every so often is the same everywhere", fares.copy(schedule = "every 6h").zoneWords)
+        assertNull("one moment is one moment", fares.copy(once = true).zoneWords)
+        val e = RoutineEditModel(fares, m).also { it.load() }
+        assertEquals("New York time", e.zoneWords)
+        e.hour = 10
+        assertNull(e.zoneWords)
+    }
+
+    /** An environment from before 2026-12-27 still names a model on a routine: it reads as any other, and an edit sends nothing about it. */
+    @Test fun aModelAnOlderEnvironmentNamesIsPassedOver() {
+        val old = """{"routine":{"id":"r_old","bot":"alpha","name":"Brief","state":"active","triggers":[{"type":"schedule","summary":"every 6h"}],"model":"openai/gpt-6.2-sol","effort":"high"}}"""
+        val routine = HostCalls.editRoutine("r_old", "alpha", RoutinePatch(paused = false)).answer(old) { it }
+        assertEquals(listOf("Brief", "every 6h"), listOf(routine.name, routine.schedule))
+        val e = RoutineEditModel(routine, RoutinesModel(bot, FakeEngineClient(Scenario.quiet)))
+        assertTrue(e.patch.isEmpty)
+        assertNull("it has no choice of where it runs", e.thread)
     }
 
     @Test fun aRefusedEditKeepsWhatWasTypedAndSaysWhy() = runTest {
@@ -150,6 +198,76 @@ class RoutineTest {
         assertFalse(e.save())
         assertEquals("the schedule \u201Cwhenever\u201D doesn't read", e.why); assertEquals("whenever", e.line)
         assertEquals("0 9 * * 1-5", m.routines!![0].schedule)
+    }
+
+    /** Tansy's, which a Slack message starts. */
+    private suspend fun waiting(fake: FakeEngineClient, id: String = "anna"): Pair<RoutinesModel, RoutineEditModel> {
+        val m = RoutinesModel(SampleData.bots.first { it.id == "tansy" }, fake).also { it.load() }
+        return m to RoutineEditModel(m.routines!!.first { it.id == id }, m).also { it.load() }
+    }
+
+    @Test fun whatAMessageStartsIsChangedInItsPluginsFieldsAndOnlyTheChangeIsSent() = runTest {
+        val fake = FakeEngineClient(Scenario.quiet)
+        val (m, e) = waiting(fake)
+        assertEquals("When a Slack message comes", e.trigger?.title)
+        assertEquals(listOf("in", "from", "words", "every"), e.trigger?.form?.map { it.key })
+        assertEquals(mapOf("in" to "U0ANNA00001"), e.values)
+        assertFalse("nothing is changed", e.canSave)
+        e.values = e.values + ("from" to "  ")
+        assertFalse("an empty field that was empty is no change", e.canSave)
+        e.values = e.values + ("words" to " parcel ")
+        assertEquals(RoutinePatch(trigger = RoutinePatch.Trigger("slack", mapOf("words" to "parcel"))), e.patch)
+        assertEquals("{\"trigger\":{\"type\":\"slack\",\"fields\":{\"words\":\"parcel\"}}}", e.patch.json.toString())
+        assertTrue(e.save())
+        assertEquals(listOf("When Anna Example writes to you in Slack (\u201Cparcel\u201D), looked at every 15 minutes"), m.routines!!.first { it.id == "anna" }.whens)
+        // One that is taken out goes as an empty one; one the plugin needs can't be.
+        val (_, again) = waiting(fake)
+        assertEquals("parcel", again.values["words"])
+        again.values = again.values + ("words" to "")
+        assertEquals(mapOf("words" to ""), again.patch.trigger?.fields)
+        again.values = again.values + ("in" to "")
+        assertFalse(again.canSave)
+    }
+
+    @Test fun aPluginsRefusalIsShownInItsWordsAndWhatWasTypedStays() = runTest {
+        val (m, e) = waiting(FakeEngineClient(Scenario.quiet))
+        e.values = e.values + ("in" to "Anna")
+        assertFalse(e.save())
+        assertTrue(e.why, e.why!!.startsWith("\u201CAnna\u201D isn't one place in Slack."))
+        assertEquals("Anna", e.values["in"]); assertFalse(e.checking)
+        assertNull(m.notes["anna"])
+    }
+
+    @Test fun aChangeThatIsStillCheckedSaysSoAndItsFormCanBeClosed() = runTest {
+        val fake = FakeEngineClient(Scenario.quiet)
+        for ((typed, note) in listOf("C0GENERAL01" to null, "Anna" to "isn't one place in Slack")) {
+            val (m, e) = waiting(fake)
+            e.values = e.values + ("in" to typed)
+            val held = kotlinx.coroutines.CompletableDeferred<Unit>().also { fake.checksHeld = it }
+            val save = async { e.save() }
+            testScheduler.runCurrent()
+            assertTrue(e.checking); assertFalse("it is sent once", e.canSave)
+            e.close()
+            assertEquals("Checking the change.", m.notes["anna"]); assertEquals("anna", m.busy)
+            held.complete(Unit)
+            assertFalse("the form is gone already", save.await())
+            assertNull(m.busy)
+            // What came of it stands beside the routine.
+            if (note == null) assertNull(m.notes["anna"]) else assertTrue(m.notes["anna"], note in m.notes["anna"]!!)
+        }
+    }
+
+    @Test fun anEnvironmentWithoutTheFieldShowsWhatStartsItAndANewOneOffersNone() = runTest {
+        val (m, e) = waiting(FakeEngineClient(Scenario.quiet), "tickets")
+        assertNull(e.trigger); assertNull(e.routine.schedule)
+        assertEquals(listOf("When example.com/tickets changes, looked at every 15 minutes"), e.routine.whens)
+        e.name = "Tickets"
+        assertEquals(RoutinePatch(name = "Tickets"), e.patch)
+        assertNull(RoutineEditModel.newIn(m).also { it.load() }.trigger)
+        // One in a form this app doesn't read is as one that isn't there.
+        val odd = """{"routine":{"id":"r","bot":"alpha","name":"Odd","state":"active","triggers":[{"type":"slack","summary":"When a message comes"}]},"instructions":"Look.","trigger":{"type":"slack","form":"?"}}"""
+        val got = HostCalls.routine("r", "alpha").answer(odd) { it }
+        assertNull(got.trigger); assertEquals("Look.", got.instructions)
     }
 
     @Test fun anOlderEnvironmentIsAskedThroughTheBot() = runTest {

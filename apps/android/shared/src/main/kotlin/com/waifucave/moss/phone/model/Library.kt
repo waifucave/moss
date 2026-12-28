@@ -33,7 +33,8 @@ data class LibraryItem(
     val kept: List<String> = emptyList(),
 )
 /** What of the library is asked for: words of a name, the engine's kinds (none: all), whose, one bot's by its id, and the order. */
-data class LibraryAsk(val words: String = "", val kinds: List<String> = emptyList(), val by: By? = null, val bot: String? = null, val sort: Sort = Sort.newest) {
+data class LibraryAsk(val words: String = "", val kinds: List<String> = emptyList(), val by: By? = null, val bot: String? = null, val sort: Sort = Sort.newest,
+    val session: String? = null, val computer: String? = null, val origin: String? = null) {
     /** From the bots' conversations and routines, from sessions and agents, or what the person sent and made. */
     enum class By(val title: String) { bots("From your bots"), sessions("From sessions"), person("Yours") }
     /** [asked]: as the engine names it; the newest first is its own. */

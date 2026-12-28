@@ -241,8 +241,6 @@
     "moss.conversation.planKept": "Kept planning",
     "moss.conversation.planOver": "Not started",
     "moss.conversation.questionOwnAnswer": "Answer with your own words",
-    "moss.conversation.routineRan": "ran on {computer}",
-    "moss.conversation.routineFailed": "Failed",
     "moss.conversation.routineOpenRun": "Open run",
     "moss.conversation.taskAgentStatus.completed": "finished",
     "moss.conversation.taskAgentStatus.failed": "failed",
@@ -581,6 +579,38 @@
     "moss.conversation.action.McpResources.doing": {
       "one": "looking through a connector",
       "other": "looking through connectors {count} times"
+    },
+    "moss.conversation.action.CreateRoutine.done": {
+      "one": "made a routine",
+      "other": "made {count} routines"
+    },
+    "moss.conversation.action.CreateRoutine.doing": {
+      "one": "making a routine",
+      "other": "making {count} routines"
+    },
+    "moss.conversation.action.EditRoutine.done": {
+      "one": "changed a routine",
+      "other": "changed {count} routines"
+    },
+    "moss.conversation.action.EditRoutine.doing": {
+      "one": "changing a routine",
+      "other": "changing {count} routines"
+    },
+    "moss.conversation.action.ListRoutines.done": {
+      "one": "checked your routines",
+      "other": "checked your routines {count} times"
+    },
+    "moss.conversation.action.ListRoutines.doing": {
+      "one": "checking your routines",
+      "other": "checking your routines {count} times"
+    },
+    "moss.conversation.action.DeleteRoutine.done": {
+      "one": "deleted a routine",
+      "other": "deleted {count} routines"
+    },
+    "moss.conversation.action.DeleteRoutine.doing": {
+      "one": "deleting a routine",
+      "other": "deleting {count} routines"
     },
     "moss.conversation.action.Routine.done": {
       "one": "wrote a routine",

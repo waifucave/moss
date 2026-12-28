@@ -261,7 +261,6 @@
  "MOSSUITests/RailOrderUITests/testFilm": 35,
  "MOSSUITests/RailOrderUITests/testTheListGoesOnAtItsEdgeAndAPlainSwipeOnlyScrolls": 21,
  "MOSSUITests/ReplyWidthUITests/testAWideCardIsAsWideAsTheBubbleColumn": 34,
- "MOSSUITests/RoutineResultUITests/testRoutineReadsAsOneNamedReply": 9,
  "MOSSUITests/SeenSpacingUITests/testOnlyTheLatestOutgoingBotChatBubbleShowsSeen": 77,
  "MOSSUITests/SendKeepsKeyboardUITests/testASendThatFailsKeepsTheWordsAndTheKeyboard": 79,
  "MOSSUITests/SendKeepsKeyboardUITests/testTheKeyboardStaysForTheNextMessage": 54,

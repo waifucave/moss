@@ -1,4 +1,6 @@
+import { joinWords } from "./needs-you";
 import { sessionStates, windowText } from "../shared/window-words";
+import { readMadePage } from "../../../desktop/src/main/ui/app-page";
 // MOSS's seam to the engine (spec §3.6 "What the engine gives MOSS as plain data", §6.10): every piece the window shows,
 // read over the one protocol both apps speak, and folded into the plain view the window draws (shared/view.ts).
 //
@@ -30,7 +32,7 @@ import { sessionKey } from "../shared/basic-reply";
 import { SETTINGS_CALLS } from "./settings-calls";
 import type { FileName } from "./shown-files";
 import type {
-  Attachment, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, BotLookRow, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineNew, RoutineRow, ToolRow,
+  Attachment, Warning, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, BotLookRow, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineTrigger, RoutineNew, RoutineRow, ToolRow,
 } from "../shared/view";
 
 /** The notifier plugin, whose own fields hold the notification switches. */
@@ -83,11 +85,11 @@ export function notServed(err: unknown): boolean {
 
 /** One bot conversation event as a message, or undefined for what the window doesn't show as a bubble. The text stays
  *  text: it is drawn as a text node, never as markup. */
-export function messageOf(e: Record<string, unknown>, bubbleOf?: (e: Record<string, unknown>) => AnswerBubble | undefined, botName?: (id: string) => string | undefined, owner?: string): Message | undefined {
+export function messageOf(e: Record<string, unknown>, bubbleOf?: (e: Record<string, unknown>) => AnswerBubble | undefined, botName?: (id: string) => string | undefined): Message | undefined {
   const seq = typeof e.seq === "number" ? e.seq : undefined;
   const at = typeof e.ts === "number" ? e.ts : 0;
   const id = `${String(e.sessionId ?? "s")}:${seq ?? at}`;
-  const m = messageBody(e, id, at, bubbleOf, botName, owner);
+  const m = messageBody(e, id, at, bubbleOf, botName);
   if (m === undefined) return undefined;
   // The message as the log first showed it: its seq (a later delivery change names it) and whether it waits for the next turn
   // (the engine's `disposition`, the protocol's `MessageDisposition`).
@@ -136,7 +138,7 @@ function replyAttachmentsOf(v: unknown, seq: number | undefined): Attachment[] |
   const out: Attachment[] = [];
   for (const f of v) {
     if (f === null || typeof f !== "object") continue;
-    const r = f as { n?: unknown; name?: unknown; kind?: unknown; state?: unknown; preview?: unknown };
+    const r = f as { n?: unknown; name?: unknown; kind?: unknown; state?: unknown; preview?: unknown; file?: unknown; title?: unknown; caption?: unknown };
     if (typeof r.n !== "number" || typeof r.name !== "string" || r.name === "" || (r.kind !== "picture" && r.kind !== "file")) continue;
     out.push({
       name: r.name.slice(0, 255),
@@ -145,6 +147,9 @@ function replyAttachmentsOf(v: unknown, seq: number | undefined): Attachment[] |
       ...(seq !== undefined ? { seq } : {}),
       ...(typeof r.state === "string" ? { state: r.state } : {}),
       ...(typeof r.preview === "string" && r.preview !== "" ? { preview: `data:image/jpeg;base64,${r.preview}` } : {}),
+      ...(typeof r.file === "string" && r.file !== "" ? { kept: r.file } : {}),
+      ...(typeof r.title === "string" && r.title.trim() !== "" ? { title: r.title.slice(0, 200) } : {}),
+      ...(typeof r.caption === "string" && r.caption.trim() !== "" ? { caption: r.caption.slice(0, 500) } : {}),
     });
   }
   return out.length === 0 ? undefined : out;
@@ -153,7 +158,7 @@ function replyAttachmentsOf(v: unknown, seq: number | undefined): Attachment[] |
 /** The picture of a file the person sent, where the engine made one, as a reply's files have it. */
 const sentPreview = (p: unknown): { preview?: string } => (typeof p === "string" && p !== "" ? { preview: `data:image/jpeg;base64,${p}` } : {});
 
-function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleOf?: (e: Record<string, unknown>) => AnswerBubble | undefined, botName?: (id: string) => string | undefined, owner?: string): Message | undefined {
+function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleOf?: (e: Record<string, unknown>) => AnswerBubble | undefined, botName?: (id: string) => string | undefined): Message | undefined {
   if (e.type === "user_message" && typeof e.text === "string") {
     const files = Array.isArray(e.files) ? (e.files as { path?: unknown; preview?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "file" as const, ...sentPreview(f.preview) }] : []) : [];
     const images = Array.isArray(e.images) ? (e.images as { n?: unknown; path?: unknown; width?: unknown; height?: unknown; preview?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "image" as const, ...(typeof f.n === "number" ? { sent: f.n } : {}), ...(typeof f.width === "number" && typeof f.height === "number" ? { width: f.width, height: f.height } : {}), ...sentPreview(f.preview) }] : []) : [];
@@ -185,20 +190,9 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
       ...(detail ? { failureDetail: detail } : {}), ...(shorten ? { recovery: "shorten" } : retry ? {} : { recovery: "none" }) };
   }
   // No internet: the model MOSS runs itself answered, or the message waits.
-  if (e.type === "continuity_warning" && (e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended") && typeof e.text === "string") return { id, from: "note", text: e.text.slice(0, 500), at };
+  if (e.type === "continuity_warning" && (e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended") && typeof e.text === "string") return { id, from: "note", text: e.text.slice(0, 500), at, warning: e.warning };
   // A turn that ended in an error: the conversation's note, with Try again while it is the last thing there.
   if (e.type === "turn_completed" && e.stopReason === "error") return { id: `${id}:failed`, from: "note", text: windowText("moss.bots.engine.errorTurn"), at, failed: true };
-  // A routine's raw result, shown only when its bot could not write its notification up (§7): a note naming the
-  // routine. The notification itself (`routine_notification`) is never drawn here: the bot's own reply follows it.
-  if (e.type === "routine_result" && typeof e.text === "string") {
-    const name = typeof e.name === "string" ? e.name.slice(0, 200) : windowText("moss.bots.report.routineName");
-    // A failed run says so and why (the engine's words: "The run failed (<why>): …"); a run that ended with no words still says it failed.
-    const said = e.text.trim();
-    const text = e.failed === true
-      ? (said === "" ? windowText("moss.bots.report.routineFailed", { name }) : /^The run /.test(said) ? windowText("moss.bots.report.routine", { name, said }) : windowText("moss.bots.report.routineWhy", { name, said }))
-      : windowText("moss.bots.report.routine", { name, said });
-    return { id, from: "note", text: text.slice(0, 2_200), at, ...(e.failed === true ? { routineFailed: true as const } : {}) };
-  }
   // What other hands put in the conversation: a coding agent's report, another bot's, a session's or a plugin's message, a note.
   // Never a tool call. The sender's name is the engine's own word for it, shortened; a text can be empty (the card still says it).
   const body = typeof e.text === "string" ? e.text.slice(0, 20_000) : "";
@@ -228,36 +222,20 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
     return { id, from: "bot", text: `\`\`\`moss-bot\n${JSON.stringify({ type: "session", id: e.agent, title: title !== "" ? title : agentName(e.backend).replace(/^./, (c) => c.toUpperCase()) })}\n\`\`\``, at, opened: e.agent };
   }
   if (e.type === "note") {
-    // A bot's command that waited for the person: the engine's structured outcome, read in the person's own words.
-    const answered = approvalNote(e.approval, owner);
-    if (answered !== undefined) return { id, from: "note", text: answered.text, at, ...(answered.command !== undefined ? { command: answered.command } : {}) };
+    // What became of a command the person answered: the card was theirs to answer, and no line in the chat follows it (the owner, 2026-12-27).
+    if (typeof e.approval === "object" && e.approval !== null) return undefined;
     const label = typeof e.label === "string" ? e.label.trim().slice(0, 120) : "";
     const said = body.trim();
     if (said === "" && label === "") return undefined;
+    if ((e.from as { kind?: unknown } | undefined)?.kind === "core") {
+      // The person's plan is nearly used up: no bot says it.
+      if (label === "Paused by itself" && said !== "") return { id, from: "note", text: said.slice(0, 500), at, warning: "plan" };
+      // An older engine still sends the person two that only its bot needs.
+      if (label === "Plugin stopped" || label.startsWith("Earlier on ")) return undefined;
+    }
     return { id, from: "note", text: (label !== "" && said !== "" ? `${label}: ${said}` : label !== "" ? label : said).slice(0, 2_200), at };
   }
   return undefined;
-}
-
-/** A "Command approval" note's words for the person, from the engine's structured outcome (`NoteEvent.approval`, written by
- *  the core alone), and the command's first line, shortened; undefined for a note without one, which is shown as it is. */
-export function approvalNote(approval: unknown, owner?: string): { text: string; command?: string } | undefined {
-  if (typeof approval !== "object" || approval === null) return undefined;
-  const a = approval as { outcome?: unknown; exitCode?: unknown; stoppedBy?: unknown; command?: unknown };
-  const who = owner ?? windowText("moss.bots.report.owner");
-  const said = a.outcome === "running" ? windowText("moss.bots.report.running")
-    : a.outcome === "allowed" ? windowText("moss.bots.report.allowed", { who })
-    : a.outcome === "declined" ? windowText("moss.bots.report.declined")
-    : a.outcome === "finished" ? (a.exitCode === 0 ? windowText("moss.bots.report.finished") : windowText("moss.bots.report.exit", { code: typeof a.exitCode === "number" ? String(a.exitCode) : windowText("moss.bots.report.unknown") }))
-    : a.outcome === "stopped" ? (a.stoppedBy === "pause" ? windowText("moss.bots.report.pause") : windowText("moss.bots.report.stopped", { who: who.charAt(0).toUpperCase() + who.slice(1) }))
-    : a.outcome === "timed-out" ? windowText("moss.bots.report.timedOut")
-    : a.outcome === "cut-off" ? windowText("moss.bots.report.cutOff")
-    : a.outcome === "not-run" ? windowText("moss.bots.report.notRun")
-    : a.outcome === "lapsed" ? windowText("moss.bots.report.lapsed")
-    : undefined;
-  if (said === undefined) return undefined;
-  const first = typeof a.command === "string" ? a.command.split("\n")[0]!.replace(/[\u0000-\u001f\u007f]+/g, " ").trim() : "";
-  return { text: said, ...(first !== "" ? { command: first.length > 120 ? `${first.slice(0, 119)}…` : first } : {}) };
 }
 
 /** The seqs a `turn_started.messages` or a `message_delivery.messages` names: numbers, or a record holding one as `seq`. */
@@ -456,6 +434,17 @@ export function scheduleOf(r: Pick<RoutineView, "triggers">): string {
   return words.length === 0 ? windowText("moss.bots.report.noTrigger") : words.join(" · ").slice(0, 200);
 }
 
+/** How long a change of what starts a routine may take: the plugin looks first whether it can work. */
+const TRIGGER_CHECK_MS = 120_000;
+
+/** The changed values of a trigger's fields, kept to text and to what `routine.edit` takes. */
+function triggerEditOf(v: unknown): RoutineEdit["trigger"] {
+  const t = v as { type?: unknown; fields?: unknown } | null | undefined;
+  if (typeof t?.type !== "string" || t.type === "" || t.type.length > 64 || typeof t.fields !== "object" || t.fields === null || Array.isArray(t.fields)) return undefined;
+  const fields = Object.entries(t.fields).filter((e): e is [string, string] => e[0] !== "" && e[0].length <= 64 && typeof e[1] === "string").slice(0, 16).map(([k, x]) => [k, x.trim().slice(0, 4096)]);
+  return fields.length === 0 ? undefined : { type: t.type, fields: Object.fromEntries(fields) as Record<string, string> };
+}
+
 /** The window's routine change, kept to the fields `routine.edit` takes and their sizes; undefined when nothing is left. */
 export function routineEditOf(v: unknown): RoutineEdit | undefined {
   if (v === null || typeof v !== "object") return undefined;
@@ -468,14 +457,10 @@ export function routineEditOf(v: unknown): RoutineEdit | undefined {
   if (name !== undefined) out.name = name;
   if (schedule !== undefined) out.schedule = schedule;
   if (instructions !== undefined) out.instructions = instructions;
+  const trigger = triggerEditOf(p.trigger);
+  if (trigger !== undefined) out.trigger = trigger;
   if (typeof p.paused === "boolean") out.paused = p.paused;
-  const model = text(p.model, 256);
-  if (model !== undefined) out.model = model;
-  else if (p.model === null) out.model = null;
-  const effort = text(p.effort, 128);
-  if (effort !== undefined) out.effort = effort;
-  else if (p.effort === null) out.effort = null;
-  if (p.offline === null || p.offline === "wait" || p.offline === "local" || p.offline === "skip") out.offline = p.offline;
+  if (p.thread === "main" || p.thread === "fork" || p.thread === "new") out.thread = p.thread;
   return Object.keys(out).length === 0 ? undefined : out;
 }
 
@@ -483,7 +468,7 @@ export function routineEditOf(v: unknown): RoutineEdit | undefined {
 export function routineNewOf(v: unknown): RoutineNew | undefined {
   const e = routineEditOf(v);
   if (e?.name === undefined || e.schedule === undefined || e.instructions === undefined) return undefined;
-  return { name: e.name, schedule: e.schedule, instructions: e.instructions, ...(e.model != null ? { model: e.model } : {}), ...(e.effort != null ? { effort: e.effort } : {}), ...(e.offline != null ? { offline: e.offline } : {}) };
+  return { name: e.name, schedule: e.schedule, instructions: e.instructions, ...(e.thread !== undefined ? { thread: e.thread } : {}) };
 }
 
 /** What MOSS says when the engine gave up starting the background host (MOSS Code's `host-down`, MOSS's own words). */
@@ -495,16 +480,15 @@ export function routineRowOf(x: RoutineView): RoutineRow {
   return {
     id: x.id, name: x.name, schedule: scheduleOf(x), paused: x.state !== "active", state: x.state,
     ...(x.pausedWhy !== undefined ? { pausedWhy: x.pausedWhy } : {}), ...(x.once === true ? { once: true as const } : {}),
-    ...(x.own !== undefined ? { own: x.own } : {}), ...(x.lately !== undefined ? { lately: x.lately } : {}),
-    ...(x.model !== undefined ? { model: x.model } : {}),
-    ...(x.effort !== undefined ? { effort: x.effort } : {}),
-    ...(x.offline !== undefined ? { offline: x.offline } : {}),
-    ...(x.waitsForInternet === true ? { waitsForInternet: true as const } : {}),
+    // (An environment whose MOSS is older says only whether it knows the conversation.)
+    thread: x.thread === "main" || x.thread === "fork" ? x.thread : x.thread === undefined && x.chat === true ? "fork" : "new",
+    ...(x.zone !== undefined ? { zone: x.zone } : {}), ...(x.lately !== undefined ? { lately: x.lately } : {}),
     ...(spec !== undefined ? { scheduleSpec: spec } : {}),
     ...(x.nextRunAt !== undefined ? { nextRunAt: x.nextRunAt } : {}),
   };
 }
 
+const WARNINGS: ReadonlySet<Warning> = new Set<Warning>(["waiting_for_internet", "local_model", "waiting_for_allowance", "plan", "model_ended"]);
 /** The pieces read at connect that are read again until they answer. */
 const LIST_KEYS = ["bots", "summaries", "activity", "cards", "talk", "host", "setup", "notices"] as const;
 type ListKey = (typeof LIST_KEYS)[number];
@@ -719,7 +703,7 @@ export class MossEngine {
     if (place.kind === "strip" && place.program === "moss") {
       const own = this.cards.get(id);
       if (own?.kind === "change" && own.origin === "user" && own.change === "device-add" && this.sealed.isPending(id)) {
-        const notice = pairJoinNotice(this.sealed.get(id)?.fields ?? {});
+        const notice = pairJoinNotice(this.sealed.get(id)?.fields ?? {}, joinWords);
         for (const l of this.ownChangeListeners) l(id, notice);
       }
       return;
@@ -728,7 +712,7 @@ export class MossEngine {
       // A change the person made themselves (a device added from another computer) waits for a window: MOSS leaves the window as it is and shows a notification; once the person opens MOSS, the router places the card in its strip.
       const own = this.cards.get(id);
       if (own?.kind === "change" && own.origin === "user" && own.change === "device-add" && this.sealed.isPending(id)) {
-        const notice = pairJoinNotice(this.sealed.get(id)?.fields ?? {});
+        const notice = pairJoinNotice(this.sealed.get(id)?.fields ?? {}, joinWords);
         for (const l of this.ownChangeListeners) l(id, notice);
         return;
       }
@@ -1003,14 +987,15 @@ export class MossEngine {
 
   /** One notice as the engine sent it, kept (or, `gone`, let go) as the window's row: the sentence and where as plain text. */
   private noticeHeard(raw: unknown, gone: boolean): void {
-    const n = (raw ?? {}) as { id?: unknown; kind?: unknown; text?: unknown; where?: { computer?: unknown; folder?: unknown; file?: unknown; bot?: unknown }; at?: unknown; count?: unknown; more?: unknown; seen?: unknown };
+    const n = (raw ?? {}) as { id?: unknown; kind?: unknown; text?: unknown; where?: { computer?: unknown; folder?: unknown; file?: unknown; bot?: unknown }; at?: unknown; count?: unknown; more?: unknown; seen?: unknown; warning?: unknown; said?: unknown };
     if (typeof n.id !== "string") return;
     if (gone) { this.notices.delete(n.id); return; }
     if (typeof n.text !== "string" || typeof n.at !== "number") return;
     // Each name is a value, quoted and cut in the middle: never part of MOSS's sentence.
     const where = [n.where?.computer, n.where?.folder, n.where?.file, n.where?.bot].filter((x): x is string => typeof x === "string" && x !== "").map((x) => asName(x)).join(" · ");
     const review = process.platform === "win32" && n.kind === "peer-folder-unchecked" && typeof n.where?.folder === "string" && n.where.folder !== "";
-    this.notices.set(n.id, { id: n.id, text: n.text, ...(review ? { reviewFolder: true } : {}), ...(where !== "" ? { where } : {}), at: n.at, count: typeof n.count === "number" && n.count > 1 ? n.count : 1, ...(typeof n.more === "number" && n.more > 0 ? { more: n.more } : {}), seen: n.seen === true });
+    this.notices.set(n.id, { id: n.id, text: n.text, ...(review ? { reviewFolder: true } : {}), ...(where !== "" ? { where } : {}), at: n.at, count: typeof n.count === "number" && n.count > 1 ? n.count : 1, ...(typeof n.more === "number" && n.more > 0 ? { more: n.more } : {}),
+      ...(WARNINGS.has(n.warning as Warning) ? { warning: n.warning as Warning } : {}), ...(typeof n.said === "string" ? { said: n.said.slice(0, 500) } : {}), seen: n.seen === true });
   }
 
   /** Marks one notice seen, or every one (`id` left out): the person's click in the window. */
@@ -1341,12 +1326,6 @@ export class MossEngine {
     this.changed();
   }
 
-  /** A bot's name for a sentence about it, shortened. */
-  private ownerName(bot: string): string | undefined {
-    const n = this.records.get(bot)?.name;
-    return n === undefined ? undefined : textOf(n).slice(0, 80);
-  }
-
   private deliveryOf(session: string): DeliveryLog {
     let log = this.deliveries.get(session);
     if (log === undefined) { log = new DeliveryLog(); this.deliveries.set(session, log); }
@@ -1390,7 +1369,7 @@ export class MossEngine {
     const log = this.deliveryOf(e.sessionId as string);
     // A change to how messages already shown stand (a turn took them, they were dropped): each comes again with its id.
     for (const changed of log.change(e)) for (const l of this.messageListeners) l(bot, changed);
-    const first = messageOf(e, (x) => this.questions.bubbleOf(x), (id) => { const n = this.records.get(id)?.name; return n === undefined ? undefined : textOf(n); }, this.ownerName(bot));
+    const first = messageOf(e, (x) => this.questions.bubbleOf(x), (id) => { const n = this.records.get(id)?.name; return n === undefined ? undefined : textOf(n); });
     if (first === undefined) return;
     const came = e.type === "assistant_message" && (e.threadId === undefined || e.threadId === "main") && this.coming.delete(bot);
     const m: Message = { ...log.apply(first), ...(came ? { came } : {}) };
@@ -1473,7 +1452,7 @@ export class MossEngine {
     const nameOf = (id: string): string | undefined => { const n = this.records.get(id)?.name; return n === undefined ? undefined : textOf(n); };
     return events.flatMap((e) => {
       if (e.type === "question_asked") return this.questions.messageOf(e) ?? [];
-      const m = messageOf(e, (x) => this.questions.bubbleOf(x), nameOf, this.ownerName(bot));
+      const m = messageOf(e, (x) => this.questions.bubbleOf(x), nameOf);
       return m === undefined ? [] : [log.apply(m)];
     }).filter((m) => m.gone !== true);
   }
@@ -1629,9 +1608,9 @@ export class MossEngine {
     return { rows: r.routines.filter((x) => x.bot === bot).map((x) => ({ ...routineRowOf(x), ...(here === undefined || x.computer === here ? {} : { on: x.computer }) })), away: r.away ?? [] };
   }
 
-  async routineInstructions(bot: string, id: string): Promise<{ text: string } | { ok: false; why: string }> {
-    const r = await this.act<{ instructions: string }>("routine.get", { bot, id }, windowText("moss.bots.actions.routineRead"));
-    return r.ok ? { text: r.value.instructions } : r;
+  async routineInstructions(bot: string, id: string): Promise<{ text: string; trigger?: RoutineTrigger } | { ok: false; why: string }> {
+    const r = await this.act<{ instructions: string; trigger?: RoutineTrigger }>("routine.get", { bot, id }, windowText("moss.bots.actions.routineRead"));
+    return r.ok ? { text: r.value.instructions, ...(r.value.trigger === undefined ? {} : { trigger: r.value.trigger }) } : r;
   }
 
   async runRoutine(id: string): Promise<{ ok: true } | { ok: false; why: string }> {
@@ -1645,7 +1624,7 @@ export class MossEngine {
   }
 
   async editRoutine(bot: string, id: string, patch: RoutineEdit): Promise<{ ok: true; routine: RoutineRow } | { ok: false; why: string }> {
-    const r = await this.act<{ routine: RoutineView }>("routine.edit", { bot, id, patch }, windowText("moss.bots.actions.routineChange"), 15_000);
+    const r = await this.act<{ routine: RoutineView }>("routine.edit", { bot, id, patch }, windowText("moss.bots.actions.routineChange"), patch.trigger === undefined ? 15_000 : TRIGGER_CHECK_MS);
     return r.ok ? { ok: true, routine: routineRowOf(r.value.routine) } : r;
   }
 
@@ -1960,7 +1939,7 @@ export class MossEngine {
     const r = await this.act<{ settings: { key: string; value?: unknown }[] }>("plugin.settings.get", { id: NOTIFIER }, windowText("moss.bots.actions.noticeList"));
     if (!r.ok) return { waiting: true };
     const value = (k: NotificationKey): boolean => { const f = r.value.settings.find((s) => s.key === k); return typeof f?.value === "boolean" ? f.value : true; };
-    return { needsYou: value("needsYou"), agentDone: value("agentDone"), routineFailed: value("routineFailed"), sounds: value("sounds") };
+    return { needsYou: value("needsYou"), agentDone: value("agentDone"), sounds: value("sounds") };
   }
 
   /** Keeps one switch in the notifier's own field. A change the engine puts on a card isn't kept yet: it says so. */
@@ -2239,6 +2218,12 @@ export class MossEngine {
   async openShown(bot: string, file: FileName, action: "open" | "reveal"): Promise<{ ok: boolean; why?: string }> {
     const r = await this.act<{ why?: string }>("bot.file", { bot, file, action }, windowText("moss.bots.actions.fileOpen"), 30 * 60_000), why = r.ok ? r.value.why : r.why;
     return why === undefined ? { ok: true } : { ok: false, why };
+  }
+
+  async libraryPage(id: string) {
+    const client = this.client;
+    if (client === undefined) return undefined;
+    return readMadePage(id, (params) => client.request("library.read", params, 60_000)).catch(() => undefined);
   }
 
   /** A small preview of one of the library's files: a picture (a data URL), or a text's beginning. */

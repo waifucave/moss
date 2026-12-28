@@ -12,6 +12,7 @@ import com.waifucave.moss.phone.ui.ScreenSoundChange
 import com.waifucave.moss.phone.ui.ScreenSounding
 import com.waifucave.moss.phone.ui.decodeCursorPng
 import com.waifucave.moss.phone.ui.decodeTabJpeg
+import com.waifucave.moss.phone.ui.phoneText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,7 +22,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** The displays of the person's computer this phone may watch and drive (`screen.displays`). */
-class ScreenDisplaysModel(private val client: EngineClient, /** Another environment than the one this phone is connected to, by its name. */ private val on: String? = null) {
+class ScreenDisplaysModel(private val client: EngineClient, /** Another environment than the one this phone is connected to, by its name. */ private val on: String? = null, /** The bot the screen is taken over from; null: it is a computer's own. */ private val bot: String? = null) {
     sealed class State {
         data object Loading : State()
         data class Loaded(val displays: List<ComputerDisplay>) : State()
@@ -43,7 +44,7 @@ class ScreenDisplaysModel(private val client: EngineClient, /** Another environm
             val list = client.computerDisplays(on)
             away = list.away
             state = if (list.displays.isEmpty()) {
-                State.Empty(list.reason?.let { "Your environment can't share its screen: $it" } ?: noDisplayWords)
+                State.Empty(list.reason?.let { phoneText("Your environment can't share its screen: {0}", it) } ?: noDisplayWords)
             } else {
                 // The main display first, then as the computer listed them.
                 State.Loaded(list.displays.filter { it.main } + list.displays.filter { !it.main })
@@ -59,14 +60,17 @@ class ScreenDisplaysModel(private val client: EngineClient, /** Another environm
         }
     }
 
-    /** The display with this id, once the list is loaded. */
-    fun display(id: Long): ComputerDisplay? = (state as? State.Loaded)?.displays?.firstOrNull { it.id == id }
+    /** Why there is no display to watch; null while it isn't known, and when there is one. */
+    val words: String? get() = when (val s = state) { is State.Empty -> s.words; is State.Failed -> s.words; else -> null }
 
     /** The displays once they are known, the main one first. */
     val displays: List<ComputerDisplay> get() = (state as? State.Loaded)?.displays.orEmpty()
 
     /** The live view of one display. */
-    fun watchModel(display: ComputerDisplay): ScreenWatchModel = ScreenWatchModel(display, client, on = on)
+    fun watchModel(display: ComputerDisplay): ScreenWatchModel = ScreenWatchModel(display, client, on = on, bot = bot)
+
+    /** The bot goes on with its screen. */
+    suspend fun giveBack() { bot?.let { try { client.giveBackScreen(it, on) } catch (e: CancellationException) { throw e } catch (e: Exception) {} } }
 
     companion object {
         const val noDisplayWords = "Your environment has no screen to share right now."
@@ -92,6 +96,8 @@ class ScreenWatchModel(
     private val clock: () -> Double = { System.nanoTime() / 1_000_000_000.0 },
     /** Another environment than the one this phone is connected to, by its name. */
     private val on: String? = null,
+    /** The bot the screen is taken over from: it stops before the first picture shows. */
+    private val bot: String? = null,
 ) {
     sealed class State {
         data object Starting : State()
@@ -123,7 +129,7 @@ class ScreenWatchModel(
     var framesShown by mutableIntStateOf(0)
         private set
     /** Touches put the pointer where the finger is, instead of moving it like a trackpad. Change it with [useDirectTouch]. */
-    var directTouch by mutableStateOf(false)
+    var directTouch by mutableStateOf(true)
         private set
     /** The computer's pointer, in display points, once it said where; and its shape's picture, once it sent it. */
     var cursor by mutableStateOf<Pt?>(null)
@@ -168,7 +174,7 @@ class ScreenWatchModel(
     private var streamHeight = 0
 
     /** The phone's idea of the pointer and the buttons it holds down. */
-    val pointer = ScreenPointer(display.size)
+    val pointer = ScreenPointer(display.size).also { it.direct = directTouch }
 
     private var job: Job? = null
     private var cursorJob: Job? = null
@@ -486,6 +492,14 @@ class ScreenWatchModel(
             return
         }
         if (g != generation) { w.stop(); return }
+        if (bot != null) {
+            try { w.takeFrom(bot) } catch (e: CancellationException) { w.stop(); throw e } catch (e: Exception) {
+                w.stop()
+                if (g == generation) { state = State.Failed(failureWords(e)); job = null }
+                return
+            }
+            if (g != generation) { w.stop(); return }
+        }
         watch = w
         relayed = w.relayed
         controllable = w.canControl

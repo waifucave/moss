@@ -13,6 +13,7 @@ enum BasicReplySamples {
         if page.hasPrefix("basic-table-") || page.hasPrefix("basic-sessions-") || page.hasPrefix("basic-code-") {
             return tables(String(page.dropFirst("basic-".count)), said)
         }
+        if page.hasPrefix("basic-row-") { return row(String(page.dropFirst("basic-row-".count))) }
         switch page {
         // A message with words and components in it: its bubbles, and the components between them.
         case "basic-words-choices":
@@ -107,6 +108,39 @@ enum BasicReplySamples {
         }
         return [ChatMessage(id: "basic-request", role: .user, text: prompt, at: SampleData.ago(100)),
                 ChatMessage(id: "basic-reply", role: .bot, text: "```moss-bot\n\(data)\n```", at: SampleData.ago(80), files: files)]
+    }
+
+    /// Pictures a bot sent as the files of its message: five frames of a film with nothing written for them; two; one; of very different shapes, some with
+    /// words, one that isn't to be had and a document beside them; more than one event holds; and named by a block, as an older message has them.
+    private static func row(_ kind: String) -> [ChatMessage]? {
+        func frame(_ n: Int, _ name: String? = nil, _ shape: CGSize = CGSize(width: 480, height: 270), title: String? = nil, caption: String? = nil) -> ChatReplyFile {
+            ChatReplyFile(n: n, name: name ?? "Frame \(n).jpg", picture: true, state: "ok", preview: SampleData.picture(CGFloat(n * 17 % 100) / 100, night: n % 3 == 0, shape: shape), title: title, caption: caption)
+        }
+        func sent(_ prompt: String, _ words: String, _ events: [[ChatReplyFile]]) -> [ChatMessage] {
+            var text = ChatMessage(id: "s_alpha#2", role: .bot, text: words, at: SampleData.ago(80))
+            text.message = "m2-aaaaa"
+            return [ChatMessage(id: "s_alpha#1", role: .user, text: prompt, at: SampleData.ago(100)), text] + events.enumerated().map { i, files in
+                var m = ChatMessage(id: "s_alpha#\(3 + i)", role: .bot, text: "", at: SampleData.ago(80), files: files)
+                m.message = text.message; m.withMessage = true
+                return m
+            }
+        }
+        let film = "Which moments of the film are worth keeping?"
+        switch kind {
+        case "one": return sent(film, "This one, right at the start.", [[frame(1)]])
+        case "two": return sent(film, "These two.", [[frame(1), frame(2)]])
+        case "five": return sent(film, "Five of them, in the order they come.", [(1...5).map { frame($0) }])
+        case "many": return sent(film, "Twelve of them, in the order they come.", [(1...10).map { frame($0) }, (1...2).map { n in var f = frame(n + 10); f.n = n; return f }])
+        case "titled": return sent(film, "Five moments.\n\n```moss-bot\n{\"type\":\"photos\",\"items\":[{\"file\":1,\"title\":\"The harbour\"},{\"file\":3,\"title\":\"Night\",\"caption\":\"Just before the end\"}]}\n```", [(1...5).map { frame($0) }])
+        case "mixed": return sent("Send me the views and the plan.", "Here they are, with the plan.", [[
+            frame(1, "Bay.jpg", CGSize(width: 640, height: 180), title: "The whole bay", caption: "From the lighthouse, on a clear morning"),
+            ChatReplyFile(n: 2, name: "Trip plan.pdf", picture: false, state: "ok", size: 1_240_000),
+            frame(3, "Tower.jpg", CGSize(width: 180, height: 640)),
+            ChatReplyFile(n: 4, name: "Garden.jpg", picture: true, state: "ok", file: "file_" + String(repeating: "7", count: 32)),
+            frame(5, "Steps.jpg", CGSize(width: 240, height: 320), title: "The steps"),
+        ]])
+        default: return nil
+        }
     }
 
     private static func table(_ rows: [String]...) -> String {

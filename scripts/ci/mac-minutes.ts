@@ -54,11 +54,14 @@ export function report(rows: readonly Row[], hours: number, top = 15): string[] 
   return out;
 }
 
-/** The workflow files with a job on a Mac. (A file that is on another branch only is read too: its runs name a file this checkout does not have.) */
+/** The workflow files with a job on a Mac, and those that call one of them: its jobs are then in their runs. (A file that is on another branch only is read too: its runs name a file this checkout does not have.) */
 export function macWorkflows(root: string): { mac: Set<string>; known: Set<string> } {
   const dir = join(root, ".github", "workflows");
   const files = readdirSync(dir).filter((f) => /\.ya?ml$/.test(f));
-  return { known: new Set(files), mac: new Set(files.filter((f) => /\b(?:macos|xcode)-(?:\d|latest)/.test(readFileSync(join(dir, f), "utf8")))) };
+  const text = new Map(files.map((f) => [f, readFileSync(join(dir, f), "utf8")]));
+  const mac = new Set(files.filter((f) => /\b(?:macos|xcode)-(?:\d|latest)/.test(text.get(f)!)));
+  for (const m of mac) for (const [f, t] of text) if (t.includes(`uses: ./.github/workflows/${m}`)) mac.add(f);
+  return { known: new Set(files), mac };
 }
 
 if (import.meta.main) {

@@ -273,6 +273,16 @@ class EngineFlowTests: XCTestCase {
         let onLaptop = try XCTUnwrap(far2)
         try await eventually("the new session, made on Laptop", seconds: 60) { await row(onLaptop)?.computer == "Laptop" }
         print("IW move: the chat went to Laptop with what was said, and goes on there")
+        // The separate, disposable chat made on Laptop was listed here. Both ends must agree on deletion.
+        _ = try await client.deleteCodingSession(there, confirmed: true)
+        let fresh = try await client.sessions()
+        XCTAssertFalse(fresh.contains { $0.id == there })
+        XCTAssertTrue(fresh.contains { $0.id == onLaptop })
+        let laptopList = try await harness.run("onLaptop", ["run": "sessions"]) as? [String: Any]
+        let keptThere = try XCTUnwrap(laptopList?["sessions"] as? [[String: Any]])
+        XCTAssertFalse(keptThere.contains { $0["id"] as? String == there })
+        XCTAssertTrue(keptThere.contains { $0["id"] as? String == onLaptop })
+        print("IW deletion: the linked environment and the session keeper both dropped the selected chat")
     }
 
     /// The MOSS folder of this very app, which the Files app shows whole: after a start it holds nothing at all; the engine puts a file in it and
@@ -295,6 +305,49 @@ class EngineFlowTests: XCTestCase {
         XCTAssertEqual(holds, .init(files: 2, bytes: Int64(long.utf8.count + 4)))
         for name in try names() { try files.removeItem(at: root.appending(path: name)) }
         print("IW folder: empty after a start; a file of \(long.utf8.count) bytes came, and one of the person's was read")
+    }
+
+    /// A bot's screen on its page: the pictures it takes and what it does come here by themselves; taking over stops it, giving back lets it go on.
+    @MainActor
+    private func botOnScreen(_ bot: Bot, client: any EngineClient, harness: Harness) async throws {
+        func acts() async throws -> (acted: Int, refused: Int) {
+            let n = try await harness.run("screenActs") as? [String: Any]
+            return (n?["acted"] as? Int ?? -1, n?["refused"] as? Int ?? -1)
+        }
+        _ = try await harness.run("worksOnScreen", ["bot": bot.id, "session": bot.mainSession])
+        let page = BotScreenModel(bot: bot, client: client)
+        let follows = Task { await page.follow() }
+        defer { follows.cancel() }
+        try await eventually("asked once") { page.read }
+        XCTAssertNil(page.now, "it is on no screen yet")
+        XCTAssertFalse(page.away)
+        try await client.send(session: bot.mainSession, text: "work on the screen", clientMessageId: UUID().uuidString, images: [], files: [])
+        try await eventually("what it does, its picture and its pointer") { page.title == "Writing in Notes" && page.image != nil && page.now?.pointer != nil }
+        XCTAssertEqual(page.image?.size, CGSize(width: 256, height: 256))
+        XCTAssertEqual(page.now?.pointer, CGPoint(x: 0.25, y: 0.5))
+        let first = page.now?.number
+        try await eventually("a newer picture by itself") { page.now?.number != first }
+
+        // Taken over, as the page's own button does it: live, in this phone's hands, and the bot has stopped.
+        let displays = page.takeOver()
+        await displays.load()
+        let watch = displays.watchModel(for: try XCTUnwrap(displays.displays.first))
+        watch.start()
+        try await eventually("the bot stopped") { (try? await acts())?.refused == 1 }
+        await page.look()
+        XCTAssertEqual(page.now?.taken, true)
+        let stopped = try await acts()
+        try await Task.sleep(for: .seconds(2))
+        let still = try await acts()
+        XCTAssertEqual(still.acted, stopped.acted, "it does nothing there while the person has it")
+
+        watch.stop()
+        await displays.giveBack()
+        try await eventually("the bot goes on") { page.title == "Going on in Notes" && page.now?.taken == false }
+        let on = try await acts()
+        XCTAssertGreaterThan(on.acted, still.acted)
+        try await eventually("it says so") { ((try? await client.history(session: bot.mainSession, before: nil, limit: 30))?.messages ?? []).contains { $0.text == "I went on." } }
+        print("IW bot's screen: its picture, pointer and words arrived, Take over stopped it after \(still.acted) acts, Give back let it go on")
     }
 
     @MainActor
@@ -407,7 +460,7 @@ class EngineFlowTests: XCTestCase {
             XCTAssertFalse(routines.asks); XCTAssertNil(routines.notes["r_phone001"])
             XCTAssertEqual(routines.routines?.first { $0.id == "r_phone001" }?.state, "paused")
             let file = try await harness.run("routineFile", ["bot": id]) as? String ?? ""
-            XCTAssertTrue(file.contains("every 6h") && file.contains("level: ask") && file.contains("Write five lines."), file)
+            XCTAssertTrue(file.contains("every 6h") && !file.contains("level:") && file.contains("Write five lines."), file)
             XCTAssertNotNil(SettingsModel.bundleBuilt(), "the real app says when it was built")
         }
 
@@ -548,6 +601,20 @@ class EngineFlowTests: XCTestCase {
             // A real paired phone, through the generated bindings and the same desktop daemon.
             let folder = try XCTUnwrap(row?.root)
             let environment = try XCTUnwrap(row?.computer)
+            let disposable = try await client.startSession(StartRequest(backend: "moss-code", computer: environment, root: "", chat: true))
+            let deletion = SessionsListModel(client: client)
+            await deletion.load()
+            let target = try XCTUnwrap(deletion.sessions.first { $0.id == disposable })
+            XCTAssertTrue(deletion.offersDeletion(target))
+            do { _ = try await client.deleteCodingSession(disposable, confirmed: false); XCTFail("Missing confirmation") } catch {}
+            let stillThere = try await client.sessions()
+            XCTAssertTrue(stillThere.contains { $0.id == disposable })
+            _ = try await deletion.delete(target, confirmed: true)
+            let afterDeletion = try await client.sessions()
+            XCTAssertFalse(afterDeletion.contains { $0.id == disposable })
+            XCTAssertFalse(deletion.sessions.contains { $0.id == disposable })
+            XCTAssertTrue(afterDeletion.contains { $0.id == sid })
+            print("IW deletion: only the confirmed test session was removed")
             // A chat begun from the phone: the environment gives it a folder of its own.
             let chatID = try await client.startSession(StartRequest(backend: "moss-code", computer: environment, root: "", chat: true))
             let withChat = try await client.sessions()
@@ -692,6 +759,7 @@ class EngineFlowTests: XCTestCase {
             XCTAssertEqual(changed, .applied)
             let now = try await client.host(HostRequest.instructions(made.id))
             XCTAssertEqual(now, "Plan our meals. No fish.")
+            try await botOnScreen(XCTUnwrap(listed.first { $0.id == made.id }), client: client, harness: harness)
         }
 
         // The tab the bot (or the coding session) has open on the computer: the Browser button is there for it, its stream

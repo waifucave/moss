@@ -83,8 +83,10 @@ export function botManifest(id: string | undefined, name: string, extra: Record<
 /** Drivers the bot service made, by session, newest last, and what each was told about its bot. */
 export class Drivers {
   readonly made: { ctx: BotSessionContext; driver: FakeSessionDriver }[] = [];
+  /** `acks`: each says what its model took. */
+  constructor(readonly acks = false) {}
   readonly factory = (ctx: BotSessionContext) => {
-    const driver = new FakeSessionDriver({ canFold: true });
+    const driver = new FakeSessionDriver({ canFold: true, ...(this.acks ? { acks: true } : {}) });
     this.made.push({ ctx, driver });
     return driver;
   };
@@ -117,10 +119,12 @@ export async function boot(opts: {
   modelOffer?: (model: string) => "offered" | "starting" | "absent" | "not-running";
   refreshModels?: () => Promise<void>;
   movedOn?: BotSideOptions["movedOn"];
-  endedName?: BotSideOptions["endedName"];
+  notices?: BotSideOptions["notices"];
   main?: MainComputer; relay?: BotRelay; compaction?: BotSideOptions["compaction"]; approvals?: BotSideOptions["approvals"];
   reattach?: BotSideOptions["reattach"];
   userHome?: string;
+  /** The drivers say what their model took, as the real one does. */
+  acks?: boolean;
   agents?: BotSideOptions["agents"];
   levelOf?: BotSideOptions["levelOf"];
   routines?: BotSideOptions["routines"];
@@ -144,7 +148,7 @@ export async function boot(opts: {
   const clock = opts.clock ?? new FakeClock();
   const warnings: string[] = [];
   const registry = new FakePluginRegistry({ catalog: catalogPointDecl, plugins: opts.plugins });
-  const drivers = new Drivers();
+  const drivers = new Drivers(opts.acks);
   const side = createBotSide({
     home: opts.home, computer: opts.computer ?? "Studio", registry, drivers: drivers.factory, clock,
     defaultModel: () => ({ model: "fireworks/kimi-k3" }),
@@ -152,7 +156,6 @@ export async function boot(opts: {
     ...(opts.connectorTasks === undefined ? {} : { connectorTasks: opts.connectorTasks }),
     ...(opts.modelOffer === undefined ? {} : { modelOffer: opts.modelOffer }),
     ...(opts.movedOn === undefined ? {} : { movedOn: opts.movedOn }),
-    ...(opts.endedName === undefined ? {} : { endedName: opts.endedName }),
     ...(opts.refreshModels === undefined ? {} : { refreshModels: opts.refreshModels }),
     ...(opts.bundledChoice === undefined ? {} : { bundledChoice: opts.bundledChoice }),
     botSource: opts.botSource ?? "plugins",
@@ -162,6 +165,7 @@ export async function boot(opts: {
     ...(opts.main === undefined ? {} : { main: opts.main }),
     ...(opts.ownWork === undefined ? {} : { ownWork: opts.ownWork }), ...(opts.offline === undefined ? {} : { offline: opts.offline }),
     ...(opts.relay === undefined ? {} : { relay: opts.relay }),
+    ...(opts.notices === undefined ? {} : { notices: opts.notices }),
     ...(opts.compaction === undefined ? {} : { compaction: opts.compaction }),
     ...(opts.approvals === undefined ? {} : { approvals: opts.approvals }),
     ...(opts.askProvider === true ? {} : { providerConsent: new BotProviderConsent({ grants: { has: () => true, held: () => false, hold: () => {}, lift: () => {}, ensure: async () => ({ allowed: true, by: "grant" }) } }) }),

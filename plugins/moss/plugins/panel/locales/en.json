@@ -15,6 +15,7 @@
     "moss.panel.expand": "Expand {title}",
     "moss.panel.panel": "Panel",
     "moss.panel.empty": "No plugin shows the {title} here yet",
+    "moss.panel.pageUnavailable": "This connector’s page couldn’t open.",
     "moss.panel.emptyDetail": "Each panel comes from a plugin of its own. Install one that fills this panel, and it opens here.",
     "moss.panel.findPlugin": "Find a plugin",
     "moss.panel.projectSessions": "Sessions of this project",

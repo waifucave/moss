@@ -53,6 +53,18 @@ fn the_protocols_notice_changed_fixture_is_typed() {
 }
 
 #[test]
+fn what_a_bot_cant_say_itself_has_its_kind_and_its_sentence_and_an_unknown_kind_is_a_plain_notice() {
+    let mut v = one("a");
+    assert_eq!((engine::notice(&v).unwrap().warning, engine::notice(&v).unwrap().said), (None, None));
+    v["said"] = json!("Your bots start nothing on their own.");
+    for (name, kind) in [("plan", Some(engine::WarningKind::Plan)), ("model_ended", Some(engine::WarningKind::ModelEnded)), ("another", None)] {
+        v["warning"] = json!(name);
+        let n = engine::notice(&v).unwrap();
+        assert_eq!((n.warning, n.said.as_deref()), (kind, Some("Your bots start nothing on their own.")));
+    }
+}
+
+#[test]
 fn gone_is_read_and_defaults_to_false() {
     let (_, gone) = engine::notice_change(&json!({ "type": "notice_changed", "gone": true, "notices": [one("a")] })).unwrap();
     assert!(gone);

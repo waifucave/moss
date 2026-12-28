@@ -1,11 +1,11 @@
 ---
 title: The strip on the right
-description: Take over a browser tab, check routines, browse the bot’s home folder and memory, or open files from replies.
+description: Watch a bot’s browser and take it over, see your bots’ coding agents and routines, work on another environment’s screen, and find every file in the library.
 ---
 
 > **Not released yet.** This page describes the apps in development.
 
-In MOSS on macOS, Windows or Linux, open a conversation and press the button at the top right. A strip opens with the bot’s screen, library, your bots’ coding agents and its routines, another environment’s screen, your plugins and the bot’s settings. Press one to open it, and press it again to go back to the strip.
+In MOSS on macOS, Windows or Linux, open a conversation and press the button at the top right. A strip opens with **Screen**, **Library**, **Agents**, **Routines**, **Computer** and **Plugins**, and the bot’s settings at its foot. Press one to open it, and press it again to go back to the strip.
 
 ## The bot’s screen
 
@@ -19,16 +19,16 @@ What an environment needs before you can watch it is in [Phones](/docs/phones/).
 
 ## Agents and routines
 
-- **Agents** lists the coding agents your bots started, a card for each bot, and what each is doing. Press one to open it in MOSS Code.
-- **Routines** shows the schedule and state of each [routine](/docs/routines/). Run one now, pause or resume it, or edit it.
+- **Agents** has the coding agents each of your bots started, and what each is doing. Press one to open it in MOSS Code.
+- **Routines** has the [routines](/docs/routines/) of all your bots, with a search at the foot. Press one to run it now, pause it or change it. The **+** beside a bot’s name makes a new one.
 
 The [notes the bot keeps](/docs/memory/) are in its settings, under **Memory**.
 
-## Files and reply documents
+## The library
 
-Open **Library**. **Sent to you** has the files from the bot’s replies. On a Mac a file opens in a tab of its own at the top of the window, elsewhere in the strip. Choose **Open** to open the original or **Show in folder** to locate it.
+**Library** has the files your bots and agents made and sent, and those you sent them, from all your environments. Search by name, or show one bot’s or one type alone. Press a file to look at it here. **Open** opens it in its own app, and **Show in folder** finds it. [The library](/docs/reply-files/#the-library) says how long files stay.
 
-Below it is the bot’s own home folder. Select a text file to read it. This view is read-only. Use **Back** to go up a level or **Refresh** to check for changes.
+A file you press in the conversation opens beside it: on a Mac in a tab at the top of the window, on Windows and Linux in the strip.
 
 ## Use the full window
 

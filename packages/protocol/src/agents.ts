@@ -14,6 +14,7 @@ import { AnyPluginId, ComputerName, Empty, Ok, SessionId, Text, Timestamp, TreeP
 import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { LIST_SESSIONS_MAX, ReachableSession, SESSION_MESSAGE_MAX_CHARS } from "./reach";
+import { SEND_SUMMARY_MAX } from "./session-graph";
 import { SessionBranch, SessionIcon } from "./sessions";
 import { ProjectDetails, ProjectName, ProjectOpened, ProjectPatch, ProjectToldAll, ProjectView } from "./projects";
 import { CodeRoutineBy, CodeRoutineDetails, CodeRoutineId, CodeRoutineOpened, CodeRoutinePatch, CodeRoutineView } from "./code-routines";
@@ -249,7 +250,7 @@ export const AGENTS_METHODS = {
     doc: "Agent definitions from plugins, the presets `Agent` offers.",
   }),
   agentListOutside: defineMethod({
-    name: "agent.listOutside", owner: "K", roles: ["app"], userOnly: true, windowOnly: true,
+    name: "agent.listOutside", owner: "K", roles: ["app", "remote"], userOnly: true, windowOnly: true,
     chat: NOT_A_SETTING.session,
     /** Without a backend: every installed agent that lists its own, asked at once. */
     params: z.object({ backend: utf16(128, 1).optional() }).strict(),
@@ -259,10 +260,16 @@ export const AGENTS_METHODS = {
     doc: "List saved conversations reported by one installed local coding agent, or by all of them. Only the engine holds their ACP ids.",
   }),
   agentAdoptOutside: defineMethod({
-    name: "agent.adoptOutside", owner: "K", roles: ["app"], userOnly: true, windowOnly: true,
+    name: "agent.adoptOutside", owner: "K", roles: ["app", "remote"], userOnly: true, windowOnly: true,
     chat: NOT_A_SETTING.session,
     params: z.object({ token: utf16(64, 1) }).strict(), result: z.object({ session: SessionId }),
     doc: "Open a listed conversation as a local coding session, or return its existing tab.",
+  }),
+  agentStartPrivate: defineMethod({
+    name: "agent.startPrivate", owner: "K", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.session,
+    params: z.strictObject({ computer: ComputerName, model: utf16(200).optional(), effort: utf16(32).optional() }),
+    result: z.object({ session: SessionId }),
+    doc: "Begin a private chat on the linked environment. A separate call so an older engine never opens a lasting chat instead. The phone sends its first message after the start.",
   }),
   agentStart: defineMethod({
     name: "agent.start", owner: "K", roles: ["app", "cli", "remote"], userOnly: true,
@@ -479,9 +486,13 @@ export const AGENTS_METHODS = {
     name: "bridge.sendMessage", owner: "K", roles: ["bridge"],
     /** `to`: a session's id, or its title when one session this agent may reach has it (spec revision 20, §9.5; lane CM
      *  resolves it under `reachRefusal`). Absent: a bot's agent's bot; refused for a session the person drives. */
-    params: z.object({ text: utf16(1_000_000, 1), to: utf16(200, 1).optional() }),
-    result: z.object({ ok: z.literal(true) }),
-    doc: "The agent messages its bot or another session it may reach (§9.3, §9.5); it folds in like any session's message.",
+    params: z.object({
+      /** Left out: only the notice is asked for (`notifyWhenIdle`). */
+      text: utf16(1_000_000, 1).optional(), to: utf16(200, 1).optional(),
+      summary: utf16(SEND_SUMMARY_MAX, 1).optional(), notifyWhenIdle: z.boolean().optional(),
+    }),
+    result: z.object({ ok: z.literal(true), /** What became of it, in the words the agent is answered with. */ said: z.string().optional() }),
+    doc: "The agent messages its bot or another session it may reach (§9.3, §9.5); it folds in like any session's message. It may ask for one notice when that session has nothing left to do.",
   }),
   bridgeListSessions: defineMethod({
     name: "bridge.listSessions", owner: "CM", roles: ["bridge"],

@@ -57,6 +57,10 @@ const PHRASES = {
   "Suggest": "Suggest",
   "McpResources": "McpResources",
   "Routine": "Routine",
+  "CreateRoutine": "CreateRoutine",
+  "EditRoutine": "EditRoutine",
+  "ListRoutines": "ListRoutines",
+  "DeleteRoutine": "DeleteRoutine",
   "Glossary": "Glossary",
   "EnterPlanMode": "EnterPlanMode",
   "ExitPlanMode": "ExitPlanMode",
@@ -82,16 +86,23 @@ for (const [tool, words] of Object.entries(BY_WORD)) {
   for (const word of words) actions.set(`does:${tool}:${word}`, `does.${tool}.${word}`);
 }
 
+/** MOSS's own message tool, as each make of agent names the call: never a connector's tool of that name. */
+const MESSAGE = /^(?:mcp__(?:moss(?:_[0-9a-f]{16})?__)?|(?:Tool: )?moss(?:_[0-9a-f]{16})?[/.])SendMessage$/;
+
 /** The tool a call's name says: itself when it is one of ours, or its first word when an agent put what it touches after it. */
 export function knownTool(name: string): string | undefined {
   if (Object.hasOwn(PHRASES, name)) return name;
   // Codex's own word for an edit, of one file or many.
   if (name === "Editing files") return "Edit";
+  if (MESSAGE.test(name)) return "SendMessage";
   const word = /^([A-Za-z]+)\s/.exec(name)?.[1];
   return word !== undefined && Object.hasOwn(PHRASES, word) ? word : undefined;
 }
 
 export { bridgeLabel, connectorName };
+
+/** One of MOSS's own tools on a coding session's bridge (`mcp__Sessions`), by its plain name. */
+export const ownBridgeTool = (name: string): string | undefined => /^mcp__([A-Z][A-Za-z]*)$/.exec(name)?.[1];
 
 /** `mcp__<namespace>__<Tool>` split, or null for any other name. */
 export function splitPluginTool(name: string): { namespace: string; tool: string } | null {

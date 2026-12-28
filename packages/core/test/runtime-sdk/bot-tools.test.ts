@@ -35,7 +35,7 @@ test("a tool that is gone is answered with what to use instead", async () => {
   expect(said).toHaveLength(4);
   expect(said[0]).toContain("no task list here any more");
   expect(said[1]).toContain("read the output file with Read");
-  expect(said[2]).toContain("send files with MessagePerson");
+  expect(said[2]).toContain("into the library with UploadFiles and send its id with MessagePerson");
   expect(said[3]).toContain("SendMessage");
   expect(said.join("\n")).not.toContain("No such tool");
 });
@@ -46,7 +46,7 @@ test("a file a bot sends with a message becomes the attachment, also when it sti
   const w = await engine();
   const report = join(w.work, "report.pdf");
   writeFileSync(report, "%PDF-1.4 a report");
-  await w.turn(w.bot, "show-me", { call: "MessagePerson", input: { text: `Here it is.${files(report)}` } }, { call: "MessagePerson", input: { text: "Once more.", files: [report], files_title: "The report", ends_turn: true } });
+  await w.turn(w.bot, "show-me", { call: "MessagePerson", input: { body: `Here it is.${files(report)}` } }, { call: "MessagePerson", input: { text: "Once more.", files: [report], files_title: "The report", ends_turn: true } });
   const all = await w.events(w.bot);
   expect(all.filter((e) => e.type === "reply_files")).toHaveLength(2);
   const at = all.findIndex((e) => e.type === "reply_files");
@@ -58,11 +58,20 @@ test("a file a bot sends with a message becomes the attachment, also when it sti
 test("a file that isn't there: the bot is told in the same turn, the person sees nothing of it", async () => {
   const w = await engine();
   const gone = join(w.work, "gone.pdf");
-  await w.turn(w.bot, "show-gone", { call: "MessagePerson", input: { text: "Here.", files: [gone] } }, { call: "MessagePerson", input: { text: "It is not there, sorry." } });
+  await w.turn(w.bot, "show-gone", { call: "MessagePerson", input: { body: "Here.", attachmentIds: [gone] } }, { call: "MessagePerson", input: { body: "It is not there, sorry." } });
   const all = await w.events(w.bot);
   expect(all.some((e) => e.type === "reply_files")).toBe(false);
   expect(w.api.asked.at(-1)!.text).toContain("gone.pdf: The file isn't there.");
   expect(all.filter((e) => e.type === "assistant_message").map((e) => e.text)).toEqual([expect.any(String), "Here.", "It is not there, sorry."]);
+});
+
+test("a bot uploads a file, and the call on its own shows the person nothing", async () => {
+  const w = await engine();
+  const report = join(w.work, "report.pdf");
+  writeFileSync(report, "%PDF-1.4 a report");
+  await w.turn(w.bot, "keep-this", { call: "UploadFiles", input: { paths: [report] } }, { call: "MessagePerson", input: { body: "Kept." } });
+  expect(w.results("keep-this")[0]).toMatch(/file_[0-9a-f]{32} · report\.pdf · document/);
+  expect((await w.events(w.bot)).some((e) => e.type === "reply_files")).toBe(false);
 });
 
 test("a coding session keeps its task list and send_file", async () => {
@@ -132,8 +141,8 @@ test.skipIf(process.platform === "win32")("a coding session finds Terminal and r
   expect(said("tidy-up")[7]).toContain("show-it-to-me");
   expect(said("tidy-up")[8]).toContain('title "Two and forty"');
   // `Workspace` and `Settings` beside those: each reaches the engine's own parts.
-  const [around, own, timed] = ["Workspace", "Settings", "Routines"].map((n) => name.replace("Terminal", n)) as [string, string, string];
-  w.api.answer("look-around", { call: "Glossary", input: { load: "Workspace" } }, { call: "Glossary", input: { load: ["Settings", "Routines"] } }, { call: around, input: { do: "pulls" } }, { call: around, input: { do: "worktrees" } }, { call: own, input: { do: "search", query: "level" } }, { call: own, input: { do: "set", id: "computer.level", value: "automatic" } }, { call: timed, input: { do: "list" } });
+  const [around, own, timed] = ["Workspace", "Settings", "ListRoutines"].map((n) => name.replace("Terminal", n)) as [string, string, string];
+  w.api.answer("look-around", { call: "Glossary", input: { load: "Workspace" } }, { call: "Glossary", input: { load: ["Settings", "ListRoutines"] } }, { call: around, input: { do: "pulls" } }, { call: around, input: { do: "worktrees" } }, { call: own, input: { do: "search", query: "level" } }, { call: own, input: { do: "set", id: "computer.level", value: "automatic" } }, { call: timed, input: {} });
   await w.ask(sessionId, "look-around");
   await w.until("its answers", () => said("look-around").length === 16);
   expect(said("look-around").slice(11)).toEqual([expect.stringContaining("No pull request of this session is known"), expect.stringContaining("no worktree that is still here"), expect.stringContaining("computer.level"), expect.stringContaining("Only the person raises a level"), expect.stringContaining("There is no routine.")]);

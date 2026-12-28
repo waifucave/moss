@@ -31,7 +31,10 @@ class ConnectorPagesTest {
     @Test fun aCallsRowHasThePageItsResultDrew() {
         fun row(id: String, a: ToolAction) = ChatMessage(id, MessageRole.note, "", 1, action = a)
         val rows = visibleActions(listOf(row("a", ToolAction("one", null, "mcp__walks__week", null)), row("b", ToolAction("two", null, "Read", null)),
-            row("c", ToolAction("one", null, null, false, page = true)), row("d", ToolAction("two", null, null, false))), emptySet())
+            row("c", ToolAction("one", null, null, false, page = true, edited = true)), row("d", ToolAction("two", null, null, false))), emptySet())
+        assertTrue(rows.first().action!!.edited)
+        assertTrue(stepRuns(rows, "standard").isEmpty())
+        assertEquals(listOf("b"), stepRuns(rows, "short").keys.toList())
         assertEquals(listOf("one" to true, "two" to false), rows.map { it.action!!.callId to it.action!!.page })
     }
 }

@@ -14,13 +14,15 @@ import { windowText } from "../window-text";
 // A bot's question (`AskUserQuestion`) is drawn in the conversation where it was asked, by MOSS Code's own question card
 // (`QuestionMessage`): the header, the text, each option with its description, single or several choices, a box for the
 // person's own words. It is answered right after the person's own press; once answered, expired or withdrawn it reads so.
-import { createContext, Component, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { oneFailureLine, withNewestError } from "./failureLine";
+import { createContext, Component, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
+import { oneFailureLine, standingCards } from "./failureLine";
 import { CodeBlock, OWN } from "./CodeBlock";
 import { MarkdownText } from "../../../../../plugins/moss/plugins/conversation/client/Markdown";
 import { Link } from "../../../../../plugins/moss/plugins/conversation/client/Link";
-import { galleryFiles } from "../../shared/basic-reply";
 import { BasicReply, RepeatedSessions, repeatedSessions } from "./BasicReply";
+import { BotReplyFiles } from "./BotReplyFiles";
+import { TranscriptLanguage } from "./language";
+import { photoBlocks, withPhotoRows, type InRows } from "./photoRows";
 import { MessageMenu, piecesOf, Reactions, useHeld } from "./MessageMenu";
 import { McpPage, PageGrew } from "./McpPage";
 import { ThreadMotion } from "./threadMotion";
@@ -48,8 +50,7 @@ import { bridge, dividerTime, receiveFiles } from "../bridge";
 import { MAC } from "../keys";
 import { PairDevice } from "../settings/PairDevice";
 import { CardFrame } from "../cards/CardFrame";
-import { shortName } from "../fileName";
-import type { Attached, Attachment, ShownFile, BotRow, CardRow, HeldBubble, Message, OpenedReplyFile, QuestionState, MossView } from "../../shared/view";
+import type { Attached, Attachment, ShownFile, BotRow, CardRow, HeldBubble, Message, QuestionState, MossView } from "../../shared/view";
 import { MOOD_WORDS } from "../../shared/view";
 import { statusPhrase } from "@waifucave/moss-protocol/status-line";
 import { USER_SEND_PICTURES_MAX } from "@waifucave/moss-protocol/raster-picture";
@@ -69,7 +70,7 @@ const JUMP_AT = 24;
 
 /** A message as this window shows it. `key`: the row it keeps when the answer takes the place of its first bubbles; `live`: it came
  *  while the person was here, so it moves in (motion.ts), and only then; `sent`: out of this window's text field. */
-type Shown = Message & { key?: string; live?: boolean; sent?: boolean; /** The message it answers, in a line, over its first bubble. */ quotes?: string };
+type Shown = InRows & { key?: string; live?: boolean; sent?: boolean; /** The message it answers, in a line, over its first bubble. */ quotes?: string };
 /** What only the bot is told (an agent's end or message, another bot's, session's or plugin's words) isn't in its chat; a started agent is there as its session's card. */
 const isShown = (m: Message): boolean => m.from !== "report";
 
@@ -432,7 +433,7 @@ export function Conversation(props: { /** While the window is small: where the m
     if (state !== "ready") return;
     props.onFiles?.({ bot: id, files: messages.flatMap(m => m.from === "bot" ? (m.files ?? []).filter(f => f.seq !== undefined && f.n !== undefined) : []) });
   }, [messages, state, props.onFiles]);
-  const all = withReplies(withAnswers(oneFailureLine(messages)));
+  const all = withReplies(withAnswers(withPhotoRows(oneFailureLine(messages))));
   const [thread, setThread] = useState<string>();
   // The message that is being answered: the held one, else the open thread's last.
   const [answering, setAnswering] = useState<{ id: string; on?: HeldBubble }>();
@@ -486,7 +487,7 @@ export function Conversation(props: { /** While the window is small: where the m
       return { of: whole.of, messages: wholeThread(whole.messages, found), before: more ? page.before : undefined };
     });
   };
-  const inThread = loaded.length === 0 ? undefined : wholeThread(loaded, whole?.of === thread ? whole!.messages : []);
+  const inThread = loaded.length === 0 ? undefined : withPhotoRows(wholeThread(loaded, whole?.of === thread ? whole!.messages : []));
   const held = answering?.on === undefined ? undefined : { message: all.find((m) => m.id === answering.id)?.message ?? "", piece: answering.on.piece };
   /** The environment keeps what answers what (an older one doesn't). */
   const inThreads = bridge().react !== undefined && messages.some(isKept);
@@ -500,7 +501,7 @@ export function Conversation(props: { /** While the window is small: where the m
   }, [all, inIt]);
   // The menu bar panel is a place to SEND from: the face, the name and the composer, no messages (the owner, 12-20).
   // An answer lights the menu bar dot; the panel's own button opens the conversation.
-  const shown = props.compact ? [] : withNewestError(all);
+  const shown = props.compact ? [] : standingCards(all);
   const asking = messages.findLast((m) => m.from === "question" && m.question?.state === "pending")?.question;
   const turnLive = turnLiveOf(props.bot, props.cards.length > 0);
   // A card in this bot's reply wears the bot's face colour: the faces kit's own bot for its name and pinned traits (the
@@ -662,9 +663,6 @@ function withReplies(messages: Shown[]): Shown[] {
   const by = new Map(messages.map((m) => [m.id, m]));
   return messages.map((m) => { const to = m.replyTo === undefined ? undefined : by.get(m.replyTo); const held = to?.takenBack === true || m.replyOn?.words === undefined ? undefined : bubbleLine(m.replyOn.words); const quotes = held ?? (to !== undefined ? inALine(to) : m.replied !== undefined ? beginsWith(m.replied) : undefined); return quotes === undefined ? m : sameAs(m, { ...m, quotes }); });
 }
-// A language change repaints the cached controls and date labels without
-// replacing a message, reloading its connector page or closing its details.
-const TranscriptLanguage = createContext("en");
 /** The person's own reactions, by piece (`<message>/<piece>`). */
 const OwnReactions = createContext<{ all: Readonly<Record<string, string>>; remove: (key: string) => void }>({ all: {}, remove: () => {} });
 /** Opens the thread a message is in; none where the environment keeps no threads. */
@@ -749,111 +747,6 @@ const ThreadRow = memo(function ThreadRow({ message, asker, askerName, accent, a
   return <><Bubble m={plain} asker={asker} askerName={askerName} live={false} onAction={() => {}} accent={accent} />{after}</>;
 });
 
-/** The files a bot's reply showed (`send_file`, or its Markdown pictures): a picture with its preview inline, any
- *  other file as a chip. A click opens the real file through the engine's door (by entry); a secondary click
- *  offers "Show in folder". A file that is gone — the door's `stat` says so, or an open found it gone — shows its
- *  name greyed with "not found". One on another environment has the sign that a click gets it from there; the card says when that one
- *  is off, and when the person deleted the file from the library. */
-export const BotReplyFiles = memo(function BotReplyFiles(props: { files: Message["files"]; bot: string; seq?: number; caption?: string }) {
-  useContext(TranscriptLanguage);
-  const files = props.files ?? [];
-  const drag = (f: Attachment) => dragOf({ ...f, bot: props.bot, ...(props.seq !== undefined ? { seq: props.seq } : {}) });
-  const open = bridge().openReplyFile;
-  const preview = useContext(FilePreview);
-  const [gone, setGone] = useState<ReadonlySet<number>>(() => new Set());
-  const [lies, setLies] = useState<ReadonlyMap<number, Pick<OpenedReplyFile, "on" | "state">>>(() => new Map());
-  const [getting, setGetting] = useState<ReadonlySet<number>>(() => new Set());
-  const [why, setWhy] = useState<string | undefined>(undefined);
-  const said = (n: number, r: OpenedReplyFile) => setLies((was) => new Map(was).set(n, { ...(r.on === undefined ? {} : { on: r.on }), ...(r.state === undefined ? {} : { state: r.state }) }));
-  const [menu, setMenu] = useState<{ x: number; y: number; n: number } | undefined>(undefined);
-  const key = files.map((f) => `${f.n ?? ""}:${f.name}`).join("|");
-  useEffect(() => {
-    if (open === undefined || props.seq === undefined) return;
-    let live = true, timer: ReturnType<typeof setTimeout> | undefined;
-    const ask = async (which: readonly number[]): Promise<void> => {
-      const away = (await Promise.all(which.map(async (n) => {
-        const r = await open(props.bot, props.seq!, n, "stat").catch(() => undefined);
-        if (!live || r?.ok !== true) return [];
-        if (r.exists === false) setGone((was) => new Set(was).add(n));
-        said(n, r);
-        return r.state === "away" ? [n] : [];
-      }))).flat();
-      // One whose environment is off is asked after again, so the card changes when that is back.
-      if (live && away.length > 0) timer = setTimeout(() => void ask(away), 20_000);
-    };
-    void ask(files.flatMap((f) => (f.n === undefined ? [] : [f.n])));
-    return () => {
-      live = false;
-      if (timer !== undefined) clearTimeout(timer);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, props.bot, props.seq]);
-  const act = (n: number | undefined, action: "open" | "reveal") => {
-    if (open === undefined || props.seq === undefined || n === undefined || getting.has(n)) return;
-    setWhy(undefined);
-    setGetting((was) => new Set(was).add(n));
-    void open(props.bot, props.seq, n, action).then((r) => {
-      // Why it can't be had now is said; only a file that is gone greys.
-      if (r.why !== undefined) setWhy(r.why);
-      else if (!r.ok || r.exists === false) setGone((was) => new Set(was).add(n));
-      said(n, r);
-    }).catch(() => setGone((was) => new Set(was).add(n))).finally(() => setGetting((was) => new Set([...was].filter((x) => x !== n))));
-  };
-  return (
-    <div className="reply-files" data-reply-files>
-      {props.caption !== undefined && <div className="reply-files__caption">{props.caption}</div>}
-      <div className="reply-files__row">
-        {files.map((f) => {
-          const { on, state } = (f.n === undefined ? undefined : lies.get(f.n)) ?? {};
-          const isGone = (f.n !== undefined && gone.has(f.n)) || f.state === "missing" || f.state === "refused" || state === "deleted";
-          const elsewhere = !isGone && state === undefined && on !== undefined;
-          const word = state === "deleted" ? windowText("moss.bots.dynamic.deleted") : isGone ? windowText("moss.bots.dynamic.missing") : state === "away" && on !== undefined ? windowText("moss.bots.dynamic.away", { on }) : elsewhere && f.n !== undefined && getting.has(f.n) ? windowText("moss.bots.dynamic.getting") : undefined;
-          const does = elsewhere ? windowText("moss.bots.dynamic.getFile", { file: f.name, on }) : windowText("moss.bots.named.openNamed", { name: f.name });
-          const label = (
-            <>
-              <span className="attachment__icon" aria-hidden="true">
-                <MossIcon name="file" size={20} />
-              </span>
-              <span className="attachment__text">
-                <span className="attachment__name">{word === undefined ? shortName(f.name) : f.name}</span>
-                <span className="attachment__kind">{word ?? kindOf(f.name)}</span>
-              </span>
-              {elsewhere && word === undefined && <span className="reply-files__get" aria-hidden="true"><MossIcon name="download" size={16} /></span>}
-            </>
-          );
-          const common = {
-            // Beside the conversation where there is room for it; its own app is one press further.
-            onClick: () => (preview !== undefined ? preview({ ...f, ...(props.seq !== undefined ? { seq: props.seq } : {}) }) : act(f.n, "open" as const)),
-            onContextMenu: (e: MouseEvent) => {
-              e.preventDefault();
-              if (f.n !== undefined && !isGone) setMenu({ x: e.clientX, y: e.clientY, n: f.n });
-            },
-          };
-          return f.preview !== undefined && f.kind === "image" && !isGone ? (
-            <button key={`${f.name}-${f.n}`} type="button" className="reply-files__picture" title={elsewhere ? does : f.name} aria-label={does} {...common} {...drag(f)}>
-              <img className="reply-files__img" src={f.preview} alt={f.name} draggable={false} />
-              {word !== undefined && <span className="reply-files__word">{word}</span>}
-            </button>
-          ) : (
-            <button key={`${f.name}-${f.n}`} type="button" className="reply-files__chip attachment" data-attachment={f.kind} data-file={`f${f.n}`} data-n={isGone ? undefined : f.n} data-seq={props.seq} data-gone={isGone || undefined} title={elsewhere ? does : f.name} aria-label={does} disabled={isGone} {...common} {...drag(f)}>
-              {label}
-            </button>
-          );
-        })}
-      </div>
-      {why !== undefined && <div className="reply-files__word" role="status">{why}</div>}
-      {menu !== undefined && (
-        <>
-          <div className="reply-files__backdrop" onClick={() => setMenu(undefined)} />
-          <div className="reply-files__menu" style={{ left: menu.x, top: menu.y }} role="menu">
-            <button type="button" onClick={() => { act(menu.n, "reveal"); setMenu(undefined); }}>{windowText("moss.bots.showInFolder")}</button>
-          </div>
-        </>
-      )}
-    </div>
-  );
-});
-
 /** What the person sent with a message: pictures as pictures, files as cards, over the words. One with a picture of it opens (its tab). */
 function SentFiles({ files, reaction }: { files: readonly Attachment[]; /** The bot's, on a message without words. */ reaction?: ReactNode }) {
   const of = useContext(FilesOf), drag = (f: Attachment) => dragOf(of === undefined ? undefined : { ...f, bot: of });
@@ -903,12 +796,13 @@ const BotReaction = ({ name, emoji }: { name: string; emoji: string }) => <span 
 const Bubble = memo(function Bubble(props: { m: Shown; /** The time over it, when a stretch of messages begins here. */ begins?: string; /** A turn is running: a reply's controls wait. */ live: boolean; /** A press in a reply's interface: the person's next message. */ onAction: (text: string) => void; /** The bot whose conversation this is, for a question it asked. */ asker: string; /** The colour a card in a reply wears: the bot's own. */ accent?: ReplyAccent; askerName: string; /** The failed turn's note while it is the last thing: Try again. */ bot?: string }) {
   useContext(TranscriptLanguage);
   const m = props.m, own = useContext(OwnReactions);
-  const claimed = m.from === "bot" && m.files?.length ? galleryFiles(m.text) : undefined;
-  const files = claimed?.size ? m.files?.filter(f => !(f.preview && f.kind === "image" && f.n && claimed.has(f.n))) : m.files;
+  // A `photos` block of its words holds all its pictures: they don't stand under it once more.
+  const files = m.from === "bot" && m.files !== undefined && photoBlocks(m.text).length > 0 ? m.files.filter((f) => f.kind !== "image") : m.files;
   if (m.takenBack === true) return <div className={`bubble-row bubble-row--${m.from}`} data-message={m.id}><div className="bubble-gone">{m.from === "user" ? windowText("moss.bots.you") : props.askerName} {windowText("moss.bots.tookThisMessageBack")}</div></div>;
   if (m.from === "question" && m.question !== undefined) return <BotQuestion m={m} bot={props.asker} name={props.askerName} />;
   if (m.from === "note" && (m.failed || m.why)) return <FailedNote text={turnFailureText(m.failureCode, m.text)} detail={m.failureDetail} bot={m.recovery === "none" ? undefined : props.bot} shorten={m.recovery === "shorten"} />;
-  if (m.from === "note") return <p className={`note${m.routineFailed === true ? " note--failed" : ""}`} data-bubble="note" {...(m.routineFailed === true ? { "data-routine-failed": "" } : {})}>{m.text}{m.command !== undefined ? <> <code className="note__command" data-note-command style={{ fontFamily: "ui-monospace, Menlo, Consolas, monospace", wordBreak: "break-all" }}>{m.command}</code></> : null}<DeliveryMark delivery={m.delivery} /></p>;
+  if (m.warning !== undefined) return <WarningCard text={m.text} red={m.warning === "model_ended"} />;
+  if (m.from === "note") return <p className="note" data-bubble="note">{m.text}<DeliveryMark delivery={m.delivery} /></p>;
   return (<>
     {props.begins !== undefined ? <p className="messages__time">{props.begins}</p> : null}
     <div className={`bubble-row bubble-row--${m.from}`} data-message={m.id} data-live={m.live || undefined} data-sent={m.sent || undefined}>
@@ -1100,6 +994,14 @@ function StatusLine(props: { bot: BotRow; phrase: string }) {
 }
 
 /** A file's kind from its name, in a word ("PDF", "Image", "File"). */
+/** What the bot can't say itself: no internet, an allowance or a plan used up, and in red a model that has ended. */
+const WarningCard = ({ text, red }: { text: string; red: boolean }) => (
+  <div className={`error-card${red ? "" : " error-card--orange"}`} data-bubble="note" data-warning={red ? "red" : "orange"}>
+    <MossIcon name="alert" size={18} />
+    <span role="status" className="error-card__words">{text}</span>
+  </div>
+);
+
 /** A failed turn's note: why it failed. To try again the person writes a message; only a chat that is too long offers a press, which shortens it. */
 function FailedNote(props: { text: string; detail: string | undefined; bot: string | undefined; shorten: boolean }) {
   const [state, setState] = useState<"ready" | "sending" | "shortened" | { why: string }>("ready");
@@ -1121,13 +1023,6 @@ function FailedNote(props: { text: string; detail: string | undefined; bot: stri
       {typeof state === "object" ? <span className="composer__why" role="status">{state.why}</span> : null}
     </div>
   );
-}
-
-export function kindOf(name: string): string {
-  const ext = /\.([A-Za-z0-9]{1,6})$/.exec(name)?.[1]?.toLowerCase();
-  if (ext === undefined) return windowText("moss.bots.dynamic.file");
-  if (["png", "jpg", "jpeg", "gif", "webp", "heic"].includes(ext)) return windowText("moss.bots.dynamic.image");
-  return ext.toUpperCase();
 }
 
 /** The field grows with its text up to this height, then scrolls — the same bound MOSS Code's composer uses. */

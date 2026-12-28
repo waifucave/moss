@@ -73,10 +73,11 @@ export interface AgentMethodsOptions {
   /** Whether the paired phone `device` may start a session now (`mayStartSessions` over the device registry's record of it).
    *  `agent.start` from a phone's connection (`remote`) is refused unless this says yes; without it none is let start. */
   phoneMayStart?: (device: string) => boolean;
+  phoneChats?: () => Pick<import("../deletion/private-chats").PrivateChats, "hold" | "started"> | undefined;
 }
 
 /** `from`: another of the person's environments carried it here. `by`, `named`: what the engine starts for an agent (`MethodContext`). */
-export type AgentMethod = (params: unknown, ctx: Pick<MethodContext, "caller" | "from" | "by" | "named" | "copyOf" | "once" | "window" | "pages">) => Promise<unknown>;
+export type AgentMethod = (params: unknown, ctx: Pick<MethodContext, "caller" | "from" | "by" | "named" | "copyOf" | "once" | "window" | "stream" | "pages">) => Promise<unknown>;
 
 /** How long a phone's `agent.backends` and `agent.options` answers are reused: each looks at programs on this computer (a
  *  version line, a model list command), and a phone's sheet may ask on every open. */
@@ -359,7 +360,8 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
       return { ok: true };
     },
     [AGENTS_METHODS.agentListOutside.name]: async (raw, ctx) => {
-      if (ctx.caller.kind !== "user" || ctx.caller.client !== "app") throw new ContractError("refused", "List saved sessions in MOSS Code.");
+      if (ctx.caller.kind !== "user" || (ctx.caller.client !== "app" && !isPhoneCaller(ctx.caller))) throw new ContractError("refused", "List saved sessions in MOSS Code.");
+      requirePairedPhone(ctx.caller, o.phoneMayStart, "list saved sessions");
       const { backend } = parse(AGENTS_METHODS.agentListOutside, raw);
       if (backend !== undefined) return { sessions: await o.manager.listOutside(backend) };
       // Those installed here, each on its own: one that can't be asked keeps nothing back of the others.
@@ -370,9 +372,10 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
       return { sessions: got.flatMap((g, n) => (g.status === "fulfilled" ? g.value.map((row) => ({ ...row, backend: asked[n]!.id })) : [])), ...(failed.length > 0 ? { failed } : {}) };
     },
     [AGENTS_METHODS.agentAdoptOutside.name]: async (raw, ctx) => {
-      if (ctx.caller.kind !== "user" || ctx.caller.client !== "app") throw new ContractError("refused", "Open saved sessions in MOSS Code.");
+      if (ctx.caller.kind !== "user" || (ctx.caller.client !== "app" && !isPhoneCaller(ctx.caller))) throw new ContractError("refused", "Open saved sessions in MOSS Code.");
+      requirePairedPhone(ctx.caller, o.phoneMayStart, "open a saved session");
       const { token } = parse(AGENTS_METHODS.agentAdoptOutside, raw);
-      return { session: await o.manager.adoptOutside(token, o.localDevice()) };
+      return { session: await o.manager.adoptOutside(token, ctx.caller.device ?? o.localDevice()) };
     },
     [AGENTS_METHODS.agentStart.name]: async (raw, ctx) => begin(parse(AGENTS_METHODS.agentStart, raw), ctx),
     [AGENTS_METHODS.projectCreate.name]: async (raw, ctx) => {
@@ -381,6 +384,18 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
       const said = Object.fromEntries(Object.entries({ icon, colour, goal: goal?.trim() || undefined, folders: folders?.length ? folders : undefined, instructions: instructions?.trim() || undefined }).filter(([, v]) => v !== undefined));
       return { project: (await begin({ ...start, projectName: name }, ctx, said)).session };
     },
+  };
+  if (o.phoneChats) methods[A.agentStartPrivate.name] = async (raw, ctx) => {
+    const p = parse(A.agentStartPrivate, raw);
+    const chats = o.phoneChats?.(), caller = ctx.caller;
+    if (!chats || !isPhoneCaller(caller) || !caller.device || !ctx.stream || p.computer !== o.computer) {
+      throw new ContractError("refused", "Start a private chat on the environment this phone is linked to.");
+    }
+    requirePairedPhone(caller, o.phoneMayStart, "start a private chat");
+    chats.hold(caller.device, ctx.stream);
+    const answer = await startChat({ ...p, backend: MOSS_CODE_ID, private: true, chat: true }, { caller });
+    chats.started(caller.device, answer.session);
+    return answer;
   };
   if (o.startOptions !== undefined) {
     const start = o.startOptions;
@@ -472,15 +487,15 @@ const MOVE_METHODS = [SESSIONS_METHODS.sessionMove, SESSIONS_METHODS.sessionMove
  *  getter, and is refused while none run. A thrown `ContractError` becomes its JSON-RPC code (`toMethodError`). */
 export function lateAgentMethods(
   agents: () => RunningAgents | undefined,
-  o: Pick<AgentMethodsOptions, "localDevice" | "definitions" | "definition" | "looks" | "startOptions" | "now" | "phoneMayStart" | "place" | "session" | "moves" | "besides" | "followed" | "there" | "startThere" | "finishProject" | "movedBy"> & { preparingStart?(): void },
+  o: Pick<AgentMethodsOptions, "localDevice" | "definitions" | "definition" | "looks" | "startOptions" | "now" | "phoneMayStart" | "phoneChats" | "place" | "session" | "moves" | "besides" | "followed" | "there" | "startThere" | "finishProject" | "movedBy"> & { preparingStart?(): void },
 ): Record<string, AgentMethod> {
   const made = new WeakMap<RunningAgents, Record<string, AgentMethod>>();
   const methodsOf = (a: RunningAgents): Record<string, AgentMethod> => {
     let m = made.get(a);
-    if (!m) made.set(a, (m = agentMethods({ manager: a.manager, backends: a.backends, computer: a.computer, localDevice: o.localDevice, ...(o.definitions ? { definitions: o.definitions } : {}), ...(o.definition ? { definition: o.definition } : {}), ...(o.looks ? { looks: o.looks } : {}), ...(o.startOptions ? { startOptions: o.startOptions } : {}), ...(o.now ? { now: o.now } : {}), ...(o.phoneMayStart ? { phoneMayStart: o.phoneMayStart } : {}), ...(o.place ? { place: o.place } : {}), ...(o.moves ? { moves: o.moves } : {}), ...(o.finishProject ? { finishProject: o.finishProject } : {}), ...(o.besides ? { besides: o.besides } : {}), ...(o.followed ? { followed: o.followed } : {}), ...(o.there ? { there: o.there } : {}), ...(o.startThere ? { startThere: o.startThere } : {}), ...(o.session ? { session: o.session } : {}), ...(o.movedBy ? { movedBy: o.movedBy } : {}) })));
+    if (!m) made.set(a, (m = agentMethods({ manager: a.manager, backends: a.backends, computer: a.computer, localDevice: o.localDevice, ...(o.definitions ? { definitions: o.definitions } : {}), ...(o.definition ? { definition: o.definition } : {}), ...(o.looks ? { looks: o.looks } : {}), ...(o.startOptions ? { startOptions: o.startOptions } : {}), ...(o.now ? { now: o.now } : {}), ...(o.phoneMayStart ? { phoneMayStart: o.phoneMayStart } : {}), ...(o.phoneChats ? { phoneChats: o.phoneChats } : {}), ...(o.place ? { place: o.place } : {}), ...(o.moves ? { moves: o.moves } : {}), ...(o.finishProject ? { finishProject: o.finishProject } : {}), ...(o.besides ? { besides: o.besides } : {}), ...(o.followed ? { followed: o.followed } : {}), ...(o.there ? { there: o.there } : {}), ...(o.startThere ? { startThere: o.startThere } : {}), ...(o.session ? { session: o.session } : {}), ...(o.movedBy ? { movedBy: o.movedBy } : {}) })));
     return m;
   };
-  const names = [AGENTS_METHODS.agentListOutside.name, AGENTS_METHODS.agentAdoptOutside.name, AGENTS_METHODS.agentBackends.name, AGENTS_METHODS.agentDefinitions.name, AGENTS_METHODS.agentStart.name, AGENTS_METHODS.projectCreate.name, AGENTS_METHODS.agentFinishProject.name, ...(o.place ? [AGENTS_METHODS.agentFolders.name, AGENTS_METHODS.agentRepositories.name, AGENTS_METHODS.agentClone.name, AGENTS_METHODS.agentCloneStatus.name, AGENTS_METHODS.agentCloneStop.name, SESSIONS_METHODS.sessionPutFile.name] : []), ...(o.moves ? MOVE_METHODS.map((m) => m.name) : []), ...(o.besides ? [SESSIONS_METHODS.sessionSideChat.name, SESSIONS_METHODS.sessionBranch.name] : []), ...(o.startOptions ? [AGENTS_METHODS.agentOptions.name, AGENTS_METHODS.agentRecent.name] : [])];
+  const names = [...(o.phoneChats ? [AGENTS_METHODS.agentStartPrivate.name] : []), AGENTS_METHODS.agentListOutside.name, AGENTS_METHODS.agentAdoptOutside.name, AGENTS_METHODS.agentBackends.name, AGENTS_METHODS.agentDefinitions.name, AGENTS_METHODS.agentStart.name, AGENTS_METHODS.projectCreate.name, AGENTS_METHODS.agentFinishProject.name, ...(o.place ? [AGENTS_METHODS.agentFolders.name, AGENTS_METHODS.agentRepositories.name, AGENTS_METHODS.agentClone.name, AGENTS_METHODS.agentCloneStatus.name, AGENTS_METHODS.agentCloneStop.name, SESSIONS_METHODS.sessionPutFile.name] : []), ...(o.moves ? MOVE_METHODS.map((m) => m.name) : []), ...(o.besides ? [SESSIONS_METHODS.sessionSideChat.name, SESSIONS_METHODS.sessionBranch.name] : []), ...(o.startOptions ? [AGENTS_METHODS.agentOptions.name, AGENTS_METHODS.agentRecent.name] : [])];
   return Object.fromEntries(names.map((name) => [name, async (params: unknown, ctx: Parameters<AgentMethod>[1]) => {
     // The New session page asks for its last choices as it opens. The tools already
     // waiting to be listed can get going while the person chooses a folder and types.

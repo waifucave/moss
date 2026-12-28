@@ -80,8 +80,11 @@ test("a phone's call carried here is the phone's own where this environment know
   expect(await act("session.setConfig", { device: phone, client: "ios" })).toEqual({ ok: true });
   expect(await why(act("session.setConfig", { device: "keyless00000000000000", client: "ios" }))).toBe("this phone isn't paired with an answer key any more, so it can't change a session's mode here");
   for (const by of [{ device: "gone0000000000000000", client: "ios" }, { device: "tower000000000000000", client: "ios" }, { device: "nobody00000000000000", client: "ios" }, undefined]) expect(await why(act("session.setModel", by))).toBe("Studio doesn't have this phone among your devices, so it takes nothing from it.");
+  expect(await act("terminal.join", { device: phone, client: "ios" })).toEqual({ ok: true });
+  expect(callers.pop()).toEqual([{ kind: "user", client: "ios", device: phone }, { device: laptop, phone: true }]);
+  expect(await why(act("terminal.join", { device: "keyless00000000000000", client: "ios" }))).toBe("this phone isn't paired with an answer key any more, so it can't join a terminal here");
   // What a phone can't press at all it can't press through another environment, known or not.
-  expect(await why(act("terminal.join", { device: phone, client: "ios" }))).toBe("It shows no terminal.");
+  expect(await why(act("session.putFile", { device: phone, client: "ios" }))).toBe("It takes a file by its place on the disk of the environment it is pressed at. A phone sends the bytes (session.stageFile).");
   expect(callers).toHaveLength(1);
 });
 

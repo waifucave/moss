@@ -21,8 +21,14 @@ public enum SampleData {
     public static let computerName = "Studio"
     public static let phoneName = "Phone"
 
+    /// Alpha's look; a test can ask for another (`-alphaLook color[,material[,shape]]`).
+    static let alphaFace: BotFaceSpec = {
+        let args = ProcessInfo.processInfo.arguments
+        let own = args.firstIndex(of: "-alphaLook").flatMap { $0 + 1 < args.count ? args[$0 + 1].split(separator: ",").map(String.init) : nil } ?? []
+        return BotFaceSpec(shape: own.count > 2 ? own[2] : "drop", color: own.first ?? "coral", eyes: "round", temper: "steady", seed: 777, material: own.count > 1 ? own[1] : nil)
+    }()
     public static let bots: [Bot] = [
-        Bot(id: "alpha", name: "Alpha", model: "fireworks/kimi-k3", effort: "medium", face: BotFaceSpec(shape: "drop", color: "coral", eyes: "round", temper: "steady", seed: 777), state: .idle, computer: computerName, mainSession: "s_alpha"),
+        Bot(id: "alpha", name: "Alpha", model: "fireworks/kimi-k3", effort: "medium", face: alphaFace, state: .idle, computer: computerName, mainSession: "s_alpha"),
         Bot(id: "luna", name: "Luna", model: "anthropic/claude-sonnet", face: nil, state: .thinking, computer: computerName, mainSession: "s_luna"),
         Bot(id: "juniper", name: "Juniper", model: "openai/gpt-5", face: nil, state: .idle, computer: computerName, mainSession: "s_juniper"),
         Bot(id: "pip", name: "Pip", face: BotFaceSpec(shape: "drop", color: "sky"), state: .idle, computer: computerName, mainSession: "s_pip"),
@@ -55,14 +61,14 @@ public enum SampleData {
     public static func conversation(for bot: String) -> [ChatMessage] {
         switch bot {
         case "wren":
-            return [.routine(id: "wren-1", name: "Morning brief", text: """
+            return [ChatMessage(id: "wren-1", role: .bot, text: """
                 **Two updates** before the team meeting.
 
                 - The release checks passed.
                 - Three new issues need review.
 
                 Read the [weekly report](https://example.com/report).
-                """, failed: false, at: ago(240))]
+                """, at: ago(240))]
         case "alpha":
             return [
                 ChatMessage(id: "m1", role: .user, text: "Can you ship the docs fix tonight?", at: ago(3900), device: nil),
@@ -320,6 +326,30 @@ public enum SampleData {
         ]
     }
 
+    // MARK: Warnings (`-scenario warnings`)
+
+    /// Every warning there is, in the engine's words.
+    public static func warningConversation() -> [ChatMessage] {
+        [
+            ChatMessage(id: "w1", role: .bot, text: "The 9:40 leaves from platform 3.", at: ago(900)),
+            ChatMessage(id: "w2", role: .user, text: "Is it still on time?", at: ago(600)),
+            .warning(.modelEnded, id: "w3", text: "Claude Opus 5 has ended. Claude Opus 5.6 answers from now on.", at: ago(590)),
+            .warning(.localModel, id: "w4", text: "No internet: answered by Gemma on this environment. Your own model is back when the connection is.", at: ago(580)),
+            .warning(.plan, id: "w5", text: "95 % of your Claude plan is used, so your bots start nothing on their own until it is new (18:00). They answer you as always.", at: ago(400)),
+            .warning(.allowance, id: "w6", text: "MOSS Cloud is used up for today. This waits until tomorrow at 01:00, or goes on now with another model: the local model, an API key or a sign-in, in Settings.", at: ago(200)),
+            .warning(.internet, id: "w7", text: "No internet. This is sent when the connection is back.", at: ago(100)),
+        ]
+    }
+
+    /// The same behind the bell, one of each for all the bots.
+    public static let warningNotices: [EngineNotice] = [
+        .warning(.internet, id: "nw1", title: "No internet", said: "What you write is sent when the connection is back.", at: ago(100)),
+        .warning(.allowance, id: "nw2", title: "MOSS Cloud is used up for today", said: "Your messages wait until tomorrow at 01:00, or go on now with another model: the local model, an API key or a sign-in, in Settings.", at: ago(200)),
+        .warning(.plan, id: "nw3", title: "95 % of your Claude plan is used", said: "Your bots start nothing on their own until it is new (18:00). They answer you as always.", at: ago(400)),
+        .warning(.localModel, id: "nw4", title: "The local model answers", said: "No internet: Gemma answers on this environment. Your own model is back when the connection is.", at: ago(580)),
+        .warning(.modelEnded, id: "nw5", title: "Claude Opus 5 has ended", said: "Claude Opus 5.6 answers from now on.", at: ago(590)),
+    ]
+
     // MARK: Commands that waited for the person (`-scenario approvals`)
 
     /// Four "Command approval" notes as the engine's log has them (the structured `approval`; the label and words are the
@@ -361,6 +391,37 @@ public enum SampleData {
             row("th4", ago(60), ThinkingBlock(blockId: "th4", live: true, title: "Checking that all fifty runs pass before the timeout and the retry budget run out")),
         ]
     }
+
+    /// A coding session that wrote to other agents (`-sentMessages`): one with a summary, one with none, and one that didn't arrive.
+    static let sentMessages: [ChatMessage] = {
+        func row(_ n: Int, _ step: WorkStep) -> ChatMessage { var m = ChatMessage(id: "c3#\(n)", role: .note, text: "", at: ago(Int64(40 - n))); m.step = step; return m }
+        func said(_ n: Int, _ role: MessageRole, _ text: String) -> ChatMessage { ChatMessage(id: "c3#\(n)", role: role, text: text, at: ago(Int64(40 - n))) }
+        return [
+            said(1, .user, "Ask the others how far they are."),
+            row(2, WorkStep(call: "one", name: "mcp__moss__SendMessage", sends: true, summary: "Ask how many crates of spring pears are still in the shed")),
+            row(3, WorkStep(call: "one", name: nil, failed: false)),
+            said(4, .agent, "The shed is asked."),
+            row(5, WorkStep(call: "two", name: "SendMessage", sends: true)),
+            row(6, WorkStep(call: "two", name: nil, failed: false)),
+            said(7, .agent, "And the harvest team."),
+            row(8, WorkStep(call: "three", name: "SendMessage", sends: true, summary: "Ask for the labels")),
+            row(9, WorkStep(call: "three", name: nil, failed: true)),
+        ]
+    }()
+    /// A coding session's quiet lines (`-scenario quietLines`), as a session's log tells them.
+    static let quietLines: [ChatMessage] = [
+        ChatMessage(id: "c1#1", role: .user, text: "Check the orchard packing lists", at: ago(900)),
+        .quiet(.began, id: "c1#2", at: ago(899)),
+        ChatMessage(id: "c1#3", role: .agent, text: "The three checks have started.", at: ago(880)),
+        .quiet(.compacted(tokens: 317_842), id: "c1#4", at: ago(400)),
+        ChatMessage(id: "c1#5", role: .user, text: "Read the harvest notes", at: ago(16)),
+        .quiet(.began, id: "c1#6", at: ago(15)),
+        .quiet(.connection, id: "c1#7", at: ago(12)),
+        .quiet(.ended(FinishedTask(title: "Check the labels on the spring pear harvest", end: .failed), task: "labels"), id: "c1#8", at: ago(10)),
+        .quiet(.ended(FinishedTask(title: "Count the empty crates", end: .completed), task: "crates"), id: "c1#9", at: ago(9)),
+        .quiet(.ended(FinishedTask(title: "Weigh the pear baskets", end: .completed), task: "baskets"), id: "c1#10", at: ago(8)),
+        { var note = ChatMessage(id: "c1#11", role: .note, text: "Two labels were missing from crate 4.", at: ago(7)); note.reportOf = "labels"; return note }(),
+    ]
 
     static let codeReview = [
         ChatMessage(id: "review-request", role: .user, text: "What should I check on the phone?", at: ago(640)),

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BotView, MOSS_ERR, RoutineRunView, SESSIONS_EVENTS, SessionView } from "@waifucave/moss-protocol";
-import { isContractError } from "../../contracts/common";
+import { ContractError, isContractError } from "../../contracts/common";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { FakeFence } from "../../contracts/fakes/fence";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
@@ -585,12 +585,11 @@ describe("a bot's state and its sessions", () => {
     const again = await boot({ home, clock, plugins: await alphaInputs() });
     expect(again.host.get(side)?.status).toBe("stopped");
     await flush();
-    // Never the interrupted text beside it: the held notification stands once, and because its write-up turn was
-    // cut off and never went back in line (this driver does not say what it took), the raw result is shown once.
+    // Never the interrupted text beside it: the held notification stands once, and nothing raw is drawn.
     const projected = projectRecords(again.host.history("b_alpha"), { kind: "bot" });
     expect(projected.map((e) => (e as unknown as { text?: string }).text)).not.toContain("The run was interrupted.");
     expect(projected.filter((e) => e.type === "routine_notification").map((e) => (e as unknown as { text: string }).text)).toEqual(["Two new posts."]);
-    expect(projected.filter((e) => e.type === "routine_result").map((e) => (e as unknown as { text: string }).text)).toEqual(["Two new posts."]);
+    expect(projected.filter((e) => e.type === "routine_result")).toEqual([]);
     await again.shutdown();
   });
 
@@ -647,21 +646,60 @@ describe("a bot's state and its sessions", () => {
     await b.shutdown();
   });
 
-  test("when the bot's turn on a notification fails, the raw result is shown once, titled with the routine's name", async () => {
-    const b = await boot({ home: tempDir(), plugins: await alphaInputs() });
+  /** A run whose report reached the bot's turn, and what every later turn was given: the inputs of the conversation's driver, those folded in included. */
+  const reported = async (o: { home?: string } = {}) => {
+    const b = await boot({ home: o.home ?? tempDir(), plugins: await alphaInputs(), acks: true }), conv = () => b.drivers.for("b_alpha");
     const run = b.bots.runSideThread("alpha", { routine: "r_x", name: "Deploy check", text: "Check the deploy." });
     await flush();
     b.drivers.made.at(-1)!.driver.end({ text: "All deployed." });
     expect(await run).toMatchObject({ outcome: "done", summary: "All deployed." });
     await flush();
-    expect(projectRecords(b.host.history("b_alpha"), { kind: "bot" }).filter((e) => e.type === "routine_result")).toEqual([]);
-    b.drivers.for("b_alpha").end({ reason: "failed", failure: "error", text: "the provider is down" });
+    return { b, conv };
+  };
+  const reports = (b: Awaited<ReturnType<typeof boot>>) => { const d = b.drivers.for("b_alpha"); return d.turns.flatMap((t) => [t.input, ...t.folded]).filter((i) => i.from === "routine").map((i) => (i as { text: string }).text); };
+  const raw = (b: Awaited<ReturnType<typeof boot>>) => projectRecords(b.host.history("b_alpha"), { kind: "bot" }).filter((e) => e.type === "routine_result");
+
+  test("a report whose turn fails, is refused or is stopped before the bot had it comes with its next turn, once, and nothing raw is drawn", async () => {
+    for (const how of ["failed", "refusal", "stopped by the person"] as const) {
+      const { b, conv } = await reported();
+      expect(reports(b)).toEqual(["All deployed."]);
+      if (how === "stopped by the person") { await b.host.interrupt("b_alpha", { by: "user" }); } else conv().end({ reason: how, ...(how === "failed" ? { failure: "error", text: "the provider is down" } : {}) });
+      await flush();
+      // It starts nothing by itself: the bot's next turn has it, whoever starts that.
+      expect([how, conv().turns.length, b.host.get("b_alpha")!.status]).toEqual([how, 1, "idle"]);
+      await b.host.sendUser("b_alpha", user("Are you there?"));
+      await flush();
+      expect([how, reports(b)]).toEqual([how, ["All deployed.", "All deployed."]]);
+      conv().took(1 + conv().turns.at(-1)!.folded.length); conv().end({ text: "Yes, and all is deployed." });
+      await b.host.sendUser("b_alpha", user("Thanks"));
+      await flush();
+      expect([how, reports(b).length, raw(b)]).toEqual([how, 2, []]);
+      await b.shutdown();
+    }
+  });
+
+  test("a report the bot had before its turn failed stands in what it knows, and isn't given twice", async () => {
+    const { b, conv } = await reported();
+    conv().took(1); conv().end({ reason: "failed", failure: "error", text: "the provider is down" });
     await flush();
-    const shown = projectRecords(b.host.history("b_alpha"), { kind: "bot" }).filter((e) => e.type === "routine_result");
-    expect(shown).toHaveLength(1);
-    expect(shown[0]).toMatchObject({ routine: "r_x", name: "Deploy check", text: "All deployed.", failed: false });
-    SESSIONS_EVENTS.routineResult.schema.parse(shown[0]);
+    await b.host.sendUser("b_alpha", user("Are you there?"));
+    await flush();
+    expect([reports(b), raw(b)]).toEqual([["All deployed."], []]);
     await b.shutdown();
+  });
+
+  test("a report that waits for the bot's next turn is there after a restart, once", async () => {
+    const home = tempDir(), { b, conv } = await reported({ home });
+    conv().end({ reason: "failed", failure: "error", text: "the provider is down" });
+    await flush();
+    await b.shutdown();
+    const again = await boot({ home, plugins: await alphaInputs(), acks: true });
+    await flush();
+    expect(again.drivers.for("b_alpha").turns).toEqual([]);
+    await again.host.sendUser("b_alpha", user("Are you there?"));
+    await flush();
+    expect([reports(again), raw(again)]).toEqual([["All deployed."], []]);
+    await again.shutdown();
   });
 
   test("a routine report with nothing for the person ends its turn quietly: no message shown, no raw result, no fallback", async () => {
@@ -684,75 +722,72 @@ describe("a bot's state and its sessions", () => {
     await b.shutdown();
   });
 
-  test("when the main conversation has stopped, the raw result is shown once instead of a notification", async () => {
-    const b = await boot({ home: tempDir(), plugins: await alphaInputs() });
+  test("a report that can't be delivered waits, a restart included, and reaches the bot then, once; its run is listed meanwhile", async () => {
+    const home = tempDir(), b = await boot({ home, plugins: await alphaInputs() });
     const run = b.bots.runSideThread("alpha", { routine: "r_x", name: "Deploy check", text: "Check the deploy." });
     await flush();
     const side = b.drivers.made.at(-1)!;
-    await b.host.stop("b_alpha", "stopped by the user");
+    // The conversation can't be reached (it is being handed to another environment, or that one is off).
+    b.host.deliver = async () => { throw new ContractError("bot_asleep", "can't reach the environment running it"); };
     side.driver.end({ text: "All deployed." });
     expect(await run).toMatchObject({ outcome: "done", summary: "All deployed." });
     await flush();
-    const projected = projectRecords(b.host.history("b_alpha"), { kind: "bot" });
-    expect(projected.filter((e) => e.type === "routine_notification")).toEqual([]);
-    const shown = projected.filter((e) => e.type === "routine_result");
-    expect(shown).toHaveLength(1);
-    expect(shown[0]).toMatchObject({ routine: "r_x", name: "Deploy check", text: "All deployed." });
+    expect(projectRecords(b.host.history("b_alpha"), { kind: "bot" }).filter((e) => e.type === "routine_notification" || e.type === "routine_result")).toEqual([]);
+    await b.shutdown();
+    for (const n of [1, 2]) {
+      const again = await boot({ home, plugins: await alphaInputs() });
+      await flush();
+      const got = again.host.history("b_alpha").filter((r) => r.type === "input" && r.input.from === "routine" && r.requeues === undefined);
+      expect([n, got.length, raw(again)]).toEqual([n, 1, []]);
+      if (n === 1) again.drivers.for("b_alpha").end({ text: "All is deployed." });
+      await flush();
+      await again.shutdown();
+    }
+  });
+
+  const person = { kind: "user", device: "d_user" } as never;
+  /** What a run of it goes on, and that the report's notification carries no note beside it. */
+  async function goesOn(b: Awaited<ReturnType<typeof boot>>, run: { light?: { model: string; effort?: string }; quiet?: true } = {}): Promise<unknown[]> {
+    const done = b.bots.runSideThread("alpha", { routine: "r_x", name: "Deploy check", text: "Check the deploy.", ...run });
+    await flush();
+    const side = b.drivers.made.at(-1)!, { model, effort } = side.ctx.current(), view = b.host.get(side.ctx.sessionId)!;
+    expect([view.model, view.effort]).toEqual([model, effort]);
+    side.driver.end({ text: "All deployed." });
+    expect(await done).toMatchObject({ outcome: "done" });
+    await flush();
+    if (run.quiet !== true) {
+      expect(b.host.history("b_alpha").flatMap((r) => (r.type === "input" && r.input.from === "routine" ? [r.input] : [])).at(-1)).toMatchObject({ notify: true, text: "All deployed." });
+      expect(b.host.history("b_alpha").some((r) => r.type === "input" && "note" in r.input)).toBe(false);
+      b.drivers.for("b_alpha").end({ text: "All deployed." });
+      await flush();
+    }
+    return [model, effort];
+  }
+
+  test("a routine's run goes on its bot's own model and effort as they are when it begins, also right after the person changed them", async () => {
+    const b = await boot({ home: tempDir(), plugins: await alphaInputs() }), own = b.bots.effective("alpha");
+    expect(await goesOn(b)).toEqual([own.model, own.effort]);
+    await b.bots.setUserLayer("alpha", { model: "anthropic/claude-sonnet-5-5", effort: "high" }, person);
+    expect(await goesOn(b)).toEqual(["anthropic/claude-sonnet-5-5", "high"]);
+    await b.bots.setUserLayer("alpha", { effort: "low" }, person);
+    expect(await goesOn(b)).toEqual(["anthropic/claude-sonnet-5-5", "low"]);
     await b.shutdown();
   });
 
-  test("a routine's model and effort run its side thread; without one, the bot's own", async () => {
+  test("a look goes on its light model, and on the bot's own where that one isn't available", async () => {
+    const look = { light: { model: "anthropic/claude-haiku-5-5", effort: "low" }, quiet: true as const };
     const b = await boot({ home: tempDir(), plugins: await alphaInputs() });
-    const run = b.bots.runSideThread("alpha", { routine: "r_x", name: "Deploy check", text: "Check the deploy.", model: "anthropic/claude-sonnet-5-5", effort: "high" });
-    await flush();
-    const side = b.drivers.made.at(-1)!;
-    expect(side.ctx.current()).toMatchObject({ model: "anthropic/claude-sonnet-5-5", effort: "high" });
-    expect(b.host.get(side.ctx.sessionId)).toMatchObject({ model: "anthropic/claude-sonnet-5-5", effort: "high" });
-    side.driver.end({ text: "All deployed." });
-    expect(await run).toMatchObject({ outcome: "done" });
-    await flush();
-    const posted = b.host.history("b_alpha").filter((r) => r.type === "input" && r.input.from === "routine").map((r) => (r.type === "input" && r.input.from === "routine" ? r.input : undefined));
-    expect(posted.at(-1)).toMatchObject({ notify: true, text: "All deployed." });
-    expect(posted.at(-1)?.note).toBeUndefined();
-    b.drivers.for("b_alpha").end({ text: "All deployed." });
-    await flush();
+    expect(await goesOn(b, look)).toEqual(["anthropic/claude-haiku-5-5", "low"]);
     await b.shutdown();
-  });
-
-  test("a routine model that is not available falls back to the bot's own, with one plain line in the notification", async () => {
-    const b = await boot({ home: tempDir(), plugins: await alphaInputs(), modelOffer: (m) => m.startsWith("anthropic/") ? "absent" : "offered" });
-    const run = b.bots.runSideThread("alpha", { routine: "r_x", name: "Deploy check", text: "Check the deploy.", model: "anthropic/claude-sonnet-5-5" });
-    await flush();
-    const side = b.drivers.made.at(-1)!;
-    expect(side.ctx.current().model).toBe(b.bots.effective("alpha").model);
-    side.driver.end({ text: "All deployed." });
-    expect(await run).toMatchObject({ outcome: "done" });
-    await flush();
-    const posted = b.host.history("b_alpha").filter((r) => r.type === "input" && r.input.from === "routine").map((r) => (r.type === "input" && r.input.from === "routine" ? r.input : undefined));
-    expect(posted.at(-1)).toMatchObject({ notify: true, text: "All deployed." });
-    expect(posted.at(-1)?.note).toContain(`The routine's model anthropic/claude-sonnet-5-5 isn't available, so this run used the bot's own model (${b.bots.effective("alpha").model}).`);
-    b.drivers.for("b_alpha").end({ text: "All deployed." });
-    await flush();
-    await b.shutdown();
+    const without = await boot({ home: tempDir(), plugins: await alphaInputs(), modelOffer: (m) => (m.includes("haiku") ? "absent" : "offered") }), own = without.bots.effective("alpha");
+    expect(await goesOn(without, look)).toEqual([own.model, own.effort]);
+    await without.shutdown();
   });
 });
 
 describe("a model that has ended (model-ended.ts)", () => {
   const OLD = "anthropic/claude-sonnet-5", NEW = "anthropic/claude-sonnet-5-5", SAID = "Claude Sonnet 5 has ended. Claude Sonnet 5.5 answers from now on.";
   const movedOn = (model: string, effort?: string) => (model === OLD ? { model: NEW, from: OLD, text: SAID, ...(effort === undefined ? {} : { effort }) } : undefined);
-  const notes = (b: Awaited<ReturnType<typeof boot>>) => b.host.history("b_alpha").flatMap((r) => (r.type === "input" && r.input.from === "routine" ? [(r.input as { note?: string }).note] : []));
-  async function run(b: Awaited<ReturnType<typeof boot>>, effort?: string): Promise<{ model: string; effort?: string }> {
-    const done = b.bots.runSideThread("alpha", { routine: "r_x", name: "Deploy check", text: "Check the deploy.", model: OLD, ...(effort === undefined ? {} : { effort }) });
-    await flush();
-    const side = b.drivers.made.at(-1)!;
-    const { model, effort: at } = side.ctx.current();
-    side.driver.end({ text: "All deployed." });
-    await done;
-    await flush();
-    b.drivers.for("b_alpha").end({ text: "All deployed." });
-    await flush();
-    return { model, ...(at === undefined ? {} : { effort: at }) };
-  }
 
   test("a bot set to it runs on the one that takes its place, at its effort; what the person set stays written", async () => {
     const b = await boot({ home: tempDir(), plugins: await alphaInputs(), movedOn });
@@ -763,18 +798,15 @@ describe("a model that has ended (model-ended.ts)", () => {
     await b.shutdown();
   });
 
-  test("a routine that names it runs on the one that takes its place, said once in the bot's conversation", async () => {
+  test("a routine of such a bot runs on the one that takes its place too", async () => {
     const b = await boot({ home: tempDir(), plugins: await alphaInputs(), movedOn });
-    expect([await run(b, "high"), await run(b, "high")]).toEqual([{ model: NEW, effort: "high" }, { model: NEW, effort: "high" }]);
-    expect(notes(b)).toEqual([SAID, undefined]);
-    await b.shutdown();
-  });
-
-  test("no model named in its place, or one that can't be used: the routine runs on the bot's own, and the line says that it has ended", async () => {
-    const b = await boot({ home: tempDir(), plugins: await alphaInputs(), modelOffer: (m) => (m.startsWith("anthropic/") ? "absent" : "offered"), endedName: (m) => (m === OLD ? "Claude Sonnet 5" : undefined) });
-    const own = b.bots.effective("alpha").model;
-    expect((await run(b)).model).toBe(own);
-    expect(notes(b)).toEqual([`Claude Sonnet 5 has ended, so this run used the bot's own model (${own}). Another can be picked in the routine.`]);
+    await b.bots.setUserLayer("alpha", { model: OLD, effort: "high" }, { kind: "user", device: "d_user" } as never);
+    const done = b.bots.runSideThread("alpha", { routine: "r_x", name: "Deploy check", text: "Check the deploy." });
+    await flush();
+    const side = b.drivers.made.at(-1)!;
+    expect(side.ctx.current()).toMatchObject({ model: NEW, effort: "high" });
+    side.driver.end({ text: "All deployed." });
+    await done;
     await b.shutdown();
   });
 });

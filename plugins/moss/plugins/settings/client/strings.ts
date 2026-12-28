@@ -272,7 +272,6 @@ export const S = {
   get notifyNeedsYou() { return t("moss.settings.notifyNeedsYou"); },
   get notifyNeedsYouDetail() { return t("moss.settings.notifyNeedsYouDetail"); },
   get notifyAgentDone() { return t("moss.settings.notifyAgentDone"); },
-  get notifyRoutineFailed() { return t("moss.settings.notifyRoutineFailed"); },
   get notifySounds() { return t("moss.settings.notifySounds"); },
   get notifyPhone() { return t("moss.settings.notifyPhone"); },
   get notifyPerSession() { return t("moss.settings.notifyPerSession"); },

@@ -1096,13 +1096,6 @@ describe("the composer and dropped things", () => {
     expect(r.container.querySelector(".composer__why")?.textContent).toBe("“big.png” is over 10 MB, so it goes as a file, not as a picture.");
     r.unmount();
   });
-
-  test("a routine that failed shows why in the conversation, marked as a failure", async () => {
-    const r = await draw(view(), { bot: "juniper", hasMore: false, messages: [{ id: "n1", from: "note", text: 'Routine "Brief": The run failed (provider): the model refused the key.', at: Date.now(), routineFailed: true }] });
-    const note = r.container.querySelector("[data-routine-failed]");
-    expect(note?.textContent).toContain("The run failed (provider)");
-    r.unmount();
-  });
 });
 
 describe("the setup guide (2026-11-20)", () => {
@@ -1761,6 +1754,19 @@ describe("OpenUI Lang in MOSS's conversation (2026-12-10)", () => {
     expect([...r.container.querySelectorAll(".basic-photos__words")].map((w) => w.textContent)).toEqual(["Hill", "BeachAt dusk"]);
     expect(r.container.querySelector(".basic-photos img")).toBeNull();
     r.unmount();
+  });
+
+  test("pictures sent with a message are one row under its words, with a block's titles where an older message has one", async () => {
+    const file = (n: number) => ({ name: `Frame ${n}.jpg`, kind: "image" as const, n, seq: 5, state: "ok", preview: `data:image/jpeg;base64,${n}` });
+    for (const [text, words] of [["Five moments from it.", []], [`Five moments from it.\n\n${["```moss-bot", JSON.stringify({ type: "photos", items: [{ file: 2, title: "The turn" }] }), "```"].join("\n")}`, ["The turn"]]] as const) {
+      const r = await draw(IDLE(), { bot: "juniper", hasMore: false, messages: [
+        { id: "a", from: "bot", text, at: 1, seq: 4, message: "m4-aaaaa" }, { id: "b", from: "bot", text: "", at: 1, seq: 5, message: "m4-aaaaa", files: [1, 2, 3, 4, 5].map(file) }] });
+      expect(r.container.querySelectorAll(".basic-photos").length).toBe(1);
+      expect([...r.container.querySelectorAll(".basic-photos__open")].map((b) => b.getAttribute("aria-label")!.slice(-6))).toEqual(["1 of 5", "2 of 5", "3 of 5", "4 of 5", "5 of 5"]);
+      expect([...r.container.querySelectorAll(".basic-photos__words")].map((w) => w.textContent)).toEqual([...words]);
+      expect(r.container.textContent).not.toContain("Photo unavailable");
+      r.unmount();
+    }
   });
 
   test("a reply's block is drawn as an interface, the rest of the reply as it was", async () => {

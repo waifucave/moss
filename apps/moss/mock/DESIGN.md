@@ -100,7 +100,7 @@ The map (224 high on the Mac, 236 on the iPad and the iPhone) with a message's c
 
 ## Photos in a reply (all devices, the owner's word, 2026-12-24)
 
-A row to swipe, 8 apart; no arrows, no count (a mouse pulls it). Each photo is a card on a message's ground with a message's corner and the cards' rim around it, over the photo too: the photo at the top, edge to edge, in its own shape at one height (252 on the Mac, 214 on the iPad and the iPhone), and glued under it its title in the messages' size and its caption, small and grey, 16 in, 10 over, 13 under. The cards are of one height. One wider than 88 % of the conversation's column, or narrower than 140, is cut to that. The row begins where the bubbles do and runs on to both edges of the page, so a card is only cut where the page ends; it comes to rest with a card at the bubbles' edge. A press opens the photo.
+Two pictures or more of one message are this row by themselves, however the bot sent them and however many there are, in old conversations too; one stands alone (2026-12-27, the owner: "why didnt the model use photo carrousel"). The message's other files stand under it. A picture needs no words, and a row without any keeps no room for them. A row to swipe, 8 apart; no arrows, no count (a mouse pulls it). Each photo is a card on a message's ground with a message's corner and the cards' rim around it, over the photo too: the photo at the top, edge to edge, in its own shape at one height (252 on the Mac, 214 on the iPad and the iPhone), and glued under it its title in the messages' size and its caption, small and grey, 16 in, 10 over, 13 under. The cards are of one height. One wider than 88 % of the conversation's column, or narrower than 140, is cut to that. The row begins where the bubbles do and runs on to both edges of the page, so a card is only cut where the page ends; it comes to rest with a card at the bubbles' edge. A press opens the photo.
 
 ## Files in the Mac's top bar (the owner's word, 2026-12-24)
 
@@ -141,6 +141,8 @@ The row at the foot (Chat, Routines, Files) is the iPad's and the iPhone's alone
 | The rows in them (a question's options, a choice's options) | 10 on the Mac, 12 on the iPad and the iPhone, continuous |
 
 Files and pictures wear the same rim as tables, code, sessions and question cards: 1 wide, 16 % of the text's colour on a bubble's grey (`--card-rim`, `BubbleRim`). A message of one line is a pill, and still Apple's: its ends are half circles that run smoothly into the straight sides, 1.53 times half its height along them (the owner's word, 2026-12-24: as the iPad and the iPhone have it; a squarer end was tried and taken back). On the Mac a message without a rim has that very outline, by CSS's `border-shape` (`outline` in `conversation/corners.ts`). For the rest on the Mac the continuous corner is CSS's `corner-shape: superellipse()`: a corner of 24 reaches 36.7 along the edge at 1.7, and less, nearing a round one, where the piece is too low for that, so a message of one line keeps its round ends (`conversation/corners.ts` follows each piece's size). A browser without `corner-shape` draws round corners of 24 and 10.
+
+The bot's name on the phones stands on glass (Android: a pill) that lies over the foot of its face, and the face shines through. In the dark the letters are white and a face can be white too, so the glow is held back there: on the iPhone and the iPad a shade of 36 % black over the whole glass (a message of the person's own lies under it too, and wears the bot's colour), on Android the face at 30 % instead of 42 %. Every colour, material and shape then reads at 4.5 to 1 or better, measured against the worst spot behind the letters (`NameContrastUITests`, `NameContrastTest`). The face itself and the light look are as they were.
 
 ## Keys on buttons (the owner's word, 2026-12-23)
 
@@ -186,7 +188,7 @@ A page's bar over the tab row (the Library's search, the message box) never stan
 
 ## Routines (all devices, the owner's word, 2026-12-25)
 
-Every bot's, a card for each bot in the order they stand beside the chat, as Agents: the bot's small face and name, then its routines, each a clock, its name and in grey when it runs; a paused one says so and has the pause sign in the clock's place; it isn't greyed. A bot without any has a card with its name alone, for its plus (on the page under All alone). The edit sign at a row's end (the owner, 2026-12-25; it was three dots with a menu) opens the routine, as a press on the row does (the Mac: under the row; the iPad and the iPhone: a sheet). "Run now" and "Pause" (or "Resume") stand in there, under the fields, and wait while a change isn't saved. The page on the iPhone and the iPad's bottom tab have "All, Active, Paused, Completed" over the cards, All first and picked (the owner, 2026-12-25), and stand in the reading column on a wide iPad, fading into the page behind the tab row (Agents too); the sidebars show all. A long name stands on one line. New for the engine: nothing, the list is asked for bot by bot.
+Every bot's, a card for each bot in the order they stand beside the chat, as Agents: the bot's small face and name, then its routines, each a clock, its name and in grey when it runs; a paused one says so and has the pause sign in the clock's place; it isn't greyed. One that runs once and didn't run keeps the clock and says why in its line, with no "Paused": nobody paused it, and it has nothing to resume. A bot without any has a card with its name alone, for its plus (on the page under All alone). The edit sign at a row's end (the owner, 2026-12-25; it was three dots with a menu) opens the routine, as a press on the row does (the Mac: under the row; the iPad and the iPhone: a sheet). "Run now" and "Pause" (or "Resume") stand in there, under the fields, and wait while a change isn't saved. The page on the iPhone and the iPad's bottom tab have "All, Active, Paused, Completed" over the cards, All first and picked (the owner, 2026-12-25), and stand in the reading column on a wide iPad, fading into the page behind the tab row (Agents too); the sidebars show all. A long name stands on one line. New for the engine: nothing, the list is asked for bot by bot.
 
 ## Pictures and files the person sends (the owner's word, 2026-12-24)
 
@@ -320,7 +322,7 @@ The iPhone's bar ends in our grid sign (filled while it is chosen). Its page hol
 | A block | two in a row (one, on the iPhone, at the accessibility letter sizes: a name is never broken inside a word), 15 apart, 22 from the sides; 110 high, corner 26, continuous, the bots' bubble grey; its name 17 medium at the top, our sign 26 in the text's colour at the foot. Screen's alone wears the bot's colour: it is the bot's own, the others belong to all of MOSS (the owner, 2026-12-24) |
 | A press | opens its page in the tab, with the arrow back |
 | A hold | Apple's own menu: Reorder, Pin to tab bar (or Unpin). The bar holds the chat, up to three pinned ones and the grid; Routines and Library are pinned to begin with. In Reorder the blocks are dragged and the check at the top ends it |
-| MOSS Code | the owner, 2026-12-27: "here add an option for moss code that opens it". Under the bot's blocks, as wide as two, the `code` sign and a small grey arrow out of the app at its top right. It opens the MOSS Code app with a link that carries nothing (`mosscode://open`; the MOSS Code app takes it and does nothing but come to the front, so its pairing never hears it). Where MOSS Code isn't installed a note says so: "MOSS Code isn’t on this phone", "Install it to work with your coding agents from here." It is not moved and not pinned. Android has the same block; there it starts the app as a press on its icon does, with no link. Not decided: the same on the iPad and the Mac |
+| MOSS Code | the owner, 2026-12-27: "here add an option for moss code that opens it". Under the bot's blocks, as wide as two, the `code` sign and a small grey arrow out of the app at its top right. It opens the MOSS Code app with a link that carries nothing (`mosscode://open`; the MOSS Code app takes it and does nothing but come to the front, so its pairing never hears it). Where MOSS Code isn't installed a note says so: "MOSS Code isn’t on this phone", "Install it to work with your coding agents from here." It is not moved and not pinned. Android has the same block; there it starts the app as a press on its icon does, with no link. The iPad has it too (the owner, 2026-12-27), where its other places stand: a row of the right sidebar under Plugins, 44 high as they are, the `code` sign, the name, the small grey arrow at the row's end; beside an open page its sign alone. The same press; the note says "this iPad". The Mac: none |
 | The top | the bots' button left, the gear right: Settings |
 | The foot | the search over all bots, a glass pill where the message box stands on the chat's page |
 
@@ -334,9 +336,9 @@ Routines are cards (corner 24, the rim): a clock, the name, when it runs, the ed
 
 A search stands at the foot, as the Library's and on every device (the owner, 2026-12-25): "Search routines", by a routine's name, when it runs or its bot (a bot's name shows all of its own); with the tabs, among what the picked one shows. "Nothing found." where nothing is.
 
-A plus at the end of each bot's name makes a routine by hand (the owner, 2026-12-25). The iPad and the iPhone: a sheet, "New routine", "New for Juniper", with Cancel and Create; the Mac: the same form in the card, under the name. Its fields: the name, when (at a time on picked days, every so often, or the engine's own line; begins at every day, 9:00), what it does, the model (the bot's own unless another is picked), on the Mac also what happens without internet. Create wakes once there are a name, a time and what it does. The plus at the page's top that led to the chat is gone. The Mac's edit form has the same "When" instead of the bare line (`panel/when.ts`, as `RoutineSchedule.swift`).
+A plus at the end of each bot's name makes a routine by hand (the owner, 2026-12-25). The iPad and the iPhone: a sheet, "New routine", "New for Juniper", with Cancel and Create; the Mac: the same form in the card, under the name. Its fields: the name, when (at a time on picked days, every so often, once on a day at a time, or, for what these can't say, the engine's own line; begins at every day, 9:00), what it does, and where it runs: "In the chat", "On the side, knows the chat", "On the side, starts fresh", each with a line of what that means (the owner, 2026-12-27; no choice for no internet any more). Create wakes once there are a name, a time and what it does. The plus at the page's top that led to the chat is gone. The Mac's edit form has the same "When" instead of the bare line (`panel/when.ts`, as `RoutineSchedule.swift`).
 
-To build in the engine: `routine.create { bot, name, schedule, instructions, model?, effort?, offline? }`, answering `{ routine }`, for the person's window and their paired phone only, as `routine.edit`. The apps call it already; until it is there they say so in the form.
+`routine.create { bot, name, schedule, instructions, thread? }` answers `{ routine }`, for the person's window and their paired phone only, as `routine.edit`.
 
 ## Agents (all devices, the owner's word, 2026-12-24)
 
@@ -408,13 +410,33 @@ One line in the messages' size (17; 15 on the Mac), grey, centred: what will be 
 
 ## What only the bot is told (all devices, the owner's word, 2026-12-24)
 
-An agent's end ("Codex finished", "crashed", "needs sign-in"), its messages while it works, and another bot's, session's or plugin's words are for the bot. Its chat doesn't show them; the bot says what matters itself. What the person sees of an agent is its session's card, when it is started. That card, a link's and a map's place are 340 wide on the Mac and the iPad and 280 on the iPhone, as wide as a bubble of plain words gets there (the owner's word), 60 high; a long name fades at its end. A routine's result still shows where its bot could not write it up.
+An agent's end ("Codex finished", "crashed", "needs sign-in"), its messages while it works, and another bot's, session's or plugin's words are for the bot. Its chat doesn't show them; the bot says what matters itself. What the person sees of an agent is its session's card, when it is started. That card, a link's and a map's place are 340 wide on the Mac and the iPad and 280 on the iPhone, as wide as a bubble of plain words gets there (the owner's word), 60 high; a long name fades at its end. A routine's raw result is never shown.
 
 A started session's card comes by itself, once, at its start; where the bot shows the same session in that moment (up to two minutes round it, and no word of the person's between) it isn't drawn a second time. Shown later, or after the person wrote, it is drawn again (the owner, 2026-12-26).
 
-The engine's own notes to the bot are the same (the owner, 2026-12-26, on "App access: The person lets you use BlueStacks. Go on with what you needed it for."): an app it may use now, a tab given back, a message that didn't arrive, a background task's end. A bot's chat shows none of them, and the line about an app shows in MOSS Code neither. Still shown: a command the person answered ("You allowed this command; it is running."), and a plugin's note.
+The engine's own notes to the bot are the same (the owner, 2026-12-26, on "App access: The person lets you use BlueStacks. Go on with what you needed it for."): an app it may use now, a tab given back, a message that didn't arrive, a background task's end. A bot's chat shows none of them, and the line about an app shows in MOSS Code neither. A plugin's own note, that a plugin stopped and "Earlier on <computer>" are left out too (the owner, 2026-12-27).
+
+A command the person answered leaves no line either, and neither does a routine that was paused (the owner, 2026-12-27, on "Paused the routine …" and "The command you allowed finished.": "this paused message shouldnt exist", "those the command is allowed blabla bla shouldnt exist also jsut the aproval cards"). The card is all; the bot says in its own words what matters. The engine leaves them out for every app at once (`botAlone` in `packages/core/src/sessions/wire.ts`), so they count for no unread mark, last line or notification.
 
 To build: the card must come from the start itself, whether or not the bot writes one (today only a bot's own session block draws it); the engine's messages stop reaching the chat at their source (`messageOf`, `CoreBinding.item`; in the mockup the windows leave them out: `isShown`, `ChatMessage.forBot`), and count for no unread mark and no notification; "Codex wasn't started: …" is hidden too, the bot says it (the owner, 2026-12-24); their tests.
+
+## Warnings (bots' chats, all devices, the owner's word, 2026-12-27)
+
+"no internet make it an orage warnning similar to the red we made earlier, moss cloud free allowance is used make an orange warnning also, discontinued uses red warnning, usage almost used up orange also". What was a small grey line is a failed turn's card, in orange:
+
+| What | Card |
+|---|---|
+| No internet, the message waits (`waiting_for_internet`) | orange |
+| No internet, the local model answered (`local_model`) | orange |
+| MOSS Cloud's allowance is used up (`waiting_for_allowance`) | orange |
+| The plan is nearly used up (the engine's note "Paused by itself", without that label) | orange |
+| The model has ended (`model_ended`) | red |
+
+- As a failed turn's: whatever the person or the bot says next takes it away ("these warnnings should vanish when a message is sent by either the bot or the user"); of each kind only the newest. While it still holds, a new message that has to wait brings it again. Rules: `ChatMessage.settled`, `settled`, `standingCards`.
+- They stand behind the bell too ("they should also be in the notifications"), after the requests and before what MOSS has to say otherwise: a line in the card's colours with its sign, a few words ("No internet", "MOSS Cloud is used up for today", "95 % of your Claude plan is used", "The local model answers", "Claude Opus 5 has ended"); open, the sentence in the messages' size, when, and Dismiss. One line for each kind, however many bots it stops. The line goes by itself once it is over (the connection is back, the allowance or the plan is new), a model's that has ended when it is dismissed; a dismissed one doesn't come back while the same thing lasts. `packages/core/src/bots/warnings.ts`, `EngineNotice.warning`, `said`; `CardTint`, `Warning.tint()`, `.notification[data-tint]`.
+- Dark: words #FFC88A, rim rgb(255 159 10 / 55%), ground the same at 12%. Light: words #8F4A00, rim rgb(217 122 0 / 55%), ground rgb(230 130 0 / 9%). `--warning-text`, `--warning-rim`, `--warning-bg`; `Theme.warningInk`, `warningRim`, `warningGround`. Sign, width and corners are the red card's; cards under one another stand 4 apart.
+- Gone from a bot's chat: "Plugin stopped" ("plugin yes remove bot tells you") and "Earlier on Studio" ("the last warnning is stupidity": a bot always runs on its main computer, and who changes it knows). MOSS Code keeps its lines.
+- Samples: the scene `warnings` on the Mac; `-scenario warnings` on the phone.
 
 ## Permission cards (all devices, the owner's word, 2026-12-24)
 
@@ -445,7 +467,6 @@ The words of every card (the owner: "the title line is something short, the next
 | a plugin | Turn on a plugin? | Alpha wants to turn on Notes, which adds notes and keeps them. |
 | a bot | Make a new bot? / Delete a bot? | Alpha wants to make Scout, a bot that finds things. / Alpha wants to delete Fern for good. It can't be undone. |
 | a setting | Change a setting? | Alpha wants to change Appearance to Dark. |
-| a routine's level | Let a routine do more? | Alpha wants Morning to run fully automatic. |
 | a device | Remove a device? | Studio wants to remove Old phone from your devices. |
 | no internet | Use the local model? | There's no internet. LFM3-VL 2B answers until it's back. |
 

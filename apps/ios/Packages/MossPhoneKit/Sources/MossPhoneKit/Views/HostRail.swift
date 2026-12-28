@@ -502,7 +502,7 @@ struct FirstScreenBar: ViewModifier {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button(action: onBell) { MossGlyph(.bell, size: 22) }
                             .badge(waiting)
-                            .accessibilityLabel(waiting == 1 ? "1 thing needs you" : phoneText("{0} things need you", waiting))
+                            .accessibilityLabel(waiting == 1 ? phoneText("1 thing needs you") : phoneText("{0} things need you", waiting))
                             .accessibilityIdentifier("bell")
                     }
                 }

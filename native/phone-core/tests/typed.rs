@@ -5,15 +5,15 @@
 
 use std::path::PathBuf;
 
-use moss_phone_core::engine::{self, AgentEnd, BotState, ItemKind, MessageFrom, HeldBubble, ReactionMark, ReplyNote, ReplySaid, SessionKind, SessionStatus, VariantOf};
+use moss_phone_core::engine::{self, AgentEnd, BotState, ItemKind, MessageFrom, HeldBubble, ReactionMark, ReplyNote, ReplySaid, SessionKind, SessionStatus, VariantOf, WarningKind};
 use serde_json::{json, Value};
 
 #[test]
-fn history_recovery_is_a_property_of_the_error_code_only() {
+fn a_chat_failure_only_offers_shortening_for_a_history_error() {
     for (code, shorten) in [("malformed_request", true), ("context_overflow", true), ("history_still_invalid", false), ("billing", false), ("network", false)] {
         let event = json!({"type": "agent_error", "sessionId": "s_alpha", "seq": 5, "code": code, "message": "Shorten chat", "detail": "not for display"});
         let details = matches!(code, "malformed_request" | "history_still_invalid").then(|| "not for display".into());
-        assert_eq!(engine::session_item(&event).unwrap().kind, ItemKind::TurnError { text: "Shorten chat".into(), shorten, retry: code == "network", details, code: Some(code.into()) });
+        assert_eq!(engine::session_item(&event).unwrap().kind, ItemKind::TurnError { text: "Shorten chat".into(), shorten, details, code: Some(code.into()) });
     }
 }
 
@@ -86,21 +86,25 @@ fn the_protocols_fixtures_decode() {
     assert_eq!((m.id.as_str(), m.session.as_str(), m.seq, m.at), ("s_alpha#12", "s_alpha", 12, 1781270000000));
     assert_eq!(m.kind, ItemKind::FromBot { bot: Some("pack/luna".into()), text: "The deploy finished.".into() });
     assert_eq!(item("note").kind, ItemKind::Note { label: Some("Forecast".into()), text: "Rain after 4 pm.".into(), approval: None });
-    let local = json!({ "type": "continuity_warning", "warning": "local_model", "seq": 5, "sessionId": "s1", "ts": 1, "text": "No connection: answered by Small." });
-    let waits = json!({ "type": "continuity_warning", "warning": "waiting_for_internet", "seq": 6, "sessionId": "s1", "ts": 1, "text": "No internet." });
-    let ended = json!({ "type": "continuity_warning", "warning": "model_ended", "seq": 7, "sessionId": "s1", "ts": 1, "text": "Model A has ended. Model B answers from now on." });
-    assert_eq!(engine::session_item(&ended).unwrap().kind, ItemKind::Note { label: None, text: "Model A has ended. Model B answers from now on.".into(), approval: None });
-    assert_eq!(engine::session_item(&local).unwrap().kind, ItemKind::Note { label: None, text: "No connection: answered by Small.".into(), approval: None });
-    assert_eq!(engine::session_item(&waits).unwrap().kind, ItemKind::Note { label: None, text: "No internet.".into(), approval: None });
+    // What a bot can't say itself is a kind of its own, the engine's note about the person's plan too; a warning of another kind is no message.
+    let warns = |warning: &str| engine::session_item(&json!({ "type": "continuity_warning", "warning": warning, "seq": 5, "sessionId": "s1", "ts": 1, "text": "Said." })).unwrap().kind;
+    for (name, warning) in [
+        ("waiting_for_internet", WarningKind::WaitingForInternet), ("local_model", WarningKind::LocalModel),
+        ("waiting_for_allowance", WarningKind::WaitingForAllowance), ("model_ended", WarningKind::ModelEnded),
+    ] {
+        assert_eq!(warns(name), ItemKind::Warning { warning, text: "Said.".into() });
+    }
+    assert!(!matches!(warns("cross_domain_replay_dropped"), ItemKind::Warning { .. }));
+    let note = |from: Value| engine::session_item(&json!({ "type": "note", "from": from, "label": "Paused by itself", "seq": 5, "sessionId": "s1", "ts": 1, "text": "95 % is used." })).unwrap().kind;
+    assert_eq!(note(json!({ "kind": "core" })), ItemKind::Warning { warning: WarningKind::Plan, text: "95 % is used.".into() });
+    assert!(matches!(note(json!({ "kind": "plugin", "pluginId": "pack" })), ItemKind::Note { .. }));
     assert_eq!(item("agent_message").kind, ItemKind::Agent { agent: Some("s_agent_1".into()), text: "Tests pass; opening the PR next.".into() });
     assert_eq!(
         item("agent_finished").kind,
         ItemKind::AgentFinished { agent: Some("s_agent_1".into()), backend: Some("claude-code".into()), end: AgentEnd::EndTurn, text: "Fixed the login bug; PR #12.".into() }
     );
-    assert_eq!(item("routine_result").kind, ItemKind::Routine { name: Some("Morning brief".into()), text: "3 new issues, no failed deploys.".into(), failed: false });
-    let mut failed = fixture("routine_result");
-    failed["failed"] = json!(true);
-    assert!(matches!(engine::session_item(&failed).unwrap().kind, ItemKind::Routine { failed: true, .. }));
+    // A run's raw result isn't drawn: its bot says what matters.
+    assert!(matches!(item("routine_result").kind, ItemKind::Other { .. }));
     assert_eq!(item("session_message").kind, ItemKind::FromSession { session: Some("s_code_1".into()), text: "The API moved to v2; update the client.".into() });
     assert_eq!(item("plugin_message").kind, ItemKind::FromPlugin { text: "Render the next frame.".into() });
 }
@@ -467,14 +471,103 @@ fn action_rows_keep_only_call_identity_parent_name_and_result_status() {
 }
 
 #[test]
-fn a_routine_notification_has_no_visible_words_but_a_result_stays_a_reply() {
+fn a_message_to_another_agent_brings_one_line_of_what_it_is_about() {
+    let sent = |name: &str, args: Value| {
+        engine::session_item(&json!({"sessionId":"s1", "seq":1, "type":"tool_call", "callId":"c", "name":name, "argsJson":args.to_string()})).unwrap().action.unwrap()
+    };
+    let args = json!({"to":"s2", "message":"Count the pears in the shed.", "summary":" Ask for the\npear count "});
+    for name in ["SendMessage", "mcp__moss_ab12__SendMessage", "Tool: moss/SendMessage"] {
+        for args in [args.clone(), json!({"arguments":args}), json!({"invocation":{"arguments":args}})] {
+            let call = sent(name, args);
+            assert!(call.sends, "{name}");
+            assert_eq!(call.summary.as_deref(), Some("Ask for the pear count"));
+        }
+    }
+    // Without a summary: how the message begins, and where only the notice was asked for, of whom.
+    let plain = sent("SendMessage", json!({"to":"s2", "summary":"  ", "message":"\n Count the pears in the shed. \r\nThen the crates."}));
+    assert_eq!(plain.summary.as_deref(), Some("Count the pears in the shed."));
+    assert_eq!(sent("SendMessage", json!({"to":"s2", "message":"b".repeat(300)})).summary.unwrap().len(), 200);
+    assert_eq!(sent("SendMessage", json!({"to":"harvest", "notifyWhenIdle":true})).summary.as_deref(), Some("harvest"));
+    assert_eq!(sent("SendMessage", json!({"to":"s2", "summary":"a".repeat(300)})).summary.unwrap().len(), 120);
+    for name in ["Read", "ResendMessage"] {
+        let other = sent(name, args.clone());
+        assert!(!other.sends && other.summary.is_none(), "{name}");
+    }
+}
+
+#[test]
+fn proposed_session_keeps_the_task_and_decision() {
+    let mut event = json!({"sessionId":"s1", "seq":1, "type":"session_proposal", "proposal":"p", "state":"open", "title":"Tests", "task":"Run tests", "worktree":true});
+    assert!(matches!(engine::session_item(&event).unwrap().kind, ItemKind::SessionProposal { task: Some(t), worktree: true, conversation: false, .. } if t == "Run tests"));
+    event["conversation"] = json!(true);
+    assert!(matches!(engine::session_item(&event).unwrap().kind, ItemKind::SessionProposal { conversation: true, .. }));
+    event.as_object_mut().unwrap().remove("conversation");
+    event["state"] = json!("started");
+    event["session"] = json!("s2");
+    assert!(matches!(engine::session_item(&event).unwrap().kind, ItemKind::SessionProposal { session: Some(s), .. } if s == "s2"));
+}
+
+#[test]
+fn a_coding_row_carries_optional_work_and_window_choices() {
+    let mut row = fixture("session_changed")["session"].clone();
+    let old = engine::session_row(&row).unwrap();
+    assert_eq!((old.label, old.transcript, old.many_agents, old.terminals), (None, None, None, None));
+    row["label"] = json!("Review");
+    row["transcript"] = json!("all");
+    row["unread"] = json!(true);
+    row["pins"] = json!(7);
+    row["manyAgents"] = json!({"call":"c", "running":2, "finished":4, "tokens":50});
+    row["terminals"] = json!([{"id":"job", "title":"Test", "running":true, "line":{"seq":3, "at":4}}]);
+    row["shows"] = json!({"what":"terminal", "n":10, "tab":"job"});
+    row["repository"] = json!("team/shop");
+    row["prs"] = json!([{"repo":"team/shop","number":42,"state":"open","checks":"running"}]);
+    let now = engine::session_row(&row).unwrap();
+    assert_eq!((now.label.as_deref(), now.transcript.as_deref(), now.unread, now.pins_at), (Some("Review"), Some("all"), true, Some(7)));
+    assert_eq!(now.many_agents.unwrap().tokens, Some(50));
+    assert_eq!(now.terminals.unwrap()[0].seq, Some(3));
+    assert_eq!(now.shows.unwrap().tab.as_deref(), Some("job"));
+    assert_eq!(now.repository.as_deref(), Some("team/shop"));
+    assert_eq!(now.pulls.unwrap()[0].checks.as_deref(), Some("running"));
+}
+
+#[test]
+fn a_turn_link_uses_the_edit_marker_without_copying_file_data_into_the_row() {
+    let result = json!({"sessionId":"s1", "seq":2, "type":"tool_result","callId":"write","isError":false,
+                        "output":"not displayed", "edits":[{"path":"private-name","added":1,"removed":0}]});
+    let action = engine::session_item(&result).unwrap().action.unwrap();
+    assert!(action.edited);
+    assert!(!format!("{action:?}").contains("private-name"));
+}
+
+#[test]
+fn session_starts_and_long_commands_carry_display_marks() {
+    use engine::WorkMark;
+    let mark = |v: Value| engine::session_item(&v).unwrap().action.unwrap().work;
+    let mut call = json!({"sessionId":"s1", "seq":1, "type":"tool_call", "callId":"c", "name":"mcp__Sessions", "argsJson":r#"{"do":"list"}"#});
+    assert_eq!(mark(call.clone()), None);
+    call["argsJson"] = json!(r#"{"invocation":{"arguments":{"do":"start"}}}"#);
+    assert_eq!(mark(call.clone()), Some(WorkMark::Starting));
+    call["name"] = json!("Bash");
+    call["argsJson"] = json!(r#"{"command":"echo hello\necho again"}"#);
+    assert_eq!(mark(call.clone()), Some(WorkMark::LongLabel));
+    call["argsJson"] = json!(r#"{"command":"echo hello\necho again","description":"Say hello"}"#);
+    assert_eq!(mark(call), None);
+    let result = |error, words| mark(json!({"sessionId":"s1", "seq":2, "type":"tool_result", "callId":"c", "isError":error, "output":words}));
+    assert_eq!(result(true, "Declined."), None);
+    assert_eq!(result(false, "No confirmation."), None);
+    assert_eq!(result(true, "Session s2 is there, but your task didn't reach it: busy."), Some(WorkMark::Unsent));
+    assert_eq!(result(false, "Session s2 works on it now."), Some(WorkMark::Started { session:"s2".into() }));
+}
+
+#[test]
+fn what_a_routine_told_its_bot_has_no_visible_words() {
     let mut event = json!({"sessionId":"s_alpha", "seq":21, "type":"routine_notification",
         "name":"Brief", "text":"private report", "failed":false, "ts":1});
     let hidden = engine::session_item(&event).unwrap();
     assert!(matches!(hidden.kind, ItemKind::Other { .. }));
     assert!(hidden.action.is_none());
     event["type"] = json!("routine_result");
-    assert!(matches!(engine::session_item(&event).unwrap().kind, ItemKind::Routine { .. }));
+    assert!(matches!(engine::session_item(&event).unwrap().kind, ItemKind::Other { .. }));
 }
 
 #[test]

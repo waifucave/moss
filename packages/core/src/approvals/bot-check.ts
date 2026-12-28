@@ -45,6 +45,7 @@ import { looksCredentialBearing, plainOf, shownCode } from "./strings";
 import { secretPlaceOf, secretReadRefusal } from "../fence/secret-reads";
 import { rootCovered, runLaterByName } from "../fence/sandbox-settings";
 import { ASK_IN_WORDS, judgedAt } from "./unasked";
+import { readSendMessage } from "../sessions/send-message";
 
 const hostOsOf = (): Os => (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
 
@@ -87,8 +88,9 @@ export const CORE_TOOL_RULES: ReadonlyMap<string, "read" | "contained"> = new Ma
   ["Fork", "read"],
   ["ListAgents", "read"], ["SendMessage", "contained"], ["TaskStop", "contained"], ["Agent", "contained"],
   // A bot's talk with its own person (bots/messages/tools.ts): sending a message, correcting it, reacting, and looking up their own conversation. It was
-  // never on a card when a bot's words were shown as it wrote them, and isn't now.
-  ["MessagePerson", "read"], ["EditMessage", "read"], ["ReactToMessage", "read"], ["SearchConversation", "read"], ["ReadConversation", "read"],
+  // never on a card when a bot's words were shown as it wrote them, and isn't now. Putting a file into the library is the first half of sending it: checked
+  // as the sending always was, and shown to nobody.
+  ["MessagePerson", "read"], ["UploadFiles", "read"], ["EditMessage", "read"], ["ReactToMessage", "read"], ["SearchConversation", "read"], ["ReadConversation", "read"],
   // What an agent backend offers (its model list): nothing is started.
   ["AgentModels", "read"],
   // Asking itself costs nothing: the tool raises its own card for what it asks (`request-access.ts`).
@@ -121,9 +123,9 @@ export const CORE_TOOL_RULES: ReadonlyMap<string, "read" | "contained"> = new Ma
   ["list_environments", "read"], ["attach_environment", "read"], ["transfer_files", "contained"],
   // A file this conversation was given, brought into the session's own folder (sessions/get-file-tool.ts).
   ["get_file", "contained"],
-  // A routine the bot makes (routines/tool.ts) runs at the level of the environment it is on, or at most at the level of the routine's run that makes it
-  // when that is lower; above its environment's never before the person's yes on a card. What it does is judged when it runs.
-  ["Routine", "contained"],
+  // A bot's own routines (routines/tool.ts): one runs at the level of its environment, or at most at the level of the routine's run that makes it when that is
+  // lower. What it does is judged when it runs. Looking at them changes nothing.
+  ["ListRoutines", "read"], ["CreateRoutine", "contained"], ["EditRoutine", "contained"], ["DeleteRoutine", "contained"],
   // The bridge group's own: more input for a command exec_command already started and judged (the harness group, agents/bridge/group.ts).
   ["write_stdin", "contained"],
 ]);
@@ -572,7 +574,7 @@ export interface OutsideTabContext { outsideTab?: { cwd: string } }
 export interface StartsSession { folder: string; agent: string; model?: string; /** It begins with the whole conversation of the one that asks. */ knows?: true }
 export interface StartsSessionContext { startsSession?: StartsSession }
 /** And makes or changes one of the person's coding routines (`Routines`): what its card shows beside the instructions, which are the call's own. */
-export interface MakesRoutine { name: string; /** It is there already. */ changes?: true; schedule: string; folder: string; agent: string; model?: string; /** The level its runs never go above. */ level?: Level }
+export interface MakesRoutine { name: string; /** It is there already. */ changes?: true; /** It goes for good. */ removes?: true; schedule: string; folder: string; agent: string; model?: string; /** The level its runs never go above. */ level?: Level }
 export interface MakesRoutineContext { makesRoutine?: MakesRoutine }
 /** And removes the worktrees of finished work (`Workspace`), by their paths. */
 export interface RemovesWorktreesContext { removesWorktrees?: readonly string[] }
@@ -911,8 +913,9 @@ export function botApprovalCheck(
     if (routine !== undefined) {
       // As a session it starts: the level decides, and where that is a card, the card has the whole of it, each time.
       const said = (s: string) => plainOf(s.toWellFormed()).slice(0, 4000);
-      req.fields.title = { type: "text", text: routine.changes ? "Change a routine" : "Make a routine" };
-      req.fields.what = { type: "text", text: "It starts a new session by itself at these times, with nobody asked first." };
+      const does = routine.removes ? "delete" : routine.changes ? "change" : "make", Does = `${does[0]!.toUpperCase()}${does.slice(1)}`;
+      req.fields.title = { type: "text", text: `${Does} a routine` };
+      req.fields.what = { type: "text", text: routine.removes ? "It goes for good and starts no more sessions. The sessions its runs made stay." : "It starts a new session by itself at these times, with nobody asked first." };
       req.fields.detail = { type: "code", code: shownCode(typeof input.instructions === "string" ? input.instructions : ""), language: "text" };
       req.fields.host = { type: "code", code: said(routine.folder) };
       req.fields.source = { type: "rows", rows: [
@@ -920,8 +923,8 @@ export function botApprovalCheck(
         ...(routine.level === undefined ? [] : [{ label: "Works at most at", value: LEVEL_NAMES[routine.level] }]),
       ] };
       const on = /^home\/([^/]+)/.exec(routine.folder)?.[1];
-      req.words = { ...req.words, ask: `This coding session wants to ${routine.changes ? "change" : "make"} a routine${on === undefined ? "" : ` on ${said(on)}`}`, labels: { ...req.words?.labels, what: "Good to know", detail: "What each run is told", host: "Folder", source: "The routine" }, said: ["title"],
-        title: routine.changes ? "Change a routine?" : "Make a routine?", does: `${routine.changes ? "change" : "make"} ${nameInLine(routine.name) ?? "a routine"}, which starts by itself`, acts: ["detail", "source"] };
+      req.words = { ...req.words, ask: `This coding session wants to ${does} a routine${on === undefined ? "" : ` on ${said(on)}`}`, labels: { ...req.words?.labels, what: "Good to know", detail: "What each run is told", host: "Folder", source: "The routine" }, said: ["title"],
+        title: `${Does} a routine?`, does: routine.removes ? `delete ${nameInLine(routine.name) ?? "a routine"} for good` : `${does} ${nameInLine(routine.name) ?? "a routine"}, which starts by itself`, acts: ["detail", "source"] };
       startsOn(req, on, ctx, opts.levelOf);
       req.options = [{ id: "approve", kind: "approve", label: "Allow" }, { id: "deny", kind: "deny", label: "Deny" }];
       delete req.ruleKey;
@@ -1339,8 +1342,6 @@ function knownEffect(
 ): Known | Promise<Known> {
   if (hostTools.has(tool)) {
     if (tool === "SendMessage") return messageKnown(ctx, input, opts);
-    // Looking at its routines changes nothing.
-    if (tool === "Routine" && (input.do === "list" || input.do === "read")) return { effect: "read" };
     const rule = CORE_TOOL_RULES.get(tool);
     return rule === "read" ? { effect: "read" } : rule === "contained" ? { contained: true } : {};
   }
@@ -1412,6 +1413,9 @@ function messageKnown(
   ctx: BotSessionContext, input: Record<string, unknown>,
   opts: { messageTarget?: (ctx: BotSessionContext, to: string) => MessageTarget | undefined; levelOf?: (computer: string) => Level | undefined },
 ): Known {
+  // (Only the notice asked for: nothing goes there, and what it tells stands in ListAgents.)
+  const read = readSendMessage(input);
+  if (!("refused" in read) && read.message === undefined) return { effect: "read" };
   const to = typeof input.to === "string" ? input.to.trim() : "";
   if (opts.messageTarget === undefined) return {};
   const target = to === "" ? undefined : opts.messageTarget(ctx, to);

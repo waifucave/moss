@@ -20,7 +20,7 @@ import { art, chromePictures } from "./chrome-pictures.mjs";
 import { measureIcons, weightStudy } from "./icon-measures.mjs";
 import { checkReadBack } from "./read-back.mjs";
 import { captureToolMotion } from "./tool-motion.mjs";
-import { actOf, checkCross, checkCrossAtRest, checkFloat, checkHandle, checkNoteStays, frames, perform, pillBoxes, readStill } from "./polish-checks.mjs";
+import { actOf, checkCross, checkFloat, checkHandle, checkNoteStays, frames, perform, pillBoxes, readStill } from "./polish-checks.mjs";
 
 const [siteArg, outArg] = process.argv.slice(2);
 if (!siteArg || !outArg) {
@@ -1139,16 +1139,19 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
       try {
         // All of the window on the page, so that what opens in it (and takes the keyboard) moves nothing under the clip.
         await frame.evaluate((e) => e.scrollIntoView({ block: "center" }));
-        const before = act.kind === "hover" && /cl-tab|data-panel-tab/.test(act.target) ? await pillBoxes(page, id) : undefined;
         const cross = act.kind === "hover" && /cl-tab__close$/.test(act.target);
-        const rest = cross ? await checkCrossAtRest(page, id, act.target) : [];
+        const before = !cross && act.kind === "hover" && /cl-tab|data-panel-tab/.test(act.target) ? await pillBoxes(page, id) : undefined;
         if (id === "screen/look-note-open-1512") {
           const p = await checkNoteStays(page, id, act.target);
           for (const x of p) problems.push(`${theme}/${id}: ${x}`);
           if (p.length === 0) console.log(`  ${theme}/${id}: the note has the cursor from its first frame and stays where it was drawn`);
           await page.keyboard.press("Escape");
         }
-        done = await perform(page, id, act);
+        done = cross ? await checkCross(page, id, act) : await perform(page, id, act);
+        if (cross) {
+          for (const x of done.problems) problems.push(`${theme}/${id}: ${x}`);
+          if (!done.problems.length) console.log(`  ${theme}/${id}: the tab's cross came under the pointer, and the tabs and their names kept their boxes`);
+        }
         if (act.kind === "focus" && !done.held) problems.push(`${theme}/${id}: ${act.target} would not take the keyboard focus`);
         if (act.kind === "tab") {
           if (!(done.ring.width > 0)) problems.push(`${theme}/${id}: Tab moved to ${done.ring.on} and no ring is drawn there`);
@@ -1170,9 +1173,9 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
         if (before !== undefined) {
           const after = await pillBoxes(page, id);
           if (JSON.stringify(after) !== JSON.stringify(before)) problems.push(`${theme}/${id}: a hover moved the tabs (${before.join(" ")} -> ${after.join(" ")})`);
-          const p = cross ? [...rest, ...await checkCross(page, id, act.target, done)] : await checkFloat(page, id);
+          const p = await checkFloat(page, id);
           for (const x of p) problems.push(`${theme}/${id}: ${x}`);
-          if (p.length === 0) console.log(`  ${theme}/${id}: ${cross ? "the tab's cross came under the pointer, and the tabs and their names kept their boxes" : "the hovered tab floats over its neighbours, which kept their boxes"}`);
+          if (p.length === 0) console.log(`  ${theme}/${id}: the hovered tab floats over its neighbours, which kept their boxes`);
         }
         if (act.target === ".cl-panel-tabs__new") {
           const menu = page.locator(`[data-story="${id}"] [data-new-tab-menu]`).first();
@@ -1186,6 +1189,9 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
     }
     // A story whose panel edge is focused, or that something was done to, is shot as a clip of the page (the focus and the pointer stay where they
     // were put), and says whether the edge still held it.
+    // The page may have scrolled under it since (it did once, and the clip then lay outside the picture): it is brought back into view first, which moves
+    // nothing where it stands there already.
+    if (focusEdges.has(id) || act) await frame.scrollIntoViewIfNeeded();
     const frameBox = focusEdges.has(id) || act ? await frame.boundingBox() : null;
     const shot = frameBox
       ? await page.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), clip: frameBox, caret: "hide" })
@@ -1407,6 +1413,39 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
         }
       } catch (e) {
         problems.push(`${theme}/${id}: opening a folded card failed (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
+      }
+    }
+    // One shard exercises both contexts. Keep the original result and picture above, and count every new gesture independently.
+    if (theme === "dark" && id === "screen/look-tab-cross-panel-1512") {
+      const sample = async (window, label, keys) => {
+        console.log(`  ${theme}/${id}: ${label}`);
+        const result = await checkCross(window, id, act, keys);
+        for (const x of result.problems) problems.push(`${theme}/${id} ${label}: ${x}`);
+        await result.release();
+      };
+      try {
+        for (let i = 1; i <= 4; i++) {
+          await page.evaluate(() => window.scrollTo(0, 0));
+          await frame.evaluate(e => e.scrollIntoView({ block: "center" }));
+          await sample(page, `shared page ${i}`, true);
+        }
+        // A real click goes to a window of its own: a click on the shared page dismisses other stories' menus.
+        const single = await openGallery(id);
+        try {
+          await single.emulateMedia({ colorScheme: theme });
+          await single.evaluate(t => { document.documentElement.dataset.theme = t; }, theme);
+          await single.locator(".g-frame").evaluate(e => e.scrollIntoView({ block: "center" }));
+          for (let i = 1; i <= 12; i++) {
+            await single.locator('[data-panel-button][aria-pressed="true"]').click();
+            await single.locator('[data-panel-button][aria-pressed="false"]').click();
+            await sample(single, `just reopened ${i}`, false);
+          }
+        } finally {
+          await single.close();
+          await page.bringToFront();
+        }
+      } catch (e) {
+        problems.push(`${theme}/${id}: panel cross exercise failed: ${String(e)}`);
       }
     }
     console.log(`  ${theme}/${id}`);

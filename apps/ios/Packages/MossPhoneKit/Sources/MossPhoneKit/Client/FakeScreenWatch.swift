@@ -5,6 +5,24 @@ import UIKit
 #if DEBUG
 /// What the fake's computer shares: two displays, still pictures of the main one, and its pointer.
 public enum FakeScreenSamples {
+    /// `-screenKind`: what the app's sample computer has (pictures and UI tests). `one` display, one that is 16:9 (`hd`), `none`, or one whose screen
+    /// may not be watched (`refused`).
+    static let kind: String? = {
+        let args = ProcessInfo.processInfo.arguments
+        return args.firstIndex(of: "-screenKind").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil }
+    }()
+    /// `-screenSays`: the sample computer says what the touches and keys sent it.
+    static let says = ProcessInfo.processInfo.arguments.contains("-screenSays")
+    static let refusal = "Screen viewing isn't allowed on this Mac yet: allow Screen Recording for MOSS Screen in MOSS's Settings."
+    static var shared: [ComputerDisplay] {
+        switch kind {
+        case "one", "refused": [displays[0]]
+        case "hd": [ComputerDisplay(id: 1, width: 1920, height: 1080, pixelWidth: 3840, pixelHeight: 2160, scale: 2, main: true)]
+        case "none": []
+        default: displays
+        }
+    }
+
     public static let displays: [ComputerDisplay] = [
         ComputerDisplay(id: 1, x: 0, y: 0, width: 1440, height: 900, pixelWidth: 2880, pixelHeight: 1800, scale: 2, main: true),
         ComputerDisplay(id: 2, x: 1440, y: 0, width: 1920, height: 1080, pixelWidth: 1920, pixelHeight: 1080, scale: 1, main: false),
@@ -23,9 +41,11 @@ public enum FakeScreenSamples {
         }
     }
 
-    public static var pieces: [TabPiece] {
-        let still = FakeDesktop.jpeg()
-        return [.config(codec: .jpeg, width: 1440, height: 900, codecString: "jpeg"),
+    /// Two still pictures of a display, each display's in its own shape.
+    public static func pieces(of display: UInt32) -> [TabPiece] {
+        let size = (shared.first { $0.id == display } ?? displays[0]).size
+        let still = FakeDesktop.jpeg(size)
+        return [.config(codec: .jpeg, width: Int(size.width), height: Int(size.height), codecString: "jpeg"),
                 .frame(key: true, timestamp: 1_000, data: still), .frame(key: true, timestamp: 2_000, data: still)]
     }
 
@@ -50,6 +70,9 @@ public final class FakeScreenWatch: ScreenWatching, @unchecked Sendable {
     private var _inputs: [ScreenInput] = []
     private var _stopped = false
     private var _keyframeRequests = 0
+    private var _takenFrom: [String] = []
+    /// The environment refuses the take in these words.
+    public var takeRefusal: String?
     private var _sound: [Bool] = []
     private var _takesCopies = 0
     private var _pasted: [ScreenClip] = []
@@ -93,6 +116,51 @@ public final class FakeScreenWatch: ScreenWatching, @unchecked Sendable {
             _inputs.append(input)
         }
         if let copies, input == .keyDown(code: 8, flags: [.command]) { say(.copied(.text(copies))) }
+        if FakeScreenSamples.says { tell(told(input)) }
+    }
+    /// What came last stands there until something else comes: a slow test must not miss it.
+    private func tell(_ words: String) {
+        let mine = lock.withLock { tells += 1; return tells }
+        say(.notice(words, brief: true))
+        Task.detached { [weak self] in
+            while true {
+                try? await Task.sleep(for: .seconds(3))
+                guard let self, self.lock.withLock({ self.tells == mine && !self._stopped }) else { return }
+                self.say(.notice(words, brief: true))
+            }
+        }
+    }
+    private var tells = 0
+    /// Which go it is, said in front of what came: the same touch twice is two of them.
+    private var go = 0
+    private var telling: [String] = []
+    private var toldAt = 0.0
+    /// How far the run of wheel steps went, in the computer's points.
+    private var rolled = (x: 0.0, y: 0.0)
+    /// What came in one go, in few words: a run of moves or wheel steps is one of them.
+    private func told(_ input: ScreenInput) -> String {
+        lock.withLock {
+            let now = ProcessInfo.processInfo.systemUptime
+            if now - toldAt > 1 { telling = []; go += 1 }
+            if telling.last?.hasPrefix("wheel") != true { rolled = (0, 0) }
+            toldAt = now
+            let one: String
+            switch input {
+            case .move(let x, let y): one = "move \(Int(x)),\(Int(y))"
+            case .down(let b, _, _, let n): one = "down \(b.rawValue) \(n)"
+            case .up(let b, _, _, let n): one = "up \(b.rawValue) \(n)"
+            case .wheel(let dx, let dy):
+                rolled.x += dx; rolled.y += dy
+                let up = abs(rolled.y) >= abs(rolled.x)
+                one = (up ? (rolled.y > 0 ? "wheel up" : "wheel down") : (rolled.x > 0 ? "wheel left" : "wheel right")) + " \(Int(abs(up ? rolled.y : rolled.x).rounded()))"
+            case .keyDown(let code, let flags): one = "key \(code)" + flags.map { " " + $0.rawValue }.joined()
+            case .keyUp: return "\(go): " + telling.joined(separator: "; ")
+            case .text(let t): one = "text \(t)"
+            }
+            let kind = one.prefix { $0 != " " }
+            if ["move", "wheel"].contains(kind), telling.last?.hasPrefix(kind) == true { telling[telling.count - 1] = one } else { telling.append(one) }
+            return "\(go): " + telling.joined(separator: "; ")
+        }
     }
     /// The sound turned on and off, the times copies were asked for, and what was pasted, marked and reported, in order.
     public var sound: [Bool] { lock.withLock { _sound } }
@@ -120,6 +188,11 @@ public final class FakeScreenWatch: ScreenWatching, @unchecked Sendable {
     public func say(_ e: ScreenCursorEvent) { cursorContinuation.yield(e) }
     /// The computer ends the watch: the next piece is the end.
     public func end(_ reason: TabEndReason, message: String? = nil) { continuation.yield(.ended(reason: reason, message: message)) }
+    public var takenFrom: [String] { lock.withLock { _takenFrom } }
+    public func takeFrom(bot: String) async throws {
+        if let takeRefusal { throw ScreenRefused(words: takeRefusal) }
+        lock.withLock { _takenFrom.append(bot) }
+    }
     public func stop() {
         lock.withLock { _stopped = true }
         continuation.finish()

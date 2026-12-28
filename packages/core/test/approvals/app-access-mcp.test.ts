@@ -27,7 +27,7 @@ const caller = (session: string, bot = session === "s_beta" ? "beta" : "alpha"):
 /** A server that says it asks (or not), and before it answers a `js` call asks whether the session in the call's input, or the
  *  call's own, may use TextEdit. Its own request ids start at 0 and so meet this side's. */
 function skyLike(o: { confirms: boolean; modules?: boolean; locked?: boolean }) {
-  const hellos: unknown[] = [];
+  const hellos: unknown[] = [], cancelled: unknown[] = [];
   /** Says something of its own accord, on the channel opened last. */
   let say: (m: Record<string, unknown>) => void = () => {};
   const open = async (): Promise<McpChannel> => {
@@ -43,7 +43,10 @@ function skyLike(o: { confirms: boolean; modules?: boolean; locked?: boolean }) 
           hellos.push(p!.capabilities);
           reply({ jsonrpc: "2.0", id: m.id, result: { capabilities: { tools: {}, ...(o.confirms ? { experimental: { [ACCESS_META]: { version: ACCESS_VERSION, modules: o.modules ?? true, ...(o.locked === undefined ? {} : { locked: o.locked }) } } } : {}) }, serverInfo: { name: "opensky", version: "1" } } });
         } else if (m.method === "tools/list") reply({ jsonrpc: "2.0", id: m.id, result: { tools: [{ name: "js", description: "Runs a script.", inputSchema: { type: "object", properties: {} } }] } });
+        else if (m.method === "notifications/cancelled") cancelled.push(p!.requestId);
         else if (m.method === "tools/call") {
+          // (A script that goes on until it is stopped.)
+          if (p!.arguments.goesOn === true) return;
           const id = next++;
           waiting.set(id, (a) => reply({ jsonrpc: "2.0", id: m.id, result: { content: [{ type: "text", text: `told ${(a.result as { action: string }).action}` }] } }));
           const session = p!.arguments.as ?? p!._meta?.["moss/session"] ?? null;
@@ -55,7 +58,7 @@ function skyLike(o: { confirms: boolean; modules?: boolean; locked?: boolean }) 
       get closed() { return false; },
     } as unknown as McpChannel;
   };
-  return { open, hellos, say: (m: Record<string, unknown>) => say(m) };
+  return { open, hellos, cancelled, say: (m: Record<string, unknown>) => say(m) };
 }
 
 const PHONES = [{ device: "p".repeat(32), name: "Sam-s-iPhone" }];
@@ -115,6 +118,19 @@ describe("the question over MCP", () => {
     expect([await w.js("s_alpha", { code: "1" }), await w.js("s_beta", { code: "2" })]).toEqual(["told cancel", "Studio is locked."]);
     expect(seen).toEqual([["s_alpha", { code: "1" }], ["s_beta", { code: "2" }]]);
     expect([w.broker.cards().length, w.over.sort()]).toEqual([1, ["s_alpha", "s_beta"]]);
+  });
+
+  test("what a session runs there is ended from here: its call answers why, the server is told to stop, and another session's call goes on", async () => {
+    const w = await world();
+    const mine = w.js("s_alpha", { goesOn: true }), other = w.js("s_beta", { goesOn: true });
+    await Bun.sleep(5);
+    w.mcp.endOnScreen("s_alpha", "The person took over the screen.");
+    expect(await mine).toBe("The person took over the screen.");
+    expect([w.sky.cancelled.length, w.over]).toEqual([1, ["s_alpha"]]);
+    expect(await Promise.race([other, Bun.sleep(20).then(() => "goes on")])).toBe("goes on");
+    w.mcp.endOnScreen("s_beta", "Ended.");
+    expect(await other).toBe("Ended.");
+    expect(await w.js("s_alpha")).toBe("told cancel");
   });
 
   test("the end of a session's last call there is told, and nothing of a server that doesn't ask", async () => {

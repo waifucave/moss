@@ -718,6 +718,8 @@ const POLISH_NAMES = `(async () => {
   }
 })()`;
 // 8: the strip is as wide as the iPhone's (LIST_WIDTH), in every window; each face stands 66 points under the last.
+/** Opens one routine to be edited, with its whole form in sight. */
+const routineOpen = (id: string): string => `(async () => { for (let i = 0; i < 60; i++) { const row = document.querySelector('.side [data-routine="${id}"]'), b = row?.querySelector("[data-routine-edit]"); if (b) { b.click(); await new Promise((r) => setTimeout(r, 400)); row.scrollIntoView({ block: "start" }); return; } await new Promise((r) => setTimeout(r, 50)); } })()`;
 /** Opens the first routine to be edited, in the strip on the right. */
 const ROUTINE_EDIT = `(async () => { for (let i = 0; i < 60; i++) { const b = document.querySelector(".side [data-routine-edit]"); if (b) { b.click(); return; } await new Promise((r) => setTimeout(r, 100)); } throw new Error("no routine to edit"); })()`;
 /** The strip's page takes the window. */
@@ -866,7 +868,7 @@ export const SCENES: readonly Scene[] = [
   { name: "ma2-panel-names", go: { bot: "juniper", panel: true }, run: `document.querySelector('.side__rail [aria-label="Screen"]').click()` },
   // The bell's list, and a file of the chat as a tab at the top.
   { name: "ma2-bell", go: { bot: "maple", panel: false }, run: `(async () => { const until = async (s) => { for (let i = 0; i < 100; i++) { const e = document.querySelector(s); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error("no " + s); }; (await until('.bell > button')).click(); await until('.bell__list li'); await new Promise((r) => setTimeout(r, 500)); })()` },
-  { name: "ma2-file-tabs", go: { bot: "ada", panel: false }, run: `(async () => { const until = async (f, what) => { for (let i = 0; i < 100; i++) { const e = f(); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error("no " + what); }; const sent = () => [...document.querySelectorAll(".messages .reply-files__chip[data-n], .messages .reply-files__picture:is(button)")]; (await until(() => sent()[0], "file in the chat")).click(); await until(() => document.querySelector(".top-tab, .side__file"), "tab"); await new Promise((r) => setTimeout(r, 500)); })()` },
+  { name: "ma2-file-tabs", go: { bot: "ada", panel: false }, run: `(async () => { const until = async (f, what) => { for (let i = 0; i < 100; i++) { const e = f(); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error("no " + what); }; const sent = () => [...document.querySelectorAll(".messages .reply-files__chip[data-n], .messages .reply-files__picture:is(button), .messages .basic-photos__open")]; (await until(() => sent()[0], "file in the chat")).click(); await until(() => document.querySelector(".top-tab, .side__file"), "tab"); await new Promise((r) => setTimeout(r, 500)); })()` },
   // Replies in the chat, the same as a thread, and a message held (its reactions, Reply and Copy).
   { name: "ma2-replies", replies: true, go: { bot: "cobalt", panel: false } },
   { name: "ma2-replies-thread", replies: true, go: { bot: "cobalt", panel: false }, run: `(async () => { const until = async (s) => { for (let i = 0; i < 100; i++) { const e = document.querySelector(s); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error('no ' + s); }; (await until('.said-quote:not([disabled])')).click(); await until('.thread .bubble'); await new Promise((r) => setTimeout(r, 1200)); })()` },
@@ -955,6 +957,21 @@ export const SCENES: readonly Scene[] = [
   { name: "status-return-answer", go: { bot: "maple", panel: false, strip: false, calm: false }, history: "answer" },
   { name: "long-scrolled", go: { bot: "maple", panel: false, strip: false }, run: `(() => { const m = document.querySelector(".messages"); m.scrollTop = Math.round(m.scrollHeight * 0.4); })()` },
   // No internet: the one card, in the chat that asked, under the line that says his message waits (MOSS_RENDER_SCENES=no-internet).
+  { name: "warnings", cards: "warnings", go: { bot: "juniper", panel: false, strip: false }, run: `new Promise((r) => setTimeout(r, 1500))` },
+  { name: "warnings-bell", cards: "warnings", go: { bot: "juniper", panel: false, strip: false }, run: `(async () => {
+    const until = async (what, get) => { for (let i = 0; i < 100; i++) { const e = get(); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error("no " + what); };
+    (await until("bell", () => document.querySelector(".bell > button"))).click();
+    (await until("the allowance's line", () => [...document.querySelectorAll(".notification[data-tint=orange] .notification__line")][1])).click();
+    await until("its sentence", () => document.querySelector(".notification__said"));
+    await new Promise((r) => setTimeout(r, 600));
+  })()` },
+  // The bot answers: every card goes.
+  { name: "warnings-answered", cards: "answered", go: { bot: "juniper", panel: false, strip: false }, run: `(async () => {
+    if (document.querySelector(".bell__list")) document.querySelector(".bell > button").click();
+    for (let i = 0; i < 100 && document.querySelector("[data-warning]"); i++) await new Promise((r) => setTimeout(r, 100));
+    if (document.querySelector("[data-warning]")) throw new Error("a warning stands after the bot's answer");
+    await new Promise((r) => setTimeout(r, 600));
+  })()` },
   { name: "no-internet", cards: "offline", go: { bot: "juniper", panel: false, strip: false }, run: `new Promise((r) => setTimeout(r, 1500))` },
   // Claude Opus 5.6 refused for want of data retention: one card offers Opus 5.5 (MOSS_RENDER_SCENES=model-refused).
   { name: "model-refused", cards: "retention", go: { bot: "juniper", panel: false, strip: false }, run: `new Promise((r) => setTimeout(r, 1500))` },
@@ -962,8 +979,11 @@ export const SCENES: readonly Scene[] = [
   { name: "no-internet-settings-help", go: { page: "settings", section: "models", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); const m = document.querySelector("[data-item='model.local'] [data-help-mark] button"); if (!m) throw new Error("no question mark on the Local model row"); m.click(); })()` },
   // The local model's download, its one line in Settings (MOSS_RENDER_SCENES=local-files).
   ...(["waiting", "battery", "coming", "paused", "no-room", "here", "removed"] as const).map((at): Scene => ({ name: `local-files-${at}`, localFiles: at, go: { page: "settings", section: "models", strip: false }, run: `(async () => { for (let i = 0; i < 100 && !document.querySelector("[data-item='model.localFiles']"); i++) await new Promise((r) => setTimeout(r, 100)); await new Promise((r) => setTimeout(r, 1500)); })()` })),
-  { name: "no-internet-routine", go: { bot: "juniper", panel: true, side: "routines", strip: false }, run: ROUTINE_EDIT },
   { name: "routine-edit", go: { bot: "juniper", panel: true, side: "routines", strip: false }, run: ROUTINE_EDIT },
+  // One the bot made beside the chat, one that didn't run, and one whose time is in another zone.
+  { name: "routine-bots-own", go: { bot: "juniper", panel: true, side: "routines", strip: false }, run: routineOpen("juniper-ferry") },
+  { name: "routine-skipped", go: { bot: "fern", panel: true, side: "routines", strip: false }, run: routineOpen("fern-birthday") },
+  { name: "routine-other-zone", go: { bot: "fern", panel: true, side: "routines", strip: false }, run: routineOpen("fern-notes") },
   { name: "memory", go: { page: "settings", bot: "juniper", botTab: "memory", strip: false }, run: `(() => { document.querySelector("[data-memory-file] button").click(); setTimeout(() => document.querySelector("[data-settings=memory]").scrollIntoView({ block: "start" }), 300); })()` },
   { name: "new-bot", go: { bot: "juniper", panel: false, strip: false }, run: `(() => { document.querySelector('button[aria-label="New bot"]').click(); setTimeout(() => { const i = document.querySelector(".new-bot input"); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set; set.call(i, "Sparrow"); i.dispatchEvent(new Event("input", { bubbles: true })); const t = document.querySelector(".new-bot textarea"); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(t, "Plan our meals for the week and write the shopping list. We don't eat fish."); t.dispatchEvent(new Event("input", { bubbles: true })); }, 300); })()` },
   // Who runs the bots (the lease): another computer runs them, and can't be reached (the question mark open).
@@ -999,9 +1019,13 @@ export const SCENES: readonly Scene[] = [
   { name: "polish-list-width", go: { bot: "juniper", panel: false, strip: false }, run: POLISH_WIDTH },
   // The README's pictures (MOSS_RENDER_SCENES=readme-, the fake engine's README world): light, the usual size, `<scene>.png`
   // with the words of every frame beside it in `<scene>.txt`. A run with no prefix leaves them out.
-  // The website's pictures of the setup guide (MOSS_RENDER_SCENES=site-setup-, a fake engine that serves the guide).
-  { name: "site-setup-provider", go: { bot: "juniper", panel: false, strip: false, guide: "providers" }, run: `(async () => { await new Promise((r) => setTimeout(r, 1500)); if (!/Anthropic/.test(document.querySelector(".setup")?.textContent ?? "")) throw new Error("the guide lists no provider"); })()` },
-  { name: "site-setup-model", go: { bot: "juniper", panel: false, strip: false, guide: "model" }, run: `(async () => { await new Promise((r) => setTimeout(r, 1500)); if (!/Claude Opus 5\\.6/.test(document.querySelector(".setup")?.textContent ?? "")) throw new Error("the guide shows no default model"); })()` },
+  // The website's pictures (MOSS_RENDER_SCENES=site-, the README's world with a fake engine that serves the setup guide too): the window, the card
+  // and the Plugins page, and the guide's first two steps. Both themes, the usual and the narrow size, at double pixels.
+  { name: "site-window", cards: "readme", go: { bot: "moss", panel: false, strip: false, guide: false }, run: README_CHAT },
+  { name: "site-card", cards: "readme", go: { bot: "juniper", panel: false, strip: false, guide: false }, run: README_APPROVAL },
+  { name: "site-plugins", cards: "none", go: { page: "plugins", strip: false, guide: false }, run: `new Promise((r) => setTimeout(r, 1200))` },
+  { name: "site-setup-provider", cards: "none", go: { bot: "juniper", panel: false, strip: false, guide: "providers" }, run: `(async () => { await new Promise((r) => setTimeout(r, 1500)); if (!/Anthropic/.test(document.querySelector(".setup")?.textContent ?? "")) throw new Error("the guide lists no provider"); })()` },
+  { name: "site-setup-model", cards: "none", go: { bot: "juniper", panel: false, strip: false, guide: "model" }, run: `(async () => { await new Promise((r) => setTimeout(r, 1500)); if (!/Claude Opus 5\\.6/.test(document.querySelector(".setup")?.textContent ?? "")) throw new Error("the guide shows no default model"); })()` },
   // MOSS Cloud (MOSS_RENDER_SCENES=cloud-): its choice in the guide with nobody signed in to an account and with one signed in, its row in
   // Settings off and on with what is left today, and the line under a message once the day is used up.
   { name: "cloud-guide-out", cards: "cloud-out", go: { bot: "juniper", panel: false, strip: false, guide: "providers" }, run: CLOUD_GUIDE },
@@ -1028,6 +1052,31 @@ export function partOf<T>(scenes: readonly T[], part: string | undefined): reado
 
 /** The scenes a run draws: those whose name starts with `only` (or with one of several, parted by commas); with no prefix, all but the README's and the pairing's (a world of their own). */
 export function scenesFor(only: string | undefined): readonly Scene[] {
+  if (only === "file-views" || only === "file-views-before") {
+    const selectors = only === "file-views" ? ["iframe", "video", "audio", "img", "canvas"] : ["pre", ".cl-library__nothing", ".cl-library__nothing", "img", "img"];
+    return ["iframe", "video", "audio", "gif", "still"].map((kind, i): Scene => ({
+      name: `file-views-${kind}`, go: { bot: "juniper", panel: true, side: "files" },
+      media: { "prefers-reduced-motion": kind === "still" ? "reduce" : "no-preference" },
+      press: `[data-item="k.sample_${Math.min(i, 3)}"]`,
+      after: `(async () => {
+      const until = async (selector, ready = () => true) => {
+        for (let i = 0; i < 100; i++) {
+          const el = document.querySelector(selector);
+          if (el && ready(el)) return el;
+          await new Promise(r => setTimeout(r, 100));
+        }
+        throw new Error("Missing file preview " + selector);
+      };
+      const view = await until('.cl-library__body ${selectors[i]}', el => !(el instanceof HTMLMediaElement) || el.readyState >= 1);
+      if (view instanceof HTMLMediaElement) {
+        if (view.clientWidth < 300) throw new Error("Too narrow for playback controls");
+        try { await view.play(); } catch (e) { throw new Error("Playback failed: " + e.name); }
+        await until('.cl-library__body ${kind}', el => el.currentTime > 0);
+        view.pause();
+      }
+    })()`,
+    }));
+  }
   if (only === "paste-picture") return [{ name: only, go: { bot: "maple", panel: false, strip: false }, run: `(async () => {
     const box = document.querySelector(".composer textarea");
     const paste = (file) => {
@@ -1227,6 +1276,17 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
     for (let i = 0; i < 80 && document.querySelector(".reply-files__get") === null; i++) await new Promise((r) => setTimeout(r, 100));
     if (document.querySelectorAll(".reply-files__chip").length !== 4 || document.querySelector(".reply-files__get") === null) throw new Error("Missing the files");
   })()` }];
+  // The pictures of one message in their row (scripts/render.ts).
+  if (only === "photo-row") return ([["five", "maple", 5], ["five-on", "maple", 5], ["two", "onyx", 2], ["one", "kite", 0], ["titled", "fern", 5], ["mixed", "cobalt", 4]] as const).map(([name, bot, cards]) => ({
+    name: `photo-row-${name}`, go: { bot, panel: false, strip: false }, run: `(async () => {
+      const all = (of) => document.querySelectorAll(".messages " + of);
+      for (let i = 0; i < 80 && all(${cards === 0 ? '".reply-files__picture"' : '".basic-photos__open"'}).length === 0; i++) await new Promise((r) => setTimeout(r, 100));
+      if (all(".basic-photos__open").length !== ${cards} || all(".basic-photos").length !== ${cards === 0 ? 0 : 1}) throw new Error("Not one row of ${cards}");
+      const track = all(".basic-photos__track")[0];
+      if (track) track.scrollLeft = ${name === "five-on" ? "track.scrollWidth" : "0"};
+      await new Promise((r) => setTimeout(r, 500));
+    })()`,
+  }));
   if (only === "openui-transcript") return [{
     name: only, go: { bot: "maple", panel: false, strip: false },
     run: `(async () => {
@@ -1386,6 +1446,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
     // MOSS_RENDER_SCENES: a prefix to draw only some scenes (`ma2-`); the README's (`readme-`) are light and the usual size only.
     const only = process.env.MOSS_RENDER_SCENES;
     const readme = only !== undefined && only.startsWith("readme-");
+    const website = only?.startsWith("site-") === true;
     /** A real press (the window's own input events, as a person's click) on the first element that matches `selector`, brought into view; false when there is none. */
     // Cross-process frames do not receive Electron's sendInputEvent mouse
     // path. Use Chromium input only on the offscreen unpackaged fixture.
@@ -1431,7 +1492,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
       // sets it back to the engine's (the fake's "system", light on a runner), which drew every scene after one of those light.
       renderTheme.held = theme;
       nativeTheme.themeSource = theme;
-      for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : only === "paste-picture" ? [{ name: "usual", width: 1512, height: 949 } as const] : readme ? SIZES.slice(0, 1) : SIZES) {
+      for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : only === "paste-picture" || only === "photo-row" || only?.startsWith("file-views") ? [{ name: "usual", width: 1512, height: 949 } as const] : readme ? SIZES.slice(0, 1) : website ? SIZES.slice(0, 2) : SIZES) {
         win.setContentSize(size.width, size.height);
         const scenes = partOf(scenesFor(only), process.env.MOSS_RENDER_PART).flatMap(scene => scene.name === "menu-bar-card" && only === "menu-bar-card" && size.name === "usual"
           ? [1, 2, 3].map(n => ({ ...scene, name: scene.name + "-" + n, go: { ...scene.go, menu: "juniper-" + n } })) : [scene]);
@@ -1623,6 +1684,41 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
           if (scene.press !== undefined) {
             if (!(await pressOn(scene.press))) { scriptFailed = true; o.log(`render: ${scene.name}: nothing to press at ${scene.press}`); }
             else if (scene.after !== undefined) await win.webContents.executeJavaScript(scene.after).catch((err: unknown) => { scriptFailed = true; o.log(`render: ${scene.name} script failed: ${String(err)}`); });
+          }
+          if (only === "file-views" && scene.name === "file-views-iframe") {
+            // The frame can be in the tree before the page is painted. Look for its heading against the paper.
+            const visible = await until(async () => {
+              const rect = await win.webContents.executeJavaScript(`(() => {
+                const r = document.querySelector(".cl-library__body iframe")?.getBoundingClientRect();
+                return r && { x: Math.round(r.x + 30), y: Math.round(r.y + 30), width: 280, height: 100 };
+              })()`) as Electron.Rectangle | undefined;
+              if (!rect) return false;
+              const pixels = (await win.webContents.capturePage(rect)).toBitmap();
+              let light = 0, dark = 0;
+              for (let i = 0; i < pixels.length; i += 4) {
+                if (pixels[i]! > 200) light++;
+                if (pixels[i]! < 80) dark++;
+              }
+              return light > 100 && dark > 100;
+            }, 10_000);
+            if (!visible) { scriptFailed = true; o.log("render: missing file page heading"); }
+          }
+          if (only === "file-views" && (scene.name === "file-views-gif" || scene.name === "file-views-still")) {
+            const still = scene.name === "file-views-still";
+            // The dot covers the left quarter in frame one, the right in frame two.
+            const at = await win.webContents.executeJavaScript(`(() => {
+              const r = document.querySelector(".cl-library__body .cl-library__whole")?.getBoundingClientRect();
+              return r && { x: Math.round(r.x + r.width / 4), y: Math.round(r.y + r.height / 2) };
+            })()`) as { x: number; y: number } | undefined;
+            const samples: number[] = [];
+            if (at) for (let i = 0; i < 10; i++) {
+              await sleep(110);
+              const shot = await win.webContents.capturePage({ ...at, width: 3, height: 3 });
+              samples.push(shot.toBitmap()[0] ?? 128);
+            }
+            const dark = samples.some(v => v < 80), light = samples.some(v => v > 200);
+            o.log(`render: ${scene.name} first frame ${dark}, second frame ${light}`);
+            if (!dark || light === still) scriptFailed = true;
           }
           if (scene.inPage !== undefined) {
             const page = win.webContents.mainFrame.framesInSubtree.find((f) => !f.detached && f.url.startsWith("moss-page://"));
@@ -1848,7 +1944,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
               await sleep(300);
             }
           }
-          if (scene.name.startsWith("readme-")) {
+          if (/^(readme|site)-/.test(scene.name)) {
             // The words of every frame (the sealed card's too) beside the picture, and none of them may be a leak.
             const parts: string[] = [];
             for (const [i, f] of win.webContents.mainFrame.framesInSubtree.entries()) {

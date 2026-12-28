@@ -18,20 +18,25 @@ struct FakeHostSettings {
     var secrets: [(name: String, purpose: String, lastUsed: Int64?)] = []
     struct Routine {
         var id: String, name: String, state: String, schedule: String, text: String
-        var model: String?
-        var effort: String?
-        var own: String?
+        var lately: PhoneRoutine.Lately?
         var bot = "alpha"
-        var view: PhoneRoutine { PhoneRoutine(id: id, bot: bot, name: name, state: state, triggers: [.init(summary: schedule)], model: model, effort: effort, own: own, lately: own == nil ? nil : .init(runs: 9, brought: 2)) }
+        var thread = RoutineThread.fork
+        var zone: String?, why: String?
+        /// What starts it where that is no schedule, and the form it is changed in: none where the environment is older or its plugin is off.
+        var starts: PhoneRoutine.Trigger?, form: RoutineTrigger?
+        private var triggers: [PhoneRoutine.Trigger] { [starts ?? .init(summary: schedule)] }
+        private var once: Bool? { schedule.hasPrefix("at ") ? true : nil }
+        var view: PhoneRoutine { PhoneRoutine(id: id, bot: bot, name: name, state: state, triggers: triggers, pausedWhy: why, lately: lately, once: once, thread: thread, zone: zone) }
         var wire: [String: Any] {
-            var o: [String: Any] = ["id": id, "bot": bot, "name": name, "state": state, "triggers": [["type": "schedule", "summary": schedule]]]
-            o["model"] = model; o["effort"] = effort; o["own"] = own
+            var o: [String: Any] = ["id": id, "bot": bot, "name": name, "state": state, "triggers": triggers.map { ["type": $0.type ?? "", "summary": $0.summary] }]
+            o["pausedWhy"] = why; o["once"] = once; o["thread"] = thread.rawValue; o["zone"] = zone
+            if let lately { o["lately"] = ["runs": lately.runs, "brought": lately.brought] }
             return o
         }
     }
     var routines = [
-        Routine(id: "morning", name: "Morning summary", state: "active", schedule: "0 9 * * 1-5", text: "Read my calendar and the unread mail.\nWrite five lines: what is due today and what can wait.", own: "You said the mornings are hectic."),
-        Routine(id: "weekly", name: "Weekly review", state: "paused", schedule: "0 16 * * 5", text: "Look over the week's notes and list what is still open."),
+        Routine(id: "morning", name: "Morning summary", state: "active", schedule: "0 9 * * 1-5", text: "Read my calendar and the unread mail.\nWrite five lines: what is due today and what can wait.", lately: .init(runs: 9, brought: 2)),
+        Routine(id: "weekly", name: "Weekly review", state: "paused", schedule: "0 16 * * 5", text: "Look over the week's notes and list what is still open.", thread: .main),
     ]
     /// Each bot's instructions, by its id.
     var instructions: [String: String] = ["alpha": "Plan our meals for the week and write the shopping list. We don't eat fish."]
@@ -119,6 +124,15 @@ struct FakeHostSettings {
         let p = (try? JSONSerialization.jsonObject(with: Data(params.utf8)) as? [String: Any]) ?? [:]
         let id = p["id"] as? String ?? ""
         switch method {
+        case "plugin.connector.list":
+            return .json(json(["connectors": [["id": "notes", "name": "Notes", "about": "Read notes", "address": "https://example.com/notes", "access": "sign-in"]]]))
+        case "plugin.get":
+            guard let plugin = plugins.first(where: { $0.id == id }) else { throw Refused(words: "Unknown plugin") }
+            return .json(json(["plugin": ["id": id, "name": plugin.name, "version": "1.0", "source": plugin.source, "scope": "both", "enabled": plugin.enabled, "pinned": false]]))
+        case "plugin.index.list": return .json(json(["indexes": [["url": "https://example.com/index"]]]))
+        case "plugin.index.add": return .card(["title": .text("Add this plugin index?"), "detail": .list([p["url"] as? String ?? ""])])
+        case "plugin.index.search": return .json(json(["entries": [["id": "notes", "name": "Notes", "index": "https://example.com/index", "versions": [["version": "1.0.0"]]]]]))
+        case "plugin.update": return .json(json(["updated": [], "offered": []]))
         case "plugin.list":
             let rows = plugins.map { x -> [String: Any] in
                 var o: [String: Any] = ["id": x.id, "name": ["en": x.name], "state": x.state, "enabled": x.enabled, "source": x.source, "labels": x.labels]
@@ -186,21 +200,34 @@ struct FakeHostSettings {
         case "routine.create":
             guard let bot = p["bot"] as? String, let name = p["name"] as? String, let line = p["schedule"] as? String, let text = p["instructions"] as? String else { throw Refused(words: "a routine needs a name, a schedule and instructions") }
             if case .written = RoutineSchedule(line) { throw Refused(words: "the schedule \u{201C}\(line)\u{201D} doesn't read") }
-            routines.append(Routine(id: "\(bot)-made-\(routines.count)", name: name, state: "active", schedule: line, text: text, model: p["model"] as? String, effort: p["effort"] as? String, bot: bot))
+            routines.append(Routine(id: "\(bot)-made-\(routines.count)", name: name, state: "active", schedule: line, text: text, bot: bot, thread: (p["thread"] as? String).flatMap(RoutineThread.init(rawValue:)) ?? .fork))
             return .json(json(["routine": routines[routines.count - 1].wire]))
         case "routine.get", "routine.edit":
             guard let i = routines.firstIndex(where: { $0.id == id }), p["bot"] as? String == routines[i].bot else { throw Refused(words: "no routine \(id) of this bot on this environment") }
             if let patch = p["patch"] as? [String: Any] {
                 if let s = patch["schedule"] as? String, case .written = RoutineSchedule(s) { throw Refused(words: "the schedule \u{201C}\(s)\u{201D} doesn't read") }
+                if let t = patch["trigger"] as? [String: Any], let typed = t["fields"] as? [String: String] {
+                    guard let form = routines[i].form, form.type == t["type"] as? String else { throw Refused(words: "what starts the routine has changed meanwhile; open it again") }
+                    let fields = form.fields.merging(typed) { _, new in new }.filter { !$0.value.isEmpty }
+                    guard fields["in"]?.range(of: "(^|/)[CGUW][A-Z0-9]{6,}", options: .regularExpression) != nil else {
+                        throw Refused(words: "\u{201C}\(fields["in"] ?? "")\u{201D} isn't one place in Slack. Slack only lets MOSS watch one channel, or one person's direct messages to the signed-in person, not a person or words everywhere.")
+                    }
+                    routines[i].form = RoutineTrigger(type: form.type, title: form.title, fields: fields, form: form.form)
+                    routines[i].starts = .init(summary: SampleData.slackWords(fields), type: form.type)
+                }
                 if let v = patch["name"] as? String { routines[i].name = v }
-                if let v = patch["schedule"] as? String { routines[i].schedule = v }
+                if let v = patch["schedule"] as? String {
+                    routines[i].schedule = v; routines[i].zone = nil
+                    if routines[i].why != nil { routines[i].why = nil; routines[i].state = "active" }
+                }
+                if let v = (patch["thread"] as? String).flatMap(RoutineThread.init(rawValue:)) { routines[i].thread = v }
                 if let v = patch["instructions"] as? String { routines[i].text = v }
                 if let v = patch["paused"] as? Bool { routines[i].state = v ? "paused" : "active" }
-                if patch["model"] != nil { routines[i].model = patch["model"] as? String }
-                if patch["effort"] != nil { routines[i].effort = patch["effort"] as? String }
                 return .json(json(["routine": routines[i].wire]))
             }
-            return .json(json(["routine": routines[i].wire, "instructions": routines[i].text + "\n"]))
+            var got: [String: Any] = ["routine": routines[i].wire, "instructions": routines[i].text + "\n"]
+            got["trigger"] = try routines[i].form.map { try JSONSerialization.jsonObject(with: JSONEncoder().encode($0)) }
+            return .json(json(got))
         case "settings.icon": return .json(json(["png": id == "opensky:com.example.notebook" ? SampleData.appIconPNG as Any : (SampleData.connectIcons[id].map { $0 as Any } ?? NSNull())]))
         case "reads.list": return .json(ruleList)
         case "reads.deny":

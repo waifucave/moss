@@ -5,6 +5,7 @@ import com.waifucave.moss.phone.model.BranchPlace
 import com.waifucave.moss.phone.model.MessageBox
 import com.waifucave.moss.phone.model.OwnWorkListing
 import com.waifucave.moss.phone.model.OwnWorkLook
+import com.waifucave.moss.phone.model.PhoneControls
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -12,6 +13,35 @@ import org.junit.Test
 
 /** What a coding session's message box asks the engine, and reads of its answers. */
 class MessageBoxCallsTest {
+    @Test fun onlyTheOpenedTaskReadsOutput() = runBlocking {
+        val asked = mutableListOf<String>()
+        val calls = EngineCalls({ method, params ->
+            asked += "$method $params"
+            Decode.parse(when (method) {
+                "session.tasks" -> """{"tasks":[{"id":"job","kind":"command","title":"Build","startedAt":1,"state":"running","failed":0,"canStop":true,"step":"one","output":true}],"running":1,"finished":0}"""
+                "session.taskOutput" -> """{"command":"make test","text":"ok","cut":true}"""
+                "session.labels" -> """{"labels":[{"of":"call:one","label":"Build"}],"making":[]}"""
+                "session.stopTask" -> """{"stopped":1}"""
+                else -> """{"ok":true}"""
+            })
+        }) { "shown $it" }
+        val list = calls.work("s")
+        assertEquals("shown Build", list.live("one")?.title)
+        assertEquals(1, asked.size)
+        val output = calls.taskPrint("s", "job")
+        assertEquals("shown make test", output.command)
+        assertEquals("shown ok", output.text)
+        assertEquals(true, output.cut)
+        assertEquals("shown Build", calls.labels("s", listOf("call:one"), false).labels["call:one"])
+        calls.labels("s", listOf("call:one"), true)
+        calls.stopTask("s", "job")
+        calls.stopTask("s", null)
+        calls.clearTasks("s")
+        assertEquals(listOf("""session.tasks {"id":"s"}""", """session.taskOutput {"id":"s","task":"job"}""",
+            """session.labels {"id":"s","of":["call:one"]}""", """session.labels {"id":"s","make":true,"of":["call:one"]}""",
+            """session.stopTask {"id":"s","task":"job"}""", """session.stopTask {"id":"s"}""", """session.clearTasks {"id":"s"}"""), asked)
+    }
+
     @Test fun itIsReadAndPressed() = runBlocking {
         val asked = mutableListOf<String>()
         val answers = mutableMapOf(
@@ -31,7 +61,9 @@ class MessageBoxCallsTest {
         assertEquals(listOf("""session.offers {"id":"c1"}""", """session.context {"id":"c1"}""", """session.takeBack {"id":"c1","seq":7}""",
             """session.sendWaiting {"id":"c1","seq":8}""", """session.compact {"id":"c1"}""", """session.sideChat {"id":"c1"}"""), asked)
         asked.clear()
-        assertNull(calls.act("c1", BoxAct.Resend))
+        calls.controls.value = PhoneControls(setOf("worktree"))
+        answers["session.resend"] = """{"seq":42}"""
+        assertEquals(42L, calls.resend("c1"))
         assertEquals(listOf("""session.resend {"session":"c1"}"""), asked)
         asked.clear()
         assertEquals("c10", calls.act("c1", BoxAct.Branch(4, BranchPlace.worktree)))

@@ -24,6 +24,8 @@ export class FakeSessionMessenger implements SessionMessenger {
   async send(from: string, raw: SendMessageToolInput): Promise<{ delivered: string } | { refused: string }> {
     const input = SendMessageToolInput.safeParse(raw);
     if (!input.success) return { refused: "SendMessage takes a message and, to name a session, `to`." };
+    const { message } = input.data;
+    if (message === undefined) return { refused: "No notices here." };
     const me = this.#view(from);
     if (me === undefined) return { refused: "This session isn't known here." };
     const wrote = new Set(this.world.botsThatWrote(from));
@@ -49,7 +51,7 @@ export class FakeSessionMessenger implements SessionMessenger {
     }
     recent.push(now);
     this.#sent.set(from, recent);
-    const text = input.data.message;
+    const text = message;
     // A bot's own session to anything of a bot's: the bots' own form; a bot's agent to its own bot's conversation or side thread:
     // `agent`; every other (a session to a session, to another bot's conversation): that session's own message, never the person's.
     const toBotItself = target.kind === "bot" || target.kind === "side-thread";

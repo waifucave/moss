@@ -60,10 +60,11 @@ describe("the switch", () => {
 });
 
 describe("a bot's instructions", () => {
-  test("a bot only gets the four basic parts, asks with the question tool, a coding reply keeps the larger catalogue", () => {
+  test("a bot only gets the three basic parts, asks with the question tool, a coding reply keeps the larger catalogue", () => {
     expect(BOT_REPLIES).toContain("```moss-bot");
-    for (const type of ["links", "photos", "map", "session"]) expect(BOT_REPLIES).toContain(`"type":"${type}"`);
+    for (const type of ["links", "map", "session"]) expect(BOT_REPLIES).toContain(`"type":"${type}"`);
     expect(BOT_REPLIES).not.toContain('"type":"choices"');
+    expect(BOT_REPLIES).not.toMatch(/photos/);
     expect(BOT_REPLIES).not.toContain("openui-lang");
     expect(BOT_REPLIES).not.toMatch(/BarChart|FormControl|CheckBoxGroup/);
     expect(VISUAL_ANSWERS_TEXT).not.toContain("```moss-bot");
@@ -118,6 +119,14 @@ describe("a bot's instructions", () => {
 
   test("how a bot works: to the end, never empty, facts apart from guesses, an agent's report looked at first; the safety rules hold", () => {
     for (const said of ["the safety rules always hold", "Carry a task to its end", "hard to undo", "Never come back empty", "what is fact, what others claim and what you guess", "never invent a source", "a claim, not yet a result"]) expect(BOT_WORKING).toContain(said);
+  });
+
+  test("a short reply still calls for gathering facts, and a dead end for saying what was tried", () => {
+    const turn = besideMessage("What's this?", "What's this?");
+    expect(turn).toContain("gather the facts you need");
+    expect(turn).not.toMatch(/WebFetch|browser|picture|\d+ words/i);
+    expect(BOT_WORKING).toContain("say what you tried, what you have and what is missing");
+    expect(BOT_WRITING + turn).not.toMatch(/Leave out what you tried|How you worked stays out/);
   });
 
   test("a bot with no instructions of its own carries the section alone", async () => {

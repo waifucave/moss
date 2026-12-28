@@ -16,12 +16,14 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { programs as stagedPrograms } from "./programs";
+import { pagePreview } from "./preview";
+import { postWithFacts } from "./post-facts";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { buildWebFetchDigestRequest, buildWebFetchMultiDigestRequest, createExaMcpHttpTransport, createExaSearchClient, isDomainBlocked, mergeDomainLists, unfetchableUrlReason, upgradeToHttps, type ExaSearchClient, type ExaSearchResult } from "@waifucave/clover-web";
 import {
-  NOT_INSTALLED, describeSaved, fmtBytes, isDashUrl, isKnownVideoHost, isPostAddress, isWeChatArticle, isWeChatHost, kindOf, nameBase, oneLine, pageDocument, pageHasDash, pageShowsVideo, readPost, saveResponse, settingsLine, statFree, videoCapBytes, videoDocument, videoLimitBytes, viaDirect, viaWeChat, viaYtDlp, WEB_FETCH_TOTAL_MS,
+  NOT_INSTALLED, POST_ANSWER_MAX_BYTES, describeSaved, fmtBytes, isDashUrl, isKnownVideoHost, isPostAddress, isWeChatArticle, isWeChatHost, kindOf, nameBase, oneLine, pageDocument, pageHasDash, pageShowsVideo, saveResponse, settingsLine, statFree, videoCapBytes, videoDocument, videoLimitBytes, viaDirect, viaWeChat, viaYtDlp, WEB_FETCH_TOTAL_MS,
   type CoreFetch, type DocumentFacts, type MediaCtx, type ResourceLinkItem, type Saved, type VideoOptions, type VideoResult, type Wanted, type WebDocument,
 } from "@waifucave/clover-web/media";
 
@@ -236,6 +238,7 @@ interface ItemOutcome {
   links: ResourceLinkItem[];
   doc?: { url: string; title?: string; text: string };
   imageOnly?: boolean;
+  post?: boolean;
   failed?: boolean;
 }
 
@@ -404,7 +407,8 @@ export function webTools(o: WebToolsOptions) {
       const prompt = items[i]!.prompt ?? (multi ? undefined : topPrompt);
       if (prompt !== undefined && oc.doc !== undefined) {
         const reply = await readWith({ text: oc.doc.text, prompt }, model, signal);
-        if (multi) lines.push(`Answer for ${items[i]!.raw}`);
+        if (oc.post) lines.push("Reader's answer:");
+        else if (multi) lines.push(`Answer for ${items[i]!.raw}`);
         lines.push(reply ?? READER_UNAVAILABLE_ITEM);
       } else if (prompt !== undefined && oc.imageOnly === true) {
         lines.push(`${items[i]!.raw} is an image file, saved above; there is no document to read for it.`);
@@ -497,7 +501,7 @@ export function webTools(o: WebToolsOptions) {
     if (f.site !== undefined && f.kind === "post") bits.push(`${f.site} post`);
     else bits.push(f.kind === "post" ? "a post" : f.kind === "video" ? "a video page" : "a page");
     bits.push(`${fmtBytes(bytes)} of markdown`);
-    if (f.images > 0) bits.push(`${f.images} image address${f.images === 1 ? "" : "es"}`);
+    if (f.images > 0) bits.push(`${f.images} image address${f.images === 1 ? "" : "es"}${f.kind === "post" ? " in the document" : ""}`);
     if (f.comments !== undefined && f.comments.included > 0) bits.push(f.comments.total !== undefined ? `comments (${f.comments.included.toLocaleString("en-US")} of ${f.comments.total.toLocaleString("en-US")})` : `the first ${f.comments.included} comments`);
     if (f.transcript) bits.push("a transcript from its captions");
     return bits.join(", ");
@@ -510,6 +514,7 @@ export function webTools(o: WebToolsOptions) {
     return {
       lines: [`${displayUrl} saved as a document file: ${path} (${factsLine(doc.facts, bytes)})`, ...extraLines, ...notes],
       links: [link, ...extraLinks],
+      post: doc.facts.kind === "post",
       doc: { url: displayUrl, ...(doc.facts.title === undefined ? {} : { title: doc.facts.title }), text: doc.markdown },
     };
   }
@@ -538,15 +543,19 @@ export function webTools(o: WebToolsOptions) {
     // Routing, in order: a post's own reader, a WeChat article as a page, the WeChat video host, a known video
     // site, then a plain page.
     if (isPostAddress(url)) {
-      let doc: WebDocument | undefined;
+      let post;
       try {
-        doc = await readPost({ fetch: o.fetch, signal: ctx.signal, blocked, words: MEDIA_WORDS, ...(o.video?.signIn === undefined ? {} : { signIn: o.video.signIn }) }, url);
+        post = await postWithFacts({ fetch: o.fetch, signal: ctx.signal, blocked, words: MEDIA_WORDS, signIn: o.video?.signIn }, url, async copy => {
+          const { body, atLimit } = await readCapped(copy, POST_ANSWER_MAX_BYTES + 1, ctx.signal);
+          return atLimit ? undefined : JSON.parse(body);
+        });
       } catch (err) {
         if (ctx.signal.aborted) throw err;
         return failed(defusePage(oneLine(err instanceof Error ? err.message : String(err))));
       }
-      if (doc !== undefined) {
-        const lines: string[] = [];
+      if (post !== undefined) {
+        const { doc } = post;
+        const lines = post.lines.map(defusePage);
         const links: ResourceLinkItem[] = [];
         if (doc.facts.video !== undefined && item.video !== false) {
           const r = await tryYtDlp(ctx, doc.facts.video, want, false);
@@ -725,13 +734,16 @@ export function webTools(o: WebToolsOptions) {
     }
     const { body, atLimit } = await readCapped(res, WEB_FETCH_BODY_MAX_BYTES, signal);
     const isHtml = type.includes("html") || /^\s*<(!doctype html|html)/i.test(body);
+    const extraLines: string[] = note === undefined ? [] : [note];
     let doc: WebDocument;
     if (isHtml) {
       doc = await pageDocument(body, finalUrl);
+      const preview = pagePreview(body, finalUrl, blocked());
+      if (preview.title) doc.facts.title = preview.title;
+      if (preview.image) extraLines.push(`Main image: ${defusePage(preview.image)}`);
     } else {
       doc = { markdown: body.endsWith("\n") || body === "" ? body : `${body}\n`, facts: { kind: "page", images: 0, transcript: false, notes: [] } };
     }
-    const extraLines: string[] = note === undefined ? [] : [note];
     // Never read another chunk just to distinguish a cut from an exact fit.
     if (atLimit) extraLines.push("[Reached the 5 MiB source limit. The document may be incomplete. Look for a smaller page or a section with its own address.]");
     const extraLinks: ResourceLinkItem[] = [];

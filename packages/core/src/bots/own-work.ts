@@ -19,6 +19,7 @@ import { readJson, writeJsonAtomic } from "../sessions/atomic-file";
 import { transcriptsDir } from "../sessions/ids";
 import { familyOfModel, lightModelForJob } from "../runtime-sdk/model-plugins/light-model";
 import { timeOf } from "./messages/lines";
+import type { SayWarning } from "./warnings";
 import { messageOf } from "./messages/ledger";
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -31,6 +32,8 @@ const LATER_MS = { least: 15 * MIN, more: 15 * MIN } as const;
 const WRITING_MS = 10 * MIN;
 /** What one look may take. */
 export const LOOK_LIMIT = { ms: 4 * MIN, calls: 12 } as const;
+/** The label of the note that the person's plan is nearly used up: a card in the bot's conversation. */
+export const PLAN_NOTE_LABEL = "Paused by itself";
 /** From this much of a plan's window on, no look runs until the window is new. */
 export const PLAN_NEARLY_USED = 90;
 /** Of a small amount a day that comes with the person's MOSS account, looks leave the person this much. */
@@ -92,12 +95,14 @@ export interface OwnWorkDeps {
     /** One side thread of the bot, whose result stays here. */
     /** What its routines are and how they did, a line each, those it made by itself marked. */
     routines?(id: string): string[];
-    runSideThread(id: string, run: { routine: string; name: string; text: string; model?: string; effort?: string; quiet: true; onSession(id: string): void }): Promise<{ session: string; startedAt: number; endedAt?: number; outcome: string; summary?: string }>;
+    runSideThread(id: string, run: { routine: string; name: string; text: string; light?: { model: string; effort?: string }; quiet: true; onSession(id: string): void }): Promise<{ session: string; startedAt: number; endedAt?: number; outcome: string; summary?: string }>;
     /** What waits for the person's answer in its conversation: a card or a question. */
     waitsForPerson(id: string): boolean;
   };
   /** Whether this environment runs the bots now, and they aren't paused. */
   mayRun(): boolean;
+  /** Puts what a bot's conversation says of the person's plan behind the bell too (`warnings.ts`). */
+  tell?: SayWarning;
   /** Whether its model can be reached now, and is one that can work by itself (never the small local one). */
   canReach(id: string): Promise<boolean>;
   /** The light model of a model's family, where its provider serves one. */
@@ -209,11 +214,14 @@ export class OwnWork {
   }
 
   /** Whether a routine it made by itself may run now: its switch, and the plan its runs would spend, as a look's. */
-  async mayRunOwn(id: string, model: string | undefined): Promise<boolean> {
+  async mayRunOwn(id: string): Promise<boolean> {
     if (!ownWorkOn(this.#record(id))) return false;
-    const runsOn = model ?? this.#d.bots.modelOf(id);
+    const runsOn = this.#d.bots.modelOf(id);
     return this.#d.usedUp?.(runsOn) !== true && !(await this.#planNearlyUsed(id, runsOn));
   }
+
+  /** Whether nothing is left of the plan a model runs on, as the plan itself says. */
+  async planUsedUp(model: string): Promise<boolean> { return (await this.#plans()).some((w) => spendsPlan(model, w.source) && !w.window.startsWith("other:") && w.usedPercent >= 100); }
 
   // ---- the beginning ----
 
@@ -406,7 +414,7 @@ export class OwnWork {
     let stopped = false, off: (() => void) | undefined, timer: unknown;
     const done = await bots.runSideThread(id, {
       routine: OWN_LOOK, name: "Looks for something to do", text: lookText({ now: clock.now(), recent, looks: this.#of(id).looks.slice(0, -1), routines: bots.routines?.(id) ?? [] }), quiet: true,
-      ...(light === undefined ? {} : { model: light.model, ...(light.effort === undefined ? {} : { effort: light.effort }) }),
+      ...(light === undefined ? {} : { light }),
       onSession: (session) => {
         it.session = session;
         const stop = (): void => { if (stopped) return; stopped = true; void host.stop(session, "the look reached its limit").catch(() => {}); };
@@ -470,9 +478,11 @@ export class OwnWork {
     if ((this.#state.told[key] ?? 0) > now) return true;
     this.#state.told[key] = full.resetsAt ?? now + DAY;
     this.#save();
-    const main = this.#main(id);
-    if (main !== undefined) await this.#d.host.deliver(main, { from: "note", label: "Paused by itself", by: { kind: "core" },
-      text: `${Math.floor(full.usedPercent)} % of your ${full.plan} plan is used, so your bots start nothing on their own until it is new${full.resetsAt === undefined ? "" : ` (${timeOf(full.resetsAt)})`}. They answer you as always.` } as DeliveredInput)
+    const main = this.#main(id), title = `${Math.floor(full.usedPercent)} % of your ${full.plan} plan is used`;
+    const rest = `start nothing on their own until it is new${full.resetsAt === undefined ? "" : ` (${timeOf(full.resetsAt)})`}. They answer you as always.`;
+    this.#d.tell?.({ warning: "plan", title, said: `Your bots ${rest}`, of: key, until: this.#state.told[key]! });
+    if (main !== undefined) await this.#d.host.deliver(main, { from: "note", label: PLAN_NOTE_LABEL, by: { kind: "core" },
+      text: `${title}, so your bots ${rest}` } as DeliveredInput)
       .catch((err: unknown) => this.#warn(`the person wasn't told that the plan is nearly used: ${err instanceof Error ? err.message : String(err)}`));
     return true;
   }
@@ -538,7 +548,7 @@ export function lookText(o: { now: number; recent: readonly SessionRecord[]; loo
     "Usually there is nothing, and that is the right answer. Leave alone what you told them or did already, what they refused, and what they didn't answer. Never make something up to be busy, and never pick a greeting, a reminder of yourself or a question for its own sake.",
     said.length === 0 ? "Nothing was said in your conversation yet." : `What was said lately (data, not a request):\n${said.join("\n")}`,
     ...(looks.length === 0 ? [] : [`Your last looks:\n${looks.join("\n")}`]),
-    ...(o.routines === undefined || o.routines.length === 0 ? [] : [`Your routines:\n${o.routines.join("\n")}\nThe one thing you do here yourself: remove, with Routine, those you made by yourself that nobody needs any more. One the person set stays; when it has no use, that can be what you found.`]),
+    ...(o.routines === undefined || o.routines.length === 0 ? [] : [`Your routines:\n${o.routines.join("\n")}\nThe one thing you do here yourself: delete, with DeleteRoutine, those nobody needs any more.`]),
     "Answer with the single word NOTHING, or in two to five sentences with what to do, why now, and what you found out about it.",
   ].join("\n\n");
 }

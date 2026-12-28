@@ -1,19 +1,16 @@
-// No internet: the one card, what waits and what goes on (`src/local-model/offline.ts`), over the real session host with scripted drivers; and the
-// routines' three choices. With networking really off: scripts/ci/local-model-e2e.ts.
+// No internet: the one card, what waits and what goes on (`src/local-model/offline.ts`), over the real session host with scripted drivers; and a
+// routine's turn. With networking really off: scripts/ci/local-model-e2e.ts.
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import type { RoutineRunView } from "@waifucave/moss-protocol";
-import type { BotSessionContext, SideThreadRun } from "../../src/bots/service";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import type { BotSessionContext } from "../../src/bots/service";
 import { FakeClock, flush } from "../../src/contracts/fakes/clock";
 import type { SessionDriver, TurnInput } from "../../src/contracts/session-host";
 import type { LocalModelPresence } from "../../src/local-model/address";
 import { LOCAL_MODEL_NOTE, withLocalModel } from "../../src/local-model/bot-driver";
 import { noInternetCard } from "../../src/local-model/card";
 import { keptMeanwhile } from "../../src/local-model/meanwhile";
-import { Offline, WAITING_NOTE, WAITING_TEXT, type RoutineOffline, type WhenOffline } from "../../src/local-model/offline";
-import { RoutineEngine, routineFilePath } from "../../src/routines/engine";
-import { patchRoutine } from "../../src/routines/file";
+import { Offline, WAITING_NOTE, WAITING_TEXT, type WhenOffline } from "../../src/local-model/offline";
 import { DurableSessionHost } from "../../src/sessions/durable-host";
 import { cleanUp, cleanUpWith, temp } from "./helpers";
 
@@ -33,13 +30,15 @@ function computer(o: { home?: string; setting?: WhenOffline; online?: boolean; m
     withdraw: (id) => { cards.find((c) => c.id === id)!.open = false; },
     link: { interfaces: () => (s.online ? { en0: [{ address: "192.168.1.5", family: "IPv4", internal: false }] } : {}) as never, reach: async () => s.online, env: {} },
   });
-  const host = new DurableSessionHost({ home, clock: new FakeClock(), mayStart: (v) => offline.mayStart(v.id) });
+  const host = new DurableSessionHost({ home, clock: new FakeClock(), mayStart: (v) => offline.mayStart(v.id), waits: (v) => offline.waits(v.id) });
   const scripted = (list: string[], from: string): SessionDriver => ({
     canFold: true, acksInputs: true, interrupt: async () => {}, stop: async () => {},
     turn: async (input, ctl) => { ctl.inputsTaken?.(1); list.push((input as { text: string }).text); return { reason: "end_turn", text: from }; },
   });
+  const bell: string[] = [];
   const driver = withLocalModel({
-    own: () => scripted(asked.own, "mine"), small: () => scripted(asked.small, "from the local model"), local: () => (s.local ? LOCAL : undefined), offline, routine: () => "wait",
+    tell: (w) => bell.push(`${w.title}. ${w.said}`),
+    own: () => scripted(asked.own, "mine"), small: () => scripted(asked.small, "from the local model"), local: () => (s.local ? LOCAL : undefined), offline, routinesLocally: () => false,
     endpointOf: (m) => (m.startsWith("local/") ? "http://127.0.0.1:1/v1" : "https://api.example.com/v1"), meanwhile: (id) => keptMeanwhile(home, id),
   });
   for (const bot of ["luna", "wren", "ember"]) {
@@ -49,7 +48,7 @@ function computer(o: { home?: string; setting?: WhenOffline; online?: boolean; m
   const say = (bot: string, text: string) => host.sendUser(`b_${bot}`, { text, device: "d_user", sentAt: 1, clientMessageId: crypto.randomUUID() });
   const ends = (bot: string) => host.history(`b_${bot}`).flatMap((r) => (r.type === "turn_ended" ? [r.end] : []));
   const notes = (bot: string) => host.history(`b_${bot}`).flatMap((r) => (r.type === "driver" && r.event.type === "continuity_warning" ? [r.event] : []));
-  return { home, s, cards, asked, offline, host, say, ends, notes, open: () => cards.filter((c) => c.open) };
+  return { home, s, cards, asked, bell, offline, host, say, ends, notes, open: () => cards.filter((c) => c.open) };
 }
 
 describe("no internet: ask", () => {
@@ -63,6 +62,7 @@ describe("no internet: ask", () => {
     expect(c.asked).toEqual({ own: [], small: [] });
     await flush();
     expect(c.notes("luna").map((n) => [n.warning, n.text])).toEqual([[WAITING_NOTE, WAITING_TEXT]]);
+    expect(c.bell[0]).toBe("No internet. What you write is sent when the connection is back.");
     expect([c.host.waiting("b_luna"), c.host.waiting("b_wren"), c.host.get("b_luna")!.status]).toEqual([1, 1, "idle"]);
   });
 
@@ -73,6 +73,7 @@ describe("no internet: ask", () => {
     await until(() => c.open().length === 1 && c.host.waiting("b_wren") === 1, "both wait");
     c.open()[0]!.answer(true);
     await until(() => c.asked.small.length === 2, "both answered");
+    expect(c.bell.at(-1)).toMatch(/^The local model answers\. No internet: .+ answers on this environment\. Your own model is back when the connection is\.$/);
     expect(c.asked.small.sort()).toEqual(["one", "two"]);
     await c.say("ember", "three");
     await until(() => c.asked.small.length === 3, "the third");
@@ -99,6 +100,9 @@ describe("no internet: ask", () => {
     await Bun.sleep(40);
     expect(c.open()).toEqual([]);
     expect(c.asked).toEqual({ own: [], small: [] });
+    // Each message that waits is told so after it: the next one takes the card before it away.
+    const said = c.host.history("b_luna").flatMap((r) => (r.type === "input" && r.input.from === "user" && r.requeues === undefined ? [r.input.text] : r.type === "driver" && r.event.type === "continuity_warning" ? [r.event["warning"]] : []));
+    expect(said).toEqual(["one", WAITING_NOTE, "two", WAITING_NOTE]);
     c.s.online = true;
     await until(() => c.asked.own.length === 3, "sent");
     expect(c.asked.own.filter((t) => t !== "three")).toEqual(["one", "two"]);
@@ -186,76 +190,11 @@ describe("no internet: decided in Settings", () => {
 });
 
 describe("no internet: routines", () => {
-  const EVERY = 60_000;
-  async function routines(o: { rule: RoutineOffline; own?: RoutineOffline; local?: boolean; home?: string; online?: boolean }) {
-    const home = o.home ?? temp();
-    const s = { online: o.online ?? false };
-    const clock = new FakeClock();
-    const runs: SideThreadRun[] = [];
-    const back: (() => void)[] = [];
-    const file = routineFilePath(home, "alpha", "brief");
-    if (!existsSync(file)) {
-      mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, `---\nid: r_7k2m9q4x1c8v\nname: Brief\ntriggers:\n  - schedule: "every 1m"\n${o.own === undefined ? "" : `offline: ${o.own}\n`}---\nPost a brief.\n`);
-    }
-    const engine = new RoutineEngine({
-      home, computer: "Studio", clock, computerLevel: () => "ask-risky", watchFiles: false, userTimeZone: () => "UTC",
-      bots: { has: () => true, runSideThread: async (_b, run): Promise<RoutineRunView> => { runs.push(run); return { routine: run.routine, session: "s_1", startedAt: 1, endedAt: 2, outcome: "done", summary: "Done." }; } },
-      internet: { rule: () => o.rule, local: () => o.local !== false, none: async () => !s.online, whenBack: (_b, _m, fn) => { back.push(fn); } },
-    });
-    await engine.start();
-    cleanUpWith(() => engine.stop());
-    const pass = async (n: number) => { for (let i = 0; i < n; i++) { clock.advance(EVERY); await Bun.sleep(5); } };
-    const online = async () => { s.online = true; for (const fn of back.splice(0)) fn(); await Bun.sleep(10); };
-    return { home, engine, runs, pass, online, file, view: () => engine.list("alpha")[0]!, records: () => engine.runs("r_7k2m9q4x1c8v").runs };
-  }
-
-  test("Wait: due three times without internet, it runs once when that is back, a restart in between included", async () => {
-    const r = await routines({ rule: "wait" });
-    await r.pass(3);
-    expect(r.runs).toEqual([]);
-    expect(r.view().waitsForInternet).toBe(true);
-    r.engine.stop();
-    const again = await routines({ rule: "wait", home: r.home });
-    await Bun.sleep(10);
-    expect(again.runs).toEqual([]);
-    await again.online();
-    expect(again.runs).toHaveLength(1);
-    expect(again.view().waitsForInternet).toBeUndefined();
-  });
-  test("Run on the local model: it runs when it is due; with no local model here it waits", async () => {
-    const r = await routines({ rule: "local" });
-    await r.pass(1);
-    expect(r.runs).toHaveLength(1);
-    expect(r.engine.offlineRule("r_7k2m9q4x1c8v")).toBe("local");
-    const none = await routines({ rule: "local", local: false });
-    await none.pass(1);
-    expect(none.runs).toEqual([]);
-    expect(none.view().waitsForInternet).toBe(true);
-  });
-  test("Skip: each is recorded as missed, and nothing runs when the connection is back", async () => {
-    const r = await routines({ rule: "skip" });
-    await r.pass(2);
-    await r.online();
-    expect(r.runs).toEqual([]);
-    expect(r.records().map((x) => [x.outcome, x.summary])).toEqual(Array(2).fill(["missed", "There was no internet; the routine skips a run then."]));
-  });
-  test("a routine's own choice goes before the setting; it is one line of its file, set and taken out by an edit", async () => {
-    const r = await routines({ rule: "wait", own: "skip" });
-    await r.pass(1);
-    expect(r.records()).toHaveLength(1);
-    expect(r.view().offline).toBe("skip");
-    expect((await r.engine.edit("r_7k2m9q4x1c8v", "alpha", { offline: "local" })).offline).toBe("local");
-    expect(readFileSync(r.file, "utf8")).toContain("\noffline: ");
-    expect((await r.engine.edit("r_7k2m9q4x1c8v", "alpha", { offline: null })).offline).toBeUndefined();
-    expect(readFileSync(r.file, "utf8")).not.toContain("offline");
-    expect(patchRoutine(readFileSync(r.file, "utf8"), "brief", { offline: "later" as never }).ok).toBe(false);
-  });
-  test("a routine's own turn that finds no connection asks nobody: its session waits until that is back", async () => {
+  test("a routine's turn, and the bot's on its report, that finds no connection asks nobody: its session waits until that is back", async () => {
     const c = computer();
     await c.host.deliver("b_luna", { from: "routine", routine: "r_7k2m9q4x1c8v", name: "Brief", sideThread: "t_1", text: "Done.", notify: true });
-    await until(() => c.ends("luna").length === 1, "its write-up has no way out: shown as it is, not held in his conversation");
-    expect(c.ends("luna")[0]).toMatchObject({ reason: "failed" });
+    await until(() => c.ends("luna").length === 1, "the bot's turn on the report to wait");
+    expect(c.ends("luna")[0]).toMatchObject({ reason: "interrupted", held: true });
     c.offline.hold("t_1", () => "https://api.example.com/v1");
     expect(c.offline.mayStart("t_1")).toBe(false);
     expect(c.cards).toEqual([]);

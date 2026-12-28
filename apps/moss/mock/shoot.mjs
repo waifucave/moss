@@ -72,6 +72,9 @@ try {
     await own.locator("[data-routine-cancel]").click();
     await own.locator("[data-routine-edit]").first().click();
     await take("routine-edit");
+    await own.locator('[data-routine="tansy-1"] [data-routine-edit]').click();
+    await own.locator("[data-routine-trigger]").scrollIntoViewIfNeeded();
+    await take("routine-trigger");
     await own.locator('.side__page input[type="search"]').fill("9:00");
     await take("routines-search");
     // The Library is as wide as the window: its list, one kind of it, and a file beside it.
@@ -142,7 +145,9 @@ try {
   let drawn = false;
   for (let i = 0; i < 50 && !drawn; i++) { await page.waitForTimeout(100); drawn = await mac().evaluate(() => getComputedStyle(document.querySelector(".window")).getPropertyValue("--saved").trim() === "now"); }
   check("a saved style is drawn at once", drawn);
-  writeFileSync(part, partWas.replace('title="Notifications"', 'title="What is new"'));
+  const partNow = partWas.replace('title={windowText("moss.bots.notifications")}', 'title="What is new"');
+  check("the bell still has the name this row changes", partNow !== partWas);
+  writeFileSync(part, partNow);
   drawn = false;
   for (let i = 0; i < 80 && !drawn; i++) { await page.waitForTimeout(100); drawn = await mac().locator('.round-button[title="What is new"]').count().catch(() => 0) > 0; }
   check("a saved part is drawn at once", drawn);

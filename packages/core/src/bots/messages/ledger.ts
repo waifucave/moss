@@ -37,6 +37,8 @@ export interface BotMessage {
   by: Party;
   text: string;
   files: string[];
+  /** The same with the library's id of each that has one, as the bot reads them. */
+  named?: string[];
   replyTo?: MessageReply;
   edited?: number;
   takenBack?: true;
@@ -53,22 +55,25 @@ const fileNames = (files: unknown): string[] => (Array.isArray(files) ? files : 
   return said === undefined || said === "" ? [] : [said];
 });
 
+const fileWords = (files: unknown): string[] => (Array.isArray(files) ? files : []).flatMap((f) => fileNames([f]).map((name) => { const id = (f as { file?: unknown }).file; return typeof id === "string" ? `${name} (${id})` : name; }));
+const filesOf = (files: unknown): { files: string[]; named?: string[] } => { const names = fileNames(files), named = fileWords(files); return { files: names, ...(named.every((n, i) => n === names[i]) ? {} : { named }) }; };
+
 /** Which message a record is, as it was written; undefined for any other record. */
 export function messageOf(r: SessionRecord): BotMessage | undefined {
   if (r.type === "input") {
     if (r.input.from !== "user" || r.requeues !== undefined) return undefined;
     const { text, sentAt, replyTo } = r.input;
-    return { id: messageIdOf(r), seq: r.seq, at: sentAt, by: "person", text, files: fileNames([...(r.input.images ?? []), ...(r.input.files ?? [])]), ...(replyTo === undefined ? {} : { replyTo: { message: replyTo.message, thread: replyTo.thread, ...(replyTo.on === undefined ? {} : { on: replyTo.on }) } }), reactions: {} };
+    return { id: messageIdOf(r), seq: r.seq, at: sentAt, by: "person", text, ...filesOf([...(r.input.images ?? []), ...(r.input.files ?? [])]), ...(replyTo === undefined ? {} : { replyTo: { message: replyTo.message, thread: replyTo.thread, ...(replyTo.on === undefined ? {} : { on: replyTo.on }) } }), reactions: {} };
   }
   if (r.type !== "driver" || !ownThread(r.event, r.sessionId)) return undefined;
   const e = r.event;
   const text = e.type === "assistant_message" ? e["text"] : e.type === "reply_files" && e["of"] === undefined ? e["caption"] ?? "" : undefined;
   if (typeof text !== "string" || (e.type === "assistant_message" && text.trim() === "")) return undefined;
   const replyTo = e["replyTo"] as MessageReply | undefined;
-  return { id: messageIdOf(r), seq: r.seq, at: placeOf(r).ts, by: "bot", text, files: fileNames(e["files"]), ...(replyTo === undefined ? {} : { replyTo }), ...(e["cutOff"] === true ? { cutOff: true as const } : {}), reactions: {} };
+  return { id: messageIdOf(r), seq: r.seq, at: placeOf(r).ts, by: "bot", text, ...filesOf(e["files"]), ...(replyTo === undefined ? {} : { replyTo }), ...(e["cutOff"] === true ? { cutOff: true as const } : {}), reactions: {} };
 }
 
-interface Marks { text?: string; edited?: number; takenBack?: true; reactions: MessageReactions; files?: string[] }
+interface Marks { text?: string; edited?: number; takenBack?: true; reactions: MessageReactions; files?: string[]; named?: string[] }
 /** A reaction of the person's the bot hasn't been told of, on the piece that says `words`. `latest`: to what was the bot's newest message then. */
 export interface Untold { message: string; piece?: string; words?: string; emoji: string | null; at: number; latest: boolean }
 /** What a piece of a message is known by here; the first bubble by the message alone. */
@@ -124,7 +129,7 @@ export class MessageLedger {
     }
     if (r.type !== "driver") return;
     const e = r.event, message = e["message"];
-    if (e.type === "reply_files" && typeof e["of"] === "string") { const m = this.#of(e["of"]); m.files = [...(m.files ?? []), ...fileNames(e["files"])]; return; }
+    if (e.type === "reply_files" && typeof e["of"] === "string") { const m = this.#of(e["of"]); m.files = [...(m.files ?? []), ...fileNames(e["files"])]; m.named = [...(m.named ?? []), ...fileWords(e["files"])]; return; }
     if (typeof message !== "string") return;
     if (e.type === MESSAGE_CHANGED_EVENT && typeof e["text"] === "string") Object.assign(this.#of(message), { text: e["text"], edited: r.ts });
     else if (e.type === MESSAGE_TAKEN_BACK_EVENT) {
@@ -170,7 +175,7 @@ export class MessageLedger {
     if (marks === undefined) return m;
     return {
       ...m, ...(marks.text === undefined ? {} : { text: marks.text }), ...(marks.edited === undefined ? {} : { edited: marks.edited }), ...(marks.takenBack === true ? { takenBack: true as const } : {}),
-      files: [...m.files, ...(marks.files ?? [])], reactions: { ...marks.reactions },
+      files: [...m.files, ...(marks.files ?? [])], ...(m.named === undefined && marks.named === undefined ? {} : { named: [...(m.named ?? m.files), ...(marks.named ?? [])] }), reactions: { ...marks.reactions },
     };
   }
 

@@ -25,6 +25,14 @@ export const ISLAND_LINES: Readonly<Record<string, string>> = {
   "peer-folder-moved-aside": "A command's files were moved aside. Open MOSS.",
   "windows-credential-undenied": "A credential file can't be held back. Open MOSS.",
 };
+/** What a bot can't say itself. */
+export const ISLAND_WARNINGS: Readonly<Record<NonNullable<EngineNotice["warning"]>, string>> = {
+  waiting_for_internet: "No internet. Your messages wait for it.",
+  local_model: "No internet. The local model answers.",
+  waiting_for_allowance: "Your allowance is used up. Your messages wait.",
+  plan: "Your plan is nearly used up.",
+  model_ended: "A model has ended. Another one answers now.",
+};
 /** For a kind with no line of its own. */
 export const ISLAND_LINE_OTHER = "MOSS has a notice. Open MOSS.";
 
@@ -33,7 +41,7 @@ export const ISLAND_LINE_OTHER = "MOSS has a notice. Open MOSS.";
 export function noticeLine(notices: readonly EngineNotice[], now: number): { text: string; icon: "info" } | undefined {
   let newest: EngineNotice | undefined;
   for (const n of notices) if (!n.seen && now - n.at <= ISLAND_NOTICE_MS && now >= n.at - 1000 && (newest === undefined || n.at > newest.at)) newest = n;
-  return newest === undefined ? undefined : { text: ISLAND_LINES[newest.kind] ?? ISLAND_LINE_OTHER, icon: "info" };
+  return newest === undefined ? undefined : { text: (newest.warning === undefined ? ISLAND_LINES[newest.kind] : ISLAND_WARNINGS[newest.warning]) ?? ISLAND_LINE_OTHER, icon: "info" };
 }
 
 /** The island's `island.line` entry over a notices source. */

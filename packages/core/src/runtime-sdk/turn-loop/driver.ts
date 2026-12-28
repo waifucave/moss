@@ -89,7 +89,7 @@ import { coreToolsServer, routedMcpServer, type BotMcpServer, type CoreToolDef, 
 import { actsOnScreen, endedByPause } from "./held-acts";
 import { BackgroundChildren } from "./background";
 import { withBackgroundStart } from "../../plugin-host/background";
-import { copyWords, FORK_NAME, FROM_THE_CHAT, inACopy, NO_CHAT_HERE, notInACopy, TASK_WITHOUT_CHAT, taskWords, type CopiedChat, type CopyPoint } from "./copied-chat";
+import { aloneWords, copyWords, FORK_NAME, FROM_THE_CHAT, inACopy, NO_CHAT_HERE, notInACopy, TASK_WITHOUT_CHAT, taskWords, type CopiedChat, type CopyPoint } from "./copied-chat";
 import { forkSaved } from "../../agents/saved-fork";
 import { mossSessions } from "../sessions";
 import { formatPageContext, formatTurnInput, ROUTINE_REPORT_FRAME, TASK_NOTIFICATION_FRAME, type AgentAbout } from "./input";
@@ -105,7 +105,9 @@ import { NAMESPACE_RE } from "@waifucave/moss-plugin-sdk";
 import { GLOSSARY_TOOL_NAME, glossaryTool, type GlossaryDeps } from "./glossary";
 import { GONE_BOT_TOOLS, GONE_OWN_THREAD, GONE_BUILTINS, GONE_TWINS, goneToolsHook, notInACopyHook } from "./gone-tools";
 import { pluginLine, textInPrompt, textsWithLoad } from "./plugin-texts";
+import { withFileIds } from "../../sessions/file-by-id";
 import { GET_FILE_TOOL } from "../../sessions/get-file-tool";
+import { APP_SCREENSHOT_TOOL } from "../../bots/app-screenshot";
 import { FileFormStream, filesInWords, takeFileForms } from "../../bots/file-forms";
 import { RUN_TOOL_NAME, isRunTool, hasOtherEngine, innerOfRunTool, namedEnvironment, otherToolItems, otherToolsOf, runToolDef, withInnerArguments, type OtherTool } from "../../tree/run-tool";
 import { partsServe } from "./only-backends";
@@ -726,8 +728,6 @@ const LIVE_FOLDER_FILE_TOOLS: ReadonlySet<string> = new Set(["Read", "Write", "E
 const PROMPT_HOLD_TIMEOUT_S = Math.floor(2_147_483_647 / 1000);
 /** The most times one host turn goes on after a core tool ended the runtime's turn (`CoreToolResult.endTurn`). */
 export const MAX_CONTINUATIONS = 4;
-/** The runtime ends the turn at a hook's word, as MOSS asked for a message that is the last thing (`ends_turn`): the person is told nothing of it. */
-const ENDS_WITH_MESSAGE = "The turn ends with the message.";
 const SANDBOX_CHANGED = "MOSS continues this turn under a changed sandbox.";
 /** The most times one host turn tells the bot of files it named that were not shown. */
 const MAX_FILE_NOTES = 3;
@@ -1096,9 +1096,8 @@ export class BotSessionDriver implements SessionDriver {
   #ownThread = false;
   /** The message being written now, by its call: followed until it is sent or refused. One at a time: another one of the same round comes whole. */
   #draft: { call: string; index: number; words: WordsOfCall; begun?: boolean } | undefined;
-  /** What was sent to the person in this host turn, and the call its turn ends with. */
+  /** What was sent to the person in this host turn. */
   #sent: string[] = [];
-  #endsWith: string | undefined;
   /** The message the bot was cut off in that it has been told of. */
   #cutOffTold: string | undefined;
   /** What the bot is to be told of files that were not shown and no runtime turn has taken, and how many times it was told in this host turn. */
@@ -1127,6 +1126,8 @@ export class BotSessionDriver implements SessionDriver {
   #stepWaits: ((on: boolean) => void)[] = [];
   /** A copy's task as it was given, and whether it is to be said again: the runtime made the conversation it stood in shorter. */
   #task: string | undefined;
+  /** With `copyAlone`: what its run is told, as it was given. */
+  #alone: string | undefined;
   #taskAgain = false;
   /** An open for a copy and a turn's own open never go at once. */
   #opening: Promise<unknown> = Promise.resolve();
@@ -1143,7 +1144,7 @@ export class BotSessionDriver implements SessionDriver {
     this.#stoppedWrites = deps.stoppedWrites?.(ctx, () => this.#origin);
     const shell = deps.tree === undefined ? undefined : (deps.tree.shell ?? shellModeOf(ctx.shellMode));
     // Where an attached session starts: the computer recorded for it (its device is looked up again, so a rename of the
-    // computer changes nothing); else its parent's current one (a side thread from its bot's conversation); else its own. A
+    // computer changes nothing); else its parent's current one (a side thread from its bot's conversation, but for a run that knows nothing of it); else its own. A
     // recorded device no computer here has (it was unpaired) is not followed: the session starts on its own computer, and
     // the prompt says so. A paired computer that is off is followed all the same: its calls fail, they never move.
     // The live side is by device id too (`TreeRouter`): a rename between turns keeps the session where it is. A record of an
@@ -1153,7 +1154,7 @@ export class BotSessionDriver implements SessionDriver {
     // A phone the session was attached to (its device recorded): it starts there again, in the files of its MOSS folder.
     let phone: { device: string; name: string } | undefined;
     if (deps.tree !== undefined && shell === "attached") {
-      const recorded = ctx.attachedComputer ?? (ctx.parentSession === undefined ? undefined : deps.tree.attachments?.get(ctx.parentSession));
+      const recorded = ctx.attachedComputer ?? (ctx.parentSession === undefined || ctx.copyAlone === true ? undefined : deps.tree.attachments?.get(ctx.parentSession));
       const onPhone = recorded === undefined ? undefined : deps.tree.phones?.().find((p) => p.device === recorded);
       if (onPhone !== undefined) phone = { device: onPhone.device, name: onPhone.name };
       else if (recorded !== undefined) {
@@ -2243,9 +2244,7 @@ export class BotSessionDriver implements SessionDriver {
     try { this.#d.observe?.toolResult?.(this.#ctx, seenName, response, seenInput); } catch { /* an observer never fails the call */ }
     // A core tool asked for the turn to end here (`#continueWith`): the runtime stops after this round, and `turn`
     // goes on in a new runtime turn.
-    const ends = this.#endsWith !== undefined && this.#endsWith === (input.tool_use_id ?? toolUseId);
-    if (ends) this.#endsWith = undefined;
-    const stop = this.#continueWith !== undefined ? { continue: false, stopReason: SANDBOX_CHANGED } : ends ? { continue: false, stopReason: ENDS_WITH_MESSAGE } : {};
+    const stop = this.#continueWith !== undefined ? { continue: false, stopReason: SANDBOX_CHANGED } : {};
     // A command that ran here, failed, and names another computer's path: told where that path is, beside its result.
     const failedHere = !remote && name === "Bash" && typeof input.tool_response === "string" && bashFailed(input.tool_response);
     // And a command that ran in the sandbox and failed for want of a network: the one line saying it can be asked to run outside.
@@ -2508,8 +2507,8 @@ export class BotSessionDriver implements SessionDriver {
     if (small === undefined && !resume) {
       // Its own record is gone, or it never had one here (the conversation came from another computer, or was the local model's so far).
       let text: string | undefined;
-      try { text = this.#d.kept?.(ctx.copyOf === undefined ? ctx : Object.create(ctx, { sessionId: { value: ctx.copyOf, enumerable: true } }) as BotSessionContext); } catch { /* the host says nothing of it */ }
-      this.#keptOwed = text === undefined ? undefined : { text, told: this.#ranBefore && ctx.copyOf === undefined };
+      try { text = this.#d.kept?.(ctx.copyOf === undefined || ctx.copyAlone === true ? ctx : Object.create(ctx, { sessionId: { value: ctx.copyOf, enumerable: true } }) as BotSessionContext); } catch { /* the host says nothing of it */ }
+      this.#keptOwed = text === undefined ? undefined : { text, told: this.#ranBefore && (ctx.copyOf === undefined || ctx.copyAlone === true) };
       if (text !== undefined) this.#log(`bot driver ${ctx.sessionId}: its runtime has no record of this conversation; it goes on from the one MOSS keeps`);
     }
     const all = this.#mcpServers();
@@ -2589,6 +2588,7 @@ export class BotSessionDriver implements SessionDriver {
         ...(background ? {} : { displays, apps: this.#appsFor(ctx, from, server, apps) }),
         place: (tool) => this.#placeFor(server, tool),
         here: (command, signal) => this.#hereFor(ctx, from, command, signal),
+        says: (line) => (this.#namesFiles ? withFileIds(line) : line),
         ...this.#pauseEnds(),
         ...(this.#d.epoch === undefined ? {} : { epoch: () => this.#d.epoch!() }),
         ...(this.#d.mcp?.level === undefined ? {} : { level: () => this.#d.mcp?.level?.(ctx) }),
@@ -2969,10 +2969,20 @@ export class BotSessionDriver implements SessionDriver {
   }
   #stepOver(on: boolean): void { for (const told of this.#stepWaits.splice(0)) told(on); }
 
-  /** The copy this run begins with, saved under this session; null where there is none (its words then stand on what MOSS keeps). */
+  /** The copy this run begins with, saved under this session (`copyAlone`: only how its conversation was opened, and nothing said in it); null where there is none (its words then stand on what MOSS keeps). */
   async #copyChat(chat: string): Promise<CopiedChat | null> {
     if (this.#ctx.copyInWords === true) return null;
     const point = this.#ctx.task?.point;
+    if (this.#ctx.copyAlone === true) {
+      try {
+        const base = await this.#d.chats?.get(chat)?.copyBase();
+        if (base !== undefined) this.#copiedFrom = chat;
+        return base ?? null;
+      } catch (err) {
+        this.#log(`bot driver ${this.#ctx.sessionId}: ${chat}'s instructions couldn't be read for it: ${err instanceof Error ? err.message : String(err)}`);
+        return null;
+      }
+    }
     try {
       // A copy made in the middle of a turn waits for the step that made it: until then the conversation holds a call without its answer.
       let on = point === undefined ? false : await point.next();
@@ -3001,6 +3011,9 @@ export class BotSessionDriver implements SessionDriver {
     await mossSessions(this.#d.home).deleteSession(this.#readState().backendSessionId).catch((err: unknown) => this.#log(`bot driver ${this.#ctx.sessionId}: its copy of the conversation stayed: ${err instanceof Error ? err.message : String(err)}`));
   }
 
+  /** What a tool saved is told with an id beside its path: the bot attaches files by their ids, and the library keeps this one. */
+  get #namesFiles(): boolean { return (this.#ownThread || this.#copied?.ownThread === true) && this.#door?.keeps === true; }
+
   #messageTools(): CoreToolDef[] {
     const messages = this.#d.messages!, session = this.#ctx.copyOf ?? this.#ctx.sessionId;
     return messageTools({
@@ -3009,18 +3022,15 @@ export class BotSessionDriver implements SessionDriver {
       answers: (given) => this.#answers(given),
       out: (text) => this.#hooks.messageOut(this.#hookSession, text),
       ready: () => this.#recordChain.catch(() => {}),
-      files: async (paths, { title, ...sent }) => {
-        if (this.#door === undefined) return { shown: 0, missed: paths.map((p) => `${p}: files can't be shown in this conversation.`), notes: [] };
-        const missed = await this.#door.showFiles(paths, title, sent);
-        return { shown: paths.length - missed.length, missed, notes: this.#door.notKeptLines() };
-      },
+      files: async (given, { title, ...sent }) => await this.#door?.showFiles(given, title, { ...sent, first: () => messages.latest(session)?.id })
+        ?? { shown: [], notShown: given.map((f) => `${f.given}: files can't be shown in this conversation.`), ids: new Map(), names: new Map(), notKept: [] },
+      upload: async (paths) => this.#door?.uploadFiles(paths),
       sent: (text, files) => {
         this.#draft = undefined;
         this.#writing.end();
-        this.#sent.push([text, ...(files.length === 0 ? [] : [`Files: ${files.map((f) => { const id = this.#door?.keptAs(f); return id === undefined ? f : `${f} (${id})`; }).join(", ")}`])].filter((p) => p !== "").join("\n\n"));
+        this.#sent.push([text, ...(files.length === 0 ? [] : [`Files: ${files.join(", ")}`])].filter((p) => p !== "").join("\n\n"));
         if (text !== "") this.#heard(text);
       },
-      ends: (call) => { this.#endsWith = call; },
     });
   }
 
@@ -3071,7 +3081,6 @@ export class BotSessionDriver implements SessionDriver {
     if (this.#ownThread) {
       // Its own words stay with it, and what these tools did is in the conversation itself.
       if (event.type === "assistant_delta" || event.type === "assistant_message") { t.ctl.alive?.(); return; }
-      if (event.type === "hook_notice" && event["stopsTurn"] === true && String(event["text"]).endsWith(ENDS_WITH_MESSAGE)) return;
       const call = typeof event["callId"] === "string" ? event["callId"] : undefined;
       if (event.type === "tool_call" && call !== undefined && TALKING_TOOLS.has(String(event["name"]))) { this.#talking.add(call); t.ctl.alive?.(); return; }
       if (event.type === "tool_result" && call !== undefined && this.#talking.delete(call)) { if (this.#draft?.call === call) this.#dropDraft(); return; }
@@ -3110,12 +3119,16 @@ export class BotSessionDriver implements SessionDriver {
       this.#heard(taken?.text ?? text);
     }
     if (taken === undefined) return;
-    const missed: string[] = [];
+    const missed: string[] = [], notKept: string[] = [];
     for (const form of taken.forms) {
       if (form.files.length === 0) missed.push('a files block that names no file: write {"type":"files","items":["/full/path/report.pdf"]}');
-      else missed.push(...(this.#door === undefined ? form.files.map((f) => `${f}: files can't be shown in this conversation.`) : await this.#door.showFiles(form.files, form.title)));
+      else if (this.#door === undefined) missed.push(...form.files.map((f) => `${f}: files can't be shown in this conversation.`));
+      else {
+        const r = await this.#door.showFiles(form.files, form.title);
+        missed.push(...r.notShown);
+        notKept.push(...r.notKept);
+      }
     }
-    const notKept = this.#door?.notKeptLines() ?? [];
     if (missed.length > 0 || notKept.length > 0) this.#tellNotShown(t, missed, notKept);
   }
 
@@ -3645,7 +3658,6 @@ export class BotSessionDriver implements SessionDriver {
     const own = this.#ownThread, before = own && this.#readState().ownThread !== true && this.#d.messages!.wayBefore(this.#ctx.sessionId);
     if (before) lead.push(NEW_WAY);
     this.#sent = [];
-    this.#endsWith = undefined;
     const text = lead.length === 0 ? first : `${lead.join("\n\n")}\n\n${first}`;
     this.#continueWith = undefined;
     this.#continued = 0;
@@ -3697,6 +3709,8 @@ export class BotSessionDriver implements SessionDriver {
     }
     await this.#settleTurn(end);
     try { this.#d.shellGrants?.turnEnded(this.#ctx); } catch { /* the watch never fails a turn */ }
+    // A copy's report names files by their ids, and the conversation it goes to is to have them.
+    if (!own && this.#copied != null && end.text !== undefined) await this.#door?.keepNamed(end.text);
     return end.text === undefined || own ? end : { ...end, text: filesInWords(await this.#hooks.messageOut(hs, end.text).catch(() => end.text!), (path) => this.#door?.keptAs(path)) };
   }
 
@@ -3711,7 +3725,10 @@ export class BotSessionDriver implements SessionDriver {
           const id = args?.id ?? args?.task_id;
           if (typeof id === "string" && this.#children.stop(id)) return { text: `Stopped ${id}.`, isError: false };
         }
+        // A file a tool saved and named an id beside goes into the library with the first call that uses the id.
+        if (this.#namesFiles) await this.#door?.keepNamed(JSON.stringify(input ?? null));
         const r = await t.run(input, extra);
+        if (t.name === APP_SCREENSHOT_TOOL && this.#namesFiles) return { ...r, text: withFileIds(r.text) };
         if (r.endTurn !== undefined && this.#turn !== undefined && !this.#turn.ended) this.#continueWith = r.endTurn.note;
         return r;
       },
@@ -3822,7 +3839,12 @@ export class BotSessionDriver implements SessionDriver {
     const line = this.#deviceLine(input);
     const about = (id: string): AgentAbout | undefined => { try { return this.#d.aboutAgent?.(id); } catch { return undefined; } };
     if (this.#ownThread && input.from === "reaction") return reactionInput(input);
-    if (this.#ctx.copyOf !== undefined && input.from === "routine" && input.notify !== true) return `${this.#copied != null ? copyWords(input.name) : this.#keptOwed === undefined ? NO_CHAT_HERE : copyWords(input.name)}\n\n${formatTurnInput(input, this.#ctx.kind, line, about)}`;
+    if (this.#ctx.copyAlone === true && this.#copied != null && input.from === "routine" && input.notify !== true) {
+      // (Its first input, which comes again as it was when it goes back in line; what it is asked later needs no words of its own.)
+      this.#alone ??= input.text;
+      if (input.text === this.#alone) return `${aloneWords(input.name, this.#ctx.computer)}\n\n${formatTurnInput(input, this.#ctx.kind, line, about)}`;
+    }
+    if (this.#ctx.copyOf !== undefined && this.#ctx.copyAlone !== true && input.from === "routine" && input.notify !== true) return `${this.#copied != null ? copyWords(input.name) : this.#keptOwed === undefined ? NO_CHAT_HERE : copyWords(input.name)}\n\n${formatTurnInput(input, this.#ctx.kind, line, about)}`;
     // A copy's task, and what its conversation adds to it. (One that goes back in line comes again as it was.)
     if (this.#ctx.task !== undefined && input.from === "bot" && input.session === this.#ctx.copyOf) {
       this.#task ??= input.text;
@@ -3832,7 +3854,7 @@ export class BotSessionDriver implements SessionDriver {
     // What it does by itself is the engine's own text, whole (`bots/own-work.ts`).
     if (input.from === "routine" && input.own !== undefined) return input.text;
     if (this.#ownThread && input.from === "routine" && input.notify === true) return formatTurnInput(input, this.#ctx.kind, line, about).replace(ROUTINE_REPORT_FRAME, () => ROUTINE_REPORT_OWN);
-    if (small === undefined || input.from !== "user" || input.images === undefined || input.images.length === 0) return formatTurnInput(input, this.#ctx.kind, line, about);
+    if (small === undefined || input.from !== "user" || input.images === undefined || input.images.length === 0) return formatTurnInput(input, this.#ctx.kind, line, about, this.#ownThread);
     const { images, ...rest } = input;
     return [formatTurnInput(rest, this.#ctx.kind, line), ...images.map((img) => small.picture(img.n, img.path))].join("\n");
   }

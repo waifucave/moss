@@ -203,6 +203,20 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
     private fun fenced(program: String) = "```openui-lang\n$program\n```"
 
     /** A conversation whose replies draw interface; `role` is the replies' (a bot's or a coding agent's). */
+    /** Every warning there is, in the engine's words. */
+    fun warningConversation(): List<ChatMessage> {
+        fun card(id: String, at: Long, warning: Warning, text: String) = ChatMessage(id, MessageRole.note, text, at, warning = warning)
+        return listOf(
+            ChatMessage("w1", MessageRole.bot, "The 9:40 leaves from platform 3.", ago(900)),
+            ChatMessage("w2", MessageRole.user, "Is it still on time?", ago(600)),
+            card("w3", ago(590), Warning.modelEnded, "Claude Opus 5 has ended. Claude Opus 5.6 answers from now on."),
+            card("w4", ago(580), Warning.localModel, "No internet: answered by Gemma on this environment. Your own model is back when the connection is."),
+            card("w5", ago(400), Warning.plan, "95 % of your Claude plan is used, so your bots start nothing on their own until it is new (18:00). They answer you as always."),
+            card("w6", ago(200), Warning.allowance, "MOSS Cloud is used up for today. This waits until tomorrow at 01:00, or goes on now with another model: the local model, an API key or a sign-in, in Settings."),
+            card("w7", ago(100), Warning.internet, "No internet. This is sent when the connection is back."),
+        )
+    }
+
     /**
      * Four "Command approval" notes as the engine's log has them (the structured `approval`; the label and words are the ones
      * written for the bot, which the phone doesn't show): allowed, finished with exit 0, finished with exit 2, declined.
@@ -264,6 +278,15 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
         extra,
     )
 
+    /** The warnings behind the bell, one of each for all the bots. */
+    val warningNotices: List<EngineNotice> = listOf(
+        EngineNotice("nw1", "No internet", at = ago(100), warning = Warning.internet, said = "What you write is sent when the connection is back."),
+        EngineNotice("nw2", "MOSS Cloud is used up for today", at = ago(200), warning = Warning.allowance, said = "Your messages wait until tomorrow at 01:00, or go on now with another model: the local model, an API key or a sign-in, in Settings."),
+        EngineNotice("nw3", "95 % of your Claude plan is used", at = ago(400), warning = Warning.plan, said = "Your bots start nothing on their own until it is new (18:00). They answer you as always."),
+        EngineNotice("nw4", "The local model answers", at = ago(580), warning = Warning.localModel, said = "No internet: Gemma answers on this environment. Your own model is back when the connection is."),
+        EngineNotice("nw5", "Claude Opus 5 has ended", at = ago(590), warning = Warning.modelEnded, said = "Claude Opus 5.6 answers from now on."),
+    )
+
     /** Engine notices as the desktop would list them: one with where names, one said 3 times, one with "and 2 more", newest first. */
     val notices: List<EngineNotice> = listOf(
         EngineNotice("n3", "A folder on another environment was not checked before it was shared.", names = "\"Laptop\" · \"/Users/sam/Code/site\"", first = ago(600), at = ago(120)),
@@ -291,6 +314,24 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
         )
     }
 
+    /** A coding session's quiet lines (`quietLines` scenario), as a session's log tells them. The iPhone's, value for value. */
+    fun quietLines(): List<ChatMessage> {
+        fun ended(n: Int, title: String, end: FinishedTask.End, task: String, at: Long) = quietLine(QuietLine.Ended(FinishedTask(title, end), task), "c1#$n", ago(at))
+        return listOf(
+            ChatMessage("c1#1", MessageRole.user, "Check the orchard packing lists", ago(900)),
+            quietLine(QuietLine.Began, "c1#2", ago(899)),
+            ChatMessage("c1#3", MessageRole.agent, "The three checks have started.", ago(880)),
+            quietLine(QuietLine.Compacted(317_842), "c1#4", ago(400)),
+            ChatMessage("c1#5", MessageRole.user, "Read the harvest notes", ago(16)),
+            quietLine(QuietLine.Began, "c1#6", ago(15)),
+            quietLine(QuietLine.Connection, "c1#7", ago(12)),
+            ended(8, "Check the labels on the spring pear harvest", FinishedTask.End.failed, "labels", 10),
+            ended(9, "Count the empty crates", FinishedTask.End.completed, "crates", 9),
+            ended(10, "Weigh the pear baskets", FinishedTask.End.completed, "baskets", 8),
+            ChatMessage("c1#11", MessageRole.note, "Two labels were missing from crate 4.", ago(7), reportOf = "labels"),
+        )
+    }
+
     /** A conversation with a message waiting for the next turn, one dropped with the engine's reason, and one the person's Stop dropped. */
     fun deliveryConversation(role: MessageRole): List<ChatMessage> = listOf(
         ChatMessage("d1", MessageRole.user, "Can you ship the docs fix tonight?", ago(900)),
@@ -306,7 +347,7 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
 
     fun conversation(bot: String): List<ChatMessage> = when (bot) {
         "wren" -> listOf(
-            ChatMessage.routine("wren-1", "Morning brief", "**Two updates** before the team meeting.\n\n- The release checks passed.\n- Three new issues need review.\n\nRead the [weekly report](https://example.com/report).", false, ago(240)),
+            ChatMessage("wren-1", MessageRole.bot, "**Two updates** before the team meeting.\n\n- The release checks passed.\n- Three new issues need review.\n\nRead the [weekly report](https://example.com/report).", ago(240)),
         )
         "alpha" -> listOf(
             ChatMessage("m1", MessageRole.user, "Can you ship the docs fix tonight?", ago(3900)),

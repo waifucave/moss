@@ -64,7 +64,8 @@ internal class QuestionsRead(val messages: List<ChatMessage>, val given: Map<Str
 }
 
 /** A bot's question keeps its card, which shows what was picked: that needs no bubble of the person's. Own words are a bubble like any other. */
-internal fun readQuestions(all: List<ChatMessage>): QuestionsRead {
+internal fun readQuestions(log: List<ChatMessage>): QuestionsRead {
+    val all = PhotoRows.joined(log)
     val links = HashMap<String, String>(); val threads = HashMap<String, String>()
     for (m in all) m.replyTo?.let { to -> links[m.id] = to; m.thread?.let { threads[m.id] = it } }
     if (all.none { it.question != null }) return QuestionsRead(all, emptyMap(), links, links + threads)

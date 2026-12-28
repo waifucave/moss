@@ -85,15 +85,17 @@ type DeliveredBody =
    *  gone between sessions without the person, this one counted. The engine sets it from its own record of the sender's turn,
    *  never from what the sender wrote (the loop brake, agents/bridge/messenger.ts). Recorded with the input, so a delivery
    *  still queued across a restart starts its turn at the depth it was sent with. */
-  | { from: "bot"; bot: string; session: string; text: string; depth?: number }
-  | { from: "agent"; agent: string; text: string; depth?: number }
+  /** `summary` (the same three): what it is about, in its sender's few words, for the person's screens alone. Over a link only to an
+   *  environment that takes it (`inputForPeer`). */
+  | { from: "bot"; bot: string; session: string; text: string; depth?: number; summary?: string }
+  | { from: "agent"; agent: string; text: string; depth?: number; summary?: string }
   /** The person's reaction to the bot's latest message, a few seconds after it (`DurableSessionHost.react`): their word in the chat, like a short message, so
    *  the turn it starts is theirs. `emoji: null`: taken back. `quoted`: how the message it is on begins, never
    *  the person's words. */
   | { from: "reaction"; message: string; piece?: string; emoji: string | null; quoted: string; at: number; device: string }
   /** Another session's `SendMessage` to a session the person started (spec revision 20, §9.5, lane CM), from any session, a
    *  bot's too: the sending session is recorded (`session_message`); its turn is never the person's. */
-  | { from: "session"; session: string; text: string; depth?: number }
+  | { from: "session"; session: string; text: string; depth?: number; summary?: string }
   | { from: "task-notification"; agent: string; backend: string; stopReason: AgentStopReason; text: string; transcript: string; usage?: { inputTokens: number; outputTokens: number };
       /** How long the turn it reports took. Kept here: it never goes over a link, where an older receiver refuses what it doesn't know. */ tookMs?: number;
       /** The person's sentence for a report of a failed turn, drawn in place of `text`. Over a link only to an environment that takes it (`inputForPeer`). */ said?: string }
@@ -107,6 +109,12 @@ type DeliveredBody =
       own?: "begin" | "look";
       /** With `notify`: how the routine did lately and what else its bot has running, for the bot alone. */
       lately?: string;
+      /** With `notify`: no report, but what wakes the bot in its conversation (§7): a routine's instructions when it is time (`thread: main`), or the word that
+       *  routines didn't run. It is a turn of its own, after a running one. An environment whose MOSS is older gets it without this, and reads its text. */
+      wakes?: "due" | "missed";
+      /** What started it, where that brought words of its own (a message, a webhook): where each stands in `text`, in characters, and how many more were left out.
+       *  More that come while the entry waits are put into it (`SessionHost.rewordWaiting`). */
+      brought?: { calls: { at: number; start: number; end: number }[]; left?: number };
       /** Of a routine its bot made in a turn nobody asked for, which the person hasn't seen yet: its turns are judged as such (`bots/unasked.ts`). */
       unasked?: true;
       /** The person's words for a run that failed, drawn in place of `text`, which its bot reads. Over a link as a report's. */ said?: string }
@@ -124,7 +132,10 @@ type DeliveredBody =
   | { from: "task"; task: string; status: "completed" | "failed" | "stopped" | "event"; text: string;
     /** The note's label in place of "Background task <status>", and its structured outcome: the end of a command the person
      *  allowed, which MOSS ran in the background (bots/deferred-commands.ts). */
-    label?: string; approval?: CommandApprovalNote };
+    label?: string; approval?: CommandApprovalNote;
+    /** Of the notice a session asked for with `SendMessage` (`sessions/session-watches.ts`): how far the exchange it belongs to has gone, this
+     *  notice counted as an answer. A background task's own has none. */
+    depth?: number };
 
 export type TurnInput = UserInput | DeliveredInput;
 
@@ -344,6 +355,14 @@ export interface SessionHost {
   deliver(id: string, input: DeliveredInput): Promise<{ disposition: Disposition; /** Set when an agent's report or a routine's
    *  result is held for that computer, which runs the session and is off now, until it is back (the link's outbox), or when
    *  that computer answers but hasn't taken a message yet. */ waitingFor?: string }>;
+  /** Whether an input that `is` one of these waits in the session's line, taken by no turn yet. */
+  waitsInLine(id: string, is: (input: TurnInput) => boolean): boolean;
+  /** Changes the latest input that `is` one of these and still waits in the session's line: it keeps its place, and the log has the new words before this answers.
+   *  False where none waits here. */
+  rewordWaiting(id: string, is: (input: DeliveredInput) => boolean, to: (input: DeliveredInput) => DeliveredInput): Promise<boolean>;
+  /** `from`, a session here, owes `to` this input: kept on disk with it before it is tried, tried again until `to` takes it, a restart included, and taken once by
+   *  its `deliveryId`. (A run's report to its bot.) */
+  owe(from: string, to: string, input: DeliveredInput & { deliveryId: string }): void;
   /** The bots whose own conversation or side thread has delivered a message to this session (the engine's own record, made as the
    *  delivery is accepted, never from anything a model wrote), for the session's life: what the reach rule reads as "that bot has
    *  messaged it first" (§9.5). A session that is not known, or has none, answers none. */

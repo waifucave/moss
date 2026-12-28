@@ -229,10 +229,15 @@ describe("the phone's view and caps", () => {
   const ev = (files: ReplyFile[]) => AssistantMessageEvent.parse({ seq: 3, sessionId: "s", ts: 1, threadId: "main", type: "assistant_message", text: "hi", files });
 
   test("the phone's view carries no written path and no tree path", () => {
-    const view = phoneViewOf(ev([{ n: 1, written: "/Users/me/secret/cat.png", treePath: "home/Studio/Users/me/secret/cat.png", name: "cat.png", kind: "picture", state: "ok", size: 9, preview: "QUJD" }]));
+    const view = phoneViewOf(ev([{ n: 1, written: "/Users/me/secret/cat.png", treePath: "home/Studio/Users/me/secret/cat.png", name: "cat.png", kind: "picture", state: "ok", size: 9, preview: "QUJD", title: "Mochi", caption: "On the warm step" }]));
     expect(JSON.stringify(view)).not.toContain("/Users/me");
-    expect((view as { files: ReplyFile[] }).files[0]).toMatchObject({ n: 1, name: "cat.png", preview: "QUJD" });
+    expect((view as { files: ReplyFile[] }).files[0]).toMatchObject({ n: 1, name: "cat.png", preview: "QUJD", title: "Mochi", caption: "On the warm step" });
     expect((view as { files: ReplyFile[] }).files[0]!.written).toBeUndefined();
+  });
+
+  test("the words said with a file reach a phone whole, in a page and as it happens", () => {
+    const e = ev([{ n: 1, written: "/ok/a.png", name: "a.png", kind: "picture", state: "ok", preview: "A".repeat(80_000), title: "t".repeat(200), caption: "c".repeat(500) }]);
+    expect((capEvent(phoneViewOf(e)) as { files: ReplyFile[] }).files[0]).toMatchObject({ title: "t".repeat(200), caption: "c".repeat(500), preview: "A".repeat(80_000) });
   });
 
   test("a preview is kept whole or left out, never cut in half", () => {

@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// One conversation: a bot's single one, or a coding session's. A turn shows as ONE plain status line, never its tool calls.
+/// One conversation: a bot's single one, or a coding session's, with its steps.
 @MainActor @Observable
 public final class ConversationModel {
     public enum Source: Hashable, Sendable {
@@ -13,9 +13,60 @@ public final class ConversationModel {
     /// What the conversation shows: a message that waits stands over the box, not in it.
     public var messages: [ChatMessage] {
         let above = Set((box?.waiting ?? []).map { "\(sessionID)#\($0.seq)" })
-        return above.isEmpty ? held : held.filter { !above.contains($0.id) }
+        let rows = projected ?? held
+        return above.isEmpty ? rows : rows.filter { !above.contains($0.id) }
     }
-    private var held: [ChatMessage] = []
+    /// What is held of a coding session as it is drawn: its quiet lines first, which go by every step, then its steps.
+    private var projected: [ChatMessage]?
+    private var drawnRows: [ChatMessage] { workRows(QuietLines.fold(held, coding: ownSession), style: transcriptStyle, agentCall: agentCall) }
+    var agentCall: String? {
+        didSet { if agentCall != oldValue { projected = drawnRows } }
+    }
+    var transcriptStyle = "standard" {
+        didSet { if transcriptStyle != oldValue { projected = drawnRows } }
+    }
+    var workPanel: String?
+    func noAnswerToCopy() { errorText = "No answer to copy." }
+    var settingsRevision = 0
+    var offersWork = false
+    var offersTerminal = false
+    var offersStartOver = false
+    var offersRewind = false
+    var offersPlugins = false
+    func startOver(_ row: SessionRow) async {
+        guard let backend = row.backend, let root = row.root, row.id == sessionID, !row.chat else { return }
+        do {
+            let request = StartRequest(backend: backend, computer: row.computer, root: root, model: offers?.model ?? row.model, effort: offers?.effort)
+            let newID = try await client.startSession(request)
+            opens = .version(newID, at: nil, unsent: nil)
+        } catch let made as StartedElsewhere { errorText = made.words }
+        catch is MayHaveReached { errorText = "Check your session list before trying again. The environment didn’t answer." }
+        catch { errorText = "Couldn’t start a session in this folder." }
+    }
+    private var held: [ChatMessage] = [] {
+        didSet { if kind != .bot { projected = drawnRows } }
+    }
+    /// The newest message but for background tasks that ended after it: what a turn that failed can be tried again from.
+    var newest: ChatMessage? { messages.last { !$0.isTasks } }
+    /// The provider is asked again for the running turn; never read from a page.
+    private(set) var retry: TurnRetry?
+    @ObservationIgnored private var retryEnds: Task<Void, Never>?
+    /// Tests don't wait as long.
+    @ObservationIgnored var retryAnswers = TurnRetry.answers
+    private func retries(_ now: TurnRetry?) {
+        retryEnds?.cancel()
+        if retry != now { retry = now }
+        guard let now else { return }
+        let holds = now.holds(retryAnswers)
+        retryEnds = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(holds))
+            if !Task.isCancelled { self?.retries(nil) }
+        }
+    }
+    /// When the running turn began, by the environment's clock; `nil`: that isn't among what is held.
+    var turnBegan: Int64? { held.last { $0.quiet == .began }.flatMap { $0.at > 0 ? $0.at : nil } }
+    /// A coding session of the person's, none that a bot or another agent began.
+    private var ownSession: Bool { if case .session(let row) = source { return row.kind == "coding" }; return false }
     /// Counts the person's own messages as they are sent, one that waits over the box too: the conversation goes to its end for each, wherever
     /// they were reading.
     public private(set) var sentRevision = 0
@@ -28,6 +79,7 @@ public final class ConversationModel {
 
     /// The turn's own line ("Alpha is thinking"), as the computer says it.
     public private(set) var turnLine: String?
+    private(set) var turnClock: Int64?
     /// What the bot is doing, as the engine says it, until the turn ends: the words of its thinking bubble, and when they change.
     private var thinking = ThinkingLine()
     /// A step of this turn was heard: whatever comes now comes while the person is here.
@@ -118,7 +170,7 @@ public final class ConversationModel {
         guard let openThread else { return ([], [:]) }
         let read = RowBlocks.read(messages), here = read.messages.filter { RowBlocks.root(of: $0.id, in: read.ups) == openThread }, known = Set(here.map(\.id))
         let more = elsewhere.filter { !known.contains($0.id) }
-        return (more.isEmpty ? here : (more + here).sorted { $0.at < $1.at }, read.given)
+        return (more.isEmpty ? here : PhotoRows.joined((more + here).sorted { $0.at < $1.at }), read.given)
     }
     /// Which bubbles of the thread's messages are answered in it: the one that is being answered alone, else each one a reply names.
     var answered: [String: Set<String>] {
@@ -210,19 +262,8 @@ public final class ConversationModel {
     /// question in the composer's place) and no other press on its way.
     public var canPress: Bool { !gone && !isRunning && question == nil && !pressInFlight }
     public private(set) var shortenedAfter: String?
-    public private(set) var retriedAfter: String?
-    public func retryTurn(after id: String) async {
-        guard kind != .bot, canPress, retriedAfter != id, let last = messages.last, last.id == id, last.retryTurn else { return }
-        pressInFlight = true
-        defer { pressInFlight = false }
-        do {
-            try await client.act(session: sessionID, .resend)
-            retriedAfter = id
-            errorText = nil
-        } catch { errorText = phoneText("MOSS couldn't send that again. Check the chat before continuing.") }
-    }
     public func shortenChat(after id: String) async {
-        guard canPress, shortenedAfter != id, let last = messages.last, last.id == id, last.shortenChat else { return }
+        guard canPress, shortenedAfter != id, let last = newest, last.id == id, last.shortenChat else { return }
         pressInFlight = true
         defer { pressInFlight = false }
         do {
@@ -278,7 +319,7 @@ public final class ConversationModel {
         await Self.fetch(file, in: message, session: sessionID, kept: keptFiles)
     }
     static func fetch(_ file: ChatReplyFile, in message: ChatMessage, session: String, kept: KeptFiles) async -> URL? {
-        guard let seq = message.id.split(separator: "#").last.flatMap(String.init).flatMap(Int64.init) else { return nil }
+        guard let seq = (file.of ?? message.id).split(separator: "#").last.flatMap(String.init).flatMap(Int64.init) else { return nil }
         let at: FileAt
         if file.state == "attached" {
             guard let id = file.file else { return nil }
@@ -311,7 +352,7 @@ public final class ConversationModel {
                 held = shown(earlier + held)
                 hasEarlier = page.hasMore
                 if let begins = page.low { low = begins }
-                if !earlier.isEmpty || low == from { break }
+                if earlier.contains(where: { !$0.isSign }) || low == from { break }
             }
         } catch { errorText = Self.unreachable }
     }
@@ -438,7 +479,13 @@ public final class ConversationModel {
                 hear(m)
                 if m.role == .user { sentRevision += 1 }
             }
+        case .retrying(let subject, let retry) where subject == sessionID:
+            if ownSession, turnLine != nil || retry == nil { retries(retry) }
+        case .connection(let state) where retry != nil && state != .connected:
+            // Whether it still goes on isn't known then: the next one says.
+            retries(nil)
         case .eventsMissed:
+            retries(nil)
             behind = true
             toolMarks.removeAll()
             reread()
@@ -466,9 +513,13 @@ public final class ConversationModel {
         case .toolActivity(let subject, let callId, let icon) where subject == sessionID && turnLine != nil:
             toolMarks.removeAll { $0.id == callId }
             if let icon { toolMarks.append((callId, icon)) }
+        case .turnClock(let subject, let at) where subject == sessionID && isRunning && kind == .codingSession:
+            turnClock = at > 0 ? at : nil
         case .statusLine(let subject, let line) where subject == sessionID:
+            if line == nil { turnClock = nil }
             if line == nil || turnLine == nil { toolMarks.removeAll() }
             turnLine = line
+            if line == nil { retries(nil) }
             if line == nil { think { $0.step(nil, at: $1) }; heard = false; comingEnded = true }
             else if !heard { heard = true; think { $0.step("Thinking", at: $1) } }
             // A turn starting or ending is when a tab opens or closes: every other status line leaves the tabs alone.
@@ -483,7 +534,7 @@ public final class ConversationModel {
             think { $0.step(text, at: $1) }
         case .replyBubble(let subject, let text, let first, let answers) where subject == sessionID:
             // Bubbles of a turn that ended without its answer (it runs again): the new turn's begin anew.
-            if first, kind == .bot { held.removeAll(where: \.error) }
+            if first, kind == .bot { held.removeAll(where: \.isCard) }
             if first, comingEnded { held.removeAll(where: \.coming) }
             comingEnded = false
             if let i = held.lastIndex(where: \.coming) {
@@ -512,6 +563,7 @@ public final class ConversationModel {
             if let m = row.model, m != offers?.model { offers?.model = m; if let o = offers, let c = o.models.first(where: { $0.id == m }) { offers?.efforts = c.efforts } }
         case .sessionRemoved(let id) where id == sessionID:
             markGone()
+        case .settingsChanged: settingsRevision += 1
         case .botRemoved(let id):
             if case .bot(let b) = source, b.id == id { markGone() }
         default: break
@@ -552,7 +604,8 @@ public final class ConversationModel {
     /// What the conversation shows. A bot's chat leaves out what only the bot is told; a started agent is there as its session's card.
     private func shown(_ all: [ChatMessage]) -> [ChatMessage] {
         if kind == .bot { return ChatMessage.settled(all.filter { !$0.forBot }) }
-        return AgentReport.named(all)
+        // A coding session keeps them as lines.
+        return AgentReport.named(all.contains { $0.warning != nil } ? all.map { var m = $0; m.warning = nil; return m } : all)
     }
 
     /// A message that comes while the person is here: where its first bubbles stand already, it takes their place.
@@ -695,6 +748,8 @@ public final class ConversationModel {
         gone = true
         asks(nil)
         turnLine = nil
+        retries(nil)
+        turnClock = nil
         toolMarks.removeAll()
         errorText = kind == .bot ? "This bot was deleted on your environment." : "This conversation was deleted on your environment."
     }
@@ -770,6 +825,7 @@ public final class ConversationModel {
     private(set) var anew: Anew?
     /// The place in the log a version is opened at; the end otherwise.
     var startsAt: Int64?
+    var pinnedTarget: String?
     /// The message that stands there, once it is read.
     var startsAtMessage: String? {
         guard let at = startsAt, loaded else { return nil }
@@ -845,7 +901,15 @@ public final class ConversationModel {
 
     /// The commands for what is typed after a `/`.
     var commandRows: [SlashCommand] { SlashCommands.found(draft, in: commands) }
-    var commands: [SlashCommand] { box.map { SlashCommands.all(box: $0, offers: offers ?? ComposerOffers(), sideChat: isSideChat, agent: opensSessions && !gone ? agent : nil) }?.filter { !isChat || $0.name != "diff" } ?? [] }
+    var commands: [SlashCommand] {
+        guard let box else { return [] }
+        return SlashCommands.all(box: box, offers: offers ?? ComposerOffers(), sideChat: isSideChat,
+                                 agent: opensSessions && !gone ? agent : nil, work: offersWork && !isChat,
+                                 terminal: offersTerminal, startOver: offersStartOver, rewind: offersRewind,
+                                 memory: offersRewind && { if case .session(let row) = source { return row.backend == "moss-code" }; return false }(),
+                                 plugins: offersPlugins)
+            .filter { !isChat || $0.name != "diff" }
+    }
 
     /// Reads it again: a turn began or ended, a message began or stopped waiting. One that said it has none is asked again only with `asking`.
     func refreshBox(asking: Bool = false) {
@@ -948,6 +1012,8 @@ public final class ConversationModel {
             case .model: opens = .model
             case .permissions: opens = .permissions
             case .changes: opens = .changes
+            case .work("plan"): await setPermission(.plan)
+            case .work(let panel): workPanel = panel
             case .branch: branching = Branching(seq: nil)
             case .plugin(let id): try await client.runCommand(session: sessionID, command: id)
             case .compact:

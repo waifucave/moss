@@ -2,15 +2,18 @@ package com.waifucave.moss.phone.engine
 
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phonecore.ItemKind
+import com.waifucave.moss.phonecore.WorkMark
 import com.waifucave.moss.phonecore.QuestionEnd
 import com.waifucave.moss.phonecore.SessionItem
 import com.waifucave.moss.phonecore.DeliveryState as CDeliveryState
+import com.waifucave.moss.phonecore.TaskEnd as CTaskEnd
 import com.waifucave.moss.phonecore.Disposition as CDisposition
 import com.waifucave.moss.phonecore.AgentBackend as CBackend
 import com.waifucave.moss.phonecore.ApprovalOutcome as COutcome
 import com.waifucave.moss.phonecore.CommandApproval as CApproval
 import com.waifucave.moss.phonecore.AgentEnd as CEnd
 import com.waifucave.moss.phonecore.VariantOf as CVariant
+import com.waifucave.moss.phonecore.WarningKind as CWarning
 import com.waifucave.moss.phonecore.AskQuestion as CQuestion
 import com.waifucave.moss.phonecore.BackendOptions as COptions
 import com.waifucave.moss.phonecore.Bot as CBot
@@ -51,7 +54,7 @@ object Typed {
 
     /** An engine notice: counts clamped into an Int (the core caps a list at 200; a count is the engine's own number). */
     fun notice(n: CNotice) = EngineNotice(n.id, n.text, n.names, n.more?.toLong()?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt(), n.first, n.at,
-        n.count.toLong().coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), n.seen)
+        n.count.toLong().coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), n.seen, n.warning?.let(::warning), n.said)
 
     fun bot(b: CBot) = Bot(b.id, b.name, b.model, b.effort, face(b.face), state(b.state), b.computer, b.mainSession)
 
@@ -91,6 +94,8 @@ object Typed {
         waiting = r.waiting?.let { SessionWaiting(it.tasks.toInt(), it.children.toInt(), it.app) }, archived = r.archived, pinned = r.pinned,
         sideOf = r.sideOf, placed = r.placed, under = r.under, seen = r.seen, chat = r.chat, version = r.version?.let { ChatVersion(it.root, it.from, it.at, it.files) },
         branchOf = r.branchOf, startedBy = r.startedBy,
+        manyAgents = r.manyAgents?.let { AgentProgress(it.call, it.running, it.finished, it.tokens) },
+        pinsAt = r.pinsAt,
         inputQuestion = r.inputQuestion?.let { InputQuestion(it.seq, it.start, it.end) },
         level = r.level, // the core keeps only the ids it knows, and `plan:` with one of them while it plans; none (an older engine) means the session follows its computer's level
         icon = r.icon, // the person's pick (`SessionIcon`'s form is checked by the core); one this phone doesn't draw falls back to the default pick
@@ -105,6 +110,30 @@ object Typed {
         val n = i.note ?: return m
         return m.copy(message = n.message, withMessage = n.withMessage, reaction = n.bot, reactions = n.person.associate { it.piece to it.emoji }, edited = n.edited != null)
             .answers(n.replyTo?.let { link(it, i.session) })
+    }
+
+    /** The provider is asked again for the running turn; live only. */
+    fun retry(i: SessionItem): TurnRetry? = (i.kind as? ItemKind.Retrying)?.let { TurnRetry(it.attempt.toInt(), it.most.toInt(), it.waitMs.coerceAtMost(600_000uL).toLong()) }
+
+    /** Something of an answer came: a request that was tried again got through. (A task that ends, or a note, says nothing of it.) */
+    fun answers(i: SessionItem): Boolean = i.action != null || when (val k = i.kind) {
+        is ItemKind.Assistant, is ItemKind.ReplyFiles, is ItemKind.Thinking, is ItemKind.TurnStarted, is ItemKind.TurnEnded, is ItemKind.Compacted -> true
+        is ItemKind.Other -> k.kind == "assistant_delta"
+        else -> false
+    }
+
+    /** Ignore historical rows from before a move. A later turn or input supersedes the failure. */
+    fun lastFailure(items: List<SessionItem>): Long? {
+        for (i in items.asReversed()) {
+            if (i.late) continue
+            when (val k = i.kind) {
+                is ItemKind.TurnEnded -> return i.seq.toLong().takeIf { k.reason == "error" }
+                is ItemKind.User, is ItemKind.Assistant, is ItemKind.FromSession, is ItemKind.FromBot,
+                is ItemKind.FromPlugin, is ItemKind.TurnStep -> return null
+                else -> Unit
+            }
+        }
+        return null
     }
 
     /** The person's words and files, or their bot's or agent's: what a page is read back to. */
@@ -122,10 +151,16 @@ object Typed {
     private fun said(i: SessionItem, bot: Boolean, deviceName: (String) -> String?): ChatMessage? {
         if (!bot) i.action?.let { action ->
             return ChatMessage(i.id, MessageRole.note, "", i.at,
-                action = ToolAction(action.callId, action.parentCallId, action.name, action.failed, page = action.page))
+                action = ToolAction(action.callId, action.parentCallId, action.name, action.failed,
+                    longLabel = action.work is WorkMark.LongLabel, starts = action.work is WorkMark.Starting,
+                    started = (action.work as? WorkMark.Started)?.session, unsent = action.work is WorkMark.Unsent, stopped = action.work is WorkMark.Stopped,
+                    page = action.page, edited = action.edited, sends = action.sends, summary = action.summary))
         }
+        fun quiet(line: QuietLine) = if (bot) null else quietLine(line, i.id, i.at)
         fun note(t: String) = t.takeIf { it.isNotBlank() }?.let { ChatMessage(i.id, MessageRole.note, it, i.at) }
         return when (val k = i.kind) {
+            is ItemKind.SessionProposal -> if (bot) null else ChatMessage(i.id, MessageRole.note, "", i.at,
+                proposal = WorkProposal(k.proposal, k.state, k.title, k.task, k.root, k.worktree, k.session, k.conversation))
             // A message that arrived `queued` waits for the next turn; later events change that (`DeliveryTracker`).
             is ItemKind.User -> ChatMessage(
                 i.id, MessageRole.user, k.text, i.at,
@@ -149,14 +184,27 @@ object Typed {
             is ItemKind.FromSession -> ChatMessage.report(i.id, k.session?.let { "From session $it" } ?: "From another session", k.text, i.at)
             // A plugin's words, those of a connector's page with them: plain, and only the bot is told.
             is ItemKind.FromPlugin -> note(k.text)?.copy(forBot = true)
-            is ItemKind.Routine -> ChatMessage.routine(i.id, k.name, k.text, k.failed, i.at)
             // A command that waited for the person carries its outcome, which the screen says in the person's words. A note is its words, without the engine's label.
             is ItemKind.Note -> {
-                k.approval?.let { ChatMessage(i.id, MessageRole.note, k.text, i.at, approval = approval(it)) } ?: note(k.text)
+                k.approval?.let { ChatMessage(i.id, MessageRole.note, k.text, i.at, approval = approval(it)) } ?: note(k.text)?.copy(reportOf = i.reportOf)?.let {
+                    // An older engine still sends the person two that only its bot needs.
+                    if (bot && (k.label == "Plugin stopped" || k.label?.startsWith("Earlier on ") == true)) it.copy(forBot = true) else it
+                }
             }
+            // A card in a bot's chat; a coding session keeps its line.
+            is ItemKind.Warning -> note(k.text)?.let { if (bot) it.copy(warning = warning(k.warning)) else it }
+            // A coding session's quiet lines, and what they go by (`QuietLines`). A bot's conversation has none.
+            is ItemKind.TurnStarted -> quiet(QuietLine.Began)
+            is ItemKind.ConnectionProblem -> quiet(QuietLine.Connection)
+            is ItemKind.Compacted -> quiet(QuietLine.Compacted(k.tokens?.takeIf { it <= Long.MAX_VALUE.toULong() }?.toLong()))
+            is ItemKind.TaskEnded -> quiet(QuietLine.Ended(FinishedTask(k.title, when (k.end) {
+                CTaskEnd.COMPLETED -> FinishedTask.End.completed
+                CTaskEnd.FAILED -> FinishedTask.End.failed
+                CTaskEnd.STOPPED -> FinishedTask.End.stopped
+            }), k.task))
             is ItemKind.MessageGone -> ChatMessage(i.id, if (k.byPerson) MessageRole.user else MessageRole.bot, "", i.at, takenBack = true)
-            is ItemKind.TurnError -> ChatMessage(i.id, MessageRole.note, k.text.ifBlank { "Something went wrong." }, i.at,
-                turnError = true, shortenChat = k.shorten, retryTurn = k.retry, failureDetails = k.details, failureCode = k.code)
+            is ItemKind.TurnError -> ChatMessage(i.id, MessageRole.note, k.text, i.at,
+                turnError = true, shortenChat = k.shorten, failureDetails = k.details, failureCode = k.code)
             is ItemKind.TurnEnded -> if (k.reason == "aborted" && !bot) note(DeliveryWords.interrupted) else null
             // A bot's agent start the engine refused: one line, naming the backend as the phone names agents.
             is ItemKind.AgentStartRefused -> ChatMessage.agentNotStarted(i.id, k.backend, k.reason, i.at)
@@ -189,7 +237,7 @@ object Typed {
     fun replyFile(f: CReplyFile) = ChatReplyFile(
         n = f.n.toInt(), name = f.name, picture = f.picture, state = f.state,
         size = f.size?.takeIf { it in 0uL..Long.MAX_VALUE.toULong() }?.toLong(), preview = f.preview, file = f.file,
-        shown = f.width?.let { w -> f.height?.let { h -> ChatReplyFile.Shown(w.toInt(), h.toInt()) } },
+        shown = f.width?.let { w -> f.height?.let { h -> ChatReplyFile.Shown(w.toInt(), h.toInt()) } }, title = f.title, caption = f.caption,
     )
 
     /** A command's approval note as the screens' model: the outcome, the exit code, who stopped it and the command's first line. */
@@ -232,6 +280,14 @@ object Typed {
             CDeliveryState.TAKEN_BACK -> DeliveryChange.takenBack
         }, k.why, i.seq.toLong())
         else -> emptyList()
+    }
+
+    fun warning(w: CWarning): Warning = when (w) {
+        CWarning.WAITING_FOR_INTERNET -> Warning.internet
+        CWarning.LOCAL_MODEL -> Warning.localModel
+        CWarning.WAITING_FOR_ALLOWANCE -> Warning.allowance
+        CWarning.PLAN -> Warning.plan
+        CWarning.MODEL_ENDED -> Warning.modelEnded
     }
 
     /** How an agent ended, as the core read it; an end it didn't know reads "ended", never "finished". */

@@ -202,7 +202,7 @@ describeWithEmbeddedRuntime("a connector added by its address, on the engine", (
     expect(JSON.stringify(host().history(at))).toContain("The user is asked on a card whether to add it");
     // The window's tools are loaded and called the same way.
     const window = (name: string) => tool.replace(/Suggest$/, name);
-    for (const [n, text] of [call("Glossary", { load: ["Terminal", "Panel", "Sessions", "Workspace", "Settings", "Routines"].map(window) }), call(window("Panel"), { do: "show", what: "tasks" }), call(window("Terminal"), { do: "list" })].entries()) {
+    for (const [n, text] of [call("Glossary", { load: ["Terminal", "Panel", "Sessions", "Workspace", "Settings", "CreateRoutine", "EditRoutine", "ListRoutines", "DeleteRoutine"].map(window) }), call(window("Panel"), { do: "show", what: "tasks" }), call(window("Terminal"), { do: "list" })].entries()) {
       await app.request("session.send", { id: at, message: { text, clientMessageId: `w-${n}` } });
       await until(`the window's turn ${n + 1}`, () => ends(at) >= n + 4);
     }

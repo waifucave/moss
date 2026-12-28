@@ -58,6 +58,7 @@ export interface ToolSpec {
 
 export interface TurnRequest {
   model: string;
+  maxOutputTokens?: number;
   instructions?: string;
   input: TurnInputItem[];
   tools?: ToolSpec[];
