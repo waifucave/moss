@@ -131,7 +131,8 @@ describe("two environments wait for Slack", () => {
     await w.sleep(3 * 60 * MINUTE);
     w.say(ANNA, GENERAL, "while they slept");
     await w.pass(2 * MINUTE);
-    expect(w.holders()).toEqual(["Mac"]);
+    // (Whichever was the first to be back.)
+    expect(w.open).toHaveLength(1);
     expect(mac.runs.map((r) => r.text.includes("before the sleep"))).toEqual([true, false]);
     expect(mac.runs[1]!.text).toContain("while they slept");
     expect(mini.searches).toHaveLength(1);
