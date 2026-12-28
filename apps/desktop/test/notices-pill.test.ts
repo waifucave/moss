@@ -214,10 +214,13 @@ describe("the root's notices calls", () => {
     expect(seen.at(-1)).toEqual(["computer.peerFolders.review", { id: "n-1" }]);
     // The sessions that wait go with the list, and only one of those is opened.
     const opened: string[] = [];
-    const room: boolean[] = [];
-    const with2 = { ...deps, client: () => ({ request: async () => ({ notices: [] }) }), waiting: () => [{ id: "s_1", open: "s_side", title: "Oak table", since: 1, side: true }], openSession: (id: string) => opened.push(id), noticesRead: (any: boolean) => room.push(any) } as unknown as PageDeps;
+    const room: [boolean, boolean][] = [];
+    const with2 = { ...deps, client: () => ({ request: async () => ({ notices: [] }) }), waiting: () => [{ id: "s_1", open: "s_side", title: "Oak table", since: 1, side: true }], openSession: (id: string) => opened.push(id), noticesRead: (any: boolean, unseen: boolean) => room.push([any, unseen]) } as unknown as PageDeps;
     expect(await pageCall("notices.list", {}, with2)).toEqual({ notices: [], waiting: [{ id: "s_1", open: "s_side", title: "Oak table", since: 1, side: true }] });
-    expect([await pageCall("notices.open", { id: "s_side" }, with2), await pageCall("notices.open", { id: "s_other" }, with2), opened, room]).toEqual([{ ok: true }, { ok: false }, ["s_side"], [true]]);
+    expect([await pageCall("notices.open", { id: "s_side" }, with2), await pageCall("notices.open", { id: "s_other" }, with2), opened, room]).toEqual([{ ok: true }, { ok: false }, ["s_side"], [[true, false]]]);
+    // Whether one of the notices hasn't been seen goes along: the bell's dot, wherever it is drawn.
+    for (const seen of [true, false]) await pageCall("notices.list", {}, { ...with2, client: () => ({ request: async () => ({ notices: [{ id: "n-1", text: "One", at: 1, seen }] }) }) } as unknown as PageDeps);
+    expect(room.slice(1)).toEqual([[true, false], [true, true]]);
     await expect(pageCall("notices.add", { text: "x" }, deps)).rejects.toThrow();
   });
 });

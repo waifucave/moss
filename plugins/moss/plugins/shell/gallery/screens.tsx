@@ -470,7 +470,7 @@ const SUBJECTS: Record<string, string | readonly string[]> = {
   "polish-sidebar-least": ".cl-sidebar",
   "polish-frames": ".cl-window__panel",
   code: ".cl-session__section:first-child", "agent-ends": ".cl-session__section:last-child", tasks: ".cl-tasks", "session-menu": ".cl-sidebar__scroll", "session-environment": ".cl-composer", terminal: ".cl-term", diff: ".cl-diff", browser: ".cl-browser-panel", files: ".cl-files", "two-panels": ".cl-window__panel .cl-panel-tabs",
-  settings: ".cl-settings", "settings-waits": "[data-over-waits]", "settings-pending-card": ".cl-conv__unit[data-pending]", languages: ".cl-languages",
+  settings: ".cl-settings", "settings-waits": "[data-over-waits]", "settings-pending-card": ".cl-settings", languages: ".cl-languages",
   "approval-answered": ".cl-conv__viewport", approval: ".cl-conv__unit[data-pending]", "cards-two": ".cl-conv__unit[data-pending]", "cards-three": ".cl-conv__unit[data-pending]", "card-long": ".cl-conv__unit[data-pending]",
   "owner-session": ".cl-session", "owner-files": ".cl-files", "look-live": ".cl-conv-tools__live", "look-live-open": ".cl-conv-tools__live", "look-live-printed": ".cl-conv-tools__live", "look-tabs": ".cl-window__panel .cl-panel-tabs", "look-tab-cross": ".cl-tabs__scroll", "look-note": ".cl-conv-approval__note", "look-note-left": ".cl-conv-left-note", "look-note-left-long": ".cl-conv-left-note", "look-note-open": ".cl-conv__unit[data-pending]", "look-tab-cross-panel": ".cl-window__panel .cl-panel-tabs", "look-outputs": ".cl-library__cell", "look-output-open": ".cl-library__beside", "look-answer": ".cl-conv-bot", "look-agent-terminal": ".cl-term", "look-agent-terminal-closed": ".cl-panel-toggle[data-news]", "look-proposed": ".cl-conv-proposal", "look-proposed-knows": ".cl-conv-proposal", "look-edits": ".cl-conv-edits", "look-edits-many": ".cl-conv-edits", "look-edits-panel": ".cl-conv-edits", "look-edits-turn": ".cl-conv-edits", "look-short": ".cl-conv-tools", "look-new-running": ".cl-conv", "look-new-done": ".cl-conv", "look-new-line": ".cl-conv-new", "look-pins": ".cl-session__pin", "look-next": ".cl-composer__next", "look-question-menu": ".cl-conv-ask", "look-every-step": ".cl-conv-tools__calls", "look-nested": ".cl-sidebar__scroll", "look-account": ".cl-sidebar__scroll", "look-changes-files": ".cl-diff", "look-changes-menu": ".cl-diff", "look-panel-start": "[data-panel-option=diff]", "look-bell-card": ".cl-bell__button", "look-ring": ".cl-tab[data-selected]", "look-level": ".cl-composer__level[data-own]", "side-chat": ".cl-side .cl-conv-send-on", "side-chat-marked": ".cl-side .cl-conv-md", "side-chat-new": ".cl-conv__viewport", "side-chat-answer": ".cl-conv-bot", "side-chat-options": "[data-panel-option=side-chat]", "branch-place": ".cl-conv-bot", "look-shard-own": ".cl-composer__box", "look-shard-gold": ".cl-composer__box", "card-under-bar": ".cl-conv__unit[data-pending]", "look-float": "[data-panel-float]:not(:disabled)", "look-float-empty": "[data-panel-float]:disabled",
   "labels-plain": ".cl-session__task", "labels-made": ".cl-session__task",
@@ -580,7 +580,7 @@ const SCREENS: { id: string; title: string; notes: string; config: ScreenConfig 
   {
     id: "settings-pending-card",
     title: "Settings asked for while a card waits",
-    notes: "No dialog opens over a waiting card (spec §5.5): settings stays shut, the title bar says why, and the card stays clickable.",
+    notes: "It opens over the card, which takes no press while it is covered (spec §5.5) and stands there as before once Settings is closed.",
     config: { start: { route: CODE_TAB }, opens: CARD_THEN_SETTINGS, world: { transcripts: { "session-panels": { items: APPROVAL_PENDING, running: true } }, cards: [waitingCard(APPROVAL_PENDING_CARD, "session-panels")] } },
   },
   { id: "languages", title: "The language chooser", notes: "Each language in itself and in English; the current one checked.", config: { start: { route: { route: "settings", params: { section: "languages" } }, under: CODE_TAB }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } } } },
@@ -588,7 +588,7 @@ const SCREENS: { id: string; title: string; notes: string; config: ScreenConfig 
   {
     id: "approval",
     title: "A pending approval",
-    notes: "The sealed card in the conversation, one sealed button per option; the composer's pills wait while it's pending.",
+    notes: "The sealed card in the conversation, one sealed button per option; the box under it says what the session waits for.",
     config: { start: { route: CODE_TAB }, world: { transcripts: { "session-panels": { items: APPROVAL_PENDING, running: true } }, cards: [waitingCard(APPROVAL_PENDING_CARD, "session-panels")] } },
   },
 ];

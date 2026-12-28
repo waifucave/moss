@@ -1,12 +1,13 @@
 // Going on from an answer in a new session: where it works. The session itself stays as it is, whichever is chosen.
 import { useEffect, useRef, type KeyboardEvent } from "react";
-import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, useDims } from "@waifucave/moss-plugin-sdk/ui";
 import { S } from "./strings";
 
 export type BranchPlace = "folder" | "worktree";
 
 export function BranchDialog({ places, going, note, onGo, onClose }: { places: readonly BranchPlace[]; going?: BranchPlace; note?: string; onGo: (place: BranchPlace) => void; onClose: () => void }) {
   const box = useRef<HTMLDivElement>(null);
+  useDims();
   useEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     box.current?.querySelector<HTMLElement>("button")?.focus();

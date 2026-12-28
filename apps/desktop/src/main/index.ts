@@ -702,6 +702,13 @@ async function ready(): Promise<void> {
     frameWatches,
     frameMetrics: (id, m) => runtime.setFrameMetrics(id, m),
     shellTabs: (id, tabs) => { shellTabCounts.set(id, tabs); },
+    shellDimmed: (id, on) => {
+      if (dimmedWindows.has(id) === on) return;
+      if (on) dimmedWindows.add(id); else dimmedWindows.delete(id);
+      // The shell's bell first, then the app's own away (or back): the window is never without one.
+      tellNotices(id);
+      placeBell(id);
+    },
     shellState: (id, state) => {
       const dialogBefore = shellStates.get(id)?.dialog;
       shellStates.set(id, state);
@@ -740,7 +747,11 @@ async function ready(): Promise<void> {
       if (name === "restart-normally") void restart(false);
       if (name === "restart-safe-mode") void restart(true);
     },
-    rootCall: (_id, name, params) => pageCall(name, params, pageDeps),
+    rootCall: (id, name, params) => {
+      // A root that loads begins with a window nothing dims; its shell says so again where something does.
+      if (name === "page.current") dimmedWindows.delete(id);
+      return pageCall(name, params, pageDeps);
+    },
     surface: (id, request) => steerSurface(id, request),
     surfaceEnvironment: (id) => surfaceEnvironment(id),
     open: (pluginId, target) => openFor(pluginId, target),
@@ -1607,6 +1618,13 @@ const cardNotes = new CardNotes();
 const shellStates = new Map<number, ShellState>();
 /** What each window's shell could close now (its panel's tabs and its session strip's), for the close chord. */
 const shellTabCounts = new Map<number, { panel: number; sessions: number }>();
+/** The windows something dims now (Settings, the search, a question over the window). */
+const dimmedWindows = new Set<number>();
+/** The app's bell stands over the window's frame, but not while a card waits (its buttons would count as covered) nor while something dims the window (what
+ *  dims it can't reach over the frame): the shell draws the bell then. */
+function placeBell(windowId: number): void {
+  runtime.rootMessage(windowId, { type: "core-notices-placement", floating: !sealed.anyPending() && !dimmedWindows.has(windowId) });
+}
 
 /** A tab chord to the window's shell, which acts on the row the focus is in (`where: "panel"`: a browser page's own, whose focus is not in the document). */
 function tabKey(win: BrowserWindow, chord: TabChord, where?: "panel"): void {
@@ -1982,7 +2000,7 @@ function restack(): void {
     const floating = !sealed.anyPending();
     if (floating !== noticesFloating) {
       noticesFloating = floating;
-      for (const w of appWindows()) runtime.rootMessage(w.id, { type: "core-notices-placement", floating });
+      for (const w of appWindows()) placeBell(w.id);
       tellNotices();
     }
   }
@@ -3060,9 +3078,10 @@ const pageDeps = {
   noticesMayFloat: () => !sealed.anyPending(),
   waiting: () => waiting.rows(),
   openSession: (id: string) => void mainWindowAt(id),
-  noticesRead: (any: boolean) => {
-    if (any === noticesAny) return;
+  noticesRead: (any: boolean, unseen: boolean) => {
+    if (any === noticesAny && unseen === noticesUnseen) return;
     noticesAny = any;
+    noticesUnseen = unseen;
     tellNotices();
   },
   closePage: () => {
@@ -3389,6 +3408,7 @@ async function openRenderWindow(size: { width: number; height: number }, deps: C
     runtime.closeWindow(id);
     shellStates.delete(id);
     shellTabCounts.delete(id);
+    dimmedWindows.delete(id);
     renderWindows.delete(win);
   });
   try {
@@ -3535,11 +3555,13 @@ function tellSessionWindows(only?: number): void {
 
 /** Whether the engine has notices, as the window last read them: each shell leaves their bell room in its first row. */
 let noticesAny = false;
+/** One of them hasn't been seen: the bell's dot. */
+let noticesUnseen = false;
 function tellNotices(only?: number): void {
   for (const w of appWindows()) if (only === undefined || w.id === only) {
-    // While a card waits the app draws nothing over the shell's frame, its bell neither: MOSS's own shell draws it, at the same place.
-    const own = sealed.anyPending() && runtime.shellFrames(w.id).length > 0;
-    runtime.rootPartMessage(w.id, { type: "notices", any: noticesAny, ...(own ? { waiting: waiting.rows() } : {}) });
+    // While a card waits, or something dims the window, the app's own bell is away: MOSS's own shell draws it, at the same place.
+    const own = (sealed.anyPending() || dimmedWindows.has(w.id)) && runtime.shellFrames(w.id).length > 0;
+    runtime.rootPartMessage(w.id, { type: "notices", any: noticesAny, ...(noticesUnseen ? { unseen: true as const } : {}), ...(own ? { waiting: waiting.rows() } : {}) });
   }
 }
 
@@ -3599,6 +3621,7 @@ async function openSessionWindow(session: string, bounds: Rect | undefined, focu
     runtime.closeWindow(id);
     shellStates.delete(id);
     shellTabCounts.delete(id);
+    dimmedWindows.delete(id);
     if (lastFocusedWindow === name) lastFocusedWindow = undefined;
     // At quit every window closes: the list stays as it was, and these windows open again at the next start.
     if (sessionWindows.windowOf(session) === win) {

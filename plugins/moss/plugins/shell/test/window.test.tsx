@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
+import { useDimmed } from "@waifucave/moss-plugin-sdk/ui";
+import { BranchDialog } from "../client/BranchDialog";
+import { CloseConfirm } from "../client/close-guard";
+import { SearchLayer } from "../client/SearchLayer";
 import { BotTab, Window, skinOf, type WindowProps } from "../client/Window";
 
 afterEach(cleanup);
@@ -16,7 +20,7 @@ function frame(props: Partial<WindowProps> = {}) {
       panel={<div>panel</div>}
       {...props}
     >
-      <BotTab conversation={<div>conversation</div>} composer={<div>composer</div>} />
+      {props.children ?? <BotTab conversation={<div>conversation</div>} composer={<div>composer</div>} />}
     </Window>
   );
 }
@@ -59,8 +63,8 @@ describe("the window", () => {
   });
 });
 
-/** A host that opens and closes its dialog the way the real one does. */
-function Host({ cardPending, onClose }: { cardPending: boolean; onClose?: () => void }) {
+/** A host that opens and closes its dialog the way the real one does; `card`: a sealed card waits in its conversation. */
+function Host({ card = false, onClose }: { card?: boolean; onClose?: () => void }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -68,7 +72,7 @@ function Host({ cardPending, onClose }: { cardPending: boolean; onClose?: () => 
         Open settings
       </button>
       {frame({
-        cardPending,
+        ...(card ? { children: <BotTab conversation={<iframe title="card" data-moss-sealed="button:approve" />} composer={<div>composer</div>} /> } : {}),
         dialog: open ? (
           <div role="dialog" aria-label="Settings">
             <button type="button">First</button>
@@ -84,77 +88,71 @@ function Host({ cardPending, onClose }: { cardPending: boolean; onClose?: () => 
   );
 }
 
-describe("no dialog over a waiting card (spec §5.5, review blocker)", () => {
-  test("a dialog asked for while a card waits stays shut, and the bar says why", () => {
+describe("a dialog and a waiting card (spec §5.5)", () => {
+  test("a dialog asked for while a card waits opens, the bar says nothing, and the card's frame is the same one once it is closed", () => {
     const onClose = mock(() => undefined);
-    render(<Host cardPending onClose={onClose} />);
+    const { container } = render(<Host card onClose={onClose} />);
+    const card = screen.getByTitle("card");
     fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
+    expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
+    expect(container.querySelector(".cl-window__dialog")?.contains(card)).toBe(false);
+    expect([onClose.mock.calls.length, screen.queryByRole("status")]).toEqual([0, null]);
+    fireEvent.keyDown(screen.getByRole("button", { name: "First" }), { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(onClose).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("status").textContent).toBe("Answer the waiting card first, then open it again.");
+    // Never moved, hidden or drawn anew: a frame that is loads again, and its button with it.
+    expect(screen.getByTitle("card")).toBe(card);
+    expect(card.closest("[hidden]")).toBeNull();
   });
 
   test("a card arriving leaves an open dialog open, on the same page, and closes nothing", () => {
     const onClose = mock(() => undefined);
-    const { rerender } = render(<Host cardPending={false} onClose={onClose} />);
+    const { rerender } = render(<Host onClose={onClose} />);
     fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
-    expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
-    rerender(<Host cardPending onClose={onClose} />);
+    rerender(<Host card onClose={onClose} />);
     expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
     expect(onClose).not.toHaveBeenCalled();
-    expect(screen.getByRole("status").textContent).toBe("");
-    // Answered: still open, and still the same page.
-    rerender(<Host cardPending={false} onClose={onClose} />);
+    rerender(<Host onClose={onClose} />);
     expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
-  });
-
-  test("a host that keeps passing its dialog still never shows it over a card, and the note clears once the card is answered", () => {
-    const dialog = <div role="dialog">settings</div>;
-    const { rerender } = render(frame({ cardPending: true, dialog }));
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByRole("status").textContent).not.toBe("");
-    rerender(frame({ cardPending: false, dialog }));
-    expect(screen.getByRole("dialog")).toBeTruthy();
-    expect(screen.getByRole("status").textContent).toBe("");
-  });
-
-  test("the window never draws its dialog layer while a card waits", () => {
-    const { container } = render(frame({ cardPending: true, dialog: <div role="dialog">settings</div> }));
-    expect(container.querySelector(".cl-window__dialog")).toBeNull();
   });
 });
 
-/** A host whose dialog raises a sealed card from inside itself, as Settings does for a level change or
- *  removing a device. `cardPending` counts every card the window will draw, that one included. (The
- *  gallery test does the same with the real Settings.) */
-function RaisingHost() {
-  const [open, setOpen] = useState(true);
-  const [card, setCard] = useState(false);
-  return frame({
-    cardPending: card,
-    dialog: open ? (
-      <div role="dialog" aria-label="Settings">
-        <button type="button" onClick={() => setCard(true)}>
-          Remove Laptop
-        </button>
-      </div>
-    ) : undefined,
-    onCloseDialog: () => setOpen(false),
-  });
-}
+/** What the shell tells the app: whether something dims the window, so the bell lies under it. */
+function Dimmed() { return <output data-testid="dimmed">{String(useDimmed())}</output>; }
+const dimmed = () => screen.getByTestId("dimmed").textContent;
 
-describe("a card raised from a dialog", () => {
-  test("leaves the dialog open (what the person started in Settings is confirmed there), with no note and no jump", () => {
-    render(<RaisingHost />);
-    fireEvent.click(screen.getByRole("button", { name: "Remove Laptop" }));
-    expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
-    expect(screen.getByRole("status").textContent).toBe("");
+describe("what dims the window says so", () => {
+  test("Settings while it is drawn, and not while it stands aside for what waits under it", () => {
+    const drawn = (props: Partial<WindowProps>) => <><Dimmed />{frame(props)}</>;
+    const dialog = <div role="dialog">settings</div>;
+    const { rerender } = render(drawn({}));
+    expect(dimmed()).toBe("false");
+    rerender(drawn({ dialog }));
+    expect(dimmed()).toBe("true");
+    rerender(drawn({ dialog, dialogAside: true }));
+    expect(dimmed()).toBe("false");
+    rerender(drawn({ dialog }));
+    rerender(drawn({}));
+    expect(dimmed()).toBe("false");
+  });
+
+  test("the search and the window's questions, two at once until both are gone", () => {
+    const none = () => undefined;
+    const search = <SearchLayer key="search" cards={false} onClose={none}>{() => <input />}</SearchLayer>;
+    const { rerender } = render(<><Dimmed />{search}</>);
+    expect(dimmed()).toBe("true");
+    for (const question of [<CloseConfirm key="q" title="Notes" onKeep={none} onClose={none} />, <BranchDialog key="q" places={[]} onGo={none} onClose={none} />]) {
+      rerender(<><Dimmed />{search}{question}</>);
+      rerender(<><Dimmed />{question}</>);
+      expect(dimmed()).toBe("true");
+      rerender(<><Dimmed /></>);
+      expect(dimmed()).toBe("false");
+    }
   });
 });
 
 describe("the dialog layer's keyboard (review minor)", () => {
   test("focus moves in, Tab stays inside, Escape closes, and the focus goes back to the opener", () => {
-    render(<Host cardPending={false} />);
+    render(<Host />);
     const opener = screen.getByRole("button", { name: "Open settings" });
     opener.focus();
     act(() => opener.click());
@@ -175,7 +173,7 @@ describe("the dialog layer's keyboard (review minor)", () => {
 describe("the dialog layer's keyboard, the focus outside it", () => {
   test("with something typed and not kept (`data-unsaved`) Escape leaves the dialog open and gives that field the focus, from inside and outside", () => {
     const onClose = mock(() => undefined);
-    render(<Host cardPending={false} onClose={onClose} />);
+    render(<Host onClose={onClose} />);
     act(() => screen.getByRole("button", { name: "Open settings" }).click());
     const typed = screen.getByRole("button", { name: "Last" });
     typed.setAttribute("data-unsaved", "true");
@@ -191,7 +189,7 @@ describe("the dialog layer's keyboard, the focus outside it", () => {
 
   test("Escape closes the dialog when the focus has left it (what held it went away)", async () => {
     const onClose = mock(() => undefined);
-    render(<Host cardPending={false} onClose={onClose} />);
+    render(<Host onClose={onClose} />);
     act(() => screen.getByRole("button", { name: "Open settings" }).click());
     expect(screen.queryByRole("dialog")).not.toBeNull();
     (document.activeElement as HTMLElement | null)?.blur();
@@ -213,7 +211,7 @@ describe("the dialog layer's keyboard, the focus outside it", () => {
   }, 30_000);
 
   test("another key on the document leaves it open", () => {
-    render(<Host cardPending={false} />);
+    render(<Host />);
     act(() => screen.getByRole("button", { name: "Open settings" }).click());
     fireEvent.keyDown(document.body, { key: "a" });
     expect(screen.queryByRole("dialog")).not.toBeNull();

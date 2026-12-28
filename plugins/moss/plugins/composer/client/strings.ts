@@ -159,8 +159,6 @@ export const S = {
   sendRefusedBecause: (sentence: string) => t("moss.composer.refusal", { sentence: /[.!?…]$/.test(sentence) ? sentence : `${sentence}.` }),
   get modelRefused() { return t("moss.composer.modelRefused"); },
   get dropHere() { return t("moss.composer.dropHere"); },
-  /** Said when a menu or a command is tried while a card waits. */
-  get cardFirst() { return t("moss.composer.cardFirst"); },
   get slashMenu() { return t("moss.composer.slashMenu"); },
   get slashFilter() { return t("moss.composer.slashFilter"); },
   get slashLoading() { return t("moss.composer.slashLoading"); },

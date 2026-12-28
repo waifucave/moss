@@ -164,8 +164,8 @@ export interface PageDeps {
   /** The sessions that wait for the person (waiting.ts), the first rows of the bell's list, and going to one of them. */
   waiting?(): readonly WaitingRow[];
   openSession?(id: string): void;
-  /** The bell's list was read: whether it holds anything (the shell leaves the bell room). */
-  noticesRead?(any: boolean): void;
+  /** The bell's list was read: whether it holds anything (the shell leaves the bell room), and a notice nobody has seen. */
+  noticesRead?(any: boolean, unseen: boolean): void;
   closePage(): void;
   /** The key the app's own key dialog is for (`ui.secret` from the Plugins page): a plugin and one of its secret
    *  settings, named by main, never by the dialog. */
@@ -245,7 +245,7 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
     const answer = await client.request("notices.list", {});
     const list = (answer as { notices?: unknown } | undefined)?.notices;
     const waiting = deps.waiting?.() ?? [];
-    if (Array.isArray(list)) deps.noticesRead?.(list.length + waiting.length > 0);
+    if (Array.isArray(list)) deps.noticesRead?.(list.length + waiting.length > 0, list.some((n) => (n as { seen?: unknown } | null)?.seen !== true));
     const windows = process.platform === "win32" && Array.isArray(list) && list.length > 0;
     return waiting.length === 0 && !windows ? answer : { ...(answer as object), ...(waiting.length ? { waiting } : {}), ...(windows ? { windows } : {}) };
   }

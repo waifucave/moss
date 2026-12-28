@@ -103,7 +103,7 @@ describe("the slash rules", () => {
 });
 
 /** A composer that keeps its draft, with a slash menu of `commands` whose runs are recorded. */
-function Host({ commands, onSend, runs, cardPending }: { commands: SlashCommand[]; onSend: (t: string) => void; runs: [string, string][]; cardPending?: boolean }) {
+function Host({ commands, onSend, runs }: { commands: SlashCommand[]; onSend: (t: string) => void; runs: [string, string][] }) {
   const [value, setValue] = useState("");
   const [opened, setOpened] = useState(0);
   const slash: ComposerSlash = {
@@ -115,7 +115,7 @@ function Host({ commands, onSend, runs, cardPending }: { commands: SlashCommand[
   return (
     <>
       <span data-testid="opened">{opened}</span>
-      <Composer botName="Alpha" value={value} onChange={setValue} onSend={(m) => { onSend(m.text); setValue(""); }} slash={slash} cardPending={cardPending ?? false} />
+      <Composer botName="Alpha" value={value} onChange={setValue} onSend={(m) => { onSend(m.text); setValue(""); }} slash={slash} />
     </>
   );
 }
@@ -123,10 +123,10 @@ function Host({ commands, onSend, runs, cardPending }: { commands: SlashCommand[
 describe("the slash menu's keys", () => {
   const list = [cmd("alpha.wave", { own: true }), cmd("tarot.draw"), cmd("tarot.dream")];
 
-  function setup(cardPending = false) {
+  function setup() {
     const sent: string[] = [];
     const runs: [string, string][] = [];
-    render(<Host commands={list} onSend={(t) => sent.push(t)} runs={runs} cardPending={cardPending} />);
+    render(<Host commands={list} onSend={(t) => sent.push(t)} runs={runs} />);
     const box = () => (screen.queryByRole("combobox") ?? screen.getByRole("textbox")) as HTMLTextAreaElement;
     return { sent, runs, box };
   }
@@ -212,17 +212,6 @@ describe("the slash menu's keys", () => {
     fireEvent.keyDown(box(), { key: "Enter" });
     expect(runs).toEqual([]);
     expect(sent).toEqual(["/draw is a word"]);
-  });
-
-  test("while a card waits, the list is closed and Enter on a command line does nothing, and the box says why", () => {
-    const { box, runs, sent } = setup(true);
-    expect(screen.queryByText("Answer the card first. Then menus and commands work again.")).toBeNull();
-    fireEvent.change(box(), { target: { value: "/draw" } });
-    expect(screen.queryByRole("listbox")).toBeNull();
-    expect(screen.getByRole("status").textContent).toBe("Answer the card first. Then menus and commands work again.");
-    fireEvent.keyDown(box(), { key: "Enter" });
-    expect(runs).toEqual([]);
-    expect(sent).toEqual([]);
   });
 
   test("a composing input method's Enter picks its candidate, not a command", () => {
