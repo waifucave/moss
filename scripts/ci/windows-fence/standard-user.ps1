@@ -156,6 +156,15 @@ $e2eHead = @(
 )
 # Each file by its own bun, its exit code under its own marker.
 $e2e = @($e2eHead) + @("set MOSS_WIN_FENCE_PART=$Part") + @($files | ForEach-Object { "`"$bun`" test --timeout $($_.timeoutMs) $($_.path)"; "echo $($_.marker)=%ERRORLEVEL%" })
+if ($files.marker -contains "bots-read-rules") {
+  # A separate dummy global config in the disposable user's registry. Leave the runner's npm installation alone.
+  $etc = New-Item -ItemType Directory -Force -Path (Join-Path $ci 'admin-npm\etc')
+  $config = Join-Path $etc.FullName 'npmrc'
+  Set-Content -LiteralPath $config -Encoding ascii -Value '; MOSS test config'
+  & icacls.exe $config /inheritance:r /grant:r '*S-1-5-32-544:F' '*S-1-5-18:F' "*${ownerSid}:R" | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "the test npm config could not be made read-only for the standard user" }
+  $e2e = @("reg.exe add HKCU\Environment /v NPM_CONFIG_GLOBALCONFIG /t REG_SZ /d `"$config`" /f || exit /b 1", "set MOSS_TEST_ADMIN_NPMRC=$config") + $e2e
+}
 
 # What a Session 0 part ran, in one line: its files' times, its rows, and how much of the task's limit it used.
 function Write-PartTotal([string]$Which, [string]$Log, [double]$Wall, [int]$Limit) {

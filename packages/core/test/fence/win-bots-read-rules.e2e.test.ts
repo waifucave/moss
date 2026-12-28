@@ -7,7 +7,7 @@
 // Lines start `[bk]` (never `[e2e]`: the interactive pass counts `[e2e] … -> ok` lines as commands that ran). It writes dummy files
 // (`PROBE_SECRET=dummy-bkN`) in folders of its own at the account's home and removes them after.
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join, win32 } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
@@ -17,7 +17,9 @@ import { botSandbox } from "../../src/runtime-sdk/turn-loop/driver";
 import { windowsShellTools } from "../../src/fence/win-shell-tools";
 import { NO_PERSON_READ_RULES, personReadRulesFromRules, type PersonReadRules } from "../../src/fence/win-read-rules";
 import { personReadRules, type PersonReadRules as SharedRules } from "../../src/fence/person-reads";
-import { setSharedPersonReads, windowsGrantsSettled } from "../../src/fence/win-fenced";
+import { onUndeniedCredential, setSharedPersonReads, windowsDeps, windowsGrantsSettled } from "../../src/fence/win-fenced";
+import { currentUserSid } from "../../src/platform/win-pipe";
+import { npmReadStampDenied } from "../../src/fence/win-tool-env";
 import type { CoreToolDef } from "../../src/runtime-sdk/turn-loop/servers";
 import { partRows } from "./win-parts";
 
@@ -104,6 +106,53 @@ describe.skipIf(!run)("the person's Read deny rules in the Windows shells of bot
     await windowsGrantsSettled().catch(() => {});
     for (const d of [moss, home2, home3]) { try { rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }); } catch { /* a background command still holds it */ } }
   });
+
+  // standard-user.ps1 makes a separate, readable administrator-owned npmrc for this disposable account.
+  const adminConfig = process.env.MOSS_TEST_ADMIN_NPMRC ?? "";
+  test("a routine's PowerShell with an administrator's npm config starts once, keeps the person's Read rules and gives one notice", async () => {
+    expect(adminConfig).toBeTruthy();
+    const notices: string[] = [];
+    onUndeniedCredential((p) => { if (p === adminConfig) notices.push(p); });
+    const deps = windowsDeps(moss, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null });
+    // Model only the inconclusive opening check. The real launcher must encounter the actual ACL.
+    deps.tryStoreStamp = (p) => p === adminConfig;
+    const exec = deps.exec;
+    let refusedStamp = 0;
+    deps.exec = async (argv, options) => {
+      const result = await exec(argv, options);
+      if (argv[1] === "acl" && argv[2] === "stamp" && npmReadStampDenied(adminConfig, result)) refusedStamp++;
+      return result;
+    };
+    const routine = windowsShellTools({
+      spawner: fencedSpawner({ fence, windows: deps }), caller: BOT, kind: "bot", cwd: () => botRoots[0]!,
+      sandbox: settingsOf(BOT, () => botRoots), userHome: home, temp: fence.temp, mossHome: moss,
+    }).find((t) => t.name === "PowerShell")!;
+    const count = join(botRoots[0]!, "routine-count.txt");
+    try {
+      shared = sharedOf("Read(~/bk-lit)");
+      const result = await routine.run({ command: `Add-Content -LiteralPath ${q(count)} -Value once -Encoding ascii; try { Get-Content -LiteralPath ${q(join(lit, "a.txt"))} -ErrorAction Stop } catch { 'held' }` });
+      expect(result.isError, result.text).toBe(false);
+      expect(result.text).toContain("held");
+      expect(result.text).not.toContain("dummy-bk1");
+      expect(readFileSync(count, "utf8").trim()).toBe("once");
+      expect(refusedStamp).toBe(1);
+      expect((await botPs.run({ command: "'routine-ok'" })).text).toContain("routine-ok");
+      expect(notices).toEqual([adminConfig]);
+    } finally { shared = undefined; onUndeniedCredential(undefined); }
+  }, 300_000);
+
+  test("a global npm config the person can read but cannot change still counts when their own Read rule names it", async () => {
+    expect(adminConfig).toBeTruthy();
+    expect(readFileSync(adminConfig, "ascii").trim()).toBe("; MOSS test config");
+    try {
+      shared = sharedOf(`Read(//${fwd(adminConfig)})`);
+      expect(shared.literal.map((p) => fwd(p).toLowerCase())).toContain(fwd(adminConfig).toLowerCase());
+      const result = await botPs.run({ command: "'should not run'" });
+      expect(result.isError).toBe(true);
+      expect(result.text).toContain("couldn't be stamped");
+      expect(result.text).toContain("npmrc");
+    } finally { shared = undefined; }
+  }, 300_000);
 
   const readers: [string, (p: string) => Promise<string>][] = [
     ["a bot's Bash", (p) => cat(bot, p)],
