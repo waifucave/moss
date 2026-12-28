@@ -7,7 +7,7 @@ import type { BotRow } from "../src/shared/view";
 GlobalRegistrator.register();
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
-const { act, render } = await import("@testing-library/react");
+const { act, fireEvent, render } = await import("@testing-library/react");
 const { createElement: h } = await import("react");
 const { SettingsPage } = await import("../src/window/settings/SettingsPage");
 const { SidePanel } = await import("../src/window/panel/SidePanel");
@@ -58,6 +58,26 @@ test("the app icon picked from a chat is the one marked in the open Settings", a
   await settle();
   expect(marked()).toBe("Sideways");
   expect(marked()).not.toBe(before);
+  r.unmount();
+});
+
+test("one refused notification change leaves the other saved switches alone", async () => {
+  const first = Promise.withResolvers<{ ok: false; why: string }>();
+  const writes: string[] = [];
+  bridge({ ...SETTINGS, notifications: async () => ({ needsYou: true, agentDone: true, sounds: true }),
+    setNotification: async (key: string) => { writes.push(key); return key === "needsYou" ? first.promise : { ok: true }; } });
+  const r = render(h(SettingsPage, { bots: [], section: "notifications" }));
+  await settle();
+  const needs = r.getByRole("switch", { name: /needs you/i });
+  const sounds = r.getByRole("switch", { name: "Sounds" });
+  fireEvent.click(needs);
+  fireEvent.click(sounds);
+  await settle();
+  first.resolve({ ok: false, why: "Could not save." });
+  await settle();
+  expect(writes).toEqual(["needsYou", "sounds"]);
+  expect([needs, sounds].map(x => x.getAttribute("aria-checked"))).toEqual(["true", "false"]);
+  expect(r.getByRole("alert").textContent).toContain("Could not save.");
   r.unmount();
 });
 

@@ -203,11 +203,17 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   // engine answers for them; a flip shows at once, is kept in the notifier's own field, and goes back with the engine's why when it isn't.
   const [notices, setNotices] = useState<NotificationSwitches | undefined>(undefined);
   useEffect(() => { void bridge().notifications?.().then((r) => { if (r !== undefined && !("waiting" in r)) setNotices(r); }, () => undefined); }, []);
+  const pendingNotices = useRef(new Set<NotificationKey>());
   const flip = (key: NotificationKey, on: boolean): void => {
-    if (notices === undefined) return;
-    const was = notices;
-    setNotices({ ...notices, [key]: on });
-    void bridge().setNotification(key, on).then((r) => { if (!r.ok) { setNotices(was); setFailure(r.why); } }, () => { setNotices(was); setFailure(windowText("moss.bots.theSettingWasnTSaved")); });
+    if (notices === undefined || pendingNotices.current.has(key)) return;
+    pendingNotices.current.add(key);
+    const put = (value: boolean) => setNotices(current => current && { ...current, [key]: value });
+    const failed = (why: string) => { put(notices[key]); setFailure(why); };
+    put(on);
+    void bridge().setNotification(key, on).then(
+      r => { if (!r.ok) failed(r.why); },
+      () => failed(windowText("moss.bots.theSettingWasnTSaved")),
+    ).finally(() => pendingNotices.current.delete(key));
   };
   const computers = s === undefined || s.computers === "waiting" ? [] : s.computers;
   const own = ownEnvironment(door);
