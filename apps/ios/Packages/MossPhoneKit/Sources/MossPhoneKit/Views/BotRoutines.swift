@@ -202,6 +202,8 @@ struct RoutineEditor: View {
     var onNow: ((Now) -> Void)?
     static var goes: String { phoneText("It doesn’t run any more. What its runs did stays.") }
     @State private var asking = false
+    /// Which of the trigger's fields is written in.
+    @FocusState private var writing: String?
     let onDone: () -> Void
 
     var body: some View {
@@ -270,12 +272,17 @@ struct RoutineEditor: View {
     private func starts(_ t: RoutineTrigger) -> some View {
         Section {
             ForEach(t.form, id: \.key) { f in
-                let title = phoneText(Sealed.visible(f.title))
+                let title = phoneText(Sealed.visible(f.title)), example = model.values[f.key]?.isEmpty == false ? nil : f.example.map { phoneText("For example, {0}", Sealed.visible($0)) }
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.footnote).foregroundStyle(Theme.subtle).accessibilityHidden(true)
-                    TextField(title, text: value(f), prompt: Text(verbatim: f.example.map { phoneText("For example, {0}", Sealed.visible($0)) } ?? "").foregroundStyle(Theme.subtle), axis: .vertical)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .accessibilityLabel(title).accessibilityIdentifier("routine-field-\(f.key)")
+                    Text(title).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).accessibilityHidden(true)
+                    // The example wraps as what is written does: the system's own prompt is one line that ends in "…".
+                    ZStack(alignment: .topLeading) {
+                        if let example { Text(verbatim: example).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).accessibilityHidden(true) }
+                        TextField(title, text: value(f), prompt: Text(verbatim: ""), axis: .vertical).focused($writing, equals: f.key)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .accessibilityLabel(title).accessibilityHint(Text(verbatim: example ?? "")).accessibilityIdentifier("routine-field-\(f.key)")
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect).onTapGesture { writing = f.key }
                 }
                 .padding(.vertical, 5)
             }

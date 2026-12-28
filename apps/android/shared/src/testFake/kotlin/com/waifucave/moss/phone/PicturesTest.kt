@@ -270,7 +270,7 @@ val PICTURES = listOf(
     Picture("moss-65-routine-edit-largest", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "juniper").still(), fontScale = 2f, press = "Routines", path = listOf("routine-fares")),
     Picture("moss-65-routine-thread-largest", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "juniper").still(), fontScale = 2f, press = "Routines", path = listOf("routine-fares", "routine-thread-new"), show = true),
     // One that a Slack message starts: its fields, a change that is still checked, one that was refused, and one whose trigger can only be read.
-    trigger(""), trigger("-ja"), trigger("-largest"), trigger("-asks"), trigger("-asks-ja"), trigger("-refused"), trigger("-refused-largest"), trigger("-read", "tickets"),
+    trigger(""), trigger("-ja"), trigger("-largest"), trigger("-asks"), trigger("-asks-ja"), trigger("-refused"), trigger("-refused-largest"), trigger("-example-largest"), trigger("-read", "tickets"),
     moss("66-bot-settings", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "hold-face"),
     moss("customize", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "press-name"),
     moss("71-jump-arrow", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true)),
@@ -959,6 +959,8 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 compose.onNodeWithText("Save").performClick()
                 compose.waitUntil(10_000) { compose.onAllNodesWithTag("routine-why").fetchSemanticsNodes().isNotEmpty() }
             }
+            // An empty field shows its example once one is about to write in it.
+            if ("-example" in picture.name) compose.onNodeWithTag("routine-field-every").performScrollTo().performClick()
             if (picture.name.endsWith("-ja")) compose.runOnIdle { com.waifucave.moss.phone.ui.PhoneWords.choose("ja") }
             compose.waitForIdle()
         }
