@@ -48,6 +48,7 @@ import { startAccountSignIn } from "./account-sign-in";
 import { PAGE_SCHEME, PageFrames } from "./page-frames";
 import { PickedAttachments, STORE_FILES_MAX, type Taken } from "./attachments";
 import { USER_SEND_PICTURES_MAX } from "@waifucave/moss-protocol/raster-picture";
+import { Editors, EDITOR_SCHEME } from "./editors";
 import { canShow, DragsOut, fileNameOf, FilePreviews } from "./shown-files";
 import { appMenuTemplate, runAppShortcut } from "./app-menu";
 import { tellQuit, windowsClosedQuits } from "./quit";
@@ -201,7 +202,7 @@ const SEALED_SCHEME = "moss-sealed";
 /** The connectors' pages open in the window (MCP Apps). */
 const pageFrames = new PageFrames();
 let filePreviews = new FilePreviews();
-protocol.registerSchemesAsPrivileged([APP_SCHEME, SEALED_SCHEME, PAGE_SCHEME].map((scheme) => ({ scheme, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: scheme === APP_SCHEME } })));
+protocol.registerSchemesAsPrivileged([APP_SCHEME, SEALED_SCHEME, PAGE_SCHEME, EDITOR_SCHEME].map((scheme) => ({ scheme, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: scheme === APP_SCHEME } })));
 
 const logLines: string[] = [];
 // MOSS's own file under the home's logs (`<home>/logs/moss-app.log`, the shared writer MOSS Code's `app.log` uses): a refused
@@ -339,9 +340,7 @@ const { catchUp, bringWatch } = createRelease({
   log: (line) => log(line),
 });
 
-const connection = new EngineConnection({
-  endpoint: daemonEndpoint(home),
-  token: () => {
+function appToken() {
     const fromEnv = devOverrides ? process.env.MOSS_APP_TOKEN : undefined;
     if (fromEnv !== undefined && fromEnv !== "") return fromEnv;
     try {
@@ -350,7 +349,16 @@ const connection = new EngineConnection({
     } catch {
       return undefined;
     }
-  },
+}
+
+const editors = new Editors({
+  client: () => connection.client, token: appToken, home, assets: join(here, "..", "renderer", "editor"),
+  version: app.getVersion(), window: () => mainWindow, pressed: pressedInPage, place: (bot, file) => engine.placeOf(bot, file),
+});
+engine.onConnectionLost(() => editors.disconnect());
+const connection = new EngineConnection({
+  endpoint: daemonEndpoint(home),
+  token: appToken,
   release,
   pid: process.pid,
   // A test build never starts an engine through the OS: its engine is the test's.
@@ -588,7 +596,7 @@ const COMMON_HEADERS = {
 /** Media from the Library's object URLs or a file tab's temporary grant. */
 const WINDOW_CSP = [
   "default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data:", "font-src 'self'", "media-src 'self' blob:",
-  `frame-src ${SEALED_SCHEME}: ${PAGE_SCHEME}:`, "connect-src 'none'", "form-action 'none'", "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'",
+  `frame-src ${SEALED_SCHEME}: ${PAGE_SCHEME}: ${EDITOR_SCHEME}:`, "connect-src 'none'", "form-action 'none'", "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'",
 ].join("; ");
 const SEALED_CSP = [
   "default-src 'none'", "script-src 'unsafe-inline'", "style-src 'unsafe-inline'", "img-src 'self' data:", "connect-src 'none'",
@@ -611,6 +619,7 @@ async function hardenSession(ses: Session): Promise<void> {
   ses.webRequest.onBeforeRequest((details, callback) => {
     const ok = details.url.startsWith(`${APP_SCHEME}://`) || details.url.startsWith(`${SEALED_SCHEME}://`) || details.url.startsWith("data:") || details.url.startsWith("devtools:")
       || (details.resourceType === "media" && details.url.startsWith(`blob:${APP_SCHEME}://app/`))
+      || details.url.startsWith(EDITOR_SCHEME + "://")
       || pageFrames.has(details.url) || pageFrames.allows(details.url, details.frame)
       || filePreviews.pages.has(details.url) || filePreviews.pages.allows(details.url, details.frame);
     if (!ok) log(`window: refused a request off MOSS's own schemes (${details.url.split(":")[0]})`);
@@ -628,6 +637,7 @@ async function hardenSession(ses: Session): Promise<void> {
     const type = TYPES[extname(file)] ?? "application/octet-stream";
     return new Response(readFileSync(file), { headers: { ...COMMON_HEADERS, "Content-Type": type, ...(type.startsWith("text/html") ? { "Content-Security-Policy": WINDOW_CSP } : {}) } });
   });
+  ses.protocol.handle(EDITOR_SCHEME, request => editors.serve(request, COMMON_HEADERS));
   ses.protocol.handle(PAGE_SCHEME, (request) => (filePreviews.pages.has(request.url) ? filePreviews.pages : pageFrames).serve(request.url));
   ses.protocol.handle(SEALED_SCHEME, async (request) => {
     const url = new URL(request.url);
@@ -707,6 +717,7 @@ async function openWindow(): Promise<BrowserWindow> {
       backgroundThrottling: !headless, ...(offscreen ? { offscreen: args.renderScale === 2 ? { deviceScaleFactor: 2 } : true } : {}),
     },
   });
+  leavingEditors = false;
   mainWindow = win;
   pageAsked = false;
   const small = smallWindow = new SmallWindow(win, {
@@ -735,6 +746,17 @@ async function openWindow(): Promise<BrowserWindow> {
   return win;
 }
 
+let leavingEditors = false;
+function leaveEditors(win: BrowserWindow | undefined): boolean {
+  if (!win || win.isDestroyed() || !editors.dirty || leavingEditors) return true;
+  const leave = dialog.showMessageBoxSync(win, {
+    type: "question", message: windowText("moss.bots.editor.discard"),
+    buttons: [windowText("moss.bots.editor.stay"), windowText("moss.bots.editor.discardButton")], defaultId: 0, cancelId: 0,
+  }) === 1;
+  if (leave) leavingEditors = true;
+  return leave;
+}
+
 function wireWindow(win: BrowserWindow, panel: boolean): void {
   const id = win.id;
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -744,7 +766,7 @@ function wireWindow(win: BrowserWindow, panel: boolean): void {
       if (e.url !== e.frame.url) e.preventDefault();
       return;
     }
-    if (!e.url.startsWith(`${APP_SCHEME}://app/`) && !e.url.startsWith(`${SEALED_SCHEME}://card/`) && !pageFrames.has(e.url) && !filePreviews.pages.has(e.url)) e.preventDefault();
+    if (!e.url.startsWith(`${APP_SCHEME}://app/`) && !e.url.startsWith(`${SEALED_SCHEME}://card/`) && !editors.has(e.url) && !pageFrames.has(e.url) && !filePreviews.pages.has(e.url)) e.preventDefault();
   });
   // The press record: what MOSS's main process saw come to its window (§5.5), never a page's word.
   win.webContents.on("before-mouse-event", (_event, mouse) => {
@@ -781,7 +803,11 @@ function wireWindow(win: BrowserWindow, panel: boolean): void {
     const f = webFrameMain.fromId(pid, rid);
     if (f !== undefined && !f.detached) f.send(WINDOW_PAUSED_CHANNEL, windowPause.isPaused(id));
   });
+  if (!panel) win.on("close", event => {
+    if (!leaveEditors(win)) event.preventDefault();
+  });
   win.on("closed", () => {
+    if (!panel) editors.clear();
     windowPause.unregister(id);
     sealed.forgetWindow(id);
     if (panel) {
@@ -1198,6 +1224,9 @@ function wireBridge(): void {
     const page = await engine.libraryPage(id);
     return page === undefined ? undefined : pages.add(page);
   });
+  editors.wire();
+  handle("moss:editor-open", (_w, a) => editors.open(a.file, a.draft === true, lastLanguage ?? "en"));
+  on("moss:editor-close", (_w, a) => { if (typeof a.src === "string") editors.drop(a.src); });
   handle("moss:file-look", async (_w, a) => {
     const f = fileNameOf(a.file);
     if (f === undefined || !canShow(f.name)) return {};
@@ -1973,6 +2002,7 @@ if (!app.requestSingleInstanceLock()) {
     if (systemEnds) { e.preventDefault(); leaveNow(); prepareStop.abort(); dragsOut.end(); ways.exit(); return; }
     if (!quitTold) {
       e.preventDefault();
+      if (!leaveEditors(mainWindow)) return;
       quitTold = true;
       // A bot's tab the person holds is given back first (the bot is told), for at most two seconds.
       const gaveBack = connection.engineStopped ? Promise.resolve() : Promise.race([takeOver.releaseAll(), new Promise<void>((done) => setTimeout(done, 2_000))]).catch(() => undefined);

@@ -1,0 +1,168 @@
+// An editor is a separate document. The chat never gets a plugin connection or a disk path.
+import { dialog, ipcMain, type BrowserWindow, type WebFrameMain, type WebContents } from "electron";
+import { randomUUID } from "node:crypto";
+import { basename, dirname, join, relative, isAbsolute, sep } from "node:path";
+import { homedir } from "node:os";
+import { LayerLinks } from "../../../desktop/src/main/layer-links";
+import { dial } from "../../../desktop/src/main/protocol/client";
+import { FileGrants, grantResponse, routePick } from "../../../desktop/src/main/ui/file-grants";
+import { mediaType, modelResponse, pluginFile } from "../../../desktop/src/main/ui/files";
+import type { UiPluginView } from "@waifucave/moss-protocol";
+import { editorOf, extensionOf, type EditorInfo } from "../shared/editors";
+import { fileNameOf, type FileName } from "./shown-files";
+import { daemonEndpoint, type DaemonClient } from "./client";
+
+export const EDITOR_SCHEME = "moss-editor";
+const page = '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/frame.css"><div id="moss-root"></div><script type="module" src="/frame.js"></script>';
+const policy = [
+  "default-src 'none'", "script-src 'self' 'wasm-unsafe-eval'", "worker-src 'self' blob:",
+  "style-src 'self' 'unsafe-inline'", "font-src 'self' data:", "connect-src 'self' blob:",
+  "img-src 'self' data: blob:", "media-src 'self' blob:", "frame-ancestors moss-app://app",
+  "base-uri 'none'", "form-action 'none'",
+].join("; ");
+interface Open {
+  info: EditorInfo;
+  plugin: UiPluginView;
+  snapshot?: string;
+  frame?: WebFrameMain;
+  held?: boolean;
+}
+interface Deps {
+  client(): DaemonClient | undefined;
+  token(): string | undefined;
+  home: string;
+  assets: string;
+  version: string;
+  window(): BrowserWindow | undefined;
+  pressed(w: BrowserWindow, src: string): boolean;
+  place(bot: string, file: FileName): Promise<{ path?: string }>;
+}
+
+// Convert only a disk location the engine itself returned under bot.file's read rules.
+export function editorPath(path: string, computer: string, home: string): string | undefined {
+  if (!isAbsolute(path) || !computer) return;
+  for (const [base, prefix] of [[home, ".moss/"], [homedir(), ""]] as const) {
+    const rel = relative(base, path);
+    if (rel && !isAbsolute(rel) && !rel.split(sep).includes("..")) return "home/" + computer + "/" + prefix + rel.split(sep).join("/");
+  }
+  const disk = path.split(sep).join("/").replace(/^([a-z]):\//i, "$1/").replace(/^\//, "");
+  if (!disk.split("/").some(part => !part || part === "." || part === "..")) return "disk/" + computer + "/" + disk;
+}
+
+export class Editors {
+  private frames = new Map<string, Open>();
+  private links: LayerLinks;
+  private grants = new FileGrants();
+  constructor(private deps: Deps) {
+    this.links = new LayerLinks({
+      appClient: deps.client, dial: () => dial(daemonEndpoint(deps.home)), appToken: deps.token,
+      pid: process.pid, appVersion: deps.version, log: () => {},
+      onEvent: (plugin, method, params) => {
+        for (const { info, frame } of this.frames.values()) {
+          if (info.plugin === plugin && frame && !frame.detached && frame.url === this.url(info.id)) frame.send("moss:editor-event", method, params);
+        }
+      },
+    });
+  }
+  private url(id: string) { return EDITOR_SCHEME + "://" + id + "/"; }
+  has(src: string) { return this.frames.has(src); }
+  get dirty() { return [...this.frames.values()].some(e => e.held); }
+  drop(src: string) { this.frames.delete(src); }
+  disconnect() { this.links.closeAll(); }
+  clear() { this.frames.clear(); this.disconnect(); this.grants = new FileGrants(); }
+
+  async open(file: unknown, draft: boolean, language: string) {
+    const client = this.deps.client(), name = (file as { name?: unknown })?.name;
+    if (!client || typeof name !== "string" || !name || name.length > 255 || /[\\/\0]/.test(name)) return;
+    const editor = editorOf(name);
+    if (!editor || (draft && editor.fields.makes !== extensionOf(name))) return;
+    const { plugins } = await client.request<{ plugins: UiPluginView[] }>("plugin.ui", {});
+    const available = plugins.filter(p => p.source === "bundled");
+    this.links.closeGone(new Set(available.map(p => p.pluginId)));
+    const plugin = available.find(p => p.pluginId === editor.plugin);
+    if (!plugin || !plugin.capabilities?.includes("files")) return;
+    let path: string | undefined, snapshot: string | undefined;
+    if (!draft) {
+      const shown = fileNameOf(file);
+      if (!shown) return;
+      const own = "library" in shown.file && /^p\.([^/]+)\/([^/\\]+)$/.exec(shown.file.library);
+      const { computers } = await client.request<{ computers: { name: string; self?: boolean; link?: string }[] }>("computer.list", {});
+      const self = computers.find(c => c.self || c.link === "self")?.name;
+      if (!self) return;
+      if (own && own[1] === self && own[2] === name) {
+        const { root } = await client.request<{ root?: string }>("library.own", {});
+        if (!root) return;
+        path = root.replace(/\/$/, "") + "/" + name;
+      } else {
+        const disk = (await this.deps.place(shown.bot, shown.file)).path;
+        if (!disk || extensionOf(basename(disk)) !== extensionOf(name)) return;
+        // A kept or fetched file is a read-only snapshot. It can become a new Library file, never a save target.
+        if (/^from-[0-9a-f]{24}$/.test(basename(dirname(disk)))) snapshot = disk;
+        else path = editorPath(disk, self, this.deps.home);
+        if (!path && !snapshot) return;
+      }
+    }
+    const id = randomUUID(), src = this.url(id);
+    this.frames.set(src, { plugin, snapshot, info: { id, name, path, language, plugin: plugin.pluginId, component: editor.component, snapshot: !!snapshot } });
+    return src;
+  }
+
+  serve(request: Request, headers: Record<string, string>) {
+    const url = new URL(request.url), doc = this.frames.get(this.url(url.host));
+    const miss = () => new Response(null, { status: 404 });
+    if (!doc) return miss();
+    if (url.pathname === "/") return new Response(page, { headers: { ...headers, "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": policy } });
+    if (url.pathname === "/snapshot" && doc.snapshot) return modelResponse(doc.snapshot, "application/octet-stream", headers, 512 * 1024 * 1024);
+    if (url.pathname.startsWith("/_g/")) return grantResponse(this.grants, doc.info.plugin, url.pathname.slice(4), request.headers.get("range"), headers);
+    const prefix = "/_p/" + doc.info.plugin + "/editors/";
+    try {
+      const file = /^\/frame\.(js|css)$/.test(url.pathname) ? join(this.deps.assets, url.pathname.slice(1))
+        : url.pathname.startsWith(prefix) ? pluginFile(doc.plugin, "editors/" + decodeURIComponent(url.pathname.slice(prefix.length))) : undefined;
+      const type = file && mediaType(file);
+      return file && type ? modelResponse(file, type, headers, 512 * 1024 * 1024) : miss();
+    } catch { return miss(); }
+  }
+
+  wire() {
+    const bound = (e: { sender: WebContents; senderFrame: WebFrameMain | null }) => {
+      const w = this.deps.window(), f = e.senderFrame, doc = f && !f.detached && this.frames.get(f.url);
+      if (!w || w.webContents !== e.sender || !f || !doc || f.parent !== e.sender.mainFrame || (doc.frame && !doc.frame.detached && doc.frame !== f)) throw new Error("Editor closed");
+      doc.frame = f;
+      return { w, doc, f };
+    };
+    ipcMain.handle("moss:editor-info", e => bound(e).doc.info);
+    ipcMain.on("moss:editor-held", (e, held) => {
+      try { bound(e).doc.held = held === true; } catch { /* a last message after close */ }
+    });
+    ipcMain.handle("moss:editor-place", (e, name, extension) => {
+      const { w, f } = bound(e), client = this.deps.client();
+      if (!client || typeof name !== "string" || typeof extension !== "string" || !this.deps.pressed(w, f.url)) throw new Error("Press Save to choose a file.");
+      return client.request("library.place", { name, extension });
+    });
+    ipcMain.handle("moss:editor-api", (e, method, params, active) => {
+      const { w, f, doc } = bound(e), id = doc.info.plugin;
+      if (method === "files.pickOpen" || method === "files.pickSave") {
+        return routePick({
+          method, params, plugin: { id, capabilities: doc.plugin.capabilities ?? [] }, windowId: w.id,
+          takeGesture: () => active === true && this.deps.pressed(w, f.url), grants: this.grants,
+          register: async ({ pluginId, token, path, kind, access }) => {
+            const client = this.deps.client();
+            if (!client) throw new Error("Disconnected");
+            await client.request("plugin.grant.add", { pluginId, token, path, kind, access });
+            return "ok";
+          },
+          dialog: async (_, r) => {
+            if (r.kind === "save") {
+              const pick = await dialog.showSaveDialog(w, { defaultPath: r.suggestedName, filters: r.filters });
+              return pick.canceled || !pick.filePath ? [] : [pick.filePath];
+            }
+            return (await dialog.showOpenDialog(w, { properties: r.multiple ? ["openFile", "multiSelections"] : ["openFile"], filters: r.filters })).filePaths;
+          },
+          log: () => {}, refuse: why => new Error(why),
+        });
+      }
+      if (!["plugin.layer.call", "plugin.layer.watch", "plugin.layer.unwatch", "events.subscribe", "events.unsubscribe"].includes(method)) throw new Error("Unknown editor request");
+      return this.links.call(id, method, params, 180_000);
+    });
+  }
+}

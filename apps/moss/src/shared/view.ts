@@ -646,6 +646,8 @@ export interface MossBridge {
   fileInFront?(close: (() => void) | undefined): void;
   /** Opens a shown file in its own app, or shows it in its folder. */
   openShown?(file: ShownFile, action: "open" | "reveal"): Promise<{ ok: boolean; why?: string }>;
+  editorOpen?(file: ShownFile, draft: boolean, language: string): Promise<string | undefined>;
+  editorClose?(src: string): void;
   fileLook?(file: ShownFile): Promise<FileLook>;
   libraryPage?(id: string): Promise<string | undefined>;
   /** A small preview of one of the library's files: a picture (a data URL) or a text's beginning. */
@@ -855,6 +857,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   dragOut: "none",
   fileInFront: "none",
   openShown: "none",
+  editorOpen: "none", editorClose: "none",
   fileLook: "none",
   libraryPage: "none",
   libraryPreview: "none",

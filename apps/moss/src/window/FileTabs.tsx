@@ -28,22 +28,37 @@ function outline(rim: 0 | 1): string {
 const SHAPE = { "--foot": `${FOOT}px`, "--tab-outline": outline(0), "--tab-rim-outline": outline(1) } as CSSProperties;
 
 /** A file a bot sent. */
-export type OpenFile = { key: string; bot: string; name: string; file: Attachment };
+export type OpenFile = { draft?: boolean; key: string; bot: string; name: string; file: Attachment };
 export const sentFile = (bot: string, file: Attachment): OpenFile => ({ key: file.library ?? `${bot}/${file.seq}/${file.n}/${file.name}`, bot, name: file.name, file });
 
 export const shownFile = (open: OpenFile): ShownFile => ({ ...open.file, bot: open.bot });
 
-export interface Tabs { files: readonly OpenFile[]; front: OpenFile | undefined; open: (file: OpenFile) => void; show: (key: string | undefined) => void; close: (key: string) => void }
+export interface Tabs {
+  held(key: string, value: boolean): void;
+  named(key: string, name: string, library?: string): void;
+  files: readonly OpenFile[]; front: OpenFile | undefined; open: (file: OpenFile) => void; show: (key: string | undefined) => void; close: (key: string) => void }
 export function useFileTabs(): Tabs {
   const [{ files, at }, set] = useState<{ files: OpenFile[]; at?: string }>({ files: [] });
-  const open = useCallback((file: OpenFile) => set((s) => ({ files: s.files.some((f) => f.key === file.key) ? s.files : [...s.files, file], at: file.key })), []);
+  const dirty = useRef(new Set<string>());
+  const held = useCallback((key: string, value: boolean) => { if (value) dirty.current.add(key); else dirty.current.delete(key); }, []);
+  const named = useCallback((key: string, name: string, library?: string) => set(s => ({
+    ...s, files: s.files.map(f => f.key === key ? { ...f, name, file: { ...f.file, name, ...(library ? { library } : {}) } } : f),
+  })), []);
+  const open = useCallback((file: OpenFile) => set(s => {
+    const found = s.files.find(f => f.key === file.key || (file.file.library && f.file.library === file.file.library));
+    return found ? { ...s, at: found.key } : { files: [...s.files, file], at: file.key };
+  }), []);
   const show = useCallback((key: string | undefined) => set((s) => (s.at === key ? s : key === undefined ? { files: s.files } : { files: s.files, at: key })), []);
   // The one before a closed tab comes to the front, the chat before the first.
-  const close = useCallback((key: string) => set((s) => {
+  const close = useCallback((key: string) => {
+    if (dirty.current.has(key) && !window.confirm(windowText("moss.bots.editor.discard"))) return;
+    dirty.current.delete(key);
+    set((s) => {
     const i = s.files.findIndex((f) => f.key === key), left = s.files.filter((f) => f.key !== key), before = s.files[i - 1]?.key;
     return s.at !== key ? { ...s, files: left } : before === undefined ? { files: left } : { files: left, at: before };
-  }), []);
-  return { files, front: files.find((f) => f.key === at), open, show, close };
+    });
+  }, []);
+  return { held, named, files, front: files.find((f) => f.key === at), open, show, close };
 }
 
 export function FileTabs({ tabs }: { tabs: Tabs }) {

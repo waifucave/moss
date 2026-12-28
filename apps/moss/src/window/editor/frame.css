@@ -1,0 +1,8 @@
+.editor-sheet { display: flex; flex-direction: column; height: 100%; background: var(--moss-color-surface); }
+.editor-body { min-height: 0; flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+.editor-note, .editor-name { font: 13px var(--moss-font-sans, system-ui); padding: 8px 14px; margin: 0; color: inherit; }
+.editor-note { display: flex; align-items: center; justify-content: center; gap: 12px; background: var(--moss-color-raised); flex-wrap: wrap; }
+.editor-note button, .editor-name { color: inherit; background: var(--moss-color-control); border-radius: 9px; border: 1px solid var(--moss-color-hairline); }
+.editor-note button { font: inherit; padding: 6px 12px; }
+.editor-name { align-self: center; margin: 8px; max-width: 90%; }
+.editor-note button:hover { background: var(--moss-color-hover); }

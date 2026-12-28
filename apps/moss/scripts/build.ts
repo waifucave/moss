@@ -49,6 +49,17 @@ await build({
   entrypoints: [join(root, "src", "window", "App.tsx")], outdir: windowOut, naming: "window.[ext]", target: "browser", format: "esm", minify: true, sourcemap: "none",
   define: { "process.env.NODE_ENV": '"production"', ...testBuildDefine(testBuild) },
 }, "the window");
+// The editor document lives on its own origin. Its WebAssembly is already in the staged plugin tree.
+const editorOut = join(out, "renderer", "editor");
+await build({
+  entrypoints: [join(root, "src/window/editor/frame.tsx")], outdir: editorOut, naming: "frame.[ext]", target: "browser", format: "esm",
+  minify: true, sourcemap: "none", define: { "process.env.NODE_ENV": '"production"' },
+}, "the file editor");
+writeFileSync(join(editorOut, "frame.css"), [
+  "../desktop/src/layer/layer.css", "../../packages/plugin-sdk/src/ui/choice-menu/choice-menu.css",
+  ...["office", "creative", "media", "whiteboard"].map(id => "../../plugins/" + id + "/client/styles.css"),
+  "src/window/editor/frame.css",
+].map(file => readFileSync(join(root, file), "utf8")).join("\n"));
 cpSync(join(root, "../../packages/plugin-sdk/src/ui/daybreak/daybreak.css"), join(windowOut, "daybreak.css"));
 cpSync(join(root, "../../packages/plugin-sdk/src/ui/start/start.css"), join(windowOut, "start.css"));
 writeFileSync(join(windowOut, "index.html"), startPage(readFileSync(join(root, "src", "window", "index.html"), "utf8"), "MOSS"));
@@ -58,6 +69,7 @@ cpSync(join(root, "build", "family"), join(out, "main", "app-icons"), { recursiv
 if (testBuild) cpSync(join(root, "../desktop/src/core/menu.css"), join(windowOut, "code-menu.css"));
 writeFileSync(join(windowOut, "window.css"), [
   readFileSync(join(root, "src/window/window.css"), "utf8"),
+  readFileSync(join(root, "src/window/editor/deck.css"), "utf8"),
   readFileSync(join(root, "../../packages/plugin-sdk/src/ui/ultra-thin-material.css"), "utf8"),
   readFileSync(join(root, "../../packages/plugin-sdk/src/ui/over-waits.css"), "utf8"),
   readFileSync(join(root, "../../packages/plugin-sdk/src/ui/tool-groups/tool-groups.css"), "utf8"),

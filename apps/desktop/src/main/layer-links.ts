@@ -65,7 +65,7 @@ export class OwnEventMailbox {
 
 export interface LayerLinkDeps {
   /** The app's own connection (for `layer.token`); undefined while the pair is down. */
-  appClient(): DaemonClient | undefined;
+  appClient(): Pick<DaemonClient, "request"> | undefined;
   /** A fresh connection to the daemon's endpoint. */
   dial(): Promise<DaemonClient | undefined>;
   /** The app's token, for the daemon's proof (never sent). */
