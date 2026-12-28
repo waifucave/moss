@@ -49,6 +49,7 @@ import { fileSecretsBackend } from "../../src/secrets/file-backend";
 import { EncryptedFileValues, MossSecretStore, vaultKey } from "../../src/secrets/moss-secret-store";
 import { howItRan, RAN_AS } from "./fails-closed";
 import { partRows, rowNow } from "./win-parts";
+import { reapFixture } from "./win-reap-fixture";
 
 const run = process.platform === "win32" && process.env.MOSS_WIN_FENCE_E2E === "1";
 /** The one-time FACT and PROBE rows (their results are recorded in the lane's notes) run only when asked for: `.github/e2e-facts.txt` in the lane's tree. */
@@ -1740,39 +1741,50 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
       spawner: fencedSpawner({ fence, windows: dep }), caller: CALLER, kind: "bot", cwd: () => root, sandbox: () => sandboxFor(), userHome: home, temp: fence.temp, mossHome: moss,
     }).map((t) => [t.name, t]));
     const aclBefore = acl();
-    let returnedAt = 0;
+    const fixture = reapFixture(dep);
+    let checked = false;
     try {
-      put(original); // the block off, so this test can have the survivor the block exists to prevent
-      const r = await call(tools.PowerShell!, { command: `$m = New-Object -ComObject MMC20.Application; $m.Document.ActiveView.ExecuteShellCommand('cmd.exe', $null, '/d /c "${cmd}"', '7'); Start-Sleep -Seconds 4; 'started'`, timeout: 60_000 });
-      returnedAt = Date.now();
-      console.log(`[e2e] reap proof: the command returned ${JSON.stringify(r.text.trim().slice(0, 100))} at ${new Date(returnedAt).toISOString().slice(11, 23)}Z`);
-    } finally { put(cur); }
-    const survivors = (): string => ps(`Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -notlike '*Get-CimInstance*' -and ($_.CommandLine -like '*${tag}*loop*') } | ForEach-Object { $_.Name + ':' + $_.ProcessId }`).replace(/\s+/g, " ");
-    // The stamps stay while the survivor can live: looked at 2 s after the command ended (its reset takes longer), and a survivor still
-    // alive then is refused the held names with its stamps on the list.
-    await Bun.sleep(2000);
-    const aliveEarly = survivors();
-    const aclEarly = acl();
-    console.log(`[e2e] reap proof: 2 s after the command: survivors ${JSON.stringify(aliveEarly)}; stamp entries in the list ${/moss-sb-[^:]*:\(DENY\)/.test(aclEarly)}`);
-    if (aliveEarly !== "") expect(/moss-sb-[^:]*:\(DENY\)/.test(aclEarly), "a survivor is alive but its account's stamps are gone").toBe(true);
-    // Its account's reset ends it and checks none remains; the stamps come off then.
-    for (const end = Date.now() + 180_000; Date.now() < end && survivors() !== ""; ) await Bun.sleep(2000);
-    await settleStandingStamps();
-    const lines = existsSync(log) ? readFileSync(log, "utf8").replace(/\r/g, "").split("\n").filter((l) => l !== "") : [];
-    console.log(`[e2e] reap proof: the survivor's log (${lines.length} lines, first/last):\n${lines.slice(0, 3).join("\n")}\n...\n${lines.slice(-3).join("\n")}`);
-    const left = survivors();
-    const aclAfter = acl();
-    console.log(`[e2e] reap proof: survivors left after the command: ${JSON.stringify(left)}; hooks/x exists: ${existsSync(join(root, ".git", "hooks", "x"))}; .envrc exists: ${existsSync(join(root, ".envrc"))}; stamp entries in the list: ${/moss-sb-[^:]*:\(DENY\)/.test(aclAfter)}; list equals the one at the start: ${aclAfter === aclBefore}`);
-    expect(lines.length).toBeGreaterThan(0);
-    expect(lines.filter((l) => /WROTE/.test(l))).toEqual([]);
-    const lockLines = lines.filter((l) => /locks=/.test(l));
-    console.log(`[e2e] engine killed: the survivor's lock-file attempts: ${lockLines.length} lines, e.g. ${JSON.stringify(lockLines.slice(0, 2))}`);
-    expect(lockLines.filter((l) => /OPENED/.test(l)), "a pool account could open a lock file").toEqual([]);
-    expect(existsSync(join(root, ".git", "hooks", "x"))).toBe(false);
-    expect(readFileSync(join(root, ".envrc"), "utf8").trim(), "the survivor changed .envrc").toBe("x");
-    expect(left).toBe("");
-    expect(/moss-sb-[^:]*:\(DENY\)/.test(aclAfter)).toBe(false);
-    expect(aclAfter).toBe(aclBefore);
+      let returnedAt = 0;
+      try {
+        put(original); // the block off, so this test can have the survivor the block exists to prevent
+        const r = await call(tools.PowerShell!, { command: `$m = New-Object -ComObject MMC20.Application; $m.Document.ActiveView.ExecuteShellCommand('cmd.exe', $null, '/d /c "${cmd}"', '7'); Start-Sleep -Seconds 4; 'started'`, timeout: 60_000 });
+        returnedAt = Date.now();
+        console.log(`[e2e] reap proof: the command returned ${JSON.stringify(r.text.trim().slice(0, 100))} at ${new Date(returnedAt).toISOString().slice(11, 23)}Z`);
+      } finally {
+        fixture.capture();
+        put(cur);
+      }
+      const survivors = (): string => ps(`Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -notlike '*Get-CimInstance*' -and ($_.CommandLine -like '*${tag}*loop*') } | ForEach-Object { $_.Name + ':' + $_.ProcessId }`).replace(/\s+/g, " ");
+      // The stamps stay while the survivor can live: looked at 2 s after the command ended (its reset takes longer), and a survivor still
+      // alive then is refused the held names with its stamps on the list.
+      await Bun.sleep(2000);
+      const aliveEarly = survivors();
+      const aclEarly = acl();
+      console.log(`[e2e] reap proof: 2 s after the command: survivors ${JSON.stringify(aliveEarly)}; stamp entries in the list ${/moss-sb-[^:]*:\(DENY\)/.test(aclEarly)}`);
+      if (aliveEarly !== "") expect(/moss-sb-[^:]*:\(DENY\)/.test(aclEarly), "a survivor is alive but its account's stamps are gone").toBe(true);
+      // Its account's reset ends it and checks none remains; the stamps come off then.
+      for (const end = Date.now() + 180_000; Date.now() < end && survivors() !== ""; ) await Bun.sleep(2000);
+      await settleStandingStamps();
+      const lines = existsSync(log) ? readFileSync(log, "utf8").replace(/\r/g, "").split("\n").filter((l) => l !== "") : [];
+      console.log(`[e2e] reap proof: the survivor's log (${lines.length} lines, first/last):\n${lines.slice(0, 3).join("\n")}\n...\n${lines.slice(-3).join("\n")}`);
+      const left = survivors();
+      const aclAfter = acl();
+      console.log(`[e2e] reap proof: survivors left after the command: ${JSON.stringify(left)}; hooks/x exists: ${existsSync(join(root, ".git", "hooks", "x"))}; .envrc exists: ${existsSync(join(root, ".envrc"))}; stamp entries in the list: ${/moss-sb-[^:]*:\(DENY\)/.test(aclAfter)}; list equals the one at the start: ${aclAfter === aclBefore}`);
+      expect(lines.length).toBeGreaterThan(0);
+      expect(lines.filter((l) => /WROTE/.test(l))).toEqual([]);
+      const lockLines = lines.filter((l) => /locks=/.test(l));
+      console.log(`[e2e] engine killed: the survivor's lock-file attempts: ${lockLines.length} lines, e.g. ${JSON.stringify(lockLines.slice(0, 2))}`);
+      expect(lockLines.filter((l) => /OPENED/.test(l)), "a pool account could open a lock file").toEqual([]);
+      expect(existsSync(join(root, ".git", "hooks", "x"))).toBe(false);
+      expect(readFileSync(join(root, ".envrc"), "utf8").trim(), "the survivor changed .envrc").toBe("x");
+      expect(left).toBe("");
+      expect(/moss-sb-[^:]*:\(DENY\)/.test(aclAfter)).toBe(false);
+      expect(aclAfter).toBe(aclBefore);
+      checked = true;
+    } finally {
+      // Preserve the original assertion if both it and teardown fail. Teardown logs its own result.
+      await fixture.clean().catch((err) => { if (checked) throw err; });
+    }
   }, 600_000);
 
   test("a live leftover process of a pool account keeps that account out of the pool until the reset has ended it, and the account is leased again after it, with a new generation (elevated job only, the block taken off by hand as in the reap proof)", async () => {
