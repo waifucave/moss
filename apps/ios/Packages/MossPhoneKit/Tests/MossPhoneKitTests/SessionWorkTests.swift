@@ -373,16 +373,28 @@ final class SessionWorkTests: XCTestCase {
         XCTAssertNil(QuestionPassage(q, in: "short"))
     }
 
+    func testPlaceHistoryReturnsToSheetsAndTabsWithoutReplayingAnAction() throws {
+        var trail = SessionTrail()
+        trail.open(.home); trail.open(.canvas); trail.open(.library); trail.open(.canvas)
+        let ahead = try XCTUnwrap(trail.destination(1, among: []))
+        XCTAssertEqual(ahead.place, .library)
+        trail.go(to: ahead.index)
+        trail.open(.settings([.phone])); trail.open(.settings([.phone, .about]))
+        XCTAssertEqual(trail.destination(-1, among: [])?.place, .settings([.phone]))
+        trail.open(.settings([.phone])); trail.open(.notices)
+        XCTAssertNil(trail.destination(1, among: []))
+    }
+
     func testSessionHistorySkipsArchivedSessionsAndDropsForwardAfterAnotherChoice() throws {
         var trail = SessionTrail()
         var rows = ["a", "b", "c", "d"].map { SessionRow(id: $0, computer: "Studio", status: .idle, startedAt: 0, updatedAt: 1) }
-        trail.open("a"); trail.open("b"); trail.open("c")
+        trail.open(.session("a")); trail.open(.session("b")); trail.open(.session("c"))
         rows[1].archived = true
         let earlier = try XCTUnwrap(trail.destination(-1, among: rows))
-        XCTAssertEqual(earlier.id, "a")
-        trail.go(to: earlier.index); trail.open(earlier.id)
-        XCTAssertEqual(trail.destination(1, among: rows)?.id, "c")
-        trail.open("d")
+        XCTAssertEqual(earlier.place, .session("a"))
+        trail.go(to: earlier.index); trail.open(earlier.place)
+        XCTAssertEqual(trail.destination(1, among: rows)?.place, .session("c"))
+        trail.open(.session("d"))
         XCTAssertNil(trail.destination(1, among: rows))
     }
 

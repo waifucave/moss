@@ -22,6 +22,7 @@ public struct SettingsScreen: View {
     @State private var helpEntry: SettingsEntry?
     @State private var showingAddHost = false
     @State private var addHostModel: PairingModel?
+    @Environment(\.codePages) private var historyPages
     @State private var path: [SettingsPage] = []
     @State private var query = ""
     @State private var showsScreen = false
@@ -81,7 +82,9 @@ public struct SettingsScreen: View {
                     }
                 }
         }
+        .onChange(of: path) { _, next in if model.app == .code { historyPages?.settings = next } }
         .onAppear {
+            if model.app == .code, let saved = historyPages?.settings, !saved.isEmpty, path.isEmpty { path = saved; return }
             if model.app == .code, let codeSetting, path.isEmpty { path = [codeSetting]; return }
             // For pictures and tests (Debug): open at one tab.
             if model.app == .code, opensAt == "shard", path.isEmpty { path = [.shard]; return }

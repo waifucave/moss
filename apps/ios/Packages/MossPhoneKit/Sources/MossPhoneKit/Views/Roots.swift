@@ -745,6 +745,11 @@ public struct MossCodeRoot: View {
     @State private var drafts: HostDraftStore
     @State private var path: [SessionRow] = []
     @State private var trail = SessionTrail()
+    @State private var pages = CodePageSelection()
+    @State private var directory: DirectoryPlace?
+    @State private var archivedSessions = false
+    @State private var searchingSessions = false
+    @State private var libraryOpen = false
     /// The session opened last on each environment.
     @State private var lastOpened: [String: String] = [:]
     /// The sessions list, revealed at the left.
@@ -831,6 +836,8 @@ public struct MossCodeRoot: View {
         if let removedHostID { drafts.clear(host: removedHostID) }
         if next?.id == paired?.id && (next != nil) == (paired != nil) { return }
         trail = SessionTrail()
+        pages = CodePageSelection()
+        directory = nil; libraryOpen = false; searchingSessions = false; archivedSessions = false
         bar.stop()
         ShardLibrary.shared.tabDesign = .standard
         settings = SettingsModel(client: client, app: .code)
@@ -964,12 +971,58 @@ public struct MossCodeRoot: View {
         sidebarOpen = false
     }
 
+    private var currentPlace: SessionTrail.Place {
+        if showSettings { return .settings(pages.settings) }
+        if showCards { return .cards }
+        if showNotices { return .notices }
+        if showNew { return .newSession }
+        if showNewProject { return .newProject }
+        if previewShard { return .shard }
+        if sidebarOpen {
+            if let directory { return .directory(directory) }
+            if libraryOpen { return .library }
+            if searchingSessions { return .search }
+            if archivedSessions { return .archive }
+        }
+        switch tab {
+        case .canvas: return .canvas
+        case .environments: return .environments
+        case .home:
+            guard let id = path.last?.id else { return .home }
+            if let (session, panel) = pages.panel, id == session { return .panel(id, panel) }
+            if let (session, place) = pages.work, id == session { return .work(id, place) }
+            return .session(id)
+        }
+    }
+
     private func revisit(_ step: Int) -> (() -> Void)? {
         guard let spot = trail.destination(step, among: sessions.rows) else { return nil }
         return {
-            guard let row = sessions.rows.first(where: { $0.id == spot.id && $0.archived != true }) else { return }
             trail.go(to: spot.index)
-            openRow(row)
+            clearTheWay()
+            directory = nil; libraryOpen = false; searchingSessions = false; archivedSessions = false
+            pages.panel = nil; pages.work = nil; sidebarOpen = false
+            if let id = spot.place.sessionID, let row = sessions.rows.first(where: { $0.id == id && $0.archived != true }) {
+                openRow(row)
+            }
+            switch spot.place {
+            case .home: tab = .home; path = []
+            case .session: break
+            case .panel(let id, let panel): pages.panel = (id, panel)
+            case .work(let id, let place): pages.work = (id, place)
+            case .canvas: tab = .canvas
+            case .environments: tab = .environments
+            case .notices: showNotices = true
+            case .cards: showCards = true
+            case .settings(let saved): pages.settings = saved; showSettings = true
+            case .directory(let place): sidebarOpen = true; directory = place
+            case .archive: sidebarOpen = true; archivedSessions = true
+            case .library: sidebarOpen = true; libraryOpen = true
+            case .search: sidebarOpen = true; searchingSessions = true
+            case .newSession: showNew = true
+            case .newProject: showNewProject = true
+            case .shard: previewShard = true
+            }
         }
     }
 
@@ -1096,7 +1149,8 @@ public struct MossCodeRoot: View {
                         onSwitchHost: { host in
                             sidebarOpen = false
                             Task { if let next = await hostsRail.switchTo(host) { switchToHost(next) } }
-                        })
+                        }, archived: $archivedSessions, searching: $searchingSessions, showLibrary: $libraryOpen,
+                        place: $directory, back: revisit(-1), forward: revisit(1))
             .phoneTabs(Binding(get: { tab }, set: { destination in
                 tab = destination
                 sidebarOpen = false
@@ -1126,9 +1180,8 @@ public struct MossCodeRoot: View {
     private func living<V: View>(_ v: V, _ paired: PairedComputer) -> some View {
         v
             .onChange(of: path) { _, p in bar.show(p.last?.id); if let row = p.last { newSession.opened(row) }; keepLast(p.last, on: paired) }
-            .onChange(of: path.last?.id, initial: true) { _, id in
-                if let id, sessions.rows.contains(where: { $0.id == id && $0.archived != true }) { trail.open(id) }
-            }
+            .environment(\.codePages, pages)
+            .onChange(of: currentPlace, initial: true) { _, place in trail.open(place) }
             .onChange(of: scenePhase) { _, phase in sceneChanged(phase) }
             .task(id: paired.id) { bar.computer = paired.name; await bar.start() }
     }
@@ -1191,7 +1244,8 @@ public struct MossCodeRoot: View {
                     )
                     .environment(\.settingsOpensAt, settingsAt ?? launch.settingsTab)
                     .environment(\.codeSetting, selectedSetting)
-                    .onDisappear { settingsAt = nil; selectedSetting = nil }
+                    .environment(\.codePages, pages)
+                    .onDisappear { settingsAt = nil; selectedSetting = nil; pages.settings = [] }
                 }
                 .sheet(isPresented: $showNewProject) {
                     ProjectStartSheet(client: client, host: paired, sessions: sessions) { row in
