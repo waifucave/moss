@@ -767,7 +767,7 @@ describe("MOSS's window", () => {
 
   test("a conversation the engine doesn't serve yet says so", async () => {
     const r = await draw(view(), { waiting: true });
-    expect(r.container.textContent).toContain("Waiting for the engine to serve Juniper's conversation.");
+    expect(r.container.textContent).toContain("Loading Juniper's conversation.");
     r.unmount();
   });
 

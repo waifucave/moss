@@ -13,6 +13,18 @@ import japanese from "../src/window/locales/ja.json" with { type: "json" };
 const language = (lang: string) => setWindowStrings({ lang, strings: lang === "ja" ? japanese.strings : {} });
 afterEach(() => language("en"));
 
+test("a missing deletion confirmation names the request without claiming it was refused", () => {
+  language("en");
+  for (const [key, subject] of [
+    ["theEngineDidnTTakeTheAsk", "account"], ["theEngineDidnTTakeTheAskOther", "bot"],
+    ["dynamic.deleteBotFailed", "bot"], ["dynamic.deleteChatFailed", "conversation"], ["eraseFailed", "erase"],
+  ] as const) {
+    const message = windowText(`moss.bots.${key}`);
+    expect(message).toContain(subject);
+    expect(message).toContain("couldn't confirm");
+  }
+});
+
 for (const lang of ["en", "ja"]) {
   const en = lang === "en";
   test(`${lang}: switch or retry an update, with the work and release shown`, () => {
