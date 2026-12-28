@@ -27,6 +27,7 @@ import { secretReadPlaces, type FencedPath } from "../contracts/fence";
 import { jsonFileKept, readJsonFile, writeJsonFile } from "../devices/json-file";
 import { foldPath, pathWithin } from "./fold";
 import { opaqueWindowsPath } from "../agents/memory";
+import { replaceUnchanged, revision, writing } from "../files-pieced/revision";
 import { piecedTempName, type PiecedBackend } from "../files-pieced/pieced";
 import { blocking } from "../loop-watch";
 
@@ -300,16 +301,19 @@ export function grantFiles(grants: PluginGrants) {
     write(pluginId: string, ref: string, data: Buffer, o: { createDirs?: boolean } = {}): void {
       const { path, grant } = grants.resolve(pluginId, ref, "write");
       if (o.createDirs === true && grant.kind === "folder") mkdirSync(dirname(path), { recursive: true });
-      const fd = openChecked(path, FS.O_WRONLY | FS.O_CREAT | FS.O_TRUNC, 0o644);
+      const end = writing(path);
       try {
-        let done = 0;
-        while (done < data.length) done += writeSync(fd, data, done, data.length - done);
-      } finally { closeSync(fd); }
+        const fd = openChecked(path, FS.O_WRONLY | FS.O_CREAT | FS.O_TRUNC, 0o644);
+        try {
+          let done = 0;
+          while (done < data.length) done += writeSync(fd, data, done, data.length - done);
+        } finally { closeSync(fd); }
+      } finally { end(); }
     },
     /** A pieced write (`files-pieced/pieced.ts`) to a file the plugin may write: its temp beside the file, in the file's
      *  folder (a save grant gives only the file, so the engine makes the temp; the plugin never names it). At the commit
      *  the grant is resolved again and must still lead to the same file. */
-    pieced(pluginId: string, ref: string, o: { createDirs?: boolean; executable?: boolean } = {}): PiecedBackend {
+    async pieced(pluginId: string, ref: string, o: { createDirs?: boolean; executable?: boolean } = {}): Promise<PiecedBackend> {
       const { path, grant } = grants.resolve(pluginId, ref, "write");
       if (o.createDirs === true && grant.kind === "folder") mkdirSync(dirname(path), { recursive: true });
       let old: Stats | undefined;
@@ -321,6 +325,8 @@ export function grantFiles(grants: PluginGrants) {
       // commit, so a mode the owner can't write (0444) never keeps the pieces out.
       const base = old?.isFile() ? old.mode & 0o777 : 0o644;
       const mode = o.executable === undefined ? base : o.executable ? base | ((base & 0o444) >> 2) | 0o100 : base & ~0o111;
+      const was = await revision(path);
+      if (grants.resolve(pluginId, ref, "write").path !== path) throw new ContractError("refused", "the picked file moved while it was written");
       const temp = join(dirname(path), piecedTempName(basename(path)));
       const fd = openSync(temp, FS.O_WRONLY | FS.O_CREAT | FS.O_EXCL | (FS.O_NOFOLLOW ?? 0), 0o600);
       let made: Stats;
@@ -352,7 +358,10 @@ export function grantFiles(grants: PluginGrants) {
             blocking("picked file flush", () => fsyncSync(t));
             if (process.platform !== "win32") fchmodSync(t, mode);
           } finally { closeSync(t); }
-          renameSync(temp, path);
+          await replaceUnchanged(path, was, async () => {
+            if (grants.resolve(pluginId, ref, "write").path !== path) throw new ContractError("refused", "the picked file moved while it was written");
+            renameSync(temp, path);
+          });
         },
         async abort() {
           try { unlinkSync(temp); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }

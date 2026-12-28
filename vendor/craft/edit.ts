@@ -2,6 +2,13 @@
 // there). It is the panel's editor as it is, but for where a save goes: a new document's first save asks the part that shows it for
 // a place (a free name in the person's folder) instead of opening a picker, and is that file from then on.
 
+/** writeLarge asks for the first chunk after writeBegin has captured the target revision.
+ * Check the open document inside that interval, so even a save completed just before begin is noticed. */
+export async function* checkedBytes(bytes: Uint8Array, check: () => Promise<void>): AsyncIterable<Uint8Array> {
+  await check();
+  yield bytes;
+}
+
 export interface EditProps {
   /** Another one: another document. */
   id: string;

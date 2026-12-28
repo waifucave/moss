@@ -74,7 +74,10 @@ function Document({ info }: { info: EditorInfo }) {
       if (!response.ok || !api.files) throw new Error(windowText("moss.bots.filesMoved"));
       const bytes = new Uint8Array(await response.arrayBuffer());
       if (!bytes.length || await api.files.stat(target.path)) throw new Error(windowText("moss.bots.editor.changed"));
-      await writeFromPage(api.files, target.path, bytes);
+      const files = api.files;
+      await writeFromPage(files, target.path, bytes, undefined, async () => {
+        if (await files.stat(target.path)) throw new Error(windowText("moss.bots.editor.changed"));
+      });
       if (!await port.placed(target.id)) throw new Error(windowText("moss.bots.filesMoved"));
       report(target);
       // A Craft view owns this document's canvas and globals. Start the editable instance in a fresh document.

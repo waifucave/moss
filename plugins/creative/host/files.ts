@@ -1,6 +1,7 @@
 // The host half's reads and writes of a document: read whole in pieces (`files.readBytes` with offset and length), and
 // written through the SDK's `writeLarge` (a pieced write: a hidden temp beside the file, moved into its place at the
 // end, so the old file stays whole if a write fails part way). There is no size cap on a write.
+import { checkedBytes } from "../../../vendor/craft/edit";
 import { writeLarge, type FilesApi } from "@waifucave/moss-plugin-sdk";
 import { createHash } from "node:crypto";
 import { IN_A_PANEL, LastSaved, type Changed } from "../../office/shared/last-saved";
@@ -44,9 +45,11 @@ export async function readForPanel(files: FileCalls, path: string, app: Creative
 
 /** Writes `bytes` to `path` (a tree path or a save grant's token) in pieces, of any size. The file at `path` is the old
  *  one or the whole new one, never part of either; a failure is thrown with its reason. `by`: the session that saves. */
-export async function writeDocument(files: FileCalls, path: string, bytes: Uint8Array, by: string = IN_A_PANEL): Promise<void> {
+export async function writeDocument(files: FileCalls, path: string, bytes: Uint8Array, by: string = IN_A_PANEL, was?: string): Promise<void> {
   try {
-    await writeLarge(files, path, bytes);
+    await writeLarge(files, path, was === undefined ? bytes : checkedBytes(bytes, async () => {
+      if (await hashAt(files, path) !== was) throw new Error("The file changed while saving. Save a copy to keep both versions.");
+    }));
   } catch (e) {
     throw writeFailure(e, path);
   }

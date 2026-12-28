@@ -508,16 +508,18 @@ export class PanelController {
     const wire = to.kind === "path" ? { kind: "path" as const, path: to.path } : { kind: "grant" as const, token: to.token };
     if (bytes.length >= (this.#o.largeBytes ?? LARGE) && canWriteLarge(files)) {
       const path = to.kind === "path" ? to.path : to.token;
-      if (o.fresh === true && (await files.stat(path)) !== null) throw new Error(`${baseName(path)} is already there`);
-      if (o.was !== undefined && o.replace !== true) {
-        const r = await ch.request({ op: "since", to: wire, was: o.was }, undefined, { timeoutMs: SINCE_MS }).catch(() => undefined);
-        const changed = (r?.msg as { changed?: Changed } | null | undefined)?.changed;
-        if (changed !== undefined) throw new ChangedSince(changed);
-      }
+      const check = async () => {
+        if (o.fresh === true && (await files.stat(path)) !== null) throw new Error(`${baseName(path)} is already there`);
+        if (o.was !== undefined && o.replace !== true) {
+          const r = await ch.request({ op: "since", to: wire, was: o.was }, undefined, { timeoutMs: SINCE_MS });
+          const changed = (r.msg as { changed?: Changed }).changed;
+          if (changed !== undefined) throw new ChangedSince(changed);
+        }
+      };
       const ms = Math.min(WRITE_MAX_MS, WRITE_MS + Math.ceil(bytes.length / 1_000_000) * 1_000);
       let timer: ReturnType<typeof setTimeout> | undefined;
       const late = new Promise<never>((_, no) => (timer = setTimeout(() => no(new Error(lateWrite(ms))), ms)));
-      await Promise.race([writeFromPage(files, path, bytes), late]).finally(() => clearTimeout(timer));
+      await Promise.race([writeFromPage(files, path, bytes, undefined, check), late]).finally(() => clearTimeout(timer));
       const now = await heldBy(bytes);
       if (now !== undefined) await ch.request({ op: "wrote", to: wire, was: now }, undefined, { timeoutMs: SINCE_MS }).catch(() => undefined);
       return now;

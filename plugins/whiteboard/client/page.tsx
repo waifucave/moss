@@ -107,10 +107,13 @@ export function usePage<T>(format: Format<T>, props: Props) {
       const g = pick.grants[0];
       if (extension(g.name) !== ext) throw new Error(L.extension(ext));
       file = { name: g.name, path: g.token };
-      if (place && !s.file && await f.stat(file.path)) throw new Error(L.changed);
-    } else if (file.hash !== undefined && await heldBy(await readFromPage(f, file.path)) !== file.hash) throw new Error(L.changed);
+    }
     const bytes = bytesOf(s.value), hash = await heldBy(bytes);
-    await writeFromPage(f, file.path, bytes);
+    const target = file;
+    await writeFromPage(f, target.path, bytes, undefined, async () => {
+      if (place && !s.file && await f.stat(target.path)) throw new Error(L.changed);
+      if (target.hash !== undefined && await heldBy(await readFromPage(f, target.path)) !== target.hash) throw new Error(L.changed);
+    });
     place?.saved();
     publish({ ...latest.current, saved: s.value, file: { ...file, hash } });
     say({ text: L.saved });
