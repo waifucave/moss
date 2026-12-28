@@ -880,11 +880,13 @@ extension Records {
     }
 }
 
+// What a watch brings is taken by the screens themselves, many times a second: `@concurrent`, so never on the main thread, and beside the link's queue.
+
 /// The core's `TabWatch`, in the screens' terms: its frames, acknowledged by the screen, one to one.
 final class TabWatchImpl: TabWatching, @unchecked Sendable {
     let w: TabWatch
     init(_ w: TabWatch) { self.w = w }
-    func nextPiece() async -> TabPiece? {
+    @concurrent func nextPiece() async -> TabPiece? {
         guard let f = await w.nextFrame() else { return nil }
         return Records.piece(f)
     }
@@ -944,7 +946,7 @@ extension Records {
 final class ScreenWatchImpl: ScreenWatching, @unchecked Sendable {
     let w: ScreenWatch
     init(_ w: ScreenWatch) { self.w = w }
-    func nextPiece() async -> TabPiece? {
+    @concurrent func nextPiece() async -> TabPiece? {
         guard let f = await w.nextFrame() else { return nil }
         return Records.piece(f)
     }
@@ -956,7 +958,7 @@ final class ScreenWatchImpl: ScreenWatching, @unchecked Sendable {
     func sendInput(_ input: ScreenInput) throws {
         do { try w.sendInput(json: input.json) } catch { throw linkError(error) }
     }
-    func nextCursorEvent() async -> ScreenCursorEvent? {
+    @concurrent func nextCursorEvent() async -> ScreenCursorEvent? {
         switch await w.nextControlEvent() {
         case .cursor(let x, let y, let shapeId): return .cursor(x: x, y: y, shapeId: shapeId)
         case .cursorShape(let shapeId, let png, let hotspotX, let hotspotY): return .shape(id: shapeId, png: png, hotspot: CGPoint(x: hotspotX, y: hotspotY))
@@ -971,7 +973,7 @@ final class ScreenWatchImpl: ScreenWatching, @unchecked Sendable {
         case nil: return nil
         }
     }
-    func nextSound() async -> Data? { await w.nextSound()?.opus }
+    @concurrent func nextSound() async -> Data? { await w.nextSound()?.opus }
     func setSound(_ on: Bool) { try? w.setSound(on: on) }
     func takeCopies() { try? w.takeCopies() }
     func paste(_ clip: ScreenClip) throws {
