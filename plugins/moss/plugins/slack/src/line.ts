@@ -10,9 +10,11 @@
 //   nobody planned is a gap (`since`).
 // * **Slack gives each event to ANY one of an app's connections.** One that isn't this environment's (`num_connections`) may take some, so then MOSS looks as well.
 
+import type { KeyedSocket } from "@waifucave/moss-plugin-sdk";
+
 /** A message somebody wrote, as an event names it. */
 export interface Notice { channel: string; ts: string; user?: string; text: string; /** It came in a direct message between two. */ direct: boolean; /** Another of the person's environments heard of it for a routine here (`share.ts`): it says where alone. */ passed?: true }
-export interface LineSocket { send(text: string): unknown; close(): void; onmessage?: ((text: string) => void) | undefined; onclose?: ((info: { code: number }) => void) | undefined }
+export interface LineSocket { send(text: string): unknown; close(): void; onmessage?: ((text: string) => void) | undefined; onclose?: KeyedSocket["onclose"] }
 /** Asks Slack for a connection's address. `no-key`: the person gave none yet. `refused`: Slack doesn't take it, `why` by Slack's own code. */
 export type Opened = { url: string } | { no: "no-key" } | { no: "refused"; why: string } | { no: "away" };
 

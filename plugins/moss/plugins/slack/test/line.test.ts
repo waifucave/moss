@@ -237,7 +237,7 @@ describe("Slack tells of a message itself", () => {
     await s.proved();
     await s.w.pass(4 * MINUTE + 1_000);
     expect(s.sockets).toHaveLength(2);
-    s.last().socket.onclose?.({ code: 1006 });
+    s.last().socket.onclose?.({ code: 1006, reason: "" });
     expect(s.line.connected).toBe(true);
     await s.w.pass(6_000);
     expect(s.sockets).toHaveLength(3);
@@ -251,7 +251,7 @@ describe("Slack tells of a message itself", () => {
     s.w.watch.arm("r_1", { in: GENERAL });
     s.w.watch.arm("r_2", { from: ANNA });
     await s.w.pass(MINUTE);
-    s.last().socket.onclose?.({ code: 1006 });
+    s.last().socket.onclose?.({ code: 1006, reason: "" });
     expect(s.line.state).toBe("away");
     const m = s.say(ANNA, GENERAL, "while it was away", { untold: true });
     s.state.found = JSON.stringify({ messages: [{ ts: m.ts, user: ANNA, text: m.text, username: "Anna Example" }] });

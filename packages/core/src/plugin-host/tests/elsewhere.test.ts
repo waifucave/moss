@@ -21,7 +21,7 @@ async function two() {
     const dev = c.devices.get(name)!, door = new Elsewhere(), api = door.api();
     door.join({ transport: dev.transport, registry: dev.registry });
     stops.push(() => door.leave());
-    const call = (path: string, plugin: string, ...args: unknown[]) => api[path]!({ pluginId: plugin } as never, args) as unknown;
+    const call = (path: "elsewhere.tell" | "elsewhere.watch", plugin: string, ...args: unknown[]) => api[path]!({ pluginId: plugin } as never, args) as unknown;
     return {
       id: dev.id, dev,
       tell: (plugin: string, says: unknown, to?: string) => call("elsewhere.tell", plugin, says, to) as Promise<string[]>,
