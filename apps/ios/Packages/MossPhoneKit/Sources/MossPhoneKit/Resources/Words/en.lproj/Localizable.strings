@@ -354,6 +354,7 @@
 "Base" = "Base";
 "Base branch" = "Base branch";
 "Before " = "Before ";
+"Before an appointment in Calendar" = "Before an appointment in Calendar";
 "Before it works" = "Before it works";
 "Before message" = "Before message";
 "Before this message" = "Before this message";
@@ -403,6 +404,7 @@
 "By label" = "By label";
 "By name" = "By name";
 "By time" = "By time";
+"Calendar" = "Calendar";
 "Calling" = "Calling";
 "Calm" = "Calm";
 "Camera" = "Camera";
@@ -1163,6 +1165,7 @@
 "Hooks" = "Hooks";
 "Hours" = "Hours";
 "How agents reach your other environments" = "How agents reach your other environments";
+"How long before" = "How long before";
 "How many agents one bot, or one coding session with Many agents on, may have working at once." = "How many agents one bot, or one coding session with Many agents on, may have working at once.";
 "How many helpers can work at once across all coding sessions started by bots on this environment. Each session can run up to 20." = "How many helpers can work at once across all coding sessions started by bots on this environment. Each session can run up to 20.";
 "How much of an agent's work stands between its answers. Each session has its own choice in its menu, and Ctrl+O changes it." = "How much of an agent's work stands between its answers. Each session has its own choice in its menu, and Ctrl+O changes it.";
@@ -3184,6 +3187,7 @@
 "Windows key" = "Windows key";
 "Wink" = "Wink";
 "With the words" = "With the words";
+"Words in it" = "Words in it";
 "Words in the subject" = "Words in the subject";
 "Work on " = "Work on ";
 "Work on {0}" = "Work on {0}";

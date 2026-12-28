@@ -82,6 +82,11 @@ describe("a routine that runs before an appointment", () => {
     for (let i = 0; i < 40; i++) w.change();
     await w.pass(MINUTE);
     expect(w.asked).toHaveLength(2);
+    // It can't be said any more: from then on it is read every ten minutes.
+    w.o.live = false;
+    w.change();
+    await w.pass(HOUR);
+    expect(w.asked).toHaveLength(8);
     const b = world();
     b.o.live = false;
     b.watch.arm("r_1", {});
@@ -217,17 +222,18 @@ test("MOSS Connect's word that something changed: one call that waits after anot
   expect(changes).toBe(3);
   await pass(2_000);
   await answer({ ok: true, failed: true, text: NOT_ALLOWED, structured: { why: "not-allowed" } });
-  expect([n.live(), changes, waits.length]).toEqual([false, 3, 0]);
+  // (Said once, so that whoever counted on it looks by themselves.)
+  expect([n.live(), changes, waits.length]).toEqual([false, 4, 0]);
   await pass(5_000);
   await answer(at("b:0"));
-  expect([n.live(), changes]).toEqual([true, 3]);
+  expect([n.live(), changes]).toEqual([true, 4]);
   await pass(MINUTE);
   expect(waits).toHaveLength(0);
   await pass(10 * MINUTE);
   expect(waits).toHaveLength(1);
   n.close();
   await answer(at("b:9"));
-  expect([n.live(), changes, timers.length]).toEqual([false, 3, 0]);
+  expect([n.live(), changes, timers.length]).toEqual([false, 4, 0]);
   expect(asked.slice(0, 3)).toEqual([["watch_calendar", {}], ["watch_calendar", { since: "a:0" }], ["watch_calendar", { since: "a:0" }]]);
 });
 

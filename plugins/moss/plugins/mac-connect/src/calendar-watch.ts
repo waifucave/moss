@@ -247,7 +247,14 @@ export function calendarNotices(o: { read: ReadTool; now(): number; after(ms: nu
     const began = o.now();
     const l = await asked(o.read, "watch_calendar", since === undefined ? {} : { since }, (d) => (typeof d["at"] === "string" ? { at: d["at"] } : undefined)).catch((): LookFailure => ({ why: "no answer" }));
     if (closed) return;
-    if (failed(l)) { live = false; undo = o.after(AGAIN_MS[Math.min(tries++, AGAIN_MS.length - 1)]!, () => void wait()); return; }
+    if (failed(l)) {
+      const was = live;
+      live = false;
+      undo = o.after(AGAIN_MS[Math.min(tries++, AGAIN_MS.length - 1)]!, () => void wait());
+      // (Whoever counted on being told looks by themselves from now on.)
+      if (was) changed();
+      return;
+    }
     // (What changed before the first word of it isn't known, so it is read once.)
     const news = l.got.at !== since;
     live = true; tries = 0; since = l.got.at;
