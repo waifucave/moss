@@ -13,6 +13,7 @@ import { ContractError } from "../../../src/contracts/common";
 import { BUNDLED_SERVER, pluginMcpServerKey, PluginMcp, RESULT_MAX_CHARS, serversNamingSetting, MCP_STARTING_PLUGIN_WAIT_MS, MCP_FIRST_TURN_BUNDLED_WAIT_MS, LIST_RETRY_MS, toolsLoadingNote } from "../../../src/runtime-sdk/turn-loop/plugin-mcp";
 import { runtimeReservedServerNames } from "../../../src/runtime-sdk/turn-loop/driver";
 import { SystemClock } from "../../../src/clock/system-clock";
+import { FakeClock, flush } from "../../../src/contracts/fakes/clock";
 import { observeNamedSteps } from "../../../src/loop-watch";
 import { CorePluginHost } from "../../../src/plugin-host/core-host";
 import { StartLine } from "../../../src/plugin-host/start-line";
@@ -354,6 +355,30 @@ test("a call that may work with the screen says who makes it, another plugin's d
   } finally {
     mcp.close();
   }
+});
+
+test("a tool call keeps its channel across sleep, then times out once if still unanswered", async () => {
+  const registry = fakeRegistry([entry("moss", "web", { type: "host" })], { moss: "/nonexistent" });
+  const fake = fakeHost(), clock = new FakeClock();
+  const mcp = new PluginMcp({ registry, host: fake.host, self: () => "Studio", callTimeoutMs: 10_000, clock });
+  try {
+    await mcp.refresh();
+    const sent: string[] = [];
+    const channel = fake.opened[0]!.channel, send = channel.send.bind(channel);
+    channel.send = (m, as) => { sent.push(String(m.method)); return send(m, as); };
+    fake.hang(true);
+    const pending = mcp.call({ server: "web", tool: "WebSearch", input: { query: "slow" }, as: BOT, session: "b_alpha" });
+    await flush();
+    clock.advance(5_000);
+    clock.stall(5 * 3_600_000);
+    clock.advance(4_999);
+    await flush();
+    expect(sent).toEqual(["tools/call"]);
+    clock.advance(1);
+    await expect(pending).rejects.toMatchObject({ code: "timeout" });
+    expect(sent).toEqual(["tools/call", "notifications/cancelled"]);
+    expect(clock.pending()).toBe(0);
+  } finally { mcp.close(); }
 });
 
 test("a call that takes longer than its limit fails timeout, and the server is told to end it", async () => {

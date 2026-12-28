@@ -1,5 +1,6 @@
 // net.page is one local read. No session, browser controls, tab id, cookies or headers go to the plugin.
 import type { PublicPage } from "@waifucave/moss-plugin-sdk";
+import { afterRunning, type WaitClock } from "../clock/running-time";
 import { asciiDomain, normalizeDangerousDomain, SHIPPED_DANGEROUS_DOMAINS } from "../agent/dangerous-domains";
 import { ContractError } from "../contracts/common";
 import { onBattery } from "../local-model/moment";
@@ -44,6 +45,7 @@ const readExpression = (signed: boolean) => `new Promise(resolve => {
 })`;
 
 interface PageOptions {
+  clock?: WaitClock;
   app(): AppTabPort | undefined;
   newId(): string;
   battery?(): Promise<boolean>;
@@ -86,7 +88,7 @@ export class PublicPages {
     const id = this.opts.newId();
     const { promise: end, reject } = Promise.withResolvers<never>();
     const stop = () => reject(new ContractError("failed", "the page closed before it could be read"));
-    const timeout = setTimeout(() => reject(new ContractError("timeout", "the page's text didn't settle before it could be read")), this.opts.limitMs ?? PUBLIC_PAGE_MS);
+    const cancelTimeout = afterRunning(this.opts.limitMs ?? PUBLIC_PAGE_MS, () => reject(new ContractError("timeout", "the page's text didn't settle before it could be read")), this.opts.clock);
     const close = () => app.command(id, { kind: "close" }).catch(() => {});
     const cdp = (method: string, params: Record<string, unknown> = {}) => Promise.race([end, app.command(id, { kind: "cdp", method, params })]);
     const loaded = Promise.withResolvers<void>();
@@ -130,7 +132,7 @@ export class PublicPages {
       return { url: value.url, html: value.html, ...response, status: value.status === 401 ? 401 : response?.status ?? value.status };
     } finally {
       delete this.current;
-      try { await Promise.race([close(), end.catch(() => {})]); } finally { clearTimeout(timeout); }
+      try { await Promise.race([close(), end.catch(() => {})]); } finally { cancelTimeout(); }
     }
   }
 }

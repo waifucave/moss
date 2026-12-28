@@ -6,12 +6,14 @@
 //   connector's reading tool is the same). Off, Ask and Always block all refuse: nobody can be asked here.
 // * **Every no is an answer,** with a sentence a routine can pass on, never a card.
 import type { McpCaller, McpResult } from "../computers/mcp";
+import { afterRunning, type WaitClock } from "../clock/running-time";
 import { ContractError, isContractError } from "../contracts/common";
 import type { OwnToolAnswer } from "@waifucave/moss-plugin-sdk";
 import type { ToolSettingAnswer } from "../approvals/tool-permissions";
 import { stringArg, type ApiHandlers } from "./api/router";
 
 export interface OwnToolsDeps {
+  clock?: WaitClock;
   /** What the servers list now (`PluginMcp.toolListing`). */
   listing(): readonly { server: string; plugin: string; name: string; tools: readonly { name: string; title?: string; readOnly?: boolean }[] }[];
   /** The person's setting for a tool, by the name a bot calls it (`toolSettingFor`). */
@@ -38,14 +40,16 @@ export async function readOwnTool(d: OwnToolsDeps, plugin: string, server: strin
   if (def.readOnly !== true) return { ok: false, why: "setting", says: `${name} doesn't mark its tool ${tool} as one that only reads, so MOSS doesn't call it by itself` };
   const set = d.setting(`mcp__${l.server}__${tool}`)?.setting;
   if (set !== "allow") return { ok: false, why: "setting", says: `${name}'s tool ${tool} isn't at "Always allow" in Settings, Tools, and nobody can be asked each time MOSS looks` };
+  const deadline = new AbortController();
+  const cancelTimeout = afterRunning(OWN_TOOL_MS, () => deadline.abort(new DOMException("The operation timed out", "TimeoutError")), d.clock);
   try {
-    const r = await d.call({ server: l.server, tool, input, as: { kind: "plugin", pluginId: plugin }, session: "", signal: AbortSignal.timeout(OWN_TOOL_MS) });
+    const r = await d.call({ server: l.server, tool, input, as: { kind: "plugin", pluginId: plugin }, session: "", signal: deadline.signal });
     const structured = (r as { structuredContent?: unknown }).structuredContent;
     return { ok: true, text: textOf(r), ...(structured === undefined ? {} : { structured }), ...(r.isError === true ? { failed: true as const } : {}) };
   } catch (err) {
     if (d.waits(plugin, server) !== undefined) return signIn();
     return { ok: false, why: "later", says: `${name} couldn't be asked: ${isContractError(err) || err instanceof Error ? err.message.slice(0, 200) : "no reason given"}` };
-  }
+  } finally { cancelTimeout(); }
 }
 
 const isInput = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
