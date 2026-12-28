@@ -32,6 +32,24 @@ final class AuditRulesTests: XCTestCase {
         XCTAssertEqual(AuditRunner.largest, UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue)
     }
 
+    func testOnlyTheMeasuredSheetLabelsCanPassAClippingFinding() {
+        let frame = CGRect(x: 28, y: 644, width: 347, height: 61)
+        let button = Node(.button, "Try again", frame)
+        @MainActor func reason(_ element: Node?, _ check: XCUIAccessibilityAuditType = .textClipped,
+                    app: String = "com.waifucave.moss.ios", page: String = "unreachable") -> String? {
+            AuditRunner.sheetTextReason(app: app, screen: page, size: AuditRunner.largest, check: check, element: element)
+        }
+        XCTAssertNotNil(reason(button))
+        XCTAssertNil(reason(nil))
+        XCTAssertNil(reason(button, .dynamicType))
+        XCTAssertNil(reason(button, app: "com.waifucave.moss.code.ios"))
+        XCTAssertNil(reason(button, page: "home"))
+        XCTAssertNil(reason(Node(.staticText, "Try again", frame)))
+        XCTAssertNil(reason(Node(.button, "Try again\nMore", frame)))
+        XCTAssertNil(reason(Node(.button, "Try again", id: "another", frame)))
+        XCTAssertNil(reason(Node(.button, "Try again", frame.insetBy(dx: 0, dy: 2))))
+    }
+
     func testBothHeadersAreKnown() {
         XCTAssertEqual(headers.map(\.0), ["bot-top", "session-top"])
     }

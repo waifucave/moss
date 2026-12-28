@@ -22,6 +22,27 @@ final class FirstScreenCodeUITests: XCTestCase {
         running = app
         return app
     }
+
+    @MainActor
+    func testNewSessionActionsGrowOutsideTheList() throws {
+        for dark in [false, true] {
+            let app = launch(["-screen", "newSession", "-UIPreferredContentSizeCategoryName", AuditRunner.largest] + (dark ? ["-dark"] : []))
+            let start = app.buttons["Start"].firstMatch, cancel = app.buttons["Cancel"].firstMatch
+            XCTAssertTrue(start.wait(for: \.isHittable, toEqual: true, timeout: 30))
+            AuditRunner.settle(app, name: "newSession", size: AuditRunner.largest)
+            let list = try XCTUnwrap(AuditRunner.descendants(try app.snapshot()).first { node in
+                [.collectionView, .table, .scrollView].contains(node.elementType)
+                    && AuditRunner.descendants(node).contains { $0.label == "Model" }
+            })
+            for button in [start, cancel] {
+                XCTAssertTrue(button.isHittable)
+                XCTAssertGreaterThan(button.frame.height, 60)
+                XCTAssertGreaterThanOrEqual(button.frame.minY, list.frame.maxY - 1)
+            }
+            AuditRunner.printScreen("text-com.waifucave.moss.code.ios-newSession-largest-" + (dark ? "dark" : "light"), header: nil)
+            app.terminate()
+        }
+    }
     private func row(_ app: XCUIApplication, _ title: String) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'list-row' AND label BEGINSWITH %@", title)).firstMatch
     }

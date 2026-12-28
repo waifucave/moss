@@ -15,7 +15,7 @@ public struct NewSessionScreen: View {
 
     public var body: some View {
         NavigationStack {
-            PhoneList {
+            form {
                 if let note = model.note {
                     Section { Text(note).accessibilityIdentifier("start-note") }
                 } else if model.loadFailed {
@@ -57,13 +57,13 @@ public struct NewSessionScreen: View {
                                 Picker("Speed", selection: $model.model) {
                                     ForEach(g.speeds) { sp in Text(sp.label).tag(Optional(sp.choice.id)) }
                                 }
-                                .modifier(SessionChoices())
+                                .pickerStyle(.menu)
                             }
                             if !model.efforts.isEmpty {
                                 Picker("Effort", selection: $model.effort) {
                                     ForEach(model.efforts, id: \.self) { e in Text(e.capitalized).tag(Optional(e)) }
                                 }
-                                .modifier(SessionChoices())
+                                .pickerStyle(.menu)
                             }
                         }
                     } header: { FormHeader(model.creatingProject ? phoneText("Project lead") : phoneText("Agent")) }
@@ -94,9 +94,6 @@ public struct NewSessionScreen: View {
                     if let e = model.errorText { Section { Label(phoneText(e), moss: .alert).foregroundStyle(.secondary) } }
                 }
             }
-            // Room under the bar, as in Settings: the first section's header row sat inside the soft shadow of the bar's
-            // glass Start button, and the contrast audit read its grey against that shadow.
-            .contentMargins(.top, 20, for: .scrollContent)
             .navigationTitle(model.creatingProject ? phoneText("New project") : phoneText("New session"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -105,18 +102,6 @@ public struct NewSessionScreen: View {
                     if model.note == nil {
                         ToolbarItem(placement: .confirmationAction) { start }
                     }
-                }
-            }
-            // The navigation bar caps both labels. Keep the system's glass and give the
-            // actions their own space when they no longer fit beside the title.
-            .safeAreaInset(edge: .bottom) {
-                if typeSize.isAccessibilitySize {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 16) { actions }.fixedSize()
-                        VStack(spacing: 8) { actions }
-                    }
-                    .font(.body).buttonStyle(.glass).tint(.primary)
-                    .padding(12).frame(maxWidth: .infinity).background(.background)
                 }
             }
             .task {
@@ -138,16 +123,19 @@ public struct NewSessionScreen: View {
         }.disabled(!model.canStart)
     }
 
-    @ViewBuilder private var actions: some View {
-        cancel
-        if model.note == nil { start.bold() }
-    }
-
-    private struct SessionChoices: ViewModifier {
-        @Environment(\.dynamicTypeSize) private var typeSize
-        func body(content: Content) -> some View {
-            if typeSize.isAccessibilitySize { content.pickerStyle(.menu) }
-            else { content.pickerStyle(.segmented) }
+    // At accessibility sizes the navigation bar caps both labels. Give the actions
+    // their own space outside the scrolling list so they never cover a row.
+    private func form<Rows: View>(@ViewBuilder rows: @escaping () -> Rows) -> some View {
+        VStack(spacing: 0) {
+            // Keep the first heading clear of the toolbar's shadow.
+            PhoneList(content: rows).contentMargins(.top, 20, for: .scrollContent)
+            if typeSize.isAccessibilitySize {
+                VStack(spacing: 8) {
+                    cancel
+                    if model.note == nil { start.bold() }
+                }
+                .font(.body).buttonStyle(.glass).tint(.primary).padding(12)
+            }
         }
     }
 }

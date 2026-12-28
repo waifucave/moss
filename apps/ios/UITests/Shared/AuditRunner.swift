@@ -59,6 +59,27 @@ enum AuditRunner {
               reason: "the system's own navigation subtitle on iOS 27's bar, no colour chosen by the app (navigationSubtitle)", owed: "re-check at the next iOS"),
     ]
 
+    /// iOS 27 reports every label on this self-sizing sheet as clipped while it changes detents.
+    /// The settled pictures at both sizes in run 52203768845 (audit-text-com.waifucave.moss.ios-unreachable-*)
+    /// show all four complete. Keep checking that each has at least the room seen there, in points.
+    static func sheetTextReason(app: String, screen: String, size: String?, check: XCUIAccessibilityAuditType,
+                                element: XCUIElementSnapshot?) -> String? {
+        guard app == "com.waifucave.moss.ios", screen == "unreachable", check == .textClipped,
+              size == nil || size == largest, let e = element, e.identifier.isEmpty else { return nil }
+        let large = size == largest
+        switch (e.elementType, e.label) {
+        case (.staticText, "Can’t reach Studio") where e.frame.height >= (large ? 125 : 23):
+            return "The complete heading wraps to two lines at the largest size."
+        case (.staticText, "Open MOSS on Studio and check that it’s online.") where e.frame.height >= (large ? 167 : 17):
+            return "The complete instruction wraps to three lines at the largest size."
+        case (.button, "Try again") where e.frame.height >= (large ? 60 : 46):
+            return "Both words fit on one line inside the growing button."
+        case (.staticText, "Switch environment") where e.frame.height >= (large ? 120 : 19):
+            return "The menu grows to two lines with a whole word on each."
+        default: return nil
+        }
+    }
+
     /// A known entry names an element by its label's first line (a question's label goes on over several lines), its
     /// no-break spaces read as plain ones (a clock's "4:26 AM" carries U+202F before "AM"); "-" is an element the audit
     /// gives no label.
@@ -109,7 +130,8 @@ enum AuditRunner {
 
     /// The screen as it stands when a contrast fails twice, small, in the picture flow's log format, so the cause can be seen
     /// from the log alone.
-    static func printScreen(_ name: String, header: CGRect?, image: UIImage = XCUIScreen.main.screenshot().image) {
+    static func printScreen(_ name: String, header: CGRect?) {
+        let image = XCUIScreen.main.screenshot().image
         guard image.size.width > 0 else { return }
         let size = CGSize(width: 603, height: (image.size.height * 603 / image.size.width).rounded())
         let format = UIGraphicsImageRendererFormat(); format.scale = 1
@@ -526,11 +548,28 @@ enum AuditRunner {
             // The audit owns the accessibility server while it calls back. Never
             // walk the live app or take screenshots there. Resolve each issue once
             // afterwards, and use one picture for all crops on the settled screen.
-            var textIssues: [XCUIAccessibilityAuditIssue] = []
             @MainActor func contrasts(_ checks: XCUIAccessibilityAuditType, evidence: Bool) throws -> [Failed] {
                 var issues: [XCUIAccessibilityAuditIssue] = [], others: [XCUIAccessibilityAuditIssue] = []
+                var textIssues: [XCUIAccessibilityAuditIssue] = []
                 // Each other finding is named too: what it is, and which element. It fails as it did.
                 defer {
+                    if checks.contains(.textClipped) || !textIssues.isEmpty {
+                        let page = "\(bundleID) \(name) \(size == nil ? "default" : "largest")"
+                        print("IW AUDIT TEXT COUNT \(page) \(textIssues.count)")
+                        for issue in textIssues {
+                            let e = try? issue.element?.snapshot()
+                            let kind = issue.auditType == .textClipped ? "textClipped" : "dynamicType"
+                            print("IW AUDIT TEXT \(page) \(kind) type \(e?.elementType.rawValue ?? 0) id '\(e?.identifier ?? "")' frame \(e?.frame ?? .zero) :: \(firstLine(e?.label))")
+                            print("IW AUDIT TEXT DETAIL \(issue.detailedDescription)")
+                            if bundleID == "com.waifucave.moss.ios" && name == "routineEdit" {
+                                print("IW AUDIT TEXT DEFERRED \(page) \(kind): routine editor")
+                            } else if let reason = sheetTextReason(app: bundleID, screen: name, size: size, check: issue.auditType, element: e) {
+                                print("IW AUDIT TEXT KNOWN \(page) \(kind) \(firstLine(e?.label)): \(reason)")
+                            } else {
+                                XCTFail("\(page) \(kind): \(firstLine(e?.label)) \(e?.identifier ?? "") — \(issue.detailedDescription)")
+                            }
+                        }
+                    }
                     for issue in others {
                         let e = try? issue.element?.snapshot()
                         print("IW AUDIT FAILED \(name) \(size ?? "default"): \(issue.compactDescription) :: \(firstLine(e?.label)) type \(e?.elementType.rawValue ?? 0) id '\(e?.identifier ?? "")' frame \(e?.frame ?? .zero)")
@@ -545,10 +584,9 @@ enum AuditRunner {
                     }
                     if issue.auditType == .sufficientElementDescription, issue.element?.label.contains("/") == true { return true }
                     if issue.auditType == .dynamicType || issue.auditType == .textClipped {
+                        // Resolve and fail each finding in defer, after the audit releases the accessibility server.
                         textIssues.append(issue)
-                        // The routine editor is being changed separately. Only its two new checks
-                        // are still report-only. An issue without an element fails like any other.
-                        return bundleID == "com.waifucave.moss.ios" && name == "routineEdit"
+                        return true
                     }
                     others.append(issue)
                     return false
@@ -635,26 +673,7 @@ enum AuditRunner {
                 try stand(app, name: name, size: size)
                 elements = descendants(try app.snapshot())
             }
-            let before = XCUIScreen.main.screenshot().image
             _ = try contrasts(sizes, evidence: false)
-            let page = "\(bundleID) \(name) \(size == nil ? "default" : "largest")"
-            print("IW AUDIT TEXT COUNT \(page) \(textIssues.count)")
-            for issue in textIssues {
-                let e = try? issue.element?.snapshot()
-                let kind = issue.auditType == .textClipped ? "textClipped" : "dynamicType"
-                print("IW AUDIT TEXT \(page) \(kind) type \(e?.elementType.rawValue ?? 0) id '\(e?.identifier ?? "")' frame \(e?.frame ?? .zero) :: \(firstLine(e?.label))")
-                print("IW AUDIT TEXT DETAIL \(issue.detailedDescription)")
-            }
-            // Compare the same words at the other size too, even where only one size raised a finding.
-            if !textIssues.isEmpty && name != "routineEdit" || ["unreachable", "appAccess", "routines", "sendFails", "warnings", "warningsDark", "newSession", "sessions"].contains(name) {
-                let tag = "text-" + page.replacingOccurrences(of: " ", with: "-")
-                let dark = args.contains("-dark")
-                printScreen(tag + (dark ? "-dark" : "-light"), header: nil, image: before)
-                app.launchArguments = app.launchArguments.filter { $0 != "-dark" } + (dark ? [] : ["-dark"])
-                app.launch()
-                settle(app, name: name, size: size)
-                printScreen(tag + (dark ? "-light" : "-dark"), header: nil)
-            }
             // Ending the app can be slow on a loaded runner (the simulator then reports "Failed to terminate"): that one call,
             // and nothing else, sits in a non-strict expected failure. Then wait, bounded, for the process to be gone.
             let terminateOptions = XCTExpectedFailure.Options()
