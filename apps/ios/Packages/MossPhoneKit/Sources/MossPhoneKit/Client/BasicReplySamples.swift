@@ -18,6 +18,8 @@ enum BasicReplySamples {
         if page.hasPrefix("basic-row-") { return row(String(page.dropFirst("basic-row-".count))) }
         switch page {
         case "basic-reply-read":
+            // Only the fake's ticket goes through a reader that fails. The next answer uses the normal reader.
+            _ = Markdown.cachedBlocks(ticket) { _ in throw CocoaError(.fileReadCorruptFile) }
             return said("Where do we board?", [ticket]) + [
                 ChatMessage(id: "ticket-question", role: .user, text: "Are the seats together?", at: SampleData.ago(60)),
                 ChatMessage(id: "ticket-answer", role: .bot, text: "Yes, they’re **side by side**.", at: SampleData.ago(40))]

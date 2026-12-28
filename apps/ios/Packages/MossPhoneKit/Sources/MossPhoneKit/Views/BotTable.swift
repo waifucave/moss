@@ -74,6 +74,7 @@ struct BotTableWords: Hashable {
     /// longest word; `numbers`: what never wraps; `letter`: a letter's usual width; `view`: what the
     /// first column could take of what is seen, and `pad` what the next one keeps free around it.
     static func widths(natural: [CGFloat], word: [CGFloat], numbers: [Bool], room: CGFloat, letter: CGFloat, view: CGFloat? = nil, pad: CGFloat = 0) -> [CGFloat] {
+        guard !natural.isEmpty, natural.count == word.count, natural.count == numbers.count else { return [] }
         let all = natural.reduce(0, +)
         if all <= room { return natural }
         func least(_ i: Int, _ letters: CGFloat) -> CGFloat {
@@ -105,7 +106,7 @@ struct BotTableWords: Hashable {
                 x += widths[i] + 2 * gap
                 return i > 0 && start <= room - seen && start + widths[i] > room
             }
-        } ?? gaps[0]
+        } ?? gaps.first ?? 0
     }
 }
 
@@ -279,7 +280,7 @@ struct BotTable: View {
     #endif
 
     var body: some View {
-        if size.isAccessibilitySize { lists } else { columns }
+        if size.isAccessibilitySize || words.columns == 0 { lists } else { columns }
     }
 
     private func before(_ column: Int, _ gap: CGFloat = BotTable.gap) -> CGFloat { column == 0 ? edge : gap }
@@ -368,7 +369,7 @@ struct BotTable: View {
         let alignment: Alignment = bottom && offsets.isEmpty ? .bottom : .top
         return HStack(alignment: .top, spacing: 0) {
             ForEach(widths.indices, id: \.self) { column in
-                let end = code && column == 0 ? ColumnEnd.start : words.ends[column]
+                let end = (code && column == 0) || !words.ends.indices.contains(column) ? ColumnEnd.start : words.ends[column]
                 let shown = cell(cells.indices.contains(column) ? cells[column] : AttributedString(), column)
                     .multilineTextAlignment(end == .start ? .leading : end == .center ? .center : .trailing)
                     .lineLimit(end == .end ? 1 : nil)
