@@ -41,6 +41,7 @@ export async function workerReady(url, { label, limitMs = 75_000, tryMs = 5_000 
  * timeouts ("the handshake can't be reached") with nothing anywhere saying the Worker is gone. Three probes in
  * a row that are refused, hang past `tryMs`, or come back 5xx end this process with a line on stderr saying so;
  * the harness in the test process watches this process and reports its end, with its last lines, at once.
+ * A Worker that ended refuses at once. One that only waits for a busy runner has 20 s to answer each time.
  *
  * A probe is `GET /`, which every Worker here answers 404 before any rate limit (each route checks its path
  * first), so probing spends none of the limits the rows under test count against. The timer does not hold this
@@ -51,7 +52,7 @@ export async function workerReady(url, { label, limitMs = 75_000, tryMs = 5_000 
  * @param {{ intervalMs?: number, failures?: number, tryMs?: number }} [options]
  * @returns {() => void} stops watching
  */
-export function watchOrigin(origin, label, { intervalMs = 1_000, failures = 3, tryMs = 5_000 } = {}) {
+export function watchOrigin(origin, label, { intervalMs = 1_000, failures = 3, tryMs = 20_000 } = {}) {
   let strikes = 0;
   let probing = false;
   let last = "no answer";
