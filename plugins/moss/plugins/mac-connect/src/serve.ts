@@ -65,7 +65,7 @@ export async function answer(part: Part, message: { id?: unknown; method?: unkno
 
 /** Serves `part` until its input ends. */
 export function serve(part: Part): void {
-  const socket = process.env.MOSS_CONNECT_SOCKET ?? "";
+  const socket = process.env.CONNECT_SOCKET ?? "";
   const asker: Asker = (q) => ask(socket, q);
   createInterface({ input: process.stdin }).on("line", (line) => {
     if (line.trim() === "") return;
