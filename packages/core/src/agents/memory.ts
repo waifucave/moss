@@ -163,7 +163,8 @@ export function uncPath(path: string, os?: Os): boolean {
   return dev === null ? true : /^UNC[\\/]/i.test(dev[1]!);
 }
 
-/** A sandboxed bot has no share roots, and the sandbox account has no mapped drives. */
+/** This refusal belongs to the sandbox alone. In open sessions the runtime checks remote shares and
+ *  mapped letters against file rules. The bot’s memory is still its own home/memory/ folder. */
 export const NETWORK_DRIVE_SAID = "is on a network drive, which bots can't use in the Windows sandbox.";
 
 /** Whether a file tool's deny decision on Windows refuses `path` outright (lane WS8, the reviewer's findings): a device

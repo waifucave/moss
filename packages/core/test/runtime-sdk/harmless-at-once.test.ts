@@ -61,6 +61,28 @@ test.skipIf(!windows)("a Windows bot's PowerShell uses the person's share and ma
   } finally { expect(net("/delete", "/y")).toBe(0); }
 });
 
+test("a bot keeps the share and drive names in its own memory through a restart", async () => {
+  const w = await engine();
+  await daemon!.mossParts.node()!.registry.setLevel("Studio", "ask-risky", { via: "terminal" });
+  w.api.verdict = "safe";
+  const file_path = "home/memory/shared-work.md", text = "Reports are on \\\\storage\\reports or R:\\ in Studio.";
+  await w.turn(w.bot, "remember-location", { call: "Write", input: { file_path, content: text } });
+  await w.again();
+  await w.turn(w.bot, "recall-location", { call: "Read", input: { file_path } });
+  expect(w.results("recall-location").at(-1)).toContain(text);
+  expect((await app!.request("card.list", {})).cards).toEqual([]);
+});
+
+test.skipIf(!windows)("an absent drive needs reconnecting, not a folder grant", async () => {
+  const w = await engine();
+  await daemon!.mossParts.node()!.registry.setLevel("Studio", "ask-risky", { via: "terminal" });
+  const drive = ["Z:", "Y:", "X:", "W:", "V:"].find((d) => !existsSync(d + "\\"));
+  if (!drive) throw new Error("No free drive letter for the test.");
+  await w.turn(w.bot, "absent-drive", { call: "Glossary", input: { load: "RequestAccess" } }, { call: "RequestAccess", input: { folder: drive + "\\reports", why: "Check the reports" } });
+  expect(w.results("absent-drive").at(-1)).toContain("File Explorer");
+  expect((await app!.request("card.list", {})).cards).toEqual([]);
+});
+
 test.skipIf(!windows)("a Windows where the sandbox was never set up: a coding session lowered to ask is told which button to press and that raising the level goes on too; raised again it works", async () => {
   const w = await engine();
   await daemon!.mossParts.node()!.registry.setLevel("Studio", "automatic", { via: "terminal" });

@@ -1,6 +1,9 @@
 // What a session of one of the person's environments does on another (tree/peer-open.ts): at the stricter of the two levels, and where that level has no
 // sandbox its command runs there as the person's own. Two environments over the in-memory link; the command really runs, in a throwaway home.
 import { afterEach, describe, expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
+import { MossFence } from "../../src/fence/fence";
+import { fencedSpawner } from "../../src/fence/fenced-process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ASKED_MAX, TREE_TRANSFER, type Level, type Os } from "@waifucave/moss-protocol";
@@ -16,7 +19,7 @@ import { Cluster } from "../tree/cluster-support";
 import { answersFor, makePhone } from "../tree/answer-support";
 
 const posixTest = test.skipIf(process.platform === "win32");
-const os: Os = process.platform === "darwin" ? "macos" : "linux";
+const os: Os = process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux";
 let cluster: Cluster | undefined;
 afterEach(() => { cluster?.close(); cluster = undefined; });
 
@@ -31,9 +34,10 @@ async function pair(o: { studio?: Level; beta: Level; verdict?: "safe" | "risky"
     executor: (_n, home) => {
       const moss = join(home, ".moss"), temp = join(home, "tmp");
       mkdirSync(temp, { recursive: true });
-      // A held call would say so: nothing here starts a fenced process.
+      // A held call would say so. Windows uses the real spawner to run open commands in the person's shell.
       const held = { available: true, run: async () => ({ kind: "refused" as const, reason: "held to its folder" }) };
-      return fencedExecutor({ spawner: held, home, temp, mossHome: moss, os, peerSpawner: () => held, peerFloor: { userHome: home, mossHome: moss, os, pathFolders: () => [] } });
+      const spawner = os === "windows" ? fencedSpawner({ fence: new MossFence({ os, home, mossHome: moss, temp }) }) : held;
+      return fencedExecutor({ spawner, home, temp, mossHome: moss, os, peerSpawner: () => held, peerFloor: { userHome: home, mossHome: moss, os, pathFolders: () => [] } });
     },
   });
   await studio.node.registry.setLevel("Studio", o.studio ?? "automatic", { via: "terminal" });
@@ -60,6 +64,30 @@ describe("a command on another environment", () => {
     expect(w.read.map((c) => c.open?.cwd)).toEqual([realpathSync.native(w.project)]);
     expect(w.phone.shown).toHaveLength(0);
   });
+
+  test("an attached bot commits a change in an existing repository on the other environment", async () => {
+    const w = await pair({ beta: "ask-risky", verdict: "safe" });
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: w.project, encoding: "utf8", windowsHide: true }).trim();
+    git("init", "-q");
+    git("config", "user.name", "Tester");
+    git("config", "user.email", "test@example.invalid");
+    const note = join(w.project, "note.txt");
+    writeFileSync(note, "first\n");
+    git("add", "note.txt");
+    git("commit", "-qm", "first");
+    const first = git("rev-parse", "HEAD");
+    writeFileSync(note, "second\n");
+    const result = await w.studio.node.tools.run("Bash", { command: "git commit -qm second -- note.txt" }, {
+      session: "s_alpha", sessionKind: "bot", attached: true, cwd: "home/Beta/Projects/app", callId: "commit", level: "automatic",
+    });
+    expect(result.isError, JSON.stringify(result.output)).toBe(false);
+    expect(result.computer).toBe("Beta");
+    expect(git("rev-parse", "HEAD^")).toBe(first);
+    expect(git("show", "HEAD:note.txt")).toBe("second");
+    // A project commit is ordinary in Bash. PowerShell sends a commit to the holder’s reviewer.
+    expect(w.read.map(c => c.open?.cwd)).toEqual(os === "windows" ? [realpathSync.native(w.project)] : []);
+    expect(w.phone.shown).toHaveLength(0);
+  }, 60_000);
 
   posixTest("fully automatic on both: it runs as the person's own, writes outside its folder, and nobody is asked", async () => {
     const w = await pair({ beta: "automatic" });

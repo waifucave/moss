@@ -459,6 +459,9 @@ export class TreeRouter {
     if (what === "file") {
       const d = this.#d.toDiskPath?.(at, real);
       if (typeof d === "string") return { tree: d };
+      if (c?.os === "windows" && /^[\\/]{2}[^?.\\/]/.test(real)) {
+        return { refused: `File tools attached to ${at} need a drive letter for a network folder. Map it in File Explorer on ${at} and sign in there if asked.` };
+      }
       return { refused: `${path} isn't a path ${at} can serve (an absolute path with no \`.\` or \`..\` parts, on a drive on Windows)` };
     }
     return { refused: `${path} is outside ${at}'s home; a workdir is a folder under home/${at}/… (a command in your shell, which runs on ${at}, reaches the rest of its disk)` };
