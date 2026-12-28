@@ -240,6 +240,7 @@ interface Loaded {
   /** The level its runs get now. */
   level: Level;
   timers: TimerHandle[];
+  armedZone?: string;
   nextRunAt?: number;
 }
 
@@ -607,7 +608,8 @@ export class RoutineEngine {
     if (!read.ok) throw new ContractError("refused", read.why === "too-large" ? `${basename(l.path)} is too large to edit` : `${basename(l.path)} can't be edited (${read.why})`);
     const fileName = basename(l.path, ".md");
     if (patch.schedule !== undefined) {
-      try { patch = { ...patch, schedule: fixedSchedule(patch.schedule, this.#o.clock.now(), this.#timeZone(l.routine)) }; }
+      // Changing a bot's schedule drops a zone inherited from a previous environment.
+      try { patch = { ...patch, schedule: this.fixed(patch.schedule, l.routine.agent === undefined ? undefined : l.routine.timezone) }; }
       catch (err) { throw new ContractError("invalid", `the schedule doesn't read: ${err instanceof Error ? err.message : String(err)}`); }
     }
     const out = patchRoutine(read.data.toString("utf8"), fileName, patch);
@@ -797,7 +799,12 @@ export class RoutineEngine {
       seen.add(f.routine.id);
       const before = this.#loaded.get(f.routine.id);
       if (before && before.hash === f.hash && before.path === f.path && before.state === this.#stateOf(f) && before.level === this.#levelOf(f)) {
-        if (opts.wake === true && before.state === "active") await this.#arm(before, true, true);
+        if (before.state === "active" && before.armedZone !== this.#timeZone(f.routine)) {
+          // Start following the new local clock now, without replaying its earlier hours.
+          for (const [i, t] of f.routine.triggers.entries()) if ("parsed" in t && t.parsed.kind === "cron") this.#setFire(triggerKey(f.routine.id, i), this.#o.clock.now());
+          await this.#arm(before, opts.wake === true, true);
+          changedBots.add(before.bot);
+        } else if (opts.wake === true && before.state === "active") await this.#arm(before, true, true);
         continue;
       }
       if (before) this.#disarm(before);
@@ -917,6 +924,7 @@ export class RoutineEngine {
       l.timers = [];
     }
     const tz = this.#timeZone(l.routine);
+    l.armedZone = tz;
     const own = this.#ofBot(l);
     const id = l.routine.id, pending = this.#state.trying?.[id];
     const once = onceOf(l.routine);

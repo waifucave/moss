@@ -112,6 +112,22 @@ function write(home: string, name: string, frontmatter: string, body = "Do the t
 }
 
 describe("the routine engine", () => {
+  test("an impossible calendar date in one file doesn't stop the other routines from starting", async () => {
+    const home = tempHome(), clock = new FakeClock({ start: iso("2026-11-06T07:59:00Z") });
+    write(home, "a", 'id: r_impossible\ntriggers:\n  - schedule: "0 8 30 2 *"');
+    write(home, "b", 'id: r_morning\ntriggers:\n  - schedule: "0 8 * * *"');
+    const { engine, bots, warnings } = engineOn(home, clock);
+    await engine.start();
+    expect(warnings.join(" ")).toContain("unsatisfiable");
+    clock.advance(60_000);
+    await flush();
+    expect(bots.runs.map((r) => r.routine)).toEqual(["r_morning"]);
+    await expect(engine.create("alpha", { name: "April", instructions: "Go.", schedule: "0 8 31 4 *" })).rejects.toThrow("unsatisfiable");
+    await expect(engine.edit("r_morning", "alpha", { schedule: "0 8 30 2 *" })).rejects.toThrow("unsatisfiable");
+    expect(engine.list().map((r) => r.id)).toEqual(["r_morning"]);
+    engine.stop();
+  });
+
   test("a clock correction backwards never fires a schedule early", async () => {
     const home = tempHome(), start = iso("2026-11-06T07:59:00Z"), clock = new FakeClock({ start });
     write(home, "brief", 'id: r_morning\ntriggers:\n  - schedule: "0 8 * * *"');
@@ -127,19 +143,21 @@ describe("the routine engine", () => {
     engine.stop();
   });
 
-  test("an impossible calendar date in one file doesn't stop the other routines from starting", async () => {
-    const home = tempHome(), clock = new FakeClock({ start: iso("2026-11-06T07:59:00Z") });
-    write(home, "a", 'id: r_impossible\ntriggers:\n  - schedule: "0 8 30 2 *"');
-    write(home, "b", 'id: r_morning\ntriggers:\n  - schedule: "0 8 * * *"');
-    const { engine, bots, warnings } = engineOn(home, clock);
+  test("an inherited time zone follows a move, a pinned one stays put", async () => {
+    const home = tempHome(), clock = new FakeClock({ start: iso("2026-11-06T07:00:00Z") }), opts = { tz: "UTC" };
+    write(home, "here", 'id: r_herehere\ntriggers:\n  - schedule: "0 8 * * *"');
+    write(home, "there", 'id: r_therethere\ntimezone: UTC\ntriggers:\n  - schedule: "0 8 * * *"');
+    const { engine, bots } = engineOn(home, clock, opts);
     await engine.start();
-    expect(warnings.join(" ")).toContain("unsatisfiable");
-    clock.advance(60_000);
+    opts.tz = "America/New_York";
+    await engine.rescan();
+    expect(engine.get("r_herehere")?.nextRunAt).toBe(iso("2026-11-06T13:00:00Z"));
+    clock.advance(3_600_000);
     await flush();
-    expect(bots.runs.map((r) => r.routine)).toEqual(["r_morning"]);
-    await expect(engine.create("alpha", { name: "April", instructions: "Go.", schedule: "0 8 31 4 *" })).rejects.toThrow("unsatisfiable");
-    await expect(engine.edit("r_morning", "alpha", { schedule: "0 8 30 2 *" })).rejects.toThrow("unsatisfiable");
-    expect(engine.list().map((r) => r.id)).toEqual(["r_morning"]);
+    expect(bots.runs.map((r) => r.routine)).toEqual(["r_therethere"]);
+    clock.advance(5 * 3_600_000);
+    await flush();
+    expect(bots.runs.map((r) => r.routine)).toEqual(["r_therethere", "r_herehere"]);
     engine.stop();
   });
 
