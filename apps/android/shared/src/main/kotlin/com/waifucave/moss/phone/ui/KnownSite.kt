@@ -108,7 +108,11 @@ internal val LocalLinkPlaces = staticCompositionLocalOf<LinkPlaces?> { null }
 
 /** Words with links ([markdownText]): the known sites' signs drawn among them, and their links' places told to whoever holds the message. */
 @Composable
-internal fun LinkedWords(words: AnnotatedString, style: TextStyle, modifier: Modifier = Modifier, /** In a bubble: no wider than its longest line. */ hugs: Boolean = false) {
+internal fun LinkedWords(words: AnnotatedString, style: TextStyle, modifier: Modifier = Modifier, /** In a bubble: no wider than its longest line. */ hugs: Boolean = false) =
+    FormulaWords(words, style, share = if (hugs) .62f else .84f) { part, own, pictures -> LinkedLine(part, style, modifier.then(own), hugs, pictures) }
+
+@Composable
+private fun LinkedLine(words: AnnotatedString, style: TextStyle, modifier: Modifier, hugs: Boolean, pictures: Map<String, InlineTextContent>) {
     val places = LocalLinkPlaces.current
     val linked = places != null && words.hasLinkAnnotations(0, words.length)
     val mine = remember(words) { LinkPlaces.Words(words) }
@@ -120,7 +124,7 @@ internal fun LinkedWords(words: AnnotatedString, style: TextStyle, modifier: Mod
         KnownSite.Site.entries.associate { site -> "site-" + site.name to InlineTextContent(room) { Icon(site.vector, null, Modifier.fillMaxSize(), tint = site.ink ?: c.link) } }
     }
     val own = if (hugs) modifier.hugsLines { mine.layout } else modifier
-    Text(words, if (linked) own.onGloballyPositioned { mine.place = it } else own, style = style, inlineContent = signs, onTextLayout = { mine.layout = it })
+    Text(words, if (linked) own.onGloballyPositioned { mine.place = it } else own, style = style, inlineContent = if (pictures.isEmpty()) signs else signs + pictures, onTextLayout = { mine.layout = it })
 }
 /** Words over several lines are laid out as wide as they may be: here they take the room of their longest line, so a bubble ends where its words do. */
 internal fun Modifier.hugsLines(laid: () -> TextLayoutResult?): Modifier = layout { words, room ->

@@ -540,6 +540,10 @@ val PICTURES = listOf(
     val top = page == "thirty" || page.endsWith("largest")
     moss("tables-$page", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha", scrollTop = top, scrollTo = if (page == "thirtymiddle") "s_alpha#2" else null,
         scrollBy = if (page == "thirtymiddle") 560 else 0), fontScale = if (page.endsWith("largest")) 2f else 1f, press = if (page.endsWith("end")) "table-end" else null)
+} + formulaPages.keys.flatMap { page ->
+    val scale = if (page.endsWith("largest")) 2f else 1f
+    listOf(moss("formulas-$page", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha"), fontScale = scale),
+        code("formulas-$page", FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2"), fontScale = scale))
 } + codeReplyPages.keys.map { page ->
     code("widgets-$page", FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2"))
 } + replyPrograms.keys.flatMap { page ->
@@ -603,6 +607,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 r.updateConfiguration(Configuration(r.configuration).apply { fontScale = picture.fontScale }, r.displayMetrics)
             }
         }
+        if ("-formulas-" in picture.name) formulaFonts()
         val sampleClient = picture.launch.client()
         val materials = if (picture.name.startsWith("moss-materials-")) kotlinx.coroutines.runBlocking {
             sampleClient.settingsList(null).flatMap { it.entries }.first { it.id == "bot:alpha.material" }.choices.orEmpty()
@@ -699,6 +704,10 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                             }
                             if (picture.name.startsWith("moss-basic-") && picture.name.substringAfterLast('-') in basicSamples.keys + chatPages.keys + photoRowPages.keys + "top")
                                 fake.apply { keepsThreads = "report" in picture.name }.setConversation("s_alpha", basicMessages(picture.name.substringAfterLast('-').let { if (it == "top") "forms" else it }))
+                            if ("-formulas-" in picture.name) formulaPages.getValue(picture.name.substringAfterLast('-')).let { page ->
+                                if (picture.code) fake.setConversation("c2", page.map { it.copy(id = it.id.replace("s_alpha", "c2"), role = if (it.role == MessageRole.bot) MessageRole.agent else it.role) })
+                                else fake.setConversation("s_alpha", page)
+                            }
                             if (picture.name.startsWith("moss-tables-")) fake.setConversation("s_alpha", tablePages.getValue(picture.name.substringAfterLast('-')))
                             if (picture.name.startsWith("code-widgets-")) {
                                 val page = picture.name.substringAfterLast('-')

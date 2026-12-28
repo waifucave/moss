@@ -17,7 +17,7 @@ import com.waifucave.moss.phone.ui.markdownText
 object VisualInline {
     /** `text` as styled runs; `links` false draws a link as its words (and the host note), with nothing to press. */
     fun runs(text: String, links: Boolean = true): List<MdInline> {
-        val parsed = MarkdownParser.inlines(text.trim().replace("~", "\\~"))
+        val parsed = MarkdownParser.inlines(text.trim().replace("~", "\\~"), formulas = false)
         return if (links) parsed else parsed.map { if (it.link != null) it.copy(link = null) else it }
     }
 }

@@ -26,6 +26,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.AlignmentLine
+import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
@@ -54,8 +56,9 @@ internal class TableWords(val head: List<AnnotatedString>, val rows: List<List<A
     val ends = MarkdownTables.ends(rows.map { row -> row.map { it.text } }, own)
     /** A row as it is read out: what it is about, then each cell after its head. */
     fun said(row: List<AnnotatedString>): String = row.mapIndexedNotNull { i, cell ->
-        val name = head.getOrNull(i)?.text.orEmpty()
-        if (cell.text.isBlank()) null else if (name.isEmpty()) cell.text else "$name: ${cell.text}"
+        val name = head.getOrNull(i)?.let(Formulas::said).orEmpty()
+        val said = Formulas.said(cell)
+        if (said.isBlank()) null else if (name.isEmpty()) said else "$name: $said"
     }.joinToString(". ")
 }
 
@@ -144,13 +147,19 @@ internal fun BotTable(table: TableWords, edge: Dp = 0.dp, kept: KeptHeads? = nul
     fun styleOf(row: Int, column: Int) = if (row < 0) HEAD else if (column == 0) NAME else CELL
     fun cell(row: Int, column: Int) = (if (row < 0) table.head else table.rows[row]).getOrElse(column) { empty }
     val rows = (if (table.head.isEmpty()) 0 else -1) until table.rows.size
-    val sizes = remember(table.head, table.rows, density) {
-        fun wide(words: AnnotatedString, style: TextStyle) = if (words.isEmpty()) 0f else ceil(measurer.measure(words, style, softWrap = false).size.width.toFloat()) + 1
+    val headPictures = formulaPictures(table.head, HEAD, c.text.copy(alpha = TABLE_HEAD))
+    val cellPictures = formulaPictures(table.rows.flatten(), CELL, c.text)
+    fun pictures(row: Int) = if (row < 0) headPictures else cellPictures
+    val sizes = remember(table.head, table.rows, density, headPictures, cellPictures) {
+        fun wide(words: AnnotatedString, style: TextStyle) = if (words.isEmpty()) 0f else ceil(measurer.measure(words, style, softWrap = false,
+            placeholders = (if (style == HEAD) headPictures else cellPictures).rooms(words)).size.width.toFloat()) + 1
         val natural = List(columns) { col -> rows.maxOf { wide(cell(it, col), styleOf(it, col)) } }
         val word = List(columns) { col -> rows.maxOf { row -> wordsOf(cell(row, col)).maxOfOrNull { wide(it, styleOf(row, col)) } ?: 0f } }
         natural to word
     }
     val letter = with(density) { CELL.fontSize.toPx() } * .54f
+    // A column that holds a formula wider than words ever make it keeps all of it in sight.
+    val whole = List(columns) { col -> rows.any { row -> Formulas.marks(cell(row, col)).any { m -> (pictures(row)[m.item]?.size?.widthPx ?: 0f) > letter * 11 } } }
     var room by remember { mutableIntStateOf(0) }
     val lines = remember { ArrayList<Float>() }
     val uri = LocalUriHandler.current
@@ -179,14 +188,14 @@ internal fun BotTable(table: TableWords, edge: Dp = 0.dp, kept: KeptHeads? = nul
         content = {
             // A row is read whole, each value after its head; its links are there to open.
             for (row in rows) Box(Modifier.testTag(if (row < 0) "table-heads" else "table-row").clearAndSetSemantics {
-                if (row < 0) { contentDescription = phoneText("Table: ") + table.head.joinToString(", ") { it.text }; heading() }
+                if (row < 0) { contentDescription = phoneText("Table: ") + table.head.joinToString(", ") { Formulas.said(it) }; heading() }
                 else {
                     contentDescription = table.said(table.rows[row])
                     val links = table.rows[row].flatMap { words -> words.getLinkAnnotations(0, words.length).mapNotNull { (it.item as? LinkAnnotation.Url)?.url } }
                     if (links.isNotEmpty()) customActions = links.map { url -> CustomAccessibilityAction(phoneText("Open {0}", MarkdownParser.hostOf(url))) { uri.openUri(url); true } }
                 }
             })
-            for (row in rows) for (col in 0 until columns) Text(cell(row, col), Modifier.clearAndSetSemantics { text = cell(row, col); hideFromAccessibility() }, style = styleOf(row, col),
+            for (row in rows) for (col in 0 until columns) Text(cell(row, col), Modifier.clearAndSetSemantics { text = cell(row, col); hideFromAccessibility() }, style = styleOf(row, col), inlineContent = pictures(row).inline(),
                 color = if (row < 0 && !code) ink.copy(alpha = TABLE_HEAD) else ink,
                 textAlign = when (if (code && col == 0) ColumnEnd.Start else table.ends.getOrElse(col) { ColumnEnd.Start }) { ColumnEnd.Start -> TextAlign.Start; ColumnEnd.Center -> TextAlign.Center; ColumnEnd.End -> TextAlign.End })
             // The first column's ground, with a soft shade over what goes under it, for its cells and for its head; the lines; the heads' ground.
@@ -207,7 +216,7 @@ internal fun BotTable(table: TableWords, edge: Dp = 0.dp, kept: KeptHeads? = nul
         fun after(col: Int) = if (col == columns - 1) side else gap
         val pads = (0 until columns).sumOf { before(it) + after(it) }
         val ends = List(columns) { table.ends.getOrElse(it) { ColumnEnd.Start } }
-        val widths = MarkdownTables.widths(sizes.first, sizes.second, ends.map { it == ColumnEnd.End }, (room - pads - columns).toFloat(), letter, (room - before(0) - after(0)).toFloat(), (gap + side).toFloat()).map { ceil(it).toInt() }
+        val widths = MarkdownTables.widths(sizes.first, sizes.second, ends.mapIndexed { i, end -> end == ColumnEnd.End || whole[i] }, (room - pads - columns).toFloat(), letter, (room - before(0) - after(0)).toFloat(), (gap + side).toFloat()).map { ceil(it).toInt() }
         if (widths.sum() + pads > room) gap = MarkdownTables.gap(widths.map { it.toFloat() }, room.toFloat(), side.toFloat(), GAPS.map { it.dp.roundToPx().toFloat() }, 34.dp.toPx()).toInt()
         val count = rows.count()
         val cells = List(count) { r -> List(columns) { col -> measurables[count + r * columns + col].measure(Constraints.fixedWidth(widths[col])) } }
@@ -216,7 +225,14 @@ internal fun BotTable(table: TableWords, edge: Dp = 0.dp, kept: KeptHeads? = nul
         divisions.clear()
         if (code) for (col in 1 until columns) divisions.add((x[col] - before(col)).toFloat())
         val headed = table.head.isNotEmpty()
-        val high = cells.mapIndexed { r, row -> row.maxOf { it.height } + (if (code) 12.dp else if (headed && r == 0) 17.dp else 18.dp).roundToPx() }
+        // A formula taller than the letters pushes its cell's words down: the others go down with them, so a row stands on one line.
+        val drop = rows.mapIndexed { r, row ->
+            if (row < 0 || (0 until columns).none { Formulas.marks(cell(row, it)).isNotEmpty() }) return@mapIndexed List(columns) { 0 }
+            val stands = cells[r].map { it[FirstBaseline] }
+            val low = stands.max()
+            stands.map { if (it == AlignmentLine.Unspecified) 0 else low - it }
+        }
+        val high = cells.mapIndexed { r, row -> row.withIndex().maxOf { (col, cell) -> cell.height + drop[r][col] } + (if (code) 12.dp else if (headed && r == 0) 17.dp else 18.dp).roundToPx() }
         val y = IntArray(count); var down = 0
         for (r in 0 until count) { y[r] = down; down += high[r] }
         val heads = if (headed) high[0] else 0
@@ -240,7 +256,7 @@ internal fun BotTable(table: TableWords, edge: Dp = 0.dp, kept: KeptHeads? = nul
                 val head = headed && r == 0
                 val pinned = col == 0
                 // Heads stand at the foot of their row, cells at its top.
-                val top0 = y[r] + if (head) high[r] - cells[r][col].height - (if (code) 6.dp else 7.dp).roundToPx() else (if (code) 6.dp else 9.dp).roundToPx()
+                val top0 = y[r] + if (head) high[r] - cells[r][col].height - (if (code) 6.dp else 7.dp).roundToPx() else (if (code) 6.dp else 9.dp).roundToPx() + drop[r][col]
                 val z = if (head) (if (pinned) 7f else 5f) else if (pinned) 2f else 0f
                 cells[r][col].placeWithLayer(x[col], top0, z) {
                     if (pinned) translationX = scroll.value.toFloat()
@@ -252,7 +268,7 @@ internal fun BotTable(table: TableWords, edge: Dp = 0.dp, kept: KeptHeads? = nul
 }
 
 /** The far edge fades, with a soft shade, while there is more to see. */
-private fun Modifier.fadesAtTheEnd(scroll: ScrollState, ink: Color): Modifier = graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
+internal fun Modifier.fadesAtTheEnd(scroll: ScrollState, ink: Color, shade: Boolean = true): Modifier = graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
     drawContent()
     val left = scroll.maxValue - scroll.value
     val fade = 28.dp.toPx()
@@ -260,12 +276,15 @@ private fun Modifier.fadesAtTheEnd(scroll: ScrollState, ink: Color): Modifier = 
         val more = (left / fade).coerceIn(0f, 1f)
         val from = Offset(size.width - fade, 0f)
         drawRect(Brush.horizontalGradient(listOf(Color.Black, Color.Black.copy(alpha = 1 - more)), from.x, size.width), from, Size(fade, size.height), blendMode = BlendMode.DstIn)
-        drawRect(Brush.horizontalGradient(listOf(ink.copy(alpha = 0f), ink.copy(alpha = .1f * more)), size.width - fade / 2, size.width), Offset(size.width - fade / 2, 0f), Size(fade / 2, size.height))
+        if (shade) drawRect(Brush.horizontalGradient(listOf(ink.copy(alpha = 0f), ink.copy(alpha = .1f * more)), size.width - fade / 2, size.width), Offset(size.width - fade / 2, 0f), Size(fade / 2, size.height))
     }
 }
 
 /** The words of a cell, each with its own look; a line may also end after a hyphen. */
-private fun wordsOf(words: AnnotatedString): List<AnnotatedString> = Regex("[^\\s-]+-*|-+").findAll(words.text).map { words.subSequence(it.range.first, it.range.last + 1) }.toList()
+private fun wordsOf(words: AnnotatedString): List<AnnotatedString> = Regex("[^\\s-]+-*|-+").findAll(Formulas.marks(words).fold(words.text) { t, m -> t.replaceRange(m.start, m.end, "x".repeat(m.end - m.start)) }).map { words.subSequence(it.range.first, it.range.last + 1) }.toList()
+
+@Composable
+private fun ListWords(words: AnnotatedString, style: TextStyle) = FormulaWords(words, style, share = .7f) { part, own, pictures -> Text(part, own, style = style, inlineContent = pictures) }
 
 @Composable
 private fun TableAsLists(table: TableWords, edge: Dp) {
@@ -274,11 +293,11 @@ private fun TableAsLists(table: TableWords, edge: Dp) {
         table.rows.forEachIndexed { n, row ->
             if (n > 0) HorizontalDivider(color = ink.copy(alpha = .16f))
             Column(Modifier.testTag("table-row").clearAndSetSemantics { contentDescription = table.said(row) }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                row.firstOrNull()?.takeIf { it.isNotEmpty() }?.let { Text(it, style = MossType.body, fontWeight = FontWeight.SemiBold, color = ink) }
+                row.firstOrNull()?.takeIf { it.isNotEmpty() }?.let { ListWords(it, MossType.body.copy(fontWeight = FontWeight.SemiBold, color = ink)) }
                 row.drop(1).forEachIndexed { i, cell ->
                     if (cell.isNotEmpty()) Column {
-                        table.head.getOrNull(i + 1)?.let { Text(it, style = HEAD, color = ink.copy(alpha = TABLE_HEAD)) }
-                        Text(cell, style = MossType.body, color = ink)
+                        table.head.getOrNull(i + 1)?.let { ListWords(it, HEAD.copy(color = ink.copy(alpha = TABLE_HEAD))) }
+                        ListWords(cell, MossType.body.copy(color = ink))
                     }
                 }
             }

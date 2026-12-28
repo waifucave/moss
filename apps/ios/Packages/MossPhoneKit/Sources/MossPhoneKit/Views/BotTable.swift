@@ -53,6 +53,7 @@ struct BotTableWords: Hashable {
     }
 
     static func words(_ cell: AttributedString) -> String { String(cell.characters).trimmingCharacters(in: .whitespacesAndNewlines) }
+    static func spoken(_ cell: AttributedString) -> String { cell.spoken.trimmingCharacters(in: .whitespacesAndNewlines) }
     private static func isNumber(_ s: String) -> Bool {
         s.range(of: #"^[~≈<>≤≥±+−-]*\s?[$€£¥₹]?\s?[+−-]?\d[\d.,:/'’\s]*(?:[%$€£¥₹×°]|\p{L}{1,4})?$"#, options: .regularExpression) != nil
     }
@@ -61,7 +62,7 @@ struct BotTableWords: Hashable {
     /// A row as it is read out: what it is about, then each cell after its head.
     func said(_ row: [AttributedString]) -> String {
         row.indices.compactMap { i in
-            let cell = Self.words(row[i]), name = head.indices.contains(i) ? Self.words(head[i]) : ""
+            let cell = Self.spoken(row[i]), name = head.indices.contains(i) ? Self.spoken(head[i]) : ""
             return cell.isEmpty ? nil : name.isEmpty ? cell : "\(name): \(cell)"
         }.joined(separator: ". ")
     }
@@ -133,6 +134,7 @@ private final class TableMeasure {
         func wide(_ text: AttributedString, _ base: UIFont, _ weight: UIFont.Weight) -> CGFloat {
             var sum: CGFloat = 0
             for run in text.runs {
+                if let formula = run[ReplyFormulaKey.self], let drawing = FormulaDrawing.of(formula, letters: base.pointSize, dark: false) { sum += drawing.image.size.width; continue }
                 let how = run.inlinePresentationIntent ?? [], size = run.swiftUI.font == nil ? base.pointSize : small.pointSize
                 let strong = how.contains(.stronglyEmphasized) ? UIFont.Weight.bold : weight
                 let font = how.contains(.code) ? UIFont.monospacedSystemFont(ofSize: size, weight: strong) : strong == .regular ? base.withSize(size) : UIFont.systemFont(ofSize: size, weight: strong)
@@ -143,7 +145,7 @@ private final class TableMeasure {
         /// Each word with its own look; a line may also end after a hyphen.
         func longest(_ text: AttributedString, _ base: UIFont, _ weight: UIFont.Weight) -> CGFloat {
             var most: CGFloat = 0, from = text.startIndex
-            for i in text.characters.indices where text.characters[i].isWhitespace || text.characters[i] == "-" {
+            for i in text.characters.indices where (text.characters[i].isWhitespace || text.characters[i] == "-") && text[i..<text.characters.index(after: i)].runs.first?[ReplyFormulaKey.self] == nil {
                 let end = text.characters[i] == "-" ? text.characters.index(after: i) : i
                 most = max(most, wide(AttributedString(text[from..<end]), base, weight))
                 from = text.characters.index(after: i)
@@ -155,7 +157,15 @@ private final class TableMeasure {
             return words.rows.reduce(head) { $1.indices.contains(at) ? max($0, measure($1[at], digits, at == 0 ? .medium : .regular)) : $0 }
         }
         let all = 0..<words.columns
-        widths = BotTableWords.widths(natural: all.map { column($0, wide) }, word: all.map { column($0, longest) }, numbers: words.ends.map { $0 == .end }, room: room, letter: cell.pointSize * 0.54, view: view, pad: pad)
+        /// A column that holds a formula wider than words ever make it keeps all of it in sight.
+        func formulas(_ at: Int) -> Bool {
+            ([words.head] + words.rows).contains { row in
+                row.indices.contains(at) && row[at].runs.contains { run in
+                    run[ReplyFormulaKey.self].flatMap { FormulaDrawing.of($0, letters: cell.pointSize, dark: false) }.map { $0.image.size.width > cell.pointSize * 6 } ?? false
+                }
+            }
+        }
+        widths = BotTableWords.widths(natural: all.map { column($0, wide) }, word: all.map { column($0, longest) }, numbers: words.ends.enumerated().map { $1 == .end || formulas($0) }, room: room, letter: cell.pointSize * 0.54, view: view, pad: pad)
     }
 }
 
@@ -185,7 +195,7 @@ struct CodeTable: View {
             }
             .overlay(alignment: .bottom) { if kept { line.frame(height: 1) } }
             .accessibilityElement(children: .contain)
-            .accessibilityLabel(Text(verbatim: phoneText("Table: ") + words.head.map(BotTableWords.words).joined(separator: ", ")),
+            .accessibilityLabel(Text(verbatim: phoneText("Table: ") + words.head.map(BotTableWords.spoken).joined(separator: ", ")),
                                 isEnabled: size.isAccessibilitySize && !words.rows.isEmpty)
             .accessibilityIdentifier("code-table")
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
@@ -312,12 +322,12 @@ struct BotTable: View {
     private func heads(_ widths: [CGFloat], _ gap: CGFloat) -> some View {
         let limit = threadHead > 0 ? threadHead : Self.top(bounds), keeps = keepsHeads
         return line(words.head, widths, gap, bottom: true) { cell, _ in
-            Text(cell).font(.footnote.weight(.semibold)).foregroundStyle(code ? Color.primary : Theme.subtle)
+            CellWords(words: cell, letters: .footnote).font(.footnote.weight(.semibold)).foregroundStyle(code ? Color.primary : Theme.subtle)
         }
         .background(raised)
         .overlay(alignment: .bottom) { Color.primary.opacity(code ? 0.13 : 0.2).frame(height: 1) }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Table: " + words.head.map(BotTableWords.words).joined(separator: ", "))
+        .accessibilityLabel("Table: " + words.head.map(BotTableWords.spoken).joined(separator: ", "))
         .accessibilityAddTraits(.isHeader)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headsHigh?($0) }
         .visualEffect { [limit, keeps] heads, place in
@@ -330,8 +340,13 @@ struct BotTable: View {
     private func row(_ at: Int, _ widths: [CGFloat], _ gap: CGFloat) -> some View {
         let cells = words.rows[at], last = at == words.rows.count - 1
         let links = cells.flatMap { $0.runs.compactMap(\.link) }
+        // A formula taller than the letters pushes its cell's words down: the others go down with them, so a row stands on one line.
+        let letters = cells.contains(where: \.hasFormula) ? FormulaWords.points(.subheadline, size) : 0
+        let rises = letters > 0 ? cells.map { max(UIFont.systemFont(ofSize: letters).ascender, $0.formulasRise(letters: letters)) } : []
+        let most = rises.max() ?? 0
         return line(cells, widths, gap, bottom: false) { cell, column in
-            Text(cell).font(.subheadline.weight(column == 0 ? .medium : .regular)).monospacedDigit().foregroundStyle(.primary).tint(Theme.link)
+            CellWords(words: cell, letters: .subheadline).font(.subheadline.weight(column == 0 ? .medium : .regular)).monospacedDigit().foregroundStyle(.primary).tint(Theme.link)
+                .padding(.top, rises.indices.contains(column) ? most - rises[column] : 0)
         }
         .overlay(alignment: .bottom) { if !last { Color.primary.opacity(code ? 0.13 : 0.09).frame(height: 1) } }
         .accessibilityElement(children: .ignore)
@@ -376,12 +391,12 @@ struct BotTable: View {
                 let cells = words.rows[at]
                 if at > 0 { Color.primary.opacity(0.16).frame(height: 1) }
                 VStack(alignment: .leading, spacing: 8) {
-                    if let first = cells.first, !first.characters.isEmpty { Text(first).font(.body.weight(.semibold)) }
+                    if let first = cells.first, !first.characters.isEmpty { CellWords(words: first, letters: .body, alone: true).font(.body.weight(.semibold)) }
                     ForEach(cells.indices.dropFirst(), id: \.self) { column in
                         if !cells[column].characters.isEmpty {
                             VStack(alignment: .leading, spacing: 0) {
-                                if words.head.indices.contains(column) { Text(words.head[column]).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle) }
-                                Text(cells[column]).font(.body).tint(Theme.link)
+                                if words.head.indices.contains(column) { CellWords(words: words.head[column], letters: .footnote, alone: true).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle) }
+                                CellWords(words: cells[column], letters: .body, alone: true).font(.body).tint(Theme.link)
                             }
                         }
                     }
@@ -395,6 +410,21 @@ struct BotTable: View {
             if words.rows.isEmpty { Text(words.head.map(BotTableWords.words).joined(separator: ", ")).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle) }
         }
         .padding(.horizontal, edge).padding(.vertical, edge > 0 ? ChatRhythm.vertical : 0)
+    }
+}
+
+/// A cell's words, the formulas in them drawn. `alone`: one wider than the page has a line of its own, to be moved sideways.
+private struct CellWords: View {
+    let words: AttributedString
+    let letters: UIFont.TextStyle
+    var alone = false
+    @Environment(\.pageBounds) private var bounds
+    @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        if !words.hasFormula { Text(words) }
+        else if alone { FormulaWords(words: words, letters: letters, room: max(120, min(bounds.isEmpty ? 393 : bounds.width, 760) - 60)) { Text($0) } }
+        else { Text.formulas(words, letters: FormulaWords.points(letters, size), dark: scheme == .dark) { Text($0) } }
     }
 }
 
