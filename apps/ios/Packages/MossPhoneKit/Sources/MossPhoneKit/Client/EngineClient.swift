@@ -275,7 +275,13 @@ public struct SessionOptions: Equatable, Sendable {
         public var on: Bool
         public var needsSignIn: Bool
         public var canSignIn: Bool
-        public init(id: String, name: String, on: Bool, needsSignIn: Bool = false, canSignIn: Bool = false) {
+        public struct Page: Equatable, Identifiable, Sendable {
+            public let id, name: String
+            public init(id: String, name: String) { self.id = id; self.name = name }
+        }
+        public let pages: [Page]
+        public init(id: String, name: String, on: Bool, needsSignIn: Bool = false, canSignIn: Bool = false, pages: [Page] = []) {
+            self.pages = pages
             self.id = id; self.name = name; self.on = on; self.needsSignIn = needsSignIn; self.canSignIn = canSignIn
         }
     }

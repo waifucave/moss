@@ -421,6 +421,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS home-empty -screen home -scenario empty
   shoot $AP moss $MOSS conversation-resting -screen conversation
   shoot $AP moss $MOSS bot-voice -screen conversation -open alpha -scenario quiet -botVoiceSheet
+  shoot $AP moss $MOSS bot-voice-largest -screen conversation -open alpha -scenario quiet -botVoiceSheet -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS provider-words -screen conversation -scenario quiet -open alpha -settingsTab provider-words
   shoot $AP moss $MOSS provider-words-long -screen conversation -scenario quiet -open alpha -settingsTab provider-words-long
   shoot $AP moss $MOSS reply-quote -screen conversation -scenario quiet -draft "I can check that." -controls reply
@@ -951,6 +952,28 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *remote-screen* ]]; then
   [ "$before" = "$SIM" ] || alone "$before" "$SIM"
 fi
 
+# Exercise the real call controls with the fake's silent device, including the largest Dynamic Type.
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *bot-voice-live* ]]; then
+  TABLET="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
+  for device in iphone ipad; do
+    udid="$SIM"
+    if [ "$device" = ipad ]; then udid="$TABLET"; alone "$SIM" "$udid"; fi
+    xcrun simctl ui "$udid" appearance light
+    xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
+    log="$DD/bot-voice-$device.log"
+    TEST_RUNNER_MOSS_VOICE_PICTURES="$device" xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$udid" \
+      -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO \
+      -only-testing:MOSSUITests/BotVoiceUITests/testLiveBotCallShowsEndAndCanMute > "$log" 2>&1 || { picture_failure=1; echo "@@FAIL voice on $device"; }
+    grep -E "Test Case|error:|Executed" "$log" | cut -c1-600 | tail -40
+    container="$(xcrun simctl get_app_container "$udid" "$MOSS.uitests.xctrunner" data)" || { picture_failure=1; continue; }
+    for name in moss-bot-voice-"$device"-{connected,muted}-{normal,largest}-{light,dark}.png; do
+      cp "$container/tmp/$name" "$OUT/" || { picture_failure=1; echo "@@FAIL missing $name"; }
+    done
+    print_new
+  done
+  alone "$TABLET" "$SIM"
+fi
+
 # A bot's Screen page, and its screen taken over (UITests/MOSS/BotScreenUITests.swift), on the phone and on an iPad.
 if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *bot-screen* ]]; then
   xcrun simctl ui "$SIM" appearance light
@@ -1094,7 +1117,7 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *moss-icon* ]]; then
 fi
 
 # A connector's page, drawn and used by touch.
-if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *connector-page* ]]; then Scripts/connector-page-pictures.sh "$SIM" "$DD" "$OUT" || picture_failure=1; fi
+if [ -x Scripts/connector-page-pictures.sh ] && [[ "${PICTURES_ONLY:-}" == *connector-page* ]]; then Scripts/connector-page-pictures.sh "$SIM" "$DD" "$OUT" || picture_failure=1; fi
 
 print_new
 echo "@@MANIFEST $LABEL $N pictures"

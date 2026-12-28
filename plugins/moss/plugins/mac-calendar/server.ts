@@ -2,11 +2,11 @@ import { serve, type Part } from "../mac-connect/src/serve";
 
 const time = (d: string) => ({ type: "string", description: `${d} As 2026-12-24T18:00 in this Mac's time zone, or 2026-12-24 for a whole day.` });
 const event = {
-  title: { type: "string" }, start: time("When it begins."), end: time("When it ends. Left out: an hour later."), allDay: { type: "boolean" },
-  calendar: { type: "string", description: "The calendar's name or id. Left out: the person's default one." }, where: { type: "string" }, notes: { type: "string" },
-  remindMinutesBefore: { type: "number", description: "An alert this many minutes before." },
+  title: { type: "string" }, start: time("When it begins."), end: time("End. New timed events default to one hour. Moving one keeps its duration."), allDay: { type: "boolean", description: "Only with start. Defaults to true for a date alone." },
+  calendar: { type: "string", description: "The calendar's name or id. Defaults to the person's calendar on creation." }, where: { type: "string" }, notes: { type: "string" },
+  remindMinutesBefore: { type: "number", description: "Replace alerts with one this many minutes before." },
 };
-const which = { id: { type: "string", description: "The event's id from find_events." }, starts: time("For one that repeats: the start of the one meant, from find_events."),
+const which = { id: { type: "string", description: "The event's id from find_events." }, starts: time("For repeats, copy the occurrence’s original start from find_events."),
   following: { type: "boolean", description: "For one that repeats: this one and every later one." } };
 
 export const PART: Part = {

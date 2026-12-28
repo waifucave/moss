@@ -5,6 +5,7 @@ import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -249,14 +250,24 @@ class CodePanelPicturesTest(private val dark: Boolean) {
     fun botVoice() = voice("phone", bot = true)
     @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
     fun botVoiceTablet() = voice("tablet", bot = true)
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun botVoiceLargest() = voice("phone", bot = true, scale = 2f)
+    @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
+    fun botVoiceTabletLargest() = voice("tablet", bot = true, scale = 2f)
 
     @OptIn(ExperimentalRoborazziApi::class)
-    private fun voice(device: String, bot: Boolean = false) {
+    private fun voice(device: String, bot: Boolean = false, scale: Float = 1f) {
+        // The call dialog has its own window. The density supplied to the chat underneath does not reach it.
+        if (scale != 1f) compose.runOnUiThread {
+            val resources = compose.activity.resources
+            @Suppress("DEPRECATION")
+            resources.updateConfiguration(android.content.res.Configuration(resources.configuration).apply { fontScale = scale }, resources.displayMetrics)
+        }
         org.robolectric.Shadows.shadowOf(compose.activity.application).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
         val launch = if (bot) FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha").still()
             else FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c1").still()
         val fake = launch.client()
-        val suffix = if (dark) "dark" else "light"
+        val suffix = (if (scale > 1f) "largest-" else "") + if (dark) "dark" else "light"
         var checked = false
         var starts = 0
         var ends = 0
@@ -283,7 +294,7 @@ class CodePanelPicturesTest(private val dark: Boolean) {
         }
         compose.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity, LocalTalkSound provides { _, _ -> sound }) {
-                Themed(dark, 1f) { if (bot) MossApp(fake, launch.launch, dark) else MossCodeApp(fake, launch.launch, dark) }
+                Themed(dark, scale) { if (bot) MossApp(fake, launch.launch, dark) else MossCodeApp(fake, launch.launch, dark) }
             }
         }
         compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Voice conversation").fetchSemanticsNodes().isNotEmpty() }
@@ -296,10 +307,19 @@ class CodePanelPicturesTest(private val dark: Boolean) {
             compose.onNodeWithText("Start voice conversation").performClick()
         }
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Microphone on").fetchSemanticsNodes().isNotEmpty() }
+        if (bot) {
+            if (scale == 2f) compose.onNodeWithText("Microphone on").assertHeightIsAtLeast(26.dp)
+            compose.onNodeWithText("Mute").assertIsDisplayed()
+            compose.onNodeWithText("End").assertIsDisplayed()
+            captureScreenRoboImage("build/outputs/roborazzi/moss-$device-voice-connected-$suffix.png")
+        }
         compose.onNodeWithText("Mute").performClick()
         compose.onNodeWithText("Microphone off").assertIsDisplayed()
-        if (bot) captureScreenRoboImage("build/outputs/roborazzi/moss-$device-voice-live-$suffix.png")
-        else captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-voice-${if (dark) "dark" else "light"}.png")
+        if (bot) {
+            compose.onNodeWithText("Unmute").assertIsDisplayed()
+            compose.onNodeWithText("End").assertIsDisplayed()
+            captureScreenRoboImage("build/outputs/roborazzi/moss-$device-voice-live-$suffix.png")
+        } else captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-voice-${if (dark) "dark" else "light"}.png")
         compose.onNodeWithText("Unmute").performClick()
         compose.onNodeWithText("Microphone on").assertIsDisplayed()
         compose.onNodeWithText("End").performClick()

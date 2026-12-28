@@ -281,10 +281,12 @@
 "Ask follows your environment's level. Always block refuses every use, and the bot is told. A tool that only reads may run without a card at Ask; a connector's tool at Ask shows a card each time below Fully automatic. An always-allowed tool also runs in routines, and after its plugin is updated." = "「確認」は環境の承認レベルに従います。「常にブロック」は毎回拒否し、ボットに伝えます。読み取り専用ツールは「確認」でもカードなしで実行される場合があります。コネクタのツールは「全自動」を除き毎回カードを表示します。「常に許可」のツールはルーチンでもプラグインの更新後も実行できます。";
 "Ask for it again" = "もう一度頼む";
 "Ask for update" = "最新情報を依頼";
+"Ask once" = "一度だけ聞く";
 "Ask or tell me anything" = "何でも聞いてください";
 "Ask shows one card for all your chats. Never keeps your messages and sends them when the connection is back." = "「確認」では全チャット共通のカードを1枚表示します。「使わない」ではメッセージを保留し、再接続後に送信します。";
 "Ask something beside this session. Its agent works on, and nothing from here reaches it." = "このセッションの横で質問できます。エージェントの作業は続き、このやり取りは届きません。";
 "Ask something on the side; the conversation doesn't see it" = "別の場所で質問します。この会話には届きません";
+"Ask the model?" = "モデルに聞きますか？";
 "Ask to run" = "実行を依頼";
 "Ask when needed" = "必要時に確認";
 "Ask {0} about it" = "{0}に質問";
@@ -2283,6 +2285,7 @@
 "Save a copy" = "コピーを保存";
 "Save changes" = "変更を保存";
 "Save directly to your environment’s keychain. The value stays out of chat and the model never sees it." = "環境のキーチェーンに直接保存します。値はチャットにもモデルにも送信されません。";
+"Save file?" = "ファイルを保存しますか？";
 "Save icon" = "アイコンを保存";
 "Save instructions" = "指示を保存";
 "Save label" = "ラベルを保存";
@@ -3264,7 +3267,7 @@
 "Your environments show up here." = "ご利用の環境がここに表示されます。";
 "Your linked environment sends audio to the voice provider you chose. Your words become session messages. Approvals still need a tap. Leaving this screen ends voice." = "接続先の環境から選択した音声プロバイダーに音声が送信され、話した内容がセッションのメッセージになります。承認にはタップが必要です。この画面を離れると通話が終了します。";
 "Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Android may pause the microphone when the screen locks." = "接続先の環境から選択した音声プロバイダーに音声が送信され、話した内容がチャットのメッセージになります。画面をロックすると、Android によってマイクが一時停止することがあります。";
-"Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Voice stays on when the screen locks. Close this sheet to end it." = "接続先の環境から選択した音声プロバイダーに音声が送信され、話した内容がチャットのメッセージになります。画面をロックしても通話は続きます。この画面を閉じると通話が終了します。";
+"Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Voice stays on when the screen locks or you use another app. Close this sheet to end it." = "接続先の環境から選択した音声プロバイダーに音声が送信され、話した内容がチャットのメッセージになります。画面をロックしたり、別のアプリを使ったりしても通話は続きます。この画面を閉じると通話が終了します。";
 "Your message wasn't sent. It is still here." = "送信できませんでした。メッセージはここに残っています。";
 "Your name in Documents" = "Documentsで使う名前";
 "Your phone still needs to fetch your language. Check the internet connection, then tap the microphone again in a while." = "言語データの取得が必要です。インターネット接続を確認し、しばらくしてからもう一度マイクをタップしてください。";
@@ -3430,6 +3433,9 @@
 "{0} background commands" = "バックグラウンドコマンド{0}件";
 "%@ background commands" = "バックグラウンドコマンド%1$@件";
 "%lld background commands" = "バックグラウンドコマンド%1$lld件";
+"{0} bytes" = "{0} バイト";
+"%@ bytes" = "%1$@ バイト";
+"%lld bytes" = "%1$lld バイト";
 "{0} can't be reached right now." = "現在{0}に接続できません。";
 "%@ can't be reached right now." = "現在%1$@に接続できません。";
 "%lld can't be reached right now." = "現在%1$lldに接続できません。";

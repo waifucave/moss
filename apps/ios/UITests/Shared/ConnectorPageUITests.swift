@@ -49,6 +49,26 @@ final class ConnectorPageUITests: XCTestCase {
         }
     }
 
+    func testOpenFromSessionConnectors() throws {
+        guard code else { return }
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        app.launchArguments = ["-screen", "session", "-scenario", "codeLayout", "-open", "c1", "-stillMotion"]
+        app.launch()
+        let menu = app.buttons["session-more"].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 40))
+        menu.tap()
+        let options = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Options")).firstMatch
+        XCTAssertTrue(options.waitForExistence(timeout: 10))
+        options.tap()
+        let entry = app.descendants(matching: .any).matching(identifier: "open-connector-page").firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        entry.tap()
+        let page = app.webViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 120))
+        XCTAssertTrue(page.buttons["Next week"].firstMatch.waitForExistence(timeout: 40))
+        app.terminate()
+    }
+
     func testAPageIsDrawnAndUsed() throws {
         for look in ["light", "dark"] {
             let app = XCUIApplication(bundleIdentifier: code ? "com.waifucave.moss.code.ios" : "com.waifucave.moss.ios")
@@ -70,6 +90,20 @@ final class ConnectorPageUITests: XCTestCase {
             page.buttons["Tell the bot"].firstMatch.tap()
             XCTAssertTrue(page.buttons["Told"].firstMatch.waitForExistence(timeout: 10), "the person's touch wasn't seen")
             try shot("used-\(look)")
+            app.buttons["page-larger"].firstMatch.tap()
+            XCTAssertTrue(app.buttons["page-back"].firstMatch.waitForExistence(timeout: 10))
+            XCTAssertTrue(says("Walks, week 2").waitForExistence(timeout: 10))
+            try shot("larger-\(look)")
+            page.buttons["Ask"].firstMatch.tap()
+            XCTAssertTrue(app.staticTexts["Which day was longest?"].firstMatch.waitForExistence(timeout: 10))
+            try shot("review-\(look)")
+            app.buttons["page-ask-once"].firstMatch.tap()
+            XCTAssertTrue(page.buttons["Saturday"].firstMatch.waitForExistence(timeout: 10))
+            page.buttons["Save"].firstMatch.tap()
+            XCTAssertTrue(app.staticTexts["week.txt"].firstMatch.waitForExistence(timeout: 10))
+            app.buttons["Cancel"].firstMatch.tap()
+            XCTAssertTrue(page.buttons["Not saved"].firstMatch.waitForExistence(timeout: 10))
+            app.buttons["page-back"].firstMatch.tap()
             app.swipeDown(); app.swipeUp()
             XCTAssertTrue(says("Walks, week 2").waitForExistence(timeout: 10), "the page began again")
             app.terminate()

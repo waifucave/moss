@@ -18,6 +18,28 @@ struct ConnectorPagesTests {
         #expect(!["https://other.example/", "http://api.example.com/", "https://api.example.com.other.example/"].contains(where: loads))
     }
 
+    @Test func aSingleEmbeddedFileHasOnlyASuggestedName() throws {
+        func file(_ resource: [String: Any]) -> PageFile? {
+            PageFile(["contents": [["type": "resource", "resource": resource]]])
+        }
+        let text = try #require(file(["uri": "ui://walks/Week%201.txt?day=1", "text": "八"]))
+        #expect(text.name == "Week 1.txt" && text.bytes.count == 3)
+        #expect(file(["uri": "ui://walks/week.bin", "blob": "AAEC"])?.bytes == Data([0, 1, 2]))
+        #expect(file(["uri": "ui://walks/week.txt"]) == nil)
+        #expect(file(["uri": "ui://walks/week.txt", "text": "", "blob": "AAEC"]) == nil)
+    }
+
+    @Test func aQuestionShowsAllTheTextForOneDecision() {
+        var p: [String: Any] = ["systemPrompt": "Hint", "maxTokens": 50, "messages": [
+            ["role": "user", "content": [["type": "text", "text": "One"], ["type": "text", "text": "Two"]]]]]
+        #expect(PageRules.question(p) == "Hint\n\nOne\n\nTwo")
+        p["systemPrompt"] = String(repeating: "a", count: 2000)
+        #expect(PageRules.question(p) == nil)
+        p["systemPrompt"] = nil
+        p["tools"] = [String]()
+        #expect(PageRules.question(p) == nil)
+    }
+
     @Test func aPageStaysAtItsPlace() {
         func go(_ to: String, main: Bool, from: String?) -> Bool { PageRules.mayGo(to: URL(string: to), id: "p1", main: main, from: from.flatMap(URL.init(string:))) }
         #expect(go("moss-page://p1/", main: true, from: nil) && go("moss-page://p1/view", main: false, from: nil))

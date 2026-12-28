@@ -142,6 +142,7 @@ final class VoiceConversationModel {
     }
 
     /// Only an established bot call can use MOSS's background audio mode.
+    /// The scene reports the same background state on lock, Home and app switch.
     /// A permission prompt makes the scene inactive, but must never start capture after a lock.
     func leaveForeground(background: Bool) {
         switch phase {

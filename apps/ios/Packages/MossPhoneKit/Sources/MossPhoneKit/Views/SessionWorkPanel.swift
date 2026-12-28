@@ -465,7 +465,7 @@ private struct WorkPanel: View {
                 case .commands: CodeCommands(board: board)
                 case .memory: CodingInstructions(client: board.client)
                 case .plugins: PluginCatalogueScreen(client: board.client)
-                case .connectors: PluginCatalogueScreen(client: board.client, connectors: true)
+                case .connectors: PluginCatalogueScreen(client: board.client, connectors: true, session: board.id)
                 case .voice: VoiceConversation(client: board.client, row: controls.row)
                 case .folders: EmptyView()
                 case .export: SessionExport(board: board, row: controls.row)

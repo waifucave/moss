@@ -2,8 +2,20 @@ import Foundation
 
 // Debug only: a Release build carries no fake and no sample data (see Roots.swift `Fake`).
 #if DEBUG
+/// Exercise the live controls without opening the microphone, speaker or a network connection.
+@MainActor
+final class SilentTalkDevice: TalkDevice {
+    let audio: AsyncStream<Data>
+    private let input: AsyncStream<Data>.Continuation
+
+    init() { (audio, input) = AsyncStream<Data>.makeStream() }
+    func play(_ part: VoiceAudio) {}
+    func mute(_ on: Bool) {}
+    func close() { input.finish() }
+}
+
 /// The engine client the screens run on until lane PC's core exists: in memory, serving `SampleData`, and
-/// deterministic. It sleeps never; a turn it starts is finished by `finishTurn` (the apps call it after a short
+/// deterministic. A turn it starts is finished by `finishTurn` (the apps call it after a short
 /// delay, tests call it directly).
 public actor FakeEngineClient: EngineClient {
     public enum Scenario: Sendable {
@@ -249,11 +261,21 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var typedValuesTaken = 0
     /// When set, the next call that can fail throws it, once.
     public private(set) var failNext: Failure?
+    public func setFail(_ f: Failure?) { failNext = f }
+
     public func voiceReady() async throws -> Bool {
         ProcessInfo.processInfo.arguments.contains("-botVoiceSheet") || ProcessInfo.processInfo.arguments.contains("-botVoiceReady")
     }
 
-    public func setFail(_ f: Failure?) { failNext = f }
+    public func startVoice(_ session: String) async throws -> String {
+        guard try await voiceReady(), botList.contains(where: { $0.mainSession == session }) else { throw SessionPanelUnavailable() }
+        return session
+    }
+
+    public func readVoice(_ id: String) async throws -> VoiceAudio {
+        try await Task.sleep(for: .seconds(2))
+        return VoiceAudio()
+    }
 
     private let waitForComputer: Bool
     public init(scenario: Scenario = .idle, sharedPhone: Bool = false, waitForComputer: Bool = false, previewGlow: Bool = false, everyLook: Bool = false, replyPage: String? = nil, clock: @escaping @Sendable () -> Int64 = { SampleData.now }) {
@@ -1651,7 +1673,8 @@ public actor FakeEngineClient: EngineClient {
     }
     public func options(session: String) async throws -> SessionOptions {
         try await maybeFail()
-        return optionsBySession[session] ?? SessionOptions(awake: false, connectors: [.init(id: "calendar", name: "Calendar", on: true), .init(id: "issues", name: "Issues", on: true)])
+        return optionsBySession[session] ?? SessionOptions(awake: false, connectors: [.init(id: "calendar", name: "Calendar", on: true), .init(id: "issues", name: "Issues", on: true),
+            .init(id: "walks", name: "Walks", on: true, pages: [.init(id: "walks_overview", name: "Weekly distance")])])
     }
     public func setOption(session: String, _ change: SessionOption) async throws {
         var now = try await options(session: session)

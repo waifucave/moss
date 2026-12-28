@@ -290,7 +290,8 @@ struct RoutineEditor: View {
     private func address(_ url: String?) -> some View {
         Section {
             if let url {
-                Text(verbatim: url).font(.callout.monospaced()).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).padding(.vertical, 5).privacySensitive().accessibilityIdentifier("routine-address")
+                // (It may break anywhere: large letters would get a hyphen that isn't in it. So it is copied by the button alone.)
+                Text(verbatim: url.map(String.init).joined(separator: "\u{200B}")).accessibilityLabel(Text(verbatim: url)).font(.callout.monospaced()).fixedSize(horizontal: false, vertical: true).padding(.vertical, 5).privacySensitive().accessibilityIdentifier("routine-address")
                 Button { UIPasteboard.general.string = url; copied = true } label: { HStack(spacing: 12) { MossGlyph(.copy, size: 20); Text(copied ? phoneText("Copied") : phoneText("Copy")) }.foregroundStyle(Color.primary) }
                     .accessibilityIdentifier("routine-address-copy")
             } else {

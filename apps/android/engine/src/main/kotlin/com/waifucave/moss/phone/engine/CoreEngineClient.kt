@@ -1390,7 +1390,7 @@ class CoreEngineClient(
         else c().sendReply(session, ReadBack.withTokens(text, images.size, files.size), clientMessageId, images, files, replyTo, on?.let { com.waifucave.moss.phonecore.HeldBubble(it.piece, it.words) })
     }
     override suspend fun react(session: String, message: String, piece: String, emoji: String?, words: String): Unit = io { offered { c().react(session, message, piece, emoji, words) } }
-    override suspend fun openPage(session: String, call: String): ConnectorPage = io { offered { c().openPage(session, call) }.let { ConnectorPage(it.html, it.csp, it.maxHeight.toInt(), it.from) } }
+    override suspend fun openPage(session: String, call: String): ConnectorPage = io { offered { c().openPage(session, call) }.let { ConnectorPage(it.html, it.csp, it.maxHeight.toInt(), it.from, it.modes) } }
     override suspend fun pageMessage(session: String, call: String, message: String, pressed: Boolean): ConnectorPageReply = io {
         offered { c().pageMessage(session, call, message, pressed) }.let { ConnectorPageReply(it.messages, it.height?.toInt(), it.openLink) }
     }

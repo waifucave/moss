@@ -14,7 +14,10 @@ public struct ConnectorPage: Sendable {
     public var maxHeight: CGFloat
     /// Whose page it is, as the engine says; empty from an older one.
     public var from: String
-    public init(html: String, csp: String, maxHeight: CGFloat, from: String = "") { self.html = html; self.csp = csp; self.maxHeight = maxHeight; self.from = from }
+    public var modes: [String]?
+    public init(html: String, csp: String, maxHeight: CGFloat, from: String = "", modes: [String]? = nil) {
+        self.html = html; self.csp = csp; self.maxHeight = maxHeight; self.from = from; self.modes = modes
+    }
 }
 
 /// What the engine answers one message of a page: what goes back into it (JSON, in order), its height, an address to open.
@@ -71,6 +74,9 @@ enum PageRules {
     static func placed(_ message: String, startedBy id: String?, _ context: [String: Any]) -> String {
         guard let id, var m = json(message), key(m["id"]) == id, var result = m["result"] as? [String: Any] else { return message }
         result["hostContext"] = ((result["hostContext"] as? [String: Any]) ?? [:]).merging(context) { $1 }
+        var capabilities = result["hostCapabilities"] as? [String: Any] ?? [:]
+        capabilities["downloadFile"] = [String: Any]()
+        result["hostCapabilities"] = capabilities
         m["result"] = result
         return text(m)
     }

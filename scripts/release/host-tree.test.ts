@@ -6,7 +6,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 // @ts-expect-error a plain .mjs, imported for its pure helper
-import { carryHostTree, CODE_EXECUTABLE, linkHostFiles, HOST_TREE_DIR as LAYOUT_DIR, HOST_TREE_FROM_ENV } from "../../apps/moss/scripts/host-helper.mjs";
+import afterPack, { artifactBuildStarted, artifactBuildCompleted, carryHostTree, CODE_EXECUTABLE, linkHostFiles, HOST_TREE_DIR as LAYOUT_DIR, HOST_TREE_FROM_ENV } from "../../apps/moss/scripts/host-helper.mjs";
 import { engineFile } from "./lib";
 import { HOST_TREE_DIR, hostExecutableName, hostTreeProblems } from "./two-apps";
 
@@ -83,6 +83,43 @@ describe("carryHostTree (MOSS's afterPack on Windows and Linux)", () => {
       // A second time there is nothing left to do.
       expect(linkHostFiles({ appOutDir: work, executable: "moss-app" })).toEqual([]);
     } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  });
+
+  test("NSIS carries equal Electron files once, restores only those and leaves the unpacked host working", async () => {
+    const work = mkdtempSync(join(tmpdir(), "moss-host-tree-"));
+    const previous = process.env[HOST_TREE_FROM_ENV];
+    try {
+      const code = unpackedCode(work, "win32");
+      const appOutDir = join(work, "out", "dist", "win-unpacked"), host = join(appOutDir, "resources", "host");
+      mkdirSync(join(appOutDir, "locales"), { recursive: true });
+      writeFileSync(join(appOutDir, "locales", "en-US.pak"), "pak");
+      writeFileSync(join(appOutDir, "icudtl.dat"), "icu");
+      for (const dir of [appOutDir, code]) {
+        writeFileSync(join(dir, "libEGL.dll"), "same".repeat(1024));
+        writeFileSync(join(dir, "other.dll"), dir === code ? "left" : "here");
+        writeFileSync(join(dir, "extra.exe"), "program");
+      }
+      process.env[HOST_TREE_FROM_ENV] = code;
+      await afterPack({ electronPlatformName: "win32", appOutDir, packager: { projectDir: work } });
+      const include = join(work, "out", "host-copies.nsh");
+      await artifactBuildStarted({ targetPresentableName: "nsis", file: "setup.exe" });
+      expect(readFileSync(include, "utf8").trim().split("\n")).toEqual([
+        "!define MOSS_HOST_COPY_KB 4",
+        'CreateDirectory "$INSTDIR\\resources\\host\\locales"',
+        '!insertmacro mossHostCopy "icudtl.dat"', '!insertmacro mossHostCopy "libEGL.dll"', '!insertmacro mossHostCopy "locales\\en-US.pak"',
+      ]);
+      await artifactBuildCompleted({ file: "setup.exe.blockmap" });
+      const same = ["libEGL.dll", "icudtl.dat", "locales/en-US.pak"];
+      for (const name of same) expect(existsSync(join(host, name))).toBe(false);
+      for (const name of ["other.dll", "extra.exe", "resources/app.asar", "moss-host.exe"]) expect(existsSync(join(host, name))).toBe(true);
+      expect(readFileSync(join(host, "other.dll"), "utf8")).toBe("left");
+      await artifactBuildCompleted({ file: "setup.exe" });
+      expect(existsSync(include)).toBe(false);
+      for (const name of same) expect(readFileSync(join(host, name))).toEqual(readFileSync(join(code, name)));
+    } finally {
+      if (previous === undefined) delete process.env[HOST_TREE_FROM_ENV]; else process.env[HOST_TREE_FROM_ENV] = previous;
       rmSync(work, { recursive: true, force: true });
     }
   });

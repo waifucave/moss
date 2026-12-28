@@ -281,10 +281,12 @@
 "Ask follows your environment's level. Always block refuses every use, and the bot is told. A tool that only reads may run without a card at Ask; a connector's tool at Ask shows a card each time below Fully automatic. An always-allowed tool also runs in routines, and after its plugin is updated." = "Ask follows your environment's level. Always block refuses every use, and the bot is told. A tool that only reads may run without a card at Ask; a connector's tool at Ask shows a card each time below Fully automatic. An always-allowed tool also runs in routines, and after its plugin is updated.";
 "Ask for it again" = "Ask for it again";
 "Ask for update" = "Ask for update";
+"Ask once" = "Ask once";
 "Ask or tell me anything" = "Ask or tell me anything";
 "Ask shows one card for all your chats. Never keeps your messages and sends them when the connection is back." = "Ask shows one card for all your chats. Never keeps your messages and sends them when the connection is back.";
 "Ask something beside this session. Its agent works on, and nothing from here reaches it." = "Ask something beside this session. Its agent works on, and nothing from here reaches it.";
 "Ask something on the side; the conversation doesn't see it" = "Ask something on the side; the conversation doesn't see it";
+"Ask the model?" = "Ask the model?";
 "Ask to run" = "Ask to run";
 "Ask when needed" = "Ask when needed";
 "Ask {0} about it" = "Ask {0} about it";
@@ -2283,6 +2285,7 @@
 "Save a copy" = "Save a copy";
 "Save changes" = "Save changes";
 "Save directly to your environment’s keychain. The value stays out of chat and the model never sees it." = "Save directly to your environment’s keychain. The value stays out of chat and the model never sees it.";
+"Save file?" = "Save file?";
 "Save icon" = "Save icon";
 "Save instructions" = "Save instructions";
 "Save label" = "Save label";
@@ -3264,7 +3267,7 @@
 "Your environments show up here." = "Your environments show up here.";
 "Your linked environment sends audio to the voice provider you chose. Your words become session messages. Approvals still need a tap. Leaving this screen ends voice." = "Your linked environment sends audio to the voice provider you chose. Your words become session messages. Approvals still need a tap. Leaving this screen ends voice.";
 "Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Android may pause the microphone when the screen locks." = "Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Android may pause the microphone when the screen locks.";
-"Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Voice stays on when the screen locks. Close this sheet to end it." = "Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Voice stays on when the screen locks. Close this sheet to end it.";
+"Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Voice stays on when the screen locks or you use another app. Close this sheet to end it." = "Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Voice stays on when the screen locks or you use another app. Close this sheet to end it.";
 "Your message wasn't sent. It is still here." = "Your message wasn't sent. It is still here.";
 "Your name in Documents" = "Your name in Documents";
 "Your phone still needs to fetch your language. Check the internet connection, then tap the microphone again in a while." = "Your phone still needs to fetch your language. Check the internet connection, then tap the microphone again in a while.";
@@ -3430,6 +3433,9 @@
 "{0} background commands" = "{0} background commands";
 "%@ background commands" = "%1$@ background commands";
 "%lld background commands" = "%1$lld background commands";
+"{0} bytes" = "{0} bytes";
+"%@ bytes" = "%1$@ bytes";
+"%lld bytes" = "%1$lld bytes";
 "{0} can't be reached right now." = "{0} can't be reached right now.";
 "%@ can't be reached right now." = "%1$@ can't be reached right now.";
 "%lld can't be reached right now." = "%1$lld can't be reached right now.";

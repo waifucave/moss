@@ -628,7 +628,10 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         val items = call("session.connectors", p("id" to id))["items"].arr().mapNotNull { item ->
             val plugin = item["plugin"].str() ?: return@mapNotNull null
             SessionConnector(plugin, clean(Decode.text(item["name"]) ?: plugin), item["off"].bool() != true,
-                item["needSignIn"].bool() == true && item["canSignIn"].bool() == true)
+                item["needSignIn"].bool() == true && item["canSignIn"].bool() == true,
+                item["pages"].arr().mapNotNull page@{ p ->
+                    SessionPage(p["id"].str() ?: return@page null, clean(p["name"].str() ?: return@page null))
+                })
         }
         return SessionOptions(shown["awake"].bool() == true, items)
     }
