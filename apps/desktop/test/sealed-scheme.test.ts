@@ -90,6 +90,14 @@ describe("every colour variable the card pages' dark rule sets has a light value
   });
   test("a switch back to light needs no reset: data-scheme=light matches no dark rule", () => {
     expect(css).not.toContain(':root[data-scheme="light"] { --seal');
-    expect(css).toContain(':root[data-scheme="light"] { color-scheme: light }');
+  });
+  test("a frame and its page's root declare one colour scheme, the same in either look (where they differ Chromium lays an opaque ground behind the page); the look is the body's", () => {
+    const sdk = readFileSync(new URL("../../../packages/plugin-sdk/src/ui/index.tsx", import.meta.url), "utf8");
+    const frame = /const style: CSSProperties = \{ border: "none", display: "block", colorScheme: "([a-z ]+)" \}/.exec(sdk)?.[1];
+    expect(frame).toBe("light");
+    expect(/^\s*color-scheme: ([a-z ]+);/m.exec(base)?.[1]).toBe(frame);
+    // No rule of a framed page changes the root's own scheme: only the body's, and the root of the app's own card, which is a window of its own.
+    const roots = [...css.matchAll(/([^{}\n]+)\{ color-scheme: [a-z ]+ \}/g)].flatMap((m) => m[1]!.split(",").map((x) => x.trim()));
+    expect(roots.sort()).toEqual([".seal-own:not([data-scheme])", '.seal-own[data-scheme="dark"]', ":root:not([data-scheme]) body", ':root[data-scheme="dark"] body']);
   });
 });

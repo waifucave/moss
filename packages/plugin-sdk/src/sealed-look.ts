@@ -164,7 +164,7 @@ export const shellLinesHtml = (lines: readonly string[]): string => commandLines
  *  colour mixed toward the mark's own, so they hold on the island's black as on a window's white. */
 export const PAGE_CSS = `
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --seal-surface: #FFFFFF; --seal-raised: #F7F7F7; --seal-hairline: #DCDCDC; --seal-text: #1F1F1F; --seal-muted: #6B6B6B;
   --seal-control: #EDEDED; --seal-accent: #0A0A0A; --seal-accent-text: #FFFFFF;
   /* The conversation's own code colours (the base theme's plugin.moss.code tokens). */
@@ -175,8 +175,10 @@ export const PAGE_CSS = `
 @media (prefers-color-scheme: dark) {
   :root:not([data-scheme]) { --seal-surface: #202020; --seal-raised: #2A2A2A; --seal-hairline: #3F3F3F; --seal-text: #F2F2F2; --seal-muted: #9E9E9E; --seal-control: #3B3B3B; --seal-accent: #F2F2F2; --seal-accent-text: #111111; --seal-code-keyword: #B68ACD; --seal-code-string: #A9EA7B; --seal-code-number: #84D0D0; --seal-code-call: #7CBCF8; --seal-code-type: #DBB28B; }
 }
-:root[data-scheme="dark"] { color-scheme: dark }
-:root[data-scheme="light"] { color-scheme: light }
+/* The root's own scheme is one word for good, the same as its frame's (SealedFrame): where the two differ Chromium lays an opaque ground behind the page,
+   and they are told of a change one after the other. What the page draws has its look on the body; the app's own card is a window, with no frame. */
+@media (prefers-color-scheme: dark) { :root:not([data-scheme]) body, .seal-own:not([data-scheme]) { color-scheme: dark } }
+:root[data-scheme="dark"] body, .seal-own[data-scheme="dark"] { color-scheme: dark }
 :root[data-scheme="dark"] { --seal-surface: #202020; --seal-raised: #2A2A2A; --seal-hairline: #3F3F3F; --seal-text: #F2F2F2; --seal-muted: #9E9E9E; --seal-control: #3B3B3B; --seal-accent: #F2F2F2; --seal-accent-text: #111111; --seal-code-keyword: #B68ACD; --seal-code-string: #A9EA7B; --seal-code-number: #84D0D0; --seal-code-call: #7CBCF8; --seal-code-type: #DBB28B; }
 html, body { margin: 0; background: transparent; }
 :root { accent-color: var(--seal-text); }
@@ -406,7 +408,7 @@ export function sealedPage(input: { cardId: string; token: string; tokens?: Read
 <html lang="en" class="${extraClass}"${bars ? ` ${THIN_BARS_ATTRIBUTE}="${THIN_BARS_VALUE}"` : ""}>
 <head>
 <meta charset="utf-8">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="${extraClass === "seal-own" ? "light dark" : "light"}">
 ${style === "" ? "" : `<style>${style}</style>`}
 <style>${PAGE_CSS}</style>
 ${bars ? `<style>${thinBarsCss(THIN_BAR_INKS.sealed)}</style>\n` : ""}${script ? `<script>${extra}</script>` : ""}
