@@ -9,6 +9,7 @@ import { spawn } from "node:child_process";
 import { afterLastWords, answerOf, outputOf, programAnswer, programAnswerLater } from "../../src/platform/program-answer";
 import { readGit, run } from "../../src/sessions/work/git";
 import { gitProgram } from "../../src/platform/git-program";
+import { bunRunner } from "../../src/platform/login/live";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-program-answer-")));
 afterAll(() => { try { rmSync(root, { recursive: true, force: true, maxRetries: 10 }); } catch { /* a program still ending holds it (Windows) */ } });
@@ -77,6 +78,12 @@ test("read as it runs, a program's answer comes at its end though what it starte
   expect(await soon(() => run([bun, f], { cwd: root, timeoutMs: 12_000, said: (t) => { said += t; } }))).toEqual({ ok: true, out: "answer", err: "last words" });
   expect(said).toBe("last words");
 }, 60_000);
+
+test("the login service command answers at its own exit even when its child keeps both pipes", async () => {
+  const file = leavesBoth();
+  expect(await soon(() => bunRunner([bun, file]))).toEqual({ ok: true, out: "answerlast words" });
+  expect(await soon(() => bunRunner([bun, file, "3"]))).toEqual({ ok: false, out: "answerlast words" });
+}, 40_000);
 
 test("its time limit and a stop end the wait too, though its outputs are held", async () => {
   const lives = script("lives-on.ts", "await Bun.sleep(14_000);");

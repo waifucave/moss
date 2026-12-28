@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runHelper } from "../../fence/win-profile";
+import { answerOf } from "../program-answer";
 import { hostTaskName, hostUnitName } from "../../host/world";
 import { systemDirectory } from "../../secrets/private-file";
 import type { LoginOsDeps, TaskDef } from "./manager";
@@ -24,8 +25,8 @@ export type Runner = (argv: readonly string[]) => Promise<RunResult>;
 export const bunRunner: Runner = async (argv) => {
   try {
     const proc = Bun.spawn([...argv], { stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true });
-    const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
-    return { ok: (await proc.exited) === 0, out: out + err };
+    const { code, stdout, stderr } = await answerOf(proc, "the login service command");
+    return { ok: code === 0, out: stdout + stderr };
   } catch (e) {
     return { ok: false, out: (e as Error).message };
   }
