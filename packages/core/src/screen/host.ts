@@ -223,6 +223,8 @@ interface Viewer {
   keyframes: KeyframeRequests;
   /** Frames sent and not yet acknowledged: their timestamps and when they were sent. */
   unacked: { ts: number; at: number }[];
+  /** When a late answer was last said in the log. */
+  lateSaidAt?: number;
   acks: ScreenAckReader;
   /** The watch call that made it has answered. */
   live: boolean;
@@ -310,6 +312,9 @@ export function helperNotice(note: unknown): string | undefined {
   return plain === "" ? undefined : plain;
 }
 const MAX_SHAPES = 64;
+/** A picture answered this long after it was sent is said in the log, at most this often for one viewer. */
+const LATE_ANSWER_MS = 500;
+const LATE_ANSWER_EVERY_MS = 1000;
 /** A link that made the helper lower its bitrate is called slow for this long after. */
 const SLOW_SAID_MS = 5000;
 /** Input refused for want of Accessibility re-reads the grants at most this often, and holds at most this many inputs while it does. */
@@ -1290,8 +1295,15 @@ export class ScreenHost {
     for (const ts of stamps) {
       const at = v.unacked.findIndex((u) => u.ts === ts);
       if (at < 0) continue;
+      const now = this.now();
+      const took = now - v.unacked[at]!.at;
       v.round.n++;
-      v.round.ms += this.now() - v.unacked[at]!.at;
+      v.round.ms += took;
+      // The picture stood still about that long for this viewer: how long, and whether the link had taken the bytes by then.
+      if (took >= LATE_ANSWER_MS && now - (v.lateSaidAt ?? -Infinity) >= LATE_ANSWER_EVERY_MS) {
+        v.lateSaidAt = now;
+        this.opts.log?.(`watch ${v.id}: a picture was answered ${Math.round(took)} ms after it was sent (${v.unacked.length} of ${v.window} out, ${v.backlog} bytes the link had not taken, stream time ${Math.round(ts / 1000)} ms)`);
+      }
       for (const gone of v.unacked.splice(0, at + 1)) this.release(cap, v, gone.ts, true);
     }
     if (v.done || cap === undefined) return;

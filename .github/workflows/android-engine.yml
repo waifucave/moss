@@ -217,7 +217,8 @@ jobs:
           MOSS_E2E_SCREEN_CARD: ${{ github.workspace }}/native/screen/linux/target/release/screen-harness
           DISPLAY: ":99"
         run: |
-          nohup bun --preload ./packages/core/test/preload.ts apps/android/engine/e2e/engine.ts > "$RUNNER_TEMP/engine.log" 2>&1 &
+          # (Every line with the time it came: the phone's lines have theirs, and a stall is found by comparing the two.)
+          nohup bun --preload ./packages/core/test/preload.ts apps/android/engine/e2e/engine.ts > >(while IFS= read -r line; do printf '%(%m-%d %H:%M:%S)T.%s %s\n' -1 "${EPOCHREALTIME: -6:3}" "$line"; done > "$RUNNER_TEMP/engine.log" 2>/dev/null) 2>&1 &
           for i in $(seq 1 120); do grep -q "control ready" "$RUNNER_TEMP/engine.log" && break; sleep 1; done
           cat "$RUNNER_TEMP/engine.log"
           grep -q "control ready" "$RUNNER_TEMP/engine.log"
