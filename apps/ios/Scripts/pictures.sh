@@ -79,7 +79,8 @@ shoot() { # appearance, prefix, bundle, name, args...
       list-menu-view) test=testListMenuView ;;
       list-menu-more) test=testListMenuMore ;;
       list-menu-account) test=testListMenuAccount ;;
-      routine-name|routine-folder) test=testRoutineName ;;
+      routine-name) test=testRoutineName ;;
+      routine-folder) test=testRoutineFolder ;;
       layout-effort|layout-advanced) test=testEffort ;;
       layout-plus) test=testPlus ;;
       chats-menu) test=testChat ;;
