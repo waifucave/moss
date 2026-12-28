@@ -651,6 +651,39 @@ describe("the start page and a session tab's corner (spec revision 20, §9.5)", 
     expect(stubText("main:start")).toBeNull();
   });
 
+  // A window with nothing kept opens on the start page once the list of sessions is there. Pressed in just that moment, New session was taken
+  // away again: the list was drawn, and what it opens the window with ran only after the press (runs 52317472313 and 52112438175).
+  test("New session pressed at any moment while the first list of sessions arrives stays: the start page doesn't take its place", async () => {
+    const pages = [entry("canvas", "main", "StartPage", { id: "start", key: "start", source: "installed" }), entry("canvas", "main", "NewPage", { id: "new", key: "new", source: "installed" })];
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const was = env.IS_REACT_ACT_ENVIRONMENT;
+    const turn = () => new Promise<void>((r) => setImmediate(r));
+    const lost: number[] = [];
+    try {
+      for (let turns = 0; turns < 12; turns++) {
+        let answer!: () => void;
+        listGate = new Promise((r) => { answer = r; });
+        await mount(undefined, pages, []);
+        expect(stubText("main:start")).toBeNull();
+        const row = screen.getByRole("button", { name: "go start one" });
+        // As in the window: what is drawn and what runs after it come in turns of their own, with a press able to come between.
+        env.IS_REACT_ACT_ENVIRONMENT = false;
+        answer();
+        for (let i = 0; i < turns; i++) await turn();
+        row.click();
+        await settle(20);
+        env.IS_REACT_ACT_ENVIRONMENT = was;
+        if (stubText("main:new") === null || stubText("main:start") !== null) lost.push(turns);
+        cleanup();
+        sessionStorage.clear();
+      }
+    } finally {
+      env.IS_REACT_ACT_ENVIRONMENT = was;
+      listGate = undefined;
+    }
+    expect(lost).toEqual([]);
+  });
+
   test("a session tab has a corner for plugins' controls, given the session, its kind and navigate; a click takes the window to the start page", async () => {
     await mount({ route: { route: "agent", params: { session: "code-1" } } }, [entry("canvas", "session.corner", "Corner", { id: "corner", source: "installed" }), entry("canvas", "main", "StartPage", { key: "start", source: "installed" })]);
     const corner = document.querySelector<HTMLButtonElement>('[data-stub="corner"]')!;
