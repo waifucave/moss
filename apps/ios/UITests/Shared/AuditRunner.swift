@@ -34,8 +34,11 @@ enum AuditRunner {
     ]
 
     /// A failed contrast that is known and owed: exactly these let through (on this app's screen, this element's label, at
-    /// either size); any other failed contrast fails the audit. The list is to be emptied, never grown without an owner.
-    struct KnownContrast { let app: String; let screen: String; let element: String; let reason: String; let owed: String }
+    /// either size unless marked otherwise); any other failed contrast fails the audit. The list is to be emptied, never grown without an owner.
+    struct KnownContrast {
+        let app: String; let screen: String; let element: String; let reason: String; let owed: String
+        var defaultButtonOnly = false
+    }
     static let knownContrast: [KnownContrast] = [
         .init(app: "com.waifucave.moss.ios", screen: "cards", element: "Done",
               reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
@@ -49,6 +52,10 @@ enum AuditRunner {
               reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
         .init(app: "com.waifucave.moss.code.ios", screen: "settings", element: "Done",
               reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
+        .init(app: "com.waifucave.moss.code.ios", screen: "newSession", element: "Cancel",
+              reason: "iOS 27's glass button still fails at default size below the list (52259442333)", owed: "re-check at the next iOS", defaultButtonOnly: true),
+        .init(app: "com.waifucave.moss.code.ios", screen: "newSession", element: "Start",
+              reason: "iOS 27's glass button still fails at default size below the list (52259442333)", owed: "re-check at the next iOS", defaultButtonOnly: true),
         .init(app: "com.waifucave.moss.code.ios", screen: "empty", element: "No sessions",
               reason: "ContentUnavailableView's own label, no colour chosen by the app (iOS 27's drawing)", owed: "re-check at the next iOS"),
         .init(app: "com.waifucave.moss.code.ios", screen: "session", element: "MOSS Code · kimi-k3",
@@ -447,9 +454,10 @@ enum AuditRunner {
         test.continueAfterFailure = true
         // Known entries this run matched; one that matched nothing is printed as AUDIT STALE (its fix may have worked:
         // the entry is to be removed once a run shows it quiet), so the list can't keep an entry nobody needs.
+        let knownOnPage = knownContrast.filter { $0.app == bundleID && $0.screen == screen && (!$0.defaultButtonOnly || size == nil) }
         var matchedKnown: Set<String> = []
         defer {
-            for k in knownContrast where k.app == bundleID && k.screen == screen && !matchedKnown.contains("\(k.screen)\t\(k.element)") {
+            for k in knownOnPage where !matchedKnown.contains("\(k.screen)\t\(k.element)") {
                 print("AUDIT STALE \(size ?? "default"): \(k.screen) :: \(k.element) matched nothing in this run")
             }
         }
@@ -518,7 +526,9 @@ enum AuditRunner {
                 if nearFade(snapshot, in: elements) {
                     print("AUDIT NEAR FADE \(name) \(size ?? "default"): \(element) (frame \(snapshot?.frame ?? .zero)) within twice the fade's \(composerFadeHeight) points above the composer: re-measure the fade if this repeats")
                 }
-                if let known = knownContrast.first(where: { $0.app == bundleID && $0.screen == name && $0.element == element }) {
+                if let known = knownOnPage.first(where: {
+                    $0.element == element && (!$0.defaultButtonOnly || (snapshot?.elementType == .button && snapshot?.label == $0.element))
+                }) {
                     matchedKnown.insert("\(known.screen)\t\(known.element)")
                     print("AUDIT KNOWN \(name) \(size ?? "default"): \(known.element) (owed: \(known.owed))")
                     return nil
