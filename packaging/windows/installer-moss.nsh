@@ -60,13 +60,18 @@ Var mossCoreSelf
   ${EndIf}
 !macroend
 
-; electron-builder's extractEmbeddedAppPackage calls this before registration.
-!macro customFiles_x64
+; Run before registration, independently of electron-builder's own customFiles_x64
+; (generated if the app contains media it packs separately).
+!macro mossHostFiles
   !define MOSS_HOST_FILES_HANDLED
-  ${If} ${FileExists} "$INSTDIR\resources\host\moss-host.exe"
-    CreateDirectory "$INSTDIR\resources\host\locales"
-    !include "${PROJECT_DIR}\out\host-copies.nsh"
-  ${EndIf}
+  Push $0
+  !include "${PROJECT_DIR}\out\host-copies.nsh"
+  Pop $0
+  !ifdef ESTIMATED_SIZE
+    !define /math MOSS_INSTALLED_KB ${ESTIMATED_SIZE} + ${MOSS_HOST_COPY_KB}
+    !undef ESTIMATED_SIZE
+    !define ESTIMATED_SIZE ${MOSS_INSTALLED_KB}
+  !endif
 !macroend
 
 ; "Open with" for any file (it goes into a message, unsent): listed there beside the others, and never made the program a file opens with

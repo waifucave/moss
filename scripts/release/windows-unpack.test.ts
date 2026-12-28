@@ -33,6 +33,17 @@ test("both installers use ours before the program is unpacked, and the compiler 
   }
 });
 
+test("only MOSS restores the host files at the common end of extraction, before registration", () => {
+  const unpack = codeOf("unpack-and-move.nsh");
+  expect(unpack.slice(unpack.indexOf("DoneExtract7za:"))).toContain("!insertmacro mossHostFiles");
+  expect(codeOf("installer.nsh")).not.toContain("!macro mossHostFiles");
+  const moss = codeOf("installer-moss.nsh");
+  expect(moss).toContain("!macro mossHostFiles");
+  expect(moss).toContain('!include "${PROJECT_DIR}\\out\\host-copies.nsh"');
+  expect(moss).toContain("!ifndef MOSS_HOST_FILES_HANDLED");
+  expect(moss).not.toContain("!macro customFiles_x64");
+});
+
 test("ours moves, and keeps electron-builder's own copying for what can't be moved", () => {
   const ours = codeOf("unpack-and-move.nsh");
   expect(ours[0]).toBe("!macroundef extractUsing7za");

@@ -114,7 +114,11 @@ export function packWindowsHost(appOutDir, include) {
       bytes += a.size;
     }
   }
-  writeFileSync(include, copies.map(p => `!insertmacro mossHostCopy "${p.replaceAll("/", "\\")}"\n`).join(""));
+  const lines = copies.map(p => `!insertmacro mossHostCopy "${p.replaceAll("/", "\\")}"`);
+  if (copies.length) lines.unshift('CreateDirectory "$INSTDIR\\resources\\host\\locales"');
+  // electron-builder measures win-unpacked while the copies are absent.
+  lines.unshift(`!define MOSS_HOST_COPY_KB ${Math.round(bytes / 1024)}`);
+  writeFileSync(include, lines.join("\n") + "\n");
   for (const path of copies) rmSync(join(host, path));
   console.log(`  • Windows host files packed once  ${copies.length} files, ${bytes} bytes before compression`);
   // Keep win-unpacked usable on its own and for the checks after packaging.

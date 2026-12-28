@@ -97,7 +97,7 @@ describe("carryHostTree (MOSS's afterPack on Windows and Linux)", () => {
       writeFileSync(join(appOutDir, "locales", "en-US.pak"), "pak");
       writeFileSync(join(appOutDir, "icudtl.dat"), "icu");
       for (const dir of [appOutDir, code]) {
-        writeFileSync(join(dir, "libEGL.dll"), "same");
+        writeFileSync(join(dir, "libEGL.dll"), "same".repeat(1024));
         writeFileSync(join(dir, "other.dll"), dir === code ? "left" : "here");
         writeFileSync(join(dir, "extra.exe"), "program");
       }
@@ -106,6 +106,8 @@ describe("carryHostTree (MOSS's afterPack on Windows and Linux)", () => {
       const include = join(work, "out", "host-copies.nsh");
       await artifactBuildStarted({ targetPresentableName: "nsis", file: "setup.exe" });
       expect(readFileSync(include, "utf8").trim().split("\n")).toEqual([
+        "!define MOSS_HOST_COPY_KB 4",
+        'CreateDirectory "$INSTDIR\\resources\\host\\locales"',
         '!insertmacro mossHostCopy "icudtl.dat"', '!insertmacro mossHostCopy "libEGL.dll"', '!insertmacro mossHostCopy "locales\\en-US.pak"',
       ]);
       await artifactBuildCompleted({ file: "setup.exe.blockmap" });

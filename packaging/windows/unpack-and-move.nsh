@@ -98,4 +98,7 @@ Var /GLOBAL mossTry
 
   DoneExtract7za:
     RMDir /r "$mossUnpack"
+    !ifmacrodef mossHostFiles
+      !insertmacro mossHostFiles
+    !endif
 !macroend

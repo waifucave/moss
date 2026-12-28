@@ -205,6 +205,8 @@ describe("MOSS's electron-builder config", () => {
     expect(moss.extraResources[0].filter).toEqual(code.extraResources[0].filter);
     expect(moss.extraResources[1].filter).toEqual(code.extraResources[1].filter);
     expect(moss.afterPack).toBe("scripts/host-helper.mjs");
+    expect(moss.artifactBuildStarted).toBe(moss.afterPack);
+    expect(moss.artifactBuildCompleted).toBe(moss.afterPack);
     expect(moss.asarUnpack).toEqual(["out/main/native/*.node"]);
     expect(moss.electronFuses).toEqual(code.electronFuses);
     for (const k of ["hardenedRuntime", "entitlements", "entitlementsInherit", "signIgnore", "identity", "notarize"]) expect(`${k}: ${JSON.stringify(moss.mac[k])}`).toBe(`${k}: ${JSON.stringify(code.mac[k])}`);
