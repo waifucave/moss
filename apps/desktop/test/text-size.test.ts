@@ -10,10 +10,13 @@ import { NARROW_BELOW } from "../src/main/ui/runtime";
 import { mainWindowPlan, TITLE_BAR_HEIGHT, windowButtons } from "../src/main/window";
 import { wholePixels } from "../../../packages/plugin-sdk/src/ui/whole-pixels";
 
+/** The window's own document: the app asks it where a part's frame stands (at 200, 40), and it answers. */
+const page = { detached: false, send: (_channel: string, m: { type: string; id: string }) => { if (m.type === "rect-query") heard.get("moss:rect-reply")!({ senderFrame: top }, { id: m.id, rect: { x: 200, y: 40, width: 800, height: 600 } }); } };
+const top = { processId: 1, routingId: 1, detached: false, url: "moss-core://app/", osProcessId: 9, parent: null };
 const handlers = new Map<string, (event: unknown, arg: unknown) => unknown>();
 const heard = new Map<string, (event: unknown, arg: unknown) => void>();
 mock.module("electron", () => ({
-  app: {}, protocol: {}, webFrameMain: { fromId: () => undefined },
+  app: {}, protocol: {}, webFrameMain: { fromId: () => page },
   ipcMain: { handle: (c: string, fn: never) => handlers.set(c, fn), on: (c: string, fn: never) => heard.set(c, fn), removeHandler: () => {}, removeAllListeners: () => {} },
   BrowserWindow: { fromWebContents: () => ({ id: 7 }) },
 }));
@@ -77,7 +80,6 @@ describe("the window", () => {
 
 describe("what stands over the page", () => {
   const frame = { processId: 1, routingId: 2, detached: false, url: "moss-plugin://p/", osProcessId: 9, parent: null };
-  const top = { processId: 1, routingId: 1, detached: false, url: "moss-core://app/", osProcessId: 9, parent: null };
   const event = { senderFrame: frame, sender: {} };
   /** The app's own handlers over one part whose frame stands at 200, 40 of its window's page. */
   async function setup(factor: { now: number }) {
@@ -88,7 +90,6 @@ describe("what stands over the page", () => {
       partOf: () => "acme/part", capabilitiesOf: () => new Set(["browser", "sessions.read"]),
       placeOf: () => ({ windowId: 7, steps: [{ parent: { processId: 1, routingId: 1 }, child: "m1" }] }),
       webOf: () => ({ windowId: 7, plugin: { id: "acme/part" }, web: {} }),
-      send: (_to: unknown, m: { type: string; id: string }) => { if (m.type === "rect-query") heard.get("moss:rect-reply")!({ senderFrame: top }, { id: m.id, rect: { x: 200, y: 40, width: 800, height: 600 } }); },
       ownDocument: () => ({ windowId: 7, frame }),
     };
     const hooks = {
