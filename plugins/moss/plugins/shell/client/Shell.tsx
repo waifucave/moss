@@ -974,6 +974,15 @@ export function Shell({ props }: EntryProps<ShellProps>) {
         .filter((v) => belongsIn(v, kind))
     : [];
 
+  // A personal terminal cannot be rejoined. Hiding its panel must not unmount the view and open
+  // a different shell on return. Never start a terminal just because a hidden tab was restored.
+  const mountedTerms = useRef(new Set<string>());
+  const personal = model.tabs.filter((t) => t.kind === "terminal" && t.terminal === undefined);
+  const keptTerminals = !model.shown && kind === "coding" ? views.filter((v) =>
+    mountedTerms.current.has(`${key} ${v.id}`) && personal.some((t) => t.id === v.id)) : [];
+  useLayoutEffect(() => {
+    mountedTerms.current = new Set((model.shown ? personal : keptTerminals).map((t) => `${key} ${t.id}`));
+  });
   // Pages the session's browser holds (a bot opened one) join the row whatever the panel is doing: while no browser page is in front, a hidden view watches.
   const watchesPages = kind !== undefined && settled && filled.has("browser") && !(model.shown && T.frontTab(model)?.kind === "browser");
 
@@ -1570,6 +1579,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       side={side}
       panelFull={panelFull}
       panel={kind && model.shown ? <PanelHost kind={kind} views={views} front={model.front} row={row} options={optionsPage} onFindPlugin={(k) => navigate({ route: "plugins", params: { spot: "panel", key: k } })} /> : undefined}
+      hiddenPanel={keptTerminals.length > 0 ? <PanelHost hidden kind="coding" views={keptTerminals} front={null} row={null} options={null} /> : undefined}
       dialog={dialog ?? keptDialog ? <Spot name="main" spotKey="settings" props={{ route: "settings", params: (dialog ?? keptDialog)!.params, navigate, close: closeDialog }} /> : undefined}
       dialogAside={dialog === undefined}
       onCloseDialog={closeDialog}

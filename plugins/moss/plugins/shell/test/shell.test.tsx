@@ -786,6 +786,16 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     expect([...document.querySelectorAll('[data-stub="panel:sheets"]')].map((e) => /"app":"(\w+)"/.exec(e.textContent ?? "")?.[1]).sort()).toEqual(["notes", "sheets"]);
   });
 
+  test("hiding and reopening the panel keeps the same running terminal and its output", async () => {
+    await mount({ route: { route: "agent", params: { session: "code-1" } }, panels: ["terminal"] });
+    const before = document.querySelector('[data-stub="panel:terminal"]')!;
+    expect(before).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Panel" }));
+    expect(document.querySelector(".cl-window__panel")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Panel" }));
+    expect(document.querySelector('[data-stub="panel:terminal"]') === before).toBe(true);
+  });
+
   test("a shortcut shows only while the panel is closed and only opens or fronts its tab; the panel button hides and shows the whole panel", async () => {
     await mount({ route: { route: "agent", params: { session: "code-1" } } }, [added("sheets", "sheets", "Sheets")]);
     const terminal = () => screen.queryByRole("button", { name: "Terminal" });
