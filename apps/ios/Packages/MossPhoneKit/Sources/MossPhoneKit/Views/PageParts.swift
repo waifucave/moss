@@ -20,7 +20,7 @@ struct PageSearch: View {
             MossGlyph(.search, size: 22).foregroundStyle(Color.primary).dynamicTypeSize(...ComposerMetrics.iconCap)
             field
             if !words.isEmpty {
-                Button { words = "" } label: { MossGlyph(.close, size: 18).foregroundStyle(Theme.subtle).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 30, height: 44).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Clear")
+                Button { words = "" } label: { MossGlyph(.close, size: 18).foregroundStyle(Theme.subtle).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 44, height: 44).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Clear")
             }
         }
         .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, letters.isAccessibilitySize ? 6 : 0).frame(minHeight: 46).contentShape(.rect(cornerRadius: 23)).onTapGesture { typing = true }
@@ -41,7 +41,7 @@ struct PageTabs<Choice: Hashable>: View {
                     ForEach(items, id: \.0) { choice, name in
                         Button { withAnimation(.snappy(duration: 0.2)) { picked = choice; at.scrollTo(choice) } } label: {
                             Text(name).font((small ? Font.subheadline : .body).weight(.medium)).foregroundStyle(picked == choice ? Color.primary : Theme.subtle)
-                                .padding(.horizontal, small ? 11 : 14).padding(.vertical, 4).frame(minHeight: small ? 34 : 40)
+                                .padding(.horizontal, small ? 11 : 14).padding(.vertical, 4).frame(minWidth: 44, minHeight: 44)
                                 .background(picked == choice ? Color(uiColor: .secondarySystemFill) : .clear, in: .capsule).contentShape(.capsule)
                         }
                         .buttonStyle(.plain).hoverEffect(.highlight).accessibilityAddTraits(picked == choice ? .isSelected : []).id(choice)

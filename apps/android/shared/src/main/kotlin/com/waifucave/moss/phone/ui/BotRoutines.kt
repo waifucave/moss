@@ -132,7 +132,7 @@ private fun RoutineRow(r: PhoneRoutine, model: RoutinesModel, isOpen: Boolean, o
         Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) { Icon((if (r.state == "paused" && !r.didntRun) MossIcon.Pause else if (r.schedule != null) MossIcon.Clock else MossIcon.Bolt).vector, null, Modifier.size(22.dp), tint = c.text) }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            FadingText(r.name, MossType.chat, c.text, maxLines = 2)
+            FadingText(r.name, MossType.chat, c.text, maxLines = if (largeText()) Int.MAX_VALUE else 2)
             Text((listOf(r.whens.joinToString(", "), r.zoneWords.orEmpty()) + if (r.state == "active" || r.didntRun) emptyList() else listOf(when (r.state) {
                 "waiting-for-ok" -> phoneText("Waiting for approval")
                 "bot-removed" -> phoneText("Bot removed")

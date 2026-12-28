@@ -5,8 +5,8 @@ import SwiftUI
 /// name keeps its wrap (`wrapLines` lines) and is not faded. VoiceOver still reads the whole name (the text is not cut, only clipped).
 struct FadingName: ViewModifier {
     @Environment(\.dynamicTypeSize) private var typeSize
-    /// How many lines the name may take at the accessibility sizes.
-    var wrapLines = 3
+    /// Use nil for a scrolling page where the row can grow with the text.
+    var wrapLines: Int? = 3
     /// Fade at every size, the accessibility sizes too (a name in a one-line control that must not grow, like the model chip).
     var alwaysFade = false
 
@@ -85,5 +85,5 @@ struct Folded: ViewModifier {
 
 extension View {
     /// A session's or bot's name: whole when it fits, faded at its end when it does not.
-    func fadesWhenLong(wrapLines: Int = 3, alwaysFade: Bool = false) -> some View { modifier(FadingName(wrapLines: wrapLines, alwaysFade: alwaysFade)) }
+    func fadesWhenLong(wrapLines: Int? = 3, alwaysFade: Bool = false) -> some View { modifier(FadingName(wrapLines: wrapLines, alwaysFade: alwaysFade)) }
 }
