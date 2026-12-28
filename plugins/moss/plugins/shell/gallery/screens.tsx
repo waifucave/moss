@@ -482,7 +482,7 @@ const SUBJECTS: Record<string, string | readonly string[]> = {
   "main-unreachable": ".cl-sidebar", "send-refused": ".cl-composer", "choice-refused": ".cl-conv__viewport", addons: ".story-addon-status",
   "own-panels-900": ".cl-panel-toggles--own", "own-panels-1024": ".cl-panel-toggles--own", "own-panels-1440": ".cl-panel-toggles--own", "own-panels-other-900": ".cl-panel-toggles--own",
   "own-panels-menu-1440": ".cl-panel-toggles--own", "own-panels-corner-office-1024": ".cl-panel-toggles--own", "own-panels-corner-creative-1024": ".cl-panel-toggles--own",
-  "tabs-one": ".cl-tabs__scroll", "tabs-five": ".cl-tabs__scroll", "tabs-many": ".cl-tabs__scroll", "tabs-many-rest": ".cl-tabs__scroll", "tabs-many-middle": ".cl-tabs__scroll", "tabs-many-end": ".cl-tabs__scroll",
+  "tabs-one": ".cl-tabs__scroll", "tabs-five": ".cl-tabs__scroll", "tabs-alike-four": ".cl-tabs__scroll", "tabs-alike-seven": ".cl-tabs__scroll", "tabs-many": ".cl-tabs__scroll", "tabs-many-rest": ".cl-tabs__scroll", "tabs-many-middle": ".cl-tabs__scroll", "tabs-many-end": ".cl-tabs__scroll",
   "tabs-canvas": ".cl-new-session",
   "new-session": ".cv-start__box", "new-session-news": ".cv-start__news", "new-session-waiting": ".cl-waiting__card", "new-session-folder": ".cv-start__menu", "new-session-where": ".cv-start__menu", "new-session-environment": ".cv-start__menu", "new-session-model": ".cv-start__menu",
   "chat-folder": ".cv-start__menu", "chat-start": ".cv-start__box", "chat-start-windows": ".cv-start__line", "chat-private-start": ".cv-start__line", "chat-private": ".cl-conv__private", "chat-private-close": ".cl-confirm__box", "chat-empty": ".cl-composer", "chat-file": ".cl-conv__viewport", "chat-code": ".cl-conv__viewport", "chat-edit": ".cl-conv__viewport", "chat-read-only": ".cl-conv__viewport", "chat-library": ".cl-library__cell", "chat-library-file": ".cl-conv-file:not([data-small])",
@@ -1043,6 +1043,12 @@ const MANY: SessionView[] = MANY_TITLES.map((title, i): SessionView => ({
   model: "openai/gpt-6", effort: "high", status: i % 5 === 2 ? "prompting" : "idle", startedAt: NOW - (i + 2) * 3_600_000, updatedAt: NOW - (i + 1) * 600_000,
   ...(i === 4 ? { needsYou: { cards: 1, questions: 0 } } : {}),
 }));
+/** Sessions whose names begin alike: two with long ends, two that differ in a number, two in Japanese, one whose letters all have feet. */
+const ALIKE: SessionView[] = ["Fix sign-out redirect loop on the login page", "Fix the login page's error text", "Weekly report for the harbour 1", "Weekly report for the harbour 2", "ログイン画面の不具合を直す", "ログイン画面の文言を直す", "Jumpy gallery page, quickly typed"].map((title, i): SessionView => ({
+  id: `alike-${i}`, kind: "coding", computer: "Studio", backend: "Codex", root: "home/Studio/projects/moss", title,
+  model: "openai/gpt-6", effort: "high", status: "idle", startedAt: NOW - (i + 2) * 3_600_000, updatedAt: NOW - (i + 1) * 600_000,
+}));
+const alike = (n: number, front: number): ScreenConfig => tabbed(ALIKE.slice(0, n).map((s) => s.id), `alike-${front}`, { [`alike-${front}`]: { items: CODE_ITEMS } }, ALIKE);
 const tabbed = (tabs: string[], session: string | undefined, transcripts: Record<string, { items: readonly ConversationItem[]; running?: boolean }>, extraSessions?: SessionView[], scrollTabs?: "middle"): ScreenConfig => ({
   ...(scrollTabs !== undefined ? { scrollTabs } : {}),
   start: { route: session !== undefined ? { route: "agent", params: { session } } : { route: "start", params: {} }, tabs },
@@ -1051,6 +1057,8 @@ const tabbed = (tabs: string[], session: string | undefined, transcripts: Record
 const TAB_SCREENS: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
   { id: "tabs-one", title: "One session tab", notes: "The start page's fixed tab (the canvas mark, no title), then the one open session's tab, selected, with its close mark. The panel toggles at the right are as they were.", config: tabbed(["session-panels"], "session-panels", { "session-panels": { items: CODE_ITEMS } }) },
   { id: "tabs-five", title: "Five session tabs", notes: "The second one selected; the same personal shard shows five session moods (done, thinking + needs you, working, idle, asleep + failed).", config: { ...tabbed(FIVE, "session-hub", { "session-hub": { items: CODE_ITEMS }, "session-docs": { items: CODE_ITEMS, running: true } }), world: { transcripts: { "session-hub": { items: CODE_ITEMS }, "session-docs": { items: CODE_ITEMS, running: true } }, sessionStates: { "session-panels": "done", "session-hub": "thinking", "session-docs": "working", "session-spread": "idle", "session-icons": "asleep" } } } },
+  { id: "tabs-alike-four", title: "Four sessions, names that begin alike", notes: "Each name fades in one place at most. The one in front reads from its beginning, and so do names whose ends are long; two that differ in a number keep the number.", config: alike(4, 0) },
+  { id: "tabs-alike-seven", title: "Seven sessions, names that begin alike", notes: "The same with two in Japanese and one whose letters have feet, narrower.", config: alike(7, 2) },
   { id: "tabs-many", title: "Many session tabs, narrowed and scrolled", notes: "Fifteen tabs: each narrowed to its floor, the strip scrolled sideways so that the selected tab (the twelfth) is in view.", config: tabbed(MANY.map((m) => m.id), "many-11", { "many-11": { items: CODE_ITEMS } }, MANY) },
   { id: "tabs-many-rest", title: "Many session tabs, at rest", notes: "Fifteen tabs, the first selected, the strip not scrolled: the tabs fade into the bar before the panel icons, and not after the start tab.", config: tabbed(MANY.map((m) => m.id), "many-0", { "many-0": { items: CODE_ITEMS } }, MANY) },
   { id: "tabs-many-middle", title: "Many session tabs, scrolled to the middle", notes: "The strip scrolled to its middle: the tabs fade into the bar on both sides, after the start tab and before the panel icons.", config: tabbed(MANY.map((m) => m.id), "many-0", { "many-0": { items: CODE_ITEMS } }, MANY, "middle") },

@@ -362,9 +362,8 @@ button.cl-tab--start[data-selected] {
 /* A name whose start the row's other names share: the start fades, the part that tells it apart stays in view. */
 .cl-tab__title--split {
   display: flex;
-  padding-block: 0;
-  margin-block: 0;
-  /* Its parts clip their own text and reach above and below it to hold the descenders: it clips only sideways, never a glyph's foot. */
+  /* It keeps the whole name's reach above and below (0.6em, given back): a fade laid over it (under a tab's cross) is as high as its parts, never only
+     as its capitals, which would cut the foot of a g. Its parts clip their own text; it clips only sideways. */
   overflow-x: clip;
   overflow-y: visible;
 }
@@ -385,19 +384,13 @@ button.cl-tab--start[data-selected] {
   flex: 0 1 auto;
 }
 
+/* The part that tells a name apart, and a file's extension, are never cut or faded: only the start before them gives way (`Name`). */
 .cl-tab__tail {
-  flex: 0 0 auto;
-  max-width: 70%;
-}
-
-/* A file's extension is never cut or faded: only the start before it gives way. */
-.cl-tab__tail--ext {
-  max-width: none;
+  flex: none;
 }
 
 .cl-tab__title[data-cut],
-.cl-tab__stem[data-cut],
-.cl-tab__tail[data-cut] {
+.cl-tab__stem[data-cut] {
   -webkit-mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade)), transparent);
   mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade)), transparent);
 }

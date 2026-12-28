@@ -185,6 +185,23 @@ export async function readStill(page, id) {
       }
       if (seen.size > 1) out.notes.push(`row shows ${[...seen.keys()].map((k) => JSON.stringify(k)).join(", ")}`);
     }
+    // A tab's name fades in one place at most, and whatever clips or fades it leaves the feet of its letters (g, j, p, q, y) whole.
+    for (const title of story.querySelectorAll(".cl-tab .cl-tab__main > .cl-tab__title")) {
+      if (title.getClientRects().length === 0) continue;
+      const parts = [title, ...title.querySelectorAll("*")];
+      const fades = parts.filter((e) => getComputedStyle(e).maskImage !== "none");
+      if (fades.length > 1) out.problems.push(`a tab's name fades in ${fades.length} places: "${title.textContent}"`);
+      const words = document.createTreeWalker(title, NodeFilter.SHOW_TEXT);
+      for (let n = words.nextNode(); n; n = words.nextNode()) {
+        const r = document.createRange();
+        r.selectNodeContents(n);
+        const foot = r.getBoundingClientRect().bottom;
+        for (let e = n.parentElement; e && title.contains(e); e = e.parentElement) {
+          const cs = getComputedStyle(e), b = e.getBoundingClientRect();
+          if ((cs.maskImage !== "none" || !["visible"].includes(cs.overflowY)) && b.bottom < foot - 0.5) out.problems.push(`the feet of "${n.data.slice(0, 24)}" in a tab are cut ${(foot - b.bottom).toFixed(1)} px up by ${e.className}`);
+        }
+      }
+    }
     // 6. No text is cut with an "…" (text-overflow), none is cut while its row has more than 40 px free (the text takes the room first), and
     // every text that is cut fades (docs/brand.md, the fade). A text hidden for screen readers only (a 1 px clipped box) is not drawn.
     const seenCut = new Set();

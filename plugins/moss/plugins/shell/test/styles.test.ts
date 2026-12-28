@@ -231,6 +231,13 @@ describe("the session tabs in the title bar keep their place", () => {
     expect(decl(".cl-tab__title--split", "overflow-x")).toBe("clip");
     expect(decl(".cl-tab__title--split", "overflow-y")).toBe("visible");
     expect(decl(".cl-tab__stem", "padding-block")).toBe("0.6em");
+    // A fade laid over the whole of it (under a tab's cross) is as high as its parts: it takes nothing back from a whole name's reach.
+    const own = rules.filter((r) => r.prelude === ".cl-tab__title--split").flatMap((r) => r.declarations.map((d) => d.property));
+    expect(own.filter((p) => /^(padding|margin|height|max-height)/.test(p))).toEqual([]);
+    // The part that is kept is never cut, so it has no fade of its own.
+    const kept = rules.filter((r) => /\.cl-tab__tail\b/.test(r.prelude)).flatMap((r) => r.declarations).filter((d) => ["flex", "max-width"].includes(d.property)).map((d) => `${d.property}: ${d.value}`);
+    expect(kept).toEqual(["flex: none"]);
+    expect(rules.some((r) => r.prelude.includes(".cl-tab__tail[data-cut]"))).toBe(false);
   });
 
   test("a tab's title takes the pill's room and fades when it does not fit, never an ellipsis; its status mark and close mark keep their size", () => {
