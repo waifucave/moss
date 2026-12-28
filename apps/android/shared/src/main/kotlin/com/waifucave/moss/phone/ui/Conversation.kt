@@ -356,6 +356,7 @@ fun ConversationScreen(
     // A bot's conversation moves: what comes takes its place, and the bubbles above make room (`MessageMotion`).
     val still = LocalStill.current || animationsOff()
     val room = remember(model) { ChatRoom() }.takeIf { bot != null && !still }
+    val codeSend = remember(model, still) { if (bot == null && !still) CodeSend(newestUser) else null }
     if (bot != null) LaunchedEffect(model, model.thinkAt) { model.thinkAgain() }
     // Bubbles come one after the other while they are looked at; whoever reads further up or leaves finds them all. By the person's own
     // finger, not by `following`, which any scrolling away from the end turns off.
@@ -414,7 +415,8 @@ fun ConversationScreen(
     }
     // A search target or a picture's initial position applies once, never again on an incoming answer.
     // An answer that gains a bubble is followed like a new message; so are the lines of its files, which the library says a moment later.
-    LaunchedEffect(rows.size, scrollTo, drawn.messages.lastOrNull()?.id, model.answerRevision, writing, model.sentRevision, cardPlaces, model.keptFiles.states) {
+    LaunchedEffect(rows.size, scrollTo, drawn.messages.lastOrNull()?.id, newestUser, model.answerRevision, writing, model.sentRevision, cardPlaces, model.keptFiles.states) {
+        val incoming = codeSend?.changed(newestUser) == true
         // The card list and history can arrive in either order. When the first card arrives
         // after history, the previous end is still above it. Follow once before the newly
         // drawn buttons accept a tap. Never move an existing card to follow a later arrival.
@@ -427,13 +429,13 @@ fun ConversationScreen(
             scrollToEnd()
             return@LaunchedEffect
         }
-        if (handledSend != model.sentRevision) {
+        // A send returns to the end immediately. A waiting message counts on
+        // send, not when it enters the list later, possibly under a reader.
+        val sentNow = handledSend != model.sentRevision
+        if (sentNow) {
             handledSend = model.sentRevision
             positioned = true
-            scrollToEnd()
-            return@LaunchedEffect
-        }
-        if (!positioned && model.messages.isNotEmpty()) {
+        } else if (!positioned && model.messages.isNotEmpty()) {
             if (scrollTo != null) {
                 val index = rows.indexOfFirst { it is Item.Msg && it.m.id == scrollTo }
                 if (index < 0) return@LaunchedEffect
@@ -452,7 +454,14 @@ fun ConversationScreen(
             following = !startsAtTop && scrollTo == null && !list.canScrollForward
             return@LaunchedEffect
         }
-        if (following && !list.isScrollInProgress && !liveCardShown()) scrollToEnd()
+        val atEnd = following && !list.isScrollInProgress && !liveCardShown()
+        if (sentNow || atEnd) {
+            scrollToEnd()
+            if (atEnd && incoming && newestUser != null && cardPlaces.isEmpty()) {
+                val sent = rows.lastOrNull { it is Item.Msg && it.m.id == newestUser }
+                if (sent != null) codeSend?.start(scope, rowKey(sent), list.layoutInfo)
+            }
+        }
     }
     LaunchedEffect(list) {
         list.interactionSource.interactions.collect { event ->
@@ -647,7 +656,8 @@ fun ConversationScreen(
                             if (!connectorPages.typedInto) { focusManager.clearFocus(); keyboard?.hide() }
                         }
                     }
-                        .then(if (bot == null) Modifier.fadingEdges(list, top = headerHeight, bottom = composerH) else Modifier.softEdges({ list.canScrollBackward }, { list.canScrollForward }, top = headerHeight, bottom = composerH).behindThread(flight)).testTag("conversation-list"),
+                        .then(if (bot == null) Modifier.fadingEdges(list, top = headerHeight, bottom = composerH) else Modifier.softEdges({ list.canScrollBackward }, { list.canScrollForward }, top = headerHeight, bottom = composerH).behindThread(flight))
+                        .then(if (codeSend == null) Modifier else Modifier.graphicsLayer { translationY = codeSend.distance() }).testTag("conversation-list"),
                     contentPadding = PaddingValues(start = side, end = side, top = headerHeight + 8.dp, bottom = composerH + 16.dp),
                     // A short conversation stands at the foot, above the box (as on the iPhone); a long one opens at its end by the scroll below.
                     verticalArrangement = Arrangement.spacedBy(4.dp, if (startsAtTop) Alignment.Top else Alignment.Bottom),

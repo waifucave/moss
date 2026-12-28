@@ -199,6 +199,7 @@ val PICTURES = listOf(
     Picture("code-chats-folders", true, FakeLaunch.of(Screen.session, Scenario.chatVersions, openID = "chat1b").still(), press = "folders"),
     Picture("code-chats-environments", true, FakeLaunch.of(scenario = Scenario.chats).still(), press = "Environments"),
     code("new-replies-line", FakeLaunch.of(Screen.session, Scenario.newRepliesDone, openID = "c1")),
+    code("send-before", FakeLaunch.of(Screen.session, Scenario.quiet, openID = "c2", composer = FakeComposer("Please check the totals again."))),
     code("new-replies-count", FakeLaunch.of(Screen.session, Scenario.newReplies, scrollTo = "c1#2", openID = "c1")),
     code("new-replies-done", FakeLaunch.of(Screen.session, Scenario.newRepliesDone, scrollTo = "c1#2", openID = "c1")),
     code("box-hint", FakeLaunch.of(Screen.session, Scenario.quiet, openID = "c3")),
@@ -998,6 +999,12 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
         captureScreenRoboImage("build/outputs/roborazzi/${picture.name}-${if (dark) "dark" else "light"}.png")
+        if (picture.name == "code-send-before") {
+            compose.onNodeWithContentDescription("Send").performClick()
+            compose.waitUntil(10_000) { compose.onAllNodes(hasContentDescription("Please check the totals again.", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+            compose.waitForIdle()
+            captureScreenRoboImage("build/outputs/roborazzi/code-send-after-${if (dark) "dark" else "light"}.png")
+        }
         if (picture.name == "moss-chat-files") com.waifucave.moss.phone.vm.Fetches.shared.pose(emptyMap())
     }
 }

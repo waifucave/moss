@@ -288,6 +288,9 @@ public struct ConversationScreen: View {
                 }
                 .padding(.horizontal, ReplyStyle.of(model.kind).sideMargin).padding(.top, 8)
                 .inReadingColumn()
+                .modifier(CodeSend(last: topBot == nil ? messages.last { $0.role == .user }?.id : nil,
+                                   enabled: topBot == nil && followsEnd && !userScrolling && !reduceMotion && !Motion.stillForTests && waitingCards.isEmpty,
+                                   room: room))
                 .environment(\.replyInterface, replyInterface)
                 .environment(\.keptFiles, model.keptFiles)
                 .environment(\.connectorPages, model.pages)
@@ -394,12 +397,22 @@ public struct ConversationScreen: View {
                 atTarget = true
                 if model.pinnedTarget == target { model.pinnedTarget = nil }
             }
-            // The person's own message always brings the end into view; anything else (an answer, a status line) only when
-            // they were at the end already, so reading further up is never pulled away.
-            // Their own message takes them to the end as they send it; it is drawn at once. (One that waited over the box comes in here later, when
-            // the agent takes it: they may be reading again by then.)
+            // Count a queued message now, never again when it enters the transcript.
+            // Code jumps straight back from an earlier row. Only the new row moves.
             .onChange(of: model.sentRevision) { _, _ in
-                if topBot != nil, followsEnd { withAnimation(following) { proxy.scrollTo("end", anchor: .bottom) }; return }
+                if topBot == nil {
+                    guard !followsEnd else { return }
+                    var jump = Transaction(animation: nil)
+                    jump.disablesAnimations = true
+                    withTransaction(jump) {
+                        leftInitialPosition = true
+                        atEnd = true
+                        unseenAnswer = false
+                        proxy.scrollTo("end", anchor: .bottom)
+                    }
+                    return
+                }
+                if followsEnd { withAnimation(following) { proxy.scrollTo("end", anchor: .bottom) }; return }
                 gliding = ProcessInfo.processInfo.systemUptime + 0.6
                 leftInitialPosition = true
                 atEnd = true
@@ -413,7 +426,7 @@ public struct ConversationScreen: View {
                 if followsEnd {
                     // On its way there already for the message just sent.
                     if last.role == .user, ProcessInfo.processInfo.systemUptime < gliding { return }
-                    withAnimation(following) { proxy.scrollTo("end", anchor: .bottom) }
+                    withAnimation(last.role == .user ? nil : following) { proxy.scrollTo("end", anchor: .bottom) }
                 } else if !atEnd, last.role == .bot || last.role == .agent {
                     unseenAnswer = true
                 }

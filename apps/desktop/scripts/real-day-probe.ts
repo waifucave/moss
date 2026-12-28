@@ -692,6 +692,69 @@ export async function run(ctx: Day): Promise<void> {
       await see(answer, "Timing the packing."); await see(".cl-conv-tools__live", "View live output");
       await press(".cl-conv-tools__live"); await see(".cl-tasks__card[data-open] .cl-tasks__output", "Packing");
     });
+    await row("send-motion", "Send from the end, then further up", "Sending returns to the end and a reply leaves the reader in place", async () => {
+      await open(await start("List every barrel"));
+      await done("Barrel 60 is ready for filling.");
+      const view = "document.querySelector('.cl-composer__field').closest('.cl-agent-tab').querySelector('.cl-conv__viewport')";
+      const moves = 'document.getAnimations().filter(a => a.id === "code-send")';
+      const readUp = async () => {
+        const top = await page<number>(`((v) => { v.scrollTop = 320; return v.scrollTop; })(${view})`);
+        if (top < 1) throw new Error("No earlier rows to read");
+        await see(".cl-conv__jump:not([data-going])");
+        return top;
+      };
+      for (const scheme of ["dark", "light"]) {
+        seam("APPEARANCE_FILE", scheme);
+        await until(scheme, () => page<boolean>(`matchMedia("(prefers-color-scheme: dark)").matches === ${scheme === "dark"}`));
+        const phrase = scheme === "dark" ? "How many barrels are ready?" : "Set two aside for cider.";
+        const reply = scheme === "dark" ? "All sixty." : "Two set aside.";
+        turns.push({ phrase, rounds: [{ text: reply, wait: 2200 }] });
+        await write(box, phrase);
+        await picture("send-before-" + scheme);
+        // A screen capture alone can take longer than the send. Hold the real
+        // animation at one fifth of its duration, then let it finish normally.
+        await page(`(() => {
+          const observer = new MutationObserver(() => {
+            const moves = ${moves};
+            if (!moves.length) return;
+            observer.disconnect();
+            for (const a of moves) { a.pause(); a.currentTime = a.effect.getTiming().duration / 5; }
+          });
+          observer.observe(${view}, {childList:true, subtree:true});
+          return true;
+        })()`);
+        await press(".cl-composer__send:not(:disabled)");
+        await until("send in motion", () => page<boolean>(moves + '.some(a => a.playState === "paused")'));
+        await picture("send-moving-" + scheme);
+        await page(moves + ".forEach(a => a.play())");
+        await done(reply);
+        await picture("send-after-" + scheme);
+        const gap = await page<number>(`((v) => v.scrollHeight - v.clientHeight - v.scrollTop)(${view})`);
+        if (Math.abs(gap) > 1) throw new Error(`the send left ${gap}px below the view`);
+
+        await readUp();
+        const question = scheme === "dark" ? "Is the storehouse open?" : "Where are the keys?";
+        const answerText = scheme === "dark" ? "The door is open." : "On the hook.";
+        turns.push({ phrase: question, rounds: [{ text: answerText, wait: 2200 }] });
+        await write(box, question);
+        await picture("send-reading-before-" + scheme);
+        await press(".cl-composer__send:not(:disabled)");
+        await until("own message at the end", () => page<boolean>(`((v) => {
+          const row = [...v.querySelectorAll(".cl-conv-user__bubble")].at(-1);
+          return row?.textContent === ${J(question)} && Math.abs(v.scrollHeight - v.clientHeight - v.scrollTop) <= 1;
+        })(${view})`));
+        await picture("send-reading-after-" + scheme);
+        const top = await readUp();
+        // The reply is below the fold. Check the reading position before going to it.
+        const jump = ".cl-conv__jump[data-wide]:not([data-running])";
+        await see(jump, "1 new reply");
+        if (Math.abs(await page<number>(view + ".scrollTop") - top) > 1) throw new Error("The answer moved the reader");
+        await picture("send-reply-" + scheme);
+        await press(jump);
+        await done(answerText);
+        await until("back at the end", () => page<boolean>(`((v) => Math.abs(v.scrollHeight - v.clientHeight - v.scrollTop) <= 1)(${view})`));
+      }
+    });
   }
 
   async function workspace() {

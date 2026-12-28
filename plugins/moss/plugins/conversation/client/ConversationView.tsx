@@ -14,6 +14,7 @@ import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import type { MessageContext, MessageSpotProps } from "./context";
 import { liveAgents, type AgentStatus } from "./agents";
 import { KeepPlace, nearTop } from "./earlier";
+import { SendMotion } from "./send-motion";
 import { useCardHold } from "./card-hold";
 import { afterContentChange, distanceFromBottom, isAtBottom, JUMP_FROM_PX } from "./follow";
 import { CodeColours } from "@waifucave/moss-plugin-sdk/code-colours";
@@ -145,9 +146,10 @@ export interface ConversationViewProps extends ConversationActions {
    *  "This is the start of your conversation" only once the transcript is known to have nothing in it, never while it
    *  is merely not read yet (a tab drawn again, a session switched). Default: read. */
   loaded?: boolean;
-  /** The person's own last message (`Projection.sent`): when it goes up, they sent one, and the view goes to the end, wherever they were reading.
-   *  Nothing else moves a reader. */
+  /** The person's own last message (`Projection.sent`), including one still waiting. */
   sent?: number;
+  /** Animate a new Code row only when already following the end. */
+  coding?: boolean;
   /** Older items exist beyond what the host has handed over: the view asks for them as the reader nears the top, or when what it has doesn't fill the view. The
    *  button does the same by hand, and is the way on after `earlierFailed` (nothing is asked for by itself then). */
   hasEarlier?: boolean;
@@ -581,7 +583,7 @@ export function ConversationView(props: ConversationViewProps) {
   const endIfThere = () => {
     const el = viewport.current;
     // (A message gone to is held where it is for a moment first: `standAt`.)
-    if (!el || el.clientHeight === 0 || goneTo.current !== undefined || more.current || hold.holds() || !isAtBottom(el)) return;
+    if (!el || el.clientHeight === 0 || goneTo.current !== undefined || more.current || hold.holds() || !isAtBottom(el, latest.current.coding ? 1 : undefined)) return;
     following.current = true;
     pinnedTop.current = el.scrollTop;
     setShowJump(false);
@@ -623,8 +625,8 @@ export function ConversationView(props: ConversationViewProps) {
     if (next.scrollToBottom) toBottom(el);
     setShowJump(next.showJump);
   }, [growth]);
-  // The person sent a message: the view goes to it, however far up they were, and follows from there. (The phones do the same.) One that waits over the box
-  // counts as it is sent; when the agent takes it, they may be reading again.
+  // Sending takes the person straight to the end, even from further up. A queued
+  // message counts now. When the agent takes it they may be reading again.
   const sentTo = useRef<{ session: string | undefined; sent: number } | undefined>(undefined);
   useLayoutEffect(() => {
     const was = sentTo.current, sent = props.sent;
@@ -817,7 +819,7 @@ export function ConversationView(props: ConversationViewProps) {
     const away = !following.current;
     // Beside a held card the content grows under a view that stands still: any scroll there is the reader's.
     const stands = pinnedTop.current >= 0 && (hold.holds() ? Math.abs(el.scrollTop - pinnedTop.current) <= 1 : el.scrollTop >= pinnedTop.current - 1);
-    following.current = goneTo.current === undefined && (isAtBottom(el) || (following.current && stands));
+    following.current = goneTo.current === undefined && (isAtBottom(el, props.coding ? 1 : undefined) || (following.current && stands));
     hold.scrolled();
     offerEnd(el);
     if (hasLater && onLoadLater && nearEnd(el)) onLoadLater();
@@ -939,6 +941,10 @@ export function ConversationView(props: ConversationViewProps) {
     >
       <div className="cl-conv__viewport" data-moss-transcript="" ref={viewport} onScroll={onScroll} onWheel={moved} onTouchStart={moved} onPointerDown={moved} onKeyDown={moved} role="log" aria-label={S.conversationLabel(bot.name)} tabIndex={0}>
         <KeepPlace top={front} viewport={viewport} stays={() => !following.current} />
+        {props.coding && loaded && (
+          <SendMotion key={props.session} viewport={viewport} items={items} last={units[lastAsked]?.key}
+            following={() => atEnd.current} pin={toBottom} />
+        )}
         <div className="cl-conv__column" ref={column}>
           {earlierFailed && <p className="cl-conv__earlier-failed" role="alert">{S.earlierFailed}</p>}
           {hasEarlier && onLoadEarlier && (
