@@ -138,7 +138,10 @@ public struct RoutinePatch: Hashable, Sendable {
 }
 /// What starts a routine where a plugin's trigger does (`routine.get`): its text fields as the plugin describes them, and what stands in them.
 public struct RoutineTrigger: Codable, Hashable, Sendable {
-    public struct Field: Codable, Hashable, Sendable { public let key, title: String; public let required: Bool?; public let example: String?; public let max: Int? }
+    public struct Field: Codable, Hashable, Sendable { public let key, title: String; public let required: Bool?; public let example: String?; public let max: Int?
+        /// It has this one value or none: a switch.
+        public var only: String?
+    }
     public let type, title: String
     public let fields: [String: String]
     /// What a field's value is called, where the value is an id; none from an older environment.
@@ -149,6 +152,17 @@ public struct RoutineTrigger: Codable, Hashable, Sendable {
     /// What stands in the fields: a person's or a channel's name in place of its id.
     public var shown: [String: String] { fields.merging(names ?? [:]) { _, name in name } }
 }
+/// One thing beside a time that can start a routine (`routine.starts`): its fields, in its plugin's words. `webhook`, a call of the routine's own web address, has none.
+public struct RoutineStart: Codable, Hashable, Sendable {
+    /// Its service has to be connected first. `card`: one of the Mac's own apps, which is connected on the environment alone.
+    public struct Connect: Codable, Hashable, Sendable { public let plugin, name: String; public var card: Bool? }
+    public static let webhook = "webhook"
+    public let type, title: String
+    public let form: [RoutineTrigger.Field]
+    public var connect: Connect?
+}
+/// What can start a bot's routines beside a time, on the environment it runs on.
+public struct RoutineStarts: Sendable { public let computer: String; public let starts: [RoutineStart] }
 /// A routine with what it does, as its file has it now (`routine.get`). `trigger`: none from an environment from before 2026-12-28.
 public struct RoutineText: Sendable { public let routine: PhoneRoutine; public let instructions: String; public var trigger: RoutineTrigger?
     /// One a call of its web address starts, and the address once there is one; its key never comes to a phone.
@@ -176,11 +190,24 @@ extension HostRequest where Answer == RoutineText {
         }
     }
 }
+/// One this app can't read is left out; the others can still be used.
+private struct StartsAnswer: Decodable {
+    struct One: Decodable { let start: RoutineStart?; init(from decoder: any Decoder) throws { start = try? RoutineStart(from: decoder) } }
+    let computer: String, starts: [One]
+}
+extension HostRequest where Answer == RoutineStarts {
+    public static func routineStarts(bot: String) -> Self {
+        make("routine.starts", ["bot": bot]) { data, visible in
+            let read = try JSONDecoder().decode(StartsAnswer.self, from: data)
+            return RoutineStarts(computer: visible(read.computer), starts: read.starts.compactMap(\.start))
+        }
+    }
+}
 extension HostRequest where Answer == PhoneRoutine {
     public static func editRoutine(_ id: String, bot: String, _ patch: RoutinePatch) -> Self {
         make("routine.edit", ["bot": bot, "id": id, "patch": patch.json]) { data, _ in try JSONDecoder().decode(RoutineAnswer.self, from: data).routine }
     }
-    /// A routine the person makes: its name, when it runs and what it does.
+    /// A routine the person makes: its name, what starts it (a schedule or a trigger, never both) and what it does.
     public static func createRoutine(bot: String, _ routine: RoutinePatch) -> Self {
         make("routine.create", routine.json.merging(["bot": bot]) { _, new in new }) { data, _ in try JSONDecoder().decode(RoutineAnswer.self, from: data).routine }
     }

@@ -2595,6 +2595,10 @@ public actor FakeEngineClient: EngineClient {
     public func setKnowsOthers(_ knows: Bool) { knowsOthers = knows }
     /// Tests: whether another environment can be reached.
     public func setOnline(_ computer: String, _ online: Bool) { if let i = settingsEnvironments.firstIndex(where: { $0.computer == computer }) { settingsEnvironments[i].online = online } }
+    /// Tests: an older MOSS that doesn't know what else can start a routine.
+    public func setKnowsStarts(_ knows: Bool) { withHost { $0.knowsStarts = knows } }
+    /// Tests: a service a routine can wait for is connected, wherever that was done.
+    public func connectService(_ plugin: String) { withHost { $0.connected.insert(plugin) } }
     /// Tests: an older MOSS that keeps these pages to its own window.
     public func setHostPagesOffered(_ offered: Bool) { hostPagesOffered = offered }
     /// Tests: an older MOSS that shows a bot's instructions to a phone and takes no change of them.
@@ -2616,7 +2620,7 @@ public actor FakeEngineClient: EngineClient {
         try await maybeFail()
         if olderSettings || !hostPagesOffered { throw HostSettingsNotOffered() }
         hostCalls.append((request.method, request.params))
-        if request.method == "routine.edit", request.params.contains(#""trigger""#) { while checksHeld { try await Task.sleep(for: .milliseconds(20)) } }
+        if ["routine.edit", "routine.create"].contains(request.method), request.params.contains(#""trigger""#) { while checksHeld { try await Task.sleep(for: .milliseconds(20)) } }
         // Three calls may name another environment, which answers them itself.
         let named = ["plugin.list", "plugin.setEnabled", "plugin.auth.list"].contains(request.method)
             ? ((try? JSONSerialization.jsonObject(with: Data(request.params.utf8))) as? [String: Any])?["computer"] as? String : nil

@@ -1,5 +1,7 @@
 package com.waifucave.moss.phone.client
 
+import com.waifucave.moss.phone.model.RoutineStart
+import com.waifucave.moss.phone.model.RoutineTrigger
 import com.waifucave.moss.phone.model.SealedValue
 import com.waifucave.moss.phone.model.SettingsRefused
 import org.json.JSONArray
@@ -9,7 +11,7 @@ import org.json.JSONObject
  * The fake environment behind Settings' own pages: it takes the engine's calls and answers in the engine's JSON, so the screens and the
  * tests read it exactly as they read the real one. A typed value is counted, never kept. The same sample as the iPhone's.
  */
-internal class FakeHostSettings(name: String, now: Long) {
+internal class FakeHostSettings(private val name: String, now: Long) {
     data class Rule(val bot: String, val computers: List<String>)
     data class Tool(val name: String, val title: String, var permission: String = "ask", var availability: String = "on-demand", val declared: String = "on-demand",
                     var isNew: Boolean = false, var rules: List<Rule> = emptyList(), val readOnly: Boolean = false)
@@ -27,7 +29,7 @@ internal class FakeHostSettings(name: String, now: Long) {
                   val starts: String? = null, var form: com.waifucave.moss.phone.model.RoutineTrigger? = null,
                   /** Of one a call of its web address starts: the address, empty while there is none. */ val address: String? = null) {
         fun view(bot: String) = com.waifucave.moss.phone.model.PhoneRoutine(id, bot, name, state, listOf(schedule), next, pausedWhy = why, lastRunAt = last, schedule = schedule.takeIf { starts == null },
-            runs = lately?.first, brought = lately?.second, once = schedule.startsWith("at "), thread = com.waifucave.moss.phone.model.RoutineThread.of(thread), zone = zone)
+            runs = lately?.first, brought = lately?.second, once = schedule.startsWith("at "), thread = com.waifucave.moss.phone.model.RoutineThread.of(thread), zone = zone, trigger = starts ?: "schedule")
         /** As the engine answers it. */
         fun wire(bot: String) = JSONObject().put("id", id).put("bot", bot).put("name", name).put("state", state).put("nextRunAt", next).put("lastRunAt", last).put("pausedWhy", why).put("thread", thread).put("zone", zone)
             .put("once", if (schedule.startsWith("at ")) true else null).put("lately", lately?.let { JSONObject().put("runs", it.first).put("brought", it.second) })
@@ -105,6 +107,35 @@ internal class FakeHostSettings(name: String, now: Long) {
     private val rules = mutableListOf("Read(~/Private/**)", "Read(~/Documents/taxes.pdf)")
     val secrets = mutableListOf(Secret("calendar", "Read the calendar", now - 86_400_000), Secret("home-hub", "Turn lights on and off"))
 
+    /** An older MOSS doesn't know the call that says what can start a routine, and takes a schedule alone. */
+    var knowsStarts = true
+    /** The services a trigger needs that are connected, beside those whose plugin is on. */
+    val connected = mutableSetOf<String>()
+    /** What can be used now, a call of the web address, and last what has to be connected first: the engine's order. */
+    private val starts: List<RoutineStart> get() {
+        val all = STARTS.map { s ->
+            val service = s.connect?.plugin
+            if (service != null && (service in connected || plugins.any { it.id == service && it.enabled })) s.copy(connect = null) else s
+        }
+        return all.filter { it.connect == null } + RoutineStart(RoutineStart.WEBHOOK, "Web address", emptyList()) + all.filter { it.connect != null }
+    }
+    /** The plugin's word on the fields: how they are to be written, or why it can't work. */
+    private fun checked(type: String, typed: Map<String, String>): Map<String, String> {
+        if (type != "slack" && typed["every"] == "1m") throw SettingsRefused("MOSS looks every 10 minutes at the closest")
+        val said = typed["in"]
+        if (type != "slack" || said == null) return typed
+        val fields = typed.toMutableMap()
+        // A name is looked up: the one called so, else the only one with these words.
+        val found = SLACK_PEOPLE.keys.filter { it == said }.ifEmpty { SLACK_PEOPLE.keys.filter { said in it } }
+        if (found.size > 1) throw SettingsRefused("Slack finds several for \u201C$said\u201D: ${found.joinToString { "$it (${SLACK_PEOPLE[it]})" }}. Write the whole name, or the id")
+        found.firstOrNull()?.let { fields["in"] = SLACK_PEOPLE.getValue(it) }
+        if (!Regex("(^|/)[CGUW][A-Z0-9]{6,}").containsMatchIn(fields["in"].orEmpty())) throw SettingsRefused("Slack finds neither a person nor a channel called \u201C$said\u201D for the signed-in person. Write the name as Slack shows it, or its link or id")
+        return fields
+    }
+    private fun names(fields: Map<String, String>) = SLACK_PEOPLE.entries.firstOrNull { it.value == fields["in"] }?.let { mapOf("in" to it.key) }.orEmpty()
+    private fun wire(form: List<RoutineTrigger.Field>) = JSONArray(form.map { f ->
+        JSONObject().put("key", f.key).put("title", f.title).put("required", if (f.required) true else null).put("example", f.example).put("max", f.max).put("only", f.only) })
+
     /** Each bot's instructions, by its id. */
     val instructions = mutableMapOf("alpha" to "Plan our meals for the week and write the shopping list. We don't eat fish.")
 
@@ -136,10 +167,32 @@ internal class FakeHostSettings(name: String, now: Long) {
                 answer("session" to "s_side_1")
             }
             "routine.remove" -> { if (!routines.removeAll { it.id == id }) throw SettingsRefused("no routine $id of this bot on this environment"); answer() }
+            "routine.starts" -> {
+                if (!knowsStarts) throw com.waifucave.moss.phone.model.HostSettingsNotOffered()
+                if (plugins.none { it.id == "moss/google" }) plugins += Plugin("moss/google", "Google", enabled = false, connector = "google", steps = listOf(
+                    "Open Google's page for a new app, signed in to Google, and make one for the web." to "https://console.cloud.google.com/apis/credentials", "Press Turn on above." to null))
+                answer("computer" to name, "starts" to list(starts.map { s -> JSONObject().put("type", s.type).put("title", s.title).put("form", wire(s.form))
+                    .put("connect", s.connect?.let { JSONObject().put("plugin", it.plugin).put("name", it.name).put("card", if (it.card) true else null) }) }))
+            }
             "routine.create" -> {
-                val line = p.getString("schedule")
-                if (com.waifucave.moss.phone.model.RoutineSchedule.of(line) is com.waifucave.moss.phone.model.RoutineSchedule.Written) throw SettingsRefused("the schedule \u201C$line\u201D doesn't read")
-                val made = Routine("made-${routines.size}", p.getString("name"), "active", line, p.getString("instructions"), bot = p.getString("bot"), thread = p.optString("thread", "fork"))
+                val line = p.opt("schedule") as? String
+                val asked = p.optJSONObject("trigger")
+                if ((line == null) == (asked == null)) throw SettingsRefused("a routine has one start: a schedule or a trigger")
+                if (line != null && com.waifucave.moss.phone.model.RoutineSchedule.of(line) is com.waifucave.moss.phone.model.RoutineSchedule.Written) throw SettingsRefused("the schedule \u201C$line\u201D doesn't read")
+                val newId = "made-${routines.size}"
+                fun routine(schedule: String, starts: String? = null, form: RoutineTrigger? = null, address: String? = null) =
+                    Routine(newId, p.getString("name"), "active", schedule, p.getString("instructions"), bot = p.getString("bot"), thread = p.optString("thread", "fork"), starts = starts, form = form, address = address)
+                val made = if (asked == null) routine(line!!) else {
+                    val type = asked.getString("type")
+                    val start = starts.takeIf { knowsStarts }?.firstOrNull { it.type == type } ?: throw SettingsRefused("nothing on this environment starts a routine by \"$type\"")
+                    start.connect?.let { throw SettingsRefused("${it.name} has to be connected first") }
+                    if (type == RoutineStart.WEBHOOK) routine(startWords(type, emptyMap()), type, address = "https://hooks.example.com/t0sample/$newId")
+                    else {
+                        val typed = asked.getJSONObject("fields")
+                        val fields = checked(type, typed.keys().asSequence().associateWith(typed::getString))
+                        routine(startWords(type, fields), type, RoutineTrigger(type, start.title, fields, start.form, names(fields)))
+                    }
+                }
                 routines += made
                 answer("routine" to made.wire(made.bot))
             }
@@ -154,22 +207,15 @@ internal class FakeHostSettings(name: String, now: Long) {
                     patch.optJSONObject("trigger")?.let { t ->
                         val form = r.form?.takeIf { it.type == t.getString("type") } ?: throw SettingsRefused("what starts the routine has changed meanwhile; open it again")
                         val typed = t.getJSONObject("fields")
-                        val fields = (form.fields + typed.keys().asSequence().associateWith(typed::getString)).filterValues { it.isNotEmpty() }.toMutableMap()
-                        // A name is looked up: the one called so, else the only one with these words.
-                        val said = fields["in"].orEmpty()
-                        val found = SLACK_PEOPLE.keys.filter { it == said }.ifEmpty { SLACK_PEOPLE.keys.filter { said in it } }
-                        if (found.size > 1) throw SettingsRefused("Slack finds several for \u201C$said\u201D: ${found.joinToString { "$it (${SLACK_PEOPLE[it]})" }}. Write the whole name, or the id")
-                        found.firstOrNull()?.let { fields["in"] = SLACK_PEOPLE.getValue(it) }
-                        if (!Regex("(^|/)[CGUW][A-Z0-9]{6,}").containsMatchIn(fields["in"].orEmpty())) throw SettingsRefused("Slack finds neither a person nor a channel called \u201C$said\u201D for the signed-in person. Write the name as Slack shows it, or its link or id")
-                        r.form = form.copy(fields = fields, names = SLACK_PEOPLE.entries.firstOrNull { it.value == fields["in"] }?.let { mapOf("in" to it.key) }.orEmpty()); r.schedule = slackWords(fields)
+                        val fields = checked(form.type, (form.fields + typed.keys().asSequence().associateWith(typed::getString)).filterValues { it.isNotEmpty() })
+                        r.form = form.copy(fields = fields, names = names(fields)); r.schedule = startWords(form.type, fields)
                     }
                     (patch.opt("name") as? String)?.let { r.name = it }
                     (patch.opt("thread") as? String)?.let { r.thread = it }
                     (patch.opt("instructions") as? String)?.let { r.text = it }
                     (patch.opt("paused") as? Boolean)?.let { r.state = if (it) "paused" else "active" }
                 }
-                answer("routine" to r.wire(p.getString("bot")), "instructions" to r.text + "\n", "webhook" to r.address?.let { JSONObject().put("url", it.ifEmpty { null }) }, "trigger" to r.form?.let { t -> JSONObject().put("type", t.type).put("title", t.title).put("fields", JSONObject(t.fields)).put("names", if (t.names.isEmpty()) null else JSONObject(t.names)).put("note", t.note).put("form", JSONArray(t.form.map { f ->
-                    JSONObject().put("key", f.key).put("title", f.title).put("required", if (f.required) true else null).put("example", f.example).put("max", f.max) })) })
+                answer("routine" to r.wire(p.getString("bot")), "instructions" to r.text + "\n", "webhook" to r.address?.let { JSONObject().put("url", it.ifEmpty { null }) }, "trigger" to r.form?.let { t -> JSONObject().put("type", t.type).put("title", t.title).put("fields", JSONObject(t.fields)).put("names", if (t.names.isEmpty()) null else JSONObject(t.names)).put("note", t.note).put("form", wire(t.form)) })
             }
             "settings.icon" -> answer("png" to if (id == "opensky:com.example.notebook") SampleData.APP_ICON_PNG else if (id.startsWith("opensky:connect")) SampleData.openSkyLogo ?: JSONObject.NULL else SampleData.CONNECT_ICONS[id] ?: JSONObject.NULL)
             "plugin.setEnabled" -> {
@@ -261,5 +307,24 @@ private val ANNA_WRITES = com.waifucave.moss.phone.model.RoutineTrigger("slack",
     "MOSS looks by itself. With one more key Slack tells it at once, and anywhere: Settings, Plugins, Slack says how. It can be added at any time.")
 /** Whom this Slack knows, by name. */
 private val SLACK_PEOPLE = linkedMapOf("Anna Example" to "U0ANNA00001", "Anna Sample" to "U0ANNA00009", "Ben Sample" to "U0BEN000002")
+/** What the bundled plugins' triggers ask for (their manifests), and what has to be connected first here. The iPhone's own. */
+internal val STARTS = listOf(
+    RoutineStart("slack", "When a Slack message comes", listOf(RoutineTrigger.Field("in", "Channel or person", example = "https://example.slack.com/archives/C0123456789", max = 200),
+        RoutineTrigger.Field("from", "From", max = 200), RoutineTrigger.Field("words", "With the words", max = 200), RoutineTrigger.Field("every", "Looks every", example = "10m", max = 20))),
+    RoutineStart("page", "When a web page changes", listOf(RoutineTrigger.Field("url", "Page", true, "https://example.com/tickets", 2000), RoutineTrigger.Field("part", "The part that matters", max = 200),
+        RoutineTrigger.Field("every", "Looks every", example = "15m", max = 20), RoutineTrigger.Field("browser", "Use the bot\u2019s sign-in", example = "bot", max = 3, only = "bot"))),
+    RoutineStart("gmail", "When a mail comes in Gmail", listOf(RoutineTrigger.Field("from", "From", example = "anna@example.com", max = 200), RoutineTrigger.Field("subject", "Words in the subject", max = 200),
+        RoutineTrigger.Field("label", "Label", max = 200), RoutineTrigger.Field("every", "Looks every", example = "15m", max = 20)), RoutineStart.Connect("moss/google", "Google")),
+    RoutineStart("calendar", "Before an appointment in Calendar", listOf(RoutineTrigger.Field("before", "How long before", example = "10m", max = 20), RoutineTrigger.Field("words", "Words in it", max = 200),
+        RoutineTrigger.Field("calendar", "Calendar", max = 200)), RoutineStart.Connect("moss/mac-calendar", "Apple Calendar", card = true)),
+)
+/** How a routine's line says what starts it, as each plugin does. */
+private fun startWords(type: String, f: Map<String, String>) = when (type) {
+    "slack" -> slackWords(f)
+    "page" -> "When ${f["url"].orEmpty().substringAfter("://").substringBefore('/')} changes, looked at every 15 minutes${if (f["browser"] == "bot") " with the bot\u2019s sign-in" else ""}"
+    "gmail" -> "When a mail comes${f["from"]?.let { " from $it" }.orEmpty()} in Gmail"
+    "calendar" -> "${f["before"] ?: "10m"} before an appointment"
+    else -> "a webhook URL with its key"
+}
 private fun slackWords(f: Map<String, String>) =
     "When ${SLACK_PEOPLE.entries.firstOrNull { it.value == f["in"] }?.key ?: "somebody"} writes to you in Slack${f["words"]?.let { " (\u201C$it\u201D)" }.orEmpty()}, looked at every ${if (f["every"] == "30m") 30 else 15} minutes"

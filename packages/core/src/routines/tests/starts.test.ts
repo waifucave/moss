@@ -70,6 +70,8 @@ describe("what can start a routine here", () => {
       ["calendar", "Before an appointment in Calendar", ["before", "words", "calendar"]], ["page", "When a web page changes", ["url", "part", "every", "browser"]], ["webhook", "Web address", []],
     ]);
     expect(starts.find((s) => s.type === "page")!.form[0]).toEqual({ key: "url", title: "Page", required: true, example: "https://example.com/tickets", max: 2000 });
+    // The bot's sign-in is a switch; an app that doesn't know `only` still says what to write.
+    expect(starts.flatMap((s) => s.form).filter((f) => f.only !== undefined)).toEqual([{ key: "browser", title: "Use the bot’s sign-in", example: "bot", max: 3, only: "bot" }]);
     expect([starts.filter((s) => s.connect !== undefined), w.asked]).toEqual([[], []]);
   });
 

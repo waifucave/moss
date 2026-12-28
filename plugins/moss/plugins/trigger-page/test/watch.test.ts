@@ -57,6 +57,7 @@ describe("the routine bot’s browser", () => {
       return { status: 200, url, html: page(id === "one" ? "Balcony" : "Stalls") };
     } });
     await expect(w.watch.check(fields)).rejects.toThrow("isn't available");
+    await expect(w.watch.check({ ...FIELDS, browser: "yes" }, alpha)).rejects.toThrow("Use bot for the bot’s browser sign-in, or leave the field empty.");
     expect((await w.watch.check(fields, alpha)).says).toContain("Balcony");
     expect((await w.watch.check(fields, beta)).says).toContain("Stalls");
     expect(w.watch.arm("a", fields, alpha).summary).toContain("30 minutes with the bot’s sign-in");

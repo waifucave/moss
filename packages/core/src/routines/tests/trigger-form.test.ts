@@ -12,6 +12,7 @@ import slack from "../../../../../plugins/moss/plugins/slack/moss.json";
 import { RoutineEngine, routineFilePath } from "../engine";
 import { routineMethods } from "../rpc";
 import { routineToolDefs } from "../tool";
+import { triggerForm } from "../trigger-form";
 
 const homes: string[] = [];
 afterEach(() => { for (const h of homes.splice(0)) rmSync(h, { recursive: true, force: true }); });
@@ -54,8 +55,30 @@ describe("a plugin's trigger in the person's form", () => {
     });
     w.stop();
     const p = await world('  - {"type":"page","url":"https://example.com/"}');
-    expect((await p.get()).trigger).toMatchObject({ title: "When a web page changes", fields: { url: "https://example.com/" }, form: [{ key: "url", title: "Page", required: true }, { key: "part" }, { key: "every" }, { key: "browser", example: "bot" }] });
+    expect((await p.get()).trigger).toMatchObject({ title: "When a web page changes", fields: { url: "https://example.com/" }, form: [{ key: "url", title: "Page", required: true }, { key: "part" }, { key: "every" }, { key: "browser", title: "Use the bot’s sign-in", example: "bot", only: "bot" }] });
     p.stop();
+  });
+
+  test("a field that takes one value or none says which, as its manifest's enum has it; one with several, or with none that is text, is a text field as before", async () => {
+    const field = (more: Record<string, unknown>) => ({ type: "count", title: "At a count", fields: { type: "object", properties: { way: { type: "string", title: "Way", ...more } } } });
+    for (const [more, only] of [[{ enum: ["own"] }, "own"], [{ enum: ["own", "shared"] }, undefined], [{ enum: [""] }, undefined], [{ enum: [1] }, undefined], [{}, undefined]] as const) {
+      expect(triggerForm(field(more), {}).form).toEqual([{ key: "way", title: "Way", ...(only === undefined ? {} : { only }) }]);
+    }
+  });
+
+  test("the bot's sign-in is turned on and off again in the page's form", async () => {
+    const w = await world('  - {"type":"page","url":"https://example.com/"}');
+    await w.edit({ trigger: { type: "page", fields: { browser: "bot" } } });
+    expect((await w.get()).trigger).toMatchObject({ fields: { url: "https://example.com/", browser: "bot" } });
+    await w.edit({ trigger: { type: "page", fields: { browser: "" } } });
+    expect(w.asked).toEqual([{ url: "https://example.com/", browser: "bot" }, { url: "https://example.com/" }]);
+    expect(w.text()).not.toContain("browser");
+    // Its bot's own tools say it and take it as before.
+    const tool = (name: string) => routineToolDefs({ routines: w.engine, level: () => "ask" } as never, { bot: "alpha" }).find((t) => t.name === name)!;
+    expect(JSON.stringify(tool("CreateRoutine"))).toContain("`browser`: Set to `bot` for a page the person signed in to");
+    await tool("EditRoutine").run({ id: "r_mail0001", trigger: { type: "page", url: "https://example.com/", browser: "bot" } });
+    expect(w.asked.at(-1)).toEqual({ url: "https://example.com/", browser: "bot" });
+    w.stop();
   });
 
   test("a change is asked of the plugin with all its fields, then written; the rest of the file stays", async () => {

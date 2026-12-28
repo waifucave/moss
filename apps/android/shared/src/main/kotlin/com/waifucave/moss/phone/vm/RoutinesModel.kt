@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.ui.Sealed
+import com.waifucave.moss.phone.ui.phoneText
 import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 import java.util.UUID
@@ -31,6 +32,10 @@ class RoutinesModel(val bot: Bot, internal val client: EngineClient) {
         private set
     var asks by mutableStateOf(false)
         private set
+    /** Why a new one wasn't made whose form was closed while it was checked. */
+    var notMade by mutableStateOf<String?>(null)
+        private set
+    internal fun made(name: String, why: String?) { notMade = why?.let { phoneText("{0}: {1}", name, it) } }
     internal val place get() = bot.computer?.let(Sealed::visible) ?: "your environment"
 
     suspend fun load() {
@@ -122,6 +127,17 @@ class RoutineEditModel(first: PhoneRoutine, private val list: RoutinesModel) {
     var checking by mutableStateOf(false)
         private set
     private var closed = false
+    /** What can start one beside a time, where the bot runs. None where that can't be read, as from an older MOSS: a time is all there is then. */
+    var starts by mutableStateOf<List<RoutineStart>>(emptyList())
+        private set
+    /** The environment they are of. */
+    var startsOn by mutableStateOf<String?>(null)
+        private set
+    /** What starts a new one: a time, or the type of one of [starts]. */
+    var kind by mutableStateOf(TIME)
+        private set
+    /** What was typed for each kind: it is there again when the person comes back to it. */
+    private val drafts = mutableMapOf<String, Map<String, String>>()
 
     init { first.schedule?.let { take(RoutineSchedule.of(it)) } }
     private fun take(s: RoutineSchedule) {
@@ -136,7 +152,7 @@ class RoutineEditModel(first: PhoneRoutine, private val list: RoutinesModel) {
 
     suspend fun load() {
         why = null
-        if (isNew) { loaded = ""; return }
+        if (isNew) { loaded = ""; list.made("", null); look(); return }
         try {
             val got = list.client.host(HostCalls.routine(routine.id, list.bot.id))
             // The file may have changed since the list was read: what stands there now is what is edited.
@@ -150,6 +166,37 @@ class RoutineEditModel(first: PhoneRoutine, private val list: RoutinesModel) {
         catch (_: HostSettingsNotOffered) { list.mustAsk(); why = "Update MOSS on ${list.place} to edit a routine here. Until then, ask ${list.bot.name}." }
         catch (e: SettingsRefused) { why = Sealed.visible(e.words) }
         catch (_: Exception) { why = "Couldn't read this routine." }
+        if (loaded != null && routine.schedule == null) look()
+    }
+
+    /** Reads what can start one, and reads it again: a service may have been connected meanwhile. What can't be read leaves what was read before. */
+    suspend fun look() {
+        val got = try { list.client.host(HostCalls.routineStarts(list.bot.id)) } catch (e: CancellationException) { throw e } catch (_: Exception) { return }
+        startsOn = got.computer; starts = got.starts
+        takeStart()
+    }
+    /** Another thing starts it; what was typed for the one before is kept. */
+    fun start(next: String) {
+        if (!isNew || saving || next == kind) return
+        drafts[kind] = values
+        kind = next; values = drafts[next].orEmpty(); why = null
+        takeStart()
+    }
+    private val start get() = starts.firstOrNull { it.type == kind }
+    private fun takeStart() { if (isNew) trigger = start?.let { RoutineTrigger(it.type, it.title, emptyMap(), it.form) } }
+    /** What was chosen can't start one there any more. */
+    val missing: Boolean get() = isNew && kind != TIME && start == null
+    /** The service that has to be connected first. (A routine on another environment than its bot is no matter of the bot's.) */
+    val connect: RoutineStart.Connect? get() = when {
+        isNew -> start?.connect
+        routine.trigger == null || routine.computer != null && routine.computer != startsOn -> null
+        else -> starts.firstOrNull { it.type == routine.trigger }?.connect
+    }
+    /** The page it is connected on. None for one of the Mac's own apps: macOS asks at the environment. */
+    suspend fun connectPlace(): SetUpPlace? {
+        val service = connect?.takeIf { !it.card } ?: return null
+        val own = try { list.client.settingsList(null).firstOrNull { it.isSelf }?.computer } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        return SetUpPlace(service.plugin, startsOn.takeIf { it != own })
     }
 
     val schedule: RoutineSchedule get() = when (form) {
@@ -173,18 +220,24 @@ class RoutineEditModel(first: PhoneRoutine, private val list: RoutinesModel) {
     val zoneWords: String? get() = routine.zoneWords.takeIf { patch.schedule == null }
     /** Something was written or chosen that isn't kept yet. */
     val changed: Boolean get() = if (isNew) name.isNotBlank() || instructions.isNotBlank() else !patch.isEmpty
-    /** A new one as it is made: all of it. */
-    private val whole: RoutinePatch get() = RoutinePatch(name.trim(), schedule.spec, instructions.trim(), thread = thread)
-    val canSave: Boolean get() = if (isNew) loaded != null && !saving && name.isNotBlank() && instructions.isNotBlank() && schedule.complete else loaded != null && !saving && !patch.isEmpty && name.isNotBlank() && instructions.isNotBlank() && (routine.schedule == null || schedule.complete) &&
-        trigger?.form.orEmpty().none { it.required && filled(it.key).isEmpty() }
+    private val filledIn get() = trigger?.form.orEmpty().none { it.required && filled(it.key).isEmpty() }
+    /** A new one as it is made: one start, a time or a trigger with what was filled in, which may be nothing. */
+    private val whole: RoutinePatch get() {
+        val by = trigger?.let { t -> RoutinePatch.Trigger(t.type, t.form.associate { it.key to filled(it.key) }.filterValues { it.isNotEmpty() }) }
+        return RoutinePatch(name.trim(), schedule.spec.takeIf { by == null }, instructions.trim(), thread = thread, trigger = by)
+    }
+    val canSave: Boolean get() = loaded != null && !saving && name.isNotBlank() && instructions.isNotBlank() && filledIn &&
+        if (isNew) !missing && connect == null && (trigger != null || schedule.complete) else !patch.isEmpty && (routine.schedule == null || schedule.complete)
 
     /** The form goes while its change is still checked: that goes on, and what comes of it stands beside the routine. */
-    fun close() { if (checking && !closed) { closed = true; list.checks(routine.id) } }
+    fun close() { if (checking && !closed) { closed = true; if (!isNew) list.checks(routine.id) } }
     /** True once it is kept and the form is there to be closed. */
     suspend fun save(): Boolean {
         if (!canSave) return false
         val patch = patch
-        saving = true; why = null; checking = !isNew && patch.trigger != null
+        val called = name.trim()
+        // (Of a web address nobody is asked.)
+        saving = true; why = null; checking = if (isNew) trigger != null && kind != RoutineStart.WEBHOOK else patch.trigger != null
         try {
             if (isNew) list.add(list.client.host(HostCalls.createRoutine(list.bot.id, whole))) else list.keep(list.client.host(HostCalls.editRoutine(routine.id, list.bot.id, patch)))
             return !closed
@@ -193,10 +246,11 @@ class RoutineEditModel(first: PhoneRoutine, private val list: RoutinesModel) {
         catch (e: SettingsRefused) { why = Sealed.visible(e.words) }
         catch (e: HostSettingsNotOffered) { why = if (isNew) "Update MOSS on ${list.place} to make a routine here. Until then, ask ${list.bot.name}." else e.message }
         catch (_: Exception) { why = "That may not have been saved. Close this and look before you try again." }
-        finally { saving = false; checking = false; if (closed) list.checked(routine.id, why) }
+        finally { saving = false; checking = false; if (closed) { if (isNew) list.made(called, why) else list.checked(routine.id, why) } }
         return false
     }
     companion object {
+        const val TIME = "schedule"
         /** A new one of a bot's: every day at 9:00 to begin with, on the side with what the chat says (where its environment knows no such choice: none). */
         fun newIn(list: RoutinesModel) = RoutineEditModel(PhoneRoutine("", list.bot.id, "", "active", listOf("0 9 * * *"), schedule = "0 9 * * *",
             thread = RoutineThread.fork.takeIf { list.routines.orEmpty().none { it.thread == null } }), list)

@@ -3543,7 +3543,8 @@ pub const PRIVATE_CALLS: [&str; 4] = ["secret.submit", "secret.save", "plugin.au
 /// How long a call may take: the app's own time, and longer where the engine first asks a plugin whether what starts a routine can work,
 /// which it gives two minutes. 0: no end.
 pub fn patience_ms(method: &str, params: &Value, usual: u64) -> u64 {
-    if usual > 0 && method == "routine.edit" && params.pointer("/patch/trigger").is_some() { usual.max(130_000) } else { usual }
+    let trigger = match method { "routine.edit" => "/patch/trigger", "routine.create" => "/trigger", _ => return usual };
+    if usual > 0 && params.pointer(trigger).is_some() { usual.max(130_000) } else { usual }
 }
 
 pub fn is_private(method: &str, params: &Value) -> bool {

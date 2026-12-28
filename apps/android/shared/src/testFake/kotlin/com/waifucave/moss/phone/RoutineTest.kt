@@ -2,11 +2,14 @@ package com.waifucave.moss.phone
 
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
+import com.waifucave.moss.phone.client.STARTS
 import com.waifucave.moss.phone.client.SampleData
 import com.waifucave.moss.phone.model.HostCalls
 import com.waifucave.moss.phone.model.RoutinePatch
 import com.waifucave.moss.phone.model.RoutineSchedule
+import com.waifucave.moss.phone.model.RoutineStart
 import com.waifucave.moss.phone.model.RoutineThread
+import com.waifucave.moss.phone.model.SetUpPlace
 import com.waifucave.moss.phone.ui.RoutineKind
 import com.waifucave.moss.phone.ui.builtLine
 import com.waifucave.moss.phone.ui.routineCards
@@ -297,6 +300,147 @@ class RoutineTest {
         val odd = """{"routine":{"id":"r","bot":"alpha","name":"Odd","state":"active","triggers":[{"type":"slack","summary":"When a message comes"}]},"instructions":"Look.","trigger":{"type":"slack","form":"?"}}"""
         val got = HostCalls.routine("r", "alpha").answer(odd) { it }
         assertNull(got.trigger); assertEquals("Look.", got.instructions)
+    }
+
+    /** A new one of Alpha's, with a name and what it does. */
+    private suspend fun fresh(fake: FakeEngineClient): Pair<RoutinesModel, RoutineEditModel> {
+        val m = loaded(fake)
+        return m to RoutineEditModel.newIn(m).also { it.load(); it.name = "Mail"; it.instructions = "Tell me." }
+    }
+    private fun FakeEngineClient.sent() = org.json.JSONObject(hostCalls.last().second)
+
+    @Test fun aNewOneStartsByATimeOrAnythingItsEnvironmentOffers() = runTest {
+        for ((type, typed) in listOf("slack" to mapOf("in" to "C0GENERAL01", "words" to " invoice "), "page" to mapOf("url" to "https://example.com/tickets", "part" to "Tickets"),
+            "gmail" to mapOf("from" to "anna@example.com"), "calendar" to mapOf("before" to "1h"), "calendar" to emptyMap<String, String>(), "webhook" to emptyMap<String, String>())) {
+            val fake = FakeEngineClient(Scenario.quiet).also { it.connectService("moss/google"); it.connectService("moss/mac-calendar") }
+            val (m, e) = fresh(fake)
+            assertEquals(listOf("slack", "page", "gmail", "calendar", "webhook"), e.starts.map { it.type }); assertEquals("schedule", e.kind); assertNull(e.trigger)
+            e.start(type)
+            assertEquals(e.starts.first { it.type == type }.form, e.trigger?.form); assertNull(e.connect)
+            e.values = typed
+            assertTrue(type, e.canSave)
+            assertTrue(e.why ?: type, e.save())
+            assertEquals("routine.create", fake.hostCalls.last().first)
+            val sent = fake.sent()
+            assertFalse("one start alone", sent.has("schedule"))
+            assertEquals(listOf("alpha", "Mail", "Tell me.", "fork"), listOf("bot", "name", "instructions", "thread").map(sent::getString))
+            val trigger = sent.getJSONObject("trigger")
+            val fields = trigger.getJSONObject("fields")
+            assertEquals(type, trigger.getString("type"))
+            assertEquals(typed.mapValues { it.value.trim() }, fields.keys().asSequence().associateWith(fields::getString))
+            assertEquals(type, m.routines!!.last().trigger)
+        }
+    }
+
+    @Test fun aPageNeedsItsAddressAndGoingBackToATimeSendsTheTimeAlone() = runTest {
+        val fake = FakeEngineClient(Scenario.quiet)
+        val (_, e) = fresh(fake)
+        e.start("page")
+        assertFalse(e.canSave)
+        e.values = mapOf("url" to "https://example.com")
+        assertTrue(e.canSave)
+        // Each kind keeps what was typed for it.
+        e.start("slack")
+        assertEquals(emptyMap<String, String>(), e.values)
+        e.start("page")
+        assertEquals(mapOf("url" to "https://example.com"), e.values)
+        e.start(RoutineEditModel.TIME)
+        assertNull(e.trigger); assertTrue(e.canSave)
+        assertTrue(e.save())
+        assertEquals("0 9 * * *", fake.sent().getString("schedule")); assertFalse(fake.sent().has("trigger"))
+    }
+
+    @Test fun anOlderMossOffersATimeWithoutAWordAndTheRoutineIsMadeAsBefore() = runTest {
+        val fake = FakeEngineClient(Scenario.quiet).also { it.knowsStarts(false) }
+        val (_, e) = fresh(fake)
+        assertEquals("routine.starts", fake.hostCalls.last().first)
+        assertTrue(e.starts.isEmpty()); assertNull(e.why); assertFalse(e.missing); assertTrue(e.canSave)
+        assertTrue(e.save())
+        assertEquals("0 9 * * *", fake.sent().getString("schedule")); assertFalse(fake.sent().has("trigger"))
+    }
+
+    @Test fun aServiceThatIsntConnectedLeadsToItsPageAndTheFormGoesOnOnceItIs() = runTest {
+        val fake = FakeEngineClient(Scenario.quiet)
+        val (_, e) = fresh(fake)
+        assertEquals("what can be used now comes first", listOf("slack", "page", "webhook", "gmail", "calendar"), e.starts.map { it.type })
+        e.start("gmail")
+        assertEquals(RoutineStart.Connect("moss/google", "Google"), e.connect); assertEquals(bot.computer, e.startsOn); assertFalse(e.canSave)
+        assertEquals(SetUpPlace("moss/google"), e.connectPlace())
+        // One of the Mac's own apps is connected at the environment.
+        e.start("calendar")
+        assertEquals(true, e.connect?.card); assertNull(e.connectPlace())
+        e.start("gmail")
+        fake.connectService("moss/google")
+        e.look()
+        assertNull(e.connect); assertEquals(listOf("Mail", "Tell me.", "gmail"), listOf(e.name, e.instructions, e.kind)); assertTrue(e.canSave)
+    }
+
+    @Test fun whatTheEngineRefusesStandsAtTheFormWhichStaysAsItWasTyped() = runTest {
+        val fake = FakeEngineClient(Scenario.quiet).also { it.connectService("moss/google") }
+        val (m, e) = fresh(fake)
+        e.start("gmail"); e.values = mapOf("every" to "1m")
+        assertFalse(e.save())
+        assertEquals("MOSS looks every 10 minutes at the closest", e.why); assertEquals("1m", e.values["every"]); assertEquals("Mail", e.name); assertTrue(e.canSave); assertNull(m.notMade)
+        // Closed while it is checked: the bot's card says it, until the next form.
+        val held = kotlinx.coroutines.CompletableDeferred<Unit>().also { fake.checksHeld = it }
+        val save = async { e.save() }
+        testScheduler.runCurrent()
+        assertTrue(e.checking); assertFalse("it is sent once", e.canSave)
+        e.close()
+        assertNull(m.busy)
+        held.complete(Unit)
+        assertFalse(save.await())
+        assertEquals("Mail: MOSS looks every 10 minutes at the closest", m.notMade); assertEquals(2, m.routines!!.size)
+        RoutineEditModel.newIn(m).load()
+        assertNull(m.notMade)
+    }
+
+    @Test fun theBotsSignInIsASwitchInANewOneAndInOneThatIsThere() = runTest {
+        val fake = FakeEngineClient(Scenario.quiet)
+        for (on in listOf(true, false)) {
+            val (_, e) = fresh(fake)
+            e.name = if (on) "With" else "Without"
+            e.start("page")
+            assertEquals("browser", e.trigger?.form?.single { it.only != null }?.key)
+            e.values = mapOf("url" to "https://example.com", "browser" to if (on) "bot" else "")
+            assertTrue(e.save())
+            assertEquals(if (on) "bot" else null, fake.sent().getJSONObject("trigger").getJSONObject("fields").opt("browser"))
+        }
+        val m = loaded(fake)
+        for ((name, had, next) in listOf(Triple("With", "bot", ""), Triple("Without", null, "bot"))) {
+            val e = RoutineEditModel(m.routines!!.first { it.name == name }, m).also { it.load() }
+            assertEquals(had, e.values["browser"]); assertFalse(e.canSave)
+            e.values = e.values + ("browser" to next)
+            assertEquals(RoutinePatch(trigger = RoutinePatch.Trigger("page", mapOf("browser" to next))), e.patch)
+            assertTrue(e.save())
+        }
+        // An older environment says nothing of a switch: a field to write in, as before.
+        val old = com.waifucave.moss.phone.model.RoutineTrigger.of(org.json.JSONObject("""{"type":"page","title":"When a web page changes","fields":{},"form":[{"key":"browser","title":"Use the bot\u2019s sign-in (bot)","example":"bot","max":3}]}"""))
+        assertNull(old!!.form.single().only)
+    }
+
+    @Test fun aRoutineWhoseServiceIsntConnectedSaysSoOnItsBotsEnvironmentAlone() = runTest {
+        val got = HostCalls.routineStarts("alpha").answer("""{"computer":"Studio","starts":[{"type":"slack","title":"When a Slack message comes","form":[],"connect":{"plugin":"moss/slack","name":"Slack"}},{"type":"odd"},{"type":"webhook","title":"Web address","form":[]}]}""") { it }
+        assertEquals("one this app can't read is left out", listOf("slack", "webhook"), got.starts.map { it.type })
+        val m = loaded(FakeEngineClient(Scenario.quiet))
+        for ((computer, said) in listOf(bot.computer to "Google", "Attic" to null, null to "Google")) {
+            val e = RoutineEditModel(m.routines!!.first().copy(schedules = listOf("When a mail comes"), schedule = null, trigger = "gmail", computer = computer), m)
+            e.look()
+            assertEquals(said, e.connect?.name)
+        }
+    }
+
+    @Test fun everyKindAndFieldIsSaidInJapaneseWithTheDesktopsWords() {
+        var root = java.io.File("").absoluteFile
+        while (!java.io.File(root, "apps/moss/src/window/locales/en.json").isFile) root = root.parentFile!!
+        val words = DesktopWords(root)
+        words.check("moss.bots.routine.starts", "What starts it")
+        words.check("moss.bots.routine.unavailable", "This trigger is no longer available here.")
+        words.check("moss.bots.trigger.page.browser", "Use the bot\u2019s sign-in")
+        words.check("moss.bots.trigger.page.browserOlder", "Use the bot\u2019s sign-in (bot)")
+        val ja = org.json.JSONObject(java.io.File(root, "apps/android/shared/src/main/assets/locales/ja.json").readText())
+        for (word in STARTS.flatMap { s -> listOf(s.title) + s.form.map { it.title } }) assertTrue("$word is not said in Japanese", ja.has(word))
+        assertEquals("利用するには、環境「{1}」で{0}に接続してください。", ja.getString("Connect {0} on {1} to use this."))
     }
 
     @Test fun anOlderEnvironmentIsAskedThroughTheBot() = runTest {

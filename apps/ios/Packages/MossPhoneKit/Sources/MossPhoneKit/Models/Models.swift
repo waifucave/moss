@@ -614,6 +614,8 @@ public struct PhoneRoutine: Identifiable, Decodable, Sendable {
     public let thread: RoutineThread?
     /// The time zone its schedule is in, where that isn't the person's (`America/New_York`).
     public let zone: String?
+    /// The environment that has it.
+    public let computer: String?
     /// Its only time passed without a run: `pausedWhy` says why. Nobody paused it, and it has nothing to resume.
     public var didntRun: Bool { once == true && pausedWhy != nil }
     /// "New York time", where its hours are another zone's; every so often is the same everywhere.
@@ -626,8 +628,8 @@ public struct PhoneRoutine: Identifiable, Decodable, Sendable {
     /// It can be changed: not a copy with another's id, nor one whose bot is gone.
     public var editable: Bool { state != "duplicate" && state != "bot-removed" }
     public init(id: String, bot: String, name: String, state: String, triggers: [Trigger], lastRunAt: Int64? = nil, nextRunAt: Int64? = nil, pausedWhy: String? = nil,
-                lately: Lately? = nil, once: Bool? = nil, thread: RoutineThread? = nil, zone: String? = nil) {
-        self.lately = lately; self.once = once; self.thread = thread; self.zone = zone
+                lately: Lately? = nil, once: Bool? = nil, thread: RoutineThread? = nil, zone: String? = nil, computer: String? = nil) {
+        self.computer = computer; self.lately = lately; self.once = once; self.thread = thread; self.zone = zone
         self.id = id; self.bot = bot; self.name = name; self.state = state
         self.triggers = triggers; self.lastRunAt = lastRunAt; self.nextRunAt = nextRunAt; self.pausedWhy = pausedWhy
     }

@@ -814,6 +814,10 @@ class FakeEngineClient(
         if (scenario == Scenario.claudeOnGoogle) it.addClaudeOnGoogle()
     } }
     private val hostCards = mutableMapOf<String, HostRequest<*>>()
+    /** Tests: an older MOSS that doesn't know what else can start a routine. */
+    fun knowsStarts(knows: Boolean) { hostState.knowsStarts = knows }
+    /** Tests: a service a routine can wait for is connected, wherever that was done. */
+    fun connectService(plugin: String) { hostState.connected += plugin }
     /** Tests: an older MOSS that keeps these pages to its own window. */
     var offersHostPages = scenario != Scenario.olderSettings
     val hostCalls = mutableListOf<Pair<String, String>>()
@@ -834,7 +838,7 @@ class FakeEngineClient(
         maybeFail()
         if (!offersHostPages || !offersSettingsList || keepsInstructions && request.method == "bot.instructions.set") throw HostSettingsNotOffered()
         hostCalls.add(request.method to request.params.toString())
-        if (request.method == "routine.edit" && request.params.optJSONObject("patch")?.has("trigger") == true) checksHeld?.await()
+        if (request.method == "routine.edit" && request.params.optJSONObject("patch")?.has("trigger") == true || request.method == "routine.create" && request.params.has("trigger")) checksHeld?.await()
         // Three calls may name another environment, which answers them itself.
         val named = if (request.method in setOf("plugin.list", "plugin.setEnabled", "plugin.auth.list")) request.params.opt("computer") as? String else null
         val there = named.takeIf { knowsOthers && it != paired?.name }

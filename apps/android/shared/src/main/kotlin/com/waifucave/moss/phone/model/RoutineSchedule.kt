@@ -116,18 +116,39 @@ data class RoutineTrigger(val type: String, val title: String, val fields: Map<S
                           /** How it works now, in the plugin's words; none from an older environment. */ val note: String? = null) {
     /** What stands in the fields: a person's or a channel's name in place of its id. */
     val shown get() = fields + names
-    data class Field(val key: String, val title: String, val required: Boolean = false, val example: String? = null, val max: Int? = null)
+    data class Field(val key: String, val title: String, val required: Boolean = false, val example: String? = null, val max: Int? = null,
+                     /** It has this one value or none: a switch. */ val only: String? = null) {
+        companion object {
+            fun of(f: JSONObject) = Field(f.getString("key"), f.getString("title"), f.optBoolean("required"), (f.opt("example") as? String), (f.opt("max") as? Number)?.toInt(), f.opt("only") as? String)
+        }
+    }
     companion object {
         /** Null where there is none, or in a form this app doesn't read: the rest of the routine can still be changed. */
         fun of(o: JSONObject?): RoutineTrigger? = o?.let { runCatching {
             val fields = it.getJSONObject("fields")
             val form = it.getJSONArray("form")
-            RoutineTrigger(it.getString("type"), it.getString("title"), fields.keys().asSequence().associateWith(fields::getString), (0 until form.length()).map(form::getJSONObject).map { f ->
-                Field(f.getString("key"), f.getString("title"), f.optBoolean("required"), (f.opt("example") as? String), (f.opt("max") as? Number)?.toInt()) },
+            RoutineTrigger(it.getString("type"), it.getString("title"), fields.keys().asSequence().associateWith(fields::getString), (0 until form.length()).map { Field.of(form.getJSONObject(it)) },
                 it.optJSONObject("names")?.let { n -> n.keys().asSequence().associateWith(n::getString) }.orEmpty(), it.opt("note") as? String)
         }.getOrNull() }
     }
 }
+
+/** One thing beside a time that can start a routine (`routine.starts`): its fields, in its plugin's words. [WEBHOOK], a call of the routine's own web address, has none. */
+data class RoutineStart(val type: String, val title: String, val form: List<RoutineTrigger.Field>, val connect: Connect? = null) {
+    /** Its service has to be connected first. [card]: one of the Mac's own apps, which is connected on the environment alone. */
+    data class Connect(val plugin: String, val name: String, val card: Boolean = false)
+    companion object {
+        const val WEBHOOK = "webhook"
+        /** Null for one this app can't read: the others can still be used. */
+        fun of(o: JSONObject): RoutineStart? = runCatching {
+            val form = o.getJSONArray("form")
+            RoutineStart(o.getString("type"), o.getString("title"), (0 until form.length()).map { RoutineTrigger.Field.of(form.getJSONObject(it)) },
+                o.optJSONObject("connect")?.let { Connect(it.getString("plugin"), it.getString("name"), it.optBoolean("card")) })
+        }.getOrNull()
+    }
+}
+/** What can start a bot's routines beside a time, on the environment it runs on. */
+data class RoutineStarts(val computer: String, val starts: List<RoutineStart>)
 
 /** A routine with what it does, as its file has it now (`routine.get`). [trigger]: none from an environment from before 2026-12-28. */
 data class RoutineText(val routine: PhoneRoutine, val instructions: String, val trigger: RoutineTrigger? = null,

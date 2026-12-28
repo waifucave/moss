@@ -398,7 +398,9 @@ const CONNECT_LOOK_MS = 3_000;
 function TriggerField({ trigger, values, onChange, fresh, checking }: { trigger: RoutineTrigger; values: Record<string, string>; onChange: (values: Record<string, string>) => void; fresh: boolean; checking: boolean }) {
   return <fieldset className="routine__trigger" data-routine-trigger={trigger.type} disabled={checking}>
     <legend hidden={fresh}>{triggerTitle(trigger)}</legend>
-    {trigger.form.map((f) => <label key={f.key}>{triggerWords(f.title)}<input data-routine-field={f.key} value={values[f.key] ?? ""} required={f.required === true} maxLength={f.max ?? 4096} autoCapitalize="none" spellCheck={false} {...(f.example === undefined ? {} : { placeholder: windowText("moss.bots.pages.example", { example: f.example }) })}
+    {trigger.form.map((f) => f.only !== undefined ? <div key={f.key} className="routine__switch"><span>{triggerWords(f.title)}</span>
+      <label className="ma2-switch"><input type="checkbox" role="switch" data-routine-field={f.key} aria-label={triggerWords(f.title)} checked={values[f.key] === f.only} onChange={(e) => onChange({ ...values, [f.key]: e.target.checked ? f.only! : "" })} /><span aria-hidden="true" /></label></div>
+      : <label key={f.key}>{triggerWords(f.title)}<input data-routine-field={f.key} value={values[f.key] ?? ""} required={f.required === true} maxLength={f.max ?? 4096} autoCapitalize="none" spellCheck={false} {...(f.example === undefined ? {} : { placeholder: windowText("moss.bots.pages.example", { example: f.example }) })}
       onChange={(e) => onChange({ ...values, [f.key]: e.target.value })} /></label>)}
     {checking ? <small role="status" className="routine__note">{windowText("moss.bots.routine.checking")}</small>
       : trigger.note === undefined ? null : <small className="routine__note" data-routine-note>{triggerWords(trigger.note)}</small>}

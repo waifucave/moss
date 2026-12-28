@@ -1175,9 +1175,10 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
     })()`;
     const kinds: Scene[] = [
       { name: "triggers-new", go: at, run: form("slack") }, { name: "triggers-page", go: at, run: form("page", `write(await need("[data-routine-field=url]"), "https://example.com/tickets");`) },
+      { name: "triggers-switch", go: at, run: form("page", `write(await need("[data-routine-field=url]"), "https://example.com/tickets"); (await need("[data-routine-field=browser]")).click();`) },
       { name: "triggers-address", go: at, run: form("webhook") }, { name: "triggers-connect", go: at, run: form("gmail") },
     ];
-    if (only === "triggers-ja") return [kinds[0]!, kinds[3]!].map((x) => ({ ...x, name: x.name.replace("triggers", "triggers-ja") }));
+    if (only === "triggers-ja") return kinds.filter((x) => ["triggers-new", "triggers-switch", "triggers-connect"].includes(x.name)).map((x) => ({ ...x, name: x.name.replace("triggers", "triggers-ja") }));
     return [{ name: "triggers-form-new", go: at, run: form() }, { name: "triggers-form-edit", go: at, run: routineOpen("juniper-prices") }, ...kinds].filter((x) => x.name.startsWith(only));
   }
   if (only === "page-watch-before" || only === "page-watch-after") return [
