@@ -95,6 +95,13 @@ final class WorkBoard {
 
     init(_ id: String, _ client: EngineClient) { self.id = id; self.client = client }
 
+    func library(sessions: [SessionRow], outputsOnly: Bool = false, open: @escaping (SessionRow) -> Void) -> LibraryScreen {
+        LibraryScreen(client: client, session: outputsOnly ? id : nil, sessions: sessions) { row in
+            self.showing = nil
+            open(row)
+        }
+    }
+
     func refresh() async {
         reading += 1
         let now = reading
@@ -469,6 +476,7 @@ struct ProposalLine: View {
 
 private struct WorkPanel: View {
     @Bindable var board: WorkBoard
+    @Environment(SessionsListModel.self) private var sessions
     let controls: SessionControls
     let place: WorkBoard.Place
     @Environment(\.dismiss) private var dismiss
@@ -480,7 +488,7 @@ private struct WorkPanel: View {
                 case .panels: PanelPicker(board: board, controls: controls)
                 case .changes: SessionChangesList(session: board.id).navigationTitle("Changes")
                 case .files: SessionFolder(session: board.id, path: "").navigationTitle("Files")
-                case .library: LibraryScreen(client: board.client)
+                case .library: board.library(sessions: sessions.sessions, open: controls.openSession)
                 case .messages: TurnList(board: board)
                 case .simulator: DevicePreviewScreen(board: board, environment: controls.row.computer)
                 case .edits(let calls): TurnChangesView(board: board, calls: calls)

@@ -205,7 +205,7 @@ struct WorkOverview: View {
                 }
                 if outputs.more > 0 {
                     NavigationLink(phoneText("Show all session files ({0} more outputs)", outputs.more)) {
-                        LibraryScreen(client: board.client, session: board.id)
+                        board.library(sessions: sessions.sessions, outputsOnly: true, open: controls.openSession)
                     }
                 }
                 if let away = outputs.away { Text(phoneText("{0} is offline", Sealed.visible(away))) }

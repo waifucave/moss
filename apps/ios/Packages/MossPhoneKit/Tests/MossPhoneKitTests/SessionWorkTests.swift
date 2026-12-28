@@ -214,6 +214,19 @@ final class SessionWorkTests: XCTestCase {
         XCTAssertTrue(board.offersPanels)
     }
 
+    func testLibraryFromPanelsCanReturnToTheFileSource() throws {
+        let board = WorkBoard("c3", FakeEngineClient(scenario: .work))
+        var selected: String?
+        board.showing = .library
+        let screen = board.library(sessions: SampleData.sessions) { selected = $0.id }
+        XCTAssertNil(screen.session)
+        let source = try XCTUnwrap(screen.sessions.first { $0.id == "c1" })
+        try XCTUnwrap(screen.select)(source)
+        XCTAssertEqual(selected, "c1")
+        XCTAssertNil(board.showing)
+        XCTAssertEqual(board.library(sessions: [], outputsOnly: true) { _ in }.session, "c3")
+    }
+
     func testPanelsFollowFeaturesAndRememberEachTabOnce() {
         let board = WorkBoard("c3", FakeEngineClient(scenario: .work))
         board.showing = .files
