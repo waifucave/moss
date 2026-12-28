@@ -355,6 +355,11 @@ val PICTURES = listOf(
     moss("59-settings-account", FakeLaunch.of(Screen.settings), press = "Account"),
     moss("13-settings", FakeLaunch.of(Screen.settings)),
     // Which app this is: the version, the build, when it was built and from which commit.
+    // The software of others in the app: the row under About, the list, and one licence.
+    moss("licences", FakeLaunch.of(Screen.settings), press = "About MOSS").copy(path = listOf("settings-licences")),
+    moss("licences-ja", FakeLaunch.of(Screen.settings), press = "About MOSS").copy(path = listOf("settings-licences")),
+    moss("licences-text", FakeLaunch.of(Screen.settings), press = "About MOSS").copy(path = listOf("settings-licences")),
+    moss("licences-largest", FakeLaunch.of(Screen.settings), fontScale = 2f, press = "About MOSS").copy(path = listOf("settings-licences")),
     moss("61-settings-version", FakeLaunch.of(Screen.settings), press = "About MOSS").copy(path = listOf("settings-built")),
     moss("14-unpair-confirm", FakeLaunch.of(Screen.settings, confirmUnpair = true)),
     moss("15-new-bot", FakeLaunch.of(Screen.newBot, scenario = Scenario.quiet, newBotName = "Hazel")),
@@ -1010,6 +1015,13 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         }
         if (picture.name == "code-library-largest") {
             compose.waitUntil(10_000) { compose.onAllNodesWithTag("library-filter").fetchSemanticsNodes().isNotEmpty() }
+        }
+        // The list is read off the page's own thread, which idle doesn't wait for.
+        if (picture.name.startsWith("moss-licences")) {
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("licence-row").fetchSemanticsNodes().isNotEmpty() }
+            if ("-text" in picture.name) compose.onAllNodesWithTag("licence-row")[0].performClick()
+            if (picture.name.endsWith("-ja")) compose.runOnIdle { com.waifucave.moss.phone.ui.PhoneWords.choose("ja") }
+            compose.waitForIdle()
         }
         // The small pictures are read off the page's own thread, which idle doesn't wait for: five of them stand on the first screen.
         if (picture.name.startsWith("moss-library") && "swiped" !in picture.name) compose.waitUntil(10_000) { compose.onAllNodesWithTag("library-small", useUnmergedTree = true).fetchSemanticsNodes().size >= if (picture.name == "moss-library") 5 else 2 }

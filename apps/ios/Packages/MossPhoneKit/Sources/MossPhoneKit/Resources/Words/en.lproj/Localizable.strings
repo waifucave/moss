@@ -1349,6 +1349,7 @@
 "Level" = "Level";
 "Library" = "Library";
 "Licence" = "Licence";
+"Licences" = "Licences";
 "Lift" = "Lift";
 "Light" = "Light";
 "Lilac" = "Lilac";
@@ -2830,6 +2831,9 @@
 "The session was created, but its permission mode couldn’t be set. Your message wasn’t sent." = "The session was created, but its permission mode couldn’t be set. Your message wasn’t sent.";
 "The sessions on your bar stay up to date for a few minutes. Open MOSS Code to see them." = "The sessions on your bar stay up to date for a few minutes. Open MOSS Code to see them.";
 "The sign-in ended" = "The sign-in ended";
+"The software of others in {0}, with its licences." = "The software of others in {0}, with its licences.";
+"The software of others in %@, with its licences." = "The software of others in %1$@, with its licences.";
+"The software of others in %lld, with its licences." = "The software of others in %1$lld, with its licences.";
 "The tab stopped being shared." = "The tab stopped being shared.";
 "The tab was closed." = "The tab was closed.";
 "The terminal connection ended. Open the tab again to read its latest output." = "The terminal connection ended. Open the tab again to read its latest output.";
