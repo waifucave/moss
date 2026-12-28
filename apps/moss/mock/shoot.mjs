@@ -79,7 +79,6 @@ try {
     await own.locator("[data-routine-webhook]").scrollIntoViewIfNeeded();
     await take("routine-address");
     await own.locator("[data-routine-key-copy]").click();
-    await own.locator("[data-routine-key-copy]:not([disabled])").click();
     await take("routine-address-asks");
     await own.locator('[data-routine="pip-2"] [data-routine-edit]').click();
     await own.locator('[data-routine="pip-2"] [data-routine-webhook]').scrollIntoViewIfNeeded();

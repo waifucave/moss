@@ -74,7 +74,7 @@ const ROUTINES: Record<string, [name: string, when: string, spec: string][]> = {
 const WAITS = new Map<string, RoutineTrigger>([["tansy-1", { type: "slack", title: "When a Slack message comes", fields: { in: "U0ANNA00001" }, names: { in: "Anna Example" },
   form: [{ key: "in", title: "Channel or person", required: true, example: "https://example.slack.com/archives/C0123456789" }, { key: "from", title: "From" }, { key: "words", title: "With the words" }, { key: "every", title: "Looks every", example: "30m" }] }]]);
 /** Made up: where a service would call to start these; the second has no address yet. */
-const HOOKS = new Map<string, { url?: string; keyGiven?: true }>([["pip-1", { url: "https://hooks.example.com/t0sample/pip-1" }], ["pip-2", {}]]);
+const HOOKS = new Map<string, { url?: string; keyGiven?: true }>([["pip-1", { url: "https://hooks.example.com/t0sample/pip-1", keyGiven: true }], ["pip-2", {}]]);
 /** What was changed on a routine of the samples; one is paused from the start. */
 const changed = new Map<string, { name?: string; paused?: boolean; spec?: string; text?: string; thread?: RoutineRow["thread"] }>([["luna-2", { paused: true }]]);
 /** The ones the person removed. */
@@ -369,7 +369,7 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
       return { ok: true, routine: sampleRoutines(bot).find((r) => r.id === id)! };
     },
     // (Nothing is copied here: there is no key.)
-    copyRoutineAddress: async (_bot, id) => { HOOKS.set(id, { ...HOOKS.get(id), keyGiven: true }); return { ok: true }; },
+    copyRoutineAddress: async () => ({ ok: true }),
     removeRoutine: async (bot, id) => {
       if (madeOf(bot, id) !== undefined) made.set(bot, made.get(bot)!.filter((m) => m.row.id !== id));
       else if (sampleRoutines(bot).some((r) => r.id === id)) removed.add(id);
