@@ -407,6 +407,17 @@ if (sentFiles) {
   engine.say("maple", { type: "reply_files", caption: "The plan, the samples, and the first draft.", files: ["garden-plan.pdf", "soil-samples.xlsx", "first-draft.md", "beds.svg"].map((name, i) => ({ n: i + 1, name, kind: "file", state: "ok" })) });
   engine.files.set(1, { on: "Studio" }).set(2, { exists: undefined, on: "Laptop", state: "away", why: "soil-samples.xlsx is on Laptop, which can't be reached now. Try again when it is back." }).set(3, { exists: undefined, state: "deleted", why: "first-draft.md was deleted from the library." });
 }
+if (process.env.MOSS_RENDER_SCENES?.startsWith("desktop-bar-tabs")) {
+  const { drawnView } = await import("./drawn-view");
+  const names = ["North Bay", "The old lighthouse", "Ferry landing", "Across the harbour", "Pine woods", "Market square", "Western headland", "The coastal path", "Salt marshes", "Sunset at the cove"];
+  engine.feed.set({ subject: { kind: "bots", id: "maple" }, state: "idle", name: "Maple", since: Date.now() });
+  engine.setTalk("maple", []);
+  engine.say("maple", { type: "user_message", text: "Can I see the views from the walk?", clientName: "MOSS" });
+  engine.say("maple", { type: "assistant_message", text: "Here they are in order.", message: "m2-aaaaa" });
+  for (const start of [0, 5]) engine.say("maple", { type: "reply_files", of: "m2-aaaaa", message: "m2-aaaaa", files: names.slice(start, start + 5).map((name, i) => ({
+    n: i + 1, name: name + ".png", kind: "picture", state: "ok", preview: drawnView(start + i + 2, 640, 360),
+  })) });
+}
 // The pictures of one message in their row: five without a word, two, one, with an older message's titles, and of very different shapes with a document beside them.
 if (process.env.MOSS_RENDER_SCENES === "photo-row") {
   const { drawnView } = await import("./drawn-view");

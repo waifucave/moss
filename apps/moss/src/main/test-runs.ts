@@ -1077,6 +1077,65 @@ const DESKTOP_BAR = `(() => {
 
 /** The scenes a run draws: those whose name starts with `only` (or with one of several, parted by commas); with no prefix, all but the README's and the pairing's (a world of their own). */
 export function scenesFor(only: string | undefined): readonly Scene[] {
+  if (only === "desktop-bar-tabs" || only === "desktop-bar-tabs-before") return [1, 10].map((count) => ({
+    name: count === 1 ? "desktop-bar-tabs-one" : "desktop-bar-tabs-many", go: { bot: "maple", panel: false },
+    run: `(async () => {
+      const get = s => document.querySelector(s);
+      const wait = async (label, read) => {
+        for (let i = 0; i < 100; i++) {
+          const value = read();
+          if (value) return value;
+          await new Promise(r => setTimeout(r, 50));
+        }
+        throw new Error("Missing " + label);
+      };
+      const picture = i => document.querySelectorAll(".messages .basic-photos__open")[i];
+      await wait("the row of ten files", () => picture(9));
+      if (${only === "desktop-bar-tabs-before"}) {
+        picture(${count - 1}).click();
+        await wait("the sidebar picture", () => get(".side__file img")?.naturalWidth);
+        return;
+      }
+      const active = ".top-tab[data-front]";
+      for (let i = 0; i < ${count}; i++) {
+        const name = picture(i).title;
+        picture(i).click();
+        await wait("tab " + name, () => get(active)?.title === name && get(".file-page img")?.naturalWidth);
+        if (i + 1 < ${count}) {
+          get(active + " [role=tab]").click();
+          await wait("the conversation", () => get("main.conversation:not([hidden])"));
+        }
+      }
+      const row = get(".top-tabs");
+      if (row.children.length !== ${count} || (row.scrollWidth > row.clientWidth) !== ${count > 1}) throw new Error("Wrong tab count or overflow");
+      if (document.querySelectorAll(".bell").length !== 1 || get(".window[data-side]")) throw new Error("A second bell or an open sidebar");
+      const check = async (start, end) => {
+        await wait("the whole active tab inside the bar", () => {
+          const r = row.getBoundingClientRect(), selected = get(active).getBoundingClientRect();
+          const actions = get(".conversation__actions").getBoundingClientRect();
+          return r.left >= start && r.right <= actions.left && actions.right <= end && selected.left >= r.left - 1 && selected.right <= r.right + 1;
+        });
+      };
+      const overlay = navigator.windowControlsOverlay, area = overlay?.visible ? overlay.getTitlebarAreaRect() : null;
+      const checkNative = () => check(area?.x ?? 0, area?.width ? area.right : innerWidth);
+      await checkNative();
+      if (${count > 1}) {
+        const cycle = async (back, index) => {
+          window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", ctrlKey: true, shiftKey: back, cancelable: true }));
+          await wait("Ctrl+Tab selection", () => row.children[index].hasAttribute("data-front"));
+          await checkNative();
+        };
+        await cycle(false, 0);
+        await cycle(true, ${count - 1});
+        // Also exercise a compositor with its caption on the left. Restore the native geometry for the picture.
+        const style = document.documentElement.style;
+        style.setProperty("--bar-start", "138px"); style.setProperty("--bar-end", "16px");
+        try { await check(138, innerWidth); }
+        finally { style.removeProperty("--bar-start"); style.removeProperty("--bar-end"); }
+        await checkNative();
+      }
+    })()`,
+  }));
   if (only === "desktop-bar" || only === "desktop-bar-before") {
     const go = { bot: "maple", panel: false }, before = only === "desktop-bar-before";
     const run = before ? undefined : DESKTOP_BAR;
