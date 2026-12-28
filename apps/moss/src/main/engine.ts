@@ -632,6 +632,28 @@ export class MossEngine {
   private hostEvent = false;
   private leaseEvent = false;
   private seq = { talk: 0, setup: 0 };
+  private pluginBatch?: { client: EngineClient; voice: boolean };
+
+  // One socket read can carry many changes. Supersede old answers immediately, but ask
+  // for the lists once, after all the notifications in this read have been delivered.
+  private pluginsChanged(voice: boolean): void {
+    const client = this.client;
+    if (!client) return;
+    this.seq.setup++;
+    if (voice) this.seq.talk++;
+    if (this.pluginBatch?.client === client) {
+      this.pluginBatch.voice ||= voice;
+      return;
+    }
+    const batch = this.pluginBatch = { client, voice };
+    queueMicrotask(() => {
+      if (this.pluginBatch !== batch) return;
+      this.pluginBatch = undefined;
+      if (this.client !== client) return;
+      if (batch.voice) void this.loadTalk();
+      this.setupAgain();
+    });
+  }
   /** What the events set on this connection: a snapshot answer that comes later never overwrites these, and never brings
    *  back a bot `removedBots` names. */
   private heardBots = new Set<string>();
@@ -881,6 +903,7 @@ export class MossEngine {
   /** A new connection: follow the events, then read every piece afresh (a reconnect re-reads `card.placement`, since
    *  `card_placed` is transient and a placement made while MOSS was away is in no event it will hear). */
   async attach(client: EngineClient): Promise<void> {
+    this.pluginBatch = undefined;
     this.client = client;
     // The conversation that was open stays open: it is attached again below, from the last event seen, on the new connection.
     const reopen = this.attached !== undefined ? { session: this.attached, since: this.attachedSeq } : undefined;
@@ -1304,14 +1327,13 @@ export class MossEngine {
       case "plugin_point_changed":
         // A plugin on, off or changed may change who fills the voice point or which command holds the key, and which
         // providers the setup counts.
-        void this.loadTalk();
-        this.setupAgain();
+        this.pluginsChanged(true);
         this.settingsRev++;
         this.changed();
         return;
       case "plugin_auth_changed":
         // A key or a sign-in added or removed, here or in MOSS Code: the setup may be done, or need a model again.
-        this.setupAgain();
+        this.pluginsChanged(false);
         // Settings' key rows read again (as for a device), once after a quiet moment: a catch-up of synced keys sends one
         // of these per sign-in, and a row's "Added on <Computer>" appears without reopening Settings.
         if (this.authReadTimer !== undefined) clearTimeout(this.authReadTimer);
