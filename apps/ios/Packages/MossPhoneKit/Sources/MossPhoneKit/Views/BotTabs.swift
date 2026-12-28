@@ -56,7 +56,6 @@ struct BotTabs: View {
                         .sheet(isPresented: $voice) {
                             NavigationStack {
                                 VoiceConversation(client: client, bot: bot)
-                                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { voice = false } } }
                             }
                             .tint(CardPalette.reply(bot.voiceAccent, .text))
                         }
