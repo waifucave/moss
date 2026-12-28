@@ -293,37 +293,6 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
   // ---- The scenes, named as the pictures they stand beside.
   const pill = (sel: string) => async () => { await escape(); await escape(); await end(); await press(sel, sel); };
   await scene("session", 120_000, async () => shoot("session", async () => { await end(); await point(".cl-conv-bot__actions"); }));
-  if (ONLY.includes("send-motion")) await scene("send-motion", 150_000, async () => {
-    // Hold the real send a fifth of the way through. A screen capture takes longer than the whole move.
-    let n = 1;
-    for (const scheme of ["dark", "light"] as const) {
-      const phrase = scheme === "dark" ? "Please count the chairs again." : "How many tables do we have?";
-      turns.push({ phrase, rounds: [{ text: scheme === "dark" ? "Twelve chairs." : "One long table.", pace: 0 }] });
-      await shoot("send-before", async () => {
-        await end();
-        await page("document.querySelector('.cl-composer__field').focus()");
-        await type(phrase);
-      }, [scheme]);
-      await page(`(() => {
-        const observer = new MutationObserver(() => {
-          const moves = document.getAnimations().filter(a => a.id === "code-send");
-          if (!moves.length) return;
-          observer.disconnect();
-          for (const a of moves) { a.pause(); a.currentTime = a.effect.getTiming().duration / 5; }
-        });
-        observer.observe(document.querySelector(".cl-conv__column"), {childList:true, subtree:true});
-        return true;
-      })()`);
-      await key("Enter", 13);
-      await until("the send in motion", 15_000, async () => await page<boolean>('document.getAnimations().some(a => a.id === "code-send" && a.playState === "paused")') ? true : undefined);
-      await shoot("send-moving", undefined, [scheme]);
-      await page('document.getAnimations().filter(a => a.id === "code-send").forEach(a => a.play())');
-      await ended(work, ++n);
-      await shoot("send-after", undefined, [scheme]);
-      const gap = await page<number>('(() => { const v = document.querySelector(".cl-conv__viewport"); return v.scrollHeight - v.clientHeight - v.scrollTop; })()');
-      if (Math.abs(gap) > 1) throw new Error(`the send left ${gap}px below the view`);
-    }
-  });
   await end();
   await measure("the conversation's end", ".cl-conv__unit, .cl-conv__unit > *, .cl-conv__unit > * > *, .cl-conv-working, .cl-conv__column, .cl-conv__viewport, .cl-composer, .cl-composer__box");
   say(`a place for plugins under an answer: ${await page<string>("[...document.querySelectorAll('.cl-conv__extra')].slice(-1).map((e) => e.outerHTML.slice(0, 300) + ' ' + getComputedStyle(e).display).join('') + '; the end: ' + JSON.stringify([...document.querySelectorAll('.cl-conv__viewport, .cl-conv__column')].map((e) => [e.className, e.getBoundingClientRect().bottom, getComputedStyle(e).paddingBottom, e.scrollTop, e.scrollHeight, e.clientHeight]))")}`);

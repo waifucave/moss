@@ -73,6 +73,7 @@ shoot() { # appearance, prefix, bundle, name, args...
     local test=""
     case "$name" in
       layout-rest|layout-open|layout-session-menu) test=testSession ;;
+      send-before|send-after) test=testSendMotion ;;
       layout-projects|layout-list-menu) test=testProjects ;;
       list-menu) test=testListMenu ;;
       list-menu-largest) test=testListMenuLargest ;;
@@ -279,6 +280,10 @@ for AP in light dark; do
   shoot $AP code $CODE chat-shard -screen settings -settingsTab shard
   shoot $AP code $CODE shard-places -screen settings -settingsTab shard -scrollTo shard-places
   shoot $AP code $CODE layout-rest -screen session -open c1 -scenario codeLayout
+  if grep -q 'func testSendMotion(' UITests/MOSSCode/CodeLayoutPictures.swift; then
+    shoot $AP code $CODE send-before
+    shoot $AP code $CODE send-after
+  fi
   shoot $AP code $CODE words-in-a-sentence -screen session -open c3 -scenario codeLayout
   shoot $AP code $CODE layout-open -screen session -open c1 -scenario codeLayout -focus
   # The plan's ring in the list's bar, nearly empty and full.

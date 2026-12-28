@@ -44,6 +44,15 @@ final class CodeLayoutPictures: XCTestCase {
         }
     }
 
+    func testSendMotion() throws {
+        app.launchArguments = ["-screen", "session", "-scenario", "quiet", "-open", "c2", "-draft", "Please check the totals again."]
+        app.launch()
+        let send = identified("chrome-composer").buttons["Send"].firstMatch
+        try capture("send-before", when: send)
+        send.tap()
+        try capture("send-after", when: item("You: Please check the totals again."))
+    }
+
     private func focus() throws {
         let bar = identified("chrome-composer")
         let field = bar.textViews.firstMatch.exists ? bar.textViews.firstMatch : bar.textFields.firstMatch
