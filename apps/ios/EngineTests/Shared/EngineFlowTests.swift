@@ -79,8 +79,30 @@ class EngineFlowTests: XCTestCase {
                 await OwnQueue.link.pause(for: .milliseconds(500))
                 return !other.otherWent
             }
+            // Where the app itself stood still meanwhile, and for how long: that tells a slow Mac from a queue that something holds up.
+            let gaps = [Gaps("main thread", .main), Gaps("queue of its own", DispatchQueue(label: "iw.gaps", qos: .userInitiated))]
+            let link = Gaps("link queue", nil)
+            let beats = Task(executorPreference: OwnQueue.link, priority: .userInitiated) { while !Task.isCancelled { link.beat(); await OwnQueue.link.pause(for: .milliseconds(100)) } }
+            defer { beats.cancel(); print("IW threads held: " + (gaps + [link]).map(\.words).joined(separator: ", ")); gaps.forEach { $0.stop() } }
             try await body()
         }
+    }
+
+    /// The longest time a queue let pass between two beats, one each 100 ms.
+    private final class Gaps: @unchecked Sendable {
+        private let name: String, lock = NSLock(), timer: DispatchSourceTimer?
+        private var last = DispatchTime.now(), longest = 0.0, beats = 0
+        init(_ name: String, _ queue: DispatchQueue?) {
+            self.name = name
+            timer = queue.map { DispatchSource.makeTimerSource(queue: $0) }
+            timer?.schedule(deadline: .now(), repeating: .milliseconds(100))
+            timer?.setEventHandler { [weak self] in self?.beat() }
+            timer?.activate()
+        }
+        func beat() { lock.withLock { let now = DispatchTime.now(); longest = max(longest, Self.seconds(last, now)); last = now; beats += 1 } }
+        func stop() { timer?.cancel() }
+        var words: String { lock.withLock { String(format: "%@ longest gap %.1f s in %d beats", name, max(longest, Self.seconds(last, .now())), beats) } }
+        private static func seconds(_ a: DispatchTime, _ b: DispatchTime) -> Double { Double(b.uptimeNanoseconds &- a.uptimeNanoseconds) / 1e9 }
     }
 
     /// Waits for the link, and says how long it took and how it stood meanwhile. One that isn't up in time says so with the link's own lines: a slow
@@ -851,7 +873,9 @@ class EngineFlowTests: XCTestCase {
             try await eventually("a card, no shared thread free") { cards.cards.contains { $0.id == id } }
             let shown = try XCTUnwrap(cards.cards.first { $0.id == id }), approve = try XCTUnwrap(shown.options.first { $0.kind == .approve })
             cards.seenOnScreen(shown)
-            do { try await eventually("the card answerable, no shared thread free") { cards.mayAnswer(shown) } } catch {
+            var checks = 0
+            defer { print("IW card: \(checks) checks until it was answerable") }
+            do { try await eventually("the card answerable, no shared thread free") { checks += 1; return cards.mayAnswer(shown) } } catch {
                 let now = cards.cards.first { $0.id == id }
                 print("IW card not answerable: \(cards.waitReason(shown) ?? "nothing it waits for"); there: \(now != nil), as it was: \(now == shown), note: \(String(describing: cards.note(for: shown)))")
                 throw error
