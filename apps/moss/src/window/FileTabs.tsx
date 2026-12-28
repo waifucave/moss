@@ -2,7 +2,7 @@ import { windowText } from "./window-text";
 // Files in the window's top bar: a file pressed in a conversation opens as a tab, and
 // fills the page while it is in front; without one in front the page is the chat. Only files stand there, no bots. The files are the window's, whichever bot is.
 import { shortName } from "./fileName";
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { fileSign } from "./fileSign";
 import { bridge } from "./bridge";
@@ -48,10 +48,17 @@ export function useFileTabs(): Tabs {
 
 export function FileTabs({ tabs }: { tabs: Tabs }) {
   const row = useRef<HTMLDivElement>(null), front = tabs.front?.key;
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = row.current;
     if (!el) return;
-    const reveal = () => el.querySelector(".top-tab[data-front]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    // Keep both flared ends clear of the fades. Scroll just this row, including when a caption change narrows it.
+    const reveal = () => {
+      const current = el.querySelector<HTMLElement>(".top-tab[data-front]");
+      if (!current || !el.clientWidth) return;
+      const tab = current.getBoundingClientRect(), box = el.getBoundingClientRect();
+      if (tab.right + FOOT > box.right) el.scrollLeft += Math.ceil(tab.right + FOOT - box.right);
+      else if (tab.left - FOOT < box.left) el.scrollLeft -= Math.ceil(box.left - tab.left + FOOT);
+    };
     reveal();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(reveal);

@@ -1109,15 +1109,17 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
       const row = get(".top-tabs");
       if (row.children.length !== ${count} || (row.scrollWidth > row.clientWidth) !== ${count > 1}) throw new Error("Wrong tab count or overflow");
       if (document.querySelectorAll(".bell").length !== 1 || get(".window[data-side]")) throw new Error("A second bell or an open sidebar");
-      const check = async (start, end) => {
-        await wait("the whole active tab inside the bar", () => {
+      const check = async (start, end, position) => {
+        let bounds;
+        await wait("the whole active tab inside the bar " + position, () => {
           const r = row.getBoundingClientRect(), selected = get(active).getBoundingClientRect();
           const actions = get(".conversation__actions").getBoundingClientRect();
-          return r.left >= start && r.right <= actions.left && actions.right <= end && selected.left >= r.left - 1 && selected.right <= r.right + 1;
-        });
+          bounds = [start, r.left, selected.left, selected.right, r.right, actions.left, actions.right, end];
+          return r.left >= start && r.right <= actions.left && actions.right <= end && selected.left >= r.left + 20 && selected.right <= r.right - 20;
+        }).catch(e => { throw new Error(e.message + " " + bounds.join(", ")); });
       };
       const overlay = navigator.windowControlsOverlay, area = overlay?.visible ? overlay.getTitlebarAreaRect() : null;
-      const checkNative = () => check(area?.x ?? 0, area?.width ? area.right : innerWidth);
+      const checkNative = () => check(area?.x ?? 0, area?.width ? area.right : innerWidth, "native");
       await checkNative();
       if (${count > 1}) {
         const cycle = async (back, index) => {
@@ -1130,7 +1132,11 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
         // Also exercise a compositor with its caption on the left. Restore the native geometry for the picture.
         const style = document.documentElement.style;
         style.setProperty("--bar-start", "138px"); style.setProperty("--bar-end", "16px");
-        try { await check(138, innerWidth); }
+        try {
+          // Both layouts must reach the compositor, including the row's resize notification.
+          await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+          await check(138, innerWidth, "left");
+        }
         finally { style.removeProperty("--bar-start"); style.removeProperty("--bar-end"); }
         await checkNative();
       }
