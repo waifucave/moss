@@ -4766,7 +4766,7 @@ const hangs = new HangWatch((windowId) => {
 async function diagnoseHang(win: BrowserWindow): Promise<void> {
   if (win.isDestroyed()) return;
   const docs = runtime.documents().filter((d) => d.windowId === win.id);
-  const results: (PingResult & { mount: string; layer: string })[] = await Promise.all(docs.map(async (d) => {
+  const results = await hangs.check<PingResult & { mount: string; layer: string }>(win.id, docs.map(async (d) => {
     const f = webFrameMain.fromId(d.frame.processId, d.frame.routingId);
     const base = { kind: d.layer === "core" ? "root" as const : "layer" as const, mount: d.mount, layer: d.layer, ...(d.frame.osPid !== undefined ? { osPid: d.frame.osPid } : {}) };
     if (f === undefined || f === null || f.detached) return { ...base, answered: true };
@@ -4776,6 +4776,7 @@ async function diagnoseHang(win: BrowserWindow): Promise<void> {
     ]);
     return { ...base, answered };
   }));
+  if (results === undefined || win.isDestroyed()) return;
   const verdict = hangVerdict(results, process.pid);
   const silent = results.filter((r) => !r.answered).map((r) => `${r.layer} (${r.mount})`);
   log(`window ${win.id} went unresponsive; not answering: ${silent.length === 0 ? "none" : silent.join(", ")}`);

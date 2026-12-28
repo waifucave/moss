@@ -182,6 +182,19 @@ describe("native views (the MOSS Browser's live view, ruling R8)", () => {
 });
 
 describe("a hang restarts the app into safe mode (ruling R9)", () => {
+  test("a window answered or closed during its pings: a late diagnosis cannot stop a layer or restart the app", async () => {
+    const w = new HangWatch(() => {});
+    let finish!: (value: string) => void;
+    const late = new Promise<string>((done) => { finish = done; });
+    const first = w.check(1, [late]);
+    const other = w.check(2, [late]);
+    w.responsive(1);
+    const next = w.check(1, [Promise.resolve("new")]);
+    finish("old");
+    expect(await first).toBeUndefined();
+    expect(await other).toEqual(["old"]);
+    expect(await next).toEqual(["new"]);
+  });
   test("a window unresponsive for 15 s restarts it once; answering again in time doesn't", () => {
     const timers = new Map<number, () => void>();
     let n = 0;

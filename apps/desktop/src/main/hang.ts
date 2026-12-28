@@ -41,6 +41,7 @@ export const HANG_COMPOSITOR_MS = 60_000;
 
 export class HangWatch {
   private readonly hung = new Map<number, { timer: ReturnType<typeof setTimeout>; at: number }>();
+  private readonly checking = new Map<number, symbol>();
   private fired = false;
 
   constructor(
@@ -48,6 +49,14 @@ export class HangWatch {
     private readonly timers: { set: typeof setTimeout; clear: typeof clearTimeout } = { set: setTimeout, clear: clearTimeout },
     private readonly afterMs = HANG_RESTART_MS,
   ) {}
+
+  /** Recovery or closure ends the whole hang, including pings still in flight. A later hang has its own checks. */
+  async check<T>(windowId: number, pings: Promise<T>[]): Promise<T[] | undefined> {
+    const hang = this.checking.get(windowId) ?? Symbol();
+    this.checking.set(windowId, hang);
+    const results = await Promise.all(pings);
+    return this.checking.get(windowId) === hang ? results : undefined;
+  }
 
   /** A window went unresponsive: the countdown to a restart starts, `afterMs` long (its core root stopped answering:
    *  the short one; its documents answer: `HANG_COMPOSITOR_MS`). A countdown already running keeps the sooner end. */
@@ -69,6 +78,7 @@ export class HangWatch {
 
   /** It answers again (`responsive`), or it closed. */
   responsive(windowId: number): void {
+    this.checking.delete(windowId);
     const t = this.hung.get(windowId);
     if (t !== undefined) this.timers.clear(t.timer);
     this.hung.delete(windowId);
