@@ -1,0 +1,78 @@
+name: phone licences
+
+# The licences MOSS and MOSS Code show on the phones (Settings, About): made here from what each app is built from by
+# scripts/release/phone-notices.ts, and compared with the committed lists in apps/licences. A new package, crate or font without a licence
+# text, or a list that is not the build's, is a red run. The lists are printed in the log (gzip, base64, between two markers), to be read
+# through the API and committed; nothing is uploaded, signed or published.
+
+on:
+  push:
+    branches: ["lane/**"]
+    paths: &paths
+      - scripts/release/phone-notices*.ts
+      - scripts/release/screen-notices*.ts
+      - .github/workflows/phone-licences.yml
+      - apps/licences/**
+      - native/phone-core/Cargo.lock
+      - native/phone-core/Cargo.toml
+      - apps/ios/Packages/MossPhoneKit/Package.resolved
+      - apps/android/**/*.gradle.kts
+      - apps/android/gradle/libs.versions.toml
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  licences:
+    name: phone licences (made from the build, against the committed lists)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      # Downloads are retried (bounded) when Maven Central answers 429; nothing else is run twice.
+      GRADLE_OPTS: -Dorg.gradle.internal.repository.max.retries=6 -Dorg.gradle.internal.repository.initial.backoff=2000
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is the one ci.yml's RUST_TOOLCHAIN names
+        with:
+          toolchain: 1.99.1
+          targets: aarch64-apple-ios,aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@ac638b010cf58a27ee6c972d7336334ccaf61c96 # v4.4.1
+        with:
+          gradle-version: "9.8.2"
+      - name: The maker's tests
+        run: bun --config=scripts/release/screen-notices.bunfig.toml test ./scripts/release/phone-notices.test.ts
+      - name: What the Android apps are built from
+        working-directory: apps/android
+        run: gradle --no-daemon --stacktrace :moss:phoneParts :code:phoneParts
+      - name: Make the lists and compare them with the committed ones
+        shell: bash
+        run: |
+          rc=0
+          out="$RUNNER_TEMP/licences"; mkdir -p "$out"
+          cp apps/android/moss/build/phone-parts.txt "$out/android-moss.txt"
+          cp apps/android/code/build/phone-parts.txt "$out/android-code.txt"
+          bun scripts/release/phone-notices.ts ios --core native/phone-core --resolved apps/ios/Packages/MossPhoneKit/Package.resolved --work "$RUNNER_TEMP/work-ios" --out "$out/ios.json" || rc=1
+          bun scripts/release/phone-notices.ts android --core native/phone-core --parts "moss=$out/android-moss.txt,code=$out/android-code.txt" --work "$RUNNER_TEMP/work-android" --out "$out/android.json" || rc=1
+          for f in android-moss.txt android-code.txt ios.json android.json; do
+            [ -f "$out/$f" ] || { echo "::error::$f was not made"; rc=1; continue; }
+            if cmp -s "apps/licences/$f" "$out/$f"; then echo "$f: as committed ($(wc -c < "$out/$f") bytes)"; continue; fi
+            echo "::error::apps/licences/$f is not what this build is made of: commit the one printed below"; rc=1
+            echo "-----BEGIN $f-----"
+            gzip -9 -n < "$out/$f" | base64 | fold -w 200
+            echo "-----END $f-----"
+          done
+          exit $rc
