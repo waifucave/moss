@@ -89,6 +89,44 @@ final class BotTableTests: XCTestCase {
         XCTAssertGreaterThan(large.height, small.height)
     }
 
+    @MainActor func testCodeAndBotTableFormulasUseTheSameHeightAndSpokenText() throws {
+        let page = try XCTUnwrap(BasicReplySamples.codeAnswer("answer-formulas-grid")?.last)
+        XCTAssertEqual(page.text, BasicReplySamples.messages("basic-formulas-grid")?.last?.text)
+        let words = try XCTUnwrap(BotTableWords(Markdown.blocks(page.text)))
+        XCTAssertEqual(words.spokenHeading, "Table: Cut, Share fraction: a over b, From 24")
+        XCTAssertEqual(words.said(words.rows[0]), "Cut: Half. Share fraction: a over b: Use fraction: 1 over 2. From 24: 12")
+        XCTAssertEqual(Markdown.copied(page.text)[UTType.utf8PlainText.identifier] as? String, page.text)
+        for (cells, font) in [(words.head, UIFont.TextStyle.footnote), (words.rows[0], .subheadline)] {
+            let offsets = BotTable.baselineOffsets(cells, letters: font, size: .large)
+            let points = FormulaWords.points(font, .large)
+            let rise = cells[1].formulasRise(letters: points)
+            XCTAssertGreaterThan(rise, UIFont.systemFont(ofSize: points).ascender)
+            XCTAssertEqual(offsets.count, cells.count)
+            guard offsets.count == cells.count else { return }
+            XCTAssertEqual(offsets[0] + UIFont.systemFont(ofSize: points).ascender, rise, accuracy: 0.1)
+            XCTAssertEqual(offsets[1], 0)
+            XCTAssertEqual(offsets[2], offsets[0])
+        }
+        let wide = try XCTUnwrap(BasicReplySamples.codeAnswer("answer-formulas-gridwide")?.last)
+        let table = try XCTUnwrap(BotTableWords(Markdown.blocks(wide.text)))
+        XCTAssertEqual(table.columns, 8)
+        XCTAssertLessThanOrEqual(size(CodeTable(words: table)).width, 345.5)
+        XCTAssertGreaterThan(size(CodeTable(words: words), .accessibility5).height, size(CodeTable(words: words)).height)
+    }
+
+    func testAnUnfinishedFractionDoesNotLeakItsSourceIntoTheTable() throws {
+        let page = try XCTUnwrap(BasicReplySamples.codeAnswer("answer-formulas-gridwriting")?.last)
+        XCTAssertTrue(page.coming)
+        let words = try XCTUnwrap(BotTableWords(Markdown.blocks(Markdown.writingTable(page.text))))
+        XCTAssertEqual(words.rows.count, 1)
+        XCTAssertTrue(words.said(words.rows[0]).contains("Use fraction: 1 over 2"))
+        XCTAssertTrue(page.text.hasSuffix("\\frac{1}{"))
+        let head = try XCTUnwrap(BasicReplySamples.codeAnswer("answer-formulas-gridhead")?.last)
+        let first = try XCTUnwrap(BotTableWords(Markdown.blocks(Markdown.writingTable(head.text))))
+        XCTAssertTrue(first.rows.isEmpty)
+        XCTAssertEqual(first.spokenHeading, words.spokenHeading)
+    }
+
     func testColumnsAreAsWideAsWhatIsInThemAndGiveWayByTheirWords() {
         func widths(_ natural: [CGFloat], _ word: [CGFloat], _ numbers: [Bool], _ room: CGFloat) -> [CGFloat] { BotTableWords.widths(natural: natural, word: word, numbers: numbers, room: room, letter: 8) }
         XCTAssertEqual(widths([60, 40], [60, 40], [false, true], 300), [60, 40], "where there is room")

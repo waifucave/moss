@@ -42,10 +42,10 @@ enum Markdown {
         return parsed
     }
 
-    /// The words of the blocks as they read once drawn: what VoiceOver says, never the Markdown marks.
-    static func plainText(_ blocks: [MarkdownBlock]) -> String {
+    /// The words of the blocks as they read once drawn, never the Markdown marks. `spoken`: what VoiceOver says, a formula by what it means.
+    static func plainText(_ blocks: [MarkdownBlock], spoken: Bool = false) -> String {
         blocks.map { b in
-            let words = String(b.text.characters)
+            let words = spoken ? b.text.spoken : String(b.text.characters)
             switch b.style {
             case .rule: return ""
             case .code: return words
@@ -73,11 +73,12 @@ enum Markdown {
     /// or nested past the cap is plain text with its addresses linked.
     static func blocks(_ source: String) -> [MarkdownBlock] {
         if source.utf16.count > maxChars || nestedTooDeep(source) { return plainBlocks(source) }
+        let held = Formulas.held(source)
         let options = AttributedString.MarkdownParsingOptions(
             allowsExtendedAttributes: false,
             interpretedSyntax: .full,
             failurePolicy: .returnPartiallyParsedIfPossible)
-        guard let parsed = try? AttributedString(markdown: source, options: options) else {
+        guard let parsed = try? AttributedString(markdown: held?.text ?? source, options: options) else {
             return [MarkdownBlock(id: 0, style: .paragraph, text: Linked.linkified(AttributedString(source)))]
         }
         var out: [MarkdownBlock] = []
@@ -141,6 +142,11 @@ enum Markdown {
         return out.map { b in
             var b = cleaned(b)
             if let cells = b.row?.cells { b.row?.cells = cells.map { cleaned(MarkdownBlock(id: 0, style: .paragraph, text: $0)).text } }
+            if let held {
+                let code = if case .code = b.style { true } else { false }
+                b.text = Formulas.back(b.text, held.formulas, code: code)
+                if let cells = b.row?.cells { b.row?.cells = cells.map { Formulas.back($0, held.formulas) } }
+            }
             return b
         }
     }
