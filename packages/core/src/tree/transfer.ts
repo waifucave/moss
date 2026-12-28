@@ -674,9 +674,14 @@ export function serveTransfer(o: TransferOptions): {
     let kept = 0;
     let stopped: string | undefined;
     if (p.move) {
-      const r = await link.request<{ kept?: number; stopped?: unknown }>("tree.sent", { sendId: got.sendId, ...fenceParam(o.fence) }, { priority: "files" }).catch(() => ({ kept: -1 }));
-      kept = r.kept === -1 ? got.files : Math.max(0, Number(r.kept ?? 0));
-      if ("stopped" in r && typeof r.stopped === "string") stopped = r.stopped.slice(0, 300);
+      const r = await link.request<{ kept?: number; stopped?: unknown }>("tree.sent", { sendId: got.sendId, ...fenceParam(o.fence) }, { priority: "files" }).catch(() => undefined);
+      if (r?.kept === undefined || r.kept < 0) {
+        // Even a directory tree with no regular files can still be at the source.
+        stopped = `removal at ${p.from} wasn't confirmed. Check both places before moving it again.`;
+      } else {
+        kept = r.kept;
+        if (typeof r.stopped === "string") stopped = r.stopped.slice(0, 300);
+      }
     }
     return { files: got.files, bytes: got.bytes, kept, ...(stopped === undefined ? {} : { stopped }) };
   };
@@ -709,13 +714,14 @@ export function serveTransfer(o: TransferOptions): {
         await judgeEnd(o.holder, call, "source", m.move, m.from, m.to, o.holder.name, o.deviceFor(m.to).computer, ends);
         const entries = await walk(o.holder, src.real, call, m.move);
         const sendId = randomUUID();
+        const here = !m.move || m.session === undefined ? undefined : sources.get(sourceKey(m.session, m.from));
+        await send(stream, src.real, entries, sendId);
+        // The wait for a receipt starts after the last piece, even on a slow link.
         if (m.move) {
           const timer = setTimeout(() => pending.delete(sendId), SENT_WAIT_MS);
           (timer as { unref?: () => void }).unref?.();
-          const here = m.session === undefined ? undefined : sources.get(sourceKey(m.session, m.from));
           pending.set(sendId, { device: from, real: src.real, entries, timer, ...(here === undefined ? {} : { here }) });
         }
-        await send(stream, src.real, entries, sendId);
         stream.end();
       } catch (e) {
         await refuseStream(stream, e);
@@ -743,7 +749,7 @@ export function serveTransfer(o: TransferOptions): {
     checkActFence(o.fence, p.data.fence, "tree.sent", from, pending.get(p.data.sendId)?.device === from);
     const id = p.data.sendId;
     const s = pending.get(id);
-    if (!s || s.device !== from) return { kept: 0 };
+    if (!s || s.device !== from) throw new ContractError("not_found", "this move is no longer waiting for confirmation");
     pending.delete(id);
     clearTimeout(s.timer);
     const r = await removeSent(s.real, s.entries, s.here === undefined ? undefined : removalCheck(s.here));
