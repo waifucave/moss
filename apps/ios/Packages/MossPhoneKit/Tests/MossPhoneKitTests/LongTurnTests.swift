@@ -30,6 +30,38 @@ final class LongTurnTests: XCTestCase {
         XCTAssertFalse(m.hasEarlier, "the start")
     }
 
+    func testARefreshCannotUndoAnEditReactionReceiptOrRetractionHeardWhileItTravels() async {
+        var rows = (0..<80).map { row($0) }
+        rows[79].message = "last"
+        let (c, m) = await open(rows)
+        await c.holdPage()
+        m.reread()
+        await c.pageIsOnItsWay()
+        m.apply(.corrected(subject: "s_alpha", id: rows[77].id, text: "Updated"))
+        m.apply(.reacted(subject: "s_alpha", id: rows[77].id, mine: true, piece: "0", emoji: "👍"))
+        m.apply(.delivered(subject: "s_alpha", id: rows[78].id, mark: .taken))
+        m.apply(.delivered(subject: "s_alpha", id: rows[79].id, mark: .takenBack))
+        await c.letPageGo()
+        await m.rereadTask?.value
+        let last = m.messages.suffix(3)
+        XCTAssertEqual(last.map(\.text), ["Updated", "m78", ""])
+        XCTAssertEqual(last.first?.reactions["0"], "👍")
+        XCTAssertEqual(m.seenMessageID, rows[78].id)
+        XCTAssertEqual(last.last?.takenBack, true)
+    }
+
+    func testAnEditCanArriveBeforeTheOlderPageThatHoldsItsMessage() async {
+        let (c, m) = await open((0..<80).map { row($0) })
+        await c.holdPage()
+        let older = Task { await m.loadEarlier() }
+        await c.pageIsOnItsWay()
+        m.apply(.corrected(subject: "s_alpha", id: "s_alpha#1", text: "Updated"))
+        await c.letPageGo()
+        await older.value
+        XCTAssertEqual(m.messages.count, 80)
+        XCTAssertEqual(m.messages.first { $0.id == "s_alpha#1" }?.text, "Updated")
+    }
+
     func testReadAgainWhileItRunsTakesNothingAway() async {
         let (c, m) = await open((0..<130).map { row($0) } + FakeEngineClient.calls(300))
         await m.loadEarlier()

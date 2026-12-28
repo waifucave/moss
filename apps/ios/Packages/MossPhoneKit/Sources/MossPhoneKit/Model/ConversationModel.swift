@@ -313,7 +313,7 @@ public final class ConversationModel {
         do {
             defer { if first { heardWhileRereading = []; rereading = false; if rereadAgain { reread() } } }
             let back = whole
-            join(try await newest(back: back), back: back, coming: false)
+            join(try await readPage(back: back), back: back, coming: false)
         } catch {
             // What it already shows stays, with no error under it: it is read again when the link is back.
             behind = true
@@ -359,11 +359,7 @@ public final class ConversationModel {
                 let from = low
                 // (With nothing shown the place alone says where to go on.)
                 let time = held.first?.at ?? .max
-                let page: MessagePage
-                switch source {
-                case .bot(let b): page = try await client.conversation(bot: b.id, before: time, limit: 60, from: from, back: nil)
-                case .session(let s): page = try await client.history(session: s.id, before: time, limit: 60, from: from, back: nil)
-                }
+                let page = try await readPage(before: time, from: from, back: nil)
                 // Read again meanwhile, it begins elsewhere now.
                 if low != from { continue }
                 if errorText == Self.unreachable { errorText = nil }
@@ -523,18 +519,15 @@ public final class ConversationModel {
             if kind == .bot { Task { await self.loadComposer() } }
         case .delivered(let subject, let id, let mark) where subject == sessionID:
             boxHeard(id, now: mark)
-            if mark == .takenBack {
-                takenBack(id, &held)
-                takenBack(id, &heardWhileRereading)
-                return
-            }
-            if let i = held.firstIndex(where: { $0.id == id }) { held[i].delivery = mark }
-            if rereading, let i = heardWhileRereading.firstIndex(where: { $0.id == id }) {
-                heardWhileRereading[i].delivery = mark
+            change { rows in
+                guard let i = rows.firstIndex(where: { $0.id == id }) else { return }
+                if mark != .takenBack { rows[i].delivery = mark }
+                // A retracted message keeps its place in a bot's chat. Its separate files go.
+                else if rows[i].message == nil || rows[i].withMessage { rows.remove(at: i) }
+                else { rows[i].takeBack() }
             }
         case .corrected(let subject, let id, let text) where subject == sessionID:
-            if let i = held.firstIndex(where: { $0.id == id }) { held[i].correct(text) }
-            if let i = heardWhileRereading.firstIndex(where: { $0.id == id }) { heardWhileRereading[i].correct(text) }
+            change { rows in if let i = rows.firstIndex(where: { $0.id == id }) { rows[i].correct(text) } }
         case .reacted(let subject, let id, let mine, let piece, let emoji) where subject == sessionID: reacted(id, mine: mine, piece, emoji)
         case .toolActivity(let subject, let callId, let icon) where subject == sessionID && turnLine != nil:
             toolMarks.removeAll { $0.id == callId }
@@ -581,7 +574,9 @@ public final class ConversationModel {
         case .questionChanged(let subject) where subject == sessionID:
             Task { await self.refreshQuestion() }
         case .questionResolved(let subject, let callId, let state, let given) where subject == sessionID:
-            if let i = held.firstIndex(where: { $0.question?.callId == callId }) { held[i].question?.state = state; held[i].question?.given = given }
+            change { rows in
+                if let i = rows.firstIndex(where: { $0.question?.callId == callId }) { rows[i].question?.state = state; rows[i].question?.given = given }
+            }
         case .sessionChanged(let row) where row.id == sessionID:
             // The computer's own answer for this session: the Mac and the phone show the same values.
             level = row.level; computerName = row.computer
@@ -596,14 +591,16 @@ public final class ConversationModel {
         }
     }
 
-    /// A message its sender took back: its place stays in a bot's conversation, and the files sent with it go.
-    private func takenBack(_ id: String, _ all: inout [ChatMessage]) {
-        guard let i = all.firstIndex(where: { $0.id == id }) else { return }
-        if all[i].message == nil || all[i].withMessage { all.remove(at: i) } else { all[i].takeBack() }
+    // A page may already contain the message, but predate its edit. Keep changes just for the reads in flight.
+    private typealias Change = (inout [ChatMessage]) -> Void
+    @ObservationIgnored private var pageChanges: [UUID: [Change]] = [:]
+    private func change(_ edit: @escaping Change) {
+        edit(&held)
+        if rereading { edit(&heardWhileRereading) }
+        for read in pageChanges.keys { pageChanges[read]?.append(edit) }
     }
     private func reacted(_ id: String, mine: Bool, _ piece: String, _ emoji: String?) {
-        if let i = held.firstIndex(where: { $0.id == id }) { held[i].react(emoji, by: mine, on: piece) }
-        if let i = heardWhileRereading.firstIndex(where: { $0.id == id }) { heardWhileRereading[i].react(emoji, by: mine, on: piece) }
+        change { rows in if let i = rows.firstIndex(where: { $0.id == id }) { rows[i].react(emoji, by: mine, on: piece) } }
     }
 
     /// The person reacts to one piece of a message (`ChatMessage.reactions`), or takes that back (`nil`). `words`: what the piece says, for the bot. It stands
@@ -716,12 +713,18 @@ public final class ConversationModel {
         return fresh
     }
 
-    /// The newest page, back to a place that is shown already; with none, back to a message.
-    private func newest(back: Int64?) async throws -> MessagePage {
+    /// An older page and a refresh can be on the way at once. Each takes only the changes since its own request.
+    private func readPage(before: Int64? = nil, from: Int64? = nil, back: Int64?) async throws -> MessagePage {
+        let read = UUID()
+        pageChanges[read] = []
+        defer { pageChanges[read] = nil }
+        var page: MessagePage
         switch source {
-        case .bot(let b): return try await client.conversation(bot: b.id, before: nil, limit: 60, from: nil, back: back)
-        case .session(let s): return try await client.history(session: s.id, before: nil, limit: 60, from: nil, back: back)
+        case .bot(let b): page = try await client.conversation(bot: b.id, before: before, limit: 60, from: from, back: back)
+        case .session(let s): page = try await client.history(session: s.id, before: before, limit: 60, from: from, back: back)
         }
+        if page.session == sessionID { for edit in pageChanges[read] ?? [] { edit(&page.messages) } }
+        return page
     }
     /// The newest page and what is shown before it. Within its stretch the page is right: what was changed, taken back or deleted there is so here
     /// as well. What lies before it stays, but only where the page reaches it (`back`): never two pieces with something missing between them (where
@@ -757,7 +760,7 @@ public final class ConversationModel {
             do {
                 let place = setBack, back = place.map { min(whole ?? $0, $0 - 1) } ?? whole
                 setBack = nil
-                do { join(try await newest(back: back), back: back, coming: true) } catch {
+                do { join(try await readPage(back: back), back: back, coming: true) } catch {
                     if let place { setBack = min(setBack ?? place, place) }
                     throw error
                 }
