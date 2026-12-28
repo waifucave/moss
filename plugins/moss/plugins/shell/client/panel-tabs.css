@@ -75,6 +75,12 @@
   color: var(--moss-color-text);
 }
 
+/* The arrow weighs what + beside it does. */
+.cl-panel-tabs__new[data-open-tabs] > svg {
+  width: 19px;
+  height: 19px;
+}
+
 /* The row's right end: the front tab's own buttons, then float, full area and hide, spaced as the bar's own signs. It sticks there while
    the tabs scroll, so all of it is reachable however many tabs there are; the row's ground under it keeps a tab scrolling past from
    showing through. The last sign, hide, stands exactly where the bar's sign for the panel stands while the panel is closed. */
