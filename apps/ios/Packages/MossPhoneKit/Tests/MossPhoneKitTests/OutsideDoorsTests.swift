@@ -221,8 +221,11 @@ final class OutsideDoorsTests: XCTestCase {
         try Data("plan".utf8).write(to: url)
         var file: IncomingFile?, came: Bool?
         ThreadsWaiting().during {
-            file = try? handed(url, inbox: inbox)
-            if let file { Task { came = await doors.came(file) } }
+            // At the app's own priority: a test's main thread has a lower one, whose work the held threads don't stop.
+            Task(priority: .userInitiated) {
+                file = try? handed(url, inbox: inbox)
+                if let file { came = await doors.came(file) }
+            }
             XCTAssertTrue(ThreadsWaiting.main(10) { came != nil })
         }
         XCTAssertEqual(came, true)

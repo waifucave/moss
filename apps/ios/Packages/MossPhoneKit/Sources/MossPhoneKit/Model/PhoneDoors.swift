@@ -58,8 +58,9 @@ final class FileFetch: @unchecked Sendable {
         let scoped = given.startAccessingSecurityScopedResource()
         defer { if scoped { given.stopAccessingSecurityScopedResource() } }
         let files = FileManager.default
+        let ours = given.deletingLastPathComponent().resolvingSymlinksInPath().path == inbox.resolvingSymlinksInPath().path
         var taken = false
-        coordinator.coordinate(readingItemAt: given, error: nil) { there in
+        func take(_ there: URL) {
             var isFolder: ObjCBool = false
             guard files.fileExists(atPath: there.path, isDirectory: &isFolder), !isFolder.boolValue else { return }
             do {
@@ -68,7 +69,9 @@ final class FileFetch: @unchecked Sendable {
                 taken = true
             } catch {}
         }
-        if taken, given.deletingLastPathComponent().resolvingSymlinksInPath().path == inbox.resolvingSymlinksInPath().path {
+        // The system's copy is this app's alone. Anywhere else the file is somebody's: the system says when it can be read, and fetches it first.
+        if ours { take(given) } else { coordinator.coordinate(readingItemAt: given, error: nil, byAccessor: take) }
+        if taken, ours {
             try? files.removeItem(at: given)
             // The MOSS folder shows in Files (`MossFolder`): an empty Inbox isn't left in it. (`rmdir` takes an empty folder alone.)
             rmdir(inbox.path)

@@ -489,7 +489,7 @@ class EngineFlowTests: XCTestCase {
 
         // The screens' models, on the real client.
         let cards = CardsModel(client: client, app: app)
-        cards.start()
+        await Task(priority: .userInitiated) { cards.start() }.value
         try await eventually("the card waiting at connect on screen") { cards.cards.contains { $0.id == atConnect } }
         let raised = try await harness.run("raiseCard", app == .moss
             ? ["title": "Raised after connect", "rich": true, "bot": bot?["id"] as? String ?? ""]
@@ -551,7 +551,7 @@ class EngineFlowTests: XCTestCase {
             let row = try XCTUnwrap(rows.first { $0.id == codingSession })
             conversation = ConversationModel(source: .session(row), client: client)
         }
-        conversation.start()
+        await Task(priority: .userInitiated) { conversation.start() }.value
         try await eventually("the conversation loaded") { conversation.errorText == nil && conversation.offers != nil }
         // Subscribe before sending. Replay each actual transport event through the same reducer,
         // so an acknowledgement arriving in the same display frame cannot hide a missing transition.
@@ -834,7 +834,7 @@ class EngineFlowTests: XCTestCase {
             let there = conversation.messages.count
             var sent: Bool?, answered = false, unpaired = false
             conversation.draft = "While the threads wait"
-            Task { sent = await conversation.send() }
+            Task(priority: .userInitiated) { sent = await conversation.send() }
             try await eventually("a message sent, no shared thread free") { sent != nil }
             XCTAssertEqual(sent, true, conversation.errorText ?? "")
             try await eventually("its reply, no shared thread free", seconds: 60) { conversation.messages.count >= there + 2 && conversation.messages.last?.role != .user }
@@ -844,14 +844,14 @@ class EngineFlowTests: XCTestCase {
             let shown = try XCTUnwrap(cards.cards.first { $0.id == id }), approve = try XCTUnwrap(shown.options.first { $0.kind == .approve })
             cards.seenOnScreen(shown)
             try await eventually("the card answerable, no shared thread free") { cards.mayAnswer(shown) }
-            Task { await cards.answer(shown, with: approve); answered = true }
+            Task(priority: .userInitiated) { await cards.answer(shown, with: approve); answered = true }
             try await eventually("the card answered, no shared thread free") { answered }
             XCTAssertNil(cards.notes[id])
             let decision = try await harness.run("decision", ["cardId": id]) as? [String: Any]
             XCTAssertEqual(decision?["allowed"] as? Bool, true)
 
             cards.stopListening(); conversation.stopListening()
-            Task { await client.unpair(); unpaired = true }
+            Task(priority: .userInitiated) { await client.unpair(); unpaired = true }
             try await eventually("unpaired, no shared thread free") { unpaired }
             print("IW threads held: sent, answered by the bot, a card answered, unpaired")
         }

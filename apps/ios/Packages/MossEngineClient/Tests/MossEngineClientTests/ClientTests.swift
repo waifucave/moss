@@ -152,7 +152,7 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     var answered: [(ShownCard, String)] = []
     var accept = true
     var botList: [Bot] = []
-    var offersOffered = false
+    var offersOffered = false, filesOffered = false
     private var queue: [LinkEvent] = []
     private var waiter: CheckedContinuation<LinkEvent?, Never>?
     private let lock = NSLock()
@@ -199,7 +199,9 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     func nextEvent() async -> LinkEvent? {
         await withCheckedContinuation { k in
             lock.lock()
-            if !queue.isEmpty { let e = queue.removeFirst(); lock.unlock(); k.resume(returning: e) } else { waiter = k; lock.unlock() }
+            if !queue.isEmpty { let e = queue.removeFirst(); lock.unlock(); k.resume(returning: e) }
+            else if ends, disconnected > 0 { lock.unlock(); k.resume(returning: nil) }
+            else { waiter = k; lock.unlock() }
         }
     }
     /// What `card.get` gives for an id, when a test says so.
@@ -296,7 +298,7 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
         lock.withLock { if let i = sessionRows.firstIndex(where: { $0.id == session }) { sessionRows[i].icon = icon } }
     }
     func composerOffers(session: String) async throws -> ComposerOffers {
-        if offersOffered { return ComposerOffers(pictures: true) }
+        if offersOffered { return ComposerOffers(pictures: true, files: filesOffered) }
         throw notOffered()
     }
     func pendingQuestion(session: String) async throws -> AskQuestion? { nil }
@@ -491,8 +493,7 @@ final class ClientTests: XCTestCase {
         let chat = ConversationModel(source: .bot(alpha), client: c), cards = CardsModel(client: c, app: .moss, settleWait: .milliseconds(50))
         let keeper = LinkKeeper(client: c, window: .seconds(60))
         let pushes = Count()
-        chat.start(); cards.start(); keeper.start()
-        Task { await c.enablePush(PushKeys(removed: pushes)) }
+        ThreadsWaiting.asTheApp { chat.start(); cards.start(); keeper.start(); await c.enablePush(PushKeys(removed: pushes)) }
         conn.push(.up)
         XCTAssertTrue(ThreadsWaiting.main(20) { chat.messages.map(\.text) == ["Hi"] && cards.loaded && !keeper.reconnecting })
         ThreadsWaiting().during {
@@ -502,7 +503,7 @@ final class ClientTests: XCTestCase {
 
             var sent: Bool?
             chat.draft = "On my way"
-            Task { sent = await chat.send() }
+            ThreadsWaiting.asTheApp { sent = await chat.send() }
             XCTAssertTrue(ThreadsWaiting.main(10) { sent != nil }, "a message is sent")
             XCTAssertEqual(sent, true)
             XCTAssertEqual(conn.sent.map(\.1), ["On my way"])
@@ -511,7 +512,7 @@ final class ClientTests: XCTestCase {
             conn.push(.cardRequested(shown("card_hhhhhh")))
             XCTAssertTrue(ThreadsWaiting.main(10) { cards.cards.first.map { card in card.options.contains { $0.kind == .deny && cards.mayAnswer(card, with: $0) } } == true }, "a card comes")
             if let card = cards.cards.first, let deny = card.options.first(where: { $0.kind == .deny }) {
-                Task { await cards.answer(card, with: deny) }
+                ThreadsWaiting.asTheApp { await cards.answer(card, with: deny) }
                 XCTAssertTrue(ThreadsWaiting.main(10) { cards.cards.isEmpty }, "it is answered")
                 XCTAssertEqual(conn.answered.map(\.1), ["deny"])
             }
@@ -522,7 +523,7 @@ final class ClientTests: XCTestCase {
             XCTAssertTrue(ThreadsWaiting.main(10) { !keeper.reconnecting }, "and back")
 
             var unpaired = false
-            Task { await c.unpair(); unpaired = true }
+            ThreadsWaiting.asTheApp { await c.unpair(); unpaired = true }
             XCTAssertTrue(ThreadsWaiting.main(10) { unpaired }, "the phone is unpaired")
             XCTAssertTrue(core.computers.isEmpty)
             XCTAssertGreaterThan(pushes.now, 0, "its keys for notifications are gone")
@@ -540,9 +541,10 @@ final class ClientTests: XCTestCase {
         let (c, _) = client(conn)
         let bots = BotsListModel(client: c, store: MemoryPinStore()), sessions = SessionsListModel(client: c), notices = NoticesModel(client: c)
         let chat = ConversationModel(source: .bot(alpha), client: c)
-        bots.start(); sessions.start(); notices.start()
+        conn.offersOffered = true; conn.filesOffered = true
+        ThreadsWaiting.asTheApp { bots.start(); sessions.start(); notices.start(); await chat.loadComposer() }
         conn.push(.up)
-        XCTAssertTrue(ThreadsWaiting.main(20) { bots.loaded && sessions.loaded && notices.loaded })
+        XCTAssertTrue(ThreadsWaiting.main(20) { bots.loaded && sessions.loaded && notices.loaded && chat.offers?.files == true })
         ThreadsWaiting().during {
             conn.push(.botChanged(Bot(id: "beta", name: "Beta", mainSession: "s2")))
             conn.push(.sessionChanged(SessionRow(id: "c9", computer: "Studio", title: "Lamp", status: .idle, startedAt: 1, updatedAt: 5)))
@@ -550,7 +552,7 @@ final class ClientTests: XCTestCase {
             XCTAssertTrue(ThreadsWaiting.main(10) { (bots.pinned + bots.others).contains { $0.bot.id == "beta" } }, "a new bot")
             XCTAssertTrue(ThreadsWaiting.main(10) { sessions.sessions.contains { $0.id == "c9" } }, "a new session")
             XCTAssertTrue(ThreadsWaiting.main(10) { notices.notices.map(\.id) == ["n1"] }, "a notice")
-            Task { await chat.stageFile(name: "plan.txt", size: 4, data: Data("plan".utf8)) }
+            ThreadsWaiting.asTheApp { await chat.stageFile(name: "plan.txt", size: 4, data: Data("plan".utf8)) }
             XCTAssertTrue(ThreadsWaiting.main(10) { chat.stagedFiles.map(\.name) == ["plan.txt"] }, "a file added to a message")
         }
         bots.stop(); sessions.stopListening(); notices.stopListening()
@@ -1986,6 +1988,9 @@ final class ThreadsWaiting: @unchecked Sendable {
         body()
     }
     private final class OtherWork: @unchecked Sendable { var done = false }
+    /// Begins `work` at the app's own priority. A test's main thread has a lower one, whose work the held threads don't stop.
+    @MainActor
+    static func asTheApp(_ work: @escaping @MainActor () async -> Void) { Task(priority: .userInitiated) { await work() } }
     /// The main thread goes on until `condition`, `seconds` at most.
     @MainActor
     static func main(_ seconds: Double, until condition: () -> Bool) -> Bool {
