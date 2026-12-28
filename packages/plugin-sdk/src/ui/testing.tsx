@@ -203,7 +203,7 @@ export function fakeApi(
     },
     commands: { run: none("commands.run"), list: async () => [] },
     memory: { list: none("memory.list"), read: none("memory.read") },
-    routines: { list: none("routines.list"), runs: none("routines.runs"), fire: none("routines.fire") },
+    routines: { list: none("routines.list"), runs: none("routines.runs"), fire: none("routines.fire"), say: none("routines.say") },
     logs: { read: none("logs.read"), follow: () => () => undefined },
     turns: { take: none("turns.take"), done: none("turns.done"), extend: none("turns.extend"), state: none("turns.state"), watch: () => () => undefined },
     // A plugin's downloads: absent until a test hands its own (`fakeApi({ downloads: { … } })`), so fetching names what it lacks.

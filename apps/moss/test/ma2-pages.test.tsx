@@ -1686,7 +1686,7 @@ describe("a routine a plugin's trigger starts", () => {
 describe("a routine that waits for somebody by an id", () => {
   test("shows the name; another field changed leaves whom it waits for alone, and a name that is written goes as it is", async () => {
     const { e, engine } = await setup({ routineTriggers: { "juniper-inbox": {
-      type: "slack", title: "When a Slack message comes", fields: { in: "U0ANNA00001" }, names: { in: "Anna Example" },
+      type: "slack", title: "When a Slack message comes", fields: { in: "U0ANNA00001" }, names: { in: "Anna Example" }, note: "Slack tells MOSS at once when a message comes.",
       form: [{ key: "in", title: "Channel or person", required: true }, { key: "words", title: "With the words" }],
     } } });
     const r = render(h(SidePanel, { bot: engine.view().bots.find((b) => b.id === "juniper")!, onClose: () => {} }));
@@ -1698,6 +1698,7 @@ describe("a routine that waits for somebody by an id", () => {
       await click(row().querySelector("[data-routine-edit]"));
       await until(() => row().querySelector("[data-routine-trigger=slack]") !== null);
       expect(field("in").value).toBe("Anna Example");
+      expect(row().querySelector("[data-routine-note]")!.textContent).toBe("Slack tells MOSS at once when a message comes.");
       await type(key, value);
       await click(row().querySelector("[data-routine-save]"));
       await until(() => row().querySelector("[data-routine-form]") === null);

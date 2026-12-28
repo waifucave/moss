@@ -76,6 +76,7 @@ import { ConnectorSignIns } from "./agent/mcp/connector-sign-in";
 import { ConnectThrough } from "./agent/mcp/connect-through";
 import { ConnectorIcons } from "./plugin-host/connector-icons";
 import { ownToolsApi } from "./plugin-host/own-tools";
+import { Elsewhere } from "./plugin-host/elsewhere";
 import { plainNote } from "./plugin-host/card-yes";
 import type { McpOAuthDoors } from "./agent/mcp/oauth-doors";
 import { GET_FILE_TOOL } from "./sessions/get-file-tool";
@@ -374,7 +375,7 @@ import { SecretPrompts } from "./settings-list/secret-prompts";
 import { privateCommand, secretsTool } from "./settings-list/secrets-tool";
 import { fencedPath } from "./computers/fenced-executor";
 import { aboutSession, environmentNames, type EnvironmentNames } from "./tree/environment-names";
-import { managesSettings, settingsTools, type SettingsTools } from "./settings-list/bot-tools";
+import { managesSettings, settingsAtAttachment, settingsTools, type SettingsTools } from "./settings-list/bot-tools";
 import { readRuleMethods, readRules, setReadRule } from "./settings-list/reads";
 import { ProjectTexts, projectTextMethods } from "./agents/moss-code/project-texts";
 import { BRANCH_PREFIX, branchPrefixOf } from "./agents/places";
@@ -4639,10 +4640,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   };
   /** What a coding session's agent reaches of the settings, and its cards for them. */
   let environmentsNow: EnvironmentNames | undefined;
+  let settingsPlace: (session: string) => Pick<SettingsTools, "attachment"> = () => ({});
   const agentSettings = (session: string, { origin, started }: SessionTurn): SettingsTools | undefined => {
     const broker = daemonParts?.broker, bots = daemonParts?.bots;
     return broker === undefined ? undefined : {
-      session, home: mossHome, origin, ...(started === undefined ? {} : { started: () => started }), granted: () => true, routines: () => undefined,
+      ...settingsPlace(session), session, home: mossHome, origin, ...(started === undefined ? {} : { started: () => started }), granted: () => true, routines: () => undefined,
       nameOf: (kind, id) => {
         const n = kind === "bot" ? bots?.bots.records?.get(id)?.name : kind === "plugin" ? partsRegistry?.registry.get(id)?.name : bots?.host.get(id)?.title;
         return typeof n === "string" ? n.trim() || undefined : n?.en;
@@ -5496,6 +5498,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   };
   // The main computer, for a host half whose `host.start` is `main`: not known until the links and the parts are up
   // (the lease), so such a host half waits; with no links, this computer is its own main.
+  const elsewhere = new Elsewhere();
   let pluginMain: MainHere | undefined | "later" = opts.links === false ? undefined : "later";
   const setPluginMain = (m: MainHere | undefined): void => {
     pluginMain = m;
@@ -5770,6 +5773,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       ...(opts.parts?.userHome !== undefined ? { userHome: opts.parts.userHome } : isDefaultMossHome(home, profile) ? { userHome: homedir() } : {}),
       // A component's `plugins.install`: the user's install door, once the registry's methods hand it out (below).
       handlers: [notify.apiHandlers(), talkApi(() => talks), pluginsInstallApi(() => componentInstall),
+        // The same bundled plugin on the person's other environments (`elsewhere.*`), once the links are up.
+        elsewhere.api(),
         // A plugin's trigger looks into its own service (`tools.read`): its own servers' reading tools, at Always allow.
         ownToolsApi(() => {
           const mcp = pluginMcp;
@@ -6610,6 +6615,14 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         offlineParts = { side, ...(broker === undefined ? {} : { broker }) };
         attachedPhone = (session) => attachedPhoneName(attachments, phones?.() ?? [], session);
         environmentsNow = node === undefined ? undefined : environmentNames({ directory: node.peers.directory(), names: () => node.registry.list().map((c) => c.name), ...(phones === undefined ? {} : { phones }) });
+        settingsPlace = (session) => {
+          if (!node || (!attachments.isAttached(session) && shellModeOf(side()?.host.get(session)?.shellMode) !== "attached")) return {};
+          const self = node.registry.self().name;
+          return { attachment: { self, current: () => {
+            const id = attachments.get(session);
+            return id === undefined ? self : attachedPhone?.(session) ?? node.registry.byDevice(id)?.name ?? node.registry.get(id)?.name ?? id;
+          } } };
+        };
         sessionsOf = () => side()?.host;
         deviceLineTold = new DeviceLineTold({
           history: (id) => side()?.host.history(id) ?? [],
@@ -6799,7 +6812,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const setupTools = (ctx: BotSessionContext, origin: SettingsTools["origin"], started?: SettingsTools["started"]) => {
           if (!likeChat(ctx) || !managesSettings(side()?.bots.records?.get(ctx.botId)) || !broker) return [];
           const deps: SettingsTools & { bot: string } = {
-            bot: ctx.botId, session: ctx.sessionId, home: mossHome, origin, ...(started ? { started } : {}), ...(environmentsNow === undefined ? {} : { environments: environmentsNow }),
+            ...settingsPlace(ctx.sessionId), bot: ctx.botId, session: ctx.sessionId, home: mossHome, origin, ...(started ? { started } : {}), ...(environmentsNow === undefined ? {} : { environments: environmentsNow }),
             nameOf: (kind, id) => {
               const n = kind === "bot" ? side()?.bots.records?.get(id)?.name : kind === "plugin" ? registry?.get(id)?.name : side()?.host.get(id)?.title;
               return typeof n === "string" ? n.trim() || undefined : n?.en;
@@ -6829,7 +6842,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
                 signal, timeoutMs: 120000, ...(winSpawner ? { shell: "bash", sandbox: approvedReach(job) } : {}),
               });
             },
-          })];
+          })].map((def) => settingsAtAttachment(deps, def));
         };
         // The core's Agent and TaskStop too, once lane K's agents are up (`botCoreTools`): never taken for the runtime's own;
         // and lane C's RequestAccess.
@@ -7435,6 +7448,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     keyOrigins.changed();
     const links = daemonLinks;
     daemonLinks = undefined;
+    elsewhere.leave();
     if (links !== undefined) await tracked("the links' close", links.close());
     // What the lists and the links wrote as they closed (when each device was last seen).
     await tracked("the last small files' writes", fileWritesSettled()).catch(() => undefined);
@@ -7580,6 +7594,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       ...(opts.links ?? (typeof __MOSS_TEST_BUILD__ === "string" ? testBuildLinks(process.env, true, process.platform === "darwin" ? "macos" : "linux") : undefined) ?? {}),
     });
     daemonLinks = started;
+    if (started.links) elsewhere.join({ transport: started.links.transport, registry: started.links.registry });
     void phoneAlerts.sweep().catch(() => {});
     // Until now what is reached with the account counted as had; signed out meanwhile, it isn't.
     void started.account?.status().then((who) => (who.signedIn ? undefined : pluginAuth?.accountChanged())).catch(() => {});
@@ -7840,7 +7855,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           proposals: () => proposals,
           // Its `Settings`: the default bot's own tools for them, with its cards; what a connector's tools may do too, each change on a
           // card; the levels, the secrets and the rest of `SettingsAction` stay the person's.
-          settings: (session, turn) => { const deps = agentSettings(session, turn); return deps === undefined ? [] : [...settingsTools(deps), ...toolPermissionTools(deps)]; },
+          settings: (session, turn) => { const deps = agentSettings(session, turn); return deps === undefined ? [] : [...settingsTools(deps), ...toolPermissionTools(deps)].map((def) => settingsAtAttachment(deps, def)); },
           // MOSS's list, the project's and the person's additions to it, and the web plugin's own setting: what its WebFetch never reads.
           closedSite: (url, root) => {
             let more: unknown;

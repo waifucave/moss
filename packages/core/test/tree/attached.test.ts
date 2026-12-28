@@ -2,8 +2,9 @@
 // goes, the call's own computer, what stays by-folder, the prompt's two texts and the per-call `computer` field.
 import { describe, expect, test } from "bun:test";
 import type { Caller } from "@waifucave/moss-protocol";
+import { toDiskTreePath } from "../../src/tree/tree";
 import { otherComputersLine } from "../../src/bots/prompt";
-import { computerField, computerTools } from "../../src/tree/computer-tools";
+import { computerTools } from "../../src/tree/computer-tools";
 import { devicesBlock } from "../../src/runtime-sdk/turn-loop/prompt";
 import { DEFAULT_SHELL_MODE, TreeRouter, elsewhereHint, newSessionShellMode, shellModeOf, type ShellMode, type TreeRoute } from "../../src/tree/route";
 
@@ -26,7 +27,7 @@ function router(shell: ShellMode | undefined, off: string[] = []): TreeRouter {
     // Any absolute path on a computer as its `disk/<Computer>/…` tree path (`CoreTree.toDiskPath`).
     toDiskPath: (c: string, real: string) => (real.startsWith("/") ? `disk/${c}${real === "/" ? "" : real}` : null),
     // The places this computer's engine named to the session: its scratch folder and its saved tool output.
-    here: (p) => p.startsWith("/engine/scratch/") || p.startsWith("/engine/sdk/projects/"),
+    here: (p) => p.startsWith("/home/Alpha/received/") || p.startsWith("/engine/scratch/") || p.startsWith("/engine/sdk/projects/"),
   }, LUNA, shell === undefined ? {} : { shell });
 }
 
@@ -47,15 +48,29 @@ describe("attached: where each call goes", () => {
     const r = router("attached");
     expect(r.attachedTo).toBe("Alpha");
     expect(r.attachedFolder).toBeUndefined();
-    for (const command of ["ls", "cd home/Beta/proj && ls", "cd home/Gamma/proj\nls", "cp home/Beta/a home/Gamma/b"]) expect([command, r.route("Bash", { command })]).toEqual([command, { kind: "local" }]);
+    expect(r.route("Bash", { command: "ls" })).toEqual({ kind: "local" });
+    for (const command of ["cd home/Beta/proj && ls", "cd home/Gamma/proj\nls", "cp home/Beta/a home/Gamma/b"]) expect([command, r.route("Bash", { command })]).toEqual([command, { kind: "refused", reason: expect.stringContaining("attach_environment") }]);
     expect(r.route("Read", { file_path: "notes.md" })).toEqual({ kind: "local" });
     expect(r.route("Glob", { pattern: "*.ts" })).toEqual({ kind: "local" });
     // A tree path names its computer as always.
-    expect(r.route("Read", { file_path: "home/Beta/x" })).toEqual({ kind: "other", computer: "Beta", online: true });
+    expect(r.route("Read", { file_path: "home/Beta/x" })).toMatchObject({ kind: "refused", reason: expect.stringContaining("on Beta") });
     expect(r.route("Read", { file_path: "home/Alpha/x" })).toEqual({ kind: "here", input: { file_path: "/home/Alpha/x" } });
   });
 
-  test("attached to Beta: Bash is Beta's whatever it starts with, a relative path is Beta's, a tree path still names its own environment", () => {
+  test("a local Windows share stays local and an attached Windows drive names its environment", () => {
+    const r = new TreeRouter({
+      directory: { self: () => "Alpha", get: (name) => ({ name, aliases: [], online: true, level: "ask-risky", home: "C:\\Users\\Me", os: "windows" }) },
+      resolve: (p) => ({ computer: p.split("/")[1]!, path: p }),
+      names: () => NAMES, toTreePath: () => null, toDiskPath: (name, p) => toDiskTreePath(name, "windows", p),
+    }, LUNA, { shell: "attached" });
+    const share = "\\\\storage\\team\\notes.md";
+    for (const file_path of [share, "Z:\\notes.md"]) expect(r.route("Read", { file_path })).toEqual({ kind: "local" });
+    r.attach("Beta");
+    expect(r.route("Read", { file_path: "Z:\\notes.md" })).toMatchObject({ kind: "other", computer: "Beta", input: { file_path: "disk/Beta/Z/notes.md" } });
+    expect(r.route("Read", { file_path: share })).toMatchObject({ kind: "refused", reason: expect.stringContaining("File Explorer on Beta") });
+  });
+
+  test("attached to Beta: commands and paths require Beta", () => {
     const r = router("attached");
     r.attach("Beta");
     expect(r.attachedTo).toBe("Beta");
@@ -63,7 +78,8 @@ describe("attached: where each call goes", () => {
     const beta: TreeRoute = { kind: "other", computer: "Beta", online: true, cwd: "home/Beta" };
     const betaIn = (input: Record<string, unknown>): TreeRoute => ({ kind: "other", computer: "Beta", online: true, cwd: "home/Beta", input });
     const betaAt = (cwd: string): TreeRoute => ({ kind: "other", computer: "Beta", online: true, cwd });
-    for (const command of ["ls", "cd home/Gamma/proj && ls", "cd home/Alpha/proj; ls", "cd home/Gamma/proj\nls", "cd /tmp", "mv home/Beta/a home/Gamma/b"]) expect([command, r.route("Bash", { command })]).toEqual([command, beta]);
+    for (const command of ["ls", "cd /tmp"]) expect(r.route("Bash", { command })).toEqual(beta);
+    for (const command of ["cd home/Gamma/proj && ls", "cd home/Alpha/proj; ls", "cd home/Gamma/proj\nls", "mv home/Beta/a home/Gamma/b"]) expect([command, r.route("Bash", { command })]).toEqual([command, { kind: "refused", reason: expect.stringContaining("attach_environment") }]);
     expect(r.route("Read", { file_path: "proj/who" })).toEqual(beta);
     expect(r.route("Write", { file_path: "./out.txt", content: "x" })).toEqual(beta);
     expect(r.route("Glob", { pattern: "*.ts" })).toEqual(beta);
@@ -89,6 +105,7 @@ describe("attached: where each call goes", () => {
     expect(router("by-folder").route("Read", { file_path: "disk/Beta/etc/hosts" })).toEqual({ kind: "local" });
     expect(router(undefined).route("Read", { file_path: "/etc/hosts" })).toEqual({ kind: "local" });
     // The places MOSS named to the session open here, though the same path may exist on Beta; this computer is also home/Alpha/….
+    expect(r.route("Read", { file_path: "home/Alpha/received/file.txt" })).toEqual({ kind: "here", input: { file_path: "/home/Alpha/received/file.txt" } });
     expect(r.route("Read", { file_path: "/engine/scratch/luna/out.txt" })).toEqual({ kind: "local" });
     expect(r.route("Read", { file_path: "/engine/sdk/projects/k/s_1/tool-results/a.txt" })).toEqual({ kind: "local" });
     expect(r.route("Write", { file_path: "/engine/scratch/luna/note.md", content: "x" })).toEqual({ kind: "local" });
@@ -100,11 +117,16 @@ describe("attached: where each call goes", () => {
     expect(r.route("Bash", { command: "ls", workdir: "/Users/beta/proj" })).toEqual(betaAt("home/Beta/proj"));
     expect(r.route("Bash", { command: "ls", workdir: "~" })).toEqual(betaAt("home/Beta"));
     expect(r.route("Bash", { command: "ls", workdir: "/etc" })).toMatchObject({ kind: "refused", reason: expect.stringMatching(/^cd to '\/etc' was refused: /) });
-    // A tree path or a search rooted in one names its computer.
-    expect(r.route("Read", { file_path: "home/Gamma/proj/who" })).toEqual({ kind: "other", computer: "Gamma", online: true });
-    expect(r.route("Grep", { pattern: "x", glob: "home/Gamma/src/*.ts" })).toEqual({ kind: "other", computer: "Gamma", online: true });
-    expect(r.route("Read", { file_path: "home/Alpha/x" })).toEqual({ kind: "here", input: { file_path: "/home/Alpha/x" } });
+    for (const [tool, input] of [
+      ["Read", { file_path: "home/Gamma/proj/who" }], ["Edit", { file_path: "home/Gamma/x" }],
+      ["Grep", { pattern: "x", glob: "home/Gamma/src/*.ts" }], ["Glob", { pattern: "home/Gamma/*.md" }],
+      ["Write", { file_path: "disk/Gamma/tmp/out", content: "x" }],
+    ] as const) expect(r.route(tool, input)).toEqual({ kind: "refused", reason: "That is on Gamma. Call attach_environment with Gamma first." });
+    expect(r.route("Read", { file_path: "home/Alpha/x" })).toMatchObject({ kind: "refused", reason: expect.stringContaining("on Alpha") });
     expect(r.route("Read", { file_path: "home/Nobody/x" }).kind).toBe("refused");
+    for (const local of ["Monitor", "PowerShell", "AppScreenshot", "PluginInstall", "PluginStatus"]) {
+      expect(r.route(local, {})).toMatchObject({ kind: "refused", reason: expect.stringContaining("attach_environment with Alpha") });
+    }
     // A tool that isn't a tree tool is untouched.
     expect(r.route("TaskList", {})).toEqual({ kind: "local" });
     // Nothing a call does moves it: only `attach`.
@@ -126,12 +148,12 @@ describe("attached: where each call goes", () => {
     expect(r.attachedTo).toBe("Beta");
   });
 
-  test("a call's own environment wins for that call alone; an unknown one is refused; by-folder has none", () => {
+  test("a call naming another environment needs attachment; an unknown one is refused; by-folder has none", () => {
     const r = router("attached");
     r.attach("Beta");
-    expect(r.route("Bash", { command: "ls" }, { computer: "Gamma" })).toEqual({ kind: "other", computer: "Gamma", online: true, cwd: "home/Gamma" });
-    expect(r.route("Read", { file_path: "x" }, { computer: "Gamma" })).toEqual({ kind: "other", computer: "Gamma", online: true, cwd: "home/Gamma" });
-    expect(r.route("Bash", { command: "ls" }, { computer: "Alpha" })).toEqual({ kind: "local" });
+    for (const computer of ["Gamma", "Alpha"]) {
+      for (const tool of ["Bash", "Read"]) expect(r.route(tool, { command: "ls", file_path: "x" }, { computer })).toEqual({ kind: "refused", reason: `That is on ${computer}. Call attach_environment with ${computer} first.` });
+    }
     const unknown = r.route("Bash", { command: "ls" }, { computer: "Nowhere" });
     expect(unknown).toMatchObject({ kind: "refused", reason: expect.stringContaining("no environment is called Nowhere (the environments: Alpha, Beta, Gamma)") });
     expect(r.attachedTo).toBe("Beta");
@@ -198,9 +220,9 @@ describe("what a session is taught", () => {
     const refused = onBeta.route("Bash", { command: "ls", workdir: "home/Gamma/proj" });
     expect(refused.kind).toBe("refused");
     const reason = (refused as { reason: string }).reason;
-    expect(reason).toContain("never moves it");
+    expect(reason).toContain("on Gamma");
     expect(reason).toContain("attach_environment");
-    expect(reason).toContain("transfer_files");
+    expect(reason).not.toContain("\n");
     expect(reason).not.toMatch(PER_CALL_COMPUTER);
     // The bot's and the coding session's computers line (the MOSS Code bridge's instructions are this line).
     const line = otherComputersLine({ computer: "Alpha", scratch: "/s", shell: "attached" });
@@ -210,7 +232,7 @@ describe("what a session is taught", () => {
     // The devices block: a `computer` field is a plugin tool's, never a built-in tool's.
     const devices = devicesBlock("Alpha", undefined, false, true);
     expect(devices).toContain("(list_environments, attach_environment; an attach lasts across turns until you attach again); transfer_files carries files between environments.");
-    expect(devices).toContain("A plugin tool that takes a `computer` field says where it runs.");
+    expect(devices).toContain("plugin tools and browser tabs require attachment");
     expect(devicesBlock("Alpha", undefined, false, false)).toContain("A plugin tool that takes a `computer` field says where it runs.");
     expect(devices).not.toContain("Where a tool takes");
     expect(devices).not.toMatch(PER_CALL_COMPUTER);
@@ -239,7 +261,7 @@ describe("what a session is taught", () => {
     for (const text of said) expect([text, PER_CALL_COMPUTER.test(text)]).toEqual([text, false]);
     expect(by("attach_environment").description).toContain("until you call attach_environment again");
     expect(by("transfer_files").description).toContain("between environments");
-    expect(said.join("\n")).toContain("The files of Alpha, where this session runs, are home/Alpha/….");
+    expect(said.join("\n")).toContain("Call attach_environment with Alpha to work there again.");
   });
   test("no text an attached agent reads says environment for an environment (computer use, the computer_offline code and a plugin's `computer` field aside)", async () => {
     /** The word, once what is not about an environment is taken out. */
@@ -254,7 +276,6 @@ describe("what a session is taught", () => {
     said.push((onBeta.route("Bash", { command: "ls", workdir: "home/Gamma/proj" }) as { reason: string }).reason);
     said.push((onBeta.route("Bash", { command: "ls" }, { computer: "Nowhere" }) as { reason: string }).reason);
     said.push((onBeta.route("Read", { file_path: "home/Nowhere/x" }) as { reason: string }).reason);
-    said.push(JSON.stringify(computerField(["Alpha", "Beta"])));
     const here = router("attached");
     const tools = computerTools({
       router: here,
@@ -273,10 +294,9 @@ describe("what a session is taught", () => {
     for (const text of said) expect([text, COMPUTER_WORD.test(strip(text))]).toEqual([text, false]);
   });
 
-  test("the per-call environment_id field is offered only with two or more environments", () => {
-    expect(computerField(["Alpha"])).toEqual({});
-    expect(computerField([])).toEqual({});
-    expect(Object.keys(computerField(["Alpha", "Beta"]))).toEqual(["environment_id"]);
-    expect(JSON.stringify(computerField(["Alpha", "Beta"]))).toContain("Alpha, Beta");
+  test("legacy targets may confirm the current attachment including its folder", () => {
+    const r = router("attached");
+    r.attach("Beta", "home/Beta/src");
+    expect(r.route("Write", { file_path: "file" }, { computer: "Beta" })).toMatchObject({ kind: "other", computer: "Beta", cwd: "home/Beta/src" });
   });
 });

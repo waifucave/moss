@@ -15,7 +15,7 @@ export const API_LIVES = {
   "conversation.list": "session.list", "conversation.get": "session.get", "conversation.history": "session.history", "conversation.watch": "session.list",
   "conversation.follow": "session.attach", "conversation.note": "session.post", "conversation.send": "session.post", "conversation.answer": "session.answer",
   "memory.list": "memory.list", "memory.read": "memory.read", "bots.list": "bot.list", "bots.get": "bot.get", "bots.watch": "bot.list",
-  "routines.list": "routine.list", "routines.runs": "routine.runs", "routines.fire": HERE,
+  "routines.list": "routine.list", "routines.runs": "routine.runs", "routines.fire": HERE, "routines.say": HERE,
   "computers.list": "computer.list", "computers.get": "computer.get", "computers.watch": "computer.list", "computers.holds": "hold.list",
   "computers.takeHold": HERE, "computers.releaseHold": HERE, "computers.setUserWorking": HERE, "computers.setActionRunning": HERE, "computers.mossWindows": HERE,
   "devices.list": "device.list", "devices.watch": "device.list", "devices.revoked": "device.list",
@@ -37,5 +37,5 @@ export const API_LIVES = {
   "talks.say": "user.send", "talks.close": "talk.end", "talks.watch": "talk.list",
   "activity.list": "activity.list", "activity.watch": "activity.list", "pictures.list": "picture.list", "pictures.watch": "picture.list", "pictures.open": "picture.open", "pictures.publish": HERE,
   "downloads.status": HERE, "downloads.fetch": HERE, "downloads.list": HERE, "downloads.read": HERE, "downloads.program": HERE, "downloads.import": HERE,
-  "tools.currentCaller": HERE, "tools.read": HERE, "model.complete": HERE, "model.background": HERE,
+  "tools.currentCaller": HERE, "tools.read": HERE, "elsewhere.tell": HERE, "elsewhere.watch": HERE, "model.complete": HERE, "model.background": HERE,
 } as const satisfies Record<ApiCallPath, string>;

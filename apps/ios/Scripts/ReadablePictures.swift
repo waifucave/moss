@@ -76,6 +76,35 @@ final class ReadablePictures: XCTestCase {
         }
     }
 
+    // At the largest size the transcript extends behind the session bar.
+    // XCTest can report a hittable button there even when a tap hits the bar.
+    private func revealCommand(_ live: XCUIElement) throws {
+        AuditRunner.settle(app, name: "command", size: AuditRunner.largest)
+        let header = SettingsTabsChecks.element(app, "session-top")
+        let composer = SettingsTabsChecks.element(app, "chrome-composer")
+        XCTAssertTrue(header.waitForExistence(timeout: 10))
+        XCTAssertTrue(composer.waitForExistence(timeout: 10))
+        let window = app.windows.firstMatch
+        let corner = window.coordinate(withNormalizedOffset: .zero)
+        for _ in 0..<8 {
+            let top = header.frame.maxY + (AuditRunner.headerSoftEdge["session-top"] ?? 0)
+            let bottom = composer.frame.minY - AuditRunner.composerFadeHeight
+            let frame = live.frame
+            print("IW READ command button \(frame) between \(top) and \(bottom)")
+            guard bottom - top >= frame.height else { return XCTFail("No room to read View live output") }
+            if frame.minY >= top && frame.maxY <= bottom && live.isHittable { return }
+            // Drag in the transcript only. Keep the end of the drag still
+            // so the button doesn't coast under the opposite bar.
+            let distance = min((bottom - top) * 0.6, abs((top + bottom) / 2 - frame.midY) + 10)
+            let dy = frame.midY < (top + bottom) / 2 ? distance : -distance
+            let start = corner.withOffset(CGVector(dx: window.frame.width / 2, dy: (top + bottom - dy) / 2 - window.frame.minY))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: dy)),
+                        withVelocity: XCUIGestureVelocity(rawValue: 180), thenHoldForDuration: 0.3)
+            AuditRunner.settle(app, name: "command", size: AuditRunner.largest)
+        }
+        XCTFail("View live output did not come clear of both bars")
+    }
+
     func testConversation() throws {
         if code {
             open(["-screen", "session", "-scenario", "quietLines", "-open", "c1"])
@@ -85,20 +114,24 @@ final class ReadablePictures: XCTestCase {
             open(["-screen", "session", "-scenario", "work", "-open", "c3"])
             let live = button("view-live-output")
             XCTAssertTrue(live.waitForExistence(timeout: 30))
-            if !live.isHittable { app.swipeDown() }
+            try revealCommand(live)
             try check("command", live)
-            try press("view-live-output")
+            try revealCommand(live)
+            live.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            XCTAssertTrue(app.navigationBars["Task"].firstMatch.waitForExistence(timeout: 15))
             // Output is fetched only while its list row is visible. The
             // command above it can itself be taller than a phone at this size.
             let output = SettingsTabsChecks.element(app, "task-output")
             let list = app.collectionViews.firstMatch
-            XCTAssertTrue(list.waitForExistence(timeout: 15))
+            guard list.waitForExistence(timeout: 15) else { return XCTFail("The task list did not open") }
             for _ in 0..<8 where !output.exists {
                 list.swipeUp()
                 AuditRunner.settle(app, name: "output", size: AuditRunner.largest)
             }
             XCTAssertTrue(output.waitForExistence(timeout: 15))
             XCTAssertTrue(output.label.contains("12 passed"))
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("readable-output.png")
+            try XCUIScreen.main.screenshot().pngRepresentation.write(to: file, options: .atomic)
         } else {
             open(["-screen", "conversation", "-open", "alpha"])
             // A tall card must open at its heading. Scroll inside the card,
@@ -106,12 +139,16 @@ final class ReadablePictures: XCTestCase {
             let deny = button("Deny")
             XCTAssertTrue(deny.waitForExistence(timeout: 30))
             let window = app.windows.firstMatch
-            for _ in 0..<8 where !deny.isHittable {
+            let card = SettingsTabsChecks.element(app, "chrome-composer")
+            XCTAssertTrue(card.waitForExistence(timeout: 10))
+            for _ in 0..<8 {
+                if deny.isHittable && card.frame.contains(deny.frame) { break }
                 let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
                 start.press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)))
                 AuditRunner.settle(app, name: "waiting", size: AuditRunner.largest)
             }
             try check("waiting", deny)
+            XCTAssertTrue(card.frame.contains(deny.frame), "Deny must be wholly visible inside the card")
             XCTAssertTrue(button("Allow").exists)
             deny.tap()
             XCTAssertTrue(deny.waitForNonExistence(timeout: 10))

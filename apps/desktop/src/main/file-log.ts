@@ -14,6 +14,7 @@
 // test/file-log.test.ts counts the literal logging call sites in every file of the app and fails on a new one.
 
 import { isKnownTreeMethod } from "./ui/tree-calls";
+import { REPLY_FAILURE } from "../../../../packages/app-release/src/reply-log";
 
 const V = "[\\w.+-]{1,40}";
 /** An Electron process type as the metrics name it ("Browser", "Tab", "GPU", "Sandbox helper", "Pepper Plugin Broker"): one to three words. */
@@ -39,6 +40,7 @@ const kp = (source: string): RegExp => new RegExp(`^(?:${source})$`);
 
 /** Lines written as they are: fixed words, numbers, versions, kinds, one id token. */
 export const KEEP: RegExp[] = [
+  REPLY_FAILURE,
   // The start's timing lines (packages/app-release/src/start-time.ts): a step's fixed words and milliseconds, nothing else.
   /^start-time: (?:(?:main process running|ready|session hardened|window loaded|window ready to show|first dial|connected|engine attached|layers listed|(?:connection|pair) [a-z-]{1,24}) at \d{1,9} ms|(?:engine (?:install|prepare)|autostart (?:status|enable|start)|answer key read and signed|(?:connection|pair) (?:dial|prove|hello)) took \d{1,9} ms \(done at \d{1,9} ms\))$/,
   // answer-key.ts

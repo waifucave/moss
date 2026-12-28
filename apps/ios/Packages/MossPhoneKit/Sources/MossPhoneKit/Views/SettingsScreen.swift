@@ -69,6 +69,8 @@ public struct SettingsScreen: View {
                     switch page {
                     case .phone: phonePage
                     case .about: aboutPage
+                    case .licences: LicencesPage(appName: appName)
+                    case .licence(let part): LicencePage(part: part)
                     case .shard: ShardCreator(model: model)
                     case .tab(let id, let focus): tabPage(id, focus: focus)
                     case .plugin(let id, let focus): PluginPage(model: model, id: id, onHelp: { helpEntry = $0 }).id(focus)
@@ -214,6 +216,9 @@ public struct SettingsScreen: View {
     /// For pictures and tests (Debug): the pages a `-settingsTab` name opens, from the tab down (`plugins/weather`).
     static func place(_ name: String) -> [SettingsPage] {
         if name == "phone" { return [.phone] }
+        if name == "about" { return [.about] }
+        if name == "licences" { return [.about, .licences] }
+        if name == "licence" { return [.about, .licences] + Licences.kept.parts.prefix(1).map(SettingsPage.licence) }
         let part = name.split(separator: "|").map(String.init)
         guard let tab = part.first else { return [] }
         let first = SettingsPage.tab(tab, focus: nil)
@@ -429,6 +434,7 @@ public struct SettingsScreen: View {
                 FadingDetailRow(label: phoneText("Version"), value: model.version)
                 if let built = model.built { FadingDetailRow(label: phoneText("Built"), value: built) }
             }
+            Section { NavigationLink(phoneText("Licences"), value: SettingsPage.licences).accessibilityIdentifier("settings-licences") }
         }
         .contentMargins(.top, 8, for: .scrollContent)
         .navigationTitle("About")

@@ -187,12 +187,12 @@ describe("patchFiles", () => {
     expect(got.resolve("home/Beta/proj", "home/Beta/other/b.txt")).toBe("home/Beta/other/b.txt");
     expect(got.resolve("home/Beta/proj", "disk/Beta/var/log/c")).toBe("disk/Beta/var/log/c");
     // This computer's own file: refused, and the way to do it is said.
-    expect(() => got.resolve("home/Beta/proj", "home/Alpha/x.txt")).toThrow('this patch is for Beta; home/Alpha/x.txt is where this session runs: to patch it, pass environment_id: "Alpha" for that call');
+    expect(() => got.resolve("home/Beta/proj", "home/Alpha/x.txt")).toThrow('That is on Alpha. Call attach_environment with Alpha first.');
   });
 
-  test("without tree files, or for this environment, it says so", async () => {
+  test("without tree files, or for a different environment, no patch starts", async () => {
     expect((await setup().door.patchFiles({ callId: "p2", computer: "Beta", folder: "home/Beta/proj" }, new AbortController().signal)).kind).toBe("denied");
     const { door } = setup({ files: () => files([]) });
-    expect((await door.patchFiles({ callId: "p3", computer: "Alpha", folder: "home/Alpha/x" }, new AbortController().signal)).kind).toBe("local");
+    expect((await door.patchFiles({ callId: "p3", computer: "Alpha", folder: "home/Alpha/x" }, new AbortController().signal)).kind).toBe("denied");
   });
 });

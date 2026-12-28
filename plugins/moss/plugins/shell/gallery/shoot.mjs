@@ -16,6 +16,7 @@ import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 import { PROBLEMS } from "./reason.mjs";
 import { ownsPosition, parseShard } from "./shard.mjs";
+import { subjectBoxes, measureSubjects } from "./subject.mjs";
 import { art, chromePictures } from "./chrome-pictures.mjs";
 import { measureIcons, weightStudy } from "./icon-measures.mjs";
 import { checkReadBack } from "./read-back.mjs";
@@ -723,8 +724,6 @@ async function checkSealed(page, id, theme) {
   return out;
 }
 
-/** A screen's subject (`Story.subject`, named on the story's section as `data-subject`): each selector must find an element that has a size and draws something.
- *  "Draws something": in its own picture, at least 0.4% of the pixels differ from the picture's most common colour (a blank page is one colour). */
 /** The sidebar's first row can be taken hold of: a clear stretch between its buttons (past the window's own controls), room above and below
  *  each, and nothing in it but the buttons takes the press for itself. */
 async function checkTitleRow(page, id, theme) {
@@ -759,44 +758,27 @@ async function checkTitleRow(page, id, theme) {
   ];
 }
 
-async function checkSubject(page, id, theme) {
+/** Keep the same scroll and visibility checks before any interaction. Measure
+ * the subject's pixels only in the picture saved after that interaction. */
+async function prepareSubjects(page, id, theme) {
   const raw = await page.locator(`[data-story="${id}"]`).first().getAttribute("data-subject");
-  if (raw === null) return id.startsWith("screen/") ? [`${theme}/${id}: the screen names no subject`] : [];
+  if (raw === null) {
+    if (id.startsWith("screen/")) problems.push(`${theme}/${id}: the screen names no subject`);
+    return [];
+  }
   const selectors = [].concat(JSON.parse(raw));
-  const out = [];
   for (const sel of selectors) {
     const el = page.locator(`[data-story="${id}"] ${sel}`).first();
-    if ((await el.count()) === 0) { out.push(`${theme}/${id}: the subject ${sel} is not there`); continue; }
-    // Read the box from the layout itself: an element that is not drawn (display none, no size) must fail here, not hang a wait for it to show.
-    const size = await el.evaluate((e) => { const r = e.getBoundingClientRect(); const cs = getComputedStyle(e); return { width: r.width, height: r.height, hidden: cs.display === "none" || cs.visibility === "hidden" }; });
-    if (size.hidden || size.width < 1 || size.height < 1) { out.push(`${theme}/${id}: the subject ${sel} has no size or is not shown (${Math.round(size.width)} x ${Math.round(size.height)}${size.hidden ? ", hidden" : ""})`); continue; }
-    const box = size;
-    let shot;
+    const label = `${theme}/${id}: the subject ${sel}`;
+    if (!await el.count()) { problems.push(`${label} is not there`); continue; }
+    if (!await el.isVisible()) { problems.push(`${label} has no size or is not shown`); continue; }
     try {
       await el.scrollIntoViewIfNeeded({ timeout: 5000 });
-      shot = await el.screenshot({ caret: "hide", timeout: 10000 });
     } catch (e) {
-      out.push(`${theme}/${id}: the subject ${sel} could not be pictured (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
-      continue;
+      problems.push(`${label} could not be brought into view (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
     }
-    const inked = await page.evaluate(async (b64) => {
-      const img = new Image();
-      await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:image/png;base64,${b64}`; });
-      const c = document.createElement("canvas");
-      c.width = img.width; c.height = img.height;
-      const g = c.getContext("2d");
-      g.drawImage(img, 0, 0);
-      const d = g.getImageData(0, 0, img.width, img.height).data;
-      const counts = new Map();
-      for (let i = 0; i < d.length; i += 4) { const k = (d[i] >> 3) * 1024 + (d[i + 1] >> 3) * 32 + (d[i + 2] >> 3); counts.set(k, (counts.get(k) ?? 0) + 1); }
-      let top = 0;
-      for (const n of counts.values()) if (n > top) top = n;
-      return 1 - top / (d.length / 4);
-    }, shot.toString("base64"));
-    console.log(`  ${theme}/${id}: subject ${sel} ${Math.round(box.width)} x ${Math.round(box.height)}, ${(inked * 100).toFixed(2)}% drawn`);
-    if (inked < 0.004) out.push(`${theme}/${id}: the subject ${sel} draws nothing (${(inked * 100).toFixed(2)}% of its ${Math.round(box.width)} x ${Math.round(box.height)} differs from its one colour)`);
   }
-  return out;
+  return selectors;
 }
 
 const browser = await chromium.launch();
@@ -1124,7 +1106,7 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
       }
     }
     if (id.startsWith("screen/")) for (const f of await checkTitleRow(page, id, theme)) problems.push(f);
-    for (const f of await checkSubject(page, id, theme)) problems.push(f);
+    const selectors = await prepareSubjects(page, id, theme);
     // The line, the handle and the fade (polish-checks.mjs): every story, read before anything is pressed.
     const still = await readStill(page, id);
     for (const p of still.problems) problems.push(`${theme}/${id}: ${p}`);
@@ -1193,9 +1175,19 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
     // nothing where it stands there already.
     if (focusEdges.has(id) || act) await frame.scrollIntoViewIfNeeded();
     const frameBox = focusEdges.has(id) || act ? await frame.boundingBox() : null;
+    const boxes = () => frame.evaluate(subjectBoxes, { selectors, clip: frameBox });
+    const before = selectors.length ? await boxes() : [];
     const shot = frameBox
       ? await page.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), clip: frameBox, caret: "hide" })
       : await frame.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), caret: "hide" });
+    if (selectors.length) {
+      const after = await boxes();
+      const results = await page.evaluate(measureSubjects, { png: shot.toString("base64"), before, after });
+      for (const r of results) {
+        if (r.error) problems.push(`${theme}/${id}: the subject ${r.sel} ${r.error}`);
+        else console.log(`  ${theme}/${id}: subject ${r.sel} ${r.size}, ${r.percent} drawn`);
+      }
+    }
     // The permission cards are in the log too, whatever else in this part goes red.
     if (["conversation/approval", "conversation/approval-states", "screen/card-long-1024", "screen/approval-1440"].includes(id)) printPicture(`${theme}/${id.replaceAll("/", "--")}.png`, shot);
     if (icons) {

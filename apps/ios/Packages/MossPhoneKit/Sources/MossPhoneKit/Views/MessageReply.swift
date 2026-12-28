@@ -113,7 +113,7 @@ struct MessageActions: ViewModifier {
             content
                 .contentShape(Rectangle())
                 .contextMenu {
-                    Button(phoneText("Copy"), moss: .copy) { UIPasteboard.general.string = words }
+                    Button(phoneText("Copy"), moss: .copy) { UIPasteboard.general.setItems([Markdown.copied(words)]) }
                     pinAction
                     if model.asksBeside { Button(phoneText(SideAsk.about), moss: .chat) { model.opens = .ask(about: words) } }
                     if model.canBranch(message) { Button(phoneText(Branches.title), moss: .branch) { model.branch(from: message) } }

@@ -18,7 +18,7 @@ import { outsideProgramLabel } from "../../packages/plugin-sdk/src/manifest/serv
 import { AvccReader, AVCC_TAG } from "../../plugins/preview/shared/avcc";
 import { checkDownloadProgram } from "../../packages/core/src/plugin-downloads/program";
 import { downloadFolder, downloadNameFolder, DOWNLOAD_FILES, DOWNLOAD_STAMP } from "../../packages/core/src/plugin-downloads/paths";
-import { closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { callTurn, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { dumpFrames, ensureCodingSession, toCodingSession } from "./ui-steps";
 import { notOnLinux } from "./not-on-linux";
 import { buildPluginForShipping, hostShipTarget } from "../../packages/core/src/registry/ship";
@@ -428,7 +428,7 @@ async function firstPicture(ctx: ExampleCtx) {
 }
 
 async function fetchAndRead(ctx: ExampleCtx, parsed: { name: string; path: string }, d: PreviewManifest["downloads"][string], title: string): Promise<string> {
-  await codingTab(ctx);
+  const session = await codingTab(ctx);
   const key = readManifest().contributes.ui[0]?.key ?? fail("the manifest names no panel key");
   const first = await openPanel(ctx, title, key);
   const before: PanelState = first;
@@ -483,6 +483,11 @@ async function fetchAndRead(ctx: ExampleCtx, parsed: { name: string; path: strin
   const reopened = await openPanel(ctx, title, key);
   if (reopened.state !== "ready" || reopened.problem !== "") fail(`device preview after reopening: ${JSON.stringify(reopened)}`);
   row("panel reopened with the device bar and the installed tool");
+  // The model is scripted. The coding session, its tool discovery, caller identity, plugin host and simctl are real.
+  // Booting waits for the desktop to exit, so the two don't compete for the runner's memory.
+  const listed = await callTurn(ctx, session, "Simulator", { do: "list" });
+  if (listed.result.isError || !/· iPhone .* · iOS .* · stopped/.test(listed.result.text)) fail("the coding session did not get a stopped iPhone from Simulator");
+  row("simulator PASS the coding session listed the runner's simulators through its own tool");
   return `the engine fetched ${parsed.name} in ${ms} ms (the panel's state after: ${last?.state}), its stamp carries the pinned size ${d.size} and SHA-256, and ${parsed.path} is in the unpacked folder and executable`;
 }
 

@@ -16,7 +16,7 @@ import type { OwnToolAnswer, TriggerCame } from "../api/plugin-api";
 /** Why a look brought nothing. `now`: only the person can help, so it is said at once. `rate`: the service asks for rest. `connection`: it wasn't reached. */
 export interface LookFailure { why: string; now?: true; rate?: true; /** With `rate`: how long it said it wants to be left alone. */ restMs?: number; connection?: true }
 /** What a look found: the mark to go on from, and each new message in words. `more`: there were more than one look takes. */
-export interface LookFound<M> { mark: M; messages: string[]; more?: true; /** What the place is called, for the lists. */ label?: string }
+export interface LookFound<M> { mark: M; messages: string[]; more?: true; /** More is known to be there: it looks again at once. */ again?: true; /** What the place is called, for the lists. */ label?: string }
 
 /** Calls one of the plugin's own reading tools. */
 export type ReadTool = (tool: string, input: Record<string, unknown>) => Promise<OwnToolAnswer>;
@@ -94,7 +94,9 @@ export function keptInFile<M>(folder: string | undefined, name: string): KeptWat
   };
 }
 
-interface Watch<F> { fields: F; key: string; timer?: () => void }
+interface Watch<F> { fields: F; key: string; timer?: () => void; /** The service said that something is new for it (`soon`). */ soon?: true }
+/** What the service says comes together is told together: so long is waited for more. */
+export const GATHER_MS = 2_000;
 /** The fields as a routine's file has them, with what their ids are called. */
 const named = ({ names: _had, ...raw }: Record<string, unknown>, names: Record<string, string>): Record<string, unknown> => ({ ...raw, ...(Object.keys(names).length === 0 ? {} : { names }) });
 const failed = (l: LookFound<unknown> | LookFailure): l is LookFailure => "why" in l;
@@ -108,6 +110,9 @@ export class MessageWatch<F, M> {
   #turn: Promise<unknown> = Promise.resolve();
   /** The service asked for rest: no watch looks before. (They all look with the same sign-in.) */
   #rest = 0;
+  /** The look that is going asked the service: only then a breath follows it. */
+  #asked = false;
+  readonly #read: ReadTool = (tool, input) => { this.#asked = true; return this.#o.read(tool, input); };
   #closed = false;
 
   constructor(o: MessageWatchOptions<F, M>) {
@@ -151,6 +156,30 @@ export class MessageWatch<F, M> {
     if (k !== undefined) { k.gone = this.#o.now(); this.#save(); }
   }
 
+  /** How many routines wait here. */
+  get size(): number { return this.#watches.size; }
+
+  /** The service itself said that something is new: those it is for look at once, and not only when their time comes. */
+  soon(which: (f: F) => boolean): void {
+    for (const [routine, w] of this.#watches) {
+      if (w.soon === true || !which(w.fields)) continue;
+      w.soon = true;
+      // (One that looks right now looks once more after it.)
+      if (w.timer !== undefined) { w.timer(); this.#next(routine, w); }
+    }
+  }
+
+  /** How often it looks is another now (`everyMs`): the waiting ones wait anew. */
+  again(): void {
+    for (const [routine, w] of this.#watches) if (w.timer !== undefined) { w.timer(); this.#next(routine, w); }
+  }
+
+  /** What each routine's line says now. */
+  summaries(): { routine: string; fields: F; summary: string }[] {
+    const { source } = this.#o;
+    return [...this.#watches].map(([routine, w]) => ({ routine, fields: w.fields, summary: source.summary(w.fields, this.#kept[routine]?.label ?? this.#labels.get(w.key), source.everyMs(w.fields, this.#watches.size)) }));
+  }
+
   close(): void {
     this.#closed = true;
     for (const w of this.#watches.values()) w.timer?.();
@@ -160,19 +189,22 @@ export class MessageWatch<F, M> {
   #room(): void { if (this.#watches.size >= WATCHES_MAX) throw new Error(`${WATCHES_MAX} routines wait for messages from ${this.#o.source.service} here already, which is the most`); }
   #save(): void { try { this.#o.kept.write(this.#kept); } catch (err) { this.#o.log?.(`where the watches stand couldn't be kept: ${err instanceof Error ? err.message : String(err)}`); } }
 
-  /** One after another, with a breath between. */
+  /** One after another, with a breath between where the service was asked. */
   #one<T>(fn: () => Promise<T>): Promise<T> {
-    const run = this.#turn.then(fn);
-    this.#turn = run.catch(() => undefined).then(() => (this.#o.wait ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms))))(this.#o.source.betweenMs));
+    const run = this.#turn.then(() => { this.#asked = false; return fn(); });
+    this.#turn = run.catch(() => undefined).then(() => {
+      if (this.#asked) return (this.#o.wait ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms))))(this.#o.source.betweenMs);
+      return undefined;
+    });
     return run;
   }
 
   #next(routine: string, w: Watch<F>): void {
     const k = this.#kept[routine], now = this.#o.now(), every = this.#o.source.everyMs(w.fields, this.#watches.size);
-    const due = Math.max(k === undefined ? now : k.at + every, k?.restUntil ?? 0, this.#rest);
+    const due = Math.max(k === undefined ? now : w.soon === true ? now + GATHER_MS : k.at + every, k?.restUntil ?? 0, this.#rest);
     w.timer = this.#o.after(Math.max(0, due - now), () => {
       delete w.timer;
-      void this.#one(async () => { if (this.#watches.get(routine) === w && this.#o.now() >= this.#rest) await this.#look(routine, w); })
+      void this.#one(async () => { if (this.#watches.get(routine) !== w || this.#o.now() < this.#rest) return; delete w.soon; await this.#look(routine, w); })
         .catch((err: unknown) => this.#o.log?.(`${routine}: ${err instanceof Error ? err.message : String(err)}`))
         .finally(() => { if (this.#watches.get(routine) === w && !this.#closed) this.#next(routine, w); });
     });
@@ -181,7 +213,7 @@ export class MessageWatch<F, M> {
   async #look(routine: string, w: Watch<F>): Promise<void> {
     const { source } = this.#o, had = this.#kept[routine];
     // (An answer nobody foresaw is one that can't be read: the watch goes on.)
-    const look = await source.look(w.fields, had?.mark, this.#o.read, this.#o.now(), false).catch((err: unknown): LookFailure => ({ why: `its answer couldn't be read (${err instanceof Error ? err.name : "an error"})` }));
+    const look = await source.look(w.fields, had?.mark, this.#read, this.#o.now(), false).catch((err: unknown): LookFailure => ({ why: `its answer couldn't be read (${err instanceof Error ? err.name : "an error"})` }));
     if (this.#watches.get(routine) !== w) return;
     const now = this.#o.now(), label = this.#labels.get(w.key), base: KeptWatch<M> = { ...(had ?? { key: w.key, ...(label === undefined ? {} : { label }) }), at: now };
     if (failed(look)) {
@@ -205,6 +237,7 @@ export class MessageWatch<F, M> {
       try { await this.#o.fire(routine, runText(source.service, look), { messages: look.messages.length, in: [source.service, ...(name === undefined ? [] : [name])].join(", ") }); }
       catch (err) { if (had !== undefined) { this.#kept[routine] = { ...had, at: now }; this.#save(); } throw err; }
     }
+    if (look.again === true) w.soon = true;
     this.#kept[routine] = { ...k, mark: look.mark, ...(look.label === undefined ? {} : { label: look.label }) };
     this.#save();
   }

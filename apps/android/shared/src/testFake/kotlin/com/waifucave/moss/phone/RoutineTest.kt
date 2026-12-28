@@ -212,6 +212,7 @@ class RoutineTest {
         assertEquals("When a Slack message comes", e.trigger?.title)
         assertEquals(listOf("in", "from", "words", "every"), e.trigger?.form?.map { it.key })
         assertEquals("whom it waits for by name, not by the id", mapOf("in" to "Anna Example"), e.values)
+        assertTrue("how it works now, in the plugin's words", e.trigger!!.note!!.startsWith("MOSS looks by itself."))
         assertFalse("nothing is changed", e.canSave)
         e.values = e.values + ("from" to "  ")
         assertFalse("an empty field that was empty is no change", e.canSave)
@@ -241,6 +242,7 @@ class RoutineTest {
         // An older environment names nobody: the id, as it was.
         val old = com.waifucave.moss.phone.model.RoutineTrigger.of(org.json.JSONObject("""{"type":"slack","title":"When a Slack message comes","fields":{"in":"U0ANNA00001"},"form":[{"key":"in","title":"Channel or person"}]}"""))
         assertEquals(mapOf("in" to "U0ANNA00001"), old?.shown)
+        assertNull(old?.note)
     }
 
     @Test fun whatACallStartsShowsItsAddressOrThatThereIsNone() = runTest {

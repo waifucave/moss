@@ -53,6 +53,7 @@ import { SETTINGS_PART, type KeyTarget } from "./ui/tree-calls";
 import { AnswerKey, KeyRegistration, fileVault, memoryVault, safeStorageVault } from "./answer-key";
 import { AppLog, appLogPath, LineLimiter } from "./app-log";
 import { fileLine } from "./file-log";
+import { REPLY_FAILURE } from "../../../../packages/app-release/src/reply-log";
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
 import { answerAside, SmallWindow, useShown } from "@waifucave/moss-app-release/small-window";
 import { installGpuGuard, nodeGpuFiles, watchDrawing } from "@waifucave/moss-app-release/gpu-guard";
@@ -4861,6 +4862,7 @@ function watchWindow(win: BrowserWindow): void {
   win.webContents.on("console-message", (event) => {
     const e = event as unknown as { message?: unknown };
     if (typeof e.message === "string" && /^the part .* stopped/.test(e.message)) log(`layers: ${e.message.replace(/\s+/g, " ").slice(0, 300)}`);
+    if (typeof e.message === "string" && REPLY_FAILURE.test(e.message)) log(e.message);
   });
   win.webContents.on("before-input-event", (event, input) => {
     if (input.type === "keyUp" && !isBackgroundWindow(id)) {

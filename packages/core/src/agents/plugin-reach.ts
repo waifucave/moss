@@ -1,3 +1,4 @@
+import { attachFirst } from "../tree/attach-first";
 // How MOSS's plugins reach an agent session (spec §9.3 "How plugins reach an ACP agent", [D]): a coding session the
 // user started, or a bot's delegation, on any backend.
 //
@@ -47,7 +48,7 @@ import { bridgeToolOf } from "./tool-shows";
 import { waitsToLoad, type AgentSessionFacts, type BridgeCallContext, type BridgeToolDef, type BridgeToolSource, type GlossaryAnswer, type PendingApp } from "./bridge/tools";
 import { NO_PARTS, type PluginParts, type PluginPartsSource } from "./placement";
 import { heldIn, heldLines, mayHave } from "./held-tools";
-import { followPlace, type PhoneEnvironment } from "../tree/route";
+import { pluginPlace, type PhoneEnvironment } from "../tree/route";
 import type { TreeDirectory } from "../tree/tree";
 import {
   RUN_TOOL_DESCRIPTION, RUN_TOOL_NAME, RUN_TOOL_SCHEMA, environmentNameIn, hasOtherEngine, innerOfRunTool, namedEnvironment, otherToolItems, otherToolsOf, prepareRunTool, runToolConcurrent,
@@ -432,9 +433,11 @@ function pageSite(
     callTool: async (name, args, signal, ticket) => {
       // Only a call this gate allowed runs (its ticket); one made any other way is refused.
       if (typeof ticket !== "object" || ticket === null || !issued.has(ticket)) throw new Error("this call wasn't approved");
+      const current = d.environments?.of(s.id)?.attached;
+      if (current !== undefined && call.at !== undefined && current !== call.at) return pageResult([{ type: "text", text: attachFirst(call.at) }], true);
       const g = ticket as Extract<Gated, { ok: true }>;
       const found: FoundTool = { server, tool: { ...tool, name } };
-      const r = await execute(s, pageCtx, found, g, `mcp-app-${crypto.randomUUID()}`, () => {}, signal, call.at);
+      const r = await execute(s, pageCtx, found, g, `mcp-app-${crypto.randomUUID()}`, () => {}, signal, call.at ?? current);
       return pageResult(r.final.content, r.final.isError, r.final === r.out ? r.result : undefined);
     },
   };
@@ -445,15 +448,14 @@ export function agentPluginTools(d: AgentPluginReachDeps): BridgeToolSource {
   const listing = (s: AgentSessionFacts | undefined) => (s === undefined ? new Map<string, BridgeTool>() : bridgeToolsOf(sessionServers(d, s)));
   type CallArgs = Parameters<BridgeToolSource["call"]>;
   const { gate, execute } = pipeline(d);
-  /** Where an attached session's call runs: a built-in that follows the attach, on the attached environment (or the one line when
-   *  it can't run there); any other tool at home. Undefined: as it always ran. */
+  /** Use the live attachment, as in the bot driver. */
   const placeOf = (s: AgentSessionFacts, found: FoundTool): { at: string } | { line: string } | undefined => {
     const env = d.environments;
     const where = env?.of(s.id);
-    if (env === undefined || where === undefined || found.server.computers === undefined) return undefined;
+    if (env === undefined || where === undefined) return undefined;
+    if (found.server.computers === undefined) return { at: where.attached };
     const self = env.tree.directory.self();
-    if (found.tool.followsAttach !== true) return found.server.computers.includes(self) ? { at: self } : undefined;
-    return followPlace({ self, ...(where.phone === undefined ? {} : { phone: where.phone }), attached: where.attached, computers: found.server.computers, directory: env.tree.directory });
+    return pluginPlace({ self, ...(where.phone === undefined ? {} : { phone: where.phone }), attached: where.attached, computers: found.server.computers, directory: env.tree.directory }, found.tool.followsAttach === true);
   };
   /** The deps a `run_tool` call is checked with, and its per-call concurrency answer is asked with: the same ones,
    *  read live at each call (in memory: this session's servers, the other environments' tools, the tree). */
@@ -461,6 +463,7 @@ export function agentPluginTools(d: AgentPluginReachDeps): BridgeToolSource {
     const env = d.environments!;
     const self = env.tree.directory.self();
     return {
+      attached: () => env.of(s.id)?.attached ?? self,
       self: () => self,
       home: () => new Set(sessionServers(d, s, { keepOff: true }).flatMap((sv) => sv.tools.map((t) => `mcp__${sv.server}__${t.name}`))),
       others: () => sessionOthers(d, s),
@@ -614,7 +617,7 @@ export function agentPluginTools(d: AgentPluginReachDeps): BridgeToolSource {
       const began = Date.now();
       // `run_tool`: the log names the INNER tool and where it runs.
       const inner = c.tool === RUN_TOOL_NAME ? innerOfRunTool(c.input) : undefined;
-      const named = inner === undefined ? c.tool : `${inner.tool} on ${inner.environment} (run_tool)`;
+      const named = inner === undefined ? c.tool : `${inner.tool} on ${inner.environment ?? d.environments?.of(sessionId)?.attached ?? "the attached environment"} (run_tool)`;
       d.log?.(`${sessionId}: plugin tool call ${c.callId ?? "?"} ${named} received`);
       const slow = setInterval(() => d.log?.(`${sessionId}: plugin tool call ${c.callId ?? "?"} ${named} still waiting after ${Math.round((Date.now() - began) / 1000)} s, in: ${stage}`), 30_000);
       slow.unref?.();
@@ -764,10 +767,10 @@ export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "server
       serves: (pluginId, entryScope) => servesSession({ registry: d.registry }, session, pluginId, entryScope),
       servers: () => onBridge,
       ...(session.bot === undefined ? {} : { bot: session.bot }),
-      // The tools only another environment has, on the ones this session attached to: found with their schemas, run with run_tool.
+      // The tools only another environment has, found with their schemas, run after attaching.
       others: () => {
         const where = d.environments?.of(session.id);
-        return where === undefined || d.environments === undefined ? [] : otherToolItems(sessionOthers(d, session), where.visited, d.environments.tree.directory.self(), (name) => d.environments!.tree.directory.get(name)?.online === true);
+        return where === undefined || d.environments === undefined ? [] : otherToolItems(sessionOthers(d, session), d.environments.tree.directory.self(), (name) => d.environments!.tree.directory.get(name)?.online === true);
       },
     });
     // Each name in the index's words, as the bridge says it (an agent calls a tool by its bridge name).

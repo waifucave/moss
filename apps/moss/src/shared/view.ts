@@ -405,6 +405,8 @@ export interface RoutineTrigger {
   fields: Record<string, string>;
   /** What a field's value is called, where the value is an id: shown in its place. */
   names?: Record<string, string>;
+  /** How it works now, in the plugin's words. */
+  note?: string;
   form: { key: string; title: string; required?: true; example?: string; max?: number }[];
 }
 

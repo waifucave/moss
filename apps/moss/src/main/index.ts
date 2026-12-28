@@ -36,6 +36,7 @@ import { WINDOW_PAUSED_CHANNEL, WINDOW_PAUSED_SYNC_CHANNEL, WindowPauseTracker }
 import { bringWindowForward, KeptNotices, needsYouShown, OwnChangeNotifier } from "./needs-you";
 import { NOTIFICATION_KEYS, type NotificationKey } from "../shared/view";
 import { fileLine } from "./file-log";
+import { REPLY_FAILURE } from "../../../../packages/app-release/src/reply-log";
 import { takeEraseResult } from "./erase-outcome";
 import { daemonEndpoint, dial, type DaemonClient } from "./client";
 import { bundlePathOf, carriesHost, runningFolderOf, writeOwnRecord } from "./install-record";
@@ -745,6 +746,9 @@ async function openWindow(): Promise<BrowserWindow> {
 
 function wireWindow(win: BrowserWindow, panel: boolean): void {
   const id = win.id;
+  win.webContents.on("console-message", (event) => {
+    if (event.frame === win.webContents.mainFrame && REPLY_FAILURE.test(event.message)) log(event.message);
+  });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (e) => e.preventDefault());
   win.webContents.on("will-frame-navigate", (e) => {

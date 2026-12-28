@@ -5,6 +5,7 @@
 // the crash rules. What a worker writes to its console becomes its plugin's log lines (`pluginHost.log`).
 import { checkRunFiles, type RunFileCheck } from "./run-file";
 import { HEARTBEAT_TIMEOUT_MS } from "../contracts/plugin-host";
+import { paused, sample, type WaitClock } from "../clock/running-time";
 import { ContractError } from "../contracts/common";
 import { portPeer, type RpcPeer } from "./link";
 import { headOverLimit, type HeaderPairs } from "./fetch-wire";
@@ -23,6 +24,7 @@ export interface HostMuxOptions {
   spawnWorker(params: StartParams): WorkerHandle;
   /** How often the heartbeat runs; a worker that misses it for `HEARTBEAT_TIMEOUT_MS` is ended. */
   heartbeatMs?: number;
+  clock?: WaitClock;
 }
 
 export class HostMux {
@@ -35,7 +37,7 @@ export class HostMux {
   readonly #fetchOwner = new Map<string, string>();
   /** The plugin whose worker opened each socket. */
   readonly #socketOwner = new Map<string, string>();
-  readonly #timer: ReturnType<typeof setInterval>;
+  readonly #stopHeartbeat: () => void;
 
   constructor(o: HostMuxOptions) {
     this.#o = o;
@@ -111,19 +113,34 @@ export class HostMux {
         if (m === "pluginHost.socketClosed") this.#socketOwner.delete(x.socketId);
       });
     }
-    this.#timer = setInterval(() => void this.#heartbeat(), o.heartbeatMs ?? 10_000);
-    (this.#timer as { unref?: () => void }).unref?.();
+    const every = o.heartbeatMs ?? 10_000, clock = o.clock;
+    let last = sample(clock);
+    const beat = () => {
+      const now = sample(clock);
+      const resumed = paused(last, now, every);
+      last = now;
+      this.#heartbeat(now.mono, resumed);
+    };
+    if (clock) {
+      const tick = () => { timer = clock.setTimeout(tick, every); beat(); };
+      let timer = clock.setTimeout(tick, every);
+      this.#stopHeartbeat = () => clock.clearTimeout(timer);
+    } else {
+      const timer = setInterval(beat, every);
+      (timer as { unref?: () => void }).unref?.();
+      this.#stopHeartbeat = () => clearInterval(timer);
+    }
     d.onClose(() => this.close());
   }
 
   close(): void {
-    clearInterval(this.#timer);
+    this.#stopHeartbeat();
     for (const id of [...this.#workers.keys()]) this.#end(id);
   }
 
   #spawn(x: StartParams): void {
     const w = this.#o.spawnWorker(x);
-    const entry: { w: WorkerHandle; lastSeen: number; ending?: boolean } = { w, lastSeen: Date.now() };
+    const entry: { w: WorkerHandle; lastSeen: number; ending?: boolean } = { w, lastSeen: sample(this.#o.clock).mono };
     this.#workers.set(x.pluginId, entry);
     const d = this.#o.daemon;
     const pluginId = x.pluginId;
@@ -215,15 +232,16 @@ export class HostMux {
     e.w.terminate();
   }
 
-  async #heartbeat(): Promise<void> {
-    const now = Date.now();
+  #heartbeat(now: number, resumed: boolean): void {
     for (const [pluginId, e] of this.#workers) {
+      // Start a fresh response window for every worker before judging silence.
+      if (resumed) e.lastSeen = now;
       if (now - e.lastSeen > HEARTBEAT_TIMEOUT_MS) {
         this.#end(pluginId);
         this.#o.daemon.notify("pluginHost.state", { pluginId, state: "heartbeat-missed", reason: `no answer to the heartbeat for ${Math.round(HEARTBEAT_TIMEOUT_MS / 1000)} seconds` });
         continue;
       }
-      void e.w.peer.request("ping", null).then(() => void (e.lastSeen = Date.now()), () => {});
+      void e.w.peer.request("ping", null).then(() => void (e.lastSeen = sample(this.#o.clock).mono), () => {});
     }
   }
 }

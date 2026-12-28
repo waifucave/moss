@@ -5,11 +5,11 @@ import { MossApprovalBroker } from "../../src/approvals/broker";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import type { ApprovalRequest } from "../../src/contracts/approval-broker";
 import type { TurnInput } from "../../src/contracts/session-host";
-import { settingsTools } from "../../src/settings-list/bot-tools";
+import { settingsAtAttachment, settingsTools, type SettingsTools } from "../../src/settings-list/bot-tools";
 import type { SettingsSources } from "../../src/settings-list/entries";
 import { SettingsList } from "../../src/settings-list/service";
 
-function world(o: { yes?: boolean; started?: TurnInput; readOnly?: boolean } = {}) {
+function world(o: { attachment?: SettingsTools["attachment"]; yes?: boolean; started?: TurnInput; readOnly?: boolean } = {}) {
   const box = { level: "ask-risky", app: "ask" }, asked: ApprovalRequest[] = [];
   const sources: SettingsSources = {
     self: () => ({ name: "Studio", device: "a".repeat(32), os: "macos", level: box.level as never }), mainName: () => "Studio",
@@ -19,11 +19,13 @@ function world(o: { yes?: boolean; started?: TurnInput; readOnly?: boolean } = {
   const list = new SettingsList({
     sources, computers: () => [{ name: "Studio", device: "a".repeat(32), self: true, online: true }], peerFeatures: () => [], request: async () => ({}), store: { read: () => ({}), write: () => {} }, emit: () => {}, now: () => 1,
   });
-  const tools = settingsTools({
+  const deps: SettingsTools = {
+    ...(o.attachment ? { attachment: o.attachment } : {}),
     list, session: "code_1", home: "/nowhere", origin: () => (o.started === undefined ? "user" : "agent"), ...(o.started === undefined ? {} : { started: () => o.started }), granted: () => true, nameOf: () => "Tests",
     routines: () => undefined, step: async () => ({}), dispatch: async () => ({}), request: async (r) => { asked.push(r); return o.yes === true; },
-  });
-  return { box, asked, call: (input: unknown) => settingsCall(input, { tools, readOnly: o.readOnly === true }) };
+  };
+  const tools = settingsTools(deps).map(def => settingsAtAttachment(deps, def));
+  return { box, asked, tools, call: (input: unknown) => settingsCall(input, { tools, readOnly: o.readOnly === true }) };
 }
 const titles = (asked: ApprovalRequest[]) => asked.map((r) => (r.fields.title as { text: string }).text);
 const APP = "opensky:com.apple.TextEdit";
@@ -69,4 +71,30 @@ test("its card is the session's own, and names no bot", async () => {
   expect((await broker.request(w.asked[0]!, {})).allowed).toBe(false);
   expect(await card).toMatchObject({ session: "code_1", fields: { title: { text: "Always allow this app?" } } });
   expect(await card).not.toHaveProperty("bot");
+});
+
+test("settings use the live attachment with a stable schema", async () => {
+  let name = "Laptop";
+  const w = world({ attachment: { self: "Studio", current: () => name } });
+  const call = { do: "set", id: APP, value: "refuse", environment_id: "Studio" };
+  expect(w.tools.find(t => t.name === "SettingsSet")!.inputSchema).not.toHaveProperty("properties.environment_id");
+  expect(await w.call(call)).toEqual({ text: "That is on Studio. Call attach_environment with Studio first.", isError: true });
+  expect(w.box.app).toBe("ask");
+  expect(w.asked).toEqual([]);
+  name = "Studio";
+  expect((await w.call(call)).isError).toBe(false);
+  expect(w.box.app).toBe("refuse");
+  expect(JSON.parse((await w.call({ do: "get", id: APP })).text).value).toBe("refuse");
+});
+
+test("a routine action remains available while attached elsewhere", async () => {
+  const calls: unknown[] = [];
+  const def = settingsAtAttachment({ attachment: { self: "Studio", current: () => "Laptop" } } as SettingsTools, {
+    name: "SettingsAction", description: "", inputSchema: {},
+    run: async input => { calls.push(input); return { text: "done", isError: false }; },
+  });
+  const action = { action: "routine.list", params: {} };
+  expect((await def.run(action)).isError).toBe(false);
+  expect((await def.run({ action: "plugin.list", params: {} })).text).toContain("attach_environment with Studio");
+  expect(calls).toEqual([action]);
 });

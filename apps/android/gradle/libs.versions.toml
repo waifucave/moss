@@ -17,6 +17,8 @@ robolectric = "4.14.1"
 openui = "1.3.0"
 ksp = "2.3.14"
 roborazzi = "1.56.0"
+# Formulas in a reply (huarangmeng/latex, MIT): drawn in Compose, no web page; its KaTeX fonts (MIT) are the second artifact.
+latex = "1.9.1"
 # The real engine client (:engine): the shared core's binding needs JNA; payloads are read with kotlinx.serialization's
 # JSON tree (no compiler plugin). The instrumented tests run on AndroidX Test.
 jna = "5.15.0"
@@ -53,6 +55,8 @@ androidx-camera-lifecycle = { module = "androidx.camera:camera-lifecycle", versi
 androidx-camera-view = { module = "androidx.camera:camera-view", version.ref = "camerax" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
 openui-compose = { module = "com.openui:openui-compose", version.ref = "openui" }
+latex-renderer = { module = "io.github.huarangmeng:latex-renderer", version.ref = "latex" }
+latex-fonts-katex = { module = "io.github.huarangmeng:latex-fonts-katex", version.ref = "latex" }
 openui-ksp = { module = "com.openui:openui-ksp", version.ref = "openui" }
 kotlin-compiler-embeddable = { module = "org.jetbrains.kotlin:kotlin-compiler-embeddable", version.ref = "kotlin" }
 

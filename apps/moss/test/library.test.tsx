@@ -2,6 +2,7 @@
 // session and its bot. What the page itself does has its rows with the page (plugins/moss/plugins/panel/test/library.test.tsx).
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
+import { onCaughtError } from "../../../packages/app-release/src/reply-log";
 import type { BotRow } from "../src/shared/view";
 
 GlobalRegistrator.register();
@@ -9,6 +10,7 @@ afterAll(async () => { await GlobalRegistrator.unregister(); });
 const { act, cleanup, fireEvent, render } = await import("@testing-library/react");
 const { createElement: h } = await import("react");
 const { Library } = await import("../src/window/Library");
+const { breakMarkdown } = await import("../../../plugins/moss/plugins/conversation/test/throw-markdown");
 
 const bots = [{ id: "luna", name: "Luna", mood: "idle", unread: false }, { id: "wren", name: "Wren", mood: "idle", unread: false }] as BotRow[];
 const of = (id: string, name: string) => ({ title: name, bot: { id, name } });
@@ -44,13 +46,23 @@ beforeEach(() => {
 afterEach(cleanup);
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
 async function draw() {
-  const went: string[] = [], r = render(h(Library, { bots, onBot: (id: string) => { went.push(id); } }));
+  const went: string[] = [], r = render(h(Library, { bots, onBot: (id: string) => { went.push(id); } }), { onCaughtError });
   await settle();
   const press = async (name: string | RegExp, role = "button") => { await act(async () => { fireEvent.click(r.getAllByRole(role, { name })[0]!); }); await settle(); };
   const file = async (name: string) => { await act(async () => { fireEvent.click(r.container.querySelector(`[title="${name}"][data-item]`)!); }); await settle(); };
   const asked = () => calls.filter(([m]) => m === "library.list").at(-1)![1];
   return { r, went, press, file, asked };
 }
+
+test("the Library keeps the file list and preview when its Markdown reader throws", async () => {
+  const broken = breakMarkdown("# The notes");
+  try {
+    const { r, file } = await draw();
+    await file("Notes.md");
+    expect(r.container.querySelector(".cl-library__viewer [data-reply-plain]")?.textContent).toBe("# The notes");
+    expect(r.container.querySelectorAll(".cl-library__name").length).toBe(4);
+  } finally { broken.mockRestore(); }
+});
 
 test("every file stands there, and whose, one bot's and a type are asked of the engine", async () => {
   const { r, press, asked } = await draw();

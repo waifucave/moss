@@ -33,6 +33,7 @@ export interface ScreenViewProps {
   /** The view is drawn but out of sight (another tab in front): it lets go of what is held and stops decoding. */
   hidden?: boolean;
   hooks?: Partial<SessionHooks>;
+  overlayNotices?: boolean;
 }
 
 const LIST_EVERY_MS = 10_000;
@@ -44,7 +45,7 @@ const MUTED = "moss/screen-view.muted";
 const wantsSound = (): boolean => { try { return localStorage.getItem(MUTED) === null; } catch { return true; } };
 const keepSound = (on: boolean): void => { try { if (on) localStorage.removeItem(MUTED); else localStorage.setItem(MUTED, "1"); } catch { /* not kept */ } };
 
-export function ScreenView({ sources, header = null, pick, onShown, floating = false, hidden = false, hooks }: ScreenViewProps) {
+export function ScreenView({ sources, header = null, pick, onShown, floating = false, hidden = false, overlayNotices = false, hooks }: ScreenViewProps) {
   const [computers, setComputers] = useState<Environment[] | undefined>(undefined);
   const [computer, setComputer] = useState<string | undefined>(undefined);
   /** The displays of the computer pressed, when it has several. */
@@ -178,6 +179,12 @@ export function ScreenView({ sources, header = null, pick, onShown, floating = f
   }, [shown]);
 
   const viewer = controlling ? shown?.view.viewer : undefined;
+  const noteClass = overlayNotices ? undefined : "cl-screen__note";
+  const notices = shown && state ? <>
+    {state.relayed ? <p className={noteClass} role="status" data-relay-notice>{RELAY_NOTICE}</p> : null}
+    {state.session !== undefined && state.phase === "live" ? <p className={noteClass} role="status" data-screen-session={state.session}>{sessionLine(state.session, controlling)}</p> : null}
+    {state.notice !== undefined ? <p className={noteClass} role="status" data-screen-notice>{shown.computer} — {state.notice}</p> : null}
+  </> : null;
   const title = <span className="cl-screen__title">{shown !== undefined ? windowText("moss.screen-view.named.screenOf", { computer: shown.computer }) : windowText("moss.screen-view.ui.screen")}</span>;
   return (
     <div className="cl-screen-panel" data-screen-panel>
@@ -215,9 +222,7 @@ export function ScreenView({ sources, header = null, pick, onShown, floating = f
       ) : null}
       {shown !== undefined && state !== undefined ? (
         <>
-          {state.relayed ? <p className="cl-screen__note" role="status" data-relay-notice>{RELAY_NOTICE}</p> : null}
-          {state.session !== undefined && state.phase === "live" ? <p className="cl-screen__note" role="status" data-screen-session={state.session}>{sessionLine(state.session, controlling)}</p> : null}
-          {state.notice !== undefined ? <p className="cl-screen__note" role="status" data-screen-notice>{shown.computer} — {state.notice}</p> : null}
+          {!overlayNotices && notices}
           <div
             ref={box} className="cl-screen__view" role="group" aria-label={(controlling ? windowText("moss.screen-view.named.control", { computer: shown.computer }) : windowText("moss.screen-view.named.watch", { computer: shown.computer }))} data-screen-view data-phase={state.phase}
             style={{ aspectRatio: `${shown.display.width} / ${shown.display.height}`, "--cl-screen-ratio": shown.display.width / shown.display.height } as CSSProperties}
@@ -236,6 +241,7 @@ export function ScreenView({ sources, header = null, pick, onShown, floating = f
             onContextMenu={(e) => e.preventDefault()}
           >
             <canvas ref={canvas} className="cl-screen__canvas" />
+            {overlayNotices && <div className="cl-screen__notices">{notices}</div>}
             {cursor?.shape !== undefined ? (
               <img
                 alt="" draggable={false} src={`data:image/png;base64,${cursor.shape.png}`} className="cl-screen__cursor" data-screen-cursor

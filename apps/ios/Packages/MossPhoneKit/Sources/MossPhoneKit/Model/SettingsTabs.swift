@@ -8,6 +8,9 @@ public enum SettingsPage: Hashable, Sendable {
     case phone
     /// What this build is.
     case about
+    /// The software of others in the app, and one licence of it.
+    case licences
+    case licence(Licences.Part)
     case shard
     /// One section of the engine's list, opened at its top or at one setting (`focus`, from a search).
     case tab(String, focus: String?)

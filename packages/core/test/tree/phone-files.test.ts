@@ -213,7 +213,7 @@ describe("the router", () => {
     const r = router();
     r.attachPhone({ device: DEVICE, name: PHONE });
     expect(r.route("Write", { file_path: "a.txt", content: "" })).toMatchObject({ kind: "other", computer: PHONE, cwd: `home/${PHONE}`, online: true });
-    expect(r.route("Read", { file_path: "home/Studio/a.txt" })).toMatchObject({ kind: "here" });
+    expect(r.route("Read", { file_path: "home/Studio/a.txt" })).toMatchObject({ kind: "refused", reason: expect.stringContaining("attach_environment with Studio") });
     const shell = r.route("Bash", { command: "ls" });
     expect(shell).toMatchObject({ kind: "refused" });
     expect((shell as { reason: string }).reason).toContain("A phone has no shell");
@@ -222,7 +222,10 @@ describe("the router", () => {
     expect(r.route("Write", { file_path: `home/${PHONE}/../x.txt`, content: "" })).toMatchObject({ kind: "refused" });
   });
 
-  test("not attached to it, its tree path reaches it", () => {
-    expect(router().route("Read", { file_path: `home/${PHONE}/a.txt` })).toMatchObject({ kind: "other", computer: PHONE, online: true });
+  test("a phone path requires attachment before reading or writing", () => {
+    const r = router();
+    for (const tool of ["Read", "Write"]) expect(r.route(tool, { file_path: `home/${PHONE}/a.txt` })).toEqual({ kind: "refused", reason: `That is on ${PHONE}. Call attach_environment with ${PHONE} first.` });
+    r.attachPhone({ device: DEVICE, name: PHONE });
+    expect(r.route("Write", { file_path: `home/${PHONE}/a.txt` })).toMatchObject({ kind: "other", computer: PHONE, online: true });
   });
 });

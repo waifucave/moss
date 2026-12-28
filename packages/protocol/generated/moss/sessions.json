@@ -13105,6 +13105,10 @@
                   "maxLength": 200
                 }
               },
+              "note": {
+                "type": "string",
+                "maxLength": 300
+              },
               "form": {
                 "maxItems": 16,
                 "type": "array",

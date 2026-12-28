@@ -657,7 +657,7 @@ fun ConversationScreen(
     KeepSessions(model.messages, model.linkedSessions)
     LinkedSession(linked, cards) { linked = null }
     AsksBeforeLarge(model.keptFiles)
-    CompositionLocalProvider(LocalBotTopHeight provides (if (bot == null) BOT_TOP_HEIGHT else titleHeight),
+    CompositionLocalProvider(LocalTableTopHeight provides headerHeight,
         LocalWork provides work, LocalReplyInterface provides reply, LocalKeptFiles provides model.keptFiles, LocalOpenSession provides openLinked,
         // A card in a bot's conversation leads to its agent's session; one in that session is there already.
         LocalOpenCardSession provides (if (bot != null) openLinked else null), LocalLinkedSessions provides model.linkedSessions,
@@ -989,7 +989,7 @@ internal fun dayLineSeen(under: Float): Float = (under / 6f).coerceIn(0f, 1f)
 
 /** At ordinary sizes the face and name occupy 92 dp. A larger name moves the list and sticky table headings down together. */
 internal val BOT_TOP_HEIGHT = 92.dp
-internal val LocalBotTopHeight = compositionLocalOf { BOT_TOP_HEIGHT }
+internal val LocalTableTopHeight = compositionLocalOf { BOT_TOP_HEIGHT }
 private val BOT_FACE = 64.dp
 private val BOT_CAPSULE_OVERLAP = 10.dp
 
@@ -1309,13 +1309,15 @@ internal fun MessageRow(
         }
         MessageRole.bot, MessageRole.agent -> {
             val reply = LocalReplyInterface.current.takeUnless { message.markdownOnly }
-            val segments = remember(body, reply != null) {
-                if (reply == null) listOf(MarkdownParser.Segment.Prose(body)) else MarkdownParser.segments(body)
+            val segments = remember(body, reply != null, message.coming) {
+                val source = if (message.coming && body.length <= MarkdownParser.MAX_CHARS)
+                    MarkdownTables.writing(body) else body
+                if (reply == null) listOf(MarkdownParser.Segment.Prose(source)) else MarkdownParser.segments(source)
             }
             val galleryFiles = remember(message.id, segments, message.files) { mutableStateMapOf<Any, Set<Int>>() }
             // A bot's words stand in bubbles and its components between them, on the conversation's own ground. One message still:
             // one speaker's small gap between the pieces, read in the order it was written.
-            val pieces = remember(segments, message.role) { if (message.role == MessageRole.bot || message.opened != null) replyPieces(segments, always = message.coming || message.cameAt != null) else null }
+            val pieces = remember(segments, message.role, message.opened, message.coming) { if (message.role == MessageRole.bot || message.opened != null) replyPieces(segments, always = message.coming || message.cameAt != null) else null }
             Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (pieces != null) 4.dp else 6.dp)) {
                 if (quote != null) QuoteStrip(quote)
                 if (pieces == null) Box(Modifier.moves(room, after, comes)) { Held(message, "0", body, can = message.role == MessageRole.bot) { ReplySurface(segments, message, speaker, style, true, 0, onOpenReplyFile, galleryFiles) } }
@@ -1329,9 +1331,9 @@ internal fun MessageRow(
                         val from = remember { if (comes && n == message.stood && message.became != null) room?.thinking?.invoke() else null }
                         Box(Modifier.moves(room, after + pieces.size - 1 - n, comes = comes && n >= message.stood && (from == null || !(piece is ReplyPiece.Words || piece is ReplyPiece.Table || piece is ReplyPiece.Code || piece is ReplyPiece.Part && piece.part.type == "choices")), moves = moves)) { Held(message, n.toString(), if (pieces.size == 1) body else piece.said, inReply = piece.inReply.takeIf { pieces.size > 1 || it != piece.said }, can = piece.holds && message.opened == null) { when (piece) {
                             is ReplyPiece.Words -> WordsBubble(style, wideWords(piece.blocks), message.title.takeIf { n == first }, room, from, moves) {
-                                MarkdownBlocks(piece.blocks, speaker = if (n == first) message.title ?: speaker else null, bubble = true)
+                                MarkdownBlocks(piece.blocks, speaker = if (n == first) message.title ?: speaker else null, bubble = style == ReplyStyle.Bubbles, across = style == ReplyStyle.FullWidth)
                             }
-                            is ReplyPiece.Table -> TableBubble(piece.table, if (room != null && from != null) Modifier.becomes(room, from, moves, c.botBubble, c.secondary, rim = rimColour()) else null, if (room != null && from != null) Modifier.comesIn(room, moves) else Modifier)
+                            is ReplyPiece.Table -> if (style == ReplyStyle.FullWidth) CodeTable(piece.table) else TableBubble(piece.table, if (room != null && from != null) Modifier.becomes(room, from, moves, c.botBubble, c.secondary, rim = rimColour()) else null, if (room != null && from != null) Modifier.comesIn(room, moves) else Modifier)
                             is ReplyPiece.Code -> CodeBubble(piece.code, if (room != null && from != null) Modifier.becomes(room, from, moves, c.botBubble, c.secondary, rim = rimColour()) else null, if (room != null && from != null) Modifier.comesIn(room, moves) else Modifier)
                             is ReplyPiece.Mixed -> ReplySurface(piece.segments, message, speaker, style, n == first, n * 1000, onOpenReplyFile, galleryFiles)
                             is ReplyPiece.Part -> if (reply != null) BasicReply(piece.part, message, reply, onOpenReplyFile, replied, if (room != null && from != null) Modifier.becomes(room, from, moves, c.botBubble, c.secondary) else null, if (room != null && from != null) Modifier.comesIn(room, moves) else Modifier)
@@ -1354,8 +1356,7 @@ internal fun MessageRow(
                     val ink = if (c.dark) androidx.compose.ui.graphics.Color(0xFFCCCCCC) else c.secondary
                     Row(Modifier.offset(x = (-14).dp).horizontalScroll(rememberScrollState()).testTag("answer-actions"), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = {
-                            context.getSystemService(android.content.ClipboardManager::class.java)
-                                ?.setPrimaryClip(android.content.ClipData.newPlainText(phoneText("Answer"), message.text))
+                            copyMessage(context, message.text, mine = false)
                         }) { Icon(MossIcon.Copy.vector, phoneText("Copy answer"), tint = ink, modifier = Modifier.size(20.dp)) }
                         IconButton(onClick = {
                             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message.text)
@@ -1529,8 +1530,8 @@ internal fun AnsweredQuestionRow(question: AskedQuestion, asker: String, modifie
         if (parts.isEmpty()) AnswerRow(ended, given = false, whole)
         parts.forEachIndexed { i, part ->
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                // A plan that is over: its first part, and the rest at a press. Its headings are as they were while it waited, the words' own size.
-                if (part.plan != null) Box(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 3.dp).then(if (whole) Modifier else Modifier.heightIn(max = 140.dp)).clipToBounds()) { MarkdownText(part.plan, bubble = true) }
+                // A finished plan opens in place with the same formatting as the waiting plan.
+                if (part.plan != null) Box(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 3.dp).then(if (whole) Modifier else Modifier.heightIn(max = 140.dp)).clipToBounds()) { PlanText(part.plan) }
                 else Text(part.text, style = MossType.body, color = c.secondary, modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 3.dp))
                 rows[i]?.let { AnswerRow(it, given = true, whole) }
                 none(i)?.let { AnswerRow(it, given = false, whole) }

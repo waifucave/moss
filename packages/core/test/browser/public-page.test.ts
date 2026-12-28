@@ -3,11 +3,12 @@ import { PublicPages } from "../../src/browser/public-page";
 import { NetworkFilter, pageRequestAllowed, PUBLIC_PAGE_POLICY } from "../../src/browser/network";
 import type { AppTabPort } from "../../src/browser/service";
 import { FakeApp } from "./fakes";
+import { FakeClock } from "../../src/contracts/fakes/clock";
 
 const first = "https://concert.example/porto", second = "https://concert.example/lisbon";
 const plugin = "moss/trigger-page";
 
-function fixture(limitMs?: number, bot?: string) {
+function fixture(limitMs?: number, bot?: string, clock?: FakeClock) {
   const app = new FakeApp(), opened: string[] = [], blocked: string[][] = [];
   let battery = false, i = 0, url = "", peak = 0;
   const port: AppTabPort = {
@@ -22,7 +23,7 @@ function fixture(limitMs?: number, bot?: string) {
     },
     command: (id, command) => app.command(id, command), list: () => app.list(), configure: (c) => app.configure(c),
   };
-  const pages = new PublicPages({ app: () => port, newId: () => `read_${++i}`, battery: async () => battery, limitMs });
+  const pages = new PublicPages({ app: () => port, newId: () => `read_${++i}`, battery: async () => battery, limitMs, ...(clock && { clock }) });
   let answer = async () => ({ result: { value: { url, html: "<h2>Tickets</h2><p>12 left</p>", status: 200 } } });
   app.cdpAnswer = (method, p) => {
     if (method === "Page.getFrameTree") return { frameTree: { frame: { id: "main" } } };
@@ -39,11 +40,23 @@ function fixture(limitMs?: number, bot?: string) {
   return {
     app, pages, opened, blocked, peak: () => peak, power: (onBattery: boolean) => { battery = onBattery; },
     read: (at: string) => pages.read(plugin, at, () => ["*.closed.example"], bot),
-    wait: (fn: () => Promise<never>) => { answer = fn; },
+    wait: (fn: typeof answer) => { answer = fn; },
   };
 }
 
 describe("one-use public pages", () => {
+  test("a page that settles after a pause is read once and the tab closes", async () => {
+    const clock = new FakeClock(), f = fixture(20_000, "alpha", clock);
+    f.wait(async () => {
+      clock.stall(5 * 3_600_000);
+      clock.advance(0);
+      return { result: { value: { url: first, html: "ready", status: 200 } } };
+    });
+    expect(await f.read(first)).toMatchObject({ html: "ready" });
+    expect(f.opened).toEqual([first]);
+    expect(f.app.tabs.size).toBe(0);
+    expect(clock.pending()).toBe(0);
+  });
   test("two simultaneous reads open one after the other, with no tab left in the browser", async () => {
     const f = fixture();
     const got = await Promise.all([f.read(first), f.read(second)]);

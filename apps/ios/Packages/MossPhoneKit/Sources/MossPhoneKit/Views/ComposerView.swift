@@ -972,6 +972,7 @@ struct PlanComposerView: View {
     @State private var busy = false
     @State private var choosing = false
     @State private var planHeight: CGFloat?
+    @State private var planTop: CGFloat = 0
 
     init(question: AskQuestion, plan: String, then: PermissionLevel?, words: String = "", onWords: @escaping (String) -> Void = { _ in },
          onThen: @escaping (PermissionLevel, _ confirmed: Bool) async -> Void, onAnswer: @escaping (AskQuestion, [String: String]) async -> Bool) {
@@ -992,13 +993,15 @@ struct PlanComposerView: View {
             Text("Plan").font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle).accessibilityAddTraits(.isHeader)
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    MarkdownText(plan).frame(maxWidth: .infinity, alignment: .leading)
+                    MarkdownText(plan).inPlan().environment(\.replyStyle, .bubbles).environment(\.threadHead, planTop)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     // At the largest text sizes the answers come after the plan: pinned under it they took its room.
                     if typeSize.isAccessibilitySize { foot }
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { planHeight = $0 }
             }
             .frame(maxHeight: min(planHeight ?? 400, typeSize.isAccessibilitySize ? 640 : 400)).scrollBounceBehavior(.basedOnSize)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { planTop = $0 }
             .accessibilityIdentifier("plan-text")
             if !typeSize.isAccessibilitySize { foot }
         }

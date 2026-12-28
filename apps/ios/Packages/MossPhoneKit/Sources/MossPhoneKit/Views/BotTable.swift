@@ -53,6 +53,8 @@ struct BotTableWords: Hashable {
     }
 
     static func words(_ cell: AttributedString) -> String { String(cell.characters).trimmingCharacters(in: .whitespacesAndNewlines) }
+    static func spoken(_ cell: AttributedString) -> String { cell.spoken.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var spokenHeading: String { phoneText("Table: ") + head.map(Self.spoken).joined(separator: ", ") }
     private static func isNumber(_ s: String) -> Bool {
         s.range(of: #"^[~≈<>≤≥±+−-]*\s?[$€£¥₹]?\s?[+−-]?\d[\d.,:/'’\s]*(?:[%$€£¥₹×°]|\p{L}{1,4})?$"#, options: .regularExpression) != nil
     }
@@ -61,7 +63,7 @@ struct BotTableWords: Hashable {
     /// A row as it is read out: what it is about, then each cell after its head.
     func said(_ row: [AttributedString]) -> String {
         row.indices.compactMap { i in
-            let cell = Self.words(row[i]), name = head.indices.contains(i) ? Self.words(head[i]) : ""
+            let cell = Self.spoken(row[i]), name = head.indices.contains(i) ? Self.spoken(head[i]) : ""
             return cell.isEmpty ? nil : name.isEmpty ? cell : "\(name): \(cell)"
         }.joined(separator: ". ")
     }
@@ -133,6 +135,7 @@ private final class TableMeasure {
         func wide(_ text: AttributedString, _ base: UIFont, _ weight: UIFont.Weight) -> CGFloat {
             var sum: CGFloat = 0
             for run in text.runs {
+                if let formula = run[ReplyFormulaKey.self], let drawing = FormulaDrawing.of(formula, letters: base.pointSize, dark: false) { sum += drawing.image.size.width; continue }
                 let how = run.inlinePresentationIntent ?? [], size = run.swiftUI.font == nil ? base.pointSize : small.pointSize
                 let strong = how.contains(.stronglyEmphasized) ? UIFont.Weight.bold : weight
                 let font = how.contains(.code) ? UIFont.monospacedSystemFont(ofSize: size, weight: strong) : strong == .regular ? base.withSize(size) : UIFont.systemFont(ofSize: size, weight: strong)
@@ -143,7 +146,7 @@ private final class TableMeasure {
         /// Each word with its own look; a line may also end after a hyphen.
         func longest(_ text: AttributedString, _ base: UIFont, _ weight: UIFont.Weight) -> CGFloat {
             var most: CGFloat = 0, from = text.startIndex
-            for i in text.characters.indices where text.characters[i].isWhitespace || text.characters[i] == "-" {
+            for i in text.characters.indices where (text.characters[i].isWhitespace || text.characters[i] == "-") && text[i..<text.characters.index(after: i)].runs.first?[ReplyFormulaKey.self] == nil {
                 let end = text.characters[i] == "-" ? text.characters.index(after: i) : i
                 most = max(most, wide(AttributedString(text[from..<end]), base, weight))
                 from = text.characters.index(after: i)
@@ -155,7 +158,49 @@ private final class TableMeasure {
             return words.rows.reduce(head) { $1.indices.contains(at) ? max($0, measure($1[at], digits, at == 0 ? .medium : .regular)) : $0 }
         }
         let all = 0..<words.columns
-        widths = BotTableWords.widths(natural: all.map { column($0, wide) }, word: all.map { column($0, longest) }, numbers: words.ends.map { $0 == .end }, room: room, letter: cell.pointSize * 0.54, view: view, pad: pad)
+        /// A column that holds a formula wider than words ever make it keeps all of it in sight.
+        func formulas(_ at: Int) -> Bool {
+            ([words.head] + words.rows).contains { row in
+                row.indices.contains(at) && row[at].runs.contains { run in
+                    run[ReplyFormulaKey.self].flatMap { FormulaDrawing.of($0, letters: cell.pointSize, dark: false) }.map { $0.image.size.width > cell.pointSize * 6 } ?? false
+                }
+            }
+        }
+        widths = BotTableWords.widths(natural: all.map { column($0, wide) }, word: all.map { column($0, longest) }, numbers: words.ends.enumerated().map { $1 == .end || formulas($0) }, room: room, letter: cell.pointSize * 0.54, view: view, pad: pad)
+    }
+}
+
+/// Code uses the same measured cells, frozen column, scrolling and accessible rows as a bot.
+struct CodeTable: View {
+    let words: BotTableWords
+    @Environment(\.threadHead) private var top
+    @Environment(\.dynamicTypeSize) private var size
+    @State private var room: CGFloat?
+    @State private var heads: CGFloat = 0
+
+    var body: some View {
+        let kept = words.rows.count >= BotTable.long && !size.isAccessibilitySize
+        let line = Color.primary.opacity(0.13)
+        BotTable(words: words, edge: 10, keepsHeads: kept, headsHigh: { heads = $0 }, code: true, available: room)
+            .background(Color(uiColor: .systemBackground))
+            .overlay {
+                Rectangle().strokeBorder(line, lineWidth: 1)
+                    .visualEffect { [top, heads] border, place in
+                        border.offset(y: kept ? min(max(0, top - place.frame(in: .global).minY), max(0, place.size.height - heads)) : 0)
+                    }
+            }
+            .mask {
+                Rectangle().visualEffect { [top, heads] mask, place in
+                    mask.offset(y: kept ? min(max(0, top - place.frame(in: .global).minY), max(0, place.size.height - heads)) : 0)
+                }
+            }
+            .overlay(alignment: .bottom) { if kept { line.frame(height: 1) } }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(Text(verbatim: words.spokenHeading),
+                                isEnabled: size.isAccessibilitySize && !words.rows.isEmpty)
+            .accessibilityIdentifier("code-table")
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if $0 > 0 { room = $0 } }
     }
 }
 
@@ -165,9 +210,10 @@ struct TableBubble: View {
     let words: BotTableWords
     @State private var heads: CGFloat = 0
     @Environment(\.pageBounds) private var bounds
+    @Environment(\.threadHead) private var threadHead
     var body: some View {
-        let limit = BotTable.top(bounds), kept = words.rows.count >= BotTable.long
-        BotTable(words: words, edge: ChatRhythm.horizontal, keepsHeads: kept) { heads = $0 }
+        let limit = threadHead > 0 ? threadHead : BotTable.top(bounds), kept = words.rows.count >= BotTable.long
+        BotTable(words: words, edge: ChatRhythm.horizontal, keepsHeads: kept, headsHigh: { heads = $0 })
             .clipShape(RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous))
             .replyBubble(style: .bubbles, wide: true, horizontal: 0, vertical: 0, rim: true)
             .modifier(CutAtTop(on: kept, limit: limit, heads: heads))
@@ -207,6 +253,11 @@ struct BotTable: View {
     var taken: CGFloat = ChatRhythm.horizontal * 2
     var keepsHeads = false
     var headsHigh: ((CGFloat) -> Void)? = nil
+    var code = false
+    var available: CGFloat? = nil
+    @Environment(\.threadHead) private var threadHead
+    private var ground: Color { code ? Color(uiColor: .systemBackground) : Theme.botBubble }
+    private var raised: Color { code ? Theme.softButton : Theme.botBubble }
     @Environment(\.pageBounds) private var bounds
     @Environment(\.dynamicTypeSize) private var size
     @Environment(\.openURL) private var openURL
@@ -217,7 +268,7 @@ struct BotTable: View {
     static let gap: CGFloat = 10, gaps: [CGFloat] = [10, 9, 11, 8, 12, 7, 13, 14, 15], shade: CGFloat = 10, fade: CGFloat = 28
     /// From this many rows on the heads are kept in sight.
     static let long = 9
-    /// Where a bot's name ends, on the page: what is kept in sight stands under it.
+    /// The bot header's fallback position when the conversation has not been measured.
     static func top(_ page: CGRect) -> CGFloat { page.minY + BotTopBar.faceSize + 24 }
 
     #if DEBUG
@@ -236,7 +287,8 @@ struct BotTable: View {
 
     private var columns: some View {
         let page = bounds.isEmpty ? 393 : bounds.width
-        let room = max(120, page - 2 * ComposerMetrics.chatSide - (edge > 0 ? 0 : taken))
+        let proposed = (code ? min(page, ReadingColumn.width) : page) - 2 * ComposerMetrics.chatSide - (edge > 0 ? 0 : taken)
+        let room = max(1, available ?? max(120, proposed))
         let pads = (0..<words.columns).reduce(0) { $0 + before($1) + after($1) }
         let widths = TableMeasure.of(words, size: size, room: room - pads, view: room - before(0) - after(0), pad: Self.gap + edge).widths
         let wider = widths.reduce(pads, +) > room + 0.5
@@ -269,15 +321,14 @@ struct BotTable: View {
     }
 
     private func heads(_ widths: [CGFloat], _ gap: CGFloat) -> some View {
-        let limit = Self.top(bounds), keeps = keepsHeads
+        let limit = threadHead > 0 ? threadHead : Self.top(bounds), keeps = keepsHeads
         return line(words.head, widths, gap, bottom: true) { cell, _ in
-            Text(cell).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle)
+            CellWords(words: cell, letters: .footnote).font(.footnote.weight(.semibold)).foregroundStyle(code ? Color.primary : Theme.subtle)
         }
-        .padding(.top, 9).padding(.bottom, 7)
-        .background(alignment: .leading) { Theme.botBubble }
-        .overlay(alignment: .bottom) { Color.primary.opacity(0.2).frame(height: 1) }
+        .background(raised)
+        .overlay(alignment: .bottom) { Color.primary.opacity(code ? 0.13 : 0.2).frame(height: 1) }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Table: " + words.head.map(BotTableWords.words).joined(separator: ", "))
+        .accessibilityLabel(words.spokenHeading)
         .accessibilityAddTraits(.isHeader)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headsHigh?($0) }
         .visualEffect { [limit, keeps] heads, place in
@@ -291,32 +342,49 @@ struct BotTable: View {
         let cells = words.rows[at], last = at == words.rows.count - 1
         let links = cells.flatMap { $0.runs.compactMap(\.link) }
         return line(cells, widths, gap, bottom: false) { cell, column in
-            Text(cell).font(.subheadline.weight(column == 0 ? .medium : .regular)).monospacedDigit().foregroundStyle(.primary).tint(Theme.link)
+            CellWords(words: cell, letters: .subheadline).font(.subheadline.weight(column == 0 ? .medium : .regular)).monospacedDigit().foregroundStyle(.primary).tint(Theme.link)
         }
-        .overlay(alignment: .bottom) { if !last { Color.primary.opacity(0.09).frame(height: 1) } }
+        .overlay(alignment: .bottom) { if !last { Color.primary.opacity(code ? 0.13 : 0.09).frame(height: 1) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(words.said(cells))
         .accessibilityActions { ForEach(links.indices, id: \.self) { i in Button("Open " + Markdown.host(of: links[i])) { openURL(links[i]) } } }
-        .accessibilityIdentifier("bot-table-row")
+        .accessibilityIdentifier(code ? "code-table-row" : "bot-table-row")
+    }
+
+    /// SwiftUI counts the full image above the line, including the part it then lowers.
+    /// Use the same offset for a tall formula in a heading and in an ordinary cell.
+    static func baselineOffsets(_ cells: [AttributedString], letters: UIFont.TextStyle, size: DynamicTypeSize) -> [CGFloat] {
+        guard cells.contains(where: \.hasFormula) else { return [] }
+        let points = FormulaWords.points(letters, size)
+        let ascender = UIFont.systemFont(ofSize: points).ascender
+        let rises = cells.map { max(ascender, $0.formulasRise(letters: points)) }
+        let most = rises.max() ?? 0
+        return rises.map { most - $0 }
     }
 
     /// The cells of a row side by side. The first stays where it is while the others go under it.
     private func line<Cell: View>(_ cells: [AttributedString], _ widths: [CGFloat], _ gap: CGFloat, bottom: Bool, @ViewBuilder cell: @escaping (AttributedString, Int) -> Cell) -> some View {
-        HStack(alignment: .top, spacing: 0) {
+        let offsets = Self.baselineOffsets(cells, letters: bottom ? .footnote : .subheadline, size: size)
+        let alignment: Alignment = bottom && offsets.isEmpty ? .bottom : .top
+        return HStack(alignment: .top, spacing: 0) {
             ForEach(widths.indices, id: \.self) { column in
-                let end = words.ends[column]
+                let end = code && column == 0 ? ColumnEnd.start : words.ends[column]
                 let shown = cell(cells.indices.contains(column) ? cells[column] : AttributedString(), column)
                     .multilineTextAlignment(end == .start ? .leading : end == .center ? .center : .trailing)
                     .lineLimit(end == .end ? 1 : nil)
                     .fixedSize(horizontal: end == .end, vertical: true)
                     .frame(width: widths[column], alignment: end == .start ? .leading : end == .center ? .center : .trailing)
                     .padding(.leading, before(column, gap)).padding(.trailing, after(column, gap))
-                    .padding(.vertical, bottom ? 0 : 9)
-                    .frame(maxHeight: .infinity, alignment: bottom ? .bottom : .top)
+                    .padding(.top, code ? 6 : 9).padding(.bottom, code ? 6 : (bottom ? 7 : 9))
+                    .padding(.top, offsets.indices.contains(column) ? offsets[column] : 0)
+                    .frame(maxHeight: .infinity, alignment: alignment)
+                    .overlay(alignment: .trailing) {
+                        if code && column + 1 < words.columns { Color.primary.opacity(0.13).frame(width: 1) }
+                    }
                 if column == 0 {
-                    shown.background(Theme.botBubble, in: Rectangle())
+                    shown.background(bottom ? raised : ground, in: Rectangle())
                         .overlay(alignment: .trailing) {
-                            LinearGradient(colors: [Theme.botBubble, Theme.botBubble.opacity(0)], startPoint: .leading, endPoint: .trailing)
+                            LinearGradient(colors: [bottom ? raised : ground, (bottom ? raised : ground).opacity(0)], startPoint: .leading, endPoint: .trailing)
                                 .frame(width: Self.shade).offset(x: Self.shade).opacity(moved ? 1 : 0).allowsHitTesting(false)
                         }
                         .visualEffect { first, place in first.offset(x: max(0, -place.frame(in: .scrollView(axis: .horizontal)).minX)) }
@@ -327,18 +395,27 @@ struct BotTable: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
+    private var headingOnly: AttributedString {
+        var line = AttributedString()
+        for (index, cell) in words.head.enumerated() {
+            if index > 0 { line.append(AttributedString(", ")) }
+            line.append(cell)
+        }
+        return line
+    }
+
     private var lists: some View {
         VStack(alignment: .leading, spacing: 14) {
             ForEach(words.rows.indices, id: \.self) { at in
                 let cells = words.rows[at]
                 if at > 0 { Color.primary.opacity(0.16).frame(height: 1) }
                 VStack(alignment: .leading, spacing: 8) {
-                    if let first = cells.first, !first.characters.isEmpty { Text(first).font(.body.weight(.semibold)) }
+                    if let first = cells.first, !first.characters.isEmpty { CellWords(words: first, letters: .body, alone: true).font(.body.weight(.semibold)) }
                     ForEach(cells.indices.dropFirst(), id: \.self) { column in
                         if !cells[column].characters.isEmpty {
                             VStack(alignment: .leading, spacing: 0) {
-                                if words.head.indices.contains(column) { Text(words.head[column]).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle) }
-                                Text(cells[column]).font(.body).tint(Theme.link)
+                                if words.head.indices.contains(column) { CellWords(words: words.head[column], letters: .footnote, alone: true).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle) }
+                                CellWords(words: cells[column], letters: .body, alone: true).font(.body).tint(Theme.link)
                             }
                         }
                     }
@@ -346,12 +423,32 @@ struct BotTable: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(words.said(cells))
-                .accessibilityIdentifier("bot-table-row")
+                .accessibilityIdentifier(code ? "code-table-row" : "bot-table-row")
             }
             // Nothing written under them yet.
-            if words.rows.isEmpty { Text(words.head.map(BotTableWords.words).joined(separator: ", ")).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle) }
+            if words.rows.isEmpty {
+                CellWords(words: headingOnly, letters: .footnote, alone: true)
+                    .font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle)
+                    .accessibilityElement(children: .ignore).accessibilityLabel(words.spokenHeading)
+                    .accessibilityAddTraits(.isHeader)
+            }
         }
         .padding(.horizontal, edge).padding(.vertical, edge > 0 ? ChatRhythm.vertical : 0)
+    }
+}
+
+/// A cell's words, the formulas in them drawn. `alone`: one wider than the page has a line of its own, to be moved sideways.
+private struct CellWords: View {
+    let words: AttributedString
+    let letters: UIFont.TextStyle
+    var alone = false
+    @Environment(\.pageBounds) private var bounds
+    @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        if !words.hasFormula { Text(words) }
+        else if alone { FormulaWords(words: words, letters: letters, room: max(120, min(bounds.isEmpty ? 393 : bounds.width, 760) - 60)) { Text($0) } }
+        else { Text.formulas(words, letters: FormulaWords.points(letters, size), dark: scheme == .dark) { Text($0) } }
     }
 }
 
@@ -401,6 +498,24 @@ extension Markdown {
         if own.count == 2, !own[1].allSatisfy({ $0.isWhitespace || "|:-".contains($0) }) { return text }
         let whole = "|" + heads.indices.map { rule.indices.contains($0) && fits(rule[$0], dashes) ? rule[$0] : "---" }.joined(separator: "|") + "|"
         return (before + [own[0], whole[...]]).joined(separator: "\n")
+    }
+
+    /// Keep a partially written data row out of the width calculation. A newline or
+    /// the last cell's closing bar commits it. Never touch the answer used by Copy.
+    static func writingTable(_ text: String) -> String {
+        guard text.utf8.count <= maxChars * 4 else { return text }
+        guard text.contains("|"), !text.hasSuffix("\n") else { return wholeTable(text) }
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        guard let last = lines.last, last.trimmingCharacters(in: .whitespaces).hasPrefix("|"),
+              lines.count >= 3 else { return wholeTable(text) }
+        var first = lines.count - 1
+        while first > 0 && lines[first - 1].trimmingCharacters(in: .whitespaces).hasPrefix("|") { first -= 1 }
+        guard lines.count - first >= 3 else { return wholeTable(text) }
+        let prefix = lines.dropLast().joined(separator: "\n")
+        let tail = last.trimmingCharacters(in: .whitespaces)
+        if (!tail.hasSuffix("|") || cells(last).count < cells(lines[first]).count),
+           cachedBlocks(prefix).last?.row != nil { return prefix }
+        return wholeTable(text)
     }
 
     /// What a copied answer puts on the pasteboard: its words as they were written, and with a table in it its page as well, so that

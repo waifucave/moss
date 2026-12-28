@@ -6,6 +6,7 @@
 import { useContext, useMemo } from "react";
 import Markdown, { type Components } from "react-markdown";
 import { Link } from "../Link";
+import { ReplyBoundary } from "../ReplyBoundary";
 import { BlockContext } from "./block-context";
 
 /** What the text may contain once parsed: inline elements, and the paragraph that holds them (unwrapped below). */
@@ -50,8 +51,10 @@ export function InlineText({ text, links = true }: { text: string; links?: boole
   );
   if (!SIGNIFICANT.test(text)) return <>{text}</>;
   return (
-    <Markdown remarkPlugins={[inlineOnly as never]} allowedElements={ALLOWED} unwrapDisallowed components={components}>
-      {text.trim()}
-    </Markdown>
+    <ReplyBoundary part="card" text={text}>
+      <Markdown remarkPlugins={[inlineOnly as never]} allowedElements={ALLOWED} unwrapDisallowed components={components}>
+        {text.trim()}
+      </Markdown>
+    </ReplyBoundary>
   );
 }

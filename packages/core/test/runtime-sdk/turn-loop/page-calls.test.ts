@@ -8,7 +8,7 @@ import { botPageCalls, type PageCallDoors } from "../../../src/runtime-sdk/turn-
 const ctx = { botId: "luna", sessionId: "s1", kind: "bot", caller: { kind: "session", sessionId: "s1", sessionKind: "bot", bot: "luna" } } as unknown as BotSessionContext;
 const server = { server: "charts", plugin: "acme/charts" };
 
-function setup(o: { pre?: Record<string, unknown>; verdict?: unknown; post?: Record<string, unknown> } = {}) {
+function setup(o: { place?: () => { line: string }; pre?: Record<string, unknown>; verdict?: unknown; post?: Record<string, unknown> } = {}) {
   const seen = { pre: [] as { raw: Record<string, unknown>; id: string | undefined }[], canUse: [] as { ctx: Record<string, unknown>; tool: string; input: unknown; opts: Record<string, unknown> }[], post: [] as unknown[], dropped: [] as string[], ran: [] as { tool: string; args: unknown }[] };
   const doors: PageCallDoors = {
     preTool: async (raw, id) => { seen.pre.push({ raw: raw as Record<string, unknown>, id }); return o.pre ?? {}; },
@@ -16,7 +16,7 @@ function setup(o: { pre?: Record<string, unknown>; verdict?: unknown; post?: Rec
     canUse: (c) => (async (tool, input, opts) => { seen.canUse.push({ ctx: c as unknown as Record<string, unknown>, tool, input, opts: opts as unknown as Record<string, unknown> }); return ("verdict" in o ? o.verdict : { behavior: "allow" }) as never; }) as CanUseTool,
   };
   const runner = { run: async (_s: string, tool: string, args: unknown) => { seen.ran.push({ tool, args }); return { result: { content: [{ type: "text", text: "ok" }], isError: false }, computer: "Studio" }; } };
-  const calls = botPageCalls({ ctx, server, runner: runner as never, doors });
+  const calls = botPageCalls({ ctx, server, runner: runner as never, doors, ...(o.place ? { place: o.place } : {}) });
   return { calls, seen, signal: new AbortController().signal };
 }
 
@@ -82,4 +82,14 @@ describe("a page's words reach the model framed, never as the person's", () => {
     expect(page.indexOf(PAGE_MESSAGE_FRAME)).toBeLessThan(page.indexOf("delete everything"));
     expect(formatTurnInput({ from: "plugin", pluginId: "acme/charts", text: "hello" } as never, "bot")).not.toContain(PAGE_MESSAGE_FRAME);
   });
+});
+
+test("a tool page uses the current attachment when its call runs", async () => {
+  const line = "That is on Studio. Call attach_environment with Studio first.";
+  const { calls, seen, signal } = setup({ place: () => ({ line }) });
+  const result = await calls.approve("refresh", {}, signal, "page");
+  if (!result.allowed) throw new Error("expected allow");
+  const out = await calls.callTool("refresh", {}, signal, result.ticket);
+  expect(out).toMatchObject({ isError: true, content: [{ type: "text", text: line }] });
+  expect(seen.ran).toEqual([]);
 });

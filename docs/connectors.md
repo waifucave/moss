@@ -144,6 +144,11 @@ Read on 2026-12-27 for the triggers of routines that wait for a message (`plugin
   somebody in `from`. After a sign-in ended, what an app sent for somebody doesn't count until the routine's trigger is set again: another person may have signed in.
 * **Slack, names:** `slack_search_users` finds by name, email or id and `slack_search_channels` by name, 20 and more a minute, with the rights the sign-in has already (https://docs.slack.dev/ai/slack-mcp-server/).
   They are asked only while a routine is made or changed. Reading a person's profile would take a right more, so it isn't used.
+* **Slack tells itself (Socket Mode),** read on 2026-12-28: `apps.connections.open` with an app-level token (`connections:write`, made by hand; a manifest can't hold it) answers with an address that opens
+  the connection by itself, so it is never logged (https://docs.slack.dev/reference/methods/apps.connections.open). Each envelope is acknowledged; the connection is renewed every few hours, and up to 10 may be open, each event going to any one of them
+  (https://docs.slack.dev/apis/events-api/using-socket-mode/). The manifest switches on Socket Mode and the four events of the scopes the app has already (`message.channels`, `message.groups`, `message.im`, `message.mpim`).
+  An event names only one of the people it is for, and an app may have several who signed in, so MOSS reads every message again with its own person's sign-in.
+* **Not said in Slack's pages:** that a person's own events (`user_events`) come over Socket Mode, and whether what came while nobody was connected is sent again. MOSS counts on neither: it looks as before until the first event came, and once after each gap.
 * **Not in Slack's pages:** the text its tools answer with, how its search of channels is asked for private ones (`channel_types`), and that `channel_id` takes a person's id for their direct messages. Both were seen in other people's public code. `answer.ts` takes several forms,
   and an answer in none of them starts nothing.
 * **Gmail:** `search_threads` takes Gmail's own search, with days and not moments, and shows up to five mails of a thread; `get_thread` and `get_message` give the rest
@@ -156,7 +161,8 @@ Read on 2026-12-27 for the triggers of routines that wait for a message (`plugin
 2. "Tell me when <somebody> writes to me in Slack": the bot makes a routine, and its line and its form name that person, not an id. In the form write another person's name, then one that several have: the first is found, the second is refused with the names it could be.
 3. That person writes, then you answer them: one message from the bot within a quarter of an hour, about theirs, none about yours.
 4. The same with a channel both of you are in, and once with your own message alone: nothing comes.
-5. "Tell me when a mail from <address> comes", then a mail from there and an answer of yours: one message within a quarter of an hour, with what the mail says. If any of it says "a form MOSS doesn't know", its words in brackets are what is needed to put it right; they hold nothing of a message.
+5. The same with Slack's key for being told at once: the steps are on Slack's page in Settings. The routine's form says "MOSS is connected"; after the first message anywhere, "Slack tells MOSS at once". If it stays at the first, Slack sends no events of a person this way, and the looking goes on.
+6. "Tell me when a mail from <address> comes", then a mail from there and an answer of yours: one message within a quarter of an hour, with what the mail says. If any of it says "a form MOSS doesn't know", its words in brackets are what is needed to put it right; they hold nothing of a message.
 
 Read on 2026-12-25. No sign-in of these was begun: that takes an app or a key of the person's own, and nobody has made one for it yet; each page's steps are its manifest's `guide`:
 

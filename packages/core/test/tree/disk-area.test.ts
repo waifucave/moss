@@ -172,8 +172,8 @@ describe("a picture or a PDF on the attached environment's disk is shown, as a R
   });
 });
 
-describe("a MOSS Code session's read miss on the attached environment is told where this environment holds the path", () => {
-  test("a path this environment holds in its home is named by its tree path; a missing one, a secret place and a path outside the home are not", async () => {
+describe("a MOSS Code read miss can suggest a different attachment without looking there", () => {
+  test("an ordinary path is translated whether present or missing, a secret or outside path is omitted", async () => {
     const base = realpathSync.native(mkdtempSync(join(tmpdir(), "moss-here-hint-")));
     temps.push(base);
     const home = join(base, "alpha");
@@ -186,7 +186,7 @@ describe("a MOSS Code session's read miss on the attached environment is told wh
       toTreePath: (_c: string, real: string) => (real === home ? "home/Alpha" : real.startsWith(`${home}${hostOs() === "windows" ? "\\" : "/"}`) ? `home/Alpha/${real.slice(home.length + 1).replace(/\\/g, "/")}` : null),
     } as never;
     expect(await hereHintOf(join(home, "x.txt"), tree, hostOs())).toBe("home/Alpha/x.txt");
-    expect(await hereHintOf(join(home, "nope.txt"), tree, hostOs())).toBeUndefined();
+    expect(await hereHintOf(join(home, "nope.txt"), tree, hostOs())).toBe("home/Alpha/nope.txt");
     expect(await hereHintOf(join(home, ".ssh", "id"), tree, hostOs())).toBeUndefined();
     expect(await hereHintOf(join(base, "elsewhere.txt"), tree, hostOs())).toBeUndefined();
     expect(await hereHintOf("relative.txt", tree, hostOs())).toBeUndefined();
