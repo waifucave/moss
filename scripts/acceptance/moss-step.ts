@@ -562,7 +562,10 @@ async function openSide(s: UnitState, entry: string): Promise<void> {
 async function openBotPanel(s: UnitState, id: string): Promise<void> {
   await closeDialogs(s);
   await s.w.click(`[data-bot-row=${JSON.stringify(id)}]`);
-  await s.w.waitFor("the bot's conversation open", `!!document.querySelector('main.conversation ${SIDE_OPEN}')`, 20_000);
+  // Windows and Linux put the sidebar button in the window bar, outside the conversation.
+  await s.w.waitFor("the bot's conversation open", `document.querySelector('[data-bot-row][aria-current="true"]')?.getAttribute("data-bot-row") === ${JSON.stringify(id)}
+    && !!document.querySelector('main.conversation:not([hidden])')
+    && !!document.querySelector('.conversation__actions ${SIDE_OPEN}[aria-expanded="false"]')`, 20_000);
   // Its settings are the last of the strip's signs.
   await s.w.click(SIDE_OPEN);
   await s.w.waitFor("the strip on the right", `document.querySelector(".side")?.inert === false`, 20_000);
