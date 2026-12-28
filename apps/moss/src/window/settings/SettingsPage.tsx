@@ -240,7 +240,14 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
     phoneAlerts,
   };
   const [menu, setMenu] = useState<MenuPreferences>();
-  useEffect(() => { void bridge().menuPreferences?.().then(setMenu); }, [props.settingsRev]);
+  const [menuRead, setMenuRead] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void Promise.resolve(bridge().menuPreferences?.()).then(
+      prefs => { if (live) setMenu(prefs); }, () => undefined,
+    ).finally(() => { if (live) setMenuRead(true); });
+    return () => { live = false; };
+  }, [props.settingsRev]);
   const extraSections: ExtraSection[] = [
     ...(menu ? [{ id: "menu-bar", title: windowText("moss.bots.menuBar"), index: ["Shortcut"], render: () => <MenuSettings initial={menu} onChange={setMenu} /> }] : []),
     { id: "voice", title: windowText("moss.bots.voice"), render: () => <Voice listed={listed} signIns={signIns} onSigned={load} onSwitch={(on) => switchPlugin(VOICE_PATH, VOICE, on)} /> },
@@ -263,6 +270,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
       app="moss"
       {...(failure !== undefined ? { failure } : {})}
       sections={MOSS_SECTIONS}
+      listed={menuRead}
       hideRows={["main", "themePlugin", "textSize"]}
       {...(door !== undefined ? { door } : {})}
       saves={saves}

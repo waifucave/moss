@@ -29,6 +29,20 @@ test("the engine's events move the window's view: a setting's its settings count
   expect([engine.view().settingsRev, engine.view().routinesRev]).toEqual([1, 1]);
 });
 
+test("the menu bar tab cannot appear above a press on Voice", async () => {
+  const menu = Promise.withResolvers<{ enabled: boolean; shortcut: string; tip: boolean }>();
+  bridge({ ...SETTINGS, menuPreferences: () => menu.promise });
+  const r = render(h(SettingsPage, { bots: [], section: "appearance" }));
+  await settle();
+  const tabs = () => [...r.container.querySelectorAll("[role=tab]")].map(x => x.textContent);
+  const first = tabs();
+  menu.resolve({ enabled: true, shortcut: "Command+Option+Shift+M", tip: true });
+  await settle();
+  expect(tabs()).toContain("Voice");
+  expect([[], tabs()]).toContainEqual(first);
+  r.unmount();
+});
+
 test("the menu bar's bot switched off from a chat shows off in the open Settings", async () => {
   let enabled = true;
   bridge({ ...SETTINGS, menuPreferences: async () => ({ enabled, shortcut: "Command+Option+Shift+M", tip: true }), appIcon: async () => "auto" });
