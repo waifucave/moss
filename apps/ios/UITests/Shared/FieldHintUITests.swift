@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 /// The message field's hint on the real screen. It is a drawing (`FieldHint`), so the audit reads neither its contrast nor its
 /// size: these rows measure them, and that the field itself still says the words.
@@ -14,11 +15,30 @@ import XCTest
 final class FieldHintUITests: XCTestCase {
     private let code = Bundle(for: FieldHintUITests.self).bundleURL.lastPathComponent.contains("MOSSCode")
 
-    /// The field, the hint's contrast against its ground, and how high its ink is.
-    private func hint(_ more: [String]) throws -> (label: String, contrast: Double, height: Double) {
+    private func launch(_ more: [String]) -> XCUIApplication {
         let app = XCUIApplication(bundleIdentifier: code ? "com.waifucave.moss.code.ios" : "com.waifucave.moss.ios")
         app.launchArguments = (code ? ["-screen", "session", "-open", "c3"] : ["-screen", "conversation", "-open", "wren"]) + ["-scenario", "quiet", "-stillMotion"] + more
         app.launch()
+        return app
+    }
+
+    /// The hint has to fit beside the buttons. The person's draft must keep growing past the hint's cap.
+    func testOneLineOfDraftHasRoomForTheLargestBodyText() throws {
+        let app = launch(["-draft", "Hi", "-UIPreferredContentSizeCategoryName", AuditRunner.largest])
+        defer { app.terminate() }
+        let bar = app.descendants(matching: .any)["chrome-composer"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 30))
+        AuditRunner.settle(app, name: "draft", size: AuditRunner.largest)
+        let field = bar.textViews.firstMatch.exists ? bar.textViews.firstMatch : bar.textFields.firstMatch
+        XCTAssertEqual(field.value as? String, "Hi")
+        let traits = UITraitCollection(preferredContentSizeCategory: .accessibilityExtraExtraExtraLarge)
+        let line = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traits).lineHeight
+        XCTAssertGreaterThanOrEqual(field.frame.height, line - 1)
+    }
+
+    /// The field, the hint's contrast against its ground, and how high its ink is.
+    private func hint(_ more: [String]) throws -> (label: String, contrast: Double, height: Double) {
+        let app = launch(more)
         defer { app.terminate() }
         let bar = app.descendants(matching: .any)["chrome-composer"]
         XCTAssertTrue(bar.waitForExistence(timeout: 30))

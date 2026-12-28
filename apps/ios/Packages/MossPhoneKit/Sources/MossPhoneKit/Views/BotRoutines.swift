@@ -141,7 +141,7 @@ struct BotRoutines: View {
                 let said = [r.triggers.map { Sealed.visible($0.words) }.joined(separator: ", "), r.zoneWords ?? ""] + (on || r.didntRun ? [] : [state(r.state)])
                 // Where the two don't fit side by side the state stands on a line of its own: none begins with the dot between them.
                 ViewThatFits(in: .horizontal) {
-                    Text(said.filter { !$0.isEmpty }.joined(separator: " · ")).lineLimit(1)
+                    Text(said.filter { !$0.isEmpty }.joined(separator: " · ")).fixedSize()
                     VStack(alignment: .leading, spacing: 2) { ForEach(said.filter { !$0.isEmpty }, id: \.self) { Text($0) } }
                 }
                 .font(.footnote).foregroundStyle(Theme.subtle)

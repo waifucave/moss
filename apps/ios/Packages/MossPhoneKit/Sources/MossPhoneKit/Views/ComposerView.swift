@@ -26,14 +26,12 @@ extension EnvironmentValues {
     var composerPreset: ComposerPreset { get { self[ComposerPresetKey.self] } set { self[ComposerPresetKey.self] = newValue } }
 }
 
-/// How the composer's one row scales: the icons and the field's text stop growing at their caps, so at the largest text sizes
-/// the row stays one control (the plus and the microphone inside their own slots, the hint inside the field's room)
-/// and the pill grows only for what is typed.
+/// The icons keep their slots and the hint fits the resting pill. A draft takes the person's full text size.
 enum ComposerMetrics {
     /// Icons (the plus, the microphone, the send, stop and voice glyphs) stop growing here: the default size, where they already fill their slots.
     static let iconCap: DynamicTypeSize = .large
     static let iconCapCategory: UIContentSizeCategory = .large
-    /// The field's text (and its hint) stops growing here (accessibility 2): its hint's longest word still fits the field on the narrowest phone.
+    /// The hint and compact controls stop here so the longest word of the hint fits even on the narrowest phone.
     static let fieldCap: DynamicTypeSize = .accessibility2
     static let fieldCapCategory: UIContentSizeCategory = .accessibilityLarge
     /// The slot an icon sits in, and the send and stop slot.
@@ -461,20 +459,24 @@ struct ComposerView: View {
 
     // MARK: Controls
 
+    @ViewBuilder private var composerHint: some View {
+        if twoRow, attached, !listens, model.hint == .queue {
+            HStack(spacing: 3) { Text("⌘"); ReturnSign(size: 20); Text(phoneText("to queue")) }
+                .font(.body).foregroundStyle(Theme.subtle).fixedSize().padding(.leading, wide ? 4 : 0).allowsHitTesting(false).accessibilityHidden(true)
+        } else if attached, !twoRow, typing, !listens {
+            // With the cursor in it and keys attached, the hint says how a new line is made.
+            HStack(spacing: 4) { Text("⌘"); ReturnSign(size: 20); Text(phoneText("for new line")) }
+                .font(.body).foregroundStyle(Theme.subtle).fixedSize().padding(.leading, 4).allowsHitTesting(false).accessibilityHidden(true)
+        } else { FieldHint(text: shownHint).padding(.leading, twoRow && attached && wide ? 4 : 0) }
+    }
+
     private var composerField: some View {
         // The hint is drawn here, not as the field's own prompt: that one can only end in "…" (mid-word, "Messa…"). Here it is one
         // line faded out at its end, and at the accessibility sizes it wraps to two lines (the pill grows with it).
         // At rest the hint sits in the pill's middle; once the composer opens it moves to where the text will start.
         ZStack(alignment: wide ? .leading : .center) {
             if model.draft.isEmpty {
-                if twoRow, attached, !listens, model.hint == .queue {
-                    HStack(spacing: 3) { Text("⌘"); ReturnSign(size: 20); Text(phoneText("to queue")) }
-                        .font(.body).foregroundStyle(Theme.subtle).fixedSize().padding(.leading, wide ? 4 : 0).allowsHitTesting(false).accessibilityHidden(true)
-                } else if attached, !twoRow, typing, !listens {
-                    // With the cursor in it and keys attached, the hint says how a new line is made.
-                    HStack(spacing: 4) { Text("⌘"); ReturnSign(size: 20); Text(phoneText("for new line")) }
-                        .font(.body).foregroundStyle(Theme.subtle).fixedSize().padding(.leading, 4).allowsHitTesting(false).accessibilityHidden(true)
-                } else { FieldHint(text: shownHint).padding(.leading, twoRow && attached && wide ? 4 : 0) }
+                composerHint.dynamicTypeSize(...ComposerMetrics.fieldCap)
             }
             if attached {
                 AttachedKeysField(text: $model.draft, typing: $typing, wanted: ready, label: hint,
@@ -505,7 +507,6 @@ struct ComposerView: View {
                     .accessibilityHint(phoneText(model.hint?.words ?? ""))
             }
         }
-        .dynamicTypeSize(...ComposerMetrics.fieldCap)
     }
 
     /// Escape on an attached keyboard: the open thread first, then the bot's work.
