@@ -28,6 +28,12 @@ export function hostOwnsScreen(state: HostState | undefined): boolean {
   return state === "starting" || state === "running" || state === "safe-mode" || state === "restarting";
 }
 
+/** The tray and its global key move together between MOSS Code and the background host. */
+export function syncCodeTray(plan: MountPlan, hasTray: boolean, take: () => void, release: () => void): void {
+  if (plan.tray === "none" && hasTray) release();
+  if (plan.tray === "app" && !hasTray) take();
+}
+
 /** Today's whole list, for an engine whose hello names no mount (older than the split). */
 const EVERYTHING: Pick<MountList, "points" | "browserPages" | "drawsCards"> = { points: ["themes", "locales", "app.root", "app.surface", "app.background", "app.tray"], browserPages: true, drawsCards: true };
 

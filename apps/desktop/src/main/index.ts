@@ -95,7 +95,7 @@ import { liveFrames } from "./live-frames";
 import { Worker } from "node:worker_threads";
 import { desktopProgram, headlessUserData, hostHello, hostIdentity, hostProfileAndHome, hostStartInfo, hostTrayMenu, midWorkWarning, takeHostLock, type HostLock, type HostTrayActions } from "./host-program";
 import { EngineWatch, HOST_ENGINE_GONE_MS, hostBundlePath, installHostHandlers, leaveFor, sayHostReady, sayLeaving, stopEverything, type HostRuntimeDeps } from "./host-runtime";
-import { fallbackHere as fallbackHereOf, fallbackMayDraw, hostOwnsScreen, mountPlan, type MountPlan } from "./mount-plan";
+import { fallbackHere as fallbackHereOf, fallbackMayDraw, hostOwnsScreen, mountPlan, syncCodeTray, type MountPlan } from "./mount-plan";
 import { drawerExempt, overlayStandsDown, surfacesReport } from "./host-stacking";
 import { giveKeyBack, handBack as islandKeyHandBack, shrank as boundsShrank } from "./island-key";
 import { FocusHandBack } from "./focus-handback";
@@ -1511,10 +1511,7 @@ async function ready(): Promise<void> {
       },
       onNone: () => installs.gone(),
     }).then((u) => { updater = u; }).catch((err: unknown) => log(`updater: ${why(err)}`));
-    tray = withCodePanel(new AppTray<import("./tray-menu").TrayActions>(join(here, "icons"), { open: () => void openMainWindow(), quit: () => void requestQuit("tray"), restart: (s) => void restart(s), managePlugins: () => void openPage("plugins"), line: (ref) => runTrayLine(ref), toggleFourFingerTap: () => setFourFingerTap(!prefs.fourFingerTap), toggleSoundMute: () => setSoundMuted(!prefs.soundMuted), stopWork }, log));
-    trayState = { safeMode, strings: runtime.coreStrings(), soundMuted: prefs.soundMuted };
-    syncFourFingerTap();
-    refreshTray();
+    takeCodeTray();
   }
   // A test-marked build's feed seam (packages/app-release/src/test-feed.ts; compiled out of a real build, the module with it):
   // with both of the try's variables set, the real updater reads the try's own feed on 127.0.0.1 under the try's own key, headless
@@ -2674,8 +2671,10 @@ const newSessionKey = new SystemKey({
   press: () => void openFromAnywhere({ newSession: true }).catch((err: unknown) => log(`keys: a new session didn't open: ${why(err)}`)),
 });
 /** Held by the program with the menu bar icon, so never in a headless, preview or test run. */
+let wantedKey: string | undefined;
 function takeNewSessionKey(settings: { newSessionKey?: UiSettings["newSessionKey"] }): void {
-  if (tray !== undefined && !quiet && (program === "code" || program === "host")) newSessionKey.set(systemKey(settings.newSessionKey, process.platform));
+  wantedKey = systemKey(settings.newSessionKey, process.platform);
+  if (tray !== undefined && !quiet) newSessionKey.set(wantedKey);
 }
 
 let codePanel: CodePanel | undefined;
@@ -2686,7 +2685,26 @@ function withCodePanel<A extends { open?(): void }>(item: AppTray<A>) {
   });
   codePanel.language = () => runtime.language;
   codePanel.stopWork = stopWork;
+  codePanel.atWork = atWorkRows;
   return item.withPanel(codePanel);
+}
+
+function takeCodeTray(): void {
+  if (quiet || typeof __MOSS_TEST_BUILD__ === "string" || leaving || shuttingDown) return;
+  tray = withCodePanel(new AppTray<import("./tray-menu").TrayActions>(join(here, "icons"), { open: () => void openMainWindow(), quit: () => void requestQuit("tray"), restart: (s) => void restart(s), managePlugins: () => void openPage("plugins"), line: (ref) => runTrayLine(ref), toggleFourFingerTap: () => setFourFingerTap(!prefs.fourFingerTap), toggleSoundMute: () => setSoundMuted(!prefs.soundMuted), stopWork }, log));
+  trayState = { safeMode: runtime.safeMode, strings: runtime.coreStrings(), soundMuted: prefs.soundMuted };
+  syncFourFingerTap();
+  refreshTray();
+  newSessionKey.set(wantedKey);
+  const client = pair?.client;
+  if (client !== undefined) { void refreshMenuShard(client); void readAtWork(client); }
+}
+
+function releaseCodeTray(): void {
+  tray?.destroy();
+  tray = trayState = codePanel = undefined;
+  newSessionKey.close();
+  fourFingerTap?.stop();
 }
 
 function hostTrayActions(): HostTrayActions {
@@ -2891,7 +2909,7 @@ function applyMount(): void {
     try { browser.shutdown(); } catch (err) { log(`browser: shutdown failed: ${why(err)}`); }
     browser = undefined;
   }
-  if (next.tray === "none" && program === "code" && tray !== undefined) { tray.destroy(); tray = undefined; newSessionKey.close(); }
+  if (program === "code") syncCodeTray(next, tray !== undefined, takeCodeTray, releaseCodeTray);
   // The window half of the browser: with no pages here, the panel shows the host's tabs (their list read once now).
   if (program === "code") {
     const remote = !next.browser;
