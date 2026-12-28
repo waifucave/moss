@@ -16,9 +16,9 @@ const asks = (over: Partial<QuestionState> = {}): QuestionState => ({
     { question: "Which parts first?", multiSelect: true, options: [{ label: "Search" }, { label: "Orders" }] },
   ], ...over,
 } as QuestionState);
-async function open(question: QuestionState, answer: (a: Record<string, string>) => Promise<unknown> = async () => undefined) {
+async function open(question: QuestionState, answer: (a: Record<string, string>) => Promise<unknown> = async () => undefined, bot = "juniper") {
   cleanup();
-  await act(async () => { render(<BotQuestionCard question={question} name="Juniper" answer={answer} />); });
+  await act(async () => { render(<BotQuestionCard question={question} bot={bot} name="Juniper" answer={answer} />); });
 }
 const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.querySelector("bdi")?.textContent === label || b.firstChild?.textContent === label)!;
 const press = (label: string) => act(async () => button(label).click());
@@ -27,6 +27,22 @@ const picks = () => [...document.querySelectorAll(".ask__option")].filter((b) =>
 afterEach(async () => { await open(asks({ state: "withdrawn" })); cleanup(); });
 
 describe("the picks on a bot's question that waits", () => {
+  test("two bots with the same name and call number keep separate answers", async () => {
+    await open(asks());
+    await press("Here");
+    const other = asks();
+    await open(other, undefined, "kite");
+    expect(picks()).toEqual([]);
+    await press("In the cloud");
+    expect(answersWith(other, "next", "kite")["Where should it run?"]).toBe("In the cloud");
+    await open(asks());
+    expect(picks()).toEqual(["Here"]);
+    expect(answersWith(asks(), "next", "juniper")["Where should it run?"]).toBe("Here");
+    await open(asks({ state: "answered" }), undefined, "kite");
+    await open(asks());
+    expect(picks()).toEqual(["Here"]);
+  });
+
   test("another bot opened and back: the picks stand, and the answer holds them all", async () => {
     const said: Record<string, string>[] = [];
     await open(asks());
@@ -37,7 +53,7 @@ describe("the picks on a bot's question that waits", () => {
     await open(asks(), async (a) => void said.push(a));
     expect(picks()).toEqual(["In the cloud", "Search"]);
     // Own words in the message box answer only what has no answer yet.
-    expect(answersWith(asks(), "the footer")).toEqual({ "Where should it run?": "In the cloud", "Which parts first?": "the footer" });
+    expect(answersWith(asks(), "the footer", "juniper")).toEqual({ "Where should it run?": "In the cloud", "Which parts first?": "the footer" });
     await press("Done");
     expect(said).toEqual([{ "Where should it run?": "In the cloud", "Which parts first?": "Search" }]);
     await open(asks());
@@ -50,6 +66,6 @@ describe("the picks on a bot's question that waits", () => {
     await open(asks({ state: "withdrawn" }));
     await open(asks());
     expect(picks()).toEqual([]);
-    expect(answersWith(asks(), "later")).toEqual({ "Where should it run?": "later", "Which parts first?": "later" });
+    expect(answersWith(asks(), "later", "juniper")).toEqual({ "Where should it run?": "later", "Which parts first?": "later" });
   });
 });

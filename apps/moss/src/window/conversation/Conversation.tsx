@@ -873,7 +873,7 @@ function BotQuestion(props: { m: Message; bot: string; name: string }) {
   const [why, setWhy] = useState<string | undefined>(undefined);
   return (
     <div className="question" data-question={q.callId} data-question-state={q.state}>
-      <BotQuestionCard question={q} name={props.name} answer={async (answers) => {
+      <BotQuestionCard question={q} bot={props.bot} name={props.name} answer={async (answers) => {
         const r = await bridge().answer(props.bot, q.callId, answers);
         setWhy(r.ok ? undefined : r.why);
         // The card takes answers again when the answer did not go in (it says so beside the engine's own words).
@@ -1150,7 +1150,7 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
     // (Only where the app can hand a file of its own on.)
     const about = bridge().handFile !== undefined && props.about !== undefined && (props.about.library !== undefined || props.about.seq !== undefined || props.about.path !== undefined) && told.current !== props.about.name && ![...images, ...files].some((a) => a.name === props.about!.name) ? props.about : undefined;
     const plain = images.length === 0 && files.length === 0 && about === undefined && props.answers === undefined;
-    const r = await (props.asking !== undefined && plain ? bridge().answer(props.bot.id, props.asking.callId, answersWith(props.asking, t)) : bridge().send(props.bot.id, t, images.map((i) => i.id), files.map((f) => f.id), ...((props.answers !== undefined ? [about, props.answers, ...(props.on !== undefined ? [props.on] : [])] : about !== undefined ? [about] : []) as [ShownFile?, string?, HeldBubble?])))
+    const r = await (props.asking !== undefined && plain ? bridge().answer(props.bot.id, props.asking.callId, answersWith(props.asking, t, bot)) : bridge().send(props.bot.id, t, images.map((i) => i.id), files.map((f) => f.id), ...((props.answers !== undefined ? [about, props.answers, ...(props.on !== undefined ? [props.on] : [])] : about !== undefined ? [about] : []) as [ShownFile?, string?, HeldBubble?])))
       .catch((): { ok: false; why: string } => ({ ok: false, why: windowText("moss.bots.dynamic.retrySend") }));
     pending.current.delete(bot);
     if (r.ok && !receipt.edited) bridge().menuAction?.({ bot, draft: "", sent: text });
