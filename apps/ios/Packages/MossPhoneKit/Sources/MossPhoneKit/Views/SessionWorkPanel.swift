@@ -44,6 +44,9 @@ final class WorkBoard {
     var ownTabs: [SessionTab] = []
     var selectedTab: SessionTab?
     var list: SessionWork?
+    // Older environments can supply tasks alone. A slow or unavailable task
+    // index must not hide independent features advertised by phoneFeatures.
+    var offersPanels: Bool { list != nil || !features.isEmpty }
     private(set) var visibleAgentCall: String?
 
     func agentStep(_ call: String, visible: Bool) {
@@ -205,8 +208,8 @@ struct ShowsWork: ViewModifier {
                     if here == nil { board = current }
                     if current.list != nil { try? await Task.sleep(for: .milliseconds(250)) }
                     if !Task.isCancelled { await current.refresh() }
-                    if !Task.isCancelled { model.offersWork = current.list != nil }
                 }
+                .onChange(of: here?.offersPanels, initial: true) { _, offers in model.offersWork = offers == true }
                 .task(id: scene == .active && !model.reconnecting && here?.showing == nil && (here?.list?.running ?? 0) > 0 ? here?.id : nil) {
                     guard let here, scene == .active, !model.reconnecting, here.showing == nil else { return }
                     while (here.list?.running ?? 0) > 0 {
@@ -220,15 +223,15 @@ struct ShowsWork: ViewModifier {
                     guard !Task.isCancelled else { return }
                     here.features = features
                     here.voiceReady = false
+                    model.offersTerminal = features.contains("terminals")
+                    model.offersPlugins = features.contains("plugins")
+                    model.offersStartOver = row.backend != nil && row.root != nil && row.kind == "coding"
+                    model.offersRewind = !features.isEmpty
                     if features.contains("talk") {
                         let available = (try? await client.voiceReady()) == true
                         guard !Task.isCancelled else { return }
                         here.voiceReady = available
                     }
-                    model.offersTerminal = features.contains("terminals")
-                    model.offersPlugins = features.contains("plugins")
-                    model.offersStartOver = row.backend != nil && row.root != nil && row.kind == "coding"
-                    model.offersRewind = !features.isEmpty
                 }
                 .task(id: scene == .active && !model.reconnecting ? here.map { "\($0.id)-\(row.pinsAt ?? 0)" } : nil) {
                     if scene == .active, !model.reconnecting { await here?.readPins() }

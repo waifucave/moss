@@ -61,7 +61,7 @@ struct CodeSessionHeader: View {
             own.append(Entry(title: phoneText("Delete"), icon: .trash, removes: true, off: sessions.deleting.contains(row.id)) { deleteTarget = row })
         }
         var panels: [Entry] = []
-        if let board, board.list != nil {
+        if let board, board.offersPanels {
             panels.append(Entry(title: phoneText("Overview"), icon: .panel) { board.showing = .overview })
             panels.append(Entry(title: phoneText("Go to message"), icon: .history) { board.showing = .messages })
             if board.voiceReady { panels.append(Entry(title: phoneText("Voice conversation"), icon: .voiceWave) { board.showing = .voice }) }
