@@ -56,7 +56,7 @@ export function Bell({ waiting, notices, fresh = false, overSidebar, shown, onGo
   const label = waiting.length > 0 ? S.bellWaiting(waiting.length) : S.bell;
   return (
     <div ref={box} className="cl-bell" onKeyDown={(e) => { if (e.key === "Escape" && listed) { e.stopPropagation(); setOpen(false); button.current?.focus(); } }}>
-      <button ref={button} type="button" className="cl-bell__button" aria-label={label} title={label} {...(overSidebar ? { "aria-expanded": listed } : {})} data-new={fresh || undefined} data-waits={waiting.length > 0 || undefined} onClick={press}>
+      <button ref={button} type="button" className="cl-bell__button" aria-label={label} title={label} {...(overSidebar ? { "aria-expanded": listed } : {})} data-new={fresh || waiting.length > 0 || undefined} data-waits={waiting.length > 0 || undefined} onClick={press}>
         <IconBell />
       </button>
       {listed && (

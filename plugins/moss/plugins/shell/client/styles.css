@@ -1999,13 +1999,11 @@ button.cl-tab--start[data-selected] {
   background: var(--moss-color-hover);
 }
 
-.cl-bell__button[data-new] .cl-bell__icon,
-.cl-bell__button[data-waits] .cl-bell__icon {
+.cl-bell__button[data-new] .cl-bell__icon {
   mask-image: radial-gradient(circle at 17px 3.5px, transparent 4.25px, var(--moss-color-text) 4.75px);
 }
 
-.cl-bell__button[data-new]::after,
-.cl-bell__button[data-waits]::after {
+.cl-bell__button[data-new]::after {
   content: "";
   position: absolute;
   top: 4.5px;

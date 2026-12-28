@@ -27,7 +27,7 @@ const POSITIONED: string[] = [
   // The two buttons to the place before and after, beside it there.
   ".cl-window__places",
   // The bell while a card waits, in the window's first row beside that button, its dot, and its list, which keeps to the sidebar's width: no card there.
-  ".cl-bell__button", ".cl-bell__button[data-waits]::after", ".cl-bell__panel",
+  ".cl-bell__button", ".cl-bell__button[data-new]::after", ".cl-bell__panel",
   ".cl-window__bar", ".cl-window__dialog", ".cl-skin-paint", ".cl-skin-paint__layer",
   // A bot's shape (SHELL_SHAPE): the shell's own panel lifted over the page (shell over frames, never a frame over the shell),
   // and the no-bar fallback (a place to drag, the sidebar's button), all inside the window.
@@ -117,8 +117,8 @@ describe("the bell while a card waits", () => {
     // A session's own window has no back and forward before it, in both drawings.
     const own = /:root\[data-one-session\] #moss-notices\[data-floating\] \{ left: calc\(var\(--moss-frame-window-controls, 80px\) \+ ([0-9.]+px)\)/.exec(root)!;
     expect(of(".cl-window:not([data-places]) .cl-bell__button", "left")).toBe(`calc(var(--cl-safe-left, 0px) + ${own[1]})`);
-    for (const property of ["left", "top", "width"]) expect(root).toContain(`${property}: ${of(".cl-bell__button[data-waits]::after", property)}`);
-    expect(root).toContain(of(".cl-bell__button[data-waits] .cl-bell__icon", "mask-image")!.split(",")[0]!);
+    for (const property of ["left", "top", "width"]) expect(root).toContain(`${property}: ${of(".cl-bell__button[data-new]::after", property)}`);
+    expect(root).toContain(of(".cl-bell__button[data-new] .cl-bell__icon", "mask-image")!.split(",")[0]!);
   });
 
   test("its list never reaches past the sidebar, and the tabs of a window without one keep the bell's place free, there or not", () => {
