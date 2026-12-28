@@ -25,22 +25,29 @@ final class FirstScreenCodeUITests: XCTestCase {
 
     @MainActor
     func testNewSessionActionsGrowOutsideTheList() throws {
-        for dark in [false, true] {
-            let app = launch(["-screen", "newSession", "-UIPreferredContentSizeCategoryName", AuditRunner.largest] + (dark ? ["-dark"] : []))
+        func heights(_ size: String?, dark: Bool) throws -> [CGFloat] {
+            let letters = size.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? []
+            let app = launch(["-screen", "newSession"] + letters + (dark ? ["-dark"] : []))
+            defer { app.terminate() }
             let start = app.buttons["Start"].firstMatch, cancel = app.buttons["Cancel"].firstMatch
             XCTAssertTrue(start.wait(for: \.isHittable, toEqual: true, timeout: 30))
-            AuditRunner.settle(app, name: "newSession", size: AuditRunner.largest)
+            AuditRunner.settle(app, name: "newSession", size: size)
+            let tag = "text-com.waifucave.moss.code.ios-newSession-\(size == nil ? "default" : "largest")-\(dark ? "dark" : "light")"
+            AuditRunner.printScreen(tag, header: nil)
             let list = try XCTUnwrap(AuditRunner.descendants(try app.snapshot()).first { node in
                 [.collectionView, .table, .scrollView].contains(node.elementType)
                     && AuditRunner.descendants(node).contains { $0.label == "Model" }
             })
             for button in [start, cancel] {
                 XCTAssertTrue(button.isHittable)
-                XCTAssertGreaterThan(button.frame.height, 60)
+                XCTAssertGreaterThanOrEqual(button.frame.height, size == nil ? 44 : 60)
                 XCTAssertGreaterThanOrEqual(button.frame.minY, list.frame.maxY - 1)
             }
-            AuditRunner.printScreen("text-com.waifucave.moss.code.ios-newSession-largest-" + (dark ? "dark" : "light"), header: nil)
-            app.terminate()
+            return [start.frame.height, cancel.frame.height]
+        }
+        for dark in [false, true] {
+            let usual = try heights(nil, dark: dark), large = try heights(AuditRunner.largest, dark: dark)
+            for (small, big) in zip(usual, large) { XCTAssertGreaterThan(big, small) }
         }
     }
     private func row(_ app: XCUIApplication, _ title: String) -> XCUIElement {

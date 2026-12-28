@@ -96,14 +96,6 @@ public struct NewSessionScreen: View {
             }
             .navigationTitle(model.creatingProject ? phoneText("New project") : phoneText("New session"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if !typeSize.isAccessibilitySize {
-                    ToolbarItem(placement: .cancellationAction) { cancel }
-                    if model.note == nil {
-                        ToolbarItem(placement: .confirmationAction) { start }
-                    }
-                }
-            }
             .task {
                 guard !opened else { return }
                 opened = true
@@ -112,30 +104,22 @@ public struct NewSessionScreen: View {
         }
     }
 
-    private var cancel: some View {
-        Button(model.note == nil ? phoneText("Cancel") : phoneText("Close")) { model.noted(); onCancel() }
-            .disabled(model.creatingProject && model.starting)
-    }
-
-    private var start: some View {
-        Button(model.creatingProject ? phoneText("Create") : phoneText("Start")) {
-            Task { if let id = await model.start() { onStarted(id) } }
-        }.disabled(!model.canStart)
-    }
-
-    // At accessibility sizes the navigation bar caps both labels. Give the actions
-    // their own space outside the scrolling list so they never cover a row.
+    // The navigation bar caps the labels. Keep the same buttons when text grows,
+    // stacking them below the scrolling list so they never cover a row.
     private func form<Rows: View>(@ViewBuilder rows: @escaping () -> Rows) -> some View {
         VStack(spacing: 0) {
-            // Keep the first heading clear of the toolbar's shadow.
             PhoneList(content: rows).contentMargins(.top, 20, for: .scrollContent)
-            if typeSize.isAccessibilitySize {
-                VStack(spacing: 8) {
-                    cancel
-                    if model.note == nil { start.bold() }
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 16))
+            layout {
+                Button(model.note == nil ? phoneText("Cancel") : phoneText("Close")) { model.noted(); onCancel() }
+                    .disabled(model.creatingProject && model.starting)
+                if model.note == nil {
+                    Button(model.creatingProject ? phoneText("Create") : phoneText("Start")) {
+                        Task { if let id = await model.start() { onStarted(id) } }
+                    }.bold().disabled(!model.canStart)
                 }
-                .font(.body).buttonStyle(.glass).tint(.primary).padding(12)
             }
+            .font(.body).buttonStyle(.glass).tint(.primary).controlSize(.large).padding(12)
         }
     }
 }

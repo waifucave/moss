@@ -49,10 +49,6 @@ enum AuditRunner {
               reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
         .init(app: "com.waifucave.moss.code.ios", screen: "settings", element: "Done",
               reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
-        .init(app: "com.waifucave.moss.code.ios", screen: "newSession", element: "Cancel",
-              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
-        .init(app: "com.waifucave.moss.code.ios", screen: "newSession", element: "Start",
-              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
         .init(app: "com.waifucave.moss.code.ios", screen: "empty", element: "No sessions",
               reason: "ContentUnavailableView's own label, no colour chosen by the app (iOS 27's drawing)", owed: "re-check at the next iOS"),
         .init(app: "com.waifucave.moss.code.ios", screen: "session", element: "MOSS Code · kimi-k3",
@@ -522,9 +518,7 @@ enum AuditRunner {
                 if nearFade(snapshot, in: elements) {
                     print("AUDIT NEAR FADE \(name) \(size ?? "default"): \(element) (frame \(snapshot?.frame ?? .zero)) within twice the fade's \(composerFadeHeight) points above the composer: re-measure the fade if this repeats")
                 }
-                // New session's actions leave the navigation bar at accessibility sizes.
-                if !(name == "newSession" && size != nil),
-                   let known = knownContrast.first(where: { $0.app == bundleID && $0.screen == name && $0.element == element }) {
+                if let known = knownContrast.first(where: { $0.app == bundleID && $0.screen == name && $0.element == element }) {
                     matchedKnown.insert("\(known.screen)\t\(known.element)")
                     print("AUDIT KNOWN \(name) \(size ?? "default"): \(known.element) (owed: \(known.owed))")
                     return nil
