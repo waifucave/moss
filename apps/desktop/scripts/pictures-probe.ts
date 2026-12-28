@@ -469,8 +469,13 @@ async function shootReadme(cdp: Cdp, scene: string, ensure?: () => Promise<void>
 /** A surface the window's process draws in a window of its own (the island, the pill): its page at its own size, on an opaque
  *  ground of the scheme's (the window itself is see-through, which a JPEG would flatten to black). */
 async function shootSurface(cdp: Cdp, nn: string, scene: string, surface: "island" | "pill" | "own card", card = ""): Promise<boolean> {
-  const page = (await cdp.documents()).find((d) => surface === "own card" ? d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card)}/own`) : new RegExp(`[?&]surface=${surface}(&|$)`).test(d.url));
-  if (page === undefined) { say(`SKIPPED ${nn}-${scene}: no ${surface} surface page in MOSS Code's process (documents: ${(await cdp.documents()).map((d) => d.url.slice(0, 50)).join(" | ")})`); return false; }
+  const find = async () => (await cdp.documents()).find((d) => surface === "own card" ? d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card)}/own`) : new RegExp(`[?&]surface=${surface}(&|$)`).test(d.url));
+  const page = await until(`the ${surface}'s page`, 15_000, find).catch(() => undefined);
+  if (page === undefined) {
+    say(`SKIPPED ${nn}-${scene}: no ${surface} surface page in MOSS Code's process (documents: ${(await cdp.documents()).map((d) => d.url.slice(0, 50)).join(" | ")})`);
+    missed.push(`${nn}-${scene}: no ${surface} page in MOSS Code's process`);
+    return false;
+  }
   const ground = { light: { r: 0xe8, g: 0xe8, b: 0xe8, a: 1 }, dark: { r: 0x30, g: 0x30, b: 0x30, a: 1 } } as const;
   try {
     for (const scheme of ["light", "dark"] as const) {
@@ -1131,7 +1136,7 @@ export async function run(ctx: Ctx): Promise<void> {
       await openSession(id);
       await sleep(1_500);
       await shoot(cdp, "08", "look-nested", async () => void await run("v.scrollTop = v.scrollHeight"), ...LOOK);
-    } catch (e) { say(`08: no nested sessions: ${why(e)}`); }
+    } catch (e) { say(`SKIPPED 08 nested sessions: ${why(e)}`); missed.push(`08 nested sessions: ${why(e)}`); }
     // A step that runs: at the end, then read further up (the round button), the panel open, and the narrow window.
     await send(id, LOOK_NEXT);
     await until("the step that runs", 60_000, () => docWith(cdp, ".cl-conv-tools[data-status=running]")).catch(() => say("08: no running step was seen"));
@@ -1361,7 +1366,7 @@ export async function run(ctx: Ctx): Promise<void> {
   const islandWith = async (nn: string, name: string, cardId: string) => {
     if (FRONT !== undefined) writeFileSync(FRONT, "back");
     const held = await until("the island holding the card", 30_000, async () => ((await islandHolds(cardId)) ? true : undefined)).catch(() => false);
-    if (!held) say(`${nn}-${name}: the island never held the card (pictured as it is)`);
+    if (!held) { say(`${nn}-${name}: the island never held the card (pictured as it is)`); missed.push(`${nn}-${name}: the island never held the card`); }
     await sleep(2_500);
     await shootSurface(cdp, nn, name, "island");
     if (FRONT !== undefined) writeFileSync(FRONT, "front");
@@ -1424,7 +1429,7 @@ export async function run(ctx: Ctx): Promise<void> {
     await openSession(id);
     const card = await cardFor((c) => c.session === id, 120_000);
     say(`05: the approval card: ${card.kind ?? "?"} (${card.options.map((o) => o.kind).join("/")})`);
-    await until("the card's sealed frames in the window", 30_000, async () => (await cdp.documents()).some((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/`)) ? true : undefined).catch(() => say("05: no sealed frame of the card was found in the window"));
+    await until("the card's sealed frames in the window", 30_000, async () => (await cdp.documents()).some((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/`)) ? true : undefined);
     await sleep(2_000);
     await shoot(cdp, "05", "approval-card");
     for (const width of [1024, 900, 800]) {
@@ -1441,15 +1446,18 @@ export async function run(ctx: Ctx): Promise<void> {
     await openSession(id);
     await until("the first answer", 120_000, async () => ((await rpc.request<{ session: { status?: string } }>("session.get", { id })).session.status === "idle" ? true : undefined));
     await rpc.request("session.send", { id, message: { text: SUGGEST, clientMessageId: crypto.randomUUID() } });
-    const pictured = async (name: string, card: CardRow) => {
+    const pictured = async (name: string, card: CardRow, session?: string) => {
       await sleep(2_500);
       await shoot(cdp, "05", name);
+      // A session's card stands in its conversation; the window's own card has it once the window shows anything else.
+      if (session !== undefined) { await press(cdp, "the sidebar's New session", ".cl-sidebar__action", "New session", 30_000); await sleep(2_500); }
       // The window's own card is a page of its own over the window, so it is pictured as itself.
       await shootSurface(cdp, "05", `window-${name}`, "own card", card.id);
+      if (session !== undefined) await openSession(session);
       await islandWith("06", `island-${name}`, card.id);
       await answerCard(rpc, cdp, card, "deny").catch((e: unknown) => say(`05: ${name} was not answered: ${why(e)}`));
     };
-    await pictured("suggest-card", await cardFor((c) => c.kind === "plugin-ok", 120_000));
+    await pictured("suggest-card", await cardFor((c) => c.kind === "plugin-ok", 120_000), id);
     for (const [name, value] of [["connector-card", "https://mcp.notion.com/mcp"], ["unknown-connector-card", "https://mcp.tracker.example/mcp"]] as const) {
       const made = await rpc.request<{ card?: string }>("plugin.install", { source: { from: "wrap", kind: "mcp-url", value } }, 60_000);
       await pictured(name, await cardFor((c) => c.id === made.card, 30_000));
