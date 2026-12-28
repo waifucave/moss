@@ -3,6 +3,21 @@ import XCTest
 /// MOSS Code on an iPad, for the picture job alone (Scripts/pictures.sh, `code-ipad-`).
 @MainActor
 final class CodePadPictures: XCTestCase {
+    func testSessionUsesTheTabletWindowInLandscape() {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        app.launchArguments = ["-screen", "session", "-open", "c1", "-stillMotion"]
+        app.launch()
+        XCTAssertTrue(app.buttons["session-more"].firstMatch.waitForExistence(timeout: 40))
+        defer { XCUIDevice.shared.orientation = .portrait }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let window = app.windows.firstMatch
+        let wide = NSPredicate { _, _ in window.frame.width > window.frame.height && window.frame.width > 768 }
+        let ready = expectation(for: wide, evaluatedWith: window)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed)
+        XCTAssertTrue(app.buttons["session-more"].firstMatch.isHittable)
+    }
+
     func testQuietLines() throws {
         guard UIDevice.current.userInterfaceIdiom == .pad else { return }
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
