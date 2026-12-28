@@ -19,7 +19,7 @@ internal enum class PhoneTab(val title: String, val icon: MossIcon) {
     Routines("Routines", MossIcon.Calendar),
     Library("Library", MossIcon.Library),
     Plugins("Plugins", MossIcon.Plugin),
-    Computer("Computer", MossIcon.Laptop),
+    Computer("Environment", MossIcon.Laptop),
     Agents("Agents", MossIcon.Agent),
     Screen("Screen", MossIcon.Monitor),
     /** The blocks of all of them. */

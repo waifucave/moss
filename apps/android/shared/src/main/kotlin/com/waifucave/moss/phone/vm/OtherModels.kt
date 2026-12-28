@@ -357,7 +357,7 @@ val PairingError.message: String
         PairingError.unreadableCode -> "That isn't a MOSS pairing code. Scan the code your environment shows."
         PairingError.expired -> "That code has expired. Show a new one on your environment."
         PairingError.wordsDoNotMatch -> "The environment declined or cancelled pairing. This phone wasn’t added."
-        PairingError.unreachable -> "Can't reach your environment. Is it on and nearby?"
+        PairingError.unreachable -> "Can't reach your environment. Check that it’s awake, online and running MOSS."
         PairingError.openInMoss -> "That code is for MOSS. Open MOSS on this phone to pair it."
         PairingError.openInMossCode -> "That code is for MOSS Code. Open MOSS Code on this phone to pair it."
     }

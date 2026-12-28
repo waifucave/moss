@@ -405,7 +405,7 @@ struct RoutineEditor: View {
                 Text(phoneText("It has no address yet. Calls from other services come in through MOSS’s server, and this environment isn’t connected to it.")).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).padding(.vertical, 5).accessibilityIdentifier("routine-address-none")
             }
         } header: { FormHeader(phoneText("Web address")) } footer: {
-            if url != nil { Text(phoneText("A call needs its key too. Copy it with the key in MOSS on your computer.")).foregroundStyle(Theme.subtle).cardNote() }
+            if url != nil { Text(phoneText("The service needs the key too. Open this routine in MOSS on your environment and choose Copy with key.")).foregroundStyle(Theme.subtle).cardNote() }
         }
     }
     /// One line, no longer than the plugin takes.

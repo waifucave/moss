@@ -149,5 +149,5 @@ final class BotScreenModel {
     func takeOver() -> ScreenDisplaysModel { ScreenDisplaysModel(client: client, on: on, bot: bot.id) }
 
     /// What it does, in one line; where the bot said none, what it uses.
-    var title: String { now?.doing ?? now?.app.map { phoneText("Using {0}", $0) } ?? phoneText("Using this computer") }
+    var title: String { now?.doing ?? now?.app.map { phoneText("Using {0}", $0) } ?? phoneText("Using this environment") }
 }
