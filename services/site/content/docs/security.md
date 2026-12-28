@@ -53,7 +53,7 @@ Fixes ship in a new release; only the latest release is supported, and the apps 
 
 **Linux: Ubuntu and the sandbox for bots.** Ubuntu 24.04 and later restrict the user namespaces that bubblewrap, the sandbox MOSS runs a bot's commands in, needs (`kernel.apparmor_restrict_unprivileged_userns`). Without an AppArmor profile for bubblewrap, no sandboxed command can run there.
 
-On Ubuntu 24.04, MOSS installs an AppArmor profile, /etc/apparmor.d/moss-bwrap, that lets bubblewrap (/usr/bin/bwrap) create the user namespaces MOSS's sandbox for bots needs, in the same restricted form Ubuntu itself ships from 25.04: bubblewrap may set up the namespace, and what runs inside it gets no capabilities. It changes how bubblewrap works for every program on this environment, and it is removed when the last MOSS package is removed.
+On Ubuntu 24.04, MOSS installs an AppArmor profile, /etc/apparmor.d/moss-bwrap, that lets bubblewrap (/usr/bin/bwrap) create the user namespaces MOSS's sandbox for bots needs, in the same restricted form Ubuntu itself ships from 25.04: bubblewrap may set up the namespace, and what runs inside it gets no capabilities. It changes how bubblewrap works for every program on this computer, and it is removed when the last MOSS package is removed.
 
 What that means in practice:
 
