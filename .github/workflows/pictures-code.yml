@@ -383,18 +383,6 @@ jobs:
       - name: The same OpenSky runtime as Mac acceptance
         if: matrix.part == 'start-times'
         run: bun plugins/moss/plugins/opensky/scripts/fetch-runtime.ts
-      - name: The engine sources for the startup comparison
-        if: startsWith(matrix.part, 'start-times')
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          ref: a67ea38a5dec287bb4384a93337fc150fb1b5311
-          path: before-start
-          persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            packages/core/src/bundled-plugins-dir.ts
-            packages/core/src/daemon.ts
-            packages/core/src/runtime-sdk/turn-loop/plugin-mcp.ts
       - name: Build MOSS Code (the acceptance build) and Electron's binary
         working-directory: apps/desktop
         run: |
@@ -429,7 +417,11 @@ jobs:
           export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)/probe-tmp"
           mkdir -p "$TMPDIR"
           if [ "$WALK_PART" = start-times ]; then
-            bash scripts/large-home/window-matrix.sh
+            for sample in 1 2 3; do
+              echo "Mac startup sample $sample"
+              PROBE_LOGS="$RUNNER_TEMP/walk-logs/$sample" PROBE_REAL_WINDOW=1 bun scripts/acceptance/ui-probe.ts scripts/large-home/start-times.ts
+              grep -E "the start's named steps|stage evidence|moss-code start took|first turn took" "$RUNNER_TEMP/walk-logs/$sample/daemon.log"
+            done
           else
             bun scripts/acceptance/ui-probe.ts "apps/desktop/scripts/$WALK_SCRIPT.ts"
           fi
@@ -494,18 +486,6 @@ jobs:
       - name: The same OpenSky runtime as acceptance
         if: matrix.part == 'new-session' || startsWith(matrix.part, 'start-times-')
         run: bun plugins/moss/plugins/opensky-browser/scripts/fetch-runtime.ts
-      - name: The engine sources for the startup comparison
-        if: startsWith(matrix.part, 'start-times')
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          ref: a67ea38a5dec287bb4384a93337fc150fb1b5311
-          path: before-start
-          persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            packages/core/src/bundled-plugins-dir.ts
-            packages/core/src/daemon.ts
-            packages/core/src/runtime-sdk/turn-loop/plugin-mcp.ts
       - name: The two engine files before the Windows startup change
         if: matrix.part == 'new-session' && inputs.full_window_scenes == 'compare-windows-session'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -567,7 +547,7 @@ jobs:
             export TEMP="$(cygpath -w "$t/probe-tmp")" TMP="$(cygpath -w "$t/probe-tmp")"
             printf '@"%s" "%s" %%*\r\n' "$(cygpath -w "$(command -v bun)")" "$(cygpath -w "$GITHUB_WORKSPACE/apps/desktop/scripts/walk-gh.mjs")" > "$t/walk-bin/gh.cmd"
             if [[ "$WALK_PART" == start-times-* ]]; then
-              bash scripts/large-home/start-pairs.sh
+              PROBE_REAL_WINDOW=1 bun scripts/acceptance/ui-probe.ts scripts/large-home/start-times.ts
             elif [ "$WALK_PART" = new-session ] && [ -d before-session ]; then
               bash scripts/large-home/windows-pairs.sh
             elif [ "$WALK_PART" = new-session ]; then
@@ -579,15 +559,17 @@ jobs:
             export TMPDIR="$t/probe-tmp"
             printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$(command -v bun)" "$GITHUB_WORKSPACE/apps/desktop/scripts/walk-gh.mjs" > "$t/walk-bin/gh"; chmod +x "$t/walk-bin/gh"
             if [[ "$WALK_PART" == start-times-* ]]; then
-              xvfb-run -a -s "-screen 0 2400x1400x24" scripts/with-private-secret-service.sh bash scripts/large-home/start-pairs.sh
+              PROBE_REAL_WINDOW=1 xvfb-run -a -s "-screen 0 2400x1400x24" scripts/with-private-secret-service.sh bun scripts/acceptance/ui-probe.ts scripts/large-home/start-times.ts
             else
               xvfb-run -a -s "-screen 0 2400x1400x24" scripts/with-private-secret-service.sh bun scripts/acceptance/ui-probe.ts "apps/desktop/scripts/$WALK_SCRIPT.ts"
             fi
           fi
-      - name: Check the startup paths after restoring the measured head
+      - name: Check the startup paths
         if: inputs.walk_on == 'linux' && matrix.part == 'start-times-1'
         run: |
           git diff --exit-code -- packages/core/src
+          NODE_OPTIONS=--max-old-space-size=8192 bun run typecheck:scripts
+          NODE_OPTIONS=--max-old-space-size=8192 bun run typecheck:core
           cd packages/core
           ../../scripts/with-private-secret-service.sh bun test test/bundled-plugins-dir.test.ts src/registry/tests/bundled-stage.test.ts test/daemon-late-doors.test.ts test/runtime-sdk/turn-loop/plugin-mcp.test.ts
       - name: The engine's and the app's last log lines
