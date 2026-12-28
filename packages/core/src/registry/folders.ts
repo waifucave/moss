@@ -460,7 +460,8 @@ export class PluginFolders {
     }
     for (const id of fillers) {
       const folder = this.#byFolder.get(id);
-      if (folder !== undefined) await this.refresh(folder);
+      // A bundled plugin has no OK card and never asks again, and nothing else of its reading looks at these words.
+      if (folder !== undefined && this.#o.core.get(id)?.source !== "bundled") await this.refresh(folder);
     }
   }
 
