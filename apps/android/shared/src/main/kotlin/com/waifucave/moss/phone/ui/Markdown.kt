@@ -654,7 +654,11 @@ internal fun MarkdownBlockView(block: MdBlock, bubble: Boolean = false, across: 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { block.blocks.forEach { MarkdownBlockView(it, bubble, across) } }
         }
         is MdBlock.Code -> Box(Modifier.fillMaxWidth().background(c.code, RoundedCornerShape(10.dp)).horizontalScroll(rememberScrollState()).padding(10.dp)) {
-            Text(block.text, style = MossType.footnote.copy(fontFamily = FontFamily.Monospace, color = c.text, fontSize = 13.sp), softWrap = false)
+            val look = LocalCodeAppearance.current
+            val drawn = androidx.compose.runtime.remember(block, c.dark, c.secondary, look) {
+                if (look == null) AnnotatedString(block.text) else CodeColours.coloured(block.text, block.language, c.dark, c.secondary, look.theme)
+            }
+            Text(drawn, style = MossType.footnote.copy(fontFamily = look?.font ?: FontFamily.Monospace, color = c.text, fontSize = 13.sp), softWrap = false)
         }
         is MdBlock.ListBlock -> Column(verticalArrangement = Arrangement.spacedBy(if (across) AnswerRhythm.POINT.dp else 4.dp)) {
             block.items.forEachIndexed { n, item ->

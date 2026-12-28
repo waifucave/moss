@@ -862,7 +862,8 @@ fun MossCodeApp(
                 LaunchedEffect(settings) { settings.run() }
                 val shardText = settings.shardText
                 val design = remember(shardText) { readShard(shardText) }
-                CompositionLocalProvider(LocalLanding provides landing, LocalShard provides design, LocalLinkedEnvironment provides activeHost?.name.orEmpty().ifEmpty { computerName }.ifEmpty { null }, LocalNow provides sample?.now, LocalStill provides launch.still, LocalReconnecting provides link.reconnecting) {
+                val codeLook = remember(settings.environments) { codeAppearance(settings.environments.firstOrNull { it.isSelf }) }
+                CompositionLocalProvider(LocalCodeAppearance provides codeLook, LocalLanding provides landing, LocalShard provides design, LocalLinkedEnvironment provides activeHost?.name.orEmpty().ifEmpty { computerName }.ifEmpty { null }, LocalNow provides sample?.now, LocalStill provides launch.still, LocalReconnecting provides link.reconnecting) {
                     PhoneTabs(codeTabs, page, ::changeTab, enabled = top == CodeDest.Home || top is CodeDest.Session) {
                             BackStack(stack) { dest ->
                                 when (dest) {

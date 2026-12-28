@@ -10,6 +10,20 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class CodeConfigurationTest {
+    @Test fun fencedSourceKeepsItsTextInEveryTheme() {
+        val text = "val a = 2"
+        fun draw(theme: String, dark: Boolean) = com.waifucave.moss.phone.ui.CodeColours.coloured(text, "kotlin", dark, androidx.compose.ui.graphics.Color.Gray, theme)
+        for (dark in listOf(false, true)) {
+            assertTrue(draw("plain", dark).spanStyles.isEmpty())
+            val colours = listOf("theme", "warm", "cool", "strong").map {
+                val block = draw(it, dark)
+                assertEquals(text, block.text)
+                block.spanStyles.first().item.color
+            }
+            assertEquals(4, colours.distinct().size)
+        }
+    }
+
     @Test fun onlyKnownNonsecretCodeValues() {
         fun setting(id: String, kind: String, value: SettingValue) = SettingsEntry(id, "models", id, apps = listOf("moss-code"), kind = kind, value = value)
         val plain = setting("plain", "text", SettingValue.Text("hello"))

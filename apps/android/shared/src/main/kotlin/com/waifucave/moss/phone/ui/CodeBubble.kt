@@ -30,7 +30,8 @@ internal fun CodeBubble(block: MdBlock.Code, /** The ground, and the code on it,
     @Suppress("DEPRECATION") val clipboard = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) { if (copied) { delay(1_600); copied = false } }
-    val drawn = remember(block, c.dark, quiet) { CodeColours.coloured(block.text, block.language, c.dark, quiet) }
+    val look = LocalCodeAppearance.current
+    val drawn = remember(block, c.dark, quiet, look) { CodeColours.coloured(block.text, block.language, c.dark, quiet, look?.theme ?: "theme") }
     Box(Modifier.width(IntrinsicSize.Max).testTag("code-bubble").then(ground ?: Modifier.background(c.botBubble, BUBBLE_SHAPE).bubbleRim()).clip(BUBBLE_SHAPE)) {
         Column(comes.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = BubbleSize.horizontal, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -42,7 +43,7 @@ internal fun CodeBubble(block: MdBlock.Code, /** The ground, and the code on it,
                 }
             }
             Text(drawn, Modifier.fillMaxWidth().testTag("code-lines").horizontalScroll(rememberScrollState()).padding(start = BubbleSize.horizontal, end = BubbleSize.horizontal, top = 2.dp, bottom = 16.dp),
-                style = MossType.footnote.copy(fontFamily = FontFamily.Monospace, color = c.text, fontSize = 13.sp, lineHeight = 19.sp), softWrap = false)
+                style = MossType.footnote.copy(fontFamily = look?.font ?: FontFamily.Monospace, color = c.text, fontSize = 13.sp, lineHeight = 19.sp), softWrap = false)
         }
     }
 }
