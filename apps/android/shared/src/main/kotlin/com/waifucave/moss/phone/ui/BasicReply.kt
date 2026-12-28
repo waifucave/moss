@@ -41,7 +41,7 @@ internal fun basicPart(source: String): BasicPart? {
         require(value is String && value.isNotBlank() && value.length <= limit && value.none { it.isISOControl() })
         return value
     }
-    return runCatching {
+    return readPart(ReplyPart.Component, source) {
         val root = JSONObject(source)
         val type = words(root.get("type"))
         if (type == "session") {
@@ -51,7 +51,7 @@ internal fun basicPart(source: String): BasicPart? {
             if (root.has("id") || root.has("title")) all.add(root)
             for (key in listOf("more", "items")) if (root.has(key)) root.getJSONArray(key).let { list -> for (i in 0 until list.length()) all.add(list.getJSONObject(i)) }
             require(all.size in 1..8)
-            return@runCatching BasicPart(type, all.map { one ->
+            return@readPart BasicPart(type, all.map { one ->
                 val id = words(one.get("id"), 128)
                 require(id.matches(Regex("[A-Za-z0-9._:-]+")))
                 BasicItem(words(one.get("title")), session = id)
@@ -85,7 +85,7 @@ internal fun basicPart(source: String): BasicPart? {
             }
         }
         BasicPart(type, rows)
-    }.getOrNull()
+    }
 }
 
 /** A bot's reply as it stands in its conversation: words, each run in a bubble, and components, each on its own between them. */
@@ -93,7 +93,7 @@ internal sealed interface ReplyPiece {
     data class Words(val blocks: List<MdBlock>) : ReplyPiece
     /** Words around an interactive block: they share one bubble. */
     data class Mixed(val segments: List<MarkdownParser.Segment>) : ReplyPiece
-    data class Part(val part: BasicPart) : ReplyPiece
+    data class Part(val part: BasicPart, val source: String) : ReplyPiece
     /** A table, in a bubble of its own below the words that lead to it. */
     data class Table(val table: MdBlock.Table) : ReplyPiece
     /** A block of code, in a bubble of its own too. */
@@ -183,9 +183,15 @@ internal fun replyPieces(segments: List<MarkdownParser.Segment>, always: Boolean
             flush()
             continue
         }
-        val part = (segment as? MarkdownParser.Segment.Visual)?.let { basicPart(it.code) }
-        if (part != null) { flush(); out.add(ReplyPiece.Part(part)); continue }
-        val blocks = if (segment is MarkdownParser.Segment.Visual) listOf(MdBlock.Code("moss-bot", segment.code)) else MarkdownParser.parse(MarkdownTables.whole((segment as MarkdownParser.Segment.Prose).text), tables = true)
+        if (segment is MarkdownParser.Segment.Visual) {
+            val part = basicPart(segment.code)
+            if (part != null) { flush(); out.add(ReplyPiece.Part(part, segment.code)); continue }
+        }
+        val blocks = when (segment) {
+            is MarkdownParser.Segment.Visual -> listOf(MdBlock.Code("moss-bot", segment.code))
+            is MarkdownParser.Segment.Words -> segment.blocks
+            is MarkdownParser.Segment.Prose -> MarkdownParser.parse(MarkdownTables.whole(segment.text), tables = true)
+        }
         for (block in blocks.flatMap { if (it is MdBlock.ListBlock) cutAtCode(it) else listOf(it) }) {
             if (block == MdBlock.Rule) { flush(); continue }
             if (block is MdBlock.Table) { flush(); out.add(ReplyPiece.Table(block)); continue }
@@ -202,7 +208,9 @@ internal fun replyPieces(segments: List<MarkdownParser.Segment>, always: Boolean
 
 /** How many bubbles and components a message of the bot's stands as. */
 internal fun bubblesOf(m: ChatMessage): Int =
-    if (m.role != MessageRole.bot || m.markdownOnly) 1 else maxOf(1, replyPieces(MarkdownParser.segments(m.text), always = true)?.size ?: 1)
+    if (m.role != MessageRole.bot || m.markdownOnly) 1 else readPart(ReplyPart.Markdown, m.text) {
+        maxOf(1, replyPieces(MarkdownParser.segments(m.text), always = true)?.size ?: 1)
+    } ?: 1
 
 /** Words that may take the whole column where they need it: a list, code, a rule or a table's rows. */
 internal fun wideWords(blocks: List<MdBlock>) = blocks.any { it is MdBlock.ListBlock || it is MdBlock.Code || it == MdBlock.Rule || tableRows(it) }

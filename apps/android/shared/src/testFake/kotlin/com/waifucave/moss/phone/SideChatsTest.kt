@@ -74,6 +74,27 @@ class SideChatScreensTest {
     /** The sheet has come to rest: a tap goes where it stands. */
     private fun settled() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle() }
 
+    @Test fun oneUnreadableReplyLeavesTheSideChatOpen() {
+        val launch = FakeLaunch.of(AppLaunch.Screen.session, FakeEngineClient.Scenario.sideChats, openID = "c1").still()
+        val client = launch.client()
+        val source = "The four words come from the other device, so the test has to wait until they are there."
+        val reader = throwingReader(source)
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity, LocalReplyReader provides reader) {
+                MossCodeApp(client, launch.launch, false)
+            }
+        }
+        shows(hasTestTag("side-chat-waits"))
+        compose.onNodeWithTag("side-chat-waits").performClick()
+        shows(hasText("Which runs do you mean?"))
+        compose.onNodeWithContentDescription("All side chats").performClick()
+        settled()
+        compose.onNodeWithTag("side-chat-side2").performClick()
+        shows(hasContentDescription("You: Why does the test wait at all?"))
+        compose.onNodeWithTag("plain-reply", useUnmergedTree = true).assertTextEquals(source)
+        compose.onNodeWithContentDescription("All side chats").assertExists()
+    }
+
     @Test fun theOneThatAsksIsOpenedFromItsSessionAndTheRestFromTheMenu() {
         val launch = FakeLaunch.of(AppLaunch.Screen.session, FakeEngineClient.Scenario.sideChats, openID = "c1").still()
         val client = launch.client()
