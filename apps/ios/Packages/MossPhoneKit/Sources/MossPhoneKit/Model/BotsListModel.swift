@@ -123,8 +123,11 @@ public final class BotsListModel {
             await self.load()
             for await event in stream {
                 self.apply(event)
-                // Typed events carry no ordering, so after the link comes back the lists are read again rather than patched across the gap.
-                if case .connection(.connected) = event { await self.load() }
+                // A gap can also happen on a live link. Replaying the remaining bots alone misses removals and order changes.
+                switch event {
+                case .connection(.connected), .eventsMissed: await self.load()
+                default: break
+                }
             }
         }
     }

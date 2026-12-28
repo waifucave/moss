@@ -14,6 +14,26 @@ final class FakeGrace: GraceHolder {
 /// until the link is up the screens keep what they showed with a quiet "Reconnecting…" line and no "Can't reach" notice.
 @MainActor
 final class KeepAliveTests: XCTestCase {
+    func testMissedEventsRestoreBotOrderAndNoticesEvenWithoutADisconnect() async throws {
+        let c = FakeEngineClient(scenario: .notices)
+        let bots = BotsListModel(client: c, store: MemoryPinStore())
+        let notices = NoticesModel(client: c)
+        bots.start()
+        notices.start()
+        defer { bots.stop(); notices.stopListening() }
+        await barEventually("the lists") { bots.loaded && notices.loaded }
+        XCTAssertFalse(bots.isPinned("pip"))
+        XCTAssertEqual(notices.notices.count, 3)
+        await c.setMuted(true)
+        await c.orderElsewhere(BotOrder(pinned: ["pip"]))
+        try await c.noticesDismiss(id: "n2")
+        await c.setMuted(false)
+        await c.missEvents()
+        await barEventually("both lists reflect the missed changes") {
+            bots.isPinned("pip") && notices.notices.map(\.id) == ["n3", "n1"]
+        }
+    }
+
     func testBotOpenedOfflineGetsItsPageQuestionAndAttachmentsWithoutSendingTheDraft() async throws {
         let c = FakeEngineClient(scenario: .idle)
         let bot = try XCTUnwrap(SampleData.bots.first { $0.mainSession == "s_luna" })
