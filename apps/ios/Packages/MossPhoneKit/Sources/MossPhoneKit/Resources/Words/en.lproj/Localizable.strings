@@ -279,6 +279,10 @@
 "Ask first" = "Ask first";
 "Ask follows your environment's level. Always block refuses every use, and the bot is told. A tool that only reads may run without a card at Ask; a connector's tool at Ask shows a card each time below Fully automatic. An always-allowed tool also runs in routines, and after its plugin is updated." = "Ask follows your environment's level. Always block refuses every use, and the bot is told. A tool that only reads may run without a card at Ask; a connector's tool at Ask shows a card each time below Fully automatic. An always-allowed tool also runs in routines, and after its plugin is updated.";
 "Ask for it again" = "Ask for it again";
+"Ask once" = "Ask once";
+"Ask the model?" = "Ask the model?";
+"Save file?" = "Save file?";
+"{0} bytes" = "{0} bytes";
 "Ask for update" = "Ask for update";
 "Ask or tell me anything" = "Ask or tell me anything";
 "Ask shows one card for all your chats. Never keeps your messages and sends them when the connection is back." = "Ask shows one card for all your chats. Never keeps your messages and sends them when the connection is back.";

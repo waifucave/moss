@@ -741,6 +741,10 @@ fun ConversationScreen(
                         }
                     }
                 }
+                    connectorPages.expanded?.let { page ->
+                        LaunchedEffect(waitingCards.map { it.id }) { if (waitingCards.isNotEmpty()) page.expand(false) }
+                        ExpandedPage(page, Modifier.fillMaxSize().padding(top = headerHeight, bottom = composerH))
+                    }
                     if (pickerOpen) {
                         Box(Modifier.fillMaxSize().clickable(MutableInteractionSource(), null) { pickerOpen = false }.clearAndSetSemantics {})
                     }

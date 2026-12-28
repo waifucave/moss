@@ -38,7 +38,11 @@ final class CodeSessionOrderTests: XCTestCase {
         try await model.setOption(session: "c2", .connector("issues", false))
         let now = try await model.options(session: "c2")
         XCTAssertTrue(now.awake)
-        XCTAssertEqual(now.connectors.map { [$0.id, "\($0.on)"] }, [["calendar", "true"], ["issues", "false"]])
+        XCTAssertEqual(now.connectors.map { [$0.id, "\($0.on)"] }, [["calendar", "true"], ["issues", "false"], ["walks", "true"]])
+        let page = try XCTUnwrap(now.connectors.first { $0.id == "walks" }?.pages.first)
+        XCTAssertEqual(page.name, "Weekly distance")
+        let opened = try await model.pageClient.openPage(session: "c2", call: page.id)
+        XCTAssertEqual(opened.from, "walks")
         let other = try await model.options(session: "c1")
         XCTAssertFalse(other.awake)
     }

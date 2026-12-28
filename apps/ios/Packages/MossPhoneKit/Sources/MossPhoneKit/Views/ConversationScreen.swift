@@ -300,6 +300,12 @@ public struct ConversationScreen: View {
                 .cardContent()
             }
             .accessibilityIdentifier("conversation-transcript")
+            .overlay {
+                if let page = model.pages.expanded {
+                    ExpandedPage(model: page)
+                        .onChange(of: waitingCards.map(\.id)) { if !waitingCards.isEmpty { page.expand(false) } }
+                }
+            }
             .safeAreaBar(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
                     ChatHeader(bar: BotTopBar(bot: topBot,

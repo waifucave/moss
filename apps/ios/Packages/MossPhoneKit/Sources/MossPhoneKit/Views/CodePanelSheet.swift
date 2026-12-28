@@ -119,6 +119,7 @@ struct SessionOptionsList: View {
                                 Toggle(item.name, isOn: Binding(get: { item.on }, set: { set(.connector(item.id, $0)) }))
                                     .tint(Theme.switchTint)
                                     .accessibilityIdentifier("connector-" + item.id)
+                                SessionPageLinks(item: item, session: session, client: model.pageClient)
                             }
                         }
                     }

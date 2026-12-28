@@ -1088,7 +1088,7 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *moss-icon* ]]; then
 fi
 
 # A connector's page, drawn and used by touch.
-if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *connector-page* ]]; then Scripts/connector-page-pictures.sh "$SIM" "$DD" "$OUT" || picture_failure=1; fi
+if [ -x Scripts/connector-page-pictures.sh ] && [[ "${PICTURES_ONLY:-}" == *connector-page* ]]; then Scripts/connector-page-pictures.sh "$SIM" "$DD" "$OUT" || picture_failure=1; fi
 
 print_new
 echo "@@MANIFEST $LABEL $N pictures"

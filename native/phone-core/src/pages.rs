@@ -25,6 +25,8 @@ pub struct OpenPage {
     pub html: String,
     pub csp: String,
     pub max_height: u32,
+    /// Absent means the page may declare its modes when it starts.
+    pub modes: Option<Vec<String>>,
     /// Whose page it is: its connector's name; empty from an older engine.
     pub from: String,
 }
@@ -63,7 +65,10 @@ pub async fn open(c: &impl Caller, session: &str, call: &str) -> Result<OpenPage
     }
     let max = r.get("maxHeight").and_then(Value::as_u64).unwrap_or(HEIGHT_MAX).clamp(1, HEIGHT_MAX);
     let from = short(&r, "from", 255).map(|f| crate::visible::sealed_escape(&f, true)).unwrap_or_default();
-    Ok(OpenPage { html, csp, max_height: max as u32, from })
+    let modes = r.get("modes").map(|v| {
+        v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()
+    });
+    Ok(OpenPage { html, csp, max_height: max as u32, modes, from })
 }
 
 pub async fn message(c: &impl Caller, session: &str, call: &str, message: &str, pressed: bool) -> Result<PageReply, CoreError> {

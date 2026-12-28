@@ -279,6 +279,10 @@
 "Ask first" = "事前に確認";
 "Ask follows your environment's level. Always block refuses every use, and the bot is told. A tool that only reads may run without a card at Ask; a connector's tool at Ask shows a card each time below Fully automatic. An always-allowed tool also runs in routines, and after its plugin is updated." = "「確認」は環境の承認レベルに従います。「常にブロック」は毎回拒否し、ボットに伝えます。読み取り専用ツールは「確認」でもカードなしで実行される場合があります。コネクタのツールは「全自動」を除き毎回カードを表示します。「常に許可」のツールはルーチンでもプラグインの更新後も実行できます。";
 "Ask for it again" = "もう一度頼む";
+"Ask once" = "一度だけ聞く";
+"Ask the model?" = "モデルに聞きますか？";
+"Save file?" = "ファイルを保存しますか？";
+"{0} bytes" = "{0} バイト";
 "Ask for update" = "最新情報を依頼";
 "Ask or tell me anything" = "何でも聞いてください";
 "Ask shows one card for all your chats. Never keeps your messages and sends them when the connection is back." = "「確認」では全チャット共通のカードを1枚表示します。「使わない」ではメッセージを保留し、再接続後に送信します。";

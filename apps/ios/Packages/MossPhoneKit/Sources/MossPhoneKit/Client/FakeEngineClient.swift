@@ -1651,7 +1651,8 @@ public actor FakeEngineClient: EngineClient {
     }
     public func options(session: String) async throws -> SessionOptions {
         try await maybeFail()
-        return optionsBySession[session] ?? SessionOptions(awake: false, connectors: [.init(id: "calendar", name: "Calendar", on: true), .init(id: "issues", name: "Issues", on: true)])
+        return optionsBySession[session] ?? SessionOptions(awake: false, connectors: [.init(id: "calendar", name: "Calendar", on: true), .init(id: "issues", name: "Issues", on: true),
+            .init(id: "walks", name: "Walks", on: true, pages: [.init(id: "walks_overview", name: "Weekly distance")])])
     }
     public func setOption(session: String, _ change: SessionOption) async throws {
         var now = try await options(session: session)
