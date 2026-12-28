@@ -314,10 +314,11 @@ public final class ConversationModel {
             defer { if first { heardWhileRereading = []; rereading = false; if rereadAgain { reread() } } }
             let back = whole
             join(try await newest(back: back), back: back, coming: false)
-            errorText = nil
         } catch {
             // What it already shows stays, with no error under it: it is read again when the link is back.
-            if held.isEmpty { errorText = Self.unreachable } else { behind = true; readAgain = true }
+            behind = true
+            readAgain = true
+            if held.isEmpty, failed == nil { errorText = Self.unreachable }
             loaded = true
             return
         }
@@ -365,6 +366,7 @@ public final class ConversationModel {
                 }
                 // Read again meanwhile, it begins elsewhere now.
                 if low != from { continue }
+                if errorText == Self.unreachable { errorText = nil }
                 arriving()
                 // (The page may begin again above a page an intent read meanwhile: nothing is shown twice.)
                 let known = Set(held.map(\.id)), earlier = shown(page.messages.filter { !known.contains($0.id) })
@@ -509,11 +511,16 @@ public final class ConversationModel {
             toolMarks.removeAll()
             reread()
             refreshBox(asking: true)
-        case .connection(.connected) where readAgain || errorText == Self.unreachable:
+            if kind == .bot { Task { [rereadTask] in await rereadTask?.value; await self.refreshQuestion() } }
+        case .connection(.connected) where !gone:
             // Back after a failed read: read now what was missed.
-            readAgain = false
-            refreshBox(asking: true)
-            if held.isEmpty { Task { await self.load() } } else { reread() }
+            if readAgain || errorText == Self.unreachable {
+                readAgain = false
+                refreshBox(asking: true)
+                if held.isEmpty { Task { await self.load() } } else { reread() }
+            }
+            // Neither attachment offers nor the currently open question come from the conversation page.
+            if kind == .bot { Task { await self.loadComposer() } }
         case .delivered(let subject, let id, let mark) where subject == sessionID:
             boxHeard(id, now: mark)
             if mark == .takenBack {
@@ -736,6 +743,8 @@ public final class ConversationModel {
         }
         sessionID = page.session
         held = shown(before + fresh)
+        readAgain = false
+        if errorText == Self.unreachable { errorText = nil }
         if before.isEmpty { hasEarlier = page.hasMore; low = page.low }
         whole = page.high
         behind = rereadAgain
@@ -791,13 +800,6 @@ public final class ConversationModel {
         submitting = true
         defer { submitting = false }
         showAll()
-        // What is written while a bot's question waits is its answer. Pictures, files and a quote can't go in one: they are a message.
-        if kind == .bot, let asked = question, staged.isEmpty, stagedFiles.isEmpty, reply == nil, openThread == nil {
-            let taken = draft
-            guard await answerQuestion(QuestionRun.answers(to: asked, words: body), to: asked) else { return false }
-            if draft == taken { draft = "" } else if draft.hasPrefix(taken) { draft.removeFirst(taken.count) }
-            return true
-        }
         let sent = draft
         let inThread = openThread != nil ? thread.messages : []
         let quoted = reply, on = answeringOn, to = answering ?? inThread.last { $0.message != nil && !$0.takenBack }?.id
@@ -805,7 +807,15 @@ public final class ConversationModel {
         let images = staged.map(\.path), files = stagedFiles.map(\.path)
         let answered = to.flatMap { target in (held + inThread).first(where: { $0.id == target })?.message }
         let message = Submission(session: sessionID, text: text, images: images, files: files, replyTo: answered, on: on)
-        let id = failed.flatMap { $0.message == message ? $0.id : nil } ?? makeID()
+        let resend = failed.flatMap { $0.message == message ? $0.id : nil }
+        // What is written while a bot's question waits is its answer. Pictures, files and a quote can't go in one: they are a message.
+        // A message sent before that question appeared is still a message when retried.
+        if resend == nil, kind == .bot, let asked = question, staged.isEmpty, stagedFiles.isEmpty, reply == nil, openThread == nil {
+            guard await answerQuestion(QuestionRun.answers(to: asked, words: body), to: asked) else { return false }
+            if draft == sent { draft = "" } else if draft.hasPrefix(sent) { draft.removeFirst(sent.count) }
+            return true
+        }
+        let id = resend ?? makeID()
         sending += 1
         do {
             if waits { try await client.sendWaiting(session: sessionID, text: text, clientMessageId: id, images: images, files: files) }
@@ -1167,8 +1177,8 @@ public final class ConversationModel {
     private func noteChange(_ duringTurn: Bool) { changeNote = duringTurn ? "Takes effect from the next message." : nil }
 
     public func loadComposer() async {
-        offers = try? await client.composerOffers(session: sessionID, kind: kind)
-        do { asks(try await client.pendingQuestion(session: sessionID)) } catch { question = nil }
+        if let latest = try? await client.composerOffers(session: sessionID, kind: kind) { offers = latest }
+        await refreshQuestion()
         refreshBox(asking: true)
     }
     public func setEffort(_ effort: String) async {
@@ -1351,10 +1361,18 @@ public final class ConversationModel {
     }
     /// Re-reads the open question (asked, or closed here or elsewhere). A read that fails keeps what is shown.
     public func refreshQuestion() async {
-        do { asks(try await client.pendingQuestion(session: sessionID)) } catch {}
+        guard !gone else { return }
+        questionRead += 1
+        let read = questionRead
+        do {
+            let latest = try await client.pendingQuestion(session: sessionID)
+            if read == questionRead { asks(latest) }
+        } catch {}
     }
+    @ObservationIgnored private var questionRead = 0
     /// The question that waits here now, as the environment says it. What was picked on another one, or on one that is over, goes.
     private func asks(_ q: AskQuestion?) {
+        questionRead += 1
         question = q
         if works.work(host: hostID, session: draftSessionID).map({ $0.callId != q?.callId }) == true { works.setWork(nil, host: hostID, session: draftSessionID) }
     }
