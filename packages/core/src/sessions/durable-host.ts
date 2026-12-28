@@ -1134,10 +1134,13 @@ function copied(r: SessionRecord, late: boolean, from: string): SessionRecord {
   return copy;
 }
 
-/** A record under another session's id: its own, and every place it names it. */
+/** Only rekey session references. The person's words, the answer and tool data can themselves be the old id. */
 function renamed(r: SessionRecord, id: string, as: string): SessionRecord {
-  const walk = (v: unknown): unknown => (v === id ? as : Array.isArray(v) ? v.map(walk) : typeof v === "object" && v !== null ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)])) : v);
-  return walk(r) as SessionRecord;
+  r.sessionId = as;
+  if (r.type === "driver") {
+    for (const key of ["sessionId", "threadId", "session"] as const) if (r.event[key] === id) r.event[key] = as;
+  }
+  return r;
 }
 
 const withMoved = (meta: SessionMeta, moved: Moved | undefined): Pick<SessionMeta, "moved"> => (moved === undefined ? {} : { moved: [...(meta.moved ?? []), moved].slice(-MOVES_KEPT) });

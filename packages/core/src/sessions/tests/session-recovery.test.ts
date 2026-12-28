@@ -223,3 +223,22 @@ test("a failed opening record leaves no live session and the same id can start a
   expect(host.history(code.id)[0]).toMatchObject({ type: "status", status: "ready" });
   await host.close();
 });
+
+test("a fork keeps literal session ids in the person's message and the answer", async () => {
+  const host = new DurableSessionHost({ home: home(), clock: new FakeClock(), computer: code.computer });
+  const driver = new FakeSessionDriver();
+  host.open(code, driver);
+  await host.sendUser(code.id, user(code.id));
+  driver.emit({ type: "agent_text", threadId: code.id, text: code.id });
+  driver.end({ text: code.id });
+  await flush();
+  const id = "c_fork";
+  host.duplicate(code.id, id, undefined, { upTo: host.length(code.id) });
+  await flush();
+  const records = host.history(id);
+  expect(records.every((r) => r.sessionId === id)).toBe(true);
+  expect(records.find((r) => r.type === "input")).toMatchObject({ input: { text: code.id } });
+  expect(records.find((r) => r.type === "driver")).toMatchObject({ event: { threadId: id, text: code.id } });
+  expect(records.find((r) => r.type === "turn_ended")).toMatchObject({ end: { text: code.id } });
+  await host.close();
+});
