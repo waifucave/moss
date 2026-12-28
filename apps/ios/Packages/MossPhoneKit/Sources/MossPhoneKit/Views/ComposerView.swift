@@ -290,12 +290,17 @@ struct ComposerView: View {
         // While the box folds back, the card that leaves is cut to it.
         .clipShape(.rect(cornerRadius: tall ? 28 : 23, style: .continuous))
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { cardFrame = $0 }
-        // A coding session's open card reads as one solid card (the conversation does not show through its glass), as the
-        // question box does; at rest it is the bots' pill.
-        .background { if twoRow && wide { RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Self.openGround) } }
+        // Even with the keyboard down a permission card is a scrolling rectangle. A capsule
+        // would leave the text and controls in its corners outside the glass.
+        .background {
+            if twoRow && (wide || asking != nil) {
+                RoundedRectangle(cornerRadius: tall ? 28 : 23, style: .continuous).fill(Self.openGround)
+            }
+        }
         // At rest the pill is as wide as the bubbles' column (the conversation's side margin), not a narrow floating pill.
         // It stands 8 points over the tabs, and 12 over the keyboard as in the owner's reference picture.
-        .modifier(ComposerChrome(horizontal: tall ? 12 : wider ? ComposerMetrics.keysSide : ComposerMetrics.chatSide, widens: wider, bottom: tall || keyboardUp ? ComposerMetrics.lift : ComposerMetrics.tabGap, radius: tall ? 28 : spoken ? ComposerMetrics.spokenRadius : grows ? 23 : ComposerMetrics.restingRadius))
+        .modifier(ComposerChrome(horizontal: tall ? 12 : wider ? ComposerMetrics.keysSide : ComposerMetrics.chatSide, widens: wider, bottom: tall || keyboardUp ? ComposerMetrics.lift : ComposerMetrics.tabGap,
+                                 radius: tall ? 28 : asking != nil ? 23 : spoken ? ComposerMetrics.spokenRadius : grows ? 23 : ComposerMetrics.restingRadius))
         // Only the coding session changes shape. Let the keyboard own the bot composer’s movement.
         .animation(!twoRow || reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.25), value: wide)
         .animation(reduceMotion || Motion.stillForTests ? nil : .smooth(duration: 0.35), value: asking?.id)

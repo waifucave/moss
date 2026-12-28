@@ -33,11 +33,20 @@ enum AuditRunner {
         ],
     ]
 
-    /// iOS 27 reports every label on this self-sizing sheet as clipped while it changes detents.
-    /// The settled pictures at both sizes in run 52203768845 (audit-text-com.waifucave.moss.ios-unreachable-*)
-    /// show all four complete. Keep checking that each has at least the room seen there, in points.
-    static func sheetTextReason(app: String, screen: String, size: String?, check: XCUIAccessibilityAuditType,
+    /// Only the exact elements and text checks verified in the pictures below, with their measured room in points.
+    static func knownTextReason(app: String, screen: String, size: String?, check: XCUIAccessibilityAuditType,
                                 element: XCUIElementSnapshot?) -> String? {
+        // Run 52278833549, code-new-session-largest-{light,dark}.png. The segmented control
+        // has no visible title at ordinary sizes. At AX5 the system list row shows Effort
+        // and Medium in full on two body lines, measured together at 184 x 125.67 points.
+        if app == "com.waifucave.moss.code.ios", screen == "newSession", size == largest,
+           let e = element, e.elementType == .staticText, e.identifier.isEmpty, e.label == "Effort",
+           e.frame.width >= 184, e.frame.height >= 125 {
+            if check == .textClipped { return "The list row has a whole line each for Effort and Medium." }
+            if check == .dynamicType { return "The segmented choices become a two-line list row in the largest body font." }
+        }
+        // iOS 27 reports the sheet's labels as clipped while it changes detents. Both sizes in
+        // run 52203768845 (audit-text-com.waifucave.moss.ios-unreachable-*) show all four complete.
         guard app == "com.waifucave.moss.ios", screen == "unreachable", check == .textClipped,
               size == nil || size == largest, let e = element, e.identifier.isEmpty else { return nil }
         let large = size == largest
@@ -369,7 +378,14 @@ enum AuditRunner {
                 // The finger takes the box itself, not one inside it.
                 guard !box.inner.contains(where: { $0.contains(at) }) else { continue }
                 let room = dy != 0 ? (dy < 0 ? y : -y) : (dx < 0 ? x : -x)
-                if from.map({ room > (dy != 0 ? (dy < 0 ? $0.y : -$0.y) : (dx < 0 ? $0.x : -$0.x)) }) ?? true { from = at }
+                // With equal travel, start a vertical drag near the middle of the row. The
+                // first point in a rounded card's bottom-left corner can miss its scroll view.
+                if let old = from {
+                    let oldRoom = dy != 0 ? (dy < 0 ? old.y : -old.y) : (dx < 0 ? old.x : -old.x)
+                    if room < oldRoom { continue }
+                    if room == oldRoom && (dy == 0 || abs(old.x - area.midX) <= abs(x - area.midX)) { continue }
+                }
+                from = at
             }
         }
         return from.map { (from: $0, by: CGVector(dx: dx, dy: dy)) }
@@ -380,7 +396,10 @@ enum AuditRunner {
         var last: CGRect?, still = 0
         for _ in 0..<8 {
             let root = try app.snapshot()
-            guard let found = find(element, near: last, in: root) else { return nil }
+            guard let found = find(element, near: last, in: root) else {
+                print("IW AUDIT DRAG \(firstLine(element.label)): no matching element after \(last ?? element.frame)")
+                return nil
+            }
             let now = found.element
             guard let cutting = hiding(now, within: found.within, under: bars(root)) else { return now }
             // Brought clear of the bars, by a finger that doesn't come down on one: under them it would be cut off no longer and still not be read.
@@ -395,7 +414,11 @@ enum AuditRunner {
                 print("IW AUDIT DRAG \(firstLine(element.label)): not moved by \(still) of 3")
                 if still == 3 { return nil }
             } else { still = 0 }
-            guard let way = pull(now.frame, into: box) else { return nil }
+            guard let way = pull(now.frame, into: box) else {
+                print("IW AUDIT DRAG \(firstLine(element.label)): no drag from \(now.frame) into \(box.frame)")
+                return nil
+            }
+            print("IW AUDIT DRAG \(firstLine(element.label)): \(now.frame) into \(box.frame) from \(way.from) by \(way.by)")
             last = now.frame
             let screen = app.frame.insetBy(dx: 4, dy: 4)
             let to = CGPoint(x: min(max(way.from.x + way.by.dx, screen.minX), screen.maxX), y: min(max(way.from.y + way.by.dy, screen.minY), screen.maxY))
@@ -519,7 +542,7 @@ enum AuditRunner {
                             let kind = issue.auditType == .textClipped ? "textClipped" : "dynamicType"
                             print("IW AUDIT TEXT \(page) \(kind) type \(e?.elementType.rawValue ?? 0) id '\(e?.identifier ?? "")' frame \(e?.frame ?? .zero) :: \(firstLine(e?.label))")
                             print("IW AUDIT TEXT DETAIL \(issue.detailedDescription)")
-                            if let reason = sheetTextReason(app: bundleID, screen: name, size: size, check: issue.auditType, element: e) {
+                            if let reason = knownTextReason(app: bundleID, screen: name, size: size, check: issue.auditType, element: e) {
                                 print("IW AUDIT TEXT KNOWN \(page) \(kind) \(firstLine(e?.label)): \(reason)")
                             } else {
                                 XCTFail("\(page) \(kind): \(firstLine(e?.label)) \(e?.identifier ?? "") — \(issue.detailedDescription)")
