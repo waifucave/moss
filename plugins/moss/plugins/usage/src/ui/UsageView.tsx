@@ -15,6 +15,7 @@ import {
   quietRows,
   rangeOf,
   RANGES,
+  tokensOf,
   totals,
   type BreakdownRow,
   type GroupBy,
@@ -134,7 +135,7 @@ export function UsageView(props: UsageViewProps): ReactElement {
   const rows = breakdown(groups, by, drawn);
   const plansShown = planRows(plans.readings, at);
   const quiet = quietRows(plans, at, timeZone);
-  const amount = (b: (typeof bars)[number]) => (drawn === "tokens" ? t("moss.usage.tokens", { count: compactCount(b.value) }) : b.costUsd === 0 ? costWords(b) : formatCost(b.value));
+  const amount = (b: (typeof bars)[number]) => (drawn === "tokens" ? t("moss.usage.tokens", { count: compactCount(b.value) }) : tokensOf(b) === 0 ? formatCost(0) : costWords(b));
   const hero = metric === "cost" ? costWords(sum) : t("moss.usage.tokens", { count: compactCount(sum.inputTokens + sum.outputTokens) });
 
   return (
@@ -189,7 +190,7 @@ export function UsageView(props: UsageViewProps): ReactElement {
                 </tr>
               </thead>
               <tbody>
-                {rows.flatMap((row) => { const mine = own.get(row.key); return mine === undefined ? [row] : [row, ownRow(row, mine, metric)]; }).map((row) => (
+                {rows.flatMap((row) => { const mine = own.get(row.key); return mine === undefined ? [row] : [row, ownRow(row, mine, drawn)]; }).map((row) => (
                   <tr key={row.key} data-own={row.key.endsWith(OWN) || undefined}>
                     <td title={row.title}>{row.title}</td>
                     <td>{compactCount(row.inputTokens)}</td>

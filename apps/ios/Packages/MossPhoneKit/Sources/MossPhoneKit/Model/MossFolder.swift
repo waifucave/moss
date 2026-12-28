@@ -16,7 +16,9 @@ public enum MossFolder {
         public var bytes: Int64 = 0
         public init(files: Int = 0, bytes: Int64 = 0) { self.files = files; self.bytes = bytes }
         public var words: String {
-            files == 0 ? "Empty" : "\(files == 1 ? "1 file" : "\(files) files"), \(bytes.formatted(.byteCount(style: .file)))"
+            if files == 0 { return phoneText("Empty") }
+            let size = bytes.formatted(.byteCount(style: .file).locale(PhoneWords.current.locale))
+            return files == 1 ? phoneText("1 file, {0}", size) : phoneText("{0} files, {1}", files, size)
         }
     }
 

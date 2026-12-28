@@ -238,6 +238,11 @@ export interface Attachment {
   seq?: number;
   /** The entry's state as recorded (`ok`, `too_large`, `unchecked`). */
   state?: string;
+  /** Whoever sent it wrote these for this one file: shown with it. */
+  title?: string;
+  caption?: string;
+  /** Its id in the library, for the small picture of one that came without. */
+  kept?: string;
   /** Its id in the library's list, for one that is opened from there. */
   library?: string;
   /** A picture the person sent, by its number in their message: its small picture comes by it (`preview`). */
@@ -250,6 +255,8 @@ export interface Attachment {
 /** A file as the window shows it, and whose it is: one a bot or the person sent (`seq` and `n` where the engine knows it by them), or one in
  *  the bot's own folder (`path`). */
 export interface ShownFile extends Attachment { bot: string; path?: string }
+/** Only the window's temporary addresses cross the bridge. */
+export interface FileLook { picture?: string; text?: string; page?: string; media?: { url: string; mediaType: string } }
 
 /** One question a bot asked (`AskUserQuestion`): its words and its options, as plain data. */
 export interface QuestionView {
@@ -391,10 +398,22 @@ export interface RoutineNew {
   thread?: RoutineThread;
 }
 
+/** What starts a routine where a plugin's trigger does (`routine.get`): its values, and the fields to change them in, as the plugin describes them. */
+export interface RoutineTrigger {
+  type: string;
+  title: string;
+  fields: Record<string, string>;
+  /** What a field's value is called, where the value is an id: shown in its place. */
+  names?: Record<string, string>;
+  form: { key: string; title: string; required?: true; example?: string; max?: number }[];
+}
+
 /** What the person changes on a routine (`routine.edit`): its file is rewritten by the engine. */
 export interface RoutineEdit {
   name?: string;
   schedule?: string;
+  /** Other values for its trigger's fields; an empty one takes the field out. */
+  trigger?: { type: string; fields: Record<string, string> };
   instructions?: string;
   paused?: boolean;
   thread?: RoutineThread;
@@ -627,8 +646,8 @@ export interface MossBridge {
   fileInFront?(close: (() => void) | undefined): void;
   /** Opens a shown file in its own app, or shows it in its folder. */
   openShown?(file: ShownFile, action: "open" | "reveal"): Promise<{ ok: boolean; why?: string }>;
-  /** What a file's own page shows of it: a text as it is, a document's first page or a picture (a data URL). Neither: its sign. */
-  fileLook?(file: ShownFile): Promise<{ picture?: string; text?: string }>;
+  fileLook?(file: ShownFile): Promise<FileLook>;
+  libraryPage?(id: string): Promise<string | undefined>;
   /** A small preview of one of the library's files: a picture (a data URL) or a text's beginning. */
   libraryPreview?(id: string): Promise<{ picture?: string; text?: string }>;
   /** Makes a bot with the model the person chose in the + flow (one of `models`), so its first turn has a credential. */
@@ -639,8 +658,8 @@ export interface MossBridge {
   pinBot(bot: string, pinned: boolean): void;
   /** The bot's routines on every environment; `away`: those that can't be reached now, so theirs aren't among them. */
   routines(bot: string): Promise<{ rows: RoutineRow[]; away: string[] } | { waiting: true }>;
-  /** A routine's instructions as its file has them now (`routine.get`), for the edit form. */
-  routineInstructions(bot: string, id: string): Promise<{ text: string } | { ok: false; why: string }>;
+  /** A routine's instructions as its file has them now (`routine.get`), for the edit form, with what starts it where a plugin's trigger does. */
+  routineInstructions(bot: string, id: string): Promise<{ text: string; trigger?: RoutineTrigger } | { ok: false; why: string }>;
   /** Runs a routine now (`routine.runNow`), after the person's own press. */
   runRoutine(id: string): Promise<{ ok: true } | { ok: false; why: string }>;
   /** Makes a routine of the person's own (`routine.create`), after their own press; the engine's why on a refusal. */
@@ -834,6 +853,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   fileInFront: "none",
   openShown: "none",
   fileLook: "none",
+  libraryPage: "none",
   libraryPreview: "none",
   createBot: "call",
   markRead: "none",

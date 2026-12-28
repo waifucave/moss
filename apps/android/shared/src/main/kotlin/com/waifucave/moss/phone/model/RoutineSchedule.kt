@@ -90,13 +90,43 @@ sealed class RoutineSchedule {
     }
 }
 
+/** Where a routine runs, as the engine names it, with what the person reads: the desktop has the same words. */
+enum class RoutineThread(val title: String, val says: String) {
+    main("In the chat", "Wakes {0} in your conversation, as a message would."),
+    fork("On the side, knows the chat", "Starts as a copy of your conversation. {0} tells you only what matters."),
+    new("On the side, starts fresh", "Starts with the words above alone. {0} tells you only what matters.");
+    /** One this app doesn't know yet runs on its own. */
+    companion object { fun of(name: String?) = name?.let { n -> entries.firstOrNull { it.name == n } ?: new } }
+}
+
 /** What the person changed on a routine; only that is sent (`routine.edit`). */
-data class RoutinePatch(val name: String? = null, val schedule: String? = null, val instructions: String? = null, val paused: Boolean? = null) {
+data class RoutinePatch(val name: String? = null, val schedule: String? = null, val instructions: String? = null, val paused: Boolean? = null, val thread: RoutineThread? = null,
+                        /** Other values for the fields of a plugin's trigger; an empty one takes the field out. */ val trigger: Trigger? = null) {
+    data class Trigger(val type: String, val fields: Map<String, String>)
     val isEmpty get() = this == RoutinePatch()
     val json: JSONObject get() = JSONObject().apply {
-        name?.let { put("name", it) }; schedule?.let { put("schedule", it) }; instructions?.let { put("instructions", it) }; paused?.let { put("paused", it) }
+        name?.let { put("name", it) }; schedule?.let { put("schedule", it) }; instructions?.let { put("instructions", it) }; paused?.let { put("paused", it) }; thread?.let { put("thread", it.name) }
+        trigger?.let { put("trigger", JSONObject().put("type", it.type).put("fields", JSONObject(it.fields))) }
     }
 }
 
-/** A routine with what it does, as its file has it now (`routine.get`). */
-data class RoutineText(val routine: PhoneRoutine, val instructions: String)
+/** What starts a routine where a plugin's trigger does (`routine.get`): its text fields as the plugin describes them, and what stands in them. */
+data class RoutineTrigger(val type: String, val title: String, val fields: Map<String, String>, val form: List<Field>,
+                          /** What a field's value is called, where the value is an id; none from an older environment. */ val names: Map<String, String> = emptyMap()) {
+    /** What stands in the fields: a person's or a channel's name in place of its id. */
+    val shown get() = fields + names
+    data class Field(val key: String, val title: String, val required: Boolean = false, val example: String? = null, val max: Int? = null)
+    companion object {
+        /** Null where there is none, or in a form this app doesn't read: the rest of the routine can still be changed. */
+        fun of(o: JSONObject?): RoutineTrigger? = o?.let { runCatching {
+            val fields = it.getJSONObject("fields")
+            val form = it.getJSONArray("form")
+            RoutineTrigger(it.getString("type"), it.getString("title"), fields.keys().asSequence().associateWith(fields::getString), (0 until form.length()).map(form::getJSONObject).map { f ->
+                Field(f.getString("key"), f.getString("title"), f.optBoolean("required"), (f.opt("example") as? String), (f.opt("max") as? Number)?.toInt()) },
+                it.optJSONObject("names")?.let { n -> n.keys().asSequence().associateWith(n::getString) }.orEmpty())
+        }.getOrNull() }
+    }
+}
+
+/** A routine with what it does, as its file has it now (`routine.get`). [trigger]: none from an environment from before 2026-12-28. */
+data class RoutineText(val routine: PhoneRoutine, val instructions: String, val trigger: RoutineTrigger? = null)

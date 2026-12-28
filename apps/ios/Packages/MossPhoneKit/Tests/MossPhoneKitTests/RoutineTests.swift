@@ -39,14 +39,64 @@ final class RoutineTests: XCTestCase {
         XCTAssertFalse(RoutineSchedule.once(.distantPast).complete)
     }
 
-    func testARemovedOneIsGoneAndOneItsBotMadeSaysWhy() async throws {
+    func testARemovedOneIsGoneAndAnotherSaysHowOftenItBroughtSomething() async throws {
         let fake = FakeEngineClient(scenario: .quiet), m = await loaded(fake)
         await m.remove(m.routines![1])
         XCTAssertEqual(m.routines?.map(\.id), ["morning"])
         let calls = await fake.hostCalls
         XCTAssertEqual(calls.last?.method, "routine.remove"); XCTAssertEqual(calls.last?.params, #"{"bot":"alpha","id":"weekly"}"#)
-        let own = try JSONDecoder().decode(PhoneRoutine.self, from: Data(#"{"id":"r","bot":"alpha","name":"Parcel","state":"active","triggers":[],"own":"You wait for it","lately":{"runs":9,"brought":2}}"#.utf8))
-        XCTAssertEqual(own.own, "You wait for it"); XCTAssertEqual(own.lately, .init(runs: 9, brought: 2))
+        let parcel = try JSONDecoder().decode(PhoneRoutine.self, from: Data(#"{"id":"r","bot":"alpha","name":"Parcel","state":"active","triggers":[],"lately":{"runs":9,"brought":2},"thread":"main"}"#.utf8))
+        XCTAssertEqual(parcel.lately, .init(runs: 9, brought: 2)); XCTAssertEqual(parcel.thread, .main)
+    }
+
+    func testWhereItRunsIsChosenAndOnlyTheChoiceIsSent() async {
+        let fake = FakeEngineClient(scenario: .quiet), m = await loaded(fake)
+        let e = RoutineEditModel(m.routines![0], in: m)
+        await e.load()
+        XCTAssertEqual(e.thread, .fork)
+        e.thread = .main
+        XCTAssertEqual(e.patch, RoutinePatch(thread: .main))
+        let saved = await e.save()
+        XCTAssertTrue(saved)
+        let last = await fake.hostCalls.last
+        XCTAssertEqual(last?.params, #"{"bot":"alpha","id":"morning","patch":{"thread":"main"}}"#)
+        XCTAssertEqual(m.routines![0].thread, .main)
+        // A new one runs on the side with what the chat says, until another is chosen.
+        let made = RoutineEditModel(newIn: m)
+        await made.load(); made.name = "Tide"; made.instructions = "Say when it turns."
+        XCTAssertEqual(made.thread, .fork)
+        made.thread = .new
+        let kept = await made.save()
+        XCTAssertTrue(kept)
+        XCTAssertEqual(m.routines!.last?.thread, .new)
+    }
+
+    /// Nobody paused it: it says why it didn't run, has nothing to resume, and runs again at a new time.
+    func testOneThatDidntRunSaysWhyAndIsOnAgainAtANewTime() async {
+        let ember = SampleData.bots.first { $0.id == "ember" }!, m = RoutinesModel(bot: ember, client: FakeEngineClient(scenario: .everything))
+        await m.load()
+        let cake = m.routines!.first { $0.id == "ember-cake" }!
+        XCTAssertTrue(cake.didntRun)
+        XCTAssertEqual(cake.pausedWhy, "It didn't run: its environment was asleep. Its bot is told as soon as it can work.")
+        let e = RoutineEditModel(cake, in: m)
+        await e.load()
+        XCTAssertEqual(e.form, .once)
+        e.moment = Date(timeIntervalSinceNow: 86_400)
+        let saved = await e.save()
+        XCTAssertTrue(saved)
+        let now = m.routines!.first { $0.id == "ember-cake" }!
+        XCTAssertFalse(now.didntRun); XCTAssertEqual(now.state, "active")
+    }
+
+    func testATimeInAnotherZoneSaysWhichUntilAnotherIsChosen() async {
+        func one(_ when: String, once: Bool? = nil) -> PhoneRoutine { PhoneRoutine(id: "r", bot: "alpha", name: "Fares", state: "active", triggers: [.init(summary: when)], once: once, thread: .fork, zone: "America/New_York") }
+        XCTAssertEqual(one("0 7 * * *").zoneWords, "New York time")
+        XCTAssertNil(one("every 6h").zoneWords, "every so often is the same everywhere")
+        XCTAssertNil(one("at 2026-12-27T08:00:00Z", once: true).zoneWords, "one moment is one moment")
+        let e = RoutineEditModel(one("0 7 * * *"), in: RoutinesModel(bot: bot, client: FakeEngineClient(scenario: .quiet)))
+        XCTAssertEqual(e.zoneWords, "New York time")
+        e.hour = 10
+        XCTAssertNil(e.zoneWords)
     }
 
     func testAnEnvironmentThatIsOffIsNamedUnderTheList() async {
@@ -103,7 +153,9 @@ final class RoutineTests: XCTestCase {
         let old = #"{"id":"r_old","bot":"alpha","name":"Brief","state":"active","triggers":[{"type":"schedule","summary":"every 6h"}],"model":"openai/gpt-6.2-sol","effort":"high"}"#
         let routine = try JSONDecoder().decode(PhoneRoutine.self, from: Data(old.utf8))
         XCTAssertEqual([routine.name, routine.schedule], ["Brief", "every 6h"])
-        XCTAssertTrue(RoutineEditModel(routine, in: RoutinesModel(bot: bot, client: FakeEngineClient(scenario: .quiet))).patch.isEmpty)
+        let e = RoutineEditModel(routine, in: RoutinesModel(bot: bot, client: FakeEngineClient(scenario: .quiet)))
+        XCTAssertTrue(e.patch.isEmpty)
+        XCTAssertNil(e.thread, "it has no choice of where it runs")
     }
 
     func testARefusedEditKeepsWhatWasTypedAndSaysWhy() async {
@@ -130,7 +182,7 @@ final class RoutineTests: XCTestCase {
         XCTAssertTrue(saved)
         let last = await fake.hostCalls.last
         XCTAssertEqual(last?.method, "routine.create")
-        XCTAssertEqual(last?.params, #"{"bot":"alpha","instructions":"Remind me.","name":"Water the plants","schedule":"0 9 * * *"}"#)
+        XCTAssertEqual(last?.params, #"{"bot":"alpha","instructions":"Remind me.","name":"Water the plants","schedule":"0 9 * * *","thread":"fork"}"#)
         XCTAssertEqual(m.routines?.map(\.name), ["Morning summary", "Weekly review", "Water the plants"])
         // An environment whose MOSS doesn't make one from here yet says so in the form, which keeps what was written.
         await fake.setOlderSettings(true)
@@ -139,6 +191,99 @@ final class RoutineTests: XCTestCase {
         let refused = await late.save()
         XCTAssertFalse(refused)
         XCTAssertEqual(late.why, "Update MOSS on Studio to make a routine here. Until then, ask Alpha."); XCTAssertEqual(late.name, "Later")
+    }
+
+    /// Tansy's, which a Slack message starts.
+    private func waiting(_ fake: FakeEngineClient, _ id: String = "tansy-anna") async -> (RoutinesModel, RoutineEditModel) {
+        let m = RoutinesModel(bot: SampleData.bots.first { $0.id == "tansy" }!, client: fake)
+        await m.load()
+        let e = RoutineEditModel(m.routines!.first { $0.id == id }!, in: m)
+        await e.load()
+        return (m, e)
+    }
+
+    func testWhatAMessageStartsIsChangedInItsPluginsFieldsAndOnlyTheChangeIsSent() async {
+        let fake = FakeEngineClient(scenario: .everything), (m, e) = await waiting(fake)
+        XCTAssertEqual(e.trigger?.title, "When a Slack message comes")
+        XCTAssertEqual(e.trigger?.form.map(\.key), ["in", "from", "words", "every"])
+        XCTAssertEqual(e.values, ["in": "Anna Example"], "whom it waits for by name, not by the id")
+        XCTAssertFalse(e.canSave, "nothing is changed")
+        e.values["from"] = "  "
+        XCTAssertFalse(e.canSave, "an empty field that was empty is no change")
+        e.values["words"] = " parcel "
+        XCTAssertEqual(e.patch, RoutinePatch(trigger: .init(type: "slack", fields: ["words": "parcel"])))
+        let saved = await e.save()
+        XCTAssertTrue(saved)
+        let last = await fake.hostCalls.last
+        XCTAssertEqual(last?.params, #"{"bot":"tansy","id":"tansy-anna","patch":{"trigger":{"fields":{"words":"parcel"},"type":"slack"}}}"#)
+        XCTAssertEqual(m.routines!.first { $0.id == "tansy-anna" }!.triggers[0].words, "When Anna Example writes to you in Slack (\u{201C}parcel\u{201D}), looked at every 15 minutes")
+        // One that is taken out goes as an empty one; one the plugin needs can't be.
+        let (_, again) = await waiting(fake)
+        XCTAssertEqual(again.values["words"], "parcel")
+        again.values["words"] = ""
+        XCTAssertEqual(again.patch.trigger?.fields, ["words": ""])
+        again.values["in"] = ""
+        XCTAssertFalse(again.canSave)
+    }
+
+    func testANameThatIsWrittenGoesAsItIsAndComesBackAsWhomItMeant() async {
+        let fake = FakeEngineClient(scenario: .everything), (_, e) = await waiting(fake)
+        e.values["in"] = "Ben Sample"
+        XCTAssertEqual(e.patch, RoutinePatch(trigger: .init(type: "slack", fields: ["in": "Ben Sample"])))
+        let saved = await e.save()
+        XCTAssertTrue(saved)
+        let (_, again) = await waiting(fake)
+        XCTAssertEqual(again.trigger?.fields["in"], "U0BEN000002"); XCTAssertEqual(again.values["in"], "Ben Sample")
+        XCTAssertFalse(again.canSave)
+        // An older environment names nobody: the id, as it was.
+        let old = Data(#"{"type":"slack","title":"When a Slack message comes","fields":{"in":"U0ANNA00001"},"form":[{"key":"in","title":"Channel or person"}]}"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode(RoutineTrigger.self, from: old).shown, ["in": "U0ANNA00001"])
+    }
+
+    func testAPluginsRefusalIsShownInItsWordsAndWhatWasTypedStays() async {
+        let (m, e) = await waiting(FakeEngineClient(scenario: .everything))
+        e.values["in"] = "Anna"
+        let saved = await e.save()
+        XCTAssertFalse(saved)
+        XCTAssertTrue(e.why?.hasPrefix("Slack finds several for \u{201C}Anna\u{201D}: Anna Example (U0ANNA00001), Anna Sample") == true)
+        XCTAssertEqual(e.values["in"], "Anna"); XCTAssertFalse(e.checking)
+        XCTAssertNil(m.notes["tansy-anna"])
+    }
+
+    func testAChangeThatIsStillCheckedSaysSoAndItsFormCanBeClosed() async {
+        let fake = FakeEngineClient(scenario: .everything)
+        await fake.holdChecks(true)
+        for (typed, note) in [("C0GENERAL01", nil), ("Clara", "neither a person nor a channel called")] as [(String, String?)] {
+            let (m, e) = await waiting(fake)
+            e.values["in"] = typed
+            await fake.holdChecks(true)
+            let save = Task { await e.save() }
+            while !e.checking { await Task.yield() }
+            XCTAssertFalse(e.canSave, "it is sent once")
+            e.close()
+            XCTAssertEqual(m.notes["tansy-anna"], "Checking the change."); XCTAssertEqual(m.busy, "tansy-anna")
+            await fake.holdChecks(false)
+            let closes = await save.value
+            XCTAssertFalse(closes, "the form is gone already")
+            XCTAssertNil(m.busy)
+            // What came of it stands beside the routine.
+            if let note { XCTAssertTrue(m.notes["tansy-anna"]?.contains(note) == true) } else { XCTAssertNil(m.notes["tansy-anna"]) }
+        }
+    }
+
+    func testAnEnvironmentWithoutTheFieldShowsWhatStartsItAndANewOneOffersNone() async throws {
+        let (m, e) = await waiting(FakeEngineClient(scenario: .everything), "tansy-tickets")
+        XCTAssertNil(e.trigger); XCTAssertNil(e.routine.schedule)
+        XCTAssertEqual(e.routine.triggers.map(\.words), ["When example.com/tickets changes, looked at every 15 minutes"])
+        e.name = "Tickets"
+        XCTAssertEqual(e.patch, RoutinePatch(name: "Tickets"))
+        let made = RoutineEditModel(newIn: m)
+        await made.load()
+        XCTAssertNil(made.trigger)
+        // One in a form this app doesn't read is as one that isn't there.
+        let odd = Data(#"{"routine":{"id":"r","bot":"alpha","name":"Odd","state":"active","triggers":[{"type":"slack","summary":"When a message comes"}]},"instructions":"Look.","trigger":{"type":"slack","form":"?"}}"#.utf8)
+        let got = try HostRequest<RoutineText>.routine("r", bot: "alpha").answer(String(decoding: odd, as: UTF8.self), visible: { $0 })
+        XCTAssertNil(got.trigger); XCTAssertEqual(got.instructions, "Look.")
     }
 
     func testAnOlderEnvironmentIsAskedThroughTheBot() async {

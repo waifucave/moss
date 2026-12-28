@@ -135,22 +135,43 @@ def watch(command):
                     child.kill()
 
 
+def diagnostic(label, *args, timeout=30):
+    # The device list took 34 minutes in 51976879137. Cleanup itself hit the
+    # two-minute step limit in 51926715212. Never wait that long for a report.
+    try:
+        return subprocess.check_output(["xcrun", "simctl", *args], text=True, errors="replace", timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"::notice::Could not {label}: {exc}", file=sys.stderr)
+        return None
+
+
 def main(args):
     if args == ["devices"]:
-        # This line of the load report took 34 minutes in 51976879137.
-        # It is informational. Boot and XCTest have their own checks.
-        try:
-            subprocess.run(["xcrun", "simctl", "list", "devices", "booted"], timeout=30, check=True)
-        except (OSError, subprocess.SubprocessError) as exc:
-            print(f"::notice::Could not list booted simulators: {exc}", file=sys.stderr)
+        print(diagnostic("list booted simulators", "list", "devices", "booted") or "", end="")
         return 0
     sim = os.environ["SIM"]
+    if args == ["state"]:
+        devices = diagnostic("read simulator state", "list", "devices")
+        if devices is not None:
+            print(next((line for line in devices.splitlines() if sim in line), "Simulator not listed"))
+        return 0
+    if args == ["shutdown"]:
+        return int(diagnostic("shut down the simulator", "shutdown", sim) is None)
+    if args == ["wallpapers"]:
+        predicate = ('process == "PosterBoard" AND category == "Prewarm" AND '
+                     '(eventMessage CONTAINS "Starting prewarm" OR eventMessage CONTAINS "SnapshotGallery; execution time")')
+        log = diagnostic("read wallpaper log", "spawn", sim, "log", "show", "--last", "60m",
+                         "--style", "compact", "--predicate", predicate, timeout=45)
+        if log is not None:
+            events = [line[:260] for line in log.splitlines() if "PosterBoard[" in line]
+            print("WALLPAPERS DRAWN:", "\n".join(events) or "nothing about it in the log")
+        return 0
     if args in (["boot"], ["boot", "ui"]):
         return boot(sim, "ui" in args)
     if args[:1] == ["test"]:
         return watch(["xcodebuild", "test-without-building", "-destination", f"id={sim}",
                       "-parallel-testing-enabled", "NO", *args[1:]])
-    sys.exit("simulator.py devices | boot [ui] | test <xcodebuild arguments>")
+    sys.exit("simulator.py devices | state | wallpapers | shutdown | boot [ui] | test <xcodebuild arguments>")
 
 
 if __name__ == "__main__":

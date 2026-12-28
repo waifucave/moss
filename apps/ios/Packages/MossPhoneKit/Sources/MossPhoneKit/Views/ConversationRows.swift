@@ -76,7 +76,8 @@ final class RowBlocks {
     /// A bot's question keeps its card, which shows what was picked: that needs no bubble of the person's, and the bot's next message names
     /// it: it is a reply to that question. Own words are a bubble like any other. `links`: which message each reply answers; `ups`: the way to the first
     /// one of its thread, which the environment names (what is between may not be loaded).
-    static func read(_ all: [ChatMessage]) -> (messages: [ChatMessage], given: [String: [QuestionAnswer]], links: [String: String], ups: [String: String]) {
+    static func read(_ log: [ChatMessage]) -> (messages: [ChatMessage], given: [String: [QuestionAnswer]], links: [String: String], ups: [String: String]) {
+        let all = PhotoRows.joined(log)
         var links: [String: String] = [:], threads: [String: String] = [:]
         for m in all { if let to = m.replyTo { links[m.id] = to; threads[m.id] = m.thread } }
         var ups: [String: String] { links.merging(threads) { _, thread in thread } }
@@ -259,6 +260,7 @@ extension EnvironmentValues {
 
 /// The rows of one block.
 struct ConversationRows: View, Equatable {
+    @Environment(\.workBoard) private var board
     let block: RowBlocks.Block
     let model: ConversationModel
     let speaker: String
@@ -308,7 +310,15 @@ struct ConversationRows: View, Equatable {
                 }
                 if !chat, model.fresh?.shown.line == m.rowID { NewLine().id(NewLine.id) }
                 VStack(alignment: m.role == .user ? .trailing : .leading, spacing: ChatRhythm.sameSpeaker) {
-                    if m.error {
+                    if !chat, m.quiet != nil {
+                        QuietLineView(message: m, model: model)
+                    } else if !m.stepsTogether.isEmpty, let board {
+                        CommandSummary(board: board, steps: m.stepsTogether)
+                    } else if let step = m.step, let board {
+                        WorkLine(board: board, step: step, seq: EarlierShown.seq(ofMessage: m.id), at: m.at)
+                    } else if let proposal = m.proposal, let board {
+                        ProposalLine(board: board, proposal: proposal)
+                    } else if m.error || m.failedTurn {
                         TurnFailure(message: m, model: model, card: chat)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if chat { room?.measured(ChatRoom.piece(m.rowID, 0), $0) } }
                             .modifier(MakesRoom(place: places[m.rowID]?.end ?? BubblePlace(), room: chat ? room : nil))
@@ -342,6 +352,23 @@ struct ConversationRows: View, Equatable {
                     #endif
                     .padding(.top, divider ? 0 : ChatRhythm.extra(after: chat ? prev?.stands : prev?.role, before: chat ? m.stands : m.role, followsSeen: followsSeen))
                 if let place = versions[m.id] { VersionsLine(place: place) { model.opens = .version($0, at: place.at, unsent: nil) } }
+                if !chat, board != nil, m.agent != nil || m.reportSession != nil { ReportSourceLink(message: m) }
+                if !chat, m.failedTurn, let board, board.canRetry(m) {
+                    if board.retryFailed == m.id {
+                        Text("The environment didn’t confirm the retry. Check the conversation before sending again.")
+                            .font(.footnote).foregroundStyle(Theme.subtle)
+                    } else if board.retried != m.id {
+                        Button(phoneText("Try again"), moss: .refresh) { Task { await board.retry(m) } }
+                            .buttonStyle(.plain).frame(minHeight: 44).disabled(board.retrying != nil).accessibilityIdentifier("retry-turn")
+                    }
+                }
+                if m.role == .bot || m.role == .agent, !m.takenBack, let board, board.features.contains("terminals"), m.text.contains("~~~") || m.text.contains("\u{60}\u{60}\u{60}") {
+                    CommandChoices(message: m, board: board)
+                }
+                if !m.changedCalls.isEmpty, let board, !board.features.isEmpty {
+                    Button(phoneText("Changes in this turn"), moss: .fileDiff) { board.showing = .edits(m.changedCalls) }
+                        .frame(minHeight: 44).buttonStyle(.plain)
+                }
                 if m.id == lastAnswer, !m.text.isEmpty { CodeAnswerActions(message: m, model: model) }
             }
         }

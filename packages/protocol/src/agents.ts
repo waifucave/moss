@@ -250,7 +250,7 @@ export const AGENTS_METHODS = {
     doc: "Agent definitions from plugins, the presets `Agent` offers.",
   }),
   agentListOutside: defineMethod({
-    name: "agent.listOutside", owner: "K", roles: ["app"], userOnly: true, windowOnly: true,
+    name: "agent.listOutside", owner: "K", roles: ["app", "remote"], userOnly: true, windowOnly: true,
     chat: NOT_A_SETTING.session,
     /** Without a backend: every installed agent that lists its own, asked at once. */
     params: z.object({ backend: utf16(128, 1).optional() }).strict(),
@@ -260,10 +260,16 @@ export const AGENTS_METHODS = {
     doc: "List saved conversations reported by one installed local coding agent, or by all of them. Only the engine holds their ACP ids.",
   }),
   agentAdoptOutside: defineMethod({
-    name: "agent.adoptOutside", owner: "K", roles: ["app"], userOnly: true, windowOnly: true,
+    name: "agent.adoptOutside", owner: "K", roles: ["app", "remote"], userOnly: true, windowOnly: true,
     chat: NOT_A_SETTING.session,
     params: z.object({ token: utf16(64, 1) }).strict(), result: z.object({ session: SessionId }),
     doc: "Open a listed conversation as a local coding session, or return its existing tab.",
+  }),
+  agentStartPrivate: defineMethod({
+    name: "agent.startPrivate", owner: "K", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.session,
+    params: z.strictObject({ computer: ComputerName, model: utf16(200).optional(), effort: utf16(32).optional() }),
+    result: z.object({ session: SessionId }),
+    doc: "Begin a private chat on the linked environment. A separate call so an older engine never opens a lasting chat instead. The phone sends its first message after the start.",
   }),
   agentStart: defineMethod({
     name: "agent.start", owner: "K", roles: ["app", "cli", "remote"], userOnly: true,

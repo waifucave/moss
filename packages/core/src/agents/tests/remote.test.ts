@@ -14,7 +14,7 @@ import { receivedRootOf } from "../../bots/staged-files";
 import type { DurableSessionHost } from "../../sessions/durable-host";
 import { EDIT_LINES_EVENT, readEditLines } from "../../diffs/edit-lines";
 import { personReadRules } from "../../fence/person-reads";
-import { AgentPeers, bootFiles, MAX_BOOT_COUNTER, MAX_STREAM_LINE, nextBootBase, OLDER_NO_NOTICE, peerLevel, STATE_TIMEOUT_MS } from "../remote";
+import { AgentPeers, bootFiles, MAX_BOOT_COUNTER, MAX_STREAM_LINE, nextBootBase, OLDER_NO_FILES, OLDER_NO_NOTICE, peerLevel, STATE_TIMEOUT_MS } from "../remote";
 import { FakeClock } from "../../contracts/fakes/clock";
 import type { LinkTransport } from "../../contracts/link-transport";
 import { AgentManager } from "../manager";
@@ -23,6 +23,8 @@ import { bridgeCommand } from "../bridge/main";
 import { StallWatchdog } from "../watchdog";
 import { FakeSessionDriver, FakeSessionHost } from "../../contracts/fakes/session-host";
 import { AgentTranscript, REDACTED_TOKEN } from "../transcript";
+import { GET_FILE_TOOL, getFileTool } from "../../sessions/get-file-tool";
+import type { KeptFiles } from "../../sessions/kept-files";
 import { projectRecords } from "../../sessions/wire";
 import { waitFor } from "./world";
 import type { SessionView } from "@waifucave/moss-protocol";
@@ -221,6 +223,26 @@ describe("an agent on another environment", () => {
     door.mockRejectedValue(new ContractError("invalid", "agent.message: bad params"));
     expect(((await p.b.manager.agentMessage(r.sessionId, undefined, "c_mine", { notifyWhenIdle: true }).catch((e: unknown) => e)) as Error).message).toBe(OLDER_NO_NOTICE);
     door.mockRestore();
+  });
+
+  test("it has get_file: whether it was given a file its bot's environment says, and the file comes to the environment it runs on", async () => {
+    const given = `file_${"a".repeat(32)}`, other = `file_${"b".repeat(32)}`, folder = mkdtempSync(join(tmpdir(), "got-"));
+    const kept = { where: async (id: string) => ({ here: "x", file: { id, name: "plan.txt", size: 4 } }), room: async () => true, piece: async () => new TextEncoder().encode("plan") } as unknown as KeptFiles;
+    const p = make({ a: { durableHost: true }, b: { getFile: (s) => getFileTool({ kept: () => kept, out: undefined, session: s.sessionId, folder, given: (id) => p.b.manager.wasGiven(s.sessionId, id), said: (x) => x }) } });
+    try {
+      const r = await delegate(p);
+      await waitFor(() => (p.a.host.get(r.sessionId)?.status === "idle" ? true : undefined), "the agent to be idle");
+      await p.a.host.deliver(r.sessionId, { from: "session", session: "s_alpha", text: `Look at ${given}.`, depth: 1 });
+      const h = p.b.manager.bridgeHandlers(), get = async (id: string) => { const x = await h.call(r.sessionId, { callId: "c1", tool: GET_FILE_TOOL, input: { id } }); return [x.isError, (x.content[0] as { text: string }).text] as const; };
+      expect((await h.tools(r.sessionId)).tools.map((t) => t.name)).toContain(GET_FILE_TOOL);
+      const [failed, said] = await get(given);
+      expect([failed, readFileSync(said.split(" (")[0]!, "utf8")]).toEqual([false, "plan"]);
+      expect(await get(other)).toEqual([true, `${other} isn't a file of this conversation.`]);
+      // An older MOSS on the bot's environment has no such answer.
+      const door = spyOn(p.peersB, "request").mockRejectedValue(new ContractError("not_found", "Studio serves no `agent.given`"));
+      expect(await get(given)).toEqual([true, `${given} couldn't be looked up: ${OLDER_NO_FILES}`]);
+      door.mockRestore();
+    } finally { rmSync(folder, { recursive: true, force: true }); }
   });
 
   test("the other environment judges at its own level: the bot's routine level counts only when it isn't above it", async () => {

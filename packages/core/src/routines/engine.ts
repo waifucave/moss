@@ -24,7 +24,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { appendFileSync, closeSync, constants, existsSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, watch, writeFileSync, writeSync, type FSWatcher } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { isAnyPluginId, levelAbove, pluginIdFromSegment, type HandedRoutine, type Level, type RoutineRunView, type RoutineThread, type RoutineView } from "@waifucave/moss-protocol";
+import { isAnyPluginId, levelAbove, pluginIdFromSegment, type HandedRoutine, type Level, type RoutineRunView, type RoutineThread, type RoutineTriggerForm, type RoutineView } from "@waifucave/moss-protocol";
 import type { Clock, TimerHandle } from "../contracts/clock";
 import { ContractError, Listeners, type Unsubscribe } from "../contracts/common";
 import { getOrCreateSecret, type SecretStore } from "../contracts/secret-store";
@@ -32,13 +32,14 @@ import { readJson, writeJsonAtomic } from "../sessions/atomic-file";
 import { botSegment, transcriptsDir } from "../sessions/ids";
 import type { SideThreadRun } from "../bots/service";
 import { readOwnFile } from "../bots/own-file";
-import { mintRoutineId, onceOf, parseRoutine, patchRoutine, serializeRoutine, withRan, routineFileName, routineHash, triggerSummary, withId, withPaused, withZone, ROUTINE_FILE_MAX_BYTES, type RoutineFile, type RoutinePatch, type RoutineTrigger } from "./file";
+import { checkedFields, mintRoutineId, onceOf, parseRoutine, patchRoutine, serializeRoutine, withRan, routineFileName, routineHash, triggerSummary, withId, withPaused, withZone, ROUTINE_FILE_MAX_BYTES, type RoutineFile, type RoutinePatch, type RoutineTrigger } from "./file";
 import { firesBetween, nextRunInZone } from "./zone";
-import { callsText, howMany, withCall, type WaitingCalls } from "./calls";
-import { MOST_COUNTED, notRunText, owe, owedFrom, WHY_NOT, type Owed, type OwedRuns, type WhyNot } from "./not-run";
+import { callsText, entryText, heldIn, howMany, withCall, withCalls, type Brought, type WaitingCalls } from "./calls";
+import { MOST_COUNTED, notRunText, owe, owedFrom, WHY_NOT, type Came, type Owed, type OwedRuns, type WhyNot } from "./not-run";
 import { ENDING_WORDS, LOOK_WORDS } from "./ending";
 import { fixedSchedule, onceAt } from "./once";
 import { durationWords, timeWords } from "../clock/time-words";
+import { triggerForm } from "./trigger-form";
 import { isLate, untrusted, WEBHOOK_LATE_MS } from "../../../../plugins/moss/plugins/trigger-webhook/src/webhook";
 
 export { untrusted, WEBHOOK_LATE_MS };
@@ -166,7 +167,7 @@ export interface RoutineEngineOptions {
     has(id: string): boolean;
     runSideThread(id: string, run: SideThreadRun): Promise<RoutineRunView>;
     /** Gives the bot's conversation what wakes it there (`BotService.wake`). Absent: there is none (the coding routines). */
-    wake?(id: string, w: { routine: string; name: string; text: string; at: number; delivery: string; missed?: true; unasked?: true }): Promise<string | undefined>;
+    wake?(id: string, w: { routine: string; name: string; text: string; at: number; delivery: string; missed?: true; unasked?: true; brought?: Brought; joined?: (waiting: { text: string; brought?: Brought }) => { text: string; brought: Brought } }): Promise<string | undefined>;
     onEvent?(fn: (event: { type: string }) => void): Unsubscribe;
   };
   /** This computer's approval level (lane J's registry). */
@@ -185,7 +186,7 @@ export interface RoutineEngineOptions {
     uses?(type: string, routine: string, on: boolean): void;
     /** The types a bot may name in `CreateRoutine`, with their fields as the plugin describes them; whether one can work; and what one says of itself, armed. */
     offered?(): { type: string; title: string; fields?: Record<string, unknown> }[];
-    check?(type: string, fields: Record<string, unknown>): Promise<{ summary?: string; says?: string }>;
+    check?(type: string, fields: Record<string, unknown>): Promise<{ summary?: string; says?: string; fields?: Record<string, unknown> }>;
     onSaid?(fn: (routine: string, said: { summary?: string; why?: string }) => void): () => void;
   };
   /** Watches the folder for changes; tests turn it off and call `rescan`. */
@@ -499,7 +500,7 @@ export class RoutineEngine {
   }
 
   /** A routine of the bot with its instructions as its file has them now (`routine.get`, the person's edit view). */
-  read(id: string, bot: string): { routine: RoutineView; instructions: string } {
+  read(id: string, bot: string): { routine: RoutineView; instructions: string; trigger?: RoutineTriggerForm } {
     const l = this.#loaded.get(id);
     if (!l || l.bot !== bot) throw new ContractError("not_found", `no routine ${id} of this bot on this environment`);
     const read = readOwnFile(this.#o.home, l.path, { maxBytes: ROUTINE_FILE_MAX_BYTES, whole: true });
@@ -507,7 +508,18 @@ export class RoutineEngine {
     const parsed = parseRoutine(read.data.toString("utf8"), basename(l.path, ".md"), true);
     if (!parsed.ok) throw new ContractError("invalid", `${basename(l.path)} doesn't read: ${parsed.reason}`);
     if (parsed.routine.id !== id) throw new ContractError("conflict", `${basename(l.path)} now holds another routine (${parsed.routine.id}); list the routines again`);
-    return { routine: this.#view(l), instructions: parsed.routine.body };
+    const only = parsed.routine.triggers.length === 1 ? parsed.routine.triggers[0]! : undefined, offered = only === undefined || !("fields" in only) ? undefined : this.triggersOffered().find((t) => t.type === only.type);
+    return { routine: this.#view(l), instructions: parsed.routine.body, ...(offered === undefined || only === undefined || !("fields" in only) ? {} : { trigger: triggerForm(offered, only.fields) }) };
+  }
+
+  /** The person's change of the fields of a plugin's trigger, as the whole trigger it makes: the plugin says first whether it can work. */
+  async changedTrigger(id: string, bot: string, change: { type: string; fields: Record<string, string> }): Promise<{ type: string; fields: Record<string, unknown> }> {
+    this.read(id, bot);
+    const now = this.#must(id).routine.triggers, only = now.length === 1 ? now[0]! : undefined;
+    if (only === undefined || only.type !== change.type || !("fields" in only)) throw new ContractError("conflict", "what starts the routine has changed meanwhile; open it again");
+    const fields: Record<string, unknown> = { ...only.fields };
+    for (const [k, v] of Object.entries(change.fields)) if (v.trim() === "") delete fields[k]; else fields[k] = v.trim();
+    return { type: change.type, fields: (await this.checkTrigger(change.type, fields)).fields };
   }
 
   /** A new routine, the person's (`routine.create`, §7) or its bot's (`CreateRoutine`): its file in the bot's folder, then loaded. A run begins as a copy of the
@@ -677,7 +689,7 @@ export class RoutineEngine {
   /** A plugin trigger fired (lane B's API, for the plugin that armed it). */
   /** A plugin's trigger fired a routine. Only a plugin that contributes that trigger type (an active `triggers`
    *  entry, `triggerOwners`) fires it; the bundled schedule and webhook types are the core's own, never fired so. */
-  async fire(id: string, type: string, from: { pluginId: string; name?: string }, payload?: string, o: { detach?: boolean } = {}): Promise<void> {
+  async fire(id: string, type: string, from: { pluginId: string; name?: string }, payload?: string, o: { detach?: boolean; /** How many new messages the payload has, and where they stand. */ came?: Came } = {}): Promise<void> {
     if (type === "schedule" || type === "webhook") throw new ContractError("refused", `${type} triggers are the core's own; no plugin fires them`);
     const owners = this.#o.triggerOwners?.(type) ?? [];
     if (!owners.includes(from.pluginId)) throw new ContractError("refused", `${from.pluginId} doesn't contribute the ${type} trigger, so it can't fire it`);
@@ -691,7 +703,7 @@ export class RoutineEngine {
     if (!this.#running.has(id) && !this.#mayFire(l, who)) {
       throw new ContractError("refused", `the routine ${l.routine.name} is paused: ${who} started it ${PLUGIN_FIRES_PER_HOUR} times in an hour; it runs again once the user resumes it`);
     }
-    const run = this.#run(l, `its ${type} trigger`, payload === undefined ? undefined : untrusted(`the ${type} trigger`, payload), undefined, false, who);
+    const run = this.#run(l, `its ${type} trigger`, payload === undefined ? undefined : untrusted(`the ${type} trigger`, payload), undefined, false, who, undefined, o.came === undefined ? undefined : [o.came]);
     // `detach`: the plugin's call answers once the run has started (a run is a whole turn); its refusals come before.
     if (o.detach !== true) await run;
   }
@@ -725,7 +737,11 @@ export class RoutineEngine {
 
   /** The triggers plugins add that a bot may give a routine, and whether one can work, asked before its file is written. */
   triggersOffered(): { type: string; title: string; fields?: Record<string, unknown> }[] { return this.#o.pluginTriggers?.offered?.() ?? []; }
-  async checkTrigger(type: string, fields: Record<string, unknown>): Promise<{ summary?: string; says?: string }> { return await this.#o.pluginTriggers?.check?.(type, fields) ?? {}; }
+  /** `fields`: as they are to be written, which the plugin may have put right (`checkedFields`). */
+  async checkTrigger(type: string, fields: Record<string, unknown>): Promise<{ summary?: string; says?: string; fields: Record<string, unknown> }> {
+    const said = await this.#o.pluginTriggers?.check?.(type, fields) ?? {};
+    return { ...said, fields: checkedFields(fields, said.fields) };
+  }
 
   /** Reads every file again. With `catchUp`, missed fires follow the missed-run rule. */
   async rescan(opts: { catchUp?: boolean; wake?: boolean } = {}): Promise<void> {
@@ -1194,7 +1210,7 @@ export class RoutineEngine {
   }
 
   /** The one door for a run that doesn't happen (`not-run.ts`): owed to its bot first, then written down among its runs. A one-time routine is over with it. */
-  #notRun(l: Loaded, why: WhyNot, o: { at: number; runs?: number; said?: string }): RoutineRunView {
+  #notRun(l: Loaded, why: WhyNot, o: { at: number; runs?: number; said?: string; came?: Came[] }): RoutineRunView {
     const id = l.routine.id, runs = o.runs ?? 1, now = this.#o.clock.now(), said = o.said === undefined ? "" : ` (${o.said})`;
     this.#owe(l, why, o);
     const summary = `${runs === 1 ? "It didn't run" : `${runs >= MOST_COUNTED ? `${MOST_COUNTED} or more` : runs} runs didn't happen`}: ${WHY_NOT[why]}${said}.`;
@@ -1216,13 +1232,13 @@ export class RoutineEngine {
     return o === undefined ? undefined : { at: o.last, why: o.why.map((w) => WHY_NOT[w]).join("; ") };
   }
 
-  #owe(l: Loaded, why: WhyNot, o: { at: number; runs?: number; said?: string }): void {
+  #owe(l: Loaded, why: WhyNot, o: { at: number; runs?: number; said?: string; came?: Came[] }): void {
     if (!this.#ofBot(l) || this.#o.bots.wake === undefined || this.#switchedOff(l)) return;
     const once = onceOf(l.routine) !== undefined, owed = (this.#state.notRun ??= { due: {} });
     // (One time is one run, however often it is found late.)
     if (once && this.#didntRun(l) !== undefined) return;
     if (once) delete owed.due[l.bot]?.[l.routine.id];
-    owe(owed, l.bot, l.routine.id, { name: l.routine.name, runs: o.runs ?? 1, last: o.at, why, ...(o.said === undefined ? {} : { said: o.said }), does: l.routine.body.trim(), ...(once ? { once: true as const } : {}) });
+    owe(owed, l.bot, l.routine.id, { name: l.routine.name, runs: o.runs ?? 1, last: o.at, why, ...(o.said === undefined ? {} : { said: o.said }), does: l.routine.body.trim(), ...(once ? { once: true as const } : {}), ...(o.came === undefined ? {} : { came: o.came }) });
     this.#saveState();
     this.#tellSoon();
   }
@@ -1283,11 +1299,11 @@ export class RoutineEngine {
     if (owed.due[bot] !== undefined) this.#tellSoon();
   }
 
-  async #run(l: Loaded, why: string, extra?: string, onSession?: (id: string) => void, once = false, plugin?: string, due?: number): Promise<RoutineRunView> {
+  async #run(l: Loaded, why: string, extra?: string | WaitingCalls, onSession?: (id: string) => void, once = false, plugin?: string, due?: number, came?: Came[]): Promise<RoutineRunView> {
     const id = l.routine.id, manual = onSession !== undefined && !once;
     // A fire while its run is going starts nothing: counted on that run (its summary says so when it ends), with no
     // record or change of its own, so a trigger firing in a loop doesn't rewrite the runs file each time. One that carries something waits for the end of it.
-    if (this.#running.has(id) && extra !== undefined) return this.#callWaits(id, why, extra, plugin);
+    if (this.#running.has(id) && extra !== undefined) return this.#callWaits(id, why, extra, plugin, came?.[0]);
     if (this.#running.has(id)) {
       const s = this.#skippedWhileRunning.get(id);
       this.#skippedWhileRunning.set(id, { count: (s?.count ?? 0) + 1, why: s?.why ?? why });
@@ -1304,12 +1320,14 @@ export class RoutineEngine {
       if (!manual && this.#switchedOff(l)) return { routine: id, session: "none", startedAt: this.#o.clock.now(), outcome: "skipped", summary: "Its bot starts nothing by itself just now." };
       const cannot = await this.#cannot(l);
       if (cannot !== undefined && manual) return { routine: id, session: "none", startedAt: this.#o.clock.now(), outcome: "skipped", summary: `It can't run now: ${WHY_NOT[cannot]}.` };
-      if (cannot !== undefined) return due === undefined ? this.#notRun(l, cannot, { at: this.#o.clock.now() }) : this.#tryAgain(l, due, cannot, undefined);
+      if (cannot !== undefined) return due === undefined ? this.#notRun(l, cannot, { at: this.#o.clock.now(), ...(came === undefined ? {} : { came }) }) : this.#tryAgain(l, due, cannot, undefined);
       if (this.#state.trying?.[id] !== undefined) { delete this.#state.trying[id]; this.#saveState(); }
       if (l.routine.thread === "main" && this.#o.bots.wake !== undefined) {
-        const at = this.#o.clock.now(), begun = await this.#o.bots.wake(l.bot, {
-          routine: id, name: l.routine.name, text: [wakeWords(l.routine.name), l.routine.body.trim(), ...(extra === undefined ? [] : [extra])].join("\n\n"), at, delivery: `routine-wake:${id}:${at}`,
-          ...(l.routine.unasked === true ? { unasked: true as const } : {}),
+        const at = this.#o.clock.now(), head = [wakeWords(l.routine.name), l.routine.body.trim()].join("\n\n");
+        const came: WaitingCalls | undefined = typeof extra === "string" ? { calls: [{ at, from: why, text: extra }] } : extra;
+        const begun = await this.#o.bots.wake(l.bot, {
+          routine: id, name: l.routine.name, ...(came === undefined ? { text: head } : { ...entryText(head, came), joined: (waiting) => entryText(head, withCalls(heldIn(waiting), came)) }),
+          at, delivery: `routine-wake:${id}:${at}`, ...(l.routine.unasked === true ? { unasked: true as const } : {}),
         });
         if (begun === undefined) return { routine: id, session: "none", startedAt: at, endedAt: at, outcome: "skipped", summary: "Its last time still waits in the conversation." };
         opened(begun);
@@ -1317,7 +1335,7 @@ export class RoutineEngine {
         return this.#ended(id, { routine: id, session: begun, startedAt: at, endedAt: at, outcome: "done", summary: "It woke the bot in its conversation." });
       }
       const quiet = l.routine.byItself !== true && once ? 0 : this.lately(id).quiet, words = [
-        ...(extra === undefined ? [] : [extra]),
+        ...(extra === undefined ? [] : [typeof extra === "string" ? extra : callsText(extra)]),
         ...(once && l.routine.byItself !== true ? [] : [LOOK_WORDS, ENDING_WORDS]),
         ...(once || quiet < QUIET_ASKS ? [] : [`[Its last ${quiet} runs brought nothing. Decide now: keep it, change when it runs or what it looks at (EditRoutine), or delete it when nobody needs it any more (DeleteRoutine).]`]),
       ];
@@ -1333,7 +1351,7 @@ export class RoutineEngine {
       const now = this.#o.clock.now();
       if (!manual && !began && this.#ofBot(l)) {
         const said = err instanceof Error ? err.message : String(err);
-        return due === undefined ? this.#notRun(l, "began", { at: now, said }) : this.#tryAgain(l, due, "began", said);
+        return due === undefined ? this.#notRun(l, "began", { at: now, said, ...(came === undefined ? {} : { came }) }) : this.#tryAgain(l, due, "began", said);
       }
       // A coding one that runs once and couldn't begin is still to run: nothing is written down of a try.
       if (once && this.#loaded.get(id)?.routine.ran === undefined) return { routine: id, session: "none", startedAt: now, endedAt: now, outcome: "skipped", summary: `It didn't run: ${err instanceof Error ? err.message : String(err)}` };
@@ -1350,8 +1368,9 @@ export class RoutineEngine {
   }
 
   /** A call that came while its run was going: kept, in the same file as every delivery's mark, so a restart loses none. */
-  #callWaits(id: string, why: string, text: string, plugin?: string): RoutineRunView {
-    const now = this.#o.clock.now(), had = this.#state.calls?.[id], c = withCall(had, { at: now, from: why, text, ...(plugin === undefined ? {} : { plugin }) });
+  #callWaits(id: string, why: string, what: string | WaitingCalls, plugin?: string, came?: Came): RoutineRunView {
+    const now = this.#o.clock.now(), had = this.#state.calls?.[id];
+    const c = typeof what === "string" ? withCall(had, { at: now, from: why, text: what, ...(plugin === undefined ? {} : { plugin }), ...(came === undefined ? {} : { came }) }) : withCalls(had, what);
     (this.#state.calls ??= {})[id] = c;
     // (Once the earliest go, a trigger that fires in a loop is written down every few seconds, not each time.)
     if (c.left === undefined || now - this.#callsSaved >= 5_000) { this.#callsSaved = now; this.#saveState(); }
@@ -1367,9 +1386,9 @@ export class RoutineEngine {
     // It is one run toward the hour's cap of what a plugin's trigger may start.
     const plugin = c.calls.find((x) => x.plugin !== undefined)?.plugin;
     if (plugin !== undefined && !this.#mayFire(l, plugin)) return;
-    const n = howMany(c);
+    const n = howMany(c), came = c.calls.flatMap((x) => x.came ?? []);
     if (n > 1) this.#together.set(id, n);
-    void this.#run(l, n === 1 ? c.calls[0]!.from : `${n} calls that came during its last run`, callsText(c), undefined, false, plugin);
+    void this.#run(l, n === 1 ? c.calls[0]!.from : `${n} calls that came during its last run`, c, undefined, false, plugin, undefined, came.length === 0 ? undefined : came);
   }
   #dropCalls(id: string): void {
     if (this.#state.calls?.[id] === undefined) return;

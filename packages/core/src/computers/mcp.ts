@@ -69,6 +69,7 @@ export interface McpToolDef {
 
 /** `_meta.ui` of a tool, reduced: the page's address when it names one, and who may call the tool (default both). */
 export interface ToolUi {
+  entry?: true;
   resourceUri?: string;
   visibility: readonly ("model" | "app")[];
 }

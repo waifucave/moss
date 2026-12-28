@@ -92,7 +92,7 @@ export interface AgentToolJudged {
 export interface AgentPluginReachDeps {
   /** This computer's PluginMcp: the servers a session of `kind` on `backend`, delegated by `bot` (none: the user's own),
    *  gets (scope, `onlyBackends`, placement). */
-  servers(kind: "agent" | "coding", backend: string, bot?: string, opts?: { keepOff?: boolean; oneHome?: boolean; level?: Level }): readonly BotMcpServer[];
+  servers(kind: "agent" | "coding", backend: string, bot?: string, opts?: { keepOff?: boolean; oneHome?: boolean; level?: Level; pagesOnly?: boolean }): readonly BotMcpServer[];
   /** The person's environments, for an attached session (`tree/run-tool.ts`, the owner's decision of 2026-12-18): its tools are
    *  one home's list whatever it attaches to, a built-in that acts on a machine's screen runs where it is attached, and a tool only
    *  another environment has is found by `Glossary` and run with `run_tool`. Absent: no session here is attached. */
@@ -137,9 +137,9 @@ export interface AgentEnvironments {
 }
 
 /** The servers a session's bridge offers: one home's list for an attached session (`PluginMcp.servers`' `oneHome`). */
-function sessionServers(d: Pick<AgentPluginReachDeps, "servers" | "environments">, s: AgentSessionFacts, opts?: { keepOff?: boolean }): readonly BotMcpServer[] {
+function sessionServers(d: Pick<AgentPluginReachDeps, "servers" | "environments">, s: AgentSessionFacts, opts?: { keepOff?: boolean; pagesOnly?: boolean }): readonly BotMcpServer[] {
   const attached = d.environments?.of(s.id) !== undefined;
-  const all = d.servers(s.kind, s.backend, s.bot, { ...(opts?.keepOff === true ? { keepOff: true } : {}), ...(attached ? { oneHome: true } : {}), ...(s.descriptionLevel === undefined ? {} : { level: s.descriptionLevel }) });
+  const all = d.servers(s.kind, s.backend, s.bot, { ...(opts?.pagesOnly ? { pagesOnly: true } : {}), ...(opts?.keepOff === true ? { keepOff: true } : {}), ...(attached ? { oneHome: true } : {}), ...(s.descriptionLevel === undefined ? {} : { level: s.descriptionLevel }) });
   const on = s.off === undefined || s.off.length === 0 ? all : all.filter((x) => !s.off!.includes(x.plugin));
   return s.held === undefined ? on : on.map((x) => ({ ...x, tools: x.tools.filter((t) => mayHave(s.held, `${x.server}__${t.name}`, true)) })).filter((x) => x.tools.length > 0);
 }
@@ -368,6 +368,19 @@ function pipeline(d: AgentPluginReachDeps) {
 function pendingApp(...of: Parameters<typeof pageSite>): PendingApp | undefined {
   const [d, s] = of, site = pageSite(...of);
   return site === undefined ? undefined : { resourceUri: site.resourceUri, bind: (callId) => d.mcpApps!.service.bind(s.id, callId, site) };
+}
+
+/** A session's Connectors panel gets names and opaque ids. Resolve the id again at open against the
+ *  current session listing, including app-only entrypoints, without calling the tool or exposing it to the agent. */
+export function agentPageEntries(d: AgentPluginReachDeps, s: AgentSessionFacts) {
+  if (s.kind !== "coding" || !d.mcpApps) return [];
+  return sessionServers(d, s, { pagesOnly: true }).flatMap((server) => server.tools.flatMap((tool) => {
+    if (!tool.ui?.entry || !tool.ui.resourceUri) return [];
+    const key = JSON.stringify([s.id, server.plugin, server.server, tool.name, tool.ui.resourceUri]);
+    const id = "entry-" + createHash("sha256").update(key).digest("hex");
+    return [{ id, plugin: server.plugin, name: tool.title || tool.name,
+      site: () => pageSite(d, s, { computer: s.computer, origin: "user", session: s }, server, tool, { input: {}, result: { content: [] } }) }];
+  }));
 }
 
 /** The page of a call made before MOSS started again (`McpAppsDeps.again`), with the same doors: by what was kept of it, else by what the session's log

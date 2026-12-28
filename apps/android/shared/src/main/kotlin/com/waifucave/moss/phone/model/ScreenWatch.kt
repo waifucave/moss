@@ -169,9 +169,18 @@ interface ScreenWatching {
     fun mark(id: Long)
     /** This phone's figures, for the computers' logs. */
     fun report(numbers: ScreenNumbers)
+    /** Takes the screen over from a bot, through this watch: the bot stops there until it is given back. Throws [ScreenRefused] with the words that say why not. */
+    suspend fun takeFrom(bot: String)
     /** Stops watching: what was queued is written, then the computer is told; [nextPiece] returns `null`. */
     fun stop()
 }
+
+/**
+ * What a bot does on an environment's screen now (`screen.bot`). [whole]: the whole screen, or the part of it the bot looked at; else one app's window. [doing]
+ * is in its own words. [number] is the newest picture's, [picture] that JPEG where it is a new one, [pointer] the bot's own pointer in it, as parts of its width
+ * and height. [taken]: one of the person's devices has the screen, and the bot waits.
+ */
+class BotScreenNow(val whole: Boolean = false, val app: String? = null, val doing: String? = null, val number: Long? = null, val picture: ByteArray? = null, val pointer: Pt? = null, val taken: Boolean = false)
 
 // Touches
 

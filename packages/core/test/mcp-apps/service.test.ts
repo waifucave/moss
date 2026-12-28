@@ -43,6 +43,18 @@ describe("binding a page to a result", () => {
 });
 
 describe("opening the page", () => {
+  test("a direct opening checks the live listing and gives the page no invented tool result or saved state", async () => {
+    const id = "entry-" + "a".repeat(64), log: Log = { reads: [], called: [], asked: [] };
+    let on = true;
+    const svc = new McpAppsService({ version: "0", deliver: async () => {}, entry: (s, key) => s === "s_1" && id === key && on ? site({ log }) : undefined });
+    expect((await svc.open("s_1", id)).html).toBe(PAGE);
+    expect(log).toEqual({ reads: ["ui://charts/p"], called: [], asked: [] });
+    const start = await svc.request("s_1", id, rpc(1, "ui/initialize"));
+    expect(start.messages[0]).not.toHaveProperty("result.hostCapabilities.viewState");
+    expect((await svc.request("s_1", id, rpc(2, "ui/notifications/initialized"))).messages).toEqual([]);
+    on = false;
+    expect(await code(svc.open("s_1", id))).toBe("not_found");
+  });
   test("reads the bound page and answers a policy built from nothing declared", async () => {
     const svc = make();
     const log: Log = { reads: [], called: [], asked: [] };

@@ -154,7 +154,7 @@ describe("remote clients over links, on the MOSS server", () => {
     expect(clients).toEqual([["android record", "android"], ["ios record", "ios"], ["no record", "ios"]]);
   });
 
-  test("a phone's link connection may call agent.start, as the person's own call from its device, and nothing that creates, pairs or installs", async () => {
+  test("a phone starts sessions and requests catalogue installs as the person on its own device", async () => {
     const tokens = new MossTokens({ appToken: "a".repeat(43), verifyCli: async () => false });
     const calls: { method: string; caller: unknown; params: unknown }[] = [];
     const record = (method: string) => async (params: unknown, ctx: { caller: unknown }) => { calls.push({ method, caller: ctx.caller, params }); return { session: "s_x" }; };
@@ -198,11 +198,15 @@ describe("remote clients over links, on the MOSS server", () => {
     for (const params of [{ id: "s_x", mediaType: "image/jpeg", size: 2, dataBase64: "A".repeat(STAGE_FILE_CHUNK_B64_MAX_LENGTH + 4) }, { id: "s_x", mediaType: "image/jpeg", size: 2, dataBase64: "aGk=", path: "/etc/x" }, { id: "s_x", mediaType: "text/html", size: 2, dataBase64: "aGk=" }, { id: "s_x", mediaType: "image/jpeg", size: 400 * 1024 * 1024, dataBase64: "aGk=" }, { id: "s_x", dataBase64: "aGk=" }]) {
       await expect(s.handle(ios, "session.stagePicture", params)).rejects.toMatchObject({ code: ERR.INVALID_PARAMS });
     }
-    // What a phone could not do before it still cannot: the role's list does not name these.
-    for (const method of ["agent.definitions", "plugin.install", ...PHONE_STILL_REFUSED_BOT]) {
+    for (const method of ["agent.definitions", "plugin.logs", ...PHONE_STILL_REFUSED_BOT]) {
       await expect(s.handle(ios, method, {})).rejects.toMatchObject({ code: MOSS_ERR.ROLE_REFUSED });
     }
+    await expect(s.handle(ios, "plugin.install", {})).rejects.toMatchObject({ code: ERR.INVALID_PARAMS });
+    await expect(s.handle(ios, "plugin.install", { source: { from: "folder", path: "notes" } })).rejects.toMatchObject({ code: ERR.INVALID_PARAMS });
     expect(calls).toHaveLength(14);
+    const install = { source: { from: "index", id: "notes" } };
+    await expect(s.handle(ios, "plugin.install", install)).resolves.toEqual({ session: "s_x" });
+    expect(calls.at(-1)).toEqual({ method: "plugin.install", caller: { kind: "user", client: "ios", device: "i".repeat(32) }, params: install });
   });
 
   test("each minted token is spent by its hello, and the server closes a link connection itself", async () => {

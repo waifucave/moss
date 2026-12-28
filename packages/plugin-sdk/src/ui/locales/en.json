@@ -288,7 +288,10 @@
     "moss.ok.reviewButton": "Review…",
     "moss.kit.guide.before": "Before it works",
     "moss.kit.guide.open": "Open the page",
-    "moss.kit.wait.others": "and {count} more need you",
+    "moss.kit.wait.others": {
+      "one": "and {count} more needs you",
+      "other": "and {count} more need you"
+    },
     "moss.kit.wait.one": "needs you",
     "moss.kit.wait.show": "Show",
     "moss.kit.editor.made": "{app} made {name}.",

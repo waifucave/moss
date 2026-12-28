@@ -36,6 +36,24 @@ public final class SessionsListModel {
     var rows: [SessionRow] { ChatVersions.oneOfEach(sessions, shown: shown) }
     /// The session on the screen: of a chat's versions, that one stands in the lists.
     var shown: String?
+    private(set) var removedIDs = Set<String>()
+    private var deleteControls: PhoneControls?
+    private(set) var deleting = Set<String>()
+
+    func offersDeletion(_ row: SessionRow) -> Bool {
+        row.canDeleteFromCode && connection == .connected && deleteControls?.features.contains("deleteSession") == true &&
+            deleteControls?.privateChats.contains(row.id) == false && !removedIDs.contains(row.id)
+    }
+
+    func delete(_ row: SessionRow, confirmed: Bool) async throws -> [String] {
+        guard confirmed, offersDeletion(row), let current = rows.first(where: { $0.id == row.id }),
+              current.computer == row.computer, current.title == row.title, current.canDeleteFromCode,
+              deleting.insert(row.id).inserted else { throw EnvironmentRefused(words: "Check the session in your list and try again.") }
+        defer { deleting.remove(row.id) }
+        let later = try await client.deleteCodingSession(row.id, confirmed: confirmed)
+        apply(.sessionRemoved(id: row.id))
+        return later
+    }
     /// Every row as the environment lists it.
     @ObservationIgnored private var listed: [SessionRow] = [] {
         didSet {
@@ -50,6 +68,7 @@ public final class SessionsListModel {
     var askingBeside: Asking?
     /// The session whose changes `/diff` opens.
     var openingChanges: String?
+    var match: (session: String, seq: Int64)?
     /// Words for a side chat that didn't go when it was begun: they wait in its box.
     @ObservationIgnored var unsent: [String: String] = [:]
     public private(set) var loaded = false
@@ -96,9 +115,21 @@ public final class SessionsListModel {
     func memberActivity(session: String) async -> String? { try? await client.memberActivity(session: session) }
 
     func changes(session: String) async throws -> SessionChanges { try await client.changes(session: session) }
+    var repository: RepositoryClient { client }
+    @ObservationIgnored private var recentFiles: [String: [String]] = [:]
+    func recent(in session: String) -> [String] { recentFiles[session] ?? [] }
+    func openedFile(_ path: String, in session: String) {
+        let earlier = recent(in: session).filter { $0 != path }
+        recentFiles[session] = [path] + Array(earlier.prefix(9))
+    }
+    func canSearchFiles() async -> Bool { (try? await client.phoneControls())?.features.contains("fileSearch") == true }
+    func findFiles(in session: String, words: String, mode: String, cursor: String?) async throws -> FolderMatches {
+        try await client.findFiles(session: session, query: words, mode: mode, cursor: cursor)
+    }
     func files(session: String, path: String, offset: Int) async throws -> SessionFilePage {
         try await client.files(session: session, path: path, offset: offset)
     }
+    var pageClient: any EngineClient { client }
     func options(session: String) async throws -> SessionOptions { try await client.options(session: session) }
     func setOption(session: String, _ change: SessionOption) async throws { try await client.setOption(session: session, change) }
     public func organize(_ id: String, _ edit: SessionEdit) async throws {
@@ -107,7 +138,12 @@ public final class SessionsListModel {
 
     public func load() async {
         connection = await client.connectionState()
-        do { listed = try await client.sessions(); errorText = nil }
+        do {
+            let shown = try await client.sessions()
+            listed = shown.filter { !removedIDs.contains($0.id) }
+            errorText = nil
+            deleteControls = try? await client.phoneControls()
+        }
         catch { errorText = "Can't reach your environment." }
         loaded = true
     }
@@ -129,9 +165,18 @@ public final class SessionsListModel {
     public func apply(_ event: EngineEvent) {
         switch event {
         case .sessionChanged(let s):
+            guard !removedIDs.contains(s.id) else { return }
             if let i = listed.firstIndex(where: { $0.id == s.id }) { listed[i] = s } else { listed.append(s) }
-        case .sessionRemoved(let id): listed.removeAll { $0.id == id }
-        case .connection(let c): connection = c
+        case .sessionRemoved(let id):
+            removedIDs.insert(id)
+            listed.removeAll { $0.id == id }
+            recentFiles[id] = nil; unsent[id] = nil
+            if shown == id { shown = nil }
+            if match?.session == id { match = nil }
+            if openingChanges == id { openingChanges = nil }
+        case .connection(let c):
+            connection = c
+            if c != .connected { deleteControls = nil }
         default: break
         }
     }

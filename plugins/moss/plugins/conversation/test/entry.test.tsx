@@ -166,14 +166,16 @@ describe("project", () => {
     expect(project(events).items[0]).toMatchObject({ from: { name: "agent_Mw" } });
   });
 
-  test("a message's own line stands on its row, at the receiver and on the sender's step; without one both are as before", () => {
+  test("a message's own line stands on its row, at the receiver and on the sender's step; without one the step has the message's beginning, and a notice alone whom it is of", () => {
     const p = project([
       ev("session_message", { fromSession: "c_1", text: "The API moved to v2.", summary: "API v2\nis out" }),
       ev("bot_message", { from: "luna", text: "Done." }),
       ev("tool_call", { callId: "s1", name: "mcp__moss_0123456789abcdef__SendMessage", argsJson: JSON.stringify({ to: "c_2", message: "Please update the client.", summary: "Update the client" }) }),
-      ev("tool_call", { callId: "s2", name: "SendMessage", argsJson: JSON.stringify({ to: "luna", message: "Hi." }) }),
+      ev("tool_call", { callId: "s2", name: "SendMessage", argsJson: JSON.stringify({ to: "luna", message: "Hi.\nHow is the draft?" }) }),
+      ev("tool_call", { callId: "s3", name: "Tool: moss/SendMessage", argsJson: JSON.stringify({ server: "moss", arguments: { to: "luna", message: "The proofs are in." } }) }),
+      ev("tool_call", { callId: "s4", name: "SendMessage", argsJson: JSON.stringify({ to: "luna", notifyWhenIdle: true }) }),
     ]);
-    expect(p.items.map((i) => (i.kind === "agent-report" ? i.summary : i.kind === "tool" ? i.call.detail : "?"))).toEqual(["API v2 is out", undefined, "Update the client", undefined]);
+    expect(p.items.map((i) => (i.kind === "agent-report" ? i.summary : i.kind === "tool" ? i.call.detail : "?"))).toEqual(["API v2 is out", undefined, "Update the client", "Hi.", "The proofs are in.", "luna"]);
   });
 
   test("questions, reports from bots, agents and plugins, finished agents and notes; a routine's own result draws nothing", () => {

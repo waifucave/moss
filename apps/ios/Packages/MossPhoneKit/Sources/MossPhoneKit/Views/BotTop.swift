@@ -31,15 +31,21 @@ struct SessionControls {
     var opens: (ConversationModel.BoxPanel) -> Void = { _ in }
     /// Moves the session to another environment.
     var client: EngineClient?
+    var back: (() -> Void)? = nil
+    var forward: (() -> Void)? = nil
 }
 
 extension EnvironmentValues {
+    @Entry var closePrivateChat: (() -> Void)? = nil
     @Entry var sessionControls: SessionControls? = nil
+    @Entry var openBotVoice: (() -> Void)? = nil
+    @Entry var botVoiceOpen = false
     @Entry var botControls: BotControls? = nil
 }
 
 /// The face and side controls share a centre line; the capsule defines the reading edge.
 struct BotTopBar: View {
+    @Environment(\.closePrivateChat) private var closePrivate
     let bot: Bot?
     var portrait: FaceAnimator.Frame? = nil
     let session: SessionControls?
@@ -58,6 +64,7 @@ struct BotTopBar: View {
     @Environment(\.drawerCoversPage) private var panelOpen
     @Environment(\.drawerDocked) private var docked
     @Environment(\.windowControls) private var windowControls
+    @Environment(\.openBotVoice) private var openVoice
     @Environment(\.botControls) private var controls
     @Environment(\.colorScheme) private var scheme
     static let faceSize: CGFloat = 64
@@ -71,7 +78,13 @@ struct BotTopBar: View {
     static func raised(_ windowControls: CGSize) -> CGFloat { windowControls.width > 0 ? 4 : 0 }
 
     var body: some View {
-        if let session {
+        if let closePrivate {
+            HStack {
+                Label(phoneText("Private chat"), moss: .lock).font(.headline)
+                Spacer()
+                Button("Close chat", action: closePrivate).frame(minHeight: 44)
+            }.padding(.horizontal, 20).padding(.bottom, 8)
+        } else if let session {
             CodeSessionHeader(session: session, messageBox: messageBox, onBrowser: onBrowser, siteIcon: siteIcon, branchOff: branchOff, asksBeside: asksBeside)
         } else {
             botHeader
@@ -115,7 +128,7 @@ struct BotTopBar: View {
                 .accessibilityAction { controls?.look() }
                 .accessibilityAction(named: phoneText("Bot settings")) { controls?.settings() }
                 .accessibilityIdentifier("bot-top-name")
-                .padding(.horizontal, onBrowser == nil ? 52 : 100)
+                .padding(.horizontal, onBrowser == nil && openVoice == nil ? 52 : 100)
             }
 
             HStack(spacing: 8) {
@@ -124,6 +137,16 @@ struct BotTopBar: View {
                         .accessibilityIdentifier("drawer-open")
                         // An iPad's window has its own buttons in this corner: ours stands beside them.
                         .padding(.leading, windowControls.width > 0 ? max(0, windowControls.width - 12 + 8) : 0)
+                }
+                if let openVoice, let bot {
+                    Button(action: openVoice) {
+                        MossGlyph(.voiceWave, size: 22).foregroundStyle(CardPalette.reply(bot.voiceAccent, .figure))
+                            .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular.interactive(), in: .circle)
+                    .accessibilityLabel("Voice conversation")
+                    .accessibilityIdentifier("bot-voice")
                 }
                 Spacer()
                 if let onBrowser {
@@ -134,7 +157,7 @@ struct BotTopBar: View {
                         .accessibilityIdentifier("browser-button")
                 }
                 if let controls {
-                    RoundButton(icon: .bell, label: controls.count > 0 ? phoneText("{0} need you", controls.count) : phoneText("Notices"),
+                    RoundButton(icon: .bell, label: controls.count > 0 ? CountWords.needYou(controls.count) : phoneText("Notices"),
                                 dot: controls.count > 0, action: controls.bell)
                         .accessibilityIdentifier("bell")
                         .contextMenu { if controls.hasNotices { Button("Notices", action: controls.notices) } }

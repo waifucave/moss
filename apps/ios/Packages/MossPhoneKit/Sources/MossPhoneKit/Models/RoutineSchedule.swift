@@ -101,32 +101,71 @@ public enum RoutineSchedule: Hashable, Sendable {
     }
 }
 
+/// Where a routine runs, as the engine names it, with what the person reads: the desktop has the same words.
+public enum RoutineThread: String, CaseIterable, Decodable, Sendable { case main, fork, new
+    var title: String { switch self { case .main: "In the chat"; case .fork: "On the side, knows the chat"; case .new: "On the side, starts fresh" } }
+    var says: String {
+        switch self {
+        case .main: "Wakes {0} in your conversation, as a message would."
+        case .fork: "Starts as a copy of your conversation. {0} tells you only what matters."
+        case .new: "Starts with the words above alone. {0} tells you only what matters."
+        }
+    }
+    /// One this app doesn't know yet runs on its own.
+    public init(from decoder: any Decoder) throws { self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .new }
+}
+
 /// What the person changed on a routine; only that is sent (`routine.edit`).
 public struct RoutinePatch: Hashable, Sendable {
     public var name: String?
     public var schedule: String?
     public var instructions: String?
     public var paused: Bool?
-    public init(name: String? = nil, schedule: String? = nil, instructions: String? = nil, paused: Bool? = nil) {
-        self.name = name; self.schedule = schedule; self.instructions = instructions; self.paused = paused
+    public var thread: RoutineThread?
+    /// Other values for the fields of a plugin's trigger; an empty one takes the field out.
+    public struct Trigger: Hashable, Sendable { public var type: String; public var fields: [String: String]; public init(type: String, fields: [String: String]) { self.type = type; self.fields = fields } }
+    public var trigger: Trigger?
+    public init(name: String? = nil, schedule: String? = nil, instructions: String? = nil, paused: Bool? = nil, thread: RoutineThread? = nil, trigger: Trigger? = nil) {
+        self.name = name; self.schedule = schedule; self.instructions = instructions; self.paused = paused; self.thread = thread; self.trigger = trigger
     }
     public var isEmpty: Bool { self == RoutinePatch() }
     var json: [String: Any] {
         var o: [String: Any] = [:]
-        o["name"] = name; o["schedule"] = schedule; o["instructions"] = instructions; o["paused"] = paused
+        o["name"] = name; o["schedule"] = schedule; o["instructions"] = instructions; o["paused"] = paused; o["thread"] = thread?.rawValue
+        if let trigger { o["trigger"] = ["type": trigger.type, "fields": trigger.fields] }
         return o
     }
 }
-/// A routine with what it does, as its file has it now (`routine.get`).
-public struct RoutineText: Sendable { public let routine: PhoneRoutine; public let instructions: String }
+/// What starts a routine where a plugin's trigger does (`routine.get`): its text fields as the plugin describes them, and what stands in them.
+public struct RoutineTrigger: Codable, Hashable, Sendable {
+    public struct Field: Codable, Hashable, Sendable { public let key, title: String; public let required: Bool?; public let example: String?; public let max: Int? }
+    public let type, title: String
+    public let fields: [String: String]
+    /// What a field's value is called, where the value is an id; none from an older environment.
+    public var names: [String: String]?
+    public let form: [Field]
+    /// What stands in the fields: a person's or a channel's name in place of its id.
+    public var shown: [String: String] { fields.merging(names ?? [:]) { _, name in name } }
+}
+/// A routine with what it does, as its file has it now (`routine.get`). `trigger`: none from an environment from before 2026-12-28.
+public struct RoutineText: Sendable { public let routine: PhoneRoutine; public let instructions: String; public var trigger: RoutineTrigger? }
 
-private struct RoutineAnswer: Decodable { let routine: PhoneRoutine; let instructions: String? }
+private struct RoutineAnswer: Decodable {
+    let routine: PhoneRoutine; let instructions: String?; let trigger: RoutineTrigger?
+    enum CodingKeys: CodingKey { case routine, instructions, trigger }
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        routine = try c.decode(PhoneRoutine.self, forKey: .routine); instructions = try c.decodeIfPresent(String.self, forKey: .instructions)
+        // One this app can't read is as one that isn't there: the rest can still be changed.
+        trigger = try? c.decodeIfPresent(RoutineTrigger.self, forKey: .trigger)
+    }
+}
 extension HostRequest where Answer == RoutineText {
     public static func routine(_ id: String, bot: String) -> Self {
         make("routine.get", ["bot": bot, "id": id]) { data, _ in
             let a = try JSONDecoder().decode(RoutineAnswer.self, from: data)
             guard let text = a.instructions, a.routine.id == id, a.routine.bot == bot else { throw NotSaved() }
-            return RoutineText(routine: a.routine, instructions: text)
+            return RoutineText(routine: a.routine, instructions: text, trigger: a.trigger)
         }
     }
 }

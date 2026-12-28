@@ -57,6 +57,10 @@ public final class RoutinesModel {
     }
     func add(_ r: PhoneRoutine) { if r.bot == bot.id { routines = (routines ?? []).filter { $0.id != r.id } + [r] } }
     func mustAsk() { asks = true }
+    /// The form of a change that is still checked was closed: its routine says so, and then what came of it.
+    func checks(_ id: String) { if busy == nil { busy = id }; notes[id] = RoutinesModel.checking }
+    func checked(_ id: String, _ why: String?) { if busy == id { busy = nil }; notes[id] = why }
+    static let checking = "Checking the change."
     var place: String { bot.computer.map(Sealed.visible) ?? "your environment" }
     static let unsure = "That didn't go through. Pull down to see how it stands, then try again."
 
@@ -91,22 +95,33 @@ public final class RoutineEditModel: Identifiable {
     public var moment = Date.now.addingTimeInterval(3600)
     public var line = ""
     public var instructions = ""
+    /// Where it runs; none where its environment has no choice of it.
+    public var thread: RoutineThread?
     public private(set) var loaded: String?
     public private(set) var why: String?
     public private(set) var saving = false
+    /// What starts it, where that is a plugin's trigger, and what the person has in its fields.
+    public private(set) var trigger: RoutineTrigger?
+    public var values: [String: String] = [:]
+    /// Its plugin looks whether the changed trigger can work, which can take two minutes.
+    public private(set) var checking = false
+    @ObservationIgnored private var closed = false
     /// A routine that isn't there yet.
     public let isNew: Bool
     @ObservationIgnored private let list: RoutinesModel
 
     public init(_ routine: PhoneRoutine, in list: RoutinesModel) {
         self.routine = routine; self.list = list; isNew = false
-        id = routine.id; name = routine.name
+        id = routine.id; name = routine.name; thread = routine.thread
         form = .at
         if let spec = routine.schedule { take(RoutineSchedule(spec)) }
     }
-    /// A new one of that bot's: every day at nine until the person says otherwise.
+    /// A new one of that bot's: every day at nine, on the side with what the chat says, until the person says otherwise.
     public init(newIn list: RoutinesModel) {
-        routine = PhoneRoutine(id: "new", bot: list.bot.id, name: "", state: "active", triggers: [.init(summary: "0 9 * * *")])
+        // (Where its environment has no choice of where it runs, none is shown.)
+        let place: RoutineThread? = list.routines?.contains { $0.thread == nil } == true ? nil : .fork
+        routine = PhoneRoutine(id: "new", bot: list.bot.id, name: "", state: "active", triggers: [.init(summary: "0 9 * * *")], thread: place)
+        thread = place
         self.list = list; isNew = true
         id = "new-\(list.bot.id)"; name = ""; form = .at; line = "0 9 * * *"
     }
@@ -128,8 +143,10 @@ public final class RoutineEditModel: Identifiable {
             // The file may have changed since the list was read: what stands there now is what is edited.
             if got.routine.name != routine.name { name = got.routine.name }
             if got.routine.schedule != routine.schedule, let spec = got.routine.schedule { take(RoutineSchedule(spec)) }
+            if got.routine.thread != routine.thread { thread = got.routine.thread }
             routine = got.routine; list.keep(got.routine)
             instructions = got.instructions.trimmingCharacters(in: .newlines); loaded = instructions
+            trigger = got.trigger; values = got.trigger?.shown ?? [:]
         } catch is HostSettingsNotOffered { list.mustAsk(); why = "Update MOSS on \(list.place) to edit a routine here. Until then, ask \(list.bot.name)." }
         catch let e as SettingsRefused { why = Sealed.visible(e.words) }
         catch { why = "Couldn't read this routine." }
@@ -148,28 +165,42 @@ public final class RoutineEditModel: Identifiable {
         let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !typed.isEmpty, typed != routine.name { p.name = typed }
         if let had = routine.schedule, schedule.spec != had, schedule != RoutineSchedule(had) { p.schedule = schedule.spec }
+        if thread != routine.thread { p.thread = thread }
         let said = instructions.trimmingCharacters(in: .whitespacesAndNewlines)
         if let loaded, !said.isEmpty, said != loaded.trimmingCharacters(in: .whitespacesAndNewlines) { p.instructions = said }
+        if let trigger {
+            let shown = trigger.shown, changed = trigger.form.filter { filled($0.key) != (shown[$0.key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+            if !changed.isEmpty { p.trigger = .init(type: trigger.type, fields: Dictionary(changed.map { ($0.key, filled($0.key)) }) { a, _ in a }) }
+        }
         return p
     }
+    private func filled(_ key: String) -> String { (values[key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// The zone its hours are in, until another time is chosen: that one is in the person's own.
+    public var zoneWords: String? { patch.schedule == nil ? routine.zoneWords : nil }
     public var canSave: Bool {
         loaded != nil && !saving && !patch.isEmpty && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (routine.schedule == nil || schedule.complete)
+            && trigger?.form.contains { $0.required == true && filled($0.key).isEmpty } != true
     }
-    /// True once it is kept.
+    /// The form goes while its change is still checked: that goes on, and what comes of it stands beside the routine.
+    public func close() { if checking, !closed { closed = true; list.checks(id) } }
+    /// True once it is kept and the form is there to be closed.
     public func save() async -> Bool {
         guard canSave else { return false }
         saving = true; why = nil; defer { saving = false }
         if isNew {
             var whole = patch
-            whole.schedule = schedule.spec
+            whole.schedule = schedule.spec; whole.thread = thread
             do { list.add(try await list.client.host(.createRoutine(bot: list.bot.id, whole))); return true }
             catch let e as SettingsRefused { why = Sealed.visible(e.words) }
             catch is HostSettingsNotOffered { why = "Update MOSS on \(list.place) to make a routine here. Until then, ask \(list.bot.name)." }
             catch { why = "That may not have been saved. Close this and look before you try again." }
             return false
         }
-        do { list.keep(try await list.client.host(.editRoutine(id, bot: list.bot.id, patch))); return true }
+        let patch = patch
+        checking = patch.trigger != nil
+        defer { checking = false; if closed { list.checked(id, why) } }
+        do { list.keep(try await list.client.host(.editRoutine(id, bot: list.bot.id, patch))); return !closed }
         catch let e as SettingsRefused { why = Sealed.visible(e.words) }
         catch let e as HostSettingsNotOffered { why = e.localizedDescription }
         catch { why = "That may not have been saved. Close this and look before you try again." }

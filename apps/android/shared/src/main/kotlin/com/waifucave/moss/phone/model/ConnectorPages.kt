@@ -7,7 +7,7 @@ import org.json.JSONTokener
 data class SentPage(val call: String, val from: String)
 
 /** The page's document and the policy it is served with, built by the engine from what its server declared. */
-class ConnectorPage(val html: String, val csp: String, val maxHeight: Int, val from: String = "")
+class ConnectorPage(val html: String, val csp: String, val maxHeight: Int, val from: String = "", val modes: List<String>? = null)
 
 /** What the engine answers one message of a page: what goes back into it (JSON, in order), its height, an address to open. */
 class ConnectorPageReply(val messages: List<String>, val height: Int? = null, val openLink: String? = null)
@@ -51,6 +51,8 @@ internal object PageRules {
         val m = json(message) ?: return message
         if (startedBy == null || m.opt("id")?.toString() != startedBy.toString()) return message
         val result = m.optJSONObject("result") ?: return message
+        val capabilities = result.optJSONObject("hostCapabilities") ?: JSONObject()
+        result.put("hostCapabilities", capabilities.put("downloadFile", JSONObject()))
         val place = result.optJSONObject("hostContext") ?: JSONObject()
         for (k in context.keys()) place.put(k, context.get(k))
         return m.put("result", result.put("hostContext", place)).toString()

@@ -1,7 +1,7 @@
 // A file's own page (window/SideStrip.tsx, FileView): the small preview at once, then the file itself; its sign when there is neither.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
-import type { ShownFile } from "../src/shared/view";
+import type { FileLook, ShownFile } from "../src/shared/view";
 
 GlobalRegistrator.register();
 afterAll(async () => { await GlobalRegistrator.unregister(); });
@@ -35,4 +35,39 @@ test("a text is there to read, and a file nothing is known of shows its sign", a
   const zip = render(h(FileView, { bot: "luna", file: { name: "Photos.zip", kind: "file", n: 1, seq: 7 }, bare: true }));
   await settle();
   expect(zip.container.textContent).toContain("ZIPOpen it to see it in its own app.");
+});
+
+test("the file tab shows a sandboxed page and releases a late media address too", async () => {
+  const closed: string[] = [];
+  let finish = (_: FileLook): void => {};
+  (window as unknown as { moss: unknown }).moss = {
+    fileLook: async (file: ShownFile) => file.name.endsWith(".html") ? { page: "moss-page://sample/" } : new Promise<FileLook>((resolve) => { finish = resolve; }),
+    pageClose: (src: string) => closed.push(src),
+  };
+  const tab = (name: string) => h(FileView, { key: name, bot: "luna", file: { name, kind: "file", seq: 1, n: 1 }, bare: true });
+  const r = render(tab("Weekend.html"));
+  await settle();
+  expect(r.container.querySelector("iframe")?.getAttribute("sandbox")).toBe("allow-scripts");
+  r.rerender(tab("Film.mp4"));
+  r.unmount();
+  finish({ media: { url: "media", mediaType: "video/mp4" } });
+  await settle();
+  expect(closed).toEqual(["moss-page://sample/", "media"]);
+});
+
+test("a GIF switches between its original and one still frame as reduced motion changes", async () => {
+  const original = window.matchMedia.bind(window);
+  const query = original("(prefers-reduced-motion: reduce)");
+  let reduced = true;
+  Object.defineProperty(query, "matches", { get: () => reduced });
+  window.matchMedia = (q) => q.includes("reduced-motion") ? query : original(q);
+  (window as unknown as { moss: unknown }).moss = { fileLook: async () => ({ media: { url: "sample.gif", mediaType: "image/gif" } }) };
+  try {
+    const r = render(h(FileView, { bot: "luna", file: { name: "Loop.gif", kind: "image", seq: 1, n: 1 }, bare: true }));
+    await settle();
+    expect(r.container.querySelector("img")).toBeNull();
+    expect(r.getByRole("img", { name: "Loop.gif" }).tagName).toBe("CANVAS");
+    await act(async () => { reduced = false; query.dispatchEvent(new Event("change")); });
+    expect(r.container.querySelector("img")?.getAttribute("src")).toBe("sample.gif");
+  } finally { window.matchMedia = original; }
 });

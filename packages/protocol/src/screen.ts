@@ -104,7 +104,7 @@
 // A downlink that backs up has its deltas dropped until the next keyframe, with B asked for one (an ack with bit 0); the
 // dropped frames are acknowledged to B by the engine so its window moves.
 import { z } from "zod";
-import { AnyPluginId, ComputerName, Ok, ViewerRelayed, Whose } from "./common";
+import { AnyPluginId, BotId, ComputerName, Ok, ViewerRelayed, Whose } from "./common";
 import { LinkPath } from "./devices";
 import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
@@ -307,6 +307,54 @@ export const SCREEN_LINK_METHODS = {
   }),
 } as const;
 
+/** The longest side and the most bytes of a picture `screen.bot` answers with: in base64 it stays well under what a phone's link takes in one frame. */
+export const SCREEN_BOT_PICTURE_SIDE = 1600;
+export const SCREEN_BOT_PICTURE_MAX = 480 * 1024;
+
+/** What a bot does on an environment's screen now, as another of the person's devices shows it before it takes over. */
+export const ScreenBot = z.object({
+  bot: BotId,
+  /** `app`: one app, attached in the background, whose window the picture shows. `screen`: the whole screen, or the part of it the bot looked at. */
+  on: z.enum(["app", "screen"]),
+  /** The app, by its name; left out where none is known. */
+  app: utf16(80, 1).optional(),
+  /** What it does, in the words the bot gave its step. */
+  doing: utf16(80, 1).optional(),
+  /** The newest picture's number, which only grows; left out while there is none. */
+  picture: z.number().int().min(1).optional(),
+  /** The bot's own pointer in that picture, as parts of its width and height; left out where its place isn't known. */
+  pointer: z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).optional(),
+  /** One of the person's devices has the screen, and the bot waits. */
+  taken: z.literal(true).optional(),
+});
+export type ScreenBot = z.infer<typeof ScreenBot>;
+
+export const SCREEN_BOT_METHODS = {
+  screenBot: defineMethod({
+    name: "screen.bot", owner: "L", roles: ["app", "remote", "peer"], noSessions: true, userOnly: true,
+    chat: NOT_A_SETTING.looking,
+    params: z.object({ bot: BotId, /** The number of the picture the caller has: the same one isn't sent again. */ after: z.number().int().min(0).optional(), ...Whose }),
+    result: z.object({
+      /** Null: the bot uses nothing on that environment's screen now. */
+      now: ScreenBot.nullable(),
+      image: z.object({ number: z.number().int().min(1), width: z.number().int().positive(), height: z.number().int().positive(), /** A JPEG, base64. */ data: z.string().max(Math.ceil(SCREEN_BOT_PICTURE_MAX / 3) * 4) }).optional(),
+    }),
+    doc: "What a bot does on the screen of this environment, or of another one (`computer`), with the newest picture it took itself. Nothing is captured for this call.",
+  }),
+  screenTake: defineMethod({
+    /** `stream` is the caller's own `screen.watch`. While it holds the screen the bot's acts there are refused; the hold ends with `screen.giveBack` or a moment
+     *  after the watch ended, unless the same device took over again by then (another display). */
+    name: "screen.take", owner: "L", roles: ["remote", "peer"], noSessions: true,
+    params: z.object({ bot: BotId, stream: utf16(128, 1), ...Whose }), result: Ok,
+    doc: "The person takes the screen over from a bot, through the screen they are watching: the bot stops there and is told.",
+  }),
+  screenGiveBack: defineMethod({
+    name: "screen.giveBack", owner: "L", roles: ["remote", "peer"], noSessions: true,
+    params: z.object({ bot: BotId, ...Whose }), result: Ok,
+    doc: "Gives the screen back to the bot it was taken from, which goes on.",
+  }),
+} as const;
+
 /** What `screen.permissions` and `screen.ask` answer. Where this computer has no helper, `available` is false and the `reason` says why. */
 const ScreenPermissionsResult = z.object({
   available: z.boolean(),
@@ -442,7 +490,15 @@ export const STREAM_DOOR_METHODS = {
 
 export const ScreenEndedEvent = coreEvent("screen_ended", { stream: utf16(128, 1), display: ScreenDisplayId, reason: ScreenEndReason, message: utf16(256).optional() });
 
+/** What a bot does on this environment's screen changed; `now` null: it is done there. The picture itself is asked for (`screen.bot`). */
+export const ScreenBotChangedEvent = coreEvent("screen_bot_changed", { bot: BotId, now: ScreenBot.nullable() });
+
 export const SCREEN_EVENTS = {
+  screenBotChanged: defineEvent({
+    type: "screen_bot_changed", owner: "L", roles: ["app", "remote"], schema: ScreenBotChangedEvent, transient: true,
+    fixture: { type: "screen_bot_changed", ts: 1781270000000, bot: "alpha", now: { bot: "alpha", on: "app", app: "Notes", doing: "Write the packing list", picture: 3, pointer: { x: 0.4, y: 0.25 } } },
+    doc: "What a bot does on this environment's screen changed, or it has a new picture.",
+  }),
   screenEnded: defineEvent({
     /** A session ended without its viewer asking (the helper stopped, the capture failed, or the helper isn't there any
      *  more). Sent to the session's device only, and only to a phone (role `remote`): a viewer on another computer, which calls through `peer.call` and has no connection of its own here, learns the same from the video stream's own `ended` frame, which every viewer gets. */
@@ -452,5 +508,5 @@ export const SCREEN_EVENTS = {
   }),
 } as const;
 
-/** The area's methods: the three another device calls on this computer, the three the app calls on its own engine to watch another computer, the two it calls for the grants, and the stream doors. */
-export const SCREEN_METHODS = { ...SCREEN_LINK_METHODS, ...SCREEN_REMOTE_METHODS, ...SCREEN_PERMISSION_METHODS, ...STREAM_DOOR_METHODS } as const;
+/** The area's methods: the three another device calls on this computer, the three about a bot at work there, the three the app calls on its own engine to watch another computer, the two it calls for the grants, and the stream doors. */
+export const SCREEN_METHODS = { ...SCREEN_LINK_METHODS, ...SCREEN_BOT_METHODS, ...SCREEN_REMOTE_METHODS, ...SCREEN_PERMISSION_METHODS, ...STREAM_DOOR_METHODS } as const;

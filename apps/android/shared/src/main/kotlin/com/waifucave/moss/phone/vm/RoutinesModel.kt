@@ -63,6 +63,9 @@ class RoutinesModel(val bot: Bot, internal val client: EngineClient) {
     internal fun keep(r: PhoneRoutine) { if (r.bot == bot.id) routines = routines?.map { if (it.id == r.id) r else it } }
     internal fun add(r: PhoneRoutine) { if (r.bot == bot.id) routines = routines.orEmpty().filter { it.id != r.id } + r }
     internal fun mustAsk() { asks = true }
+    /** The form of a change that is still checked was closed: its routine says so, and then what came of it. */
+    internal fun checks(id: String) { if (busy == null) busy = id; notes = notes + (id to "Checking the change.") }
+    internal fun checked(id: String, why: String?) { if (busy == id) busy = null; notes = if (why == null) notes - id else notes + (id to why) }
 
     /** The bot is asked in its own conversation; true once the message is sent. */
     suspend fun ask(r: PhoneRoutine, what: String): Boolean {
@@ -100,12 +103,22 @@ class RoutineEditModel(first: PhoneRoutine, private val list: RoutinesModel) {
     var moment by mutableStateOf(System.currentTimeMillis() / 60_000 * 60_000 + 3_600_000)
     var line by mutableStateOf("")
     var instructions by mutableStateOf("")
+    /** Where it runs; null where its environment has no choice of it. */
+    var thread by mutableStateOf(first.thread)
     var loaded by mutableStateOf<String?>(null)
         private set
     var why by mutableStateOf<String?>(null)
         private set
     var saving by mutableStateOf(false)
         private set
+    /** What starts it, where that is a plugin's trigger, and what the person has in its fields. */
+    var trigger by mutableStateOf<RoutineTrigger?>(null)
+        private set
+    var values by mutableStateOf<Map<String, String>>(emptyMap())
+    /** Its plugin looks whether the changed trigger can work, which can take two minutes. */
+    var checking by mutableStateOf(false)
+        private set
+    private var closed = false
 
     init { first.schedule?.let { take(RoutineSchedule.of(it)) } }
     private fun take(s: RoutineSchedule) {
@@ -126,8 +139,10 @@ class RoutineEditModel(first: PhoneRoutine, private val list: RoutinesModel) {
             // The file may have changed since the list was read: what stands there now is what is edited.
             if (got.routine.name != routine.name) name = got.routine.name
             if (got.routine.schedule != routine.schedule) got.routine.schedule?.let { take(RoutineSchedule.of(it)) }
+            if (got.routine.thread != routine.thread) thread = got.routine.thread
             routine = got.routine; list.keep(got.routine)
             instructions = got.instructions.trim('\n', '\r'); loaded = instructions
+            trigger = got.trigger; values = got.trigger?.shown.orEmpty()
         } catch (e: CancellationException) { throw e }
         catch (_: HostSettingsNotOffered) { list.mustAsk(); why = "Update MOSS on ${list.place} to edit a routine here. Until then, ask ${list.bot.name}." }
         catch (e: SettingsRefused) { why = Sealed.visible(e.words) }
@@ -146,31 +161,41 @@ class RoutineEditModel(first: PhoneRoutine, private val list: RoutinesModel) {
         return RoutinePatch(
             name = name.trim().takeIf { it.isNotEmpty() && it != routine.name },
             schedule = schedule.spec.takeIf { had != null && it != had && schedule != RoutineSchedule.of(had) },
-            instructions = said.takeIf { loaded != null && it.isNotEmpty() && it != loaded?.trim() })
+            thread = thread.takeIf { it != routine.thread },
+            instructions = said.takeIf { loaded != null && it.isNotEmpty() && it != loaded?.trim() },
+            trigger = trigger?.let { t -> t.form.filter { filled(it.key) != t.shown[it.key].orEmpty().trim() }.takeIf { it.isNotEmpty() }?.let { f -> RoutinePatch.Trigger(t.type, f.associate { it.key to filled(it.key) }) } })
     }
+    private fun filled(key: String) = values[key].orEmpty().trim()
+    /** The zone its hours are in, until another time is chosen: that one is in the person's own. */
+    val zoneWords: String? get() = routine.zoneWords.takeIf { patch.schedule == null }
     /** Something was written or chosen that isn't kept yet. */
     val changed: Boolean get() = if (isNew) name.isNotBlank() || instructions.isNotBlank() else !patch.isEmpty
     /** A new one as it is made: all of it. */
-    private val whole: RoutinePatch get() = RoutinePatch(name.trim(), schedule.spec, instructions.trim())
-    val canSave: Boolean get() = if (isNew) loaded != null && !saving && name.isNotBlank() && instructions.isNotBlank() && schedule.complete else loaded != null && !saving && !patch.isEmpty && name.isNotBlank() && instructions.isNotBlank() && (routine.schedule == null || schedule.complete)
+    private val whole: RoutinePatch get() = RoutinePatch(name.trim(), schedule.spec, instructions.trim(), thread = thread)
+    val canSave: Boolean get() = if (isNew) loaded != null && !saving && name.isNotBlank() && instructions.isNotBlank() && schedule.complete else loaded != null && !saving && !patch.isEmpty && name.isNotBlank() && instructions.isNotBlank() && (routine.schedule == null || schedule.complete) &&
+        trigger?.form.orEmpty().none { it.required && filled(it.key).isEmpty() }
 
-    /** True once it is kept. */
+    /** The form goes while its change is still checked: that goes on, and what comes of it stands beside the routine. */
+    fun close() { if (checking && !closed) { closed = true; list.checks(routine.id) } }
+    /** True once it is kept and the form is there to be closed. */
     suspend fun save(): Boolean {
         if (!canSave) return false
-        saving = true; why = null
+        val patch = patch
+        saving = true; why = null; checking = !isNew && patch.trigger != null
         try {
             if (isNew) list.add(list.client.host(HostCalls.createRoutine(list.bot.id, whole))) else list.keep(list.client.host(HostCalls.editRoutine(routine.id, list.bot.id, patch)))
-            return true
+            return !closed
         }
         catch (e: CancellationException) { throw e }
         catch (e: SettingsRefused) { why = Sealed.visible(e.words) }
         catch (e: HostSettingsNotOffered) { why = if (isNew) "Update MOSS on ${list.place} to make a routine here. Until then, ask ${list.bot.name}." else e.message }
         catch (_: Exception) { why = "That may not have been saved. Close this and look before you try again." }
-        finally { saving = false }
+        finally { saving = false; checking = false; if (closed) list.checked(routine.id, why) }
         return false
     }
     companion object {
-        /** A new one of a bot's: every day at 9:00 to begin with. */
-        fun newIn(list: RoutinesModel) = RoutineEditModel(PhoneRoutine("", list.bot.id, "", "active", listOf("0 9 * * *"), schedule = "0 9 * * *"), list)
+        /** A new one of a bot's: every day at 9:00 to begin with, on the side with what the chat says (where its environment knows no such choice: none). */
+        fun newIn(list: RoutinesModel) = RoutineEditModel(PhoneRoutine("", list.bot.id, "", "active", listOf("0 9 * * *"), schedule = "0 9 * * *",
+            thread = RoutineThread.fork.takeIf { list.routines.orEmpty().none { it.thread == null } }), list)
     }
 }

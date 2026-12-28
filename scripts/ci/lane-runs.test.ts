@@ -194,7 +194,7 @@ describe("what ends by GitHub's own groups, with no job", () => {
 
   test("the titles are the ones the workflows give", () => {
     expect(wf("ci.yml")["run-name"]).toBe("${{ github.event_name == 'workflow_dispatch' && format('CI · {0} · {1}{2}', inputs.only, inputs.scope, inputs.keep && ' · kept' || '') || '' }}");
-    expect(wf("ios.yml")["run-name"]).toBe("${{ github.event_name == 'workflow_dispatch' && format('{0}{1}', inputs.quick && 'iOS apps · quick' || 'iOS apps · full', inputs.keep && ' · kept' || '') || '' }}");
+    expect(wf("ios.yml")["run-name"]).toBe("${{ github.event_name == 'workflow_dispatch' && format('{0}{1}', inputs.quick && 'iOS apps · quick' || inputs.tall_card_repeat && 'iOS apps · the tall card' || 'iOS apps · full', inputs.keep && ' · kept' || '') || '' }}");
     expect(ORDINARY).toEqual(["CI · all · own", "iOS apps · quick"]);
   });
 });

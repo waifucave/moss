@@ -45,6 +45,23 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
     /** The folder the person typed or pasted; when empty, `pickedFolder` is used. */
     var typedFolder by mutableStateOf("")
     var pickedFolder by mutableStateOf<String?>(null)
+    val code get() = client.code
+    var privateChat by mutableStateOf(false)
+        private set
+    suspend fun privateStart() {
+        if (environment != null || !canChat || starting || "private" !in code.controls.value.features) return
+        begin(true)
+        privateChat = true
+    }
+    var cloning by mutableStateOf<String?>(null)
+    var worktree by mutableStateOf<Worktree?>(null)
+        private set
+    fun chooseFolder(root: String?, tree: Worktree? = null) {
+        typedFolder = ""
+        pickedFolder = root
+        worktree = tree.takeUnless { root.isNullOrBlank() }
+    }
+    fun typeFolder(path: String) { worktree = null; typedFolder = path }
 
     var prompt by mutableStateOf("")
     private var recent = RecentStart()
@@ -61,7 +78,10 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
     suspend fun move(name: String?) {
         val next = name.takeIf { it != computer }
         if (next == environment || starting) return
+        if (privateChat) return
         environment = next
+        cloning = null
+        worktree = null
         errorText = null; typedFolder = ""; pickedFolder = null
         load()
     }
@@ -83,7 +103,7 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
     suspend fun beside(row: SessionRow) {
         begin(row.chat)
         environment = row.computer.takeIf { it != computer }
-        if (!row.chat) { typedFolder = ""; pickedFolder = row.root }
+        if (!row.chat) chooseFolder(row.root)
         load()
     }
     /** An environment without MOSS's own agent has no chats. */
@@ -91,7 +111,10 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
 
     /** The person chose a chat, or a session in its place. */
     suspend fun begin(chat: Boolean) {
+        if (starting) return
+        privateChat = false
         places?.chatLast = chat
+        if (chat) worktree = null
         if (chat == this.chat || starting) return
         // Before the agents are there, `load` settles the agent.
         if (backends.isEmpty()) { this.chat = chat; return }
@@ -110,6 +133,8 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
     val folder: String get() = typedFolder.trim().ifEmpty { pickedFolder ?: "" }
     val canStart: Boolean get() {
         if (backend.isEmpty() || (if (chat) backend != MOSS_CODE else folder.isEmpty()) || starting || loading || loadFailed) return false
+        if (privateChat) return chat && environment == null && "private" in code.controls.value.features
+        if (worktree != null && (creatingProject || "worktree" !in code.controls.value.features)) return false
         if (!creatingProject) return true
         val name = projectName.trim()
         return name.length in 1..120 && name.none { it.isISOControl() } &&
@@ -194,8 +219,8 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
         starting = true
         try {
             val root = pathOn(if (creatingProject) computer else environment)
-            val id = client.startSession(StartRequest(backend, if (creatingProject) computer else environment ?: computer, if (chat) "" else root, model, effort,
-                projectName = if (creatingProject) projectName.trim() else null, chat = chat))
+            val id = if (privateChat) code.startPrivate(computer, model, effort) else client.startSession(StartRequest(backend, if (creatingProject) computer else environment ?: computer, if (chat) "" else root, model, effort,
+                projectName = if (creatingProject) projectName.trim() else null, chat = chat, worktree = worktree.takeUnless { chat }))
             errorText = null
             return id
         } catch (e: StartException) {
@@ -206,7 +231,9 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
         } catch (e: EnvironmentRefused) { errorText = e.words
         } catch (e: StartedElsewhere) { errorText = null; note = e.words; made = e.session
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            errorText = if (creatingProject) "The environment didn’t confirm the start. Check Projects before trying again."
+            errorText = if (privateChat) "The environment didn’t confirm the private chat."
+                else if (worktree != null) "The environment didn’t confirm the worktree. Check your sessions before starting again."
+                else if (creatingProject) "The environment didn’t confirm the start. Check Projects before trying again."
                 else if (environment != null) "Can't reach $place. Nothing was started." else "Can't reach your environment. Nothing was started."
         } finally { starting = false }
         return null

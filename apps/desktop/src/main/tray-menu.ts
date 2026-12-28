@@ -80,14 +80,15 @@ export function trayMenu(state: TrayState, actions: TrayActions, strings: String
 /** The tray's line about the pair. A dial that fails while the app is still trying (a first hello that times out on a busy
  *  computer, say) says "Starting MOSS…", as the window does; only once the pair is `stuck` (no daemon for a long time, when the
  *  window says MOSS can't start) does it say MOSS Code isn't running. */
-export function pairStatusLine(s: PairState, stuck: boolean): string | undefined {
+export function pairStatusLine(s: PairState, stuck: boolean, strings: StringTable = ENGLISH): string | undefined {
+  const t = (key: string) => translate(strings, `moss.core.tray.${key}`);
   switch (s.kind) {
-    case "behind": return "Updating MOSS Code…";
-    case "ahead": return "Waiting to switch to a newer MOSS…";
-    case "reconnecting": return "Reconnecting to MOSS…";
-    case "unavailable": return stuck ? "MOSS Code isn't running" : "Starting MOSS…";
-    case "starting-daemon": return "Starting MOSS…";
-    case "unverified": return "MOSS Code can't connect safely. Quit it and open it again.";
+    case "behind": return t("updating");
+    case "ahead": return t("waiting");
+    case "reconnecting": return t("reconnecting");
+    case "unavailable": return t(stuck ? "stopped" : "starting");
+    case "starting-daemon": return t("starting");
+    case "unverified": return t("unverified");
     default: return undefined;
   }
 }

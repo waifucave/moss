@@ -26,7 +26,9 @@ final class PhoneWords {
         return Locale(identifier: system).language.languageCode?.identifier == "ja" ? "ja" : "en"
     }
 
-    var language: String { Self.resolve(choice, system: Locale.preferredLanguages.first ?? "en") }
+    // Let iOS negotiate the app's localizations, including its per-app override
+    // and a second supported language when the first preference isn't shipped.
+    var language: String { Self.resolve(choice, system: Bundle.main.preferredLocalizations.first ?? "en") }
     var locale: Locale {
         if choice == "system", Locale.current.language.languageCode?.identifier == language { return .current }
         return Locale(identifier: language == "ja" ? "ja_JP" : "en_US")
@@ -50,6 +52,12 @@ final class PhoneWords {
         result += pattern[start...]
         return result
     }
+}
+
+/// Counts that have a word of their own for one.
+enum CountWords {
+    static func needYou(_ count: Int) -> String { count == 1 ? phoneText("1 needs you") : phoneText("{0} need you", count) }
+    static func sessions(_ count: Int) -> String { count == 1 ? phoneText("1 session") : phoneText("{0} sessions", count) }
 }
 
 func phoneText(_ english: String, _ arguments: Any...) -> String {

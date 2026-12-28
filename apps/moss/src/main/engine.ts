@@ -1,4 +1,6 @@
+import { joinWords } from "./needs-you";
 import { sessionStates, windowText } from "../shared/window-words";
+import { readMadePage } from "../../../desktop/src/main/ui/app-page";
 // MOSS's seam to the engine (spec §3.6 "What the engine gives MOSS as plain data", §6.10): every piece the window shows,
 // read over the one protocol both apps speak, and folded into the plain view the window draws (shared/view.ts).
 //
@@ -30,7 +32,7 @@ import { sessionKey } from "../shared/basic-reply";
 import { SETTINGS_CALLS } from "./settings-calls";
 import type { FileName } from "./shown-files";
 import type {
-  Attachment, Warning, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, BotLookRow, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineNew, RoutineRow, ToolRow,
+  Attachment, Warning, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, BotLookRow, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineTrigger, RoutineNew, RoutineRow, ToolRow,
 } from "../shared/view";
 
 /** The notifier plugin, whose own fields hold the notification switches. */
@@ -136,7 +138,7 @@ function replyAttachmentsOf(v: unknown, seq: number | undefined): Attachment[] |
   const out: Attachment[] = [];
   for (const f of v) {
     if (f === null || typeof f !== "object") continue;
-    const r = f as { n?: unknown; name?: unknown; kind?: unknown; state?: unknown; preview?: unknown };
+    const r = f as { n?: unknown; name?: unknown; kind?: unknown; state?: unknown; preview?: unknown; file?: unknown; title?: unknown; caption?: unknown };
     if (typeof r.n !== "number" || typeof r.name !== "string" || r.name === "" || (r.kind !== "picture" && r.kind !== "file")) continue;
     out.push({
       name: r.name.slice(0, 255),
@@ -145,6 +147,9 @@ function replyAttachmentsOf(v: unknown, seq: number | undefined): Attachment[] |
       ...(seq !== undefined ? { seq } : {}),
       ...(typeof r.state === "string" ? { state: r.state } : {}),
       ...(typeof r.preview === "string" && r.preview !== "" ? { preview: `data:image/jpeg;base64,${r.preview}` } : {}),
+      ...(typeof r.file === "string" && r.file !== "" ? { kept: r.file } : {}),
+      ...(typeof r.title === "string" && r.title.trim() !== "" ? { title: r.title.slice(0, 200) } : {}),
+      ...(typeof r.caption === "string" && r.caption.trim() !== "" ? { caption: r.caption.slice(0, 500) } : {}),
     });
   }
   return out.length === 0 ? undefined : out;
@@ -429,6 +434,17 @@ export function scheduleOf(r: Pick<RoutineView, "triggers">): string {
   return words.length === 0 ? windowText("moss.bots.report.noTrigger") : words.join(" · ").slice(0, 200);
 }
 
+/** How long a change of what starts a routine may take: the plugin looks first whether it can work. */
+const TRIGGER_CHECK_MS = 120_000;
+
+/** The changed values of a trigger's fields, kept to text and to what `routine.edit` takes. */
+function triggerEditOf(v: unknown): RoutineEdit["trigger"] {
+  const t = v as { type?: unknown; fields?: unknown } | null | undefined;
+  if (typeof t?.type !== "string" || t.type === "" || t.type.length > 64 || typeof t.fields !== "object" || t.fields === null || Array.isArray(t.fields)) return undefined;
+  const fields = Object.entries(t.fields).filter((e): e is [string, string] => e[0] !== "" && e[0].length <= 64 && typeof e[1] === "string").slice(0, 16).map(([k, x]) => [k, x.trim().slice(0, 4096)]);
+  return fields.length === 0 ? undefined : { type: t.type, fields: Object.fromEntries(fields) as Record<string, string> };
+}
+
 /** The window's routine change, kept to the fields `routine.edit` takes and their sizes; undefined when nothing is left. */
 export function routineEditOf(v: unknown): RoutineEdit | undefined {
   if (v === null || typeof v !== "object") return undefined;
@@ -441,6 +457,8 @@ export function routineEditOf(v: unknown): RoutineEdit | undefined {
   if (name !== undefined) out.name = name;
   if (schedule !== undefined) out.schedule = schedule;
   if (instructions !== undefined) out.instructions = instructions;
+  const trigger = triggerEditOf(p.trigger);
+  if (trigger !== undefined) out.trigger = trigger;
   if (typeof p.paused === "boolean") out.paused = p.paused;
   if (p.thread === "main" || p.thread === "fork" || p.thread === "new") out.thread = p.thread;
   return Object.keys(out).length === 0 ? undefined : out;
@@ -685,7 +703,7 @@ export class MossEngine {
     if (place.kind === "strip" && place.program === "moss") {
       const own = this.cards.get(id);
       if (own?.kind === "change" && own.origin === "user" && own.change === "device-add" && this.sealed.isPending(id)) {
-        const notice = pairJoinNotice(this.sealed.get(id)?.fields ?? {});
+        const notice = pairJoinNotice(this.sealed.get(id)?.fields ?? {}, joinWords);
         for (const l of this.ownChangeListeners) l(id, notice);
       }
       return;
@@ -694,7 +712,7 @@ export class MossEngine {
       // A change the person made themselves (a device added from another computer) waits for a window: MOSS leaves the window as it is and shows a notification; once the person opens MOSS, the router places the card in its strip.
       const own = this.cards.get(id);
       if (own?.kind === "change" && own.origin === "user" && own.change === "device-add" && this.sealed.isPending(id)) {
-        const notice = pairJoinNotice(this.sealed.get(id)?.fields ?? {});
+        const notice = pairJoinNotice(this.sealed.get(id)?.fields ?? {}, joinWords);
         for (const l of this.ownChangeListeners) l(id, notice);
         return;
       }
@@ -1590,9 +1608,9 @@ export class MossEngine {
     return { rows: r.routines.filter((x) => x.bot === bot).map((x) => ({ ...routineRowOf(x), ...(here === undefined || x.computer === here ? {} : { on: x.computer }) })), away: r.away ?? [] };
   }
 
-  async routineInstructions(bot: string, id: string): Promise<{ text: string } | { ok: false; why: string }> {
-    const r = await this.act<{ instructions: string }>("routine.get", { bot, id }, windowText("moss.bots.actions.routineRead"));
-    return r.ok ? { text: r.value.instructions } : r;
+  async routineInstructions(bot: string, id: string): Promise<{ text: string; trigger?: RoutineTrigger } | { ok: false; why: string }> {
+    const r = await this.act<{ instructions: string; trigger?: RoutineTrigger }>("routine.get", { bot, id }, windowText("moss.bots.actions.routineRead"));
+    return r.ok ? { text: r.value.instructions, ...(r.value.trigger === undefined ? {} : { trigger: r.value.trigger }) } : r;
   }
 
   async runRoutine(id: string): Promise<{ ok: true } | { ok: false; why: string }> {
@@ -1606,7 +1624,7 @@ export class MossEngine {
   }
 
   async editRoutine(bot: string, id: string, patch: RoutineEdit): Promise<{ ok: true; routine: RoutineRow } | { ok: false; why: string }> {
-    const r = await this.act<{ routine: RoutineView }>("routine.edit", { bot, id, patch }, windowText("moss.bots.actions.routineChange"), 15_000);
+    const r = await this.act<{ routine: RoutineView }>("routine.edit", { bot, id, patch }, windowText("moss.bots.actions.routineChange"), patch.trigger === undefined ? 15_000 : TRIGGER_CHECK_MS);
     return r.ok ? { ok: true, routine: routineRowOf(r.value.routine) } : r;
   }
 
@@ -2200,6 +2218,12 @@ export class MossEngine {
   async openShown(bot: string, file: FileName, action: "open" | "reveal"): Promise<{ ok: boolean; why?: string }> {
     const r = await this.act<{ why?: string }>("bot.file", { bot, file, action }, windowText("moss.bots.actions.fileOpen"), 30 * 60_000), why = r.ok ? r.value.why : r.why;
     return why === undefined ? { ok: true } : { ok: false, why };
+  }
+
+  async libraryPage(id: string) {
+    const client = this.client;
+    if (client === undefined) return undefined;
+    return readMadePage(id, (params) => client.request("library.read", params, 60_000)).catch(() => undefined);
   }
 
   /** A small preview of one of the library's files: a picture (a data URL), or a text's beginning. */

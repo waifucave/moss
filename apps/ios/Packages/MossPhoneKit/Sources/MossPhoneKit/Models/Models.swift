@@ -178,7 +178,13 @@ public struct ChatReplyFile: Hashable, Sendable {
     public var file: String?
     /// How large a picture the person sent is shown: its place has that shape before its small picture is here.
     public var shown: CGSize?
-    public init(n: Int, name: String, picture: Bool, state: String, size: Int64? = nil, preview: String? = nil, file: String? = nil, shown: CGSize? = nil) {
+    /// What whoever sent it wrote for this one file, shown with it.
+    public var title: String?
+    public var caption: String?
+    /// The message (its `id`) that lists it, where it is drawn in another one's row (`PhotoRows`).
+    var of: String?
+    public init(n: Int, name: String, picture: Bool, state: String, size: Int64? = nil, preview: String? = nil, file: String? = nil, shown: CGSize? = nil, title: String? = nil, caption: String? = nil) {
+        self.title = title; self.caption = caption
         self.shown = shown; self.file = file; self.n = n; self.name = name; self.picture = picture; self.state = state; self.size = size; self.preview = preview
     }
 }
@@ -217,6 +223,10 @@ public struct ReplyLink: Hashable, Sendable {
 }
 
 public struct ChatMessage: Identifiable, Hashable, Sendable {
+    var changedCalls: [String] = []
+    var stepsTogether: [FinishedStep] = []
+    public var step: WorkStep?
+    public var proposal: WorkProposal?
     public var id: String
     public var role: MessageRole
     public var text: String
@@ -240,19 +250,25 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     public var title: String?
     /// An agent's report: the agent's session id, and its backend when the event or another one of the same agent says it.
     public var agent: String?
+    /// A report delivered by another session keeps its typed source separately from the visible title.
+    public var reportSession: String?
+    public var failedTurn = false
     public var backend: String?
     /// A note about a command that waited for the person (`role == .note`): how it stands, drawn as the person's own
     /// sentence and the command below it; `text` stays the note's label and words, for a phone that can't read it.
     public var approval: CommandApproval?
     /// Only a classified failure of this conversation can offer the action.
     public var shortenChat = false
-    public var retryTurn = false
     public var failureCode: String?
     public var failureDetails: String?
     public var error = false
+    /// A coding session's quiet line, or what one goes by (`QuietLines`).
+    public var quiet: QuietLine?
+    /// The background task this note of the environment's tells of, by its id.
+    public var reportOf: String?
 
     public static func turnError(id: String, text: String, at: Int64) -> ChatMessage {
-        var m = ChatMessage(id: id, role: .note, text: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Something went wrong." : text, at: at)
+        var m = ChatMessage(id: id, role: .note, text: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? phoneText("Something went wrong.") : text, at: at)
         m.error = true
         return m
     }
@@ -319,6 +335,8 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     public var message: String?
     /// These files were sent with a message, in one: they go when it is taken back.
     public var withMessage = false
+    /// Its `photos` block only names the pictures sent with it, which stand under it (`PhotoRows`).
+    var photosBelow = false
     /// The message it answers and the first one of that thread of replies (their `id`s), and how the answered one begins, for when it isn't loaded.
     public var replyTo: String?
     public var thread: String?
@@ -346,8 +364,9 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
         if person { reactions[piece] = emoji } else { reaction = emoji }
     }
 
-    public static func report(id: String, title: String, text: String, at: Int64) -> ChatMessage {
+    public static func report(id: String, title: String, text: String, at: Int64, session: String? = nil) -> ChatMessage {
         var message = ChatMessage(id: id, role: .agent, text: text, at: at, title: title)
+        message.reportSession = session
         message.markdownOnly = true
         message.forBot = true
         return message
@@ -358,14 +377,6 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
         var message = ChatMessage(id: id, role: .note, text: text, at: at)
         message.forBot = true
         return message
-    }
-
-    public static func routine(id: String, name: String?, text: String, failed: Bool, at: Int64) -> ChatMessage {
-        let label = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let title = (label.isEmpty ? "Routine" : label) + (failed ? " failed" : "")
-        var result = report(id: id, title: title, text: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "No result was returned." : text, at: at)
-        result.forBot = false
-        return result
     }
 
     public init(id: String, role: MessageRole, text: String, at: Int64, device: String? = nil, file: ChatFile? = nil,
@@ -423,6 +434,16 @@ public struct InputQuestion: Codable, Hashable, Sendable {
 
 /// A session as `session.list` serves it (`SessionView`, the fields the phone draws).
 public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
+    public var repository: String?
+    public var pulls: [SessionPullLine]?
+    public var shows: SessionRequest?
+    public var label: String?
+    public var transcript: String?
+    public var unread: Bool?
+    public var turnTokens: Int64?
+    public var pinsAt: Int64?
+    public var many: AgentGroup?
+    public var terminals: [SessionTab]?
     public var id: String
     public var kind: String
     public var bot: String?
@@ -584,18 +605,29 @@ public struct PhoneRoutine: Identifiable, Decodable, Sendable {
     public let lastRunAt: Int64?
     public let nextRunAt: Int64?
     public let pausedWhy: String?
-    /// Its bot made it by itself: why, in the bot's words.
-    public let own: String?
     /// Its runs of the last 30 days, and how many brought something.
     public struct Lately: Decodable, Hashable, Sendable { public let runs, brought: Int; public init(runs: Int, brought: Int) { self.runs = runs; self.brought = brought } }
     public let lately: Lately?
+    /// It runs once, at one moment.
+    public let once: Bool?
+    /// Where it runs; none from a MOSS from before 2026-12-27, which has no choice of it.
+    public let thread: RoutineThread?
+    /// The time zone its schedule is in, where that isn't the person's (`America/New_York`).
+    public let zone: String?
+    /// Its only time passed without a run: `pausedWhy` says why. Nobody paused it, and it has nothing to resume.
+    public var didntRun: Bool { once == true && pausedWhy != nil }
+    /// "New York time", where its hours are another zone's; every so often is the same everywhere.
+    public var zoneWords: String? {
+        guard let zone, once != true, schedule?.hasPrefix("every ") != true else { return nil }
+        return phoneText("{0} time", Sealed.visible(zone.split(separator: "/").last.map(String.init) ?? zone).replacingOccurrences(of: "_", with: " "))
+    }
     /// The schedule it has, as the engine keeps it; none for a routine something else starts.
     public var schedule: String? { triggers.first { $0.type == "schedule" }?.summary }
     /// It can be changed: not a copy with another's id, nor one whose bot is gone.
     public var editable: Bool { state != "duplicate" && state != "bot-removed" }
     public init(id: String, bot: String, name: String, state: String, triggers: [Trigger], lastRunAt: Int64? = nil, nextRunAt: Int64? = nil, pausedWhy: String? = nil,
-                own: String? = nil, lately: Lately? = nil) {
-        self.own = own; self.lately = lately
+                lately: Lately? = nil, once: Bool? = nil, thread: RoutineThread? = nil, zone: String? = nil) {
+        self.lately = lately; self.once = once; self.thread = thread; self.zone = zone
         self.id = id; self.bot = bot; self.name = name; self.state = state
         self.triggers = triggers; self.lastRunAt = lastRunAt; self.nextRunAt = nextRunAt; self.pausedWhy = pausedWhy
     }
@@ -611,13 +643,19 @@ public enum EngineEvent: Hashable, Sendable {
     case botSummaryChanged(BotSummary)
     /// The person moved, pinned or unpinned a bot, here or elsewhere.
     case botOrderChanged(BotOrder)
+    /// What a bot does on the screen changed (`screen_bot_changed`): read it again.
+    case botScreenChanged(bot: String)
     /// A turn's one status line for a bot or session; `nil` when the turn ended.
     case statusLine(subject: String, line: String?)
+    /// Only a live, dated start supplies an elapsed clock. A reconnect alone never starts a timer.
+    case turnClock(subject: String, at: Int64)
     /// What a bot is doing right now, in the engine's words, while its turn runs (`turn_step`); `nil`: it has answered.
     case turnStep(subject: String, text: String?)
     /// The next whole bubbles of the answer a bot is writing (`reply_bubble`); `first`: they begin it, and `answers` the message it is a reply to.
     case replyBubble(subject: String, text: String, first: Bool, answers: ReplyLink? = nil)
     case toolActivity(subject: String, callId: String, icon: MossIcon?)
+    /// The provider is asked again for a coding session's turn; `nil`: it answers.
+    case retrying(subject: String, TurnRetry?)
     case message(subject: String, ChatMessage)
     /// A message already shown changed how it stands (`message_delivery`, or a `turn_started` naming it): its mark now, `nil` for none.
     case delivered(subject: String, id: String, mark: Delivery?)
@@ -772,6 +810,8 @@ public struct RecentStart: Hashable, Sendable {
 
 /// What `agent.start` takes (`backend`, `computer`, `root`, `model`, `effort`).
 public struct StartRequest: Hashable, Sendable {
+    public var worktree = false
+    public var base: String?
     public var backend: String
     public var computer: String
     public var root: String

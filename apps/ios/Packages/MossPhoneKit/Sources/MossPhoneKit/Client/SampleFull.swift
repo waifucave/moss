@@ -14,21 +14,35 @@ extension SampleData {
         }
     }
     static func routines(for bot: String) -> [PhoneRoutine] {
-        func r(_ id: String, _ name: String, _ when: String, _ state: String = "active") -> PhoneRoutine {
-            PhoneRoutine(id: "\(bot)-\(id)", bot: bot, name: name, state: state, triggers: [.init(summary: when)])
+        func r(_ id: String, _ name: String, _ when: String, _ state: String = "active", _ thread: RoutineThread = .fork) -> PhoneRoutine {
+            PhoneRoutine(id: "\(bot)-\(id)", bot: bot, name: name, state: state, triggers: [.init(summary: when)], once: when.hasPrefix("at ") ? true : nil, thread: thread)
         }
         switch bot {
         case "luna": return [r("receipts", "Sort the week's receipts", "0 18 * * 5"), r("bank", "Check the bank statement", "0 8 * * 1"), r("scans", "Name new scans", "0 20 * * *", "paused")]
-        case "juniper": return [r("prices", "Watch train prices", "0 7 * * *"), r("weather", "Weather for the weekend", "0 17 * * 4"),
-                                PhoneRoutine(id: "juniper-ferry", bot: bot, name: "Ferry timetable", state: "active", triggers: [.init(summary: "every 12h")],
-                                             own: "You want to go across on the 14th, and the timetable for March isn’t out yet.", lately: .init(runs: 9, brought: 2)),
-                                r("passport", "Pick up the passport", "at \(Date(timeIntervalSinceNow: 90_000).formatted(.iso8601))")]
-        case "tansy": return [r("dinner", "Plan next week's dinners", "0 10 * * 6")]
-        case "ember": return [r("calendar", "Tomorrow's calendar", "0 21 * * *"), r("birthdays", "Remind me of birthdays", "0 9 * * 1")]
+        case "juniper": return [PhoneRoutine(id: "juniper-prices", bot: bot, name: "Watch train prices", state: "active", triggers: [.init(summary: "0 7 * * *")], thread: .fork, zone: "America/New_York"), r("weather", "Weather for the weekend", "0 17 * * 4"),
+                                PhoneRoutine(id: "juniper-ferry", bot: bot, name: "Ferry timetable", state: "active", triggers: [.init(summary: "every 12h")], lately: .init(runs: 9, brought: 2), thread: .new),
+                                r("passport", "Pick up the passport", "at \(Date(timeIntervalSinceNow: 90_000).formatted(.iso8601))", "active", .main)]
+        case "tansy": return [r("dinner", "Plan next week's dinners", "0 10 * * 6"),
+                              PhoneRoutine(id: "tansy-anna", bot: bot, name: "Tell me when Anna writes", state: "active", triggers: [.init(summary: slackWords(annaWrites.fields), type: "slack")], thread: .main),
+                              // Its plugin is off, or its environment's MOSS older: what starts it is only said.
+                              PhoneRoutine(id: "tansy-tickets", bot: bot, name: "Tickets for the harbour concert", state: "active", triggers: [.init(summary: "When example.com/tickets changes, looked at every 15 minutes", type: "page")], thread: .new)]
+        case "ember": return [r("calendar", "Tomorrow's calendar", "0 21 * * *"), r("birthdays", "Remind me of birthdays", "0 9 * * 1"),
+                              PhoneRoutine(id: "ember-cake", bot: bot, name: "Remind them of the cake", state: "paused", triggers: [.init(summary: "at \(Date(timeIntervalSinceNow: -90_000).formatted(.iso8601))")],
+                                           pausedWhy: "It didn't run: its environment was asleep. Its bot is told as soon as it can work.", once: true, thread: .main)]
         case "pip": return [r("invites", "Answer new invitations", "0 12 * * 1-5")]
         case "wren": return [r("links", "Look for broken links", "0 6 * * 1"), r("numbers", "Weekly numbers", "0 9 * * 1")]
         default: return [r("tidy", "Tidy the downloads folder", "0 19 * * 5")]
         }
+    }
+    /// What starts Tansy's "Tell me when Anna writes": Slack's trigger, as its plugin describes it.
+    static let annaWrites = RoutineTrigger(type: "slack", title: "When a Slack message comes", fields: ["in": "U0ANNA00001"], names: ["in": "Anna Example"], form: [
+        .init(key: "in", title: "Channel or person", required: true, example: "https://example.slack.com/archives/C0123456789", max: 200),
+        .init(key: "from", title: "From", required: nil, example: nil, max: 200), .init(key: "words", title: "With the words", required: nil, example: nil, max: 200),
+        .init(key: "every", title: "Looks every", required: nil, example: "30m", max: 20)])
+    /// Whom this Slack knows, by name.
+    static let slackPeople = ["Anna Example": "U0ANNA00001", "Anna Sample": "U0ANNA00009", "Ben Sample": "U0BEN000002"]
+    static func slackWords(_ f: [String: String]) -> String {
+        "When \(slackPeople.first { $0.value == f["in"] }?.key ?? "somebody") writes to you in Slack\(f["words"].map { " (\u{201C}\($0)\u{201D})" } ?? ""), looked at every \(f["every"] == "30m" ? 30 : 15) minutes"
     }
     static func memory(for bot: String) -> [(name: String, text: String, at: Int64)] {
         let more: [(name: String, text: String, at: Int64)] = switch bot {
@@ -40,22 +54,6 @@ extension SampleData {
         return [(name: "About you", text: "Prefers short answers. Up at seven, no messages after ten in the evening.", at: ago(3_600)),
                 (name: "People", text: "Jo likes window seats. Kim is vegetarian. The book club meets every other Thursday.", at: ago(260_000))] + more
     }
-    /// A drawn page with a timetable.
-    static let screen: BotScreenNow = {
-        let size = CGSize(width: 800, height: 540), format = UIGraphicsImageRendererFormat(); format.scale = 1
-        let data = UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.85) { c in
-            UIColor.white.setFill(); c.fill(CGRect(origin: .zero, size: size))
-            UIColor(red: 0.1, green: 0.42, blue: 0.5, alpha: 1).setFill(); c.fill(CGRect(x: 0, y: 0, width: 800, height: 92))
-            func say(_ s: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat, _ weight: UIFont.Weight, _ colour: UIColor) { (s as NSString).draw(at: CGPoint(x: x, y: y), withAttributes: [.font: UIFont.systemFont(ofSize: size, weight: weight), .foregroundColor: colour]) }
-            say("Coast Railway", 40, 28, 30, .bold, .white); say("Friday 15 January, one way, 2 people", 40, 122, 24, .semibold, .black)
-            for (i, row) in [("9:40", "11:32", "2 changes", "24.00"), ("10:10", "11:58", "direct", "31.50"), ("12:40", "14:31", "1 change", "22.00"), ("15:10", "16:57", "direct", "35.00")].enumerated() {
-                let y = 176 + CGFloat(i) * 84
-                (i == 1 ? UIColor(red: 0.88, green: 0.95, blue: 0.96, alpha: 1) : UIColor(white: 0.96, alpha: 1)).setFill(); UIBezierPath(roundedRect: CGRect(x: 40, y: y, width: 720, height: 70), cornerRadius: 12).fill()
-                say(row.0, 64, y + 20, 25, .bold, .black); say(row.1, 170, y + 20, 25, .regular, .darkGray); say(row.2, 320, y + 22, 21, .regular, .darkGray); say(row.3, 660, y + 20, 25, .semibold, .black)
-            }
-        }
-        return BotScreenNow(picture: data.base64EncodedString(), title: "Coast Railway: trains on Friday", address: "example.org/timetable")
-    }()
     /// Four seconds over a drawn picture, made when they are asked for.
     static func film() async throws -> Data {
         guard let image = Data(base64Encoded: picture(0.52)).flatMap(UIImage.init(data:)) else { return Data() }

@@ -11,7 +11,7 @@ const HOUR = 3_600_000, EVENING = Date.UTC(2026, 11, 27, 20);
 type Told = Extract<TurnInput, { from: "routine" }>;
 
 async function world(home = tempDir(), clock = new FakeClock({ start: EVENING })) {
-  const b = await boot({ home, clock, plugins: [], botSource: "records", defaultBot: false, acks: true, routines: { watchFiles: false, userTimeZone: () => "UTC" }, hasKeyFor: () => true, modelOffer: () => "offered" as never });
+  const b = await boot({ home, clock, plugins: [], botSource: "records", defaultBot: false, acks: true, routines: { watchFiles: false, userTimeZone: () => "UTC", triggers: { entries: () => [{ pluginId: "moss/post", entryId: "post", state: "active", value: { type: "post", title: "Post", handler: "post" } }] } as never, pluginTriggers: { arm: async () => {}, disarm: async () => {} } }, hasKeyFor: () => true, modelOffer: () => "offered" as never });
   const settle = async (): Promise<void> => { for (let i = 0; i < 4; i++) { await flush(); await new Promise((r) => setImmediate(r)); } };
   const id = b.bots.records!.list()[0]?.id ?? (await b.bots.createBot({ name: "Nova", instructions: "You are Nova.", model: "fireworks/kimi-k3" }, { kind: "user" })).id;
   await settle();
@@ -57,6 +57,45 @@ test("it waits for a running turn, and one time that still waits is enough", asy
   expect([w.woken().length, w.d().running]).toEqual([1, false]);
   await w.passes(HOUR);
   expect(w.woken()).toHaveLength(2);
+  await w.b.shutdown();
+});
+
+test("what a trigger brings while an earlier one still waits becomes one entry with it, a restart of the engine included", async () => {
+  const w = await world(), id = w.main.slice(2);
+  await w.says("Tell me when Anna writes.");
+  const made = await w.b.side.routines!.create(id, { name: "Anna", instructions: "Tell them what she wants.", trigger: { type: "post", fields: { from: "Anna" } }, thread: "main" });
+  const comes = async (x: typeof w, text: string) => { await x.b.side.routines!.fire(made.id, "post", { pluginId: "moss/post" }, text, { detach: true }); await x.passes(1_000); };
+  await comes(w, "the first");
+  await comes(w, "the second");
+  expect(w.woken()).toEqual([]);
+  await w.b.shutdown();
+  const again = await world(w.home, w.clock);
+  await comes(again, "the third");
+  const heard = () => again.d().turns.flatMap((t) => [t.input, ...t.folded]).filter((i): i is Told => i.from === "routine").map((i) => i.text);
+  for (let i = 0; i < 3 && again.d().running; i++) await again.ends("Anna wrote.");
+  expect(heard()).toHaveLength(1);
+  expect(heard()[0]!.split("Tell them what she wants.")).toHaveLength(2);
+  expect(heard()[0]).toContain("[This came 3 times while it waited for you. Here is all of it in order, to be looked at together.]");
+  expect(["the first", "the second", "the third"].map((x) => heard()[0]!.split(x).length - 1)).toEqual([1, 1, 1]);
+  expect(heard()[0]!.indexOf("the first")).toBeLessThan(heard()[0]!.indexOf("the third"));
+  // Taken by the bot: what comes now is an entry of its own, with nothing from before.
+  await again.says("And a long story.");
+  await comes(again, "the fourth");
+  await again.ends("Once upon a time.");
+  expect([heard().length, heard()[1]!.includes("the fourth"), heard()[1]!.includes("the first")]).toEqual([2, true, false]);
+  await again.b.shutdown();
+});
+
+test("the one entry has a ceiling: the latest stay, and it says how many earlier ones were left out", async () => {
+  const w = await world(), engine = w.b.side.routines!;
+  await w.says("Tell me when Anna writes.");
+  const made = await engine.create(w.main.slice(2), { name: "Anna", instructions: "Tell them what she wants.", trigger: { type: "post", fields: { from: "Anna" } }, thread: "main" });
+  for (let i = 1; i <= 25; i++) { await engine.fire(made.id, "post", { pluginId: "moss/post" }, `word ${i}.`, { detach: true }); await w.passes(HOUR); }
+  await w.ends("I will.");
+  expect(w.woken()).toHaveLength(1);
+  const { text } = w.woken()[0]!;
+  expect(text).toContain("[This came 25 times while it waited for you. Here is all of it in order, to be looked at together. 5 earlier ones were left out: only the latest 20 are kept.]");
+  expect([5, 6, 25].map((n) => text.includes(`word ${n}.`))).toEqual([false, true, true]);
   await w.b.shutdown();
 });
 

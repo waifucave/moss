@@ -82,6 +82,11 @@ const readObject = (json: string | undefined): Record<string, unknown> => {
   try { const v: unknown = JSON.parse(json ?? ""); return typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {}; } catch { return {}; }
 };
 const inside = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {});
+/** What a message's step says of it: the line its sender gave it, else how it begins, and where only the notice was asked for, of whom. */
+function sentLine(args: Record<string, unknown>): string | undefined {
+  const sent = [args, inside(args["arguments"]), inside(inside(args["invocation"])["arguments"])].find((x) => x["to"] !== undefined || x["message"] !== undefined) ?? args;
+  return oneLine(sent["summary"], 120) ?? oneLine(str(sent["message"])?.trim().split("\n")[0], 200) ?? oneLine(sent["to"], 120);
+}
 const roleOf = (args: Record<string, unknown>): unknown => args["role"] ?? inside(args["arguments"])["role"] ?? inside(inside(args["invocation"])["arguments"])["role"];
 
 /** A preview's address, one string for one event: a transcript is projected again as it grows, and a picture that is the very same string
@@ -160,6 +165,8 @@ export function readReplyFiles(v: unknown, seq?: number): ReplyFileView[] | unde
       n, name, kind, state,
       ...(num(r.size) !== undefined ? { size: num(r.size) } : {}),
       ...(str(r.reason) ? { reason: str(r.reason) } : {}),
+      ...(str(r.title)?.trim() ? { title: str(r.title) } : {}),
+      ...(str(r.caption)?.trim() ? { caption: str(r.caption) } : {}),
       ...(preview ? { previewUrl: `data:image/jpeg;base64,${preview}` } : {}),
       ...((treePath ?? written) ? { path: treePath ?? written } : {}),
       ...(seq !== undefined ? { seq } : {}),
@@ -393,9 +400,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         const callId = str(e.callId) ?? key;
         const call: ToolCall = { callId, name: str(e.name) ?? "tool", status: "running" };
         Object.assign(call, toolFacts(call.name, str(e.argsJson)));
-        // (A message's own line, where its sender gave it one.)
-        const args = SENDS.test(call.name) ? readObject(str(e.argsJson)) : undefined;
-        const hint = args === undefined ? toolHint(str(e.argsJson)) : oneLine(args["summary"] ?? inside(args["arguments"])["summary"] ?? inside(inside(args["invocation"])["arguments"])["summary"], 120);
+        const hint = SENDS.test(call.name) ? sentLine(readObject(str(e.argsJson))) : toolHint(str(e.argsJson));
         if (hint) call.detail = hint;
         const start = SESSIONS.test(call.name) ? startOf(readObject(str(e.argsJson))) : undefined;
         if (start) {

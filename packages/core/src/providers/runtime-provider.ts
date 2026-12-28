@@ -92,6 +92,7 @@ function mapTurnRequest(req: TurnRequest): RuntimeTurnRequest {
   }
   return {
     model: req.model,
+    ...(req.maxOutputTokens === undefined ? {} : { maxOutputTokens: req.maxOutputTokens }),
     ...(req.instructions ? { system: req.instructions } : {}),
     messages,
     tools: mapTools(req.tools),

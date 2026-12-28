@@ -18,6 +18,28 @@ const PLUGIN = "acceptance-echo";
 const PONG = "acceptance-echo-pong: acceptance-child-ping";
 const ASK = "ACCEPTANCE-CHILD-ECHO: call the echo tool and say what it answered.";
 
+/** An earlier no-Echo reply can still be in the request's history. Require this ask and a normal end.
+ *  Count unrelated requests and continuations separately without printing message bodies or engine logs. */
+export async function checkEchoAbsent(ctx: Pick<ExampleCtx, "turn" | "requests" | "daemonLog">, session: string, setting: "off" | "on-demand"): Promise<void> {
+  const logStart = ctx.daemonLog?.().length ?? 0;
+  const from = ctx.requests().length;
+  const { events } = await ctx.turn(session, ASK, 150_000);
+  const requests = ctx.requests().slice(from);
+  const asks = requests.filter((r) => r.toolResult === undefined && r.tools.length > 0 && r.lastUserText.includes(ASK));
+  const end = events.find((e) => e.type === "turn_completed");
+  const failed = (why: string) => {
+    const results = requests.filter((r) => r.toolResult !== undefined).length;
+    const reopen = ctx.daemonLog?.().slice(logStart).split("\n").findLast((line) => line.includes(`${session}: moss-code couldn't open its saved session:`));
+    const cause = reopen === undefined ? "" : `; saved session failed to reopen${reopen.includes("session/set_config_option got no answer within") ? " (session/set_config_option timed out)" : ""}`;
+    fail(`Echo ${setting}: ${why} (${requests.length} requests, ${asks.length} matching asks, ${results} with tool results; turn ${events.find((e) => e.type === "turn_started")?.seq ?? "?"} to ${end?.seq ?? "?"}, stopReason=${end?.stopReason ?? "missing"}${cause})`);
+  };
+  if (requests.some((r) => r.tools.some((t) => BRIDGE_ECHO.test(t)))) failed("the echo tool was still offered before any load");
+  if (requests.some((r) => r.toolUse !== undefined && BRIDGE_ECHO.test(r.toolUse))) failed("the session called the echo tool before any load");
+  if (end?.stopReason !== "end_turn") failed("the turn did not finish normally");
+  if (!asks.length) failed("the model did not receive the echo request");
+  if (setting === "on-demand" && !asks.some((r) => r.tools.includes("Glossary"))) failed("the coding session was not offered Glossary");
+}
+
 async function listed(ctx: ExampleCtx): Promise<{ server: string } | undefined> {
   const r = await ctx.rpc.request<{ plugins: { pluginId: string; server: string; tools: { name: string }[] }[] }>("tool.permissions", {});
   return r.plugins.find((x) => x.pluginId === PLUGIN && x.tools.some((t) => t.name === "Echo"));
@@ -74,24 +96,14 @@ export async function codeToolsStep(ctx: ExampleCtx): Promise<string> {
 
     // Set off in Settings' Tools: the next turn is offered no such tool, and the plugin does not run.
     await ctx.rpc.request("tool.setAvailability", { server, tool: "Echo", availability: "off" });
-    const from2 = seen();
-    await ctx.turn(session, ASK, 150_000);
-    const mine2 = ctx.requests().slice(from2);
-    if (mine2.some((r) => r.tools.some((t) => BRIDGE_ECHO.test(t)))) fail("the echo tool set off in Settings' Tools was still offered to the running session");
-    if (mine2.some((r) => r.toolUse !== undefined && BRIDGE_ECHO.test(r.toolUse))) fail("the running session called the echo tool while it was set off");
-    if (!mine2.some((r) => /ACCEPTANCE-CHILD-NO-ECHO/.test(JSON.stringify(r.body ?? "")) || r.toolResult === undefined)) fail("the turn with the tool off was not a model finding no echo tool");
+    await checkEchoAbsent(ctx, session, "off");
     done.push("set off, the next turn was offered none and nothing ran");
 
     // On demand (the owner, 2026-11-18: "Code sessions will also have the glossary"): MOSS's own agent holds the tool back until the
     // session loads it through the bridge's Glossary, which finds it, loads it so the same turn can call it, and the call is
     // judged as an always-on tool's is (the same cards as the call above).
     await ctx.rpc.request("tool.setAvailability", { server, tool: "Echo", availability: "on-demand" });
-    const fromD = seen();
-    await ctx.turn(session, ASK, 150_000);
-    const mineD = ctx.requests().slice(fromD);
-    if (mineD.some((r) => r.tools.some((t) => BRIDGE_ECHO.test(t)))) fail("the echo tool set on demand was offered to the coding session before any load");
-    if (!mineD.some((r) => r.tools.includes("Glossary"))) fail(`the coding session was not offered Glossary, which loads an on-demand tool (it was offered ${[...new Set(mineD.flatMap((r) => r.tools.filter((t) => /Glossary/.test(t))))].join(", ") || "none of it"})`);
-    if (!mineD.some((r) => /ACCEPTANCE-CHILD-NO-ECHO/.test(JSON.stringify(r.body ?? "")) || r.toolResult === undefined)) fail("the first turn with the tool on demand was not a model finding no echo tool");
+    await checkEchoAbsent(ctx, session, "on-demand");
     done.push("set on demand, the turn is not offered it, and is offered Glossary");
     const ECHO_NAME = "acceptance-echo-echo__Echo";
     // Called by its exact name with nothing searched and nothing loaded since (turning it off forgot the load of the turns above): it does not run.
@@ -115,7 +127,7 @@ export async function codeToolsStep(ctx: ExampleCtx): Promise<string> {
     // Off and on demand again, which forgets that load: now a search alone finds it and, as the one tool that plainly fits, loads it. The next
     // turn calls it by its name with no load of its own, and it runs.
     await ctx.rpc.request("tool.setAvailability", { server, tool: "Echo", availability: "off" });
-    await ctx.turn(session, ASK, 150_000);
+    await checkEchoAbsent(ctx, session, "off");
     await ctx.rpc.request("tool.setAvailability", { server, tool: "Echo", availability: "on-demand" });
     const found = await callTurn(ctx, session, "Glossary", { query: "echo" });
     if (!found.result.text.includes(ECHO_NAME)) fail(`Glossary did not find the on-demand echo tool by ${ECHO_NAME}: ${found.result.text.slice(0, 300)}`);

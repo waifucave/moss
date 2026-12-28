@@ -51,7 +51,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeUp
@@ -67,6 +69,7 @@ import com.waifucave.moss.phone.client.FakeLaunch
 import com.waifucave.moss.phone.ui.AppLaunch.Screen
 import com.waifucave.moss.phone.ui.MossApp
 import com.waifucave.moss.phone.ui.MossCodeApp
+import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -91,8 +94,15 @@ private fun host(name: String, vararg path: String, code: Boolean = false) =
 private fun setUp(name: String, vararg path: String, scenario: Scenario = Scenario.connectToken) =
     Picture("moss-set-up-$name", false, FakeLaunch.of(Screen.settings, scenario = scenario).still(), path = listOf("settings-tab-plugins") + path.map { "settings-$it" })
 
+private fun trigger(state: String, routine: String = "anna") =
+    Picture("moss-65-routine-trigger$state", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "tansy").still(), fontScale = if (state.endsWith("-largest")) 2f else 1f, press = "Routines", path = listOf("routine-$routine"))
+
 /** Every screen and state of both apps, as the iPhone's rounds pictured them. */
 val PICTURES = listOf(
+    Picture("code-work-step", true, FakeLaunch.of(Screen.session, Scenario.work, openID = "c3").still(), waitFor = "Watch folder picker tests"),
+    Picture("code-work-output", true, FakeLaunch.of(Screen.session, Scenario.work, openID = "c3").still(), waitFor = "View live output", press = "work-output"),
+    Picture("code-work-tasks", true, FakeLaunch.of(Screen.session, Scenario.work, openID = "c3").still(), waitFor = "View live output", press = "work-tasks"),
+    Picture("code-work-overview", true, FakeLaunch.of(Screen.session, Scenario.work, openID = "c3").still(), waitFor = "View live output", press = "work-overview"),
     moss("provider-words", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha")),
     moss("provider-words-long", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha")),
     host("settings"),
@@ -213,6 +223,10 @@ val PICTURES = listOf(
     Picture("code-63-shard-places", true, FakeLaunch.of(Screen.settings, scenario = Scenario.quiet).still(), press = "shard-places"),
     Picture("code-60-session-actions", true, FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2").still(), press = "Session actions"),
     Picture("code-61-list-actions", true, FakeLaunch.of(Screen.search, scenario = Scenario.longNames).still(), press = "Session list actions"),
+    Picture("code-list-menu", true, FakeLaunch.of(Screen.search, scenario = Scenario.multiHost).still(), press = "Session list actions"),
+    Picture("code-list-menu-view", true, FakeLaunch.of(Screen.search, scenario = Scenario.multiHost).still(), press = "Session list actions", path = listOf("list-menu-view")),
+    Picture("code-list-menu-more", true, FakeLaunch.of(Screen.search, scenario = Scenario.multiHost).still(), press = "Session list actions", path = listOf("list-menu-more")),
+    Picture("code-list-menu-largest", true, FakeLaunch.of(Screen.search, scenario = Scenario.multiHost).still(), fontScale = 2f, press = "Session list actions"),
     moss("daybreak-welcome", FakeLaunch.of(scenario = Scenario.unpaired), waitFor = "Get started"),
     code("daybreak-welcome", FakeLaunch.of(scenario = Scenario.unpaired), waitFor = "Get started"),
     moss("daybreak-pair", FakeLaunch.of(Screen.pairScan), waitFor = "Scan a code"),
@@ -248,6 +262,15 @@ val PICTURES = listOf(
     moss("70-message-menu", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true), press = "hold-message"),
     moss("65-routines", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "Routines"),
     Picture("moss-65-routine-edit", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet).still(), press = "Routines", path = listOf("routine-morning")),
+    // One whose time is in another zone, one that didn't run, and a new one; and the same at the largest letters.
+    Picture("moss-65-routine-zone", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "juniper").still(), press = "Routines", path = listOf("routine-fares")),
+    Picture("moss-65-routine-didnt-run", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "juniper").still(), press = "Routines", path = listOf("routine-passport")),
+    Picture("moss-65-routine-new", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet).still(), press = "Routines", path = listOf("routine-new-alpha")),
+    Picture("moss-65-routines-largest", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "juniper").still(), fontScale = 2f, press = "Routines", path = listOf("routine-passport"), show = true),
+    Picture("moss-65-routine-edit-largest", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "juniper").still(), fontScale = 2f, press = "Routines", path = listOf("routine-fares")),
+    Picture("moss-65-routine-thread-largest", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "juniper").still(), fontScale = 2f, press = "Routines", path = listOf("routine-fares", "routine-thread-new"), show = true),
+    // One that a Slack message starts: its fields, a change that is still checked, one that was refused, and one whose trigger can only be read.
+    trigger(""), trigger("-ja"), trigger("-largest"), trigger("-asks"), trigger("-asks-ja"), trigger("-refused"), trigger("-refused-largest"), trigger("-read", "tickets"),
     moss("66-bot-settings", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "hold-face"),
     moss("customize", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "press-name"),
     moss("71-jump-arrow", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true)),
@@ -464,6 +487,12 @@ val PICTURES = listOf(
     Picture("code-42-thinking-hidden-open", true, FakeLaunch.of(Screen.session, scenario = Scenario.thinking, openID = "c1").still(), press = "Thought it through · 3s"),
     code("43-thinking-largest", FakeLaunch.of(Screen.session, scenario = Scenario.thinking, openID = "c1"), fontScale = 2f),
     Picture("code-44-thinking-open-largest", true, FakeLaunch.of(Screen.session, scenario = Scenario.thinking, openID = "c1", scrollTop = true).still(), fontScale = 2f, press = "Reading the pairing test and its fixtures · 6s"),
+    // MOSS Code's quiet lines: a compaction, the model out of reach, background tasks that ended and a request tried again; then what can be opened,
+    // opened; both again at the largest text.
+    code("76-quiet-lines", FakeLaunch.of(Screen.session, scenario = Scenario.quietLines, openID = "c1")),
+    Picture("code-77-quiet-lines-open", true, FakeLaunch.of(Screen.session, scenario = Scenario.quietLines, openID = "c1").still(), path = listOf("connection-problem", "finished-tasks")),
+    code("78-quiet-lines-largest", FakeLaunch.of(Screen.session, scenario = Scenario.quietLines, openID = "c1"), fontScale = 2f),
+    Picture("code-79-quiet-lines-open-largest", true, FakeLaunch.of(Screen.session, scenario = Scenario.quietLines, openID = "c1").still(), fontScale = 2f, path = listOf("connection-problem", "finished-tasks")),
     // Both first screens scrolled: the top row stays at the top and the list passes under its fade.
     Picture("moss-53-list-scrolled", false, FakeLaunch.of(Screen.search).still(), scroll = "bots-list"),
     Picture("code-37-sessions-scrolled", true, FakeLaunch.of(Screen.search).still(), scroll = "sessions-list"),
@@ -479,7 +508,7 @@ val PICTURES = listOf(
     moss("settings-hosts-joined", FakeLaunch.of(Screen.settings, scenario = Scenario.joinedHosts), press = "This phone"),
     moss("57-settings-hosts", FakeLaunch.of(Screen.settings, scenario = Scenario.multiHost), press = "This phone"),
     code("46-settings-hosts", FakeLaunch.of(Screen.settings, scenario = Scenario.multiHost)),
-) + (basicSamples.keys + chatPages.keys + "top").map { page ->
+) + (basicSamples.keys + chatPages.keys + photoRowPages.keys + "top").map { page ->
     moss("basic-$page", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha", scrollTop = page == "top"), press = when (page) { "held" -> "hold-option"; "reportheld" -> "hold-report"; "reportthread" -> "reply-line"; else -> null })
 } + tablePages.keys.map { page ->
     val top = page == "thirty" || page.endsWith("largest")
@@ -533,12 +562,21 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         Locale.setDefault(Locale.US)
     }
 
+    @After fun ownWords() { if (picture.name.endsWith("-ja")) com.waifucave.moss.phone.ui.PhoneWords.choose("system") }
+
     private var keys by mutableStateOf(false)
 
     @OptIn(ExperimentalRoborazziApi::class)
     @Test fun picture() {
         // The test activity has a title bar; a phone app has none.
-        compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        compose.runOnUiThread {
+            compose.activity.actionBar?.hide()
+            // A sheet is a window of its own: its letters are the activity's, not those handed down to the page under it.
+            if (picture.fontScale != 1f) compose.activity.resources.let { r ->
+                @Suppress("DEPRECATION")
+                r.updateConfiguration(Configuration(r.configuration).apply { fontScale = picture.fontScale }, r.displayMetrics)
+            }
+        }
         val sampleClient = picture.launch.client()
         val materials = if (picture.name.startsWith("moss-materials-")) kotlinx.coroutines.runBlocking {
             sampleClient.settingsList(null).flatMap { it.entries }.first { it.id == "bot:alpha.material" }.choices.orEmpty()
@@ -633,7 +671,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                                     ChatMessage("s_juniper#1", MessageRole.user, "Help me plan a morning walk before work.", now - 90000),
                                     ChatMessage("s_juniper#2", MessageRole.bot, "I can fit a loop along the river into your morning.", now - 60000)))
                             }
-                            if (picture.name.startsWith("moss-basic-") && picture.name.substringAfterLast('-') in basicSamples.keys + chatPages.keys + "top")
+                            if (picture.name.startsWith("moss-basic-") && picture.name.substringAfterLast('-') in basicSamples.keys + chatPages.keys + photoRowPages.keys + "top")
                                 fake.apply { keepsThreads = "report" in picture.name }.setConversation("s_alpha", basicMessages(picture.name.substringAfterLast('-').let { if (it == "top") "forms" else it }))
                             if (picture.name.startsWith("moss-tables-")) fake.setConversation("s_alpha", tablePages.getValue(picture.name.substringAfterLast('-')))
                             if (picture.name.startsWith("code-widgets-")) {
@@ -721,6 +759,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
             check(compose.onAllNodesWithText("tool_result", substring = true).fetchSemanticsNodes().isEmpty())
             check(compose.onAllNodesWithTag("shorten-chat").fetchSemanticsNodes().size == if (picture.name.endsWith("-long")) 0 else 1)
             check(compose.onAllNodesWithTag("retry-turn").fetchSemanticsNodes().isEmpty())
+            check(compose.onAllNodesWithText("Try again").fetchSemanticsNodes().isEmpty())
         }
         if (picture.name in setOf("moss-72-jump-thinking", "moss-73-jump-answer")) {
             compose.runOnIdle { sampleClient.startTurn("s_alpha") }
@@ -728,9 +767,24 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
             if (picture.name == "moss-73-jump-answer") compose.runOnIdle { sampleClient.finishTurn("s_alpha") }
             compose.waitForIdle()
         }
+        if (picture.name == "code-67-tool-sets") {
+            val group = "step-run-c1#1"
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag(group).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag(group).performClick()
+        }
         picture.waitFor?.let { text -> compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() } }
         picture.press?.let {
             when (it) {
+                "work-output" -> {
+                    compose.onNodeWithText("View live output").performClick()
+                    compose.waitUntil(10_000) { compose.onAllNodesWithText("12 passed · 0 failed", substring = true).fetchSemanticsNodes().isNotEmpty() }
+                }
+                "work-tasks", "work-overview" -> {
+                    compose.onNodeWithContentDescription("Session actions").performClick()
+                    compose.onNodeWithText(if (it == "work-tasks") "Background tasks" else "Overview").performClick()
+                    val ready = if (it == "work-tasks") "Clear finished" else "Reorder"
+                    compose.waitUntil(10_000) { compose.onAllNodesWithText(ready).fetchSemanticsNodes().isNotEmpty() }
+                }
                 "finish-project" -> {
                     compose.onNodeWithContentDescription("Session actions").performClick()
                     compose.onNodeWithText("Finish project").performClick()
@@ -883,6 +937,9 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         if (picture.name.startsWith("moss-bot-looks")) { compose.onNodeWithText("Conversation").performClick(); compose.waitForIdle() }
         if (picture.name == "moss-bot-looks-open") { compose.onAllNodesWithTag("looks-quiet")[1].performScrollTo().performClick(); compose.waitForIdle() }
         if (picture.name == "moss-bot-memory") { compose.onNodeWithText("Memory").performScrollTo().performClick(); compose.waitForIdle(); compose.onAllNodesWithTag("memory-file")[0].performClick(); compose.waitForIdle() }
+        // (Tansy's card is far down: at the largest letters the list hasn't made it yet.)
+        if (picture.name.startsWith("moss-65-routine-trigger")) { compose.waitUntil(10_000) { compose.onAllNodesWithTag("routines").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("routines").performScrollToNode(hasTestTag("routines-of-tansy")); compose.waitForIdle() }
         picture.path.forEach { tag ->
             if (tag == "hold-place") compose.onNodeWithTag("place-Library").performTouchInput { longClick() }
             else {
@@ -891,6 +948,18 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 if (picture.press != "tab-More") compose.onNodeWithTag(tag).performScrollTo()
                 if (!picture.show || tag != picture.path.last()) compose.onNodeWithTag(tag).performClick()
             }
+            compose.waitForIdle()
+        }
+        if (picture.name.startsWith("moss-65-routine-trigger")) {
+            val typed = when { "-asks" in picture.name -> "words" to "parcel"; "-refused" in picture.name -> "in" to "Anna"; else -> null }
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("routine-name").fetchSemanticsNodes().isNotEmpty() }
+            if (typed != null) {
+                if ("-asks" in picture.name) sampleClient.checksHeld = kotlinx.coroutines.CompletableDeferred()
+                compose.onNodeWithTag("routine-field-" + typed.first).performScrollTo().performTextReplacement(typed.second)
+                compose.onNodeWithText("Save").performClick()
+                compose.waitUntil(10_000) { compose.onAllNodesWithTag("routine-why").fetchSemanticsNodes().isNotEmpty() }
+            }
+            if (picture.name.endsWith("-ja")) compose.runOnIdle { com.waifucave.moss.phone.ui.PhoneWords.choose("ja") }
             compose.waitForIdle()
         }
         // The small pictures are read off the page's own thread, which idle doesn't wait for: five of them stand on the first screen.

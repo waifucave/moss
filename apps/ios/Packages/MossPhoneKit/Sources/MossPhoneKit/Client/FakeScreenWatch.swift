@@ -70,6 +70,9 @@ public final class FakeScreenWatch: ScreenWatching, @unchecked Sendable {
     private var _inputs: [ScreenInput] = []
     private var _stopped = false
     private var _keyframeRequests = 0
+    private var _takenFrom: [String] = []
+    /// The environment refuses the take in these words.
+    public var takeRefusal: String?
     private var _sound: [Bool] = []
     private var _takesCopies = 0
     private var _pasted: [ScreenClip] = []
@@ -185,6 +188,11 @@ public final class FakeScreenWatch: ScreenWatching, @unchecked Sendable {
     public func say(_ e: ScreenCursorEvent) { cursorContinuation.yield(e) }
     /// The computer ends the watch: the next piece is the end.
     public func end(_ reason: TabEndReason, message: String? = nil) { continuation.yield(.ended(reason: reason, message: message)) }
+    public var takenFrom: [String] { lock.withLock { _takenFrom } }
+    public func takeFrom(bot: String) async throws {
+        if let takeRefusal { throw ScreenRefused(words: takeRefusal) }
+        lock.withLock { _takenFrom.append(bot) }
+    }
     public func stop() {
         lock.withLock { _stopped = true }
         continuation.finish()

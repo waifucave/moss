@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
+import { join } from "node:path";
 import { loadCatalog, validateCatalog } from "@waifucave/clover-provider-catalog";
-import { bedrockChoice, bedrockFields, bedrockRoute, bedrockPrice, locationRefusal, withBedrockChoice } from "../../../src/runtime-sdk/model-plugins/bedrock";
+import { bedrockChoice, bedrockFields, bedrockRoute, bedrockPrice, bedrockSettings, locationRefusal, withBedrockChoice } from "../../../src/runtime-sdk/model-plugins/bedrock";
 import { oncePerModel } from "../../../src/runtime-sdk/model-plugins/generate";
 import { lightModelOn } from "../../../src/runtime-sdk/model-plugins/light-model";
 
@@ -9,6 +10,22 @@ const catalog = { ...sdk, models: [...sdk.models.filter((m) => m.providerId !== 
 const sonnet = "global.anthropic.claude-sonnet-5-5";
 const opus = "global.anthropic.claude-opus-5-6";
 const at = (region: string, place?: string) => bedrockChoice(region, place)!;
+
+test("the shared Settings table covers every Bedrock label the engine sends, including regional choices", async () => {
+  const { strings } = await Bun.file(join(import.meta.dir, "../../../../../plugins/moss/plugins/settings/locales/en.json")).json();
+  const labels = Object.entries(strings).filter(([key]) => key.startsWith("moss.settings.bedrock.")).map(([, text]) => text);
+  for (const field of Object.values(bedrockSettings)) {
+    expect(labels).toContain(field.title);
+    expect(labels).toContain(field.description);
+  }
+  for (const { title } of bedrockSettings.claudeLocation.options) expect(labels).toContain(title);
+  const view = { type: "enum", required: false, set: false, scope: "account", title: "Where" } as const;
+  for (const { value } of bedrockSettings.awsRegion.options) {
+    const [, place] = bedrockFields([{ ...view, key: "awsRegion", value }, { ...view, key: "claudeLocation" }]);
+    expect(labels).toContain(place!.description);
+    for (const option of place!.options!) expect(labels).toContain(typeof option === "string" ? option : option.title);
+  }
+});
 
 test("existing connections keep their keys and new connections start in the source geography", () => {
   expect(withBedrockChoice(catalog, bedrockChoice(undefined, undefined))).toBe(catalog);

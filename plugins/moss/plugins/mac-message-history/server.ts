@@ -8,7 +8,7 @@ export const PART: Part = {
   tools: [
     { name: "chats", call: "history.chats", reads: true, others: true, description: "The latest chats: who is in each and how many messages are unread.", input: { words: { type: "string", description: "Only chats with this name, number or address." }, most: { type: "number" } } },
     { name: "read_messages", call: "history.messages", reads: true, others: true, description: "Messages, the newest of them, oldest first. People are named by number or address: look them up in the contacts.",
-      input: { with: { type: "string", description: "A phone number or address." }, chat: { type: "string", description: "A chat's id from `chats`." }, words: { type: "string" }, since: at("From when."), until: at("Until when."), unread: { type: "boolean" }, most: { type: "number" } } },
+      input: { with: { type: "string", description: "A phone number or address." }, chat: { type: "string", description: "Use the chat field from chats." }, words: { type: "string", description: "Search the newest 20,000 matching messages." }, since: at("From when."), until: at("Through this time. A date alone means midnight at its start."), unread: { type: "boolean" }, most: { type: "number" } } },
   ],
 };
 if (import.meta.main) serve(PART);

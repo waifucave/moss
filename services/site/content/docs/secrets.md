@@ -17,7 +17,7 @@ The card sends the value to the environment’s keychain or encrypted credential
 
 ## Where the secret goes
 
-MOSS and [bots you allow](/docs/settings/) can use a saved name for a provider sign-in, a secret setting, a command or an HTTPS request. The command or destination service receives the value when it needs it. Check the command or address on the approval card before allowing that use. MOSS masks the saved value in the output it returns to the bot.
+MOSS, your first bot, can use a saved name for a provider sign-in, a secret setting, a command or an HTTPS request. The command or destination service receives the value when it needs it. Check the command or address on the approval card before allowing that use. MOSS masks the saved value in the output it returns to the bot. Your other bots and coding agents can’t use saved names.
 
 ## List or remove secrets
 

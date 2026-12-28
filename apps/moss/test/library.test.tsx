@@ -19,14 +19,21 @@ const ALL = [
   { id: "o.c1.page.html", name: "page.html", kind: "page", at: 1_000, computer: "Studio", session: "c1", title: "A page" },
 ];
 let calls: [string, Record<string, unknown>][] = [], sessions: string[] = [], opens = true, dragged: [string | undefined, boolean][] = [];
+const closed: string[] = [];
 beforeEach(() => {
   sessionStorage.clear();
+  closed.length = 0;
   calls = []; sessions = []; opens = true; dragged = [];
   (window as unknown as { moss: unknown }).moss = {
+    libraryPage: async (id: string) => id === "o.c1.page.html" ? "moss-page://sample/" : undefined,
+    pageClose: (src: string) => closed.push(src),
     settingsCall: async (method: string, params: Record<string, unknown>) => {
       calls.push([method, params]);
       const id = String(params.id);
+      if (method === "library.preview" && /\.(webm|gif)$/.test(id)) return { ok: true, value: { picture: "AA==" } };
       return { ok: true, value: method === "library.list" ? { items: ALL, more: false, asking: false } : method === "library.space" ? { on: "Studio", bytes: 0 }
+        : method === "library.read" && id.endsWith(".webm") ? { dataBase64: "AA==", mediaType: "video/webm" }
+        : method === "library.read" && id.endsWith(".wav") ? { dataBase64: "AA==", mediaType: "audio/wav" }
         : method === "library.read" ? id === "k.file_1" ? { name: "Harbour.jpg", dataBase64: "AA==", mediaType: "image/jpeg" } : id.endsWith(".md") ? { name: "Notes.md", text: "# The notes" } : id.endsWith(".html") ? { name: "page.html", text: "<h1>A page</h1><script>1</script>" } : { name: id }
         : method === "library.open" ? { name: id, exists: true } : {} };
     },
@@ -75,13 +82,50 @@ test("a bot's file leads to its chat; one of a session to MOSS Code, which says 
   expect(r.getByRole("alert").textContent).toBe("MOSS Code couldn’t be opened.");
 });
 
-test("a page's source is read here, never run, and it opens in the browser", async () => {
+test("a page opens in its sandbox, with Source and Open in browser still available", async () => {
   const { r, press, file } = await draw();
   await file("page.html");
+  const frame = r.container.querySelector("iframe")!;
+  expect([frame.getAttribute("src"), frame.getAttribute("sandbox"), frame.getAttribute("referrerpolicy")]).toEqual(["moss-page://sample/", "allow-scripts", "no-referrer"]);
+  await press("Source");
+  expect(closed).toEqual(["moss-page://sample/"]);
   expect(r.container.querySelector(".cl-library__text")!.textContent).toContain("<script>1</script>");
   expect(r.container.querySelector(".cl-library__beside :is(iframe, script)")).toBeNull();
   await press("Open in browser");
   expect(calls.at(-1)).toEqual(["library.open", { id: "o.c1.page.html", action: "open" }]);
+});
+
+test("the grid shows small stills of a film and GIF without reading either whole file", async () => {
+  const g = globalThis as unknown as Record<string, unknown>, observer = g.IntersectionObserver;
+  g.IntersectionObserver = class {
+    constructor(private show: (entries: { isIntersecting: boolean }[]) => void) {}
+    observe() { this.show([{ isIntersecting: true }]); }
+    disconnect() {}
+  };
+  ALL.push({ id: "o.a1.Preview.webm", name: "Preview.webm", kind: "video", at: 900, computer: "Studio", session: "a1", title: "Clips" },
+    { id: "o.a1.Loop.gif", name: "Loop.gif", kind: "picture", at: 800, computer: "Studio", session: "a1", title: "Clips" });
+  try {
+    const { r } = await draw();
+    for (const name of ["Preview.webm", "Loop.gif"]) {
+      expect(r.container.querySelector(`[title="${name}"] .cl-library__picture`)?.getAttribute("src")).toBe("data:image/jpeg;base64,AA==");
+    }
+    expect(calls.some(([method]) => method === "library.read")).toBe(false);
+  } finally { ALL.splice(-2); g.IntersectionObserver = observer; }
+});
+
+test("a film and a sound have the Library's player, waiting for a press", async () => {
+  ALL.push({ id: "o.a1.Clip.webm", name: "Clip.webm", kind: "video", at: 900, computer: "Studio", session: "a1", title: "Clips" },
+    { id: "o.a1.Note.wav", name: "Note.wav", kind: "sound", at: 800, computer: "Studio", session: "a1", title: "Clips" });
+  try {
+    const { r, file } = await draw();
+    for (const [name, tag] of [["Clip.webm", "video"], ["Note.wav", "audio"]] as const) {
+      await file(name);
+      const player = r.container.querySelector(tag)!;
+      expect(player.getAttribute("src")).toStartWith("blob:");
+      expect(player.hasAttribute("controls")).toBe(true);
+      expect(player.hasAttribute("autoplay")).toBe(false);
+    }
+  } finally { ALL.splice(-2); }
 });
 
 test("a file the library keeps is deleted after a question", async () => {

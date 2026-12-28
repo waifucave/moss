@@ -38,7 +38,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /** What the start page has open. */
-private enum class StartSheet { Place, Model, Environment, Level, Confirm }
+private enum class StartSheet { Place, Browse, Model, Environment, Level, Confirm }
 
 /** Where a new one begins, as on the iPhone: the person's sign and a word in the middle, the choices as pills over the box, and the
  *  first words begin it. */
@@ -119,17 +119,18 @@ private fun StartPills(model: NewSessionModel, choosesPlace: Boolean, show: (Sta
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         val fits = Modifier.weight(1f, fill = false)
         if (model.chat) {
-            StartPill(MossIcon.Chat, phoneText("Chat"), phoneText("Chat"), "start-in") { show(StartSheet.Place) }
+            val chatName = if (model.privateChat) phoneText("Private chat") else phoneText("Chat")
+            StartPill(MossIcon.Chat, chatName, chatName, "start-in") { show(StartSheet.Place) }
             val words = listOfNotNull(model.modelChoices.firstOrNull { it.id == model.model }?.name, model.effort?.let { ModelGroup.shown(it) }).joinToString(" ")
             Box(Modifier.weight(1f)) { if (words.isNotEmpty()) StartPill(MossIcon.Chip, words, phoneText("Model, {0}", words), "start-model") { show(StartSheet.Model) } }
             // Which environment it is on is a choice only where there is more than one.
-            if (choosesPlace) {
+            if (choosesPlace && !model.privateChat) {
                 val place = model.environment ?: model.hostName
                 StartPill(MossIcon.Monitor, place, phoneText("Environment, {0}", place), "start-environment", fits) { show(StartSheet.Environment) }
             }
         } else {
             val folder = model.folder.trimEnd('/').substringAfterLast('/').ifEmpty { phoneText("Folder") }
-            StartPill(MossIcon.Folder, folder, phoneText("Folder, ") + model.folder, "start-in", fits) { show(StartSheet.Place) }
+            StartPill(if (model.worktree == null) MossIcon.Folder else MossIcon.Worktree, folder, (if (model.worktree == null) phoneText("Folder, ") else phoneText("New worktree, ")) + model.folder, "start-in", fits) { show(StartSheet.Place) }
             val agent = model.backends.firstOrNull { it.id == model.backend }?.name ?: phoneText("Agent")
             // An agent's name is short and stands whole; a folder's and an environment's give way.
             StartPill(MossIcon.Chip, agent, phoneText("Agent, {0}", agent), "start-model") { show(StartSheet.Model) }
@@ -156,19 +157,27 @@ private fun StartSheets(model: NewSessionModel, sessions: SessionsListModel, cli
     val block = Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.softButton)
     when (open) {
         null -> {}
+        StartSheet.Browse -> StartFolders(model) { scope.launch { model.begin(false) }; show(null) }
         StartSheet.Place -> BottomSheet(if (model.canChat) phoneText("Chat or folder") else phoneText("Folder"), "start-places", { show(null) }) {
             if (model.canChat) Column(block) {
-                SheetRow(phoneText("Chat"), phoneText("Sees only what you send it"), model.chat, "start-chat", MossIcon.Chat.vector) { scope.launch { model.begin(true) }; show(null) }
+                SheetRow(phoneText("Chat"), phoneText("Sees only what you send it"), model.chat && !model.privateChat, "start-chat", MossIcon.Chat.vector) { scope.launch { model.begin(true) }; show(null) }
+                if (model.environment == null && "private" in model.code.controls.collectAsState().value.features) {
+                    SheetRow(phoneText("Private chat"), phoneText("Deleted when you close it or stay disconnected for a minute."), model.privateChat, "start-private") {
+                        scope.launch { model.privateStart() }; show(null)
+                    }
+                }
             }
             SheetSection(phoneText("Folders")) {
+                SheetRow(if (model.cloning != null) phoneText("Clone progress") else phoneText("Browse folders and repositories"),
+                    model.worktree?.let { phoneText("New worktree from ") + (it.base ?: phoneText("current commit")) }, false, "start-browse", MossIcon.FolderOpen.vector) { show(StartSheet.Browse) }
                 model.folders.forEach { path ->
                     SheetRow(path, null, !model.chat && model.folder == path, "start-folder", MossIcon.Folder.vector) {
-                        model.pickedFolder = path; model.typedFolder = ""
+                        model.chooseFolder(path)
                         scope.launch { model.begin(false) }
                         show(null)
                     }
                 }
-                TextField(model.typedFolder, { model.typedFolder = it; if (it.isNotEmpty()) scope.launch { model.begin(false) } }, placeholder = { Text(phoneText("Folder path")) }, singleLine = true,
+                TextField(model.typedFolder, { model.typeFolder(it); if (it.isNotEmpty()) scope.launch { model.begin(false) } }, placeholder = { Text(phoneText("Folder path")) }, singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("start-path"),
                     colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
                         focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, cursorColor = c.text))

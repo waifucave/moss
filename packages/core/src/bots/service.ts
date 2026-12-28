@@ -48,7 +48,7 @@ import {
 import type { Clock } from "../contracts/clock";
 import { ContractError, Listeners, type Unsubscribe } from "../contracts/common";
 import type { PluginRegistry } from "../contracts/plugin-registry";
-import { DELIVERY_ID_MAX, type DeliveredInput, type Disposition, type SessionDriver, type TurnEnd, type UserInput } from "../contracts/session-host";
+import { DELIVERY_ID_MAX, type DeliveredInput, type Disposition, type SessionDriver, type TurnEnd, type UserInput, type TurnInput } from "../contracts/session-host";
 import type { DurableSessionHost, PersonsInput } from "../sessions/durable-host";
 import type { BotGate } from "./gate";
 import { memoryBlock } from "./prompt";
@@ -83,6 +83,7 @@ import { moveInputs, pendingPluginBots } from "./move";
 import { botOrderFile, readMarkFile, type BotRecordStore, type SyncedBotFields } from "./records";
 import type { BotSource } from "./source";
 import { hostOs } from "../tree/names";
+import type { Brought } from "../routines/calls";
 import { ENDING_QUESTION, endingOf, SMALL_ENDING, wantedToSay } from "../routines/ending";
 import { isLocalModel } from "../local-model/address";
 import type { OutboxHooks } from "../links/outbox";
@@ -994,13 +995,16 @@ export class BotService {
 
   /** A routine that runs in its bot's conversation (`thread: main`): at its time its instructions wake the bot there, after a running turn. Resolves once the
    *  conversation has them, on disk; undefined: the ones before still wait there, and what the bot does then is this one's too. `delivery` names that one time. */
-  async wake(id: string, w: { routine: string; name: string; text: string; at: number; delivery: string; missed?: true; unasked?: true }): Promise<string | undefined> {
+  async wake(id: string, w: { routine: string; name: string; text: string; at: number; delivery: string; missed?: true; unasked?: true; brought?: Brought; /** It brings something of its own (a message, a webhook):
+   *  where one still waits, that one entry has both, in these words. */ joined?: (waiting: { text: string; brought?: Brought }) => { text: string; brought: Brought } }): Promise<string | undefined> {
     const live = this.#must(id), host = this.#o.host;
     if (this.#o.gate.paused) throw new ContractError("refused", "the bots are paused; routines don't run until the user resumes them");
-    if (w.missed !== true && host.waitsInLine(live.mainSession, (i) => i.from === "routine" && i.wakes === "due" && i.routine === w.routine)) return undefined;
+    const same = (i: TurnInput): boolean => i.from === "routine" && i.wakes === "due" && i.routine === w.routine, { joined } = w;
+    if (joined !== undefined) { if (await host.rewordWaiting(live.mainSession, same, (i) => (i.from === "routine" ? { ...i, ...joined(i) } : i))) return live.mainSession; }
+    else if (w.missed !== true && host.waitsInLine(live.mainSession, same)) return undefined;
     await host.deliver(live.mainSession, {
       from: "routine", routine: w.routine, name: w.name, sideThread: live.mainSession, text: w.text, notify: true, wakes: w.missed === true ? "missed" : "due", at: w.at,
-      ...(w.unasked === true ? { unasked: true as const } : {}), deliveryId: w.delivery.slice(0, DELIVERY_ID_MAX),
+      ...(w.unasked === true ? { unasked: true as const } : {}), ...(w.brought === undefined ? {} : { brought: w.brought }), deliveryId: w.delivery.slice(0, DELIVERY_ID_MAX),
     });
     return live.mainSession;
   }

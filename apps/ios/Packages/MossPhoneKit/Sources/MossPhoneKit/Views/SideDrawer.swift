@@ -14,6 +14,7 @@ extension EnvironmentValues {
 
 /// Decide once, before the page starts moving. A horizontal scroller with room to
 /// travel in this direction, an editor, or an active text selection keeps its pan.
+/// A row of photos keeps it at its start too, but for a swipe from the screen's edge (`KeepsItsSwipes`).
 /// With `past` one keeps it at its end too: who swipes through photos and goes on once more means the photos.
 /// How far a swipe went counts from where the finger went down: the system's own distance begins only where it recognised the
 /// swipe, and what the finger did before is missing from it, most of a quick swipe when the app was busy just then.
@@ -62,7 +63,7 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
                     let left = -inset.left
                     let right = scroll.contentSize.width + inset.right - scroll.bounds.width
                     let canScroll = leftward ? scroll.contentOffset.x < right - 1 : scroll.contentOffset.x > left + 1
-                    if right > left + 1, canScroll || past {
+                    if right > left + 1, canScroll || past || KeepsItsSwipes.rows.contains(scroll) && down.x > KeepsItsSwipes.edge {
                         return false
                     }
                 }
@@ -111,6 +112,22 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
         default: break
         }
     }
+}
+
+/// Inside a row that is swiped through: who pulls it back at its start means the row, not the side panel. From the screen's edge that still comes.
+struct KeepsItsSwipes: UIViewRepresentable {
+    static let edge: CGFloat = 32
+    @MainActor static let rows = NSHashTable<UIScrollView>.weakObjects()
+    final class Mark: UIView {
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            var up = superview
+            while let at = up, !(at is UIScrollView) { up = at.superview }
+            if window != nil, let row = up as? UIScrollView { KeepsItsSwipes.rows.add(row) }
+        }
+    }
+    func makeUIView(context: Context) -> Mark { let v = Mark(); v.isUserInteractionEnabled = false; return v }
+    func updateUIView(_ view: Mark, context: Context) {}
 }
 
 /// The width a conversation keeps in a wide window: the words, the cards and the message box stand in one column, the box as wide as
@@ -198,7 +215,7 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
             let docked = !PhoneOrientation.turnedForScreen && (docksFrom.map { frame.width >= $0 } ?? false)
             let swapped = docked && side?.open == true
             let before = docked && !swapped ? (fixedWidth ?? 0) : 0
-            let beside = before + (swapped ? side?.width ?? 0 : 0)
+            let beside = before + (swapped && side?.full != true ? side?.width ?? 0 : 0)
             let controls = safe.containerCornerInsets.topLeading
             // The page's words keep a readable width: what is measured from the page counts from that column.
             let column = docked ? min(frame.width - beside, ReadingColumn.width) : frame.width
@@ -245,14 +262,16 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                         .frame(width: width)
                         .frame(maxHeight: .infinity)
                         .padding(.top, lowered)
-                        .padding(docked ? still : insets)
+                        // Code's full-width navigation already avoids the keyboard. Using its
+                        // height as padding again obscures the first result on a short phone.
+                        .padding(docked || fullWidth ? still : insets)
                         .background(ground)
                         .ignoresSafeArea(docked ? .keyboard : [])
                         .environment(\.drawerFacesPaused, !out && !settling)
                         .environment(\.drawerMoving, settling)
-                        .allowsHitTesting(open || docked)
+                        .allowsHitTesting(!swapped && (open || docked))
                         .accessibilityElement(children: .contain)
-                        .accessibilityHidden(!open && !docked)
+                        .accessibilityHidden(swapped || (!open && !docked))
                         .accessibilityAddTraits(covers ? .isModal : [])
                         .accessibilityIdentifier("sidebar")
                         .opacity((reduceMotion ? displayedOpen || docked : shows) ? 1 : 0)
@@ -263,8 +282,8 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                 content
                     .environment(\.drawerCoversPage, covers)
                     .environment(\.drawerDocked, docked)
-                    .allowsHitTesting(!covers)
-                    .accessibilityHidden(covers)
+                    .allowsHitTesting(!covers && !(swapped && side?.full == true))
+                    .accessibilityHidden(covers || (swapped && side?.full == true))
                     .background(Theme.panel)
                     // The page steps back behind a light veil while the panel is open; it comes and goes with the slide.
                     .overlay { Color.white.opacity(displayedOpen && !docked ? (scheme == .dark ? 0.12 : 0.55) : 0).allowsHitTesting(false) }
@@ -284,7 +303,7 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                     .wholeWithAttachedKeys()
                     .offset(x: x)
                     .padding(.leading, docked && !swapped ? insets.leading + width : 0)
-                    .padding(.trailing, swapped ? insets.trailing + aside : 0)
+                    .padding(.trailing, swapped && side?.full != true ? insets.trailing + aside : 0)
                     .zIndex(1)
                 if docked, let side {
                     let whole = swapped && side.full

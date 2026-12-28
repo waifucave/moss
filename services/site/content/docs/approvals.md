@@ -9,13 +9,13 @@ description: Before a bot does something its level doesn't allow on its own, it 
 
 When a bot wants to do something its level doesn't let it do on its own, it stops and asks you on a card. A coding agent in MOSS Code asks the same way.
 
-{{picture moss-card "A card in MOSS: Juniper wants to click Book on example-air.test. Under it: Submit the booking form? and the environment's name, Studio. Then what the press does: Press Book, 8:05 nonstop to Lisbon, seat 14A, $312.40. A link, Show everything this approves, and two buttons, Not now and Book it." "A card, as MOSS draws it."}}
+{{picture moss-card "A card in MOSS. Submit the booking form? Juniper wants to click Book on the airline's site. Then what the press does: Press Book, 8:05 nonstop to Lisbon, seat 14A, $312.40. A button, Details, and two answers, Book it and Not now." "A card, as MOSS draws it."}}
 
-A card says who wants to do what, on which environment, and what exactly you're approving. **Show everything this approves** opens the full details. Its buttons say what they do: *Book it* or *Not now*, *Allow* or *Deny*. Many cards also offer **Always allow**, which keeps that permission for the bot that asked, never for every bot. The card about [using an app](#using-your-apps) is the exception, and says so.
+A card says who wants to do what, on which environment, and what exactly you're approving. **Details** shows the rest. Its buttons say what they do: *Book it* or *Not now*, *Allow* or *Deny*. Where there are more, they stand under **More options**. Many cards also offer **Always allow**, which keeps that permission for the bot that asked, never for every bot. The card about [using an app](#using-your-apps) is the exception, and says so.
 
 **Only a real press answers a card.** A bot can't answer its own card, and neither can a command it runs. MOSS draws the cards itself, apart from the rest of the window, so a plugin's code in the window can neither read a card's words nor press its buttons. (On Windows and Linux, a plugin's other code runs as you, and the card that installs such a plugin says it could answer cards.) If another window is covering the button when you press, MOSS doesn't count the press and tells you to bring MOSS to the front.
 
-**A card finds you.** It stands in the bot's message box when you're looking at its conversation, one card at a time, and behind the bell at the top right when you're looking at another bot. It shows on the island at the top of your screen when you're in another app. Every one of your devices that can answer shows it, and the first answer counts everywhere.
+**A card finds you.** It stands in the bot's message box when you're looking at its conversation, one card at a time, and at the top of the window when you're looking at another bot: on a Mac behind the bell, on Windows and Linux in a strip. It shows on the island at the top of your screen when you're in another app. Every one of your devices that can answer shows it, and the first answer counts everywhere.
 
 **A card doesn't wait for ever.** If you write to the bot while a card is waiting, the step that asked is stopped and its card is withdrawn. A card from work you didn't start yourself, such as a routine, is refused after 10 minutes with no answer.
 
@@ -60,9 +60,9 @@ At **Ask before risky actions**, ordinary work runs at once, and you're asked on
 
 The reviewer is told what you asked for in your last message, so what you asked for is expected. Files gone for good, keys shown, money and lowered protections still ask.
 
-**Always asks** at this level: buying anything, and a tool of a [connected service](/docs/plugins/) that you left on **Ask**.
+**Always asks** at this level: buying anything, and a tool of a [connected service](/docs/connectors/) that you left on **Ask**.
 
-**At every level, fully automatic included,** a bot that wants to raise a level, set a tool to always run, loosen a read rule, add or remove a plugin or a device, or delete something of MOSS's asks you on a card. The first bot, and others you allow, can change ordinary settings when you ask ([Change settings in conversation](/docs/settings/)).
+**At every level, fully automatic included,** a bot that wants to raise a level, change what a tool may do, loosen a read rule, add or remove a plugin or a device, or delete something of MOSS's asks you on a card. Of your bots, only the first one, MOSS, can change ordinary settings, when you ask. A coding agent can too, but raises no level ([Change settings in conversation](/docs/settings/)).
 
 **What you ruled out stays out.** A tool on **Always block** is refused at every level, and MOSS's own file tools keep to [your read rules](/docs/sandbox/#your-read-rules) at every level.
 

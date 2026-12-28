@@ -2,7 +2,7 @@
 // too high comes down, the ones from further up or down come in from there, and the rest of the chat goes soft. Closed, each goes back to where it
 // stands in the chat then.
 const EASE = "cubic-bezier(0.32, 0.72, 0, 1)", OPEN = 480, CLOSE = 380, STEP = 320;
-const PIECE = ".bubble, .bubble-gone, .ask, .attachment, .basic-reply, .reply-files__picture";
+const PIECE = ".bubble, .bubble-gone, .ask, .attachment, .basic-reply, .reply-files__picture, .basic-photos";
 
 export class ThreadMotion {
   /** Where each stood in the thread when it was last drawn. */

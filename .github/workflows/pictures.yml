@@ -7,7 +7,9 @@ name: pictures
 #                              (scripts/ci/acceptance-unit.ts writes them under <out>/renders): the setup guide, the canvas start
 #                              pages, the Plugins page; a red row still prints what was drawn, and its failed-step picture
 #   pictures · the README's windows  (readme_code) MOSS (`readme-chat`) and MOSS Code (the gallery's `screen/readme`), light and dark at double pixels, and the
-#                              README's own page on GitHub at this commit
+#                              README's own page on GitHub at this commit; and the website's picture of MOSS Code's start page (`screen/site-canvas`).
+#                              With systems=others MOSS Code's two alone, on Linux: a quick look before a Mac draws them
+#   pictures · the website's pages  (systems=site, scenes=site-pages) moss.waifucave.com's landing page and the guide's pages with a picture, as built from this commit, wide and on a phone, light and dark (Linux)
 #   pictures · measured        (measure) the gallery's whole windows on a Mac at a laptop's size, each with every element's place and styles as JSON
 #   pictures · galleries       (ten legs, 1 to 10 of 10) the plugins' own galleries (a pretend world in Chromium, not the app): the canvas and the shell's whole-window screens
 #
@@ -33,9 +35,9 @@ on:
         type: string
         default: ""
       systems:
-        description: "With scenes: the runners that draw them. mac (the default), others: a Linux and a Windows runner in its place, for how the page looks there; or real-mac: MOSS's own window on a Mac's screen with the system's window buttons and, with app_from, what the window costs at rest now and at that commit; or mock: the working mockup of MOSS on a Mac (apps/moss/mock; scenes: mock)"
+        description: "With scenes: the runners that draw them. mac (the default), others: a Linux and a Windows runner in its place, for how the page looks there; or real-mac: MOSS's own window on a Mac's screen with the system's window buttons and, with app_from, what the window costs at rest now and at that commit; or mock: the working mockup of MOSS on a Mac (apps/moss/mock; scenes: mock); or site: the website's own pages (scenes: site-pages)"
         type: choice
-        options: [mac, others, real-mac, mock]
+        options: [mac, others, real-mac, mock, site]
         default: mac
       app_from:
         description: "With scenes: draw this head's scenes with the app of this earlier commit (its apps/moss/src, packages and plugins), for a picture of how it was before"
@@ -282,7 +284,7 @@ jobs:
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}bun run scripts/render.ts "$RUNNER_TEMP/pictures/moss"
       - name: Print the pictures (usual size)
         if: ${{ !cancelled() }}
-        run: bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/moss" moss-${{ runner.os }} '-usual\.png$'
+        run: bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/moss" moss-${{ runner.os }} '${{ startsWith(inputs.scenes, 'site-') && '-(usual|narrow)' || '-usual' }}\.png$'
 
   # MOSS's real window on a Mac's screen (`systems: real-mac`): the system's own window buttons over the page, light and dark. With `app_from`, first what
   # the window costs with ten bots at rest, this head and that commit in turns on this one machine, three times each (ui.test.ts's own measure).
@@ -484,7 +486,7 @@ jobs:
   readme-code:
     name: pictures · the README's windows
     if: ${{ inputs.readme_code }}
-    runs-on: macos-latest
+    runs-on: ${{ inputs.systems == 'others' && 'ubuntu-24.04' || 'macos-latest' }}
     timeout-minutes: 30
     env:
       MOSS_PINNED_BUN: "0"
@@ -498,6 +500,7 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Electron for MOSS, background-only
+        if: runner.os == 'macOS'
         working-directory: apps/moss
         run: |
           set -e
@@ -505,6 +508,7 @@ jobs:
           [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js"
           bun run scripts/background-electron.ts "$RUNNER_TEMP/bg-electron"
       - name: Draw MOSS's window
+        if: runner.os == 'macOS'
         working-directory: apps/moss
         env:
           MOSS_RENDER_SCENES: readme-chat
@@ -512,7 +516,7 @@ jobs:
       - name: Draw MOSS Code's window, and the README as GitHub shows it on this branch
         working-directory: plugins/moss/plugins/shell
         env:
-          MOSS_README_PAGE: https://github.com/${{ github.repository }}/tree/${{ github.sha }}
+          MOSS_README_PAGE: ${{ runner.os == 'macOS' && format('https://github.com/{0}/tree/{1}', github.repository, github.sha) || '' }}
         run: |
           bun gallery/build.ts "$RUNNER_TEMP/site"
           node node_modules/playwright/cli.js install chromium
@@ -520,6 +524,40 @@ jobs:
       - name: Print it
         if: ${{ !cancelled() }}
         run: PRINT_AS=png bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/readme" readme-code
+
+  # The website's own pages (`systems: site`): built from this commit and drawn by a browser with no window, as a visitor sees them.
+  site-pages:
+    name: pictures · the website's pages
+    if: ${{ inputs.scenes != '' && inputs.systems == 'site' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      MOSS_PINNED_BUN: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: A browser
+        working-directory: plugins/moss/plugins/shell
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          node node_modules/playwright/cli.js install chromium
+      - name: Draw the landing page and the pages with a picture
+        working-directory: services/site
+        env:
+          PAGES: '^(landing-(unreleased|top)|docs-(install|approvals|plugins|connectors|canvas|moss-code|side-panel))-(1440|390)-(light|dark)\.png$'
+        run: |
+          browser="$(find "$HOME/.cache/ms-playwright" -type f -name 'chrome-headless-shell' | head -1)"
+          [ -n "$browser" ] || { echo "no headless browser"; exit 1; }
+          bun scripts/render.ts --out "$RUNNER_TEMP/pictures/site" --browser "$browser" --only "$PAGES"
+      - name: Print them
+        if: ${{ !cancelled() }}
+        run: bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/site" site-pages '\.png$'
 
   # Use the same ten gallery shards as ci.yml. Each (theme, story) pair belongs to exactly one.
   # The first also renders the canvas and base theme. Each leg prints its own selection under

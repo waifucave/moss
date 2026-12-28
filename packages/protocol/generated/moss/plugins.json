@@ -327,7 +327,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1036,7 +1037,8 @@
       "roles": [
         "app",
         "cli",
-        "layer"
+        "layer",
+        "remote"
       ],
       "userOnly": true,
       "change": "core",
@@ -1114,7 +1116,8 @@
       "roles": [
         "app",
         "cli",
-        "layer"
+        "layer",
+        "remote"
       ],
       "userOnly": true,
       "change": "core",
@@ -1193,7 +1196,8 @@
       "roles": [
         "app",
         "cli",
-        "layer"
+        "layer",
+        "remote"
       ],
       "userOnly": true,
       "change": "core",
@@ -1356,7 +1360,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1376,6 +1381,23 @@
         "required": [
           "id"
         ]
+      },
+      "roleParams": {
+        "remote": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "maxLength": 81,
+              "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false
+        }
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2427,30 +2449,59 @@
       "roleParams": {
         "remote": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string",
-              "maxLength": 81,
-              "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "maxLength": 81,
+                  "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+                },
+                "index": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 31
+                },
+                "key": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 8192
+                }
+              },
+              "required": [
+                "id",
+                "index",
+                "key"
+              ],
+              "additionalProperties": false
             },
-            "index": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 31
-            },
-            "key": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 8192
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "maxLength": 81,
+                  "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+                },
+                "index": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 31
+                },
+                "browser": {
+                  "type": "boolean",
+                  "const": true
+                }
+              },
+              "required": [
+                "id",
+                "index",
+                "browser"
+              ],
+              "additionalProperties": false
             }
-          },
-          "required": [
-            "id",
-            "index",
-            "key"
-          ],
-          "additionalProperties": false
+          ]
         }
       },
       "result": {
@@ -2484,7 +2535,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -2510,6 +2562,34 @@
           "id",
           "index"
         ]
+      },
+      "roleParams": {
+        "remote": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "maxLength": 81,
+              "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+            },
+            "index": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 31
+            },
+            "card": {
+              "type": "boolean",
+              "const": true
+            }
+          },
+          "required": [
+            "id",
+            "index",
+            "card"
+          ],
+          "additionalProperties": false
+        }
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2597,7 +2677,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2750,7 +2831,8 @@
       "roles": [
         "app",
         "cli",
-        "layer"
+        "layer",
+        "remote"
       ],
       "capability": "plugins.install",
       "userOnly": true,
@@ -2949,6 +3031,113 @@
           "required": [
             "source"
           ]
+        },
+        "remote": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "source": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "from": {
+                      "type": "string",
+                      "const": "index"
+                    },
+                    "id": {
+                      "type": "string",
+                      "maxLength": 40,
+                      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+                      "minLength": 2
+                    },
+                    "version": {
+                      "type": "string",
+                      "maxLength": 256,
+                      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-((?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+([0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$"
+                    },
+                    "index": {
+                      "type": "string",
+                      "format": "uri"
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "id"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "from": {
+                      "type": "string",
+                      "const": "npm"
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 214
+                    },
+                    "version": {
+                      "type": "string",
+                      "maxLength": 256
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "name"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "from": {
+                      "type": "string",
+                      "const": "part"
+                    },
+                    "id": {
+                      "type": "string",
+                      "maxLength": 81,
+                      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "id"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "from": {
+                      "type": "string",
+                      "const": "wrap"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "const": "mcp-url"
+                    },
+                    "value": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 8192
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "kind",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "required": [
+            "source"
+          ],
+          "additionalProperties": false
         }
       },
       "result": {
@@ -3193,7 +3382,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -3214,6 +3404,52 @@
             "type": "boolean",
             "const": true
           }
+        }
+      },
+      "roleParams": {
+        "remote": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "list": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "id": {
+                  "type": "string",
+                  "maxLength": 40,
+                  "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+                  "minLength": 2
+                }
+              },
+              "required": [
+                "list"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "maxLength": 40,
+                  "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+                  "minLength": 2
+                },
+                "card": {
+                  "type": "boolean",
+                  "const": true
+                }
+              },
+              "required": [
+                "id",
+                "card"
+              ],
+              "additionalProperties": false
+            }
+          ]
         }
       },
       "result": {
@@ -3324,7 +3560,8 @@
       "roles": [
         "app",
         "cli",
-        "layer"
+        "layer",
+        "remote"
       ],
       "userOnly": true,
       "change": "core",
@@ -3711,7 +3948,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -3759,12 +3997,13 @@
       }
     },
     "plugin.index.add": {
-      "doc": "Adds an index by its https URL (§5.1). It runs nothing, so it asks nothing: each plugin installed from it asks for its OK.",
+      "doc": "Adds an index by its HTTPS URL (§5.1). A paired phone waits for the person's approval of the address before it is saved or fetched. The local app and terminal add it directly. Each plugin install has its own approval.",
       "owner": "B",
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "change": "core",
@@ -3824,7 +4063,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -3843,6 +4083,27 @@
         "required": [
           "url"
         ]
+      },
+      "roleParams": {
+        "remote": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string",
+              "format": "uri"
+            },
+            "card": {
+              "type": "boolean",
+              "const": true
+            }
+          },
+          "required": [
+            "url",
+            "card"
+          ],
+          "additionalProperties": false
+        }
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -3887,7 +4148,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",

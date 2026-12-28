@@ -1,7 +1,5 @@
 package com.waifucave.moss.phone.ui
 
-import android.graphics.BitmapFactory
-import android.util.Base64
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -10,13 +8,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -240,7 +235,12 @@ internal fun BasicReply(part: BasicPart, message: ChatMessage, reply: ReplyInter
                         }
                     }
                 }
-                "photos" -> Photos(part.rows, message, openFile)
+                // Until 2026-12-27 a bot named its pictures so.
+                "photos" -> {
+                    val blocks = remember(message.text) { PhotoRows.blocks(message.text) }
+                    val at = blocks.indexOfLast { it == part.rows }
+                    PhotoRow(if (at < 0) PhotoRows.row(listOf(part.rows), 0, message.files) else PhotoRows.row(blocks, at, message.files), message, openFile)
+                }
                 "map" -> BasicPlaces(part.rows)
             }
             if (failed) Text(phoneText("That didn’t work. Try again."), style = MossType.footnote, color = c.secondary)
@@ -288,39 +288,5 @@ internal fun Choice(words: String, enabled: Boolean, chosen: Boolean = false, on
         .heightIn(min = 44.dp).padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(words, Modifier.weight(1f), style = MossType.chat, color = if (enabled || chosen) ink else ink.copy(alpha = CHOICE_WAITS))
         if (chosen) Icon(MossIcon.Check.vector, null, Modifier.padding(start = 10.dp).size(18.dp), tint = ink)
-    }
-}
-
-private val PHOTO_HIGH = 214.dp
-
-/** Photos side by side to swipe through, each a card on a bubble's ground: the photo in its own shape, and its words right under it. */
-@Composable
-private fun Photos(items: List<BasicItem>, message: ChatMessage, openFile: ((ChatReplyFile) -> Unit)?) {
-    val files = message.files
-    val c = MossTheme.colors
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val room = maxWidth
-        Row(Modifier.horizontalScroll(rememberScrollState()).height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items.forEach { item ->
-                val file = files.firstOrNull { it.n == item.file && it.picture }
-                val picture = remember(file) { file?.preview?.let { encoded ->
-                    runCatching {
-                        val data = Base64.decode(encoded, Base64.DEFAULT)
-                        BitmapFactory.decodeByteArray(data, 0, data.size)?.asImageBitmap()
-                    }.getOrNull()
-                } }
-                val shape = picture?.let { it.width.toFloat() / it.height.coerceAtLeast(1) } ?: 1f
-                val name = item.title.ifEmpty { file?.name ?: phoneText("Photo") }
-                Column(Modifier.width((PHOTO_HIGH * shape).coerceIn(140.dp, room * 0.88f)).fillMaxHeight().then(if (file == null || picture == null) Modifier else Modifier.zoomPlace(ZoomedFile.place(file.n, message.rowId), BUBBLE_RADIUS)).clip(BUBBLE_SHAPE).background(c.botBubble).bubbleRim()
-                    .clickable(enabled = openFile != null && file != null && picture != null, role = Role.Button) { file?.let { openFile?.invoke(it) } }) {
-                    if (picture != null) Image(picture, name, Modifier.fillMaxWidth().height(PHOTO_HIGH), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-                    else Box(Modifier.fillMaxWidth().height(PHOTO_HIGH), contentAlignment = Alignment.Center) { Text(phoneText("Photo unavailable"), style = MossType.line, color = c.quiet) }
-                    if (item.title.isNotEmpty() || item.caption != null) Column(Modifier.padding(start = BubbleSize.horizontal, end = BubbleSize.horizontal, top = 10.dp, bottom = BubbleSize.vertical), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        if (item.title.isNotEmpty()) Text(item.title, style = MossType.chat, color = c.text)
-                        item.caption?.let { Text(it, style = MossType.footnote, color = c.quiet) }
-                    }
-                }
-            }
-        }
     }
 }

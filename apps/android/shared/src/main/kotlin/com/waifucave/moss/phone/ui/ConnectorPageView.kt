@@ -15,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -23,6 +24,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
@@ -32,6 +34,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.waifucave.moss.phone.model.ConnectorPage
 import com.waifucave.moss.phone.model.ConnectorPageReply
 import com.waifucave.moss.phone.model.PageRules
+import com.waifucave.moss.phone.model.file
+import com.waifucave.moss.phone.model.question
 import com.waifucave.moss.phone.model.SentPage
 import com.waifucave.moss.phone.vm.ConversationModel
 import java.util.Locale
@@ -68,12 +72,25 @@ internal class OpenPage(height: Int, private val grew: () -> Unit, private val s
     var inSight = 0
     private var port: WebMessagePort? = null
     private var maxHeight = 1_200
-    private var dark = false
+    private var colours: MossColors? = null
+    private var modes: List<String>? = null
+    private var sampling = false
+    private var generation = 0
+    var review by mutableStateOf<PageReview?>(null); private set
+    var canGrow by mutableStateOf(false); private set
+    var larger by mutableStateOf(false); private set
+    var onExpand: (OpenPage?) -> Unit = {}
+    fun expand(value: Boolean) {
+        if (larger == value || (value && !canGrow)) return
+        larger = value
+        onExpand(if (value) this else null)
+        changed()
+    }
     private var begun = false
     private var ready = false
 
-    suspend fun start(context: Context, dark: Boolean) {
-        this.dark = dark
+    suspend fun start(context: Context, colours: MossColors) {
+        themed(colours)
         if (begun && state != State.Gone) return
         begun = true
         state = State.Waiting
@@ -84,6 +101,7 @@ internal class OpenPage(height: Int, private val grew: () -> Unit, private val s
             // A view is made on the main thread alone, wherever the answer came.
             withContext(Dispatchers.Main.immediate) {
                 from = page.from; maxHeight = page.maxHeight
+                modes = page.modes; canGrow = modes?.contains("fullscreen") == true
                 web = view(context.applicationContext, page)
                 state = State.Shown
             }
@@ -93,6 +111,7 @@ internal class OpenPage(height: Int, private val grew: () -> Unit, private val s
 
     /** Its web view goes, and what the system kept for it; its place and height stay. */
     fun close() {
+        generation++; review = null; ready = false; expand(false)
         port?.close(); port = null
         web?.let { (it.parent as? ViewGroup)?.removeView(it); it.stopLoading(); it.clearCache(true); it.destroy() }
         web = null; begun = false; ready = false
@@ -129,6 +148,9 @@ internal class OpenPage(height: Int, private val grew: () -> Unit, private val s
             override fun onPageFinished(view: WebView, url: String) { if (Uri.parse(url).host == at) join() }
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean { step("the web view's program ended"); close(); state = State.Gone; return true }
         }
+        addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
+            if (r - l != oldR - oldL || b - t != oldB - oldT) changed()
+        }
         loadUrl("https://$at/")
     }
 
@@ -142,7 +164,7 @@ internal class OpenPage(height: Int, private val grew: () -> Unit, private val s
         val (mine, theirs) = w.createWebMessageChannel()
         port = mine
         mine.setWebMessageCallback(object : WebMessagePort.WebMessageCallback() {
-            override fun onMessage(port: WebMessagePort, message: WebMessage) { message.data?.let(::heard) }
+            override fun onMessage(port: WebMessagePort, message: WebMessage) { if (port === mine) message.data?.let(::heard) }
         })
         w.postWebMessage(WebMessage("", arrayOf(theirs)), Uri.parse("https://" + PageRules.host(place)))
     }
@@ -151,28 +173,96 @@ internal class OpenPage(height: Int, private val grew: () -> Unit, private val s
     private fun heard(message: String) {
         val m = PageRules.json(message) ?: return
         val method = m.optString("method")
-        val pressed = (method == "ui/message" || method == "ui/open-link") && web?.takePress() == true
-        if (method == "ui/initialize") ready = false
+        val params = m.optJSONObject("params") ?: JSONObject()
+        val wantsLarge = method == "ui/request-display-mode" && params.opt("mode") == "fullscreen" && !larger
+        val needsPress = wantsLarge || method in listOf("ui/message", "ui/open-link", "sampling/createMessage", "ui/download-file")
+        val pressed = needsPress && web?.takePress() == true
+        if (method == "ui/initialize") {
+            generation++; ready = false; sampling = false; review = null
+            val offered = params.optJSONObject("appCapabilities")?.optJSONArray("availableDisplayModes")
+            canGrow = modes?.contains("fullscreen") ?: (offered != null && (0 until offered.length()).any { offered.opt(it) == "fullscreen" })
+            if (!canGrow) expand(false)
+            m.put("params", params.put("mossConfirmsSampling", from.isNotEmpty()))
+        }
+        val id = m.opt("id")
+        if (method == "ui/request-display-mode" || method == "ui/download-file" || method == "sampling/createMessage") {
+            if (id !is String && id !is Number) return
+            if (method == "ui/request-display-mode") {
+                if (wantsLarge && pressed && ready) expand(true)
+                if (params.opt("mode") == "inline") expand(false)
+                answer(id, JSONObject().put("mode", if (larger) "fullscreen" else "inline"))
+                return
+            }
+            val allowed = pressed && ready && review == null && (inSight > 0 || larger)
+            val current = generation
+            if (method == "ui/download-file") {
+                val file = if (allowed) PageRules.file(params) else null
+                if (file == null) { saved(id, false); return }
+                review = PageReview(from, file = file) { success ->
+                    if (current == generation) { review = null; saved(id, success) }
+                }
+            } else {
+                val question = if (allowed && sampling && from.isNotEmpty()) PageRules.question(params) else null
+                if (question == null) { refused(id); return }
+                review = PageReview(from, question = question) { yes ->
+                    if (current == generation) {
+                        review = null
+                        if (yes && (inSight > 0 || larger)) forward(message, method, id, true) else refused(id)
+                    }
+                }
+            }
+            return
+        }
+        forward(if (method == "ui/initialize") m.toString() else message, method, id, pressed)
+    }
+
+    private fun answer(id: Any, result: JSONObject) = say(JSONObject().put("jsonrpc", "2.0").put("id", id).put("result", result).toString())
+    private fun saved(id: Any, success: Boolean) = answer(id, if (success) JSONObject() else JSONObject().put("isError", true))
+    private fun refused(id: Any) = say(JSONObject().put("jsonrpc", "2.0").put("id", id)
+        .put("error", JSONObject().put("code", -32000).put("message", "The request wasn't completed.")).toString())
+
+    private fun forward(message: String, method: String, id: Any?, pressed: Boolean) {
+        val current = generation
         scope.launch {
             val r = try { ask(message, pressed) } catch (e: CancellationException) { throw e } catch (_: Exception) {
-                if (m.has("id") && method != "") say(JSONObject().put("jsonrpc", "2.0").put("id", m.get("id")).put("error", JSONObject().put("code", -32000).put("message", "the host couldn't do that")).toString())
+                if (current == generation && id != null && method != "") refused(id)
                 return@launch
             }
-            for (x in r.messages) say(PageRules.placed(x, m.opt("id").takeIf { method == "ui/initialize" }, context()))
-            if (method == "ui/notifications/initialized") { ready = true; step("the page has started") }
-            r.height?.takeIf { it > 0 }?.coerceIn(48, maxHeight)?.let { if (it != height) { height = it; grew() } }
-            if (pressed) r.openLink?.let { open(it) }
+            if (current != generation) return@launch
+            for (x in r.messages) {
+                if (method == "ui/initialize") {
+                    val reply = PageRules.json(x)
+                    if (reply?.opt("id") == id) sampling = reply?.optJSONObject("result")?.optJSONObject("hostCapabilities")?.optJSONObject("sampling") != null
+                }
+                say(PageRules.placed(x, id.takeIf { method == "ui/initialize" }, context()))
+            }
+            if (method == "ui/notifications/initialized") { ready = true; changed(); step("the page has started") }
+            if (!larger) r.height?.takeIf { it > 0 }?.coerceIn(48, maxHeight.coerceAtLeast(48))?.let { if (it != height) { height = it; grew() } }
+            if (pressed && method == "ui/open-link") r.openLink?.let { open(it) }
         }
     }
 
-    fun themed(dark: Boolean) {
-        if (this.dark == dark) return
-        this.dark = dark
+    fun themed(colours: MossColors) {
+        if (this.colours == colours) return
+        this.colours = colours
+        changed()
+    }
+    private fun changed() {
         if (ready) say(JSONObject().put("jsonrpc", "2.0").put("method", "ui/notifications/host-context-changed").put("params", context()).toString())
     }
-    private fun context() = JSONObject().put("theme", if (dark) "dark" else "light").put("platform", "mobile").put("displayMode", "inline")
-        .put("availableDisplayModes", JSONArray().put("inline")).put("locale", Locale.getDefault().toLanguageTag()).put("timeZone", TimeZone.getDefault().id)
-        .put("containerDimensions", JSONObject().put("maxHeight", maxHeight).apply { web?.let { if (it.width > 0) put("width", (it.width / it.resources.displayMetrics.density).toInt()) } })
+    private fun context() = JSONObject().put("theme", if (colours?.dark == true) "dark" else "light").put("platform", "mobile")
+        .put("styles", JSONObject().put("variables", colours?.pageVariables()))
+        .put("displayMode", if (larger) "fullscreen" else "inline")
+        .put("availableDisplayModes", JSONArray().put("inline").apply { if (canGrow) put("fullscreen") })
+        .put("locale", Locale.getDefault().toLanguageTag()).put("timeZone", TimeZone.getDefault().id)
+        .put("containerDimensions", JSONObject().apply {
+            if (!larger) put("maxHeight", maxHeight)
+            web?.let {
+                val density = it.resources.displayMetrics.density
+                if (it.width > 0) put("width", (it.width / density).toInt())
+                if (larger) put("height", (it.height / density).toInt())
+            }
+        })
 }
 
 /** A web view that knows when the person touched it or pressed a key in it. One press pays for one message. */
@@ -183,7 +273,7 @@ internal class PressedWebView(val base: MutableContextWrapper) : WebView(base) {
     /** Touched, it has the keyboard as well: what one types next is for the page. Asked of Compose, which keeps the focus of the views in it. */
     var takesKeys: () -> Unit = {}
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
-        if (e.actionMasked == MotionEvent.ACTION_DOWN || e.actionMasked == MotionEvent.ACTION_UP) pressedAt = SystemClock.uptimeMillis()
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) pressedAt = SystemClock.uptimeMillis()
         when (e.actionMasked) { MotionEvent.ACTION_DOWN -> touched = true; MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> touched = false }
         if (e.actionMasked == MotionEvent.ACTION_UP) post { if (!isFocused || rootView.findFocus() !== this) takesKeys() }
         return super.dispatchTouchEvent(e)
@@ -198,17 +288,22 @@ internal class PressedWebView(val base: MutableContextWrapper) : WebView(base) {
 /** The pages of a conversation. One opens as it comes into sight, and the last few stay open, so one that is scrolled back to is as the person left it. */
 internal class ConnectorPages(private val model: ConversationModel) {
     private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
+    var expanded by mutableStateOf<OpenPage?>(null); private set
     private val open = LinkedHashMap<String, OpenPage>()
     private val heights = HashMap<String, Int>()
     /** Counts each time a page became another height: a conversation read at its end stays there. */
     var grown by mutableIntStateOf(0); private set
+    private val stood = HashMap<String, Int>()
+    /** How high a page's row stands. A page says its height before the row has it, and the name under it comes without a word: the end is kept once the row stands so. */
+    fun stands(call: String, height: Int) { if ((stood.put(call, height) ?: height) != height) grown++ }
     /** The one that has the keyboard is being touched. */
     val typedInto get() = open.values.any { it.web?.let { w -> w.touched && w.isFocused } == true }
     fun page(call: String): OpenPage {
         open.remove(call)?.let { open[call] = it; return it }
         val page = OpenPage(heights[call] ?: 96, { grown++ }, scope, { model.openPage(call) }, { message, pressed -> model.pageMessage(call, message, pressed) })
+        page.onExpand = { expanded = it }
         open[call] = page
-        if (open.size > KEPT) open.entries.firstOrNull { it.value.inSight == 0 && it.key != call }?.let { old -> heights[old.key] = old.value.height; open.remove(old.key); old.value.close() }
+        if (open.size > KEPT) open.entries.firstOrNull { !it.value.larger && it.value.inSight == 0 && it.key != call }?.let { old -> heights[old.key] = old.value.height; open.remove(old.key); old.value.close() }
         return page
     }
     fun close() { scope.cancel(); open.values.forEach { it.close() }; open.clear() }
@@ -238,9 +333,10 @@ internal fun ConnectorPageRow(sent: SentPage, ask: suspend (String) -> Boolean) 
     val from = sent.from.ifEmpty { page.from }
     page.open = { runCatching { uri.openUri(it) } }
     DisposableEffect(page) { page.inSight++; onDispose { page.inSight-- } }
-    LaunchedEffect(page) { page.start(context, c.dark) }
-    LaunchedEffect(page, c.dark) { page.themed(c.dark) }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    LaunchedEffect(page) { page.start(context, c) }
+    LaunchedEffect(page, c) { page.themed(c) }
+    if (!page.larger) page.review?.let { ReviewSheet(it) }
+    Column(Modifier.fillMaxWidth().onSizeChanged { pages.stands(sent.call, it.height) }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (page.state == OpenPage.State.Gone) {
             Row(Modifier.bubbleRim().padding(horizontal = 16.dp, vertical = 11.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(phoneText("The page can’t be shown now."), style = MossType.footnote, color = c.secondary, modifier = Modifier.weight(1f, fill = false))
@@ -251,15 +347,32 @@ internal fun ConnectorPageRow(sent: SentPage, ask: suspend (String) -> Boolean) 
             }
         } else Box(Modifier.fillMaxWidth().height(page.height.dp).clip(BUBBLE_SHAPE).background(c.botBubble).bubbleRim().testTag("connector-page")
             .semantics { if (from.isNotEmpty()) contentDescription = phoneText("Page from {0}", from) }) {
-            page.web?.let { web ->
-                key(web) {
-                    val keys = remember { FocusRequester() }
-                    DisposableEffect(Unit) { web.takesKeys = { keys.requestFocus() }; onDispose { web.takesKeys = {} } }
-                    AndroidView(factory = { at -> FrameLayout(at).also { (web.parent as? ViewGroup)?.removeView(web); web.base.baseContext = at; it.addView(web) } },
-                        onRelease = { it.removeView(web); web.base.baseContext = it.context.applicationContext }, modifier = Modifier.focusRequester(keys).fillMaxSize())
-                }
-            }
+            if (!page.larger) PageWeb(page)
         }
-        if (from.isNotEmpty()) NameText(from, MossType.caption, c.secondary, Modifier.padding(start = 6.dp).testTag("connector-page-from"))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (from.isNotEmpty()) NameText(from, MossType.caption, c.secondary, Modifier.weight(1f).padding(start = 6.dp).testTag("connector-page-from"))
+            if (page.canGrow) TextButton(onClick = { page.expand(true) }, modifier = Modifier.testTag("page-larger")) { Text(phoneText("Larger")) }
+        }
+    }
+}
+
+@Composable
+internal fun PageWeb(page: OpenPage) {
+    page.web?.let { web ->
+        key(web) {
+            val keys = remember { FocusRequester() }
+            DisposableEffect(Unit) {
+                val focus: () -> Unit = { keys.requestFocus() }
+                web.takesKeys = focus
+                onDispose { if (web.takesKeys === focus) web.takesKeys = {} }
+            }
+            AndroidView(factory = { at -> FrameLayout(at).also {
+                (web.parent as? ViewGroup)?.removeView(web)
+                web.base.baseContext = at
+                it.addView(web)
+            } }, onRelease = {
+                if (web.parent === it) { it.removeView(web); web.base.baseContext = it.context.applicationContext }
+            }, modifier = Modifier.focusRequester(keys).fillMaxSize())
+        }
     }
 }

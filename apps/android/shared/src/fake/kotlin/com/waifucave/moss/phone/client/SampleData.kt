@@ -314,6 +314,24 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
         )
     }
 
+    /** A coding session's quiet lines (`quietLines` scenario), as a session's log tells them. The iPhone's, value for value. */
+    fun quietLines(): List<ChatMessage> {
+        fun ended(n: Int, title: String, end: FinishedTask.End, task: String, at: Long) = quietLine(QuietLine.Ended(FinishedTask(title, end), task), "c1#$n", ago(at))
+        return listOf(
+            ChatMessage("c1#1", MessageRole.user, "Check the orchard packing lists", ago(900)),
+            quietLine(QuietLine.Began, "c1#2", ago(899)),
+            ChatMessage("c1#3", MessageRole.agent, "The three checks have started.", ago(880)),
+            quietLine(QuietLine.Compacted(317_842), "c1#4", ago(400)),
+            ChatMessage("c1#5", MessageRole.user, "Read the harvest notes", ago(16)),
+            quietLine(QuietLine.Began, "c1#6", ago(15)),
+            quietLine(QuietLine.Connection, "c1#7", ago(12)),
+            ended(8, "Check the labels on the spring pear harvest", FinishedTask.End.failed, "labels", 10),
+            ended(9, "Count the empty crates", FinishedTask.End.completed, "crates", 9),
+            ended(10, "Weigh the pear baskets", FinishedTask.End.completed, "baskets", 8),
+            ChatMessage("c1#11", MessageRole.note, "Two labels were missing from crate 4.", ago(7), reportOf = "labels"),
+        )
+    }
+
     /** A conversation with a message waiting for the next turn, one dropped with the engine's reason, and one the person's Stop dropped. */
     fun deliveryConversation(role: MessageRole): List<ChatMessage> = listOf(
         ChatMessage("d1", MessageRole.user, "Can you ship the docs fix tonight?", ago(900)),
@@ -329,7 +347,7 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
 
     fun conversation(bot: String): List<ChatMessage> = when (bot) {
         "wren" -> listOf(
-            ChatMessage.routine("wren-1", "Morning brief", "**Two updates** before the team meeting.\n\n- The release checks passed.\n- Three new issues need review.\n\nRead the [weekly report](https://example.com/report).", false, ago(240)),
+            ChatMessage("wren-1", MessageRole.bot, "**Two updates** before the team meeting.\n\n- The release checks passed.\n- Three new issues need review.\n\nRead the [weekly report](https://example.com/report).", ago(240)),
         )
         "alpha" -> listOf(
             ChatMessage("m1", MessageRole.user, "Can you ship the docs fix tonight?", ago(3900)),

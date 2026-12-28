@@ -73,8 +73,9 @@ export const PAIR_WORDS_CSS = `
 
 /** The one line a system notification carries when the window could not be brought forward for a device's add card: who wants to join and what to do.
  *  Never the words (the card's frame alone draws them); the name is the one the pairing checked, escaped as a name. `undefined` for any other card. */
-export function pairJoinNotice(fields: Readonly<Record<string, unknown>>): { title: string; body: string } | undefined {
+export function pairJoinNotice(fields: Readonly<Record<string, unknown>>, words?: (name: string) => { title: string; body: string }): { title: string; body: string } | undefined {
   const pair = pairCardOf(fields);
   if (pair === undefined) return undefined;
-  return { title: `${sealedEscape(pair.device.name.slice(0, 63), true)} wants to join`, body: "Compare the words: open MOSS to answer." };
+  const name = sealedEscape(pair.device.name.slice(0, 63), true);
+  return words?.(name) ?? { title: `${name} wants to join`, body: "Compare the words: open MOSS to answer." };
 }

@@ -151,6 +151,67 @@
     "moss.core.key.saved": "保存しました。",
     "moss.core.key.removed": "削除しました。",
     "moss.core.key.failed": "うまくいきませんでした：{error}",
+    "moss.core.page.ask-title": "{connector}があなたのモデルに質問してもよろしいですか？",
+    "moss.core.page.ask-detail": "回答はこのページに渡されます。送信するのは次のテキストだけです。\n\n{text}",
+    "moss.core.page.ask-once": "今回だけ質問する",
+    "moss.core.page.file": {
+      "other": "{name}（{size}バイト）"
+    },
+    "moss.core.page.save": "{label}を保存",
+    "moss.core.automatic.session": "このセッションを「{choice}」に変更しますか？",
+    "moss.core.automatic.session-detail": "事前に確認せずに作業します。メッセージ入力欄の下で承認レベルを下げられます。",
+    "moss.core.automatic.here": "この環境",
+    "moss.core.automatic.environment": "{where}を「{choice}」に変更しますか？",
+    "moss.core.automatic.environment-detail": "{where}のエージェントは事前に確認せずに作業します。「設定」で承認レベルを下げられます。",
+    "moss.core.dialog.cancel": "キャンセル",
+    "moss.core.dialog.session": "セッション",
+    "moss.core.dialog.private-chat": "プライベートチャット",
+    "moss.core.dialog.panel": "パネル",
+    "moss.core.dialog.and": "{first}、{last}",
+    "moss.core.dialog.more": "{names}、ほか{count}件",
+    "moss.core.dialog.separator": "、",
+    "moss.core.quit.title": "MOSS Codeを終了しますか？",
+    "moss.core.quit.running": "この環境では{list}が実行中です。終了すると、この環境での作業が停止します。",
+    "moss.core.quit.bots": {
+      "other": "ボット{count}体（{names}）"
+    },
+    "moss.core.quit.routines": {
+      "other": "ルーチン{count}件"
+    },
+    "moss.core.quit.agents": {
+      "other": "エージェント{count}件"
+    },
+    "moss.core.quit.handover-detail": "「引き継いで終了」を選ぶと、別の環境がすぐにボットを引き継ぎます。",
+    "moss.core.quit.offline": "ボットを引き継げる環境がほかにないため、この環境が復帰するまでボットはオフラインになります。",
+    "moss.core.quit.handover": "引き継いで終了",
+    "moss.core.quit.quit": "終了",
+    "moss.core.unsaved.quit-title": "MOSSを終了しますか？",
+    "moss.core.unsaved.update-title": "今すぐMOSSを更新しますか？",
+    "moss.core.unsaved.quit-detail": {
+      "other": "{which}に未保存の変更があります。終了すると変更が失われます。"
+    },
+    "moss.core.unsaved.update-detail": {
+      "other": "{which}に未保存の変更があります。更新するとMOSSが再起動し、変更が失われます。"
+    },
+    "moss.core.unsaved.logout": "MOSSを開いたままにすると、Macのログアウト、再起動、システム終了は中止されます。通知が表示されるまで最大1分かかることがあります。",
+    "moss.core.unsaved.keep": "開いたままにする",
+    "moss.core.unsaved.quit": "このまま終了",
+    "moss.core.unsaved.update": "このまま更新",
+    "moss.core.notice.needs": "{name}からの確認待ち",
+    "moss.core.notice.answer": "{app}を開いて回答してください。",
+    "moss.core.notice.join": "{name}が参加をリクエストしています",
+    "moss.core.notice.compare": "MOSSを開いて単語を照合し、回答してください。",
+    "moss.core.tray.reconnecting": "MOSSに再接続中…",
+    "moss.core.tray.stopped": "MOSS Codeが起動していません",
+    "moss.core.tray.starting": "MOSSを起動中…",
+    "moss.core.tray.unverified": "MOSS Codeが安全に接続できません。いったん終了して開き直してください。",
+    "moss.core.browser.back": "戻る",
+    "moss.core.browser.forward": "進む",
+    "moss.core.browser.reload": "再読み込み",
+    "moss.core.browser.cut": "カット",
+    "moss.core.browser.copy": "コピー",
+    "moss.core.browser.paste": "ペースト",
+    "moss.core.browser.select-all": "すべて選択",
     "moss.core.terminal.paste-title": {
       "other": "ターミナルに{count}行を貼り付けますか？"
     },

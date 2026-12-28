@@ -34,6 +34,15 @@ class ToolActionTest {
         assertTrue(model.runningActions.isEmpty())
     }
 
+    @Test fun aMessageToAnotherAgentSaysSoAndKeepsItsSummary() {
+        fun sent(id: String, summary: String?) = call(id).let { it.copy(action = it.action!!.copy(name = "mcp__moss__SendMessage", sends = true, summary = summary)) }
+        val rows = visibleActions(listOf(sent("one", "Ask for the pear count"), call("one", result = false), sent("two", null), call("two", result = true), sent("three", null)), emptySet())
+        assertEquals(listOf("Messaged an agent", "Messaged an agent", "Messaging an agent"), rows.map { it.action?.words })
+        assertEquals(listOf("Ask for the pear count", null, null), rows.map { it.action?.summary })
+        val stopped = visibleActions(listOf(sent("one", null), ChatMessage("stop", MessageRole.note, DeliveryWords.interrupted, 2L)), emptySet())
+        assertEquals("Messaged an agent (1 stopped)", stopped.first().action?.words)
+    }
+
     @Test fun childrenStartClosedAndResultsUpdateRowsInPlace() {
         val page = listOf(call("script"), call("read", "script"), call("write", "script"),
             call("read", result = false), call("write", result = true), call("script", result = false))

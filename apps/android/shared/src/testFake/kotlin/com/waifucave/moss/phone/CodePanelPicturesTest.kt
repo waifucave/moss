@@ -1,0 +1,531 @@
+package com.waifucave.moss.phone
+
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
+import com.waifucave.moss.phone.client.FakeLaunch
+import com.waifucave.moss.phone.client.SampleData
+import com.waifucave.moss.phone.client.KeptFileSamples
+import com.waifucave.moss.phone.ui.PhoneWords
+import com.waifucave.moss.phone.ui.phoneText
+import com.waifucave.moss.phone.model.ChatMessage
+import com.waifucave.moss.phone.model.MessageRole
+import com.waifucave.moss.phone.model.TerminalText
+import com.waifucave.moss.phone.model.WorkProposal
+import com.waifucave.moss.phone.ui.AppLaunch.Screen
+import com.waifucave.moss.phone.ui.MossApp
+import com.waifucave.moss.phone.ui.MossCodeApp
+import com.waifucave.moss.phone.ui.MadePage
+import com.waifucave.moss.phone.ui.LocalTalkSound
+import com.waifucave.moss.phone.vm.TalkSound
+import com.waifucave.moss.phone.model.PhoneTalk
+import com.waifucave.moss.phone.model.TalkAudio
+import com.waifucave.moss.phone.model.TalkReady
+import com.waifucave.moss.phone.model.OpenTalk
+import com.waifucave.moss.phone.ui.MossTheme
+import com.waifucave.moss.phone.ui.FolderResults
+import com.waifucave.moss.phone.ui.FolderSearch
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.ParameterizedRobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(ParameterizedRobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35])
+class CodePanelPicturesTest(private val dark: Boolean) {
+    companion object {
+        @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "dark={0}")
+        fun cases() = listOf(arrayOf<Any>(false), arrayOf<Any>(true))
+    }
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun phone() = picture("phone", false)
+
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun agents() = agentPictures(1f)
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun agentsLargest() = agentPictures(2f)
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun agentPictures(scale: Float) {
+        compose.runOnUiThread {
+            compose.activity.actionBar?.hide()
+            // The sheet has its own window, so set the activity's font scale as well.
+            if (scale != 1f) compose.activity.resources.let { r ->
+                @Suppress("DEPRECATION")
+                r.updateConfiguration(android.content.res.Configuration(r.configuration).apply { fontScale = scale }, r.displayMetrics)
+            }
+        }
+        val launch = FakeLaunch.of(Screen.session, scenario = Scenario.work, openID = "c3").still()
+        val fake = launch.client().apply {
+            showAgentGroup()
+            code.order = "pins,agents,environment,connectors,outputs,changes,tasks"
+        }
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
+                Themed(dark, scale) { MossCodeApp(fake, launch.launch, dark) }
+            }
+        }
+        fun capture(part: String) {
+            compose.waitForIdle()
+            val suffix = (if (scale > 1f) "largest-" else "") + if (dark) "dark" else "light"
+            captureScreenRoboImage("build/outputs/roborazzi/code-agents-$part-$suffix.png")
+        }
+        fun awaitTag(tag: String) {
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+        }
+        awaitTag("agent-step")
+        compose.onNodeWithTag("agent-step").assertTextContains("1 running · 2 finished · 840 tokens")
+        capture("step")
+        compose.onNodeWithTag("agent-step").performClick()
+        awaitTag("task-keyboard")
+        compose.onNodeWithTag("task-keyboard").performScrollTo().assertTextContains("Running", substring = true)
+        capture("group")
+        if (scale == 1f) {
+            compose.onNodeWithTag("task-recent").assertTextContains("Done", substring = true)
+            compose.onNodeWithTag("task-empty").assertTextContains("Failed", substring = true)
+        }
+        compose.onNodeWithTag("task-keyboard").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("task-keyboard").fetchSemanticsNodes().isEmpty() }
+        val note = hasText("Testing the arrow keys", substring = true)
+        compose.onNode(note).assertIsDisplayed()
+        capture("detail")
+        compose.onNodeWithText("Done").assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(10_000) { compose.onAllNodes(note).fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithContentDescription("Session actions").performClick()
+        compose.onNodeWithText("Overview").performScrollTo().performClick()
+        val unpin = hasContentDescription("Unpin answer") and hasAnyAncestor(hasTestTag("work-overview"))
+        compose.waitUntil(10_000) { compose.onAllNodes(unpin).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Pinned answers").assertIsDisplayed()
+        capture("pin")
+        compose.onNode(unpin).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Pinned answers").fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
+    fun tablet() = picture("tablet", false)
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun largeCard() = picture("phone-card", true)
+    @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
+    fun largeCardTablet() = picture("tablet-card", true)
+
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun phoneLibrary() = library("phone")
+    @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
+    fun tabletLibrary() = library("tablet")
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun library(device: String) {
+        compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        val launch = FakeLaunch.of(Screen.search, scenario = Scenario.keptFiles).still()
+        val fake = launch.client()
+        val picture = fake.libraryItems.single { it.name == "Harbour.jpg" }
+        fake.libraryBytes[picture.id] = KeptFileSamples.small
+        fun capture(part: String, japanese: () -> Unit) {
+            val suffix = if (dark) "dark" else "light"
+            captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-$part-$suffix.png")
+            if (dark) return
+            val previous = PhoneWords.choice
+            try {
+                compose.runOnIdle { PhoneWords.choose("ja") }
+                compose.waitForIdle()
+                japanese()
+                captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-$part-ja.png")
+            } finally {
+                compose.runOnIdle { PhoneWords.choose(previous) }
+                compose.waitForIdle()
+            }
+        }
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
+                Themed(dark, 1f) { MossCodeApp(fake, launch.launch, dark) }
+            }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("open-library").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("open-library").assertIsDisplayed()
+        compose.waitForIdle()
+        capture("sessions") { compose.onNodeWithText("ライブラリ").assertIsDisplayed() }
+        compose.onNodeWithTag("open-library").performClick()
+        val sheet = hasContentDescription("Budget 2027.xlsx", substring = true)
+        compose.waitUntil(10_000) { compose.onAllNodes(sheet).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("library-filter").assertIsDisplayed()
+        compose.onNode(sheet).assertIsDisplayed()
+        compose.waitForIdle()
+        capture("library") {
+            compose.onNodeWithContentDescription("作成者と並び順").assertIsDisplayed()
+            compose.onNodeWithText("ファイル2件をコピー中です。", substring = true).assertIsDisplayed()
+        }
+        // Code presents the Library in a dialog. Its viewer must be above that dialog and close back into it.
+        forgetTheSharedFolder()
+        try {
+            compose.onNode(hasContentDescription(picture.name, substring = true)).performClick()
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("zoom-close").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("zoom-close").assertIsDisplayed()
+            compose.onNodeWithTag("library-filter").assertDoesNotExist()
+            // A swipe goes on to the next one of the list, and back.
+            fun shown(name: String) = compose.waitUntil(10_000) {
+                compose.waitForIdle()
+                compose.onAllNodesWithContentDescription(name).let { it.fetchSemanticsNodes().isNotEmpty() && it[0].isDisplayed() }
+            }
+            shown("Picture: Harbour.jpg")
+            compose.onNodeWithTag("zoom").performTouchInput { swipeLeft() }
+            shown("Film: Walkthrough.mp4")
+            compose.onNodeWithTag("zoom").performTouchInput { swipeRight() }
+            shown("Picture: Harbour.jpg")
+            compose.onNodeWithTag("zoom-close").performClick()
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("zoom").fetchSemanticsNodes().isEmpty() }
+            compose.onNodeWithTag("library-filter").assertIsDisplayed()
+        } finally { forgetTheSharedFolder() }
+        compose.onNode(sheet).performTouchInput { longClick() }
+        compose.onNodeWithText("Go to session").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("session-title", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("session-title", useUnmergedTree = true).assertTextEquals("Fix the flaky pairing test")
+        compose.waitForIdle()
+        capture("session") { compose.onNodeWithContentDescription("セッションの操作").assertIsDisplayed() }
+    }
+
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun phoneTerminal() = terminal("phone")
+    @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
+    fun tabletTerminal() = terminal("tablet")
+
+    /** Open the session's terminal from its own menu and wait for its tab to deliver output. */
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun terminal(device: String) {
+        compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        val launch = FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c1").still()
+        val fake = launch.client()
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
+                Themed(dark, 1f) { MossCodeApp(fake, launch.launch, dark) }
+            }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Read aloud").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Session actions").performClick()
+        compose.onNodeWithText("Terminal").performClick()
+        val create = "New terminal on ${SampleData.computerName}"
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(create).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(create).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("terminal-output").fetchSemanticsNodes().isNotEmpty() }
+        val sample = """
+            Studio > git status --short --branch
+            ## lane/pairing
+             M tests/pairing.test.ts
+
+            Studio > git diff --stat
+             tests/pairing.test.ts | 4 ++--
+             1 file changed, 2 insertions(+),
+             2 deletions(-)
+
+            Studio >
+        """.trimIndent()
+        compose.runOnIdle {
+            val tab = fake.code.terminalText.value.keys.single()
+            org.junit.Assert.assertTrue(("c1" to tab) in fake.code.watching)
+            fake.code.terminalText.value = mapOf(tab to TerminalText(sample))
+        }
+        compose.onNodeWithTag("terminal-output").assertTextEquals(sample).assertIsDisplayed()
+        compose.onNodeWithTag("terminal-input").assertExists()
+        compose.waitForIdle()
+        captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-terminal-${if (dark) "dark" else "light"}.png")
+    }
+
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun phoneVoice() = voice("phone")
+    @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
+    fun tabletVoice() = voice("tablet")
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun botVoice() = voice("phone", bot = true)
+    @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
+    fun botVoiceTablet() = voice("tablet", bot = true)
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun voice(device: String, bot: Boolean = false) {
+        org.robolectric.Shadows.shadowOf(compose.activity.application).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        val launch = if (bot) FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha").still()
+            else FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c1").still()
+        val fake = launch.client()
+        val suffix = if (dark) "dark" else "light"
+        var checked = false
+        var starts = 0
+        var ends = 0
+        val current = fake.code.controls.value
+        if (!bot) fake.code.controls.value = current.copy(features = current.features + if (device == "phone") "talk" else "voice")
+        fake.voice = object : PhoneTalk {
+            override suspend fun ready(): TalkReady { checked = true; return TalkReady(true, true) }
+            override suspend fun open(session: String): OpenTalk {
+                org.junit.Assert.assertTrue(checked)
+                org.junit.Assert.assertEquals(if (bot) "s_alpha" else "c1", session)
+                starts++
+                return OpenTalk("one", PhoneTalk.RATE, System.currentTimeMillis() + 600000)
+            }
+            override suspend fun read(id: String): TalkAudio = kotlinx.coroutines.awaitCancellation()
+            override suspend fun write(id: String, pcm: ByteArray) { error("No speech in this scene") }
+            override suspend fun end(id: String) { ends++ }
+        }
+        val sound = object : TalkSound {
+            override fun begin() {}
+            override suspend fun capture(consume: suspend (ByteArray) -> Unit): Unit = kotlinx.coroutines.awaitCancellation()
+            override suspend fun play(pcm: ByteArray) {}
+            override fun flush() {}
+            override fun close() {}
+        }
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity, LocalTalkSound provides { _, _ -> sound }) {
+                Themed(dark, 1f) { if (bot) MossApp(fake, launch.launch, dark) else MossCodeApp(fake, launch.launch, dark) }
+            }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Voice conversation").fetchSemanticsNodes().isNotEmpty() }
+        if (bot) captureScreenRoboImage("build/outputs/roborazzi/moss-$device-voice-header-$suffix.png")
+        compose.onNodeWithContentDescription("Voice conversation").performClick()
+        if (bot) {
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("Start voice conversation").fetchSemanticsNodes().isNotEmpty() }
+            compose.runOnIdle { assertEquals(0, starts) }
+            captureScreenRoboImage("build/outputs/roborazzi/moss-$device-voice-start-$suffix.png")
+            compose.onNodeWithText("Start voice conversation").performClick()
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Microphone on").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Mute").performClick()
+        compose.onNodeWithText("Microphone off").assertIsDisplayed()
+        if (bot) captureScreenRoboImage("build/outputs/roborazzi/moss-$device-voice-live-$suffix.png")
+        else captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-voice-${if (dark) "dark" else "light"}.png")
+        compose.onNodeWithText("Unmute").performClick()
+        compose.onNodeWithText("Microphone on").assertIsDisplayed()
+        compose.onNodeWithText("End").performClick()
+        compose.runOnIdle {
+            org.junit.Assert.assertEquals(1, starts)
+            org.junit.Assert.assertEquals(1, ends)
+        }
+    }
+
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun phoneOutput() = output("phone")
+    @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
+    fun tabletOutput() = output("tablet")
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun output(device: String) {
+        val file = java.io.File(compose.activity.cacheDir, "Notes.md")
+        file.writeText("# Garden notes\n\n## Spring\n\n- Plant the herbs.\n- Check the soil before watering.\n\n**Next visit**\n\nSaturday morning")
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
+                Themed(dark, 1f) { MossTheme(dark) { MadePage(file) {} } }
+            }
+        }
+        val suffix = if (dark) "dark" else "light"
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("page-preview").fetchSemanticsNodes().isNotEmpty() }
+        captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-preview-$suffix.png")
+        compose.onNodeWithText("Source").performClick()
+        compose.onNodeWithTag("page-source").assertIsDisplayed()
+        compose.onNodeWithText("# Garden notes", substring = true).assertExists()
+        captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-source-$suffix.png")
+        compose.onNodeWithText("Preview").performClick()
+        compose.onNodeWithTag("page-preview").assertIsDisplayed()
+    }
+
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun searchOpensTheMatchedFileAndLine() {
+        val client = com.waifucave.moss.phone.client.FakeEngineClient()
+        val state = FolderSearch().apply { query = "padding" }
+        var picked: com.waifucave.moss.phone.model.FolderHit? = null
+        compose.setContent {
+            Themed(dark, 1f) { MossTheme(dark) {
+                androidx.compose.foundation.layout.Column { FolderResults("c3", client.code, state) { picked = it } }
+            } }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("file-result").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("file-result").performClick()
+        compose.runOnIdle {
+            org.junit.Assert.assertEquals("src/theme.kt", picked?.path)
+            org.junit.Assert.assertEquals(1, picked?.line)
+        }
+    }
+
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun phoneProposal() = proposal("phone", true)
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun phoneUsage() = usage("phone")
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun phoneUsageLargest() = usage("phone-largest", 2f)
+    @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
+    fun tabletUsage() = usage("tablet")
+
+    /** The Usage page: the plans running now, the last known one, the one never read; then all time by bot, with what a bot did by itself. */
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun usage(device: String, letters: Float = 1f) {
+        compose.runOnUiThread {
+            compose.activity.actionBar?.hide()
+            // A sheet is a window of its own: its letters are the activity's, not those handed down to the page under it.
+            val resources = compose.activity.resources
+            @Suppress("DEPRECATION")
+            resources.updateConfiguration(android.content.res.Configuration(resources.configuration).apply { fontScale = letters }, resources.displayMetrics)
+        }
+        val launch = FakeLaunch.of(Screen.search, scenario = Scenario.work).still()
+        val fake = launch.client()
+        val previous = PhoneWords.choice
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
+                Themed(dark, letters) { MossCodeApp(fake, launch.launch, dark) }
+            }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Session list actions").fetchSemanticsNodes().isNotEmpty() }
+        fun choose(row: String, name: String) {
+            compose.onNodeWithTag("advanced-" + phoneText(row).lowercase()).performScrollTo().performClick()
+            compose.onNodeWithText(phoneText(name)).performClick()
+            compose.waitForIdle()
+        }
+        fun draw(look: String) {
+            compose.onNodeWithText(phoneText("Account")).performClick()
+            compose.onNodeWithText(phoneText("Usage · {0}% used", 46)).performClick()
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("usage-plan").fetchSemanticsNodes().size == 4 }
+            compose.waitForIdle()
+            compose.onNodeWithText(phoneText("Usage")).assertIsDisplayed()
+            captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-usage-$look.png")
+            // An earlier day tapped; a screen reader finds each, the one without use too.
+            compose.onNodeWithTag("usage-chart").performScrollTo()
+            assertEquals(8, compose.onAllNodesWithTag("usage-day").fetchSemanticsNodes().size)
+            compose.onNodeWithTag("usage-chart").performTouchInput { click(androidx.compose.ui.geometry.Offset(width * 0.56f, height * 0.5f)) }
+            compose.onAllNodesWithTag("usage-day")[4].assertIsSelected()
+            compose.onNodeWithTag("usage-line-first").performScrollTo()
+            compose.waitForIdle()
+            captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-usage-chart-$look.png")
+            choose("Show", "Tokens")
+            choose("Group by", "Bot")
+            choose("Period", "All time")
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("usage-own").fetchSemanticsNodes().size == 1 }
+            compose.onNodeWithText("Luna").performScrollTo()
+            compose.waitForIdle()
+            captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-usage-bots-$look.png")
+            compose.onNodeWithText(phoneText("Done")).performClick()
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("usage-plan").fetchSemanticsNodes().isEmpty() }
+        }
+        draw(if (dark) "dark" else "light")
+        if (dark) return
+        try {
+            compose.runOnIdle { PhoneWords.choose("ja") }
+            compose.waitForIdle()
+            draw("ja")
+        } finally { compose.runOnIdle { PhoneWords.choose(previous) } }
+    }
+
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun phoneDelete() = deletion("phone")
+    @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
+    fun tabletDelete() = deletion("tablet")
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun deletion(device: String) {
+        compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        val launch = FakeLaunch.of(Screen.session, scenario = Scenario.work, openID = "c3").still()
+        val fake = launch.client()
+        val suffix = if (dark) "dark" else "light"
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
+                Themed(dark, 1f) { MossCodeApp(fake, launch.launch, dark) }
+            }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Session actions").fetchSemanticsNodes().isNotEmpty() }
+        fun ask() {
+            compose.onNodeWithContentDescription("Session actions").performClick()
+            compose.onNodeWithTag("delete-session-menu").performScrollTo().performClick()
+            compose.onNodeWithText("Delete?").assertIsDisplayed()
+            compose.onNodeWithTag("delete-session-confirm").assertIsEnabled()
+        }
+        ask()
+        compose.onNodeWithTag("delete-session-name").assertTextEquals("Check the folder picker")
+        compose.waitForIdle()
+        captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-delete-$suffix.png")
+        if (!dark) {
+            val previous = PhoneWords.choice
+            try {
+                compose.runOnIdle { PhoneWords.choose("ja") }
+                compose.waitForIdle()
+                compose.onNodeWithText("削除しますか？").assertIsDisplayed()
+                compose.onNodeWithTag("delete-session-name").assertTextEquals("Check the folder picker")
+                compose.onNodeWithText("Studio · c3").assertIsDisplayed()
+                compose.onNodeWithText("作業フォルダ内のファイルは残ります。").assertIsDisplayed()
+                compose.onNodeWithText("この操作は取り消せません。").assertIsDisplayed()
+                compose.onNodeWithTag("delete-session-confirm").assertTextEquals("削除").assertIsEnabled()
+                compose.onNodeWithText("キャンセル").assertIsDisplayed()
+                captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-delete-ja.png")
+            } finally {
+                compose.runOnIdle { PhoneWords.choose(previous) }
+                compose.waitForIdle()
+            }
+        }
+        compose.onNodeWithText("Cancel").performClick()
+        compose.runOnIdle { org.junit.Assert.assertTrue(fake.deletedCodingSessions.isEmpty()) }
+        ask()
+        compose.onNodeWithTag("delete-session-confirm").performClick()
+        compose.waitUntil(10_000) { fake.deletedCodingSessions.size == 1 }
+        compose.runOnIdle { org.junit.Assert.assertEquals(listOf("c3"), fake.deletedCodingSessions) }
+    }
+    @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
+    fun tabletProposal() = proposal("tablet", false)
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun proposal(device: String, conversation: Boolean) {
+        compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        val launch = FakeLaunch.of(Screen.session, scenario = Scenario.work, openID = "c3").still()
+        val fake = launch.client()
+        val proposal = WorkProposal("choice", "open", "Review the folder picker", "Check keyboard navigation and focus after opening a folder.",
+            "home/Studio/Garden", true, null, conversation)
+        fake.setConversation("c3", listOf(ChatMessage("c3#14", MessageRole.note, "", SampleData.now, proposal = proposal)))
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
+                Themed(dark, if (conversation) 1.3f else 1f) { MossCodeApp(fake, launch.launch, dark) }
+            }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("proposal-knowledge").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("proposal-knowledge").assertTextEquals(if (conversation) "Knows this conversation" else "Knows only its task")
+        compose.onNodeWithTag("proposal-start").assertIsEnabled().assertHasClickAction()
+        compose.onNodeWithTag("proposal-dismiss").assertIsEnabled().assertHasClickAction()
+        compose.waitForIdle()
+        captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-proposal-${if (dark) "dark" else "light"}.png")
+        compose.onNodeWithTag(if (conversation) "proposal-start" else "proposal-dismiss").performClick()
+        val result = if (conversation) "Started a session that knows this conversation" else "Not started: ${proposal.title}"
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(result).fetchSemanticsNodes().isNotEmpty() }
+        compose.runOnIdle { org.junit.Assert.assertEquals(listOf(Triple("c3", "choice", conversation)), fake.proposalAnswers) }
+    }
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun picture(name: String, card: Boolean) {
+        compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        val launch = (if (card) FakeLaunch.of(Screen.cards, scenario = Scenario.proposal)
+            else FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c1")).still()
+        val fake = launch.client()
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
+                Themed(dark, if (card) 2f else 1f) { MossCodeApp(fake, launch.launch, dark) }
+            }
+        }
+        compose.waitForIdle()
+        if (card) {
+            val deny = hasContentDescription("Deny") and hasClickAction() and isEnabled()
+            compose.waitUntil(10_000) { compose.onAllNodes(deny).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNode(deny).assertIsDisplayed()
+            compose.onNodeWithContentDescription("Approve").assertHasClickAction().assertIsDisplayed()
+        } else {
+            compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Read aloud").fetchSemanticsNodes().isNotEmpty() }
+            compose.waitForIdle()
+            captureScreenRoboImage("build/outputs/roborazzi/code-tools-$name-actions-${if (dark) "dark" else "light"}.png")
+            compose.onNodeWithContentDescription("Session actions").performClick()
+            compose.onNodeWithText("Session tools").performClick()
+            compose.onNodeWithTag("tool-Context").performScrollTo().performClick()
+            compose.onNodeWithText("Summarise now").assertHasClickAction()
+        }
+        compose.waitForIdle()
+        captureScreenRoboImage("build/outputs/roborazzi/code-tools-$name-${if (dark) "dark" else "light"}.png")
+    }
+}

@@ -5,13 +5,15 @@
 // held back on purpose (as a loaded machine's slow start does), each door called right after the hello. Temp home,
 // in-memory links; nothing opens a window.
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, readFileSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MOSS_PROTOCOL_VERSION, ConnWriter, encodeLine, LineDecoder, METHODS, type WritableSocket } from "@waifucave/moss-protocol";
 import { catalogPointDecl } from "../../plugin-sdk/src/catalogs/index";
 import { FileSecretStore } from "../src/auth/secret-store";
 import { Drivers } from "../src/bots/tests/fixtures";
+import { FakeAgentBackend } from "../src/contracts/fakes/agent-backend";
+import { FakeClock } from "../src/contracts/fakes/clock";
 import { FakePluginRegistry } from "../src/contracts/fakes/plugin-registry";
 import { startDaemon, type RunningDaemon } from "../src/daemon";
 import { MemoryNetwork } from "../src/links/memory-wire";
@@ -51,8 +53,10 @@ async function rpc(path: string) {
 const DELAY = 1_500;
 const notServed = (m: Record<string, unknown>) => /not served yet|no such method/.test(String((m["error"] as { message?: unknown } | undefined)?.message ?? ""));
 
-test("a door that joins after the socket listens is answered when it is in, never 'not served yet' in between; a door already in answers at once", async () => {
-  const home = join(realpathSync(mkdtempSync(join(tmpdir(), "moss-a-late-doors-"))), "moss-home");
+async function opening(withAgent = false) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-a-late-doors-")));
+  const home = join(root, "moss-home"), userHome = join(root, "user");
+  if (withAgent) mkdirSync(join(userHome, "notes"), { recursive: true });
   const net = new MemoryNetwork();
   daemon = await startDaemon({
     home, secrets: new FileSecretStore(join(home, "secrets.json")), agentProvider: null, appPeer: "none",
@@ -64,7 +68,8 @@ test("a door that joins after the socket listens is answered when it is in, neve
     parts: {
       node: { terminals: { launch: () => ({ cmd: ["/bin/cat"], env: {} }) } },
       bots: { registry: new FakePluginRegistry({ catalog: catalogPointDecl, plugins: [] }), drivers: () => new Drivers().factory, defaultModel: () => ({ model: "winter-test/calls" }) },
-      agents: false,
+      ...(withAgent ? { userHome } : {}),
+      agents: withAgent ? { defaultModel: () => "winter-test/calls", backends: () => [new FakeAgentBackend({ id: "fake", clock: new FakeClock() })] } : false,
     },
   });
   // The instant the socket answers: hello, then every door at once.
@@ -72,6 +77,25 @@ test("a door that joins after the socket listens is answered when it is in, neve
   const app = await rpc(daemon.socketPath);
   const hello = await app.request(METHODS.hello, { protocolVersion: MOSS_PROTOCOL_VERSION, role: "app", token: readFileSync(join(home, "run", "app.token"), "utf8"), clientName: "test-app", features: [] });
   expect(hello["error"]).toBeUndefined();
+  return { app, t0, daemon };
+}
+
+test("New session during startup gets its choices and opens on the first request", async () => {
+  const { app } = await opening(true);
+  try {
+    const [recent, backends, start] = await Promise.all([
+      app.request("agent.recent", {}),
+      app.request("agent.backends", {}),
+      app.request("agent.start", { backend: "fake", computer: "Studio", root: "home/Studio/notes" }),
+    ]);
+    expect(recent["result"]).toBeDefined();
+    expect(backends["result"]).toMatchObject({ backends: expect.arrayContaining([expect.objectContaining({ id: "fake" })]) });
+    expect(start["result"]).toMatchObject({ session: expect.any(String) });
+  } finally { app.close(); }
+});
+
+test("a door that joins after the socket listens is answered when it is in, never 'not served yet' in between; a door already in answers at once", async () => {
+  const { app, t0, daemon } = await opening();
   const at = (p: Promise<Record<string, unknown>>) => p.then((m) => ({ m, ms: Date.now() - t0 }));
   const [list, auth, devices, bots] = await Promise.all([
     at(app.request("plugin.list", {})),

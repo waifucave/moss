@@ -713,7 +713,7 @@ export interface SessionsApi {
 }
 
 /** A talk that is open: the person speaks with `session`, which runs on `environment`, and this plugin listens. */
-export interface OpenTalk { id: string; session: string; environment: string; plugin: string; since: number; until: number }
+export interface OpenTalk { id: string; session: string; environment: string; plugin: string; since: number; until: number; phone?: true }
 
 /** `user.send`, host halves only: the talks the person opened in a part of this plugin's, with a press (`useTalk`). While one is open the plugin sends that one
  *  session what it hears the person say, as their messages; the engine and the person end it whatever the plugin does. */
@@ -789,7 +789,19 @@ export interface ToolCaller {
 export interface ToolsApi {
   /** Refused outside a tool call ("not serving a tool call") and in components. */
   currentCaller(): Promise<ToolCaller>;
+  /** Calls a tool of an MCP server of this plugin's own, with the person's sign-in there, outside any session: for a trigger that looks whether something is
+   *  new. Only a bundled host half holding `tools.read`; only a tool its server marks as one that only reads, and only while the person has it at
+   *  "Always allow". Nobody is asked: where it can't be called now, the answer says why. Optional in the type so that a test's own stand-in needn't carry it;
+   *  the engine serves it. */
+  read?(server: string, tool: string, input: Record<string, unknown>): Promise<OwnToolAnswer>;
 }
+
+/** What `tools.read` answers: the tool's text (and its structured part), `failed` where the tool itself said so; or why it wasn't called, in a sentence.
+ *  `sign-in`: the person isn't signed in there, or no longer. `setting`: the person's setting for the tool, or its server doesn't mark it. `later`: the server
+ *  couldn't be reached, or refused. */
+export type OwnToolAnswer =
+  | { ok: true; text: string; structured?: unknown; failed?: true }
+  | { ok: false; why: "sign-in" | "setting" | "later"; says: string };
 
 /** A tool's live picture (spec revision 19, §3.6, G5). Reading is by kind (`picture.read.sessions`,
  *  `picture.read.bots`); `open` gives the picture's frames as a byte stream (each frame a 4-byte big-endian length and one
@@ -820,9 +832,12 @@ export interface RoutinesApi {
   /** A trigger of this plugin's fired for a routine its handler was armed for (`TriggerHandler.arm`): the routine runs
    *  on this computer. Host halves only, and only for a trigger `type` the plugin's own `triggers` entry has; needs no
    *  capability (its card says it starts routines). `payload` (at most `ROUTINE_FIRE_PAYLOAD_MAX` characters) reaches
-   *  the run as text marked as the trigger's, never as the user's. */
-  fire(routine: string, type: string, payload?: string): Promise<void>;
+   *  the run as text marked as the trigger's, never as the user's. `came`: how many new messages the payload has and where they stand; when the run can't
+   *  happen (all bots paused, the plan used up), the bot is told that instead, never what they say. */
+  fire(routine: string, type: string, payload?: string, came?: TriggerCame): Promise<void>;
 }
+/** What a trigger brings, counted: 3 messages in "Slack, #general". */
+export interface TriggerCame { messages: number; in: string }
 
 /** The longest payload a trigger hands a routine's run (`RoutinesApi.fire`), in characters. */
 export const ROUTINE_FIRE_PAYLOAD_MAX = 64 * 1024;
@@ -841,8 +856,10 @@ export interface TriggerHandler {
    *  ("When example.com changes"), for the lists. */
   arm(args: { routine: string; type: string; fields: Record<string, unknown> }, ctx: HandlerContext): TriggerWords | void | Promise<TriggerWords | void>;
   /** Asked while a bot makes such a routine, before its file is written: throws with why it would never fire, in words the bot can act on; `says` is what it
-   *  should know of it (what it watches, as it is now). A trigger without it is taken as it is. */
-  check?(args: { type: string; fields: Record<string, unknown> }, ctx: HandlerContext): TriggerWords & { says?: string } | Promise<TriggerWords & { says?: string }>;
+   *  should know of it (what it watches, as it is now). `fields`: what the routine's file is to have in place of what was written, where the plugin put an
+   *  id for a name; `names` in it says what an id is called, by the id (`{ in: "U0…", names: { "U0…": "Anna Example" } }`), and the lists and the person's form
+   *  show that. A trigger without it is taken as it is. */
+  check?(args: { type: string; fields: Record<string, unknown> }, ctx: HandlerContext): TriggerWords & { says?: string; fields?: Record<string, unknown> } | Promise<TriggerWords & { says?: string; fields?: Record<string, unknown> }>;
   /** Stop: the routine is gone, paused, changed (armed again after), or names the trigger no more. */
   disarm(args: { routine: string; type: string }, ctx: HandlerContext): Promise<void> | void;
 }

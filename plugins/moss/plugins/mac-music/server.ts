@@ -12,9 +12,9 @@ export const PART: Part = {
     { name: "read_playlist", call: "music.playlist", reads: true, others: true, description: "The songs of one playlist.", input: { id, most: { type: "number" } }, required: ["id"] },
     { name: "now_playing", call: "music.now", reads: true, others: true, description: "What plays now, and how loud.", input: {} },
     { name: "play_music", call: "music.play", description: "Plays a song or a playlist; with neither, goes on with what was paused.", input: { id: { type: "string", description: "The song's id from find_music." }, playlist: id, shuffle: { type: "boolean" } } },
-    { name: "control_music", call: "music.control", description: "Pauses, goes to the next or the previous song, or sets how loud Music plays.", input: { do: { type: "string", enum: ["pause", "next", "previous"] }, volume: { type: "number", description: "0 to 100" } } },
+    { name: "control_music", call: "music.control", description: "Set do, volume or both.", input: { do: { type: "string", enum: ["pause", "next", "previous"] }, volume: { type: "integer", minimum: 0, maximum: 100 } } },
     { name: "make_playlist", call: "music.make", description: "Makes a new playlist, with songs of the library in it if you like.", input: { name: { type: "string" }, songs }, required: ["name"] },
-    { name: "add_to_playlist", call: "music.fill", description: "Adds songs of the library to a playlist.", input: { id, songs }, required: ["id", "songs"] },
+    { name: "add_to_playlist", call: "music.fill", description: "Adds songs of the library to a playlist.", input: { id, songs: { ...songs, minItems: 1 } }, required: ["id", "songs"] },
   ],
 };
 if (import.meta.main) serve(PART);

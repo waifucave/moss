@@ -476,6 +476,19 @@ export const RoutineView = z.object({
 });
 export type RoutineView = z.infer<typeof RoutineView>;
 
+/** What starts a routine where a plugin's trigger does, for the person's edit: its fields as its file has them, and the form they are changed in, from the
+ *  plugin's manifest. Text fields alone; any other stays as it is in the file. */
+export const RoutineTriggerForm = z.object({
+  type: utf16(64, 1),
+  /** The trigger's own title ("When a web page changes"). */
+  title: utf16(200),
+  fields: z.record(utf16(64, 1), utf16(4096)),
+  /** What a field's value is called, by the field, where the value is an id: shown in its place. A changed field is sent as it was written; the plugin finds whom a name means. */
+  names: z.record(utf16(64, 1), utf16(200)).optional(),
+  form: z.array(z.object({ key: utf16(64, 1), title: utf16(200), required: z.literal(true).optional(), /** What it may look like, to show while it is empty. */ example: utf16(200).optional(), max: z.number().int().positive().optional() })).max(16),
+});
+export type RoutineTriggerForm = z.infer<typeof RoutineTriggerForm>;
+
 export const RoutineRunView = z.object({
   routine: utf16(128),
   session: SessionId,
@@ -1001,6 +1014,53 @@ export const SESSIONS_METHODS = {
     params: SessionParams, result: Ok,
     doc: "Takes a session's finished tasks out of `session.tasks`. Nothing is deleted: a session it started stays in the lists.",
   }),
+  sessionPhoneFeatures: defineMethod({
+    name: "session.phoneFeatures", owner: "D", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.looking,
+    params: z.strictObject({}),
+    result: z.object({ features: z.array(utf16(64, 1)).max(64), privateChats: z.array(SessionId) }),
+    doc: "Which session controls this engine offers to the paired phone and the private chats that phone still holds, to resume after a reconnect.",
+  }),
+  sessionToolPreview: defineMethod({
+    name: "session.toolPreview", owner: "D", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.looking,
+    params: z.strictObject({ id: SessionId, call: utf16(256, 1), after: z.number().int().nonnegative() }),
+    result: z.object({ items: z.array(z.object({ n: z.number().int().positive(), name: utf16(255, 1), preview: utf16(PICTURE_PREVIEW_B64_MAX_LENGTH, 1) })).max(8) }),
+    doc: "Small checked previews of pictures read by one tool call, just after its step. No original, path or reasoning.",
+  }),
+  sessionSimulators: defineMethod({
+    name: "session.simulators", owner: "D", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.looking,
+    params: z.strictObject({ id: SessionId }),
+    result: z.object({ devices: z.array(z.object({ udid: utf16(36, 36), name: utf16(256, 1), runtime: utf16(128, 1) })).max(64) }),
+    doc: "The running iOS simulators which the linked Mac can show for this coding session. Nothing is installed or booted.",
+  }),
+  sessionWatchSimulator: defineMethod({
+    name: "session.watchSimulator", owner: "D", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.looking,
+    params: z.strictObject({ id: SessionId, udid: utf16(36, 36) }),
+    result: z.object({ watch: utf16(64, 1) }),
+    doc: "Watch an already booted simulator using the enabled Device Preview plugin. A phone receives pictures only.",
+  }),
+  sessionSimulatorFrames: defineMethod({
+    name: "session.simulatorFrames", owner: "D", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.looking,
+    params: z.strictObject({ watch: utf16(64, 1) }),
+    result: z.object({ data: utf16(350_000).optional(), ended: z.literal(true).optional() }),
+    doc: "Read a bounded base64 piece of the simulator's AVCC stream on this connection. An empty reply just means no new picture.",
+  }),
+  sessionStopSimulator: defineMethod({
+    name: "session.stopSimulator", owner: "D", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.looking,
+    params: z.strictObject({ watch: utf16(64, 1) }), result: Ok,
+    doc: "End this phone's preview. The simulator stays running.",
+  }),
+  sessionFindFiles: defineMethod({
+    name: "session.findFiles", owner: "D", roles: ["remote"], userOnly: true, chat: "reads",
+    params: z.strictObject({
+      id: SessionId, query: utf16(200, 1), mode: z.enum(["name", "content", "both"]),
+      cursor: utf16(64, 1).optional(), limit: z.number().int().min(1).max(30).optional(),
+    }),
+    result: z.object({
+      hits: z.array(z.object({ path: utf16(4096, 1), folder: z.boolean(), line: z.number().int().positive().optional(), text: utf16(320).optional() })).max(30),
+      cut: z.boolean(), next: utf16(64, 1).optional(),
+    }),
+    doc: "Look for literal words in names or text under a session's folder, with the same access as session.files. Paths are relative and lines count from one. Continue on this connection with next as cursor. A partial search says cut.",
+  }),
   sessionFiles: defineMethod({
     name: "session.files", owner: "D", roles: ["remote"], userOnly: true,
     chat: "reads",
@@ -1182,6 +1242,8 @@ export const SESSIONS_METHODS = {
         icon: z.literal(true).optional(),
         /** The names its servers' tools go by (`mcp__<name>__…`). */
         servers: z.array(utf16(64, 1)).max(32).optional(),
+        /** Directly openable pages. Their ids are scoped to this session for mcpApp.open. */
+        pages: z.array(z.object({ id: utf16(128, 1), name: utf16(256, 1) })).max(32).optional(),
       })).max(100).optional(),
     }),
     doc: "How many plugin MCP servers a session gets, and how many of them belong to a plugin with a sign-in that isn't signed in; and which plugins those are, by name.",
@@ -1189,7 +1251,7 @@ export const SESSIONS_METHODS = {
   sessionConnectorSignIn: defineMethod({
     /** The person's press on "Sign in" in the session's connectors: the engine starts it and has the app open its page, on this
      *  environment, where the sign-in ends too (so never from a phone). No address comes back. */
-    name: "session.connectorSignIn", owner: "D", roles: ["app"], userOnly: true,
+    name: "session.connectorSignIn", owner: "D", roles: ["app", "remote"], userOnly: true,
     chat: NOT_A_SETTING.opens,
     params: z.object({ id: SessionId, plugin: AnyPluginId }),
     result: Ok,
@@ -1207,7 +1269,7 @@ export const SESSIONS_METHODS = {
     chat: NOT_A_SETTING.talk,
     params: z.object({ session: SessionId }),
     result: z.object({ seq: z.number().int().nonnegative() }),
-    doc: "Try again on a bot's main conversation or a coding session (the person's own, an ACP agent's too) whose latest turn ended in an error: the host sends the message that began that turn again, as a new message from this client, when that message was the user's own (a relay another computer's device did not sign, a task notification, a routine, a plugin, a bot or an agent is refused), nothing was sent or started since, and it carries no file and no picture it no longer holds (a picture is checked as the composer's send checks it; a message with files is refused: send it again from the composer). Once per failed turn. The caller names only the session: never the words, a message id or attachments. Not for a side thread or a bot's background agent, nor for a bot's conversation another computer runs. App role only: it is the app's \"Try again\" button; the terminal and a phone have none.",
+    doc: "Try again on a bot's main conversation or a coding session (the person's own, an ACP agent's too) whose latest turn ended in an error: the host sends the message that began that turn again, as a new message from this client, when that message was the user's own (a relay another computer's device did not sign, a task notification, a routine, a plugin, a bot or an agent is refused), nothing was sent or started since, and it carries no file and no picture it no longer holds (a picture is checked as the composer's send checks it; a message with files is refused: send it again from the composer). Once per failed turn. The caller names only the session: never the words, a message id or attachments. Not for a side thread or a bot's background agent, nor for a bot's conversation another computer runs. Try again is available in the app and on the person's paired phone.",
   }),
   sessionPost: defineMethod({
     name: "session.post", owner: "D", roles: ["layer"], capability: "conversation.post",
@@ -1654,8 +1716,8 @@ export const SESSIONS_METHODS = {
     name: "routine.get", owner: "D", roles: ["app", "remote"], userOnly: true, windowOnly: true,
     chat: "reads",
     params: z.object({ bot: BotId, id: utf16(128, 1) }),
-    result: z.object({ routine: RoutineView, instructions: z.string() }),
-    doc: "One routine of the bot on this computer with its instructions, read from its file as it is now, for the person's edit (`routine.edit`), so an edit never writes over text the person couldn't see. The person's window and their paired phone only.",
+    result: z.object({ routine: RoutineView, instructions: z.string(), /** Where a plugin's trigger alone starts it and that plugin is on. Absent on an environment from before 2026-12-28. */ trigger: RoutineTriggerForm.optional() }),
+    doc: "One routine of the bot on this computer with its instructions and what starts it, read from its file as it is now, for the person's edit (`routine.edit`), so an edit never writes over text the person couldn't see. The person's window and their paired phone only.",
   }),
   routineRemove: defineMethod({
     name: "routine.remove", owner: "D", roles: ["app", "remote"], userOnly: true, windowOnly: true,
@@ -1690,6 +1752,9 @@ export const SESSIONS_METHODS = {
         name: utf16(200, 1).optional(),
         /** Replaces its schedule trigger (`every <N><s|m|h|d>`, a 5-field cron, or `in <N><s|m|h|d>` or `at <YYYY-MM-DD HH:MM>` for once); its other triggers stay. */
         schedule: utf16(200, 1).optional(),
+        /** Other values for the fields of the plugin's trigger it has (`routine.get`'s `trigger`): an empty one takes the field out, one not named stays. The
+         *  plugin is asked first whether that can work, and its why is the refusal's. */
+        trigger: z.object({ type: utf16(64, 1), fields: z.record(utf16(64, 1), utf16(4096)) }).strict().optional(),
         /** The instructions, the file's body. */
         instructions: utf16(60_000, 1).optional(),
         /** `paused: true` in its file, or taken out (resume). */
@@ -1713,7 +1778,7 @@ export const SESSIONS_METHODS = {
     doc: "A webhook routine's URL and key, for the user to paste into the service that calls it (§7). The key is shown once; after that only a new one (`rotate`), which replaces it, is shown. Never to a bot, a plugin or a remote client.",
   }),
   archiveList: defineMethod({
-    name: "archive.list", owner: "D", roles: ["app", "cli"],
+    name: "archive.list", owner: "D", roles: ["app", "cli", "remote"],
     params: z.object({
       query: utf16(1000).optional(),
       /** The last page's `cursor`, for the next page (opaque: it names the last session shown, by its `updatedAt` and
@@ -1725,7 +1790,7 @@ export const SESSIONS_METHODS = {
     doc: "The previous app's sessions, newest first, for the archive view (§14.1).",
   }),
   archiveHistory: defineMethod({
-    name: "archive.history", owner: "D", roles: ["app", "cli"],
+    name: "archive.history", owner: "D", roles: ["app", "cli", "remote"],
     params: z.object({ id: utf16(128, 1), cursor: Cursor.optional(), limit: z.number().int().min(1).max(500).optional() }),
     result: z.object({
       /** The previous app's `SessionEvent`s as it stored them, oldest first: read with the inherited schema,
@@ -1736,7 +1801,8 @@ export const SESSIONS_METHODS = {
     doc: "A previous-app session's transcript, read-only; it never becomes a bot's history.",
   }),
   sessionClosePrivate: defineMethod({
-    name: "session.closePrivate", owner: "D", roles: ["app"], userOnly: true, windowOnly: true,
+    name: "session.closePrivate", owner: "D", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    roleParams: { remote: z.strictObject({ id: SessionId }) },
     chat: NOT_A_SETTING.session,
     params: z.object({ id: SessionId.optional() }).strict(), result: Ok,
     doc: "Closes a private chat (`SessionView.private`), which deletes it for good: the conversation, its folder and the files sent into it. Never any other session. Without `id`: every one, as MOSS Code starts or quits.",
@@ -1744,13 +1810,14 @@ export const SESSIONS_METHODS = {
   sessionDelete: defineMethod({
     /** The person only (the deletion lane, item 3; the standing rule: sessions are deleted only by the person): from an
      *  app the engine raises its sealed card naming what goes, and deletes on its yes alone; in their own terminal
-     *  `confirm: true` is the CLI's typed confirmation. Never a bot, an agent, a plugin, a routine, a phone, the web
-     *  page or another computer. A bot's conversation deleted starts again empty; the bot stays. */
-    name: "session.delete", owner: "D", roles: ["app", "cli"], userOnly: true, change: "sensitive",
+     *  `confirm: true` is the CLI's typed confirmation. A paired phone asks first and may delete only a listed coding
+     *  session. The desktop's separate rule for deleting a bot's conversation is unchanged. */
+    name: "session.delete", owner: "D", roles: ["app", "cli", "remote"], userOnly: true, change: "sensitive",
     chat: { action: "session.delete" },
     params: z.object({ id: SessionId, confirm: z.literal(true).optional() }),
+    roleParams: { remote: z.strictObject({ id: SessionId, confirm: z.literal(true) }) },
     result: DeletionResult,
-    doc: "Deletes a session or a bot's conversation on this computer, with the sessions it started: its transcript, staged and received files, outputs, agent transcripts, runtime state and logs. `session_removed` follows for each.",
+    doc: "Deletes a session with its transcript, side chats, versions, staged and received files, outputs, agent transcripts, runtime state and logs. The person confirms on the paired phone before deleting one listed coding session. A bot's conversation requires the desktop or CLI. Each deletion emits session_removed.",
   }),
 } as const;
 

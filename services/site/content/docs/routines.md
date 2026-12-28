@@ -37,11 +37,13 @@ For a quiet run, include a condition in the instructions. Try *“Check the rele
 
 ## In the strip on the right
 
-Open the strip with the button at the top right of the bot's conversation. **Routines** lists each one with its schedule and its state: *On* or *Paused*. A one-time routine that didn't run says why. A routine copied to a second environment with the same id shows *A copy: paused* there, and MOSS asks you which one runs.
+Open the strip with the button at the top right of a conversation. **Routines** has the routines of all your bots, each with when it runs, or *Paused*. A one-time routine that didn't run says why. A routine copied to a second environment with the same id shows *A copy: paused* there, and MOSS asks you which one runs.
+
+Press one to open it, or the **+** beside a bot's name to make a new one yourself.
 
 - **Run now** starts it at once. A quiet run can finish without a message.
 - **Pause** and **Resume** stop and restart its triggers.
-- **Edit** changes its name, its schedule and what it does. **Remove**, at its foot, takes the routine away for good after asking (on a phone it's in the same menu as Edit). What its runs did stays.
+- Its name, when it runs, what it does and where it runs can be changed there. **Remove**, at the foot, takes the routine away for good after asking. What its runs did stays.
 
 ## Where they run
 
@@ -105,6 +107,25 @@ Tell me when there are tickets.
 Some sites load the ticket list only after the page opens. If scripts supply the page's text or the words you chose, MOSS uses the built-in browser on the environment that holds the routine. It checks these pages at most every 30 minutes, one at a time. On battery it waits, then checks once when power is back.
 
 MOSS checks the page while the bot makes the routine and tells it how often it will look. It needs a public page without a sign-in. If the page needs scripts and the built-in browser is unavailable, the bot hears why it can't set up the watch. A page that can't be read later wakes the bot once after six hours, or after a day for a lost connection. One environment watches up to 30 pages, and only while it's on.
+
+## When a message comes
+
+Ask *"Tell me when Anna writes"* and your bot can wait for a mail or a Slack message. It needs the *Google* or *Slack* connector, turned on and signed in. MOSS looks by itself without using an AI model, and the bot wakes only when something new is there, with the messages themselves. What it waits for can be changed later in the routine's form, on your computer or your phone.
+
+```markdown
+---
+name: Anna's mails
+triggers:
+  - type: gmail
+    from: anna@example.com
+---
+Tell me in one line what she wants.
+```
+
+- **Gmail** (`type: gmail`): `from`, words in the `subject`, or a `label`, one of them at least; together all must fit. MOSS looks every 15 minutes, `every: 10m` at the closest. Google allows only so many looks a day, so several of these look less often.
+- **Slack** (`type: slack`): `in` is one channel or one person, by name (`#general`, `Anna Example`), link or id; MOSS finds whom a name means when you save, and says so if there are several or none. In a channel, `from` names one person and `words` the words a message must have. MOSS looks every 15 minutes, `every: 10m` at the closest; many of these look less often. Slack may slow down your sign-in, or your workspace, if it is read too often. Slack can't be watched as a whole, and replies inside a thread aren't seen.
+
+What you send yourself never starts a run. If you sign out or the sign-in ends, the bot hears it once, and after you sign in again it goes on from where it stopped. In Settings, under Tools, the connector's reading tools have to stay at **Always allow**.
 
 ## Webhooks
 

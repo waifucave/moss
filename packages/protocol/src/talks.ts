@@ -17,6 +17,8 @@ export const OpenTalk = z.object({
   environment: ComputerName,
   /** The plugin that listens and speaks. */
   plugin: AnyPluginId,
+  /** The paired phone owns capture and playback for this talk. Its audio stays off the desktop's devices. */
+  phone: z.literal(true).optional(),
   since: Timestamp,
   /** It ends then by itself. */
   until: Timestamp,
@@ -24,6 +26,33 @@ export const OpenTalk = z.object({
 export type OpenTalk = z.infer<typeof OpenTalk>;
 
 export const TALK_METHODS = {
+  phoneReady: defineMethod({
+    name: "talk.phoneReady", owner: "D", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.talk,
+    params: z.strictObject({}), result: z.object({ on: z.boolean(), available: z.boolean() }),
+    doc: "Whether the person's switch and the linked environment's voice plugin allow a phone talk now.",
+  }),
+  phoneOpen: defineMethod({
+    name: "talk.phoneOpen", owner: "D", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.talk,
+    params: z.strictObject({ session: SessionId }),
+    result: z.object({ id: utf16(64, 1), rate: z.literal(24000), until: Timestamp }),
+    doc: "Open one voice conversation with the environment's own voice plugin. Only this paired connection can send or receive its audio.",
+  }),
+  phoneWrite: defineMethod({
+    name: "talk.phoneWrite", owner: "D", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.talk,
+    params: z.strictObject({ id: utf16(64, 1), pcm: utf16(32_000, 4) }), result: Ok,
+    doc: "Microphone samples for this connection's talk. Base64 of at most 500 ms of mono signed little-endian 16-bit PCM at 24 kHz.",
+  }),
+  phoneRead: defineMethod({
+    name: "talk.phoneRead", owner: "D", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.talk,
+    params: z.strictObject({ id: utf16(64, 1) }),
+    result: z.object({ pcm: utf16(32_000, 4).optional(), cut: z.literal(true).optional(), ended: z.literal(true).optional() }),
+    doc: "The next voice samples, with up to two seconds of waiting. Clear queued playback on cut. Close microphone and playback on ended or a lost link.",
+  }),
+  phoneEnd: defineMethod({
+    name: "talk.phoneEnd", owner: "D", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.talk,
+    params: z.strictObject({ id: utf16(64, 1) }), result: Ok,
+    doc: "End this phone connection's own voice conversation. Disconnecting ends it too.",
+  }),
   talkOpen: defineMethod({
     /** From a window's main process alone, for a part whose plugin holds `user.send`, inside the press it saw land in that part (as `user.send`). */
     name: "talk.open", owner: "D", roles: ["app"], userOnly: true, windowOnly: true, chat: NOT_A_SETTING.talk,

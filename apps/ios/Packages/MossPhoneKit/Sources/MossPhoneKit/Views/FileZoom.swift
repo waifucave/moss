@@ -25,6 +25,7 @@ struct ZoomedFile: Identifiable {
     static func kind(_ file: ChatReplyFile) -> Kind? { kind(file.name, picture: file.picture) }
     /// The place of a reply's file, and the message's row it stands in.
     static func place(_ file: Int, in message: String) -> String { "\(message)/file\(file)" }
+    static func place(_ file: ChatReplyFile, in message: ChatMessage) -> String { place(file.n, in: file.of ?? message.rowID) }
     static func row(of place: String) -> String? { place.range(of: "/file", options: .backwards).map { String(place[..<$0.lowerBound]) } }
 }
 
@@ -33,23 +34,15 @@ extension ConversationModel {
     func zooms(_ f: ChatReplyFile, in m: ChatMessage) -> ZoomedFile? {
         guard let kind = ZoomedFile.kind(f) else { return nil }
         let kept = keptFiles
-        return ZoomedFile(id: ZoomedFile.place(f.n, in: m.rowID), name: f.name, film: kind == .film, preview: { f.file.flatMap { kept.small[$0] } ?? f.still },
+        return ZoomedFile(id: ZoomedFile.place(f, in: m), name: f.name, film: kind == .film, preview: { f.file.flatMap { kept.small[$0] } ?? f.still },
                           look: { await kept.look(f); return f.file.flatMap { kept.small[$0] } }, kept: kept, key: KeptFiles.key(f, m)) { await self.fetchReplyFile(f, in: m) }
     }
     /// Every picture and film of the conversation, or of the thread that is open, in the order they stand on the page. One that can't be had now is left
     /// out, but for the pressed one.
     func zoomed(from pressed: String) -> [ZoomedFile] {
-        (openThread == nil ? messages : thread.messages).flatMap { m in
-            m.takenBack ? [] : Self.standing(m).filter { !keptFiles.shut($0) || ZoomedFile.place($0.n, in: m.rowID) == pressed }.compactMap { zooms($0, in: m) }
+        (openThread == nil ? PhotoRows.joined(messages) : thread.messages).flatMap { m in
+            m.takenBack ? [] : PhotoRows.standing(m).filter { !keptFiles.shut($0) || ZoomedFile.place($0, in: m) == pressed }.compactMap { zooms($0, in: m) }
         }
-    }
-    /// A message's files as they stand: those of its photo rows first, in their order, then the others.
-    private static func standing(_ m: ChatMessage) -> [ChatReplyFile] {
-        guard m.files.count > 1, m.role == .bot, !m.markdownOnly else { return m.files }
-        let rows = Markdown.pieces(Markdown.cachedBlocks(m.withWholeTable.text)).flatMap { piece -> [Int] in if case .part(.photos(let items)) = piece { return items.compactMap(\.file) }; return [] }
-        guard !rows.isEmpty else { return m.files }
-        var seen = Set<Int>()
-        return (rows.compactMap { n in m.files.first { $0.n == n && $0.picture } } + m.files).filter { seen.insert($0.n).inserted }
     }
 }
 

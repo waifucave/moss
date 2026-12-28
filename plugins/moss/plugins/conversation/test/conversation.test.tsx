@@ -752,6 +752,21 @@ describe("tool runs", () => {
     expect(Math.max(...logs)).toBeGreaterThan(50);
   });
 
+  test("a message to another session is said in words in every row, with what it is about beside it", () => {
+    const ev = (e: Record<string, unknown>) => ({ ts: NOW, ...e });
+    const sent = (callId: string, name: string, args: object) => [ev({ type: "tool_call", callId, name, argsJson: JSON.stringify(args) }), ev({ type: "tool_result", callId, output: "Sent." })];
+    const names = (c: Element) => [...c.querySelectorAll(".cl-conv-call__name")].map((e) => e.textContent), about = (c: Element) => [...c.querySelectorAll(".cl-conv-call__detail")].map((e) => e.textContent);
+    const { container, rerenderWith } = renderView({ items: project(sent("a", "mcp__SendMessage", { to: "s_2", message: "Please update the client.", summary: "Update the client" })).items });
+    expect(container.querySelector(".cl-conv-tools")?.getAttribute("data-tool")).toBe("sendmessage");
+    expect([container.querySelector(".cl-conv-tools__sentence")?.textContent, container.querySelector(".cl-conv-tools__detail")?.textContent]).toEqual(["Messaged an agent", "Update the client"]);
+    fireEvent.click(container.querySelector(".cl-conv-tools__summary")!);
+    expect([names(container), about(container)]).toEqual([["SendMessage"], ["Update the client"]]);
+    rerenderWith({ items: project([...sent("b", "mcp__SendMessage", { to: "s_2", message: "The proofs are in.", summary: "Proofs" }), ...sent("c", "Tool: moss/SendMessage", { to: "s_3", message: "Hi." })]).items });
+    if (container.querySelector(".cl-conv-call__name") === null) fireEvent.click(container.querySelector(".cl-conv-tools__summary")!);
+    expect([container.querySelector(".cl-conv-tools__sentence")?.textContent, names(container), about(container)]).toEqual(["Messaged an agent 2 times", ["Messaged an agent", "Messaged an agent"], ["Proofs", "Hi."]]);
+    expect(container.textContent).not.toContain("mcp__");
+  });
+
   test("a coding agent's calls: named by what they are for or by the file, whatever name the agent gave them", () => {
     const ev = (e: Record<string, unknown>) => ({ ts: NOW, ...e });
     const { items } = project([

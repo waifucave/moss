@@ -102,6 +102,7 @@ internal fun zoomKind(name: String, picture: Boolean = false): ZoomKind? = name.
 internal class ZoomedFile(val id: String, val name: String, val kind: ZoomKind, val small: () -> Bitmap?, val kept: KeptFiles? = null, val key: String = "", val look: (suspend () -> Bitmap?)? = null, val fetch: suspend () -> File?) {
     companion object {
         fun place(file: Int, message: String) = "$message/file$file"
+        fun place(file: com.waifucave.moss.phone.model.ChatReplyFile, message: com.waifucave.moss.phone.model.ChatMessage) = place(file.n, file.of ?: message.rowId)
         /** The message's row such a place stands in. */
         fun row(place: String): String? = place.substringBeforeLast("/file", "").ifEmpty { null }
     }

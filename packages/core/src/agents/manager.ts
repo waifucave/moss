@@ -107,7 +107,7 @@ import { ADAPTER_DECLINED, adapterDeclinedLine, adapterFailedLine, isAdapterBack
 import { NO_PARTS, type PluginParts, type PluginPartsSource } from "./placement";
 import { inProcessBridgeServer } from "./bridge/in-process";
 import { EXCHANGE_DEPTH_LIMIT, EngineSessionMessenger, sendSlots, type SendSlots } from "./bridge/messenger";
-import { filesNamedLine, GET_FILE_TOOL } from "../sessions/get-file-tool";
+import { filesNamedLine, GET_FILE_TOOL, givenTo } from "../sessions/get-file-tool";
 import { deliveryOutcome, sentWords, type BridgeMessage } from "../sessions/send-message";
 import { brakeRefusal, type ExchangeDepths } from "../sessions/exchange-depth";
 import type { MakesRoutine, StartsSession } from "../approvals/bot-check";
@@ -231,8 +231,8 @@ export interface AgentManagerOptions {
     agent?: Pick<AgentTerminals, "open" | "stop" | "close">; treePath?(real: string): string | undefined;
   };
   /** `Suggest` (`registry/suggest.ts`), for the sessions `tellPerson.may` names. Without it none is offered it. */
-  /** `get_file` for an agent of another make, which has none of its own: a message to it names a file by its library id
-   *  (`sessions/get-file-tool.ts`). MOSS's own agent has it with its other tools (`moss-code/routing.ts`). */
+  /** `get_file` for an agent that hasn't got it with its own tools (`#getFileOf`): a message to it names a file by its library id
+   *  (`sessions/get-file-tool.ts`). */
   getFile?: (session: { sessionId: string; bot?: string }) => CoreToolDef;
   suggest?: (sessionId: string, input: unknown) => Promise<{ text: string; isError: boolean }>;
   /** The user's OKs for agents with no admitted sandbox (sandbox/oks.ts): `FileAgentOks` in the daemon. */
@@ -3868,7 +3868,12 @@ export class AgentManager {
               self: e.id, readOnly: (this.#routineLevelOf(e) ?? this.#levelOf(e)) === "read-only", ask: (call, params) => this.#o.sessionCalls!(call, params),
               ...(e.bot !== undefined && !this.#o.host.personWrote(e.id) ? { looksOnly: true } : {}),
               proposed: () => this.#o.proposals?.()?.of(e.id) ?? [],
-              ...((w) => (w === undefined ? {} : { watch: (session: string, off?: true) => (off === true ? w.unwatch(e.id, session) : w.watch(e.id, session)) }))(this.#o.sessionWatches?.()),
+              ...((w) => (w === undefined ? {} : { watch: (session: string, off?: true) => {
+                if (off === true) return w.unwatch(e.id, session);
+                // It counts as the notice of `SendMessage` does.
+                const depth = this.#messenger.depthOf(e.id);
+                return depth + 1 > EXCHANGE_DEPTH_LIMIT ? { refused: brakeRefusal(depth) } : w.watch(e.id, session, depth + 1);
+              } }))(this.#o.sessionWatches?.()),
               propose: async (p, task) => {
                 const start = this.#startOf(e, p), at = this.#o.proposals?.();
                 if ("refused" in start) return start;
@@ -4025,10 +4030,19 @@ export class AgentManager {
     return [...(this.#o.suggest !== undefined && this.#mayTell(e) && e.daemon.held === undefined && !projectLead(this.#o.host.get(e.id)) ? [SUGGEST] : []), ...((f) => (f === undefined ? [] : [{ name: f.name, description: f.description, inputSchema: f.inputSchema }]))(this.#getFileOf(e)), ...this.#windowTools(e)];
   }
 
-  /** `get_file` for a session kept here whose agent isn't MOSS's own. A chat has a list of its own, without it. */
+  /** `get_file` for a session whose agent hasn't got it with its own tools: MOSS's own has where it is attached to an environment
+   *  (`moss-code/routing.ts`), one placed here for another environment's bot never. A chat has a list of its own, without it. */
   #getFileOf(e: Entry): CoreToolDef | undefined {
-    if (e.peer !== undefined || e.backend.id === MOSS_CODE_ID || e.chat === true || !mayHave(e.daemon.held, GET_FILE_TOOL, true) || projectLead(this.#o.host.get(e.id))) return undefined;
+    if ((e.backend.id === MOSS_CODE_ID && shellModeOf((this.#o.host.get(e.id) ?? e.opening)?.shellMode) === "attached") || e.chat === true || !mayHave(e.daemon.held, GET_FILE_TOOL, true) || projectLead(this.#o.host.get(e.id))) return undefined;
     return this.#o.getFile?.({ sessionId: e.id, ...(e.bot === undefined ? {} : { bot: e.bot }) });
+  }
+
+  /** Whether a file of the library was given to the session: its conversation names it. That of an agent placed here is on its bot's environment. */
+  async wasGiven(id: string, file: string): Promise<boolean> {
+    const peer = this.#entries.get(id)?.peer;
+    if (peer === undefined) return this.#o.host.get(id) !== undefined && givenTo(this.#o.host.history(id), file);
+    if (this.#peers === undefined) throw new ContractError("closed", "this environment has no link to the bot's environment");
+    return this.#peers.given(peer.device, id, file);
   }
 
   /** What the bridge offers a session now: its own tools, the plugins' tools in its scope as they are this moment, and

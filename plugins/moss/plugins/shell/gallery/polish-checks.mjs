@@ -391,21 +391,82 @@ export async function checkCrossAtRest(page, id, target) {
 /** Longer than a tab's copy takes to come (`TAB_FLOAT_DELAY_MS`). */
 export const COPY_WOULD_HAVE_COME_MS = 400;
 
-/** With the pointer on a tab's cross: it is drawn, and it is what a press there meets (no name and no copy over it). */
-export const checkCross = (page, id, target, at) =>
-  page.evaluate(async ([id, target, x, y, late]) => {
-    const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
-    const cross = story?.querySelector(target);
-    const out = [];
-    // That no copy comes can't be waited for. The page's own timers go off in their order, however late: one asked for now, and longer, goes off after
-    // the one the pointer would have started on its way here.
-    await new Promise((ok) => setTimeout(ok, late));
-    await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
-    if (!cross || getComputedStyle(cross).visibility === "hidden") out.push("the pointer on the tab does not bring its cross");
-    else if (!cross.contains(document.elementFromPoint(x, y))) out.push("something lies over the cross under the pointer");
-    if (story?.querySelector("[data-pill-float]")) out.push("a copy of the tab floats while the pointer is on its cross");
-    return out;
-  }, [id, target, at.x, at.y, COPY_WOULD_HAVE_COME_MS]);
+/** Observe the real pointer, including a move out of the story. Keep the original nodes to tell a replacement from a change of style.
+ *  No polling for a good frame: the same hit test that judges the cross supplies the evidence. */
+function watchCross([id, target]) {
+  const story = document.querySelector(`[data-story="${id}"]`);
+  const original = story.querySelector(target);
+  const tab = original.closest(".cl-tab");
+  const box = el => {
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return [r.x, r.y, r.width, r.height].map(n => Math.round(n * 10) / 10);
+  };
+  const name = el => el instanceof Element ? [el.closest("[data-story]")?.dataset.story, el.localName, ...el.classList].filter(Boolean).join(".") : null;
+  const changes = [];
+  let pointer;
+  const move = e => { pointer = [e.clientX, e.clientY, name(e.target)]; };
+  const note = e => {
+    if (changes.length < 10) changes.push([e.type, e.target === document ? scrollY : name(e.target)]);
+  };
+  const events = new AbortController();
+  const options = { capture: true, signal: events.signal };
+  document.addEventListener("pointermove", move, options);
+  for (const type of ["focusin", "focusout", "scroll"]) document.addEventListener(type, note, options);
+  const read = (x, y) => {
+    const cross = story.querySelector(target);
+    const pill = cross?.closest(".cl-tab");
+    const visibility = cross && getComputedStyle(cross).visibility;
+    const hit = document.elementFromPoint(x, y);
+    return {
+      point: [x, y], hit: name(hit), onCross: !!cross?.contains(hit), onTab: !!pill?.contains(hit),
+      hover: pill?.matches(":hover"), closeHover: cross?.matches(":hover"), visibility,
+      tab: box(pill), close: box(cross), row: box(pill?.parentElement), sidebar: box(story.querySelector(".cl-sidebar")),
+      sameTab: tab === pill, sameClose: original === cross, covered: pill?.hasAttribute("data-covered"),
+      floating: !!story.querySelector("[data-pill-float]"), scroll: [scrollX, scrollY], fonts: document.fonts.status,
+      focus: name(document.activeElement), foreground: document.hasFocus(), pointer,
+    };
+  };
+  const r = original.getBoundingClientRect();
+  const before = read(r.x + r.width / 2, r.y + r.height / 2);
+  return { before, read, changes, stop: () => events.abort() };
+}
+
+/** The keyboard and pointer are separate gestures. In the just-opened case move straight from the panel button to the cross. */
+export async function checkCross(page, id, act, keys = true) {
+  const before = await pillBoxes(page, id);
+  const trace = await page.evaluateHandle(watchCross, [id, act.target]);
+  let done;
+  try {
+    const problems = keys ? await checkCrossAtRest(page, id, act.target) : [];
+    done = await perform(page, id, act);
+    const after = await pillBoxes(page, id);
+    if (JSON.stringify(after) !== JSON.stringify(before)) problems.push(`a hover moved the tabs (${before.join(" ")} -> ${after.join(" ")})`);
+    const seen = await trace.evaluate(async (t, [x, y, late]) => {
+      const arrived = t.read(x, y);
+      // The copy's absence can't be waited for. Its timer would already have started on the way here.
+      await new Promise(ok => setTimeout(ok, late));
+      await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)));
+      return { before: t.before, arrived, final: t.read(x, y), changes: t.changes };
+    }, [done.x, done.y, COPY_WOULD_HAVE_COME_MS]);
+    const end = seen.final;
+    if (end.visibility !== "visible") problems.push("the pointer on the tab does not bring its cross");
+    else if (!end.onCross) problems.push("something lies over the cross under the pointer");
+    if (!end.hover) problems.push("the tab lost hover");
+    if (!end.sameClose || !end.sameTab) problems.push("the hovered tab or its cross was replaced");
+    if (end.floating) problems.push("a copy of the tab floats while the pointer is on its cross");
+    if (JSON.stringify(seen.before.tab) !== JSON.stringify(end.tab)) problems.push("the tab moved while the pointer rested on it");
+    console.log(`  ${id} cross: ${JSON.stringify(seen)}`);
+    return { ...done, problems: problems.map(p => `${p} (before ${JSON.stringify(seen.before)}, final ${JSON.stringify(end)})`) };
+  } catch (error) {
+    const seen = await trace.evaluate(t => ({ before: t.before, now: t.read(...t.before.point), changes: t.changes }));
+    await done?.release();
+    throw new Error(`${error.message.split("\n")[0]}: ${JSON.stringify(seen)}`);
+  } finally {
+    await trace.evaluate(t => t.stop());
+    await trace.dispose();
+  }
+}
 
 /** After a divider's hover or drag: the circle at the pointer's height, the line highlighted from the window's top to its bottom. */
 export async function checkHandle(page, id, target, at) {

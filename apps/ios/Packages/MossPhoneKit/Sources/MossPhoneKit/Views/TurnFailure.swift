@@ -49,7 +49,13 @@ struct TurnFailure: View {
     let card: Bool
     @State private var details = false
     private var done: Bool { model.shortenedAfter == message.id }
-    private var words: String { done ? phoneText("Chat shortened. Send a message to continue.") : PhoneWords.current.failure(message.failureCode, message.text) }
+    private var words: String { done ? phoneText("Chat shortened. Send a message to continue.") : Self.words(message) }
+    static func words(_ message: ChatMessage) -> String {
+        // (The line of a lost connection holds the reason itself.)
+        if message.failedTurn && !message.error && message.quiet == nil { return phoneText("The turn ended with an error.") }
+        if message.text.isEmpty { return phoneText("Something went wrong.") }
+        return PhoneWords.current.failure(message.failureCode, message.text)
+    }
 
     var body: some View {
         if card {
@@ -63,19 +69,13 @@ struct TurnFailure: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(verbatim: words).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityLabel(done ? words : phoneText("Error. ") + words).accessibilityIdentifier("turn-error")
-            if !done, model.messages.last?.id == message.id, !model.isRunning, !model.gone {
-                if message.shortenChat {
-                    Button("Shorten chat") { Task { await model.shortenChat(after: message.id) } }
-                        .disabled(!model.canPress).accessibilityIdentifier("shorten-chat")
-                } else if !card, message.retryTurn, // In a bot's chat the person writes again.
-                          model.retriedAfter != message.id {
-                    Button("Try again") { Task { await model.retryTurn(after: message.id) } }
-                        .disabled(!model.canPress).accessibilityIdentifier("retry-turn")
-                }
+                .accessibilityLabel(done ? words : phoneText("Error. {0}", words)).accessibilityIdentifier("turn-error")
+            if message.shortenChat, !done, model.newest?.id == message.id, !model.isRunning, !model.gone {
+                Button("Shorten chat") { Task { await model.shortenChat(after: message.id) } }
+                    .disabled(!model.canPress).accessibilityIdentifier("shorten-chat")
             }
             if let technical = message.failureDetails {
-                Button(phoneText(details ? "Hide details" : "Details")) { details.toggle() }
+                Button(details ? phoneText("Hide details") : phoneText("Details")) { details.toggle() }
                 if details { Text(verbatim: technical).font(.footnote).fixedSize(horizontal: false, vertical: true) }
             }
         }.buttonStyle(.plain)

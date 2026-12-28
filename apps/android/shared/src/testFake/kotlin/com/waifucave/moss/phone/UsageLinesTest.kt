@@ -1,0 +1,81 @@
+package com.waifucave.moss.phone
+
+import com.waifucave.moss.phone.model.*
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** What was used, on the Usage page (the desktop's rules, the iPhone's `UsageLinesTests`). */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class UsageLinesTest {
+    private fun of(key: String, input: Long, output: Long, usd: Double?) = TokenAmount(key, input, output, usd)
+
+    @Test fun periodsAndSplits() {
+        assertEquals(listOf("24 hours", "7 days", "30 days", "All time"), UsagePeriod.all.map(UsagePeriod::title))
+        assertEquals(listOf(99L, 93L, 70L, 0L), UsagePeriod.all.map { UsagePeriod.from(it, 100 * 86_400_000L) / 86_400_000 })
+        assertEquals(listOf("Source", "Model", "Bot", "Environment", "Day", "Session"), UsageSplit.entries.map { it.title })
+        assertEquals("computer", UsageSplit.Environment.key)
+    }
+
+    @Test fun theLargestFirstByNameAndABotsOwnPartUnderIt() {
+        val lines = listOf(of("-", 1000, 0, null), of("alpha", 1_200_000, 34_000, 3.1), of("luna", 950, 0, 0.0))
+            .lines(UsageSplit.Bot, names = mapOf("alpha" to "Alpha"), own = mapOf("alpha" to of("own", 1500, 20, 0.004)))
+        assertEquals(listOf(
+            UsageLine("Alpha", "1.2M in · 34k out · $3.10", 100), UsageLine("On its own", "1.5k in · 20 out · <$0.01", 0, true),
+            UsageLine("No bot", "1k in · 0 out · Not priced", 0), UsageLine("luna", "950 in · 0 out · Free of charge", 0),
+        ), lines)
+        fun titles(split: UsageSplit, vararg a: TokenAmount, names: Map<String, String> = emptyMap()) = a.toList().lines(split, names = names).map { it.title }
+        assertEquals(listOf("Private chats", "MOSS Cloud"), titles(UsageSplit.Source, of("moss-cloud", 1, 0, 0.0), of("private-chats", 2, 0, 0.0)))
+        assertEquals(listOf("Unknown"), titles(UsageSplit.Model, of("unknown", 1, 0, 0.0)))
+        assertEquals(listOf("Garden", "No session"), titles(UsageSplit.Session, of("-", 1, 0, 0.0), of("c1", 2, 0, 0.0), names = mapOf("c1" to "Garden")))
+        assertEquals(listOf("2026-11-25", "2026-11-24"), titles(UsageSplit.Day, of("2026-11-24", 9, 0, 1.0), of("2026-11-25", 1, 0, 0.0)))
+    }
+
+    @Test fun pastEightTheRestIsOneLine() {
+        val lines = (1..10).map { of("m$it", it.toLong(), 0, it.toDouble()) }.lines(UsageSplit.Model)
+        assertEquals(8, lines.size)
+        assertEquals(UsageLine("3 others", "6 in · 0 out · $6.00", 11), lines.last())
+    }
+
+    @Test fun allTogetherSaysWhatIsNotPriced() {
+        val (some, partly) = listOf(of("a", 10, 1, 1234.4), of("b", 5, 0, null)).sum()
+        assertEquals("$1,234" to true, some.costWords to partly)
+        val (free, partlyFree) = listOf(of("a", 10, 1, 0.0), of("b", 5, 0, null)).sum()
+        assertEquals("Not priced" to false, free.costWords to partlyFree)
+        assertEquals("Free of charge", listOf(of("a", 10, 1, 0.0)).sum().first.costWords)
+    }
+
+    @Test fun sharesAndBarsCountCostOrTokensAndTokensWhereAllWasFree() {
+        val paid = listOf(of("a", 100, 0, 3.0), of("b", 300, 0, 1.0))
+        assertEquals(listOf("a" to 75, "b" to 25), paid.lines(UsageSplit.Model, paid.drawn(UsageMeasure.Cost)).map { it.title to it.share })
+        assertEquals(listOf("b" to 75, "a" to 25), paid.lines(UsageSplit.Model, paid.drawn(UsageMeasure.Tokens)).map { it.title to it.share })
+        val free = listOf(of("a", 100, 0, 0.0), of("b", 300, 0, 0.0))
+        assertEquals(UsageMeasure.Tokens, free.drawn(UsageMeasure.Cost))
+        assertEquals(listOf(75, 25), free.lines(UsageSplit.Model, free.drawn(UsageMeasure.Cost)).map { it.share })
+        assertEquals(Triple("$4.00", "400 in · 0 out", null), paid.headline(UsageMeasure.Cost))
+        assertEquals(Triple("400 tokens", "400 in · 0 out · $4.00", null), paid.headline(UsageMeasure.Tokens))
+    }
+
+    @Test fun everyDayHasItsPlaceAlsoOneWithoutUse() {
+        val day = 86_400_000L
+        val to = java.time.Instant.parse("2026-11-05T12:00:00Z").toEpochMilli()
+        val used = listOf(of("2026-11-05", 1000, 500, 1.2), of("2026-11-03", 10, 0, null), of("2026-11-02", 10, 0, 0.0))
+        fun days(from: Long, by: UsageMeasure) = used.days(from, to, by, java.time.ZoneOffset.UTC)
+        assertEquals(listOf("Nov 2: Free of charge", "Nov 3: Not priced", "Nov 4: $0", "Nov 5: $1.20"), days(to - 3 * day, UsageMeasure.Cost).map { it.words })
+        assertEquals(listOf(10.0, 10.0, 0.0, 1500.0), days(to - 3 * day, UsageMeasure.Tokens).map { it.value })
+        assertEquals("Nov 5: 1.5k tokens", days(to, UsageMeasure.Tokens).single().words)
+        // All time: the latest sixty.
+        assertEquals(60 to "2026-09-07", days(0, UsageMeasure.Cost).let { it.size to it.first().key })
+        // The person's own days, over the change of the clocks too.
+        assertEquals(listOf("2026-10-24", "2026-10-25", "2026-10-26"), used.days(java.time.Instant.parse("2026-10-23T22:30:00Z").toEpochMilli(),
+            java.time.Instant.parse("2026-10-25T23:30:00Z").toEpochMilli(), UsageMeasure.Cost, java.time.ZoneId.of("Europe/Berlin")).map { it.key })
+    }
+
+    @Test fun compactInBothLanguages() {
+        assertEquals(listOf("999", "1k", "1.2k", "34k", "999k", "3.4B"), listOf(999L, 1000, 1290, 34_900, 999_950, 3_400_000_000).map { UsageWords.compact(it, "en") })
+        assertEquals(listOf("9999", "1.2万", "120万", "2.3億"), listOf(9999L, 12_000, 1_200_000, 230_000_000).map { UsageWords.compact(it, "ja") })
+    }
+}

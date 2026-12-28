@@ -5,12 +5,14 @@ extension ScreenWatchModel: Identifiable {
     nonisolated public var id: ObjectIdentifier { ObjectIdentifier(self) }
 }
 
-/// The cross that leaves a computer's screen, at the page's top right.
+/// The cross that leaves a computer's screen, at the page's top right; on a bot's the words that give it back.
 struct ScreenClose: ToolbarContent {
+    var words: String?
     let leave: () -> Void
     var body: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
-            Button(action: leave) { MossGlyph(.close, size: 22) }.accessibilityLabel(phoneText("Done")).accessibilityIdentifier("screen-done")
+            if let words { Button(words, action: leave).accessibilityIdentifier("screen-done") }
+            else { Button(action: leave) { MossGlyph(.close, size: 22) }.accessibilityLabel(phoneText("Done")).accessibilityIdentifier("screen-done") }
         }
     }
 }
@@ -34,16 +36,18 @@ public struct ScreenDisplaysScreen: View {
     @State private var watching: ScreenWatchModel?
     @Environment(\.dismiss) private var dismiss
     let computerName: String
+    /// What leaving it says; nil: a cross.
+    let leave: String?
 
-    public init(model: ScreenDisplaysModel, computerName: String) {
-        _model = State(initialValue: model); self.computerName = computerName
+    public init(model: ScreenDisplaysModel, computerName: String, leave: String? = nil) {
+        _model = State(initialValue: model); self.computerName = computerName; self.leave = leave
     }
 
     public var body: some View {
         if let watching {
             ScreenWatchScreen(model: watching, computerName: computerName, displays: model.displays, away: model.away, watch: { model.watchModel(for: $0) },
                               // The displays may be others by now: it begins again from the start.
-                              again: { self.watching = nil })
+                              again: { self.watching = nil }, leave: leave)
         } else {
             Group {
                 switch model.state {
@@ -54,7 +58,7 @@ public struct ScreenDisplaysScreen: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .navigationTitle(computerName)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ScreenClose { dismiss() } }
+            .toolbar { ScreenClose(words: leave) { dismiss() } }
             .task { await open() }
         }
     }
@@ -81,6 +85,8 @@ public struct ScreenWatchScreen: View {
     /// Begins again from the computer's displays, when no picture ever came.
     let again: () -> Void
     let computerName: String
+    /// What leaving it says; nil: a cross.
+    let leave: String?
     /// A picture came: until then the page is only opening.
     @State private var shown = false
     @State private var typing: Bool
@@ -90,8 +96,8 @@ public struct ScreenWatchScreen: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
 
-    public init(model: ScreenWatchModel, computerName: String, displays: [ComputerDisplay], away: [String] = [], watch: @escaping (ComputerDisplay) -> ScreenWatchModel, again: @escaping () -> Void = {}, typing: Bool = false) {
-        _model = State(initialValue: model); self.computerName = computerName; self.displays = displays; self.away = away; self.watch = watch; self.again = again; _typing = State(initialValue: typing)
+    public init(model: ScreenWatchModel, computerName: String, displays: [ComputerDisplay], away: [String] = [], watch: @escaping (ComputerDisplay) -> ScreenWatchModel, again: @escaping () -> Void = {}, leave: String? = nil, typing: Bool = false) {
+        _model = State(initialValue: model); self.computerName = computerName; self.leave = leave; self.displays = displays; self.away = away; self.watch = watch; self.again = again; _typing = State(initialValue: typing)
     }
 
     public var body: some View {
@@ -109,7 +115,7 @@ public struct ScreenWatchScreen: View {
         }
         .navigationTitle(computerName)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ScreenClose { dismiss() } }
+        .toolbar { ScreenClose(words: leave) { dismiss() } }
         .task(id: ObjectIdentifier(model)) { model.start() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { PhoneOrientation.tell(); model.resume() } else if phase == .background { model.rest() }
@@ -186,7 +192,7 @@ public struct ScreenWatchScreen: View {
     private func column(_ height: CGFloat) -> some View {
         let roomy = height >= 600
         return VStack(spacing: 8) {
-            control(.close, phoneText("Done"), "screen-done") { dismiss() }
+            leaveButton
             if model.canControl { keyboardButton }
             Spacer(minLength: 0)
             if model.canControl, !typing {
@@ -196,6 +202,28 @@ public struct ScreenWatchScreen: View {
         }
         .padding(.top, 22).padding(.bottom, typing ? 0 : 22)
         .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    #if DEBUG
+    /// For a picture beside the words' (`-giveBackSign`): a sign alone, read out in words.
+    private static let leavesWithSign = ProcessInfo.processInfo.arguments.contains("-giveBackSign")
+    #else
+    private static let leavesWithSign = false
+    #endif
+
+    /// The cross; or its words, in two lines as the column is narrow. They grow a little with the person's letters, and are shown large when held.
+    @ViewBuilder private var leaveButton: some View {
+        if let leave, Self.leavesWithSign {
+            control(.undo, leave, "screen-done") { dismiss() }
+        } else if let leave {
+            Button { dismiss() } label: {
+                Text(verbatim: leave).font(.footnote.weight(.semibold)).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8)
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge).frame(width: 50).frame(minHeight: 48).contentShape(.rect(cornerRadius: 18))
+            }
+            // (The system's glass button adds room of its own, and then it is wider than its strip.)
+            .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .rect(cornerRadius: 18))
+            .accessibilityShowsLargeContentViewer { Text(verbatim: leave) }.accessibilityLabel(leave).accessibilityIdentifier("screen-done")
+        } else { control(.close, phoneText("Done"), "screen-done") { dismiss() } }
     }
 
     /// Where the buttons were: a tap at the edge brings them back.

@@ -2,6 +2,7 @@
 // serve the core root and the layers, the IPC the preload's bridge speaks, and the crash census. Spike S9's measured
 // design, with decision 94 (stock Electron) and the E-M0 review: the WebRTC UDP policy on every window, no PAC.
 import { unlockGivenOf } from "@waifucave/moss-protocol";
+import { nativeText } from "../native-words";
 import { Answers } from "@waifucave/moss-app-release/leaving";
 import { browserReach, browserRefusal } from "./browser-calls";
 import { readFileSync } from "node:fs";
@@ -865,7 +866,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     const r = a.rect === null ? undefined : rect(a.rect);
     if (r === undefined) {
       appSeq.delete(key);
-      if (a.gone === true && madePageOf(callId) !== undefined && hooks.appGone !== undefined) { hooks.appGone(key); return { state: "hidden" }; }
+      if (a.gone === true && (madePageOf(callId) !== undefined || /^entry-[a-f0-9]{64}$/.test(callId)) && hooks.appGone !== undefined) { hooks.appGone(key); return { state: "hidden" }; }
       return placed(undefined, s.windowId);
     }
     const place = runtime.placeOf(s.frame);
@@ -934,6 +935,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
       method,
       params: a.params,
       tokens: pickTokens,
+      exportFallback: () => nativeText(runtime.coreStrings())("dialog.session"),
       ...(hooks.handedFolder ? { handedFolder: hooks.handedFolder } : {}),
       ...(hooks.pick ? { pick: (w: number, kind: "folder" | "file", filters: readonly { name: string; extensions: string[] }[] | undefined, use: PickUse) => hooks.pick!(w, kind, filters, use) } : {}),
       ...(hooks.pickFiles ? { saveAs: async (w: number, suggestedName: string, filters: readonly { name: string; extensions: string[] }[]) => (await hooks.pickFiles!(w, { kind: "save", multiple: false, forWriting: true, suggestedName, filters: filters.map((f) => ({ name: f.name, extensions: [...f.extensions] })) }))[0] } : {}),

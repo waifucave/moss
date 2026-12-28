@@ -6,6 +6,28 @@ import XCTest
 final class SideDrawerTests: XCTestCase {
     private typealias Drawer = SideDrawer<EmptyView, EmptyView>
 
+    func testAnOpenPageLeavesRoomForChatOrFillsTheWindow() {
+        let page = BotSideStrip.width(.files, letters: .large)
+        XCTAssertTrue(BotSideStrip.needsWholeWindow(600))
+        XCTAssertTrue(BotSideStrip.needsWholeWindow(page + 359))
+        XCTAssertFalse(BotSideStrip.needsWholeWindow(page + 360))
+        XCTAssertFalse(BotSideStrip.needsWholeWindow(834))
+    }
+
+    func testTheKeyboardCanReachBothPagesEvenAfterUnpinning() {
+        for place in [BotPlace.routines, .library] {
+            XCTAssertEqual(BotTab.shortcut(place, pinned: [.library, .routines]), .place(place))
+            XCTAssertEqual(BotTab.shortcut(place, pinned: [.screen]), .more)
+        }
+    }
+
+    func testWindowControlsAndLongTableHeadsUseThePageOrigin() {
+        XCTAssertEqual(BotTopBar.raised(.zero), 0)
+        XCTAssertEqual(BotTopBar.raised(CGSize(width: 96, height: 40)), BotTopBar.buttonTop)
+        XCTAssertEqual(BotTable.long, 9)
+        XCTAssertEqual(BotTable.top(CGRect(x: 76, y: 32, width: 640, height: 800)), 32 + BotTopBar.faceSize + 24)
+    }
+
     func testASwipeOpensOrClosesAllTheWay() {
         XCTAssertTrue(Drawer.swipes(open: false, dx: 20, predicted: 20))
         XCTAssertTrue(Drawer.swipes(open: true, dx: -20, predicted: -20))

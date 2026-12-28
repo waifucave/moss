@@ -1,0 +1,16 @@
+{
+  "type": "screen_bot_changed",
+  "ts": 1781270000000,
+  "bot": "alpha",
+  "now": {
+    "bot": "alpha",
+    "on": "app",
+    "app": "Notes",
+    "doing": "Write the packing list",
+    "picture": 3,
+    "pointer": {
+      "x": 0.4,
+      "y": 0.25
+    }
+  }
+}

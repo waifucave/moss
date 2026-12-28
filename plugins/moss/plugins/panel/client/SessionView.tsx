@@ -241,6 +241,11 @@ export function SessionView(props: SessionViewProps) {
               <button type="button" className="cl-session__link" data-attention aria-label={S.signInTo(c.name)} onClick={() => connectors.onSignIn!(c.plugin)}>{S.signIn}</button>
             )}
             {connectors.onSwitch && <Switch on={!c.off} label={S.useHere(c.name)} onSwitch={(on) => connectors.onSwitch!(c.plugin, on)} />}
+            {!c.off && !c.needSignIn && connectors.onPage && c.pages?.map((page) => (
+              <button type="button" className="cl-session__row cl-session__entry" key={page.id} onClick={() => connectors.onPage!(page.id)} title={page.name}>
+                <IconPage /><span className="cl-session__name">{page.name}</span>
+              </button>
+            ))}
           </li>
         )} />
         {connectors.note !== undefined && <p className="cl-session__note" role="status">{connectors.note}</p>}

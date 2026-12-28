@@ -49,7 +49,7 @@ describe("a plugin's routine trigger", () => {
       "export const ping = {",
       "  arm(args) {",
       "    console.log(`armed ${args.routine} ${args.type}`);",
-      "    setTimeout(() => { api.routines.fire(args.routine, \"ping\", `pinged ${args.fields.word}`).catch((e) => console.log(`fire failed: ${e.message}`)); }, 0);",
+      "    setTimeout(() => { api.routines.fire(args.routine, \"ping\", `pinged ${args.fields.word}`, { messages: 2, in: \"Ping, #hello\" }).catch((e) => console.log(`fire failed: ${e.message}`)); }, 0);",
       "  },",
       "  disarm(args) { console.log(`disarmed ${args.routine}`); },",
       "};",
@@ -82,6 +82,9 @@ describe("a plugin's routine trigger", () => {
       },
       pluginTriggers: ph.triggers, triggerOwners: triggerOwnersFrom(opened.registry),
     });
+    // What it says came goes along, for the notice of a run that can't happen.
+    const came: unknown[] = [], fire = engine.fire.bind(engine);
+    engine.fire = async (...of) => { came.push(of[4]?.came); await fire(...of); };
     const logOf = () => { try { return readFileSync(join(home, "logs", "plugins", "pinger.log"), "utf8"); } catch { return ""; } };
     try {
       // The routine loads before the plugin has its OK: nothing adds the type yet, so it waits to be armed.
@@ -99,6 +102,7 @@ describe("a plugin's routine trigger", () => {
       expect(runs[0]).toMatchObject({ routine: "r_pinged01", name: "Pinged", computer: "Studio" });
       expect(runs[0]!.text).toContain("Say what the ping said.");
       expect(runs[0]!.text).toContain("pinged hello");
+      expect(came).toEqual([{ messages: 2, in: "Ping, #hello" }]);
       expect(runs[0]!.text).toContain("Untrusted outside content from the ping trigger");
       // Its worker forgets what it was armed with when it starts again: it is armed again, and fires again.
       await ph.host.restart("pinger");

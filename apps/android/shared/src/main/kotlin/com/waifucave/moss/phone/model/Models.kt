@@ -35,12 +35,20 @@ data class PhoneRoutine(val id: String, val bot: String, val name: String, val s
     val schedules: List<String>, val nextRunAt: Long? = null, val pausedWhy: String? = null, val lastRunAt: Long? = null,
     /** The schedule it has, as the engine keeps it; null for a routine something else starts. */
     val schedule: String? = null,
-    /** Its bot made it by itself: why, in the bot's words. */
-    val own: String? = null,
     /** Its runs of the last 30 days, and how many brought something. */
-    val runs: Int? = null, val brought: Int? = null) {
+    val runs: Int? = null, val brought: Int? = null,
+    /** It runs once, at one moment. */
+    val once: Boolean = false,
+    /** Where it runs; null from a MOSS from before 2026-12-27, which has no choice of it. */
+    val thread: RoutineThread? = null,
+    /** The time zone its schedule is in, where that isn't the person's (`America/New_York`). */
+    val zone: String? = null) {
     /** What starts it, in words where it is a schedule of a plain form ("Weekdays at 9:00"), else as the engine says it. */
     val whens: List<String> get() = schedules.map { if (it == schedule) RoutineSchedule.of(it).words() else it }
+    /** Its only time passed without a run: [pausedWhy] says why. Nobody paused it, and it has nothing to resume. */
+    val didntRun: Boolean get() = once && pausedWhy != null
+    /** "New York time", where its hours are another zone's; every so often is the same everywhere. */
+    val zoneWords: String? get() = zone?.takeIf { !once && schedule?.startsWith("every ") != true }?.let { com.waifucave.moss.phone.ui.phoneText("{0} time", it.substringAfterLast('/').replace('_', ' ')) }
     /** It can be changed: not a copy with another's id, nor one whose bot is gone. */
     val editable: Boolean get() = state != "duplicate" && state != "bot-removed"
 }
@@ -180,6 +188,11 @@ data class ChatReplyFile(
     val file: String? = null,
     /** How large a picture the person sent is shown: its place has that shape before its small picture is here. */
     val shown: Shown? = null,
+    /** What whoever sent it wrote for this one file, shown with it. */
+    val title: String? = null,
+    val caption: String? = null,
+    /** The message (its `id`) that lists it, where it is drawn in another one's row (`PhotoRows`). */
+    val of: String? = null,
 ) {
     data class Shown(val width: Int, val height: Int)
 }
@@ -227,7 +240,6 @@ data class ChatMessage(
     val approval: CommandApproval? = null,
     val shortenChat: Boolean = false,
     val turnError: Boolean = false,
-    val retryTurn: Boolean = false,
     val failureDetails: String? = null,
     val failureCode: String? = null,
     /** What the bot can't say itself about the connection, a plan or its model: a card like a failed turn's, orange, or red when the model has ended. */
@@ -241,6 +253,11 @@ data class ChatMessage(
     /** A reasoning block (`role == thinking`): its row's title, state and text. */
     val thinking: ThinkingBlock? = null,
     val action: ToolAction? = null,
+    /** A coding session's quiet line, or what one goes by ([QuietLines]). */
+    val quiet: QuietLine? = null,
+    /** The background task this note of the environment's tells of, by its id. */
+    val reportOf: String? = null,
+    val proposal: WorkProposal? = null,
     /** For a `user` message that answers (or skips) an open question: that question's `callId`. */
     val answersQuestion: String? = null,
     /** The answered question's text when the question itself was asked before this page. */
@@ -268,6 +285,8 @@ data class ChatMessage(
     val message: String? = null,
     /** These files were sent with a message, in one: they go when it is taken back. */
     val withMessage: Boolean = false,
+    /** Its `photos` block only names the pictures sent with it, which stand under it (`PhotoRows`). */
+    val photosBelow: Boolean = false,
     /** The message it answers and the first one of that thread of replies (their [id]s), and how the answered one begins, for when it isn't loaded. */
     val replyTo: String? = null,
     val thread: String? = null,
@@ -299,11 +318,6 @@ data class ChatMessage(
         /** What another bot or a session wrote to it: only the bot is told. */
         fun report(id: String, title: String, text: String, at: Long) =
             ChatMessage(id, MessageRole.agent, text, at, title = title, markdownOnly = true, forBot = true)
-
-        fun routine(id: String, name: String?, text: String, failed: Boolean, at: Long): ChatMessage {
-            val title = name.orEmpty().trim().ifBlank { "Routine" } + if (failed) " failed" else ""
-            return report(id, title, text.ifBlank { "No result was returned." }, at).copy(forBot = false)
-        }
 
         /** "Codex finished", "Codex needs sign-in"; with no end (an agent's message while it works), the name alone. */
         fun agentTitle(backend: String?, end: AgentEnd?): String {
@@ -452,6 +466,8 @@ data class SessionRow(
     /** The session whose agent started it: it stands under that one until the person puts it elsewhere. */
     val startedBy: String? = null,
     val inputQuestion: InputQuestion? = null,
+    val manyAgents: AgentProgress? = null,
+    val pinsAt: Long? = null,
 ) {
     /** What it is called while it has no title. */
     val untitled: String get() = if (chat) "New chat" else "Untitled"
@@ -462,6 +478,7 @@ data class SessionRow(
     val standsUnder: String? get() = if (placed) under else branchOf ?: parent ?: startedBy
     /** Whether the lists show it: one an agent started is that session's (the canvas joins them) until the person gives it a place. */
     val isListed: Boolean get() = bot == null && (parent == null || placed)
+    val canDeleteFromCode: Boolean get() = kind == "coding" && isListed && sideOf == null
     /** A session a bot started: a list shows it only over one that stands under it (`SessionsListModel.inLists`). */
     val isBots: Boolean get() = bot != null && kind == "agent"
     /** A task a bot gave to a copy of itself: it runs beside the chat as an agent does, and there is nothing to open. */
@@ -654,14 +671,18 @@ sealed class EngineEvent {
     data class BotSummaryChanged(val summary: BotSummary) : EngineEvent()
     /** The person moved, pinned or unpinned a bot, here or elsewhere. */
     data class BotOrderChanged(val order: BotOrder) : EngineEvent()
+    /** What a bot does on the screen changed (`screen_bot_changed`): read it again. */
+    data class BotScreenChanged(val bot: String) : EngineEvent()
     data class BotRemoved(val id: String) : EngineEvent()
     /** A turn's one status line for a bot or session; `null` when the turn ended. */
-    data class StatusLine(val subject: String, val line: String?) : EngineEvent()
+    data class StatusLine(val subject: String, val line: String?, val completed: Long? = null, val failed: Boolean = false) : EngineEvent()
     /** What a bot is doing right now, in the engine's words, while its turn runs (`turn_step`); `null`: it has answered. */
     data class TurnStep(val subject: String, val text: String?) : EngineEvent()
     /** The next whole bubbles of the answer a bot is writing (`reply_bubble`); `first`: they begin it, and `answers` the message it is a reply to. */
     data class ReplyBubble(val subject: String, val text: String, val first: Boolean, val answers: ReplyLink? = null) : EngineEvent()
     data class Message(val subject: String, val message: ChatMessage) : EngineEvent()
+    /** The provider is asked again for a coding session's turn; [retry] `null`: it answers. */
+    data class Retrying(val subject: String, val retry: TurnRetry?) : EngineEvent()
     /** A message already shown changed how it stands (`message_delivery`, or a `turn_started` naming it): its mark now, `null` for none. */
     data class Delivered(val subject: String, val id: String, val mark: Delivery?) : EngineEvent()
     /** A bot corrected a message already shown (`message_changed`): its words now, or the line over files it sent without any. */
@@ -737,7 +758,7 @@ data class RecentStart(val last: Choice? = null, val byBackend: List<Choice> = e
 /** What `agent.start` takes (`backend`, `computer`, `root`, `model`, `effort`). */
 data class StartRequest(val backend: String, val computer: String, val root: String, val model: String? = null, val effort: String? = null, val projectName: String? = null,
     /** A chat: it gets a folder of its own, so `root` is empty. */
-    val chat: Boolean = false)
+    val chat: Boolean = false, val worktree: Worktree? = null)
 
 enum class StartError {
     /** The engine refused the folder (outside the fence, or it holds the MOSS home). */

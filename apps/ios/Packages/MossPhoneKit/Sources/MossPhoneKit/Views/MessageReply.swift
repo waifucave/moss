@@ -52,6 +52,17 @@ extension VerticalAlignment {
 }
 
 struct MessageActions: ViewModifier {
+    @Environment(\.workBoard) private var board
+    @ViewBuilder private var pinAction: some View {
+        if let board, !message.coming, !message.text.isEmpty, message.role == .agent || message.role == .bot {
+            let reading = board.reader.reading == message.id
+            Button(reading ? phoneText("Stop reading") : phoneText("Read answer aloud"), moss: reading ? .stop : .volume) { board.reader.toggle(message) }
+        }
+        if let board, let pins = board.pins, let seq = EarlierShown.seq(ofMessage: message.id), !EarlierShown.isShown(seq) {
+            let pinned = pins.contains { $0.seq == seq }
+            Button(pinned ? phoneText("Unpin answer") : phoneText("Pin answer"), moss: pinned ? .unpin : .pin) { board.pin(seq, on: !pinned) }.disabled(board.busy)
+        }
+    }
     let message: ChatMessage
     let model: ConversationModel
     @State private var offset: CGFloat = 0
@@ -97,16 +108,18 @@ struct MessageActions: ViewModifier {
                     Button(phoneText("Copy"), moss: .copy) { UIPasteboard.general.string = words }
                 }
                 .accessibilityActions { if model.canWriteAnew(message) { Button("Edit") { model.writeAnew(message) } } }
-        } else if model.kind == .codingSession, model.branches == .answer || model.asksBeside, [.bot, .agent].contains(message.role), !words.isEmpty {
+        } else if model.kind == .codingSession, model.branches == .answer || model.asksBeside || board?.pins != nil, [.bot, .agent].contains(message.role), !words.isEmpty {
             // The marks stand under the last answer only; a held one has what can be done from any.
             content
                 .contentShape(Rectangle())
                 .contextMenu {
                     Button(phoneText("Copy"), moss: .copy) { UIPasteboard.general.string = words }
+                    pinAction
                     if model.asksBeside { Button(phoneText(SideAsk.about), moss: .chat) { model.opens = .ask(about: words) } }
                     if model.canBranch(message) { Button(phoneText(Branches.title), moss: .branch) { model.branch(from: message) } }
                 }
                 .accessibilityActions {
+                    pinAction
                     if model.asksBeside { Button(phoneText(SideAsk.about)) { model.opens = .ask(about: words) } }
                     if model.canBranch(message) { Button(phoneText(Branches.title)) { model.branch(from: message) } }
                 }

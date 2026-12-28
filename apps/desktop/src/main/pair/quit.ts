@@ -2,7 +2,9 @@
 // computer running bots, routines or agents, Quit first says what will stop and offers Hand over and quit, which
 // releases the lease at once so another computer takes the bots (§6.4); with no other computer to take them, it says
 // they stay offline until this one is back. Pure: the question is data, which the main process shows as a native
-// dialog and the tests read. The strings move to `moss.` keys in E-M2.
+// dialog and the tests read. The window passes its current language at each question.
+import { nativeText } from "../native-words";
+import type { StringTable } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { PairStatus } from "@waifucave/moss-protocol";
 
 export type QuitChoice = "quit" | "handover" | "cancel";
@@ -16,55 +18,53 @@ export interface QuitQuestion {
   buttons: readonly { id: QuitChoice; label: string }[];
 }
 
-function count(n: number, one: string, many: string): string {
-  return `${n} ${n === 1 ? one : many}`;
+function named(items: readonly string[], limit: number, t: ReturnType<typeof nativeText>): string {
+  const names = items.slice(0, limit).join(t("dialog.separator"));
+  return items.length <= limit ? names : t("dialog.more", { names, count: String(items.length - limit) });
 }
 
-function names(bots: readonly string[]): string {
-  if (bots.length <= 3) return bots.join(", ");
-  return `${bots.slice(0, 3).join(", ")} and ${bots.length - 3} more`;
+function together(items: readonly string[], t: ReturnType<typeof nativeText>): string {
+  return items.length === 1 ? items[0]! : t("dialog.and", { first: items.slice(0, -1).join(t("dialog.separator")), last: items[items.length - 1]! });
 }
 
-/** What Quit asks, from `pair.status` as the daemon sent it. With no status (the daemon is down) there is nothing to
- *  ask, and a status that isn't one (lane B's `PairStatus`) falls back to a plain Quit. */
-export function quitQuestion(raw: unknown): QuitQuestion {
+function noQuestion(t: ReturnType<typeof nativeText>): QuitQuestion {
+  return { ask: false, message: "", detail: "", buttons: [{ id: "quit", label: t("quit.quit") }] };
+}
+
+/** A missing or unreadable status falls back to a plain Quit. */
+export function quitQuestion(raw: unknown, strings?: StringTable): QuitQuestion {
+  const t = nativeText(strings);
   const parsed = raw === undefined ? undefined : PairStatus.safeParse(raw);
   const status = parsed?.success === true ? parsed.data : undefined;
-  if (status === undefined || (status.bots.length === 0 && status.routines === 0 && status.agents === 0)) {
-    return { ask: false, message: "", detail: "", buttons: [{ id: "quit", label: "Quit" }] };
-  }
+  if (!status || (!status.bots.length && !status.routines && !status.agents)) return noQuestion(t);
+
   const running: string[] = [];
-  if (status.bots.length > 0) running.push(`${count(status.bots.length, "bot", "bots")} (${names(status.bots)})`);
-  if (status.routines > 0) running.push(count(status.routines, "routine", "routines"));
-  if (status.agents > 0) running.push(count(status.agents, "agent", "agents"));
-  const list = running.length === 1 ? running[0]! : `${running.slice(0, -1).join(", ")} and ${running[running.length - 1]}`;
-  const lines = [`This environment is running ${list}. Quitting stops them here.`];
-  if (status.bots.length > 0) {
-    lines.push(status.canHandOver
-      ? "Hand over and quit lets another of your environments take the bots right away."
-      : "No other environment can take the bots, so they stay offline until this one is back.");
-  }
+  if (status.bots.length) running.push(t("quit.bots", { count: String(status.bots.length), names: named(status.bots, 3, t) }));
+  if (status.routines) running.push(t("quit.routines", { count: String(status.routines) }));
+  if (status.agents) running.push(t("quit.agents", { count: String(status.agents) }));
+  const lines = [t("quit.running", { list: together(running, t) })];
   const buttons: { id: QuitChoice; label: string }[] = [];
-  if (status.bots.length > 0 && status.canHandOver) buttons.push({ id: "handover", label: "Hand over and quit" });
-  buttons.push({ id: "quit", label: "Quit" }, { id: "cancel", label: "Cancel" });
-  return { ask: true, message: "Quit MOSS Code?", detail: lines.join("\n\n"), buttons };
+  if (status.bots.length) {
+    lines.push(t(status.canHandOver ? "quit.handover-detail" : "quit.offline"));
+    if (status.canHandOver) buttons.push({ id: "handover", label: t("quit.handover") });
+  }
+  buttons.push({ id: "quit", label: t("quit.quit") }, { id: "cancel", label: t("dialog.cancel") });
+  return { ask: true, message: t("quit.title"), detail: lines.join("\n\n"), buttons };
 }
 
-/** What Keep open means while the Mac is ending the session. */
-export const KEPT_OPEN_AT_END = "If you keep MOSS open, the Mac won't log out, restart or shut down. It can take up to a minute to say so.";
-
-/** What Quit asks when a panel holds work the person has not saved (`useHoldAwake`): which panels, by the title they show, and
- *  Quit anyway / Cancel (the tone of the panel's own "Close anyway"). `titles` is empty when nothing is held: no question.
- *  `ends`: the Mac asks because it is logging out, restarting or shutting down. Electron has no way to tell it "cancelled", so after Keep open
- *  the Mac waits out its 45 seconds, showing nothing, before it says it stopped: the question says that beforehand. */
-export function unsavedQuitQuestion(titles: readonly string[], source?: string, ends = false): QuitQuestion {
-  const shown = [...new Set(titles.filter((t) => t !== ""))];
-  if (titles.length === 0) return { ask: false, message: "", detail: "", buttons: [{ id: "quit", label: "Quit" }] };
-  const which = shown.length === 0 ? "A panel" : shown.length === 1 ? shown[0]! : shown.length === 2 ? `${shown[0]} and ${shown[1]}` : `${shown.slice(0, 2).join(", ")} and ${shown.length - 2} more`;
-  const has = shown.length > 1 ? "have" : "has";
-  // An update that restarts the app (source `update`) says so; Quit says Quit.
-  if (source === "update") return { ask: true, message: "Update MOSS now?", detail: `${which} ${has} changes that aren't saved. Updating restarts MOSS and loses them.`, buttons: [{ id: "cancel", label: "Keep open" }, { id: "quit", label: "Update anyway" }] };
-  return { ask: true, message: "Quit MOSS?", detail: `${which} ${has} changes that aren't saved. Quitting loses them.${ends ? `\n\n${KEPT_OPEN_AT_END}` : ""}`, buttons: [{ id: "cancel", label: "Keep open" }, { id: "quit", label: "Quit anyway" }] };
+/** Keep open during logout prevents the Mac from ending the session. Say so before the person decides. */
+export function unsavedQuitQuestion(titles: readonly string[], source?: string, ends = false, strings?: StringTable): QuitQuestion {
+  const t = nativeText(strings);
+  if (!titles.length) return noQuestion(t);
+  const shown = [...new Set(titles.filter((title) => title !== ""))];
+  const which = shown.length === 0 ? t("dialog.panel") : shown.length > 2 ? named(shown, 2, t) : together(shown, t);
+  const update = source === "update";
+  const detail = t(update ? "unsaved.update-detail" : "unsaved.quit-detail", { which, count: Math.max(1, shown.length) });
+  return {
+    ask: true, message: t(update ? "unsaved.update-title" : "unsaved.quit-title"),
+    detail: !update && ends ? detail + "\n\n" + t("unsaved.logout") : detail,
+    buttons: [{ id: "cancel", label: t("unsaved.keep") }, { id: "quit", label: t(update ? "unsaved.update" : "unsaved.quit") }],
+  };
 }
 
 /** How long after the Mac said it is shutting down or logging out a quit still counts as the system's: it asks every app to quit right after it said so. */
@@ -80,9 +80,9 @@ export function systemEnds(saidAt: number, now: number): boolean {
 /** Whether the app may go on to quit or restart, asking once first when a panel holds unsaved work. `ask` shows the question (a native
  *  dialog, or a test's answer) and answers the button's id. A logout or shutdown, and a quit another process asked for (`launcher`,
  *  `smoke`), never ask: no person is at a card, and a system waiting on one only kills the app. */
-export async function mayLeave(o: { shuttingDown: boolean; source: string; titles: readonly string[]; ends?: boolean; ask: (q: QuitQuestion) => Promise<QuitChoice>; log?: (line: string) => void }): Promise<boolean> {
+export async function mayLeave(o: { strings?: StringTable; shuttingDown: boolean; source: string; titles: readonly string[]; ends?: boolean; ask: (q: QuitQuestion) => Promise<QuitChoice>; log?: (line: string) => void }): Promise<boolean> {
   if (o.shuttingDown || o.source === "launcher" || o.source === "smoke" || o.source === "signal") return true;
-  const q = unsavedQuitQuestion(o.titles, o.source, o.ends);
+  const q = unsavedQuitQuestion(o.titles, o.source, o.ends, o.strings);
   if (!q.ask) return true;
   const answer = await o.ask(q);
   o.log?.(`quit (${o.source}): unsaved work in ${o.titles.length} panel(s), ${answer === "cancel" ? "kept open" : "quit anyway"}`);

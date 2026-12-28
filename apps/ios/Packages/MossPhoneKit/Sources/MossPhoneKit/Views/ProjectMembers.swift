@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ProjectMembers: View {
     @Environment(SessionsListModel.self) private var sessions
+    @Environment(\.workBoard) private var board
     let project: CodingProject
     let controls: SessionControls
     let cards: CardsModel
@@ -21,8 +22,7 @@ struct ProjectMembers: View {
         if controls.row.isProjectLead {
             let rows = members
             if rows.isEmpty {
-                Text("No sessions yet. Ask for some work and it shows here.")
-                    .font(.subheadline).foregroundStyle(Theme.subtle).padding(.vertical, 8)
+                ProjectOpening(project: project, board: board)
             } else {
                 ScrollView(.horizontal) {
                     LazyHStack(spacing: 8) {
@@ -46,6 +46,66 @@ struct ProjectMembers: View {
                 Label(project.name, moss: .people).font(.subheadline.weight(.medium))
                     .fadesWhenLong(alwaysFade: true).frame(minHeight: 44)
             }.buttonStyle(.plain).accessibilityLabel("Back to " + project.name)
+        }
+    }
+}
+
+/// A suggestion goes into the lead's composer just like a typed message. It never sends.
+private struct ProjectOpening: View {
+    let project: CodingProject
+    let board: WorkBoard?
+    @State private var choices: [ProjectPage.Suggestion] = []
+    @State private var looking = false
+    @State private var showing = false
+    private var ready: Bool {
+        guard let board, board.id == project.id, !board.features.isEmpty, let chat = board.conversation else { return false }
+        return chat.draft.isEmpty && !chat.messages.contains { $0.role == .user }
+    }
+
+    var body: some View {
+        Group {
+            if ready && !choices.isEmpty {
+                Button(phoneText("Suggestions for this project"), moss: .chat) { showing = true }
+                    .frame(minHeight: 44).buttonStyle(.plain)
+            } else if ready && looking {
+                ProgressView("Looking for suggestions").font(.footnote)
+            } else {
+                Text("No sessions yet. Ask for some work and it shows here.")
+                    .font(.subheadline).foregroundStyle(Theme.subtle).padding(.vertical, 8)
+            }
+        }
+        .task(id: ready ? project.id : nil) {
+            guard ready, let board, choices.isEmpty else { return }
+            do {
+                repeat {
+                    let page = try await board.client.codeProject(project.id)
+                    try Task.checkCancellation()
+                    guard page.project.id == project.id, page.project.finishedAt == nil else { return }
+                    choices = page.suggestions
+                    looking = page.looking == true
+                    if !looking { break }
+                    try await Task.sleep(for: .seconds(3))
+                } while !Task.isCancelled
+            } catch { if !Task.isCancelled { looking = false } }
+        }
+        .sheet(isPresented: $showing) {
+            NavigationStack {
+                List(choices.indices, id: \.self) { i in
+                    let choice = choices[i]
+                    Button {
+                        guard ready else { return }
+                        board?.conversation?.draft = choice.text
+                        showing = false
+                    } label: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(verbatim: Sealed.visible(choice.title)).font(.headline)
+                            Text(verbatim: Sealed.visible(choice.text)).font(.subheadline).foregroundStyle(Theme.subtle)
+                        }.frame(minHeight: 44)
+                    }.disabled(!ready)
+                }
+                .navigationTitle("Suggestions").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { showing = false } } }
+            }.tint(.primary)
         }
     }
 }

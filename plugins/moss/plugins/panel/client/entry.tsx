@@ -7,9 +7,10 @@
 // the computer that runs the session, and read again when its row says something moved. What the person presses (another
 // branch, a pull request, a stop) is theirs alone (`sessions.work`).
 import type { ComputerView, PluginApi, SessionView as Session } from "@waifucave/moss-plugin-sdk";
-import { type CoreClient, useBackendNames, useCore, useOpenLink, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { AppView, type CoreClient, useBackendNames, useCore, useOpenLink, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useWorkLabels } from "@waifucave/moss-plugin-sdk/work-labels";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { IconClose } from "./icons";
 import { keptOf, orderOf } from "./order";
 import { FEW_TASKS, SessionView } from "./SessionView";
 import { S } from "./strings";
@@ -36,7 +37,7 @@ interface Loaded {
   computers: ComputerView[];
   changes?: Changes;
   outputs?: { items: { id: string; name: string; kind: "page" | "file" | "image" }[]; more: number; /** The environment that has them, off now. */ away?: string };
-  connectors?: { total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean; canSignIn?: true; icon?: true; off?: boolean }[] };
+  connectors?: { total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean; canSignIn?: true; icon?: true; off?: boolean; pages?: { id: string; name: string }[] }[] };
 }
 
 /** What of the session's row tells that its changes moved. */
@@ -175,6 +176,8 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
   const [creating, setCreating] = useState(false);
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const [unopened, setUnopened] = useState<string | undefined>(undefined);
+  const [pageId, setPageId] = useState<string>();
+  useEffect(() => setPageId(undefined), [props.session]);
   const [signingIn, setSigningIn] = useState<string | undefined>(undefined);
   const waiting = data.connectors?.items?.filter((c) => c.canSignIn).map((c) => c.plugin).join(" ");
   useEffect(() => setSigningIn(undefined), [props.session, waiting]);
@@ -182,7 +185,18 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
   const plain = rowsOf(beside, nameOf);
   const rows = withLabels(plain, useWorkLabels(core, props.session, kind === "coding" ? rawOnes(plain.filter((t) => !isOver(t)).slice(0, FEW_TASKS)) : []));
   const s = data.session;
-  if (!s) return null;
+  if (!s || s.id !== props.session) return null;
+  const page = pageId && kind === "coding" ? data.connectors?.items?.flatMap((c) => c.off || c.needSignIn ? [] : c.pages ?? []).find((p) => p.id === pageId) : undefined;
+  if (page) return (
+    <section className="cl-session cl-session--page" aria-label={page.name}>
+      <button type="button" className="cl-session__row" aria-label={S.close(page.name)} onClick={() => setPageId(undefined)}>
+        <IconClose /><span className="cl-session__name">{page.name}</span>
+      </button>
+      <div className="cl-session__page">
+        <AppView key={page.id} call={{ session: s.id, callId: page.id }} fill fallback={<p role="status">{S.pageUnavailable}</p>} />
+      </div>
+    </section>
+  );
   const computer = data.computers.find((c) => c.name === s.computer);
   // Its folder's repository, and the others it has pull requests in.
   const repositories = [...new Set([...(s.repository ? [s.repository] : []), ...(data.changes?.prs ?? []).map((p) => p.repo)])];
@@ -227,7 +241,7 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
       {...(props.onOpenAgent ? { onOpenAgent: props.onOpenAgent } : {})}
       environment={environment}
       {...(core && pins.length > 0 ? { pins: { items: pins, ...(props.onShowMessage ? { onShow: props.onShowMessage } : {}), onUnpin: (seq: number) => void core.call("session.pin", { id: s.id, seq, on: false }).catch(() => undefined) } } : {})}
-      {...(data.connectors ? { connectors: { ...data.connectors, ...(core && kind === "coding" ? { onSwitch: (plugin: string, on: boolean) => void core.call("session.setPlugin", { id: s.id, plugin, on }).catch(() => undefined).then(reconnect) } : {}), ...(props.navigate ? { onOpen: (id?: string) => props.navigate!({ route: "plugins", params: id === undefined ? {} : { id } }) } : {}),
+      {...(data.connectors ? { connectors: { ...data.connectors, onPage: setPageId, ...(core && kind === "coding" ? { onSwitch: (plugin: string, on: boolean) => void core.call("session.setPlugin", { id: s.id, plugin, on }).catch(() => undefined).then(reconnect) } : {}), ...(props.navigate ? { onOpen: (id?: string) => props.navigate!({ route: "plugins", params: id === undefined ? {} : { id } }) } : {}),
         ...(core ? { onSignIn: (plugin: string) => { setSigningIn(S.signInRuns); core.call("session.connectorSignIn", { id: s.id, plugin }).catch((err: unknown) => setSigningIn(err instanceof Error ? err.message : String(err))); } } : {}),
         ...(signingIn !== undefined ? { note: signingIn } : {}) } } : {})}
       {...(data.outputs && data.outputs.items.length > 0 ? {

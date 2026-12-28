@@ -196,10 +196,10 @@ object HostCalls {
         fun name(key: String) = text(key) ?: throw NotSaved()
         return PhoneRoutine(name("id"), name("bot"), visible(name("name")), visible(name("state")), triggers.mapNotNull { it.text("summary")?.let(visible) }, time("nextRunAt"),
             text("pausedWhy")?.let(visible), time("lastRunAt"), triggers.firstOrNull { it.text("type") == "schedule" }?.text("summary")?.let(visible),
-            text("own")?.let(visible), optJSONObject("lately")?.optInt("runs"), optJSONObject("lately")?.optInt("brought"))
+            optJSONObject("lately")?.optInt("runs"), optJSONObject("lately")?.optInt("brought"), optBoolean("once"), RoutineThread.of(text("thread")), text("zone")?.let(visible))
     }
     fun routine(id: String, bot: String) = HostRequest("routine.get", of("bot" to bot, "id" to id)) { o, visible ->
-        RoutineText(o.getJSONObject("routine").routine(visible), o.getString("instructions"))
+        RoutineText(o.getJSONObject("routine").routine(visible), o.getString("instructions"), RoutineTrigger.of(o.optJSONObject("trigger")))
     }
     fun editRoutine(id: String, bot: String, patch: RoutinePatch) = HostRequest("routine.edit", of("bot" to bot, "id" to id, "patch" to patch.json)) { o, visible ->
         o.getJSONObject("routine").routine(visible)

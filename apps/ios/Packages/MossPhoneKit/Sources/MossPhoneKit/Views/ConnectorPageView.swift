@@ -16,11 +16,25 @@ final class OpenPageModel: NSObject {
     private(set) var up = false
     /// Whose page it is, once it opened.
     var from: String { page?.from ?? "" }
-    @ObservationIgnored private(set) var web: PressedWebView?
+    private(set) var web: PressedWebView?
     @ObservationIgnored private let id = UUID().uuidString.lowercased()
     @ObservationIgnored private var page: ConnectorPage?
     @ObservationIgnored private var dark = false
     @ObservationIgnored private var started = false
+    @ObservationIgnored private var sampling = false
+    @ObservationIgnored private var generation = UUID()
+    @ObservationIgnored weak var owner: ConnectorPages?
+    var canGrow = false
+    var larger = false
+    var review: PageReview?
+    private var size = CGSize.zero
+    func resize(_ size: CGSize) { if self.size != size { self.size = size; changed() } }
+    func expand(_ value: Bool) {
+        guard !value || canGrow else { return }
+        larger = value
+        owner?.expanded = value ? self : nil
+        changed()
+    }
     @ObservationIgnored private var begun = false
     @ObservationIgnored private let ask: (String, Bool) async throws -> ConnectorPageReply
     @ObservationIgnored private let read: () async throws -> ConnectorPage
@@ -31,12 +45,13 @@ final class OpenPageModel: NSObject {
     init(height: CGFloat = 96, read: @escaping () async throws -> ConnectorPage, ask: @escaping (String, Bool) async throws -> ConnectorPageReply) { self.height = height; self.read = read; self.ask = ask }
 
     /// Its web view goes; its place and height stay.
-    func close() { web?.stopLoading(); web = nil; started = false; begun = false; up = false; if state == .shown { state = .waiting } }
+    func close() { generation = UUID(); review = nil; if larger { expand(false) }; web?.stopLoading(); web = nil; started = false; begun = false; up = false; if state == .shown { state = .waiting } }
 
     func start(dark: Bool) async {
-        self.dark = dark
+        themed(dark: dark)
         guard !begun || state == .gone else { return }
         begun = true
+        let current = generation
         state = .waiting
         steps.notice("begun")
         do {
@@ -44,7 +59,9 @@ final class OpenPageModel: NSObject {
             steps.notice("read")
             let rules = try await Self.rules(page.csp)
             steps.notice("its hosts are known")
+            guard current == generation else { return }
             self.page = page
+            canGrow = page.modes?.contains("fullscreen") == true
             let c = WKWebViewConfiguration()
             c.websiteDataStore = .nonPersistent()
             c.setURLSchemeHandler(self, forURLScheme: PageRules.scheme)
@@ -63,7 +80,11 @@ final class OpenPageModel: NSObject {
             web.load(URLRequest(url: URL(string: "\(PageRules.scheme)://\(id)/")!))
             state = .shown
             steps.notice("shown, its web view asked to load")
-        } catch is CancellationError { begun = false; steps.notice("cancelled") } catch { state = .gone; steps.notice("gone") }
+        } catch {
+            guard current == generation else { return }
+            if error is CancellationError { begun = false; steps.notice("cancelled") }
+            else { state = .gone; steps.notice("gone") }
+        }
     }
 
     /// The system's block list for this page. Its files lie in a folder of their own only while it is made.
@@ -78,28 +99,89 @@ final class OpenPageModel: NSObject {
     func themed(dark: Bool) {
         guard self.dark != dark else { return }
         self.dark = dark
+        changed()
+    }
+    private func changed() {
         if started { say(PageRules.text(["jsonrpc": "2.0", "method": "ui/notifications/host-context-changed", "params": context])) }
     }
     private var context: [String: Any] {
-        ["theme": dark ? "dark" : "light", "platform": "mobile", "displayMode": "inline", "availableDisplayModes": ["inline"], "locale": Locale.current.identifier(.bcp47), "timeZone": TimeZone.current.identifier,
-         "containerDimensions": ["width": Int(web?.bounds.width ?? 0), "maxHeight": Int(page?.maxHeight ?? 1_200)]]
+        ["theme": dark ? "dark" : "light", "platform": "mobile", "styles": ["variables": PagePalette.variables(dark)],
+         "displayMode": larger ? "fullscreen" : "inline", "availableDisplayModes": canGrow ? ["inline", "fullscreen"] : ["inline"], "locale": Locale.current.identifier(.bcp47), "timeZone": TimeZone.current.identifier,
+         "containerDimensions": ["width": Int(size.width), (larger ? "height" : "maxHeight"): Int(larger ? size.height : page?.maxHeight ?? 1_200)]]
     }
 
     private func say(_ message: String) { web?.callAsyncJavaScript("mossSay(m)", arguments: ["m": message], in: nil, in: .page) { _ in } }
 
     fileprivate func heard(_ message: String) {
-        let m = PageRules.json(message), method = m?["method"] as? String
-        let pressed = method == "ui/message" || method == "ui/open-link" ? web?.takePress() == true : false
-        if method == "ui/initialize" { started = false }
-        Task {
-            guard let r = try? await ask(message, pressed) else {
-                if let id = m?["id"], method != nil { say(PageRules.text(["jsonrpc": "2.0", "id": id, "error": ["code": -32000, "message": "the host couldn't do that"]])) }
+        guard var m = PageRules.json(message), let method = m["method"] as? String else { return }
+        var params = m["params"] as? [String: Any] ?? [:]
+        let wantsLarge = method == "ui/request-display-mode" && params["mode"] as? String == "fullscreen" && !larger
+        let needsPress = wantsLarge || ["ui/message", "ui/open-link", "ui/download-file", "sampling/createMessage"].contains(method)
+        let pressed = needsPress && web?.takePress() == true
+        if method == "ui/initialize" {
+            generation = UUID()
+            started = false; sampling = false; review = nil
+            let caps = params["appCapabilities"] as? [String: Any]
+            canGrow = (page?.modes ?? caps?["availableDisplayModes"] as? [String] ?? []).contains("fullscreen")
+            if !canGrow && larger { expand(false) }
+            params["mossConfirmsSampling"] = !from.isEmpty
+            m["params"] = params
+        }
+        let current = generation
+        let id = m["id"]
+        if method == "ui/download-file" || method == "sampling/createMessage" || method == "ui/request-display-mode" {
+            guard let id, PageRules.key(id) != nil else { return }
+            if method == "ui/request-display-mode" {
+                if wantsLarge && pressed && started { expand(true) }
+                if params["mode"] as? String == "inline" && larger { expand(false) }
+                say(PageRules.text(["jsonrpc": "2.0", "id": id, "result": ["mode": larger ? "fullscreen" : "inline"]]))
                 return
             }
-            for x in r.messages { say(PageRules.placed(x, startedBy: method == "ui/initialize" ? PageRules.key(m?["id"]) : nil, context)) }
-            if method == "ui/notifications/initialized" { started = true; steps.notice("the page has started") }
-            if let h = r.height, h > 0 { height = max(48, min(h, page?.maxHeight ?? 1_200)) }
-            if pressed, let link = r.openLink { open(link) }
+            let allowed = pressed && started && review == nil && (inSight || larger)
+            if method == "ui/download-file" {
+                guard allowed, let file = PageFile(params) else { saved(id, false); return }
+                review = PageReview(from: from, file: file) { [weak self] yes in
+                    guard let self, self.generation == current else { return }
+                    self.review = nil; self.saved(id, yes)
+                }
+            } else {
+                guard allowed, sampling, !from.isEmpty, let question = PageRules.question(params) else { refused(id); return }
+                review = PageReview(from: from, question: question) { [weak self] yes in
+                    guard let self, self.generation == current else { return }
+                    self.review = nil
+                    if yes && (self.inSight || self.larger) { self.forward(message, method, id, true) }
+                    else { self.refused(id) }
+                }
+            }
+            return
+        }
+        forward(method == "ui/initialize" ? PageRules.text(m) : message, method, id, pressed)
+    }
+
+    private func saved(_ id: Any, _ success: Bool) {
+        say(PageRules.text(["jsonrpc": "2.0", "id": id, "result": success ? [:] : ["isError": true]]))
+    }
+    private func refused(_ id: Any) {
+        say(PageRules.text(["jsonrpc": "2.0", "id": id, "error": ["code": -32000, "message": "The request wasn't completed."]]))
+    }
+
+    private func forward(_ message: String, _ method: String, _ id: Any?, _ pressed: Bool) {
+        let current = generation
+        Task {
+            let reply = try? await ask(message, pressed)
+            guard current == generation else { return }
+            guard let r = reply else { if let id { refused(id) }; return }
+            for x in r.messages {
+                let key = method == "ui/initialize" ? PageRules.key(id) : nil
+                if let key, let answer = PageRules.json(x), PageRules.key(answer["id"]) == key,
+                   let result = answer["result"] as? [String: Any], let caps = result["hostCapabilities"] as? [String: Any] {
+                    sampling = caps["sampling"] is [String: Any]
+                }
+                say(PageRules.placed(x, startedBy: key, context))
+            }
+            if method == "ui/notifications/initialized" { started = true; changed(); steps.notice("the page has started") }
+            if !larger, let h = r.height, h > 0 { height = max(48, min(h, page?.maxHeight ?? 1_200)) }
+            if pressed, method == "ui/open-link", let link = r.openLink { open(link) }
         }
     }
 
@@ -109,6 +191,7 @@ final class OpenPageModel: NSObject {
         init(_ model: OpenPageModel) { self.model = model }
         func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
             guard m.frameInfo.isMainFrame, let text = m.body as? String else { return }
+            guard m.webView === model?.web else { return }
             model?.heard(text)
         }
     }
@@ -141,7 +224,7 @@ extension OpenPageModel: WKNavigationDelegate, WKUIDelegate {
 
 /// A web view that knows when the person touched it or pressed a key in it. One press pays for one message.
 final class PressedWebView: WKWebView, UIGestureRecognizerDelegate {
-    private var pressedAt: Date?
+    private var pressedAt: TimeInterval?
     override init(frame: CGRect, configuration: WKWebViewConfiguration) {
         super.init(frame: frame, configuration: configuration)
         let touch = UILongPressGestureRecognizer(target: self, action: #selector(touched))
@@ -152,27 +235,29 @@ final class PressedWebView: WKWebView, UIGestureRecognizerDelegate {
         addGestureRecognizer(touch)
     }
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError("not from a file") }
-    @objc private func touched(_ g: UIGestureRecognizer) { if g.state == .began || g.state == .ended { pressedAt = .now } }
+    @objc private func touched(_ g: UIGestureRecognizer) { if g.state == .began { pressedAt = ProcessInfo.processInfo.systemUptime } }
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
-    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) { if presses.contains(where: { $0.key != nil }) { pressedAt = .now }; super.pressesBegan(presses, with: event) }
-    func takePress() -> Bool { defer { pressedAt = nil }; return pressedAt.map { Date.now.timeIntervalSince($0) <= 1.5 } ?? false }
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) { if presses.contains(where: { $0.key != nil }) { pressedAt = ProcessInfo.processInfo.systemUptime }; super.pressesBegan(presses, with: event) }
+    func takePress() -> Bool { defer { pressedAt = nil }; return pressedAt.map { ProcessInfo.processInfo.systemUptime - $0 <= 1.5 } ?? false }
 }
 
 /// The pages of a conversation. One opens as it comes into sight, and the last few stay open, so one that is scrolled back to is as the person left it.
-@MainActor
+@MainActor @Observable
 final class ConnectorPages {
+    var expanded: OpenPageModel?
     static let kept = 4
     private let client: any EngineClient
     private let session: String
-    private var models: [(call: String, model: OpenPageModel)] = []
-    private var heights: [String: CGFloat] = [:]
+    @ObservationIgnored private var models: [(call: String, model: OpenPageModel)] = []
+    @ObservationIgnored private var heights: [String: CGFloat] = [:]
     init(client: any EngineClient, session: String) { self.client = client; self.session = session }
     func page(_ call: String) -> OpenPageModel {
         if let i = models.firstIndex(where: { $0.call == call }) { let m = models.remove(at: i); models.append(m); return m.model }
         let client = client, session = session
         let model = OpenPageModel(height: heights[call] ?? 96, read: { try await client.openPage(session: session, call: call) }, ask: { try await client.pageMessage(session: session, call: call, message: $0, pressed: $1) })
+        model.owner = self
         models.append((call, model))
-        if models.count > Self.kept, let i = models.firstIndex(where: { !$0.model.inSight && $0.call != call }) { let old = models.remove(at: i); heights[old.call] = old.model.height; old.model.close() }
+        if models.count > Self.kept, let i = models.firstIndex(where: { !$0.model.inSight && !$0.model.larger && $0.call != call }) { let old = models.remove(at: i); heights[old.call] = old.model.height; old.model.close() }
         return model
     }
 }
@@ -202,12 +287,19 @@ struct ConnectorPageView: View {
                 }
                 .font(.subheadline).padding(.horizontal, 15).padding(.vertical, 11).bubbleRim()
             } else {
-                Group { if let web = model?.web { Web(view: web) } else { Color(uiColor: UIColor(Theme.botBubble)) } }
+                Group { if let model, !model.larger, let web = model.web { PageWeb(view: web).onGeometryChange(for: CGSize.self) { $0.size } action: { model.resize($0) } } else { Color(uiColor: UIColor(Theme.botBubble)) } }
                     .frame(maxWidth: .infinity).frame(height: model?.height ?? 96).clipShape(BubbleRim.shape).bubbleRim()
                     .accessibilityElement(children: .contain).accessibilityLabel(phoneText("Page from {0}", from)).accessibilityIdentifier(model?.up == true ? "connector-page-up" : "connector-page")
             }
-            if !from.isEmpty { Text(from).font(.caption).foregroundStyle(.secondary).fadesWhenLong().padding(.leading, 6).accessibilityIdentifier("connector-page-from") }
+            HStack {
+                if !from.isEmpty { Text(from).font(.caption).foregroundStyle(.secondary).fadesWhenLong().padding(.leading, 6).accessibilityIdentifier("connector-page-from") }
+                if let model, model.canGrow {
+                    Spacer()
+                    Button("Larger") { model.expand(true) }.font(.subheadline).frame(minHeight: 44).tint(.primary).accessibilityIdentifier("page-larger")
+                }
+            }
         }
+        .sheet(item: Binding(get: { model?.review }, set: { if $0 == nil { model?.review?.finish(false) } })) { PageReviewSheet(review: $0) }
         .onScrollVisibilityChange(threshold: 0.01) { seen in
             steps.notice("in sight: \(seen), known here: \(pages != nil)")
             guard seen, let m = pages?.page(page.call) else { model?.inSight = false; return }
@@ -220,10 +312,11 @@ struct ConnectorPageView: View {
         .onAppear { steps.notice("laid out") }
     }
 
-    private struct Web: UIViewRepresentable {
-        let view: PressedWebView
-        func makeUIView(context: Context) -> UIView { let v = UIView(); place(v); return v }
-        func updateUIView(_ v: UIView, context: Context) { place(v) }
-        private func place(_ v: UIView) { guard view.superview !== v else { return }; view.frame = v.bounds; view.autoresizingMask = [.flexibleWidth, .flexibleHeight]; v.addSubview(view) }
-    }
+}
+
+struct PageWeb: UIViewRepresentable {
+    let view: PressedWebView
+    func makeUIView(context: Context) -> UIView { let v = UIView(); place(v); return v }
+    func updateUIView(_ v: UIView, context: Context) { place(v) }
+    private func place(_ v: UIView) { guard view.superview !== v else { return }; view.frame = v.bounds; view.autoresizingMask = [.flexibleWidth, .flexibleHeight]; v.addSubview(view) }
 }

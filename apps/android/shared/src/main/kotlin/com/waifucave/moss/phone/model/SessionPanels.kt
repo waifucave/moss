@@ -8,6 +8,9 @@ sealed interface SessionEdit {
     data class Title(val value: String) : SessionEdit {
         init { require(value.isNotBlank() && value.length <= 200) }
     }
+    data class Label(val value: String?) : SessionEdit
+    data class Transcript(val value: String) : SessionEdit
+    data object Unread : SessionEdit
     data class Pinned(val value: Boolean) : SessionEdit
     data class Archived(val value: Boolean) : SessionEdit
     /** Under another session in the list, or (none) at the top level. */
@@ -16,23 +19,27 @@ sealed interface SessionEdit {
 
 fun SessionRow.edited(edit: SessionEdit) = when (edit) {
     is SessionEdit.Title -> copy(title = edit.value.trim())
+    is SessionEdit.Label, is SessionEdit.Transcript, SessionEdit.Unread -> this
     is SessionEdit.Pinned -> copy(pinned = edit.value)
     is SessionEdit.Archived -> copy(archived = edit.value)
     is SessionEdit.Under -> copy(placed = true, under = edit.session, pinned = pinned && edit.session == null)
 }
 
 /** One session's own switches: its environment stays awake for it, and which connectors it may use. */
-data class SessionConnector(val id: String, val name: String, val on: Boolean)
+data class SessionPage(val id: String, val name: String)
+data class SessionConnector(val id: String, val name: String, val on: Boolean, val signIn: Boolean = false, val pages: List<SessionPage> = emptyList())
 data class SessionOptions(val awake: Boolean, val connectors: List<SessionConnector>)
 sealed interface SessionOption {
     data class Awake(val on: Boolean) : SessionOption
     data class Connector(val id: String, val on: Boolean) : SessionOption
 }
 
-data class PatchLine(val kind: String, val text: String)
+data class PatchLine(val kind: String, val text: String, val old: Long? = null, val new: Long? = null)
 data class FileChange(val path: String, val status: String, val added: Int, val removed: Int,
-    val lines: List<PatchLine>, val from: String? = null, val binary: Boolean = false, val tooLarge: Boolean = false)
-data class SessionChanges(val files: List<FileChange>, val notice: String? = null)
+    val lines: List<PatchLine>, val from: String? = null, val binary: Boolean = false, val tooLarge: Boolean = false,
+    val mark: String? = null, val seen: Boolean = false, val sourcePath: String = path)
+data class SessionChanges(val files: List<FileChange>, val notice: String? = null,
+    val base: String? = null, val bases: List<String> = emptyList(), val target: String? = null, val targets: List<String> = emptyList())
 data class FolderItem(val name: String, val folder: Boolean)
 class SessionFilePage(val entries: List<FolderItem>? = null, val data: ByteArray? = null, val next: Long? = null,
                       val size: Long? = null, val modified: Long? = null)

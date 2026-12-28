@@ -2,7 +2,7 @@
 // given what a docs page needs: an id and an anchor on every h2 and h3, wide tables in a scroller, and pictures of the
 // apps, written in the Markdown as one line of their own:
 //
-//   {{picture moss-panel "What the picture shows" "Its caption"}}
+//   {{picture moss-card "What the picture shows" "Its caption"}}
 import { esc } from "./html";
 import { picture } from "./pictures";
 

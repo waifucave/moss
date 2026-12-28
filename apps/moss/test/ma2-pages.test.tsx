@@ -66,10 +66,10 @@ async function botTab(r: { container: HTMLElement }, tab: string): Promise<void>
 
 /** MOSS's window bridge over the real engine seam, as main wires it (no press gate: there is no main here). Every call
  *  the page makes is recorded by name. */
-async function setup(opts: { connector?: ToolsAnswer; longTalk?: { bot: string; messages: number; calls?: number }; models?: unknown[]; routinesAway?: string[]; routineOn?: string } = {}): Promise<{ e: FakeEngine; engine: MossEngine; bridge: MossBridge; used: string[]; opened: string[] }> {
+async function setup(opts: { connector?: ToolsAnswer; longTalk?: { bot: string; messages: number; calls?: number }; models?: unknown[]; routinesAway?: string[]; routineOn?: string; routineTriggers?: Parameters<typeof startFakeEngine>[0]["routineTriggers"] } = {}): Promise<{ e: FakeEngine; engine: MossEngine; bridge: MossBridge; used: string[]; opened: string[] }> {
   const home = mkdtempSync(join(tmpdir(), "ma2-"));
   homes.push(home);
-  const e = await startFakeEngine({ home, picturePng: PNG, frameMs: 100, ...(opts.connector !== undefined ? { connector: opts.connector } : {}), ...(opts.longTalk !== undefined ? { longTalk: opts.longTalk } : {}), ...(opts.routinesAway !== undefined ? { routinesAway: opts.routinesAway } : {}), ...(opts.routineOn !== undefined ? { routineOn: opts.routineOn } : {}), ...(opts.models !== undefined ? { models: opts.models as never } : {}) });
+  const e = await startFakeEngine({ home, picturePng: PNG, frameMs: 100, ...(opts.connector !== undefined ? { connector: opts.connector } : {}), ...(opts.longTalk !== undefined ? { longTalk: opts.longTalk } : {}), ...(opts.routinesAway !== undefined ? { routinesAway: opts.routinesAway } : {}), ...(opts.routineOn !== undefined ? { routineOn: opts.routineOn } : {}), ...(opts.routineTriggers !== undefined ? { routineTriggers: opts.routineTriggers } : {}), ...(opts.models !== undefined ? { models: opts.models as never } : {}) });
   closers.push(() => e.close());
   const client = (await dial(daemonEndpoint(home)))!;
   closers.push(() => client.close());
@@ -1626,6 +1626,66 @@ describe("the side panel's routines", () => {
     await click(row("juniper-inbox").querySelector("[data-routine-save]"));
     await until(() => row("juniper-inbox").querySelector("[data-routine-form]") === null);
     expect(callsOf(e, "routine.edit").at(-1)).toEqual({ bot: "juniper", id: "juniper-inbox", patch: { thread: "main" } });
+    r.unmount();
+  });
+});
+
+describe("a routine a plugin's trigger starts", () => {
+  test("shows what it waits for in the plugin's own fields, and sends only what was changed", async () => {
+    const { e, engine } = await setup({ routineTriggers: { "juniper-inbox": {
+      type: "gmail", title: "When a mail comes in Gmail", fields: { from: "anna@example.com", every: "15m" },
+      form: [{ key: "from", title: "From", required: true, example: "anna@example.com" }, { key: "subject", title: "Words in the subject" }, { key: "every", title: "Looks every", max: 20 }],
+    } } });
+    const r = render(h(SidePanel, { bot: engine.view().bots.find((b) => b.id === "juniper")!, onClose: () => {} }));
+    await until(() => r.container.querySelectorAll("[data-routine]").length === 5);
+    await click(r.container.querySelector("[data-panel-tab=routines] [role=tab]"));
+    const row = () => r.container.querySelector("[data-routine=juniper-inbox]")!, field = (key: string) => row().querySelector<HTMLInputElement>(`[data-routine-field=${key}]`)!;
+    const type = (key: string, value: string) => act(async () => { fireEvent.change(field(key), { target: { value } }); });
+    await click(row().querySelector("[data-routine-edit]"));
+    await until(() => row().querySelector("[data-routine-trigger=gmail]") !== null);
+    expect(row().querySelector("[data-routine-trigger] legend")!.textContent).toBe("When a mail comes in Gmail");
+    expect([...row().querySelectorAll<HTMLInputElement>("[data-routine-field]")].map((x) => [x.closest("label")!.textContent, x.value])).toEqual([["From", "anna@example.com"], ["Words in the subject", ""], ["Looks every", "15m"]]);
+    // What it can't be without can't be emptied; an example says that it is one.
+    await type("from", "");
+    expect(field("from").placeholder).toBe("For example, anna@example.com");
+    expect(row().querySelector<HTMLButtonElement>("[data-routine-save]")!.disabled).toBe(true);
+    await type("from", "anna@example.com");
+    // The plugin's why stands beside it, and the form stays.
+    await type("every", "1m");
+    await click(row().querySelector("[data-routine-save]"));
+    await until(() => row().querySelector("[data-routine-said]") !== null);
+    expect(row().querySelector("[data-routine-said]")!.textContent).toContain("at the closest");
+    await type("every", "");
+    await type("subject", "parcel");
+    await click(row().querySelector("[data-routine-save]"));
+    await until(() => row().querySelector("[data-routine-form]") === null);
+    expect(callsOf(e, "routine.edit").at(-1)).toEqual({ bot: "juniper", id: "juniper-inbox", patch: { trigger: { type: "gmail", fields: { subject: "parcel", every: "" } } } });
+    r.unmount();
+  });
+});
+
+describe("a routine that waits for somebody by an id", () => {
+  test("shows the name; another field changed leaves whom it waits for alone, and a name that is written goes as it is", async () => {
+    const { e, engine } = await setup({ routineTriggers: { "juniper-inbox": {
+      type: "slack", title: "When a Slack message comes", fields: { in: "U0ANNA00001" }, names: { in: "Anna Example" },
+      form: [{ key: "in", title: "Channel or person", required: true }, { key: "words", title: "With the words" }],
+    } } });
+    const r = render(h(SidePanel, { bot: engine.view().bots.find((b) => b.id === "juniper")!, onClose: () => {} }));
+    await until(() => r.container.querySelectorAll("[data-routine]").length === 5);
+    await click(r.container.querySelector("[data-panel-tab=routines] [role=tab]"));
+    const row = () => r.container.querySelector("[data-routine=juniper-inbox]")!, field = (key: string) => row().querySelector<HTMLInputElement>(`[data-routine-field=${key}]`)!;
+    const type = (key: string, value: string) => act(async () => { fireEvent.change(field(key), { target: { value } }); });
+    const saves = async (key: string, value: string) => {
+      await click(row().querySelector("[data-routine-edit]"));
+      await until(() => row().querySelector("[data-routine-trigger=slack]") !== null);
+      expect(field("in").value).toBe("Anna Example");
+      await type(key, value);
+      await click(row().querySelector("[data-routine-save]"));
+      await until(() => row().querySelector("[data-routine-form]") === null);
+      return (callsOf(e, "routine.edit").at(-1) as { patch: unknown }).patch;
+    };
+    expect(await saves("words", "parcel")).toEqual({ trigger: { type: "slack", fields: { words: "parcel" } } });
+    expect(await saves("in", "Ben Sample")).toEqual({ trigger: { type: "slack", fields: { in: "Ben Sample" } } });
     r.unmount();
   });
 });

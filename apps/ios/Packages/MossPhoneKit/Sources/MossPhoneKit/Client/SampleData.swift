@@ -61,14 +61,14 @@ public enum SampleData {
     public static func conversation(for bot: String) -> [ChatMessage] {
         switch bot {
         case "wren":
-            return [.routine(id: "wren-1", name: "Morning brief", text: """
+            return [ChatMessage(id: "wren-1", role: .bot, text: """
                 **Two updates** before the team meeting.
 
                 - The release checks passed.
                 - Three new issues need review.
 
                 Read the [weekly report](https://example.com/report).
-                """, failed: false, at: ago(240))]
+                """, at: ago(240))]
         case "alpha":
             return [
                 ChatMessage(id: "m1", role: .user, text: "Can you ship the docs fix tonight?", at: ago(3900), device: nil),
@@ -391,6 +391,37 @@ public enum SampleData {
             row("th4", ago(60), ThinkingBlock(blockId: "th4", live: true, title: "Checking that all fifty runs pass before the timeout and the retry budget run out")),
         ]
     }
+
+    /// A coding session that wrote to other agents (`-sentMessages`): one with a summary, one with none, and one that didn't arrive.
+    static let sentMessages: [ChatMessage] = {
+        func row(_ n: Int, _ step: WorkStep) -> ChatMessage { var m = ChatMessage(id: "c3#\(n)", role: .note, text: "", at: ago(Int64(40 - n))); m.step = step; return m }
+        func said(_ n: Int, _ role: MessageRole, _ text: String) -> ChatMessage { ChatMessage(id: "c3#\(n)", role: role, text: text, at: ago(Int64(40 - n))) }
+        return [
+            said(1, .user, "Ask the others how far they are."),
+            row(2, WorkStep(call: "one", name: "mcp__moss__SendMessage", sends: true, summary: "Ask how many crates of spring pears are still in the shed")),
+            row(3, WorkStep(call: "one", name: nil, failed: false)),
+            said(4, .agent, "The shed is asked."),
+            row(5, WorkStep(call: "two", name: "SendMessage", sends: true)),
+            row(6, WorkStep(call: "two", name: nil, failed: false)),
+            said(7, .agent, "And the harvest team."),
+            row(8, WorkStep(call: "three", name: "SendMessage", sends: true, summary: "Ask for the labels")),
+            row(9, WorkStep(call: "three", name: nil, failed: true)),
+        ]
+    }()
+    /// A coding session's quiet lines (`-scenario quietLines`), as a session's log tells them.
+    static let quietLines: [ChatMessage] = [
+        ChatMessage(id: "c1#1", role: .user, text: "Check the orchard packing lists", at: ago(900)),
+        .quiet(.began, id: "c1#2", at: ago(899)),
+        ChatMessage(id: "c1#3", role: .agent, text: "The three checks have started.", at: ago(880)),
+        .quiet(.compacted(tokens: 317_842), id: "c1#4", at: ago(400)),
+        ChatMessage(id: "c1#5", role: .user, text: "Read the harvest notes", at: ago(16)),
+        .quiet(.began, id: "c1#6", at: ago(15)),
+        .quiet(.connection, id: "c1#7", at: ago(12)),
+        .quiet(.ended(FinishedTask(title: "Check the labels on the spring pear harvest", end: .failed), task: "labels"), id: "c1#8", at: ago(10)),
+        .quiet(.ended(FinishedTask(title: "Count the empty crates", end: .completed), task: "crates"), id: "c1#9", at: ago(9)),
+        .quiet(.ended(FinishedTask(title: "Weigh the pear baskets", end: .completed), task: "baskets"), id: "c1#10", at: ago(8)),
+        { var note = ChatMessage(id: "c1#11", role: .note, text: "Two labels were missing from crate 4.", at: ago(7)); note.reportOf = "labels"; return note }(),
+    ]
 
     static let codeReview = [
         ChatMessage(id: "review-request", role: .user, text: "What should I check on the phone?", at: ago(640)),

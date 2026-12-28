@@ -77,15 +77,49 @@ function File({ item, look, on, props }: { item: LibraryItem; look: LibraryProps
   );
 }
 
+/** A GIF's default frame, never putting the animated image on screen while motion is reduced. */
+function Gif({ url, name }: { url: string; name: string }) {
+  const [motion] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)"));
+  const [still, setStill] = useState(motion.matches);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const change = () => setStill(motion.matches);
+    motion.addEventListener("change", change);
+    change();
+    return () => motion.removeEventListener("change", change);
+  }, [motion]);
+  useEffect(() => {
+    const target = canvas.current;
+    if (!still || !target) return;
+    const image = new Image();
+    image.onload = () => {
+      target.width = image.naturalWidth;
+      target.height = image.naturalHeight;
+      target.getContext("2d")?.drawImage(image, 0, 0);
+    };
+    image.src = url;
+    return () => { image.onload = null; };
+  }, [still, url]);
+  return still ? <canvas ref={canvas} className="cl-library__whole" role="img" aria-label={name} /> : <img className="cl-library__whole" src={url} alt={name} />;
+}
+
+/** The same player in the Library and in a file tab. */
+export function LibraryMedia({ url, mediaType, name }: { url: string; mediaType: string; name: string }) {
+  const [failed, setFailed] = useState<string>();
+  if (failed === url) return <p className="cl-library__say" role="alert">{L.noView}</p>;
+  if (mediaType === "image/gif") return <Gif url={url} name={name} />;
+  if (mediaType.startsWith("image/")) return <img className="cl-library__whole" src={url} alt={name} />;
+  const Player = mediaType.startsWith("video/") ? "video" : "audio";
+  return <Player key={url} className={Player === "video" ? "cl-library__whole" : "cl-library__sound"} src={url} aria-label={name} controls preload="metadata" onError={() => setFailed(url)} />;
+}
+
 function Body({ item, shown, viewer }: { item: LibraryItem; shown: LibraryShown | undefined; viewer?: ReactNode }): ReactNode {
   if (item.off === true) return <p className="cl-library__say">{L.offLong(item.name, item.computer)}</p>;
   if (shown?.why === undefined && viewer !== undefined) return <>{shown?.partsAway === true && <p className="cl-library__say">{L.partsAway}</p>}<div className="cl-library__viewer">{viewer}</div></>;
   if (shown === undefined) return <p className="cl-library__say" role="status">{L.loading}</p>;
   if (shown.why !== undefined) return <p className="cl-library__say" role="alert">{shown.why}</p>;
   if (shown.text !== undefined) return <>{shown.cut === true && <p className="cl-library__say">{L.cut}</p>}<pre className="cl-library__text" data-prose={item.kind === "document" || undefined} tabIndex={0}>{shown.text}</pre></>;
-  if (shown.url !== undefined && shown.mediaType?.startsWith("image/")) return <img className="cl-library__whole" src={shown.url} alt={item.name} />;
-  if (shown.url !== undefined && shown.mediaType?.startsWith("video/")) return <video className="cl-library__whole" src={shown.url} controls />;
-  if (shown.url !== undefined && shown.mediaType?.startsWith("audio/")) return <audio className="cl-library__sound" src={shown.url} controls />;
+  if (shown.url !== undefined && shown.mediaType !== undefined && /^(image|video|audio)\//.test(shown.mediaType)) return <LibraryMedia url={shown.url} mediaType={shown.mediaType} name={item.name} />;
   return <div className="cl-library__nothing"><Icon name={iconOf(item)} size={32} /><p className="cl-library__say">{L.noView}</p></div>;
 }
 

@@ -9,8 +9,23 @@ if [ "$1" = after ] && [[ "${PICTURES_ONLY:-}" == *native-row* ]]; then
   grep -E 'initWithItems|selectedSegmentIndex|setImage:|imageForSegmentAtIndex|[Gg]lass|[Tt]racking' "$HEADER" | sed 's/^/IW SDK /'
 fi
 LABEL="$1"; IOS="$2"; SIM="$3"; DD="$4"; OUT="$5"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$OUT"
 cd "$IOS"
+if [ "${PICTURES_ONLY:-}" = '^moss-wide-window$' ]; then
+  [ "${GITHUB_ACTIONS:-}" = true ] || exit 2
+  # Apply the same window constraint to both fake hosts, without touching either revision's package.
+  # These checkout-only fixtures are never present in a normal build.
+  cp "$SCRIPT_DIR/WindowPictures.swift" UITests/MOSS/WindowPictures.swift || exit 1
+  python3 -I - <<'PY' || exit 1
+from pathlib import Path
+host = Path("Apps/MOSS/MOSSApp.swift")
+source = host.read_text()
+root = "MossRoot(engine: engine)"
+assert source.count(root) == 1
+host.write_text(source.replace(root, root + '.frame(width: ProcessInfo.processInfo.arguments.contains("-pictureNarrow") ? 640 : nil)'))
+PY
+fi
 xcodegen generate || exit 1
 # The apps resolve the shared package's dependencies as it pins them (OpenUI and swift-syntax), when it pins any.
 if [ -f Packages/MossPhoneKit/Package.resolved ]; then
@@ -74,6 +89,11 @@ shoot() { # appearance, prefix, bundle, name, args...
     case "$name" in
       layout-rest|layout-open|layout-session-menu) test=testSession ;;
       layout-projects|layout-list-menu) test=testProjects ;;
+      list-menu) test=testListMenu ;;
+      list-menu-largest) test=testListMenuLargest ;;
+      list-menu-view) test=testListMenuView ;;
+      list-menu-more) test=testListMenuMore ;;
+      list-menu-account) test=testListMenuAccount ;;
       layout-effort|layout-advanced) test=testEffort ;;
       layout-plus) test=testPlus ;;
       chats-menu) test=testChat ;;
@@ -90,6 +110,7 @@ shoot() { # appearance, prefix, bundle, name, args...
       layout-changes) test=testChanges ;;
       layout-files) test=testFiles ;;
       layout-options) test=testOptions ;;
+      usage|usage-*) test=testUsage ;;
       composer-picker) test=testCompactPicker ;;
       composer-plus) test=testExpandedPicker ;;
       model-menu|model-menu-other) test=testModelMenu ;;
@@ -275,6 +296,11 @@ for AP in light dark; do
   shoot $AP code $CODE layout-rest -screen session -open c1 -scenario codeLayout
   shoot $AP code $CODE words-in-a-sentence -screen session -open c3 -scenario codeLayout
   shoot $AP code $CODE layout-open -screen session -open c1 -scenario codeLayout -focus
+  # The plan's ring in the list's bar, nearly empty and full.
+  for used in 5 100; do shoot $AP code $CODE ring-$used -screen sessions -scenario work -planUsed $used; done
+  shoot $AP code $CODE ring-100-largest -screen sessions -scenario work -planUsed 100 -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  # After only: the rows are new to the page and to the fake.
+  if [ "$LABEL" = after ]; then for name in usage usage-chart usage-bots usage-ja usage-chart-ja usage-bots-ja usage-largest usage-chart-largest usage-shares-largest; do shoot $AP code $CODE $name; done; fi
   shoot $AP code $CODE layout-projects -screen sessions -scenario codeLayout
   if [ -f UITests/MOSSCode/CodeLayoutPictures.swift ]; then
     shoot $AP code $CODE layout-plus
@@ -327,6 +353,20 @@ for AP in light dark; do
     for part in menu first held about begun list; do shoot $AP code $CODE side-ask-$part; done
     shoot $AP code $CODE side-ask-slash-off -screen session -open c5 -scenario branches -draft /bt -focus
   fi
+  shoot $AP code $CODE sent-messages -screen session -open c3 -scenario quiet -sentMessages
+  shoot $AP code $CODE agents-step -screen session -open c3 -scenario work -agentGroup
+  shoot $AP code $CODE agents-step-largest -screen session -open c3 -scenario work -agentGroup -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP code $CODE sent-messages-largest -screen session -open c3 -scenario quiet -sentMessages -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  # The session list's menu with three environments, and the list's foot behind the message field and the tabs.
+  if [ "$LABEL" = after ] || grep -q 'func testListMenu(' UITests/MOSSCode/CodeLayoutPictures.swift; then
+    shoot $AP code $CODE list-menu
+    shoot $AP code $CODE list-menu-largest
+  fi
+  if [ "$LABEL" = after ] || grep -q 'func testListMenuView(' UITests/MOSSCode/CodeLayoutPictures.swift; then
+    for n in view more account; do shoot $AP code $CODE list-menu-$n; done
+  fi
+  shoot $AP code $CODE list-foot -screen sessions -scenario threeHosts
+  shoot $AP code $CODE list-foot-largest -screen sessions -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE nest-list -screen session -open c1 -scenario nested -sidebar
   if [ "$LABEL" = after ] || grep -q 'func testNest(' UITests/MOSSCode/CodeLayoutPictures.swift; then
     shoot $AP code $CODE nest-menu
@@ -380,10 +420,10 @@ for AP in light dark; do
   shoot $AP moss $MOSS home-unreachable -screen home -scenario unreachable
   shoot $AP moss $MOSS home-empty -screen home -scenario empty
   shoot $AP moss $MOSS conversation-resting -screen conversation
+  shoot $AP moss $MOSS bot-voice -screen conversation -open alpha -scenario quiet -botVoiceSheet
   shoot $AP moss $MOSS provider-words -screen conversation -scenario quiet -open alpha -settingsTab provider-words
   shoot $AP moss $MOSS provider-words-long -screen conversation -scenario quiet -open alpha -settingsTab provider-words-long
   shoot $AP moss $MOSS reply-quote -screen conversation -scenario quiet -draft "I can check that." -controls reply
-  shoot $AP moss $MOSS routine-result -screen conversation -open wren
   shoot $AP moss $MOSS conversation-top -screen conversation -scrollTop
   shoot $AP moss $MOSS conversation-top-reconnecting -screen conversation -scrollTop -reconnecting
   shoot $AP moss $MOSS conversation-midturn -screen conversation -scenario midTurn
@@ -442,6 +482,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS settings-largest -screen settings -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS settings-switch -screen settings -scenario threeHosts
   shoot $AP moss $MOSS settings-version -screen settings -scenario quiet -settingsTab phone
+  shoot $AP moss $MOSS settings-language-ja -screen settings -scenario quiet -settingsTab phone -moss.phone.language system -AppleLanguages '(fr,ja,en)'
   shoot $AP moss $MOSS settings-hosts -screen settings -scenario multiHost -settingsTab phone
   # The local model's download, its one line in Settings, Models.
   for STATE in waiting coming paused no-room; do
@@ -529,7 +570,21 @@ for AP in light dark; do
   shoot $AP moss $MOSS bot-routines -screen conversation -open alpha -settingsTab routines
   shoot $AP moss $MOSS bot-routines-largest -screen conversation -open alpha -settingsTab routines -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS bot-routine-edit -screen conversation -open alpha -settingsTab routine-edit
+  shoot $AP moss $MOSS bot-routine-edit-largest -screen conversation -open alpha -settingsTab routine-edit -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS bot-routine-new -screen conversation -open alpha -settingsTab routine-new
+  # One whose time is in another zone, and one that didn't run.
+  shoot $AP moss $MOSS bot-routine-zone -screen conversation -scenario everything -open juniper -settingsTab routine-edit:juniper-prices
+  shoot $AP moss $MOSS bot-routine-didnt-run -screen conversation -scenario everything -open ember -settingsTab routine-edit:ember-cake
+  # One that a Slack message starts: its fields, a change that is still checked, one that was refused, and one whose trigger can only be read.
+  T="-screen conversation -scenario everything -open tansy -settingsTab"; LARGEST="-UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL"
+  shoot $AP moss $MOSS bot-routine-trigger $T routine-edit:tansy-anna
+  shoot $AP moss $MOSS bot-routine-trigger-ja $T routine-edit:tansy-anna -moss.phone.language ja
+  shoot $AP moss $MOSS bot-routine-trigger-largest $T routine-edit:tansy-anna $LARGEST
+  shoot $AP moss $MOSS bot-routine-trigger-asks $T routine-edit-asks:tansy-anna -slowCheck
+  shoot $AP moss $MOSS bot-routine-trigger-asks-ja $T routine-edit-asks:tansy-anna -slowCheck -moss.phone.language ja
+  shoot $AP moss $MOSS bot-routine-trigger-refused $T routine-edit-refused:tansy-anna
+  shoot $AP moss $MOSS bot-routine-trigger-refused-largest $T routine-edit-refused:tansy-anna $LARGEST
+  shoot $AP moss $MOSS bot-routine-trigger-read $T routine-edit:tansy-tickets
   shoot $AP moss $MOSS agents -screen conversation -open alpha -settingsTab agents
   shoot $AP moss $MOSS agents-largest -screen conversation -open alpha -settingsTab agents -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS films -screen conversation -scenario everything -open tansy
@@ -688,6 +743,13 @@ for AP in light dark; do
   shoot $AP code $CODE thinking-open -screen session -open c1 -scenario thinking -thinkingOpen -scrollTop
   shoot $AP code $CODE thinking-largest -screen session -open c1 -scenario thinking -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE thinking-open-largest -screen session -open c1 -scenario thinking -thinkingOpen -scrollTop -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  # MOSS Code's quiet lines: a compaction, the model out of reach, background tasks that ended and a request tried again; then what can be opened,
+  # opened; both again at the largest text.
+  shoot $AP code $CODE quiet-lines -screen session -open c1 -scenario quietLines
+  shoot $AP code $CODE quiet-lines-open -screen session -open c1 -scenario quietLines -quietOpen
+  shoot $AP code $CODE quiet-lines-largest -screen session -open c1 -scenario quietLines -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP code $CODE quiet-lines-open-largest -screen session -open c1 -scenario quietLines -quietOpen -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP code $CODE quiet-lines-ja -screen session -open c1 -scenario quietLines -moss.phone.language ja
   code_pictures "$AP" || picture_failure=1
 done
 
@@ -818,17 +880,19 @@ alone() {
   xcrun simctl bootstatus "$2" -b >/dev/null
 }
 
-# MOSS on an iPad on its side (after only, and only when it is asked for: a simulator of its own).
-if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *wide-* ]]; then
+# MOSS on an iPad. The window comparison uses the same test and simulator model before and after.
+if { [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *wide-* ]]; } || [ "${PICTURES_ONLY:-}" = '^moss-wide-window$' ]; then
   WIDE="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
   alone "$SIM" "$WIDE"
   xcrun simctl status_bar "$WIDE" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
   wide_test=MOSSUITests/WidePictures
+  wide_args=()
+  if [ "$PICTURES_ONLY" = '^moss-wide-window$' ]; then wide_test=MOSSUITests/WindowPictures; wide_args+=("TARGETED_DEVICE_FAMILY=1,2"); fi
   if [ "$PICTURES_ONLY" = '^moss-(wide-)?provider-words' ]; then wide_test="$wide_test/testProviderWords"; fi
   if [ "$PICTURES_ONLY" = '^moss-(wide-)?warnings' ]; then wide_test="$wide_test/testWarnings"; fi
   xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$WIDE" \
     -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
-    -parallel-testing-enabled NO "-only-testing:$wide_test" > "$DD/wide.log" 2>&1 || { picture_failure=1; echo "@@FAIL wide pictures"; tail -40 "$DD/wide.log" | cut -c1-400; }
+    -parallel-testing-enabled NO "-only-testing:$wide_test" ${wide_args[@]+"${wide_args[@]}"} > "$DD/wide.log" 2>&1 || { picture_failure=1; echo "@@FAIL wide pictures"; tail -40 "$DD/wide.log" | cut -c1-400; }
   grep -E "Test Case|error:" "$DD/wide.log" | cut -c1-300 | tail -20
   container="$(xcrun simctl get_app_container "$WIDE" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-wide-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL wide copy"; }
   alone "$WIDE" "$SIM"
@@ -881,14 +945,39 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *remote-screen* ]]; then
   [ "$before" = "$SIM" ] || alone "$before" "$SIM"
 fi
 
+# A bot's Screen page, and its screen taken over (UITests/MOSS/BotScreenUITests.swift), on the phone and on an iPad.
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *bot-screen* ]]; then
+  xcrun simctl ui "$SIM" appearance light
+  TABLET="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
+  before="$SIM"
+  for on in "iphone:$SIM" "ipad:$TABLET"; do
+    device="${on%%:*}"; udid="${on#*:}"
+    [ "$udid" = "$before" ] || { alone "$before" "$udid"; before="$udid"; }
+    xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+    log="$DD/bot-screen-$device.log"
+    TEST_RUNNER_MOSS_SCREEN_PICTURES=1 TEST_RUNNER_MOSS_SCREEN_DEVICE="$device" xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$udid" \
+      -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO -only-testing:MOSSUITests/BotScreenUITests > "$log" 2>&1 \
+      || { picture_failure=1; echo "@@FAIL a bot's screen on $device"; }
+    grep -E "Test Case|error:|Executed" "$log" | cut -c1-600 | tail -40
+    container="$(xcrun simctl get_app_container "$udid" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-bot-screen-"$device"-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL a bot's screen on $device: no pictures"; }
+  done
+  [ "$before" = "$SIM" ] || alone "$before" "$SIM"
+fi
+
 # MOSS Code on an iPad (the same way).
-if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *code-ipad-* ]]; then
+if [[ "${PICTURES_ONLY:-}" == *code-ipad-ring* ]] || { [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *code-ipad-* ]]; }; then
   PAD="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
   alone "$SIM" "$PAD"
+  # Only those asked for by name: the whole set takes half an hour.
+  pad_tests=()
+  [[ "$PICTURES_ONLY" == *code-ipad-agents* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testAgents")
+  [[ "$PICTURES_ONLY" == *code-ipad-usage* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testUsage")
+  [[ "$PICTURES_ONLY" == *code-ipad-ring* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testPlanRing")
+  [ "${#pad_tests[@]}" -gt 0 ] || pad_tests=("-only-testing:MOSSCodeUITests/CodePadPictures")
   xcrun simctl status_bar "$PAD" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
   xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSSCode -destination "id=$PAD" \
     -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
-    -parallel-testing-enabled NO -only-testing:MOSSCodeUITests/CodePadPictures > "$DD/code-ipad.log" 2>&1 || { picture_failure=1; echo "@@FAIL MOSS Code's iPad pictures"; tail -40 "$DD/code-ipad.log" | cut -c1-400; }
+    -parallel-testing-enabled NO "${pad_tests[@]}" > "$DD/code-ipad.log" 2>&1 || { picture_failure=1; echo "@@FAIL MOSS Code's iPad pictures"; tail -40 "$DD/code-ipad.log" | cut -c1-400; }
   grep -E "Test Case|error:" "$DD/code-ipad.log" | cut -c1-300 | tail -20
   container="$(xcrun simctl get_app_container "$PAD" "$CODE.uitests.xctrunner" data)" && cp "$container"/tmp/code-ipad-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL MOSS Code's iPad copy"; }
   alone "$PAD" "$SIM"
@@ -960,6 +1049,21 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *photo-swipe* ]]; then
   container="$(xcrun simctl get_app_container "$SIM" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-*-swiped*.png "$OUT/" || { picture_failure=1; echo "@@FAIL swipe copy"; }
 fi
 
+# The pictures of one message in their row, on an iPhone and on an iPad.
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *photo-row* ]]; then
+  PAD="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
+  for on in "$SIM" "$PAD"; do
+    if [ "$on" = "$PAD" ]; then alone "$SIM" "$PAD"; xcrun simctl status_bar "$PAD" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true; fi
+    xcrun simctl ui "$on" appearance light
+    xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$on" \
+      -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
+      -parallel-testing-enabled NO -only-testing:MOSSUITests/WidePictures/testPhotoRow > "$DD/photo-row.log" 2>&1 || { picture_failure=1; echo "@@FAIL photo row pictures"; tail -40 "$DD/photo-row.log" | cut -c1-400; }
+    grep -E "Test Case|error:" "$DD/photo-row.log" | cut -c1-300 | tail -20
+    container="$(xcrun simctl get_app_container "$on" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-*-photo-row-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL photo row copy"; }
+  done
+  alone "$PAD" "$SIM"
+fi
+
 # A report in several bubbles with one of them held, and the thread a reply to it opens: both need a finger.
 if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *report-held* ]]; then
   xcrun simctl ui "$SIM" appearance light
@@ -984,7 +1088,7 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *moss-icon* ]]; then
 fi
 
 # A connector's page, drawn and used by touch.
-if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *connector-page* ]]; then Scripts/connector-page-pictures.sh "$SIM" "$DD" "$OUT" || picture_failure=1; fi
+if [ -x Scripts/connector-page-pictures.sh ] && [[ "${PICTURES_ONLY:-}" == *connector-page* ]]; then Scripts/connector-page-pictures.sh "$SIM" "$DD" "$OUT" || picture_failure=1; fi
 
 print_new
 echo "@@MANIFEST $LABEL $N pictures"

@@ -57,6 +57,7 @@ public struct PhoneKeys {
     var new: (() -> Void)?
     var search: (() -> Void)?
     var settings: (() -> Void)?
+    var place: ((BotPlace) -> Void)?
     var close: (() -> Void)?
 }
 
@@ -92,6 +93,8 @@ public struct MossKeyCommands: Commands {
         CommandMenu(phoneText("Bots")) {
             Button(phoneText("Search")) { keys?.search?() }.keyboardShortcut("k").disabled(keys?.search == nil)
             Button(phoneText("Find")) { keys?.search?() }.keyboardShortcut("f").disabled(keys?.search == nil)
+            Button(phoneText("Routines")) { keys?.place?(.routines) }.keyboardShortcut("r", modifiers: [.command, .shift]).disabled(keys?.place == nil)
+            Button(phoneText("Library")) { keys?.place?(.library) }.keyboardShortcut("l", modifiers: [.command, .shift]).disabled(keys?.place == nil)
             Button(phoneText("Close")) { keys?.close?() }.keyboardShortcut(.escape, modifiers: []).disabled(keys?.close == nil)
             Divider()
             Button(phoneText("Previous Bot")) { keys?.step?(-1) }.keyboardShortcut(.upArrow, modifiers: .option).disabled(keys?.step == nil)

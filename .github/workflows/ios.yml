@@ -11,8 +11,8 @@ on:
     # The integration branch (lane-int/moss) runs this twice a day from nightly-lane-int.yml (workflow_dispatch); a push to it does not start it.
     branches: ["lane/ia-**", "lane/iw-**"]
     paths: ["apps/ios/**", "packages/protocol/generated/**", "packages/core/test/approvals/engine-cards.json", "packages/plugin-sdk/src/ui/faces/**", "packages/plugin-sdk/src/ui/session-icons/**", "plugins/moss/plugins/conversation/openui-spec.json", "plugins/moss/plugins/conversation/link-cases.json", "plugins/moss/plugins/conversation/bubble-cases.json", "apps/moss/src/main/engine.ts", ".github/workflows/ios.yml"]
-  pull_request:
-    paths: ["apps/ios/**", "packages/protocol/generated/**", "packages/core/test/approvals/engine-cards.json", "packages/plugin-sdk/src/ui/faces/**", "packages/plugin-sdk/src/ui/session-icons/**", "plugins/moss/plugins/conversation/openui-spec.json", "plugins/moss/plugins/conversation/link-cases.json", "plugins/moss/plugins/conversation/bubble-cases.json", "apps/moss/src/main/engine.ts", ".github/workflows/ios.yml"]
+  # A pull request's check: ios-pull-request.yml calls this, unless the all-day set has its very commit.
+  workflow_call:
   workflow_dispatch:
     inputs:
       quick:
@@ -45,7 +45,7 @@ on:
         default: false
 
 # A run by hand says which it is: `scripts/ci/lane start` ends an older quick run, never a full one; a newer run of this workflow ends either.
-run-name: ${{ github.event_name == 'workflow_dispatch' && format('{0}{1}', inputs.quick && 'iOS apps · quick' || 'iOS apps · full', inputs.keep && ' · kept' || '') || '' }}
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('{0}{1}', inputs.quick && 'iOS apps · quick' || inputs.tall_card_repeat && 'iOS apps · the tall card' || 'iOS apps · full', inputs.keep && ' · kept' || '') || '' }}
 
 permissions:
   contents: read
@@ -311,7 +311,13 @@ jobs:
           trap 'kill "$BUSY" 2>/dev/null || true' EXIT
           set -o pipefail
           python3 -I Scripts/simulator.py test -xctestrun "$XCTESTRUN" -retry-tests-on-failure -test-iterations 2 -collect-test-diagnostics never "${ONLY[@]}" -resultBundlePath "$RUNNER_TEMP/ui.xcresult" | tee "$RUNNER_TEMP/ui.log" | awk '/AUDIT|VISUAL|IW |Test Case .*(started|passed|failed)|error:|XCTAssert|Executed|TEST (EXECUTE )?(SUCC|FAIL)/ { print substr($0, 1, 400); fflush() }'
-      # What hung goes on after its step was stopped, and takes the Mac with it: ended first, so the steps below get to say its name.
+      # log show needs a live device. Bound it before cleanup, even when XCTest failed.
+      - name: When iOS drew its wallpapers
+        if: ${{ !cancelled() && steps.ui.conclusion != 'skipped' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        run: python3 -I Scripts/simulator.py wallpapers
+      # Stop what the failed step left running so the remaining steps can report.
       - name: End what the stopped tests left running
         if: ${{ !cancelled() && steps.ui.outcome == 'failure' }}
         timeout-minutes: 2
@@ -319,20 +325,12 @@ jobs:
           tail -n 40 "$RUNNER_TEMP/ui.log" | cut -c1-300 || true
           ps -Ao pcpu,etime,comm -r | head -8 || true
           # Whether the simulator went down by itself, and what it says of it (run 51858563367).
-          xcrun simctl list devices | grep "$SIM" || true
+          python3 -I Scripts/simulator.py state
           grep -F "$SIM" "$HOME/Library/Logs/CoreSimulator/CoreSimulator.log" | tail -n 40 | cut -c1-300 || true
-          xcrun simctl shutdown "$SIM" || true
+          python3 -I Scripts/simulator.py shutdown
       - name: What kept the Mac busy
         if: ${{ !cancelled() && steps.ui.conclusion != 'skipped' }}
         run: python3 -I Scripts/mac-busy.py report "$RUNNER_TEMP/busy.jsonl" "$RUNNER_TEMP/ui.log"
-      # Not in every part: iOS picks the moment, or none before the part ends. A test that stands still in those two minutes is not at fault.
-      - name: When iOS drew its wallpapers
-        if: ${{ !cancelled() && steps.ui.conclusion != 'skipped' }}
-        continue-on-error: true
-        timeout-minutes: 2
-        run: |
-          DRAWN="$(xcrun simctl spawn "$SIM" log show --last 60m --style compact --predicate 'process == "PosterBoard" AND category == "Prewarm" AND (eventMessage CONTAINS "Starting prewarm" OR eventMessage CONTAINS "SnapshotGallery; execution time")' | grep -F "PosterBoard[" | cut -c1-260 || true)"
-          echo "WALLPAPERS DRAWN: ${DRAWN:-nothing about it in the log}"
       - name: Every test of this part has a result
         if: ${{ !cancelled() && steps.ui.conclusion != 'skipped' }}
         run: python3 -I Scripts/ui-parts.py ran "$RUNNER_TEMP/part.txt" "$RUNNER_TEMP/ui.log"

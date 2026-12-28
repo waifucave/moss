@@ -71,6 +71,7 @@ import { PressPoints, pressDownFor } from "./press-point";
 import { BrowserAreaFrames, isBrowserEvent, ViewBindings } from "./ui/browser-calls";
 import { FRESH_LIMIT_MS, NOT_CHECKED_REASON, NOT_SHOWN_REASON, ownCardPage, pinVisible } from "./sealed-pages";
 import { translate } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import { automaticQuestion, joinWords, nativeText, pageQuestionWords, pageSaveWords } from "./native-words";
 import { AtDesk } from "./at-desk";
 import { clickPlace, KeptNotices, Notifications, type AboutSession } from "./notify";
 import { gateAnswer, RegistryReadOrder } from "./registry-gate";
@@ -624,6 +625,7 @@ async function ready(): Promise<void> {
   ui.setPermissionCheckHandler((wc, permission, origin, details) => mic.check(wc, permission, origin, details));
 
   runtime = new UiRuntime({
+    onThemeChange: () => webViews.themeChanged(),
     os, platform: process.platform, safeMode, log,
     sealed,
     onHoldChange: () => unsavedReport.changed(),
@@ -1561,7 +1563,6 @@ function tellBell(): void {
 }
 /** The private chats of this app's window: deleted as it closes or quits, asked about before an update or a restart (`private-chats.ts`). */
 const privateChats = new PrivateChatsHere({ log, changed: () => unsavedReport.changed() });
-const PRIVATE_CHAT_HELD = "Your private chat";
 /** MOSS's own parts that draw an open private chat. No other hears of one: the sidebar would list it. */
 const PRIVATE_CHAT_PARTS = ["moss/shell", "moss/conversation", "moss/composer"] as const;
 /** The menu on MOSS Code's icon: the Mac's Dock menu (the icon is there while a window is), Windows' tasks. Its lines only open a session or
@@ -1593,9 +1594,8 @@ async function askFullyAutomatic(windowId: number, q: { environment: string; sel
     try { return readFileSync(process.env.MOSS_TEST_QUESTION_FILE, "utf8").trim() === "yes"; } catch { return false; }
   }
   if (headless || preview) return false;
-  const where = q.self ? "this environment" : q.environment;
   const parent = BrowserWindow.fromId(windowId);
-  const options = { type: "question" as const, ...(q.session === true ? { message: `Set this session to ${q.choice}?`, detail: "It will act without asking first. You can lower it again under its message box." } : { message: `Set ${where} to ${q.choice}?`, detail: `Agents on ${where} will act without asking first. You can lower it again in Settings.` }), buttons: ["Cancel", q.choice], defaultId: 0, cancelId: 0, noLink: true };
+  const options = { type: "question" as const, ...automaticQuestion(runtime.coreStrings(), q), defaultId: 0, cancelId: 0, noLink: true };
   const r = parent !== null && !parent.isDestroyed() ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
   return r.response === 1;
 }
@@ -1884,12 +1884,12 @@ const ownChangeNotifier = new OwnChangeNotifier({
     n.show();
   },
   log,
-  appName: "MOSS Code",
+  appName: "MOSS Code", strings: () => runtime.coreStrings(),
 });
 function notifyOwnChange(cardId: string): void {
   const card = sealed.get(cardId);
   if (!isOwnChangeCard(card) || !sealed.isPending(cardId)) return;
-  const notice = pairJoinNotice(card!.fields);
+  const notice = pairJoinNotice(card!.fields, (name) => joinWords(runtime.coreStrings(), name));
   const botName = card!.bot !== undefined ? botNames.get(card!.bot) : undefined;
   void ownChangeNotifier.notify({ id: cardId, ...(notice !== undefined ? { notice } : {}), ...(botName !== undefined ? { botName } : {}) });
 }
@@ -3154,7 +3154,7 @@ function stateChanged(s: PairState): void {
   // The root draws "Starting MOSS…" until the shell comes; once the pair has gone a long time with no daemon (and
   // again when one comes), it is asked to draw again, so it says so instead.
   for (const w of appWindows()) runtime.rootMessage(w.id, { type: "respot" });
-  const status = pairStatusLine(s, pair.stuck !== undefined);
+  const status = pairStatusLine(s, pair.stuck !== undefined, runtime.coreStrings());
   tray?.show({ safeMode: runtime.safeMode, strings: runtime.coreStrings(), atWork: atWorkRows, ...(status !== undefined ? { status } : {}) });
 }
 
@@ -3185,14 +3185,14 @@ async function openFor(pluginId: string, target: OpenTarget): Promise<void> {
 /** A test's one answer to the unsaved-work question (the quit seam below): set for the one quit it asks for. */
 let testQuitAnswer: QuitChoice | undefined;
 const heldPanels = (): string[] => [...(runtime?.heldTitles() ?? [])];
-const unsavedPanels = (): string[] => [...heldPanels(), ...Array.from({ length: privateChats.size }, () => PRIVATE_CHAT_HELD)];
+const unsavedPanels = (): string[] => [...heldPanels(), ...Array.from({ length: privateChats.size }, () => nativeText(runtime?.coreStrings())("dialog.private-chat"))];
 
 /** One question for the whole app before it quits or restarts: it names every panel that holds unsaved work, in any window, and Keep open
  *  cancels. Nothing held: no question. A logout or a shutdown (`shuttingDown`, on macOS, Windows and Linux alike) never asks (the system would only kill the app waiting on
  *  a card), and a headless run answers from MOSS_TEST_QUIT_CHOICE (cancel keeps the app; anything else quits). True: go on. */
 async function unsavedAllowed(source: string, ends = false): Promise<boolean> {
   return mayLeave({
-    shuttingDown: shuttingDown || signalled, source, ends, titles: source === "update" || source === "restart" ? unsavedPanels() : heldPanels(), log,
+    strings: runtime?.coreStrings(), shuttingDown: shuttingDown || signalled, source, ends, titles: source === "update" || source === "restart" ? unsavedPanels() : heldPanels(), log,
     ask: async (q) => {
       if (preview) return "quit";
       if (testQuitAnswer !== undefined) return testQuitAnswer;
@@ -3222,7 +3222,7 @@ async function requestQuit(source: string): Promise<void> {
     answers = false;
   }
   // A status that isn't one falls back to a plain Quit.
-  const q = quitQuestion(status);
+  const q = quitQuestion(status, runtime?.coreStrings());
   let choice: QuitChoice = "quit";
   if (q.ask) {
     if (preview) choice = "quit";
@@ -4756,6 +4756,21 @@ const webViews = new WebViews((windowId) => {
     };
   },
   dark: () => nativeTheme.shouldUseDarkColors,
+  tokens: (mount) => runtime?.tokensOf(mount),
+  ask: quiet ? undefined : async (windowId, connector, text) => {
+    const win = BrowserWindow.fromId(windowId);
+    if (!win || win.isDestroyed()) return false;
+    const choice = await dialog.showMessageBox(win, {
+      type: "question", ...pageQuestionWords(runtime.coreStrings(), connector, text), cancelId: 0, defaultId: 0, noLink: true,
+    });
+    return choice.response === 1;
+  },
+  save: quiet ? undefined : async (windowId, name, bytes) => {
+    const win = BrowserWindow.fromId(windowId);
+    if (!win || win.isDestroyed()) return;
+    const choice = await dialog.showSaveDialog(win, pageSaveWords(runtime.coreStrings(), name, bytes));
+    return choice.canceled ? undefined : choice.filePath;
+  },
   locale: () => app.getLocale(),
   // A page's link goes the way every other address the app is asked to open goes (`show`'s url kind: the headless
   // "would open" line, http and https only). The engine accepted it only inside the person's press in that view.
@@ -4774,6 +4789,7 @@ function startBrowser(): void {
   // The acceptance run's fixture site, by name (a test or acceptance build only: a release build has none of this).
   const testNames = typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string" ? testBrowserNames(process.env.MOSS_TEST_BROWSER_NAMES) : undefined;
   browser = createBrowserHost({
+    strings: () => runtime.coreStrings(),
     computer: hostname().replace(/\.local$/, ""),
     headless,
     // The filter's own lines (a connection it closed, a socket table it couldn't read, no route) go to the app's log:
