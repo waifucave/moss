@@ -125,10 +125,12 @@ enum Formulas {
 
     /// The reply with a character of its own for each formula, and the formulas; nil when there are none. A formula stays inside its
     /// paragraph, its table cell, its list item and its quote, as Markdown reads them.
-    static func held(_ source: String) -> (text: String, formulas: [String])? {
+    static func held(_ source: String) throws -> (text: String, formulas: [String])? {
+        enum Failure: Error { case invalidRange }
         guard source.contains("$") || source.contains("\\(") || source.contains("\\["),
               !source.unicodeScalars.contains(where: { $0.value >= first }) else { return nil }
         var out: [String] = [], formulas: [String] = []
+        var invalid = false
         /// Lines read together, each with the quote marks and room before it.
         var lines: [(lead: Substring, words: Substring)] = [], listed = false, quotes = 0
         var fence: (mark: Character, count: Int, quotes: Int)?
@@ -137,8 +139,10 @@ enum Formulas {
             let t = Array(words.unicodeScalars)
             var made = String.UnicodeScalarView(), at = 0
             for range in find(t) where formulas.count < most {
+                guard at <= range.lowerBound, range.upperBound <= t.count,
+                      let mark = Unicode.Scalar(first + UInt32(formulas.count)) else { invalid = true; return words }
                 made.append(contentsOf: t[at..<range.lowerBound])
-                made.append(Unicode.Scalar(first + UInt32(formulas.count))!)
+                made.append(mark)
                 var own = String.UnicodeScalarView(); own.append(contentsOf: t[range]); formulas.append(String(own))
                 at = range.upperBound
             }
@@ -151,12 +155,18 @@ enum Formulas {
             let made = cut(lines.map { String($0.words) }.joined(separator: "\n")).split(separator: "\n", omittingEmptySubsequences: false)
             // The lines a formula took with it are gone, and what stood before them.
             var from = 0, n = before
+            defer { lines = [] }
             for line in made {
+                guard lines.indices.contains(from) else { invalid = true; return }
                 out.append(String(lines[from].lead) + line)
                 from += 1
-                for c in line.unicodeScalars where c.value >= first { from += formulas[n].count { $0 == "\n" }; n += 1 }
+                for c in line.unicodeScalars where c.value >= first {
+                    guard formulas.indices.contains(n), Int(c.value - first) == n else { invalid = true; return }
+                    from += formulas[n].count { $0 == "\n" }
+                    n += 1
+                }
             }
-            lines = []
+            if from != lines.count || n != formulas.count { invalid = true }
         }
         for line in source.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n", omittingEmptySubsequences: false) {
             let lead = line.prefix { $0 == " " || $0 == "\t" || $0 == ">" }, words = line[lead.endIndex...]
@@ -194,6 +204,7 @@ enum Formulas {
             }
         }
         flush()
+        if invalid { throw Failure.invalidRange }
         return formulas.isEmpty ? nil : (out.joined(separator: "\n"), formulas)
     }
 

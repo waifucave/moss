@@ -5,6 +5,28 @@ import XCTest
 final class MarkdownTests: XCTestCase {
     private func text(_ b: MarkdownBlock) -> String { String(b.text.characters) }
 
+    func testOneReaderFailureKeepsTheOriginalAndTheNextWordsAreReadAgain() {
+        let source = "**North**\n$y$ and <b>west</b>"
+        var calls = 0
+        let first = Markdown.cachedBlocks(source) { _ in
+            calls += 1
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        XCTAssertEqual(calls, 1)
+        XCTAssertEqual(first.map(text), [source])
+        XCTAssertEqual(Markdown.plainText(Markdown.cachedBlocks(source)), source)
+        let more = Markdown.cachedBlocks(source + " tomorrow")
+        XCTAssertTrue(Markdown.plainText(more).hasPrefix("North"))
+        XCTAssertTrue(Markdown.plainText(more).hasSuffix("tomorrow"))
+        XCTAssertEqual(Markdown.plainText(Markdown.blocks("**South**")), "South")
+    }
+
+    func testIncompleteTableMeasurementsHaveNoColumnToIndex() {
+        XCTAssertTrue(BotTableWords.widths(natural: [], word: [], numbers: [], room: -1, letter: 8).isEmpty)
+        XCTAssertTrue(BotTableWords.widths(natural: [30], word: [], numbers: [false], room: 20, letter: 8).isEmpty)
+        XCTAssertEqual(BotTableWords.gap([], room: 20, edge: 2, gaps: [], seen: 1), 0)
+    }
+
     func testEachBlockKind() {
         let src = """
         # Title

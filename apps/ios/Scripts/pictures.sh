@@ -216,6 +216,12 @@ title_pictures() {
   shoot "$look" code "$CODE" "title-$device-largest" -screen session -scenario longNames -open ln1 -scrollTop -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
 }
 
+reply_pictures() {
+  local SIM="$1" suffix="$2" look="$3"
+  shoot "$look" moss "$MOSS" "reply-read$suffix" -screen conversation -scenario quiet -open alpha -settingsTab basic-reply-read
+  shoot "$look" code "$CODE" "reply-read$suffix" -screen session -scenario quiet -open c2 -settingsTab answer-reply-read
+}
+
 # Code's own transcript, including the same release-note table as the desktop.
 code_table_pictures() {
   local SIM="$1" device="$2" look="$3" part
@@ -280,8 +286,7 @@ for AP in light dark; do
   for part in sessions-gone sessions-three code-short; do
     shoot "$AP" moss "$MOSS" "basic-$part-largest" -screen conversation -scenario quiet -open alpha -settingsTab "basic-$part" -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   done
-  shoot "$AP" moss "$MOSS" reply-read -screen conversation -scenario quiet -open alpha -settingsTab basic-reply-read
-  shoot "$AP" code "$CODE" reply-read -screen session -scenario quiet -open c2 -settingsTab answer-reply-read
+  reply_pictures "$SIM" "" "$AP"
   # Formulas in a bot's answer and in MOSS Code's.
   for part in grid gridwide gridwriting gridlargest gridheadlargest; do
     table_page="formulas-${part%largest}"
@@ -1011,7 +1016,7 @@ if [ "$readable" != none ]; then
   if [ "$readable" = all ]; then alone "$PAD" "$SIM"; fi
 fi
 
-if [[ "${PICTURES_ONLY:-}" == *title-pad* || "${PICTURES_ONLY:-}" == *table-pad* ]]; then
+if [[ "${PICTURES_ONLY:-}" == *title-pad* || "${PICTURES_ONLY:-}" == *table-pad* || "${PICTURES_ONLY:-}" == *reply-read* ]]; then
   PAD="$(Scripts/pick-sim.sh "iPad Pro 11-inch (M5)" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")" || exit 1
   alone "$SIM" "$PAD"
   xcrun simctl status_bar "$PAD" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
@@ -1021,6 +1026,7 @@ if [[ "${PICTURES_ONLY:-}" == *title-pad* || "${PICTURES_ONLY:-}" == *table-pad*
     xcrun simctl ui "$PAD" appearance "$AP" || exit 1
     title_pictures "$PAD" pad "$AP"
     code_table_pictures "$PAD" pad "$AP"
+    reply_pictures "$PAD" -pad "$AP"
   done
   alone "$PAD" "$SIM"
 fi

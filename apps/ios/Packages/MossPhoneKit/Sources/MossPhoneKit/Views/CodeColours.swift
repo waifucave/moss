@@ -70,7 +70,7 @@ enum CodeColours {
 
     private static func expression(_ family: String) -> NSRegularExpression? {
         let comment = family == "sql" ? #"--[^\n]*"# : ["python", "ruby", "shell", "data"].contains(family) ? #"(?<![^\s])#[^\n]*"# : #"//[^\n]*|/\*[\s\S]*?\*/"#
-        let words = keywords[family]!.replacingOccurrences(of: " ", with: "|")
+        guard let words = keywords[family]?.replacingOccurrences(of: " ", with: "|") else { return nil }
         // In the order of `kinds`; a command's own word is the first of a line, or comes after what starts another command.
         var source = ["(\(comment))", #"("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\[\s\S]|[^`\\])*`)"#]
         if family == "shell" { source.append(#"(\$\{[^}\n]*\}|\$\w+)"#) }
@@ -92,7 +92,7 @@ enum CodeColours {
         guard let family = language.flatMap({ languages[$0.lowercased()]?.family }), code.utf16.count <= most, let expression = expressions[family] else { return nil }
         let kinds = kinds(family), whole = code as NSString
         return expression.matches(in: code, range: NSRange(location: 0, length: whole.length)).compactMap { m in
-            guard m.range.length > 0, let i = kinds.indices.first(where: { m.range(at: $0 + 1).location != NSNotFound }) else { return nil }
+            guard m.range.length > 0, let i = kinds.indices.first(where: { $0 + 1 < m.numberOfRanges && m.range(at: $0 + 1).location != NSNotFound }) else { return nil }
             // What a value is called is set apart from the value.
             if family == "data", kinds[i] == .string {
                 var at = NSMaxRange(m.range)
