@@ -29,6 +29,16 @@ final class MediaTests: XCTestCase {
         XCTAssertNil(jpeg)
     }
 
+    func testAMovingPictureComesByItselfOnMobileDataOnlyWhenItIsSmall() {
+        let mega: Int64 = 1024 * 1024
+        XCTAssertTrue(Fetches.byItself(3 * mega, metered: true))
+        XCTAssertFalse(Fetches.byItself(3 * mega + 1, metered: true))
+        XCTAssertFalse(Fetches.byItself(nil, metered: true))
+        XCTAssertTrue(Fetches.byItself(20 * mega, metered: false))
+        XCTAssertTrue(Fetches.byItself(nil, metered: false))
+        XCTAssertFalse(Fetches.byItself(Fetches.large + 1, metered: false))
+    }
+
     func testPlaybackUsesSystemRoutesForSoundAndVideoAndDoesNotStartOnASwipe() {
         for name in ["Recording.wav", "Recording.MP3", "Harbour.mp4"] {
             let sound = name != "Harbour.mp4"

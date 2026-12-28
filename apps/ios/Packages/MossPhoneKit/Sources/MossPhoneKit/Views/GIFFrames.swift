@@ -118,7 +118,7 @@ struct ReplyGIF<Content: View>: View {
                 if let raw = file.preview, raw.hasPrefix("R0lGOD"), let data = Data(base64Encoded: raw) { return .bytes(data) }
                 guard let message, let fetch else { return nil }
                 if let id = file.file, let url = FetchedFiles.at(id) { return .file(url) }
-                if let kept, (kept.size(file) ?? .max) > Fetches.large, await kept.metered() { return nil }
+                if let kept, !Fetches.byItself(kept.size(file), metered: await kept.metered()) { return nil }
                 return await fetch(file, message).map(GIFInput.file)
             }, content: content)
         } else { content(nil) }

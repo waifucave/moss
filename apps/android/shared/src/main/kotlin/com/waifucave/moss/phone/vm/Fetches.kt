@@ -129,6 +129,10 @@ class Fetches {
         /** This phone's one. */
         val shared = Fetches()
         const val LARGE = 100L * 1024 * 1024
+
+        /** Whether a moving picture nobody pressed comes by itself. On mobile data only a small one of a known size does: else its first
+         *  frame stands until it is pressed. */
+        fun byItself(size: Long?, metered: Boolean): Boolean = if (metered) (size ?: Long.MAX_VALUE) <= 3L * 1024 * 1024 else (size ?: 0) <= LARGE
         /** Between two looks at a link that is gone, and before a piece that failed is asked for again. */
         const val PAUSE_MS = 1_000L
     }

@@ -403,7 +403,7 @@ struct LibraryView: View {
                 if GIFInput.matches(item.name) {
                     GIFFrames(id: item.id, pixels: plays ? 800 : 144, enabled: !model.away(item), needsPoster: image == nil, load: {
                         if let url = FetchedFiles.at(LibraryModel.key(item)) { return .file(url) }
-                        if (item.size ?? .max) > Fetches.large, await model.kept.metered() { return nil }
+                        guard Fetches.byItself(item.size, metered: await model.kept.metered()) else { return nil }
                         return await model.open(item).map(GIFInput.file)
                     }) { frame in picture(frame ?? image) }
                 } else { picture(image) }

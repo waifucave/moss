@@ -189,7 +189,7 @@ internal fun ReplyPicture(
             small != null && gifBytes(small) -> GifInput.Bytes(small)
             preview != null && preview.startsWith("R0lGOD") -> runCatching { GifInput.Bytes(Base64.decode(preview, Base64.DEFAULT)) }.getOrNull()
             message == null || fetch == null -> null
-            kept != null && (kept.size(file) ?: Long.MAX_VALUE) > Fetches.LARGE && file.file !in kept.here && kept.metered() -> null
+            kept != null && file.file !in kept.here && !Fetches.byItself(kept.size(file), kept.metered()) -> null
             else -> fetch(file, message)?.let(GifInput::Disk)
         }
     }

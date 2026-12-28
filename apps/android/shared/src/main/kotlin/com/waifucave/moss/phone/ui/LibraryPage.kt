@@ -274,7 +274,7 @@ private fun LibraryPreview(model: LibraryModel, item: LibraryItem, sign: android
                 val bytes = model.previews[item.id]
                 when {
                     bytes != null && gifBytes(bytes) -> GifInput.Bytes(bytes)
-                    (item.size ?: Long.MAX_VALUE) > com.waifucave.moss.phone.vm.Fetches.LARGE && model.key(item) !in model.kept.here && model.kept.metered() -> null
+                    model.key(item) !in model.kept.here && !com.waifucave.moss.phone.vm.Fetches.byItself(item.size, model.kept.metered()) -> null
                     else -> model.open(item)?.let(GifInput::Disk)
                 }
             }
