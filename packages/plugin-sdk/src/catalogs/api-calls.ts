@@ -8,7 +8,8 @@ import type {
   ShellApi, TerminalApi, UiSendApi, UsageApi,
   TurnsApi, StreamsApi, SessionsApi, TalksApi, ActivityApi, PicturesApi, DownloadsApi, ToolsApi,
 } from "../api/plugin-api";
-import { isKindFamily, kindCapability, type HostProcess } from "@waifucave/moss-protocol";
+import type { HostProcess } from "@waifucave/moss-protocol";
+import { isKindFamily, kindCapability } from "@waifucave/moss-protocol/plugin-host";
 
 type Fn = (...args: never[]) => unknown;
 type FnKeys<T> = { [K in keyof T & string]-?: NonNullable<T[K]> extends Fn ? K : never }[keyof T & string];

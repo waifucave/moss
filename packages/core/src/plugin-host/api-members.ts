@@ -5,6 +5,9 @@
 // The catalog alone (its own module, types only besides): the host process loads no more of the SDK than this.
 import { API_CALLS } from "@waifucave/moss-plugin-sdk/api-calls";
 
+/** The placeholder a host sends where a listener goes. Shared without loading the daemon's API handlers in each worker. */
+export const LISTENER_ARG = "$listener";
+
 /** Every dotted prefix of a call the catalog lists (`storage`, `storage.synced`, `storage.synced.get`): what a host
  *  half's `api` has, at any depth. */
 const API_PREFIXES: ReadonlySet<string> = new Set(Object.keys(API_CALLS).flatMap((call) => call.split(".").map((_, i, parts) => parts.slice(0, i + 1).join("."))));
