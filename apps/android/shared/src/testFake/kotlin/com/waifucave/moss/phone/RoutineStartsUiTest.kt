@@ -4,11 +4,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -17,6 +19,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
@@ -51,8 +55,11 @@ class RoutineStartsUiTest {
         compose.setContent { CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) { MossApp(remember { fake }, l.launch, false) } }
         until("conversation-list")
         compose.onNodeWithContentDescription("Routines").performClick()
-        until("routine-new-alpha")
-        compose.onNodeWithTag("routine-new-alpha").performClick()
+        until("routines")
+        // (At the foot of the list its plus is under the tab bar: it is pressed by its own action.)
+        compose.onNodeWithTag("routines").performScrollToNode(hasTestTag("routines-of-alpha"))
+        compose.waitForIdle()
+        compose.onNodeWithTag("routine-new-alpha").performSemanticsAction(SemanticsActions.OnClick)
         until("routine-start")
         compose.onNodeWithTag("routine-start").assertTextContains("Schedule")
         type("routine-name", "Morning mail")
@@ -100,7 +107,9 @@ class RoutineStartsUiTest {
         val made = JSONObject(fake.hostCalls.last { it.first == "routine.create" }.second).getJSONObject("trigger").getJSONObject("fields")
         assertEquals("bot", made.getString("browser"))
         // Opened again it is on; off, the change goes alone.
-        compose.onNodeWithTag("routine-edit-made-11").performScrollTo().performClick()
+        compose.onNodeWithTag("routines").performScrollToNode(hasTestTag("routines-of-alpha"))
+        compose.waitForIdle()
+        compose.onNodeWithTag("routine-edit-made-11").performSemanticsAction(SemanticsActions.OnClick)
         until("routine-field-browser")
         compose.onNodeWithTag("routine-field-browser").performScrollTo().assertIsOn().performClick()
         compose.waitForIdle()

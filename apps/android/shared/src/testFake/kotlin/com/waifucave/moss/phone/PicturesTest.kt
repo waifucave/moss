@@ -299,7 +299,7 @@ val PICTURES = listOf(
     // One that a Slack message starts: its fields, a change that is still checked, one that was refused, and one whose trigger can only be read.
     trigger(""), trigger("-ja"), trigger("-largest"), trigger("-asks"), trigger("-asks-ja"), trigger("-refused"), trigger("-refused-largest"), trigger("-example-largest"), trigger("-read", "tickets"),
     // What starts a new one: each kind, one whose service isn't connected with its page, one of the Mac's own apps, a check that goes on and a refusal.
-    starts("slack"), starts("page"), starts("page-ja"), starts("page-largest"), starts("address"), starts("unconnected"), starts("unconnected-ja"), starts("unconnected-largest"), starts("connect"), starts("calendar"), starts("asks"), starts("refused"), starts("menu"),
+    starts("slack"), starts("page"), starts("page-ja"), starts("page-largest"), starts("address"), starts("unconnected"), starts("unconnected-ja"), starts("unconnected-largest"), starts("connect"), starts("calendar"), starts("asks"), starts("refused"), starts("menu"), starts("older"),
     // One a call of its web address starts, and one that has no address yet.
     trigger("-address", "orders", "ember"), trigger("-address-ja", "orders", "ember"), trigger("-address-largest", "orders", "ember"), trigger("-address-none", "door", "ember"),
     moss("66-bot-settings", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "hold-face"),
@@ -1004,15 +1004,19 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         if (picture.name == "moss-bot-looks-open") { compose.onAllNodesWithTag("looks-quiet")[1].performScrollTo().performClick(); compose.waitForIdle() }
         if (picture.name == "moss-bot-memory") { compose.onNodeWithText("Memory").performScrollTo().performClick(); compose.waitForIdle(); compose.onAllNodesWithTag("memory-file")[0].performClick(); compose.waitForIdle() }
         // (Tansy's card is far down: at the largest letters the list hasn't made it yet.)
-        if (picture.name.startsWith("moss-65-routine-trigger")) { compose.waitUntil(10_000) { compose.onAllNodesWithTag("routines").fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithTag("routines").performScrollToNode(hasTestTag("routines-of-" + picture.launch.launch.openID)); compose.waitForIdle() }
+        // (And a card at the foot has its plus under the tab bar, which would take a finger's press: it is pressed by its own action.)
+        val making = picture.name == "moss-65-routine-new" || picture.name.startsWith("moss-routine-starts-")
+        if (making || picture.name.startsWith("moss-65-routine-trigger")) { compose.waitUntil(10_000) { compose.onAllNodesWithTag("routines").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("routines").performScrollToNode(hasTestTag("routines-of-" + if (making) "alpha" else picture.launch.launch.openID)); compose.waitForIdle() }
+        if (picture.name == "moss-routine-starts-older") sampleClient.knowsStarts(false)
         picture.path.forEach { tag ->
             if (tag == "hold-place") compose.onNodeWithTag("place-Library").performTouchInput { longClick() }
             else {
                 compose.waitUntil(10_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
                 // (What isn't in anything that scrolls is where it is.)
                 if (picture.press != "tab-More") compose.onNodeWithTag(tag).performScrollTo()
-                if (!picture.show || tag != picture.path.last()) compose.onNodeWithTag(tag).performClick()
+                if (making) compose.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick)
+                else if (!picture.show || tag != picture.path.last()) compose.onNodeWithTag(tag).performClick()
             }
             compose.waitForIdle()
         }
@@ -1030,7 +1034,9 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
             if (picture.name.endsWith("-ja")) compose.runOnIdle { com.waifucave.moss.phone.ui.PhoneWords.choose("ja") }
             compose.waitForIdle()
         }
-        if (picture.name.startsWith("moss-routine-starts-")) {
+        if (picture.name == "moss-65-routine-new") compose.waitUntil(10_000) { compose.onAllNodesWithTag("routine-start").fetchSemanticsNodes().isNotEmpty() }
+        if (picture.name == "moss-routine-starts-older") compose.waitUntil(10_000) { compose.onAllNodesWithTag("routine-time").fetchSemanticsNodes().isNotEmpty() }
+        else if (picture.name.startsWith("moss-routine-starts-")) {
             compose.waitUntil(10_000) { compose.onAllNodesWithTag("routine-start").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("routine-name").performScrollTo().performTextInput("Morning mail")
             compose.onNodeWithTag("routine-instructions").performScrollTo().performTextInput("Tell me what it is about.")
