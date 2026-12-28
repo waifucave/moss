@@ -10,7 +10,7 @@ import { linksOnTheWay } from "./canonical";
 import { realHomeRefusal } from "./real-home-guard";
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, closeSync, existsSync, realpathSync, fchmodSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, realpathSync, fchmodSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { constants as fsConstants } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
@@ -23,7 +23,7 @@ import type { MossFence } from "./fence";
 import { pathWithin } from "./fold";
 import { bwrapPlan, heldFolderNote } from "./linux-bwrap";
 import { bwrapOptions } from "./linux-bwrap-options";
-import type { FileHandle } from "node:fs/promises";
+import { rm, type FileHandle } from "node:fs/promises";
 import { inCompiledBinary, RELAY_ARG, SHIM_ARG } from "./linux-fence-args";
 import { unixSocketNoteText } from "./unix-socket-note";
 import { usernsRefusal } from "./linux-userns-hint";
@@ -465,7 +465,7 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
         } finally {
           await Promise.allSettled(options.map(f => f.close()));
           closeSync(fd);
-          rmSync(dir, { recursive: true, force: true });
+          await rm(dir, { recursive: true, force: true });
         }
       },
     };

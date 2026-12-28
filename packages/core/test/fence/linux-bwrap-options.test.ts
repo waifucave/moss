@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, readdir, rm, type FileHandle } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, writeFile, type FileHandle } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bwrapOptions, MAX_PROJECT_MASKS, optionGroups } from "../../src/fence/linux-bwrap-options";
+import { bwrapOptions, projectOptions } from "../../src/fence/linux-bwrap-options";
 
 test("one options descriptor after the filter and any relay pipes, with no file left behind", async () => {
   const dir = await mkdtemp(join(tmpdir(), "moss-options-"));
@@ -20,17 +20,31 @@ test("one options descriptor after the filter and any relay pipes, with no file 
   } finally { await Promise.all(handles.map(h => h.close())); await rm(dir, { recursive: true, force: true }); }
 });
 
-test("each bubblewrap is below its total argument limit and all folder masks reach it", () => {
-  const folders = Array.from({ length: MAX_PROJECT_MASKS }, (_, i) => "/h/projects/" + i);
-  const root = ["--ro-bind", "/h/projects", "/h/projects"];
+test("one read-only view keeps empty masked folders and binds each unaffected entry back", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "moss-view-"));
+  const projects = join(dir, "projects");
+  const folders = Array.from({ length: 1_001 }, (_, i) => join(projects, "held " + i));
+  const root = ["--ro-bind", projects, projects];
   const tail = ["--seccomp", "3", "--chdir", "/work"];
   const args = [...root, ...folders.flatMap(d => ["--tmpfs", d, "--remount-ro", d]), ...tail];
-  const groups = optionGroups({ args, projectMasks: { at: root.length, folders } });
-  if (typeof groups === "string") throw new Error(groups);
-  expect(groups.at(-1)).toEqual([...root, ...tail]);
-  expect(groups.slice(0, -1).flatMap(g => g.filter((_, i) => g[i - 1] === "--tmpfs"))).toEqual(folders);
-  for (const g of groups) expect(g.length + groups.length * 3 + 16).toBeLessThan(9_000);
-  expect(optionGroups({ args, projectMasks: { at: root.length, folders: [...folders, "/h/projects/extra"] } })).toContain("read-rule mounts");
-  expect(optionGroups({ args })).toContain("read-rule mounts");
-  expect(optionGroups({ args: root })).toEqual([]);
+  const handles: FileHandle[] = [];
+  try {
+    await mkdir(projects);
+    const other = join(projects, "other");
+    await mkdir(other);
+    await writeFile(join(other, "kept"), "data");
+    for (let i = 0; i < folders.length; i += 32) await Promise.all(folders.slice(i, i + 32).map(d => mkdir(d)));
+    await writeFile(join(folders[0]!, "masked"), "dummy");
+    const plan = { args, held: [], projectMasks: { at: root.length, end: args.length - tail.length, folders, roots: new Map([[projects, 0]]) } };
+    const view = join(dir, "view-0");
+    expect(await projectOptions(plan, dir)).toEqual(["--ro-bind", view, projects, "--ro-bind", other, other, ...tail]);
+    expect((await readdir(view)).length).toBe(1_002);
+    expect(await readdir(join(view, "held 0"))).toEqual([]);
+    expect(await readdir(join(view, "held 1000"))).toEqual([]);
+    expect(await readdir(folders[0]!)).toEqual(["masked"]);
+    expect(await readdir(other)).toEqual(["kept"]);
+    expect(await bwrapOptions({ args: Array(9_000).fill("a"), held: [] }, dir, "bwrap", false, handles)).toMatchObject({ reason: expect.stringContaining("read-rule mounts") });
+    expect(await bwrapOptions({ args: root, held: [] }, dir, "bwrap", false, handles)).toEqual({ argv: ["bwrap", ...root] });
+    expect(handles).toHaveLength(0);
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });

@@ -72,9 +72,11 @@ export const GLOB_MASK_CAP = 1000;
 export interface HeldFolder { readonly folder: string; readonly because: string; /** `because` is a link (held under its own name) rather than a fenced place that isn't there yet. */ readonly link?: boolean }
 
 /** The arguments, and the folders held for missing fenced items (for the refusal's explanation). */
-export function bwrapPlan(input: BwrapInput): { args: string[]; held: HeldFolder[]; projectMasks?: { at: number; folders: string[] } } {
+export interface ProjectMasks { at: number; end: number; folders: string[]; roots: Map<string, number> }
+
+export function bwrapPlan(input: BwrapInput): { args: string[]; held: HeldFolder[]; projectMasks?: ProjectMasks } {
   const held: HeldFolder[] = [];
-  let projectMasks: { at: number; folders: string[] } | undefined;
+  let projectMasks: ProjectMasks | undefined;
   const fs = input.fs ?? realFs;
   const { policy, mossHome } = input;
   const writable = policy.allowWrite.filter((w) => fs.kind(w) === "dir");
@@ -170,7 +172,7 @@ export function bwrapPlan(input: BwrapInput): { args: string[]; held: HeldFolder
     a.push("--tmpfs", mossHome);
     const listed = (dir: string) => (fs.kind(dir) === "dir" ? fs.list(dir).sort() : []);
     const named = open === null ? [] : policy.denyRead.filter((d) => d !== mossHome && inside(d, mossHome) && !d.includes("*"));
-    const readOnly = new Set<string>();
+    const readOnly = new Map<string, number>();
     const view = (dir: string): void => {
       for (const name of listed(dir)) {
         const e = `${dir}/${name}`;
@@ -179,7 +181,7 @@ export function bwrapPlan(input: BwrapInput): { args: string[]; held: HeldFolder
         const k = fs.kind(e);
         if (k === "dir" || k === "file") {
           a.push("--ro-bind", e, e);
-          if (k === "dir") readOnly.add(e);
+          if (k === "dir") readOnly.set(e, a.length - 3);
         }
       }
     };
@@ -242,10 +244,12 @@ export function bwrapPlan(input: BwrapInput): { args: string[]; held: HeldFolder
       // ahead of that bind. Never fold an unrelated folder into a mask.
       if (matches.length > GLOB_MASK_CAP) {
         const folders = [...new Set(matches.map(m => dirname(m.path)))].sort();
-        if (folders.every(d => readOnly.has(dirname(d)) && !own.some(p => inside(d, p) || inside(p, d)))) {
-          projectMasks = { at: a.length, folders };
-        }
+        const at = a.length;
         for (const d of folders) a.push("--tmpfs", d, "--remount-ro", d);
+        const roots = [...new Set(folders.map(d => dirname(d)))];
+        if (roots.every(root => readOnly.has(root) && !own.some(p => inside(root, p) || inside(p, root)))) {
+          projectMasks = { at, end: a.length, folders, roots: new Map(roots.map(root => [root, readOnly.get(root)!])) };
+        }
       } else {
         for (const m of matches) {
           if (m.kind === "dir") a.push("--tmpfs", m.path, "--remount-ro", m.path);
