@@ -456,6 +456,22 @@ public actor FakeEngineClient: EngineClient {
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
             if let replyPage, let sample = BasicReplySamples.messages(replyPage) { conversations["s_alpha"] = sample }
+            if let replyPage, replyPage.hasPrefix("code-table-") {
+                // The Mac's release notes in pictures-probe.ts, or the long and wide bot samples.
+                let page = String(replyPage.dropFirst("code-table-".count))
+                let source = BasicReplySamples.messages("basic-table-" + page)?.last?.text ?? """
+                    How long the pages take now:
+
+                    | Page | Before | Now |
+                    | --- | --- | --- |
+                    | Orders | 2.4 s | 0.6 s |
+                    | Cart | 0.9 s | 0.5 s |
+                    | Checkout | 1.1 s | 1.0 s |
+                    """
+                var message = ChatMessage(id: "c1#1", role: .agent, text: source, at: SampleData.ago(15))
+                message.coming = page == "writing"
+                conversations["c1"] = [message]
+            }
             if replyPage == "connector-page" { conversations["s_alpha"] = ConnectorPageSample.chat; conversations["c2"] = ConnectorPageSample.session }
             if replyPage == "connector-page-gone" { conversations["s_alpha"] = ConnectorPageSample.gone }
             if replyPage == "provider-words" || replyPage == "provider-words-long" {

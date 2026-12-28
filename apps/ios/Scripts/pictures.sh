@@ -211,6 +211,16 @@ title_pictures() {
   shoot "$look" code "$CODE" "title-$device-largest" -screen session -scenario longNames -open ln1 -scrollTop -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
 }
 
+# Code's own transcript, including the same release-note table as the desktop.
+code_table_pictures() {
+  local SIM="$1" device="$2" look="$3" part
+  for part in normal seven writing; do
+    shoot "$look" code "$CODE" "table-$device-$part" -screen session -scenario quiet -open c1 -scrollTop -settingsTab "code-table-$part"
+  done
+  shoot "$look" code "$CODE" "table-$device-largest" -screen session -scenario quiet -open c1 -scrollTop -settingsTab code-table-normal -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot "$look" code "$CODE" "table-$device-long" -screen session -scenario quiet -open c1 -scrollTop -scrollBy 460 -settingsTab code-table-thirty
+}
+
 picture_failure=0
 for AP in light dark; do
   picture_tests=(); picture_names=()
@@ -783,6 +793,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS composer-largest -screen conversation -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   # Names longer than their rows fade out at their ends: the lists, a bot's conversation, a session's, and Edit bar.
   title_pictures "$SIM" phone "$AP"
+  code_table_pictures "$SIM" phone "$AP"
   shoot $AP moss $MOSS names-home -screen home -scenario longNames
   shoot $AP moss $MOSS names-conversation -screen conversation -scenario longNames -open longbot
   shoot $AP code $CODE names-sessions -screen sessions -scenario longNames
@@ -963,7 +974,7 @@ if [ "${PICTURES_ONLY:-}" = '^(moss|code)-readable-' ]; then
   alone "$PAD" "$SIM"
 fi
 
-if [[ "${PICTURES_ONLY:-}" == *title-pad* ]]; then
+if [[ "${PICTURES_ONLY:-}" == *title-pad* || "${PICTURES_ONLY:-}" == *table-pad* ]]; then
   PAD="$(Scripts/pick-sim.sh "iPad Pro 11-inch (M5)" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")" || exit 1
   alone "$SIM" "$PAD"
   xcrun simctl status_bar "$PAD" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
@@ -972,6 +983,7 @@ if [[ "${PICTURES_ONLY:-}" == *title-pad* ]]; then
   for AP in light dark; do
     xcrun simctl ui "$PAD" appearance "$AP" || exit 1
     title_pictures "$PAD" pad "$AP"
+    code_table_pictures "$PAD" pad "$AP"
   done
   alone "$PAD" "$SIM"
 fi

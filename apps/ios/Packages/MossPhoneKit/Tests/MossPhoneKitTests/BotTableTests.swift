@@ -59,11 +59,34 @@ final class BotTableTests: XCTestCase {
         for text in ["Say `a | b`.", "| one line |\n\nand more", "```\n| a | b |", "a\n---", "x | y", ""] { XCTAssertEqual(Markdown.wholeTable(text), text) }
     }
 
-    /// MOSS Code draws a reply's blocks one by one: a table's rows are the lines they were.
-    func testACodingSessionsTableReadsAsBefore() {
+    /// Keep the plain fallback while Code draws the structured cells for the same blocks.
+    func testACodingSessionsTableHasItsColumnsAndItsPlainFallback() throws {
         let blocks = Markdown.blocks("The fares:\n\n| Train | Price |\n|---|---|\n| Early | 20 |")
+        let table = try XCTUnwrap(BotTableWords(Array(blocks.dropFirst())))
+        XCTAssertEqual(table.ends, [.start, .end])
+        XCTAssertEqual(table.rows.map(table.said), ["Train: Early. Price: 20"])
         XCTAssertEqual(blocks.map(\.style), [.paragraph, .tableRow, .tableRow])
         XCTAssertEqual(blocks.map { String($0.text.characters) }, ["The fares:", "Train  |  Price", "Early  |  20"])
+    }
+
+    func testCodeKeepsTheLastCompleteRowUntilTheNextIsWritten() {
+        let stable = "| Page | Before | Now |\n|---|---|---|\n| Orders | 2.4 s | 0.6 s |"
+        let next = "| Checkout | 1.1 s | 1.0 s |"
+        for n in 1..<next.count { XCTAssertEqual(Markdown.writingTable(stable + "\n" + String(next.prefix(n))), stable) }
+        XCTAssertEqual(Markdown.writingTable(stable + "\n" + next), stable + "\n" + next)
+        let code = "~~~\n" + stable + "\n| raw"
+        XCTAssertEqual(Markdown.writingTable(code), code)
+        XCTAssertEqual(Markdown.writingTable("Above\n|"), "Above")
+        XCTAssertTrue(Markdown.blocks(Markdown.writingTable("| A | B |\n|---|:")).first?.row?.header == true)
+    }
+
+    @MainActor func testCodeTablesStayInTheReadingColumnAtBothTextSizes() throws {
+        let wide = try table("seven")
+        let small = size(CodeTable(words: wide))
+        let large = size(CodeTable(words: wide), .accessibility5)
+        XCTAssertLessThanOrEqual(small.width, 345.5)
+        XCTAssertLessThanOrEqual(large.width, 345.5)
+        XCTAssertGreaterThan(large.height, small.height)
     }
 
     func testColumnsAreAsWideAsWhatIsInThemAndGiveWayByTheirWords() {

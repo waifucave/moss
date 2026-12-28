@@ -77,7 +77,7 @@ internal fun MessageActions(message: ChatMessage, reply: (ChatMessage) -> Unit, 
     val startReply by rememberUpdatedState(reply)
     val pulled by rememberUpdatedState(pull)
     val places = remember(message.id) { HeldPlaces() }
-    val plain = remember(message.text) { MessageQuote.split(message.text).second }
+    val plain = remember(message.text, message.role) { if (message.role == MessageRole.user) MessageQuote.split(message.text).second else message.text }
     val context = androidx.compose.ui.platform.LocalContext.current
     fun copy() = copyMessage(context, plain, message.role == MessageRole.user)
     Box(Modifier.semantics {

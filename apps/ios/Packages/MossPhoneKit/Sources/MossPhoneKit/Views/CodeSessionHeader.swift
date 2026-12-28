@@ -275,7 +275,7 @@ struct CodeAnswerActions: View {
     private var buttons: some View {
         let third = model.canBranch(message)
         return HStack(spacing: 0) {
-            Button { UIPasteboard.general.string = message.text } label: {
+            Button { UIPasteboard.general.setItems([Markdown.copied(message.text)]) } label: {
                 MossGlyph(.copy, size: 21).padding(.trailing, 3)
                     .frame(width: 44, height: 44, alignment: .trailing).contentShape(.rect)
             }.accessibilityLabel("Copy answer")

@@ -61,6 +61,22 @@ object MarkdownTables {
         if (number) ColumnEnd.End else end ?: ColumnEnd.Start
     }
 
+    /** Don't resize a running table for every character of its newest row.
+     * Keep the original text for Copy. Fences and ordinary prose remain literal. */
+    fun writing(text: String): String {
+        if ('|' !in text || text.endsWith('\n')) return whole(text)
+        val lines = text.split('\n')
+        var first = lines.lastIndex
+        if (!BAR.containsMatchIn(lines[first])) return text
+        while (first > 0 && BAR.containsMatchIn(lines[first - 1])) first--
+        if (lines.lastIndex - first >= 2 && heads(lines, first) &&
+            lines.take(first).count(FENCE::containsMatchIn) % 2 == 0 &&
+            (!lines.last().trimEnd().endsWith('|') || cells(lines.last()).size < cells(lines[first]).size)) {
+            return text.substringBeforeLast('\n')
+        }
+        return whole(text)
+    }
+
     /** The answer with the table it ends in made whole while it is still being written: the heads stand as soon as they come, and
      *  the bars and dashes under them are never seen as words. Any other text as it is. */
     fun whole(text: String): String {
@@ -148,7 +164,7 @@ object MarkdownTables {
         }
     }
 
-    private fun holds(blocks: List<MdBlock>): Boolean = blocks.any { it is MdBlock.Table || it is MdBlock.Quote && holds(it.blocks) || it is MdBlock.ListBlock && it.items.any(::holds) }
+    internal fun holds(blocks: List<MdBlock>): Boolean = blocks.any { it is MdBlock.Table || it is MdBlock.Quote && holds(it.blocks) || it is MdBlock.ListBlock && it.items.any(::holds) }
 
     /** The answer as a page, when it has a table in it; else `null`, and its words are enough. */
     fun page(text: String): String? = MarkdownParser.parse(text, tables = true).takeIf(::holds)?.let(::body)

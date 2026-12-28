@@ -2,6 +2,7 @@ package com.waifucave.moss.phone.ui
 
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -36,6 +37,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.text
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextStyle
@@ -68,6 +70,29 @@ internal fun TableBubble(table: MdBlock.Table, /** The ground, and the table on 
     Box(Modifier.testTag("table").keepsHeads(kept, grows = ground != null).then(ground ?: Modifier.background(c.botBubble, BUBBLE_SHAPE))) { Box(comes) { BotTable(tableWords(table), BubbleSize.horizontal, kept) } }
 }
 
+/** A plan scrolls in its own viewport. A transcript uses the measured conversation header. */
+internal val LocalPlanTop = compositionLocalOf<Float?> { null }
+internal val LocalCodePlan = compositionLocalOf { false }
+
+@Composable
+internal fun PlanText(text: String) {
+    // The plan keeps its compact paragraph and heading sizes.
+    CompositionLocalProvider(LocalCodePlan provides true) { MarkdownText(text, tables = true, bubble = true) }
+}
+
+/** The same cells and measuring rules on the Code page, with the desktop's square rim and raised header. */
+@Composable
+internal fun CodeTable(table: MdBlock.Table) {
+    val c = MossTheme.colors
+    val kept = remember { KeptHeads() }
+    val frame = if (largeText()) Modifier.border(1.dp, c.stroke).semantics {
+        contentDescription = phoneText("Table: ") + table.head.joinToString(", ") { line -> line.joinToString("") { it.text } }
+    } else Modifier.keepsHeads(kept, grows = false, code = true)
+    Box(Modifier.testTag("code-table").then(frame).background(c.background)) {
+        BotTable(tableWords(table), edge = 10.dp, kept = kept, code = true)
+    }
+}
+
 /** A long table that is scrolled past keeps its heads under the bot's name, and its ground's top edge with them. */
 internal class KeptHeads {
     var top by mutableFloatStateOf(0f)
@@ -79,13 +104,13 @@ internal class KeptHeads {
 }
 
 @Composable
-private fun Modifier.keepsHeads(kept: KeptHeads, grows: Boolean): Modifier {
-    val rim = rimColour()
-    val limit = WindowInsets.systemBars.getTop(LocalDensity.current) + with(LocalDensity.current) { LocalBotTopHeight.current.toPx() }
+private fun Modifier.keepsHeads(kept: KeptHeads, grows: Boolean, code: Boolean = false): Modifier {
+    val rim = if (code) MossTheme.colors.stroke else rimColour()
+    val limit = LocalPlanTop.current ?: (WindowInsets.systemBars.getTop(LocalDensity.current) + with(LocalDensity.current) { LocalTableTopHeight.current.toPx() })
     SideEffect { kept.limit = limit }
     return onGloballyPositioned { kept.top = it.positionInRoot().y }.drawWithContent {
         val down = kept.down
-        val stands = Path().apply { addRoundRect(RoundRect(0f, down, size.width, size.height, CornerRadius(BUBBLE_RADIUS.toPx()))) }
+        val stands = Path().apply { addRoundRect(RoundRect(0f, down, size.width, size.height, CornerRadius(if (code) 0f else BUBBLE_RADIUS.toPx()))) }
         clipPath(stands) { this@drawWithContent.drawContent() }
         // The rim goes round the ground as it stands now; one that is still growing wears its own (`becomes`).
         if (!grows || down > 0f) drawRim(stands, rim)
@@ -107,7 +132,7 @@ internal const val TABLE_HEAD = .68f
  * is no room for columns: each row is a list of its own, a head beside every value.
  */
 @Composable
-internal fun BotTable(table: TableWords, edge: Dp = 0.dp, kept: KeptHeads? = null) {
+internal fun BotTable(table: TableWords, edge: Dp = 0.dp, kept: KeptHeads? = null, code: Boolean = false) {
     if (largeText()) return TableAsLists(table, edge)
     val c = MossTheme.colors
     val density = LocalDensity.current
@@ -129,7 +154,9 @@ internal fun BotTable(table: TableWords, edge: Dp = 0.dp, kept: KeptHeads? = nul
     var room by remember { mutableIntStateOf(0) }
     val lines = remember { ArrayList<Float>() }
     val uri = LocalUriHandler.current
-    val ground = c.botBubble
+    val ground = if (code) c.background else c.botBubble
+    val raised = if (code) c.softButton else ground
+    val divisions = remember { ArrayList<Float>() }
     val ink = c.text
     Layout(
         modifier = Modifier
@@ -139,6 +166,15 @@ internal fun BotTable(table: TableWords, edge: Dp = 0.dp, kept: KeptHeads? = nul
                 layout(child.width, child.height) { child.place(0, 0) }
             }
             .fadesAtTheEnd(scroll, ink)
+            .then(if (!code) Modifier else Modifier.drawWithContent {
+                drawContent()
+                // The first separator stays with the first column. The others slide behind it.
+                val first = divisions.firstOrNull() ?: return@drawWithContent
+                for ((i, right) in divisions.withIndex()) {
+                    val x = if (i == 0) first else right - scroll.value
+                    if (x >= first && x < size.width) drawLine(c.stroke, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+                }
+            })
             .horizontalScroll(scroll, enabled = scroll.maxValue > 0),
         content = {
             // A row is read whole, each value after its head; its links are there to open.
@@ -151,19 +187,19 @@ internal fun BotTable(table: TableWords, edge: Dp = 0.dp, kept: KeptHeads? = nul
                 }
             })
             for (row in rows) for (col in 0 until columns) Text(cell(row, col), Modifier.clearAndSetSemantics { text = cell(row, col); hideFromAccessibility() }, style = styleOf(row, col),
-                color = if (row < 0) ink.copy(alpha = TABLE_HEAD) else ink,
-                textAlign = when (table.ends.getOrElse(col) { ColumnEnd.Start }) { ColumnEnd.Start -> TextAlign.Start; ColumnEnd.Center -> TextAlign.Center; ColumnEnd.End -> TextAlign.End })
+                color = if (row < 0 && !code) ink.copy(alpha = TABLE_HEAD) else ink,
+                textAlign = when (if (code && col == 0) ColumnEnd.Start else table.ends.getOrElse(col) { ColumnEnd.Start }) { ColumnEnd.Start -> TextAlign.Start; ColumnEnd.Center -> TextAlign.Center; ColumnEnd.End -> TextAlign.End })
             // The first column's ground, with a soft shade over what goes under it, for its cells and for its head; the lines; the heads' ground.
-            val column = Modifier.drawBehind {
+            fun column(ground: Color) = Modifier.drawBehind {
                 val shade = 14.dp.toPx()
                 drawRect(ground, size = Size(size.width - shade, size.height))
                 val under = (scroll.value / shade).coerceIn(0f, 1f)
                 if (under > 0f) drawRect(Brush.horizontalGradient(listOf(ground.copy(alpha = under), ground.copy(alpha = 0f)), size.width - shade, size.width), Offset(size.width - shade, 0f), Size(shade, size.height))
             }
-            Box(column)
-            Box(column)
+            Box(column(ground))
+            Box(column(raised))
             Box(Modifier.drawBehind { for (y in lines) drawLine(ink.copy(alpha = .1f), Offset(0f, y), Offset(size.width, y), 1.dp.toPx()) })
-            Box(Modifier.background(ground).drawBehind { drawLine(ink.copy(alpha = .22f), Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) })
+            Box(Modifier.background(raised).drawBehind { drawLine(if (code) c.stroke else ink.copy(alpha = .22f), Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) })
         },
     ) { measurables, _ ->
         var gap = GAP.roundToPx(); val side = edge.roundToPx(); val shade = 14.dp.roundToPx()
@@ -177,8 +213,10 @@ internal fun BotTable(table: TableWords, edge: Dp = 0.dp, kept: KeptHeads? = nul
         val cells = List(count) { r -> List(columns) { col -> measurables[count + r * columns + col].measure(Constraints.fixedWidth(widths[col])) } }
         val x = IntArray(columns); var at = 0
         for (col in 0 until columns) { x[col] = at + before(col); at += before(col) + widths[col] + after(col) }
+        divisions.clear()
+        if (code) for (col in 1 until columns) divisions.add((x[col] - before(col)).toFloat())
         val headed = table.head.isNotEmpty()
-        val high = cells.mapIndexed { r, row -> row.maxOf { it.height } + (if (headed && r == 0) 17.dp else 18.dp).roundToPx() }
+        val high = cells.mapIndexed { r, row -> row.maxOf { it.height } + (if (code) 12.dp else if (headed && r == 0) 17.dp else 18.dp).roundToPx() }
         val y = IntArray(count); var down = 0
         for (r in 0 until count) { y[r] = down; down += high[r] }
         val heads = if (headed) high[0] else 0
@@ -202,7 +240,7 @@ internal fun BotTable(table: TableWords, edge: Dp = 0.dp, kept: KeptHeads? = nul
                 val head = headed && r == 0
                 val pinned = col == 0
                 // Heads stand at the foot of their row, cells at its top.
-                val top0 = y[r] + if (head) high[r] - cells[r][col].height - 7.dp.roundToPx() else 9.dp.roundToPx()
+                val top0 = y[r] + if (head) high[r] - cells[r][col].height - (if (code) 6.dp else 7.dp).roundToPx() else (if (code) 6.dp else 9.dp).roundToPx()
                 val z = if (head) (if (pinned) 7f else 5f) else if (pinned) 2f else 0f
                 cells[r][col].placeWithLayer(x[col], top0, z) {
                     if (pinned) translationX = scroll.value.toFloat()
