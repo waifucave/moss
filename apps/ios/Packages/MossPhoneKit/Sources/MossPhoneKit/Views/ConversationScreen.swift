@@ -1099,8 +1099,7 @@ struct MessageRow: View, Equatable {
                     // In a bot's conversation the person's bubble wears the bot's face colour, with white words (the neutral one's flip);
                     // a coding session has no face colour and keeps the neutral bubble.
                     .foregroundStyle(visual?.accent.map { CardPalette.bubbleInk($0) } ?? Theme.userBubbleText)
-                    .modifier(CodeSendBubble(id: message.id, color: visual?.accent.map { CardPalette.bubble($0) } ?? Theme.userBubble,
-                                             radius: style.hasBubble ? ChatRhythm.radius : 20, coding: !style.hasBubble))
+                    .background(visual?.accent.map { CardPalette.bubble($0) } ?? Theme.userBubble, in: RoundedRectangle(cornerRadius: style.hasBubble ? ChatRhythm.radius : 20, style: .continuous))
                     .holds().environment(\.heldPiece, HeldPiece(message, "0", words: parts.body, outgoing: true, theirs: message.reaction))
                 }
                 if let mark {

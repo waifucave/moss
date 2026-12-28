@@ -455,7 +455,7 @@ fun ConversationScreen(
             scrollToEnd()
             if (atEnd && incoming && newestUser != null && cardPlaces.isEmpty()) {
                 val sent = rows.lastOrNull { it is Item.Msg && it.m.id == newestUser }
-                if (sent != null) codeSend?.start(scope, newestUser, rowKey(sent), list.layoutInfo)
+                if (sent != null) codeSend?.start(scope, rowKey(sent), list.layoutInfo)
             }
         }
     }
@@ -705,7 +705,7 @@ fun ConversationScreen(
                                     }
                                 }
                             } else Column { MessageActions(item.m, model::replyTo, if (model.canWriteAnew(item.m)) ({ model.writeAnew(item.m) }) else null, if (model.asksBeside && (item.m.role == MessageRole.agent || item.m.role == MessageRole.bot) && item.m.text.isNotBlank()) ({ model.opens = BoxPanel.Ask(item.m.text) }) else null, if (model.canBranch(item.m)) ({ model.branch(item.m) }) else null) {
-                                MessageRow(item.m, speaker, replyStyle, answeredText, room = room, codeSend = codeSend, after = after, replied = replies[item.m.id], modifier = Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove), accent = botAccent, answerActions = bot == null && item.m.role == MessageRole.agent && item.m.text.isNotBlank(), onBranch = if (item.m.id == newestReply && model.canBranch(item.m)) ({ model.branch(item.m) }) else null, onOpenReplyFile = { f ->
+                                MessageRow(item.m, speaker, replyStyle, answeredText, room = room, after = after, replied = replies[item.m.id], modifier = Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove), accent = botAccent, answerActions = bot == null && item.m.role == MessageRole.agent && item.m.text.isNotBlank(), onBranch = if (item.m.id == newestReply && model.canBranch(item.m)) ({ model.branch(item.m) }) else null, onOpenReplyFile = { f ->
                                     openFile(item.m, f)
                                 })
                             }
@@ -1147,7 +1147,6 @@ internal fun MessageRow(
     modifier: Modifier = Modifier,
     /** The open conversation's motion, and how many bubbles stand after this row; none where nothing moves. */
     room: ChatRoom? = null,
-    codeSend: CodeSend? = null,
     after: Int = 0,
     /** What the person said next: the option of a choice they took. */
     replied: String? = null,
@@ -1167,7 +1166,7 @@ internal fun MessageRow(
     val own = remember { Moves() }
     when (message.role) {
         MessageRole.user -> Column(
-            modifier.moves(room, after, comes, message.sent, end = true, moves = own).codeLift(codeSend, message.id, own).fillMaxWidth().layout { measurable, bounds ->
+            modifier.moves(room, after, comes, message.sent, end = true, moves = own).fillMaxWidth().layout { measurable, bounds ->
                 val width = minOf(bounds.maxWidth, ((bounds.maxWidth + 44.dp.roundToPx()) * .70f).toInt())
                 val child = measurable.measure(bounds.copy(minWidth = width, maxWidth = width))
                 layout(bounds.maxWidth, child.height) { child.placeRelative(bounds.maxWidth - width, 0) }
@@ -1188,7 +1187,7 @@ internal fun MessageRow(
             }
             if (quote != null) QuoteStrip(quote)
             val ink = if (tint == null || accent == null) c.userBubbleText else CardPalette.bubbleInk(accent, c.dark)
-            val bubble = Modifier.onSizeChanged { own.bubble = it.width }.codeBubble(codeSend, message.id, tint ?: c.userBubble).padding(horizontal = BubbleSize.horizontal, vertical = BubbleSize.vertical)
+            val bubble = Modifier.onSizeChanged { own.bubble = it.width }.background(tint ?: c.userBubble, BUBBLE_SHAPE).padding(horizontal = BubbleSize.horizontal, vertical = BubbleSize.vertical)
             val several = message.answers?.takeIf { it.size > 1 }
             if (several == null) { if (body.isNotBlank()) Held(message, "0", body, outgoing = true, theirs = message.reaction) {
                 val lines = remember { arrayOfNulls<androidx.compose.ui.text.TextLayoutResult>(1) }

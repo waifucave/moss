@@ -942,7 +942,7 @@ export function ConversationView(props: ConversationViewProps) {
       <div className="cl-conv__viewport" data-moss-transcript="" ref={viewport} onScroll={onScroll} onWheel={moved} onTouchStart={moved} onPointerDown={moved} onKeyDown={moved} role="log" aria-label={S.conversationLabel(bot.name)} tabIndex={0}>
         <KeepPlace top={front} viewport={viewport} stays={() => !following.current} />
         {props.coding && loaded && (
-          <SendMotion key={props.session} viewport={viewport} items={items} last={items.findLast((i): i is UserItem => i.kind === "user")}
+          <SendMotion key={props.session} viewport={viewport} items={items} last={units[lastAsked]?.key}
             following={() => atEnd.current} pin={toBottom} />
         )}
         <div className="cl-conv__column" ref={column}>

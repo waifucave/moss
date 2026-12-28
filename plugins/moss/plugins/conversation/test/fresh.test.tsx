@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { ConversationView, type ConversationViewProps } from "../client/ConversationView";
 import type { ConversationItem } from "../client/types";
-import { choice, playSend } from "../client/send-motion";
+import { slide } from "../client/send-motion";
 
 const ROW = 200, VIEW = 400;
 let top = 0, focused = true;
@@ -73,14 +73,14 @@ test("Code animates a queued message as it enters the log and composes a second 
   const first = [...items, asked(4)];
   set({ items: first });
   expect(top).toBe(400);
-  const out = () => calls.filter(c => c.el.closest('[data-key="u4"]') && (choice === "Unfold" || c.frames[0]?.translate !== undefined));
+  const out = () => calls.filter(c => c.el.dataset.key === "u4");
   expect(out()).toHaveLength(1);
   set({ items: [...first] });
   expect(out()).toHaveLength(1);
   const second = [...first, asked(5)];
   set({ items: second, more: { coding: true, sent: 5 } });
   expect(top).toBe(600);
-  if (choice === "Slide") expect(out().map(c => [c.how.duration, c.how.composite, c.frames[0]?.translate])).toEqual([[220, "add", "0px 200px"], [220, "add", "0px 200px"]]);
+  expect(out().map(c => [c.how.duration, c.how.composite, c.frames[0]?.translate])).toEqual([[220, "add", "0px 200px"], [220, "add", "0px 200px"]]);
 });
 
 test("Code jumps on send, including queueing, but an answer or taking a queued message leaves a reader alone", async () => {
@@ -115,18 +115,17 @@ test("Reduce Motion pins immediately without animation, including a long message
   expect(calls).toHaveLength(0);
 });
 
-test("all three sends end at rest, never move an approval, and cap a tall row at a screen", () => {
+test("the slide ends at rest, never moves an approval, and caps a tall row at a screen", () => {
   const calls = trackMotion();
   const column = document.createElement("div");
   column.innerHTML = '<div data-unit="approval"></div><div><div class="cl-conv-user__bubble"></div></div>';
   const row = column.lastElementChild as HTMLElement;
-  for (const [motion, duration] of [["Lift", 280], ["Slide", 220], ["Unfold", 180]] as const) {
-    calls.length = 0;
-    playSend(motion, column, row, { scroll: 50, field: new DOMRect(30, 500) }, 3050, 400);
-    expect(calls.every(c => c.how.duration === duration && c.el !== column.firstElementChild)).toBe(true);
-    if (motion === "Unfold") expect(calls[0]?.frames.map(f => f.boxShadow)).toEqual(["inset -48px 0 transparent", expect.stringContaining("inset -600px 0")]);
-    else expect(calls.find(c => c.el === row)?.frames.map(f => f.translate)).toEqual([motion === "Slide" ? "0px 400px" : "30px 400px", "0px 0px"]);
-  }
+  slide(column, row, 3000, 400);
+  expect(calls.every(c => c.how.duration === 220 && c.el !== column.firstElementChild)).toBe(true);
+  expect(calls.find(c => c.el === row)?.frames.map(f => f.translate)).toEqual(["0px 400px", "0px 0px"]);
+  calls.length = 0;
+  slide(column, row, 0, 400);
+  expect(calls.find(c => c.el === row)?.frames[0]?.translate).toBe("0px 48px");
 });
 
 test("the line stands before the first thing that came since the person last saw the end; none in a session never opened, none for their own words", () => {
