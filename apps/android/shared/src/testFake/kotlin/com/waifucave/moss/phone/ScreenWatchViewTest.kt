@@ -156,6 +156,72 @@ class ScreenWatchViewTest {
 
     private val clipboard get() = rule.activity.getSystemService(ClipboardManager::class.java)
 
+    @Test fun aShortPullStaysOpenForATapAndBackClosesOnlyTheFan() {
+        open()
+        val edge = rule.onNodeWithTag("screen-fan-edge")
+        edge.performTouchInput { down(center); moveBy(Offset(40f * density, 0f)); up() }
+        rule.onNodeWithTag("screen-fan-search").assertExists()
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+        assertEquals(0, left)
+        rule.onNodeWithTag("screen-fan-search").assertDoesNotExist()
+        rule.tapFanHandle()
+        rule.onNodeWithTag("screen-fan-close").performClick()
+        rule.onNodeWithTag("screen-fan-undo").assertDoesNotExist()
+        assertTrue(watch.inputs.isEmpty())
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        assertEquals(1, left)
+    }
+
+    @Test fun fanChoicesDriveThePageAndTheSharedClipboard() {
+        open()
+        rule.waitUntil(10_000) { rule.onNodeWithContentDescription("Clipboard").isShown() }
+        fun tap(action: String) {
+            rule.tapFanHandle()
+            rule.onNodeWithTag("screen-fan-$action").performClick()
+            rule.waitForIdle()
+        }
+        tap("windows")
+        tap("copy")
+        clipboard.setPrimaryClip(ClipData.newPlainText("", "from the phone"))
+        tap("paste")
+        rule.waitUntil(10_000) { rule.waitForIdle(); watch.pasted.isNotEmpty() }
+        assertEquals(ScreenClip.Text("from the phone"), watch.pasted.single())
+        tap("undo")
+        tap("keyboard")
+        rule.onNode(hasSetTextAction()).performTextInput("a")
+        rule.waitForIdle()
+        assertEquals(ScreenInput.Text("a"), watch.inputs.last())
+        tap("keyboard")
+        rule.onNodeWithTag("screen-fan-edge").performTouchInput {
+            down(center)
+            moveTo(center + Offset(82f, 0f) * density)
+            moveTo(center + Offset(0f, -136f) * density)
+            up()
+        }
+        rule.onNode(hasSetTextAction()).assertExists()
+        assertEquals(listOf(126, 8, 9, 6, 49), watch.inputs.filterIsInstance<ScreenInput.KeyDown>().map { it.code })
+    }
+
+    @Test fun releasingOnScreenshotSharesOnlyTheReceivedPicture() {
+        open()
+        rule.onNodeWithTag("screen-fan-edge").performTouchInput {
+            down(center)
+            moveTo(center + Offset(82f, 0f) * density)
+            moveTo(center + Offset(0f, 136f) * density)
+            up()
+        }
+        val activity = org.robolectric.Shadows.shadowOf(rule.activity)
+        rule.waitUntil(10_000) { rule.waitForIdle(); activity.peekNextStartedActivity() != null }
+        val chooser = activity.nextStartedActivity
+        assertEquals(android.content.Intent.ACTION_CHOOSER, chooser.action)
+        val send = androidx.core.content.IntentCompat.getParcelableExtra(chooser, android.content.Intent.EXTRA_INTENT, android.content.Intent::class.java)!!
+        assertEquals("image/png", send.type)
+        val uri = androidx.core.content.IntentCompat.getParcelableExtra(send, android.content.Intent.EXTRA_STREAM, Uri::class.java)!!
+        assertNotNull(rule.activity.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) })
+        assertTrue(watch.inputs.isEmpty())
+    }
+
     @Test fun copyBringsWhatIsMarkedThereAndPasteSendsWhatIsOnThePhone() {
         open()
         rule.waitUntil(10_000) { rule.onNodeWithContentDescription("Clipboard").isShown() }
@@ -399,11 +465,95 @@ class ScreenWatchViewTest {
         assertTrue(width > 1164)
     }
 
+    private fun at(i: ScreenInput) = when (i) { is ScreenInput.Move -> i.x to i.y; is ScreenInput.Down -> i.x to i.y; is ScreenInput.Up -> i.x to i.y; else -> error("$i") }
+    private fun near(x: Double, y: Double, i: ScreenInput) { assertEquals("$i", x, at(i).first, 3.0); assertEquals("$i", y, at(i).second, 3.0) }
+
+    // The left edge, where the round menu is pulled out
+
+    private val menuIsOut get() = rule.onNodeWithTag("screen-fan-search").isShown()
+
+    /** A place on the picture that lies in the strip the menu is pulled out of too: how far from the picture's left side, in pixels. */
+    private fun inTheStrip(): Float {
+        val x = rule.onNodeWithTag("screen-fan-edge").fetchSemanticsNode().boundsInRoot.right - 6 * rule.density.density - rule.onNodeWithTag("screen-touches").fetchSemanticsNode().boundsInRoot.left
+        assertTrue("$x", x > 0 && x < 26 * rule.density.density)
+        return x
+    }
+
+    @Test fun atTheLeftEdgeTheComputerGetsEverythingButAPullToTheRight() {
+        open()
+        val x = inTheStrip(); val dp = rule.density.density; val k = 1440.0 / width
+        val click = listOf("move", "down left 1", "up left 1")
+        val tap = sent { down(Offset(x, 4 * dp)); up() }
+        assertEquals("a tap at the Apple menu's place", click, kinds(tap)); near(x * k, 4 * dp * k, tap[1])
+        assertFalse(menuIsOut)
+        val two = sent { down(0, Offset(x, 40 * dp)); down(1, Offset(x, 90 * dp)); up(0); up(1) }
+        assertEquals("two fingers' tap", listOf("move", "down right 1", "up right 1"), kinds(two)); near(x * k, 65 * dp * k, two[1])
+        assertEquals("held in place", listOf("move", "down left 1", "move", "up left 1"), kinds(sent { down(Offset(x, 60 * dp)); advanceEventTime(900); up() }))
+        // Down, and with a slant: a sidebar scrolls, a selection grows. The press is where the finger went down.
+        for (way in listOf(Offset(0f, 12 * dp), Offset(6 * dp, 9 * dp))) {
+            val drag = sent { down(Offset(x, 40 * dp)); repeat(10) { moveBy(way) }; up() }
+            assertEquals("a drag down", listOf("move", "down left 1", "move", "up left 1"), kinds(drag))
+            near(x * k, 40 * dp * k, drag[1]); near((x + 10 * way.x) * k, (40 * dp + 10 * way.y) * k, drag.last())
+        }
+        assertEquals("two fingers scroll", listOf("move", "wheel up"), kinds(sent {
+            down(0, Offset(x, 40 * dp)); down(1, Offset(x, 90 * dp))
+            repeat(8) { updatePointerBy(0, Offset(0f, 10 * dp)); updatePointerBy(1, Offset(0f, 10 * dp)); move() }
+            up(0); up(1)
+        }))
+        assertFalse(menuIsOut)
+        assertEquals("a pull sends nothing", emptyList<ScreenInput>(), sent { down(Offset(x, 60 * dp)); repeat(4) { moveBy(Offset(10 * dp, 0f)) }; up() })
+        assertTrue("and opens the menu", menuIsOut)
+        rule.onNodeWithTag("screen-fan-close").performClick()
+        rule.waitForIdle()
+        val fits = width
+        assertEquals("a pinch is the phone's own", emptyList<ScreenInput>(), sent { pinch(Offset(x, 60 * dp), Offset(x, 20 * dp), Offset(x, 100 * dp), Offset(x, 180 * dp)) })
+        assertTrue("$fits, then $width", width > fits * 2)
+        assertFalse(menuIsOut)
+    }
+
+    @Test fun withThePointerTheLeftEdgeIsTheComputersToo() {
+        com.waifucave.moss.phone.ui.ScreenTouch.choose(rule.activity, false)
+        open()
+        val x = inTheStrip(); val dp = rule.density.density
+        assertEquals(listOf("down left 1", "up left 1"), kinds(sent { down(Offset(x, 4 * dp)); up() }))
+        assertEquals(listOf("down right 1", "up right 1"), kinds(sent { down(0, Offset(x, 40 * dp)); down(1, Offset(x, 90 * dp)); up(0); up(1) }))
+        assertEquals(listOf("move"), kinds(sent { down(Offset(x, 40 * dp)); repeat(10) { moveBy(Offset(0f, 12 * dp)) }; up() }))
+        assertFalse(menuIsOut)
+        assertEquals(emptyList<ScreenInput>(), sent { down(Offset(x, 60 * dp)); repeat(4) { moveBy(Offset(10 * dp, 0f)) }; up() })
+        assertTrue(menuIsOut)
+    }
+
+    /** A tablet on its side: the picture begins at the edge itself, and the handle lies over it. */
+    @Config(qualifiers = "w1280dp-h800dp-land-xhdpi")
+    @Test fun overThePictureTheHandleTakesATapOnItselfAlone() {
+        open()
+        val dp = rule.density.density
+        val picture = rule.onNodeWithTag("screen-picture").fetchSemanticsNode().boundsInRoot
+        val middle = rule.onNodeWithTag("screen-touches").fetchSemanticsNode().size.height / 2f
+        assertTrue("$picture", picture.left < 4 * dp && middle in picture.top..picture.bottom)
+        assertEquals("beside the handle", listOf("move", "down left 1", "up left 1"), kinds(sent { down(Offset(24 * dp, middle)); up() }))
+        assertEquals("under it", listOf("move", "down left 1", "up left 1"), kinds(sent { down(Offset(6 * dp, middle + 40 * dp)); up() }))
+        val drag = sent { down(Offset(6 * dp, middle)); repeat(10) { moveBy(Offset(0f, 12 * dp)) }; up() }
+        assertEquals("a drag down from the handle", listOf("move", "down left 1", "move", "up left 1"), kinds(drag))
+        assertFalse(menuIsOut)
+        assertEquals("the handle", emptyList<ScreenInput>(), sent { down(Offset(6 * dp, middle)); up() })
+        assertTrue(menuIsOut)
+    }
+
+    /** TalkBack finds the edge as one button and presses it by its action. */
+    @Test fun readOutTheEdgeIsOneButtonThatOpensTheMenu() {
+        open()
+        val edge = rule.onNodeWithContentDescription("Screen controls")
+        edge.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Button))
+        edge.performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        assertTrue(menuIsOut)
+        assertTrue(watch.inputs.isEmpty())
+    }
+
     @Test fun withDirectTouchTheyDoItWhereTheyAre() {
         open()
         assertTrue("on to begin with", rule.onNodeWithText("Tap to click, tap with two fingers to right-click, drag to drag. Drag with two fingers to scroll, pinch to zoom.").isShown())
-        fun at(i: ScreenInput) = when (i) { is ScreenInput.Move -> i.x to i.y; is ScreenInput.Down -> i.x to i.y; is ScreenInput.Up -> i.x to i.y; else -> error("$i") }
-        fun near(x: Double, y: Double, i: ScreenInput) { assertEquals("$i", x, at(i).first, 3.0); assertEquals("$i", y, at(i).second, 3.0) }
         val tap = sent { val p = percentOffset(0.25f, 0.25f); down(p); up() }
         assertEquals(listOf("move", "down left 1", "up left 1"), kinds(tap)); near(360.0, 225.0, tap[1])
         val two = sent { val p = percentOffset(0.5f, 0.75f); down(0, p - Offset(60f, 0f)); down(1, p + Offset(60f, 0f)); up(0); up(1) }

@@ -119,9 +119,11 @@ struct PhotoRow: View {
         return Button { if coming != nil { kept.stop(key) } else { onOpen?(f) } } label: {
             VStack(alignment: .leading, spacing: 0) {
                 Group {
-                    if let image { Color.clear.overlay { Image(uiImage: image).resizable().scaledToFill() }.clipped() }
-                    else if waits { Color.clear }
-                    else { Text("Photo unavailable").foregroundStyle(BasicReplyView.detailColor).frame(maxWidth: .infinity, maxHeight: .infinity) }
+                    ReplyGIF(file: f, message: message, needsPoster: image == nil) { frame in
+                        if let picture = frame ?? image { Color.clear.overlay { Image(uiImage: picture).resizable().scaledToFill() }.clipped() }
+                        else if waits { Color.clear }
+                        else { Text("Photo unavailable").foregroundStyle(BasicReplyView.detailColor).frame(maxWidth: .infinity, maxHeight: .infinity) }
+                    }
                 }
                 .frame(height: Self.high)
                 .overlay { if let coming { FetchRing(coming: coming).padding(12).background(.regularMaterial, in: Circle()) } }

@@ -681,6 +681,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     if (child === undefined) return;
     if (JSON.stringify(a.props ?? null).length > MAX_PROPS_BYTES) {
       log(`layers: props for ${child} were too large and were dropped`);
+      runtime.propsDropped(sender(event).frame, child);
       return;
     }
     runtime.setProps(sender(event).frame, child, a.props);

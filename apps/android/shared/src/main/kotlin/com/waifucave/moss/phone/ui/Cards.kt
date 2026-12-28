@@ -541,7 +541,11 @@ private fun Value(name: String, label: String, value: SealedValue, open: Boolean
         }
         is SealedValue.Picture -> {
             val picture = remember(value) { decodePicture(value.data) }
-            if (picture != null) Image(picture, label, Modifier.fillMaxWidth().heightIn(max = 280.dp), contentScale = ContentScale.Fit)
+            if (picture != null && value.data.startsWith("R0lGOD")) {
+                GifPicture(picture, label, Modifier.fillMaxWidth().heightIn(max = 280.dp), ContentScale.Fit, value.data) {
+                    GifInput.Bytes(Base64.decode(value.data, Base64.DEFAULT))
+                }
+            } else if (picture != null) Image(picture, label, Modifier.fillMaxWidth().heightIn(max = 280.dp), contentScale = ContentScale.Fit)
             // Said, never left out: the bytes aren't a picture this phone can open.
             else Text(phoneText("A picture that doesn't open ({0})", value.mime), style = MossType.body, color = c.text)
         }

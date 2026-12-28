@@ -13,7 +13,8 @@
     "./jwks": "./jwks.ts",
     "./telemetry": "./telemetry.ts",
     "./web": "./web.ts",
-    "./testing/step-limiter": "./testing/step-limiter.ts"
+    "./testing/step-limiter": "./testing/step-limiter.ts",
+    "./testing/worker-child": "./testing/worker-child.ts"
   },
   "scripts": {
     "test": "bun test"

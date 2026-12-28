@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 /// The top of a bot's conversation: the bot's live face large and centred, its name on a glass capsule under it, a round
 /// drawer button at the left. The conversation passes under it. Each test prints `BOTTOP …` lines.
@@ -69,14 +70,15 @@ final class BotTopUITests: XCTestCase {
         let app = launch(["-scenario", "quiet", "-scrollTop"])
         let bubble = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You: Can you ship the docs fix tonight?'")).firstMatch
         XCTAssertTrue(bubble.waitForExistence(timeout: 30))
+        let underTheName = element(app, "bot-top-name").frame.maxY + 40
         bubble.swipeLeft()
-        // A reply is written in the message's thread (2026-12-24).
+        // A reply is written in the message's thread (2026-12-24). While it is open what lies behind it isn't read out, the bot's name too.
         let thread = element(app, "reply-thread")
         XCTAssertTrue(thread.waitForExistence(timeout: 10))
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
         // Beside its messages, under the bar with the bot's name: with the keyboard up the button begins behind that bar and ends at the message box.
         XCTAssertTrue(app.buttons["Close thread"].exists)
-        app.windows.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 40, dy: element(app, "bot-top-name").frame.maxY + 40)).tap()
+        app.windows.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 40, dy: underTheName)).tap()
         XCTAssertTrue(thread.waitForNonExistence(timeout: 10))
         bubble.press(forDuration: 0.8)
         XCTAssertTrue(app.buttons["Reply"].waitForExistence(timeout: 10))
@@ -165,6 +167,19 @@ final class BotTopUITests: XCTestCase {
     func testTheFormsDaysAreOfOneSizeAndALongNameIsWrittenOn() {
         for more in [[], ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]] {
             let app = launch(["-open", "alpha", "-settingsTab", "routine-edit"] + more)
+            let name = element(app, "routine-name")
+            XCTAssertTrue(name.waitForExistence(timeout: 40))
+            XCTAssertEqual(name.value as? String, "Morning summary")
+            XCTAssertTrue(app.buttons["Cancel"].firstMatch.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            XCTAssertTrue(app.buttons["Save"].firstMatch.exists)
+            if !more.isEmpty {
+                let traits = UITraitCollection(preferredContentSizeCategory: .accessibilityExtraExtraExtraLarge)
+                let font = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traits)
+                let words = "Morning summary" as NSString
+                if words.size(withAttributes: [.font: font]).width > name.frame.width {
+                    XCTAssertGreaterThanOrEqual(name.frame.height, 2 * font.lineHeight - 1, "the name needs two lines")
+                }
+            }
             XCTAssertTrue(app.buttons["Monday"].waitForExistence(timeout: 40))
             let days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map { app.buttons[$0].frame }
             for day in days {

@@ -62,6 +62,11 @@ export interface Pace {
 export const PACE: Pace = { quiet: 600, patience: 1500, limit: 8000, empty: 3000, poll: 150, find: 3000, free: 10 * 60_000, idle: 5 * 60_000, answer: 90_000, step: 16 };
 
 const SHORT_MS = 30_000;
+// In the hosted traces the incoming page normally appeared around 100 ms. On
+// two missed swipes it appeared at 776 and 780 ms. The latter still had contact
+// but only 45 of 330 points left to travel. Reserve most of the distance for
+// after this measured interval, plus two 32 ms steps. Never stop or tap again.
+const BACK_START_MS = 780 + 2 * 32;
 /** Installing an app and starting one: right after a simulator started, on a busy Mac, either takes minutes. */
 const START_MS = 5 * 60_000;
 const PASTE_MAX = 20_000;
@@ -101,9 +106,21 @@ const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 300).replace(/[.\s]+$/, "");
 
-interface Lane { input: Input; used: number; busy: number; shadowed: boolean }
+interface Lane { input: Input; device: Device; used: number; busy: number; shadowed: boolean }
 /** `after`: the screen at rest, when the action itself had to wait for it. */
 interface Act { say: string; before?: Reading | undefined; after?: { reading: Reading; changed: boolean; still: boolean } }
+
+/** Follow the original control across a redraw. Never use another field's value to confirm a write. */
+function controlIn(r: Reading, original: Element, app: string): Element | undefined {
+  // AX can omit the application label while presenting the keyboard. In a partial
+  // tree require the same control identifier. Two different named apps never match.
+  if (app !== r.app && ((app !== "" && r.app !== "") || !original.id)) return undefined;
+  const matches = r.elements.filter(e => e.kind === original.kind &&
+    (original.id !== undefined ? e.id === original.id : e.name === original.name));
+  if (matches.length === 1) return matches[0];
+  const sameSpot = matches.filter(e => e.at.x === original.at.x && e.at.y === original.at.y);
+  return sameSpot.length === 1 ? sameSpot[0] : undefined;
+}
 
 export class Simulators {
   /** Who uses a simulator: the session, and when it last did. */
@@ -181,7 +198,7 @@ export class Simulators {
     let name = this.#freeName();
     for (const until = Date.now() + this.#pace.answer; name === undefined; name = this.#freeName()) await this.#makeRoom(until);
     const input = new Input(this.api.outside, d.udid, name, false);
-    lane = { input, used: Date.now(), busy: 1, shadowed: false };
+    lane = { input, device: d, used: Date.now(), busy: 1, shadowed: false };
     this.#lanes.set(d.udid, lane);
     if (!await input.start()) {
       this.#lanes.delete(d.udid);
@@ -277,23 +294,27 @@ export class Simulators {
     }
   }
 
-  /** The screen once it is at rest: two equal readings a little apart, after a change from `before` or when none came. */
-  async #rest(d: Device, before?: Reading): Promise<{ reading: Reading; changed: boolean; still: boolean }> {
+  /** Equal readings may both be the old screen. When an action has a known effect, look for that
+   *  effect within the same observation budget. Only descriptions are requested, never another input. */
+  async #rest(d: Device, before?: Reading, ready?: (r: Reading) => boolean): Promise<{ reading: Reading; changed: boolean; still: boolean }> {
     const from = Date.now();
     const was = before === undefined ? undefined : sameKey(before);
     let last: { reading: Reading; key: string; since: number } | undefined;
-    let changed = false;
     for (let n = 1; ; n++) {
       const reading = await this.#look(d);
       const now = Date.now();
-      if (reading === undefined || (reading.elements.length === 0 && (now - from < this.#pace.empty || n < 4))) { last = undefined; changed = true; }
+      if (reading === undefined || (reading.elements.length === 0 && (now - from < this.#pace.empty || n < 4))) last = undefined;
       else {
         const key = sameKey(reading);
         if (last?.key !== key) last = { reading, key, since: now };
-        if (key !== was) changed = true;
-        if (now - last.since >= this.#pace.quiet && (changed || now - from >= this.#pace.patience)) return { reading, changed: key !== was, still: true };
+        const changed = key !== was;
+        const observed = ready ? ready(reading) : changed || now - from >= this.#pace.patience;
+        if (observed && now - last.since >= this.#pace.quiet) return { reading, changed, still: true };
       }
-      if (now - from >= this.#pace.limit && n >= 4) return { reading: last?.reading ?? await this.#read(d), changed, still: false };
+      if (now - from >= this.#pace.limit && n >= 4) {
+        const final = reading ?? await this.#read(d);
+        return { reading: final, changed: sameKey(final) !== was, still: last !== undefined && now - last.since >= this.#pace.quiet };
+      }
       await sleep(this.#pace.poll);
     }
   }
@@ -344,7 +365,7 @@ export class Simulators {
    * One or two fingers along their ways: seen points, each with its time in ms from the start. On a Mac that stalls the stroke takes longer; it doesn't
    * jump ahead, since a finger that is down, somewhere else and up again is no swipe to iOS.
    */
-  async #fingers(d: Device, g: Glass, ways: readonly { x: number; y: number; ms: number }[][]): Promise<void> {
+  async #fingers(d: Device, g: Glass, ways: readonly { x: number; y: number; ms: number }[][], releaseMoving = false): Promise<void> {
     const own = ways.map((w) => w.map((p) => {
       const q = toPanel(p, g);
       return { x: Math.max(0, Math.min(g.width - 1, q.x)), y: Math.max(0, Math.min(g.height - 1, q.y)), ms: p.ms };
@@ -373,6 +394,9 @@ export class Simulators {
         const now = Date.now();
         t = Math.min(end, t + Math.min(now - last, 2 * this.#pace.step));
         last = now;
+        // A back swipe ends in motion. Let the lift carry the last step, instead of sending
+        // a stationary pair of samples a couple of milliseconds apart at the very end.
+        if (releaseMoving && t === end) break;
         await this.#send(d, phase("move", where(t)));
         if (t - shown >= 50) { shown = t; this.#show(d, g, where(t), false); }
         if (t >= end) break;
@@ -401,7 +425,22 @@ export class Simulators {
     if (a.name !== undefined && element?.disabled) refuse(`${called(element)} at ${point.x},${point.y} is disabled. Nothing was tapped.`);
     await this.#press(d, reading.glass, point, a.hold ?? 0.05, a.times ?? 1);
     const how = a.hold !== undefined ? `Held for ${a.hold} s:` : (a.times ?? 1) > 1 ? `Tapped ${a.times} times:` : "Tapped";
-    return { say: `${how} ${element === undefined ? "" : `${called(element)} at `}${point.x},${point.y}`, before: reading };
+    const say = `${how} ${element === undefined ? "" : `${called(element)} at `}${point.x},${point.y}`;
+    if (element && (a.then !== undefined || a.do === "type")) {
+      if ((element.kind === "field" || element.kind === "password field") && !element.states.includes("focused")) {
+        const focused = (r: Reading) => controlIn(r, element, reading.app)?.states.includes("focused") === true;
+        const after = await this.#rest(d, reading, focused);
+        if (!focused(after.reading) && a.do === "type") refuse("The field didn't take focus. No text was sent.");
+        return { say, before: reading, after };
+      }
+      if (element.kind === "switch" && (element.value === "on" || element.value === "off") && (a.times ?? 1) === 1) {
+        const value = element.value === "on" ? "off" : "on";
+        const toggled = (r: Reading) => controlIn(r, element, reading.app)?.value === value;
+        const after = await this.#rest(d, reading, toggled);
+        return { say: toggled(after.reading) ? say : `${say}. The switch hasn't shown the new value`, before: reading, after };
+      }
+    }
+    return { say, before: reading };
   }
 
   async #swipe(d: Device, a: Args): Promise<Act> {
@@ -423,9 +462,24 @@ export class Simulators {
       stop = { x: way.x === 0 ? start.x : inside(start.x + way.x * far.x, size.width), y: way.y === 0 ? start.y : inside(start.y + way.y * far.y, size.height) };
     }
     const hold = (a.hold ?? 0) * 1000;
-    await this.#fingers(d, reading.glass, [[{ ...start, ms: 0 }, ...(hold > 0 ? [{ ...start, ms: hold }] : []), { ...stop, ms: hold + 300 }]]);
+    // Keep the first move of a back swipe in the edge band. At full speed even one frame
+    // can put it 18 points inside the page, or twice that when the Mac misses a frame.
+    const edge = start.x <= 2 && stop.x - start.x > 32 && Math.abs(stop.y - start.y) < stop.x - start.x;
+    const down = edge ? { x: Math.max(1, start.x), y: start.y } : start;
+    const way = [{ ...down, ms: 0 }];
+    if (hold > 0) way.push({ ...down, ms: hold });
+    if (edge) {
+      way.push({ x: 2, y: start.y, ms: hold + 32 });
+      const advance = (dx: number, ms: number) => way.push({
+        x: 2 + dx, y: start.y + (stop.y - start.y) * dx / (stop.x - 2), ms: hold + ms,
+      });
+      advance(Math.min(30, (stop.x - 2) * 0.1), 96);
+      advance(Math.min(80, (stop.x - 2) * 0.2), BACK_START_MS);
+    }
+    way.push({ ...stop, ms: hold + (edge ? BACK_START_MS : 0) + 300 });
+    await this.#fingers(d, reading.glass, [way], edge);
     const r = (p: Point) => `${Math.round(p.x)},${Math.round(p.y)}`;
-    return { say: `Swiped from ${r(start)} to ${r(stop)}`, before: reading };
+    return { say: `Swiped from ${r(down)} to ${r(stop)}`, before: reading };
   }
 
   async #path(d: Device, a: Args): Promise<Act> {
@@ -447,7 +501,7 @@ export class Simulators {
     let active: Reading | undefined;
     if (a.name !== undefined || a.x !== undefined) {
       const tapped = await this.#tap(d, { ...a, hold: undefined, times: 1 } as Args);
-      active = (await this.#rest(d)).reading;
+      active = (tapped.after ?? await this.#rest(d)).reading;
       before = tapped.before;
     } else if (a.then !== undefined || (a.clear && text)) active = before = await this.#read(d);
     const el = active?.elements.find((e) => e.states.includes("focused"));
@@ -460,18 +514,21 @@ export class Simulators {
     if (text !== "" && keys) await this.#send(d, { type: "type", text }, text.length * 100);
     if (!keys) await this.#paste(d, text);
     const say = text === "" ? `Cleared the text${into}` : `${keys ? "Typed" : "Pasted"} ${text.length} character${text.length === 1 ? "" : "s"}${into}`;
-    if (el?.kind !== "field" || !text.trim() || /[\t\n]/.test(text)) return { say, before };
+    if (!active || el?.kind !== "field" || !text.trim() || /[\t\n]/.test(text)) return { say, before };
     // Acknowledgement means sent. Check the same field once at rest, never enter the text again.
     // A field may format its own text, so a difference is information, not a failed call.
-    const after = await this.#rest(d, active).catch(() => undefined);
+    const current = (r: Reading) => controlIn(r, el, active.app);
+    const entered = (r: Reading) => {
+      const field = current(r);
+      return field !== undefined && (a.clear === true || field.value !== el.value) && fieldShows(field.value ?? "", text, a.clear === true);
+    };
+    const after = await this.#rest(d, active, entered).catch(() => undefined);
     if (!after) return { say: `${say}. The field could not be read back. Check it before typing again`, before };
-    const fields = after.reading.elements.filter((e) => e.kind === "field" && (el.id !== undefined ? e.id === el.id : e.name === el.name && e.states.includes("focused")));
-    const field = fields.length === 1 && after.reading.app === active?.app ? fields[0] : undefined;
+    const field = current(after.reading);
     if (!keys && a.clear && field?.value && fieldShows(field.value, text + text, true)) {
       return { say: `${say}. The field shows the pasted text twice. Check it before typing again`, before: active, after };
     }
-    const differs = field && (!fieldShows(field.value ?? "", text, a.clear === true) || (a.clear !== true && field.value === el.value));
-    return { say: differs ? `${say}. The field shows different or unchanged text. Check it before typing again` : say, before: active, after };
+    return { say: entered(after.reading) ? say : `${say}. The field didn't confirm the text. Check it before typing again`, before: active, after };
   }
 
   /** baguette fills the simulator's pasteboard first and presses paste only then: while the pasteboard is what failed, nothing has happened yet. */
@@ -562,6 +619,11 @@ export class Simulators {
         const button = BUTTONS[value.toLowerCase()] ?? refuse(`do: "button" takes one of these in value: ${Object.keys(BUTTONS).join(", ")}.`);
         const seen = await looked();
         for (let i = 0; i < (a.times ?? 1); i++) await this.#send(d, { type: "button", button, ...(a.hold !== undefined ? { duration: a.hold } : {}) }, (a.hold ?? 0) * 1000);
+        if (button === "home" && (a.times ?? 1) === 1 && a.hold === undefined && seen.before?.app) {
+          const left = (r: Reading) => r.elements.length > 0 && r.app !== seen.before?.app;
+          const after = await this.#rest(d, seen.before, left);
+          return { say: left(after.reading) ? "Pressed the home button" : "Pressed the home button. Leaving the app wasn't confirmed", ...seen, after };
+        }
         return { say: `Pressed the ${value.toLowerCase()} button`, ...seen };
       }
       case "rotate": {
@@ -644,7 +706,12 @@ export class Simulators {
       const said = await this.#start(a, session);
       return text(said);
     }
-    const d = this.#choose(await this.#list(), a, session);
+    // A live input process is bound to exactly one UDID. A tap or swipe on the
+    // session's current device needn't start simctl to enumerate every runtime.
+    // Explicit selections, discovery and lifecycle operations still use a fresh list.
+    const mine = a.simulator === undefined && ["tap", "swipe", "path", "type", "key", "button"].includes(a.do) ? this.#mine(session) : undefined;
+    const lane = mine === undefined ? undefined : this.#lanes.get(mine);
+    const d = lane?.input.live ? lane.device : this.#choose(await this.#list(), a, session);
     this.#claim(d, a, session);
     if (a.do === "stop") {
       return this.#inTurn(d.udid, async () => {

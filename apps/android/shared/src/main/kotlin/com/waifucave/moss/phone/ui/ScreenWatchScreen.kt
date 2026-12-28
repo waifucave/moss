@@ -67,6 +67,7 @@ import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -104,6 +105,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.ScreenDisplaysModel
+import com.waifucave.moss.phone.vm.ScreenFanAct
 import com.waifucave.moss.phone.vm.ScreenWatchModel
 import com.waifucave.moss.phone.vm.TabWatchModel
 import kotlinx.coroutines.CancellationException
@@ -204,6 +206,12 @@ internal fun ScreenHeader(title: String, onDone: () -> Unit, leave: String? = nu
 @Composable
 fun ScreenWatchScreen(model: ScreenWatchModel, computerName: String, displays: List<ComputerDisplay> = emptyList(), away: List<String> = emptyList(), onShow: (ComputerDisplay) -> Unit = {}, onAgain: () -> Unit = {}, leave: String? = null, onDone: () -> Unit) {
     var typing by remember { mutableStateOf(false) }
+    var searching by remember(model) { mutableStateOf(false) }
+    val actions = model.fanActions
+    val fan = remember(model, actions) { mutableStateOf(ScreenFanPull()) }
+    val edge = remember { ScreenEdge() }
+    val scope = rememberCoroutineScope()
+    val paste = pastes(model)
     // A picture came: until then the page is only opening.
     var shown by remember { mutableStateOf(false) }
     if (model.framesShown > 0) SideEffect { shown = true }
@@ -240,8 +248,19 @@ fun ScreenWatchScreen(model: ScreenWatchModel, computerName: String, displays: L
     DisposableEffect(activity) { onDispose { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED } }
     // The page as the turn button asked for it; null: as the phone is held.
     var turned by remember { mutableStateOf<Boolean?>(null) }
+    val choose: (ScreenFanAct) -> Unit = { action ->
+        if (action in model.fanActions) when (action) {
+            ScreenFanAct.keyboard -> { searching = false; typing = !typing }
+            ScreenFanAct.search -> { model.shortcut(action); searching = true; typing = true }
+            ScreenFanAct.windows, ScreenFanAct.undo -> model.shortcut(action)
+            ScreenFanAct.copy -> model.copy()
+            ScreenFanAct.paste -> paste()
+            ScreenFanAct.screenshot -> scope.launch { shareScreen(context, model) }
+        }
+    }
     // The drawing surface has to be there for a video's first picture: the page is under the opening one, neither read out nor touched.
-    BoxWithConstraints((if (opening) Modifier.clearAndSetSemantics {} else Modifier).fillMaxSize().background(c.background)) {
+    BoxWithConstraints(Modifier.screenEdge(edge, if (opening) emptyList() else actions, fan, choose)
+        .then(if (opening || fan.value.middle != null) Modifier.clearAndSetSemantics {} else Modifier).fillMaxSize().background(c.background)) {
         val wide = maxWidth > maxHeight + 80.dp
         // Turns the page itself, for a phone whose rotation is locked.
         val turn = {
@@ -253,7 +272,7 @@ fun ScreenWatchScreen(model: ScreenWatchModel, computerName: String, displays: L
         // The picture keeps its place in the page when the phone is turned, so its surface and the keyboard stay.
         val scale = remember(model) { mutableDoubleStateOf(1.0) }
         val underOpening by rememberUpdatedState(opening)
-        val room = remember(model) { movableContentOf<Boolean, Color, () -> Unit> { keys, ground, onWork -> ScreenRoom(model, computerName, underOpening, keys, ground, onWork) { scale.doubleValue = it } } }
+        val room = remember(model) { movableContentOf<Boolean, Color, () -> Unit> { keys, ground, onWork -> ScreenRoom(model, computerName, edge, underOpening, keys, searching, ground, onWork) { scale.doubleValue = it } } }
         val display = model.display.size
         if (wide) MossTheme(dark = true) {
             // The buttons that lie over the picture's edge are there.
@@ -272,7 +291,7 @@ fun ScreenWatchScreen(model: ScreenWatchModel, computerName: String, displays: L
                 Column(at.fillMaxHeight().padding(top = 22.dp, bottom = if (typing) 0.dp else 22.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
                     if (leave == null) RoundButton(MossIcon.Close.vector, phoneText("Done"), onClick = onDone) else LeaveWords(leave, onDone)
                     if (model.canControl) {
-                        KeyboardButton(typing) { typing = it }
+                        KeyboardButton(typing) { searching = false; typing = it }
                         // While he types only what the little height needs.
                         if (!typing) {
                             Spacer(Modifier.weight(1f))
@@ -328,7 +347,7 @@ fun ScreenWatchScreen(model: ScreenWatchModel, computerName: String, displays: L
                 if (!inControl) ScreenStatus(model)
                 if (model.canControl) {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        KeyboardButton(typing) { typing = it }
+                        KeyboardButton(typing) { searching = false; typing = it }
                         ScreenButtons(model, displays, onShow, turn)
                     }
                     if (inControl) ScreenStatus(model)
@@ -340,6 +359,7 @@ fun ScreenWatchScreen(model: ScreenWatchModel, computerName: String, displays: L
             if (model.canControl && typing) Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) { ScreenKeyRow(model) }
         }
     }
+    if (!opening && actions.isNotEmpty()) ScreenFan(actions, typing, fan, edge, choose)
     if (opening) ScreenOpening(computerName, when (val s = model.state) {
         is ScreenWatchModel.State.Failed -> s.words
         is ScreenWatchModel.State.Ended -> s.words
@@ -436,21 +456,22 @@ private fun WholePhone(on: Boolean) {
  * and [onScale] of how much larger the picture is than it fits. [opening]: the page that only opens lies over it and says so.
  */
 @Composable
-private fun ScreenRoom(model: ScreenWatchModel, computerName: String, opening: Boolean, typing: Boolean, ground: Color, onWork: () -> Unit, onScale: (Double) -> Unit) {
+private fun ScreenRoom(model: ScreenWatchModel, computerName: String, edge: ScreenEdge, opening: Boolean, typing: Boolean, searching: Boolean, ground: Color, onWork: () -> Unit, onScale: (Double) -> Unit) {
     var zoom by remember { mutableStateOf(ScreenZoom()) }
     val types by rememberUpdatedState(typing)
+    val search by rememberUpdatedState(searching)
     val margin = with(LocalDensity.current) { 80.dp.toPx() }.toDouble()
     val display = model.display.size
-    Box(Modifier.fillMaxSize().clipToBounds().background(ground).onSizeChanged {
+    Box(Modifier.fillMaxSize().clipToBounds().background(ground).onGloballyPositioned { edge.room = it }.onSizeChanged {
         val laid = zoom.lay(Dim(it.width.toDouble(), it.height.toDouble()), display)
         // The keyboard took its room: the last place he clicked, where he writes, stays in sight.
-        zoom = if (types) laid.follow(model.pointer.position, display, margin) else laid
+        zoom = if (types) laid.follow(if (search) Pt(display.width / 2, display.height * 0.2) else model.pointer.position, display, margin) else laid
     }) {
         Box(
             Modifier.layout { measurable, room ->
                 val picture = measurable.measure(Constraints.fixed(max(1, zoom.size.width.roundToInt()), max(1, zoom.size.height.roundToInt())))
                 layout(room.maxWidth, room.maxHeight) { picture.place(zoom.origin.x.roundToInt(), zoom.origin.y.roundToInt()) }
-            }.background(Color.Black).testTag("screen-picture"),
+            }.onGloballyPositioned { edge.picture = it }.background(Color.Black).testTag("screen-picture"),
             contentAlignment = Alignment.Center,
         ) {
             ScreenPictureArea(model, computerName, opening)
@@ -796,6 +817,11 @@ private suspend fun PointerInputScope.watchTouches(pinch: (Double, Pt, Pt) -> Un
                 } else {
                     awaitPointerEvent()
                 }
+                // The menu at the page's edge sees each touch first, and took this one: the computer gets nothing more of it.
+                if (event.changes.any { it.isConsumed }) {
+                    if (mode == TouchMode.Pan || mode == TouchMode.Press) report(ScreenGesture.Cancelled, surface())
+                    break
+                }
                 val pressed = event.changes.filter { it.pressed }
                 if (pressed.isEmpty()) {
                     // Every finger is up.
@@ -882,6 +908,8 @@ private suspend fun PointerInputScope.watchMouse(report: (ScreenGesture, Dim) ->
             while (true) {
                 val event = awaitPointerEvent()
                 val m = event.changes.firstOrNull { it.type == PointerType.Mouse } ?: continue
+                // Its click on the menu's handle is the menu's.
+                if (m.isConsumed) continue
                 val at = m.position.pt()
                 if (event.type == PointerEventType.Scroll) {
                     report(ScreenGesture.Wheel(at, m.scrollDelta.x.toDouble(), m.scrollDelta.y.toDouble()), surface())

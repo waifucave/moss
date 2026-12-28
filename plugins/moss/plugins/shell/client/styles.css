@@ -362,9 +362,8 @@ button.cl-tab--start[data-selected] {
 /* A name whose start the row's other names share: the start fades, the part that tells it apart stays in view. */
 .cl-tab__title--split {
   display: flex;
-  padding-block: 0;
-  margin-block: 0;
-  /* Its parts clip their own text and reach above and below it to hold the descenders: it clips only sideways, never a glyph's foot. */
+  /* It keeps the whole name's reach above and below (0.6em, given back): a fade laid over it (under a tab's cross) is as high as its parts, never only
+     as its capitals, which would cut the foot of a g. Its parts clip their own text; it clips only sideways. */
   overflow-x: clip;
   overflow-y: visible;
 }
@@ -385,19 +384,13 @@ button.cl-tab--start[data-selected] {
   flex: 0 1 auto;
 }
 
+/* The part that tells a name apart, and a file's extension, are never cut or faded: only the start before them gives way (`Name`). */
 .cl-tab__tail {
-  flex: 0 0 auto;
-  max-width: 70%;
-}
-
-/* A file's extension is never cut or faded: only the start before it gives way. */
-.cl-tab__tail--ext {
-  max-width: none;
+  flex: none;
 }
 
 .cl-tab__title[data-cut],
-.cl-tab__stem[data-cut],
-.cl-tab__tail[data-cut] {
+.cl-tab__stem[data-cut] {
   -webkit-mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade)), transparent);
   mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade)), transparent);
 }
@@ -661,7 +654,7 @@ button.cl-tab--start[data-selected] {
 }
 
 /* This window's tabs, the sessions' and the panel's alike, measured from the owner's reference: corners of 8 and 32 high, 6 over and 6 under them in
-   the 44 over the bar's line. The open one has a quiet ground, a rim of one line and
+   the 44 over the bar's line. The open one has a ground, a rim and
    its close mark; the others are an icon and a name, with nothing between them. MOSS's window draws its own tabs from the rules above, so all of
    this hangs on `.cl-window`, as do the corners its Settings share. */
 .cl-window {
@@ -683,6 +676,14 @@ button.cl-tab--start[data-selected] {
   --cl-track-off: light-dark(var(--moss-color-hairline-raised), color-mix(in srgb, var(--moss-color-text) 21%, transparent));
   /* Quiet words on a lifted ground (a card, a menu): the text's colour let through, as the look reference has it on every ground. */
   --cl-quiet-lifted: light-dark(color-mix(in srgb, var(--moss-color-text) 67%, transparent), color-mix(in srgb, var(--moss-color-text) 61%, transparent));
+  /* The tabs, the sessions' and the panel's alike. In light the one in front is as white as its row, with a fine rim outside it (half a point: one
+     dot of a fine screen) and a soft shadow under it, and the others are the quiet grey. In dark it is a raised ground with a rim inside it, and the
+     others are as bright as it. */
+  --cl-tab-ground: light-dark(var(--moss-color-surface), var(--moss-color-control));
+  --cl-tab-quiet: light-dark(var(--moss-color-text-muted), var(--moss-color-text));
+  --cl-tab-edge: inset 0 0 0 var(--moss-line-width) light-dark(transparent, color-mix(in srgb, var(--moss-color-text) 12%, var(--moss-color-control))),
+    0 0 0 0.5px light-dark(color-mix(in srgb, var(--moss-color-text) 11%, transparent), transparent),
+    0 1px 3px light-dark(color-mix(in srgb, var(--moss-color-text) 11%, transparent), transparent);
   /* Under the box in light: soft all round, strongest below. In dark there is none. */
   --cl-soft-shadow: 0 6px 16px light-dark(color-mix(in srgb, var(--moss-color-text) 6%, transparent), transparent);
 }
@@ -709,7 +710,22 @@ button.cl-tab--start[data-selected] {
   flex: 0 1 auto;
   /* As wide as its name while the row has room; the tabs grow narrower together when it hasn't. */
   max-width: 360px;
+  color: var(--cl-tab-quiet);
+}
+
+.cl-window .cl-tab:is([data-selected], [data-active], .cl-tab-float, :hover) {
   color: var(--moss-color-text);
+}
+
+/* The environment beside a session's name is never stronger than the name. */
+.cl-window .cl-tab__environment {
+  color: light-dark(var(--moss-color-text-muted), var(--moss-color-text-secondary));
+}
+
+/* The strip clips what stands outside its tabs: room for the rim and the shadow of the one in front, given back by the margins, so nothing moves. */
+.cl-window .cl-tabs__scroll {
+  margin: -5px -2px;
+  padding: 5px 2px;
 }
 
 .cl-window .cl-tab.cl-tab--start {
@@ -726,8 +742,8 @@ button.cl-tab--start[data-selected] {
 }
 
 .cl-window .cl-tab:is([data-selected], [data-active], [data-on]) {
-  background: var(--moss-color-control);
-  box-shadow: inset 0 0 0 var(--moss-line-width) color-mix(in srgb, var(--moss-color-text) 12%, var(--moss-color-control));
+  background: var(--cl-tab-ground);
+  box-shadow: var(--cl-tab-edge);
 }
 
 .cl-window .cl-tab[data-covered] {

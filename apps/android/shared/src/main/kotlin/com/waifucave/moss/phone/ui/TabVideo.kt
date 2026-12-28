@@ -1,6 +1,12 @@
 package com.waifucave.moss.phone.ui
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Handler
+import android.os.Looper
+import android.view.PixelCopy
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
 import android.media.MediaCodec
 import android.media.MediaFormat
 import android.os.Build
@@ -71,6 +77,17 @@ class H264SurfaceDecoder(private val onSize: ((Int, Int) -> Unit)? = null) : Tab
         synchronized(lock) {
             releaseLocked()
             this.surface = surface?.takeIf { it.isValid }
+        }
+    }
+
+    /** Copy the decoder surface itself, at the stream's size, only on a press of Screenshot. */
+    internal suspend fun snapshot(): Bitmap? {
+        val (source, w, h) = synchronized(lock) { Triple(surface ?: return null, width, height) }
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        return suspendCancellableCoroutine { result ->
+            PixelCopy.request(source, bitmap, { status ->
+                result.resume(if (status == PixelCopy.SUCCESS) bitmap else null)
+            }, Handler(Looper.getMainLooper()))
         }
     }
 

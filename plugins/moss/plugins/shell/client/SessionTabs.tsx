@@ -87,6 +87,9 @@ function pageMark(route: string | undefined) {
   return <IconOwnPanel />;
 }
 
+/** The strip's padding at each side: room for the rim and the shadow of the tab in front, not the tabs'. */
+const sidePad = (box: HTMLElement): number => parseFloat(getComputedStyle(box).paddingLeft) || 0;
+
 /** Whether `n` tabs that don't fit a row of `room` px at their usual least width (120, 2 between them) all fit at 88. A row that is full at one of
  *  the two is as wide at the other, so the answer holds once it is given. */
 export const tightTabs = (room: number, n: number): boolean => n * 122 - 2 > room && n * 90 - 2 <= room;
@@ -99,7 +102,7 @@ export function SessionTabs({ tabs, single = false, selected, startSelected, pag
   const measure = () => {
     const box = scroller.current;
     if (box === null) return;
-    setTight(tightTabs(box.clientWidth, tabs.length + (page === undefined ? 0 : 1)));
+    setTight(tightTabs(box.clientWidth - 2 * sidePad(box), tabs.length + (page === undefined ? 0 : 1)));
     const left = box.scrollLeft > 1;
     const right = box.scrollLeft + box.clientWidth < box.scrollWidth - 1;
     setMore((m) => (m.left === left && m.right === right ? m : { left, right }));
@@ -111,8 +114,9 @@ export function SessionTabs({ tabs, single = false, selected, startSelected, pag
     const reveal = () => {
       const tab = box.querySelector<HTMLElement>(".cl-tab[data-selected]");
       if (tab === null) return;
-      const left = tab.offsetLeft;
-      const right = left + tab.offsetWidth;
+      const pad = sidePad(box);
+      const left = tab.offsetLeft - pad;
+      const right = tab.offsetLeft + tab.offsetWidth + pad;
       if (left < box.scrollLeft) box.scrollLeft = left;
       else if (right > box.scrollLeft + box.clientWidth) box.scrollLeft = right - box.clientWidth;
     };

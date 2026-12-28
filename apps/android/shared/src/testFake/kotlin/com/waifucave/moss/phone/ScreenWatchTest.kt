@@ -11,6 +11,9 @@ import com.waifucave.moss.phone.ui.ScreenSoundChange
 import com.waifucave.moss.phone.ui.ScreenSounding
 import com.waifucave.moss.phone.ui.heldAsShown
 import com.waifucave.moss.phone.vm.ScreenDisplaysModel
+import com.waifucave.moss.phone.vm.ScreenFanAct
+import com.waifucave.moss.phone.ui.ScreenFanPull
+import androidx.compose.ui.geometry.Offset
 import com.waifucave.moss.phone.vm.ScreenWatchModel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.CoroutineScope
@@ -377,6 +380,48 @@ class ScreenWatchTest {
         assertEquals(listOf(ScreenInput.KeyDown(9, command), ScreenInput.KeyUp(9, command)), r.watch.inputs)
         r.model.paste(null)
         assertEquals(ScreenWatchModel.nothingToPasteWords, r.model.said)
+    }
+
+    @Test fun theFanReachesEitherEndEvenWhenTheFingerReturnsToTheEdge() {
+        for (y in listOf(0f, 400f, 800f)) {
+            for ((dy, end) in listOf(-136f to ScreenFanAct.search, 136f to ScreenFanAct.screenshot)) {
+                val start = Offset(4f, y)
+                val out = ScreenFanPull().move(start, Offset(84f, y), 800f, ScreenFanAct.entries)
+                val middle = checkNotNull(out.middle)
+                assertTrue(middle in 165f..635f)
+                val atEdge = out.move(start, Offset(12f, middle + dy), 800f, ScreenFanAct.entries)
+                assertEquals(1f, atEdge.out)
+                assertEquals(end, atEdge.aim)
+                assertNull(atEdge.released().middle)
+            }
+        }
+        val early = ScreenFanPull().move(Offset.Zero, Offset(40f, 1f), 390f, ScreenFanAct.entries).released()
+        assertTrue(early.stays)
+        assertEquals(1f, early.out)
+    }
+
+    @Test fun shortcutsGoToTheWatchedSystemAndIgnoreHeldKeys() = runTest {
+        val cmd = listOf(ScreenModifier.command)
+        val ctrl = listOf(ScreenModifier.control)
+        for ((os, keys) in mapOf(
+            "macos" to listOf(49 to cmd, 126 to ctrl, 6 to cmd),
+            "windows" to listOf(1 to cmd, 48 to cmd, 6 to ctrl),
+            "linux" to listOf(55 to emptyList(), 55 to emptyList(), 6 to ctrl),
+        )) {
+            val r = ScreenRig(backgroundScope, display = MAIN.copy(os = os))
+            assertTrue(r.model.fanActions.isEmpty())
+            r.model.start(); testScheduler.runCurrent()
+            assertFalse(ScreenFanAct.paste in r.model.fanActions)
+            r.watch.say(offers); testScheduler.runCurrent()
+            assertTrue(ScreenFanAct.copy in r.model.fanActions)
+            r.model.toggle(ScreenModifier.shift)
+            for (action in listOf(ScreenFanAct.search, ScreenFanAct.windows, ScreenFanAct.undo)) r.model.shortcut(action)
+            assertEquals(keys.flatMap { (code, flags) -> listOf(ScreenInput.KeyDown(code, flags), ScreenInput.KeyUp(code, flags)) }, r.watch.inputs)
+            assertTrue(ScreenModifier.shift in r.model.heldForNext)
+            r.watch.say(ScreenCursorEvent.Session(ScreenSession(locked = true))); testScheduler.runCurrent()
+            assertEquals(listOf(ScreenFanAct.keyboard), r.model.fanActions)
+            r.model.stop()
+        }
     }
 
     @Test fun aWindowsOrLinuxComputerGetsItsOwnCopyAndPasteKeys() = runTest {

@@ -1,3 +1,4 @@
+import CoreImage
 import Foundation
 import Observation
 import UIKit
@@ -88,6 +89,7 @@ public final class ScreenWatchModel {
     public private(set) var state: State = .starting
     /// The newest still picture; nil while the video view shows the stream.
     public private(set) var picture: UIImage?
+    @ObservationIgnored private var lastVideoFrame: CVPixelBuffer?
     public private(set) var showsVideo = false
     /// The link goes through a slow relay: a smaller video (`relayWords` is shown).
     public private(set) var relayed = false
@@ -181,6 +183,7 @@ public final class ScreenWatchModel {
         quiet()
         for t in [soundTask, countTask, copyTask, saidTask] { t?.cancel() }
         soundTask = nil; countTask = nil; copyTask = nil; saidTask = nil
+        lastVideoFrame = nil
         said = nil; session = nil; numbers = nil
         let w = watch; watch = nil
         guard let w else { return }
@@ -288,6 +291,40 @@ public final class ScreenWatchModel {
 
     /// The paste keys alone: what is on the computer's own clipboard.
     public func pasteKeys() { press(plain: ScreenKeys.v, flags: [display.os?.isPc == true ? .control : .command]) }
+
+    var fanActions: [ScreenFanAct] {
+        guard canControl, session?.otherUser != true else { return [] }
+        if session?.locked == true { return [.keyboard] }
+        return ScreenFanAct.allCases.filter { action in
+            switch action {
+            case .copy, .paste: canShareClipboard
+            case .screenshot: framesShown > 0
+            default: true
+            }
+        }
+    }
+
+    /// The display reports the OS, not the desktop. On Linux, GNOME's Super opens Activities for both windows and typing to search.
+    func shortcut(_ action: ScreenFanAct) {
+        guard fanActions.contains(action) else { return }
+        switch (action, display.os ?? .macos) {
+        case (.search, .macos): press(plain: ScreenKeys.space, flags: [.command])
+        case (.windows, .macos): press(plain: ScreenKeys.up, flags: [.control])
+        case (.search, .windows): press(plain: 1, flags: [.command]) // Win-S
+        case (.windows, .windows): press(plain: ScreenKeys.tab, flags: [.command])
+        case (.search, .linux), (.windows, .linux): press(plain: 55, flags: [])
+        case (.undo, let os): press(plain: 6, flags: [os.isPc ? .control : .command]) // Z
+        default: break
+        }
+    }
+
+    func screenshot() -> UIImage? {
+        guard fanActions.contains(.screenshot) else { return nil }
+        if !showsVideo { return picture }
+        guard let lastVideoFrame else { return nil }
+        let image = CIImage(cvPixelBuffer: lastVideoFrame)
+        return CIContext().createCGImage(image, from: image.extent).map { UIImage(cgImage: $0) }
+    }
 
     /// A key with modifiers of its own, whatever is held for the next one.
     private func press(plain code: UInt16, flags: [ScreenModifier]) {
@@ -506,6 +543,7 @@ public final class ScreenWatchModel {
                 }
                 // The computer may switch from video to stills while watching (a link fell back to a relay): a new config.
                 showsVideo = c == .h264
+                lastVideoFrame = nil
                 if c == .h264 { video.clear(); decoder.reset() }
             case .frame(let key, let timestamp, let data):
                 await show(codec: codec, key: key, timestamp: timestamp, data: data, watch: w)
@@ -551,6 +589,7 @@ public final class ScreenWatchModel {
         case .h264:
             let waiting = decoder.needsKey
             if let image = await decoder.decode(annexB: data, key: key, timestampUs: timestamp) {
+                lastVideoFrame = image
                 video.show(image, timestampUs: timestamp)
                 shown(timestamp, since: began)
                 if framesShown == 1 { video.whenSeen { [weak self, generation] in if self?.generation == generation { self?.seen = true } } }

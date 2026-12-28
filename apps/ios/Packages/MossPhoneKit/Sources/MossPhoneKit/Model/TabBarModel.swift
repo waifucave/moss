@@ -313,7 +313,7 @@ public final class TabBarModel {
         let stream = await client.events()
         if !sessions.loaded { await sessions.load() }
         reconcile()
-        loop = Task { [weak self] in
+        loop = Task(executorPreference: OwnQueue.link) { @MainActor [weak self] in
             for await event in stream {
                 guard let self else { return }
                 self.apply(event)

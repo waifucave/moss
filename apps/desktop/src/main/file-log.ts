@@ -270,6 +270,7 @@ export const REDUCE: [RegExp, string | ((m: RegExpExecArray) => string)][] = [
   [/^tree: ([\w.:/#@+-]{1,100}): an unknown method (refused|went through|ran)\b.*/, "tree: $1: an unknown method $2"],
   [/^float: MOSS Code didn't come forward: .*/, "float: MOSS Code didn't come forward"],
   [/^browser: view ([\w-]{1,40}) shows the host's tab .*/, "browser: view $1 shows the host's tab"],
+  [/^layers: the part ([\w.:/#@+-]{1,100}) of ([\w.:/#@+-]{1,100}) stopped: the app refused it\b.*/, "layers: the part $1 of $2 stopped: the app refused it"],
   [/^layers: a message to \S+ was lost\b.*/, "layers: a message to a mount was lost"],
   [/^layers: \S+ \(\S+\): refused a document load \(.*; a fresh address went less than a second ago\)$/, "layers: a document load was refused (a fresh address went less than a second ago)"],
   [/^layers: \S+(?: \(\S+\))? loads again\b.*/, "layers: a mount loads again"],

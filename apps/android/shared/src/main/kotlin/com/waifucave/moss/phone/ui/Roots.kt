@@ -440,7 +440,7 @@ fun MossApp(
                                         holder.SaveableStateProvider(shown.name) {
                                             when (shown) {
                                                 PhoneTab.More -> BotPlacesPage(currentBot, places, open, onSettings = { reopenSettings = true; stack.add(MossDest.Settings) }, onSearch = { stack.add(MossDest.Search) }) { place = it }
-                                                PhoneTab.Routines -> BotRoutines(currentBot, (bots.pinned + bots.others).map { it.bot }, client, nav) { tab = PhoneTab.Chat }
+                                                PhoneTab.Routines -> BotRoutines(currentBot, (bots.pinned + bots.others).map { it.bot }, client, settings, cards, nav) { tab = PhoneTab.Chat }
                                                 PhoneTab.Library -> {
                                                     var opened by remember { mutableStateOf<ConversationModel?>(null) }
                                                     LibraryPage(client, (bots.pinned + bots.others).map { it.bot }, LibraryWays({ id -> opened = model.linkedConversation(id); opened != null }) { id ->
@@ -998,5 +998,5 @@ private fun rememberOwners(client: EngineClient, paired: Boolean): CardOwners {
 
 /** What a connector's page is drawn from: Settings' own model, or one of its own for another environment. */
 @Composable
-private fun setUpModel(place: com.waifucave.moss.phone.model.SetUpPlace, client: com.waifucave.moss.phone.client.EngineClient, settings: SettingsModel): SettingsModel =
+internal fun setUpModel(place: com.waifucave.moss.phone.model.SetUpPlace, client: com.waifucave.moss.phone.client.EngineClient, settings: SettingsModel): SettingsModel =
     if (place.there == null) settings else remember(place) { SettingsModel(client, settings.version, settings.app, there = place.there) }

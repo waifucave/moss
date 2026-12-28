@@ -16,11 +16,13 @@ final class HostsRailModel {
         guard open else { return }
         let events = await client.events()
         await load()
-        for await event in events {
-            if Task.isCancelled { break }
-            switch event {
-            case .connection, .hostsChanged: await load()
-            default: break
+        await withTaskExecutorPreference(OwnQueue.link) {
+            for await event in events {
+                if Task.isCancelled { break }
+                switch event {
+                case .connection, .hostsChanged: await load()
+                default: break
+                }
             }
         }
     }

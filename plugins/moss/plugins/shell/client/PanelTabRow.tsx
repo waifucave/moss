@@ -11,6 +11,9 @@
 //   - resting the pointer on + opens a small menu of the tab types (after a short delay, and it stays open while the pointer crosses
 //     from + into it); Enter, Space or the down arrow on + opens it from the keyboard, the arrows move in it, Escape closes it.
 //
+// The tab in front shows its whole name (up to 320 px: `TAB_WIDEST`); another is 134 px wide at most and a longer name fades at its end (panel-tabs.css). A small arrow right after the
+// last tab, before +, lists all of them: it comes when a name is cut or a tab is its icon alone (`listComes`).
+//
 // The room decides (the row's own width, never the window's): a title is never cut below about six letters (`TAB_READABLE`); when the
 // tabs cannot all have that, every tab is its icon alone, with the name on hover and for a screen reader (`aria-label`). What the row keeps
 // free for the window's own buttons (Windows and Linux) is no room of the tabs', and + stays in view whatever the row holds. Tabs that don't fit even as
@@ -26,6 +29,8 @@ import { TabPill } from "./TabPill";
 
 /** What one readable tab takes, in px: a pill's least width (`.cl-tab` min-width): its picture, its gap, six letters, the close mark. */
 export const TAB_READABLE = 120;
+/** The widest the tab in front gets for its name: as a hovered tab's copy (`--cl-tab-hover-max`). */
+export const TAB_WIDEST = 320;
 /** What an icon-only tab takes. */
 export const TAB_ICON = 44;
 /** The row's gap after each tab (`.cl-panel-tabs` gap), the + with its gap, and the row's side padding. */
@@ -33,6 +38,10 @@ export const TAB_GAP = 2;
 const NEW_SLOT = 36;
 /** Each sign at the row's right end (float, full area, hide), with its gap. */
 export const FULL_SLOT = 32;
+/** The arrow that lists the open tabs: + has its size, and nothing lies between them. */
+export const LIST_SLOT = 32;
+/** The list's width (`.cl-panel-tabs__list`). */
+const LIST_WIDTH = 280;
 /** The front tab's own button before them, with its line. */
 const TOOLS_SLOT = 45;
 const PAD = 16;
@@ -42,19 +51,29 @@ export const MENU_CLOSE_DELAY_MS = 220;
 
 /** How the room is spent, tab by tab. Names take the room first: as many tabs as fit at their readable least (TAB_READABLE: the picture,
  *  six letters, the close mark) keep their names, which shrink and fade before any goes; only the rest are drawn as their icon (TAB_ICON).
- *  The tab in front keeps its name first, then the others from the left. `icons` lists the indexes drawn as an icon alone; `compact` is
- *  every tab an icon. Pure, so rows decide it. */
-export function layoutFor(room: number | undefined, tabs: number, front = -1, extra = 0): { compact: boolean; icons: number[] } {
+ *  The tab in front keeps its name first, and all of it where the row has the room (`whole`: what it takes), then the others from the left.
+ *  `icons` lists the indexes drawn as an icon alone; `compact` is every tab an icon. Pure, so rows decide it. */
+export function layoutFor(room: number | undefined, tabs: number, front = -1, extra = 0, whole = TAB_READABLE): { compact: boolean; icons: number[] } {
   if (room === undefined || tabs === 0) return { compact: false, icons: [] };
   const avail = room - NEW_SLOT - extra - PAD - tabs * TAB_GAP;
+  // What the front tab's name takes over a readable one's, of what the row has with the others as icons (past that the row scrolls).
+  const more = front < 0 || front >= tabs ? 0 : Math.max(0, Math.min(whole, avail - (tabs - 1) * TAB_ICON) - TAB_READABLE);
   let named = tabs;
-  while (named > 0 && named * TAB_READABLE + (tabs - named) * TAB_ICON > avail) named--;
+  while (named > 0 && named * TAB_READABLE + more + (tabs - named) * TAB_ICON > avail) named--;
   if (named === tabs) return { compact: false, icons: [] };
   const keep = new Set<number>();
   if (front >= 0 && front < tabs && named > 0) keep.add(front);
   for (let i = 0; i < tabs && keep.size < named; i++) keep.add(i);
   const icons = [...Array(tabs).keys()].filter((i) => !keep.has(i));
   return { compact: icons.length === tabs, icons };
+}
+
+/** Whether the arrow that lists the open tabs comes: with several of them, once the row doesn't say every name in full. */
+export const listComes = (tabs: number, icons: number, cut: number): boolean => tabs > 1 && icons + cut > 0;
+
+/** What a tab takes with its whole name, as it is drawn now: its width and what its name lacks. */
+export function wholeWidth(tab: HTMLElement): number {
+  return [...tab.querySelectorAll<HTMLElement>(".cl-tab__title:not(.cl-tab__title--split), .cl-tab__stem, .cl-tab__tail")].reduce((w, e) => w + Math.max(0, e.scrollWidth - e.clientWidth), tab.offsetWidth);
 }
 
 /** The row's room for `layoutFor`: its width, less what its side padding takes beyond its own (`--cl-safe-right`, the window's buttons). */
@@ -64,10 +83,10 @@ export function roomOf(row: HTMLElement): number {
   return row.clientWidth - Math.max(0, pads - PAD);
 }
 
-/** Scrolls the row, and nothing around it, until the tab in front stands clear of + and the signs (`ends` wide), which lie over the tabs at the row's end.
+/** Scrolls the row, and nothing around it, until the tab in front stands clear of + and the signs (`ends` wide, the list's arrow with them), which lie over the tabs at the row's end.
  *  A tab wider than what is free shows its start. */
 export function revealFront(row: HTMLElement, ends: number): void {
-  const tab = row.querySelector<HTMLElement>(".cl-tab[data-selected]");
+  const tab = row.querySelector<HTMLElement>(".cl-tab:is([data-active], [data-selected])");
   if (tab === null) return;
   const css = getComputedStyle(row), r = row.getBoundingClientRect(), t = tab.getBoundingClientRect();
   const from = r.left + (parseFloat(css.paddingLeft) || 0), to = r.left + row.clientWidth - (parseFloat(css.paddingRight) || 0) - ends - NEW_SLOT;
@@ -140,16 +159,34 @@ export function PanelTabRow({ model, look, onFront, onClose, onNew, onClosePicke
     if (end.current !== null) ro.observe(end.current);
     return () => ro.disconnect();
   }, []);
+  /** The tabs whose name is cut, and what the one in front takes with its whole name. */
+  const [cut, setCut] = useState<ReadonlySet<string>>(new Set());
+  const [whole, setWhole] = useState(TAB_READABLE);
+  const onCut = (id: string, on: boolean) => setCut((was) => {
+    if (was.has(id) === on) return was;
+    const now = new Set(was);
+    if (on) now.add(id); else now.delete(id);
+    return now;
+  });
+  // (Its icon alone says nothing of its name. A pixel's rounding is no change.)
+  useLayoutEffect(() => {
+    const tab = root.current?.querySelector<HTMLElement>(".cl-tab[data-active]:not([data-compact])");
+    if (tab == null) return;
+    const w = Math.min(TAB_WIDEST, wholeWidth(tab));
+    if (Math.abs(w - whole) > 1) setWhole(w);
+  });
   // The picker's own tab is last and in front while it shows. With no other tab there is nothing to tell it from: the + stands alone.
   const picker = model.shown && model.front === null && model.tabs.length > 0;
   const count = model.tabs.length + (picker ? 1 : 0);
   const frontAt = picker ? count - 1 : model.tabs.findIndex((t) => t.id === model.front);
-  const signs = (onFull !== undefined ? FULL_SLOT : 0) + (onTools !== undefined ? TOOLS_SLOT : 0) + (float !== undefined ? FULL_SLOT : 0) + (onHide !== undefined ? FULL_SLOT : 0);
-  const plain = layoutFor(room, count, frontAt, signs);
-  const list = model.tabs.length > 1 && plain.icons.length > 0;
-  const { icons } = list ? layoutFor(room, count, frontAt, signs + FULL_SLOT) : plain;
+  // What the signs at the row's end really take, once that is measured: a place for the front tab's own button only while it has one.
+  const signs = ends > 0 ? ends : (onFull !== undefined ? FULL_SLOT : 0) + (onTools !== undefined ? TOOLS_SLOT : 0) + (float !== undefined ? FULL_SLOT : 0) + (onHide !== undefined ? FULL_SLOT : 0);
+  const plain = layoutFor(room, count, frontAt, signs, whole);
+  const list = listComes(model.tabs.length, plain.icons.length, model.tabs.filter((t) => cut.has(t.id)).length);
+  const { icons } = list ? layoutFor(room, count, frontAt, signs + LIST_SLOT, whole) : plain;
+  const listed = list ? LIST_SLOT : 0;
   const iconAt = (i: number) => icons.includes(i);
-  useLayoutEffect(() => { if (root.current !== null) revealFront(root.current, ends); }, [model.front, count, room, ends, icons.length]);
+  useLayoutEffect(() => { if (root.current !== null) revealFront(root.current, ends + listed); }, [model.front, count, room, ends, listed, icons.length, whole]);
   // A wheel that only turns up and down scrolls the row sideways (a trackpad's own sideways swipe is left alone).
   const onWheel = (e: WheelEvent<HTMLDivElement>) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY; };
   const onKey = (e: KeyboardEvent<HTMLElement>, id: string) => {
@@ -165,7 +202,7 @@ export function PanelTabRow({ model, look, onFront, onClose, onNew, onClosePicke
   const looks = model.tabs.map((t) => look(t));
   const titles = looks.map((l) => l.title);
   return (
-    <div className="cl-panel-tabs" role="tablist" aria-label={S.panelTabs} data-panel-tab-row="" ref={root} onWheel={onWheel} style={{ "--cl-row-end": `${ends}px` } as CSSProperties}>
+    <div className="cl-panel-tabs" role="tablist" aria-label={S.panelTabs} data-panel-tab-row="" ref={root} onWheel={onWheel} style={{ "--cl-row-end": `${ends}px`, "--cl-row-list": `${listed}px` } as CSSProperties}>
       {model.tabs.map((tab, i) => {
         const l = looks[i]!;
         const active = tab.id === model.front;
@@ -179,6 +216,7 @@ export function PanelTabRow({ model, look, onFront, onClose, onNew, onClosePicke
             icon={l.icon}
             mark={l.mark}
             compact={iconAt(i)}
+            onCut={(on) => onCut(tab.id, on)}
             closeLabel={S.close(l.title)}
             tabIndex={active ? 0 : -1}
             onSelect={() => onFront(tab.id)}
@@ -211,9 +249,11 @@ export function PanelTabRow({ model, look, onFront, onClose, onNew, onClosePicke
           outer={{ "data-panel-picker": "" }}
         />
       )}
-      <NewTabButton types={types} onNew={onNew} onPick={(id) => onPick?.(id)} {...(onList === undefined ? {} : { onList })} active={picker} />
-      <span className="cl-panel-tabs__end" ref={end}>
+      <div className="cl-panel-tabs__new-wrap">
         {list && <OpenTabs model={model} looks={looks} onFront={onFront} />}
+        <NewTabButton types={types} onNew={onNew} onPick={(id) => onPick?.(id)} {...(onList === undefined ? {} : { onList })} active={picker} />
+      </div>
+      <span className="cl-panel-tabs__end" ref={end}>
         {float?.problem !== undefined && <p className="cl-panel-tabs__problem" role="status">{float.problem}</p>}
         {onTools !== undefined && <span className="cl-panel-tabs__tools" data-panel-tools="" ref={onTools} />}
         {float !== undefined && (
@@ -258,10 +298,11 @@ function OpenTabs({ model, looks, onFront }: { model: PanelTabs; looks: PanelTab
   const show = () => {
     const b = opener.current!;
     const host = b.closest(".cl-window") ?? document.body, r = b.getBoundingClientRect(), h = host.getBoundingClientRect();
-    setAt({ host, right: h.right - r.right, top: r.bottom - h.top + 4 });
+    // Under the arrow, its end at the arrow's, and never past the window's start (the panel may fill the window).
+    setAt({ host, right: Math.max(0, Math.min(h.right - r.right, h.width - LIST_WIDTH - 8)), top: r.bottom - h.top + 4 });
   };
   return <>
-    <button ref={opener} type="button" className="cl-panel-toggle" data-open-tabs="" aria-label={S.panelTabs} title={S.panelTabs} aria-haspopup="menu" aria-expanded={!!at}
+    <button ref={opener} type="button" className="cl-panel-tabs__new" data-open-tabs="" aria-label={S.panelTabs} title={S.panelTabs} aria-haspopup="menu" aria-expanded={!!at}
       onClick={() => at ? setAt(undefined) : show()} onKeyDown={(e) => { if (e.key === "ArrowDown") { e.preventDefault(); show(); } }}>
       <IconChevronDown />
     </button>
@@ -357,7 +398,7 @@ function NewTabButton({ types, onNew, onPick, onList, active }: { types: readonl
     </div>
   );
   return (
-    <div className="cl-panel-tabs__new-wrap">
+    <>
       <button
         ref={button}
         type="button"
@@ -377,6 +418,6 @@ function NewTabButton({ types, onNew, onPick, onList, active }: { types: readonl
         <IconPlus />
       </button>
       {menuNode !== null && (menu!.host.classList.contains("cl-window") ? createPortal(menuNode, menu!.host) : menuNode)}
-    </div>
+    </>
   );
 }

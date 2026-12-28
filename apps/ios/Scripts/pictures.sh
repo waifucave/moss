@@ -12,6 +12,30 @@ LABEL="$1"; IOS="$2"; SIM="$3"; DD="$4"; OUT="$5"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$OUT"
 cd "$IOS"
+if [ "${PICTURES_ONLY:-}" = '^code-approval-card-' ]; then
+  [ "${GITHUB_ACTIONS:-}" = true ] || exit 2
+  # The approval replaces the editor. For the keyboard pictures only, give -focus
+  # a first responder behind the card in both simulator checkouts. The keyboard,
+  # insets and card layout are the system's and the app's own.
+  python3 -I - <<'PY' || exit 1
+from pathlib import Path
+host = Path("Packages/MossPhoneKit/Sources/MossPhoneKit/Views/ComposerView.swift")
+source = host.read_text()
+anchor = "                    .id(asking.id).transition(.opacity)"
+assert source.count(anchor) == 1
+host.write_text(source.replace(anchor, anchor + '''
+                    .background {
+                        if preset.focus {
+                            TextField("", text: .constant("")).focused($focused)
+                                .tint(.clear).frame(width: 1, height: 1).accessibilityHidden(true)
+                        }
+                    }'''))
+PY
+fi
+if [ "$LABEL" = before ] && [ "${PICTURES_ONLY:-}" = '^moss-media-' ]; then
+  # The same UI test operates the old player. No change to either app.
+  cp "$SCRIPT_DIR/../UITests/MOSS/MediaUITests.swift" UITests/MOSS/MediaUITests.swift || exit 1
+fi
 readable=none
 case "${PICTURES_ONLY:-}" in
   '^(moss|code)-readable-') readable=all ;;
@@ -34,6 +58,22 @@ root = "MossRoot(engine: engine)"
 assert source.count(root) == 1
 host.write_text(source.replace(root, root + '.frame(width: ProcessInfo.processInfo.arguments.contains("-pictureNarrow") ? 640 : nil)'))
 PY
+fi
+# The fan pictures exercise the live screen on its own. Keep the conversation out of the
+# simulator's accessibility snapshots. Only this fake picture build has a different root.
+if [ "$LABEL" = after ] && [ "${PICTURES_ONLY:-}" = '^moss-fan-' ]; then
+  [ "${GITHUB_ACTIONS:-}" = true ] || exit 2
+  python3 -I - <<'FAN' || exit 1
+from pathlib import Path
+host = Path("Apps/MOSS/MOSSApp.swift")
+source = host.read_text()
+root = "MossRoot(engine: engine)"
+assert source.count(root) == 1
+page = """NavigationStack {
+            ScreenDisplaysScreen(model: ScreenDisplaysModel(client: FakeEngineClient(scenario: .screenShare)), computerName: "Studio")
+        }.preferredColorScheme(ProcessInfo.processInfo.arguments.contains("-dark") ? .dark : .light)"""
+host.write_text(source.replace(root, page))
+FAN
 fi
 xcodegen generate || exit 1
 # The apps resolve the shared package's dependencies as it pins them (OpenUI and swift-syntax), when it pins any.
@@ -236,6 +276,14 @@ picture_failure=0
 for AP in light dark; do
   picture_tests=(); picture_names=()
   xcrun simctl ui "$SIM" appearance "$AP" || exit 1
+  if [ "${PICTURES_ONLY:-}" = '^code-approval-card-' ]; then
+    for size in default largest; do
+      card_args=(-screen session -draft "A short note" -keyboard none)
+      if [ "$size" = largest ]; then card_args+=(-UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL); fi
+      shoot "$AP" code "$CODE" "approval-card-$size-down" "${card_args[@]}"
+      shoot "$AP" code "$CODE" "approval-card-$size-up" "${card_args[@]}" -focus
+    done
+  fi
   if [ "$readable" = all ]; then
     shoot "$AP" moss "$MOSS" readable-cards -screen cards
     shoot "$AP" moss "$MOSS" readable-cardStates -screen cards -scenario cardStates
@@ -664,6 +712,22 @@ for AP in light dark; do
   # A name that is longer than its field.
   shoot $AP moss $MOSS bot-routine-edit-long -screen conversation -scenario everything -open juniper -settingsTab routine-edit:juniper-ferry
   shoot $AP moss $MOSS bot-routine-new -screen conversation -open alpha -settingsTab routine-new
+  # What starts a new one: each kind, one whose service isn't connected with its page, one of the Mac's own apps, a check that goes on and a refusal.
+  N="-screen conversation -scenario quiet -open alpha -settingsTab"; LARGEST="-UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL"; JA="-moss.phone.language ja"
+  if [ "$LABEL" = after ]; then
+    shoot $AP moss $MOSS routine-starts-slack $N routine-new:slack
+    shoot $AP moss $MOSS routine-starts-page $N routine-new:page
+    shoot $AP moss $MOSS routine-starts-page-ja $N routine-new:page $JA
+    shoot $AP moss $MOSS routine-starts-page-largest $N routine-new:page $LARGEST
+    shoot $AP moss $MOSS routine-starts-address $N routine-new:webhook
+    shoot $AP moss $MOSS routine-starts-unconnected $N routine-new:gmail
+    shoot $AP moss $MOSS routine-starts-unconnected-ja $N routine-new:gmail $JA
+    shoot $AP moss $MOSS routine-starts-unconnected-largest $N routine-new:gmail $LARGEST
+    shoot $AP moss $MOSS routine-starts-connect $N routine-new-connect:gmail
+    shoot $AP moss $MOSS routine-starts-calendar $N routine-new:calendar
+    shoot $AP moss $MOSS routine-starts-asks $N routine-new-asks:slack -slowCheck
+    shoot $AP moss $MOSS routine-starts-refused $N routine-new-refused:slack
+  fi
   # One whose time is in another zone, and one that didn't run.
   shoot $AP moss $MOSS bot-routine-zone -screen conversation -scenario everything -open juniper -settingsTab routine-edit:juniper-prices
   shoot $AP moss $MOSS bot-routine-didnt-run -screen conversation -scenario everything -open ember -settingsTab routine-edit:ember-cake
@@ -769,6 +833,7 @@ for AP in light dark; do
   shoot $AP code $CODE host-device-phone -screen settings -scenario quiet -settingsTab 'devices|phone00000000003'
   shoot $AP code $CODE host-voice -screen settings -scenario quiet -settingsTab 'plugin:moss/voice'
   shoot $AP code $CODE new-session -screen newSession
+  shoot $AP code $CODE new-session-largest -screen newSession -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE visual-reply -screen session -scenario visualReply
   if [ "$AP" = light ]; then shoot $AP code $CODE visual-reply-largest -screen session -scenario visualReply -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL; fi
   shoot $AP code $CODE visual-trip -screen session -scenario visualReply -scrollTo v2
@@ -1034,6 +1099,20 @@ if [[ "${PICTURES_ONLY:-}" == *title-pad* || "${PICTURES_ONLY:-}" == *table-pad*
   alone "$PAD" "$SIM"
 fi
 
+# A routine's form on an iPad: a page starts it, and a service that isn't connected.
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *routine-starts* ]]; then
+  PAD="$(Scripts/pick-sim.sh "iPad Pro 11-inch (M5)" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")" || exit 1
+  alone "$SIM" "$PAD"
+  xcrun simctl status_bar "$PAD" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
+  xcrun simctl install "$PAD" "$PROD/MOSS.app" || exit 1
+  for AP in light dark; do
+    xcrun simctl ui "$PAD" appearance "$AP" || exit 1
+    SIM="$PAD" shoot $AP moss $MOSS routine-starts-pad-page -screen conversation -scenario quiet -open alpha -settingsTab routine-new:page
+    SIM="$PAD" shoot $AP moss $MOSS routine-starts-pad-unconnected -screen conversation -scenario quiet -open alpha -settingsTab routine-new:gmail
+  done
+  alone "$PAD" "$SIM"
+fi
+
 # MOSS on an iPad. The window and thread comparisons use the same picture case before and after.
 thread_pictures='^moss-(wide-|tall-)thread$'
 if { [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *wide-* ]]; } || [ "${PICTURES_ONLY:-}" = '^moss-wide-window$' ] || [ "${PICTURES_ONLY:-}" = "$thread_pictures" ]; then
@@ -1075,6 +1154,52 @@ print_new() {
   done
 }
 
+# Hold each end of the fan for a picture. Record the actual slide to Search on the phone.
+if [ "$LABEL" = after ] && [ "${PICTURES_ONLY:-}" = '^moss-fan-' ]; then
+  TABLET="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")" || exit 1
+  for on in "iphone:$SIM" "ipad:$TABLET"; do
+    device="${on%%:*}"; udid="${on#*:}"
+    if [ "$device" = ipad ]; then alone "$SIM" "$TABLET"; fi
+    xcrun simctl ui "$udid" appearance light
+    # Show the mark at rest as well. Launch the fake host before XCTest requests its first accessibility tree.
+    xcrun simctl install "$udid" "$PROD/MOSS.app" || exit 1
+    ( SIM="$udid"; shoot light moss "$MOSS" "fan-$device-closed" )
+    [ -s "$OUT/moss-fan-$device-closed-light.png" ] || picture_failure=1
+    xcrun simctl terminate "$udid" "$MOSS" || exit 1
+    log="$DD/fan-$device.log"
+    TEST_RUNNER_MOSS_FAN_DEVICE="$device" xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$udid" \
+      -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO -only-testing:MOSSUITests/ScreenFanUITests > "$log" 2>&1 &
+    test_pid=$!
+    container=""
+    while [ "$device" = iphone ] && kill -0 "$test_pid" 2>/dev/null; do
+      if [ -z "$container" ] || [ ! -d "$container" ]; then
+        container="$(xcrun simctl get_app_container "$udid" "$MOSS.uitests.xctrunner" data 2>/dev/null || true)"
+      fi
+      if [ -n "$container" ] && [ -f "$container/tmp/fan-film" ]; then
+        xcrun simctl io "$udid" recordVideo --codec=h264 --force "$OUT/moss-fan-slide.mp4" >/dev/null 2>&1 &
+        video_pid=$!
+        while [ -f "$container/tmp/fan-film" ] && kill -0 "$test_pid" 2>/dev/null; do sleep 0.5; done
+        kill -INT "$video_pid" 2>/dev/null || true
+        wait "$video_pid" || true
+        break
+      fi
+      sleep 0.5
+    done
+    wait "$test_pid" || picture_failure=1
+    grep -E 'Test Case|error:|Executed' "$log" | cut -c1-500 | tail -30
+    container="$(xcrun simctl get_app_container "$udid" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-fan-"$device"-*.png "$OUT/" || picture_failure=1
+    # XCTest can return the panel's native portrait pixels even after a turn to landscapeLeft.
+    for image in "$OUT"/moss-fan-"$device"-side-*.png; do
+      [ -f "$image" ] || continue
+      if sips -g pixelWidth -g pixelHeight "$image" | awk '/pixelWidth:/ {w=$2} /pixelHeight:/ {h=$2} END {exit !(h>w)}'; then
+        sips -r 270 "$image" >/dev/null || picture_failure=1
+      fi
+    done
+    print_new
+  done
+  alone "$TABLET" "$SIM"
+fi
+
 # A computer's screen in both apps (UITests/Shared/RemoteScreenUITests.swift): on the phone, on the largest one, whose width is a tablet's to iOS once it is
 # turned (there also the turning itself), and on an iPad.
 if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *remote-screen* ]]; then
@@ -1105,6 +1230,25 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *remote-screen* ]]; then
     done
   done
   [ "$before" = "$SIM" ] || alone "$before" "$SIM"
+fi
+
+if [ "${PICTURES_ONLY:-}" = '^moss-media-' ]; then
+  TABLET="$(Scripts/pick-sim.sh "iPad Pro 11-inch (M5)" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
+  for device in iphone ipad; do
+    udid="$SIM"
+    if [ "$device" = ipad ]; then udid="$TABLET"; alone "$SIM" "$udid"; fi
+    xcrun simctl ui "$udid" appearance light
+    xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
+    log="$DD/media-$device.log"
+    TEST_RUNNER_MOSS_MEDIA_PICTURES="$LABEL" xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$udid" \
+      -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO \
+      -only-testing:MOSSUITests/MediaUITests > "$log" 2>&1 || { picture_failure=1; echo "@@FAIL media on $device"; }
+    grep -E "Test Case|error:|Executed" "$log" | cut -c1-500 | tail -40
+    container="$(xcrun simctl get_app_container "$udid" "$MOSS.uitests.xctrunner" data)" || { picture_failure=1; continue; }
+    cp "$container"/tmp/moss-media-"$device"-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL missing media pictures"; }
+    print_new
+  done
+  alone "$TABLET" "$SIM"
 fi
 
 # Exercise the real call controls with the fake's silent device, including the largest Dynamic Type.

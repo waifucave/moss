@@ -234,15 +234,20 @@ struct PluginPage: View {
     }
 }
 
-/// A connector's page of another environment than this phone is with, by itself: a yes to that one's card opens it.
+/// A connector's page by itself: a yes to the card of another environment opens it, and a routine's form that needs its service.
 struct SetUpThereSheet: View {
     @State private var model: SettingsModel
     @State private var helpEntry: SettingsEntry?
     let place: SetUpPlace
+    /// The app's pending cards: the one a press here raises is shown over the page, as in Settings.
+    let cards: CardsModel?
     let onDone: () -> Void
-    init(client: EngineClient, app: PhoneApp, place: SetUpPlace, onDone: @escaping () -> Void) {
+    /// A raised card the person put away without answering.
+    @State private var setAside: String?
+    init(client: EngineClient, app: PhoneApp, place: SetUpPlace, cards: CardsModel? = nil, onDone: @escaping () -> Void) {
         _model = State(initialValue: SettingsModel(client: client, app: app, there: place.there))
         self.place = place
+        self.cards = cards
         self.onDone = onDone
     }
     var body: some View {
@@ -252,10 +257,18 @@ struct SetUpThereSheet: View {
         }
         .task { await model.run() }
         .task(id: model.hostRevision) { if model.hostRevision > 0 { await model.host.refresh() } }
+        .sheet(isPresented: Binding(get: { raised != nil && raised != setAside }, set: { if !$0 { setAside = raised } })) {
+            if let cards, let raised { NeedsYouSheet(cards: cards, who: { _ in model.named ?? phoneText("Your environment") }, only: raised, onDone: { setAside = raised }) }
+        }
+        .onChange(of: raised) { before, now in
+            guard before != nil, now == nil else { return }
+            Task { await model.cardSettled() }
+        }
         .alert(phoneText(helpEntry?.title ?? ""), isPresented: Binding(get: { helpEntry != nil }, set: { if !$0 { helpEntry = nil } }), presenting: helpEntry) { _ in
             Button("OK", role: .cancel) { helpEntry = nil }
         } message: { Text(phoneText($0.help ?? "")) }
     }
+    private var raised: String? { model.host.raisedCard.flatMap { id in cards?.cards.contains { $0.id == id } == true ? id : nil } }
 }
 
 /// What the person does once before a connector works, in the maker's order; a step with a page has its button.

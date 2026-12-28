@@ -38,6 +38,38 @@ test("a target's address follows Target.targetInfoChanged after it attached as a
   cdp.close();
 });
 
+test("the window's picture is taken of the page that says it is the window, whatever address it attached with; with none, the attached are named", async () => {
+  let socket: { send(data: string): void } | undefined;
+  const here: Record<string, string> = { S1: "moss-core://app/?surface=island", S2: "moss-core://app/" }, taken: string[] = [];
+  server = Bun.serve({
+    port: 0,
+    fetch(req, srv) {
+      const url = new URL(req.url);
+      if (url.pathname === "/json/version") return Response.json({ webSocketDebuggerUrl: `ws://127.0.0.1:${srv.port}/devtools/browser` });
+      if (srv.upgrade(req, { data: undefined })) return undefined;
+      return new Response("no", { status: 404 });
+    },
+    websocket: {
+      open(ws) { socket = ws; },
+      message(ws, data) {
+        const m = JSON.parse(String(data)) as { id: number; method: string; sessionId?: string };
+        if (m.method === "Page.captureScreenshot") taken.push(m.sessionId ?? "");
+        const result = m.method === "Runtime.evaluate" ? { result: { value: here[m.sessionId ?? ""] } } : m.method === "Page.captureScreenshot" ? { data: Buffer.from("png").toString("base64") } : {};
+        ws.send(JSON.stringify({ id: m.id, result }));
+      },
+    },
+  });
+  const cdp = await Cdp.connect(server.port!);
+  for (const [sessionId, targetId] of [["S1", "T1"], ["S2", "T2"]]) socket!.send(JSON.stringify({ method: "Target.attachedToTarget", params: { sessionId, targetInfo: { targetId, type: "page", url: "about:blank" } } }));
+  await Bun.sleep(50);
+  expect(String(await cdp.screenshot())).toBe("png");
+  expect(new Set(taken)).toEqual(new Set(["S2"]));
+  expect(cdp.mainPage()).toBe("S2");
+  cdp.frames.get("S2")!.url = "about:blank"; here.S2 = "moss-core://app/?surface=pill";
+  await expect(cdp.screenshot()).rejects.toThrow("no main window target; attached: page");
+  cdp.close();
+});
+
 test("one page that never answers does not hold the listing of the others", async () => {
   let socket: { send(data: string): void } | undefined;
   server = Bun.serve({

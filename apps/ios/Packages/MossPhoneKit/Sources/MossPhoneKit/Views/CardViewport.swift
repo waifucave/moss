@@ -58,10 +58,20 @@ let cardContentSpace = "moss.cardContent"
     }
 }
 
+/// Tells the cards whether the app is in front, from its own scene, and again when other cards take their place. Each app's root alone wears it: a
+/// screen that closes, or stands in a window of its own, knows only of itself, and its "no" would keep every card from taking a yes.
+struct CardsHearTheApp: ViewModifier {
+    let cards: CardsModel
+    @Environment(\.scenePhase) private var phase
+    private struct Word: Equatable { let to: ObjectIdentifier, active: Bool }
+    func body(content: Content) -> some View {
+        content.onChange(of: Word(to: ObjectIdentifier(cards), active: phase == .active), initial: true) { _, now in cards.setAppActive(now.active) }
+    }
+}
+
 private struct CardViewportReader: ViewModifier {
     let model: CardsModel
     let coveredHere: Bool
-    @Environment(\.scenePhase) private var phase
     @Environment(\.cardsCovered) private var coveredAbove
     @State private var surface = UUID().uuidString
     @State private var visible: CGRect = .zero
@@ -69,7 +79,8 @@ private struct CardViewportReader: ViewModifier {
     @State private var userScrolling = false
     @State private var framing: Task<Void, Never>?
 
-    private var inFront: Bool { phase == .active && !coveredAbove && !coveredHere }
+    /// Nothing lies over it. Whether the app is in front is the app's to say (`CardsHearTheApp`): one screen never says it for the others.
+    private var inFront: Bool { !coveredAbove && !coveredHere }
 
     func body(content: Content) -> some View {
         content
@@ -95,12 +106,11 @@ private struct CardViewportReader: ViewModifier {
                 }
             }
             .onChange(of: inFront, initial: true) { _, front in model.surface(surface, inFront: front) }
-            .onChange(of: phase, initial: true) { _, p in model.setAppActive(p == .active) }
             // The model asks for a presented frame (to settle, or to count what was reported); answer with its ticket.
             .onChange(of: model.frameRequest[surface], initial: true) { _, ticket in
                 guard let ticket else { return }
                 framing?.cancel()
-                framing = Task { @MainActor in await model.present(surface, from: ticket) { await FrameClock.presented() } }
+                framing = model.frames(for: surface, from: ticket) { await FrameClock.presented() }
             }
             .onAppear { model.surface(surface, inFront: inFront) }
             .onDisappear { framing?.cancel(); model.surfaceGone(surface) }

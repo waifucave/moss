@@ -209,7 +209,9 @@ struct AccessCard: View {
             }
         }
         .task(id: moved) {
-            guard moved, (try? await Task.sleep(for: .milliseconds(600))) != nil else { return }
+            guard moved else { return }
+            await OwnQueue.link.pause(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
             moved = false
         }
         .task(id: waitReason) {
@@ -258,7 +260,9 @@ struct AccessCard: View {
     private func answer(_ option: CardOption, wide: Bool = false) -> some View {
         let yes = option.kind == .approve, quiet = option.kind == .deny, rests = busy || moved || card.away != nil || !ready(option)
         return Button { press(option) } label: {
-            Text(Sealed.visible(option.phoneLabel)).frame(maxWidth: wide || typeSize.isAccessibilitySize ? .infinity : nil)
+            Text(Sealed.visible(option.phoneLabel))
+                .lineLimit(nil).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: wide || typeSize.isAccessibilitySize ? .infinity : nil)
                 .foregroundStyle(quiet || (yes && rests) ? Theme.subtle : yes ? CardPalette.answer(accent, .ink) : Color.primary)
         }
         .modifier(CardButtonLook(filled: yes, rests: card.away != nil))

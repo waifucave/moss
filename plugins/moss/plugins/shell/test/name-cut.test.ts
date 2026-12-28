@@ -1,6 +1,19 @@
 // A long name is cut in the middle so its ending stays readable: the start fades, the file's ending is kept.
 import { describe, expect, test } from "bun:test";
-import { nameEnding } from "../client/name-cut";
+import { APART_START, cutFor, ENDING_START, nameEnding } from "../client/name-cut";
+
+describe("where a name is cut", () => {
+  const ways = [{ at: 4, least: APART_START }, { at: 20, least: ENDING_START }];
+  test("the first way whose kept part fits with enough of the start before it; none: the name fades at its end alone", () => {
+    const kept = (widths: Record<number, number>) => (at: number) => widths[at]!;
+    expect(cutFor(100, ways, kept({ 4: 70, 20: 30 }))).toBe(ways[0]);
+    expect(cutFor(99, ways, kept({ 4: 70, 20: 30 }))).toBe(ways[1]);
+    expect(cutFor(100, ways, kept({ 4: 180, 20: 89 }))).toBeUndefined();
+    expect(cutFor(100, [], () => 0)).toBeUndefined();
+    // Nothing measured yet.
+    expect(cutFor(0, ways, () => 0)).toBe(ways[0]);
+  });
+});
 
 describe("a long name keeps its ending", () => {
   test("a long name keeps its whole extension; only the start before it may fade", () => {

@@ -55,7 +55,7 @@ export function SideStrip(now: {
   const { bot } = props;
   const shown = now.open || there ? ENTRIES.find((e) => e.id === props.at) : undefined;
   const file = shown?.id === "files" ? props.file : undefined;
-  const panel = (kind: string): ReactNode => <SidePanel key={`${bot.id}-${kind}`} bot={bot} environment={props.environment} kept={new Map([[bot.id, T.front(T.fromKinds([kind]), kind)]])} onClose={() => props.onAt(undefined)} />;
+  const panel = (kind: string): ReactNode => <SidePanel key={`${bot.id}-${kind}`} bot={bot} environment={props.environment} onPlugin={props.onPlugin} kept={new Map([[bot.id, T.front(T.fromKinds([kind]), kind)]])} onClose={() => props.onAt(undefined)} />;
   return (
     <aside id="bot-sidebar" className="side" aria-label={windowText("moss.bots.named.moreOf", { name: bot.name })} data-form={shown === undefined ? "thin" : "wide"} inert={!now.open}>
       {shown !== undefined ? (
@@ -72,7 +72,7 @@ export function SideStrip(now: {
             : shown.id === "files" ? <Library bots={props.bots} onBot={props.onBot} />
             : shown.id === "plugins" ? <Plugins onPlugin={props.onPlugin} />
             : shown.id === "agents" ? <Agents bots={props.bots} />
-            : shown.id === "routines" ? <EveryRoutine bots={props.bots} {...(now.cardsKey !== undefined ? { cardsKey: now.cardsKey } : {})} {...(now.readAgain !== undefined ? { readAgain: now.readAgain } : {})} />
+            : shown.id === "routines" ? <EveryRoutine bots={props.bots} onPlugin={props.onPlugin} {...(now.cardsKey !== undefined ? { cardsKey: now.cardsKey } : {})} {...(now.readAgain !== undefined ? { readAgain: now.readAgain } : {})} />
             : panel(shown.id === "environment" ? ENVIRONMENT_SCREEN : shown.id)}
         </section>
       ) : null}
@@ -138,11 +138,11 @@ function Plugins({ onPlugin }: { onPlugin: (id: string) => void }) {
 }
 
 /** Every bot's routines, a card for each, and at the foot a search by a routine's name, when it runs or its bot. */
-function EveryRoutine({ bots, cardsKey, readAgain }: { bots: readonly BotRow[]; cardsKey?: string; readAgain?: number }) {
+function EveryRoutine({ bots, cardsKey, readAgain, onPlugin }: { bots: readonly BotRow[]; cardsKey?: string; readAgain?: number; onPlugin: (id: string) => void }) {
   const [query, setQuery] = useState(""), q = query.trim().toLowerCase();
   return <div className="side__searched">
     <div className="side__cards" data-routines>
-      {bots.map((b) => <Routines key={b.id} front bot={b} query={b.name.toLowerCase().includes(q) ? "" : q} {...(cardsKey !== undefined ? { cardsKey } : {})} {...(readAgain !== undefined ? { readAgain } : {})} />)}
+      {bots.map((b) => <Routines key={b.id} front bot={b} onPlugin={onPlugin} query={b.name.toLowerCase().includes(q) ? "" : q} {...(cardsKey !== undefined ? { cardsKey } : {})} {...(readAgain !== undefined ? { readAgain } : {})} />)}
       <None>{q !== "" ? windowText("moss.bots.nothingFound") : windowText("moss.bots.pages.routineExample")}</None>
     </div>
     <div className="library__foot">

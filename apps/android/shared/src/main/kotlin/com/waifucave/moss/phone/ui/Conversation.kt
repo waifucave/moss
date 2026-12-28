@@ -659,6 +659,7 @@ fun ConversationScreen(
     AsksBeforeLarge(model.keptFiles)
     CompositionLocalProvider(LocalTableTopHeight provides headerHeight,
         LocalWork provides work, LocalReplyInterface provides reply, LocalKeptFiles provides model.keptFiles, LocalOpenSession provides openLinked,
+        LocalGifFetch provides { file, message -> whole(message, file)?.fetch?.invoke() },
         // A card in a bot's conversation leads to its agent's session; one in that session is there already.
         LocalOpenCardSession provides (if (bot != null) openLinked else null), LocalLinkedSessions provides model.linkedSessions,
         LocalConnectorPages provides connectorPages, LocalAskForPage provides model::sendPress,
@@ -1471,7 +1472,7 @@ private fun ReplySurface(segments: List<MarkdownParser.Segment>, message: ChatMe
                 }
                 // A component stands on its own (`replyPieces`): here it is one that can't be drawn, as its words.
                 is MarkdownParser.Segment.Visual -> if (segment.botPart || reply == null) MarkdownBlockView(MdBlock.Code("moss-bot", segment.code))
-                else VisualBlock(
+                else CompositionLocalProvider(LocalGifMessage provides message) { VisualBlock(
                     code = segment.code, key = message.id + "#" + (key + n), coding = style == ReplyStyle.FullWidth, files = message.files,
                     onOpenFile = onOpenReplyFile, onGallery = { tile, shown ->
                         if (shown.isEmpty()) galleryFiles.remove(tile) else galleryFiles[tile] = shown
@@ -1480,7 +1481,7 @@ private fun ReplySurface(segments: List<MarkdownParser.Segment>, message: ChatMe
                     canSend = reply.canPress, send = reply.send, blocks = reply.blocks,
                     fallback = { MarkdownBlockView(MdBlock.Code(VisualLibrary.FENCE_TAG, segment.code)) },
                     width = if (style == ReplyStyle.FullWidth) VisualWidth.of(segment.code) else VisualWidth.Fill,
-                )
+                ) }
             }
         }
     }
@@ -1632,7 +1633,8 @@ private fun FilesInAColumn(message: ChatMessage, onOpen: ((ChatReplyFile) -> Uni
             val bitmap = remember(f.picture, f.preview, small) { pictureOf(f, small) }
             // The place of a sent picture has its own shape before the picture is here, so nothing below it moves.
             val place = f.shown?.takeIf { bitmap != null || library.pictured(f) }
-            val pictured = bitmap != null || place != null
+            val gif = f.picture && isGif(f.name) && !library.shut(f)
+            val pictured = bitmap != null || place != null || gif
             if (!pictured) cards.add(f)
             if ((pictured || n == message.files.lastIndex) && cards.isNotEmpty()) {
                 FileCards(cards.toList(), message, library, onOpen)
@@ -1646,10 +1648,10 @@ private fun FilesInAColumn(message: ChatMessage, onOpen: ((ChatReplyFile) -> Uni
                 if (place != null) {
                     val (width, height) = pictureFits(place)
                     Box(Modifier.widthIn(max = width.dp).aspectRatio(width / height).then(press).background(c.softButton).semantics { contentDescription = said }) {
-                        if (bitmap != null) Image(bitmap.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                        if (bitmap != null || gif) ReplyPicture(bitmap?.asImageBitmap(), null, Modifier.fillMaxSize(), f, message, androidx.compose.ui.layout.ContentScale.Crop, small)
                     }
-                } else if (bitmap != null) Box(contentAlignment = Alignment.Center) {
-                    Image(bitmap.asImageBitmap(), contentDescription = said, modifier = Modifier.widthIn(max = 280.dp).heightIn(max = 320.dp).then(press))
+                } else if (bitmap != null || gif) Box(contentAlignment = Alignment.Center) {
+                    ReplyPicture(bitmap?.asImageBitmap(), said, Modifier.widthIn(max = 280.dp).heightIn(max = 320.dp).then(press), f, message, small = small)
                     if (film && coming == null) PlaySign()
                 }
                 f.title?.let { Text(it, style = MossType.chat, color = c.text) }

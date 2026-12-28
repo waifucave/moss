@@ -108,10 +108,12 @@ struct DaybreakConnecting: View {
                 stream.onTermination = { _ in monitor.cancel() }
                 monitor.start(queue: DispatchQueue(label: "moss.phone.network"))
             }
-            for await status in statuses {
-                // The network is back: dialled now, not at the next try.
-                if offline && !status { await destination?.client.networkChanged() }
-                offline = status
+            await withTaskExecutorPreference(OwnQueue.link) {
+                for await status in statuses {
+                    // The network is back: dialled now, not at the next try.
+                    if offline && !status { await destination?.client.networkChanged() }
+                    offline = status
+                }
             }
         }
         .sheet(isPresented: compact ? pairingUp : .constant(false)) { pairingScreen }
@@ -223,9 +225,11 @@ struct DaybreakArrival: ViewModifier {
         // A link that came up and dropped again before this looked is waited for again: the page never stays on a link
         // that is up.
         if await destination.client.connectionState() != .connected {
-            for await event in stream {
-                guard !Task.isCancelled else { return }
-                if case .connection(.connected) = event, await destination.client.connectionState() == .connected { break }
+            await withTaskExecutorPreference(OwnQueue.link) {
+                for await event in stream {
+                    guard !Task.isCancelled else { return }
+                    if case .connection(.connected) = event, await destination.client.connectionState() == .connected { break }
+                }
             }
         }
         guard !Task.isCancelled, await destination.client.connectionState() == .connected else { return }

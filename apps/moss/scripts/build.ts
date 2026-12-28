@@ -56,7 +56,7 @@ await build({
   minify: true, sourcemap: "none", define: { "process.env.NODE_ENV": '"production"' },
 }, "the file editor");
 writeFileSync(join(editorOut, "frame.css"), [
-  "../desktop/src/layer/layer.css", "../../packages/plugin-sdk/src/ui/choice-menu/choice-menu.css",
+  "../desktop/src/layer/layer.css", "../../packages/plugin-sdk/src/ui/part-lines.css", "../../packages/plugin-sdk/src/ui/choice-menu/choice-menu.css",
   ...["office", "creative", "media", "whiteboard"].map(id => "../../plugins/" + id + "/client/styles.css"),
   "src/window/editor/frame.css",
 ].map(file => readFileSync(join(root, file), "utf8")).join("\n"));

@@ -178,6 +178,7 @@
 "All tools" = "All tools";
 "All types" = "All types";
 "All versions of this chat and its chat folder will be deleted." = "All versions of this chat and its chat folder will be deleted.";
+"All windows" = "All windows";
 "All {0} tools" = "All {0} tools";
 "All %@ tools" = "All %1$@ tools";
 "All %lld tools" = "All %1$lld tools";
@@ -327,6 +328,8 @@
 "Attached: an agent works on one environment at a time and moves when it attaches to another. By folder (Beta 1): each command runs on the environment whose folder it names." = "Attached: an agent works on one environment at a time and moves when it attaches to another. By folder (Beta 1): each command runs on the environment whose folder it names.";
 "Attachment" = "Attachment";
 "Attachments" = "Attachments";
+"Audio output" = "Audio output";
+"Audio output unavailable" = "Audio output unavailable";
 "Auto" = "Auto";
 "Auto-compact at" = "Auto-compact at";
 "Automatic" = "Automatic";
@@ -585,6 +588,16 @@
 "Connect" = "Connect";
 "Connect " = "Connect ";
 "Connect to an environment that allows shard changes." = "Connect to an environment that allows shard changes.";
+"Connect {0} on {1} to use this." = "Connect {0} on {1} to use this.";
+"Connect %@ on %@ to use this." = "Connect %1$@ on %2$@ to use this.";
+"Connect %@ on %lld to use this." = "Connect %1$@ on %2$lld to use this.";
+"Connect %lld on %@ to use this." = "Connect %1$lld on %2$@ to use this.";
+"Connect %lld on %lld to use this." = "Connect %1$lld on %2$lld to use this.";
+"Connect {0} on {1} to use this: MOSS, Settings, Plugins." = "Connect {0} on {1} to use this: MOSS, Settings, Plugins.";
+"Connect %@ on %@ to use this: MOSS, Settings, Plugins." = "Connect %1$@ on %2$@ to use this: MOSS, Settings, Plugins.";
+"Connect %@ on %lld to use this: MOSS, Settings, Plugins." = "Connect %1$@ on %2$lld to use this: MOSS, Settings, Plugins.";
+"Connect %lld on %@ to use this: MOSS, Settings, Plugins." = "Connect %1$lld on %2$@ to use this: MOSS, Settings, Plugins.";
+"Connect %lld on %lld to use this: MOSS, Settings, Plugins." = "Connect %1$lld on %2$lld to use this: MOSS, Settings, Plugins.";
 "Connected now" = "Connected now";
 "Connected through a slow relay: video is not available" = "Connected through a slow relay: video is not available";
 "Connecting" = "Connecting";
@@ -1880,6 +1893,7 @@
 "Open the part cut short above first." = "Open the part cut short above first.";
 "Open the plugin in Settings to finish setup." = "Open the plugin in Settings to finish setup.";
 "Open the rest first: some of this card is cut short." = "Open the rest first: some of this card is cut short.";
+"Open the routine after creating it to copy its address." = "Open the routine after creating it to copy its address.";
 "Open the session on the environment that keeps it." = "Open the session on the environment that keeps it.";
 "Open the side panel" = "Open the side panel";
 "Open the website" = "Open the website";
@@ -2048,6 +2062,7 @@
 "Plan usage, " = "Plan usage, ";
 "Plans" = "Plans";
 "Play" = "Play";
+"Playback position" = "Playback position";
 "Playback unavailable" = "Playback unavailable";
 "Playing" = "Playing";
 "Plugin" = "Plugin";
@@ -2341,7 +2356,9 @@
 "Schedule" = "Schedule";
 "Scheduled" = "Scheduled";
 "Screen" = "Screen";
+"Screen controls" = "Screen controls";
 "Screen is still" = "Screen is still";
+"Screenshot" = "Screenshot";
 "Scroll through every checkbox above to allow." = "Scroll through every checkbox above to allow.";
 "Scroll through every checkbox first." = "Scroll through every checkbox first.";
 "Scroll through what you opened, to its end, first." = "Scroll through what you opened, to its end, first.";
@@ -2559,6 +2576,7 @@
 "Sort by activity" = "Sort by activity";
 "Sort by name" = "Sort by name";
 "Sound" = "Sound";
+"Sound: " = "Sound: ";
 "Sounds" = "Sounds";
 "Source" = "Source";
 "Sources" = "Sources";
@@ -2945,6 +2963,7 @@
 "This tab can't be taken over right now." = "This tab can't be taken over right now.";
 "This tab can't be watched right now." = "This tab can't be watched right now.";
 "This text is too long to save here." = "This text is too long to save here.";
+"This trigger is no longer available here." = "This trigger is no longer available here.";
 "Thought" = "Thought";
 "Thought it through" = "Thought it through";
 "Thought it through · {0}" = "Thought it through · {0}";
@@ -3088,6 +3107,8 @@
 "Use new worktree" = "Use new worktree";
 "Use system language" = "Use system language";
 "Use the agent’s helpers" = "Use the agent’s helpers";
+"Use the bot’s sign-in" = "Use the bot’s sign-in";
+"Use the bot’s sign-in (bot)" = "Use the bot’s sign-in (bot)";
 "Use the default icon" = "Use the default icon";
 "Use the icon that comes with each update." = "Use the icon that comes with each update.";
 "Use the key saved for Google Vertex AI" = "Use the key saved for Google Vertex AI";
@@ -3197,6 +3218,7 @@
 "What should {0} do?" = "What should {0} do?";
 "What should %@ do?" = "What should %1$@ do?";
 "What should %lld do?" = "What should %1$lld do?";
+"What starts it" = "What starts it";
 "What the agent may do without asking you" = "What the agent may do without asking you";
 "What the bot does" = "What the bot does";
 "What this session changed in its folder" = "What this session changed in its folder";

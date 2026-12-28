@@ -178,6 +178,7 @@
 "All tools" = "すべてのツール";
 "All types" = "すべての種類";
 "All versions of this chat and its chat folder will be deleted." = "このチャットのすべてのバージョンとチャット用フォルダが削除されます。";
+"All windows" = "すべてのウインドウ";
 "All {0} tools" = "{0}の全ツール";
 "All %@ tools" = "%1$@の全ツール";
 "All %lld tools" = "%1$lldの全ツール";
@@ -327,6 +328,8 @@
 "Attached: an agent works on one environment at a time and moves when it attaches to another. By folder (Beta 1): each command runs on the environment whose folder it names." = "「接続先」では一度に1つの環境で作業し、別の環境に接続すると作業場所が移ります。「フォルダ別（ベータ1）」では、指定したフォルダがある環境で各コマンドを実行します。";
 "Attachment" = "添付ファイル";
 "Attachments" = "添付ファイル";
+"Audio output" = "音声の出力先";
+"Audio output unavailable" = "音声の出力先を選択できません";
 "Auto" = "自動";
 "Auto-compact at" = "自動要約のタイミング";
 "Automatic" = "自動";
@@ -585,6 +588,16 @@
 "Connect" = "接続";
 "Connect " = "接続：";
 "Connect to an environment that allows shard changes." = "シャードを変更できる環境に接続してください。";
+"Connect {0} on {1} to use this." = "利用するには、環境「{1}」で{0}に接続してください。";
+"Connect %@ on %@ to use this." = "利用するには、環境「%2$@」で%1$@に接続してください。";
+"Connect %@ on %lld to use this." = "利用するには、環境「%2$lld」で%1$@に接続してください。";
+"Connect %lld on %@ to use this." = "利用するには、環境「%2$@」で%1$lldに接続してください。";
+"Connect %lld on %lld to use this." = "利用するには、環境「%2$lld」で%1$lldに接続してください。";
+"Connect {0} on {1} to use this: MOSS, Settings, Plugins." = "利用するには、環境「{1}」のMOSSの「設定」→「プラグイン」で{0}に接続してください。";
+"Connect %@ on %@ to use this: MOSS, Settings, Plugins." = "利用するには、環境「%2$@」のMOSSの「設定」→「プラグイン」で%1$@に接続してください。";
+"Connect %@ on %lld to use this: MOSS, Settings, Plugins." = "利用するには、環境「%2$lld」のMOSSの「設定」→「プラグイン」で%1$@に接続してください。";
+"Connect %lld on %@ to use this: MOSS, Settings, Plugins." = "利用するには、環境「%2$@」のMOSSの「設定」→「プラグイン」で%1$lldに接続してください。";
+"Connect %lld on %lld to use this: MOSS, Settings, Plugins." = "利用するには、環境「%2$lld」のMOSSの「設定」→「プラグイン」で%1$lldに接続してください。";
 "Connected now" = "接続中";
 "Connected through a slow relay: video is not available" = "中継接続が遅いため映像を表示できません";
 "Connecting" = "接続中";
@@ -1880,6 +1893,7 @@
 "Open the part cut short above first." = "先に上の省略された箇所を開いてください。";
 "Open the plugin in Settings to finish setup." = "設定でプラグインを開き、セットアップを完了してください。";
 "Open the rest first: some of this card is cut short." = "省略された箇所があります。まず残りを開いてください。";
+"Open the routine after creating it to copy its address." = "作成後にルーチンを開くと、アドレスをコピーできます。";
 "Open the session on the environment that keeps it." = "セッションを保存している環境で開いてください。";
 "Open the side panel" = "サイドパネルを開く";
 "Open the website" = "ウェブサイトを開く";
@@ -2048,6 +2062,7 @@
 "Plan usage, " = "プランの使用状況、";
 "Plans" = "プラン";
 "Play" = "再生";
+"Playback position" = "再生位置";
 "Playback unavailable" = "再生できません";
 "Playing" = "再生中";
 "Plugin" = "プラグイン";
@@ -2341,7 +2356,9 @@
 "Schedule" = "スケジュール";
 "Scheduled" = "予約済み";
 "Screen" = "画面";
+"Screen controls" = "画面の操作";
 "Screen is still" = "画面に動きがありません";
+"Screenshot" = "スクリーンショット";
 "Scroll through every checkbox above to allow." = "許可するには上のすべてのチェック項目をスクロールして確認してください。";
 "Scroll through every checkbox first." = "まずチェックボックスをすべてスクロールして確認してください。";
 "Scroll through what you opened, to its end, first." = "まず開いた項目を最後までスクロールしてください。";
@@ -2559,6 +2576,7 @@
 "Sort by activity" = "アクティビティ順";
 "Sort by name" = "名前順";
 "Sound" = "サウンド";
+"Sound: " = "音声：";
 "Sounds" = "サウンド";
 "Source" = "ソース";
 "Sources" = "ソース";
@@ -2945,6 +2963,7 @@
 "This tab can't be taken over right now." = "現在、このタブを引き継げません。";
 "This tab can't be watched right now." = "現在、このタブを表示できません。";
 "This text is too long to save here." = "長すぎてここでは保存できません。";
+"This trigger is no longer available here." = "この環境ではこの開始条件を利用できなくなりました。";
 "Thought" = "思考";
 "Thought it through" = "思考完了";
 "Thought it through · {0}" = "思考完了・{0}";
@@ -3088,6 +3107,8 @@
 "Use new worktree" = "新しいワークツリーを使う";
 "Use system language" = "システムの言語を使う";
 "Use the agent’s helpers" = "エージェントのヘルパーを使う";
+"Use the bot’s sign-in" = "ボットのログインを使う";
+"Use the bot’s sign-in (bot)" = "ボットのログインを使う（bot）";
 "Use the default icon" = "既定のアイコンを使う";
 "Use the icon that comes with each update." = "更新ごとの標準アイコンを使う。";
 "Use the key saved for Google Vertex AI" = "Google Vertex AI用に保存済みのキーを使う";
@@ -3197,6 +3218,7 @@
 "What should {0} do?" = "{0}に何をしてほしいですか？";
 "What should %@ do?" = "%1$@に何をしてほしいですか？";
 "What should %lld do?" = "%1$lldに何をしてほしいですか？";
+"What starts it" = "開始条件";
 "What the agent may do without asking you" = "エージェントが確認なしにできること";
 "What the bot does" = "ボットの役割";
 "What this session changed in its folder" = "このセッションがフォルダ内で変更した内容";

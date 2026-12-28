@@ -127,7 +127,7 @@ public final class CardsModel {
     public func surfaceGone(_ id: String) {
         surfaces[id] = nil; presentedSurfaces.remove(id); presentations[id] = nil; frameRequest[id] = nil
     }
-    /// The app's scene phase: only an active app's surfaces count.
+    /// The app's scene phase, said by the app's root alone (`CardsHearTheApp`): only an active app's surfaces count.
     public func setAppActive(_ active: Bool) {
         guard active != appActive else { return }
         appActive = active
@@ -160,6 +160,11 @@ public final class CardsModel {
         s.pending.append((s.generation, report))
         surfaces[id] = s
         requestFrame(id)
+    }
+    /// `present` for a surface's request, in a task that goes on after each frame also while the system holds Swift's shared threads: without it a card
+    /// would take no yes then.
+    func frames(for id: String, from first: Int, frame: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
+        Task(executorPreference: OwnQueue.link) { @MainActor in await self.present(id, from: first, frame: frame) }
     }
     /// Answers a surface's request for a frame, and any that was made while that frame was on its way. A view is told once of what changes twice in one
     /// frame, so the later request may reach nobody: it is found here, or the surface would never settle and the card take no yes.
@@ -258,7 +263,7 @@ public final class CardsModel {
             settling.insert(id)
             let wait = settleWait
             settleTasks[id] = Task { [weak self] in
-                try? await Task.sleep(for: wait)
+                await OwnQueue.link.pause(for: wait)
                 guard !Task.isCancelled else { return }
                 self?.settling.remove(id); self?.settleTasks[id] = nil
             }
@@ -310,7 +315,7 @@ public final class CardsModel {
 
     public func start() {
         guard listener == nil else { return }
-        listener = Task { [weak self] in
+        listener = Task(executorPreference: OwnQueue.link) { @MainActor [weak self] in
             guard let self else { return }
             let stream = await client.events()
             if app == .moss { privateEntries.reload() }

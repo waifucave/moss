@@ -1,9 +1,10 @@
-// Lane D's routine methods (protocol sessions area): `routine.list`, `routine.runs`, `routine.runNow`,
-// `routine.webhookKey` (the user's only: a webhook key is shown once, then only a rotated one), and `routine.get`,
+// Lane D's routine methods (protocol sessions area): `routine.list`, `routine.starts` (what can start one beside a time, for the person's form),
+// `routine.runs`, `routine.runNow`, `routine.webhookKey` (the user's only: a webhook key is shown once, then only a rotated one), and `routine.get`,
 // `routine.create`, `routine.edit` and `routine.remove` (the person's window and their paired phone only: the routine's own file, read and rewritten). Owner: lane D.
 // The list is this computer's routines; lane H's sync makes it the synced list every device shows (§8.5).
 import { MOSS_ERR, SESSIONS_METHODS } from "@waifucave/moss-protocol";
 import { handler, MethodError, requireUser, type MethodContext, type MethodHandler } from "../bots/rpc";
+import { ContractError } from "../contracts/common";
 import { requirePairedPhone, type PhoneMay } from "../rpc/phone-door";
 import type { RoutineEngine } from "./engine";
 
@@ -22,6 +23,7 @@ export function routineMethods(deps: { routines: RoutineEngine; phoneMay?: Phone
   const { routines, phoneMay } = deps;
   return {
     [M.routineList.name]: handler(M.routineList, async ({ bot }) => ({ routines: routines.list(bot) })),
+    [M.routineStarts.name]: handler(M.routineStarts, () => ({ computer: routines.computer, starts: routines.starts() })),
     [M.routineRuns.name]: handler(M.routineRuns, async ({ id, cursor, limit }) => {
       const before = cursor === undefined ? undefined : Number.parseInt(cursor, 10);
       const page = routines.runs(id, { ...(before === undefined || Number.isNaN(before) ? {} : { before }), ...(limit === undefined ? {} : { limit }) });
@@ -47,9 +49,14 @@ export function routineMethods(deps: { routines: RoutineEngine; phoneMay?: Phone
       const { trigger, ...rest } = patch, starts = trigger === undefined ? undefined : await routines.changedTrigger(id, bot, trigger);
       return { routine: await routines.edit(id, bot, { ...rest, ...(starts === undefined ? {} : { trigger: starts }), unasked: null, ...(theirs ? { byItself: null } : {}) }) };
     }),
-    [M.routineCreate.name]: handler(M.routineCreate, async ({ bot, ...made }, ctx) => {
+    [M.routineCreate.name]: handler(M.routineCreate, async ({ bot, trigger, ...made }, ctx) => {
       theWindowOrPhone(ctx, phoneMay, "make a routine");
-      return { routine: await routines.create(bot, made) };
+      if ((made.schedule === undefined) === (trigger === undefined)) throw new ContractError("invalid", "a routine has one start: a schedule or a trigger");
+      if (trigger === undefined) return { routine: await routines.create(bot, made) };
+      const routine = await routines.create(bot, { ...made, trigger: await routines.startOf(bot, made.name, trigger) });
+      // Its address is there as the person opens it, not with the next round of the ingress; where it can't be had now, that round gets it.
+      if (trigger.type === "webhook") await routines.webhook(routine.id).catch(() => undefined);
+      return { routine };
     }),
     [M.routineRemove.name]: handler(M.routineRemove, async ({ bot, id }, ctx) => {
       theWindowOrPhone(ctx, phoneMay, "remove a routine");

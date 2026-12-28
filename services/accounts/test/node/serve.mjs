@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 
 import { createTestHarness } from "wrangler";
 
-import { workerReady } from "../../../shared/testing/worker-ready.mjs";
+import { watchOrigin, workerReady } from "../../../shared/testing/worker-ready.mjs";
 
 const config = JSON.parse(process.env.ACCOUNTS_E2E ?? "{}");
 const root = fileURLToPath(new URL("../..", import.meta.url));
@@ -37,6 +37,8 @@ let { url } = await server.listen();
 await server.update({ root, workers: [worker(url.origin)] });
 ({ url } = await server.listen());
 const origin = await workerReady(url, { label: "accounts" });
+// If workerd ends behind this process, this process ends too, so the test's watcher reports it at once (see watchOrigin).
+watchOrigin(origin, "accounts");
 process.stdout.write(`${JSON.stringify({ url: origin })}\n`);
 
 for await (const _ of createInterface({ input: process.stdin })) {

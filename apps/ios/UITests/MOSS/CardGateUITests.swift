@@ -158,6 +158,22 @@ final class CardGateUITests: XCTestCase {
         }
     }
 
+    /// The app was put away and brought back: what the person reads after that counts, and the card takes a yes.
+    func testACardReadAfterTheAppCameBackTakesAYes() throws {
+        let app = launch(["-screen", "conversation", "-scenario", "longCardChat", "-open", "alpha"])
+        let show = app.buttons["showAll-paths"].firstMatch, allow = app.buttons["Allow"].firstMatch
+        XCTAssertTrue(show.waitForExistence(timeout: 20))
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 20) || app.state == .runningBackgroundSuspended)
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
+        XCTAssertFalse(allow.isEnabled, "the list is still cut")
+        XCTAssertTrue(show.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        show.tap()
+        scroll(app, up: true, until: { allow.isEnabled })
+        XCTAssertTrue(allow.isEnabled, "opened and read to its end")
+    }
+
     /// A bot asks to use an app, at the end of its conversation: the answer in view is pressed as the card stands there, and the
     /// others come into view when they are opened.
     func testACardAboutAnAppIsAnsweredWhereItStands() throws {

@@ -2,6 +2,31 @@ import XCTest
 
 /// Answers keep coming in above a card that waits: it stays where it is, touched or not.
 final class CardHoldUITests: XCTestCase {
+    /// With a draft at the largest size the header and notice each take another line.
+    /// The approval must scroll inside its own glass, above the tabs.
+    @MainActor
+    func testTallApprovalWithDraftScrollsDetailsClearOfTheTabs() throws {
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        app.launchArguments = ["-screen", "session", "-draft", "A short note", "-stillMotion",
+                               "-UIPreferredContentSizeCategoryName", AuditRunner.largest]
+        app.launch()
+        defer { app.terminate() }
+        let details = app.buttons["details"].firstMatch
+        XCTAssertTrue(details.waitForExistence(timeout: 30))
+        AuditRunner.settle(app, name: "approval", size: AuditRunner.largest)
+        let root = try app.snapshot()
+        let found = try XCTUnwrap(AuditRunner.find(try details.snapshot(), in: root))
+        let box = try XCTUnwrap(found.within.last { $0.elementType == .scrollView })
+        let tabs = try XCTUnwrap(AuditRunner.descendants(root).first { $0.identifier == "phone-tabs" })
+        let notice = try XCTUnwrap(AuditRunner.descendants(root).first { $0.identifier == "kept-draft" })
+        XCTAssertGreaterThanOrEqual(box.frame.minY, notice.frame.maxY - 1)
+        XCTAssertLessThanOrEqual(box.frame.maxY, tabs.frame.minY + 1)
+        let visible = try XCTUnwrap(AuditRunner.bringIntoView(found.element, app))
+        XCTAssertTrue(box.frame.insetBy(dx: -1, dy: -1).contains(visible.frame))
+        XCTAssertTrue(details.isHittable)
+        AuditRunner.printScreen("approval-details-largest", header: nil)
+    }
+
     func testACardStaysWhereItIsWhileAnswersComeIn() {
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
         app.launchArguments = ["-screen", "session", "-open", "c1", "-scenario", "heldCard", "-stillMotion"]

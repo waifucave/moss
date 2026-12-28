@@ -29,6 +29,9 @@ final class Fetches {
     @ObservationIgnored private var answers: [String: CheckedContinuation<Bool, Never>] = [:]
     @ObservationIgnored private var pressed: [String: ObjectIdentifier] = [:]
     static let large: Int64 = 100 * 1024 * 1024
+    /// Whether a moving picture nobody pressed comes by itself. On mobile data only a small one of a known size does: else its first
+    /// frame stands until it is pressed.
+    static func byItself(_ size: Int64?, metered: Bool) -> Bool { metered ? (size ?? .max) <= 3 * 1024 * 1024 : (size ?? 0) <= large }
 
     /// `key`: what the file is told by: its id in the library, `kept`, for one it keeps.
     func fetch(_ key: String, kept: Bool, name: String, at: FileAt, by: ObjectIdentifier, _ way: Way) async -> Got {

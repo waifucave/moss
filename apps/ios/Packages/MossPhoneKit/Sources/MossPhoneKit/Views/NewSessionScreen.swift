@@ -74,7 +74,11 @@ public struct NewSessionScreen: View {
                             } label: {
                                 HStack {
                                     MossGlyph(.folder)
-                                    Text(f).foregroundStyle(.primary).fadesWhenLong(wrapLines: 2)
+                                    if letters.isAccessibilitySize {
+                                        Text(f).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
+                                    } else {
+                                        Text(f).foregroundStyle(.primary).fadesWhenLong()
+                                    }
                                     Spacer()
                                     if model.typedFolder.isEmpty, model.pickedFolder == f { MossGlyph(.check, size: 18).foregroundStyle(.primary) }
                                 }

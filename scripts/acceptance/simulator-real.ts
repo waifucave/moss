@@ -5,7 +5,7 @@
 import { createHash } from "node:crypto";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
+import { cpus, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { downloadPinned } from "../release/plugin-staging";
 import { PreviewHost, type PreviewHostApi } from "../../plugins/preview/host/index";
@@ -13,7 +13,7 @@ import { fieldShows } from "../../plugins/preview/host/screen";
 import { runSimulator } from "../../plugins/preview/host/tools";
 import { AVCC_TAG, AvccReader } from "../../plugins/preview/shared/avcc";
 import { AGENT_EVENT, BAGUETTE, type AgentEvent, type Device } from "../../plugins/preview/shared/protocol";
-import { onRunner, readManifest } from "./preview-device-step";
+import { checkPreviewStream, onRunner, readManifest } from "./preview-device-step";
 
 const REPO = resolve(import.meta.dir, "..", "..");
 if (!onRunner() || process.platform !== "darwin") { console.error("simulator-real: runs on GitHub's macOS runners only"); process.exit(2); }
@@ -134,9 +134,27 @@ const check = (what: string, good: boolean, seen = "") => {
   row(`${good ? "PASS" : "FAIL"} ${what}${good ? "" : ` | ${seen.slice(0, 1500)}`}`);
   if (!good) bad++;
 };
+// Machine-wide CPU time over the full call. Wall time alone cannot tell a busy runner
+// from an app that has yet to publish its accessibility tree.
+const cpu = () => cpus().reduce((sum, { times: t }) => ({
+  idle: sum.idle + t.idle, total: sum.total + t.idle + t.user + t.nice + t.sys + t.irq,
+}), { idle: 0, total: 0 });
 const use = async (args: Record<string, unknown>) => {
+  const first = sent.length;
+  const startCPU = cpu();
   const from = Date.now();
   const r = await runSimulator(host.simulators, caller, args);
+  const ms = Date.now() - from;
+  const endCPU = cpu();
+  const idle = endCPU.total > startCPU.total ? Math.round(100 * (endCPU.idle - startCPU.idle) / (endCPU.total - startCPU.total)) : undefined;
+  if (["tap", "type", "button", "swipe"].includes(String(args.do))) {
+    const reads = sent.slice(first).filter(e => e.line.includes('"describe_ui"')).length;
+    row(`${args.do} call_ms=${ms} cpu_idle=${idle === undefined ? "unknown" : idle + "%"} screen_reads=${reads}`);
+  }
+  if (args.do === "swipe") {
+    const events = sent.slice(first).filter(e => e.line.includes('"touch1-'));
+    if (events.length) row(`swipe ${args.value ?? "edge"} stroke_ms=${events.at(-1)!.at - events[0]!.at} call_ms=${ms} read=${args.then === "read"}`);
+  }
   const text = r.content.map((c) => (c.type === "text" ? c.text : `(picture ${c.data.length} characters)`)).join("\n");
   console.error(`> ${JSON.stringify(args)}  ${Date.now() - from} ms${r.isError ? "  FAILED" : ""}\n${text.split("\n").map((l) => `    ${l}`).join("\n")}`);
   return { text, failed: r.isError === true, content: r.content, ms: Date.now() - from };
@@ -148,15 +166,43 @@ function entered(result: Awaited<ReturnType<typeof use>>, expected: string): boo
   return !result.failed && !result.text.includes("Check it before typing again") && value !== undefined && fieldShows(JSON.parse(value), expected, true);
 }
 
-try {
+async function tablet(): Promise<void> {
+  const pad = (await host.devices()).devices.find(d => d.name.startsWith("iPad") && d.udid === process.argv[3] && d.state === "Shutdown");
+  if (!pad) throw new Error("The selected iPad must be stopped before the check");
+  const start = await use({ do: "start", simulator: pad.udid });
+  check("it starts an iPad", !start.failed && start.text.startsWith("Started iPad"), start.text);
+  if (start.failed) return;
+  try {
+    await checkPreviewStream(program, pad.udid);
+    const opened = await use({ do: "open", value: app, then: "read" });
+    const size = /, (\d+)x(\d+) (?:portrait|landscape)/.exec(opened.text);
+    check("iPad reads the app at tablet size", !opened.failed && opened.text.includes('button "Greet"') && !!size && Math.min(Number(size[1]), Number(size[2])) >= 700, opened.text);
+    if (opened.failed) throw new Error("The iPad app didn't open");
+    const typed = await use({ do: "type", name: "name-field", value: "Luna", then: "read" });
+    check("iPad types by field name", entered(typed, "Luna"), typed.text);
+    const greeted = await use({ do: "tap", name: "Greet", then: "read" });
+    check("iPad taps by name", !greeted.failed && greeted.text.includes('text "Hello, Luna"'), greeted.text);
+    const home = await use({ do: "button", value: "home", then: "read" });
+    check("iPad Home leaves the app", !home.failed && !home.text.includes('app "Sample"') && !home.text.includes('button "Greet"') && !home.text.includes("wasn't confirmed"), home.text);
+  } finally {
+    const stopped = await use({ do: "stop", simulator: pad.udid });
+    check("it stops the iPad", !stopped.failed && (await host.devices()).devices.some(d => d.udid === pad.udid && d.state === "Shutdown"), stopped.text);
+  }
+}
+
+async function phone(): Promise<void> {
   const none = await use({ do: "read" });
   check("with no simulator running it says how to start one", none.failed && none.text.includes('do: "start"'), none.text);
   const started = await use({ do: "start", ...(process.argv[3] !== undefined ? { simulator: process.argv[3] } : {}) });
   check("it starts an iPhone", !started.failed && /^Started iPhone/.test(started.text), started.text);
   if (started.failed) throw new Error("no simulator to go on with");
+  if (process.argv[3] !== undefined) {
+    row(`runtime ready=iPhone cold_boot_ms=${started.ms}`);
+    await checkPreviewStream(program, process.argv[3]);
+  }
   check("the list shows it as this session's", / · running · this session/.test((await use({ do: "list" })).text));
 
-  const udid = (await host.devices()).devices.find((d) => d.state === "Booted")!.udid;
+  const udid = (await host.devices()).devices.find(d => d.state === "Booted" && d.name.startsWith("iPhone") && (process.argv[3] === undefined || d.udid === process.argv[3]))!.udid;
   ran.length = 0;
   const opened = await use({ do: "open", value: app, then: "read" });
   row(`the first start took ${ran.join(", ")}`);
@@ -199,7 +245,6 @@ try {
   check("a second page", second.text.includes('"Size as it was"'), second.text);
   const pinched = await use({ do: "path", paths: [[[180, 500], [60, 500, 400]], [[220, 500], [340, 500, 400]]], then: "read" });
   check("two fingers pinch", pinched.text.includes('"Size larger"'), pinched.text);
-  // Not the cause when this one is lost, each measured: too soon after the pinch, an app that stalls, the same steps repeated.
   sent.length = 0;
   const edge = await use({ do: "swipe", x: 0, y: 500, toX: 330, toY: 500, then: "read" });
   check("a swipe from the edge goes back", edge.text.includes('button "Greet"'), edge.text);
@@ -210,6 +255,16 @@ try {
     const got = await sh(["/usr/bin/xcrun", "simctl", "spawn", udid, "log", "show", "--last", "1m", "--style", "compact", "--predicate", 'process == "Sample" AND eventMessage BEGINSWITH "TOUCH"']);
     for (const l of got.out.split("\n").filter((l) => l.includes("TOUCH"))) row(`edge app ${l.slice(11, 23)} ${l.slice(l.indexOf("TOUCH"))}`);
     await use({ do: "tap", name: "Sample", kind: "button", then: "read" });
+  }
+
+  // Independent trips without a pinch. A failure is counted once, with no second swipe.
+  for (let i = 1; i <= 9; i++) {
+    const page = await use({ do: "tap", name: "More", then: "read" });
+    check(`trip ${i} opens the second page`, !page.failed && page.text.includes('"Size as it was"'), page.text);
+    const swipe = await use({ do: "swipe", x: 0, y: 500, toX: 330, toY: 500, then: "read" });
+    const back = !swipe.failed && swipe.text.includes('button "Greet"');
+    check(`trip ${i} goes back without a pinch`, back, swipe.text);
+    if (!back) await use({ do: "tap", name: "Sample", kind: "button", then: "read" });
   }
 
   const picture = await use({ do: "picture" });
@@ -250,6 +305,12 @@ try {
   check("it locks", !locked.failed && !locked.text.includes('app "Sample"'), locked.text);
   const stopped = await use({ do: "stop" });
   check("it stops", !stopped.failed && (await use({ do: "list" })).text.includes("· running") === false, stopped.text);
+  check("runtime shutdown=confirmed", (await host.devices()).devices.some(d => d.udid === udid && d.state === "Shutdown"));
+}
+
+try {
+  if (process.argv[4] === "iPad") await tablet();
+  else await phone();
   check("no process of the helper is left", running.size === 0, [...running.keys()].join(","));
 } finally {
   await host.dispose();

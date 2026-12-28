@@ -332,7 +332,7 @@ public struct MossRoot: View {
             if launch.settingsTab == "more" { _botTab = State(initialValue: .more) }
             if let place = launch.settingsTab.flatMap(BotPlace.init), place != .routines { _botTab = State(initialValue: .place(place)) }
             if launch.settingsTab == "files" { _botTab = State(initialValue: .files) }
-            if let at = launch.settingsTab, ["routines", "routine-new"].contains(at) || at.hasPrefix("routine-edit") { _botTab = State(initialValue: .routines) }
+            if let at = launch.settingsTab, at == "routines" || at.hasPrefix("routine-new") || at.hasPrefix("routine-edit") { _botTab = State(initialValue: .routines) }
         }
         #endif
     }
@@ -663,6 +663,7 @@ public struct MossRoot: View {
         .scrollEdgeEffectStyle(.soft, for: .vertical)
         .preferredColorScheme(launch.dark ? .dark : nil)
         .environment(\.linkReconnecting, link.reconnecting)
+        .modifier(CardsHearTheApp(cards: cards))
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             // Put away: ask iOS for the short time it grants so the link keeps working; no background mode is used.
@@ -707,13 +708,15 @@ public struct MossRoot: View {
                 await cards.load(); cards.start(); notices.start()
             }
             let stream = await client.events()
-            for await event in stream {
-                if Task.isCancelled { break }
-                switch event {
-                case .hostChanged(let active): switchToHost(active)
-                case .answerFinished where UIApplication.shared.applicationState == .active:
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                default: break
+            await withTaskExecutorPreference(OwnQueue.link) {
+                for await event in stream {
+                    if Task.isCancelled { break }
+                    switch event {
+                    case .hostChanged(let active): switchToHost(active)
+                    case .answerFinished where UIApplication.shared.applicationState == .active:
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    default: break
+                    }
                 }
             }
         }
@@ -1306,6 +1309,7 @@ public struct MossCodeRoot: View {
         .scrollEdgeEffectStyle(.soft, for: .vertical)
         .preferredColorScheme(launch.dark ? .dark : nil)
         .environment(\.linkReconnecting, link.reconnecting)
+        .modifier(CardsHearTheApp(cards: cards))
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active, checked, real else { return }
             Task {
@@ -1341,13 +1345,15 @@ public struct MossCodeRoot: View {
                 await cards.load(); cards.start(); notices.start()
             }
             let stream = await client.events()
-            for await event in stream {
-                if Task.isCancelled { break }
-                switch event {
-                case .hostChanged(let active): switchToHost(active)
-                case .answerFinished where UIApplication.shared.applicationState == .active:
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                default: break
+            await withTaskExecutorPreference(OwnQueue.link) {
+                for await event in stream {
+                    if Task.isCancelled { break }
+                    switch event {
+                    case .hostChanged(let active): switchToHost(active)
+                    case .answerFinished where UIApplication.shared.applicationState == .active:
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    default: break
+                    }
                 }
             }
         }

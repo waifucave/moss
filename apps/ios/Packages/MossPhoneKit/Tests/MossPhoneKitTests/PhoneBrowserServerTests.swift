@@ -88,7 +88,7 @@ final class PhoneBrowserServerTests: XCTestCase {
 
     /// Asked at the priority the app reads its link at.
     @MainActor
-    private func ask(_ s: PhoneBrowserServer, _ text: String) { Task(executorPreference: BrowserLane.shared, priority: .userInitiated) { await s.take(text) } }
+    private func ask(_ s: PhoneBrowserServer, _ text: String) { Task(executorPreference: OwnQueue.browser, priority: .userInitiated) { await s.take(text) } }
     private func evaluate(_ id: Int, _ script: String) -> String { #"{"id":\#(id),"method":"tab.command","params":{"id":"a","command":{"kind":"cdp","method":"Runtime.evaluate","params":{"expression":"\#(script)"}}}}"# }
 
     /// Requests and a page's script are answered and a tab closes with none of Swift's shared threads free: the browser has a queue of its own.
@@ -114,7 +114,7 @@ final class PhoneBrowserServerTests: XCTestCase {
             ask(s, #"{"id":4,"method":"tab.command","params":{"id":"a","command":{"kind":"cdp","method":"Page.getFrameTree"}}}"#)
             XCTAssertTrue(ThreadsWaiting.main(35) { answer(3) != nil && answer(4) != nil }, "a request, and the one behind it")
             XCTAssertEqual(((answer(3)?["value"] as? [String: Any])?["result"] as? [String: Any])?["value"] as? Int, 42)
-            Task(executorPreference: BrowserLane.shared, priority: .userInitiated) { @MainActor in
+            Task(executorPreference: OwnQueue.browser, priority: .userInitiated) { @MainActor in
                 do { loaded = .success(try await backend.load(shown) { $0.loadHTMLString("<title>Market</title>Back", baseURL: URL(string: "https://example.com/")) }) } catch { loaded = .failure(error) }
             }
             ask(s, #"{"id":5,"method":"tab.command","params":{"id":"a","command":{"kind":"close"}}}"#)

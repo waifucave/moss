@@ -13,7 +13,8 @@ GlobalRegistrator.register({ settings: { navigation: { disableChildFrameNavigati
 process.env.RTL_SKIP_AUTO_CLEANUP = "true";
 const { act, cleanup, render } = await import("@testing-library/react");
 const ui = await import("@waifucave/moss-plugin-sdk/ui");
-const { createElement: h, useSyncExternalStore } = await import("react");
+const { createElement: h, useState, useSyncExternalStore } = await import("react");
+const { flushSync } = await import("react-dom");
 
 afterAll(async () => {
   cleanup();
@@ -97,7 +98,9 @@ function world(delay?: { resolve?: () => Promise<void>; /** Runs right after the
   const mounts = (rt as unknown as { mounts: Map<string, { kind: string; plugin?: { id: string }; tokenState?: string; props: unknown; parent?: string }> }).mounts;
   const mine = () => [...mounts.entries()].filter(([, m]) => m.plugin?.id === "acc-extra" && m.parent === conv.mount);
   const info2: MountInfo = { mount: conv.mount, pluginId: "moss/conversation", entryId: "conversation", component: "Transcript", spot: "conversation", props: {}, tokens: {}, context: { os: "macos", material: "vibrancy", safeMode: false, window: { narrow: false } }, css: [] };
-  return { rt, calls, bridge, mine, info: info2, conv: conv.mount };
+  /** The window's shell, in its own document. */
+  const shellInfo: MountInfo = { ...info, component: "Pages" };
+  return { rt, calls, bridge, mine, info: info2, conv: conv.mount, shellInfo, lives: (mount: string) => mounts.has(mount) };
 }
 
 /** The messages the transcript draws, changed by the test. */
@@ -280,4 +283,30 @@ describe("<Spot> instances against the real runtime", () => {
     const [va, vb] = await Promise.all([a, b]);
     expect(va.items[0]!.mount).toBe(vb.items[0]!.mount);
   });
+});
+
+describe("a page left and come back to at once, against the real runtime", () => {
+  // The spot of the window's pages: `spotKey` changes on one instance, and the answer for the page in between lands as the person is already back.
+  let go: (key: string) => void = () => undefined;
+  const Pages = () => { const [key, set] = useState("agent"); go = set; return h(ui.Spot, { name: "main", spotKey: key }); };
+  const Page = () => h("p", { "data-page": "" }, "a page");
+  class EveryPage extends Map<string, Record<string, unknown>> { override get(id: string) { void id; return new Proxy({}, { get: (_t, name) => (name === "Pages" ? Pages : Page) }) as Record<string, unknown>; } }
+  for (const [how, back] of [["in the same update as the answer", () => go("agent")], ["in an update before the answer is drawn", () => flushSync(() => go("agent"))]] as const) {
+    test(`back ${how}: the page stands on a place the app still has, so what is in it is given`, async () => {
+      let answered: (() => void) | undefined;
+      const w = world({ afterAnswer: () => { const f = answered; answered = undefined; f?.(); } });
+      ui.configureLayer({ bridge: w.bridge, modules: new EveryPage() as never, sleepAfterMs: 10_000 });
+      const view = render(h(ui.LayerRoot, { info: w.shellInfo }));
+      const at = () => document.querySelector("[data-page]")?.closest("[data-moss-part]")?.getAttribute("data-moss-part") ?? undefined;
+      await until(() => at() !== undefined);
+      expect(w.lives(at()!)).toBe(true);
+      answered = back;
+      await act(async () => go("settings"));
+      await wait(50);
+      expect(document.querySelector("[data-moss-key=agent]")).not.toBeNull();
+      expect(at()).toBeDefined();
+      expect(w.lives(at()!)).toBe(true);
+      view.unmount();
+    });
+  }
 });
