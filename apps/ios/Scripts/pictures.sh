@@ -281,6 +281,13 @@ for AP in light dark; do
     shoot "$AP" moss "$MOSS" "basic-$part-largest" -screen conversation -scenario quiet -open alpha -settingsTab "basic-$part" -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   done
   # Formulas in a bot's answer and in MOSS Code's.
+  for part in grid gridwide gridwriting gridlargest gridheadlargest; do
+    table_page="formulas-${part%largest}"
+    table_args=(-scrollTop)
+    if [[ "$part" == *largest ]]; then table_args+=(-UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL); fi
+    shoot "$AP" moss "$MOSS" "formulas-$part" -screen conversation -scenario quiet -open alpha -settingsTab "basic-$table_page" "${table_args[@]}"
+    shoot "$AP" code "$CODE" "formulas-$part" -screen session -scenario quiet -open c2 -settingsTab "answer-$table_page" "${table_args[@]}"
+  done
   for part in formulas formulas-wide; do
     shoot "$AP" moss "$MOSS" "basic-$part" -screen conversation -scenario quiet -open alpha -settingsTab "basic-$part"
     shoot "$AP" moss "$MOSS" "basic-$part-largest" -screen conversation -scenario quiet -open alpha -settingsTab "basic-$part" -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL

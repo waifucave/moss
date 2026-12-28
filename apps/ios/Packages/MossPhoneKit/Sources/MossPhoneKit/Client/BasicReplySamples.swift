@@ -59,6 +59,8 @@ enum BasicReplySamples {
                 "Shall I add the onions to your list?"])
         // Formulas among the words, on lines of their own and in a list; wider than the page, in a table, and one that can't be drawn.
         case "basic-formulas", "basic-formulas-wide": return formulas(wide: page.hasSuffix("-wide"), said)
+        case "basic-formulas-grid", "basic-formulas-gridwide", "basic-formulas-gridwriting", "basic-formulas-gridhead":
+            return [formulaTable(page)]
         case "basic-words-table":
             return said("Which train should I take on Friday?", [
                 "There are three good ones.",
@@ -206,10 +208,36 @@ enum BasicReplySamples {
             "With $a=1$, $b=-5$ and $c=6$:\n\n- $x_1=\\frac{5+1}{2}=3$\n- $x_2=\\frac{5-1}{2}=2$",
             "One ticket is $5, two are $10."])
     }
+    /// One source for the conversation and the Code transcript, including an unfinished fraction.
+    private static func formulaTable(_ page: String) -> ChatMessage {
+        let heading = "| Cut | Share $\\frac{a}{b}$ | From 24 |\n|---|---|---|"
+        let half = "| Half | Use $\\frac{1}{2}$ | 12 |"
+        let source: String
+        switch page {
+        case "basic-formulas-gridwide":
+            source = """
+                | Cut | Share $\\frac{a}{b}$ | From 24 | From 36 | From 48 | From 60 | From 72 | From 96 |
+                |---|---|---|---|---|---|---|---|
+                | Half | Use $\\frac{1}{2}$ | 12 | 18 | 24 | 30 | 36 | 48 |
+                | Third | Use $\\frac{1}{3}$ | 8 | 12 | 16 | 20 | 24 | 32 |
+                """
+        case "basic-formulas-gridhead": source = heading
+        case "basic-formulas-gridwriting": source = "\(heading)\n\(half)\n| Third | Use $\\frac{1}{"
+        default: source = "\(heading)\n\(half)\n| Third | Use $\\frac{1}{3}$ | 8 |\n| All | Use $1$ | 24 |"
+        }
+        var answer = ChatMessage(id: "basic-reply", role: .bot, text: source, at: SampleData.ago(60))
+        answer.coming = page.hasSuffix("writing") || page.hasSuffix("head")
+        return answer
+    }
+
     /// The same as an answer in MOSS Code.
     static func codeAnswer(_ page: String) -> [ChatMessage]? {
         guard page.hasPrefix("answer-formulas") else { return nil }
-        return messages("basic-" + page.dropFirst("answer-".count))?.map { ChatMessage(id: $0.id, role: $0.role == .bot ? .agent : $0.role, text: $0.text, at: $0.at) }
+        return messages("basic-" + page.dropFirst("answer-".count))?.map { source in
+            var answer = source
+            if answer.role == .bot { answer.role = .agent }
+            return answer
+        }
     }
 }
 #endif

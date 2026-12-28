@@ -542,8 +542,9 @@ val PICTURES = listOf(
         scrollBy = if (page == "thirtymiddle") 560 else 0), fontScale = if (page.endsWith("largest")) 2f else 1f, press = if (page.endsWith("end")) "table-end" else null)
 } + formulaPages.keys.flatMap { page ->
     val scale = if (page.endsWith("largest")) 2f else 1f
-    listOf(moss("formulas-$page", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha"), fontScale = scale),
-        code("formulas-$page", FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2"), fontScale = scale))
+    val top = page.startsWith("grid")
+    listOf(moss("formulas-$page", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha", scrollTop = top), fontScale = scale),
+        code("formulas-$page", FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2", scrollTop = top), fontScale = scale))
 } + codeReplyPages.keys.map { page ->
     code("widgets-$page", FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2"))
 } + replyPrograms.keys.flatMap { page ->

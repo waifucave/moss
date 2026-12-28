@@ -42,7 +42,18 @@ internal val formulaPages: Map<String, List<ChatMessage>> = run {
         "With \$a=1\$, \$b=-5\$ and \$c=6\$:\n\n- \$x_1=\\frac{5+1}{2}=3\$\n- \$x_2=\\frac{5-1}{2}=2\$", "One ticket is $5, two are $10.")
     val wide = said("Show me the series and the areas", "The first terms:", "$\$e^x = 1 + x + \\frac{x^2}{2!} + \\frac{x^3}{3!} + \\frac{x^4}{4!} + \\frac{x^5}{5!} + \\frac{x^6}{6!} + \\cdots$$",
         "| Shape | Area |\n|---|---|\n| Circle | \$\\pi r^2\$ |\n| Triangle | \$\\frac{1}{2}bh\$ |\n| Ellipse | \$\\pi ab\$ |", "This one stays as it was written: \$\\unknownsign{x}\$.")
-    mapOf("words" to words, "wordslargest" to words, "wide" to wide, "widelargest" to wide)
+    fun rows(source: String, writing: Boolean = false) = listOf(
+        ChatMessage("s_alpha#1", MessageRole.bot, source, SampleData.now - 60000, coming = writing))
+    val heading = "| Cut | Share \$\\frac{a}{b}\$ | From 24 |\n|---|---|---|"
+    val half = "| Half | Use \$\\frac{1}{2}\$ | 12 |"
+    val grid = rows("$heading\n$half\n| Third | Use \$\\frac{1}{3}\$ | 8 |\n| All | Use \$1\$ | 24 |")
+    val wideGrid = rows("| Cut | Share \$\\frac{a}{b}\$ | From 24 | From 36 | From 48 | From 60 | From 72 | From 96 |\n" +
+        "|---|---|---|---|---|---|---|---|\n| Half | Use \$\\frac{1}{2}\$ | 12 | 18 | 24 | 30 | 36 | 48 |\n" +
+        "| Third | Use \$\\frac{1}{3}\$ | 8 | 12 | 16 | 20 | 24 | 32 |")
+    mapOf("words" to words, "wordslargest" to words, "wide" to wide, "widelargest" to wide,
+        "grid" to grid, "gridlargest" to grid, "gridwide" to wideGrid,
+        "gridwriting" to rows("$heading\n$half\n| Third | Use \$\\frac{1}{", writing = true),
+        "gridheadlargest" to rows(heading, writing = true))
 }
 
 /** The renderer reads its fonts beside the page and draws again when it has them: a picture waits for them. */
