@@ -2,12 +2,12 @@ import Foundation
 import UniformTypeIdentifiers
 import SwiftUI
 
-struct PageFile: FileDocument {
-    static let readableContentTypes = [UTType.data]
+struct PageFile: Transferable {
     let name: String
     let bytes: Data
-    init(configuration: ReadConfiguration) throws { throw CocoaError(.featureUnsupported) }
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: bytes) }
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType: .data) { (file: PageFile) in file.bytes }
+    }
 
     init?(_ params: [String: Any]) {
         guard let items = params["contents"] as? [[String: Any]], items.count == 1, items[0]["type"] as? String == "resource",

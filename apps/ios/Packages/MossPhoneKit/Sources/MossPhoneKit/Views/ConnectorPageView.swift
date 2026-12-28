@@ -51,6 +51,7 @@ final class OpenPageModel: NSObject {
         themed(dark: dark)
         guard !begun || state == .gone else { return }
         begun = true
+        let current = generation
         state = .waiting
         steps.notice("begun")
         do {
@@ -58,6 +59,7 @@ final class OpenPageModel: NSObject {
             steps.notice("read")
             let rules = try await Self.rules(page.csp)
             steps.notice("its hosts are known")
+            guard current == generation else { return }
             self.page = page
             canGrow = page.modes?.contains("fullscreen") == true
             let c = WKWebViewConfiguration()
@@ -78,7 +80,11 @@ final class OpenPageModel: NSObject {
             web.load(URLRequest(url: URL(string: "\(PageRules.scheme)://\(id)/")!))
             state = .shown
             steps.notice("shown, its web view asked to load")
-        } catch is CancellationError { begun = false; steps.notice("cancelled") } catch { state = .gone; steps.notice("gone") }
+        } catch {
+            guard current == generation else { return }
+            if error is CancellationError { begun = false; steps.notice("cancelled") }
+            else { state = .gone; steps.notice("gone") }
+        }
     }
 
     /// The system's block list for this page. Its files lie in a folder of their own only while it is made.
@@ -218,7 +224,7 @@ extension OpenPageModel: WKNavigationDelegate, WKUIDelegate {
 
 /// A web view that knows when the person touched it or pressed a key in it. One press pays for one message.
 final class PressedWebView: WKWebView, UIGestureRecognizerDelegate {
-    private var pressedAt: Date?
+    private var pressedAt: TimeInterval?
     override init(frame: CGRect, configuration: WKWebViewConfiguration) {
         super.init(frame: frame, configuration: configuration)
         let touch = UILongPressGestureRecognizer(target: self, action: #selector(touched))
@@ -229,10 +235,10 @@ final class PressedWebView: WKWebView, UIGestureRecognizerDelegate {
         addGestureRecognizer(touch)
     }
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError("not from a file") }
-    @objc private func touched(_ g: UIGestureRecognizer) { if g.state == .began { pressedAt = .now } }
+    @objc private func touched(_ g: UIGestureRecognizer) { if g.state == .began { pressedAt = ProcessInfo.processInfo.systemUptime } }
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
-    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) { if presses.contains(where: { $0.key != nil }) { pressedAt = .now }; super.pressesBegan(presses, with: event) }
-    func takePress() -> Bool { defer { pressedAt = nil }; return pressedAt.map { Date.now.timeIntervalSince($0) <= 1.5 } ?? false }
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) { if presses.contains(where: { $0.key != nil }) { pressedAt = ProcessInfo.processInfo.systemUptime }; super.pressesBegan(presses, with: event) }
+    func takePress() -> Bool { defer { pressedAt = nil }; return pressedAt.map { ProcessInfo.processInfo.systemUptime - $0 <= 1.5 } ?? false }
 }
 
 /// The pages of a conversation. One opens as it comes into sight, and the last few stay open, so one that is scrolled back to is as the person left it.

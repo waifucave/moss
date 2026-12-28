@@ -74,7 +74,7 @@ struct PageReviewSheet: View {
             }
         }
         .tint(.primary)
-        .fileExporter(isPresented: $saving, document: review.file, contentType: .data, defaultFilename: review.file?.name) { result in
+        .fileExporter(isPresented: $saving, item: review.file, contentTypes: [.data], defaultFilename: review.file?.name) { result in
             switch result { case .success: review.finish(true); case .failure: review.finish(false) }
         } onCancellation: { review.finish(false) }
     }
@@ -123,7 +123,7 @@ private struct DirectPage: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.openURL) private var openURL
     init(client: any EngineClient, session: String, call: String) {
-        _model = State(initialValue: OpenPageModel(read: { try await client.openPage(session: session, call: call) },
+        _model = State(initialValue: OpenPageModel(height: 480, read: { try await client.openPage(session: session, call: call) },
             ask: { try await client.pageMessage(session: session, call: call, message: $0, pressed: $1) }))
     }
     var body: some View {
