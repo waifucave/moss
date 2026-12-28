@@ -92,7 +92,25 @@ const IN_PROMPT: ReadonlySet<string> = new Set(["image/png", "image/jpeg", "imag
 /** A picture of the person's message: its data for an agent that takes pictures, and where it lies for one that doesn't. */
 export interface PromptPicture { mimeType: string; data: string; n?: number; path?: string }
 
+/** Only the in-process coding worker, while opening a saved session for a waiting message. */
+export interface SavedOpening {
+  signal: AbortSignal;
+  clock: Clock;
+  step: string;
+  replacing: boolean;
+  /** Work may have started, the saved record is missing, or shutdown failed. */
+  unsafeToRepeat: boolean;
+}
+
+/** Issued by our own deadline only. An error reply, even with identical words, is not silence. */
+export class SilentConfig extends ContractError {
+  constructor() {
+    super("failed", `session/set_config_option got no answer within ${CONFIG_TIMEOUT_MS} ms`, { method: "session/set_config_option" });
+  }
+}
+
 export interface OpenOptions {
+  opening?: SavedOpening;
   listing?: OutsideSession[];
   importHistory?: OutsideHistory;
   quirks: AgentQuirks;
@@ -245,6 +263,7 @@ export class AcpAgentSession implements AgentSession {
   readonly #calls = new Map<string, ToolCallRecord>();
   #agentSessionId = "";
   #state: AgentSessionState = "starting";
+  #opening: SavedOpening | undefined;
   #caps: AgentCaps | undefined;
   #config: ConfigOption[] = [];
   #labels = new Map<string, { name?: string; values: Map<string, string> }>();
@@ -340,15 +359,31 @@ export class AcpAgentSession implements AgentSession {
    *  effort. A signed-out agent fails `sign_in`; the user signs in to it themselves, never through MOSS. */
   static async open(opts: OpenOptions): Promise<AcpAgentSession> {
     const s = new AcpAgentSession(opts);
+    const opening = opts.opening;
+    s.#opening = opening;
+    const stopped = opening && Promise.withResolvers<void>();
+    const cancel = () => {
+      s.#peer.close(new ContractError("closed", "The opening was stopped."));
+      stopped?.resolve();
+    };
+    opening?.signal.addEventListener("abort", cancel, { once: true });
     try {
+      if (opening?.signal.aborted) cancel();
       await s.#start(opts);
       return s;
     } catch (err) {
       s.#stopping = true;
       s.#state = "failed";
       s.#peer.close();
-      await opts.process.stop().catch(() => {});
+      if (opening) opening.step = "the worker to close";
+      const closed = opts.process.stop().catch(() => { if (opening) opening.unsafeToRepeat = true; });
+      // Only Stop can leave the shutdown draining. The embedded host also fences the next start on worker exit.
+      if (stopped) await Promise.race([closed, stopped.promise]);
+      else await closed;
       throw err;
+    } finally {
+      opening?.signal.removeEventListener("abort", cancel);
+      s.#opening = undefined;
     }
   }
 
@@ -531,7 +566,21 @@ export class AcpAgentSession implements AgentSession {
 
   /** A request whose error answer becomes a contract error: `sign_in` when the agent needs its own login. */
   async #call(method: string, params: unknown, timeoutMs?: number): Promise<unknown> {
+    const opening = this.#opening;
+    if (opening) {
+      const id = obj(params)?.["configId"];
+      opening.step = method + (id === "model" || id === "thought_level" || id === "mode" ? ` (${id})` : "");
+    }
     try {
+      if (opening && method === "session/set_config_option") {
+        const deadline = new AbortController();
+        const timer = opening.clock.setTimeout(() => deadline.abort(new SilentConfig()), CONFIG_TIMEOUT_MS);
+        try {
+          return await this.#peer.request(method, params, { signal: deadline.signal });
+        } finally {
+          opening.clock.clearTimeout(timer);
+        }
+      }
       return await this.#peer.request(method, params, timeoutMs === undefined ? {} : { timeoutMs });
     } catch (err) {
       if (err instanceof RpcError) {
