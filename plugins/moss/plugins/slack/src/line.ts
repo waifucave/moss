@@ -35,6 +35,8 @@ const MINUTE = 60_000;
 const SILENT_MS = 4 * MINUTE;
 /** So old a connection is replaced: the core ends it after 65 minutes. While others seem to use the app, sooner: a new one says how many there are now. */
 const OLD_MS = 55 * MINUTE, SHARED_MS = 10 * MINUTE;
+/** The first time sooner still: another of the person's own environments that began at the same moment has let its connection go by then. */
+const RECOUNT_MS = 20_000;
 /** How long the one before stays open beside the next, for what is on its way. */
 const BESIDE_MS = 5_000;
 const HELLO_MS = 30_000;
@@ -92,6 +94,7 @@ export class SlackLine {
   #since: number | undefined;
   #proved = false;
   #others = false;
+  #recounted = false;
   #notices: Notice[] = [];
   readonly #ids = new Set<string>();
   readonly #waiting = new Set<() => void>();
@@ -235,10 +238,11 @@ export class SlackLine {
   /** Looks now and then whether the connection has to be replaced before the core ends it. */
   #watch(c: Connection): void {
     c.late?.();
-    const old = this.#others ? SHARED_MS : OLD_MS, now = this.#o.now(), due = Math.min(c.said + SILENT_MS, c.began + old);
+    const old = this.#others ? this.#recounted ? SHARED_MS : RECOUNT_MS : OLD_MS, now = this.#o.now(), due = Math.min(c.said + SILENT_MS, c.began + old);
     c.late = this.#o.after(Math.max(1_000, due - now), () => {
       if (c.ended === true || this.#now !== c) return;
       if (this.#o.now() < Math.min(c.said + SILENT_MS, c.began + old)) return this.#watch(c);
+      if (this.#others) this.#recounted = true;
       // (Where that fails it is tried again by itself, and this one stays as long as it does.)
       this.#timer?.();
       this.#timer = undefined;
@@ -282,6 +286,7 @@ export class SlackLine {
     this.#now = c;
     this.#tries = 0;
     this.#others = Number.isInteger(count) && count > this.#open.size;
+    if (!this.#others) this.#recounted = false;
     if (before === undefined) this.#since = this.#o.now();
     else if (before !== c) { before.late?.(); before.late = this.#o.after(BESIDE_MS, () => this.#end(before)); }
     this.#watch(c);

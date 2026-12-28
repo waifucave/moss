@@ -269,6 +269,15 @@ describe("Slack tells of a message itself", () => {
     expect(s.line.state).toBe("shared");
     expect(noteOf(s.line)).toContain("so MOSS looks as well");
     expect((await s.w.watch.check({ in: GENERAL })).summary).toContain("looked at every 2 minutes");
+    // One that is gone soon after is counted again, not kept for as long as the connection.
+    s.state.count = undefined;
+    await s.w.pass(21_000);
+    s.hello();
+    expect(s.line.state).toBe("tells");
+    s.state.count = 5;
+    await s.w.pass(4 * MINUTE + 1_000);
+    s.hello();
+    expect(s.line.state).toBe("shared");
     // A routine for everywhere can't look: it says that it misses those.
     expect((await s.w.watch.check({ from: ANNA })).says).toContain("those are missed here");
   });
