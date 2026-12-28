@@ -9,11 +9,14 @@ import { usePluginApi, useSpotEntries, useTabTitle } from "@waifucave/moss-plugi
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { previewTypeOf } from "./media";
+import { CommandOutput } from "./CommandOutput";
 import { FilesPanel, FilesTitle, openersFor } from "./FilesPanel";
 import { S } from "./strings";
 import type { FileEntry, FilesTitleProps } from "./types";
 
 export interface FilesEntryProps {
+  /** One saved stream, opened in its own tab without the folder tree. */
+  outputId?: string;
   session?: string;
   header?: HTMLElement | null;
   /** A file to show, by its tree path (opened from the session's changes); `n` counts the asks. */
@@ -32,6 +35,7 @@ const nameOf = (path: string) => path.split("/").filter(Boolean).pop() ?? path;
 export const inside = (root: string, path: string) => path === root || path.startsWith(`${root.replace(/\/+$/, "")}/`);
 
 export function FilesEntry({ props }: { props: FilesEntryProps }) {
+  if (props.outputId) return <CommandOutput key={props.outputId} id={props.outputId} />;
   return <SessionFiles key={props.session} props={props} />;
 }
 

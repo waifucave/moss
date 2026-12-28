@@ -1351,7 +1351,10 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         const filesOf = (): NamedFilesDeps => namedFilesDeps({
           history: (id) => s.host.history(id), mossHome: input.mossHome, userHome: input.userHome, computer: runner.self, own: own.dir, kept: () => keptFiles, out: (computer) => elsewhere.out(computer), ...(replyRefusalOf === undefined ? {} : { refusal: replyRefusalOf }),
         }, s.host, (computer, q) => elsewhere.askFile(computer, q), true);
-        Object.assign(input.handlers, laneMethodHandlers(libraryMethods({ library, files: filesOf, own, kept: keptFiles, localDevice: links?.key.id ?? "local" })));
+        Object.assign(input.handlers, laneMethodHandlers(libraryMethods({
+          library, files: filesOf, own, kept: keptFiles, localDevice: links?.key.id ?? "local",
+          resultAt: (id, seq) => s.host.get(id)?.kind === "coding" ? s.host.history(id, { afterSeq: seq - 1, limit: 1 })[0] : undefined,
+        })));
         // What the runtime keeps of an agent that ran on another environment, once its session is deleted here (deletion/placed.ts).
         const placed: PlacedDeps = {
           self: () => runner.self, up: isUp,

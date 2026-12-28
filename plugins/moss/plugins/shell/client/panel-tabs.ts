@@ -128,6 +128,14 @@ export function openTab(s: PanelTabs, kind: string, o: OpenOptions = {}): PanelT
   return noted({ ...next, front: id, shown: true, seq: plain ? s.seq : s.seq + 1 });
 }
 
+/** A saved command's text has its own tab beside Files. The id names one recorded stream within this
+ *  session, so it survives a window restart without keeping any output or an absolute path. */
+export function openOutput(s: PanelTabs, seq: number, name: string): PanelTabs {
+  if (!Number.isSafeInteger(seq) || seq < 0 || !/^[\w-]{1,128}-(?:stdout|stderr)\.txt$/.test(name)) return s;
+  const id = `r.${seq}.${name}`;
+  return front(s.tabs.some((t) => t.id === id) ? s : insertAt(settled(s), { id, kind: "result" }, insertIndex(s)), id);
+}
+
 /** What the session's agent wants shown. `page`: the browser's page that shows `address` already. `terminal`: one it opened, by its id. `content`: what the
  *  tab's own view is to show there (a file, one changed file). */
 export interface AgentShow { kind: string; page?: string; address?: string; terminal?: string; content?: string }

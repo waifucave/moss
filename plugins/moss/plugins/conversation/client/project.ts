@@ -434,6 +434,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         // The core's own result for a call cut off (a stop, a restart, a takeover) reads as interrupted, not failed.
         item.call.status = e.interrupted === true ? "interrupted" : e.isError === true ? "failed" : "succeeded";
         item.call.output = str(e.output) ?? "";
+        if (seq !== undefined && item.call.output.includes("characters shown. Full output: ")) item.call.resultSeq = seq;
         if (item.call.started !== undefined) {
           const start = SESSIONS.test(item.call.name);
           const member = start ? /^Session (\S+) works on it now\b/.exec(item.call.output)?.[1] : str(readObject(item.call.output)["member"]);
