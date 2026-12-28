@@ -53,7 +53,7 @@ test("one switch at a time, no send on start, preview equals the body even on a 
 });
 
 test("an unlisted field is dropped and invalid types, places and versions are discarded", () => {
-  const metric = { kind: "failures", place: "engine.parts", code: "EIO", version: "1.2.3", system: "linux", count: 1 };
+  const metric = { kind: "failures", place: "engine.parts", code: "EIO", version: "1.2.3", system: "linux", count: 1 } as const;
   expect(cleanRow({ ...metric, extra: true })).toEqual(metric);
   for (const patch of [{ place: "unknown" }, { version: "custom" }, { count: "1" }, { count: 0.1 }, { code: {} }]) {
     expect(cleanRow({ ...metric, ...patch })).toBeUndefined();
