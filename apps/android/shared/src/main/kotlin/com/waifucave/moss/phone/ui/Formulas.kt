@@ -211,6 +211,10 @@ internal object Formulas {
     }
 }
 
+/** Reads the formulas' fonts as the app opens: without them the first formula would be drawn with others, and again at another size. */
+@Composable
+internal fun FormulaFonts() { rememberLatexMeasurer() }
+
 /** A formula measured at the size of the words around it, and what draws it. */
 internal class FormulaPicture(val size: LatexDimensions, val placeholder: Placeholder, val drawn: @Composable () -> Unit, val inline: InlineTextContent)
 

@@ -259,6 +259,19 @@
     "Rice keeps.",
     "npm test runs it."
    ]
+  },
+  {
+   "name": "a formula over several lines is one bubble",
+   "parts": [
+    "The roots are:",
+    "$$\nx=1\n$$",
+    "That is all."
+   ],
+   "bubbles": [
+    "The roots are:",
+    "x=1",
+    "That is all."
+   ]
   }
  ],
  "tables": [
