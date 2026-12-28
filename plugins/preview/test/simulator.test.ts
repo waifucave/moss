@@ -5,6 +5,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import type { McpServerTransport } from "@waifucave/moss-plugin-sdk";
 import { PreviewHost, type PreviewHostApi } from "../host/index";
 import { keyOf, type Pace } from "../host/simulator";
+import { fieldShows } from "../host/screen";
 import { serveSimulator, tools } from "../host/tools";
 import { AGENT_EVENT, BAGUETTE, type AgentEvent } from "../shared/protocol";
 import { fakeRun, IPAD, simctlAnswer, SIMCTL_LIST, UDID, type RunCall, type Reply } from "./fake-tool";
@@ -405,6 +406,14 @@ describe("touching and typing", () => {
     const t = make();
     await t.use({ do: "swipe", ...one, x: 0, y: 400, toX: 300, toY: 400 });
     expect(t.s.lines.find((l) => l.type === "touch1-down")).toMatchObject({ edge: "left" });
+  });
+
+  test("field comparison allows composition, smart quotes and insertion, while a replacement covers the whole value", async () => {
+    expect(fieldShows("Zoë ’s   notes", "Zoe\u0308 's notes", true)).toBe(true);
+    expect(fieldShows("a Luna b", "Luna", false)).toBe(true);
+    expect(fieldShows("a Luna b", "Luna", true)).toBe(false);
+    expect(fieldShows("Zoë 日Zoë 日", "Zoë 日", true)).toBe(false);
+    expect(fieldShows("luna", "Luna", true)).toBe(false);
   });
 
   test("typing goes by keys, or over the pasteboard for other letters; into a field by its name, emptied first", async () => {

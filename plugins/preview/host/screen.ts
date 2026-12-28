@@ -101,7 +101,7 @@ export function readTree(tree: unknown): Reading | undefined {
       const name = words(node.label) || words(node.title);
       const id = words(node.identifier);
       const said = words(node.value);
-      const value = kind === "switch" ? (said === "1" ? "on" : said === "0" ? "off" : said) : said === name ? "" : said;
+      const value = kind === "switch" ? (said === "1" ? "on" : said === "0" ? "off" : said) : said === name && kind !== "field" ? "" : said;
       const usable = USABLE.has(kind);
       const repeats = parent !== undefined && !usable && value === "" && name === parent.name;
       if ((name !== "" || value !== "" || usable) && !repeats) {
@@ -192,6 +192,13 @@ export function at(r: Reading, p: Point): Element | undefined {
 }
 
 const plain = (s: string) => words(s).normalize("NFC").replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"');
+
+/** Accessibility flattens whitespace, and iOS may compose letters or curl quotes. An insertion can be anywhere
+ *  in the field. A replacement must account for its entire value. */
+export function fieldShows(value: string, text: string, replace: boolean): boolean {
+  const want = plain(text), seen = plain(value);
+  return replace || !want ? seen === want : seen.includes(want);
+}
 
 /** The elements of this name (or this identifier), whole: as written, else without regard to capitals. One without a name goes by what stands in it,
  *  as an empty field does by its hint. */
