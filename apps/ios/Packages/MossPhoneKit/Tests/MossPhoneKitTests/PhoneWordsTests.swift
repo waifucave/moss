@@ -16,6 +16,9 @@ final class PhoneWordsTests: XCTestCase {
         let words = PhoneWords(defaults: store)
         words.choose("ja")
         XCTAssertEqual(words.text("Settings"), "設定")
+        XCTAssertEqual(words.text("Where Claude runs"), "Claude の実行場所")
+        XCTAssertEqual(words.text("Only in Seoul"), "ソウルのみ")
+        XCTAssertEqual(words.text("Only in Singapore"), "シンガポールのみ")
         XCTAssertEqual(words.text("Page from {0}", ["Walks"]), "Walksからのページ")
         XCTAssertEqual(words.text("You're using this tab. The agent waits until you give it back."), "このタブを操作中です。操作を返すまでエージェントは待機します。")
         XCTAssertEqual(words.text("Give back"), "操作を返す")
@@ -38,5 +41,14 @@ final class PhoneWordsTests: XCTestCase {
     func testOneHasItsOwnWords() {
         XCTAssertEqual([0, 1, 2].map(CountWords.needYou), ["0 need you", "1 needs you", "2 need you"])
         XCTAssertEqual([1, 3].map(CountWords.sessions), ["1 session", "3 sessions"])
+    }
+
+    func testFolderContentsFollowThePhoneLanguage() {
+        let previous = PhoneWords.current.choice
+        defer { PhoneWords.current.choose(previous) }
+        PhoneWords.current.choose("ja")
+        XCTAssertEqual(MossFolder.Holds().words, "空")
+        XCTAssertTrue(MossFolder.Holds(files: 1, bytes: 500).words.hasPrefix("ファイル1件（"))
+        XCTAssertTrue(MossFolder.Holds(files: 2, bytes: 1500).words.hasPrefix("ファイル2件（"))
     }
 }

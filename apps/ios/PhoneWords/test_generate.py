@@ -1,10 +1,16 @@
 """Examples of app words and data at the boundary of the native label check."""
 import unittest
-from generate import control_problems, formats
+from generate import check_keys, control_problems, formats
 
 
 class Controls(unittest.TestCase):
     table = {'Save': '保存', 'Open {0}': '{0}を開く'}
+
+    def test_missing_language_or_sentence_is_reported_by_name(self):
+        with self.assertRaisesRegex(ValueError, 'missing.*ja'):
+            check_keys('Android', ['en', 'ja'], ['en'])
+        with self.assertRaisesRegex(ValueError, 'ja: missing.*Save'):
+            check_keys('ja', self.table, {'Open {0}': '{0}を開く'})
 
     def test_swiftui_looks_up_a_literal_but_a_custom_title_needs_the_reader(self):
         for source in ['Text("Save")', r'Button("Open \(item.name)") { open() }',

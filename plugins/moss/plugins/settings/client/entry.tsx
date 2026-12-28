@@ -10,7 +10,7 @@ import { windowText } from "./window-text";
 // device) comes back as a sealed card, which this page places over its body (`SettingsCards`): Settings stays open while it waits.
 // Light, dark or system and the text size have no place in B's `UiSettings` yet, so they are this plugin's own
 // settings until B says where they live.
-import { readShard, SHARD_ID, type CoreClient, Spot, useCore, useHoldAwake, useKept, useOpenLink, usePluginApi, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
+import { readShard, SHARD_ID, type CoreClient, Spot, useCore, useHoldAwake, useKept, useOpenLink, usePluginApi, useSpotEntries, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import type { PluginDetail, PluginSummary, UiPluginView, UiSettings } from "@waifucave/moss-plugin-sdk";
 import { filesOf, watchCopying, type LibrarySpace } from "./copying";
 import { deviceKind, fieldText, plain } from "./local";
@@ -364,6 +364,7 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
     return () => { clearTimeout(timer); off?.(); };
   }, [core]);
   const [environments, setEnvironments] = useState<ListedEnvironment[] | undefined>(undefined);
+  const language = windowLanguage();
   // The door's changes settle once the list that holds them is in.
   const listRead = useRef<(() => void)[]>([]);
   useEffect(() => {
@@ -396,7 +397,7 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
         setAttach({ computer: mine.computer, entry: { title: e.title, ...(e.help !== undefined ? { help: e.help } : {}), value: typeof e.value === "string" ? e.value : "", choices: e.choices.map((c) => ({ value: String(c.value), title: c.title })), change: e.change } });
       }, () => { if (live) setWaitingForList(false); });
     return () => { live = false; };
-  }, [core, attachRev]);
+  }, [core, attachRev, language]);
   const door = useMemo(() => {
     if (core === undefined) return undefined;
     const call = core.call as (m: string, p: unknown) => Promise<unknown>;
