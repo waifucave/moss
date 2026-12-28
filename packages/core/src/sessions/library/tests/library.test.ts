@@ -9,6 +9,7 @@ import { Library, namedBy, type LibraryDeps } from "../index";
 import { libraryKind } from "../kinds";
 import { freeName, makeBlank, makeOwnFolder, ownFiles, ownFolder } from "../own";
 import { libraryMethods } from "../rpc";
+import { blankFile } from "../blank";
 import { entryData, listEntries } from "../../../browser/headless/unzip";
 
 const homes: string[] = [];
@@ -44,6 +45,8 @@ test("a paired phone can make a blank Library file but cannot choose bytes, repl
   }
   await create({ name: "Design", extension: "figcraft" }, phone);
   const design = readFileSync(join(own.dir, "Design.figcraft"));
+  // The headless FigCraft job opens this same template. Check that the phone RPC writes it unchanged.
+  expect(design).toEqual(blankFile("figcraft"));
   const [document] = listEntries(design);
   expect(document?.name).toBe("document.json");
   expect(JSON.parse(new TextDecoder().decode(entryData(design, document!, bytes => Bun.hash.crc32(bytes))))).toMatchObject({
