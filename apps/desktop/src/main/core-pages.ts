@@ -11,6 +11,7 @@
 import type { WaitingRow } from "./waiting";
 import { UNATTENDED_CARD_TIMEOUT_MS } from "@waifucave/moss-protocol";
 import type { ModelListing, PluginAuthView, PluginSummary, PointView, SetupState } from "@waifucave/moss-protocol";
+import { withSavedKey } from "@waifucave/moss-plugin-sdk/saved-key";
 import { SAFE_MODE_PLUGINS } from "./ui/model";
 import type { KeyTarget } from "./ui/tree-calls";
 import { textIn } from "./ui/strings";
@@ -27,7 +28,8 @@ export interface ProviderView {
   name: string;
   /** The provider's terms, shown before sign-in: a link, or a short text. */
   terms?: { url: string } | { text: string };
-  auth: { index: number; method: PluginAuthView["method"]; state: PluginAuthView["state"]; account?: string; help?: string; reason?: string; from?: PluginAuthView["from"]; renewsOn?: PluginAuthView["renewsOn"] }[];
+  /** `saved`: the sign-in that takes over a key saved for another provider, when there is one that fits. */
+  auth: { index: number; method: PluginAuthView["method"]; state: PluginAuthView["state"]; saved?: number; account?: string; help?: string; reason?: string; from?: PluginAuthView["from"]; renewsOn?: PluginAuthView["renewsOn"] }[];
   /** The catalog providers the plugin serves (its manifest's `models[].provider`): added when setup counts one of them
    *  (2026-11-24: a local server that answers, which takes no key). */
   providers?: string[];
@@ -67,7 +69,7 @@ export async function listProviders(client: PageClient, lang: string): Promise<P
       ...(providers.length > 0 ? { providers } : {}),
       ...("local" in auth && auth.local !== undefined ? { local: { running: auth.local.running === true, models: Number(auth.local.models) || 0 } } : {}),
       ...(terms !== undefined ? { terms } : {}),
-      auth: auth.auth.map((a) => ({ index: a.index, method: a.method, state: a.state, ...(a.account !== undefined ? { account: a.account } : {}), ...(a.method === "core" && a.reason !== undefined ? { reason: a.reason } : {}), ...(a.from !== undefined ? { from: a.from } : {}), ...(a.renewsOn !== undefined ? { renewsOn: a.renewsOn } : {}), ...(helps[a.index] !== undefined ? { help: helps[a.index]! } : {}) })),
+      auth: withSavedKey(auth.auth).map((a) => ({ index: a.index, method: a.method, state: a.state, ...(a.saved !== undefined ? { saved: a.saved } : {}), ...(a.account !== undefined ? { account: a.account } : {}), ...(a.method === "core" && a.reason !== undefined ? { reason: a.reason } : {}), ...(a.from !== undefined ? { from: a.from } : {}), ...(a.renewsOn !== undefined ? { renewsOn: a.renewsOn } : {}), ...(helps[a.index] !== undefined ? { help: helps[a.index]! } : {}) })),
     });
   }
   return out;
@@ -427,7 +429,7 @@ export async function keyView(client: PageClient, target: KeyTarget, lang: strin
     if (entry?.method !== "api-key") throw new Error("that sign-in doesn't take a key");
     // One sign-in: the dialog names an empty label in its own words ("API key"). Several (a plugin's
     // own sources): the label is the entry's secret name in words, or every dialog would read alike.
-    const label = auth.length > 1 && entry.secret
+    const label = withSavedKey(auth).length > 1 && entry.secret
       ? entry.secret.replaceAll("-", " ").replace(/^./, (c) => c.toUpperCase())
       : "";
     return { plugin: name, label, set: entry.state === "signed-in" || entry.state === "refreshing" };

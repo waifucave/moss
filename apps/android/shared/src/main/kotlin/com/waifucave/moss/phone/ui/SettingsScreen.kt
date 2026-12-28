@@ -745,7 +745,7 @@ internal fun SettingEntryRow(
                         scope.launch { model.choose(entry, choice.value, choice) }
                     }
                 } else if (entry.choicesFrom != null) {
-                    val rowMod = if (editable) Modifier.clickable(role = Role.Button, onClick = onOpenChoices) else Modifier
+                    val rowMod = if (editable) Modifier.testTag("settings-choices-${entry.id}").clickable(role = Role.Button, onClick = onOpenChoices) else Modifier
                     Box(rowMod.fillMaxWidth()) {
                         SettingRowLayout(entry = entry, onHelp = onHelp, largeText = largeText) {
                             Row(
@@ -840,7 +840,7 @@ internal fun SettingEntryRow(
                                 keyboardType = KeyboardType.Decimal,
                                 alignEnd = !largeText,
                                 onDone = { scope.launch { model.setNumber(entry, model.draft(entry)) } },
-                                modifier = Modifier.widthIn(min = 72.dp, max = 140.dp),
+                                modifier = Modifier.widthIn(min = 72.dp, max = 140.dp).semantics { contentDescription = phoneText(entry.title) },
                             )
                             if (dirty) {
                                 TextButton(
@@ -882,7 +882,7 @@ internal fun SettingEntryRow(
                                 lines = if (entry.id == "coding.instructions") 6 else 1,
                                 alignEnd = !largeText,
                                 onDone = { scope.launch { model.setText(entry, model.draft(entry)) } },
-                                modifier = Modifier.widthIn(min = 96.dp, max = 180.dp),
+                                modifier = Modifier.widthIn(min = 96.dp, max = 180.dp).semantics { contentDescription = phoneText(entry.title) },
                             )
                             if (dirty) {
                                 TextButton(
@@ -1079,7 +1079,7 @@ internal fun FadingMenuTrigger(
     label: String,
     currentTitle: String,
     onClick: () -> Unit,
-    largeText: Boolean = false,
+    largeText: Boolean = LocalDensity.current.fontScale >= 1.5f,
 ) {
     val c = MossTheme.colors
     Row(
@@ -1096,7 +1096,7 @@ internal fun FadingMenuTrigger(
             MossType.body,
             c.secondary,
             // Large text has the row to itself: a choice is read to its end.
-            maxLines = if (largeText) 8 else 2,
+            maxLines = if (largeText) Int.MAX_VALUE else 2,
             textAlign = if (largeText) TextAlign.Start else TextAlign.End,
             modifier = if (largeText) Modifier.weight(1f, fill = false) else Modifier.widthIn(max = 200.dp),
         )
@@ -1190,7 +1190,8 @@ private fun SettingsChoicePickerScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 52.dp)
-                                    .clickable(role = Role.RadioButton) {
+                                    .testTag("settings-choice-${choice.value.displayText}")
+                                    .clickable(enabled = choice.off == null, role = Role.RadioButton) {
                                         scope.launch {
                                             model.choose(currentEntry, choice.value, choice)
                                             if (model.pendingConfirmation == null && model.error(currentEntry) == null) {
@@ -1203,7 +1204,10 @@ private fun SettingsChoicePickerScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                FadingText(if (entry.choicesFrom == null) phoneText(choice.title) else choice.title, MossType.body, c.text, maxLines = 2, modifier = Modifier.weight(1f))
+                                Column(Modifier.weight(1f)) {
+                                    FadingText(if (entry.choicesFrom == null) phoneText(choice.title) else choice.title, MossType.body, if (choice.off == null) c.text else c.secondary, maxLines = 2)
+                                    (choice.off ?: choice.detail)?.let { Text(modelWords(it), style = MossType.footnote, color = c.secondary) }
+                                }
                                 if (isSelected) Icon(MossIcon.Check.vector, null, tint = c.text, modifier = Modifier.size(20.dp))
                             }
                         }

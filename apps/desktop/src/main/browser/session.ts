@@ -25,6 +25,14 @@ export const VIEWPORT_PARTITION = "moss-browser-viewport";
  *  found the dictionary fetched on Linux with the spellchecker off). */
 const NO_DICTIONARY_URL = "http://127.0.0.1:9/";
 
+// Only the watch tab gets the page filter. Ordinary tabs in the same bot profile keep their policy.
+const watched = new Map<number, readonly string[]>();
+export function watchRequests(contents: WebContents, blocked: readonly string[]): void {
+  const id = contents.id;
+  watched.set(id, blocked);
+  contents.once("destroyed", () => watched.delete(id));
+}
+
 const tabSessions = new WeakSet<Session>();
 /** Each tab session's proxy: the rules it was set to, and whether that has finished. */
 const proxies = new WeakMap<Session, { rules: string; ready: Promise<void>; done: boolean }>();
@@ -44,9 +52,10 @@ export function hardenSession(session: Session, publicPage?: readonly string[]):
   // Every request, the main frame's and every subresource's: refused schemes never load.
   // (A `file:` load from a web page never reaches the network service, and Chromium refuses it anyway; each page also
   // refuses navigations itself, `guardPage`.)
-  session.webRequest.onBeforeRequest((details, callback) => callback({
-    cancel: !isBrowserUrlAllowed(details.url) || (publicPage !== undefined && !pageRequestAllowed(details.url, details.resourceType, publicPage)),
-  }));
+  session.webRequest.onBeforeRequest((details, callback) => {
+    const blocked = publicPage ?? watched.get(details.webContentsId ?? -1);
+    callback({ cancel: !isBrowserUrlAllowed(details.url) || (!!blocked && !pageRequestAllowed(details.url, details.resourceType, blocked)) });
+  });
   // Downloads have nowhere to go yet (a bot's scratch folder comes with lane C's fenced set): refused.
   session.on("will-download", (event) => event.preventDefault());
   noSpellchecker(session);

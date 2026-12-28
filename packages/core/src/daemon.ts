@@ -473,7 +473,7 @@ import { isLocalServerProvider, localModelOffer, localRecommendation, localServe
 import { catalogModelListings, contributedProviders, installAccountTiers, listModels, modelOffer, modelsMethods, type ModelsListDeps } from "./runtime-sdk/models-list";
 import { accountProviders, accountUseOn } from "./runtime-sdk/account-use";
 import { AccountTierLists, accountListedProviders } from "./runtime-sdk/model-plugins/account-tiers";
-import { catalogApiEndpointFor, catalogApiEndpointRawFor, internalAdapterFor } from "./providers/internal-adapters";
+import { catalogApiEndpointFor, catalogApiEndpointRawFor, internalAdapterFor, signingAdapterOf } from "./providers/internal-adapters";
 import { internalCredentialAccountFor } from "./providers/internal-provider";
 import { coldResumeRunHomeFor, createMossSessionDrivers, sessionPermissionClassFor, type MossLegDeps, type MossSessionDrivers } from "./runtime-sdk/session-driver";
 import { linkedRouterSupportsRunHome, linkedRunHomeBuilder, runHomeHandleOf, droppedWorkFolderNotices, runHomeReportSummary } from "./runtime-sdk/run-home-support";
@@ -4100,7 +4100,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // The default model refused for want of data retention: one card offers the one that works without (`model-retention.ts`).
   const retention = new RetentionOffer({
     catalog: activeCatalog,
-    ask: (session, from, to, answered) => offlineParts?.broker?.raiseHeld(retentionCard(session, offlineParts.side()?.host.get(session)?.bot, from, to), (d) => answered(d.by === "card" ? d.allowed : undefined)),
+    ask: (session, from, to, answered, onGoogle) => offlineParts?.broker?.raiseHeld(retentionCard(session, offlineParts.side()?.host.get(session)?.bot, from, to, onGoogle), (d) => answered(d.by === "card" ? d.allowed : undefined)),
     withdraw: (cardId) => { offlineParts?.broker?.withdrawHeld({ cardId }); },
     use: (model) => setup.setDefault(model),
     resume: () => offlineParts?.side()?.host.resume(),
@@ -6096,7 +6096,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             // The plugins' providers can be read in full now: the setup's read is complete from here on.
             void setup.refresh();
             // And what is reached with the person's account, for the internal jobs: no slot of theirs says it.
-            if (accountProviders().size > 0 || started.plugins.catalog?.providers.some((p) => p.id === "bedrock")) void internalRouter?.view.refresh();
+            if (accountProviders().size > 0 || started.plugins.catalog?.providers.some((p) => signingAdapterOf(p.id) !== undefined)) void internalRouter?.view.refresh();
           }
         },
         (err: unknown) => {
@@ -6497,11 +6497,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // §7: a routine file that names a plugin's trigger type is armed through that plugin (read at each call: the plugin
       // host may have started again since).
       pluginTriggers: {
-        arm: async (type, routine, fields) => (pluginHost?.triggers ?? notStartedHost()).arm(type, routine, fields),
+        arm: async (type, routine, fields, bot) => (pluginHost?.triggers ?? notStartedHost()).arm(type, routine, fields, bot),
         disarm: async (type, routine) => (pluginHost?.triggers ?? notStartedHost()).disarm(type, routine),
         uses: (type, routine, on) => pluginHost?.triggers.uses(type, routine, on),
         offered: () => pluginHost?.triggers.offered() ?? [],
-        check: async (type, fields) => (pluginHost?.triggers ?? notStartedHost()).check(type, fields),
+        check: async (type, fields, bot) => (pluginHost?.triggers ?? notStartedHost()).check(type, fields, bot),
         onSaid: (fn) => pluginHost?.triggers.onSaid(fn) ?? (() => {}),
       },
       // The session panels' reads (sessions/panel-reads.ts): a model's context window from the catalog; and the plugin

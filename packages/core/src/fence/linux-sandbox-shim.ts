@@ -120,7 +120,7 @@ async function main(): Promise<number> {
   if (worker === null) return closed("no worker thread");
   const shared = new SharedArrayBuffer(16);
   const flag = new Int32Array(shared);
-  // The credential broker's pipes, when the run has them (`MOSS_SANDBOX_EXTRA_FDS`, "4,5"): passed to bwrap at the same
+  // The credential broker's pipes and any --args descriptors (`MOSS_SANDBOX_EXTRA_FDS`): passed to bwrap at the same
   // numbers. The variable itself stays out of the command's environment.
   const env = { ...process.env } as Record<string, string>;
   const extraFds = (env.MOSS_SANDBOX_EXTRA_FDS ?? "").split(",").filter((s) => /^\d+$/.test(s)).map(Number).filter((n) => n > 3);

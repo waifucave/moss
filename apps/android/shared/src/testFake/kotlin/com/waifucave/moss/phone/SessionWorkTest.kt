@@ -20,8 +20,8 @@ class SessionWorkTest {
         assertNull(list.copy(tasks = listOf(group.copy(state = "done"))).activeGroup)
         val board = WorkBoard("c3", client, this)
         board.readPins()
-        assertEquals(2L, board.pins?.single()?.seq)
-        client.pin("c3", 2, false)
+        assertEquals(20L, board.pins?.single()?.seq)
+        client.pin("c3", 20, false)
         board.readPins()
         assertEquals(emptyList<AnswerPin>(), board.pins)
     }

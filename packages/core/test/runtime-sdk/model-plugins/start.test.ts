@@ -6,7 +6,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadCatalog } from "@waifucave/clover-provider-catalog";
 import type { ProviderEvent } from "@waifucave/clover-provider-runtime";
-import { bedrockFake, codexFake, openaiResponsesFake, type FakeServer } from "@waifucave/clover-provider-conformance/fakes";
+import { anthropicFake, bedrockFake, codexFake, openaiResponsesFake, startFake, vertexFake, type FakeServer } from "@waifucave/clover-provider-conformance/fakes";
 import { catalogPointDecl } from "../../../../plugin-sdk/src/catalogs/index";
 import type { SecretStore } from "../../../src/auth/secret-store";
 import { pluginFromFolder, removeTemps, tempDir } from "../../../src/bots/tests/fixtures";
@@ -19,6 +19,10 @@ import { memoryPluginSettings, PluginSettings } from "../../../src/plugin-host/a
 import { internalEligibleProviderIds } from "../../../src/settings";
 import { credentialPresenceFrom, credentialRefFor } from "../../../src/runtime-sdk/keychain";
 import { internalAdapterFor } from "../../../src/providers/internal-adapters";
+import { catalogModelListings } from "../../../src/runtime-sdk/models-list";
+import { providerFor } from "../../../src/runtime-sdk/provider-selection";
+import { SettingsList } from "../../../src/settings-list/service";
+import { UsagePricer } from "../../../src/usage/pricing";
 import { BUNDLED_CHILDREN_DIR, CODE_PLUGINS, modelPluginId } from "../../../src/runtime-sdk/model-plugins/bundled";
 import { activeCatalog, installedModelPlugins } from "../../../src/runtime-sdk/model-plugins/index";
 import { bundledModelProviderOf, keychainModelPluginCredentials, modelPluginSlotFor } from "../../../src/runtime-sdk/model-plugins/keychain-tokens";
@@ -155,6 +159,70 @@ async function text(events: AsyncIterable<ProviderEvent>): Promise<string> {
 }
 
 describe("startModelPlugins", () => {
+  test("Claude on Google Cloud: helpers and sessions run in the chosen place, in the key's own project unless one is named, and the key stays in the plugin", async () => {
+    const { privateKeyPem, publicKey } = await vertexFake.generateTestKeyPair();
+    const opts = { publicKey, project: "", location: "", tokenUri: "https://oauth2.googleapis.com/token", verified: [] as { header: Record<string, unknown>; claims: Record<string, unknown> }[], stream: {} };
+    const fake = await startFake({ routes: vertexFake.vertexFakeRoutes(opts).filter((r) => r.path === "/token"), fallback: () => anthropicFake.anthropicTurnResponse({ blocks: [{ type: "text", chunks: ["hello"] }] }) });
+    try {
+      const registry = registryOf(), host = new FakePluginHost({ clock: new FakeClock() });
+      const provider = "vertex-anthropic", id = modelPluginId(provider), record = registry.get(id)!;
+      host.define(id, (await import(join(record.folder, record.manifest!.host!.entry))) as HostModule, { source: "bundled", runtime: "bun", process: "own" });
+      const settings = new PluginSettings({ registry, backend: memoryPluginSettings() });
+      expect((await settings.views(id)).map((v) => [v.key, v.value])).toEqual([["projectId", undefined], ["claudeLocation", "global"]]);
+      const store = new DaemonStore();
+      // As the sign-in keeps the file Google gives.
+      store.values.set("vertex-anthropic:default", JSON.stringify({ kind: "api-key", key: JSON.stringify({ type: "service_account", project_id: "keys-project", private_key: privateKeyPem, client_email: "moss-test@keys-project.iam.gserviceaccount.com", token_uri: opts.tokenUri }) }));
+      const sent: string[] = [];
+      const api = serveApiHandlers(host, registry);
+      started = await startModelPlugins({ registry, host, settings, home: tempDir("moss-google-"), secrets: store,
+        addApiHandlers: (h) => api.addApiHandlers(h),
+        fetch: async (url, init) => {
+          const u = new URL(url);
+          sent.push(u.host + u.pathname);
+          return globalThis.fetch(fake.url + u.pathname, init);
+        },
+      });
+      await started.settled;
+      expect((await credentialPresenceFrom(store)).byProvider[provider]).toBe("keychain");
+      expect(credentialRefFor(provider)).toBeUndefined();
+      expect(internalEligibleProviderIds().has(provider)).toBe(true);
+      const turn = async (model = "claude-haiku-5-5") => text(internalAdapterFor(provider)!.streamTurn({ model, messages: [{ role: "user", content: "hi" }] }, {
+        connection: { providerId: provider }, credentials: { get: async () => null, set: async () => {}, delete: async () => {} }, authRef: { kind: "none" }, stallTimeoutMs: 5000, log: () => {},
+      }));
+      expect(await turn()).toBe("hello");
+      const before = started.plugins.providerKey(provider);
+      settings.set(id, "projectId", "other-project");
+      await started.plugins.refresh();
+      const named = started.plugins.providerKey(provider);
+      expect(named).not.toBe(before);
+      expect(await turn()).toBe("hello");
+      settings.set(id, "claudeLocation", "eu");
+      await started.plugins.refresh();
+      expect(started.plugins.providerKey(provider)).not.toBe(named);
+      expect(await turn()).toBe("hello");
+      const path = (project: string, place: string) => `/v1/projects/${project}/locations/${place}/publishers/anthropic/models/claude-haiku-5-5:streamRawPredict`;
+      expect(sent.filter((x) => !x.startsWith("oauth2."))).toEqual([`aiplatform.googleapis.com${path("keys-project", "global")}`, `aiplatform.googleapis.com${path("other-project", "global")}`, `aiplatform.eu.rep.googleapis.com${path("other-project", "eu")}`]);
+      expect(opts.verified.length).toBeGreaterThan(0);
+      expect(JSON.stringify(fake.requests)).not.toContain("PRIVATE KEY");
+      // The person's price is the place's, and a model that isn't served there is refused before a turn.
+      expect(new UsagePricer().price(provider, "claude-opus-5-6", { input: 1_000_000, output: 0, cacheRead: 0, cacheWrite: 0 })?.costUsd).toBeCloseTo(4.4, 6);
+      const calls = sent.length;
+      settings.set(id, "claudeLocation", "europe-west1");
+      await started.plugins.refresh();
+      expect(() => providerFor("vertex-anthropic/claude-haiku-5-5")).toThrow("Claude Haiku 5.5 isn't available with “Only in Belgium (older models)”");
+      await expect(turn()).rejects.toThrow(/isn't offered in "europe-west1"/);
+      // Settings' list of models: what runs there with its price, the rest greyed out with the reason; the chat's list leaves them out.
+      const listed = catalogModelListings(activeCatalog(), new Set([provider]));
+      expect(listed.some((m) => m.id === "vertex-anthropic/claude-haiku-5-5")).toBe(false);
+      const choices = await new SettingsList({ sources: { call: async () => ({ models: listed }) } } as never).choicesHere("models");
+      expect(choices.find((c) => c.value === "vertex-anthropic/claude-opus-4-6")).toEqual({ value: "vertex-anthropic/claude-opus-4-6", title: "Claude Opus 4.6 · Claude on Google Cloud", detail: "$5.5 in · $27.5 out / 1M tokens" });
+      expect(choices.find((c) => c.value === "vertex-anthropic/claude-opus-5-6")).toEqual({ value: "vertex-anthropic/claude-opus-5-6", title: "Claude Opus 5.6 · Claude on Google Cloud", off: "Claude Opus 5.6 isn't available with “Only in Belgium (older models)”. Change where Claude runs." });
+      expect(sent.length).toBe(calls);
+    } finally {
+      await fake.close();
+    }
+  }, 30_000);
+
   test("Bedrock helpers and sessions use the chosen profile on the signed request, and the key stays in the plugin", async () => {
     const respond = () => bedrockFake.eventStreamResponse(bedrockFake.textTurnFrames("hello"));
     const fake = await bedrockFake.startBedrockFake({ scenarios: {

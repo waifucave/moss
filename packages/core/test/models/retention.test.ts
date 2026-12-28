@@ -91,6 +91,7 @@ describe("Opus 5.6 asked for by an organisation that allows no data retention", 
   test("the same provider's Opus 5.5 is offered; nothing where it isn't served", () => {
     const catalog = loadCatalog();
     expect(withoutRetention(catalog, "openrouter/anthropic/claude-opus-5.6")?.to.model).toStartWith("openrouter/");
+    expect(withoutRetention(catalog, "vertex-anthropic/claude-opus-5-6")).toEqual({ from: { model: "vertex-anthropic/claude-opus-5-6", name: "Claude Opus 5.6" }, to: { model: "vertex-anthropic/claude-opus-5-5", name: "Claude Opus 5.5" } });
     expect(withoutRetention(catalog, OLD)).toBeUndefined();
     expect(withoutRetention(catalog, "openai/gpt-6.2-sol")).toBeUndefined();
     const card = retentionCard("s_a", "luna", "Claude Opus 5.6", "Claude Opus 5.5");
@@ -98,5 +99,7 @@ describe("Opus 5.6 asked for by an organisation that allows no data retention", 
       title: { type: "text", text: "Use Claude Opus 5.5 instead?" },
       what: { type: "text", text: "Claude Opus 5.6 needs 30-day data retention, which your organisation doesn't allow. Claude Opus 5.5 works without it and becomes your default." },
     });
+    // Google Cloud asks for data sharing on the project instead, and the card says that.
+    expect(retentionCard("s_a", "luna", "Claude Opus 5.6", "Claude Opus 5.5", true).fields.what).toEqual({ type: "text", text: "Claude Opus 5.6 needs data sharing with Anthropic, which isn't on for your Google Cloud project. Claude Opus 5.5 works without it and becomes your default." });
   });
 });

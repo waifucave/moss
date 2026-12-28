@@ -147,7 +147,7 @@ internal fun LibraryPage(client: EngineClient, bots: List<Bot>, ways: LibraryWay
                     ?: rows.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.let { head + lines + (if (tiles.isNotEmpty()) 1 else 0) + it / beside }
             } }
             LazyColumn(Modifier.fillMaxSize().softFoot(pad.calculateBottomPadding()) { list.canScrollForward }.testTag("library"), list, contentPadding = PaddingValues(start = 19.dp, end = 19.dp, top = pad.calculateTopPadding() + 4.dp, bottom = pad.calculateBottomPadding() + 20.dp)) {
-                item("kinds") { PlaceTabs(LibraryKind.entries.map { Triple(it, phoneText(it.title), "library-" + it.name) }, kind, Modifier.padding(bottom = 12.dp)) { model.ask = ask.copy(kinds = it.asked) } }
+                item("kinds") { PlaceTabs(LibraryKind.entries.map { Triple(it, phoneText(it.title), "library-" + it.name) }, kind, Modifier.padding(bottom = 12.dp), wrap = large) { model.ask = ask.copy(kinds = it.asked) } }
                 model.error?.let { item("error") { Text(phoneText(it), Modifier.padding(bottom = 10.dp), color = c.destructive, style = MossType.footnote) } }
                 if (ask.by != null || ask.bot != null || ask.computer != null || ask.sort != LibraryAsk.Sort.newest) item("chips") {
                     Row(Modifier.padding(bottom = 14.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -193,7 +193,7 @@ internal fun LibraryPage(client: EngineClient, bots: List<Bot>, ways: LibraryWay
 @Composable
 private fun Chip(name: String, off: () -> Unit) {
     val c = MossTheme.colors
-    Row(Modifier.clip(CircleShape).background(c.softButton).clickable(role = Role.Button, onClick = off).semantics(mergeDescendants = true) { contentDescription = phoneText("{0}, remove", name) }.heightIn(min = 34.dp).padding(start = 14.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.clip(CircleShape).background(c.softButton).clickable(role = Role.Button, onClick = off).semantics(mergeDescendants = true) { contentDescription = phoneText("{0}, remove", name) }.heightIn(min = 48.dp).padding(start = 14.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(name, style = MossType.line, color = c.text); Spacer(Modifier.width(6.dp))
         Icon(MossIcon.Close.vector, null, Modifier.size(14.dp), tint = c.quiet)
     }
@@ -282,7 +282,7 @@ private fun LibraryTile(model: LibraryModel, item: LibraryItem, leads: Pair<Stri
     LibraryHold(model, item, leads, modifier, press) {
         LibraryPreview(model, item, 34.dp, Modifier.fillMaxWidth().aspectRatio(1f).zoomPlace(item.id, 20.dp).clip(shape).bubbleRim(shape), plays = true)
         Spacer(Modifier.height(7.dp))
-        val lines = if (largeText()) 3 else 1
+        val lines = if (largeText()) Int.MAX_VALUE else 1
         FadingText(FileKind.short(item.name), MossType.footnote, c.text, maxLines = lines)
         FadingText(item.whose().orEmpty(), MossType.caption, c.quiet, maxLines = lines)
     }
@@ -297,7 +297,7 @@ private fun LibraryLine(model: LibraryModel, item: LibraryItem, leads: Pair<Stri
             LibraryPreview(model, item, 22.dp, Modifier.size(40.dp).zoomPlace(item.id, 13.dp).clip(shape))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                val lines = if (largeText()) 3 else 1
+                val lines = if (largeText()) Int.MAX_VALUE else 1
                 FadingText(FileKind.short(item.name), MossType.chat, if (model.away(item)) c.quiet else c.text, maxLines = lines)
                 FadingText(libraryWords(model, item), MossType.footnote, c.quiet, maxLines = lines)
             }
@@ -325,7 +325,7 @@ private fun LibraryHold(model: LibraryModel, item: LibraryItem, leads: Pair<Stri
     fun send() { op.run(phoneText("Couldn’t share this file.")) { shareFile(context, requireNotNull(model.open(item))) } }
     val more = keeps || leads != null || share
     Box(modifier) {
-        Column(Modifier.combinedClickable(enabled = !model.away(item) || more, onLongClickLabel = if (more) phoneText("More") else null, onLongClick = { if (more) menu = true }, onClick = press)
+        Column(Modifier.combinedClickable(role = Role.Button, enabled = !model.away(item) || more, onLongClickLabel = if (more) phoneText("More") else null, onLongClick = { if (more) menu = true }, onClick = press)
             .semantics(mergeDescendants = true) {
                 contentDescription = (if (coming) phoneText("Stop getting ") else "") + "${item.name}, ${model.line(item)}"
                 customActions = listOfNotNull(if (share) CustomAccessibilityAction(phoneText("Save a copy")) { save(); true } else null, if (share) CustomAccessibilityAction(phoneText("Share")) { send(); true } else null, leads?.let { (words, go) -> CustomAccessibilityAction(words) { go(); true } }, if (keeps) CustomAccessibilityAction(phoneText("Delete")) { model.deleting = item; true } else null)

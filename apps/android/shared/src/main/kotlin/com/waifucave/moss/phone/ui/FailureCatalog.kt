@@ -23,7 +23,7 @@ internal object FailureCatalog {
         "unknown_error" to listOf("The answer stopped unexpectedly. Check what finished before continuing."),
         "refusal" to listOf("The model declined to answer this. Ask in another way, or choose another model."),
         "pause_turn_limit" to listOf("The model kept pausing, so MOSS stopped it. Send a message to go on."),
-        "data_retention" to listOf("This model needs 30-day data retention, which your organisation doesn't allow. Claude Opus 5.5 works without it: choose it as the model."),
+        "data_retention" to listOf("This model needs 30-day data retention, which your organisation doesn't allow. Claude Opus 5.5 works without it: choose it as the model.", "This model needs data sharing with Anthropic, which isn't on for your Google Cloud project. Claude Opus 5.5 works without it: choose it as the model."),
         "aborted" to listOf("The answer was stopped before it was finished."),
         "process_death" to listOf("The agent stopped unexpectedly. Try again."),
         "protocol_decode" to listOf("The agent stopped unexpectedly. Try again."),

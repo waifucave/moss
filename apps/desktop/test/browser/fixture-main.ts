@@ -461,6 +461,18 @@ async function main(): Promise<void> {
       return { ok: words === "12 left" && temporary && hidden, detail: { words, temporary, hidden } };
     } finally { await strict.command(id, { kind: "close" }); }
   });
+  await step("a signed watch shares the bot’s profile without appearing on its panel or closing its tab", async () => {
+    const owner = { kind: "bot" as const, bot: "watcher" };
+    const own = await strict.open({ id: "tab_watcher", owner, place: "headless" });
+    const read = await strict.open({ id: "tab_watch", owner, place: "headless", publicPage: [] });
+    try {
+      const shared = own.partition === read.partition && session.fromPartition(read.partition).isPersistent();
+      const hidden = !strict.list().some(t => t.id === read.id);
+      await strict.command(read.id, { kind: "close" });
+      const kept = strict.list().some(t => t.id === own.id);
+      return { ok: shared && hidden && kept, detail: { shared, hidden, kept } };
+    } finally { await strict.command(own.id, { kind: "close" }); }
+  });
   await step("R13: a bot's tab reaches no loopback address, by number or by name; a coding session's does; neither reaches the metadata address (its proxy wins over --no-proxy-server)", async () => {
     // A refused load ends at once in an error page, so 4 s is plenty to see it stay refused. A load that should work
     // gets 20 s: the coding session's tab is the first in a new persistent partition, and on a busy Windows runner

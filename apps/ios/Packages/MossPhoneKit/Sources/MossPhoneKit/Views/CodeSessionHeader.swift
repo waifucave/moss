@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct CodeSessionHeader: View {
+    @Environment(\.dynamicTypeSize) private var letters
     @Environment(\.workBoard) private var board
     @Environment(SessionsListModel.self) private var sessions
     @Environment(\.codePages) private var pages
@@ -109,8 +110,9 @@ struct CodeSessionHeader: View {
             RoundButton(icon: .sidebar, label: phoneText("Sessions"), action: session.open)
                 .accessibilityIdentifier("sidebar-open")
             VStack(alignment: .leading, spacing: 2) {
-                Text(name).font(.subheadline.weight(.semibold))
-                    .fadesWhenLong(alwaysFade: true)
+                let title = Text(name).font(.subheadline.weight(.semibold))
+                if letters.isAccessibilitySize { title.modifier(Folded(open: false, lines: 2)) }
+                else { title.fadesWhenLong(alwaysFade: true) }
                 Text([row.computer, row.place].filter { !$0.isEmpty }.joined(separator: " • "))
                     .font(.caption).foregroundStyle(Theme.subtle).fadesWhenLong(alwaysFade: true)
             }
@@ -123,6 +125,7 @@ struct CodeSessionHeader: View {
             .accessibilityValue([row.computer, row.place].filter { !$0.isEmpty }.joined(separator: ", "))
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("session-title")
+            .accessibilityShowsLargeContentViewer { Text(verbatim: name) }
             if let onBrowser {
                 Button(action: onBrowser) { SiteMark(icon: siteIcon).frame(width: 44, height: 44) }
                     .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle)
@@ -155,13 +158,14 @@ struct CodeSessionHeader: View {
             PendingInput(board: board, row: row)
             SessionActivity(row: row, board: board) { panel = .changes }
         }
-        if let many = row.many {
-            Button { board?.showing = .tasks } label: {
+        if let many = row.many, many.call == nil || board?.visibleAgentCall != many.call {
+            Button { board?.openAgents() } label: {
                 let count = [phoneText("{0} running · {1} finished", many.running, many.finished), board?.list?.commandCount]
                     .compactMap { $0 }.joined(separator: " · ")
                 Text(many.tokens.map { count + phoneText(" · {0} tokens", $0) } ?? count)
                     .font(.subheadline.monospacedDigit()).frame(minHeight: 44)
             }.buttonStyle(.plain).accessibilityHint("Show background tasks")
+                .accessibilityIdentifier("agent-summary")
         }
         }
         .sheet(isPresented: $foldering) { if let client = session.client { FoldersSheet(row: row, client: client) } }
@@ -254,21 +258,36 @@ struct CodeAnswerActions: View {
     let model: ConversationModel
 
     var body: some View {
-        // The two drawings stand 27 points apart, and each still takes the touch on a 44-point square of its own: Copy's reaches out to
-        // the page's edge, Share's over the time. With a third they stand evenly, Share's in the middle of its own.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 4) { buttons; time }.fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .leading, spacing: 2) { buttons; time }
+        }
+        .font(.callout).foregroundStyle(Theme.answerMarks).buttonStyle(.plain)
+        .padding(.top, -4)
+    }
+
+    private var time: some View {
+        Text(Date(timeIntervalSince1970: Double(message.at) / 1000),
+             format: .dateTime.weekday(.wide).hour().minute())
+            .font(.caption).fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("answer-time").allowsHitTesting(false)
+    }
+
+    // Keep each 44-point touch target, with Copy's leading edge at the edge of the page.
+    private var buttons: some View {
         let third = model.canBranch(message)
-        HStack(spacing: 0) {
+        return HStack(spacing: 0) {
             Button { UIPasteboard.general.string = message.text } label: {
-                MossGlyph(.copy, size: 21).dynamicTypeSize(...ComposerMetrics.iconCap).padding(.trailing, 3)
+                MossGlyph(.copy, size: 21).padding(.trailing, 3)
                     .frame(width: 44, height: 44, alignment: .trailing).contentShape(.rect)
             }.accessibilityLabel("Copy answer")
             ShareLink(item: message.text) {
-                MossGlyph(.share, size: 21).dynamicTypeSize(...ComposerMetrics.iconCap).padding(.leading, third ? 0 : 3)
+                MossGlyph(.share, size: 21).padding(.leading, third ? 0 : 3)
                     .frame(width: 44, height: 44, alignment: third ? .center : .leading).contentShape(.rect)
             }.accessibilityLabel("Share answer")
             if third {
                 Button { model.branch(from: message) } label: {
-                    MossGlyph(.branch, size: 21).dynamicTypeSize(...ComposerMetrics.iconCap).padding(.leading, 3)
+                    MossGlyph(.branch, size: 21).padding(.leading, 3)
                         .frame(width: 44, height: 44, alignment: .leading).contentShape(.rect)
                 }.accessibilityLabel(phoneText(Branches.title)).accessibilityIdentifier("branch-answer")
             }
@@ -284,11 +303,8 @@ struct CodeAnswerActions: View {
                     MossGlyph(reading ? .stop : .volume, size: 19).frame(width: 44, height: 44).contentShape(.rect)
                 }.accessibilityLabel(reading ? phoneText("Stop reading") : phoneText("Read answer aloud"))
             }
-            Text(Date(timeIntervalSince1970: Double(message.at) / 1000),
-                 format: .dateTime.weekday(.wide).hour().minute())
-                .font(.caption).padding(.leading, -9).allowsHitTesting(false)
         }
-        .font(.callout).foregroundStyle(Theme.answerMarks).buttonStyle(.plain)
-        .padding(.leading, -23).padding(.top, -4)
+        .dynamicTypeSize(...ComposerMetrics.iconCap)
+        .padding(.leading, -23)
     }
 }

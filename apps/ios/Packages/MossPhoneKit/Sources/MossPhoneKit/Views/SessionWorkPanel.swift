@@ -44,6 +44,18 @@ final class WorkBoard {
     var ownTabs: [SessionTab] = []
     var selectedTab: SessionTab?
     var list: SessionWork?
+    private(set) var visibleAgentCall: String?
+
+    func agentStep(_ call: String, visible: Bool) {
+        if visible { visibleAgentCall = call }
+        else if visibleAgentCall == call { visibleAgentCall = nil }
+    }
+
+    func openAgents() {
+        if let group = list?.activeGroup { showing = .detail(group) }
+        else { showing = .tasks }
+    }
+
     var pins: [AnswerPins.Pin]?
     var showing: Place? {
         didSet {
@@ -244,7 +256,7 @@ struct WorkName: View {
     @State private var asked = false
 
     var body: some View {
-        Text(verbatim: name ?? fallback).fadesWhenLong()
+        Text(verbatim: name ?? fallback).fadesWhenLong(wrapLines: nil)
             .onScrollVisibilityChange(threshold: 0.1) { visible = $0 }
             .task(id: visible && scene == .active ? key : nil) {
                 guard let key, visible, scene == .active, name == nil, key.utf16.count <= 160 else { return }
@@ -304,7 +316,7 @@ struct WorkLine: View {
 
     var body: some View {
         if let group = controls?.row.many, group.call == step.call {
-            AgentStep(board: board, progress: group)
+            AgentStep(board: board, progress: group, call: step.call).id(step.call)
         } else {
             ordinaryStep
         }
@@ -348,14 +360,12 @@ struct WorkLine: View {
 private struct AgentStep: View {
     let board: WorkBoard
     let progress: AgentGroup
+    let call: String
 
     var body: some View {
         let count = phoneText("{0} running · {1} finished", progress.running, progress.finished)
         let tokens = progress.tokens.flatMap { $0 > 0 ? phoneText(" · {0} tokens", $0) : nil } ?? ""
-        Button {
-            if let group = board.list?.activeGroup { board.showing = .detail(group) }
-            else { board.showing = .tasks }
-        } label: {
+        Button(action: board.openAgents) {
             HStack(spacing: 10) {
                 MossGlyph(.agent, size: 20).foregroundStyle(Theme.subtle)
                 VStack(alignment: .leading, spacing: 3) {
@@ -368,6 +378,8 @@ private struct AgentStep: View {
         }.buttonStyle(.plain)
         .accessibilityLabel(phoneText("Agents") + " · " + count + tokens)
         .accessibilityIdentifier("agent-step")
+        .onScrollVisibilityChange(threshold: 0.1) { board.agentStep(call, visible: $0) }
+        .onDisappear { board.agentStep(call, visible: false) }
     }
 }
 

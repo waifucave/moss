@@ -776,6 +776,19 @@ const MENU_LIST_CHECK = `(async () => {
 })()`;
 
 /** The guide's row for MOSS Cloud, opened. */
+const GOOGLE_CLAUDE = (find: string, open?: string): string => `(async () => {
+  for (let i = 0; i < 80; i++) {
+    ${open === undefined ? "" : `document.querySelector(${JSON.stringify(open)})?.click();`}
+    const box = document.querySelector(".setup input[type=search], [data-keys-find]");
+    if (box && box.value === "") { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(box, "Claude on Google"); box.dispatchEvent(new Event("input", { bubbles: true })); }
+    const row = document.querySelector(${JSON.stringify(find)});
+    const head = row?.querySelector(".setup__provider-head");
+    if (head && !row.classList.contains("is-open")) head.click();
+    if (row?.querySelector("[data-key-use=saved]")) { row.scrollIntoView({ block: "center" }); return; }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error("the saved key isn't offered for Claude on Google Cloud");
+})()`;
 const CLOUD_GUIDE = `(async () => {
   for (let i = 0; i < 40; i++) {
     const row = document.querySelector('[data-setup-provider="moss/model-moss-cloud"]');
@@ -1033,6 +1046,9 @@ export const SCENES: readonly Scene[] = [
   { name: "cloud-guide-off", cards: "cloud-off", go: { bot: "juniper", panel: false, strip: false, guide: "providers" }, run: CLOUD_GUIDE },
   { name: "cloud-settings-on", cards: "cloud-on", go: { page: "settings", section: "keys", strip: false, guide: false }, run: CLOUD_ROW(false) },
   { name: "cloud-guide-on", cards: "cloud-on", go: { bot: "juniper", panel: false, strip: false, guide: "providers" }, run: CLOUD_GUIDE },
+  // Claude on Google Cloud, with a key saved for Gemini that fits it: in the guide and on Keys and sign-ins.
+  { name: "cloud-google-guide", cards: "cloud-google", go: { bot: "juniper", panel: false, strip: false, guide: "providers" }, run: GOOGLE_CLAUDE('[data-setup-provider="moss/model-vertex-anthropic"]', "[data-more-providers]") },
+  { name: "cloud-google-settings", cards: "cloud-google", go: { page: "settings", section: "keys", strip: false, guide: false }, run: GOOGLE_CLAUDE('[data-key-row="moss/model-vertex-anthropic#0"]', "[data-keys-add-open]") },
   { name: "cloud-used-up", cards: "cloud-on", go: { bot: "juniper", panel: false, strip: false, guide: false }, run: `new Promise((r) => setTimeout(r, 1500))` },
   { name: "readme-chat", go: { bot: "moss", panel: false, strip: false }, run: README_CHAT },
   { name: "readme-conversation", go: { bot: "maple", panel: false, strip: false }, run: README_CONVERSATION },
@@ -1077,6 +1093,17 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
     })()`,
     }));
   }
+  if (only === "page-watch-before" || only === "page-watch-after") return [
+    { name: only, go: { bot: "juniper", panel: true, side: "routines", strip: false }, run: routineOpen("juniper-prices") },
+    { name: `${only}-helpers`, go: { page: "settings", section: "levels", strip: false }, run: `(async () => {
+      for (let i = 0; i < 60; i++) {
+        const row = document.querySelector("[data-item='bots.helperLimit']");
+        if (row) { row.scrollIntoView({ block: "center" }); return; }
+        await new Promise(r => setTimeout(r, 50));
+      }
+      throw new Error("Missing helper limit");
+    })()` },
+  ];
   if (only === "paste-picture") return [{ name: only, go: { bot: "maple", panel: false, strip: false }, run: `(async () => {
     const box = document.querySelector(".composer textarea");
     const paste = (file) => {
@@ -1492,7 +1519,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
       // sets it back to the engine's (the fake's "system", light on a runner), which drew every scene after one of those light.
       renderTheme.held = theme;
       nativeTheme.themeSource = theme;
-      for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : only === "paste-picture" || only === "photo-row" || only?.startsWith("file-views") ? [{ name: "usual", width: 1512, height: 949 } as const] : readme ? SIZES.slice(0, 1) : website ? SIZES.slice(0, 2) : SIZES) {
+      for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : only === "paste-picture" || only === "photo-row" || only?.startsWith("file-views") || only === "page-watch-before" || only === "page-watch-after" ? [{ name: "usual", width: 1512, height: 949 } as const] : readme ? SIZES.slice(0, 1) : website ? SIZES.slice(0, 2) : SIZES) {
         win.setContentSize(size.width, size.height);
         const scenes = partOf(scenesFor(only), process.env.MOSS_RENDER_PART).flatMap(scene => scene.name === "menu-bar-card" && only === "menu-bar-card" && size.name === "usual"
           ? [1, 2, 3].map(n => ({ ...scene, name: scene.name + "-" + n, go: { ...scene.go, menu: "juniper-" + n } })) : [scene]);

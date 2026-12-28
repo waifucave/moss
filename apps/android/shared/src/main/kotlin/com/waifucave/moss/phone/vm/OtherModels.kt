@@ -783,6 +783,7 @@ class SettingsModel(
         if (!canEdit(entry) || entry.knownKind != SettingKind.choice) return
         if (entry.value == value) return
         val matched = choice ?: choices(entry).firstOrNull { it.value == value }
+        if (matched?.off != null) return
         val download = entry.id == "model.localFiles" && (value == SettingValue.Text("on") || value == SettingValue.Text("again"))
         if (download && entry.downloadBytes == null) {
             val env = selectedList?.computer ?: return

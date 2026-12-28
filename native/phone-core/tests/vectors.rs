@@ -169,9 +169,12 @@ fn the_phone_core_builds_the_engines_bytes() {
     }
     if t["settings.choices"].is_object() {
         let choices = engine::settings_choices_of(&t["settings.choices"]).unwrap();
-        assert_eq!(choices.len(), 2);
+        assert_eq!(choices.len(), 4);
         assert_eq!((choices[0].title.as_str(), choices[0].confirm), ("M1 · Fireworks", false));
         assert_eq!((choices[1].title.as_str(), choices[1].confirm), ("M2 · Anthropic", true));
+        assert_eq!((choices[0].detail.as_deref(), choices[0].off.as_deref()), (None, None));
+        assert_eq!((choices[2].detail.as_deref(), choices[2].off.as_deref()), (Some("$4 in · $20 out / 1M tokens"), None));
+        assert_eq!((choices[3].detail.as_deref(), choices[3].off.as_deref()), (None, Some("M4 isn't available with “Only in Europe”. Change where Claude runs.")));
     } else {
         panic!("the engine's tree has settings.choices: its sample must parse");
     }

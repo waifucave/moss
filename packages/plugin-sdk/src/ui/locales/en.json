@@ -261,6 +261,7 @@
     "moss.kit.failure.refusal": "The model declined to answer this. Ask in another way, or choose another model.",
     "moss.kit.failure.pause_turn_limit": "The model kept pausing, so MOSS stopped it. Send a message to go on.",
     "moss.kit.failure.data_retention": "This model needs 30-day data retention, which your organisation doesn't allow. Claude Opus 5.5 works without it: choose it as the model.",
+    "moss.kit.failure.data_sharing": "This model needs data sharing with Anthropic, which isn't on for your Google Cloud project. Claude Opus 5.5 works without it: choose it as the model.",
     "moss.kit.failure.aborted": "The answer was stopped before it was finished.",
     "moss.kit.failure.agentGone": "The agent stopped unexpectedly. Try again.",
     "moss.kit.failure.store_error": "MOSS couldn't read or save this chat. Check available space and folder access.",

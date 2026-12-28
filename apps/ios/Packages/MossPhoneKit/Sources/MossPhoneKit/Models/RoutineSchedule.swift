@@ -150,16 +150,21 @@ public struct RoutineTrigger: Codable, Hashable, Sendable {
     public var shown: [String: String] { fields.merging(names ?? [:]) { _, name in name } }
 }
 /// A routine with what it does, as its file has it now (`routine.get`). `trigger`: none from an environment from before 2026-12-28.
-public struct RoutineText: Sendable { public let routine: PhoneRoutine; public let instructions: String; public var trigger: RoutineTrigger? }
+public struct RoutineText: Sendable { public let routine: PhoneRoutine; public let instructions: String; public var trigger: RoutineTrigger?
+    /// One a call of its web address starts, and the address once there is one; its key never comes to a phone.
+    public var webhook: RoutineAddress?
+}
+public struct RoutineAddress: Decodable, Hashable, Sendable { public let url: String? }
 
 private struct RoutineAnswer: Decodable {
-    let routine: PhoneRoutine; let instructions: String?; let trigger: RoutineTrigger?
-    enum CodingKeys: CodingKey { case routine, instructions, trigger }
+    let routine: PhoneRoutine; let instructions: String?; let trigger: RoutineTrigger?; let webhook: RoutineAddress?
+    enum CodingKeys: CodingKey { case routine, instructions, trigger, webhook }
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         routine = try c.decode(PhoneRoutine.self, forKey: .routine); instructions = try c.decodeIfPresent(String.self, forKey: .instructions)
         // One this app can't read is as one that isn't there: the rest can still be changed.
         trigger = try? c.decodeIfPresent(RoutineTrigger.self, forKey: .trigger)
+        webhook = try? c.decodeIfPresent(RoutineAddress.self, forKey: .webhook)
     }
 }
 extension HostRequest where Answer == RoutineText {
@@ -167,7 +172,7 @@ extension HostRequest where Answer == RoutineText {
         make("routine.get", ["bot": bot, "id": id]) { data, _ in
             let a = try JSONDecoder().decode(RoutineAnswer.self, from: data)
             guard let text = a.instructions, a.routine.id == id, a.routine.bot == bot else { throw NotSaved() }
-            return RoutineText(routine: a.routine, instructions: text, trigger: a.trigger)
+            return RoutineText(routine: a.routine, instructions: text, trigger: a.trigger, webhook: a.webhook)
         }
     }
 }

@@ -10,7 +10,7 @@ import { linksOnTheWay } from "./canonical";
 import { realHomeRefusal } from "./real-home-guard";
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, closeSync, existsSync, realpathSync, fchmodSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, realpathSync, fchmodSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { constants as fsConstants } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
@@ -22,6 +22,8 @@ import { makeAllowedHomeFolders } from "./home-record";
 import type { MossFence } from "./fence";
 import { pathWithin } from "./fold";
 import { bwrapPlan, heldFolderNote } from "./linux-bwrap";
+import { bwrapOptions } from "./linux-bwrap-options";
+import { rm, type FileHandle } from "node:fs/promises";
 import { inCompiledBinary, RELAY_ARG, SHIM_ARG } from "./linux-fence-args";
 import { unixSocketNoteText } from "./unix-socket-note";
 import { usernsRefusal } from "./linux-userns-hint";
@@ -284,6 +286,7 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
         const file = join(dir, "filter.bpf");
         writeFileSync(file, filter, { mode: 0o600 });
         const fd = openSync(file, "r");
+        const options: FileHandle[] = [];
         try {
           const template = ensureGitTemplate(o.fence.mossHome);
           if (typeof template !== "string") return template;
@@ -379,6 +382,8 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
           if (wantsBroker && !relayReachable(relayCommand, o.fence.mossHome)) {
             return { kind: "refused", reason: "a fenced process can't be started here: this run has credentials granted to it, and the bus relay that delivers them can't be started from this install (fail closed)" };
           }
+          const prepared = await bwrapOptions(plan, dir, bwrap, wantsBroker, options);
+          if ("reason" in prepared) return { kind: "refused", reason: prepared.reason };
           const broker = wantsBroker ? openBroker(r.credentials!) : null;
           // Nor is it run without them when there is nothing to read them from (no session bus) or the broker's pipes can't be made.
           if (wantsBroker && broker === null) {
@@ -388,13 +393,16 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
               : "a fenced process can't be started here: credentials were granted, but the pipes that carry them into the sandbox couldn't be made; the run is refused rather than run without them" };
           }
           const inner = ["/bin/sh", "-c", r.command];
-          if (broker !== null) shimEnv.MOSS_SANDBOX_EXTRA_FDS = "4,5";
+          // Filter at 3, optional relay pipes at 4 and 5, then the options. Only those
+          // descriptors pass through the shim. The startup and socket channels follow.
+          const extraFds = broker === null ? [fd] : [fd, broker.childIn, broker.childOut];
+          for (const handle of options) extraFds.push(handle.fd);
+          shimEnv.MOSS_SANDBOX_EXTRA_FDS = extraFds.slice(1).map((_, i) => String(i + 4)).join(",");
           // The shim's proof that it, and not something that read its name as an argument, started (`reportReady`): a pipe end only the
           // shim holds, and a nonce it writes there before the command runs. Without it the run's output is never trusted.
           const ready = linuxPipe();
           if (ready === null) return { kind: "refused", reason: "a fenced process can't be started here: the start-up check's pipe can't be made (fail closed)" };
           const nonce = crypto.randomUUID();
-          const extraFds = broker === null ? [fd] : [fd, broker.childIn, broker.childOut];
           shimEnv.MOSS_SHIM_READY = `${3 + extraFds.length}:${nonce}`;
           extraFds.push(ready[1]);
           // Where the supervisor reports the path of a Unix socket it refused (only a run that is allowed sockets of its own has one).
@@ -416,7 +424,7 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
               shell: "sh",
               // A broker run starts the relay as the sandbox's pid 1 (`--as-pid-1`): bwrap's own init, which would hold
               // the relay's pipe ends as an ordinary dumpable process the command can open through /proc, isn't there.
-              argv: [...shimCommand, bwrap, ...(broker === null ? [] : ["--as-pid-1"]), ...plan.args,
+              argv: [...shimCommand, ...prepared.argv,
                 ...(broker === null ? inner : [...relayCommand, "4", "5", ...inner])],
               extraFds,
             });
@@ -430,6 +438,9 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
           if (refused !== null) closeFd(refused[0]);
           const reported = readReady(ready[0]);
           closeFd(ready[0]);
+          if (options.length && result.kind === "exited" && result.code !== 0 && /^bwrap: .*?(?:Exceeded maximum number of arguments|No space left on device|Too many levels of symbolic links|No permissions to create new namespace|Creating new namespace failed)/i.test(result.stderr)) {
+            return { kind: "refused", reason: "Linux could not set up all the read-rule mounts needed for this command. Check the system's mount and namespace limits." };
+          }
           if (result.kind === "refused") return result;
           // The supervisor's marker, and the bus relay's (`RELAY_CLOSED_MARKER`: it couldn't make itself undumpable).
           if (result.kind === "exited" && result.code === 127 && result.stderr.includes("(closed)")) {
@@ -452,8 +463,9 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
           configs.settled(sessionOf(r), configBefore.keys());
           return notes.length === 0 ? result : { ...result, stderr: result.stderr + notes.join("") };
         } finally {
+          await Promise.allSettled(options.map(f => f.close()));
           closeSync(fd);
-          rmSync(dir, { recursive: true, force: true });
+          await rm(dir, { recursive: true, force: true });
         }
       },
     };

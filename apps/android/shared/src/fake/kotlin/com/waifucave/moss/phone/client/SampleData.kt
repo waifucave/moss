@@ -810,6 +810,22 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
         ),
     )
 
+    /** Claude on Google Cloud's two settings (Belgium chosen, which runs only the older models), and the environment's models for that place. */
+    val claudeOnGoogleFields = listOf(
+        SettingsEntry("plugin:moss/model-vertex-anthropic.projectId", "plugin:moss/model-vertex-anthropic", "Project ID", help = "Leave it empty to use the project your key belongs to.", apps = listOf("moss", "moss-code"), kind = "text", value = SettingValue.Text(""), belongs = SettingBelongs.Person, change = SettingChange.yes),
+        SettingsEntry("plugin:moss/model-vertex-anthropic.claudeLocation", "plugin:moss/model-vertex-anthropic", "Where Claude runs",
+            help = "Every choice except Anywhere costs 10% more. Ohio, Belgium and Singapore run only Opus 4.6, Sonnet 4.6 and Haiku 4.5 (Singapore without Haiku 4.5).", apps = listOf("moss", "moss-code"), kind = "choice",
+            choices = listOf(SettingChoice(SettingValue.Text("global"), "Anywhere (cheapest)"), SettingChoice(SettingValue.Text("us"), "Only in the US"), SettingChoice(SettingValue.Text("eu"), "Only in Europe"), SettingChoice(SettingValue.Text("us-east5"), "Only in Ohio (older models)"), SettingChoice(SettingValue.Text("europe-west1"), "Only in Belgium (older models)"), SettingChoice(SettingValue.Text("asia-southeast1"), "Only in Singapore (older models)")),
+            value = SettingValue.Text("europe-west1"), belongs = SettingBelongs.Person, change = SettingChange.yes))
+    val claudeOnGoogleModels = listOf(
+        SettingChoice(SettingValue.Text("vertex-anthropic/claude-opus-4-6"), "Claude Opus 4.6 · Claude on Google Cloud", detail = "\$5.5 in · \$27.5 out / 1M tokens"),
+        SettingChoice(SettingValue.Text("vertex-anthropic/claude-sonnet-4-6"), "Claude Sonnet 4.6 · Claude on Google Cloud", detail = "\$3.3 in · \$16.5 out / 1M tokens"),
+        SettingChoice(SettingValue.Text("vertex-anthropic/claude-haiku-4-5@20251001"), "Claude Haiku 4.5 · Claude on Google Cloud", detail = "\$1.1 in · \$5.5 out / 1M tokens"),
+        SettingChoice(SettingValue.Text("vertex-anthropic/claude-opus-5-6"), "Claude Opus 5.6 · Claude on Google Cloud", off = "Claude Opus 5.6 isn't available with “Only in Belgium (older models)”. Change where Claude runs."),
+        SettingChoice(SettingValue.Text("vertex-anthropic/claude-sonnet-5-6"), "Claude Sonnet 5.6 · Claude on Google Cloud", off = "Claude Sonnet 5.6 isn't available with “Only in Belgium (older models)”. Change where Claude runs."),
+        SettingChoice(SettingValue.Text("vertex-anthropic/claude-haiku-5-5"), "Claude Haiku 5.5 · Claude on Google Cloud", off = "Claude Haiku 5.5 isn't available with “Only in Belgium (older models)”. Change where Claude runs."),
+    )
+
     val settingsEnvironments: List<SettingsComputerList> = listOf(
         SettingsComputerList(
             computer = computerName,

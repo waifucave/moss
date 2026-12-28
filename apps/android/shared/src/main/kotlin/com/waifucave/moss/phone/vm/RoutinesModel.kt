@@ -115,6 +115,9 @@ class RoutineEditModel(first: PhoneRoutine, private val list: RoutinesModel) {
     var trigger by mutableStateOf<RoutineTrigger?>(null)
         private set
     var values by mutableStateOf<Map<String, String>>(emptyMap())
+    /** Where a service calls to start it, for one that is started so. */
+    var webhook by mutableStateOf<RoutineAddress?>(null)
+        private set
     /** Its plugin looks whether the changed trigger can work, which can take two minutes. */
     var checking by mutableStateOf(false)
         private set
@@ -142,7 +145,7 @@ class RoutineEditModel(first: PhoneRoutine, private val list: RoutinesModel) {
             if (got.routine.thread != routine.thread) thread = got.routine.thread
             routine = got.routine; list.keep(got.routine)
             instructions = got.instructions.trim('\n', '\r'); loaded = instructions
-            trigger = got.trigger; values = got.trigger?.shown.orEmpty()
+            webhook = got.webhook; trigger = got.trigger; values = got.trigger?.shown.orEmpty()
         } catch (e: CancellationException) { throw e }
         catch (_: HostSettingsNotOffered) { list.mustAsk(); why = "Update MOSS on ${list.place} to edit a routine here. Until then, ask ${list.bot.name}." }
         catch (e: SettingsRefused) { why = Sealed.visible(e.words) }

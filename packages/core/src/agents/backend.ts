@@ -28,7 +28,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterLastWords } from "../platform/program-answer";
 import { UserSelections } from "./acp/selections";
-import { AcpAgentSession, type WireTap } from "./acp/session";
+import { AcpAgentSession, type SavedOpening, type WireTap } from "./acp/session";
 import { opensAt, type OpensOn } from "../fence/open-level";
 import { ADMISSIONS, admissionFor, type SandboxAdmission } from "./sandbox/admission";
 import type { PluginParts } from "./placement";
@@ -112,6 +112,7 @@ type UsesResult = { ok: true; env: Record<string, string> } | { ok: false; found
 
 /** `AgentStartSpec`, plus what lane K's own backends read. */
 export interface AcpStartSpec extends AgentStartSpec {
+  opening?: SavedOpening;
   importHistory?: import("./acp/outside").OutsideHistory;
   background?: import("./background").AgentBackground;
   /** The saved session to go on with (`reattach`) isn't there, so the agent begins anew under its id. */
@@ -460,12 +461,17 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
     return listing;
   }
 
+  async checkImported(spec: Pick<AcpStartSpec, "sessionId" | "root" | "fence" | "admitted" | "detected" | "level">, setupDir: string, load: string) {
+    const process = await this.#launch({ ...spec, listing: { load }, setupDir });
+    await process.stop();
+  }
+
   async start(spec: AcpStartSpec): Promise<AcpAgentSession> {
     return this.#launch(spec);
   }
 
   async #launch(spec: Omit<AcpStartSpec, "bridge"> & ({ bridge: BridgeServer; listing?: never } |
-    { listing: import("./acp/outside").OutsideSession[]; setupDir: string; bridge?: never })): Promise<AcpAgentSession> {
+    { listing: import("./acp/outside").OutsideSession[] | { load: string }; setupDir: string; bridge?: never })): Promise<AcpAgentSession> {
     const mark = spec.mark ?? (() => {});
     const d = spec.detected ?? await this.detect();
     mark("backend.detect");

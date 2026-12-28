@@ -62,6 +62,7 @@ public struct AppLaunch {
             case "connectToken": l.scenario = .connectToken
             case "connectTokenKept": l.scenario = .connectTokenKept
             case "connectThere": l.scenario = .connectThere
+            case "claudeOnGoogle": l.scenario = .claudeOnGoogle
             case "settingsWait": l.scenario = .settingsWait
             case "settingsOff": l.scenario = .settingsOff
             case "connectAll": l.scenario = .connectAll

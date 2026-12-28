@@ -6,7 +6,7 @@ import Foundation
 struct FakeHostSettings {
     struct Tool { var name: String; var title: String; var permission = "ask"; var availability = "on-demand"; var declared = "on-demand"; var isNew = false; var readOnly = false; var rules: [(bot: String, computers: [String])] = [] }
     struct Plugin { var id: String; var name: String; var source = "bundled"; var enabled = true; var state = "running"; var reason: String?; var labels: [String] = []; var keys: [(secret: String, stored: Bool)] = []; /** What the person fills in before it can be on. */ var missing: String?
-        /** `plugin.list`'s `setUp`: its steps, its connector's id and the sign-ins that follow. */ var steps: [(text: String, url: String?)] = []; var connector = ""; var signIns: [(name: String, account: String?)] = []; var macAsks = false }
+        /** A key kept for another provider fits this one too. */ var savedKey = false; /** `plugin.list`'s `setUp`: its steps, its connector's id and the sign-ins that follow. */ var steps: [(text: String, url: String?)] = []; var connector = ""; var signIns: [(name: String, account: String?)] = []; var macAsks = false }
     struct Device { var id: String; var name: String; var kind: String; var apps: [String] = []; var isThis = false; var isMain = false; var online = false; var lastSeenAt: Int64?; var isCaller = false }
     struct Refused: Error { var words: String }
 
@@ -24,6 +24,8 @@ struct FakeHostSettings {
         var zone: String?, why: String?
         /// What starts it where that is no schedule, and the form it is changed in: none where the environment is older or its plugin is off.
         var starts: PhoneRoutine.Trigger?, form: RoutineTrigger?
+        /// Of one a call of its web address starts: the address, empty while there is none.
+        var address: String?
         private var triggers: [PhoneRoutine.Trigger] { [starts ?? .init(summary: schedule)] }
         private var once: Bool? { schedule.hasPrefix("at ") ? true : nil }
         var view: PhoneRoutine { PhoneRoutine(id: id, bot: bot, name: name, state: state, triggers: triggers, pausedWhy: why, lately: lately, once: once, thread: thread, zone: zone) }
@@ -71,6 +73,27 @@ struct FakeHostSettings {
         ("Open your apps on Meta's page for developers, signed in with the Facebook account your ads are in, and create an app, or open one you have.", "https://developers.facebook.com/apps"),
         ("Copy the app's id into App id below.", nil),
         ("Press Turn on above, then sign in under Sign-ins.", nil)], connector: "meta", signIns: [("Meta", nil)])
+    /// Claude on Google Cloud as MOSS ships it, with a key kept for Gemini that fits it: its steps, its two settings (Belgium chosen, which runs only the older
+    /// models) and the environment's models for that place.
+    static let claudeOnGoogle = Plugin(id: "moss/model-vertex-anthropic", name: "Claude on Google Cloud", labels: ["Model"], keys: [("gcp-service-account", false)], savedKey: true, steps: [
+        ("Turn on Claude in Model Garden: open the page, choose your project, find each Claude model you want and press Enable. The project needs billing.", "https://console.cloud.google.com/vertex-ai/model-garden"),
+        ("Make a service account in the same project and give it the role Agent Platform User.", "https://console.cloud.google.com/iam-admin/serviceaccounts"),
+        ("Open the account, then Keys, Add key, JSON. Paste the whole file as this provider's key under Keys and sign-ins.", nil),
+        ("For Claude Opus 5.6, share data with Anthropic for the project. Without it Google refuses that model alone.", "https://platform.claude.com/docs/en/build-with-claude/claude-models-on-google-cloud/google-managed#data-sharing")], connector: "moss/model-vertex-anthropic")
+    static func claudeOnGoogleFields(at: Int64) -> [SettingsEntry] {
+        [SettingsEntry(id: "plugin:moss/model-vertex-anthropic.projectId", section: "plugin:moss/model-vertex-anthropic", title: "Project ID", help: "Leave it empty to use the project your key belongs to.", kind: "text", value: .text(""), belongs: .person, asOf: at),
+         SettingsEntry(id: "plugin:moss/model-vertex-anthropic.claudeLocation", section: "plugin:moss/model-vertex-anthropic", title: "Where Claude runs",
+                       help: "Every choice except Anywhere costs 10% more. Ohio, Belgium and Singapore run only Opus 4.6, Sonnet 4.6 and Haiku 4.5 (Singapore without Haiku 4.5).", kind: "choice", choices: [SettingChoice(value: .text("global"), title: "Anywhere (cheapest)"), SettingChoice(value: .text("us"), title: "Only in the US"), SettingChoice(value: .text("eu"), title: "Only in Europe"), SettingChoice(value: .text("us-east5"), title: "Only in Ohio (older models)"), SettingChoice(value: .text("europe-west1"), title: "Only in Belgium (older models)"), SettingChoice(value: .text("asia-southeast1"), title: "Only in Singapore (older models)")],
+                       value: .text("europe-west1"), belongs: .person, asOf: at)]
+    }
+    static let claudeOnGoogleModels: [SettingChoice] = [
+        SettingChoice(value: .text("vertex-anthropic/claude-opus-4-6"), title: "Claude Opus 4.6 · Claude on Google Cloud", detail: "$5.5 in · $27.5 out / 1M tokens"),
+        SettingChoice(value: .text("vertex-anthropic/claude-sonnet-4-6"), title: "Claude Sonnet 4.6 · Claude on Google Cloud", detail: "$3.3 in · $16.5 out / 1M tokens"),
+        SettingChoice(value: .text("vertex-anthropic/claude-haiku-4-5@20251001"), title: "Claude Haiku 4.5 · Claude on Google Cloud", detail: "$1.1 in · $5.5 out / 1M tokens"),
+        SettingChoice(value: .text("vertex-anthropic/claude-opus-5-6"), title: "Claude Opus 5.6 · Claude on Google Cloud", off: "Claude Opus 5.6 isn't available with “Only in Belgium (older models)”. Change where Claude runs."),
+        SettingChoice(value: .text("vertex-anthropic/claude-sonnet-5-6"), title: "Claude Sonnet 5.6 · Claude on Google Cloud", off: "Claude Sonnet 5.6 isn't available with “Only in Belgium (older models)”. Change where Claude runs."),
+        SettingChoice(value: .text("vertex-anthropic/claude-haiku-5-5"), title: "Claude Haiku 5.5 · Claude on Google Cloud", off: "Claude Haiku 5.5 isn't available with “Only in Belgium (older models)”. Change where Claude runs."),
+    ]
     /// Their fields in the settings list. The key is made up and never held: only whether one is kept.
     static func setUpFields(token: Bool, at: Int64) -> [SettingsEntry] {
         [SettingsEntry(id: "plugin:moss/github.token", section: "plugin:moss/github", title: "Token", kind: "secret", set: token, belongs: .person, asOf: at),
@@ -167,7 +190,9 @@ struct FakeHostSettings {
                     return o
                 }]))
             }
-            return .json(json(["auth": (x?.keys ?? []).enumerated().map { ["index": $0.offset, "method": "api-key", "secret": $0.element.secret, "state": $0.element.stored ? "signed-in" : "signed-out"] as [String: Any] }]))
+            // Listed as the engine lists it: only while this one has no key of its own.
+            let saved: [[String: Any]] = x?.savedKey == true && x?.keys.contains { $0.stored } == false ? [["index": 1, "method": "custom", "secret": "savedKey", "name": "The key saved for Google Vertex AI", "state": "signed-out"]] : []
+            return .json(json(["auth": (x?.keys ?? []).enumerated().map { ["index": $0.offset, "method": "api-key", "secret": $0.element.secret, "state": $0.element.stored ? "signed-in" : "signed-out"] as [String: Any] } + saved]))
         case "notify.mutes": return .json(json(["muted": muted]))
         case "notify.setMuted":
             let plugin = p["pluginId"] as? String ?? ""
@@ -231,6 +256,7 @@ struct FakeHostSettings {
             }
             var got: [String: Any] = ["routine": routines[i].wire, "instructions": routines[i].text + "\n"]
             got["trigger"] = try routines[i].form.map { try JSONSerialization.jsonObject(with: JSONEncoder().encode($0)) }
+            got["webhook"] = routines[i].address.map { $0.isEmpty ? [:] : ["url": $0] }
             return .json(json(got))
         case "settings.icon": return .json(json(["png": id == "opensky:com.example.notebook" ? SampleData.appIconPNG as Any : (SampleData.connectIcons[id].map { $0 as Any } ?? NSNull())]))
         case "reads.list": return .json(ruleList)

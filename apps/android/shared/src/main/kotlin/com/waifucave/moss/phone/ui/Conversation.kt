@@ -46,6 +46,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -269,6 +270,7 @@ fun ConversationScreen(
     val work = sessionWork(row, sessions, drawn.messages, model.reconnecting, onOpenSession)
     val mode = model.turnInfo.mode
     var unfolded by remember(model, mode) { mutableStateOf(emptySet<String>()) }
+    var openingSteps by remember(model, mode) { mutableStateOf<String?>(null) }
     val actions = remember(read, expandedActions, mode) {
         visibleActions(read.messages, if (mode == "all") read.messages.mapTo(mutableSetOf()) { it.id } else expandedActions)
     }
@@ -356,6 +358,7 @@ fun ConversationScreen(
     // A bot's conversation moves: what comes takes its place, and the bubbles above make room (`MessageMotion`).
     val still = LocalStill.current || animationsOff()
     val room = remember(model) { ChatRoom() }.takeIf { bot != null && !still }
+    val codeSend = remember(model, still) { if (bot == null && !still) CodeSend(newestUser) else null }
     if (bot != null) LaunchedEffect(model, model.thinkAt) { model.thinkAgain() }
     // Bubbles come one after the other while they are looked at; whoever reads further up or leaves finds them all. By the person's own
     // finger, not by `following`, which any scrolling away from the end turns off.
@@ -414,7 +417,10 @@ fun ConversationScreen(
     }
     // A search target or a picture's initial position applies once, never again on an incoming answer.
     // An answer that gains a bubble is followed like a new message; so are the lines of its files, which the library says a moment later.
-    LaunchedEffect(rows.size, scrollTo, drawn.messages.lastOrNull()?.id, model.answerRevision, writing, model.sentRevision, cardPlaces, model.keptFiles.states) {
+    LaunchedEffect(rows.size, scrollTo, drawn.messages.lastOrNull()?.id, newestUser, model.answerRevision, writing, model.sentRevision, cardPlaces, model.keptFiles.states, unfolded) {
+        val incoming = codeSend?.changed(newestUser) == true
+        val opened = openingSteps
+        openingSteps = null
         // The card list and history can arrive in either order. When the first card arrives
         // after history, the previous end is still above it. Follow once before the newly
         // drawn buttons accept a tap. Never move an existing card to follow a later arrival.
@@ -427,13 +433,13 @@ fun ConversationScreen(
             scrollToEnd()
             return@LaunchedEffect
         }
-        if (handledSend != model.sentRevision) {
+        // A send returns to the end immediately. A waiting message counts on
+        // send, not when it enters the list later, possibly under a reader.
+        val sentNow = handledSend != model.sentRevision
+        if (sentNow) {
             handledSend = model.sentRevision
             positioned = true
-            scrollToEnd()
-            return@LaunchedEffect
-        }
-        if (!positioned && model.messages.isNotEmpty()) {
+        } else if (!positioned && model.messages.isNotEmpty()) {
             if (scrollTo != null) {
                 val index = rows.indexOfFirst { it is Item.Msg && it.m.id == scrollTo }
                 if (index < 0) return@LaunchedEffect
@@ -452,7 +458,21 @@ fun ConversationScreen(
             following = !startsAtTop && scrollTo == null && !list.canScrollForward
             return@LaunchedEffect
         }
-        if (following && !list.isScrollInProgress && !liveCardShown()) scrollToEnd()
+        val atEnd = following && !list.isScrollInProgress && !liveCardShown()
+        // Opening steps is a request to read from the first line. Following
+        // their last line would put the collapse button behind the header.
+        val first = if (sentNow || !atEnd || opened == null) -1 else rows.indexOfFirst { it is Item.Msg && it.m.id == opened }
+        if (first >= 0) {
+            list.scrollToItem(first + if (model.hasEarlier) 1 else 0)
+            following = !list.canScrollForward
+            readsUp = !following
+        } else if (sentNow || atEnd) {
+            scrollToEnd()
+            if (atEnd && incoming && newestUser != null && cardPlaces.isEmpty()) {
+                val sent = rows.lastOrNull { it is Item.Msg && it.m.id == newestUser }
+                if (sent != null) codeSend?.start(scope, rowKey(sent), list.layoutInfo)
+            }
+        }
     }
     LaunchedEffect(list) {
         list.interactionSource.interactions.collect { event ->
@@ -559,7 +579,22 @@ fun ConversationScreen(
         panel.unsent?.let { sessions?.unsent?.put(panel.id, it) }
         sessions?.openingSideChat = panel.id
     }
+    // LazyColumn also composes rows behind the floating header and composer.
+    // Its item offsets start at the inside edge of the top content padding.
+    val groupKey = remember(visible, group?.call) {
+        group?.let { active -> visible.lastOrNull { it.action?.callId == active.call }?.let { "m-" + it.rowId } }
+    }
+    val groupInSight by remember(list, groupKey) { derivedStateOf {
+        if (groupKey == null) return@derivedStateOf false
+        val layout = list.layoutInfo
+        layout.visibleItemsInfo.any {
+            it.key == groupKey && it.offset + it.size > 0 && it.offset < layout.viewportEndOffset - layout.afterContentPadding
+        }
+    } }
+    val summary = group?.takeUnless { groupInSight }
+    var summaryHeight by remember(model) { mutableStateOf(0.dp) }
     val headerHeight = if (bot != null) BOT_TOP_HEIGHT else sessionHeaderHeight() +
+        (if (summary != null) summaryHeight else 0.dp) +
         (if (showProject) projectBarHeight(row?.isProjectLead == true) else 0.dp) + (if (sideWaits != null) sideChatWaitsHeight() else 0.dp)
     val appCtx = LocalContext.current
     // A picture or a film grows out of its place in the message; any other file opens in an app that shows it.
@@ -632,7 +667,8 @@ fun ConversationScreen(
                             if (!connectorPages.typedInto) { focusManager.clearFocus(); keyboard?.hide() }
                         }
                     }
-                        .then(if (bot == null) Modifier.fadingEdges(list, top = headerHeight, bottom = composerH) else Modifier.softEdges({ list.canScrollBackward }, { list.canScrollForward }, top = headerHeight, bottom = composerH).behindThread(flight)).testTag("conversation-list"),
+                        .then(if (bot == null) Modifier.fadingEdges(list, top = headerHeight, bottom = composerH) else Modifier.softEdges({ list.canScrollBackward }, { list.canScrollForward }, top = headerHeight, bottom = composerH).behindThread(flight))
+                        .then(if (codeSend == null) Modifier else Modifier.graphicsLayer { translationY = codeSend.distance() }).testTag("conversation-list"),
                     contentPadding = PaddingValues(start = side, end = side, top = headerHeight + 8.dp, bottom = composerH + 16.dp),
                     // A short conversation stands at the foot, above the box (as on the iPhone); a long one opens at its end by the scroll below.
                     verticalArrangement = Arrangement.spacedBy(4.dp, if (startsAtTop) Alignment.Top else Alignment.Bottom),
@@ -661,8 +697,17 @@ fun ConversationScreen(
                                 val started = action.started?.let { id -> sessions?.rows?.firstOrNull { it.id == id } }
                                 Column {
                                     val run = runs[item.m.id]
-                                    if (run != null) TextButton(modifier = Modifier.testTag("step-run-" + item.m.id), onClick = { unfolded = if (item.m.id in unfolded) unfolded - item.m.id else unfolded + item.m.id }) {
-                                        Text(if (item.m.id in unfolded) phoneText("Hide steps") else (if (run.size == 1) phoneText("1 step") else phoneText("{0} steps", run.size)) + " · ${run.first().action?.let { if (it.ownWords) phoneText(it.words) else it.words }}")
+                                    if (run != null) {
+                                        val open = item.m.id in unfolded
+                                        val count = if (run.size == 1) phoneText("1 step") else phoneText("{0} steps", run.size)
+                                        TextButton(modifier = Modifier.testTag("step-run-" + item.m.id).semantics {
+                                            stateDescription = if (open) phoneText("Open") else phoneText("Closed")
+                                        }, onClick = {
+                                            openingSteps = if (open) null else item.m.id
+                                            unfolded = if (open) unfolded - item.m.id else unfolded + item.m.id
+                                        }) {
+                                            Text(if (open) phoneText("Hide steps") else "$count · ${action.stepTitle()}")
+                                        }
                                     }
                                     val split = group?.takeIf { it.call == action.callId }
                                     if (split != null && work != null) AgentStep(work, split)
@@ -735,7 +780,8 @@ fun ConversationScreen(
                                     val again = model.retry?.takeIf { waitingCards.isEmpty() && !model.reconnecting }
                                     TurnBubble(model.turnLine ?: phoneText("Session is {0}", mood.name), afterUser, again, model.turnBegan)
                                     // While a request is tried again, the working line says how long the turn has run.
-                                    TurnProgress(model.turnInfo, work, drawn.messages.lastOrNull { it.role == MessageRole.user }?.at?.takeIf { again == null || model.turnBegan == null })
+                                    TurnProgress(model.turnInfo, work, drawn.messages.lastOrNull { it.role == MessageRole.user }?.at?.takeIf { again == null || model.turnBegan == null },
+                                        groupShown = group != null)
                                 }
                             }
                         }
@@ -859,6 +905,13 @@ fun ConversationScreen(
     else if (row != null) Column(if (showProject || sideWaits != null) Modifier.background(c.background) else Modifier) {
         ConversationHeader(model, row, onBack, onNewSession, sessions, onArchived, onBrowser = { model.watchModel()?.let(onBrowser) },
             onSideChats = if (beside?.of(row.id).isNullOrEmpty() && !model.asksBeside) null else ({ sideChats = SideChatsAt(null) }))
+        if (summary != null && work != null) {
+            TextButton(onClick = { work.open(work.list?.activeGroup) },
+                modifier = Modifier.fillMaxWidth().background(c.background).testTag("agent-summary")
+                    .onSizeChanged { summaryHeight = with(density) { it.height.toDp() } }) {
+                Text(summary.summary(), style = MossType.footnote, color = c.text)
+            }
+        }
         sideWaits?.let { chat -> SideChatWaits(chat) { sideChats = SideChatsAt(chat.id) } }
         if (showProject && sessions != null) ProjectMembers(row, sessions, cards, onOpenSession)
     }
@@ -981,7 +1034,9 @@ private data class SideChatsAt(val chat: String?, /** The answer a new one is as
 
 // Reserve the extra room for text by reducing the decorative shard at accessibility sizes.
 @Composable
-private fun sessionHeaderHeight() = if (largeText()) 96.dp else 64.dp
+private fun sessionHeaderHeight() = if (largeText()) with(LocalDensity.current) {
+    MossType.name.lineHeight.toDp() * 2 + MossType.footnote.lineHeight.toDp() + 14.dp
+} else 64.dp
 
 @Composable
 private fun ConversationHeader(model: ConversationModel, session: SessionRow, onBack: () -> Unit, create: (() -> Unit)?, sessions: com.waifucave.moss.phone.vm.SessionsListModel?, onArchived: () -> Unit, onBrowser: () -> Unit, onSideChats: (() -> Unit)? = null) {
@@ -1040,7 +1095,7 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
         if (side) RoundButton(MossIcon.ArrowLeft.vector, phoneText("All side chats"), onClick = onBack)
         else RoundButton(MossIcon.Sidebar.vector, phoneText("Open the side panel"), onClick = onBack)
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            NameText(session.codingProject?.takeIf { session.isProjectLead }?.name ?: if (side) session.sideTitle else session.title ?: if (session.chat) phoneText(session.untitled) else phoneText("Session"), MossType.name, c.text, Modifier.testTag("session-title"))
+            FadingText(session.codingProject?.takeIf { session.isProjectLead }?.name ?: if (side) session.sideTitle else session.title ?: if (session.chat) phoneText(session.untitled) else phoneText("Session"), MossType.name, c.text, Modifier.testTag("session-title"), maxLines = if (largeText()) 2 else 1)
             NameText(if (privateChat) phoneText("Private chat") else if (side) phoneText("Side chat") else listOf(session.computer, session.place).filter { it.isNotBlank() }.joinToString(" • "),
                 MossType.footnote, c.secondary, Modifier.testTag("session-subtitle"))
         }
@@ -1275,7 +1330,7 @@ internal fun MessageRow(
                                     tint = ink, modifier = Modifier.size(20.dp))
                             }
                         }
-                        Text(TimeText.stamp(message.at, nowMs()), style = MossType.footnote, color = ink, modifier = Modifier.padding(start = 4.dp))
+                        Text(TimeText.stamp(message.at, nowMs()), style = MossType.footnote, color = ink, modifier = Modifier.padding(start = 4.dp).testTag("answer-time"))
                     }
                 }
             }
@@ -1602,13 +1657,17 @@ private fun ComposerOverlay(
     }
 }
 
+private fun ToolAction.stepTitle() = if (ownWords) phoneText(words) else words.replace('_', ' ')
+
 @Composable
 internal fun ActionRow(action: ToolAction, open: Boolean, running: Boolean, background: Boolean, toggle: () -> Unit) {
     val c = MossTheme.colors
     val nested = action.childCount > 0
     Column {
     Row(Modifier.fillMaxWidth().padding(start = (action.depth.coerceAtMost(5) * 16).dp)
-        .then(if (nested) Modifier.clickable(onClick = toggle) else Modifier)
+        .then(if (nested) Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = toggle).semantics {
+            stateDescription = if (open) phoneText("Open") else phoneText("Closed")
+        } else Modifier)
         .heightIn(min = if (nested) 48.dp else 36.dp), verticalAlignment = Alignment.CenterVertically) {
         if (nested) Icon(if (open) MossIcon.ChevronDown.vector else MossIcon.ChevronRight.vector,
             if (open) phoneText("Collapse actions") else phoneText("Show actions"), tint = c.secondary)
@@ -1626,7 +1685,7 @@ internal fun ActionRow(action: ToolAction, open: Boolean, running: Boolean, back
                     if (said != null) NameText(said, MossType.line, c.secondary, Modifier.weight(1f, fill = false))
                 }
             } else if (action.longLabel) WorkName(LocalWork.current, "call:" + action.callId, action.words, Modifier.weight(1f))
-            else NameText(action.words, MossType.line, c.text, Modifier.weight(1f))
+            else FadingText(action.stepTitle(), MossType.line, c.text, Modifier.weight(1f), maxLines = if (largeText()) Int.MAX_VALUE else 1)
             val status = if (background) phoneText("Running in background") else when (action.failed) { true -> phoneText("Failed"); false -> phoneText("Done"); null -> phoneText("Started") }
             Text(if (nested) "${action.childCount} · $status" else status, color = c.secondary, style = MossType.footnote)
         }

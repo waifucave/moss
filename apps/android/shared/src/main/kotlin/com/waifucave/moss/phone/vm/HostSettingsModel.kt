@@ -104,7 +104,7 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp,
                 some.map { p ->
                     async {
                         val signIns = try { client.host(HostCalls.signIns(p.id)) } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
-                        signIns.filter { !it.stored }.map { s -> KeylessProvider(p.id, s.index, if (signIns.size > 1 && s.secret != null) "${p.name} · ${s.secret}" else p.name, s.onComputer) }
+                        signIns.filter { !it.stored }.map { s -> KeylessProvider(p.id, s.index, if (signIns.size > 1 && s.secret != null) "${p.name} · ${s.secret}" else p.name, s.onComputer, s.saved) }
                     }
                 }.awaitAll().flatten()
             }
@@ -205,6 +205,14 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp,
         var taken = false
         val done = change("key", provider.name) { taken = client.saveProviderKey(provider.plugin, provider.index, key); HostOutcome.Applied }
         if (!done || !taken) { notes = notes + ("key" to "The key wasn't taken."); return false }
+        providers = providers?.filter { it.id != provider.id }
+        return true
+    }
+    /** Has the environment use the key it already has for another provider. The key itself never comes to this phone. */
+    suspend fun useSavedKey(provider: KeylessProvider): Boolean {
+        val saved = provider.saved ?: return false
+        val done = change("key", provider.name) { client.useSavedKey(provider.plugin, saved); HostOutcome.Applied }
+        if (!done) { notes = notes + ("key" to "The key wasn't taken."); return false }
         providers = providers?.filter { it.id != provider.id }
         return true
     }

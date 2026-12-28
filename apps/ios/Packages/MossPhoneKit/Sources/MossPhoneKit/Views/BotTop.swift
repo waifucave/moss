@@ -67,6 +67,7 @@ struct BotTopBar: View {
     @Environment(\.openBotVoice) private var openVoice
     @Environment(\.botControls) private var controls
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var letters
     static let faceSize: CGFloat = 64
     /// The free room under the name's capsule, part of the bar.
     static let foot: CGFloat = 14
@@ -106,7 +107,7 @@ struct BotTopBar: View {
                         Text(bot.name)
                             .font(.body)
                             .foregroundStyle(.primary)
-                            .fadesWhenLong(wrapLines: 1)
+                            .fadesWhenLong(alwaysFade: true)
                         MossGlyph(.chevronRight, size: 14).foregroundStyle(Theme.subtle)
                     }
                         .padding(.leading, 16).padding(.trailing, 9).padding(.vertical, 6)
@@ -128,7 +129,9 @@ struct BotTopBar: View {
                 .accessibilityAction { controls?.look() }
                 .accessibilityAction(named: phoneText("Bot settings")) { controls?.settings() }
                 .accessibilityIdentifier("bot-top-name")
-                .padding(.horizontal, onBrowser == nil && openVoice == nil ? 52 : 100)
+                // The capsule begins below the voice and browser buttons.
+                // Give a large name the space beneath them on narrow phones.
+                .padding(.horizontal, letters.isAccessibilitySize || (onBrowser == nil && openVoice == nil) ? 52 : 100)
             }
 
             HStack(spacing: 8) {

@@ -114,6 +114,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     routines: (bot) => ipcRenderer.invoke("moss:routines", { bot }),
     routineInstructions: (bot, id) => ipcRenderer.invoke("moss:routine-instructions", { bot, id }),
     runRoutine: (id) => ipcRenderer.invoke("moss:run-routine", { id }),
+    copyRoutineAddress: (bot, id, again) => ipcRenderer.invoke("moss:copy-routine-address", { bot, id, again }),
     removeRoutine: (bot, id) => ipcRenderer.invoke("moss:remove-routine", { bot, id }),
     createRoutine: (bot, routine) => ipcRenderer.invoke("moss:create-routine", { bot, routine }),
     editRoutine: (bot, id, patch) => ipcRenderer.invoke("moss:edit-routine", { bot, id, patch }),

@@ -71,6 +71,7 @@
 "30 days" = "30 days";
 "7 days" = "7 days";
 "A bot" = "A bot";
+"A call needs its key too. Copy it with the key in MOSS on your computer." = "A call needs its key too. Copy it with the key in MOSS on your computer.";
 "A call or another app is using it. Tap the microphone again when it is free." = "A call or another app is using it. Tap the microphone again when it is free.";
 "A coding session" = "A coding session";
 "A conversation already running may keep it loaded until it ends." = "A conversation already running may keep it loaded until it ends.";
@@ -356,6 +357,7 @@
 "Base" = "Base";
 "Base branch" = "Base branch";
 "Before " = "Before ";
+"Before an appointment in Calendar" = "Before an appointment in Calendar";
 "Before it works" = "Before it works";
 "Before message" = "Before message";
 "Before this message" = "Before this message";
@@ -405,6 +407,7 @@
 "By label" = "By label";
 "By name" = "By name";
 "By time" = "By time";
+"Calendar" = "Calendar";
 "Calling" = "Calling";
 "Calm" = "Calm";
 "Camera" = "Camera";
@@ -440,6 +443,7 @@
 "Change folder" = "Change folder";
 "Change icon" = "Change icon";
 "Change image" = "Change image";
+"Change where Claude runs." = "Change where Claude runs.";
 "Change working folder" = "Change working folder";
 "Change {0} to {1}?" = "Change {0} to {1}?";
 "Change %@ to %@?" = "Change %1$@ to %2$@?";
@@ -929,6 +933,7 @@
 "Error. %@" = "Error. %1$@";
 "Error. %lld" = "Error. %1$lld";
 "Every" = "Every";
+"Every choice except Anywhere costs 10% more. Ohio, Belgium and Singapore run only Opus 4.6, Sonnet 4.6 and Haiku 4.5 (Singapore without Haiku 4.5)." = "Every choice except Anywhere costs 10% more. Ohio, Belgium and Singapore run only Opus 4.6, Sonnet 4.6 and Haiku 4.5 (Singapore without Haiku 4.5).";
 "Every day" = "Every day";
 "Every day at 9 AM" = "Every day at 9 AM";
 "Every device sees every bot. The main environment runs them. Removing a device or choosing another main environment asks you on a card first." = "Every device sees every bot. The main environment runs them. Removing a device or choosing another main environment asks you on a card first.";
@@ -1056,6 +1061,7 @@
 "Folders of your existing sessions come first. A path is the folder's place on your environment." = "Folders of your existing sessions come first. A path is the folder's place on your environment.";
 "Font of code" = "Font of code";
 "Footer" = "Footer";
+"For Claude Opus 5.6, share data with Anthropic for the project. Without it Google refuses that model alone." = "For Claude Opus 5.6, share data with Anthropic for the project. Without it Google refuses that model alone.";
 "For example, {0}" = "For example, {0}";
 "For example, %@" = "For example, %1$@";
 "For example, %lld" = "For example, %1$lld";
@@ -1172,6 +1178,7 @@
 "Hooks" = "Hooks";
 "Hours" = "Hours";
 "How agents reach your other environments" = "How agents reach your other environments";
+"How long before" = "How long before";
 "How many agents one bot, or one coding session with Many agents on, may have working at once." = "How many agents one bot, or one coding session with Many agents on, may have working at once.";
 "How many helpers can work at once across all coding sessions started by bots on this environment. Each session can run up to 20." = "How many helpers can work at once across all coding sessions started by bots on this environment. Each session can run up to 20.";
 "How much of an agent's work stands between its answers. Each session has its own choice in its menu, and Ctrl+O changes it." = "How much of an agent's work stands between its answers. Each session has its own choice in its menu, and Ctrl+O changes it.";
@@ -1245,6 +1252,7 @@
 "It goes from the library on %lld, for all your devices. Its messages can't open it any more." = "It goes from the library on %1$lld, for all your devices. Its messages can't open it any more.";
 "It hands out the work and checks it. Your plugins still work." = "It hands out the work and checks it. Your plugins still work.";
 "It has new tools" = "It has new tools";
+"It has no address yet. Calls from other services come in through MOSS’s server, and this environment isn’t connected to it." = "It has no address yet. Calls from other services come in through MOSS’s server, and this environment isn’t connected to it.";
 "It is on {0} now." = "It is on {0} now.";
 "It is on %@ now." = "It is on %1$@ now.";
 "It is on %lld now." = "It is on %1$lld now.";
@@ -1329,6 +1337,7 @@
 "Layout" = "Layout";
 "Learn more" = "Learn more";
 "Leave" = "Leave";
+"Leave it empty to use the project your key belongs to." = "Leave it empty to use the project your key belongs to.";
 "Leave off this environment" = "Leave off this environment";
 "Leave your devices" = "Leave your devices";
 "Leave your devices?" = "Leave your devices?";
@@ -1438,6 +1447,7 @@
 "Make" = "Make";
 "Make a bot on your environment and it shows here." = "Make a bot on your environment and it shows here.";
 "Make a plan?" = "Make a plan?";
+"Make a service account in the same project and give it the role Agent Platform User." = "Make a service account in the same project and give it the role Agent Platform User.";
 "Make main" = "Make main";
 "Manage" = "Manage";
 "Manage connectors" = "Manage connectors";
@@ -1808,13 +1818,16 @@
 "Only a coding session in your session list can be deleted here." = "Only a coding session in your session list can be deleted here.";
 "Only global routing is available from this AWS Region." = "Only global routing is available from this AWS Region.";
 "Only in Australia" = "Only in Australia";
+"Only in Belgium (older models)" = "Only in Belgium (older models)";
 "Only in Canada" = "Only in Canada";
 "Only in Europe" = "Only in Europe";
 "Only in India" = "Only in India";
 "Only in Japan" = "Only in Japan";
 "Only in London" = "Only in London";
+"Only in Ohio (older models)" = "Only in Ohio (older models)";
 "Only in Seoul" = "Only in Seoul";
 "Only in Singapore" = "Only in Singapore";
+"Only in Singapore (older models)" = "Only in Singapore (older models)";
 "Only in the US" = "Only in the US";
 "Only in this AWS Region" = "Only in this AWS Region";
 "Only named in the conversation" = "Only named in the conversation";
@@ -1857,6 +1870,7 @@
 "Open project" = "Open project";
 "Open session" = "Open session";
 "Open tabs" = "Open tabs";
+"Open the account, then Keys, Add key, JSON. Paste the whole file as this provider's key under Keys and sign-ins." = "Open the account, then Keys, Add key, JSON. Paste the whole file as this provider's key under Keys and sign-ins.";
 "Open the browser" = "Open the browser";
 "Open the conversation this message came from" = "Open the conversation this message came from";
 "Open the copy" = "Open the copy";
@@ -2072,6 +2086,7 @@
 "Profile" = "Profile";
 "Progress" = "Progress";
 "Project" = "Project";
+"Project ID" = "Project ID";
 "Project created" = "Project created";
 "Project instructions" = "Project instructions";
 "Project lead" = "Project lead";
@@ -2883,6 +2898,7 @@
 "This is the start of your conversation with %lld." = "This is the start of your conversation with %1$lld.";
 "This model" = "This model";
 "This model needs 30-day data retention, which your organisation doesn't allow. Claude Opus 5.5 works without it: choose it as the model." = "This model needs 30-day data retention, which your organisation doesn't allow. Claude Opus 5.5 works without it: choose it as the model.";
+"This model needs data sharing with Anthropic, which isn't on for your Google Cloud project. Claude Opus 5.5 works without it: choose it as the model." = "This model needs data sharing with Anthropic, which isn't on for your Google Cloud project. Claude Opus 5.5 works without it: choose it as the model.";
 "This page couldn't load." = "This page couldn't load.";
 "This phone" = "This phone";
 "This phone can now see {0} and answer cards from it." = "This phone can now see {0} and answer cards from it.";
@@ -2972,6 +2988,7 @@
 "Trying again" = "Trying again";
 "Turn it on on a computer." = "Turn it on on a computer.";
 "Turn on" = "Turn on";
+"Turn on Claude in Model Garden: open the page, choose your project, find each Claude model you want and press Enable. The project needs billing." = "Turn on Claude in Model Garden: open the page, choose your project, find each Claude model you want and press Enable. The project needs billing.";
 "Turn on voice conversations in Settings on this environment." = "Turn on voice conversations in Settings on this environment.";
 "Turn the picture" = "Turn the picture";
 "Two of its answers are one and the same." = "Two of its answers are one and the same.";
@@ -3069,6 +3086,7 @@
 "Use the agent’s helpers" = "Use the agent’s helpers";
 "Use the default icon" = "Use the default icon";
 "Use the icon that comes with each update." = "Use the icon that comes with each update.";
+"Use the key saved for Google Vertex AI" = "Use the key saved for Google Vertex AI";
 "Use the plugin’s default" = "Use the plugin’s default";
 "Use the screen?" = "Use the screen?";
 "Use this folder" = "Use this folder";
@@ -3210,6 +3228,7 @@
 "Windows key" = "Windows key";
 "Wink" = "Wink";
 "With the words" = "With the words";
+"Words in it" = "Words in it";
 "Words in the subject" = "Words in the subject";
 "Work on " = "Work on ";
 "Work on {0}" = "Work on {0}";
@@ -3551,6 +3570,11 @@
 "%@ in · %lld out" = "%1$@ in · %2$lld out";
 "%lld in · %@ out" = "%1$lld in · %2$@ out";
 "%lld in · %lld out" = "%1$lld in · %2$lld out";
+"{0} in · {1} out / 1M tokens" = "{0} in · {1} out / 1M tokens";
+"%@ in · %@ out / 1M tokens" = "%1$@ in · %2$@ out / 1M tokens";
+"%@ in · %lld out / 1M tokens" = "%1$@ in · %2$lld out / 1M tokens";
+"%lld in · %@ out / 1M tokens" = "%1$lld in · %2$@ out / 1M tokens";
+"%lld in · %lld out / 1M tokens" = "%1$lld in · %2$lld out / 1M tokens";
 "{0} is already paired. To add another environment, open Settings and choose Add an environment." = "{0} is already paired. To add another environment, open Settings and choose Add an environment.";
 "%@ is already paired. To add another environment, open Settings and choose Add an environment." = "%1$@ is already paired. To add another environment, open Settings and choose Add an environment.";
 "%lld is already paired. To add another environment, open Settings and choose Add an environment." = "%1$lld is already paired. To add another environment, open Settings and choose Add an environment.";
@@ -3596,6 +3620,11 @@
 "%@ is %lld." = "%1$@ is %2$lld.";
 "%lld is %@." = "%1$lld is %2$@.";
 "%lld is %lld." = "%1$lld is %2$lld.";
+"{0} isn't available with “{1}”." = "{0} isn't available with “{1}”.";
+"%@ isn't available with “%@”." = "%1$@ isn't available with “%2$@”.";
+"%@ isn't available with “%lld”." = "%1$@ isn't available with “%2$lld”.";
+"%lld isn't available with “%@”." = "%1$lld isn't available with “%2$@”.";
+"%lld isn't available with “%lld”." = "%1$lld isn't available with “%2$lld”.";
 "{0} isn’t paired with this phone" = "{0} isn’t paired with this phone";
 "%@ isn’t paired with this phone" = "%1$@ isn’t paired with this phone";
 "%lld isn’t paired with this phone" = "%1$lld isn’t paired with this phone";

@@ -147,6 +147,7 @@
     "moss.settings.keysByAccount": "Free with your MOSS account.",
     "moss.settings.keysByAccountHelp": "MOSS’s server passes your messages on to the model’s provider and keeps none of them. Its answers can be wrong. Sign in to your MOSS account on each environment.",
     "moss.settings.keysUse": "Use {name}",
+    "moss.settings.keysUseSaved": "Use the key saved for Google Vertex AI",
     "moss.settings.keysTurnOff": "Turn off",
     "moss.settings.keysSaved": "Key saved",
     "moss.settings.keysSignedIn": "Signed in",
@@ -536,6 +537,18 @@
     "moss.settings.bedrock.world": "Only global routing is available from this AWS Region.",
     "moss.settings.bedrock.elsewhere": "Choose a different AWS Region or change where Claude runs.",
     "moss.settings.bedrock.missing": "{name} isn't available with “{place}”.",
-    "moss.settings.bedrock.rate": "${input} in · ${output} out / 1M tokens"
+    "moss.settings.bedrock.rate": "${input} in · ${output} out / 1M tokens",
+    "moss.settings.googleClaude.project": "Project ID",
+    "moss.settings.googleClaude.projectHelp": "Leave it empty to use the project your key belongs to.",
+    "moss.settings.googleClaude.ohio": "Only in Ohio (older models)",
+    "moss.settings.googleClaude.belgium": "Only in Belgium (older models)",
+    "moss.settings.googleClaude.singapore": "Only in Singapore (older models)",
+    "moss.settings.googleClaude.price": "Every choice except Anywhere costs 10% more. Ohio, Belgium and Singapore run only Opus 4.6, Sonnet 4.6 and Haiku 4.5 (Singapore without Haiku 4.5).",
+    "moss.settings.googleClaude.elsewhere": "Change where Claude runs.",
+    "moss.settings.googleClaude.stepModels": "Turn on Claude in Model Garden: open the page, choose your project, find each Claude model you want and press Enable. The project needs billing.",
+    "moss.settings.googleClaude.stepAccount": "Make a service account in the same project and give it the role Agent Platform User.",
+    "moss.settings.googleClaude.stepKey": "Open the account, then Keys, Add key, JSON. Paste the whole file as this provider's key under Keys and sign-ins.",
+    "moss.settings.googleClaude.stepSharing": "For Claude Opus 5.6, share data with Anthropic for the project. Without it Google refuses that model alone.",
+    "moss.settings.googleClaude.savedKey": "The key saved for Google Vertex AI"
   }
 }

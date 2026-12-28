@@ -5,6 +5,12 @@ import XCTest
 @MainActor
 final class MOSSAudits: XCTestCase {
     private let bundle = "com.waifucave.moss.ios"
+    func testDark_cards() throws { try AuditRunner.run(bundleID: bundle, screen: "cards", size: nil, dark: true, in: self) }
+    func testDark_cardStates() throws { try AuditRunner.run(bundleID: bundle, screen: "cardStates", size: nil, dark: true, in: self) }
+    func testDark_providerConsent() throws { try AuditRunner.run(bundleID: bundle, screen: "providerConsent", size: nil, dark: true, in: self) }
+    func testDark_manyPaths() throws { try AuditRunner.run(bundleID: bundle, screen: "manyPaths", size: nil, dark: true, in: self) }
+    func testDark_settings() throws { try AuditRunner.run(bundleID: bundle, screen: "settings", size: nil, dark: true, in: self) }
+
     func testEverySceneHasBothSizes() {
         let screens = AuditRunner.screensByApp[bundle] ?? []
         XCTAssertFalse(screens.isEmpty)

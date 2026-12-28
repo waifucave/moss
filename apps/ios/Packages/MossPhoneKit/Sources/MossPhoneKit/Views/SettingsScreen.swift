@@ -79,6 +79,7 @@ public struct SettingsScreen: View {
                     case .provider(let id?): ProviderKeyPage(model: model, id: id, onSaved: { path.removeLast(min(2, path.count)) })
                     case .secret(let name): SecretPage(model: model, name: name, onDone: { if !path.isEmpty { path.removeLast() } })
                     case .device(let id): DevicePage(model: model, id: id, now: nowMs)
+                    case .choices(let id): if let entry = model.entry(id: id) { SettingsChoicePickerScreen(model: model, entry: entry) }
                     }
                 }
         }
@@ -220,7 +221,8 @@ public struct SettingsScreen: View {
         switch tab {
         case "plugins": return [first, part[1] == "models" ? .modelPlugins : .plugin(part[1], focus: nil)]
         case "tools": return [first, .tools(server: part[1])] + (part.count > 2 ? [.tool(server: part[1], name: part[2])] : [])
-        case "keys": return [first, part[1] == "provider" ? .provider(nil) : .secret(part[1] == "new" ? nil : part[1])]
+        case "keys" where part[1] == "models": return [first, .choices("model.default")]
+        case "keys": return [first] + (part[1] == "provider" ? [.provider(nil)] + part.dropFirst(2).map { .provider($0) } : [.secret(part[1] == "new" ? nil : part[1])])
         case "devices": return [first, .device(part[1])]
         default: return [first]
         }
@@ -854,30 +856,20 @@ private struct SettingsChoicePickerScreen: View {
                     .foregroundStyle(Theme.subtle)
             } else {
                 ForEach(filtered) { choice in
-                    Button {
-                        Task {
-                            await model.choose(currentEntry, value: choice.value, choice: choice)
-                            if model.pendingConfirmation == nil && model.error(for: currentEntry) == nil {
-                                dismiss()
+                    // One that can't be chosen is no button: greyed once, so its reason can be read.
+                    if choice.off != nil { row(choice).accessibilityElement(children: .combine) } else {
+                        Button {
+                            Task {
+                                await model.choose(currentEntry, value: choice.value, choice: choice)
+                                if model.pendingConfirmation == nil && model.error(for: currentEntry) == nil {
+                                    dismiss()
+                                }
                             }
-                        }
-                    } label: {
-                        HStack {
-                            Text(choice.title)
-                                .foregroundStyle(Color.primary)
-                                .fadesWhenLong(wrapLines: 2)
-                            Spacer()
-                            if choice.value == currentEntry.value {
-                                MossGlyph(.check, size: 18)
-                                    .foregroundStyle(Color.primary)
-                                    .accessibilityHidden(true)
-                            }
-                        }
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+                        } label: { row(choice) }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(choice.value == currentEntry.value ? [.isSelected] : [])
+                        .accessibilityIdentifier("settings-choice-\(choice.value.displayText)")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(choice.value == currentEntry.value ? [.isSelected] : [])
                 }
             }
             if let err = model.error(for: currentEntry) {
@@ -895,6 +887,29 @@ private struct SettingsChoicePickerScreen: View {
         .task { await model.loadChoices(for: currentEntry) }
         .tint(Theme.accent)
     }
+
+    private func row(_ choice: SettingChoice) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(choice.title)
+                    .foregroundStyle(choice.off == nil ? Color.primary : Theme.subtle)
+                    .fadesWhenLong(wrapLines: 2)
+                if let said = choice.off ?? choice.detail {
+                    Text(modelWords(said)).font(.footnote).foregroundStyle(Theme.subtle)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.vertical, choice.off == nil && choice.detail == nil ? 0 : 6)
+            Spacer()
+            if choice.value == currentEntry.value {
+                MossGlyph(.check, size: 18)
+                    .foregroundStyle(Color.primary)
+                    .accessibilityHidden(true)
+            }
+        }
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+    }
 }
 
 /// A read-only label/value row whose value fades at its trailing end when long instead of showing an ellipsis.
@@ -907,7 +922,7 @@ struct FadingDetailRow: View {
         FadingLabeledControl(label: label) {
             Text(value)
                 .foregroundStyle(Theme.subtle)
-                .fadesWhenLong(wrapLines: 2)
+                .fadesWhenLong(wrapLines: nil)
                 .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
         }
         .accessibilityElement(children: .combine)
@@ -981,7 +996,7 @@ struct FadingMenuPicker: View {
 
     @ViewBuilder
     private var title: some View {
-        if whole {
+        if leading {
             Text(currentTitle)
                 .foregroundStyle(Theme.subtle)
                 .fixedSize(horizontal: false, vertical: true)

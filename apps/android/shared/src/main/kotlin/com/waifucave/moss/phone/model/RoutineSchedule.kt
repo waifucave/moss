@@ -130,4 +130,6 @@ data class RoutineTrigger(val type: String, val title: String, val fields: Map<S
 }
 
 /** A routine with what it does, as its file has it now (`routine.get`). [trigger]: none from an environment from before 2026-12-28. */
-data class RoutineText(val routine: PhoneRoutine, val instructions: String, val trigger: RoutineTrigger? = null)
+data class RoutineText(val routine: PhoneRoutine, val instructions: String, val trigger: RoutineTrigger? = null,
+                       /** One a call of its web address starts, and the address once there is one; its key never comes to a phone. */ val webhook: RoutineAddress? = null)
+data class RoutineAddress(val url: String?) { override fun toString() = "RoutineAddress" }

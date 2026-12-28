@@ -242,6 +242,19 @@ final class RoutineTests: XCTestCase {
         XCTAssertNil(try JSONDecoder().decode(RoutineTrigger.self, from: old).note)
     }
 
+    func testWhatACallStartsShowsItsAddressOrThatThereIsNone() async throws {
+        let m = RoutinesModel(bot: SampleData.bots.first { $0.id == "pip" }!, client: FakeEngineClient(scenario: .everything))
+        await m.load()
+        let orders = RoutineEditModel(m.routines!.first { $0.id == "pip-orders" }!, in: m), door = RoutineEditModel(m.routines!.first { $0.id == "pip-door" }!, in: m)
+        await orders.load(); await door.load()
+        XCTAssertEqual(orders.webhook?.url, "https://hooks.example.com/t0sample/pip-orders")
+        XCTAssertFalse(orders.canSave, "there is nothing to save")
+        XCTAssertNotNil(door.webhook); XCTAssertNil(door.webhook?.url)
+        // An older environment says nothing of it.
+        let old = #"{"routine":{"id":"r","bot":"pip","name":"Old","state":"active","triggers":[{"type":"webhook","summary":"a webhook URL"}]},"instructions":"Look."}"#
+        XCTAssertNil(try HostRequest<RoutineText>.routine("r", bot: "pip").answer(old, visible: { $0 }).webhook)
+    }
+
     func testAPluginsRefusalIsShownInItsWordsAndWhatWasTypedStays() async {
         let (m, e) = await waiting(FakeEngineClient(scenario: .everything))
         e.values["in"] = "Anna"

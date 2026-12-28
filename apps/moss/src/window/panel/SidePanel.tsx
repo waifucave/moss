@@ -367,6 +367,36 @@ function TriggerField({ trigger, values, onChange }: { trigger: RoutineTrigger; 
   </fieldset>;
 }
 
+/** Where a service calls to start it: to be copied, not changed. With its key it goes from the engine to the clipboard, and never through here. Without an address: why. */
+function AddressField({ bot, id, webhook }: { bot: string; id: string; webhook: { url?: string; keyGiven?: true } }) {
+  const { url } = webhook, copyWithKey = bridge().copyRoutineAddress;
+  const [copied, setCopied] = useState<"address" | "key" | undefined>(undefined);
+  /** Its key was given already: another one ends it, so that is asked first. */
+  const [given, setGiven] = useState(webhook.keyGiven === true), [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false), [why, setWhy] = useState<string | undefined>(undefined);
+  const withKey = async (again: boolean): Promise<void> => {
+    setBusy(true); setAsking(false); setCopied(undefined); setWhy(undefined);
+    const out = await copyWithKey!(bot, id, again);
+    setBusy(false);
+    if (out.ok) { setGiven(true); setCopied("key"); } else setWhy(out.why);
+  };
+  return <fieldset className="routine__trigger" data-routine-webhook>
+    <legend>{windowText("moss.bots.pages.webAddress")}</legend>
+    {url === undefined ? <small>{windowText("moss.bots.pages.webAddressNone")}</small> : <>
+      <code className="routine__address" data-routine-address>{url}</code>
+      {asking ? <span className="routine__address-keys" role="group" aria-label={windowText("moss.bots.pages.keyEnds")}>
+        <span className="routine__ask">{windowText("moss.bots.pages.keyEnds")}</span>
+        <button type="button" className="text-button" data-routine-key-yes onClick={() => void withKey(true)}>{windowText("moss.bots.copy")}</button>
+        <button type="button" className="text-button" data-routine-key-no autoFocus onClick={() => setAsking(false)}>{windowText("moss.bots.cancel")}</button>
+      </span> : <span className="routine__address-keys">
+        <button type="button" className="text-button" data-routine-address-copy onClick={() => void navigator.clipboard.writeText(url).then(() => { setCopied("address"); setWhy(undefined); }, () => {})}>{windowText(copied === "address" ? "moss.bots.pages.copied" : "moss.bots.copy")}</button>
+        {copyWithKey === undefined ? null : <button type="button" className="text-button" data-routine-key-copy disabled={busy} onClick={() => { if (given) setAsking(true); else void withKey(false); }}>{windowText(copied === "key" ? "moss.bots.pages.copied" : "moss.bots.pages.copyWithKey")}</button>}
+      </span>}
+      <small>{windowText("moss.bots.pages.webAddressSays")}</small>
+      {why === undefined ? null : <small role="status" data-routine-key-said>{why}</small>}</>}
+  </fieldset>;
+}
+
 const NEW_ROUTINE: RoutineRow = { id: "", name: "", schedule: "", scheduleSpec: "0 9 * * *", paused: false, state: "active", thread: "fork" };
 
 /** Where a run goes, each with what it means in a line. */
@@ -386,6 +416,7 @@ function RoutineForm(props: { bot: string; /** The bot's name. */ name: string; 
   const [loaded, setLoaded] = useState<string | undefined>(undefined);
   const [trigger, setTrigger] = useState<RoutineTrigger | undefined>(undefined);
   const [values, setValues] = useState<Record<string, string>>({});
+  const [webhook, setWebhook] = useState<{ url?: string; keyGiven?: true } | undefined>(undefined);
   const [why, setWhy] = useState<string | undefined>(undefined);
   const [saving, setSaving] = useState(false);
   /** Asked once more before it goes. */
@@ -403,7 +434,7 @@ function RoutineForm(props: { bot: string; /** The bot's name. */ name: string; 
     let live = true;
     void bridge().routineInstructions(props.bot, r.id).then((got) => {
       if (!live) return;
-      if ("text" in got) { setInstructions(got.text.trimEnd()); setLoaded(got.text.trimEnd()); setTrigger(got.trigger); setValues(triggerShown(got.trigger)); } else setWhy(got.why);
+      if ("text" in got) { setInstructions(got.text.trimEnd()); setLoaded(got.text.trimEnd()); setTrigger(got.trigger); setValues(triggerShown(got.trigger)); setWebhook(got.webhook); } else setWhy(got.why);
     });
     return () => { live = false; };
   }, [props.bot, r.id, fresh]);
@@ -444,6 +475,7 @@ function RoutineForm(props: { bot: string; /** The bot's name. */ name: string; 
       <label>{windowText("moss.bots.name")}<input data-routine-name autoFocus={fresh} value={name} maxLength={200} onChange={(e) => setName(e.target.value)} /></label>
       {fresh || r.scheduleSpec !== undefined ? <WhenField spec={schedule} onSpec={setSchedule} /> : null}
       {trigger !== undefined ? <TriggerField trigger={trigger} values={values} onChange={setValues} /> : null}
+      {webhook !== undefined ? <AddressField bot={props.bot} id={r.id} webhook={webhook} /> : null}
       {/* Another time is one in the person's own zone. */}
       {r.zone !== undefined && !/^(every|at) /.test(schedule) && schedule === scheduleShown(r.scheduleSpec ?? "") ? <small className="routine__zone" data-routine-zone>{windowText("moss.bots.pages.zoneTime", { zone: zoneName(r.zone) })}</small> : null}
       <label>{windowText("moss.bots.whatItDoes")}

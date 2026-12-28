@@ -980,7 +980,22 @@ li:first-child > .cl-settings__group {
   color: var(--moss-color-text-muted);
 }
 
-.cl-settings__pick-option:hover {
+/* A price, or why it can't be chosen: a line of its own under the name. */
+.cl-settings__pick-said {
+  display: block;
+  color: var(--moss-color-text-muted);
+}
+
+.cl-settings__pick-option:has(.cl-settings__pick-said) {
+  padding-block: 5px;
+}
+
+.cl-settings__pick-option:disabled {
+  color: var(--moss-color-text-muted);
+  cursor: default;
+}
+
+.cl-settings__pick-option:not(:disabled):hover {
   background: var(--moss-color-hover);
 }
 

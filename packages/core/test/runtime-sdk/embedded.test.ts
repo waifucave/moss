@@ -168,6 +168,23 @@ describe("the shutdown budget", () => {
 });
 
 describe("createEmbeddedSessionHost — workerProcess() over a real Worker", () => {
+  test("a worker that exits during setup leaves only the last setting and loop state beside its exit", async () => {
+    const stub = join(temp("opening"), "worker.ts");
+    writeFileSync(stub, `onmessage = ({ data }) => {
+      if (data.kind !== "start") return;
+      for (const step of ["set_model", "tick", "set_effort", "unknown"]) postMessage({ kind: "moss-opening", step });
+      postMessage({ kind: "exit", code: 1 });
+      process.exit(1);
+    }; postMessage({ kind: "moss-loaded" });`);
+    const lines: string[] = [];
+    const host = createEmbeddedSessionHost({ log: l => lines.push(l), thread: { silentMs: 15_000, make: () => new Worker(stub) } });
+    const proc = host.spawn({ command: "moss-embedded", args: ["--run", "--config-json", JSON.stringify({ resume: "saved" })], cwd: temp("cwd"), env: {} });
+    await proc.exited;
+    expect(lines.filter(l => l.includes("saved ended"))).toEqual([
+      "embedded session saved ended (code 1); worker 1 before first prompt: last setting received set_effort, loop advanced false, abort received false",
+    ]);
+  }, 30_000);
+
   test("a session runs in its own Worker: pid null, listed live while it runs, gone once it ends", async () => {
     const host = createEmbeddedSessionHost();
     let pid: number | null | undefined;

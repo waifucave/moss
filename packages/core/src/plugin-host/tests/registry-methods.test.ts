@@ -41,6 +41,14 @@ describe("what a plugin's row shows", () => {
     scope: "both", adult: false, children: [], dev: false, granted: [], ...o,
   }) as never;
 
+  test("a model provider with steps of its own says them to a client that can't read its manifest (a phone); one without says none", () => {
+    const steps = [{ text: "Make a key.", url: "https://example.com/keys" }, { text: "Paste it." }];
+    const models = [{ provider: "tarot", name: "Tarot" }];
+    expect(summaryOf(record({ id: "moss/model-tarot", manifest: { guide: steps, contributes: { models } } })).setUp).toEqual({ steps, connector: "moss/model-tarot" });
+    expect(summaryOf(record({ id: "moss/model-tarot", manifest: { contributes: { models } } })).setUp).toBeUndefined();
+    expect(summaryOf(record({ manifest: { guide: steps } })).setUp).toBeUndefined();
+  });
+
   test("the bundled moss tree wears the app's version; a plugin its own; a wrapper with none keeps its 0.0.0 (the page shows none)", () => {
     expect(summaryOf(record({ id: "moss", source: "bundled", version: "0.0.0", manifest: { manifest: 1, id: "moss", name: "MOSS" } })).version).toBe(CORE_VERSION);
     expect(summaryOf(record({ id: "moss/shell", source: "bundled", version: "0.0.0", manifest: { manifest: 1, id: "moss/shell", name: "Shell" } })).version).toBe(CORE_VERSION);

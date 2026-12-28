@@ -40,3 +40,68 @@ test("refusal, a nested task ending and the session closing give places back onc
   max = 2;
   expect(b.reserve("two")).toBeUndefined();
 });
+
+const alive = new AbortController().signal;
+
+test("workflows wait in order across sessions, with no place held by a waiter or promised to a nested Agent", async () => {
+  const pool = new HelperLimit(() => 1);
+  const a = pool.session(alive), b = pool.session(alive), c = pool.session(alive);
+  expect(await a.workflow("run", "first", "First", alive)).toBe("start");
+  const second = b.workflow("run", "child", "Second", alive);
+  const third = c.workflow("run", "child", "Third", alive);
+  const fourth = a.workflow("run", "last", "Last", alive);
+  expect(a.reserve("nested")).toContain("Wait for one");
+  a.frame(end("first"));
+  expect(a.reserve("ordinary")).toContain("Wait for one");
+  expect(await second).toBe("start");
+  expect(c.waiting("run")?.label).toBe("Third");
+  b.frame(end("run"));
+  expect(await third).toBe("start");
+  b.frame(end("child"));
+  expect(a.waiting("run")?.label).toBe("Last");
+  c.frame(end("child"));
+  expect(await fourth).toBe("start");
+  a.frame(end("run"));
+  expect(b.reserve("one")).toBeUndefined();
+  const next = a.workflow("next", "agent", "Next", alive);
+  b.frame(result("one"));
+  expect(await next).toBe("start");
+  a.close(); b.close(); c.close();
+});
+
+test("aborting a request, ending its parent or closing its session immediately removes its wait", async () => {
+  for (const by of ["request", "parent", "session", "close"]) {
+    const pool = new HelperLimit(() => 1);
+    const stop = new AbortController(), session = new AbortController();
+    const a = pool.session(alive), b = pool.session(session.signal), c = pool.session(alive);
+    expect(a.reserve("hold")).toBeUndefined();
+    const waiting = b.workflow("run", "second", "Second", stop.signal);
+    const next = c.workflow("run", "third", "Third", alive);
+    if (by === "request") stop.abort();
+    if (by === "parent") b.frame(end("run"));
+    if (by === "session") session.abort();
+    if (by === "close") b.close();
+    expect(await waiting).toBe("stop");
+    expect(b.waiting("run")).toBeUndefined();
+    expect(c.waiting("run")).toBeDefined();
+    a.close();
+    expect(await next).toBe("start");
+    b.close(); c.close();
+  }
+});
+
+test("a closing session takes back its own wait before freeing its running helpers", async () => {
+  const pool = new HelperLimit(() => 2);
+  const stop = new AbortController();
+  const a = pool.session(stop.signal), b = pool.session(alive);
+  expect(a.reserve("one")).toBeUndefined();
+  expect(await a.workflow("run", "two", "Two", alive)).toBe("start");
+  const pending = a.workflow("run", "three", "Three", alive);
+  const next = b.workflow("run", "four", "Four", alive);
+  stop.abort();
+  expect(await pending).toBe("stop");
+  expect(await next).toBe("start");
+  expect(b.reserve("five")).toBeUndefined();
+  expect(b.reserve("six")).toContain("Wait for one");
+  a.close(); b.close();
+});

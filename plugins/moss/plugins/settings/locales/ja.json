@@ -146,6 +146,7 @@
     "moss.settings.keysByAccount": "MOSSアカウントで無料で使えます。",
     "moss.settings.keysByAccountHelp": "MOSSのサーバーはメッセージをモデルのプロバイダーに転送し、保存しません。回答には誤りが含まれる場合があります。環境ごとにMOSSアカウントにログインしてください。",
     "moss.settings.keysUse": "{name}を使う",
+    "moss.settings.keysUseSaved": "Google Vertex AI用に保存済みのキーを使う",
     "moss.settings.keysTurnOff": "オフにする",
     "moss.settings.keysSaved": "キー保存済み",
     "moss.settings.keysSignedIn": "ログイン済み",
@@ -528,6 +529,18 @@
     "moss.settings.bedrock.world": "この AWS リージョンではグローバルルーティングのみ利用できます。",
     "moss.settings.bedrock.elsewhere": "別の AWS リージョンを選ぶか、Claude の実行場所を変更してください。",
     "moss.settings.bedrock.missing": "「{place}」では {name} を利用できません。",
-    "moss.settings.bedrock.rate": "100万トークンあたり 入力 ${input}・出力 ${output}"
+    "moss.settings.bedrock.rate": "100万トークンあたり 入力 ${input}・出力 ${output}",
+    "moss.settings.googleClaude.project": "プロジェクト ID",
+    "moss.settings.googleClaude.projectHelp": "空欄の場合は、キーが属するプロジェクトを使います。",
+    "moss.settings.googleClaude.ohio": "オハイオのみ（旧モデル）",
+    "moss.settings.googleClaude.belgium": "ベルギーのみ（旧モデル）",
+    "moss.settings.googleClaude.singapore": "シンガポールのみ（旧モデル）",
+    "moss.settings.googleClaude.price": "「指定なし」以外は料金が10%高くなります。オハイオ、ベルギー、シンガポールで使えるのは Opus 4.6、Sonnet 4.6、Haiku 4.5 のみです（シンガポールでは Haiku 4.5 は使えません）。",
+    "moss.settings.googleClaude.elsewhere": "Claude の実行場所を変更してください。",
+    "moss.settings.googleClaude.stepModels": "Model Garden で Claude を有効にします。ページを開いてプロジェクトを選び、使いたい Claude のモデルごとに「有効にする」を押してください。プロジェクトには課金の設定が必要です。",
+    "moss.settings.googleClaude.stepAccount": "同じプロジェクトでサービス アカウントを作り、「Agent Platform User」のロールを付けます。",
+    "moss.settings.googleClaude.stepKey": "そのアカウントを開き、「キー」「鍵を追加」「JSON」の順に選びます。ファイルの中身をすべて、「キーとログイン」でこのプロバイダーのキーとして貼り付けてください。",
+    "moss.settings.googleClaude.stepSharing": "Claude Opus 5.6 を使うには、プロジェクトで Anthropic とのデータ共有を有効にします。有効でない場合、Google はこのモデルだけを拒否します。",
+    "moss.settings.googleClaude.savedKey": "Google Vertex AI 用に保存済みのキー"
   }
 }

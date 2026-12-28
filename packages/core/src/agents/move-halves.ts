@@ -78,7 +78,7 @@ export interface MoveHalvesOptions {
   /** Another program's agent on this computer whose conversations MOSS can move. */
   saved?(agent: string): { saved: SavedSessions; installed(): Promise<boolean> } | undefined;
   /** How a session becomes this computer's. */
-  over?: Pick<HandOver, "arrive" | "kept" | "open"> & Partial<Pick<HandOver, "keepsHere">>;
+  over?: Pick<HandOver, "arrive" | "kept" | "open" | "checkImported"> & Partial<Pick<HandOver, "keepsHere">>;
   now?(): number;
 }
 
@@ -295,6 +295,7 @@ export class MoveHalves {
   async #agentHere(agent: string): Promise<{ here: boolean; signedIn?: boolean }> {
     const its = this.o.saved?.(agent);
     if (its === undefined || !await its.installed()) return { here: false };
+    await its.saved.commands?.checkImport(this.o.self());
     const signedIn = await its.saved.signedIn();
     return { here: true, ...(signedIn === undefined ? {} : { signedIn }) };
   }
@@ -307,6 +308,11 @@ export class MoveHalves {
   async begin(raw: unknown): Promise<{ move: string }> {
     const p = z.object({ carried: Carried.optional(), /** The tree path of its folder here, where nothing is carried. */ stays: Path.optional(), /** With `stays`: that folder came with another session of its project; the tree path of all of it (`Lies.top`). Its own memory and files come now. */ joins: Path.optional(), chat: z.literal(true).optional(), files: z.array(MoveFile).max(FILES_MAX), repository: z.string().max(200).optional(), agentSession: z.string().max(128).optional(), agent: Agent.optional(), session: z.string().regex(/^[\w-]{1,96}$/).optional() }).parse(raw);
     if ([p.carried, p.stays, p.chat].filter((x) => x !== undefined).length !== 1 || (p.carried !== undefined && p.files.length === 0) || (p.chat === true && p.session === undefined)) throw refuse("The copy isn't whole.");
+    // The preview may have been open while the destination changed.
+    if (p.agent && p.files.some(f => f.kind === "saved")) {
+      const store = this.#saved(p.agent);
+      if (store.commands && !(await this.#agentHere(p.agent)).here) throw refuse(`${store.name} isn't on ${this.o.self()}. Set it up there first.`);
+    }
     await this.#clean();
     const total = p.files.reduce((n, f) => n + f.size, 0);
     // The pieces, and the folder and files written from them.
@@ -372,7 +378,7 @@ export class MoveHalves {
       if (saved.length > 0) {
         if (c.agent === undefined || c.sid === undefined) throw refuse("The copy isn't whole.");
         const store = this.#saved(c.agent), commands = store.commands, sid = c.sid;
-        // A command has no file-level undo. Import only at handover, after the source has checked for changes.
+        // A command has no file-level undo. Wait for the first handover page, after the source has checked for changes.
         if (commands && c.session && this.o.over && !this.o.over.keepsHere?.(c.session)) c.importSession = () => commands.importSession(saved, sid, real);
         else c.undo.push(await store.put(saved, sid, real));
       }
@@ -401,6 +407,7 @@ export class MoveHalves {
         if (await put(from, to, f.mode).then(() => true, (err: NodeJS.ErrnoException) => { if (err.code !== "EEXIST") throw err; return false; })) c.undo.push(() => rm(to, { force: true }));
       }
       c.root = this.#tree(at.path, home);
+      if (saved.length && c.agent && c.sid && !c.importSession && this.#saved(c.agent).commands) await this.#checkImported(c.agent, c.root, c.sid);
       const sent = c.session !== undefined && c.files.some((f) => f.kind === "session" && f.rel.startsWith("received/")) ? this.#beside(c.session).received : undefined;
       const scratch = own === undefined ? undefined : await scratchIn(dirs, real, own);
       return { root: c.root, path: real, ...(c.session === undefined ? {} : { lies: await this.#lies(c.session, real, at.top, home, scratch) }), ...(sent === undefined ? {} : { sent }), ...(at.branch === undefined ? {} : { branch: at.branch }), ...(files === undefined ? {} : { files }), ...(scratch === undefined ? {} : { scratch }) };
@@ -492,12 +499,30 @@ export class MoveHalves {
 
   // -- handing over ---------------------------------------------------------------------------------------------------
 
+  async #checkImported(agent: string, root: string, sid: string): Promise<void> {
+    try {
+      if (!this.o.over) throw refuse("The session can't be opened here.");
+      await this.o.over.checkImported(agent, root, sid);
+    } catch {
+      throw refuse(`${this.#saved(agent).name} couldn't open the imported session on ${this.o.self()}.`);
+    }
+  }
+
   /** The session's record, a page at a time, the first with what it is. */
   async session(raw: unknown): Promise<{ ok: true }> {
     const p = z.object({ move: z.string(), handed: Handed.optional(), /** With `handed`: the last record that is here already. */ after: z.number().int().min(-1).default(-1), records: z.array(z.record(z.string(), z.unknown())).max(20_000) }).parse(raw);
     const c = this.#of(p.move);
     const file = join(c.dir, "session.ndjson");
-    if (p.handed !== undefined) { c.handed = p.handed; if (p.after < 0) await rm(file, { force: true }); }
+    if (p.handed !== undefined) {
+      if (c.importSession) {
+        if (!c.agent || !c.root || c.session !== p.handed.view.id || c.agent !== p.handed.record.backend || c.sid !== p.handed.record.agentSessionId) throw refuse("The copy isn't whole.");
+        const sid = await c.importSession();
+        await this.#checkImported(c.agent, c.root, sid);
+        p.handed.record.agentSessionId = sid;
+      }
+      c.handed = p.handed;
+      if (p.after < 0) await rm(file, { force: true });
+    }
     // (Of one whose folder stays, the conversation comes first.)
     if ((c.handed === undefined && c.stays === undefined) || c.taking !== undefined) throw refuse("The copy came out of turn.");
     if (p.records.length > 0) await appendFile(file, p.records.map((r) => `${JSON.stringify(r)}\n`).join(""), { mode: 0o600 });
@@ -516,7 +541,6 @@ export class MoveHalves {
         if (l !== "") records.push(JSON.parse(l) as SessionRecord);
         if (n % 1_000 === 999) await new Promise<void>((r) => setTimeout(r, 0));
       }
-      if (c.importSession) c.handed.record.agentSessionId = await c.importSession();
       await over.arrive(c.handed, records, { move: p.move, root: c.root, ...(p.heard === undefined ? {} : { heard: p.heard }) });
       c.undo = [];
       for (const done of c.put?.splice(0) ?? []) await done().catch(() => {});

@@ -179,14 +179,14 @@ export interface RoutineEngineOptions {
   webhookBase?: string;
   /** Lane B's plugin triggers (`triggers` point): arms another type for a routine, and disarms it. */
   pluginTriggers?: {
-    arm(type: string, routine: string, fields: Record<string, unknown>): Promise<void>;
+    arm(type: string, routine: string, fields: Record<string, unknown>, bot?: string): Promise<void>;
     disarm(type: string, routine: string): Promise<void>;
     /** A schedule or a webhook, which this engine keeps itself: an enabled routine here uses that type, or no longer does. The plugin that adds the
      *  type runs only while one does; no fire waits for it. */
     uses?(type: string, routine: string, on: boolean): void;
     /** The types a bot may name in `CreateRoutine`, with their fields as the plugin describes them; whether one can work; and what one says of itself, armed. */
     offered?(): { type: string; title: string; fields?: Record<string, unknown> }[];
-    check?(type: string, fields: Record<string, unknown>): Promise<{ summary?: string; says?: string; fields?: Record<string, unknown> }>;
+    check?(type: string, fields: Record<string, unknown>, bot?: string): Promise<{ summary?: string; says?: string; fields?: Record<string, unknown> }>;
     onSaid?(fn: (routine: string, said: { summary?: string; why?: string; note?: string }) => void): () => void;
   };
   /** Watches the folder for changes; tests turn it off and call `rescan`. */
@@ -288,6 +288,8 @@ export class RoutineEngine {
   /** How many calls the run that is going began with, where they were more than one. */
   readonly #together = new Map<string, number>();
   #callsSaved = 0;
+  /** The web address of each webhook routine here, as its ingress gave it since the start: for the person's form alone. Never written down or logged. */
+  readonly #hookUrls = new Map<string, string>();
   /** What a plugin's trigger says of itself for a routine here: in words, or why it doesn't work. */
   readonly #triggerSaid = new Map<string, { summary?: string; why?: string; note?: string }>();
   #offSaid: (() => void) | undefined;
@@ -500,7 +502,7 @@ export class RoutineEngine {
   }
 
   /** A routine of the bot with its instructions as its file has them now (`routine.get`, the person's edit view). */
-  read(id: string, bot: string): { routine: RoutineView; instructions: string; trigger?: RoutineTriggerForm } {
+  read(id: string, bot: string): { routine: RoutineView; instructions: string; trigger?: RoutineTriggerForm; webhook?: { url?: string; keyGiven?: true } } {
     const l = this.#loaded.get(id);
     if (!l || l.bot !== bot) throw new ContractError("not_found", `no routine ${id} of this bot on this environment`);
     const read = readOwnFile(this.#o.home, l.path, { maxBytes: ROUTINE_FILE_MAX_BYTES, whole: true });
@@ -509,7 +511,8 @@ export class RoutineEngine {
     if (!parsed.ok) throw new ContractError("invalid", `${basename(l.path)} doesn't read: ${parsed.reason}`);
     if (parsed.routine.id !== id) throw new ContractError("conflict", `${basename(l.path)} now holds another routine (${parsed.routine.id}); list the routines again`);
     const only = parsed.routine.triggers.length === 1 ? parsed.routine.triggers[0]! : undefined, offered = only === undefined || !("fields" in only) ? undefined : this.triggersOffered().find((t) => t.type === only.type);
-    return { routine: this.#view(l), instructions: parsed.routine.body, ...(offered === undefined || only === undefined || !("fields" in only) ? {} : { trigger: triggerForm(offered, only.fields, l.state === "active" ? this.#triggerSaid.get(id)?.note : undefined) }) };
+    return { routine: this.#view(l), instructions: parsed.routine.body, ...(offered === undefined || only === undefined || !("fields" in only) ? {} : { trigger: triggerForm(offered, only.fields, l.state === "active" ? this.#triggerSaid.get(id)?.note : undefined) }),
+      ...(!parsed.routine.triggers.some((t) => t.type === "webhook") ? {} : { webhook: this.webhooksAvailable() && this.#hookUrls.has(id) ? { url: this.#hookUrls.get(id)!, ...(this.#state.keysShown?.[id] === undefined ? {} : { keyGiven: true as const }) } : {} }) };
   }
 
   /** The person's change of the fields of a plugin's trigger, as the whole trigger it makes: the plugin says first whether it can work. */
@@ -519,7 +522,7 @@ export class RoutineEngine {
     if (only === undefined || only.type !== change.type || !("fields" in only)) throw new ContractError("conflict", "what starts the routine has changed meanwhile; open it again");
     const fields: Record<string, unknown> = { ...only.fields };
     for (const [k, v] of Object.entries(change.fields)) if (v.trim() === "") delete fields[k]; else fields[k] = v.trim();
-    return { type: change.type, fields: (await this.checkTrigger(change.type, fields)).fields };
+    return { type: change.type, fields: (await this.checkTrigger(change.type, fields, bot)).fields };
   }
 
   /** A new routine, the person's (`routine.create`, §7) or its bot's (`CreateRoutine`): its file in the bot's folder, then loaded. A run begins as a copy of the
@@ -612,6 +615,7 @@ export class RoutineEngine {
     const url = this.#o.registerWebhook === undefined
       ? `${(this.#o.webhookBase ?? "https://hooks.waifucave.com").replace(/\/+$/, "")}/${id}`
       : await this.#o.registerWebhook(id, key, trigger.ingress);
+    this.#hookUrls.set(id, url);
     return { url, key };
   }
 
@@ -738,8 +742,8 @@ export class RoutineEngine {
   /** The triggers plugins add that a bot may give a routine, and whether one can work, asked before its file is written. */
   triggersOffered(): { type: string; title: string; fields?: Record<string, unknown> }[] { return this.#o.pluginTriggers?.offered?.() ?? []; }
   /** `fields`: as they are to be written, which the plugin may have put right (`checkedFields`). */
-  async checkTrigger(type: string, fields: Record<string, unknown>): Promise<{ summary?: string; says?: string; fields: Record<string, unknown> }> {
-    const said = await this.#o.pluginTriggers?.check?.(type, fields) ?? {};
+  async checkTrigger(type: string, fields: Record<string, unknown>, bot: string): Promise<{ summary?: string; says?: string; fields: Record<string, unknown> }> {
+    const said = await this.#o.pluginTriggers?.check?.(type, fields, bot) ?? {};
     return { ...said, fields: checkedFields(fields, said.fields) };
   }
 
@@ -909,7 +913,7 @@ export class RoutineEngine {
         this.#schedule(l, i, t, at);
       } else if (!wake && t.type !== "webhook" && "fields" in t) {
         try {
-          await this.#o.pluginTriggers?.arm(t.type, l.routine.id, t.fields);
+          await this.#o.pluginTriggers?.arm(t.type, l.routine.id, t.fields, l.bot);
         } catch (err) {
           this.#warn(`${l.routine.id}'s ${t.type} trigger wasn't armed: ${err instanceof Error ? err.message : String(err)}`);
         }

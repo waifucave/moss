@@ -224,7 +224,7 @@ export interface ProviderRow {
   /** A local server's plugin: whether it answers now, and how many models it lists that can chat. */
   local?: { running: boolean; models: number };
   terms?: { link: true } | { text: string };
-  auth: { index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string; help?: string; reason?: string }[];
+  auth: { index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; /** The sign-in that takes over a key saved for another provider. */ saved?: number; secret?: string; account?: string; help?: string; reason?: string }[];
 }
 
 export interface Attachment {
@@ -477,7 +477,7 @@ export interface PluginRow {
 export interface SettingsView {
   account: { signedIn: boolean; name?: string; email?: string } | "waiting";
   /** The keys and sign-ins of the plugins that have any (models, voices): their state, never a key. */
-  signIns: { pluginId: string; name: string; index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string; /** Why it isn't on, in the engine's words. */ reason?: string; /** The secret it fills, when the plugin has several sign-ins. */ secret?: string; from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } }[] | "waiting";
+  signIns: { pluginId: string; name: string; index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; /** The sign-in that takes over a key saved for another provider, when there is one that fits. */ saved?: number; account?: string; /** Why it isn't on, in the engine's words. */ reason?: string; /** The secret it fills, when the plugin has several sign-ins. */ secret?: string; from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } }[] | "waiting";
   /** The approval level of each computer (this one first). */
   computers: { name: string; level: string; /** This computer: its own screen is not watched from itself. */ self?: true; screenUnavailable?: "Offline" | "No display" }[] | "waiting";
   devices: { id: string; name: string; kind: string; apps?: ("moss" | "code")[]; here?: boolean; main?: boolean; online?: boolean; lastSeen?: number; since?: number }[] | "waiting";
@@ -661,7 +661,7 @@ export interface MossBridge {
   /** The bot's routines on every environment; `away`: those that can't be reached now, so theirs aren't among them. */
   routines(bot: string): Promise<{ rows: RoutineRow[]; away: string[] } | { waiting: true }>;
   /** A routine's instructions as its file has them now (`routine.get`), for the edit form, with what starts it where a plugin's trigger does. */
-  routineInstructions(bot: string, id: string): Promise<{ text: string; trigger?: RoutineTrigger } | { ok: false; why: string }>;
+  routineInstructions(bot: string, id: string): Promise<{ text: string; trigger?: RoutineTrigger; /** One a call of its web address starts: the address, once there is one, and whether its key was given already. */ webhook?: { url?: string; keyGiven?: true } } | { ok: false; why: string }>;
   /** Runs a routine now (`routine.runNow`), after the person's own press. */
   runRoutine(id: string): Promise<{ ok: true } | { ok: false; why: string }>;
   /** Makes a routine of the person's own (`routine.create`), after their own press; the engine's why on a refusal. */
@@ -669,6 +669,9 @@ export interface MossBridge {
   /** Pauses, resumes or edits a routine (`routine.edit`), after the person's own press; the engine's why on a refusal. */
   editRoutine(bot: string, id: string, patch: RoutineEdit): Promise<{ ok: true; routine: RoutineRow } | { ok: false; why: string }>;
   /** Takes a routine away for good (`routine.remove`), after the person's own press. */
+  /** The person's press: the routine's web address with its key in it, from the engine to the clipboard; the page is never given it. `again`: with a new key, and
+   *  the one before stops working. */
+  copyRoutineAddress?(bot: string, id: string, again: boolean): Promise<{ ok: true } | { ok: false; why: string }>;
   removeRoutine?(bot: string, id: string): Promise<{ ok: true } | { ok: false; why: string }>;
   /** A bot's memory files and one file's text (`memory.list`, `memory.read`): read only. */
   memory(bot: string): Promise<MemoryFileRow[] | { waiting: true }>;
@@ -864,7 +867,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   routines: "none",
   routineInstructions: "none",
   runRoutine: "call",
-  editRoutine: "call", removeRoutine: "call", createRoutine: "call",
+  editRoutine: "call", removeRoutine: "call", copyRoutineAddress: "call", createRoutine: "call",
   memory: "none",
   botLooks: "none",
   memoryFile: "none",

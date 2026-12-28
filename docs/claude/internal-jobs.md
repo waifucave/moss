@@ -10,7 +10,7 @@
 
 ## Eligibility — `internalEligibleProviderIds()` (settings.ts)
 
-Catalog-derived, never a hand list: (1) `permittedProviders()`'s floor; (2) not in `CLAUDE_FIRST_PARTY_PROVIDER_IDS` (only `cc`); (3) a slot in `credentialInventory()`; (4) an adapter family in `providers/internal-adapters.ts`'s table (bedrock/vertex/xai-oauth are out — its header says why). `anthropic` and `console` ARE eligible: `buildInternalProvider` (`providers/internal-provider.ts`) names `connection.providerId` + the slot's locator ([providers-and-credentials](./providers-and-credentials.md)). Exclusion is by provider ID, never adapter family.
+Catalog-derived, never a hand list: (1) `permittedProviders()`'s floor; (2) not in `CLAUDE_FIRST_PARTY_PROVIDER_IDS` (only `cc`); (3) a slot in `credentialInventory()`; (4) an adapter family in `providers/internal-adapters.ts`'s table (vertex/xai-oauth are out — its header says why; Bedrock and Claude on Google Cloud run on their installed plugin, `SIGNING_ADAPTERS`). `anthropic` and `console` ARE eligible: `buildInternalProvider` (`providers/internal-provider.ts`) names `connection.providerId` + the slot's locator ([providers-and-credentials](./providers-and-credentials.md)). Exclusion is by provider ID, never adapter family.
 
 ## Which model — `internalRoleEffectiveTag` (settings.ts), what the rule is
 

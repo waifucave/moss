@@ -116,7 +116,7 @@ struct BotRoutines: View {
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
                 BotFaceView(name: bot.name, face: bot.face, mood: (bot.state ?? .idle).faceMood, size: 28).frame(width: 32)
-                Text(bot.name).font(.body.weight(.semibold)).fadesWhenLong(wrapLines: 3).accessibilityAddTraits(.isHeader)
+                Text(bot.name).font(.body.weight(.semibold)).fadesWhenLong(wrapLines: nil).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 Button { editing = RoutineEditModel(newIn: model) } label: { MossGlyph(.plus, size: 22).foregroundStyle(Color.primary).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 44, height: 44).contentShape(.rect) }
                     .buttonStyle(.plain).hoverEffect(.highlight).accessibilityLabel(phoneText("New routine for {0}", bot.name)).accessibilityIdentifier("routine-new-\(bot.id)")
@@ -137,7 +137,7 @@ struct BotRoutines: View {
         return HStack(spacing: 12) {
             MossGlyph(r.state == "paused" && !r.didntRun ? .pause : r.schedule != nil ? .clock : .bolt, size: 22).foregroundStyle(Color.primary).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 32)
             VStack(alignment: .leading, spacing: 2) {
-                Text(Sealed.visible(r.name)).font(plain ? .subheadline : .body).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: 5)
+                Text(Sealed.visible(r.name)).font(plain ? .subheadline : .body).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: nil)
                 let said = [r.triggers.map { Sealed.visible($0.words) }.joined(separator: ", "), r.zoneWords ?? ""] + (on || r.didntRun ? [] : [state(r.state)])
                 // Where the two don't fit side by side the state stands on a line of its own: none begins with the dot between them.
                 ViewThatFits(in: .horizontal) {
@@ -202,6 +202,11 @@ struct RoutineEditor: View {
     var onNow: ((Now) -> Void)?
     static var goes: String { phoneText("It doesn’t run any more. What its runs did stays.") }
     @State private var asking = false
+    @ScaledMetric(relativeTo: .subheadline) private var letter: CGFloat = 15
+    /// How wide the row of days is.
+    @State private var week: CGFloat = 0
+    /// Which of the trigger's fields is written in.
+    @FocusState private var writing: String?
     let onDone: () -> Void
 
     var body: some View {
@@ -211,8 +216,9 @@ struct RoutineEditor: View {
                     if let why = model.why { note(phoneText(why)); Button("Try again") { Task { await model.load() } } }
                     else { DaybreakConnecting(loading: phoneText("Opening the routine"), compact: true, retry: { await model.load() }) }
                 } else {
-                    Section { TextField("Name", text: $model.name).accessibilityIdentifier("routine-name").disabled(model.checking) } header: { FormHeader(model.isNew ? phoneText("New for {0}", bot.name) : phoneText("Name")) }
-                    if let t = model.trigger { starts(t) } else if model.routine.schedule != nil { when } else { Section { ForEach(model.routine.triggers.indices, id: \.self) { Text(Sealed.visible(model.routine.triggers[$0].words)) } } header: { FormHeader(phoneText("When")) } }
+                    Section { TextField("Name", text: $model.name).fadesWhenLong(model.name).accessibilityIdentifier("routine-name").disabled(model.checking) } header: { FormHeader(model.isNew ? phoneText("New for {0}", bot.name) : phoneText("Name")) }
+                    if let hook = model.webhook { address(hook.url) }
+                    if let t = model.trigger { starts(t) } else if model.routine.schedule != nil { when } else if model.webhook == nil { Section { ForEach(model.routine.triggers.indices, id: \.self) { Text(Sealed.visible(model.routine.triggers[$0].words)) } } header: { FormHeader(phoneText("When")) } }
                     Section {
                         TextField("What it does", text: $model.instructions, axis: .vertical).lineLimit(4...).padding(.vertical, 8).accessibilityIdentifier("routine-instructions").disabled(model.checking)
                     } header: { FormHeader(phoneText("What it does")) }
@@ -270,18 +276,39 @@ struct RoutineEditor: View {
     private func starts(_ t: RoutineTrigger) -> some View {
         Section {
             ForEach(t.form, id: \.key) { f in
-                let title = phoneText(Sealed.visible(f.title))
+                let title = phoneText(Sealed.visible(f.title)), example = model.values[f.key]?.isEmpty == false ? nil : f.example.map { phoneText("For example, {0}", Sealed.visible($0)) }
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.footnote).foregroundStyle(Theme.subtle).accessibilityHidden(true)
-                    TextField(title, text: value(f), prompt: Text(verbatim: f.example.map { phoneText("For example, {0}", Sealed.visible($0)) } ?? "").foregroundStyle(Theme.subtle), axis: .vertical)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .accessibilityLabel(title).accessibilityIdentifier("routine-field-\(f.key)")
+                    Text(title).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).accessibilityHidden(true)
+                    // The example wraps as what is written does: the system's own prompt is one line that ends in "…".
+                    ZStack(alignment: .topLeading) {
+                        if let example { Text(verbatim: example).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).accessibilityHidden(true) }
+                        TextField(title, text: value(f), prompt: Text(verbatim: ""), axis: .vertical).focused($writing, equals: f.key)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .accessibilityLabel(title).accessibilityHint(Text(verbatim: example ?? "")).accessibilityIdentifier("routine-field-\(f.key)")
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect).onTapGesture { writing = f.key }
                 }
                 .padding(.vertical, 5)
             }
             .disabled(model.saving)
         } header: { FormHeader(phoneText(Sealed.visible(t.title))) } footer: {
             if model.checking { note(phoneText("Checking that this works. It can take two minutes. You can close this.")).id("routine-says") } else if let why = model.why { note(why).id("routine-says") } else if let how = t.note { note(phoneText(Sealed.visible(how))).accessibilityIdentifier("routine-note") }
+        }
+    }
+    /// Where a service calls to start it: to be read and copied, never changed. Without one: why.
+    @State private var copied = false
+    private func address(_ url: String?) -> some View {
+        Section {
+            if let url {
+                // (It may break anywhere: large letters would get a hyphen that isn't in it. So it is copied by the button alone.)
+                Text(verbatim: url.map(String.init).joined(separator: "\u{200B}")).accessibilityLabel(Text(verbatim: url)).font(.callout.monospaced()).fixedSize(horizontal: false, vertical: true).padding(.vertical, 5).privacySensitive().accessibilityIdentifier("routine-address")
+                Button { UIPasteboard.general.string = url; copied = true } label: { HStack(spacing: 12) { MossGlyph(.copy, size: 20); Text(copied ? phoneText("Copied") : phoneText("Copy")) }.foregroundStyle(Color.primary) }
+                    .accessibilityIdentifier("routine-address-copy")
+            } else {
+                Text(phoneText("It has no address yet. Calls from other services come in through MOSS’s server, and this environment isn’t connected to it.")).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).padding(.vertical, 5).accessibilityIdentifier("routine-address-none")
+            }
+        } header: { FormHeader(phoneText("Web address")) } footer: {
+            if url != nil { Text(phoneText("A call needs its key too. Copy it with the key in MOSS on your computer.")).foregroundStyle(Theme.subtle).cardNote() }
         }
     }
     /// One line, no longer than the plugin takes.
@@ -326,7 +353,8 @@ struct RoutineEditor: View {
             switch model.form {
             case .at:
                 DatePicker("Time", selection: time, displayedComponents: .hourAndMinute)
-                HStack(spacing: 6) { ForEach(order, id: \.self) { day($0) } }.padding(.vertical, 5)
+                HStack(spacing: 6) { ForEach(order, id: \.self) { day($0) } }
+                    .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { week = $0 }.padding(.vertical, 5)
             case .every:
                 Stepper(value: $model.count, in: 1...999) { Text(model.unit.interval(model.count)) }
                 Picker("Unit", selection: $model.unit) {
@@ -353,13 +381,15 @@ struct RoutineEditor: View {
         return calendar
     }
     private var order: [Int] { (0..<7).map { ($0 + weekCalendar.firstWeekday - 1) % 7 } }
+    /// The days' letters, all of one size: as large as the person's, and at most what an M or a W has room for in a seventh of the row.
+    private var dayLetter: CGFloat { min(letter, week > 0 ? max(12, (week - 36) / 7 * 0.7) : 15) }
     private func day(_ d: Int) -> some View {
         let on = model.days.contains(d)
         return Button { if on { model.days.remove(d) } else { model.days.insert(d) } } label: {
-            Text(weekCalendar.veryShortStandaloneWeekdaySymbols[d]).font(.subheadline.weight(.medium))
+            Text(weekCalendar.veryShortStandaloneWeekdaySymbols[d]).font(.system(size: dayLetter, weight: .medium))
                 .foregroundStyle(on ? Color(uiColor: .systemBackground) : Color.primary)
-                .lineLimit(1).minimumScaleFactor(0.5).padding(.horizontal, 3)
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .lineLimit(1).fixedSize()
+                .frame(maxWidth: .infinity).frame(height: max(44, dayLetter * 1.4))
                 .background(on ? Theme.inverse : Theme.quietButtonFill, in: Capsule())
         }
         .buttonStyle(.plain)

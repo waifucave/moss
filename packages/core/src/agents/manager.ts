@@ -115,7 +115,7 @@ import type { SessionProposals } from "../sessions/proposals";
 import { formatPageContext, formatSessionMessage, formatTurnInput, PAGE_MESSAGE_FRAME, type AboutAgent } from "../runtime-sdk/turn-loop/input";
 import { agentPaths, MAX_CHECKED_PATHS, namesUnlistedPaths } from "./paths";
 import { answeredWith, cardQuestions, formContent, type AgentForm, type AgentPage, type FormAnswer } from "./agent-questions";
-import type { AcpAgentSession } from "./acp/session";
+import { SilentConfig, type AcpAgentSession, type SavedOpening } from "./acp/session";
 import { chatChangedSince, chatCopyWords, chatDeletes, chatFoldersLine, chatInstructions, chatPolicy, chatVersionWords, copyChatFolder, freeInChat, makeChatFolder, programPlaces, type ChatPlaces } from "./chat";
 import { agentPolicyOf, allInMemory, homeReach, reachesInside, realPathOf, withHomeDenied, withSecretsDenied } from "./memory";
 import { inLiveFolders, inWorkFolder, treeRootOf, workFolderOf } from "./work-folder";
@@ -1094,6 +1094,25 @@ export class AgentManager {
   /** The agents that list the conversations they had outside MOSS. */
   outsideBackends() {
     return this.#o.backends().filter(b => b.userStartable !== false && b.quirks.placement === "local" && b.quirks.sessions.list && b.quirks.sessions.load.supported && b.listExternal !== undefined);
+  }
+
+  /** Prove a command import is loadable before accepting the session. Use the
+   * same admission and containment as discovery, without starting a turn. */
+  async checkImported(backendId: string, root: string, sid: string): Promise<void> {
+    const backend = this.#backend(backendId);
+    if (!(backend instanceof AcpAgentBackend)) throw new ContractError("refused", "The agent cannot open the imported conversation.");
+    const path = await this.#rootPathAsync(root);
+    const admission = await this.#admit({ backend, root, computer: this.#o.computer }, new StepTimer());
+    const sessionId = "checking_" + randomUUID();
+    const dir = this.setupDir(sessionId);
+    try {
+      await backend.checkImported({
+        sessionId, root: path, ...admission, level: this.#o.levelOf?.(this.#o.computer) ?? "read-only",
+        fence: withPersonLiterals(withSecretsDenied(withHomeDenied(agentPolicyOf(this.#o.fence.policy()), this.#o.home), this.#o.userHome, hostOsOf()), this.#o.readRules),
+      }, dir, sid);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   }
 
   async listOutside(backendId: string) {
@@ -2610,9 +2629,30 @@ export class AgentManager {
 
   async #startAgent(e: Entry, reattach?: { agentSessionId: string }, warm = false): Promise<AgentSession> {
     const t = new StepTimer();
+    const signal = e.driver.currentSignal();
+    const opening: SavedOpening | undefined = !warm && reattach && signal && e.backend instanceof MossCodeBackend
+      ? { signal, clock: this.#o.clock, step: "the session setup", replacing: false, unsafeToRepeat: false } : undefined;
+    const open = async () => {
+      if (!opening) return this.#startAgentTimed(e, reattach, t, warm);
+      if (opening.signal.aborted) throw new ContractError("closed", "The opening was stopped.");
+      opening.step = "the session setup";
+      const slow = opening.clock.setTimeout(() => {
+        this.#o.log?.(`[agents] ${e.id}: opening saved session ${reattach!.agentSessionId} for 10 s, waiting for ${opening.step} from moss-code`);
+      }, 10_000);
+      try { return await this.#startAgentTimed(e, reattach, t, warm, opening); }
+      finally { opening.clock.clearTimeout(slow); }
+    };
     try {
-      return await this.#startAgentTimed(e, reattach, t, warm);
+      try { return await open(); }
+      catch (err) {
+        // ACP has closed the failed worker. The driver still owns the original input and hasn't sent a prompt.
+        if (!(err instanceof SilentConfig) || !opening || opening.unsafeToRepeat || !e.driver.takeStartRetry()) throw err;
+        opening.replacing = true;
+        this.#o.log?.(`[agents] ${e.id}: session/set_config_option timed out before the prompt; reopening the saved session once on a fresh worker`);
+        return await open();
+      }
     } catch (err) {
+      if (opening?.signal.aborted) throw err;
       this.#o.log?.(`[agents] ${e.id}: ${e.backend.id} ${reattach === undefined ? "didn't start" : "couldn't open its saved session"}: ${(err instanceof Error ? err.message : String(err)).replace(/\s+/g, " ").slice(0, 500)}`);
       const own = (e.backend as { inProcess?: boolean }).inProcess === true;
       e.allRead = false;
@@ -2632,7 +2672,7 @@ export class AgentManager {
         return anew;
       }
       if (!warm) e.notOpened = true;
-      throw new ContractError("failed", NOT_OPENED_AGAIN);
+      throw new ContractError("failed", NOT_OPENED_AGAIN, opening?.unsafeToRepeat || err instanceof SilentConfig ? { waited: true } : undefined);
     } finally {
       // One line a start, whether it ended well or not: where the time went before the agent's first answer.
       this.#o.log?.(`[agents] ${e.id}: ${e.backend.id} ${warm ? "warm " : ""}${reattach === undefined ? "" : "reattached "}${t.line()}`);
@@ -2643,7 +2683,7 @@ export class AgentManager {
     await this.#o.pluginTools?.settled?.(MCP_SETTLE_WAIT_MS).catch(() => {});
   }
 
-  async #startAgentTimed(e: Entry, reattach: { agentSessionId: string } | undefined, t: StepTimer, warm: boolean): Promise<AgentSession> {
+  async #startAgentTimed(e: Entry, reattach: { agentSessionId: string } | undefined, t: StepTimer, warm: boolean, opening?: SavedOpening): Promise<AgentSession> {
     const { admitted, detected } = await this.#admit(e, t, warm);
     // It begins as a copy of another session (beside.ts), until it has one of its own.
     const fork = reattach === undefined ? e.daemon.fork : undefined;
@@ -2681,6 +2721,7 @@ export class AgentManager {
     const door = instructionDoorOf(e.backend.id, e.backend.quirks);
     const coordinating = projectLead(this.#o.host.get(e.id));
     const spec: AcpStartSpec = {
+      ...(opening ? { opening } : {}),
       // Only a bridge carrying plugin tools can start a background child.
       ...(e.background && view.tools.some((t) => !this.#ownTool(e, t.name) && !projectTools.includes(t)) ? { background: e.background } : {}),
       ...(coordinating ? { coordinating: true } : {}),
@@ -2745,6 +2786,7 @@ export class AgentManager {
         : {}),
     };
     t.mark("spec");
+    if (opening) opening.step = "the worker setup";
     const startedAt = e.backend instanceof AcpAgentBackend && spec.level !== undefined ? e.backend.startKeyOf(spec.level) : undefined;
     const session = await e.backend.start({ ...spec, ...(detected === undefined ? {} : { detected }), mark: (step) => t.mark(step) } as AcpStartSpec);
     e.session = session;

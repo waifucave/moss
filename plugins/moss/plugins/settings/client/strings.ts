@@ -147,6 +147,7 @@ export const S = {
   get keysByAccount() { return t("moss.settings.keysByAccount"); },
   get keysByAccountHelp() { return t("moss.settings.keysByAccountHelp"); },
   keysUse: (name: string) => t("moss.settings.keysUse", { name }),
+  get keysUseSaved() { return t("moss.settings.keysUseSaved"); },
   get keysTurnOff() { return t("moss.settings.keysTurnOff"); },
   get keysSaved() { return t("moss.settings.keysSaved"); },
   get keysSignedIn() { return t("moss.settings.keysSignedIn"); },

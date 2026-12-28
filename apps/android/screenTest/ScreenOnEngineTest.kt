@@ -80,7 +80,14 @@ class ScreenOnEngineTest {
 
     /** The picture, where it is on the phone's screen. */
     private fun picture(): RectF {
-        val n = compose.onNode(hasTestTag("screen-picture"), useUnmergedTree = true).fetchSemanticsNode()
+        val n = try {
+            compose.onNode(hasTestTag("screen-picture"), useUnmergedTree = true).fetchSemanticsNode()
+        } catch (failure: AssertionError) {
+            // Capture before ActivityScenario closes the page. A failed screenshot must not replace the assertion.
+            runCatching { keep("screen-on-engine-missing-picture") }.onFailure { failure.addSuppressed(it) }
+            Log.i("MossE2E", "screen on $app: picture lookup failed, $frames")
+            throw failure
+        }
         val at = n.positionOnScreen
         return RectF(at.x, at.y, at.x + n.size.width, at.y + n.size.height)
     }

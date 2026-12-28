@@ -16,7 +16,7 @@ export const MANY_REFUSED = "This session's agent can't split its work among man
 const RUNS_MAX = 50;
 
 /** What the runtime asks about (`WorkflowAgentStart`), as far as this reads it. */
-export interface ManyAgentStart { taskId: string; runId: string; workflow: string; label: string; started: number; running: number; spentTokens?: number }
+export interface ManyAgentStart { agentId: string; taskId: string; runId: string; workflow: string; label: string; started: number; running: number; spentTokens?: number }
 
 export type ManyAsk = { why: "count"; started: number } | { why: "plan"; percent: number } | { why: "tokens"; tokens: number };
 

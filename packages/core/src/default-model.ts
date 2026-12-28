@@ -27,7 +27,7 @@
 // family's list, recommends nothing, and the person picks.
 import { modelEnded, type WinterCatalog } from "@waifucave/clover-provider-catalog";
 import { effortVocabularyOf, toolsRefusedFor } from "./runtime-sdk/provider-selection";
-import { ALONE_DEFAULTS, choicesOf, FAMILY_DEFAULTS, MOVED_DEFAULTS } from "./runtime-sdk/model-plugins/family-defaults";
+import { ALONE_DEFAULTS, choicesOn, FAMILY_DEFAULTS, MOVED_DEFAULTS, recommendsFamily } from "./runtime-sdk/model-plugins/family-defaults";
 
 /** The harness's provider-less test doubles (`winter-test/*`): always "had", they need no key. */
 const TEST_PREFIX = "winter-test/";
@@ -50,9 +50,9 @@ export interface Recommendation {
   effort?: string;
 }
 
-/** The families whose `vendorProviders` name this provider and that declare a default, in catalog order. */
+/** The families whose `vendorProviders` name this provider, or that it serves alone (`FAMILY_CLOUDS`), and that declare a default, in catalog order. */
 function familiesOf(catalog: Pick<WinterCatalog, "families">, providerId: string): string[] {
-  return (catalog.families ?? []).filter((f) => (f.vendorProviders ?? []).includes(providerId) && FAMILY_DEFAULTS[f.id] !== undefined).map((f) => f.id);
+  return (catalog.families ?? []).filter((f) => recommendsFamily(f, providerId) && FAMILY_DEFAULTS[f.id] !== undefined).map((f) => f.id);
 }
 
 /** A weak model is never recommended (`family-defaults.ts`): the catalog's hand-set class, and a row that states none
@@ -64,7 +64,7 @@ export function isWeak(row: { strength?: string }): boolean {
 /** A family's recommendation on this provider: the FIRST of its default and fallbacks (`choicesOf`) the provider serves,
  *  not blocked, not deprecated, tools not refused, never weak, never a faster mode; or none. */
 export function recommendedFor(catalog: Pick<WinterCatalog, "families" | "models">, providerId: string, familyId: string): Recommendation | undefined {
-  for (const def of choicesOf(FAMILY_DEFAULTS[familyId])) {
+  for (const def of choicesOn(providerId, familyId, "default")) {
     // Never a faster mode's row (its `variant` field): a recommendation is the model at its standard speed.
     const row = catalog.models.find((m) => m.providerId === providerId && m.canonicalModelId === def.model && m.variant === undefined
       && m.status !== "blocked" && !modelEnded(m) && !toolsRefusedFor(m) && !isWeak(m));
@@ -99,8 +99,7 @@ export function defaultEffortFor(catalog: Pick<WinterCatalog, "families" | "mode
   if (aloneDefault(provider)?.model === tag) return aloneDefault(provider)!.effort;
   const row = catalog.models.find((m) => m.key === tag);
   const family = row === undefined || row.variant !== undefined ? undefined : familiesOf(catalog, provider).find((id) => id === row.modelFamily);
-  const entry = family === undefined ? undefined : FAMILY_DEFAULTS[family];
-  return entry === undefined ? undefined : choicesOf(entry).find((c) => c.model === row!.canonicalModelId)?.effort;
+  return family === undefined ? undefined : choicesOn(provider, family, "default").find((c) => c.model === row!.canonicalModelId)?.effort;
 }
 
 /** Exception (iv): what a home's named default moves to, once, or undefined: it is a family's older default at that default's effort, on a provider
