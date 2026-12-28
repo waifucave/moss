@@ -817,7 +817,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
       "routines.say": async (ctx, args) => {
         const [routine, type, words] = args;
         if (typeof routine !== "string" || typeof type !== "string") throw new ContractError("invalid", "the routine and the trigger's type are strings");
-        if (triggerOf(type)?.pluginId !== ctx.pluginId) throw new ContractError("not_permitted", `${ctx.pluginId} adds no ${type} trigger`);
+        if (triggerOf(type)?.pluginId !== ctx.pluginId) throw new ContractError("refused", `${ctx.pluginId} adds no ${type} trigger`);
         if (wanted.get(type)?.has(routine) !== true) throw new ContractError("not_found", `the routine ${routine} doesn't use the ${type} trigger here`);
         tell(routine, triggerWords(words));
         return null;
