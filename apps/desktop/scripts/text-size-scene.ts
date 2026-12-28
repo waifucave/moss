@@ -151,14 +151,12 @@ export async function textSizeScene(t: Tools): Promise<void> {
   // The panel's other parts, at Large in the narrow window: the file list and a terminal.
   await setSize("large");
   await resize(1024, 768, "large");
-  for (const part of ["files", "terminal"] as const) {
+  for (const part of ["Files", "Terminal"] as const) {
     try {
-      if (await t.doc(`${panel}[aria-pressed=true]`) === undefined) await t.press("the panel", panel);
-      await sleep(1_000);
-      if (await t.doc(`[data-panel-option*=${part}]`) === undefined) { await t.press("a new tab", ".cl-panel-tabs__new"); await sleep(800); }
-      await t.press(part, `[data-panel-option*=${part}]`);
-      await sleep(2_500);
-      await shoot(`panel-${part}`, "large", { w: 1024, h: 768 }, async () => t.point(".cl-composer__box"));
+      await closePanel();
+      await t.press(part, `button.cl-panel-toggle[aria-label=${part}]`);
+      await sleep(3_000);
+      await shoot(`panel-${part.toLowerCase()}`, "large", { w: 1024, h: 768 }, async () => t.point(".cl-composer__box"));
     } catch (e) { problems.push(`the panel's ${part}: ${String(e).slice(0, 200)}`); }
   }
   await closePanel();
