@@ -150,8 +150,8 @@ export async function cardAnswersStep(ctx: ExampleCtx): Promise<string> {
       return undefined;
     };
     const showing = (card: Card): boolean | undefined => {
-      const said = ctx.appLog().split("\n").filter((l) => l.includes(`sealed: ${card.id} button:approve `) && / (not )?visible in /.test(l)).at(-1);
-      return said === undefined ? undefined : !said.includes("not visible");
+      const said = [...ctx.appLog().matchAll(new RegExp(`sealed: ${card.id} button:approve (not )?visible in `, "g"))].at(-1);
+      return said === undefined ? undefined : said[1] === undefined;
     };
     await until("the card's buttons showing", 30_000, async () => (showing(under) === true ? true : undefined), async () => lines());
     const button = await until("its Allow once in the conversation", 20_000, () => allow(under));
