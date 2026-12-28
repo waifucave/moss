@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Slack",
-  "description": "Your channels, direct messages and searches in Slack, through Slack's own service, with a Slack app of your own workspace. Its secret is kept in the keychain of your own environments. A routine can wait for a message in one channel or from one person: while it does, MOSS looks there by itself, with your sign-in. Nobody has tried this with Slack yet.",
+  "description": "Your channels, direct messages and searches in Slack, through Slack's own service, with a Slack app of your own workspace. Its secret is kept in the keychain of your own environments. A routine can wait for a message: while it does, MOSS looks in Slack by itself, with your sign-in, or Slack tells it at once if you add your app's key for that. Nobody has tried this with Slack yet.",
   "engines": {
     "moss": "^1.0.0"
   },
@@ -11,18 +11,34 @@
     "runtime": "bun"
   },
   "capabilities": [
-    "tools.read"
+    "tools.read",
+    "network:slack.com",
+    "network:*.slack.com"
+  ],
+  "auth": [
+    {
+      "method": "api-key",
+      "secret": "slack-app-key",
+      "help": "Your Slack app's app-level token with connections:write, which begins with xapp-. With it Slack tells MOSS at once when a message comes; without it MOSS looks every two minutes. MOSS keeps it in your secret store and adds it to that one request itself."
+    }
   ],
   "guide": [
     {
-      "text": "Open Slack's page for a new app, signed in to Slack. It is filled in already: choose your workspace, then press Next and Create. Some workspaces want an admin to approve it first.",
-      "url": "https://api.slack.com/apps?new_app=1&manifest_json=%7B%22display_information%22%3A%7B%22name%22%3A%22MOSS%22%7D%2C%22oauth_config%22%3A%7B%22redirect_urls%22%3A%5B%22http%3A%2F%2Flocalhost%3A28417%2Fcallback%22%5D%2C%22scopes%22%3A%7B%22user%22%3A%5B%22search%3Aread.public%22%2C%22search%3Aread.private%22%2C%22search%3Aread.mpim%22%2C%22search%3Aread.im%22%2C%22search%3Aread.files%22%2C%22search%3Aread.users%22%2C%22channels%3Ahistory%22%2C%22groups%3Ahistory%22%2C%22mpim%3Ahistory%22%2C%22im%3Ahistory%22%2C%22chat%3Awrite%22%5D%7D%7D%2C%22settings%22%3A%7B%22org_deploy_enabled%22%3Afalse%2C%22socket_mode_enabled%22%3Afalse%2C%22token_rotation_enabled%22%3Afalse%2C%22is_mcp_enabled%22%3Atrue%7D%7D"
+      "text": "Open Slack's page for a new app, signed in to Slack. It is filled in already: choose your workspace, then press Next and Create. If Slack says that you can't, an admin of your workspace has to allow your own apps first; without that MOSS can't reach this Slack.",
+      "url": "https://api.slack.com/apps?new_app=1&manifest_json=%7B%22display_information%22%3A%7B%22name%22%3A%22MOSS%22%7D%2C%22oauth_config%22%3A%7B%22redirect_urls%22%3A%5B%22http%3A%2F%2Flocalhost%3A28417%2Fcallback%22%5D%2C%22scopes%22%3A%7B%22user%22%3A%5B%22search%3Aread.public%22%2C%22search%3Aread.private%22%2C%22search%3Aread.mpim%22%2C%22search%3Aread.im%22%2C%22search%3Aread.files%22%2C%22search%3Aread.users%22%2C%22channels%3Ahistory%22%2C%22groups%3Ahistory%22%2C%22mpim%3Ahistory%22%2C%22im%3Ahistory%22%2C%22chat%3Awrite%22%5D%7D%7D%2C%22settings%22%3A%7B%22org_deploy_enabled%22%3Afalse%2C%22socket_mode_enabled%22%3Atrue%2C%22event_subscriptions%22%3A%7B%22user_events%22%3A%5B%22message.channels%22%2C%22message.groups%22%2C%22message.im%22%2C%22message.mpim%22%5D%7D%2C%22token_rotation_enabled%22%3Afalse%2C%22is_mcp_enabled%22%3Atrue%7D%7D"
     },
     {
       "text": "On the page that opens, under App Credentials, copy the Client ID into App id below, and the Client Secret into App secret."
     },
     {
+      "text": "To be told at once when a message comes: on the same page, under App-Level Tokens, press Generate Token and Scopes, add connections:write, and press Generate. Copy the token, which begins with xapp-, into the key under Sign-ins. You can add it later; without it MOSS looks every two minutes."
+    },
+    {
       "text": "Press Turn on above, then sign in under Sign-ins."
+    },
+    {
+      "text": "Did you make your Slack app before this was here? Open it on Slack's page: switch on Socket Mode, and under Event Subscriptions, Subscribe to events on behalf of users, add message.channels, message.groups, message.im and message.mpim. Then press Save, and Reinstall if Slack asks.",
+      "url": "https://api.slack.com/apps"
     }
   ],
   "settings": {
@@ -45,9 +61,6 @@
         "title": "When a Slack message comes",
         "fields": {
           "type": "object",
-          "required": [
-            "in"
-          ],
           "properties": {
             "in": {
               "type": "string",
@@ -56,13 +69,13 @@
                 "https://example.slack.com/archives/C0123456789"
               ],
               "maxLength": 200,
-              "description": "The ONE place to watch, by its name as Slack shows it, its link or its id: a channel (#general, C…, G…), or a person (Anna Example, U…) for their direct messages to the person. Slack can't watch a person or words everywhere: offer this instead. Replies inside threads aren't seen."
+              "description": "The place to watch, by its name as Slack shows it, its link or its id: a channel (#general, C…, G…), or a person (Anna Example, U…) for their direct messages to the person. Left out, with `from` or `words`: everywhere the person can read, which works only where Slack tells MOSS itself (one more key: Settings, Plugins, Slack). Replies inside threads aren't seen."
             },
             "from": {
               "type": "string",
               "title": "From",
               "maxLength": 200,
-              "description": "In a channel: only this one's messages, by id or name."
+              "description": "Only this one's messages, by id or name; not needed for a person's direct messages."
             },
             "words": {
               "type": "string",
@@ -77,7 +90,7 @@
                 "10m"
               ],
               "maxLength": 20,
-              "description": "`<N>m`, `<N>h` or `<N>d`: 2m by default, 1m at the closest; several of these look less often. Slack may slow down your sign-in, or your workspace, if MOSS reads too often."
+              "description": "`<N>m`, `<N>h` or `<N>d`: 2m by default, 1m at the closest; several of these look less often. Where Slack tells MOSS itself it hears at once and looks every 15m besides. Slack may slow down your sign-in, or your workspace, if MOSS reads too often."
             }
           }
         },

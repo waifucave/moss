@@ -72,6 +72,7 @@ const ROUTINES: Record<string, [name: string, when: string, spec: string][]> = {
 };
 /** What a plugin's trigger waits for, for the samples it starts (the ones without a time). */
 const WAITS = new Map<string, RoutineTrigger>([["tansy-1", { type: "slack", title: "When a Slack message comes", fields: { in: "U0ANNA00001" }, names: { in: "Anna Example" },
+  note: "MOSS looks by itself. With one more key Slack tells it at once, and anywhere: Settings, Plugins, Slack says how. It can be added at any time.",
   form: [{ key: "in", title: "Channel or person", required: true, example: "https://example.slack.com/archives/C0123456789" }, { key: "from", title: "From" }, { key: "words", title: "With the words" }, { key: "every", title: "Looks every", example: "30m" }] }]]);
 /** Made up: where a service would call to start these; the second has no address yet. */
 const HOOKS = new Map<string, { url?: string; keyGiven?: true }>([["pip-1", { url: "https://hooks.example.com/t0sample/pip-1", keyGiven: true }], ["pip-2", {}]]);

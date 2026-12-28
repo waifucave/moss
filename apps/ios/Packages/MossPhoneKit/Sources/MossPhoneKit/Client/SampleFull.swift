@@ -39,7 +39,8 @@ extension SampleData {
     /// Made up: where a service would call to start Pip's; the second has none yet.
     static let addresses = ["pip-orders": "https://hooks.example.com/t0sample/pip-orders", "pip-door": ""]
     /// What starts Tansy's "Tell me when Anna writes": Slack's trigger, as its plugin describes it.
-    static let annaWrites = RoutineTrigger(type: "slack", title: "When a Slack message comes", fields: ["in": "U0ANNA00001"], names: ["in": "Anna Example"], form: [
+    static let annaWrites = RoutineTrigger(type: "slack", title: "When a Slack message comes", fields: ["in": "U0ANNA00001"], names: ["in": "Anna Example"],
+        note: "MOSS looks by itself. With one more key Slack tells it at once, and anywhere: Settings, Plugins, Slack says how. It can be added at any time.", form: [
         .init(key: "in", title: "Channel or person", required: true, example: "https://example.slack.com/archives/C0123456789", max: 200),
         .init(key: "from", title: "From", required: nil, example: nil, max: 200), .init(key: "words", title: "With the words", required: nil, example: nil, max: 200),
         .init(key: "every", title: "Looks every", required: nil, example: "30m", max: 20)])

@@ -76,6 +76,7 @@ import { ConnectorSignIns } from "./agent/mcp/connector-sign-in";
 import { ConnectThrough } from "./agent/mcp/connect-through";
 import { ConnectorIcons } from "./plugin-host/connector-icons";
 import { ownToolsApi } from "./plugin-host/own-tools";
+import { Elsewhere } from "./plugin-host/elsewhere";
 import { plainNote } from "./plugin-host/card-yes";
 import type { McpOAuthDoors } from "./agent/mcp/oauth-doors";
 import { GET_FILE_TOOL } from "./sessions/get-file-tool";
@@ -5497,6 +5498,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   };
   // The main computer, for a host half whose `host.start` is `main`: not known until the links and the parts are up
   // (the lease), so such a host half waits; with no links, this computer is its own main.
+  const elsewhere = new Elsewhere();
   let pluginMain: MainHere | undefined | "later" = opts.links === false ? undefined : "later";
   const setPluginMain = (m: MainHere | undefined): void => {
     pluginMain = m;
@@ -5771,6 +5773,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       ...(opts.parts?.userHome !== undefined ? { userHome: opts.parts.userHome } : isDefaultMossHome(home, profile) ? { userHome: homedir() } : {}),
       // A component's `plugins.install`: the user's install door, once the registry's methods hand it out (below).
       handlers: [notify.apiHandlers(), talkApi(() => talks), pluginsInstallApi(() => componentInstall),
+        // The same bundled plugin on the person's other environments (`elsewhere.*`), once the links are up.
+        elsewhere.api(),
         // A plugin's trigger looks into its own service (`tools.read`): its own servers' reading tools, at Always allow.
         ownToolsApi(() => {
           const mcp = pluginMcp;
@@ -7444,6 +7448,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     keyOrigins.changed();
     const links = daemonLinks;
     daemonLinks = undefined;
+    elsewhere.leave();
     if (links !== undefined) await tracked("the links' close", links.close());
     // What the lists and the links wrote as they closed (when each device was last seen).
     await tracked("the last small files' writes", fileWritesSettled()).catch(() => undefined);
@@ -7589,6 +7594,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       ...(opts.links ?? (typeof __MOSS_TEST_BUILD__ === "string" ? testBuildLinks(process.env, true, process.platform === "darwin" ? "macos" : "linux") : undefined) ?? {}),
     });
     daemonLinks = started;
+    if (started.links) elsewhere.join({ transport: started.links.transport, registry: started.links.registry });
     void phoneAlerts.sweep().catch(() => {});
     // Until now what is reached with the account counted as had; signed out meanwhile, it isn't.
     void started.account?.status().then((who) => (who.signedIn ? undefined : pluginAuth?.accountChanged())).catch(() => {});
