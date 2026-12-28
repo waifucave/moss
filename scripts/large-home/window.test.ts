@@ -1,8 +1,12 @@
-// What the window probes say when a page doesn't come (scripts/large-home/window.ts): the page that stood there instead, in names of parts and
+// What the window probes say when a page doesn't come (window.ts): the page that stood there instead, in names of parts and
 // states, so that one failure on a runner tells a lost press from a page that waits.
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { Window } from "../../../scripts/large-home/window";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import { Window } from "./window";
+
+// The document is the desktop app's own test library's: the scripts have none.
+const { GlobalRegistrator } = createRequire(join(import.meta.dir, "../../apps/desktop/package.json"))("@happy-dom/global-registrator") as { GlobalRegistrator: { register(): void; unregister(): Promise<void> } };
 
 beforeAll(() => GlobalRegistrator.register());
 afterAll(() => GlobalRegistrator.unregister());
