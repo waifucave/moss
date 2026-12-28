@@ -409,9 +409,9 @@ describe("the whole windows at 1440 px", () => {
     const approval = frame("approval");
     expect(approval.querySelectorAll('iframe[data-moss-sealed^="button:"]').length).toBe(2);
     expect(approval.querySelector(".cl-composer__pill")).not.toBeNull(); // the level, a label now
-    // The line counts the actions. Hover and a screen reader also name the work.
+    // The folded line names the work beside the counts, with the same detail on hover and for a screen reader.
     const folded = frame("code").querySelector(".cl-conv-tools__sentence")!;
-    expect(folded.textContent).toBe("Ran 2 commands, made 2 edits, and 2 more");
+    expect(folded.textContent).toBe("Ran 2 commands, made 2 edits, and 2 more · git status · bun test");
     expect(folded.getAttribute("title")).toBe("git status · bun test · Ran 2 commands, made 2 edits, and 2 more");
     expect(folded.closest("button")?.getAttribute("aria-description")).toBe("git status · bun test");
     // The Files panel is the session's folder, named in its header with the computer that holds it.
