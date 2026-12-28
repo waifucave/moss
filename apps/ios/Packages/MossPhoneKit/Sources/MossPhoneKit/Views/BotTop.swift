@@ -138,8 +138,9 @@ struct BotTopBar: View {
                 .accessibilityAction { controls?.look() }
                 .accessibilityAction(named: phoneText("Bot settings")) { controls?.settings() }
                 .accessibilityIdentifier("bot-top-name")
-                // Below the face the name has the width of the page, clear of the buttons above.
-                .padding(.horizontal, letters.isAccessibilitySize ? 12 : (onBrowser == nil && openVoice == nil ? 52 : 100))
+                // Voice and the other buttons end at the top of the name. Their count
+                // must not take any width from this second row.
+                .padding(.horizontal, letters.isAccessibilitySize ? 12 : 52)
             }
 
             HStack(spacing: 8) {
