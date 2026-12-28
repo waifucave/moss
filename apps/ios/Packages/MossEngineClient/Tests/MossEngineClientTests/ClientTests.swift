@@ -518,9 +518,9 @@ final class ClientTests: XCTestCase {
             }
 
             // A yes counts only once the card was drawn and its place on the screen held: each frame is waited for, as the screen's own are.
-            func drawn() async { await withCheckedContinuation { k in DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { k.resume() } } }
+            @MainActor func drawn() async { await withCheckedContinuation { k in DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { k.resume() } } }
             var framing: Task<Void, Never>?
-            func frames() { if let t = cards.frameRequest["here"] { framing?.cancel(); framing = cards.frames(for: "here", from: t, frame: drawn) } }
+            @MainActor func frames() { if let t = cards.frameRequest["here"] { framing?.cancel(); framing = cards.frames(for: "here", from: t, frame: drawn) } }
             conn.push(.cardRequested(shown("card_iiiiii")))
             XCTAssertTrue(ThreadsWaiting.main(10) { cards.cards.map(\.id) == ["card_iiiiii"] && cards.settling.isEmpty }, "the next card")
             cards.surface("here", inFront: true)
