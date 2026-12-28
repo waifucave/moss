@@ -3,6 +3,9 @@ package com.waifucave.moss.phone.ui
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import com.waifucave.moss.phone.model.*
 
 internal data class CodeAppearance(val theme: String, val font: FontFamily)
@@ -15,9 +18,6 @@ internal fun codeAppearance(host: SettingsComputerList?): CodeAppearance {
     }
     return CodeAppearance(value("ui.codeTheme") ?: "theme", if (face == null) FontFamily.Monospace else FontFamily(face))
 }
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 
 /**
  * Colours for a block of code in a bot's answer: words, strings, numbers, calls, types and comments, told apart by one pass of one
