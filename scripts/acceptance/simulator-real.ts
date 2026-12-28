@@ -194,7 +194,11 @@ async function edgeTrip(read: () => string[], name: string, width: number, pinch
   const first = swipe.find(l => l.includes(" began "));
   const last = before.filter(l => l.includes(" ended ")).at(-1);
   const gap = first && last ? Number(first.split(" ")[5]) - Number(last.split(" ")[5]) : null;
-  const detail = { name, pinch, larger, down, up, lifted, ready, gap, edgeDown: ids(swipe, "began"), edgeUp: ids(swipe, "ended"), cancelled: ids(got, "cancelled"), back };
+  const sinceDown = (ev: string) => {
+    const sample = swipe.find(l => l.split(" ")[1] === ev);
+    return first && sample ? Number(sample.split(" ")[0]) - Number(first.split(" ")[0]) : null;
+  };
+  const detail = { name, pinch, larger, down, up, lifted, ready, gap, edgeDown: ids(swipe, "began"), edgeUp: ids(swipe, "ended"), cancelled: ids(got, "cancelled"), incomingMs: sinceDown("home"), liftedMs: sinceDown("ended"), completedMs: sinceDown("back"), back };
   row(`CONTACTS ${JSON.stringify(detail)}`);
   return detail;
 }
@@ -222,7 +226,8 @@ async function measureEdges(family: "iPhone" | "iPad") {
         const page = await use({ do: "tap", name: "More", then: "read" });
         if (page.failed || !page.text.includes('"Size as it was"')) throw new Error(`${name}: no fresh second page`);
         const r = await edgeTrip(read, name, width, mode);
-        const ok = r.back && (mode === "none" || (r.larger && r.lifted && r.ready));
+        const ok = r.back && r.edgeDown.length === 1 && r.edgeUp.length === 1 && r.edgeDown[0] === r.edgeUp[0] &&
+          (mode === "none" || (r.larger && r.lifted && r.ready));
         if (ok) success++;
         if (mode !== "stream") check(name, ok, JSON.stringify(r));
         if (!r.back) await use({ do: "tap", name: "Sample", kind: "button", then: "read" });

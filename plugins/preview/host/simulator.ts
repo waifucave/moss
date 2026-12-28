@@ -62,6 +62,10 @@ export interface Pace {
 export const PACE: Pace = { quiet: 600, patience: 1500, limit: 8000, empty: 3000, poll: 150, find: 3000, free: 10 * 60_000, idle: 5 * 60_000, answer: 90_000, step: 16 };
 
 const SHORT_MS = 30_000;
+// In the trace the incoming page began appearing 82–159 ms into 59 successful
+// swipes. On the missed one it began at 776 ms, after lift. Keep moving through
+// that point with four more maximum-size steps. No pause between gestures.
+const BACK_STROKE_MS = 776 + 4 * 32;
 /** Installing an app and starting one: right after a simulator started, on a busy Mac, either takes minutes. */
 const START_MS = 5 * 60_000;
 const PASTE_MAX = 20_000;
@@ -461,9 +465,9 @@ export class Simulators {
       way.push({ x: 2, y: start.y, ms: hold + 32 });
       // Carry the page most of the way, then ease out while it follows the finger. A cold
       // navigation transition can otherwise miss the entire end of a fast, linear stroke.
-      way.push({ x: 2 + (stop.x - 2) * 0.8, y: start.y + (stop.y - start.y) * 0.8, ms: hold + 300 });
+      way.push({ x: 2 + (stop.x - 2) * 0.8, y: start.y + (stop.y - start.y) * 0.8, ms: hold + 600 });
     }
-    way.push({ ...stop, ms: hold + (edge ? 480 : 300) });
+    way.push({ ...stop, ms: hold + (edge ? BACK_STROKE_MS : 300) });
     await this.#fingers(d, reading.glass, [way], edge);
     const r = (p: Point) => `${Math.round(p.x)},${Math.round(p.y)}`;
     return { say: `Swiped from ${r(down)} to ${r(stop)}`, before: reading };
