@@ -14,6 +14,11 @@ final class SessionWorkUITests: XCTestCase {
             app.launch()
             let grid = app.descendants(matching: .any)["code-table"].firstMatch
             XCTAssertTrue(grid.waitForExistence(timeout: 40))
+            if large {
+                let heading = "Table: Page, Before, Now"
+                XCTAssertEqual(grid.label, heading)
+                XCTAssertFalse(app.staticTexts[heading].exists)
+            }
             let row = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Page: Orders. Before: 2.4 s. Now: 0.6 s")).firstMatch
             XCTAssertTrue(row.waitForExistence(timeout: 10))
             XCTAssertLessThanOrEqual(grid.frame.maxX, app.windows.firstMatch.frame.maxX + 1)
